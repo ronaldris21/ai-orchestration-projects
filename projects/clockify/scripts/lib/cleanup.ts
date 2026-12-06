@@ -2,6 +2,7 @@
 // every registered cleanup (newest first) before the process exits. Normal paths still clean up in `finally`.
 const cleanups: Array<() => Promise<void> | void> = [];
 let installed = false;
+let shuttingDown = false;
 
 export function registerCleanup(fn: () => Promise<void> | void): () => void {
   cleanups.push(fn);
@@ -31,7 +32,11 @@ function install() {
     ["SIGTERM", 143],
     ["SIGHUP", 129],
   ] as const) {
-    process.once(sig, () => {
+    // `on`, not `once`: Ctrl-C reaches us twice (from the terminal's process group and relayed by tsx), and a second
+    // signal must not fall through to the default handler and kill us mid-cleanup.
+    process.on(sig, () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
       void runAll().finally(() => process.exit(code));
     });
   }
