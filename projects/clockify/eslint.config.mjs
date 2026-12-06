@@ -14,6 +14,10 @@ const eslintConfig = defineConfig([
         "error",
         { patterns: [{ group: ["@/db", "@/db/*", "**/db", "**/db/*"], message: DB_BOUNDARY_MESSAGE }] },
       ],
+      "no-restricted-syntax": [
+        "error",
+        { selector: String.raw`ImportExpression[source.value=/^(@\/db|(\.{1,2}\/)+(.*\/)?db)(\/|$)/]`, message: DB_BOUNDARY_MESSAGE },
+      ],
     },
   },
   // Override default ignores of eslint-config-next.

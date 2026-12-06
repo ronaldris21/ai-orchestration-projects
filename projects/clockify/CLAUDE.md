@@ -42,7 +42,7 @@ One Next.js app; there is no separate backend.
 ## Rules and their enforcers
 | rule | enforced by | file | see it fail |
 |---|---|---|---|
-| Only `src/server/`, `src/db/`, `scripts/` and tests import `@/db` | ESLint `no-restricted-imports` (`pnpm lint`) | `eslint.config.mjs` | import `@/db/client` from a page under `src/app/` |
+| Only `src/server/`, `src/db/`, `scripts/` and tests import `@/db` | ESLint `no-restricted-imports` for static imports and re-exports, `no-restricted-syntax` for `import()` (`pnpm lint`) | `eslint.config.mjs` | import `@/db/client` from a page under `src/app/` |
 | Client components can't import `src/server/` | `import "server-only"` first in every `src/server/*.ts` (`pnpm build`); the header itself is checked by `pnpm test:unit` | `tests/unit/data-access-boundary.test.ts` | import `@/server/health` from a `"use client"` component; or add a server file without the line |
 | Every customer table has a non-null `workspace_id` | schema walk over the migrated DB and the Drizzle exports (`pnpm test:integration`) | `tests/integration/schema-workspace-id.test.ts` | add a table without `workspace_id`; exemptions live in `EXEMPT` there, each with a reason |
 
