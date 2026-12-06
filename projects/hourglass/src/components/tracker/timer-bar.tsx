@@ -231,7 +231,8 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
       return stopTimerAction(id);
     });
     setPending(null);
-    stoppingMarker.clear();
+    // A network failure may just be this page unloading mid-request: keep the marker so the next load waits for the server.
+    if (r.ok || r.code === "not_found") stoppingMarker.clear();
     if (r.ok) {
       notify("info", r.value.discarded ? "Under a second: nothing was saved." : `Saved ${formatDuration(r.value.durationSeconds ?? 0)}.`);
     } else if (r.code === "not_found" || r.code === "conflict") {
