@@ -10,7 +10,8 @@
 set -euo pipefail
 head=${1:?branch or sha}; base=${2:-origin/dev}
 git fetch -q origin 2>/dev/null || true
-git rev-parse -q --verify "$head^{commit}" >/dev/null || head="origin/$head"
+# Prefer the remote tip: a local branch copy may be stale.
+git rev-parse -q --verify "origin/$head^{commit}" >/dev/null && head="origin/$head"
 if git merge-base --is-ancestor "$base" "$head"; then echo "fresh: $head contains $base"; exit 0; fi
 missing=$(git rev-list --count "$head..$base")
 code=$(git diff --name-only "$(git merge-base "$head" "$base")" "$base" | grep -vE '(\.md$|^ai-setup/|/\.ai-setup/|^human-required/|^treehouse\.toml$)' || true)
