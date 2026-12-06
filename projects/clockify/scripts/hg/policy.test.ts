@@ -8,8 +8,10 @@ import {
   customerWorkspace,
   isMutating,
   isSafePath,
+  onTarget,
   portOf,
   refusal,
+  requestAllowed,
   sameOrigin,
   targetAccess,
 } from "./policy";
@@ -60,7 +62,11 @@ describe("isSafePath (goto)", () => {
     "clients",
     "http://evil.test/",
     "/%zz",
-  ])("refuses %s", (p) => expect(isSafePath(p)).toBe(false));
+    "/\t/127.0.0.1:5555/x",
+    "/\n/evil",
+    "/x\u0000y",
+    "/%09/127.0.0.1:5555/x",
+  ])("refuses %j", (p) => expect(isSafePath(p)).toBe(false));
 
   it("whatever it allows resolves on the target's origin", () => {
     const target = new URL("http://127.0.0.1:3305");
@@ -77,6 +83,40 @@ describe("sameOrigin", () => {
   it.each(["/\\127.0.0.1:3999/", "//evil.test/", "http://127.0.0.1:3999/", "https://127.0.0.1:3305/", "http://localhost:3305/"])("refuses %s", (href) =>
     expect(sameOrigin(href, target)).toBe(false),
   );
+});
+
+describe("onTarget and requestAllowed (every request, redirect hop and WebSocket)", () => {
+  const preview = new URL("http://127.0.0.1:3305");
+  const prod = new URL("http://localhost:3200");
+
+  it("counts ws: as http: on the same host and port", () => {
+    expect(onTarget("ws://127.0.0.1:3305/_next/webpack-hmr", preview)).toBe(true);
+    expect(onTarget("wss://127.0.0.1:3305/x", preview)).toBe(false);
+    expect(onTarget("ws://127.0.0.1:5555/x", preview)).toBe(false);
+    expect(onTarget("http://localhost:3305/x", preview)).toBe(false);
+  });
+
+  it("on a writable target allows any method on the target and nothing elsewhere", () => {
+    expect(requestAllowed({ url: "http://127.0.0.1:3305/clients", method: "POST" }, preview, "write")).toBe(true);
+    for (const url of ["http://127.0.0.1:5555/post-via-307", "http://localhost:3200/tracker", "http://example.invalid/x", "http://127.0.0.1:3305.evil.test/"]) {
+      expect(requestAllowed({ url, method: "GET" }, preview, "write")).toBe(false);
+    }
+  });
+
+  it("on production sends only safe methods, plus the login POST", () => {
+    for (const method of ["GET", "HEAD", "OPTIONS", "get"]) expect(requestAllowed({ url: "http://localhost:3200/tracker", method }, prod, "read")).toBe(true);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(requestAllowed({ url: "http://localhost:3200/tracker", method }, prod, "read")).toBe(false);
+    expect(requestAllowed({ url: "http://localhost:3200/login", method: "POST" }, prod, "read")).toBe(true);
+    expect(requestAllowed({ url: "http://localhost:3200/login/x", method: "POST" }, prod, "read")).toBe(false);
+  });
+
+  it("a redirect from a preview to production is off target, so even a GET is blocked", () => {
+    expect(requestAllowed({ url: "http://localhost:3200/tracker", method: "GET" }, preview, "write")).toBe(false);
+  });
+
+  it("allows nothing on a refused target", () => {
+    expect(requestAllowed({ url: "http://127.0.0.1:5555/", method: "GET" }, new URL("http://127.0.0.1:5555"), "none")).toBe(false);
+  });
 });
 
 describe("customerWorkspace", () => {

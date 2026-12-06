@@ -153,7 +153,8 @@ describe("parseArgs: target and run", () => {
       expect(error(argv, {})).toMatch(/session of your own/);
       expect(error(argv, { HG_RUN: "default" })).toMatch(/session of your own/);
       expect(ok(argv, { HG_RUN: "agent-1" }).run).toBe("agent-1");
-      expect(ok(argv, { HG_SESSION: "b" }).session).toBe("b");
+      expect(error(argv, { HG_SESSION: "b" })).toMatch(/session of your own/);
+      expect(ok(argv, { HG_RUN: "agent-1", HG_SESSION: "b" }).session).toBe("b");
     }
     expect(ok(["snapshot", "--aria"], {}).run).toBe("default");
     expect(ok(["goto", "/clients"], {}).run).toBe("default");

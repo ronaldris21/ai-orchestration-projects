@@ -1,9 +1,11 @@
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { PROJECT_ROOT } from "../lib/env";
 import { type StepResult, fail } from "./output";
 
 export const LOCK_DIR = join(PROJECT_ROOT, ".ai-setup", "runs", "hg");
+
+const UNREADABLE_STALE_MS = 5000;
 
 function holderPid(path: string): number | null {
   try {
@@ -22,22 +24,54 @@ function alive(pid: number): boolean {
   }
 }
 
-/** Creates the lock file with O_EXCL, or returns the pid holding it. A lock whose pid is dead is removed and retried. */
-function tryLock(path: string): { ok: true } | { ok: false; pid: number | null } {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const fd = openSync(path, "wx", 0o600);
-      writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
-      closeSync(fd);
-      return { ok: true };
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-      const pid = holderPid(path);
-      if (pid === null || alive(pid)) return { ok: false, pid };
-      rmSync(path, { force: true });
-    }
+function ageMs(path: string): number {
+  try {
+    return Date.now() - statSync(path).mtimeMs;
+  } catch {
+    return 0;
   }
-  return { ok: false, pid: holderPid(path) };
+}
+
+/** A lock whose pid is dead, or that has been unreadable for a while (its holder crashed while writing it). */
+function isStale(path: string): boolean {
+  const pid = holderPid(path);
+  return pid === null ? ageMs(path) > UNREADABLE_STALE_MS : !alive(pid);
+}
+
+/**
+ * Removes a stale lock under a second O_EXCL "takeover" lock, re-checking staleness while holding it, so two
+ * contenders that both saw the same dead lock can't delete a lock a third one has just taken.
+ */
+function takeOverStale(path: string) {
+  const takeover = `${path}.takeover`;
+  if (ageMs(takeover) > UNREADABLE_STALE_MS) rmSync(takeover, { force: true });
+  let fd: number;
+  try {
+    fd = openSync(takeover, "wx", 0o600);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") return;
+    throw err;
+  }
+  try {
+    if (isStale(path)) rmSync(path, { force: true });
+  } finally {
+    closeSync(fd);
+    rmSync(takeover, { force: true });
+  }
+}
+
+/** Creates the lock file with O_EXCL, or returns the pid holding it. */
+function tryLock(path: string): { ok: true } | { ok: false; pid: number | null } {
+  try {
+    const fd = openSync(path, "wx", 0o600);
+    writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+    closeSync(fd);
+    return { ok: true };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    if (isStale(path)) takeOverStale(path);
+    return { ok: false, pid: holderPid(path) };
+  }
 }
 
 /**

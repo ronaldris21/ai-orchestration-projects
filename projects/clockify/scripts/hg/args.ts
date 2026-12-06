@@ -93,7 +93,9 @@ export const USAGE = [
   "  screenshot --path <file> | screenshot <file>",
   "  timer start [--description <d>] | timer stop | timer state",
   "global: --url <url> or --target <url> (default $HG_URL, then $HG_TARGET, then http://localhost:3100). Hosts: localhost,",
-  "        127.0.0.1, [::1]. Ports: 3000, 3100, 3300-3399 read and write; 3200 (production) read only; others refused",
+  "        127.0.0.1, [::1]. Ports: 3000, 3100, 3300-3399 read and write; 3200 (production) read only; others refused.",
+  "        On 3200 the browser sends only GET/HEAD/OPTIONS plus the login POST (login does create a session row there).",
+  "        Every request, redirect hop and WebSocket off the target is blocked and listed in the step's \"blocked\".",
   "        --run <id> (default $HG_RUN, then default): set it to your agent name. login and writes refuse the shared default",
   "        --session <name> (default $HG_SESSION, then default): a second browser session in the same run, for two-tab or two-user tests",
   "Each call opens a fresh page at the last URL with the saved session. Chain steps with --then to keep page state.",
@@ -258,7 +260,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     for (const [flag, id] of [["run", run], ["session", session]]) {
       if (!/^[\w-]{1,64}$/.test(id)) throw new UsageError(`--${flag} "${id}" must be letters, digits, dash or underscore`);
     }
-    if (run === "default" && session === "default" && steps.some((s) => s.name === "login" || isMutating(s))) {
+    if (run === "default" && steps.some((s) => s.name === "login" || isMutating(s))) {
       throw new UsageError("login and writes need a session of your own: set HG_RUN (or --run) to your agent name");
     }
     return { ok: true, invocation: { url, run, session, steps } };

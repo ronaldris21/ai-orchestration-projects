@@ -7,7 +7,8 @@ import type { ClickTarget, Command, Invocation } from "./args";
 import { type Output, type StepResult, combine, fail, redactText } from "./output";
 import { withSessionLock } from "./session-lock";
 import { MISSING_PASSWORD, PERSONAS_DOC, findPassword, parsePersonas, resolvePersona } from "./personas";
-import { type Access, customerWorkspace, isMutating, portOf, refusal, sameOrigin, targetAccess } from "./policy";
+import { type Access, customerWorkspace, isMutating, onTarget, portOf, refusal, requestAllowed, sameOrigin, targetAccess } from "./policy";
+import { type Blocked, startProxy } from "./proxy";
 
 export const STATE_DIR = join(PROJECT_ROOT, ".ai-setup", "runs", "hg");
 export const TIMER_MISSING = "timer bar not on this build";
@@ -50,23 +51,31 @@ async function pageHeading(page: Page): Promise<string | null> {
   return (await h1.textContent())?.trim() || null;
 }
 
-const SECRET_INPUTS =
-  "input[type=password], input[autocomplete*=password i], input[name*=token i], input[name*=secret i], input[name*=key i], input[aria-label*=token i], input[aria-label*=secret i], input[aria-label*=key i]";
 const SECRET_FIELD = /pass(word)?|token|secret|api[-_ ]?key|\bkey\b|otp|one-time/i;
+const FIELDS = "input, textarea";
 
-/** Values of password inputs and of fields whose name, label or autocomplete looks like a password, token, key or secret. */
-async function secretFieldValues(page: Page): Promise<string[]> {
-  return page.evaluate((source) => {
-    const pattern = new RegExp(source, "i");
-    const out: string[] = [];
-    for (const el of Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))) {
-      if (!el.value) continue;
-      const labels = "labels" in el && el.labels ? Array.from(el.labels).map((l) => l.textContent ?? "") : [];
-      const hints = [el.name, el.id, el.getAttribute("aria-label") ?? "", el.getAttribute("autocomplete") ?? "", el.getAttribute("placeholder") ?? "", ...labels];
-      if ((el instanceof HTMLInputElement && el.type === "password") || hints.some((h) => pattern.test(h))) out.push(el.value);
-    }
-    return out;
-  }, SECRET_FIELD.source);
+/**
+ * The one secret detector: password inputs, and fields whose name, id, label, aria-label, autocomplete or placeholder
+ * looks like a password, token, key or secret. Returns their positions among `input, textarea` (for screenshot masks)
+ * and their non-empty values (for text redaction).
+ */
+async function secretFields(page: Page): Promise<{ indexes: number[]; values: string[] }> {
+  return page.evaluate(
+    ({ source, selector }) => {
+      const pattern = new RegExp(source, "i");
+      const indexes: number[] = [];
+      const values: string[] = [];
+      Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(selector)).forEach((el, i) => {
+        const labels = el.labels ? Array.from(el.labels).map((l) => l.textContent ?? "") : [];
+        const hints = [el.name, el.id, el.getAttribute("aria-label") ?? "", el.getAttribute("autocomplete") ?? "", el.getAttribute("placeholder") ?? "", ...labels];
+        if (!((el instanceof HTMLInputElement && el.type === "password") || hints.some((h) => pattern.test(h)))) return;
+        indexes.push(i);
+        if (el.value) values.push(el.value);
+      });
+      return { indexes, values };
+    },
+    { source: SECRET_FIELD.source, selector: FIELDS },
+  );
 }
 
 function looksSecret(command: Extract<Command, { name: "fill" }>): boolean {
@@ -228,7 +237,7 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
       return { ok: true, command: "select", selected: what, values: selected, submitted: command.submit, ...(await where(page)) };
     }
     case "snapshot": {
-      secrets.push(...(await secretFieldValues(page)));
+      secrets.push(...(await secretFields(page)).values);
       const aria = redactText(await page.ariaSnapshot(), secrets);
       if (command.path === undefined) return { ok: true, command: "snapshot", ...(await where(page)), aria };
       const path = resolve(command.path);
@@ -239,8 +248,10 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
     case "screenshot": {
       const path = resolve(command.path);
       mkdirSync(dirname(path), { recursive: true });
-      await page.screenshot({ path, fullPage: true, mask: [page.locator(SECRET_INPUTS)] });
-      return { ok: true, command: "screenshot", ...(await where(page)), path };
+      const secret = await secretFields(page);
+      secrets.push(...secret.values);
+      await page.screenshot({ path, fullPage: true, mask: secret.indexes.map((i) => page.locator(FIELDS).nth(i)) });
+      return { ok: true, command: "screenshot", ...(await where(page)), path, masked: secret.indexes.length };
     }
     case "timer":
       return timer(page, command);
@@ -291,16 +302,42 @@ export async function run(invocation: Invocation, secrets: Secrets): Promise<Out
   return withSessionLock(`${runId}.${session}`, () => drive(invocation, access, secrets));
 }
 
+/**
+ * Every request the browser makes goes through `startProxy`, which checks each redirect hop and WebSocket. The route
+ * and WebSocket handlers below refuse the first hop before it reaches the proxy, and service workers are blocked.
+ */
+async function confine(context: BrowserContext, target: URL, access: Access, blocked: Blocked[]) {
+  await context.route("**/*", (route) => {
+    const request = route.request();
+    const facts = { url: request.url(), method: request.method() };
+    if (requestAllowed(facts, target, access)) return route.continue();
+    blocked.push({ ...facts, reason: onTarget(facts.url, target) ? "read-only target" : "off target" });
+    return route.abort("blockedbyclient");
+  });
+  await context.routeWebSocket(/.*/, (ws) => {
+    if (access === "write" && onTarget(ws.url(), target)) return ws.connectToServer();
+    blocked.push({ url: ws.url(), method: "WEBSOCKET", reason: onTarget(ws.url(), target) ? "read-only target" : "off target" });
+    return ws.close();
+  });
+}
+
 async function drive({ url, run: runId, session, steps }: Invocation, access: Access, secrets: Secrets): Promise<Output> {
   const file = statePath(runId, session);
   const saved = loadState(file, url);
   const { channel, launchOptions } = browserLaunch();
-  const browser = await chromium.launch({ ...launchOptions, channel, headless: true });
+  const blocked: Blocked[] = [];
+  const proxy = await startProxy(url, access, (b) => blocked.push(b));
+  const browser = await chromium
+    .launch({ ...launchOptions, channel, headless: true, proxy: { server: proxy.server, bypass: "<-loopback>" } })
+    .catch(async (err: unknown) => {
+      await proxy.close();
+      throw err;
+    });
   try {
-    const context = await browser.newContext({ storageState: saved?.storage, viewport: { width: 1440, height: 800 } });
+    const context = await browser.newContext({ storageState: saved?.storage, viewport: { width: 1440, height: 800 }, serviceWorkers: "block" });
     context.setDefaultTimeout(10_000);
     context.setDefaultNavigationTimeout(20_000);
-    await context.route("**/*", (route) => (sameOrigin(route.request().url(), url) ? route.continue() : route.abort("blockedbyclient")));
+    await confine(context, url, access, blocked);
     const page = await context.newPage();
     const dialog: DialogLog = { answer: "dismiss", seen: null };
     page.on("dialog", (d) => {
@@ -317,10 +354,13 @@ async function drive({ url, run: runId, session, steps }: Invocation, access: Ac
           dialog.answer = steps[i + 1]?.name === "confirm" ? "accept" : "dismiss";
           dialog.seen = null;
         }
+        blocked.length = 0;
         let result = await step(page, command, { base: url, access, secrets, dialog }).catch((err: Error) => fail(err.message.split("\n")[0], command.name, { url: page.url() }));
         if (!sameOrigin(page.url(), url)) result = fail(`left the target origin (${new URL(page.url()).origin})`, command.name);
-        results.push(!answersDialog && dialog.seen ? { ...result, dialog: dialog.seen } : result);
-        secrets.push(...(await secretFieldValues(page).catch(() => [])));
+        if (!answersDialog && dialog.seen) result = { ...result, dialog: dialog.seen };
+        if (blocked.length > 0) result = { ...result, blocked: [...blocked] };
+        results.push(result);
+        secrets.push(...(await secretFields(page).catch(() => ({ values: [] }))).values);
         if (!result.ok) break;
       }
     } finally {
@@ -330,5 +370,6 @@ async function drive({ url, run: runId, session, steps }: Invocation, access: Ac
     return combine(results);
   } finally {
     await browser.close();
+    await proxy.close();
   }
 }

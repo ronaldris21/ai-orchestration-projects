@@ -26,7 +26,7 @@ export function targetAccess(url: URL): Access {
 
 /**
  * A path that can only resolve on the target: it starts with one `/`, and neither it nor its percent-decoded form
- * holds a backslash, a `//` or a dot-segment (the same idea as safeNext in src/server/request.ts, made stricter).
+ * holds a control character (the URL parser strips tabs and newlines), a backslash, a `//` or a dot-segment (the same idea as safeNext in src/server/request.ts, made stricter).
  */
 export function isSafePath(path: string): boolean {
   if (!path.startsWith("/")) return false;
@@ -38,7 +38,7 @@ export function isSafePath(path: string): boolean {
       return false;
     }
   }
-  return [path, decoded].every((p) => !p.includes("\\") && !p.includes("//") && !/(^|\/)\.{1,2}(\/|$|\?|#)/.test(p));
+  return [path, decoded].every((p) => !/[\u0000-\u001f\u007f\\]/.test(p) && !p.includes("//") && !/(^|\/)\.{1,2}(\/|$|\?|#)/.test(p));
 }
 
 export function sameOrigin(href: string, target: URL): boolean {
@@ -47,6 +47,33 @@ export function sameOrigin(href: string, target: URL): boolean {
   } catch {
     return false;
   }
+}
+
+const WS_SCHEME: Record<string, string> = { "ws:": "http:", "wss:": "https:" };
+
+/** Same scheme, host and port as the target, counting ws: as http: and wss: as https:. */
+export function onTarget(href: string, target: URL): boolean {
+  let url: URL;
+  try {
+    url = new URL(href, target);
+  } catch {
+    return false;
+  }
+  const scheme = WS_SCHEME[url.protocol] ?? url.protocol;
+  return scheme === target.protocol && url.host === target.host;
+}
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * Whether the browser may send this request at all. Everything off the target is blocked. On a read-only target
+ * (production) only safe methods go out, plus the login form's POST to /login: server actions are POSTs, and a POST
+ * cannot be told apart from a write.
+ */
+export function requestAllowed(request: { url: string; method: string }, target: URL, access: Access): boolean {
+  if (access === "none" || !onTarget(request.url, target)) return false;
+  if (access === "write" || SAFE_METHODS.has(request.method.toUpperCase())) return true;
+  return request.method.toUpperCase() === "POST" && new URL(request.url, target).pathname === "/login";
 }
 
 /**

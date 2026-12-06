@@ -44,3 +44,10 @@ describe("redaction keeps the JSON valid", () => {
     expect(JSON.parse(toJson({ ok: true, command: "fill", url: "http://x/abc" }, ["ab"]))).toMatchObject({ url: "http://x/abc" });
   });
 });
+
+describe("short secrets", () => {
+  it("masks a short password value where a snapshot prints it, and nowhere else", () => {
+    const aria = '- textbox "PIN": ab\n- link "abc"\n- textbox "Search": ab cd';
+    expect(JSON.parse(toJson({ ok: true, command: "snapshot", aria }, ["ab"])).aria).toBe('- textbox "PIN": ***\n- link "abc"\n- textbox "Search": ab cd');
+  });
+});

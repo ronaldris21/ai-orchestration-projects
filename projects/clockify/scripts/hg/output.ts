@@ -15,10 +15,21 @@ export function combine(results: StepResult[]): Output {
 
 const MIN_SECRET = 4;
 
-/** Masks postgres URL passwords, known env secrets, and `secrets` (values only this run knows) in one string. */
+function escapeRegExp(s: string) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Masks postgres URL passwords, known env secrets, and `secrets` (values only this run knows) in one string. A value
+ * shorter than 4 characters is masked only where an aria snapshot prints a field value (`: <value>` at a line end),
+ * so a 2-character PIN is hidden without mangling every other "ab" in the output.
+ */
 export function redactText(text: string, secrets: readonly string[]): string {
   let out = maskSecrets(text);
-  for (const s of secrets) if (s.length >= MIN_SECRET) out = out.split(s).join("***");
+  for (const s of secrets) {
+    if (s.length >= MIN_SECRET) out = out.split(s).join("***");
+    else if (s.length > 0) out = out.replace(new RegExp(`: ${escapeRegExp(s)}$`, "gm"), ": ***");
+  }
   return out;
 }
 
