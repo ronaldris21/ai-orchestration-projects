@@ -18,7 +18,8 @@ case "$tool" in
     { [ -n "$p" ] && is_secret_path "$p"; } || [[ "$g" == .env* && "$g" != .env.example ]] && deny "ai-guard: do not search secret files." ;;
   Bash)
     c=$(jq -r '.tool_input.command // empty' <<<"$input")
-    c2=$(sed -E 's/\.env\.(example|sample)//g' <<<"$c")
+    # Writing a file (redirect target) is not a leak: drop `> file` / `>> file` before matching.
+    c2=$(sed -E -e 's/\.env\.(example|sample)//g' -e 's/>>?[[:space:]]*[^[:space:];|&]+//g' <<<"$c")
     if [[ "$c2" =~ $secret_re ]] && grep -qE '(^|[;&|[:space:]])(cat|head|tail|less|more|bat|grep|rg|awk|sed|cut|sort|strings|xxd|od|base64|diff|scp|curl|nl|open|code)([[:space:]]|$)' <<<"$c2"; then
       deny "ai-guard: this command would print or copy a .env file. Load it with '. <file>' inside the command that needs it, never display it."
     fi ;;

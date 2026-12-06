@@ -20,4 +20,4 @@ url=$(gh pr create --base "$base" --head "$branch" --title "chore: sync team too
   --body "Tooling-only merge of origin/main into $base ($n ai-setup commits). Made by ai-sync-tooling." )
 gh pr merge "$url" --merge --delete-branch --match-head-commit "$(git -C "$S" rev-parse HEAD)" >/dev/null
 echo "synced: $url"
-command -v claude >/dev/null && claude plugin update ai-setup@ai-setup >/dev/null 2>&1 && echo "plugin cache updated (new sessions load it)" || true
+command -v claude >/dev/null && claude plugin update ai-setup@ai-setup --scope project >/dev/null 2>&1 && echo "plugin cache updated (new sessions load it)" || true
