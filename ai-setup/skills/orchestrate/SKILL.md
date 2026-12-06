@@ -28,6 +28,13 @@ Write each user request into the complaints inbox as `persona: owner` (`type: fe
 - In the Claude desktop app, start a separate session per agent so the user can watch it: `start_session` with `use_worktree: true` for builders, and `false` for the PM, reviewer, QA and clients (they don't edit the code).
 - Elsewhere: `"${AI_SETUP_ROOT}/bin/ai-dispatch" <role> <ticket|persona>`, in the background.
 
+**Independent gates** (plan review, code review, QA, design review): each run is a **new** agent: never a resumed one, never a fork of this session. Its brief holds facts only:
+- the TEAM.md line;
+- the ticket path, the PR number, its base and head SHA;
+- the CI record (`.ai-setup/runs/ci-sha/<sha>.json`);
+- for QA or UI checks, the environment URL or `pnpm pipeline preview`.
+Leave out hypotheses, expected verdicts and your summary of earlier rounds: the agent reads the ticket log and the PR itself. A ticket's plan reviewer and code reviewer are different agents. Why (2026-12-06): resumed reviewers were anchored on their own earlier reasoning, and each call carried 130–180k tokens of their old context; a fresh agent starts from the brief alone. Builders may be resumed for fix rounds, since their context is the work itself.
+
 **Picking work**: `sev: 1` first, then `priority`, then milestone order. Avoid running two builders whose tickets touch the same files. **Client mix**: every release gets at least one happy-path persona (uses the app as intended: `freelancer`, `agency-owner`, `newcomer`, `power-user`) and one adversarial persona (`breaker` or `security`). **Client rotation**: cycle through the project's `.ai-setup/personas/` (falling back to the plugin's `personas/`). Run `security` at least daily and after any change to auth, permissions or data access, and run `breaker` after changes to data entry or calculations.
 
 ## The loop
@@ -40,13 +47,15 @@ Repeat until the user says stop. The team never runs out of work: the PM refills
    - **Into `dev`:** each PR with `REVIEW APPROVED @ <sha>` where that SHA is the head: `gh pr merge <PR> --merge --match-head-commit <sha>`. Set the ticket `testing` with the merge SHA in its log. Then retarget any stacked child to `dev` (`gh pr edit <child> --base dev`). If a PR conflicts with `dev`, send it to its builder to merge `origin/dev` in, then run `bin/ai-patch-equiv <reviewed-sha> <new-head>`: exit 0 → merge without re-review; otherwise re-review only the delta.
    - **Release to testing:** when `dev` holds `testing` tickets and no release is in QA, open and merge a `dev` → `testing` PR (`--merge`) and deploy the `testing` branch to the testing environment. Then dispatch QA on the release: each `testing` ticket, then one full regression pass.
    - **Release to production:** when every ticket in the release is `verified` and the regression is clean, merge a `testing` → `main` PR (`--merge`), run `pnpm run pipeline deploy` from the `main` tip, and set those tickets `done` with the release SHA.
+   - **Release notes**: after every production deploy, run `bin/ai-release-notes <id> <normal|patch|hotfix> <sha> <project>/docs/releases <tickets…>`. It writes one table per release (ticket link, title, type, parent or epic, summary, PR) plus an index row. Commit it as the first PR into `dev` after the release. Release IDs: `S<sprint>-R<n>` for a normal release, `S<sprint>-P<n>` for a patch or hotfix.
    - If a ticket fails release QA, wait for its fix PR into `dev` or revert it out of `dev`, then re-promote.
 4. **Deploy** after one or more merges: `pnpm run pipeline deploy` in the project. That deploys to testing, runs e2e and smoke tests, rehearses migrations on a copy of production, backs production up, migrates it, swaps the production app, and smoke-tests it, rolling back on failure. A failed deploy becomes a `sev: 1` owner complaint carrying the pipeline output. After a successful one, queue a client pass.
 5. **Unstick**: check every `in-progress` ticket's assignee with `list_sessions`. A session that is idle, failed or archived while its ticket is unfinished is stuck now, not after 60 minutes. So is a ticket with no new commit or log entry for 60 minutes. A builder that stopped mid-ticket (2026-12-06: CLK-17's builder went idle with a conflicting draft PR) gets nudged once, then its ticket is reassigned to a fresh builder that starts from the ticket log and branch. Read its session or branch, then either nudge the session or reassign it with a log note.
 6. **Escalate**: for each new file in `human-required/open/`, make sure the user was notified (`PushNotification`). Keep going with everything else.
-7. **Encode repeats**: run `"${AI_SETUP_ROOT}/bin/ai-classes" "$AI_SETUP_TICKETS"` every pass and act on each line it prints. `ENCODE <class>` → file an owner complaint asking to *encode <class>* (lint, test, type or CI check) right away. `LOOPCAP <ticket> <class>` → the next round is Opus + attack-the-premise, or a split. `UNREGISTERED` → send the tag back to its author to register. Don't wait for the retro, and don't add a prose rule instead. Prose is the last resort (see `research/talk-all-code-is-slop/ANALYSIS.md`).
-8. **Jira, in real time**: run `bin/ai-jira-sync` after every status change (zero tokens; or keep `ai-jira-sync --watch 60` running in the background). Without `.env.jira`, hand the moves to one Haiku agent (low effort) per batch, using the Atlassian connector.
-9. **Record**: append one line per decision to the project's `.ai-setup/log.tsv` (time, action, ticket/persona, reason).
+7. **Triage review findings**: a `blocking` finding sends the ticket to `changes-requested`. Each `follow-up` becomes a complaint for the PM, carrying `parent: <ticket>`. The PM decides whether it becomes a child ticket stacked on the branch, a separate ticket, or is dropped. A `nit` is the builder's call. The ticket merges once nothing blocking remains; follow-ups never hold a merge.
+8. **Encode repeats**: run `"${AI_SETUP_ROOT}/bin/ai-classes" "$AI_SETUP_TICKETS"` every pass and act on each line it prints. `ENCODE <class>` → file an owner complaint asking to *encode <class>* (lint, test, type or CI check) right away. `LOOPCAP <ticket> <class>` → the next round is Opus + attack-the-premise, or a split. `UNREGISTERED` → send the tag back to its author to register. Don't wait for the retro, and don't add a prose rule instead. Prose is the last resort (see `research/talk-all-code-is-slop/ANALYSIS.md`).
+9. **Jira, in real time**: run `bin/ai-jira-sync` after every status change (zero tokens; or keep `ai-jira-sync --watch 60` running in the background). Without `.env.jira`, hand the moves to one Haiku agent (low effort) per batch, using the Atlassian connector.
+10. **Record**: append one line per decision to the project's `.ai-setup/log.tsv` (time, action, ticket/persona, reason).
 
 Between passes, wait for agent completions instead of polling. When nothing is running, schedule a wake-up 20–30 minutes out.
 
@@ -74,7 +83,7 @@ Usage limits are the scarcest resource: on 2026-12-06 the whole team hit the 5-h
 - **Watch the burn.** At each loop pass, if the session is past ~70% of its window, finish merges in flight, dispatch nothing new on `opus`, and `/compact` before the next release step.
 
 ## Own effort level
-This session runs at `medium`. Switch it to `high` (`set_session_effort self high`) before a production deploy, a migration or production-data decision, a sev-1 incident or a revert, and back to `medium` afterwards.
+This session runs at `high` (owner decision 2026-12-06: the orchestrator decides, delegates and merges, so its judgment is worth the tokens). Savings come from routing workers to Sonnet or Haiku and keeping their briefs and reports short, not from lowering the orchestrator.
 
 ## Production incidents and reverts
 Production will break at some point. Order of response:

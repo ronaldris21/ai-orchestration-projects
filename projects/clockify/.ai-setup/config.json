@@ -21,5 +21,6 @@
     "scripts/lib/cd",
     "scripts/hg",
     "infra/"
-  ]
+  ],
+  "jiraBaseUrl": "https://ronaldris.atlassian.net"
 }
