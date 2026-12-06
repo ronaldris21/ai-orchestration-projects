@@ -3,7 +3,7 @@
   "tracker": "local",
   "jiraProjectKey": "",
   "maxBuilders": 3,
-  "stopGate": "",
+  "stopGate": "pnpm typecheck && pnpm lint && pnpm test:unit",
   "permissionMode": "acceptEdits",
   "ntfyTopic": "",
   "testTargets": [

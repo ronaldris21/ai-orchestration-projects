@@ -5,7 +5,7 @@ Hourglass is a time tracker for freelancers and small teams: track time with a t
 **We are a live startup with paying customers in production.** Production data belongs to them. Follow TEAM.md's environment and migration rules without exception.
 
 ## Stack
-Next.js (App Router, TypeScript, server actions) · Tailwind + shadcn/ui · Postgres 17 · Drizzle ORM + drizzle-kit migrations · better-auth (email + password) · Vitest (unit + integration) · Playwright (e2e) · pnpm.
+Node 24 (`.nvmrc`; `nvm use`) · Next.js 16 (App Router, TypeScript strict, server actions, standalone output) · Tailwind 4 + shadcn/ui (Base UI) · Postgres 18 · Drizzle ORM + drizzle-kit migrations · better-auth (email + password) · Vitest (unit + integration) · Playwright (e2e) · pnpm.
 One Next.js app; there is no separate backend.
 
 ## Environments (all local; ports are reserved in the repo-root CLAUDE.md)
@@ -20,11 +20,24 @@ One Next.js app; there is no separate backend.
 - Previews and e2e runs use ports 3300–3399 with throwaway databases.
 
 ## Commands (introduced by CLK-1 and CLK-2; keep this list true)
-- `pnpm dev`: run against development
-- `pnpm typecheck` · `pnpm lint` · `pnpm test:unit` · `pnpm test:integration` · `pnpm test:e2e`
-- `pnpm db:generate`: new migration from schema changes · `pnpm db:migrate`: apply to `$APP_ENV`
-- `pnpm db:seed`: development mock data · `pnpm db:seed:customers`: production customers (idempotent)
-- `pnpm pipeline ci | preview | deploy | rollback | status`
+- `pnpm dev`: Next dev server on :3000; Next loads `.env.development` itself
+- `pnpm typecheck` · `pnpm lint` · `pnpm test:unit` (pure logic: `src/**/*.test.ts`, `scripts/**/*.test.ts`)
+- `pnpm test:integration`: `tests/integration/`, against a throwaway DB on the testing server (made, migrated and dropped by `tests/integration/global-setup.ts`; tests read its URL with `inject("databaseUrl")`)
+- `pnpm test:e2e`: Playwright (`tests/e2e/`) against the production build on a free 33xx port with its own throwaway DB. Uses the installed Google Chrome (`PW_CHANNEL=""` for bundled Chromium)
+- `pnpm build`: standalone build into `.next/standalone` (DB/auth vars replaced by inert placeholders during the build; no `.env` file is left in the output)
+- `pnpm db:generate --name <slug>`: new SQL migration in `drizzle/` from `src/db/schema.ts` · `pnpm db:migrate`: apply to `$APP_ENV` (default development) under a Postgres advisory lock. It refuses production unless `HOURGLASS_DEPLOY=1`, which only the deploy pipeline sets
+- `pnpm pipeline ci`: sweep orphaned throwaway DBs (older than 2 h) → typecheck → lint → unit → integration → build → e2e. Fails fast, one line per stage, masked logs in `.ai-setup/runs/ci-*/`
+- `pnpm pipeline preview`: build, fresh migrated throwaway DB, server on a free 33xx port, prints the URL. Ctrl-C stops the server and drops the DB
+- `pnpm pipeline status`: compose containers, `hourglass:*` image tags, DB and app health for every env
+- `pnpm pipeline deploy | rollback`: not built yet (CLK-2). `pnpm db:seed` / `pnpm db:seed:customers`: not built yet
+- `pnpm pipeline <name>` is pnpm 12's built-in pipeline runner. `pnpm-workspace.yaml` maps each name to a `pipeline:<name>` script that runs `scripts/pipeline.ts`. `pnpm run pipeline <name>` runs the same thing without pnpm's frozen-install step
+
+## Scripts and helpers (`scripts/lib/`)
+- `db.ts`: `runMigrations` (advisory lock), `createThrowawayDb` / `createMigratedThrowawayDb` (`ci_<ms>_<hex>` / `preview_<ms>_<hex>` on the testing server, dropped on exit or signal), `sweepOrphanDbs`
+- `server.ts`: `startStandalone` binds a 3300–3399 port and retries on EADDRINUSE. It never checks first and then uses the port. The server gets an explicit minimal env
+- `lock.ts`: `acquireLock` / `withLock`, an O_EXCL lock file holding pid and start time, taken over when its pid is dead. Locks live in the main checkout's `.ai-setup/.state/locks/`, shared by every worktree. CLK-2's deploy should use `withLock("deploy", ...)`
+- `env.ts`: `loadAppEnv`, `readEnvFile`, `maskSecrets` (pass anything you print through it). `cleanup.ts`: run cleanups on SIGINT/SIGTERM
+- `Dockerfile`: `docker build --build-arg GIT_SHA=$(git rev-parse --short HEAD) -t hourglass:<sha> .`. The container serves on :3000 and needs a `DATABASE_URL` it can reach. Inside the `clockify_default` network that means `db-<env>:5432`, not `localhost`
 
 ## Conventions
 - Data access goes through `src/server/` modules that take the caller's workspace from the session. Never trust a workspace ID or user ID from the client.
