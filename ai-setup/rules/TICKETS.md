@@ -8,7 +8,7 @@ existing one.
 ---
 id: CLK-12
 title: Running timer survives page reload
-status: ready            # ready | in-progress | in-review | changes-requested | verified | done | rejected
+status: ready            # ready | in-progress | in-review | testing | changes-requested | verified | done | rejected
 type: feature            # feature | bug | security | chore
 sev:                     # 1 | 2 | 3, for bugs and security only
 priority: 2              # 1 = next, 2 = soon, 3 = later
