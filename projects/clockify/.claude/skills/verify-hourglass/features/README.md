@@ -4,9 +4,9 @@ This directory is the maintained source for verifying Hourglass's user-facing be
 
 ## Baseline preconditions
 
-- An instance from `../SKILL.md` → Launch, with `HG_TARGET` set to it.
+- An instance from `../SKILL.md` → Launch, with `HG_URL` set to it.
 - `pnpm -s hg doctor` returns `ok: true`, with the `env` you meant to target.
-- A signed-in user whose role fits the journey. On a preview, sign up a fresh owner (`auth.md` → `auth-signup`). On :3100 or :3200, log in as a persona from `docs/personas.md` with `pnpm -s hg login <email>`.
+- A signed-in user whose role fits the journey. On a preview, sign up a fresh owner (`auth.md` → `auth-signup`). On :3100 or :3200, log in as a persona from `docs/personas.md` with `pnpm -s hg login <persona|email>`.
 - You know whether the active workspace is a customer workspace (Brightline Studio, Nomad Dev, Kestrel Accounting). If it is, run read-only journeys only.
 
 ## Which build has which feature
@@ -24,6 +24,7 @@ As of 2026-12-05, the features below are on separate unmerged branches. Before y
 ## Driving conventions
 
 - Start every recipe from the baseline state unless its preconditions say otherwise.
+- Each `hg` call opens a fresh page at the last URL. Keep steps that depend on page state (an open menu or dialog, typed text, a toast) in one call joined with `--then`. Use a separate call to prove persistence.
 - Address elements by ARIA role and accessible name, or by label, exactly as quoted. Never use CSS selectors or DOM position.
 - Move between pages with the sidebar links in the `Main` navigation: `Time tracker`, `Calendar`, `Reports`, `Projects`, `Clients`, `Tags`, `Team`, `Settings`. `Profile` and `Log out` are in the top bar's `Account menu` (`auth.md`).
 - Each journey is tagged **read-only** or **mutating**. Run mutating journeys only on a preview, on :3100, or inside a sandbox workspace.
@@ -34,7 +35,7 @@ As of 2026-12-05, the features below are on separate unmerged branches. Before y
 - Capture the user action and the resulting state, not only the final screen.
 - UI proof is an ARIA snapshot plus a screenshot, with the Hourglass top bar and workspace name visible.
 - Mutation proof includes a second view after a reload or navigation.
-- Name each artifact `<sub-feature-id>-<step>.<png|aria.json>` under `docs/pr-shots/verify/<feature>/`. Use `.aria.yml` when the snapshot comes from plain Playwright.
+- Name each artifact `<sub-feature-id>-<step>.<png|aria.yml>` under `docs/pr-shots/verify/<feature>/`. `hg snapshot --aria --path` writes YAML.
 - Report an unreachable step with the command you tried and the precondition that was missing.
 - Never report a skipped entry point as verified through a different one.
 

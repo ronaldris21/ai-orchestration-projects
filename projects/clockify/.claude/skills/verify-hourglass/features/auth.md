@@ -23,27 +23,33 @@ A visitor signs up with email and password, which creates a workspace they own. 
 
 Preconditions:
 
-- `pnpm -s hg doctor` is `ok`.
+- `pnpm -s hg doctor` is `ok`, and `HG_URL` is set (SKILL.md → Launch).
 - For `auth-signup`, the target is a preview, :3100, or :3200 with a sandbox address.
-- For `auth-login` with a persona, `PERSONA_PASSWORD` is `set` and the persona exists on the target (`docs/personas.md`). Previews have no personas.
+- For persona logins, `personaPassword.set` is `true` and the persona exists on the target (`docs/personas.md`). Previews have no personas.
 
-- **Sign up (`auth-signup`).** On `/signup` (heading `Create your account`), fill the form and submit. Run `pnpm -s hg fill --label "Your name" --value "Verify Owner"`, `pnpm -s hg fill --label "Email" --value "verify+<run>@sandbox.hourglass.test"`, `pnpm -s hg fill --label "Password" --value "<throwaway password, 8–128 chars>"`, `pnpm -s hg fill --label "Workspace name" --value "Verify <run>"`, then `pnpm -s hg click --role button --name "Create account"`. The URL ends in `/tracker`, and the top bar shows `Verify <run>`.
-- **Log in as a persona (`auth-login`).** Run `pnpm -s hg login owner@brightline.test`. The JSON reports success, and `pnpm -s hg snapshot --aria` shows the top bar with `Brightline Studio`.
-- **Return to the page you asked for (`auth-gate`, `auth-login`).** While signed out, open `/team`. The URL becomes `/login?next=%2Fteam`. Log in with `Email`, `Password` and `pnpm -s hg click --role button --name "Log in"`. The URL ends in `/team`.
-- **Login error (`auth-login-error`).** On `/login`, fill `Email` with a real address and `Password` with a wrong one, then click `Log in`. The form shows `Invalid email or password.` Repeat with an unknown email. The text is identical.
-- **Log out (`auth-logout`).** Open the avatar menu, labeled `Account menu` (see Gotchas: it isn't a button), then run `pnpm -s hg click --role menuitem --name "Log out"`. The URL ends in `/login`, and the heading is `Log in`.
-- **Profile (`auth-profile`).** Open the `Account menu`, then run `pnpm -s hg click --role menuitem --name "Profile"`. Fill `Name` with `pnpm -s hg fill --label "Name" --value "Verify Renamed"`, then click `Save changes`. A status reads `Profile saved.`, and after a reload `Name` still holds `Verify Renamed`.
-- **Switch workspace (`auth-switch`).** With two memberships, click the workspace name in the top bar (accessible name ends in `Switch workspace`), then run `pnpm -s hg click --role menuitem --name "<other workspace>"`. The top bar shows the other workspace's name.
-- **Proof.** After each step, run `pnpm -s hg snapshot --aria > docs/pr-shots/verify/auth/<id>-<step>.aria.json` and `pnpm -s hg screenshot docs/pr-shots/verify/auth/<id>-<step>.png`.
+- **Sign up (`auth-signup`).** Starting signed out (a new `HG_RUN` opens on `/login`), make the throwaway values `R=$(date +%s)` and `PW=$(openssl rand -base64 12 | tr -d '/+=')`. Then run `pnpm -s hg click --role link --name "Create an account" --then fill --label "Your name" --value "Verify Owner" --then fill --label "Email" --value "verify+$R@sandbox.hourglass.test" --then fill --label "Password" --value "$PW" --then fill --label "Workspace name" --value "Verify $R" --then click --role button --name "Create account" --then click --role link --name "Time tracker"`. The last step's JSON has `url` ending in `/tracker` and `workspace` set to `Verify <R>`. Checked on a preview of `cffdc88`.
+- **Log in as a persona (`auth-login`).** Run `pnpm -s hg login agency-owner`, or `pnpm -s hg login owner@brightline.test`. The JSON has `ok: true`, `email`, `workspace: "Brightline Studio"` and `customerWorkspace: true`.
+- **Log in through the form (`auth-login`).** Use this for a sign-up account, whose password isn't `PERSONA_PASSWORD`. From `/login`, run `pnpm -s hg fill --label "Email" --value "verify+$R@sandbox.hourglass.test" --then fill --label "Password" --value "$PW" --then click --role button --name "Log in" --then click --role link --name "Time tracker"`. The last step lands on `/tracker` in `Verify <R>`.
+- **Signed-out redirect (`auth-gate`).** Run `HG_RUN=anon-$R pnpm -s hg snapshot --aria`. A run with no session opens the target root, and the JSON's `url` ends in `/login`, with heading `Log in` in `aria`.
+- **Login error (`auth-login-error`).** With `PERSONA_PASSWORD` set, run `HG_RUN=anon-$R pnpm -s hg login --email "nobody+$R@sandbox.hourglass.test"`. Then run the same command with the sign-up account's email, whose password differs from `PERSONA_PASSWORD`. Both fail with the same error: `login failed: Invalid email or password.`
+- **Proof.** Add `--then screenshot --path docs/pr-shots/verify/auth/<id>-<step>.png --then snapshot --aria --path docs/pr-shots/verify/auth/<id>-<step>.aria.yml` to the step's chain.
+- **Not drivable with `hg` at `cffdc88`:**
+  - `auth-logout` and `auth-profile`: they need the `Account menu`, which `click` can't reach (see Gotchas).
+  - `auth-switch`: it needs the workspace switcher, which is built the same way.
+  - `auth-gate` returning to `?next=` after login: there's no `goto`.
+  - Changing the profile's `Time zone`: it's a `<select>`.
+
+  Report these as not driven. Use a new `HG_RUN` to start signed out instead of logging out.
 
 ## Gotchas
 
-- Previews start with an empty database, so persona logins fail there. Sign up instead. `hg login` reads `PERSONA_PASSWORD`, so it can't log in as an account you signed up with a throwaway password. The session from the sign-up persists in the `hg` profile anyway.
+- Previews start with an empty database, so persona logins fail there. Sign up instead. `hg login` always uses `PERSONA_PASSWORD`, so log back in to a sign-up account through the form.
 - Before the customer seed (CLK-18) is deployed, the persona logins don't exist on :3200 either. Sign up `<persona>+s1@sandbox.hourglass.test` (`docs/client-test-plans.md`).
-- Never put `PERSONA_PASSWORD`'s value on a command line. `hg fill --value` arguments are visible in the process list and in your transcript. Use `hg login` for personas and a throwaway password for sign-ups.
+- Never put `PERSONA_PASSWORD`'s value in an argument. pnpm echoes every argument to stderr, and it lands in your transcript. Use `hg login` for personas and a throwaway password for sign-ups.
+- Without the trailing `click --role link --name "Time tracker"`, the sign-up call can end before the session cookie arrives. The next call is then still signed out, on `/signup` (seen on `cffdc88`).
+- `hg login` clears the run's cookies first, so it signs out whoever that run held.
 - Login is rate-limited in process memory: 10 attempts per IP and email, and 30 per email, in a 15-minute window. Past that the form shows `Too many login attempts. Try again in N minutes.` Don't loop wrong passwords against a persona you still need. Sign-ups are limited to 20 per IP per hour. A server restart clears both limits.
 - A duplicate sign-up email shows `We couldn't create an account with those details. If you already have one, log in instead.` That is deliberate: the app doesn't reveal which emails exist.
-- `Account menu` is a `<details>` disclosure. In the accessibility tree it is a `group` named by the avatar's initials (for example `group: VO`), not a button, so `click --role button --name "Account menu"` matches nothing. Playwright's `getByLabel("Account menu")` works (checked on 2026-12-05). Until `hg` can click by label, `auth-logout` and `auth-profile` are not drivable with `hg`. The workspace switcher is built the same way, with the hidden text `Switch workspace`.
-- Visiting `/login` while signed in redirects straight to `?next=` or `/tracker`. Log out first to see the form.
-- The `Time zone` field on `/profile` is a native `<select>`. The first `hg` has no select command, so report a time-zone change as not driven.
+- `Account menu` is a `<details>` disclosure. In the accessibility tree it is a `group` named by the avatar's initials (`group: VO`), not a button. `pnpm -s hg click --role button --name "Account menu"` and `--role group` both fail with `no visible … named "Account menu"` (checked on `cffdc88`). Playwright's `getByLabel("Account menu")` works. This is also an accessibility gap in the app: file it as a complaint, not a reason to skip.
+- Visiting `/login` while signed in redirects straight to `?next=` or `/tracker`.
 - A user removed from their only workspace lands on `/welcome` (`Create a workspace`) instead of `/tracker`.

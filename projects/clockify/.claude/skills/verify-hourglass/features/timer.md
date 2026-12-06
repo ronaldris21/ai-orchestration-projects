@@ -24,29 +24,35 @@ The timer bar at the top of the Time tracker starts and stops the user's one run
 
 Preconditions:
 
-- The build has the timer bar. `/tracker` has the `Timer` region, not "Coming in a later ticket".
-- Signed in on a preview, on :3100, or in a sandbox workspace. No timer is running (`pnpm -s hg timer state` reports none).
+- The build has the timer bar. `/tracker` has the `Timer` region. On a build without it, every `timer` command fails with `timer bar not on this build` (seen on `cffdc88`).
+- Signed in on a preview, on :3100, or in a sandbox workspace. `pnpm -s hg timer state` reports `running: false`.
+- `D=docs/pr-shots/verify/timer`.
 
-- **Read state.** Run `pnpm -s hg timer state`. The JSON reports idle or running, with the description and elapsed time.
-- **Start (`timer-start`).** Run `pnpm -s hg timer start --description "Verify run <run>"`. Then `timer state` reports running, the `Stop` button is visible, and the tab title matches `▶ 0:00:0N · Verify run <run>`.
-- **Start by keyboard (`timer-start`).** Run `pnpm -s hg fill --label "Description" --value "Client call"`, then press Enter. The first `hg` has no key command, so `timer start` stands in for this path. Report the Enter path as not driven.
-- **Reload (`timer-reload`).** Wait at least 3 s, then leave the page and come back: `pnpm -s hg click --role link --name "Tags"`, then `pnpm -s hg click --role link --name "Time tracker"`. `timer state` is still running with elapsed ≥ 3 s, and `Description` still holds the text.
-- **Stop (`timer-stop`).** Run `pnpm -s hg timer stop`. The bar shows `Start` and `0:00:00`, and a status toast reads `Saved H:MM:SS.` The tab title returns to `Time tracker · Hourglass`.
-- **Billable (`timer-billable`).** Run `pnpm -s hg click --role button --name "Billable"`. The toggle's `pressed` state flips in `snapshot --aria`. While running, a reload keeps it.
-- **Move the start (`timer-start-edit`).** While running, run `pnpm -s hg click --role button --name "Elapsed"` (the name starts with `Elapsed`), then `pnpm -s hg fill --label "Start time" --value "<yyyy-MM-ddTHH:mm:ss one hour ago, in the profile's time zone>"` and click `Save`. The elapsed time is ≥ 1:00:00 and survives a reload. With a time in the future, the form shows `The start time can't be in the future.`
-- **One running timer (`timer-single`).** Start a timer in workspace A, switch to workspace B (`auth.md` → `auth-switch`), and start one there. Switch back to A: `timer state` is idle, because the first timer got an end time. In a single tab, the bar shows `Stop` while running, so a second start in the same workspace isn't possible from the UI.
-- **Refused start (`timer-refused`).** Fill `Description` with 3001 characters and start. An alert toast reads `Description can be at most 3000 characters.`, the bar is back to idle, and the draft text is kept.
-- **Proof.** Capture idle, running, after reload and stopped: `pnpm -s hg screenshot docs/pr-shots/verify/timer/<id>-<step>.png`, with `pnpm -s hg timer state > docs/pr-shots/verify/timer/<id>-<step>.json` next to each.
+`timer` commands go to `/tracker` by themselves, so you don't need to navigate first.
+
+- **Read state.** Run `pnpm -s hg timer state`. The JSON has `running`, `description` and `elapsed` (`H:MM:SS`), plus `url` and `workspace`. This is read-only.
+- **Start (`timer-start`).** Run `pnpm -s hg timer start --description "Verify run $R" --then screenshot --path $D/timer-start-running.png`. The JSON has `running: true` and the description.
+- **Start by keyboard (`timer-start`).** Run `pnpm -s hg fill --label "Description" --value "Client call" --submit`. `--submit` presses Enter, which starts the timer. `timer state` in the next call reports `running: true`.
+- **Reload (`timer-reload`).** Wait 3 s or more, then run a fresh `pnpm -s hg timer state`. A fresh call is a hard reload. It still reports `running: true`, with `elapsed` of 3 s or more and the same description.
+- **Stop (`timer-stop`).** Run `pnpm -s hg timer stop --then screenshot --path $D/timer-stop-after.png`. The JSON has `running: false` and `elapsed` `0:00:00`. A fresh `timer state` agrees. The `Saved H:MM:SS.` toast exists only in that call's page.
+- **Billable (`timer-billable`).** Run `pnpm -s hg click --role button --name "Billable" --then snapshot --aria`. The `Billable` button's `[pressed]` state flips. While running, a fresh call keeps it.
+- **Edit the description (`timer-edit-description`).** While running, run `pnpm -s hg fill --label "Description" --value "Verify edited $R" --submit`. Enter saves it. A fresh `timer state` reports the new description.
+- **Refused start (`timer-refused`).** Run `pnpm -s hg timer start --description "$(printf 'x%.0s' $(seq 3001))"`. The bar is optimistic, so the step can report `running: true` before the server refuses. A fresh `timer state` must report `running: false`. The `Description can be at most 3000 characters.` toast exists only in the first call.
+- **Not drivable with `hg` at `cffdc88`:**
+  - `timer-start-edit`: the elapsed button's name, `Elapsed H:MM:SS. Edit start time`, changes every second, and `click` needs an exact name.
+  - `timer-tabs`: live sync between two open tabs needs two pages at once, and each `hg` call is a single page.
+  - `timer-single` across workspaces: it needs the workspace switcher (`auth.md`).
+
+  Report these as not driven.
 
 ## Gotchas
 
+- `fill --label "Description"` **without** `--submit` still writes while a timer runs. The bar autosaves the description 800 ms after typing stops, and on blur. The guard treats that `fill` as read-only, so don't type into a running timer in a customer workspace.
 - A stop less than a second after the start saves nothing: the toast reads `Under a second: nothing was saved.` Don't count it as a lost entry.
-- The bar is optimistic. It flips to running before the server confirms, and the region is `aria-busy` until then. Assert after `aria-busy` is false, or use `timer state`.
+- `timer start` waits only for the `Stop` button, and the bar shows `Stop` before the server confirms. Treat a fresh `timer state` as the truth.
+- `timer start` fails with `timer already running`, and `timer stop` with `no timer running`. Read `timer state` first.
 - A timer running in one workspace is stopped when you start one in another. The single-timer rule is per user, not per workspace.
-- Another tab catches up on focus or within a 5-second poll. Allow up to 10 s before calling tabs out of step.
-- `hg` has no reload command. Moving to another page and back remounts the bar from the server, which is close to a reload but not a hard one. A hard reload or a second tab needs plain Playwright. Say which one you used in `RUN.md`.
-- There's no entry list yet (CLK-8). Proof that a stop persisted is the `Saved …` toast plus `timer state` reporting idle after a reload, not a row in a list.
-- The `Start time` field is `datetime-local` in the profile's time zone, not the machine's. Read the current value from `snapshot --aria` and shift it.
-- A Stop in tab B while tab A is still saving a description shows `This timer was already stopped, maybe in another tab.` in tab A. That's expected.
-- Project and tag pickers on the bar come with CLK-14, and manual mode with CLK-10. They aren't on this build. Report them as not built.
-- Every step that starts, stops or edits is mutating. In customer workspaces on :3200, `hg timer start|stop` refuses with `customer workspace`. Use `timer state` there.
+- There's no entry list yet (CLK-8). Proof that a stop persisted is a fresh `timer state` reporting `running: false`, not a row in a list.
+- The `Start time` field is `datetime-local` in the profile's time zone, not the machine's.
+- Project and tag pickers on the bar come with CLK-14, and manual mode with CLK-10. They aren't on these builds. Report them as not built.
+- In customer workspaces on :3200, `timer start` and `timer stop` fail with `customer workspace`, and so does `click --role button --name "Billable"`. `timer state` is allowed.
