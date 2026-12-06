@@ -21,9 +21,13 @@ export function newestBackup(names: readonly string[]): string | null {
   return names.filter((n) => BACKUP_NAME.test(n)).sort().at(-1) ?? null;
 }
 
-function tablesFrom(args: readonly string[]): string[] {
-  const tables = args.flatMap((a, i) => (a === "--table" ? [args[i + 1] ?? ""] : []));
-  for (const t of tables) if (!TABLE_NAME.test(t)) throw new Error(`--table needs a lower-case table name, got "${t}"`);
+export function tablesFrom(args: readonly string[]): string[] {
+  const tables: string[] = [];
+  for (let i = 0; i < args.length; i += 2) {
+    const table = args[i + 1] ?? "";
+    if (args[i] !== "--table" || !TABLE_NAME.test(table)) throw new Error(`usage: pnpm measure:migration [--table <lower_case_name>]... (got "${args[i]} ${table}")`);
+    tables.push(table);
+  }
   return tables.length ? tables : DEFAULT_TABLES;
 }
 

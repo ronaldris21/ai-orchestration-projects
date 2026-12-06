@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { newestBackup } from "./measure-migration";
+import { newestBackup, tablesFrom } from "./measure-migration";
 
 describe("newestBackup", () => {
   it("takes the latest backup by timestamp, whatever the listing order", () => {
@@ -26,5 +26,16 @@ describe("measure-migration source", () => {
 
   it.each(["productionDb", "backupProduction", "backupsToPrune"])("never mentions %s", (name) => {
     expect(source).not.toContain(name);
+  });
+});
+
+describe("tablesFrom", () => {
+  it("defaults to time_entries and collects every --table", () => {
+    expect(tablesFrom([])).toEqual(["time_entries"]);
+    expect(tablesFrom(["--table", "clients", "--table", "projects"])).toEqual(["clients", "projects"]);
+  });
+
+  it.each([[["--table=clients"]], [["--tabel", "clients"]], [["--table"]], [["--table", "Clients;drop"]], [["clients"]]])("refuses %j instead of measuring the default", (args) => {
+    expect(() => tablesFrom(args)).toThrow(/usage/);
   });
 });
