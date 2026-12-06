@@ -216,7 +216,6 @@ export type DeployPlan = {
   /** Steps 3–5, or null for a testing-only deploy. */
   production: ProdTarget | null;
   record: (r: DeployRecord) => void;
-  /** Where the db-drift notice goes. Production never sets it (the real notifier); the stand-in fixture does. */
   notify?: (title: string, message: string) => void;
 };
 
