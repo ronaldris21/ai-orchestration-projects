@@ -5,14 +5,15 @@ Production (:3200, `db-prod`) holds customer data. It changes only through `pnpm
 sit behind the `app` profile, so a plain `docker compose up -d` never recreates them).
 
 ## Deploy: `pnpm pipeline deploy` / `pnpm pipeline deploy-testing`
-Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only the clean tip of its branch that is on
-`origin/<branch>`: `deploy` ships `main` through steps 1–5 to production; `deploy-testing` (= `pnpm run pipeline
-deploy --env testing`) ships `testing` through steps 1–2. Anything else is refused, except that `--allow-branch` ships
-any commit to **testing only**. pnpm 12's `pnpm pipeline` rejects flags, so flags need `pnpm run pipeline deploy …`.
+Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only the clean, pushed tip of its branch:
+`deploy` ships `main` through steps 1–5; `deploy-testing` ships `testing` through steps 1–2. `--allow-branch` ships any
+other commit to **testing only**. `pnpm pipeline <name>` takes **no arguments** (pnpm 12 rejects them), so with flags
+write `pnpm run pipeline deploy --env testing [--allow-branch]`.
 
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
 2. **test**: migrate the testing DB, swap `app-test`, wait until `/api/health` reports the new version, run the
-   read-only smoke suite (`tests/smoke`, from the pinned commit) against :3100.
+   smoke suite (`tests/smoke` from the pinned commit: signed out, read-only) against :3100. On failure `app-test`
+   goes back to its previous image (migrations stay: expand-only).
 3. **backup**: `pg_dump` production to `.ai-setup/backups/prod-<UTC time>-<sha12>.dump` (gitignored, mode 600,
    `.partial` until complete), with row counts from the same snapshot. Keeps 10; pruned only once step 4 passes.
 4. **rehearsal**: restore *that backup file* into `rehearsal_<sha12>_<ms>_<hex>` on the testing server, and require
@@ -51,8 +52,7 @@ Only for data loss or corruption. Stop writes first (`docker compose -f infra/do
       sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
       < .ai-setup/backups/prod-<time>-<sha>.dump
 
-Then start `app-prod` again and run `pnpm pipeline status`. A failed deploy prints this command with the right file.
-
+Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
   commit stands on `origin/<branch>`). `column -t -s $'\t' .ai-setup/deploys.tsv`: history, with the branch per run.

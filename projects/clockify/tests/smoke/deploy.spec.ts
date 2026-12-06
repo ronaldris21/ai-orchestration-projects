@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-// Read-only checks that a freshly swapped environment serves the commit we just deployed. Never writes data:
-// this suite runs against production.
+// Read-only checks that a freshly swapped environment serves the commit we just deployed. Signed out on purpose and
+// never writes data (no sign-ups, no logins): this suite runs against production.
 
 test("health reports this environment, the deployed commit and a reachable database", async ({ request }) => {
   const res = await request.get("/api/health");
@@ -12,8 +12,26 @@ test("health reports this environment, the deployed commit and a reachable datab
   if (process.env.SMOKE_VERSION) expect(body.version).toBe(process.env.SMOKE_VERSION);
 });
 
-test("the app shell renders the time tracker", async ({ page }) => {
+test("signed out, / lands on the Hourglass login page and its static assets load", async ({ page }) => {
+  // Static assets only: Next.js prefetches of linked pages (e.g. /signup?_rsc=…) may be aborted, and that is fine.
+  const isAsset = (url: string) => new URL(url).pathname.startsWith("/_next/static/");
+  const assets: { url: string; status: number }[] = [];
+  const failed: string[] = [];
+  page.on("response", (r) => {
+    if (isAsset(r.url())) assets.push({ url: r.url(), status: r.status() });
+  });
+  page.on("requestfailed", (r) => {
+    if (isAsset(r.url())) failed.push(`${r.url()} (${r.failure()?.errorText ?? "failed"})`);
+  });
+
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Time tracker" })).toBeVisible();
-  await expect(page.getByTestId("topbar")).toContainText("Hourglass");
+  await expect(page).toHaveURL(/\/login(\?|$)/);
+  await expect(page.getByRole("heading", { level: 1, name: "Log in" })).toBeVisible();
+  await expect(page.getByText("Hourglass", { exact: true })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+
+  expect(failed).toEqual([]);
+  expect(assets.filter((a) => a.status >= 400)).toEqual([]);
+  expect(assets.some((a) => a.url.endsWith(".js"))).toBe(true);
+  expect(assets.some((a) => a.url.endsWith(".css"))).toBe(true);
 });

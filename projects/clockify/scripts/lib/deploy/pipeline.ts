@@ -235,7 +235,10 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   let backupCounts: TableCounts = {};
   let migrated = false;
   let swapStarted = false;
+  let testSwapStarted = false;
   let recorded = false;
+  // Test hook: HOURGLASS_DEPLOY_BREAK_SMOKE=1 makes the smoke suite expect another commit, so it genuinely fails.
+  const smokeSha = process.env.HOURGLASS_DEPLOY_BREAK_SMOKE === "1" ? "0".repeat(12) : sha;
 
   const finish = (result: DeployRecord["result"], extra = "") => {
     if (recorded) return;
@@ -279,9 +282,10 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       await step("test", async () => {
         const { applied } = await runMigrations(envUrl("testing"), { migrationsFolder: migrations });
         await guard.checkpoint();
+        testSwapStarted = true; // from here a failure (e.g. the smoke) swaps the testing app back, like production
         await swapApp(testApp, sha, prefix);
         await waitHealthy(APP[testApp].url, sha);
-        await smokeTest(APP[testApp].url, APP[testApp].env, sha, prefix, src);
+        await smokeTest(APP[testApp].url, APP[testApp].env, smokeSha, prefix, src);
         return `testing migrated (+${applied}), ${testApp} on ${imageRef(sha)}, smoke passed on ${APP[testApp].url}`;
       });
     }
@@ -340,7 +344,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
         await waitHealthy(APP[prod.service].url, sha);
         log("smoke-testing");
         await slow("smoke");
-        await smokeTest(APP[prod.service].url, APP[prod.service].env, sha, prefix, src);
+        await smokeTest(APP[prod.service].url, APP[prod.service].env, smokeSha, prefix, src);
         return `${prod.label} migrated (+${applied}), ${prod.service} on ${imageRef(sha)}, smoke passed on ${APP[prod.service].url}`;
       });
     }
@@ -348,6 +352,8 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     const stopped = guard.stopReason();
     log(`✘ ${current} ${stopped ? `stopped (${stopped})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
     await guard.recover(async () => {
+      // The testing app goes back to its previous image too; its migrations stay (expand-only).
+      if (current === "test" && plan.testing && testSwapStarted) await swapBack(plan.testing, prevTest, log, prefix);
       if (!prod || current !== "prod") log(`${prod?.label ?? "production"} untouched: the run ended before the prod step`);
       else if (!swapStarted) log(`${prod.service} was never swapped: it still serves ${imageRef(prevProd)}`);
       else await swapBack(prod.service, prevProd, log, prefix);
