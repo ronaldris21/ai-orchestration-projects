@@ -43,6 +43,13 @@ function previewPorts(): number[] {
   return Array.from({ length: 100 }, (_, i) => 3300 + ((start + i) % 100));
 }
 
+/** A write that takes far longer than the old 300 ms settle, so a false ok is deterministic without load. */
+const SLOW_MS = 1500;
+
+/** A page whose Save button runs `send` (a fetch) and prints the outcome in the heading once the server answers. */
+const slowSave = (send: string) =>
+  `<h1>idle</h1><button onclick="Promise.resolve(${send}).then(r => document.querySelector('h1').textContent = r && r.ok ? 'saved' : 'failed')">Save</button>`;
+
 const html = (body: string) =>
   `<!doctype html><html><head><title>fake</title></head><body><header><span data-testid="workspace-name">Breaker Sandbox</span></header>${body}</body></html>`;
 
@@ -51,6 +58,7 @@ test.describe("desktop: pnpm hg network confinement", () => {
   test.setTimeout(120_000);
   const listenerHits: Hit[] = [];
   const targetPosts: string[] = [];
+  const slowCommits: string[] = [];
   let listener: Server;
   let target: Server;
   let targetUrl: string;
@@ -102,6 +110,19 @@ test.describe("desktop: pnpm hg network confinement", () => {
           });
           return;
         }
+        case "/slow-write":
+          return page(slowSave("fetch('/slow-commit',{method:'POST'})"));
+        case "/slow-confirm":
+          return page(slowSave("confirm('Remove?')&&fetch('/slow-commit',{method:'POST'})"));
+        case "/slow-fail":
+          return page(slowSave("fetch('/slow-reject',{method:'POST'})"));
+        case "/slow-commit":
+          return void setTimeout(() => {
+            slowCommits.push(req.url ?? "?");
+            res.writeHead(200).end("ok");
+          }, SLOW_MS);
+        case "/slow-reject":
+          return void setTimeout(() => res.writeHead(500).end("no"), SLOW_MS);
         case "/ws":
           return page(`<h1>ws</h1><script>const ws = new WebSocket("ws://127.0.0.1:${listenerPort}/ws"); ws.onerror = () => {};</script>`);
         case "/secret":
@@ -165,6 +186,21 @@ test.describe("desktop: pnpm hg network confinement", () => {
     const out = await hg("goto", "/local", "--then", "fill", "--label", "Note", "--value", "kept", "--submit");
     expect(out.json).toMatchObject({ ok: true, steps: [{}, { url: `${targetUrl}/landing` }] });
     expect(targetPosts).toContain("note=kept");
+  });
+
+  test("desktop: a step reports ok only after its write has landed", async () => {
+    const before = slowCommits.length;
+    const out = await hg("goto", "/slow-write", "--then", "click", "--role", "button", "--name", "Save");
+    expect(out.json.ok).toBe(true);
+    expect(slowCommits.length - before).toBe(1);
+    expect(out.json).toMatchObject({ steps: [{}, { writes: [{ method: "POST", path: "/slow-commit", status: 200 }] }] });
+  });
+
+  test("desktop: confirm then snapshot sees the confirmed write", async () => {
+    const out = await hg("goto", "/slow-confirm", "--then", "click", "--role", "button", "--name", "Save", "--then", "confirm", "--then", "snapshot", "--aria");
+    expect(out.json.ok).toBe(true);
+    const aria = String((out.json.steps as { aria?: string }[])[3].aria);
+    expect(aria).toContain("saved");
   });
 
   test("planted secrets: no leaked shape, in any encoding, reaches stdout, stderr, url, a snapshot file or the session files", async ({}, testInfo) => {
