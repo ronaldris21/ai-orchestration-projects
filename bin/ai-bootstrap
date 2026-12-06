@@ -19,7 +19,9 @@ copy workflows/ci.yml              .github/workflows/ci.yml
 copy workflows/claude-review.yml   .github/workflows/claude-review.yml
 
 gi="$root/.gitignore"; touch "$gi"
-for line in ".ai-setup/.state/" ".ai-setup/runs/" ".claude/worktrees/" ".claude/settings.local.json"; do
+mkdir -p "$root/.ai-setup/personas" "$root/.ai-setup/complaints/"{inbox,triaged,rejected}
+echo "add   .ai-setup/personas/ (put project-specific personas here; plugin defaults are used otherwise)"
+for line in ".ai-setup/.state/" ".ai-setup/runs/" ".ai-setup/complaints/" ".claude/worktrees/" ".claude/settings.local.json"; do
   grep -qxF "$line" "$gi" || { echo "$line" >> "$gi"; echo "add   .gitignore: $line"; }
 done
 
@@ -34,6 +36,10 @@ if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
   label "type:feature"             "C2E0C6" "New capability"
   label "type:bug"                 "F9D0C4" "Something is broken"
   label "type:chore"               "EDEDED" "Tooling, infra, cleanup"
+  label "type:security"            "000000" "Security finding"
+  label "sev:1"                    "B60205" "Data loss, security hole, or core flow broken"
+  label "sev:2"                    "D93F0B" "A feature broken or wrong"
+  label "sev:3"                    "FEF2C0" "Cosmetic or minor"
 else
   echo "gh not authenticated: labels not created. Run 'gh auth login', then re-run ai-bootstrap." >&2
 fi

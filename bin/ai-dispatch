@@ -1,20 +1,36 @@
 #!/usr/bin/env bash
 # Usage: ai-dispatch <builder|reviewer|qa> <issue-or-pr-number>
+#        ai-dispatch pm
+#        ai-dispatch client <persona>
 # Launches a headless Claude Code agent for one ticket or PR. Builders get their own worktree.
 # Output goes to .ai-setup/runs/<role>-<n>-<timestamp>.json. Use this when separate desktop sessions aren't available.
 set -euo pipefail
-role="${1:?role: builder|reviewer|qa}"; n="${2:?issue or PR number}"
-case "$role" in builder|reviewer|qa) ;; *) echo "unknown role: $role" >&2; exit 1;; esac
+role="${1:?role: builder|reviewer|qa|pm|client}"; n="${2:-}"
+case "$role" in
+  builder|reviewer|qa) [ -n "$n" ] || { echo "$role needs an issue or PR number" >&2; exit 1; } ;;
+  client) [ -n "$n" ] || { echo "client needs a persona name" >&2; exit 1; } ;;
+  pm) n="pass" ;;
+  *) echo "unknown role: $role" >&2; exit 1 ;;
+esac
 
 root=$(git rev-parse --show-toplevel)
 plugin_root="${AI_SETUP_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 cfg="$root/.ai-setup/config.json"
 mode=$(jq -r '.permissionMode // "acceptEdits"' "$cfg" 2>/dev/null || echo acceptEdits)
-mkdir -p "$root/.ai-setup/runs"
-out="$root/.ai-setup/runs/$role-$n-$(date +%Y%m%d-%H%M%S).json"
 
-kind=$([ "$role" = builder ] && echo "issue" || echo "PR")
-brief="Read $plugin_root/rules/TEAM.md before anything else. You are the $role agent. Your $kind is #$n."
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+main_root=$(dirname "$common")
+complaints="$main_root/.ai-setup/complaints"
+mkdir -p "$main_root/.ai-setup/runs"
+out="$main_root/.ai-setup/runs/$role-$n-$(date +%Y%m%d-%H%M%S).json"
+mkdir -p "$complaints/inbox" "$complaints/triaged" "$complaints/rejected"
+case "$role" in
+  builder)     task="Your issue is #$n." ;;
+  reviewer|qa) task="Your PR is #$n." ;;
+  pm)          task="Run one PM pass." ;;
+  client)      task="Your persona is $n." ;;
+esac
+brief="Read $plugin_root/rules/TEAM.md before anything else. You are the $role agent. $task Complaints folder: $complaints"
 args=(-p "$brief" --agent "ai-setup:$role" --permission-mode "$mode" --output-format json)
 [ "$role" = builder ] && args+=(--worktree "t-$n")
 

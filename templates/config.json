@@ -2,5 +2,7 @@
   "maxBuilders": 3,
   "stopGate": "",
   "permissionMode": "acceptEdits",
-  "ntfyTopic": ""
+  "ntfyTopic": "",
+  "testTargets": [],
+  "clientEveryMerges": 3
 }

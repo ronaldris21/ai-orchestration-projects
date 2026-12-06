@@ -1,6 +1,6 @@
 # Team rules
 
-Every agent on an ai-setup team reads this file before doing anything else: orchestrator, builder, reviewer, qa, and any subagent they spawn. When you spawn an agent, the first line of its brief is `Read <absolute path of this file> before anything else.`
+Every agent on an ai-setup team reads this file before doing anything else: orchestrator, pm, builder, reviewer, qa, client, and any subagent they spawn. When you spawn an agent, the first line of its brief is `Read <absolute path of this file> before anything else.`
 
 ## The bus is GitHub
 
@@ -18,6 +18,8 @@ All durable state lives in GitHub, so any agent can die and a fresh one can resu
   | `status:verified` | review approved and qa passed on the current head | qa |
 
 - **Claim** an issue by setting `status:in-progress` and commenting `claimed by <your session name>`. Before claiming, re-read the issue. If another agent claimed it within the last 2 hours, pick a different one.
+- **Bugs and security**: `type:bug` / `type:security` plus a severity label `sev:1` (data loss, security hole, core flow broken), `sev:2` (feature broken) or `sev:3` (cosmetic). `sev:1` is worked first.
+- **Clients never file issues directly.** They write to the complaints inbox (`rules/COMPLAINTS.md`) and the PM turns complaints into issues.
 - **Report on the issue or PR.** Each status change gets a one-paragraph comment: what changed, the evidence (test output, screenshot path, preview URL), and what's next.
 
 ## The bar

@@ -11,14 +11,15 @@ every session.
 
 ## Roles
 
-| Role | Where it runs | Does |
-|---|---|---|
-| **Orchestrator** | Main chat (the one you talk to) | Turns your requests into tickets, keeps the backlog ordered, dispatches builders, merges once review and QA pass, notifies you when blocked |
-| **Builders (2–3)** | Separate sessions, each in its own git worktree | Take one ticket, implement it with tests, open a PR |
-| **Reviewer** | Separate session (plus optionally the Claude GitHub Action) | Reviews every PR (`review-and-simplify`), requests changes or approves |
-| **Verifier / QA** | Separate session or subagent | Runs the app, Playwright e2e tests, screenshot comparison against the reference product, `web-qa` bug hunts |
-| **Learner** | End of each day | Retro over the day's sessions (`learn-from-sessions`), opens a PR against `ai-setup/` with new rules, skills or hooks |
-| **Waiting room** | Its own session | Holds anything that needs you (payment, login, OAuth consent) so the rest never stops |
+| Role | Does |
+|---|---|
+| **Orchestrator** (main chat) | Dispatches every role, merges verified PRs, unsticks agents, sends needs-human alerts |
+| **PM** | Turns complaints and your requests into issues. When the ready backlog drops below 2× builders, writes more from the roadmap, so work never stops |
+| **Builders (3)** | One issue each, in its own worktree, ending in a PR with evidence |
+| **Reviewer** | Reviews every PR it didn't write |
+| **QA** | Runs the app against the acceptance criteria and the reference screenshots |
+| **Clients (6 personas)** | Use the deployed app as newcomer, power user, admin, breaker, security tester, or requester. They file complaints into a local inbox (`.ai-setup/complaints/`) that the PM triages |
+| **Learner** | Daily retro turns repeated friction into PRs against the project or ai-setup |
 
 ## Communication: GitHub is the bus
 

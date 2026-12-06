@@ -1,8 +1,12 @@
 # ai-setup
 
-A reusable Claude Code plugin that runs a small autonomous product team on GitHub. The orchestrator (your chat) turns
-requests into issues. Builders implement them in their own worktrees, a reviewer and QA agent who didn't write the
-code check every PR, and a daily retro improves the setup itself.
+A reusable Claude Code plugin that runs an autonomous product company on GitHub:
+- **The orchestrator** (your chat) dispatches the rest of the team and merges finished work.
+- **A PM agent** turns complaints and your requests into issues, and refills the backlog from the roadmap whenever it runs low.
+- **Builders** implement issues in their own worktrees.
+- **A reviewer and a QA agent** check every PR. Neither checks code it wrote.
+- **Client agents** use the deployed app as personas: a newcomer, a power user, an admin, a breaker, a security tester, and a feature requester. They file complaints into a local inbox that the PM reads.
+- **A daily retro** improves the setup itself.
 
 It layers on two plugins rather than reinventing them:
 - **[pstack](https://github.com/cursor/plugins/tree/main/pstack)** (Lauren Tan): orchestration playbooks
@@ -35,15 +39,23 @@ Then, inside a project repo: `/ai-setup:kickoff`.
 | `/ai-setup:orchestrate` | Run the team loop from this chat |
 | `/ai-setup:retro` | Daily learning loop → fixes as PRs, `LEARNINGS.md` entries |
 
-Agents: `ai-setup:builder`, `ai-setup:reviewer`, `ai-setup:qa`. Every agent reads [`rules/TEAM.md`](rules/TEAM.md) first.
+Agents: `ai-setup:pm`, `ai-setup:builder`, `ai-setup:reviewer`, `ai-setup:qa`, `ai-setup:client`. Every agent reads
+[`rules/TEAM.md`](rules/TEAM.md) first. Client personas live in [`personas/`](personas/); a project can add its own in
+`.ai-setup/personas/`.
 
 ## How the pieces talk
 
 ```
-you ──chat──▶ orchestrator ──issue (status:ready)──▶ builder (worktree) ──PR──▶ reviewer ──approve──▶ qa ──PASS──▶ merge
-                    ▲                                     │                       │ changes-requested       │ FAIL
-                    └──────── needs-human + push ◀────────┴───────────────────────┴─────────────────────────┘
+                 ┌──────────── complaints/inbox (local files) ◀──── clients: newcomer · power-user · admin
+ you ──request──▶│                                                            breaker · security · requester
+                 ▼                                                                  ▲
+                PM ──issues (status:ready)──▶ builder (worktree) ──PR──▶ reviewer ──▶ qa ──PASS──▶ merge ──▶ production
+                 ▲          backlog low? PM writes more          ▲  changes-requested │                       │
+                 └── roadmap + feature map                        └────────────────────┘                       │
+ orchestrator: dispatches every role, merges, unsticks agents, sends needs-human alerts ◀──────────────────────┘
 ```
+
+The complaints format and folder rules are in [`rules/COMPLAINTS.md`](rules/COMPLAINTS.md).
 
 ## Hooks (only active in repos with a `.ai-setup/` folder)
 
@@ -62,9 +74,10 @@ Install the ntfy app, subscribe to a hard-to-guess topic name, and put that name
 
 ```
 .claude-plugin/   plugin.json, marketplace.json
-agents/           builder, reviewer, qa
+agents/           pm, builder, reviewer, qa, client
+personas/         default client personas
 skills/           kickoff, orchestrate, clone-map, retro
-rules/TEAM.md     rules every agent reads first
+rules/            TEAM.md (every agent reads first), COMPLAINTS.md (inbox format)
 hooks/hooks.json  SessionStart, Stop, Notification
 bin/              ai-notify, ai-session-start, ai-stop-gate, ai-dispatch, ai-doctor, ai-bootstrap
 templates/        CLAUDE.md, settings.json, config.json, CI, PR and issue templates
