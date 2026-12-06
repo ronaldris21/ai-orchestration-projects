@@ -1,10 +1,8 @@
-import { expect, test } from "@playwright/test";
-import { signUp } from "./helpers";
+import { expect, test } from "./fixtures/account";
 
 test("add a tag, rename it, archive it and find it under Archived", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "desktop layout");
-  // A fresh owner with a brand-new workspace, so the page starts with no tags.
-  await signUp(page, { name: "Tag Tester", workspace: "Tags Workspace" });
+  // The fixture gives this test a brand-new workspace, so the page starts with no tags.
   await page.goto("/tags");
   await expect(page.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
   await expect(page.getByTestId("tags-empty")).toContainText("No tags yet");
