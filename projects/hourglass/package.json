@@ -18,6 +18,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "hg": "tsx scripts/hg.ts",
+    "mem": "tsx scripts/mem-guards.ts",
     "db:rebase-migration": "tsx scripts/rebase-migration.ts",
     "migrations": "tsx scripts/check-migrations.ts",
     "pipeline": "tsx scripts/pipeline.ts",
