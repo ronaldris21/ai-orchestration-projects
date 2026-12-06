@@ -3,7 +3,8 @@
 // `pnpm test:visual:update` and review the image diff in the PR.
 //
 // Determinism: the shared account gets a fixed email and name, the workspace a fixed name, and every row is seeded with
-// fixed names and past dates. What the database or the clock still decides (created-at columns) is masked.
+// fixed names, and entries on today at fixed UTC hours. Nothing on these screens shows a created-at time, so nothing
+// is masked; if a screen starts showing one, pass `mask` to `snap`.
 import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test, type Workspace } from "../fixtures/account";

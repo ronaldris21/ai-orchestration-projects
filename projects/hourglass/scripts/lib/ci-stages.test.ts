@@ -1,0 +1,38 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { PROJECT_ROOT } from "./env";
+import { CI_STAGES } from "./ci-stages";
+import { BASELINE_PLATFORM, visualPlatformProblem } from "./visual";
+
+const pkg = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> };
+
+describe("CI_STAGES", () => {
+  it("runs the visual suite after the build and the e2e suite", () => {
+    const at = (name: (typeof CI_STAGES)[number]) => CI_STAGES.indexOf(name);
+    expect(at("test:visual")).toBeGreaterThan(at("build"));
+    expect(at("test:visual")).toBeGreaterThan(at("test:e2e"));
+  });
+
+  it("names only package.json scripts and lists none twice", () => {
+    for (const stage of CI_STAGES) expect(pkg.scripts, stage).toHaveProperty(stage);
+    expect(new Set(CI_STAGES).size).toBe(CI_STAGES.length);
+  });
+
+  it("runs the visual suite through the platform check", () => {
+    expect(pkg.scripts["test:visual"]).toContain("scripts/visual.ts");
+    expect(pkg.scripts["test:visual:update"]).toContain("scripts/visual.ts");
+  });
+});
+
+describe("visualPlatformProblem", () => {
+  it("allows the platform the baseline was rendered on", () => {
+    expect(visualPlatformProblem(BASELINE_PLATFORM)).toBeNull();
+  });
+
+  it("names the baseline platform and this one on any other", () => {
+    const message = visualPlatformProblem("linux");
+    expect(message).toContain(BASELINE_PLATFORM);
+    expect(message).toContain("linux");
+  });
+});
