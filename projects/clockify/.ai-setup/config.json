@@ -1,8 +1,8 @@
 {
   "ticketPrefix": "CLK",
-  "tracker": "local",
-  "jiraProjectKey": "",
-  "maxBuilders": 3,
+  "tracker": "jira",
+  "jiraProjectKey": "CLOCK",
+  "maxBuilders": 5,
   "stopGate": "pnpm typecheck && pnpm lint && pnpm test:unit",
   "permissionMode": "acceptEdits",
   "ntfyTopic": "",
