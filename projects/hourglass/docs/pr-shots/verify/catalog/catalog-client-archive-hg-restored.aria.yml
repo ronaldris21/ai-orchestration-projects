@@ -1,0 +1,52 @@
+- banner:
+  - button "Collapse sidebar" [expanded]
+  - link "Hourglass home":
+    - /url: /tracker
+    - text: Hourglass
+  - text: Probe 1796534069
+  - button "Help"
+  - button "Notifications"
+  - group: P
+- complementary:
+  - navigation "Main":
+    - link "Time tracker":
+      - /url: /tracker
+    - link "Calendar":
+      - /url: /calendar
+    - paragraph: Analyze
+    - link "Reports":
+      - /url: /reports
+    - paragraph: Manage
+    - link "Projects":
+      - /url: /projects
+    - link "Clients":
+      - /url: /clients
+    - link "Tags":
+      - /url: /tags
+    - link "Team":
+      - /url: /team
+    - link "Settings":
+      - /url: /settings
+- main:
+  - heading "Clients" [level=1]
+  - combobox "Filter clients by status":
+    - option "Show active" [selected]
+    - option "Show archived"
+    - option "Show all"
+  - searchbox "Search clients"
+  - textbox "New client name":
+    - /placeholder: Add new client
+  - button "Add"
+  - text: Clients
+  - table:
+    - rowgroup:
+      - row "Name Actions":
+        - columnheader "Name"
+        - columnheader "Actions"
+    - rowgroup:
+      - row "Probe Client Rename Probe Client More actions for Probe Client":
+        - cell "Probe Client"
+        - cell "Rename Probe Client More actions for Probe Client":
+          - button "Rename Probe Client"
+          - button "More actions for Probe Client"
+- alert

@@ -1,0 +1,54 @@
+- banner:
+  - button "Collapse sidebar" [expanded]
+  - link "Hourglass home":
+    - /url: /tracker
+    - text: Hourglass
+  - text: Verify 1796533953 Renamed
+  - button "Help"
+  - button "Notifications"
+  - group: VR
+- complementary:
+  - navigation "Main":
+    - link "Time tracker":
+      - /url: /tracker
+    - link "Calendar":
+      - /url: /calendar
+    - paragraph: Analyze
+    - link "Reports":
+      - /url: /reports
+    - paragraph: Manage
+    - link "Projects":
+      - /url: /projects
+    - link "Clients":
+      - /url: /clients
+    - link "Tags":
+      - /url: /tags
+    - link "Team":
+      - /url: /team
+    - link "Settings":
+      - /url: /settings
+- main:
+  - heading "Clients" [level=1]
+  - combobox "Filter clients by status":
+    - option "Show active" [selected]
+    - option "Show archived"
+    - option "Show all"
+  - searchbox "Search clients"
+  - textbox "New client name" [invalid]:
+    - /placeholder: Add new client
+    - text: VERIFY CLIENT 1796533953
+  - button "Add"
+  - alert: A client named "VERIFY CLIENT 1796533953" already exists
+  - text: Clients
+  - table:
+    - rowgroup:
+      - row "Name Actions":
+        - columnheader "Name"
+        - columnheader "Actions"
+    - rowgroup:
+      - row "Verify Client 1796533953 Rename Verify Client 1796533953 More actions for Verify Client 1796533953":
+        - cell "Verify Client 1796533953"
+        - cell "Rename Verify Client 1796533953 More actions for Verify Client 1796533953":
+          - button "Rename Verify Client 1796533953"
+          - button "More actions for Verify Client 1796533953"
+- alert

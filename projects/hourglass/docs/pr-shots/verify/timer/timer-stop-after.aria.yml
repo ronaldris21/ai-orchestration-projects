@@ -1,0 +1,49 @@
+- banner:
+  - button "Collapse sidebar" [expanded]
+  - link "Hourglass home":
+    - /url: /tracker
+    - text: Hourglass
+  - text: Verify 1796567276
+  - button "Help"
+  - button "Notifications"
+  - button "Theme"
+  - group: VO
+- complementary:
+  - navigation "Main":
+    - link "Time tracker":
+      - /url: /tracker
+    - link "Calendar":
+      - /url: /calendar
+    - paragraph: Analyze
+    - link "Reports":
+      - /url: /reports
+    - paragraph: Manage
+    - link "Projects":
+      - /url: /projects
+    - link "Clients":
+      - /url: /clients
+    - link "Tags":
+      - /url: /tags
+    - link "Team":
+      - /url: /team
+    - link "Settings":
+      - /url: /settings
+- main:
+  - heading "Time tracker" [level=1]
+  - region "Timer":
+    - textbox "Description":
+      - /placeholder: What are you working on?
+    - button "Billable"
+    - text: 0:00:00
+    - button "Start"
+    - status: Saved 0:00:09.
+  - region "Time entries":
+    - heading "This week" [level=2]
+    - paragraph: Week total 0:00:09
+    - article:
+      - heading "Today" [level=3]
+      - paragraph: Total 0:00:09
+      - list:
+        - listitem: Verify run 1796567276 8:28 AM – 8:28 AM 0:00:09
+    - paragraph: No older entries.
+- alert: Time tracker · Hourglass
