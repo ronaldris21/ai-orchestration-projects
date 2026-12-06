@@ -12,16 +12,15 @@ This directory is the maintained source for verifying Hourglass's user-facing be
 
 ## Which build has which feature
 
-As of 2026-12-06, `dev` has auth, team and roles, clients and tags. Projects, the timer bar and `pnpm hg` itself are on unmerged branches. Before you drive a feature, check that the build has it. A page reading "Coming in a later ticket" means the feature isn't on this build. Report that as not verified, not as a bug.
+As of 2026-12-06, `dev` has every feature below. Only `pnpm hg` itself is still on an unmerged branch, so on `dev` builds copy it in or merge CLK-34 locally. Before you drive a feature, check that the build has it. A page reading "Coming in a later ticket" means the feature isn't on this build. Report that as not verified, not as a bug.
 
 | Feature file | Ticket and branch | On a build when |
 |---|---|---|
 | `auth.md` | CLK-3, on `dev` | `/login` and `/signup` render forms |
 | `team-roles.md` | CLK-3, on `dev` | `/team` shows a Members table |
-| `catalog.md`, clients | CLK-5, on `dev` | `/clients` has "Add new client" |
-| `catalog.md`, projects | CLK-11 `t/CLK-11-projects-page` | `/projects` has "Create project" |
+| `catalog.md` | CLK-5 and CLK-11, on `dev` | `/clients` has "Add new client" and `/projects` has "Create project" |
 | `tags.md` | CLK-12, on `dev` | `/tags` has "Add new tag" |
-| `timer.md` | CLK-7 `t/CLK-7-timer-bar` | `/tracker` has a Timer region with a Start button |
+| `timer.md` | CLK-4, CLK-7 and CLK-8, on `dev` | `/tracker` has a Timer region with a Start button |
 | the `hg` driver | CLK-34 `t/CLK-34-hg-driver-cli` | `pnpm -s hg --help` prints the usage |
 
 ## Driving conventions

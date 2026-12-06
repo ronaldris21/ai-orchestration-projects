@@ -42,7 +42,7 @@ Every command below ran on a preview of CLK-34 `7c21884` merged with CLK-11. The
 ## Gotchas
 
 - An invite link is a bearer secret for that workspace. Keep it out of `RUN.md`, the ticket and the PR. Redact it as `/invite/<token>` in committed snapshots, and don't commit a screenshot of `/team` while an invite is pending. On a preview, the token dies with the database at cleanup, but redact it anyway.
-- After `Save` on a role change, the badge cell reads `Admin`, but the row's `Role for …` select shows `Member` again (seen on CLK-11 `383b485`). Treat the badge as the truth, and file the select's state as a complaint.
+- Since CLK-43 (on `dev`), the row's `Role for …` select and the badge agree after `Save`. On older builds the select fell back to `Member` while the badge read `Admin`; treat the badge as the truth there.
 - Several pending invites mean several `Revoke` buttons, and `click` then fails with `N visible elements match button named "Revoke"`.
 - `Remove …` opens a browser `confirm()`. Without `--then confirm`, `hg` dismisses it and reports `dialog.accepted: false`, and nothing is removed.
 - The invite is bound to its email. Accepting while signed in as anyone else fails with `This invite was sent to a different email address. Log in as that address to accept it.`

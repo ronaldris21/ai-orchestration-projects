@@ -51,7 +51,7 @@ Not run in this skill's runs: no preview so far had both CLK-7 and `hg`. CLK-34'
 - `timer start` fails with `timer already running`, and `timer stop` with `no timer running`. Read `timer state` first.
 - If `/tracker` redirects elsewhere, a `timer` step fails with `the tracker redirected to <path>`. A missing session fails with `not logged in: run \`pnpm hg login\` first`.
 - A timer running in one workspace is stopped when you start one in another. The single-timer rule is per user, not per workspace.
-- There's no entry list yet (CLK-8). Proof that a stop persisted is a fresh `timer state` reporting `running: false`, not a row in a list.
+- Proof that a stop persisted is a fresh `timer state` reporting `running: false`. On builds with CLK-8 (`dev`), the `Time entries` region on `/tracker` also lists the saved entry. That list hasn't been driven with `hg` yet.
 - The `Start time` field is `datetime-local` in the profile's time zone, not the machine's.
 - Project and tag pickers on the bar come with CLK-14, and manual mode with CLK-10. They aren't on these builds. Report them as not built.
 - On :3200, `timer start`, `timer stop`, `click --role button --name "Billable"` and `fill … --submit` are refused with `production (:3200) is read-only for hg`. In a customer-named workspace on a preview or :3100, they fail with `customer workspace`. `timer state` is allowed everywhere.
