@@ -64,6 +64,7 @@ check allow "non-ticket branch"                                      "gh pr read
 check allow "lockfile churn plus 5 code lines"                       "gh pr ready 8"
 check allow "--undo (back to draft)"                                 "gh pr ready 5 --undo"
 check deny  "no PR number"                                           "gh pr ready"
+check deny  "PR number in a shell variable"                          'gh pr ready "$PR"'
 check allow "gh pr ready inside a commit message"                    "git commit -m 'run gh pr ready 5 later'"
 check allow "other gh pr commands"                                   "gh pr view 5"
 exit $fail
