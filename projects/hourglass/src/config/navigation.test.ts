@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { NAV_ITEMS, activeNavItem } from "./nav";
+import { activeNavItem } from "@/components/shell/nav";
+import { NAV_SECTIONS } from "./navigation";
+
+const items = NAV_SECTIONS.flatMap((s) => s.items);
 
 describe("sidebar navigation", () => {
   it("lists the eight sections in Clockify's order", () => {
-    expect(NAV_ITEMS.map((i) => i.label)).toEqual([
+    expect(items.map((i) => i.label)).toEqual([
       "Time tracker",
       "Calendar",
       "Reports",
@@ -16,12 +19,12 @@ describe("sidebar navigation", () => {
   });
 
   it("marks the matching item active, including nested routes", () => {
-    expect(activeNavItem("/reports")?.label).toBe("Reports");
-    expect(activeNavItem("/projects/123/edit")?.label).toBe("Projects");
+    expect(activeNavItem(NAV_SECTIONS, "/reports")?.label).toBe("Reports");
+    expect(activeNavItem(NAV_SECTIONS, "/projects/123/edit")?.label).toBe("Projects");
   });
 
   it("does not match a route that only shares a prefix", () => {
-    expect(activeNavItem("/tagsxyz")).toBeUndefined();
-    expect(activeNavItem("/")).toBeUndefined();
+    expect(activeNavItem(NAV_SECTIONS, "/tagsxyz")).toBeUndefined();
+    expect(activeNavItem(NAV_SECTIONS, "/")).toBeUndefined();
   });
 });
