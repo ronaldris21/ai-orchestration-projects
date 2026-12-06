@@ -60,6 +60,8 @@ S1 shipped through `testing` (release S1-R2 verified, `main` = 1d19bc6) but the 
 | 3 | Unfinished S1: CLK-45 CD re-review, CLK-34 redesign (third round → attack the premise), then CLK-33 | reviewer/builder on opus (pipeline, secrets) |
 | 4 | S2 sprint (5 h): sev-2 first (CLK-46 stale timer, CLK-47 login limiter, CLK-49 input bounds), then CLK-13/17/18 and sev-3s. At most 3 builders, merge frontier ≤ 3 | builders on sonnet, opus only for auth/migrations |
 | 5 | One release per sprint: dev → testing → QA + one regression → main → prod deploy | QA on sonnet |
+| 6 | **S2 (actual, 2 h, flow test):** CLK-45/46/52/53/55 merged; CLK-66 and CLK-58 in the queue; CLK-34 round 7 (screenshots default-deny). Release S2-R1 ~13:30 UTC | orchestrator at high, workers sonnet, opus for risk |
+| 7 | **S3 prep, started during S2** (research is not held by the merge frontier, only builders are): CLK-61 architecture audit (architect, opus), CLK-62 design direction (designer, sonnet high; orchestrator approves, owner gets an FYI), CLK-59 dependency triage (sonnet), 5 talk analyses (sonnet). S3 opens with the dependency upgrades + QA, then security (CLK-60, 47, 48) and redesign (CLK-63..65) | as listed |
 
 **Production rule for every migration:** expand → migrate → contract across separate deploys. A deploy never drops, renames or rewrites a column that the running app still reads; backfills run as their own idempotent step.
 
