@@ -17,3 +17,4 @@ next-env.d.ts
 .ai-setup/log.tsv
 .ai-setup/deploys.tsv
 .ai-setup/regression.tsv
+.ai-setup/classes.local.tsv
