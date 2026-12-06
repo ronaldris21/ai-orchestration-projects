@@ -1,0 +1,19 @@
+allowBuilds:
+  esbuild: true
+  sharp: false
+  unrs-resolver: false
+
+# pnpm 12 has a built-in `pnpm pipeline <name>` command, so `pnpm pipeline ci` resolves here, not to a package.json
+# script. Each named pipeline is one task that runs our own fail-fast runner (scripts/pipeline.ts).
+# `pnpm run pipeline <name>` runs the same runner directly, without pnpm's frozen-install step.
+pipelines:
+  ci: ["pipeline:ci"]
+  cd: ["pipeline:cd"] # continuous deploy loop (CLK-45, docs/deploy.md)
+  cd-once: ["pipeline:cd-once"] # = `pnpm run pipeline cd --once`: `pnpm pipeline` treats --once as its own flag
+  "cd:install": ["pipeline:cd:install"]
+  "cd:uninstall": ["pipeline:cd:uninstall"]
+  preview: ["pipeline:preview"]
+  status: ["pipeline:status"]
+  deploy: ["pipeline:deploy"]
+  deploy-testing: ["pipeline:deploy-testing"] # `pnpm pipeline` rejects flags, so `deploy --env testing` gets a name
+  rollback: ["pipeline:rollback"]

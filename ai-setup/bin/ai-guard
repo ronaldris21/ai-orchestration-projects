@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# PreToolUse hook: deny tool calls that would put secret-file contents into the
+# transcript (Read/Grep of .env*, or a shell command that prints one). .env.example
+# and sourcing a file into the environment (`. .env.dev`, `set -a`) stay allowed.
+# Enforcer for class secret-in-output. Not a sandbox: it stops the common leaks.
+set -u
+input=$(cat)
+tool=$(jq -r '.tool_name // empty' <<<"$input")
+deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
+secret_re='(^|[/[:space:]"'"'"'=])\.env(\.[A-Za-z0-9_-]+)?($|[[:space:]"'"'"';|&)])'
+is_secret_path() { local b; b=$(basename -- "$1"); [[ "$b" =~ ^\.env(\.[A-Za-z0-9_-]+)?$ && "$b" != .env.example && "$b" != .env.sample ]]; }
+case "$tool" in
+  Read|Edit|Write|NotebookEdit)
+    p=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
+    [ -n "$p" ] && is_secret_path "$p" && [ "$tool" = Read ] && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]." ;;
+  Grep)
+    p=$(jq -r '.tool_input.path // empty' <<<"$input"); g=$(jq -r '.tool_input.glob // empty' <<<"$input")
+    { [ -n "$p" ] && is_secret_path "$p"; } || [[ "$g" == .env* && "$g" != .env.example ]] && deny "ai-guard: do not search secret files." ;;
+  Bash)
+    c=$(jq -r '.tool_input.command // empty' <<<"$input")
+    # Writing a file (redirect target) is not a leak: drop `> file` / `>> file` before matching.
+    c2=$(sed -E -e 's/\.env\.(example|sample)//g' -e 's/>>?[[:space:]]*[^[:space:];|&]+//g' <<<"$c")
+    # Judge each command of a list on its own (split on ; && || and newlines; a pipeline stays
+    # whole), so `rm <secret>; git log | tail` is not taken for a reader of the secret.
+    segs=${c2//&&/$'\n'}; segs=${segs//||/$'\n'}; segs=${segs//;/$'\n'}
+    while IFS= read -r seg; do
+      if [[ "$seg" =~ $secret_re ]] && grep -qE '(^|[;&|[:space:]])(cat|head|tail|less|more|bat|grep|rg|awk|sed|cut|sort|strings|xxd|od|base64|diff|scp|curl|nl|open|code)([[:space:]]|$)' <<<"$seg"; then
+        deny "ai-guard: this command would print or copy a .env file. Load it with '. <file>' inside the command that needs it, never display it."
+      fi
+    done <<<"$segs" ;;
+esac
+exit 0

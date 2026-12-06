@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# ai-release-notes <release-id> <normal|patch|hotfix> <deployed-sha> <out-dir> <TICKET-ID>...
+# Writes <out-dir>/<release-id>.md (one table of what shipped) and adds a row to <out-dir>/README.md.
+# Reads ticket files (title, type, parent, jira, story, PR) from AI_SETUP_TICKETS. Zero tokens.
+set -euo pipefail
+id=${1:?release id}; kind=${2:?normal|patch|hotfix}; sha=${3:?deployed sha}; out=${4:?out dir}; shift 4
+dir=${AI_SETUP_TICKETS:?set AI_SETUP_TICKETS}
+cfg=$(dirname "$dir")/config.json
+jira=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("jiraBaseUrl",""))' "$cfg" 2>/dev/null || true)
+repo=$(gh repo view --json url -q .url 2>/dev/null || true)
+field() { sed -n "s/^$1:[[:space:]]*//p" "$2" | head -1 | sed 's/[[:space:]]*#.*$//; s/^"//; s/"$//'; }
+link() { local t=$1 f k; f=$(ls "$dir/$t"-*.md 2>/dev/null | head -1); k=$([ -n "$f" ] && field jira "$f"); if [ -n "$jira" ] && [ -n "$k" ]; then echo "[$t]($jira/browse/$k)"; else echo "$t"; fi; }
+mkdir -p "$out"; f_out="$out/$id.md"
+{
+  echo "# Release $id"; echo
+  echo "- **Type:** $kind"; echo "- **Deployed:** \`$sha\` on $(date -u '+%Y-%m-%d %H:%M UTC')"; echo "- **Tickets:** $#"; echo
+  echo "| Ticket | Title | Type | Parent / epic | Summary | PR |"; echo "|---|---|---|---|---|---|"
+  for t in "$@"; do
+    f=$(ls "$dir/$t"-*.md 2>/dev/null | head -1) || true
+    [ -z "$f" ] && { echo "| $t | (ticket file missing) | | | | |"; continue; }
+    title=$(field title "$f"); type=$(field type "$f"); parent=$(field parent "$f")
+    story=$(awk '/^## Story/{s=1;next} /^## /{s=0} s&&NF{print;exit}' "$f" | cut -c1-180 | tr '|' '/')
+    pr=$(grep -oE 'PR #[0-9]+' "$f" | tail -1 | tr -d 'PR #')
+    prl=$([ -n "$pr" ] && [ -n "$repo" ] && echo "[#$pr]($repo/pull/$pr)" || echo "${pr:+#$pr}")
+    echo "| $(link "$t") | ${title//|//} | $type | ${parent:+$(link "$parent")} | $story | $prl |"
+  done
+} > "$f_out"
+idx="$out/README.md"
+[ -f "$idx" ] || printf '# Releases\n\n| Release | Type | Deployed | Tickets |\n|---|---|---|---|\n' > "$idx"
+grep -q "^| \[$id\]" "$idx" || echo "| [$id]($id.md) | $kind | \`$sha\` $(date -u '+%Y-%m-%d') | $# |" >> "$idx"
+echo "$f_out"

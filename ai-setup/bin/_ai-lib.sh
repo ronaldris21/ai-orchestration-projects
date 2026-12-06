@@ -1,5 +1,7 @@
 # Shared helpers for ai-setup scripts. Source it, then call: ai_locate "<dir>" || exit 0
-# Sets: AI_ROOT (this checkout or worktree), AI_MAIN (main checkout), AI_PROJECT_REL (e.g. projects/clockify, or "."),
+# AI_TOOLING_RE: paths that are team tooling or docs, never product code (ai-fresh-base, ai-sync-tooling).
+AI_TOOLING_RE='(\.md$|^ai-setup/|^\.claude/|/\.ai-setup/|^human-required/|^treehouse\.toml$|(^|/)\.gitignore$)'
+# Sets: AI_ROOT (this checkout or worktree), AI_MAIN (main checkout), AI_PROJECT_REL (e.g. projects/hourglass, or "."),
 #       AI_PROJECT_DIR (project in this checkout), AI_CONFIG, AI_TICKETS, AI_COMPLAINTS, AI_HUMAN (all shared, in main).
 ai_locate() {
   local dir="${1:-$PWD}" common d rel

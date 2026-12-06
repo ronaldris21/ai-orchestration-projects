@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# ai-patch-equiv <reviewed-sha> <new-head> [base]
+# Exit 0 when the ticket's own patch is unchanged between the reviewed SHA and a
+# new head (e.g. after merging the base in), so the approval still holds.
+# Compares sorted +/- lines of `git diff base...sha`, ignoring the lockfile,
+# .ai-setup/ and drizzle/meta/. Prints the delta and exits 1 otherwise.
+set -euo pipefail
+old=${1:?reviewed sha}; new=${2:?new head}; base=${3:-origin/dev}
+patch() {
+  git diff "$base...$1" -- . ':(exclude)pnpm-lock.yaml' ':(exclude).ai-setup' ':(exclude)drizzle/meta' \
+    | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | sort
+}
+delta=$(diff <(patch "$old") <(patch "$new") || true)
+if [ -z "$delta" ]; then echo "patch-equivalent: $old == $new (base $base)"; exit 0; fi
+echo "patch changed between $old and $new (base $base):"; head -40 <<<"$delta"
+exit 1
