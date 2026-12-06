@@ -11,17 +11,17 @@ One Next.js app; there is no separate backend.
 ## Environments (all local; ports are reserved in the repo-root CLAUDE.md)
 | env | app | database container | env file | who changes it |
 |---|---|---|---|---|
-| development | `pnpm dev` → :3000 | `db-dev` → :54321 | `.env.development` | anyone, reset freely |
+| development | Docker `app-dev` → :3000 (the `dev` tip, kept there by `pnpm pipeline cd`) | `db-dev` → :54321 | `.env.development` | anyone, reset freely; CD redeploys `app-dev` |
 | testing | Docker `app-test` → :3100 | `db-test` → :54322 | `.env.testing` | the pipeline. CI makes throwaway DBs here |
 | production | Docker `app-prod` → :3200 | `db-prod` → :54323 | `.env.production` | **the deploy pipeline only** |
 
 - The folder was `projects/clockify` until CLK-53. Runtime identifiers keep the old name on purpose, because production data lives in them: compose project `clockify`, containers `clockify-*`, network `clockify_default`, volumes `clockify_db-*`. Renaming them is its own ops ticket (backup, restore rehearsal, expand/contract).
-- Containers: `docker compose -f infra/docker-compose.yml ps`. The databases always run (`restart: unless-stopped`).
+- Containers: `docker compose -f infra/docker-compose.yml -f infra/docker-compose.app-dev.yml ps` (`app-dev` lives in its own file). The databases always run (`restart: unless-stopped`).
 - psql into an env without printing secrets: `docker compose -f infra/docker-compose.yml exec db-<dev|test|prod> sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`.
 - Previews and e2e runs use ports 3300–3399 with throwaway databases.
 
 ## Commands (introduced by CLK-1 and CLK-2; keep this list true)
-- `pnpm dev`: Next dev server on :3000; Next loads `.env.development` itself
+- `pnpm dev`: Next dev server on :3001 (:3000 is `app-dev`), against `db-dev`; Next loads `.env.development` itself, and the script points the auth URLs at :3001
 - `pnpm typecheck` · `pnpm lint` · `pnpm test:unit` (pure logic: `src/**/*.test.ts`, `scripts/**/*.test.ts`)
 - `pnpm test:integration`: `tests/integration/`, against a throwaway DB on the testing server (made, migrated and dropped by `tests/integration/global-setup.ts`; tests read its URL with `inject("databaseUrl")`)
 - `pnpm test:e2e`: Playwright (`tests/e2e/`) against the production build on a free 33xx port with its own throwaway DB. Browser: `PW_EXECUTABLE_PATH`, else the newest Playwright headless shell in the local cache, else installed Google Chrome (nothing is downloaded)
@@ -33,6 +33,7 @@ One Next.js app; there is no separate backend.
 - `pnpm pipeline status`: compose containers, `hourglass:*` image tags, DB and app health for every env, and the commit and branch app-test and app-prod run
 - `pnpm pipeline deploy`: ship the clean `main` tip (must be on origin/main) to testing, then backup → rehearsal on that backup → production. `pnpm pipeline deploy-testing` (= `pnpm run pipeline deploy --env testing`): ship the clean `testing` tip (must be on origin/testing) to testing only. `pnpm run pipeline deploy --allow-branch` ships any other commit to testing only. `pnpm pipeline rollback`: app-prod back to the previous origin/main deploy. All hold the `deploy` lock; see `docs/operations.md`. `pnpm db:seed` / `pnpm db:seed:customers`: not built yet
 - `pnpm pipeline <name>` is pnpm 12's built-in pipeline runner. `pnpm-workspace.yaml` maps each name to a `pipeline:<name>` script that runs `scripts/pipeline.ts`. `pnpm run pipeline <name>` runs the same thing without pnpm's frozen-install step. **`pnpm pipeline <name>` accepts no arguments** (pnpm 12 rejects flags and positionals alike), so every form with arguments is written `pnpm run pipeline <name> …`, e.g. `pnpm run pipeline deploy --env testing`
+- `pnpm pipeline cd` (CLK-45, `docs/deploy.md`): continuous deploy. Every 60 s, under the `cd` lock, it deploys each branch tip that its environment doesn't serve yet (`dev`→:3000, `testing`→:3100, `main`→:3200), in a dedicated worktree under `~/.local/state/hourglass-cd/`. One attempt per commit per environment; a failure notifies. A `pnpm pipeline rollback` pins the env: CD won't redeploy the rolled-back (or a failed) commit until the branch moves or `pnpm run pipeline cd --unpin <env>`; a rollback that failed pins the env whatever the tip until `--unpin`. CD overwrites a manual `deploy --allow-branch` on testing. `pnpm pipeline cd-once` (= `pnpm run pipeline cd --once [--only <env>] [--retry] [--dry-run]`) runs one pass; `--dry-run` prints the plan and changes nothing. Testing and production go through `pnpm run pipeline deploy --env <env>` (all CLK-2 gates) in that worktree. `pnpm run pipeline deploy-dev [--sha <commit>]` deploys development by hand. `pnpm pipeline cd:install` / `cd:uninstall` manage the launchd agent (`pnpm run pipeline cd:install --dry-run` only writes and lints the plist). History: `cd-<env>` rows in `.ai-setup/deploys.tsv`; logs: `.ai-setup/runs/cd/`
 
 ## Scripts and helpers (`scripts/lib/`)
 - `db.ts`: `runMigrations` (advisory lock), `createThrowawayDb` / `createMigratedThrowawayDb` (`ci_<ms>_<hex>` / `preview_<ms>_<hex>` on the testing server, owner pid and host in the DB comment, dropped on exit or signal), `sweepOrphanDbs` (rules in `sweepDecision`)
@@ -40,6 +41,7 @@ One Next.js app; there is no separate backend.
 - `lock.ts`: `withLock(name, async (lock) => …)` / `acquireLock(name)`, a Postgres session advisory lock on the testing server, held on its own connection. Exactly one holder at a time. It is released on `release()` or when the holder dies, so there are no stale locks. **Losing the lock stops the holder.** If the connection closes or errors, or the 2 s heartbeat fails, `lock.signal` aborts and `withLock` rejects with `LockLostError`. **Call `await lock.assertHeld()` right before every irreversible step** (backup, production migrate, container swap). It checks `pg_locks` on the holding session. Pass `lock.signal` to long-running work. `LockBusyError.holder` names the current holder. CLK-2's deploy uses `acquireLock("deploy")` directly, so that after a loss it can still stop its children and swap production back before exiting (`scripts/lib/deploy/guard.ts`). `proc.ts`: `pidAlive`, `HOST`
 - `env.ts`: `loadAppEnv`, `readEnvFile`, `maskSecrets` (pass anything you print through it). `cleanup.ts`: run cleanups on SIGINT/SIGTERM
 - `Dockerfile`: `docker build --build-arg GIT_SHA=$(git rev-parse --short HEAD) -t hourglass:<sha> .`. The container serves on :3000 and needs a `DATABASE_URL` it can reach. Inside the `clockify_default` network that means `db-<env>:5432`, not `localhost`
+- `cd/`: continuous deploy. `plan.ts` holds the pure rules (branch→env map, `decide`, `runCycle`, deploys.tsv rows), unit tested with fakes. `run.ts` holds the wiring and `runPipelineDeploy`, the one call into CLK-2's deploy. `develop.ts` is the development deploy, `worktree.ts` the dedicated worktrees, `launchd.ts` the agent
 
 ## Rules and their enforcers
 | rule | enforced by | file | see it fail |
