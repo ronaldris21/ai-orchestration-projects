@@ -3,7 +3,8 @@
 # Is a PR head current with its base? Run before `gh pr ready`, before
 # dispatching a reviewer, and before merging.
 #   exit 0  base is an ancestor, or every missing base commit is docs or team tooling
-#          (*.md, ai-setup/, .ai-setup/, human-required/, treehouse.toml)
+#          (AI_TOOLING_RE in _ai-lib.sh), or the head itself changes only docs/tooling
+#          and merges clean (nothing in it can break on the newer base)
 #   exit 1  behind with code changes, merges clean: `git merge` the base, re-run CI
 #   exit 2  behind and conflicts: the builder merges and resolves; no review yet
 # Silent breaks (clean merge, broken behaviour) are why exit 1 needs a CI re-run.
@@ -17,6 +18,10 @@ if git merge-base --is-ancestor "$base" "$head"; then echo "fresh: $head contain
 missing=$(git rev-list --count "$head..$base")
 code=$(git diff --name-only "$(git merge-base "$head" "$base")" "$base" | grep -vE "$AI_TOOLING_RE" || true)
 if [ -z "$code" ]; then echo "fresh enough: $missing base commit(s) behind, docs/tooling-only"; exit 0; fi
+mine=$(git diff --name-only "$(git merge-base "$head" "$base")" "$head" | grep -vE "$AI_TOOLING_RE" || true)
+if [ -z "$mine" ] && git merge-tree --write-tree "$base" "$head" >/dev/null 2>&1; then
+  echo "fresh enough: $missing base commit(s) behind; the head changes only docs/tooling and merges clean"; exit 0
+fi
 if git merge-tree --write-tree "$base" "$head" >/dev/null 2>&1; then
   echo "stale: $missing base commit(s) behind, merges clean; merge $base and re-run CI"; exit 1
 fi
