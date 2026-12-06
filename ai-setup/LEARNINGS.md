@@ -28,3 +28,6 @@ One entry per retro-driven change to ai-setup: date, problem (with evidence link
 
 ## 2026-12-06 · `pnpm pipeline <name>` can silently do nothing
 The first production deploy "passed" in 2 s: pnpm 12's built-in pipeline runner printed "No projects are affected since origin/main. Nothing to run." and exited 0. Always invoke project pipelines as `pnpm run pipeline <name>`, and treat a deploy without a health-SHA line as failed. Proposed check: the deploy prints `DEPLOYED <env> <sha>` last, and the orchestrator greps for it.
+
+## 2026-12-06 · `.git/info/exclude` is shared by every worktree
+During the folder rename I added `projects/hourglass/` to `.git/info/exclude` so the main checkout would stop listing the moved runtime files. That file lives in the common git dir, so for about an hour every worktree ignored new files under the renamed project, and `git add -A` drops ignored files without a word. No work was lost: the builders' new files were verified on their remote branches. Rule: never use `.git/info/exclude` for paths that exist on any branch. Put ignore rules in the project's tracked `.gitignore`.
