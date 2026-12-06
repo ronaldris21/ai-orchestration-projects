@@ -17,7 +17,7 @@ Write each user request into the complaints inbox as `persona: owner` (`type: fe
 | Role | Agent | Dispatch when | Max at once |
 |---|---|---|---|
 | PM | `ai-setup:pm` | the inbox is non-empty, or fewer than `2 × maxBuilders` tickets are `ready` | 1 |
-| Builder | `ai-setup:builder` | a `ready` ticket exists and a builder slot is free. Set it `in-progress`, with the assignee, before dispatching | `maxBuilders` (default 3) |
+| Builder | `ai-setup:builder` | a `ready` ticket exists and a builder slot is free. Run `bin/ai-assign <ID> <builder-name>` before dispatching (builders refuse an unassigned ticket) | `maxBuilders` (default 3) |
 | Reviewer | `ai-setup:reviewer` | its PR is ready (not draft) and the ticket has no `REVIEW … @ <head sha>` in its log (`gh pr list --json number,isDraft,headRefOid`) | 2 |
 | QA | `ai-setup:qa` | a ticket has `REVIEW APPROVED @ <head sha>` and no QA verdict for that SHA | 2 |
 | Architect | `ai-setup:architect` (Opus) | a high-risk ticket needs its `## Plan` (the architect writes it and a Sonnet builder implements), a ticket in the next sprint has open questions (a research spike runs while the current sprint builds), or an architecture audit is due | 1 |
