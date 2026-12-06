@@ -35,6 +35,14 @@ describe("compose-guard: refused (would recreate, stop or remove db-prod)", () =
     ["docker container rm -f clockify-db-prod-1", "/tmp"],
     ["docker container stop clockify-db-prod-1", "/tmp"],
     ["docker container update --memory 1g clockify-db-prod-1", "/tmp"],
+    [`docker compose ${F} run db-prod`, HOURGLASS],
+    [`docker compose ${F} run --rm -e PGPASSWORD db-prod psql`, HOURGLASS],
+    ["cd infra && docker compose run -d db-prod", HOURGLASS],
+    [`docker compose ${F} --profile app run --rm app-prod node -v`, HOURGLASS],
+    ["docker stop $(docker ps -q --filter name=db-prod)", "/tmp"],
+    ["docker rm -f `docker ps -q --filter name=clockify-db-prod`", "/tmp"],
+    ["docker ps -q --filter name=db-prod | xargs docker stop", "/tmp"],
+    [`docker container kill $(docker compose ${F} ps -q db-prod)`, HOURGLASS],
   ])("%s (cwd %s)", (cmd, cwd) => {
     expect(composeGuardReason(cmd, cwd)).toMatch(/^compose-guard \(CLK-68\)/);
   });
@@ -59,6 +67,9 @@ describe("compose-guard: allowed", () => {
     ["cd infra && docker compose up -d --no-deps app-dev", HOURGLASS],
     ["cd /tmp && docker compose up -d", HOURGLASS],
     ["docker container stop clockify-db-test-1", "/tmp"],
+    [`docker compose ${F} --profile app run --rm --no-deps app-prod node -v`, HOURGLASS],
+    [`docker compose ${F} run --rm db-test-tools`, HOURGLASS],
+    ["docker stop $(docker ps -q --filter label=hourglass.role=oom-probe)", "/tmp"],
   ])("%s (cwd %s)", (cmd, cwd) => {
     expect(composeGuardReason(cmd, cwd)).toBeNull();
   });

@@ -28,8 +28,10 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
    is now, or it refuses), a `CHECKPOINT` and the row counts. Afterwards: settings equal compose, same volume, no table
    lost rows (counts logged both ways), app-prod healthy on its current image. Expect 5–15 s of failed DB calls, once.
    Every later deploy finds no drift and skips it. A refusal (project, volume, image, no container, lock lost)
-   leaves db-prod untouched. Only a failure after the `up` started brings db-prod up again (still holding the lock,
-   preconditions re-checked) and swaps app-prod back; no migration has run, so there is no restore hint.
+   leaves db-prod untouched, and so does a service with more than one container (a stray `Created` one: a human
+   removes it). The `up` itself is not interruptible (bounded by `--wait-timeout 120` and `--timeout 60`): a signal or
+   a lost lock waits for it and stops the steps after it. Only a failure after the `up` started brings db-prod up again
+   (still holding the lock, preconditions re-checked) and swaps app-prod back; no migration has run, so no restore hint.
 5. **prod**: migrate production (`pnpm db:migrate` refuses it), swap `app-prod`, wait for health, smoke-test :3200.
 6. **on failure or stop in step 5**: swap `app-prod` back to the previous image and print the restore command. The
    database is **never** restored automatically: expand → migrate → contract keeps the old version working.
@@ -74,7 +76,9 @@ All environments share one Docker VM with other containers. A VM-wide OOM picks 
   `docker update --memory <bigger> --memory-swap <2x> clockify-db-test-1` (dev/test only), then fix compose in a PR.
 - `scripts/compose-guard.ts` (PreToolUse hook in the repo's `.claude/settings.json`) refuses agent shell commands
   that would recreate, stop or remove db-prod: `docker compose up|create|restart|stop|kill|rm|pause` on this project
-  with no service, with `db-prod`, or `up app-prod` without `--no-deps`; any `docker compose down`; and
+  with no service, with `db-prod`, or `up app-prod` without `--no-deps`; `docker compose run db-prod` (a second
+  Postgres on the live volume; use `exec`) and `run app-prod` without `--no-deps`; any `docker compose down`;
+  `docker stop|rm… $(…)` or `| xargs docker stop…` when the command line mentions db-prod; and
   `docker [container] rm|stop|restart|kill|update|pause clockify-db-prod-1`. A `cd <dir>` earlier in the command
   line (or `--project-directory`) counts, so `cd infra && docker compose up -d` is refused too.
 

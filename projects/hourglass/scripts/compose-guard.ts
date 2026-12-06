@@ -11,9 +11,15 @@ import { pathToFileURL } from "node:url";
 const PROD_DB = "db-prod";
 const PROD_DB_CONTAINER = "clockify-db-prod-1";
 /** Compose subcommands that create, recreate, stop or remove containers. */
-const MUTATING = new Set(["up", "create", "down", "stop", "restart", "kill", "rm", "pause"]);
+const MUTATING = new Set(["up", "create", "run", "down", "stop", "restart", "kill", "rm", "pause"]);
 const GLOBAL_VALUE_FLAGS = new Set(["-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory", "--ansi", "--progress", "--parallel"]);
-const SUB_VALUE_FLAGS = new Set(["--scale", "-t", "--timeout", "--wait-timeout", "--pull", "--exit-code-from", "--attach", "--no-attach", "-s", "--signal"]);
+const SUB_VALUE_FLAGS = new Set([
+  "--scale", "-t", "--timeout", "--wait-timeout", "--pull", "--exit-code-from", "--attach", "--no-attach", "-s", "--signal",
+  // `run`
+  "-e", "--env", "--env-from-file", "-v", "--volume", "-w", "--workdir", "-u", "--user", "--name", "--entrypoint", "-p", "--publish", "-l", "--label", "--cap-add", "--cap-drop",
+]);
+/** `docker [container] <stop…> $(…)` / `` `…` `` / `… | xargs docker <stop…>`: the target is only known at run time. */
+const INDIRECT_KILL = /\bdocker\s+(container\s+)?(rm|stop|restart|kill|update|pause)\b[^;&|\n]*(\$\(|`)|\bxargs\b[^;&|\n]*\bdocker\s+(container\s+)?(rm|stop|restart|kill|update|pause)\b/;
 const DOCKER_CONTAINER_CMDS = new Set(["rm", "stop", "restart", "kill", "update", "pause"]);
 
 const HINT =
@@ -72,10 +78,18 @@ function composeReason(words: string[], cwd: string): string | null {
   const services = servicesOf(call.args);
   const noDeps = call.args.includes("--no-deps");
   if (call.sub === "down") return "`docker compose down` stops and removes every container of the project, db-prod included.";
+  if (call.sub === "run") return runReason(services[0], noDeps);
   if (services.length === 0) return `\`docker compose ${call.sub}\` with no service acts on every service, db-prod included${call.sub === "up" || call.sub === "create" ? " (it recreates each one whose settings differ from this checkout's file)" : ""}.`;
   if (services.includes(PROD_DB)) return `\`docker compose ${call.sub} ${PROD_DB}\` changes the production database container.`;
   if ((call.sub === "up" || call.sub === "create") && !noDeps && services.includes("app-prod"))
     return "`docker compose up app-prod` without --no-deps also recreates its dependency db-prod.";
+  return null;
+}
+
+/** `docker compose run <service> [cmd]`: only the first positional is the service, the rest is its command. */
+function runReason(service: string | undefined, noDeps: boolean): string | null {
+  if (service === PROD_DB) return "`docker compose run db-prod` starts a second Postgres container on the live production volume (use `exec`).";
+  if (service === "app-prod" && !noDeps) return "`docker compose run app-prod` without --no-deps also starts (and may recreate) db-prod.";
   return null;
 }
 
@@ -97,6 +111,8 @@ function cdTarget(words: string[], cwd: string): string {
 
 /** Why the command must not run, or null when it can. */
 export function composeGuardReason(command: string, cwd = ""): string | null {
+  if (INDIRECT_KILL.test(command) && /db-prod/.test(command))
+    return `compose-guard (CLK-68): this stops or removes containers chosen at run time (\`$(…)\` or xargs), db-prod among them. ${HINT}`;
   let dir = cwd;
   for (const words of segments(command)) {
     dir = cdTarget(words, dir); // `cd <dir> && docker compose …`: later commands run there (subshells too, to be safe)
