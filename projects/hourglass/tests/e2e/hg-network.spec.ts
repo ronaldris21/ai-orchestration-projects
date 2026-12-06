@@ -115,6 +115,8 @@ test.describe("desktop: pnpm hg network confinement", () => {
               `<input id="description" aria-description="Deploy token" value="${DESCRIPTION_TOKEN}"><br>` +
               `<input id="decoy" type="password" aria-label="Description" value="${DECOY_TOKEN}"><br>` +
               `<label>Recovery code <input id="recovery"></label><br>` +
+              `<input id="allowlisted-secret" type="search" aria-label="Search projects" value="${KNOWN_SECRET.replace(/&/g, "&amp;")}" style="width:300px;height:40px"><br>` +
+              `<iframe id="frame" style="width:400px;height:60px" srcdoc="<p style='font-size:24px'>${KNOWN_SECRET.replace(/&/g, "&amp;amp;")}</p>"></iframe><br>` +
               `<p id="leak" style="font-size:24px">Your key: ${KNOWN_SECRET.replace(/&/g, "&amp;")}</p>`,
           );
         default:
@@ -211,7 +213,7 @@ test.describe("desktop: pnpm hg network confinement", () => {
 
     const path = testInfo.outputPath("secret.png");
     const shot = await hg("screenshot", "--path", path);
-    expect(shot.json).toMatchObject({ ok: true, masked: 7, maskedText: 1 });
+    expect(shot.json).toMatchObject({ ok: true, masked: 10, maskedText: 1 });
 
     await page.setViewportSize({ width: 1440, height: 800 });
     await page.goto(`${targetUrl}/secret`);
@@ -220,8 +222,10 @@ test.describe("desktop: pnpm hg network confinement", () => {
     const labelled = (await page.locator("#base-ui-input-7").boundingBox())!;
     const png = `data:image/png;base64,${readFileSync(path).toString("base64")}`;
     const described = (await page.locator("#described").boundingBox())!;
+    const allowlisted = (await page.locator("#allowlisted-secret").boundingBox())!;
+    const frame = (await page.locator("#frame").boundingBox())!;
     const leak = (await page.getByText(KNOWN_SECRET).boundingBox())!;
-    const [tokenPixel, searchPixel, labelledPixel, describedPixel, leakPixel] = await page.evaluate(
+    const [tokenPixel, searchPixel, labelledPixel, describedPixel, leakPixel, allowlistedPixel, framePixel] = await page.evaluate(
       async ({ src, points }) => {
         const img = new Image();
         img.src = src;
@@ -233,10 +237,13 @@ test.describe("desktop: pnpm hg network confinement", () => {
         ctx.drawImage(img, 0, 0);
         return points.map(([x, y]) => Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3)));
       },
-      { src: png, points: [[box.x + box.width / 2, box.y + box.height / 2], [search.x + 4, search.y + search.height / 2], [labelled.x + labelled.width / 2, labelled.y + labelled.height / 2], [described.x + described.width / 2, described.y + described.height / 2], [leak.x + leak.width / 2, leak.y + leak.height / 2]] },
+      { src: png, points: [[box.x + box.width / 2, box.y + box.height / 2], [search.x + 4, search.y + search.height / 2], [labelled.x + labelled.width / 2, labelled.y + labelled.height / 2], [described.x + described.width / 2, described.y + described.height / 2], [leak.x + leak.width / 2, leak.y + leak.height / 2], [allowlisted.x + allowlisted.width / 2, allowlisted.y + allowlisted.height / 2], [frame.x + frame.width / 2, frame.y + frame.height / 2]] },
     );
     expect(tokenPixel).toEqual([255, 0, 255]);
-    expect(searchPixel).not.toEqual([255, 0, 255]);
+    // Screenshots have no allowlist: an allowlisted field is masked too, and so is every iframe.
+    expect(searchPixel).toEqual([255, 0, 255]);
+    expect(allowlistedPixel).toEqual([255, 0, 255]);
+    expect(framePixel).toEqual([255, 0, 255]);
     expect(labelledPixel).toEqual([255, 0, 255]);
     expect(describedPixel).toEqual([255, 0, 255]);
     expect(leakPixel).toEqual([255, 0, 255]);

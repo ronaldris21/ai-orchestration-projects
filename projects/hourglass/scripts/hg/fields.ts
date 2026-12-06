@@ -2,8 +2,8 @@ import type { ElementHandle, Frame, Locator, Page } from "@playwright/test";
 
 /**
  * Default-deny for field values. hg prints the value of an `input`, `textarea`, `select` or contenteditable only when
- * the field's exact accessible name and its type match one of these entries. Every other value prints as `***` in
- * snapshots (stdout and --path files), is masked in screenshots, and is scrubbed wherever else it would appear in the
+ * the field's exact accessible name and its type match one of these entries, and only in text: screenshots mask every
+ * field (`screenshotMasks`). Every other value prints as `***` in snapshots (stdout and --path files), and is scrubbed wherever else it would appear in the
  * output (a value typed with `fill`, and the page's current values after each step). Keep this list short:
  * add a field only when a recipe has to read its value and the field can never hold a secret.
  */
@@ -118,8 +118,6 @@ export type FieldScan = {
   readable: Map<string, number>;
   /** The fields that passed, for checking a fill target. */
   allowed: ElementHandle[];
-  /** Every other field that shows a value: screenshot masks. */
-  masks: Locator[];
   /** Their values (a select's options are the page's own text, so not those): scrubbed from all output too. */
   scrub: string[];
 };
@@ -173,14 +171,13 @@ async function scanFrame(frame: Frame, scan: FieldScan) {
     }
   });
   for (const s of result.shown) {
-    scan.masks.push(fields.nth(s.index));
     scan.scrub.push(...s.scrub);
   }
 }
 
 /** Applies the allowlist to every frame of the page. */
 export async function scanFields(page: Page): Promise<FieldScan> {
-  const scan: FieldScan = { readable: new Map(), allowed: [], masks: [], scrub: [] };
+  const scan: FieldScan = { readable: new Map(), allowed: [], scrub: [] };
   for (const frame of page.frames()) await scanFrame(frame, scan);
   for (const [k, n] of scan.readable) if (n < 0) scan.readable.set(k, 0);
   return scan;
@@ -189,4 +186,24 @@ export async function scanFields(page: Page): Promise<FieldScan> {
 /** Whether `field` is one of the fields the allowlist lets hg print (and so whether a value typed into it may be echoed). */
 export async function isReadable(field: Locator, scan: FieldScan): Promise<boolean> {
   return field.evaluate((el, allowed) => allowed.includes(el), scan.allowed);
+}
+
+/**
+ * Screenshots are default-deny with no allowlist: every field that can show a value and every frame is masked, always.
+ * The allowlist above applies to text output only. A frame is masked as a whole, so nothing inside it is drawn.
+ */
+const SCREENSHOT_MASKS = [
+  "input:not([type=checkbox i], [type=radio i], [type=button i], [type=submit i], [type=reset i], [type=image i], [type=hidden i])",
+  "textarea",
+  "select",
+  "[contenteditable]:not([contenteditable=false i])",
+  "iframe",
+  "frame",
+  "object",
+  "embed",
+].join(", ");
+
+export async function screenshotMasks(page: Page): Promise<{ masks: Locator[]; count: number }> {
+  const all = page.locator(SCREENSHOT_MASKS);
+  return { masks: [all], count: await all.count() };
 }

@@ -4,7 +4,7 @@ import { type APIResponse, type BrowserContext, type Locator, type Page, chromiu
 import { browserLaunch } from "../lib/browser";
 import { PROJECT_ROOT } from "../lib/env";
 import type { ClickTarget, Command, Invocation } from "./args";
-import { isReadable, maskFieldValues, scanFields } from "./fields";
+import { isReadable, maskFieldValues, scanFields, screenshotMasks } from "./fields";
 import { type Output, type StepResult, combine, fail, redactText, secretForms } from "./output";
 import { withSessionLock } from "./session-lock";
 import { MISSING_PASSWORD, PERSONAS_DOC, findPassword, parsePersonas, resolvePersona } from "./personas";
@@ -267,9 +267,10 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
       mkdirSync(dirname(path), { recursive: true });
       const scan = await scanFields(page);
       secrets.push(...scan.scrub);
+      const fields = await screenshotMasks(page);
       const text = await secretText(page, secrets);
-      await page.screenshot({ path, fullPage: true, mask: [...scan.masks, ...text] });
-      return { ok: true, command: "screenshot", ...(await where(page)), path, masked: scan.masks.length, maskedText: text.length };
+      await page.screenshot({ path, fullPage: true, mask: [...fields.masks, ...text] });
+      return { ok: true, command: "screenshot", ...(await where(page)), path, masked: fields.count, maskedText: text.length };
     }
     case "timer":
       return timer(page, command);
