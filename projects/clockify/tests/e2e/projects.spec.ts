@@ -1,8 +1,7 @@
-import { expect, test } from "@playwright/test";
-import { PASSWORD, signUp, uniqueEmail } from "./helpers";
+import { expect, SIGNED_OUT, test } from "./fixtures/account";
+import { PASSWORD, uniqueEmail } from "./helpers";
 
 test("an admin creates a project for a new client inline, edits its color, archives it and finds it under Archived", async ({ page }) => {
-  await signUp(page, { name: "Olga Owner", workspace: "Olga Agency" });
   await page.goto("/projects");
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
   await expect(page.getByTestId("projects-empty")).toContainText("No projects yet");
@@ -62,7 +61,6 @@ test("an admin creates a project for a new client inline, edits its color, archi
 });
 
 test("a member sees projects read-only, with no Create button", async ({ page, browser }) => {
-  await signUp(page, { name: "Olga Owner", workspace: "Read Only Co" });
   await page.goto("/projects");
   await page.getByRole("button", { name: "Create project" }).click();
   const dialog = page.getByRole("dialog");
@@ -76,7 +74,7 @@ test("a member sees projects read-only, with no Create button", async ({ page, b
   await page.getByRole("button", { name: "Invite" }).click();
   const link = (await page.getByTestId("invite-link").textContent())?.trim() ?? "";
 
-  const memberContext = await browser.newContext();
+  const memberContext = await browser.newContext(SIGNED_OUT);
   const member = await memberContext.newPage();
   await member.goto(link);
   await member.getByRole("link", { name: "Create an account to join" }).click();

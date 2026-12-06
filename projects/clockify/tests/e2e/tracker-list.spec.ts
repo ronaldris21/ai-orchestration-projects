@@ -1,14 +1,6 @@
-import { expect, test } from "@playwright/test";
-import postgres from "postgres";
+import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
-import { signUp } from "./helpers";
-
-const dbUrl = process.env.E2E_DATABASE_URL;
-if (!dbUrl) throw new Error("E2E_DATABASE_URL is not set: run e2e tests with `pnpm test:e2e`");
-const sql = postgres(dbUrl, { max: 2, onnotice: () => {} });
-test.afterAll(async () => {
-  await sql.end();
-});
+import { expect, test, type Workspace } from "./fixtures/account";
 
 // The server's clock can't be faked, so the user lives where today isn't Monday (the week start) and "Yesterday" falls
 // in "This week". Honolulu and Kiritimati are 24 hours apart, so they are never both on Monday.
@@ -24,14 +16,11 @@ test.use({ timezoneId: timeZone });
 
 type Seed = { start: Date; seconds: number | null; description?: string; billable?: boolean };
 
-async function seed(email: string, entries: Seed[]) {
-  const [owner] = await sql<{ userId: string; workspaceId: string }[]>`
-    select m.user_id as "userId", m.workspace_id as "workspaceId"
-    from workspace_members m join "user" u on u.id = m.user_id where u.email = ${email}`;
-  if (!owner) throw new Error(`no workspace for ${email}`);
+/** Inserts entries for the test's own user in its fresh workspace (see fixtures/account.ts). */
+async function seed(sql: postgres.Sql, workspace: Workspace, entries: Seed[]) {
   const rows = entries.map((e) => ({
-    workspace_id: owner.workspaceId,
-    user_id: owner.userId,
+    workspace_id: workspace.id,
+    user_id: workspace.userId,
     description: e.description ?? "",
     billable: e.billable ?? false,
     started_at: e.start,
@@ -43,11 +32,10 @@ async function seed(email: string, entries: Seed[]) {
 
 const at = (date: string, hour: number, minute = 0) => new Date(startOfLocalDay(date, timeZone).getTime() + (hour * 60 + minute) * 60_000);
 
-test("entries are grouped by week and day with exact totals; a running timer is not listed", async ({ page }) => {
-  const { email } = await signUp(page);
+test("entries are grouped by week and day with exact totals; a running timer is not listed", async ({ page, db, workspace }) => {
   const today = localDate(new Date(), timeZone);
   const yesterday = addDays(today, -1);
-  await seed(email, [
+  await seed(db, workspace, [
     { start: at(today, 12), seconds: 3600, description: "Client call", billable: true },
     { start: at(yesterday, 10), seconds: 1800, description: "Code review" },
     { start: at(yesterday, 14), seconds: 900 },
@@ -74,10 +62,9 @@ test("entries are grouped by week and day with exact totals; a running timer is 
   await expect(page.getByText("Running now")).toHaveCount(0);
 });
 
-test("Load more brings in the next two older weeks", async ({ page }) => {
-  const { email } = await signUp(page);
+test("Load more brings in the next two older weeks", async ({ page, db, workspace }) => {
   const thisWeek = startOfWeekDate(localDate(new Date(), timeZone), 1);
-  await seed(email, [
+  await seed(db, workspace, [
     { start: at(thisWeek, 9), seconds: 600 },
     { start: at(addDays(thisWeek, -8), 9), seconds: 1200, description: "Two weeks back" },
     { start: at(addDays(thisWeek, -21), 23), seconds: 7200, description: "Three weeks back" },
@@ -103,17 +90,17 @@ test("Load more brings in the next two older weeks", async ({ page }) => {
   await expect(page.getByTestId("entry-list-end")).toHaveText("No older entries.");
 });
 
-test("a brand-new user sees the empty state", async ({ page }) => {
-  await signUp(page);
+test("a brand-new workspace shows the empty state", async ({ page }) => {
+  await page.goto("/tracker");
   await expect(page.getByTestId("entry-list-empty")).toHaveText("Start your first timer above, or switch to manual mode");
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
 });
 
-test("500 entries in one week render, with the week total equal to the sum of the rows", async ({ page }) => {
-  const { email } = await signUp(page);
+test("500 entries in one week render, with the week total equal to the sum of the rows", async ({ page, db, workspace }) => {
   const thisWeek = startOfWeekDate(localDate(new Date(), timeZone), 1);
   await seed(
-    email,
+    db,
+    workspace,
     Array.from({ length: 500 }, (_, i) => ({ start: at(addDays(thisWeek, i % 7), 1 + Math.floor(i / 7) / 4), seconds: 60, description: `Task ${i}` })),
   );
   const started = Date.now();

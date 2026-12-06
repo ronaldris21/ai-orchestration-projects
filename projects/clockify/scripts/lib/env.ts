@@ -32,7 +32,10 @@ export function loadAppEnv(fallback: AppEnv = "development"): AppEnv {
   return env;
 }
 
-/** Why `pnpm db:migrate` must not run, or null. Production migrates only inside the deploy pipeline. */
+/**
+ * Why `pnpm db:migrate` must not run, or null. Production migrates only inside `pnpm pipeline deploy`, which calls
+ * runMigrations itself after the backup and rehearsal. HOURGLASS_DEPLOY=1 is a manual override that nothing sets.
+ */
 export function migrationBlockedReason(env: AppEnv, vars: Record<string, string | undefined>): string | null {
   if (env === "production" && vars.HOURGLASS_DEPLOY !== "1") {
     return "refusing to migrate production outside the deploy pipeline (pnpm pipeline deploy)";
