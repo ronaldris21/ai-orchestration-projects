@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { SidebarNav } from "./sidebar-nav";
+import { ThemeToggle } from "./theme-toggle";
 
 /** Clockify-style layout: full-width top bar, collapsible left sidebar on desktop, slide-out drawer on mobile. */
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -50,6 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Button variant="ghost" size="icon" aria-label="Notifications">
             <Bell />
           </Button>
+          <ThemeToggle />
           <Avatar className="ml-1 size-8">
             <AvatarFallback className="bg-primary text-xs text-primary-foreground">HG</AvatarFallback>
           </Avatar>
