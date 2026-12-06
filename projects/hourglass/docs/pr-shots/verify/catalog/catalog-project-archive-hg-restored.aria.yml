@@ -1,0 +1,42 @@
+- banner:
+  - button "Collapse sidebar" [expanded]
+  - link "Hourglass home":
+    - /url: /tracker
+    - text: Hourglass
+  - text: Verify 1796533953 Renamed
+  - button "Help"
+  - button "Notifications"
+  - group: VR
+- complementary:
+  - navigation "Main":
+    - link "Time tracker":
+      - /url: /tracker
+    - link "Calendar":
+      - /url: /calendar
+    - paragraph: Analyze
+    - link "Reports":
+      - /url: /reports
+    - paragraph: Manage
+    - link "Projects":
+      - /url: /projects
+    - link "Clients":
+      - /url: /clients
+    - link "Tags":
+      - /url: /tags
+    - link "Team":
+      - /url: /team
+    - link "Settings":
+      - /url: /settings
+- main:
+  - heading "Projects" [level=1]
+  - button "Create project"
+  - text: Filter
+  - combobox "Filter projects by status":
+    - option "Active"
+    - option "Archived" [selected]
+    - option "All"
+  - searchbox "Search projects"
+  - text: Projects
+  - paragraph: No archived projects
+  - paragraph: Projects you archive show up here, and you can restore them at any time.
+- alert: Projects · Hourglass

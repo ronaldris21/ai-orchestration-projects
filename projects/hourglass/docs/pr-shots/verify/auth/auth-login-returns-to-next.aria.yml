@@ -1,0 +1,54 @@
+- alert: Team
+- banner:
+  - button "Collapse sidebar" [expanded]
+  - link "Hourglass home":
+    - /url: /tracker
+    - text: Hourglass
+  - text: Verify mxbdg1ar
+  - button "Help"
+  - button "Notifications"
+  - group: VO
+- complementary:
+  - navigation "Main":
+    - link "Time tracker":
+      - /url: /tracker
+    - link "Calendar":
+      - /url: /calendar
+    - paragraph: Analyze
+    - link "Reports":
+      - /url: /reports
+    - paragraph: Manage
+    - link "Projects":
+      - /url: /projects
+    - link "Clients":
+      - /url: /clients
+    - link "Tags":
+      - /url: /tags
+    - link "Team":
+      - /url: /team
+    - link "Settings":
+      - /url: /settings
+- main:
+  - heading "Team" [level=1]
+  - text: Add new member
+  - textbox "Add new member":
+    - /placeholder: name@company.com
+  - text: Role
+  - combobox "Role":
+    - option "Member" [selected]
+    - option "Admin"
+  - button "Invite"
+  - text: Members
+  - table:
+    - rowgroup:
+      - row "Name Email Role Actions":
+        - columnheader "Name"
+        - columnheader "Email"
+        - columnheader "Role"
+        - columnheader "Actions"
+    - rowgroup:
+      - row "Verify Owner (you) verify+mxbdg1ar@sandbox.hourglass.test Owner":
+        - cell "Verify Owner (you)"
+        - cell "verify+mxbdg1ar@sandbox.hourglass.test"
+        - cell "Owner"
+        - cell
