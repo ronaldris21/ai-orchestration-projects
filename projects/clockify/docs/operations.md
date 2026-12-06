@@ -5,10 +5,10 @@ Production (:3200, `db-prod`) holds customer data. It changes only through `pnpm
 sit behind the `app` profile, so a plain `docker compose up -d` never recreates them).
 
 ## Deploy: `pnpm pipeline deploy` / `pnpm pipeline deploy-testing`
-Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only the clean, pushed tip of its branch:
-`deploy` ships `main` through steps 1–5; `deploy-testing` ships `testing` through steps 1–2. `--allow-branch` ships any
-other commit to **testing only**. `pnpm pipeline <name>` takes **no arguments** (pnpm 12 rejects them), so with flags
-write `pnpm run pipeline deploy --env testing [--allow-branch]`.
+Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only a clean tree whose HEAD (on the branch
+or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `origin/testing` tip (`deploy-testing`, steps
+1–2). `--allow-branch` ships any other commit to **testing only**. `pnpm pipeline <name>` takes **no arguments**
+(pnpm 12 rejects them), so with flags write `pnpm run pipeline deploy --env testing [--allow-branch]`.
 
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
 2. **test**: migrate the testing DB, swap `app-test`, wait until `/api/health` reports the new version, run the
@@ -19,12 +19,10 @@ write `pnpm run pipeline deploy --env testing [--allow-branch]`.
 4. **rehearsal**: restore *that backup file* into `rehearsal_<sha12>_<ms>_<hex>` on the testing server, and require
    its row counts to equal production's (so every backup is proven restorable) → migrate the copy (a second run must
    be a no-op) → no table or row lost → boot the new image on the copy → drop it. Production is untouched so far.
-5. **prod**: migrate production, swap `app-prod`, wait for health, smoke-test :3200.
+5. **prod**: migrate production (`pnpm db:migrate` refuses it), swap `app-prod`, wait for health, smoke-test :3200.
 6. **on failure or stop in step 5**: swap `app-prod` back to the previous image and print the restore command. The
    database is **never** restored automatically: expand → migrate → contract keeps the old version working.
 7. Every run appends a line to `.ai-setup/deploys.tsv` (time, action, sha, result, duration, previous sha, failed step).
-
-Production is migrated by the pipeline calling the migrator, never `pnpm db:migrate` (which refuses production).
 
 ## Race safety
 - `deploy` and `rollback` hold one exclusive lock, `deploy` (`scripts/lib/lock.ts`: a Postgres advisory lock on the
@@ -56,4 +54,6 @@ Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints t
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
   commit stands on `origin/<branch>`). `column -t -s $'\t' .ai-setup/deploys.tsv`: history, with the branch per run.
-- Test hooks: `HOURGLASS_DEPLOY_FAIL_AT=<step>` fails after that step; `HOURGLASS_DEPLOY_SLOW_PHASE=<phase>` holds one.
+- Test hooks: `HOURGLASS_DEPLOY_FAIL_AT=<step>` fails after that step; `HOURGLASS_DEPLOY_SLOW_PHASE=<phase>` holds one;
+  `HOURGLASS_DEPLOY_BREAK_SMOKE=1` fails the smoke. `tests/integration/deploy-phases.test.ts` deploys only to its own
+  `app-ci-*` container (33xx port, throwaway `ci_*` DB); `assertStandalone` refuses `app-test` and `app-prod`.

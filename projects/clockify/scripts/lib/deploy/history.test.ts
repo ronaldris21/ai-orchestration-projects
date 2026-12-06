@@ -19,23 +19,37 @@ import {
 
 describe("deploy gate (ticket → dev → testing → main)", () => {
   const sha = "d".repeat(40);
-  const prod = { target: "production" as const, branch: "main", dirty: false, sha, branchTip: sha, onOrigin: true };
+  const prod = { target: "production" as const, branch: "main", dirty: false, sha, originTip: sha };
   const test = { ...prod, target: "testing" as const, branch: "testing" };
 
-  it("lets each env take the clean, pushed tip of its own branch", () => {
+  it("takes a clean HEAD that is exactly the origin tip of the env's branch, on the branch or detached", () => {
     expect(deployBlockedReason(prod)).toBeNull();
     expect(deployBlockedReason(test)).toBeNull();
+    expect(deployBlockedReason({ ...prod, branch: "HEAD" })).toBeNull();
+    expect(deployBlockedReason({ ...test, branch: "HEAD" })).toBeNull();
   });
 
-  it("blocks other branches, dirty trees, a HEAD that isn't the branch tip, and unpushed commits", () => {
+  it("refuses a detached HEAD that isn't the origin tip", () => {
+    expect(deployBlockedReason({ ...prod, branch: "HEAD", sha: "e".repeat(40) })).toMatch(/not the tip of origin\/main/);
+    expect(deployBlockedReason({ ...test, branch: "HEAD", sha: "e".repeat(40) })).toMatch(/not the tip of origin\/testing/);
+  });
+
+  it("refuses a dirty tree, on the branch or detached", () => {
+    expect(deployBlockedReason({ ...prod, dirty: true })).toMatch(/uncommitted/);
+    expect(deployBlockedReason({ ...test, branch: "HEAD", dirty: true })).toMatch(/uncommitted/);
+  });
+
+  it("refuses an unpushed commit: the branch is ahead of its origin tip", () => {
+    expect(deployBlockedReason({ ...prod, originTip: "e".repeat(40) })).toMatch(/not the tip of origin\/main.*push it/);
+    expect(deployBlockedReason({ ...test, originTip: "e".repeat(40) })).toMatch(/not the tip of origin\/testing/);
+  });
+
+  it("refuses other branches, even at the right commit, and an unknown origin tip", () => {
     expect(deployBlockedReason({ ...prod, branch: "t/CLK-2-deploy-pipeline" })).toMatch(/is not main/);
     expect(deployBlockedReason({ ...prod, branch: "testing" })).toMatch(/"testing" is not main/);
     expect(deployBlockedReason({ ...test, branch: "main" })).toMatch(/"main" is not testing/);
     expect(deployBlockedReason({ ...test, branch: "dev" })).toMatch(/"dev" is not testing/);
-    expect(deployBlockedReason({ ...prod, dirty: true })).toMatch(/uncommitted/);
-    expect(deployBlockedReason({ ...test, branchTip: "e".repeat(40) })).toMatch(/not testing's tip/);
-    expect(deployBlockedReason({ ...prod, onOrigin: false })).toMatch(/not on origin\/main/);
-    expect(deployBlockedReason({ ...test, onOrigin: false })).toMatch(/not on origin\/testing/);
+    expect(deployBlockedReason({ ...prod, originTip: "" })).toMatch(/unknown/);
   });
 });
 

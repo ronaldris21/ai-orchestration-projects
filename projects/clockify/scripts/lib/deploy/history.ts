@@ -121,22 +121,24 @@ export const RELEASE_BRANCH: Record<DeployTarget, string> = { testing: "testing"
 
 export type GateInput = {
   target: DeployTarget;
+  /** `git rev-parse --abbrev-ref HEAD`: the branch name, or "HEAD" when detached (CLK-45's deploy worktrees are). */
   branch: string;
   dirty: boolean;
   sha: string;
-  /** `git rev-parse <release branch>` ("" if there is no such local branch) */
-  branchTip: string;
-  /** whether origin/<release branch> contains `sha` (reviewed and pushed) */
-  onOrigin: boolean;
+  /** `git rev-parse origin/<release branch>` ("" if unknown) */
+  originTip: string;
 };
 
-/** Why `sha` may not be deployed to `target`, or null. Each env only takes the clean, pushed tip of its branch. */
+/**
+ * Why `sha` may not be deployed to `target`, or null. Each env only takes a clean tree whose HEAD is exactly the
+ * origin tip of its branch (reviewed, merged and pushed), checked out on that branch or detached at that commit.
+ */
 export function deployBlockedReason(g: GateInput): string | null {
   const want = RELEASE_BRANCH[g.target];
   if (g.dirty) return "tracked files have uncommitted changes";
-  if (g.branch !== want) return `branch "${g.branch}" is not ${want}`;
-  if (g.sha !== g.branchTip) return `HEAD ${tagOf(g.sha)} is not ${want}'s tip ${tagOf(g.branchTip)}`;
-  if (!g.onOrigin) return `${tagOf(g.sha)} is not on origin/${want} (push and merge it first)`;
+  if (g.branch !== want && g.branch !== "HEAD") return `branch "${g.branch}" is not ${want}`;
+  if (!g.originTip) return `origin/${want} is unknown (git fetch first)`;
+  if (g.sha !== g.originTip) return `HEAD ${tagOf(g.sha)} is not the tip of origin/${want} (${tagOf(g.originTip)}): push it or fetch first`;
   return null;
 }
 

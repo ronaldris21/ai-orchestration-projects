@@ -10,10 +10,31 @@ export const COMPOSE_FILE = join(PROJECT_ROOT, "infra", "docker-compose.yml");
 export const NETWORK = "clockify_default";
 
 export type AppService = "app-test" | "app-prod";
+
+/**
+ * An app container the deploy swaps. The real deploy only ever uses the compose services in APP. A standalone target
+ * exists for tests alone: a throwaway `app-ci-*` container on its own 33xx port and throwaway database, so CI never
+ * swaps the shared app-test (:3100) or app-prod (:3200).
+ */
+export type AppTarget =
+  | { kind: "compose"; name: AppService; tagVar: string; url: string; env: string }
+  | { kind: "standalone"; name: string; port: number; url: string; env: string; databaseUrlInNetwork: string; authSecret: string };
+
 export const APP = {
-  "app-test": { tagVar: "HOURGLASS_TEST_TAG", url: "http://127.0.0.1:3100", env: "testing" },
-  "app-prod": { tagVar: "HOURGLASS_PROD_TAG", url: "http://127.0.0.1:3200", env: "production" },
-} as const satisfies Record<AppService, { tagVar: string; url: string; env: string }>;
+  "app-test": { kind: "compose", name: "app-test", tagVar: "HOURGLASS_TEST_TAG", url: "http://127.0.0.1:3100", env: "testing" },
+  "app-prod": { kind: "compose", name: "app-prod", tagVar: "HOURGLASS_PROD_TAG", url: "http://127.0.0.1:3200", env: "production" },
+} as const satisfies Record<AppService, AppTarget>;
+
+export const STANDALONE_NAME = /^app-ci-[0-9a-z]+(-[0-9a-z]+)*$/;
+
+/** Throws unless a standalone target is a throwaway `app-ci-*` container: it can never stand for app-test or app-prod. */
+export function assertStandalone(t: AppTarget): void {
+  if (t.kind !== "standalone") return;
+  if (!STANDALONE_NAME.test(t.name) || t.name.includes("app-test") || t.name.includes("app-prod")) {
+    throw new Error(`refusing standalone app target "${t.name}": only throwaway app-ci-* containers`);
+  }
+  if (t.port < 3300 || t.port > 3399) throw new Error(`refusing standalone app target on port ${t.port}: previews and CI use 3300–3399`);
+}
 
 export const imageRef = (sha: string) => `${IMAGE}:${tagOf(sha)}`;
 
@@ -36,11 +57,14 @@ export async function buildImage(sha: string, contextDir: string, echo: string):
   return true;
 }
 
-/** The image app-test / app-prod currently runs (e.g. `hourglass:0123456789ab`), or null when there is no container. */
-export async function runningImage(service: AppService): Promise<string | null> {
-  const ps = await run("docker", ["compose", "-f", COMPOSE_FILE, "--profile", "app", "ps", "--all", "--quiet", service]);
-  const id = ps.out.trim().split("\n")[0];
-  if (ps.code !== 0 || !id) return null;
+/** The image the target currently runs (e.g. `hourglass:0123456789ab`), or null when there is no container. */
+export async function runningImage(target: AppTarget): Promise<string | null> {
+  let id: string | undefined = target.name;
+  if (target.kind === "compose") {
+    const ps = await run("docker", ["compose", "-f", COMPOSE_FILE, "--profile", "app", "ps", "--all", "--quiet", target.name]);
+    id = ps.code === 0 ? ps.out.trim().split("\n")[0] : undefined;
+  }
+  if (!id) return null;
   const r = await run("docker", ["inspect", "--format", "{{.Config.Image}}", id]);
   return r.code === 0 ? r.out.trim() || null : null;
 }
@@ -51,12 +75,29 @@ export function shaOfImage(ref: string | null): string {
   return m?.[1] ?? "";
 }
 
-/** Recreates one app container on `hourglass:<sha12>`. The other app service and the databases are not touched. */
-export async function swapApp(service: AppService, sha: string, echo: string): Promise<void> {
-  await must("docker", ["compose", "-f", COMPOSE_FILE, "--profile", "app", "up", "--detach", "--no-deps", service], {
-    env: { [APP[service].tagVar]: tagOf(sha) },
-    echo,
-  });
+/** Recreates one app container on `hourglass:<sha12>`. The other app containers and the databases are not touched. */
+export async function swapApp(target: AppTarget, sha: string, echo: string): Promise<void> {
+  if (target.kind === "compose") {
+    await must("docker", ["compose", "-f", COMPOSE_FILE, "--profile", "app", "up", "--detach", "--no-deps", target.name], {
+      env: { [target.tagVar]: tagOf(sha) },
+      echo,
+    });
+    return;
+  }
+  assertStandalone(target);
+  await run("docker", ["rm", "--force", target.name]);
+  await must(
+    "docker",
+    [
+      "run", "--detach", "--name", target.name, "--network", NETWORK, "--publish", `127.0.0.1:${target.port}:3000`,
+      "--label", "hourglass.role=ci-standin", "--label", `hourglass.owner-pid=${process.pid}`,
+      "-e", "DATABASE_URL", "-e", "BETTER_AUTH_SECRET",
+      "-e", "NODE_ENV=production", "-e", "PORT=3000", "-e", "HOSTNAME=0.0.0.0", "-e", `APP_ENV=${target.env}`,
+      "-e", `APP_URL=${target.url}`, "-e", `BETTER_AUTH_URL=${target.url}`,
+      imageRef(sha),
+    ],
+    { env: { DATABASE_URL: target.databaseUrlInNetwork, BETTER_AUTH_SECRET: target.authSecret }, echo },
+  );
 }
 
 export type Health = { status?: string; env?: string; version?: string; db?: string };

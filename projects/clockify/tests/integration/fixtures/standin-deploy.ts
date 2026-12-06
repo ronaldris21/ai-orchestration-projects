@@ -1,17 +1,30 @@
-// Child process for deploy-phases.test.ts: the real deploy steps (runDeploy) under the real `deploy` lock, with a
-// STAND-IN production that lives on the testing environment only: app-test is the app, the throwaway database in
-// argv[2] (on the testing server) is the database. Production is never touched. Prints "READY" once the lock is held,
-// or exits 75 if a real deploy holds it. argv[3]: backups dir, argv[4]: file the run record is appended to,
-// argv[5]: "production" (default: steps 1, 3–5 on the stand-in) or "testing" (steps 1–2 on app-test, a testing deploy).
-import { appendFileSync } from "node:fs";
+// Child process for deploy-phases.test.ts: the real deploy steps (runDeploy) under the real `deploy` lock, against a
+// throwaway STAND-IN that the test owns: the standalone container argv[5] (`app-ci-*`) on port argv[6], backed by the
+// throwaway database argv[2] on the testing server. It never touches app-test, app-prod, db-test's main database or
+// db-prod. Prints "READY" once the lock is held, or exits 75 if a real deploy holds it.
+// argv[3]: backups dir, argv[4]: file the run record is appended to, argv[7]: "production" (default: steps 1, 3–5 on
+// the stand-in) or "testing" (steps 1–2 on the stand-in).
 import { execFileSync } from "node:child_process";
-import { testingDbUrl } from "../../../scripts/lib/deploy/database";
+import { appendFileSync } from "node:fs";
+import { testingDbUrl, testingDbUrlInNetwork } from "../../../scripts/lib/deploy/database";
+import { type AppTarget, assertStandalone } from "../../../scripts/lib/deploy/docker";
 import { formatRecord } from "../../../scripts/lib/deploy/history";
 import { runDeploy } from "../../../scripts/lib/deploy/pipeline";
 import { LockBusyError, acquireLock } from "../../../scripts/lib/lock";
 
-const [dbName = "", backupsDir = "", recordFile = "", mode = "production"] = process.argv.slice(2);
-const asTesting = mode === "testing";
+const [dbName = "", backupsDir = "", recordFile = "", name = "", port = "", mode = "production"] = process.argv.slice(2);
+const app: AppTarget = {
+  kind: "standalone",
+  name,
+  port: Number(port),
+  url: `http://127.0.0.1:${port}`,
+  env: "ci-standin",
+  databaseUrlInNetwork: testingDbUrlInNetwork(dbName),
+  authSecret: process.env.HOURGLASS_CI_AUTH_SECRET ?? "",
+};
+assertStandalone(app); // fails fast on app-test / app-prod or a port outside 3300–3399
+if (!/^ci_\d{13}_[0-9a-f]{6}$/.test(dbName)) throw new Error(`refusing stand-in database ${dbName}: only ci_* throwaway databases`);
+
 const sha = execFileSync("git", ["rev-parse", "HEAD"]).toString().trim();
 let lock;
 try {
@@ -21,20 +34,16 @@ try {
   throw err;
 }
 console.log(`READY pid=${process.pid}`);
+const asTesting = mode === "testing";
+const db = { url: testingDbUrl(dbName), container: "db-test" as const, dbName };
 const code = await runDeploy(lock, {
   sha,
   branch: "stand-in",
   action: asTesting ? "test-deploy" : "deploy",
-  banner: asTesting ? " · TESTING ONLY (test run)" : ` · STAND-IN production: app-test + ${dbName} on the testing server`,
+  banner: ` · STAND-IN ${asTesting ? "testing" : "production"}: ${name} on :${port} + ${dbName}`,
   note: "stand-in",
-  testing: asTesting ? "app-test" : null,
-  production: asTesting ? null : {
-    label: "stand-in production",
-    service: "app-test",
-    db: { url: testingDbUrl(dbName), container: "db-test", dbName },
-    backupsDir,
-    restoreHint: false,
-  },
+  testing: asTesting ? { app, dbUrl: db.url } : null,
+  production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false },
   record: (r) => appendFileSync(recordFile, `${formatRecord(r)}\n`),
 });
 await lock.release();
