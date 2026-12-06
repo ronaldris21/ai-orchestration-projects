@@ -140,3 +140,9 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
 - Tickets created: 27. M1: 16 (CLK-4 – CLK-19). M2: 11 (CLK-20 – CLK-30). No complaints in the inbox yet (0 accepted, 0 rejected).
 - Reference set: 15 screens captured from Clockify into `docs/reference/`. Every UI ticket now has a Reference section and a PR checklist (Jira key, acceptance criteria with evidence, reference vs Hourglass screenshots).
 - Top 3 to start: **CLK-4** (critical path), **CLK-5** and **CLK-12**, the moment CLK-3 merges. **CLK-6** can start now, since it needs only CLK-1.
+
+### 2026-12-06 (S2 planning)
+- Complaints triaged: 2 owner feature requests accepted, 0 rejected. CLK-52 (destructive-migration check, sev 2, priority 1, risk: migrations; Jira CLOCK-55) and CLK-53 (rename `projects/clockify` → `projects/hourglass`, priority 1, `depends_on` CLK-45, CLK-34, CLK-33, CLK-17; Jira CLOCK-56).
+- New fields `depends_on` / `touches` set on every `ready` ticket. Overlaps to keep apart: `scripts/pipeline.ts` (CLK-52, CLK-51, CLK-18), `timer-bar.tsx` (CLK-10, CLK-14, CLK-46), `src/server` (CLK-47, CLK-49). CLK-53 touches everything: nothing else dispatches during its freeze.
+- Sprint 2 (Jira id 2, future, not started: S1 is still active) order: CLK-46, 47, 49, 52, 53, 13, 17, 18, then sev-3s CLK-48, 50, 51. CLK-44 and the M2 backlog wait.
+- Top 3: CLK-46 / CLK-47 / CLK-49 (sev 2), then the migration check, then the rename freeze.
