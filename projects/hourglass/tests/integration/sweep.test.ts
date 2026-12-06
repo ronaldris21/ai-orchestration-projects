@@ -67,5 +67,6 @@ describe("orphan sweep on the real testing server", () => {
     // Without an owner record, a database is only swept past the 24 h cutoff.
     const later = await sweepOrphanDbs({ now: Date.now() + 25 * 3600_000, only: [unowned.name] });
     expect(later.dropped).toEqual([unowned.name]);
-  });
+    // CLK-90: each DROP DATABASE waits for a server-wide checkpoint; 8 s alone, worst 148 s with 8 parallel full suites (133 to 148 s over 8 runs), x1.5 headroom.
+  }, 225_000);
 });
