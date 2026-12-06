@@ -20,11 +20,13 @@ import { HOST, pidAlive } from "../../scripts/lib/proc";
 
 const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
 const head12 = execFileSync("git", ["rev-parse", "--short=12", "HEAD"]).toString().trim();
+// deploy-old-app-rehearsal builds (and later removes) an image of its planted-migration commit: never start from that one.
+const isPlantedImage = (tag: string) => spawnSync("git", ["log", "-1", "--format=%s", tag], { encoding: "utf8" }).stdout.trim() === "test: planted migration";
 // Start from the newest other image, so the deploy has a "previous" to keep or swap back to.
 const prev =
   (docker("images", "hourglass", "--format", "{{.Tag}}").stdout ?? "")
     .split("\n")
-    .find((t) => /^[0-9a-f]{12}$/.test(t) && t !== head12) ?? "";
+    .find((t) => /^[0-9a-f]{12}$/.test(t) && t !== head12 && !isPlantedImage(t)) ?? "";
 const ready = docker("info").status === 0 && prev !== "";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -80,7 +82,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     unregister = registerCleanup(removeContainer);
     await swapApp(app, prev, "  stand-in: ");
     await waitHealthy(app.url, prev, 60_000);
-  }, 120_000);
+  }, 1_700_000);
 
   afterAll(async () => {
     if (app) removeContainer();

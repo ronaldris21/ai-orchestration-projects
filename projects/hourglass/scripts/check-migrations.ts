@@ -1,7 +1,7 @@
 // pnpm migrations — first `pnpm pipeline ci` stage. Compares drizzle/ with the PR's target branch (origin/dev, or
 // BASE_REF / --base <ref>) and with what production runs (origin/main, or DEPLOYED_REF). See scripts/lib/migrations.ts.
 import { spawnSync } from "node:child_process";
-import { checkMigrations, git } from "./lib/migrations";
+import { checkMigrations, destructiveProblems, git } from "./lib/migrations";
 import { PROJECT_ROOT } from "./lib/env";
 
 const flag = process.argv.indexOf("--base");
@@ -22,7 +22,9 @@ for (const ref of [base, deployed]) {
 }
 const short = (ref: string) => git(PROJECT_ROOT, ["rev-parse", "--short", ref]).trim();
 const where = `${base} (${short(base)}), deployed ${deployed} (${short(deployed)})${fetched ? "" : ", not fetched: offline"}`;
-const { added, problems } = checkMigrations(PROJECT_ROOT, { base, deployed });
+const checked = checkMigrations(PROJECT_ROOT, { base, deployed });
+const { added } = checked;
+const problems = [...checked.problems, ...(await destructiveProblems(PROJECT_ROOT, deployed))];
 
 if (problems.length) {
   console.error(`migrations: drizzle/ fails the migration rules against ${where}:`);

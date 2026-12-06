@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { PROJECT_ROOT } from "../env";
 import { must, run, throwIfStopped } from "./exec";
-import { tagOf } from "./history";
+import { REHEARSAL_NAME, tagOf } from "./history";
 
 export const IMAGE = "hourglass";
 export const COMPOSE_FILE = join(PROJECT_ROOT, "infra", "docker-compose.yml");
@@ -122,15 +122,61 @@ export async function waitHealthy(url: string, sha: string, timeoutMs = 90_000):
 }
 
 /**
- * The read-only smoke suite (tests/smoke) against a running environment. Safe for production: it never writes.
- * `root` is where the suite comes from: a deploy passes the pinned commit's export (with node_modules linked in).
+ * The env the smoke suite runs with. `SMOKE_ALLOW_WRITES` is "1" only for the rehearsal on a throwaway copy, and "0"
+ * otherwise, so a value exported in the deployer's shell can never turn on sign-ups against testing or production.
  */
-export async function smokeTest(url: string, env: string, sha: string, echo: string, root = PROJECT_ROOT): Promise<void> {
+export function smokeEnv(url: string, env: string, sha: string, allowWrites = false): Record<string, string> {
+  return { SMOKE_BASE_URL: url, SMOKE_ENV: env, SMOKE_VERSION: tagOf(sha), SMOKE_ALLOW_WRITES: allowWrites ? "1" : "0" };
+}
+
+/**
+ * The smoke suite (tests/smoke) against a running environment. Read-only unless `allowWrites`, which only the
+ * rehearsal passes. `root` is where the suite comes from: a deploy passes the pinned commit's export (with
+ * node_modules linked in), the old-app rehearsal the running commit's.
+ */
+export async function smokeTest(url: string, env: string, sha: string, echo: string, root = PROJECT_ROOT, allowWrites = false): Promise<void> {
   await must(join(PROJECT_ROOT, "node_modules", ".bin", "playwright"), ["test", "--config", join(root, "playwright.smoke.config.ts")], {
     cwd: root,
-    env: { SMOKE_BASE_URL: url, SMOKE_ENV: env, SMOKE_VERSION: tagOf(sha) },
+    env: smokeEnv(url, env, sha, allowWrites),
     echo,
   });
+}
+
+export const REHEARSAL_PORTS = { min: 3300, max: 3399 } as const;
+
+/**
+ * Starts the image production runs now (`sha`) against the migrated rehearsal copy, published on a 33xx port of
+ * 127.0.0.1, so the old app's smoke can run on the new schema before production is touched. Explicit env only (no
+ * env file, no compose service): the copy's in-network URL, a fresh auth secret, its own URL for better-auth's
+ * origin checks. The port is taken by docker's bind and retried on a clash. Labelled for the rehearsal sweep.
+ */
+export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlInNetwork: string): Promise<{ url: string; stop: () => Promise<void> }> {
+  const host = new URL(databaseUrlInNetwork);
+  if (host.hostname !== "db-test" || host.pathname !== `/${rehearsalDb}` || !REHEARSAL_NAME.test(rehearsalDb))
+    throw new Error(`refusing to start the old app on ${host.hostname}${host.pathname}: only a rehearsal copy on db-test`);
+  const name = `hourglass-rehearsal-old-${tagOf(sha)}-${randomBytes(3).toString("hex")}`;
+  let last = "";
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const port = REHEARSAL_PORTS.min + Math.floor(Math.random() * (REHEARSAL_PORTS.max - REHEARSAL_PORTS.min + 1));
+    const url = `http://127.0.0.1:${port}`;
+    const r = await run(
+      "docker",
+      [
+        "run", "--detach", "--rm", "--name", name, "--network", NETWORK, "--publish", `127.0.0.1:${port}:3000`,
+        "--label", "hourglass.role=rehearsal", "--label", `hourglass.rehearsal-db=${rehearsalDb}`,
+        "-e", "DATABASE_URL", "-e", "BETTER_AUTH_SECRET",
+        "-e", "NODE_ENV=production", "-e", "PORT=3000", "-e", "HOSTNAME=0.0.0.0", "-e", "APP_ENV=rehearsal",
+        "-e", `APP_URL=${url}`, "-e", `BETTER_AUTH_URL=${url}`,
+        imageRef(sha),
+      ],
+      { env: { DATABASE_URL: databaseUrlInNetwork, BETTER_AUTH_SECRET: randomBytes(32).toString("hex") } },
+    );
+    if (r.code === 0) return { url, stop: async () => void (await run("docker", ["rm", "--force", name])) };
+    await run("docker", ["rm", "--force", name]);
+    last = (r.err || r.out).trim();
+    if (!/port is already allocated|address already in use/i.test(last)) break;
+  }
+  throw new Error(`could not start ${imageRef(sha)} on the rehearsal copy: ${last}`);
 }
 
 /**
