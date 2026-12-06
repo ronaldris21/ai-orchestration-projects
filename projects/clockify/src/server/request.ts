@@ -1,3 +1,4 @@
+import "server-only";
 // Small helpers for server actions: client IP, safe redirect targets, form field reads.
 import { headers } from "next/headers";
 
