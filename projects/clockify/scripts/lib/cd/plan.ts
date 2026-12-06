@@ -30,10 +30,10 @@ export const sameCommit = (a: string | null, b: string | null): boolean =>
 /**
  * `ok`: deployed and verified. `failed`: spent this commit's one attempt. `pinned`: CD held the tip back because the env
  * is pinned after a rollback (written once per tip, when it notifies). `unpinned`: a human cleared the pin and the
- * earlier failures (`pnpm run pipeline cd --unpin <env>`). `rolledback`: read-only view of CLK-2's `rollback` rows,
- * whose `sha` here is the commit rolled back *from*.
+ * earlier failures (`pnpm run pipeline cd --unpin <env>`). `rolledback` / `rollbackfailed`: read-only views of CLK-2's
+ * successful / unsuccessful `rollback` rows, whose `sha` here is the commit rolled back *from*.
  */
-export type CdResult = "ok" | "failed" | "pinned" | "unpinned" | "rolledback";
+export type CdResult = "ok" | "failed" | "pinned" | "unpinned" | "rolledback" | "rollbackfailed";
 const WRITTEN: readonly string[] = ["ok", "failed", "pinned", "unpinned"];
 export type CdAction = `cd-${CdEnv}`;
 
@@ -65,15 +65,28 @@ export function formatCdRecord(r: CdRecord): string {
 }
 
 /**
- * The CD rows of deploys.tsv, plus CLK-2's successful `rollback` rows as `rolledback` events on production (sha = the
- * commit rolled back from, prevSha = the one it went back to). Everything else (CLK-2's deploys, junk) is ignored.
+ * The CD rows of deploys.tsv, plus every CLK-2 `rollback` row as a production event: `rolledback` when it succeeded,
+ * `rollbackfailed` otherwise (sha = the commit rolled back from, prevSha = the target). A rollback that swapped app-prod
+ * and then failed health or smoke leaves production on the target, so a failed row must pin as well. Everything else
+ * (CLK-2's deploys, junk) is ignored.
  */
 export function parseCdRecords(tsv: string): CdRecord[] {
   const out: CdRecord[] = [];
   for (const line of tsv.split("\n")) {
     const [time = "", action = "", sha = "", result = "", dur = "0", prevSha = "", failedStep = "", note = ""] = line.split("\t");
-    if (action === "rollback" && result === "ok" && HEX.test(prevSha)) {
-      out.push({ time, action: "cd-production", sha: prevSha, result: "rolledback", durationS: Number(dur) || 0, prevSha: sha, failedStep: "", note: `pnpm pipeline rollback to ${short(sha)}`, branch: "main" });
+    if (action === "rollback") {
+      const ok = result === "ok";
+      out.push({
+        time,
+        action: "cd-production",
+        sha: unclean(prevSha),
+        result: ok ? "rolledback" : "rollbackfailed",
+        durationS: Number(dur) || 0,
+        prevSha: unclean(sha),
+        failedStep: ok ? "" : unclean(failedStep),
+        note: `pnpm pipeline rollback to ${short(unclean(sha)) || "?"}${ok ? "" : ` ${result || "failed"}`}`,
+        branch: "main",
+      });
       continue;
     }
     const env = action.startsWith("cd-") ? action.slice(3) : "";
@@ -106,12 +119,24 @@ export function sinceUnpin(records: readonly CdRecord[], env: CdEnv): CdRecord[]
 export type Pin = { rollback: CdRecord; reason: string; noticed: boolean };
 
 /**
- * Whether a rollback pins `tip` away from the env. After `pnpm pipeline rollback` the env is pinned: CD won't deploy
- * the rolled-back commit again, nor any commit rolled back or failed on that env, until the branch moves to a new commit
- * or a human runs `--unpin`. `noticed`: CD already recorded (and notified) this pin for this tip.
+ * Whether a rollback pins `tip` away from the env.
+ * - A rollback that did not succeed pins the env outright: whatever the tip, CD stays off until a human runs `--unpin`.
+ *   The operator owns production while a rollback is broken.
+ * - After a successful rollback, CD won't deploy the rolled-back commit again, nor any commit rolled back or failed on
+ *   that env, until the branch moves to a new commit or a human runs `--unpin`.
+ * `noticed`: CD already recorded (and notified) this pin for this tip.
  */
 export function pinFor(records: readonly CdRecord[], pair: Pair, tip: string): Pin | null {
   const recent = sinceUnpin(records, pair.env);
+  const broken = recent.findLast((r) => r.result === "rollbackfailed");
+  if (broken) {
+    const after = recent.slice(recent.indexOf(broken) + 1);
+    const reason =
+      `pinned: \`pnpm pipeline rollback\` from ${short(broken.sha) || "?"} to ${short(broken.prevSha) || "?"} did not succeed` +
+      `${broken.failedStep ? ` (failed at ${broken.failedStep})` : ""} on ${broken.time.slice(0, 16)}Z; ` +
+      `CD stays off ${pair.env} whatever the tip until \`pnpm run pipeline cd --unpin ${pair.env}\``;
+    return { rollback: broken, reason, noticed: after.some((r) => r.result === "pinned" && sameCommit(r.sha, tip)) };
+  }
   const rollback = recent.findLast((r) => r.result === "rolledback");
   if (!rollback) return null;
   const bad = recent.filter((r) => (r.result === "rolledback" || r.result === "failed") && sameCommit(r.sha, tip));
@@ -271,7 +296,7 @@ export function statusLine({ pair, tip, served, behind, last, pin }: StatusInput
   else if (behind !== null) state = `BEHIND by ${behind} commit${behind === 1 ? "" : "s"}`;
   else state = `DIFFERENT: serves a commit not on origin/${pair.branch}`;
   if (pin && tip && !sameCommit(served, tip)) {
-    state += ` · PINNED after rollback ${short(pin.rollback.sha)} → ${short(pin.rollback.prevSha)} (${pin.rollback.time.slice(0, 16).replace("T", " ")}Z); --unpin ${pair.env} to release`;
+    state += ` · PINNED after ${pin.rollback.result === "rollbackfailed" ? "a FAILED rollback" : "rollback"} ${short(pin.rollback.sha)} → ${short(pin.rollback.prevSha)} (${pin.rollback.time.slice(0, 16).replace("T", " ")}Z); --unpin ${pair.env} to release`;
   }
   const lastCd = last ? ` · last cd ${last.result} ${short(last.sha)} ${last.time.slice(0, 16).replace("T", " ")}Z` : "";
   return `${pair.env.padEnd(12)} ${pair.branch.padEnd(8)} tip ${(tip ? short(tip) : "-").padEnd(12)}  deployed ${(served ? short(served) : "-").padEnd(12)}  ${state}${lastCd}`;

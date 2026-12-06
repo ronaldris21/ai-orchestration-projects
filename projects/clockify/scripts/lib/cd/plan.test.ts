@@ -130,6 +130,34 @@ describe("decide", () => {
       expect(decide({ pair: dev, tip: B, served: A, records }).deploy).toBe(true);
     });
 
+    describe("a rollback that failed health or smoke (production left on the target image)", () => {
+      // deploys.tsv as CLK-2 writes it: B deployed, then a rollback B → A that swapped app-prod and failed its smoke.
+      const tsv = [
+        DEPLOYS_HEADER,
+        `2026-12-06T07:00:00.000Z\tdeploy\t${B}\tok\t300\t${A.slice(0, 12)}\t-\t-\tmain`,
+        `2026-12-06T08:10:00.000Z\trollback\t${A.slice(0, 12)}\tfailed\t30\t${B.slice(0, 12)}\tsmoke\t-\tmain`,
+      ].join("\n");
+      const records = parseCdRecords(tsv);
+
+      it("does not redeploy the rolled-back tip", () => {
+        const d = decide({ pair: prod, tip: B, served: A.slice(0, 12), records });
+        expect(d.deploy).toBe(false);
+        expect(d.reason).toBe(
+          "pinned: `pnpm pipeline rollback` from bbbbbbbbbbbb to aaaaaaaaaaaa did not succeed (failed at smoke) on 2026-12-06T08:10Z; CD stays off production whatever the tip until `pnpm run pipeline cd --unpin production`",
+        );
+      });
+
+      it("stays pinned on a new tip and with --retry, until --unpin", () => {
+        expect(decide({ pair: prod, tip: C, served: A.slice(0, 12), records, retry: true }).deploy).toBe(false);
+        const unpinned = [...records, rec({ action: "cd-production", branch: "main", sha: C, result: "unpinned" })];
+        expect(decide({ pair: prod, tip: C, served: A.slice(0, 12), records: unpinned }).deploy).toBe(true);
+      });
+
+      it("leaves the other environments alone", () => {
+        expect(decide({ pair: dev, tip: C, served: A, records }).deploy).toBe(true);
+      });
+    });
+
     it("knows it already noticed the pin for this tip", () => {
       const records = [...history, rec({ action: "cd-production", branch: "main", sha: B, result: "pinned", time: "2026-12-06T08:01:00.000Z" })];
       const d = decide({ pair: prod, tip: B, served: A, records });
@@ -151,13 +179,16 @@ describe("deploys.tsv rows", () => {
   });
 
   it("reads CLK-2's successful rollback rows as production events (sha = rolled back from)", () => {
-    const tsv = [
-      DEPLOYS_HEADER,
-      `2026-12-06T08:00:00.000Z\trollback\t${A.slice(0, 12)}\tok\t20\t${B.slice(0, 12)}\t-\t-\tmain`,
-      `2026-12-06T08:05:00.000Z\trollback\t${A.slice(0, 12)}\tfailed\t20\t${C.slice(0, 12)}\tswap\t-\tmain`,
-    ].join("\n");
+    const tsv = [DEPLOYS_HEADER, `2026-12-06T08:00:00.000Z\trollback\t${A.slice(0, 12)}\tok\t20\t${B.slice(0, 12)}\t-\t-\tmain`].join("\n");
     expect(parseCdRecords(tsv)).toEqual([
       { time: "2026-12-06T08:00:00.000Z", action: "cd-production", sha: B.slice(0, 12), result: "rolledback", durationS: 20, prevSha: A.slice(0, 12), failedStep: "", note: "pnpm pipeline rollback to aaaaaaaaaaaa", branch: "main" },
+    ]);
+  });
+
+  it("reads a failed rollback row as rollbackfailed", () => {
+    const tsv = `2026-12-06T08:10:00.000Z\trollback\t${A.slice(0, 12)}\tfailed\t30\t${B.slice(0, 12)}\tsmoke\t-\tmain`;
+    expect(parseCdRecords(tsv)).toEqual([
+      { time: "2026-12-06T08:10:00.000Z", action: "cd-production", sha: B.slice(0, 12), result: "rollbackfailed", durationS: 30, prevSha: A.slice(0, 12), failedStep: "smoke", note: "pnpm pipeline rollback to aaaaaaaaaaaa failed", branch: "main" },
     ]);
   });
 
