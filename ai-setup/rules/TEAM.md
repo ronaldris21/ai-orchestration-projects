@@ -75,6 +75,12 @@ Work that only the user can do: creating accounts, passwords and codes, OAuth co
 
 When the user has done it, verify the result and move the file to `human-required/done/` with a line saying how you verified it.
 
+## Language
+Everything the team writes is in English: code, comments, tickets, commits, PRs, docs, logs and agent reports, whatever language the user speaks in chat.
+
+## Sprint start: dependency review (every sprint)
+Before the first builder of a sprint, the PM files a `chore` ticket that a builder runs first. It covers: `pnpm audit --prod` and `pnpm outdated`, with each advisory triaged (fix, accept with a reason, or ignore as dev-only), and lockfile changes reviewed for new or replaced packages, install scripts and maintainer changes. Upgrades are one package or one family per commit, majors only with their changelog's breaking changes read and listed in the PR. QA then validates the result: full `pnpm pipeline ci`, the regression pass, and an agent pass over the flows that unit, integration and e2e tests don't cover yet. Every uncovered flow it finds becomes a test ticket, because the goal is that tests cover everything. Never commit or print secrets, and never read `.env*` contents into a report.
+
 ## Token budget (every role)
 
 Usage limits stop the whole team, so spend tokens where judgment is needed:
