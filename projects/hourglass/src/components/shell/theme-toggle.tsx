@@ -29,7 +29,7 @@ export function ThemeToggle() {
                   key={value}
                   value={value}
                   closeOnClick
-                  className="flex cursor-default items-center gap-2 rounded-md px-2 py-2 outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                  className="flex cursor-default items-center gap-2 rounded-md px-2 py-2 outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:ring-2 data-highlighted:ring-ring data-highlighted:ring-inset"
                 >
                   <Icon className="size-4" />
                   <span className="flex-1">{label}</span>
