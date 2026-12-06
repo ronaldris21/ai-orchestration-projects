@@ -17,6 +17,12 @@ describe("safeNext: open-redirect attempts fall back to /tracker", () => {
     "https://evil.example",
     "javascript:alert(1)",
     " /team",
+    "/.//evil.example",
+    "/..//evil.example",
+    "/./%2F/evil.example",
+    "/a/..//evil.example",
+    "/a/b/../..//evil.example",
+    "/./\\evil.example",
   ])("%j", (next) => {
     expect(safeNext(next)).toBe("/tracker");
   });
@@ -24,6 +30,9 @@ describe("safeNext: open-redirect attempts fall back to /tracker", () => {
   it("keeps ordinary same-site paths with their query and hash", () => {
     expect(safeNext("/team?tab=members#invites")).toBe("/team?tab=members#invites");
     expect(safeNext("/projects?q=web%20design")).toBe("/projects?q=web%20design");
+    // Dot segments are fine as long as the result stays a plain path; the resolved form is returned.
+    expect(safeNext("/a/../team")).toBe("/team");
+    expect(safeNext("/./projects")).toBe("/projects");
   });
 });
 

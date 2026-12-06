@@ -51,7 +51,7 @@ test.describe("authentication", () => {
 
   test("a crafted ?next= can't send a signed-in user to another site", async ({ page }) => {
     await signUp(page);
-    for (const next of ["/%09/evil.example/phish", "//evil.example", "/%5Cevil.example", "https://evil.example"]) {
+    for (const next of ["/%09/evil.example/phish", "//evil.example", "/%5Cevil.example", "https://evil.example", "/.//evil.example", "/a/..//evil.example"]) {
       await page.goto(`/login?next=${next}`);
       await expect(page).toHaveURL(/\/tracker$/);
     }

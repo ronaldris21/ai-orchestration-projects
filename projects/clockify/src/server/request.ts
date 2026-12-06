@@ -23,12 +23,14 @@ export async function clientIp(): Promise<string | null> {
 
 const NEXT_BASE = "http://hourglass.invalid";
 const CONTROL = /[\u0000-\u001f\u007f]/;
+/** "//host" or "/\\host": a browser reads either as a link to another host. */
+const PROTOCOL_RELATIVE = /^\/[\/\\]/;
 
 /**
  * A same-origin path for `?next=`, or the fallback. Browsers drop tabs and newlines and treat `\` as `/`, so
  * "/\t/evil.example" or "/\\evil.example" would leave the site: reject control characters and backslashes outright,
- * reject anything that decodes to a protocol-relative "//", then resolve it against a fixed origin and require that
- * origin to survive.
+ * reject anything that decodes to a protocol-relative "//", then resolve it against a fixed origin, require that origin
+ * to survive, and require the resolved path not to be protocol-relative either.
  */
 export function safeNext(value: unknown, fallback = "/tracker"): string {
   if (typeof value !== "string" || !value.startsWith("/") || value.length > 2048) return fallback;
@@ -39,7 +41,7 @@ export function safeNext(value: unknown, fallback = "/tracker"): string {
   } catch {
     return fallback;
   }
-  if (CONTROL.test(decoded) || /^\/[\/\\]/.test(decoded)) return fallback;
+  if (CONTROL.test(decoded) || PROTOCOL_RELATIVE.test(decoded)) return fallback;
   let url: URL;
   try {
     url = new URL(value, NEXT_BASE);
@@ -47,6 +49,15 @@ export function safeNext(value: unknown, fallback = "/tracker"): string {
     return fallback;
   }
   if (url.origin !== NEXT_BASE) return fallback;
+  // Dot segments can collapse into a protocol-relative path ("/.//evil" and "/a/..//evil" resolve to "//evil"), so
+  // judge the resolved path, raw and decoded, and only ever return the resolved form.
+  let resolvedDecoded: string;
+  try {
+    resolvedDecoded = decodeURIComponent(url.pathname);
+  } catch {
+    return fallback;
+  }
+  if (PROTOCOL_RELATIVE.test(url.pathname) || PROTOCOL_RELATIVE.test(resolvedDecoded)) return fallback;
   return url.pathname + url.search + url.hash;
 }
 
