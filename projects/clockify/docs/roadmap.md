@@ -92,6 +92,7 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
   - Scope change (22:37): stretch CLK-8 day list (CLOCK-10) was pulled into S1, starting alongside CLK-7 (CLOCK-9), once CLK-4 went to review.
   - Scope change (22:48): owner request, night mode, added as CLK-31 (CLOCK-34, priority 1). It stacks on CLK-1 and only touches theme tokens, the root layout and one line of the shell.
   - Triage (22:51): 3 complaints. Accepted: owner feature request (night mode → CLK-31) and QA bug sev 2 (the CI orphan sweep drops live preview DBs → CLK-32 / CLOCK-35, ready in the backlog, can be folded into CLK-1's rework). Rejected: QA migration-0002 clash, which works as intended under merge rule 2 (QA previews come from main plus one branch). Top priorities: get CLK-1, 3 and 4 through rework, then CLK-31, then CLK-32.
+  - Scope change (22:53): the orchestrator started CLK-32 (CLOCK-35, the sweep bug), so it joined S1.
   - Outcome: to be filled in at sprint review.
 
 ## Level-3 bets (M3)
