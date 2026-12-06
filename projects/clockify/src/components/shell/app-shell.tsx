@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { SidebarNav } from "./sidebar-nav";
+import { ThemeToggle } from "./theme-toggle";
 import { UserMenu, WorkspaceSwitcher } from "./top-bar-menus";
 
 type Ws = { id: string; name: string };
@@ -53,6 +54,7 @@ export function AppShell({ children, user, workspace, workspaces }: Props) {
           <Button variant="ghost" size="icon" aria-label="Notifications">
             <Bell />
           </Button>
+          <ThemeToggle />
           <UserMenu user={user} />
         </div>
       </header>
