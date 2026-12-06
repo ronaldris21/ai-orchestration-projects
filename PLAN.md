@@ -4,7 +4,7 @@ Status: v0.1 (2026-12-05). Research is done (`research/`), the plugin is built (
 
 ## Goal
 
-Ship a real, deployed product by **Thursday 2026-12-10** (first token reset), built almost entirely by
+Run a live product from **tonight (2026-12-05, production within ~5 hours)** through Thursday 2026-12-10 (first token reset), built almost entirely by
 cooperating Claude agents. The user only steps in at gates: picking the project, accounts and payments, and
 approving merges if they want to. Along the way, produce `ai-setup/`, a reusable, exportable setup that improves after
 every session.
@@ -49,14 +49,15 @@ deployed on Vercel Hobby (free) with a preview deploy per PR.
 Clone the *functionality and layout* of the reference product, under our own name, logo and copy. Don't copy
 their assets, text or trademarks. This keeps the repo safe to make public and show in interviews.
 
-## Schedule
+## Schedule (revised 2026-12-05 22:00: production tonight)
 
-| Day | Focus |
+| When | Focus |
 |---|---|
-| Sat 12-05 | ai-setup v0, pick project, create repo |
-| Sun 12-06 | Scaffold, CI, deploy pipeline. Map the reference product into ~30–50 tickets with screenshots |
-| Mon–Wed 12-07 → 12-09 | Parallel build: 3 builders + reviewer + QA, nightly retro |
-| Thu 12-10 | Hardening, demo pass, final retro, export ai-setup v1 |
+| 22:00 | Kickoff done: 3 Postgres envs live. CLK-1 scaffold builder + PM backlog mapping start in parallel |
+| ~23:15 | CLK-1 review + QA → merge. CLK-2 (deploy pipeline) and CLK-3 (auth) start in parallel |
+| ~00:30 | **First production deploy** (shell + auth), customers seeded. Client agents start using production |
+| 00:30 → 02:45 | M1 core loop (timer, entries, projects, clients, tags, summary report) with 3 builders. A deploy after each verified batch |
+| then → Thu 12-10 | M2/M3 continuously. PM refills the backlog, clients complain, daily retro. Jira replaces local tickets once access exists |
 
 ## Decisions from research
 
