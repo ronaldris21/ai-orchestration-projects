@@ -12,7 +12,7 @@ const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 /** Runs a command with output captured (masked) to a log file. Never streams raw output to the terminal. */
 function runCaptured(cmd: string, args: string[], logFile: string): Promise<{ code: number; output: string }> {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd: PROJECT_ROOT, env: { ...process.env, FORCE_COLOR: "0", CI: "1" } });
+    const child = spawn(cmd, args, { cwd: PROJECT_ROOT, env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", CI: "1" } });
     let output = "";
     child.stdout.on("data", (c: Buffer) => (output += c.toString()));
     child.stderr.on("data", (c: Buffer) => (output += c.toString()));
