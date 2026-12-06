@@ -4,6 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildRecord, writeRecord, type StageResult } from "./lib/ci-record";
+import { CI_STAGES } from "./lib/ci-stages";
 import { git, sharedProjectDir } from "./lib/cd/exec";
 import { cdInstall, cdUninstall } from "./lib/cd/launchd";
 import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
@@ -31,8 +32,6 @@ function runCaptured(cmd: string, args: string[], logFile: string): Promise<{ co
     });
   });
 }
-
-const CI_STAGES = ["migrations", "typecheck", "lint", "quality", "test:unit", "test:integration", "build", "test:e2e"] as const;
 
 /** HEAD and whether the tree is clean (untracked files count). An unreadable repo is "unknown" and dirty, never ok. */
 function treeState(): { sha: string; clean: boolean; branch: string } {
@@ -112,7 +111,7 @@ async function runCi(results: StageResult[]): Promise<number> {
 function summarize(stage: string, output: string): string {
   const vitest = /Tests\s+(.+?)\s*\(\d+\)/.exec(output)?.[1] ?? /Tests\s+([^\n]+)/.exec(output)?.[1];
   if (stage.startsWith("test:unit") || stage.startsWith("test:integration")) return vitest?.trim() ?? "";
-  if (stage === "test:e2e") {
+  if (stage === "test:e2e" || stage === "test:visual") {
     const passed = /(\d+) passed/.exec(output)?.[1];
     const skipped = /(\d+) skipped/.exec(output)?.[1];
     return [passed && `${passed} passed`, skipped && `${skipped} skipped`].filter(Boolean).join(", ");

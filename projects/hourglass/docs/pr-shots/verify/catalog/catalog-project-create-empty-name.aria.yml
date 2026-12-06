@@ -1,0 +1,31 @@
+- dialog "Create new project":
+  - heading "Create new project" [level=2]
+  - text: Project name
+  - textbox "Project name" [invalid]:
+    - /placeholder: Enter project name
+  - text: Client
+  - combobox "Client":
+    - option "No client" [selected]
+    - option "Verify Client mxbdg1ar Renamed"
+    - option "+ Create client"
+  - group "Color":
+    - text: Color
+    - radiogroup "Color":
+      - radio "Blue" [checked]
+      - radio "Cyan"
+      - radio "Teal"
+      - radio "Green"
+      - radio "Lime"
+      - radio "Amber"
+      - radio "Orange"
+      - radio "Red"
+      - radio "Pink"
+      - radio "Purple"
+      - radio "Indigo"
+      - radio "Slate"
+  - checkbox "Billable by default" [checked]
+  - text: Billable by default
+  - alert: Project name is required
+  - button "Cancel"
+  - button "Create"
+  - button "Close"

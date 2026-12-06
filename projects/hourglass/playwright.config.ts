@@ -10,6 +10,7 @@ const browser = browserLaunch();
 
 export default defineConfig({
   testDir: "tests/e2e",
+  testIgnore: /visual\//,
   fullyParallel: true,
   workers: 3,
   forbidOnly: true,

@@ -1,0 +1,57 @@
+- banner:
+  - button "Collapse sidebar" [expanded]
+  - link "Hourglass home":
+    - /url: /tracker
+    - text: Hourglass
+  - text: Verify 1796535110
+  - button "Help"
+  - button "Notifications"
+  - group: VO
+- complementary:
+  - navigation "Main":
+    - link "Time tracker":
+      - /url: /tracker
+    - link "Calendar":
+      - /url: /calendar
+    - paragraph: Analyze
+    - link "Reports":
+      - /url: /reports
+    - paragraph: Manage
+    - link "Projects":
+      - /url: /projects
+    - link "Clients":
+      - /url: /clients
+    - link "Tags":
+      - /url: /tags
+    - link "Team":
+      - /url: /team
+    - link "Settings":
+      - /url: /settings
+- main:
+  - heading "Clients" [level=1]
+  - combobox "Filter clients by status":
+    - option "Show active" [selected]
+    - option "Show archived"
+    - option "Show all"
+  - searchbox "Search clients"
+  - textbox "New client name":
+    - /placeholder: Add new client
+  - button "Add"
+  - text: Clients
+  - table:
+    - rowgroup:
+      - row "Name Actions":
+        - columnheader "Name"
+        - columnheader "Actions"
+    - rowgroup:
+      - row "Other Client 1796535110 Rename Other Client 1796535110 More actions for Other Client 1796535110":
+        - cell "Other Client 1796535110"
+        - cell "Rename Other Client 1796535110 More actions for Other Client 1796535110":
+          - button "Rename Other Client 1796535110"
+          - button "More actions for Other Client 1796535110"
+      - row "Verify Client 1796535110 Rename Verify Client 1796535110 More actions for Verify Client 1796535110":
+        - cell "Verify Client 1796535110"
+        - cell "Rename Verify Client 1796535110 More actions for Verify Client 1796535110":
+          - button "Rename Verify Client 1796535110"
+          - button "More actions for Verify Client 1796535110"
+- alert: Clients
