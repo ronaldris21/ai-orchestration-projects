@@ -105,6 +105,7 @@ for (const theme of THEMES) {
       await bar.getByLabel("Start time").fill("22:00");
       await bar.getByLabel("End time").fill("01:00");
       await bar.getByLabel("Date").fill("2026-12-01");
+      await bar.getByLabel("Date").blur();
       await snap(page, "tracker-manual", theme);
     });
 
