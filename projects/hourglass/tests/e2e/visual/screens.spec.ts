@@ -95,6 +95,20 @@ for (const theme of THEMES) {
       await snap(page, "tracker-entries", theme);
     });
 
+    test(`tracker in manual mode (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByRole("button", { name: "Manual mode" }).click();
+      const bar = page.getByTestId("timer-bar");
+      await bar.getByLabel("Description").fill("Client call");
+      await bar.getByLabel("Start time").fill("22:00");
+      await bar.getByLabel("End time").fill("01:00");
+      await bar.getByLabel("Date").fill("2026-12-01");
+      await bar.getByLabel("Date").blur();
+      await snap(page, "tracker-manual", theme);
+    });
+
     test(`clients (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await page.goto("/clients");
