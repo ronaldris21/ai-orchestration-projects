@@ -49,9 +49,9 @@ throws on an invalid spec. `summarize(rows)` gives row counts per table and tota
 `seedDatabase(db, { specs, password, reset, seed, now })` (`run.ts`) generates, optionally empties every application table
 (`reset.ts`), then writes each workspace (`write.ts`): accounts as better-auth stores them (`user` plus a `credential`
 `account` hashed with `better-auth/crypto`), the workspace through `createWorkspace`, other members, then the product rows.
-It does not check where it points; `scripts/seed.ts` runs `guard.ts` first and tests use their own throwaway database.
+With `reset: true` it first calls `assertLocalDevClient` (`src/db/target-guard.ts`), which refuses any client that does not resolve to the local development database, and it holds an advisory lock so two seeds never interleave; `scripts/seed.ts` also runs `guard.ts` before opening a connection. Tests that reset use a throwaway database on the development server.
 
-Generic helpers (`guard.ts`, `accounts.ts`, `reset.ts`, `scripts/lib/personas.ts`) must not name time-tracking concepts
+Generic helpers (`../target-guard.ts`, `guard.ts`, `accounts.ts`, `reset.ts`, `scripts/lib/personas.ts`) must not name time-tracking concepts
 (`helpers-generic.test.ts`), so a project template can keep them. The generator, specs, types and `write.ts` are
 Hourglass's own.
 

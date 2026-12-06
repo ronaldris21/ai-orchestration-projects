@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { account, user, workspaceMembers, type WorkspaceRole } from "@/db/schema";
 import { createWorkspace, type Db } from "@/server/workspaces";
+import { CREDENTIAL_ID_SUFFIX } from "./ids";
 
 export type SeedAccount = { id: string; name: string; email: string; timezone: string; createdAt: Date; passwordHash: string };
 export type SeedMember = { userId: string; role: WorkspaceRole; createdAt: Date };
@@ -23,7 +24,7 @@ export async function insertAccounts(db: Db, accounts: readonly SeedAccount[]): 
   );
   await db.insert(account).values(
     accounts.map((a) => ({
-      id: `${a.id}:credential`,
+      id: `${a.id}${CREDENTIAL_ID_SUFFIX}`,
       accountId: a.id,
       providerId: "credential",
       userId: a.id,

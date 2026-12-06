@@ -1,7 +1,8 @@
 import type { Db } from "@/server/workspaces";
 import { hashPassword, unusablePasswordHash } from "./accounts";
 import { generateWorkspaces } from "./generate";
-import { truncateAppTables } from "./reset";
+import { assertLocalDevClient } from "../target-guard";
+import { truncateAppTables, withSeedLock } from "./reset";
 import type { WorkspaceSpec } from "./types";
 import { type DbSummary, readSummary, writeWorkspace } from "./write";
 
@@ -17,17 +18,21 @@ export type SeedOptions = {
 };
 
 /**
- * Generates the specs' history and writes it. It does not check where it is pointed: the CLI (scripts/seed.ts) runs the
- * development-only guard first, and tests call this on their own throwaway database.
+ * Generates the specs' history and writes it, one seed at a time per database. With `reset: true` it refuses to run
+ * unless the client connects to the local development database (`assertLocalDevClient`), so no caller can empty any
+ * other. Without `reset` it only adds rows.
  */
 export async function seedDatabase(db: Db, opts: SeedOptions): Promise<DbSummary> {
+  if (opts.reset) assertLocalDevClient(db.$client);
   const generated = generateWorkspaces(opts.specs, { seed: opts.seed, now: opts.now });
   const shared = await hashPassword(opts.password);
   const hashes = new Map<string, string>();
   for (const gen of generated) {
     for (const u of gen.users) hashes.set(u.id, u.hasLogin ? shared : await unusablePasswordHash());
   }
-  if (opts.reset) await truncateAppTables(db);
-  for (const gen of generated) await writeWorkspace(db, gen, hashes);
-  return readSummary(db);
+  return withSeedLock(db, async () => {
+    if (opts.reset) await truncateAppTables(db);
+    for (const gen of generated) await writeWorkspace(db, gen, hashes);
+    return readSummary(db);
+  });
 }

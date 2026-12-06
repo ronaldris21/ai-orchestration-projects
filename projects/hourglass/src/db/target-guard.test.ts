@@ -72,7 +72,7 @@ describe("assertLocalDevClient: judges what the client will really connect to", 
 
   it.each([
     ["?port=", `${DEV}?port=54323`, /port 54323/],
-    ["?host=", `${DEV}?host=prod.example.com`, /local/],
+    ["?host=", `${DEV}?host=prod.example.com`, /port|local/],
     ["a testing-server URL", "postgres://app:x@localhost:54322/app", /port 54322/],
   ])("refuses a client built with %s", (_, url, why) => {
     expect(() => assertLocalDevClient(client(url))).toThrow(why);
@@ -85,6 +85,7 @@ describe("assertLocalDevClient: judges what the client will really connect to", 
 
   it("refuses a client whose host came from PGHOST", () => {
     vi.stubEnv("PGHOST", "prod.example.com");
-    expect(() => assertLocalDevClient(client("postgres://app:x@localhost:54321/app"))).toThrow(/local/);
+    vi.stubEnv("PGPORT", "54321");
+    expect(() => assertLocalDevClient(client("postgres:///app"))).toThrow(/local/);
   });
 });

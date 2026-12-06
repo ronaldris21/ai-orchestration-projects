@@ -11,8 +11,10 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-const appEnv = process.env.APP_ENV ?? "development";
-const early = seedBlockedReason({ appEnv, databaseUrl: process.env.DATABASE_URL ?? readEnvFile("development").DATABASE_URL });
+const early = seedBlockedReason({
+  appEnv: process.env.APP_ENV,
+  databaseUrl: process.env.DATABASE_URL ?? (process.env.APP_ENV === "development" ? readEnvFile("development").DATABASE_URL : undefined),
+});
 if (early) fail(early);
 loadAppEnv("development");
 const blocked = seedBlockedReason({ appEnv: process.env.APP_ENV, databaseUrl: process.env.DATABASE_URL });

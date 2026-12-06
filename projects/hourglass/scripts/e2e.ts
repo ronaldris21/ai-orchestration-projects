@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import postgres from "postgres";
+import { CREDENTIAL_ID_SUFFIX } from "../src/db/seed/ids";
 import { createMigratedThrowawayDb } from "./lib/db";
 import { PROJECT_ROOT } from "./lib/env";
 import { STANDALONE_SERVER, startStandalone } from "./lib/server";
@@ -16,7 +17,7 @@ const SIGNUP_BUDGET = 8;
 async function reportSignUps(url: string) {
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
-    const [row] = await sql<{ n: number }[]>`select count(*)::int as n from account where provider_id = 'credential' and id not like '%:credential'`;
+    const [row] = await sql<{ n: number }[]>`select count(*)::int as n from account where provider_id = 'credential' and id not like ${"%" + CREDENTIAL_ID_SUFFIX}`;
     const n = row?.n ?? 0;
     const note = n > SIGNUP_BUDGET ? ` (over the budget of ${SIGNUP_BUDGET}: use the shared account fixture)` : "";
     console.log(`e2e: ${n} sign-up${n === 1 ? "" : "s"} this run, budget ${SIGNUP_BUDGET}${note}`);

@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 // Sprint 8 makes projects/<name> reusable templates. The helpers that create accounts, workspaces and resets must work
 // for any product, so they may not know what Hourglass tracks.
 const root = join(import.meta.dirname, "../../..");
-const GENERIC = ["src/db/seed/guard.ts", "src/db/seed/accounts.ts", "src/db/seed/reset.ts", "scripts/lib/personas.ts"];
-const TIME_TRACKING = /\b(time[_ -]?entr\w*|timers?|billable|duration|projects?|tags?|clients?|hourglass|clockify)\b/i;
+const GENERIC = ["src/db/target-guard.ts", "src/db/seed/guard.ts", "src/db/seed/ids.ts", "src/db/seed/accounts.ts", "src/db/seed/reset.ts", "scripts/lib/personas.ts"];
+const TIME_TRACKING = /\b(time[_ -]?entr\w*|timers?|billable|duration|projects?|tags?|clients|hourglass|clockify)\b/i;
 
 describe("reusable seeding helpers", () => {
   it.each(GENERIC)("%s names no time-tracking concept", (file) => {

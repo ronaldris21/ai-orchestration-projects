@@ -169,10 +169,10 @@ describe("seedDatabase refuses to reset any database but the development one", (
 
   it.each([
     ["?port=", (url: string) => `${url}?port=54322`],
-    ["?host=", (url: string) => `${url}?host=127.0.0.1`],
+    ["?host=", (url: string) => `${url}?host=elsewhere.invalid`],
   ])("rejects a client built with %s even when the URL looks like development", async (_, withQuery) => {
     await canary();
-    const sneaky = postgres(withQuery(devDb.url.replace(/:54321\//, ":54321/")), { max: 1, onnotice: () => {} });
+    const sneaky = postgres(withQuery(devDb.url), { max: 1, onnotice: () => {} });
     try {
       await expect(seedDatabase(drizzle(sneaky, { schema }), { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS })).rejects.toThrow();
       expect(await canaryCount()).toBe(1);
