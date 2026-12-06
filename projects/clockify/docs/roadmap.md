@@ -54,6 +54,8 @@ Each builder stays in one area of files: A in `src/app/(app)/tracker/` and `src/
 
 The user decided we run the MVP in Scrum sprints on Jira (site ronaldris.atlassian.net, project **CLOCK** "clocky", board 1 "SCRUM board"). Every local ticket carries its key (`jira: CLOCK-N`). Bookkeeping goes through the Atlassian MCP (`mcp__bc0d8aab-…`, never the `mcp__32a301a1-…` connector, which reaches another company's site), driven by a Haiku subagent or a compact loop. `ai-setup/bin/jira` works too once `.env.jira` exists.
 
+Status mapping (local → Jira transition id): `in-progress` and `changes-requested` → In Progress (21) · `in-review` (code review) → In Review (31) · `testing` (QA) and `verified` → Testing (2) · `done` → Done (41). The Testing status was added 2026-12-05 23:10 (TEAM.md a4b6c26).
+
 - **Length:** 5 hours for now, at least 2 sprints a day. The PM may change it once velocity is known.
 - **Capacity:** about `maxBuilders` × hours ÷ 1.5 = 3 × 5 ÷ 1.5 ≈ **10 tickets per sprint**, including review and QA time.
 - **Scope rule:** a `sev: 1` may enter mid-sprint. Everything else waits for the next sprint unless the goal is already met. Later sprints are releases: new features plus accepted `sev: 1`/`sev: 2` complaints.
