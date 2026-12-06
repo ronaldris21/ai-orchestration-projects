@@ -29,7 +29,7 @@ Preconditions:
 - Signed in on a preview or :3100. `pnpm -s hg timer state` reports `running: false`.
 - `D=docs/pr-shots/verify/timer`.
 
-Not run in this skill's runs: no preview so far had both CLK-7 and `hg`. CLK-34's PR #16 shows `timer start`, `state` and `stop` working against a preview of CLK-34 merged with CLK-7. `timer` commands go to `/tracker` by themselves.
+`timer-start`, `timer-reload` and `timer-stop`, with `timer state` before and after, ran with the merged driver on a preview of `aa5a3b3`. The outputs, screenshots and ARIA files are in `docs/pr-shots/verify/timer/` (`RUN-hg-aa5a3b3.md`). The other recipes below weren't part of that run. `timer` commands go to `/tracker` by themselves. The screenshots show the description field as a magenta block, because the driver masks input values, so read the description from the ARIA file.
 
 - **Read state.** Run `pnpm -s hg timer state`. The JSON has `running`, `description` and `elapsed` (`H:MM:SS`), plus `url` and `workspace`. This is read-only.
 - **Start (`timer-start`, writes).** Run `pnpm -s hg timer start --description "Verify run $R" --then screenshot --path $D/timer-start-running.png`. The JSON has `running: true` and the description.

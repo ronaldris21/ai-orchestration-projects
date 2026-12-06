@@ -17,7 +17,7 @@ Production (:3200) holds paying customers' data. Each journey in `features/` is 
 |---|---|---|
 | Preview (:3300–3399, throwaway DB) | yes | yes |
 | Testing (:3100) | yes | yes |
-| Dev (:3000, a builder's own server) | yes | yes, only on your own dev server |
+| Dev (:3000, the shared `app-dev` container) | yes | yes, with sandbox data only (a fresh sign-up), never in a customer workspace |
 | Production (:3200), any workspace | look-only: log in, navigate, snapshot and screenshot | **never with `hg`**. Run the journey on a preview or :3100 instead |
 
 - Read-only means following links, switching tabs, and capturing evidence. Anything that writes is mutating: Start or Stop, Add, Save, Create, Rename, Archive, Restore, Invite, Remove, Accept. `hg` also counts every `fill` and `select` as mutating, even a search box, because a field can autosave. Open a filtered URL instead (`goto "/clients?q=…"`). Logging in is allowed everywhere, with `HG_RUN` set.
@@ -145,7 +145,7 @@ In the Guard column, **mutating** steps need `HG_RUN` and are refused on :3200 a
 | `pnpm -s hg screenshot --path <file>` | a full-page PNG | read-only |
 | `pnpm -s hg timer start [--description "<d>"]` · `timer stop` · `timer state` | goes to `/tracker` and drives the `Timer` region. Reports `running`, `description` and `elapsed` | start and stop: mutating |
 
-Example: sign up a fresh owner on a preview, in one call. Run with `257c5e2` on a preview of dev. The last step's `url` ends in `/tracker`.
+Example: sign up a fresh owner on a preview, in one call. The `Create account` step can still report `/signup`, because the redirect lands after the step. A following call, such as `pnpm -s hg snapshot --aria`, reports `/tracker`.
 
 ```bash
 export HG_RUN=builder-clk33                                  # your agent name: the Create account click is a write
@@ -215,7 +215,7 @@ ls docs/pr-shots/verify/*/    # the evidence is still there
 
 This skill ships no scripts of its own. It uses the project's commands:
 
-- `pnpm hg <command>` (`scripts/hg.ts`, CLK-34): the driver, described under Drive. `docs/pr-shots/verify/{auth,team-roles,catalog}/RUN-hg.md` and `docs/pr-shots/verify/{auth,catalog,tags}/RUN-hg-257c5e2.md` record runs with earlier builds of the driver, before it merged. Where they show a `fill` or `select` passing a customer-workspace guard, the merged driver now refuses it. On a build without it, drive with plain Playwright from a short script, following the same recipes, and say so in `RUN.md`. `auth/RUN.md` and `catalog/RUN.md` record a run done that way.
+- `pnpm hg <command>` (`scripts/hg.ts`, CLK-34): the driver, described under Drive. `docs/pr-shots/verify/{timer,tags}/RUN-hg-aa5a3b3.md` record the timer and tags journeys with the merged driver. `docs/pr-shots/verify/{auth,team-roles,catalog}/RUN-hg.md` and `docs/pr-shots/verify/{auth,catalog,tags}/RUN-hg-257c5e2.md` record runs with earlier builds of the driver, before it merged. Where they show a `fill` or `select` passing a customer-workspace guard, the merged driver now refuses it. On a build without it, drive with plain Playwright from a short script, following the same recipes, and say so in `RUN.md`. `auth/RUN.md` and `catalog/RUN.md` record a run done that way.
 - `pnpm pipeline preview`: starts a throwaway instance (Launch).
 - `pnpm pipeline status`: shows every environment's containers and health.
 

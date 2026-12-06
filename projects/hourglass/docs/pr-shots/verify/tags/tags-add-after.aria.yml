@@ -3,9 +3,10 @@
   - link "Hourglass home":
     - /url: /tracker
     - text: Hourglass
-  - text: Verify 1796535110
+  - text: Verify 1796567276
   - button "Help"
   - button "Notifications"
+  - button "Theme"
   - group: VO
 - complementary:
   - navigation "Main":
@@ -30,7 +31,7 @@
 - main:
   - heading "Tags" [level=1]
   - combobox "Filter tags by status":
-    - option "Show active" [selected]
+    - option "Show active"
     - option "Show archived"
     - option "Show all"
   - searchbox "Search tags"
@@ -44,9 +45,9 @@
         - columnheader "Name"
         - columnheader "Actions"
     - rowgroup:
-      - row "verify-1796535110 Rename verify-1796535110 More actions for verify-1796535110":
-        - cell "verify-1796535110"
-        - cell "Rename verify-1796535110 More actions for verify-1796535110":
-          - button "Rename verify-1796535110"
-          - button "More actions for verify-1796535110"
+      - row "verify-1796567276 Rename verify-1796567276 More actions for verify-1796567276":
+        - cell "verify-1796567276"
+        - cell "Rename verify-1796567276 More actions for verify-1796567276":
+          - button "Rename verify-1796567276"
+          - button "More actions for verify-1796567276"
 - alert
