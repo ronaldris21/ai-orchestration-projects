@@ -1,0 +1,41 @@
+{
+  "eslint": {
+    "src/app/(app)/tags/tags-view.tsx": {
+      "max-lines-per-function": 2,
+      "complexity": 1
+    },
+    "src/app/(auth)/actions.ts": {
+      "complexity": 1
+    },
+    "src/components/clients/clients-view.tsx": {
+      "max-lines-per-function": 2,
+      "complexity": 1
+    },
+    "src/components/projects/project-dialog.tsx": {
+      "max-lines-per-function": 1,
+      "complexity": 1
+    },
+    "src/components/projects/projects-view.tsx": {
+      "max-lines-per-function": 1
+    },
+    "src/components/tracker/timer-bar.tsx": {
+      "max-lines-per-function": 1,
+      "complexity": 3
+    },
+    "src/lib/time/duration.ts": {
+      "complexity": 1
+    },
+    "src/server/projects.ts": {
+      "complexity": 1
+    },
+    "src/server/request.ts": {
+      "complexity": 1
+    },
+    "src/server/time-entries.ts": {
+      "complexity": 1
+    }
+  },
+  "duplication": {
+    "clones": 17
+  }
+}

@@ -32,7 +32,7 @@ function runCaptured(cmd: string, args: string[], logFile: string): Promise<{ co
   });
 }
 
-const CI_STAGES = ["migrations", "typecheck", "lint", "test:unit", "test:integration", "build", "test:e2e"] as const;
+const CI_STAGES = ["migrations", "typecheck", "lint", "quality", "test:unit", "test:integration", "build", "test:e2e"] as const;
 
 /** HEAD and whether the tree is clean (untracked files count). An unreadable repo is "unknown" and dirty, never ok. */
 function treeState(): { sha: string; clean: boolean; branch: string } {
