@@ -7,6 +7,12 @@
 #          and merges clean (nothing in it can break on the newer base)
 #   exit 1  behind with code changes, merges clean: `git merge` the base, re-run CI
 #   exit 2  behind and conflicts: the builder merges and resolves; no review yet
+#   exit 3  risk high without an approved plan: merging the base does not help, so stop and ask the
+#          orchestrator for a plan. Only for a t/<ID>-... branch whose ticket file exists (found as
+#          ai-review-gate does: AI_SETUP_TICKETS, else ai_locate). Risk is high when
+#          `ai-risk <ticket> --diff <base>...<head>` prints high or the ticket says `risk: high`; an
+#          approval is a `PLAN APPROVED` line in the ticket. Checked first, so 3 wins over 1 and 2.
+# Any nonzero exit means "not ready": callers that only test for zero stay correct.
 # Silent breaks (clean merge, broken behaviour) are why exit 1 needs a CI re-run.
 set -euo pipefail
 . "$(dirname "$0")/_ai-lib.sh"
@@ -14,6 +20,20 @@ head=${1:?branch or sha}; base=${2:-origin/dev}; base=origin/${base#origin/}
 git fetch -q origin 2>/dev/null || true
 # Prefer the remote tip: a local branch copy may be stale.
 git rev-parse -q --verify "origin/$head^{commit}" >/dev/null && head="origin/$head"
+name=${1#origin/}
+if [[ "$name" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]]; then
+  id=${BASH_REMATCH[1]}
+  tdir=${AI_SETUP_TICKETS:-}
+  [ -n "$tdir" ] || { ai_locate "$PWD" && tdir=$AI_TICKETS; } || tdir=""
+  ticket=""; [ -z "$tdir" ] || ticket=$(ls "$tdir/$id"-*.md "$tdir/$id.md" 2>/dev/null | head -1 || true)
+  if [ -n "$ticket" ]; then
+    risk=$("$(dirname "$0")/ai-risk" "$ticket" --diff "$base...$head" 2>/dev/null | head -1 || true)
+    grep -qE '^risk:[[:space:]]*high' "$ticket" && risk=high
+    if [ "$risk" = high ] && ! grep -q 'PLAN APPROVED' "$ticket"; then
+      echo "risk high without an approved plan; stop and ask the orchestrator for a plan" >&2; exit 3
+    fi
+  fi
+fi
 if git merge-base --is-ancestor "$base" "$head"; then echo "fresh: $head contains $base"; exit 0; fi
 missing=$(git rev-list --count "$head..$base")
 code=$(git diff --name-only "$(git merge-base "$head" "$base")" "$base" | grep -vE "$AI_TOOLING_RE" || true)
