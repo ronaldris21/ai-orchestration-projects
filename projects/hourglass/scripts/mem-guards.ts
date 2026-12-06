@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { composeConfig, composeContainer, describe, desiredService, liveDrift, parseMemUsage, recreateDrift, runningSettings } from "./lib/deploy/db-container";
 import { sharedProjectDir } from "./lib/cd/exec";
 import { run } from "./lib/deploy/exec";
-import { PROJECT_ROOT } from "./lib/env";
+import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 
 export const COMPOSE_ARGS = ["-f", join(PROJECT_ROOT, "infra", "docker-compose.yml"), "-f", join(PROJECT_ROOT, "infra", "docker-compose.app-dev.yml")];
 export const SERVICES = ["db-dev", "db-test", "db-prod", "app-dev", "app-test", "app-prod"] as const;
@@ -138,7 +138,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (err: unknown) => {
-      console.error(err instanceof Error ? err.message : String(err));
+      console.error(maskSecrets(err instanceof Error ? err.message : String(err)));
       process.exit(1);
     },
   );

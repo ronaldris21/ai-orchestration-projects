@@ -76,15 +76,15 @@ one through dev → testing → main; db-prod's change only through `db-reconcil
 
 ## Memory guards (CLK-68)
 One Docker VM serves every environment. A VM-wide OOM kills the process with the highest `oom_badness` (memory used +
-`oom_score_adj`); `mem_reservation` (cgroup `memory.low`) only shields page cache.
+`oom_score_adj`); `mem_reservation` (cgroup `memory.low`) does not stop the OOM killer from choosing the container.
 - **Production**: `oom_score_adj` -900 (db-prod) / -500 (app-prod), a `mem_reservation`, **no `mem_limit`** (a cap would
   cause the kill this prevents). app-prod gets them at its swap. db-prod gets them only through the attended
   `db-reconcile` (CLK-98); until then every production deploy's `db-drift` warns.
 - **Development and testing**: `mem_limit` (swap = 2 x) on db-dev, db-test, app-dev, app-test. The apps get it at their
-  next deploy; db-dev and db-test live (`docker update`, never a restart). Too low (OOM kills in `docker logs`)? Run
+  next deploy; db-dev and db-test live (`docker update`, never a restart; skipped, with "NOT updated" in the deploy log, when the container uses over 80 % of the new limit or `docker stats` fails). Too low (OOM kills in `docker logs`)? Run
   `docker update --memory <bigger> --memory-swap <2x> <container>`, then fix compose in a PR.
 - Values: 2 x the measured peak, with floors (`pnpm mem sample --seconds N`). `pnpm mem check`: every running service
-  matches compose (exit 1 on a mismatch). `pnpm mem probe <container>`: `victim=B` (exit 0) means it is protected.
+  matches compose (exit 1 on a mismatch; db-dev/db-test recreate-only fields are a note). `pnpm mem probe <container>`: `victim=B` (exit 0) means it is protected.
 
 ## Restore (a human decision, never automatic)
 Only for data loss or corruption. Stop writes first (`docker compose -f infra/docker-compose.yml stop app-prod`), then:
