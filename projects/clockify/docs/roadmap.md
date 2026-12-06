@@ -150,3 +150,9 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
 ### 2026-12-06 (first freelancer pass on production 30d2dd7)
 - 6 complaints triaged: 5 accepted into existing tickets (+1: CLK-9, 10, 14, 15, 26, 30) or new CLK-54 (sev 3, Jira CLOCK-57), 1 praise logged on CLK-46. Two were filed sev 1 (no pickers, no entry edit/delete): not release escapes. CLK-4 says "No project or tag columns here", CLK-7 "leave a slot", CLK-8 "project slot (empty until CLK-14)" and "row actions are CLK-9".
 - Added to Sprint 2 by value: CLK-9, CLK-10 (priority raised to 1), CLK-14, CLK-15, CLK-54. Order after the sev-2s: CLK-13, then CLK-9 and CLK-10 (not together with CLK-14), CLK-14, CLK-15. The sprint is now over capacity for 5 h: if it slips, CLK-18, CLK-48, CLK-50 and CLK-51 go first.
+
+### 2026-12-06 (owner process tickets, risk field)
+**Outcomes.** Live in production: main 30d2dd7 (deployed, +4 migrations, smoke passed), carrying 14 tickets now `done`: CLK-2, 3, 4, 5, 6, 7, 8, 11, 12, 31, 36, 37, 42, 43. Client complaints resolved by it: none yet. The first freelancer pass raised 5 gaps, all in tickets queued in Sprint 2 (CLK-14 pickers, CLK-9 entry actions, CLK-10 manual mode, CLK-15 reports, CLK-54 placeholders).
+**Planned.** 3 owner complaints accepted: CLK-55 (CI record per SHA + quality ratchet, Jira CLOCK-58), CLK-56 (production watch, CLOCK-59), CLK-57 (encode stale-base, CLOCK-60), all sev 2, priority 1, placed in Sprint 2 after CLK-46/47/49 and the migration check.
+**Risk.** `risk: high` by `bin/ai-risk` on CLK-13, 18, 24, 48, 51, 52, 55 and 56 (drizzle, schema, auth or `scripts/pipeline.ts` in `touches`): plan approved before code. CLK-55, 56, 51, 52 and 18 all touch `scripts/pipeline.ts`: run one at a time.
+**Next.** Top 3: CLK-46/47/49, CLK-52 (migration check), then CLK-13 → CLK-14.
