@@ -4,9 +4,12 @@
 // db-prod. Prints "READY" once the lock is held, or exits 75 if that private lock is somehow held (a leak).
 // argv[3]: backups dir, argv[4]: file the run record is appended to, argv[7]: "production" (default: steps 1, 3–5 on
 // the stand-in) or "testing" (steps 1–2 on the stand-in), argv[8]: the lock name, which must match ^deploy-test-.
+// HOURGLASS_STANDIN_DB_RECONCILE (JSON DbReconcile, test-only): the `db` step against a throwaway `hgci-*` db-prod stand-in
+// (helpers/db-standin.ts); absent, the step is skipped as for every other stand-in.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { testingDbUrl, testingDbUrlInNetwork } from "../../../scripts/lib/deploy/database";
+import type { DbReconcile } from "../../../scripts/lib/deploy/db-container";
 import { type AppTarget, assertStandalone } from "../../../scripts/lib/deploy/docker";
 import { formatRecord } from "../../../scripts/lib/deploy/history";
 import { runDeploy } from "../../../scripts/lib/deploy/pipeline";
@@ -24,6 +27,10 @@ const app: AppTarget = {
 };
 assertStandalone(app); // fails fast on app-test / app-prod or a port outside 3300–3399
 if (!/^ci_\d{13}_[0-9a-f]{6}$/.test(dbName)) throw new Error(`refusing stand-in database ${dbName}: only ci_* throwaway databases`);
+
+const reconcileDb = process.env.HOURGLASS_STANDIN_DB_RECONCILE ? (JSON.parse(process.env.HOURGLASS_STANDIN_DB_RECONCILE) as DbReconcile) : null;
+if (reconcileDb && (!/^hgci-/.test(reconcileDb.expect.project) || reconcileDb.composeArgs[0] !== "-p" || reconcileDb.composeArgs[1] !== reconcileDb.expect.project))
+  throw new Error(`refusing db stand-in ${reconcileDb.expect.project}: only throwaway hgci-* compose projects, named with -p`);
 
 if (!/^deploy-test-/.test(lockName)) throw new Error(`refusing lock name "${lockName}": stand-in deploys only take deploy-test-* locks`);
 
@@ -45,7 +52,7 @@ const code = await runDeploy(lock, {
   banner: ` · STAND-IN ${asTesting ? "testing" : "production"}: ${name} on :${port} + ${dbName}`,
   note: "stand-in",
   testing: asTesting ? { app, dbUrl: db.url } : null,
-  production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false, reconcileDb: null },
+  production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false, reconcileDb },
   record: (r) => appendFileSync(recordFile, `${formatRecord(r)}\n`),
 });
 await lock.release();

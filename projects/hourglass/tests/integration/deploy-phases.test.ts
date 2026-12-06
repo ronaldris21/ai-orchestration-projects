@@ -17,6 +17,9 @@ import { envUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database
 import { type AppTarget, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { type Lock, acquireLock } from "../../scripts/lib/lock";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
+import { composeSettings } from "../../scripts/lib/deploy/db-container";
+import { COMPOSE_FILE } from "../../scripts/lib/deploy/docker";
+import { dbStandIns } from "./helpers/db-standin";
 import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
 
 const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
@@ -179,6 +182,23 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     await killLockConnection(run.child.pid ?? 0);
     await expectOnPrevious(await run.exit, run.out(), "deploy lock lost during prod");
     expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
+  }, 600_000);
+
+  it("db step refused (db-prod image drift): the catch leaves the db-prod stand-in and the app untouched", async () => {
+    const standIns = dbStandIns();
+    try {
+      const s = standIns.start(standIns.otherImage());
+      const r = standIns.reconcileFor(s, await composeSettings(["-f", COMPOSE_FILE], "db-prod"), { image: "postgres:18-alpine" });
+      const before = standIns.containersOf(s);
+      const run = spawnDeploy("production", { HOURGLASS_STANDIN_DB_RECONCILE: JSON.stringify(r) });
+      await expectOnPrevious(await run.exit, run.out(), "\tdb\t");
+      expect(run.out()).toContain("✘ db failed: refusing to recreate db-prod: image");
+      expect(run.out()).toContain("db-prod untouched: the db step stopped before restarting it");
+      expect(run.out()).not.toContain(`swapping ${app.name}`);
+      expect(standIns.containersOf(s)).toEqual(before);
+    } finally {
+      standIns.teardown();
+    }
   }, 600_000);
 
   for (const mode of ["testing", "production"] as const) {

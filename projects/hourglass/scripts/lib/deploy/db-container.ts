@@ -81,10 +81,15 @@ export async function composeService(composeArgs: string[], service: string): Pr
 
 export const composeSettings = async (composeArgs: string[], service: string): Promise<MemSettings> => (await composeService(composeArgs, service)).settings;
 
-/** The container compose runs for `service`, or "" when there is none. */
+/**
+ * The one container compose has for `service`, or "" when there is none. Throws when there are several (e.g. a
+ * `Created` leftover of an interrupted recreate): which one compose would act on is then unknowable.
+ */
 export async function composeContainer(composeArgs: string[], service: string): Promise<string> {
   const r = await run("docker", ["compose", ...composeArgs, "--profile", "*", "ps", "--all", "--quiet", service]);
-  return r.code === 0 ? (r.out.trim().split("\n")[0] ?? "") : "";
+  const ids = r.code === 0 ? r.out.split("\n").map((l) => l.trim()).filter(Boolean) : [];
+  if (ids.length > 1) throw new Error(`${service} has ${ids.length} containers (${ids.map((i) => i.slice(0, 12)).join(", ")}); a human removes the stray one first`);
+  return ids[0] ?? "";
 }
 
 type Inspect = {
@@ -236,9 +241,21 @@ export async function reconcileProdDb(r: DbReconcile, ctx: ReconcileCtx): Promis
   ctx.log(`recreating ${r.service} (${drift.join(", ")} differ): ${describe(have)} → ${describe(want.settings)}`);
   await ctx.lock.assertHeld();
   ctx.state.recreateStarted = true;
-  await must("docker", upDbArgs(r), { echo: ctx.prefix });
+  // Not interruptible (signal: null), like a migration in flight: a stop or a lost lock here would kill compose
+  // mid-recreate and could leave db-prod stopped beside a stray `Created` container. --wait-timeout and --timeout bound it.
+  await must("docker", upDbArgs(r), { echo: ctx.prefix, signal: null });
   const now = await verifyRecreate(r, want, before, ctx);
   return `${r.service} recreated (${now.slice(0, 12)}): ${describe(want.settings)}; volume ${r.expect.volume}; no rows lost${ctx.app && ctx.appSha ? `; ${ctx.app.name} healthy` : ""}`;
+}
+
+async function recoveryProblems(r: DbReconcile): Promise<string[]> {
+  try {
+    const want = await composeService(r.composeArgs, r.service);
+    const container = await composeContainer(r.composeArgs, r.service);
+    return container ? await recreatePreconditions(r, want, await runningSettings(container)) : [];
+  } catch (err) {
+    return [err instanceof Error ? err.message : String(err)];
+  }
 }
 
 export type DbRecovery = "untouched" | "skipped" | "refused" | "recovered" | "failed";
@@ -260,15 +277,13 @@ export async function recoverProdDb(r: DbReconcile, state: DbStepState, lock: Pi
     log(`!! deploy lock lost: ${r.service} not brought up again by this run. ${human}`);
     return "skipped";
   }
-  const want = await composeService(r.composeArgs, r.service);
-  const container = await composeContainer(r.composeArgs, r.service);
-  const problems = container ? await recreatePreconditions(r, want, await runningSettings(container)) : [];
+  const problems = await recoveryProblems(r);
   if (problems.length) {
     log(`!! not bringing ${r.service} up again: ${problems.join("; ")}. ${human}`);
     return "refused";
   }
-  const up = await run("docker", upDbArgs(r));
-  const now = await composeContainer(r.composeArgs, r.service);
+  const up = await run("docker", upDbArgs(r), { signal: null });
+  const now = await composeContainer(r.composeArgs, r.service).catch(() => "");
   log(`${r.service} after recovery (compose up exit ${up.code}): ${now ? describe(await runningSettings(now)) : "no container"}`);
   if (up.code === 0) return "recovered";
   log(`!! ${r.service} may be down. ${human}`);

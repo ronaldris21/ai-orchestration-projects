@@ -1,17 +1,9 @@
-// The deploy's `db` step (CLK-68) on a stand-in: a throwaway compose project `hgci-<pid>-<hex>` with its own `db-prod`
-// service, own volume and own 127.0.0.1 port, started with no memory settings, then reconciled to the real db-prod
+// The deploy's `db` step (CLK-68) on stand-ins (helpers/db-standin.ts): throwaway compose projects with their own
+// `db-prod` service, volume and 127.0.0.1 port, started with no memory settings, then reconciled to the real db-prod
 // settings read from infra/docker-compose.yml. It never touches clockify-db-prod-1 or any clockify container.
-// Teardown: `down -v` of the stand-in project only, also on SIGINT/SIGTERM.
-import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { registerCleanup } from "../../scripts/lib/cleanup";
 import { withSql } from "../../scripts/lib/deploy/database";
 import {
-  type DbReconcile,
   type DbStepState,
   composeContainer,
   composeSettings,
@@ -21,90 +13,26 @@ import {
   runningSettings,
 } from "../../scripts/lib/deploy/db-container";
 import { COMPOSE_FILE } from "../../scripts/lib/deploy/docker";
+import { bindStopSignal } from "../../scripts/lib/deploy/exec";
 import { type Lock, acquireLock } from "../../scripts/lib/lock";
+import { dbStandIns, docker } from "./helpers/db-standin";
 
-const runId = `${process.pid}-${randomBytes(3).toString("hex")}`;
-const dir = mkdtempSync(join(tmpdir(), `hgci-reconcile-${runId}-`));
-const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
-const projects: string[] = [];
-const images: string[] = [];
-
-function teardown() {
-  for (const p of projects) docker("compose", "-p", p, "-f", join(dir, `${p}.yml`), "down", "-v", "--timeout", "5");
-  for (const i of images) docker("image", "rm", "-f", i);
-  rmSync(dir, { recursive: true, force: true });
-}
-const unregister = registerCleanup(teardown);
-
-/** A stand-in base file: service db-prod, trust auth on 127.0.0.1 only, the real healthcheck, no memory settings. */
-function baseFile(project: string, image: string, port: number): string {
-  const file = join(dir, `${project}.yml`);
-  writeFileSync(
-    file,
-    [
-      "services:",
-      "  db-prod:",
-      `    image: ${image}`,
-      "    environment: { POSTGRES_USER: ci, POSTGRES_DB: ci, POSTGRES_HOST_AUTH_METHOD: trust }",
-      `    ports: ["127.0.0.1:${port}:5432"]`,
-      "    volumes: [db-prod:/var/lib/postgresql]",
-      `    labels: { hourglass.role: db-reconcile-test, hourglass.owner-pid: "${process.pid}" }`,
-      "    healthcheck:",
-      '      test: ["CMD-SHELL", "pg_isready -U ci -d ci"]',
-      "      interval: 1s",
-      "      timeout: 3s",
-      "      retries: 60",
-      "volumes:",
-      "  db-prod:",
-      "",
-    ].join("\n"),
-  );
-  return file;
-}
-
-/** The real db-prod's memory settings, written as a compose overlay for the stand-in (image optional). */
-function overlayFile(project: string, s: MemSettings, image?: string): string {
-  const file = join(dir, `${project}.overlay.yml`);
-  const lines = ["services:", "  db-prod:", `    oom_score_adj: ${s.oomScoreAdj}`, `    mem_reservation: ${s.memoryReservation}`];
-  if (s.memory) lines.push(`    mem_limit: ${s.memory}`, `    memswap_limit: ${s.memorySwap}`);
-  if (s.stopTimeoutS !== null) lines.push(`    stop_grace_period: ${s.stopTimeoutS}s`);
-  if (image) lines.push(`    image: ${image}`);
-  writeFileSync(file, `${lines.join("\n")}\n`);
-  return file;
-}
-
-/** Starts a stand-in project on a random 55xxx port; docker's bind decides, a clash retries with another port. */
-function startStandIn(image: string): { project: string; base: string; url: string } {
-  const project = `hgci-${runId}-${projects.length}`;
-  projects.push(project);
-  let last = "";
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const port = 55000 + Math.floor(Math.random() * 1000);
-    const base = baseFile(project, image, port);
-    const r = docker("compose", "-p", project, "-f", base, "up", "--detach", "--wait", "--wait-timeout", "90");
-    if (r.status === 0) return { project, base, url: `postgres://ci@127.0.0.1:${port}/ci` };
-    last = r.stderr;
-    docker("compose", "-p", project, "-f", base, "down", "-v", "--timeout", "5");
-    if (!/port is already allocated|address already in use/i.test(last)) break;
-  }
-  throw new Error(`stand-in did not start: ${last}`);
-}
-
+const standIns = dbStandIns();
 let real: MemSettings;
 let lock: Lock;
 const logs: string[] = [];
 const log = (m: string) => void logs.push(m);
 const ctx = (state: DbStepState = { recreateStarted: false }) => ({ lock, app: null, appSha: "", log, state });
+const inspect = (id: string) => JSON.parse(docker("inspect", id).stdout)[0] as { Id: string; Image: string; State: { Status: string }; HostConfig: { OomScoreAdj: number } };
 
 beforeAll(async () => {
   real = await composeSettings(["-f", COMPOSE_FILE], "db-prod");
-  lock = await acquireLock(`db-reconcile-test-${runId}`);
+  lock = await acquireLock(`db-reconcile-test-${standIns.runId}`);
 });
 
 afterAll(async () => {
   await lock?.release();
-  teardown();
-  unregister();
+  standIns.teardown();
 });
 
 describe("reconcileProdDb on a stand-in db-prod", () => {
@@ -114,47 +42,32 @@ describe("reconcileProdDb on a stand-in db-prod", () => {
   });
 
   it("recreates once with the real settings, keeps the volume and every row, then is a no-op", { timeout: 240_000 }, async () => {
-    const s = startStandIn("postgres:18-alpine");
+    const s = standIns.start();
     await withSql(s.url, async (sql) => {
       await sql`create table entries (id serial primary key, note text)`;
       await sql`insert into entries (note) select 'row ' || g from generate_series(1, 500) g`;
     });
-    const r: DbReconcile = {
-      composeArgs: ["-p", s.project, "-f", s.base, "-f", overlayFile(s.project, real)],
-      service: "db-prod",
-      dbUrl: s.url,
-      expect: { project: s.project, volume: `${s.project}_db-prod` },
-    };
+    const r = standIns.reconcileFor(s, real);
     const before = await runningSettings(await composeContainer(r.composeArgs, "db-prod"));
     expect(before.oomScoreAdj).toBe(0);
 
-    const first = await reconcileProdDb(r, ctx());
-    expect(first).toMatch(/recreated/);
+    const state: DbStepState = { recreateStarted: false };
+    expect(await reconcileProdDb(r, ctx(state))).toMatch(/recreated/);
+    expect(state.recreateStarted).toBe(true);
     const after = await runningSettings(await composeContainer(r.composeArgs, "db-prod"));
     expect(after.id).not.toBe(before.id);
     expect(after).toMatchObject({ oomScoreAdj: real.oomScoreAdj, memoryReservation: real.memoryReservation, memory: 0, stopTimeoutS: real.stopTimeoutS, volume: before.volume });
     expect(await withSql(s.url, (sql) => sql<{ n: number }[]>`select count(*)::int as n from entries`)).toEqual([{ n: 500 }]);
     expect(logs.join("\n")).toMatch(/identical before and after/);
-    const adj = docker("exec", after.id, "sh", "-c", "cat /proc/1/oom_score_adj").stdout.trim();
-    expect(Number(adj)).toBe(real.oomScoreAdj);
+    expect(Number(docker("exec", after.id, "sh", "-c", "cat /proc/1/oom_score_adj").stdout.trim())).toBe(real.oomScoreAdj);
 
-    const second = await reconcileProdDb(r, ctx());
-    expect(second).toMatch(/matches compose \(no restart\)/);
+    expect(await reconcileProdDb(r, ctx())).toMatch(/matches compose \(no restart\)/);
     expect((await runningSettings(await composeContainer(r.composeArgs, "db-prod"))).id).toBe(after.id);
   });
 
   it("refuses before stopping anything when the running image differs from compose's", { timeout: 180_000 }, async () => {
-    const other = `hgci-pg-${runId}`;
-    images.push(other);
-    const built = spawnSync("docker", ["build", "--quiet", "--tag", other, "-"], { input: "FROM postgres:18-alpine\nLABEL hourglass.role=db-reconcile-test\n", encoding: "utf8" });
-    expect(built.status, built.stderr).toBe(0);
-    const s = startStandIn(other);
-    const r: DbReconcile = {
-      composeArgs: ["-p", s.project, "-f", s.base, "-f", overlayFile(s.project, real, "postgres:18-alpine")],
-      service: "db-prod",
-      dbUrl: s.url,
-      expect: { project: s.project, volume: `${s.project}_db-prod` },
-    };
+    const s = standIns.start(standIns.otherImage());
+    const r = standIns.reconcileFor(s, real, { image: "postgres:18-alpine" });
     const before = await runningSettings(await composeContainer(r.composeArgs, "db-prod"));
     const state: DbStepState = { recreateStarted: false };
     await expect(reconcileProdDb(r, ctx(state))).rejects.toThrow(/refusing to recreate db-prod: image/);
@@ -170,17 +83,52 @@ describe("reconcileProdDb on a stand-in db-prod", () => {
   });
 
   it("refuses when the data volume is not the expected one", { timeout: 120_000 }, async () => {
-    const s = startStandIn("postgres:18-alpine");
-    const r: DbReconcile = {
-      composeArgs: ["-p", s.project, "-f", s.base, "-f", overlayFile(s.project, real)],
-      service: "db-prod",
-      dbUrl: s.url,
-      expect: { project: s.project, volume: "clockify_db-prod" },
-    };
+    const s = standIns.start();
+    const r = standIns.reconcileFor(s, real, { volume: "clockify_db-prod" });
     const before = await runningSettings(await composeContainer(r.composeArgs, "db-prod"));
     await expect(reconcileProdDb(r, ctx())).rejects.toThrow(/refusing to recreate db-prod: data volume/);
     const lost = { assertHeld: () => Promise.reject(new Error("deploy lock lost")) };
     expect(await recoverProdDb(r, { recreateStarted: true }, lost, log)).toBe("skipped");
     expect((await runningSettings(await composeContainer(r.composeArgs, "db-prod"))).id).toBe(before.id);
   });
+
+  it("refuses, touching nothing, when the service has a stray second container", { timeout: 120_000 }, async () => {
+    const s = standIns.start();
+    const r = standIns.reconcileFor(s, real);
+    const [id] = standIns.containersOf(s);
+    const labels = inspectLabels(id!);
+    const keep = ["com.docker.compose.project", "com.docker.compose.service", "com.docker.compose.oneoff", "com.docker.compose.project.config_files", "com.docker.compose.project.working_dir", "com.docker.compose.version", "com.docker.compose.config-hash", "com.docker.compose.image"];
+    const args = keep.filter((k) => labels[k] !== undefined).flatMap((k) => ["--label", `${k}=${labels[k]}`]);
+    const stray = docker("create", ...args, "--label", "com.docker.compose.container-number=2", "--name", `${s.project}-db-prod-stray`, "postgres:18-alpine");
+    expect(stray.status, stray.stderr).toBe(0);
+    await expect(composeContainer(r.composeArgs, "db-prod")).rejects.toThrow(/db-prod has 2 containers/);
+    await expect(reconcileProdDb(r, ctx())).rejects.toThrow(/2 containers/);
+    expect(await recoverProdDb(r, { recreateStarted: true }, lock, log)).toBe("refused");
+    expect(inspect(id!)).toMatchObject({ Id: id, State: { Status: "running" }, HostConfig: { OomScoreAdj: 0 } });
+  });
+
+  // Last in the file: a fired stop signal stays bound for this test process, so nothing after it may use exec's run().
+  it("a stop (lost lock, signal) during db-prod's `up` can't cut it short: one running db-prod with the new settings", { timeout: 240_000 }, async () => {
+    const s = standIns.start();
+    const r = standIns.reconcileFor(s, real);
+    const [oldId] = standIns.containersOf(s);
+    const stop = new AbortController();
+    bindStopSignal(stop.signal);
+    const state: DbStepState = { recreateStarted: false };
+    const fire = setInterval(() => {
+      if (state.recreateStarted) setTimeout(() => stop.abort(new Error("deploy lock lost (test)")), 500);
+      if (state.recreateStarted) clearInterval(fire);
+    }, 50);
+    await expect(reconcileProdDb(r, ctx(state))).rejects.toThrow(/deploy lock lost \(test\)/);
+    clearInterval(fire);
+    expect(stop.signal.aborted).toBe(true);
+    const ids = standIns.containersOf(s);
+    expect(ids).toHaveLength(1);
+    expect(ids[0]).not.toBe(oldId);
+    expect(inspect(ids[0]!)).toMatchObject({ State: { Status: "running" }, HostConfig: { OomScoreAdj: real.oomScoreAdj } });
+  });
 });
+
+function inspectLabels(id: string): Record<string, string> {
+  return (JSON.parse(docker("inspect", id).stdout)[0] as { Config: { Labels: Record<string, string> } }).Config.Labels;
+}
