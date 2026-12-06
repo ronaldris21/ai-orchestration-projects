@@ -8,24 +8,32 @@ import * as schema from "@/db/schema";
 import { DEMO_CO, DEMO_LOGIN_EMAIL, CUSTOMER_SPECS, generateWorkspaces, summarize } from "@/db/seed";
 import { seedDatabase } from "@/db/seed/run";
 import { createMigratedThrowawayDb, type ThrowawayDb } from "../../scripts/lib/db";
+import { createDevServerDb, type DevServerDb } from "./helpers/dev-server-db";
 import { PROJECT_ROOT } from "../../scripts/lib/env";
 
 const PASSWORD = "seed-test-password-1";
 const NOW = new Date("2026-12-04T15:30:00Z");
 const OPTS = { seed: "dev", now: NOW } as const;
 
-let throwaway: ThrowawayDb;
+// The reset path only runs against the development server, so these tests use their own database there. The testing
+// server's throwaway database is what the refusal tests point the seed at.
+let devDb: DevServerDb;
+let testingDb: ThrowawayDb;
 let sql: postgres.Sql;
 let db: ReturnType<typeof drizzle<typeof schema>>;
+let testingSql: postgres.Sql;
+let testingDrizzle: ReturnType<typeof drizzle<typeof schema>>;
 
 beforeAll(async () => {
-  throwaway = await createMigratedThrowawayDb("ci");
-  sql = postgres(throwaway.url, { max: 4, onnotice: () => {} });
+  [devDb, testingDb] = await Promise.all([createDevServerDb(), createMigratedThrowawayDb("ci")]);
+  sql = postgres(devDb.url, { max: 4, onnotice: () => {} });
   db = drizzle(sql, { schema });
+  testingSql = postgres(testingDb.url, { max: 2, onnotice: () => {} });
+  testingDrizzle = drizzle(testingSql, { schema });
 });
 afterAll(async () => {
-  await sql?.end();
-  await throwaway?.drop();
+  await Promise.all([sql?.end(), testingSql?.end()]);
+  await Promise.all([devDb?.drop(), testingDb?.drop()]);
 });
 
 async function counts() {
@@ -146,6 +154,41 @@ describe("db:seed logic on a throwaway database", () => {
   });
 });
 
+describe("seedDatabase refuses to reset any database but the development one", () => {
+  const canary = async () => {
+    await testingDrizzle.insert(schema.user).values({ id: "canary", name: "Canary", email: "canary@example.test" }).onConflictDoNothing();
+  };
+  const canaryCount = async () => (await testingSql`select count(*)::int as n from "user" where id = 'canary'`)[0]?.n;
+
+  it("rejects reset: true on the testing server and leaves its rows alone", async () => {
+    await canary();
+    await expect(seedDatabase(testingDrizzle, { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS })).rejects.toThrow(/port 54322/);
+    expect(await canaryCount()).toBe(1);
+    expect((await testingSql`select count(*)::int as n from workspaces`)[0]?.n).toBe(0);
+  });
+
+  it.each([
+    ["?port=", (url: string) => `${url}?port=54322`],
+    ["?host=", (url: string) => `${url}?host=127.0.0.1`],
+  ])("rejects a client built with %s even when the URL looks like development", async (_, withQuery) => {
+    await canary();
+    const sneaky = postgres(withQuery(devDb.url.replace(/:54321\//, ":54321/")), { max: 1, onnotice: () => {} });
+    try {
+      await expect(seedDatabase(drizzle(sneaky, { schema }), { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS })).rejects.toThrow();
+      expect(await canaryCount()).toBe(1);
+    } finally {
+      await sneaky.end();
+    }
+  });
+
+  it("two seeds started together serialize instead of interleaving", async () => {
+    const run = () => seedDatabase(db, { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS });
+    const [a, b] = await Promise.all([run(), run()]);
+    expect(a).toEqual(b);
+    expect(await counts()).toMatchObject({ workspaces: 1, users: 6, clients: 4 });
+  });
+});
+
 describe("pnpm db:seed refuses anything but development", () => {
   const run = (env: Record<string, string>) =>
     spawnSync("pnpm", ["exec", "tsx", "--conditions=react-server", "scripts/seed.ts"], {
@@ -167,6 +210,31 @@ describe("pnpm db:seed refuses anything but development", () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/port 54323/);
     expect(r.stderr + r.stdout).not.toContain("pw-prod-2");
+  });
+
+  it("exits non-zero when APP_ENV is unset, even with a development URL", () => {
+    const r = run({ DATABASE_URL: "postgres://x:pw-dev-4@localhost:54321/db", PERSONA_PASSWORD: "unused-password-1" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/APP_ENV=development/);
+  });
+
+  it("exits non-zero for a :54323 URL with APP_ENV unset", () => {
+    const r = run({ DATABASE_URL: "postgres://x:pw-prod-5@localhost:54323/db", PERSONA_PASSWORD: "unused-password-1" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr + r.stdout).not.toContain("pw-prod-5");
+  });
+
+  it.each([
+    ["?port=9", { DATABASE_URL: "postgres://x:pw-q-6@localhost:54321/db?port=9" }, /query/],
+    ["?host=elsewhere.invalid", { DATABASE_URL: "postgres://x:pw-q-7@localhost:54321/db?host=elsewhere.invalid" }, /query/],
+    ["PGPORT in the environment", { DATABASE_URL: "postgres://x:pw-q-8@localhost:54321/db", PGPORT: "9" }, /PGPORT/],
+    ["PGHOST in the environment", { DATABASE_URL: "postgres://x:pw-q-9@localhost:54321/db", PGHOST: "elsewhere.invalid" }, /PGHOST/],
+    ["PGSERVICE in the environment", { DATABASE_URL: "postgres://x:pw-q-10@localhost:54321/db", PGSERVICE: "prod" }, /PGSERVICE/],
+  ])("exits non-zero before connecting with %s", (_, env, why) => {
+    const r = run({ APP_ENV: "development", PERSONA_PASSWORD: "unused-password-1", ...env });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(why);
+    expect(r.stderr + r.stdout).not.toMatch(/pw-q-\d+|Failed query|seeded development/);
   });
 
   it("exits non-zero for a :54322 URL", () => {

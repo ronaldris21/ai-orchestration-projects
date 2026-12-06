@@ -65,11 +65,16 @@ describe("readPersonaPassword", () => {
 
   it("never includes the password in an error", () => {
     writeFileSync(file, "PERSONA_PASSWORD=short\n");
-    try {
-      readPersonaPassword({ file, env: {} });
-    } catch (e) {
-      expect(String(e)).not.toContain("short\n");
-      expect(String(e)).not.toMatch(/PERSONA_PASSWORD=short/);
-    }
+    expect(() => readPersonaPassword({ file, env: {} })).toThrow();
+    const message = (() => {
+      try {
+        readPersonaPassword({ file, env: {} });
+      } catch (e) {
+        return String(e);
+      }
+      return "";
+    })();
+    expect(message).toMatch(/at least 8/);
+    expect(message).not.toContain("short");
   });
 });

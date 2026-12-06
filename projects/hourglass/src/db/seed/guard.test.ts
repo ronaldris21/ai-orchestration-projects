@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { seedBlockedReason } from "./guard";
 
 const DEV_URL = "postgres://app:secret@localhost:54321/hourglass";
+afterEach(() => vi.unstubAllEnvs());
 
 describe("seedBlockedReason", () => {
   it("allows development on the development database", () => {
@@ -21,6 +22,21 @@ describe("seedBlockedReason", () => {
     expect(seedBlockedReason({ appEnv: "development", databaseUrl: `postgres://app:x@localhost:${port}/hourglass` })).toMatch(
       new RegExp(`port ${port}`),
     );
+  });
+
+  it.each([
+    ["?port=54323", `${DEV_URL}?port=54323`],
+    ["?host=prod.example.com", `${DEV_URL}?host=prod.example.com`],
+  ])("refuses a development URL with %s (the client honours the query over the URL)", (_, url) => {
+    expect(seedBlockedReason({ appEnv: "development", databaseUrl: url })).toMatch(/query/);
+  });
+
+  it("refuses while PGPORT, PGHOST or PGSERVICE is set", () => {
+    for (const name of ["PGPORT", "PGHOST", "PGSERVICE"]) {
+      vi.stubEnv(name, "x");
+      expect(seedBlockedReason({ appEnv: "development", databaseUrl: DEV_URL }), name).toMatch(new RegExp(name));
+      vi.unstubAllEnvs();
+    }
   });
 
   it("refuses a database that is not on this machine", () => {
