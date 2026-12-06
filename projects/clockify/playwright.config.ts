@@ -9,6 +9,8 @@ const channel = process.env.PW_CHANNEL ?? "chrome";
 export default defineConfig({
   testDir: "tests/e2e",
   fullyParallel: true,
+  // Real Chrome launches are heavy; several builders run e2e on this machine at once. Keep the worker count low.
+  workers: 2,
   forbidOnly: true,
   retries: 0,
   reporter: [["list"]],
