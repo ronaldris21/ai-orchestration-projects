@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { PROJECT_ROOT } from "../env";
+import { candidatePorts, claimPort } from "../ports";
 import { must, run, throwIfStopped } from "./exec";
 import { REHEARSAL_NAME, tagOf } from "./history";
 
@@ -142,13 +143,12 @@ export async function smokeTest(url: string, env: string, sha: string, echo: str
   });
 }
 
-export const REHEARSAL_PORTS = { min: 3300, max: 3399 } as const;
-
 /**
  * Starts the image production runs now (`sha`) against the migrated rehearsal copy, published on a 33xx port of
  * 127.0.0.1, so the old app's smoke can run on the new schema before production is touched. Explicit env only (no
  * env file, no compose service): the copy's in-network URL, a fresh auth secret, its own URL for better-auth's
- * origin checks. The port is taken by docker's bind and retried on a clash. Labelled for the rehearsal sweep.
+ * origin checks. The port is claimed first (scripts/lib/ports.ts) and docker's bind has the last word: a clash with a
+ * process outside the claim registry claims another port. Labelled for the rehearsal sweep.
  */
 export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlInNetwork: string): Promise<{ url: string; stop: () => Promise<void> }> {
   const host = new URL(databaseUrlInNetwork);
@@ -156,8 +156,11 @@ export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlI
     throw new Error(`refusing to start the old app on ${host.hostname}${host.pathname}: only a rehearsal copy on db-test`);
   const name = `hourglass-rehearsal-old-${tagOf(sha)}-${randomBytes(3).toString("hex")}`;
   let last = "";
+  const taken = new Set<number>();
+  const candidates = candidatePorts();
   for (let attempt = 0; attempt < 20; attempt++) {
-    const port = REHEARSAL_PORTS.min + Math.floor(Math.random() * (REHEARSAL_PORTS.max - REHEARSAL_PORTS.min + 1));
+    const claim = await claimPort({ ports: candidates.filter((p) => !taken.has(p)) });
+    const port = claim.port;
     const url = `http://127.0.0.1:${port}`;
     const r = await run(
       "docker",
@@ -171,8 +174,18 @@ export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlI
       ],
       { env: { DATABASE_URL: databaseUrlInNetwork, BETTER_AUTH_SECRET: randomBytes(32).toString("hex") } },
     );
-    if (r.code === 0) return { url, stop: async () => void (await run("docker", ["rm", "--force", name])) };
+    if (r.code === 0) {
+      return {
+        url,
+        stop: async () => {
+          await run("docker", ["rm", "--force", name]);
+          await claim.release();
+        },
+      };
+    }
     await run("docker", ["rm", "--force", name]);
+    taken.add(port);
+    await claim.release();
     last = (r.err || r.out).trim();
     if (!/port is already allocated|address already in use/i.test(last)) break;
   }

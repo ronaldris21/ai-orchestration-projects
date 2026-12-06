@@ -1,0 +1,48 @@
+import { createServer } from "node:net";
+import { describe, expect, it } from "vitest";
+import { claimPort } from "../../scripts/lib/ports";
+
+// Ports far from 3300–3399 so a real preview or stand-in is never in the way; claims are per-port locks on the testing server.
+const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i);
+
+describe("claimPort: one claimant per port, from choosing it until release (CLK-90)", () => {
+  it("hands 6 concurrent claimants 6 different ports out of 6", async () => {
+    const ports = range(41_100, 6);
+    const claims = await Promise.all(ports.map(() => claimPort({ ports, listens: async () => false })));
+    try {
+      expect(new Set(claims.map((c) => c.port)).size).toBe(6);
+    } finally {
+      await Promise.all(claims.map((c) => c.release()));
+    }
+  });
+
+  it("refuses a seventh claimant while all six are held, and hands the port out again after release", async () => {
+    const ports = range(41_200, 6);
+    const claims = await Promise.all(ports.map(() => claimPort({ ports, listens: async () => false })));
+    try {
+      await expect(claimPort({ ports, listens: async () => false })).rejects.toThrow(/no free port/);
+      await claims[2]!.release();
+      const again = await claimPort({ ports, listens: async () => false });
+      expect(again.port).toBe(claims[2]!.port);
+      await again.release();
+    } finally {
+      await Promise.all(claims.map((c) => c.release()));
+    }
+  });
+
+  it("skips a port that something already answers on, and does not keep its claim", async () => {
+    const [busy, free] = [41_300, 41_301];
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(busy, "127.0.0.1", resolve));
+    try {
+      const claim = await claimPort({ ports: [busy, free] });
+      expect(claim.port).toBe(free);
+      await claim.release();
+      const second = await claimPort({ ports: [free] });
+      expect(second.port).toBe(free);
+      await second.release();
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
