@@ -1,23 +1,7 @@
-import { join } from "node:path";
-import { test as base, expect, type Page } from "@playwright/test";
-import { signUp } from "./helpers";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures/account";
 
-// Sign-ups are rate limited per network (20 an hour) and every e2e test comes from 127.0.0.1, so this file signs up
-// once per worker. A worker runs its tests one after another, and each test starts by stopping any timer left running.
-const test = base.extend<object, { account: string }>({
-  account: [
-    async ({ browser }, provide, info) => {
-      const file = join(info.project.outputDir, `.auth/timer-${info.parallelIndex}.json`);
-      const page = await browser.newPage({ baseURL: info.project.use.baseURL });
-      await signUp(page);
-      await page.context().storageState({ path: file });
-      await page.close();
-      await provide(file);
-    },
-    { scope: "worker" },
-  ],
-  storageState: ({ account }, provide) => provide(account),
-});
+// Signed in as the worker's shared account (fixtures/account.ts), in a fresh workspace with no running timer.
 
 const bar = (page: Page) => page.getByTestId("timer-bar");
 const description = (page: Page) => bar(page).getByPlaceholder("What are you working on?");

@@ -1,0 +1,171 @@
+// Pure helpers for the deploy pipeline's records: .ai-setup/deploys.tsv, backup retention and rehearsal DB names.
+// No I/O here, so every rule is unit-tested.
+import { randomBytes } from "node:crypto";
+
+/** `test-deploy`: a branch shipped to testing only (`--allow-branch`); it never installs anything in production. */
+export type DeployAction = "deploy" | "test-deploy" | "rollback";
+const ACTIONS: readonly string[] = ["deploy", "test-deploy", "rollback"];
+export type DeployResult = "ok" | "failed";
+
+/** One line of .ai-setup/deploys.tsv. `prevSha` is what app-prod ran before this action ("" when nothing did). */
+export type DeployRecord = {
+  time: string;
+  action: DeployAction;
+  sha: string;
+  result: DeployResult;
+  durationS: number;
+  prevSha: string;
+  failedStep: string;
+  note: string;
+  /** The branch the deploy ran from ("" in records written before this column existed). */
+  branch: string;
+};
+
+export const DEPLOYS_HEADER = "time\taction\tsha\tresult\tduration_s\tprev_sha\tfailed_step\tnote\tbranch";
+
+/** Empty fields are written as "-" so `column -t` keeps the columns aligned. */
+const clean = (s: string) => s.replace(/[\t\r\n]+/g, " ").trim() || "-";
+const unclean = (s: string) => (s === "-" ? "" : s);
+
+export function formatRecord(r: DeployRecord): string {
+  return [r.time, r.action, r.sha, r.result, String(r.durationS), clean(r.prevSha), clean(r.failedStep), clean(r.note), clean(r.branch)].join("\t");
+}
+
+export function parseRecords(tsv: string): DeployRecord[] {
+  const out: DeployRecord[] = [];
+  for (const line of tsv.split("\n")) {
+    if (!line.trim() || line === DEPLOYS_HEADER) continue;
+    const [time = "", action = "", sha = "", result = "", dur = "0", prevSha = "", failedStep = "", note = "", branch = ""] = line.split("\t");
+    if (!ACTIONS.includes(action) || (result !== "ok" && result !== "failed")) continue;
+    out.push({ time, action: action as DeployAction, sha, result, durationS: Number(dur) || 0, prevSha: unclean(prevSha), failedStep: unclean(failedStep), note: unclean(note), branch: unclean(branch) });
+  }
+  return out;
+}
+
+/** Image tags carry the first 12 hex chars of the commit: `hourglass:<sha12>`. */
+export const tagOf = (sha: string) => sha.slice(0, 12);
+export const sameCommit = (a: string, b: string) => a.length > 0 && b.length > 0 && (a.startsWith(b) || b.startsWith(a));
+
+/**
+ * The commit `pnpm pipeline rollback` returns production to, given the log and what app-prod runs now.
+ * It walks back through successful deploys: the newest successful deploy older than the one that installed the
+ * current commit, skipping commits that were rolled back away from. Rolling back twice goes two deploys back,
+ * never forth again. Commits that fail `eligible` (in practice: not on origin/main) are skipped too.
+ * If app-prod was left on the image of a deploy that failed (e.g. killed mid-swap), it returns the image that deploy
+ * replaced (its prevSha), or else the newest successful deploy.
+ * null when there is nothing older to go to, or the running commit isn't in the log at all.
+ */
+export function rollbackTarget(
+  records: readonly DeployRecord[],
+  currentSha: string,
+  eligible: (sha: string) => boolean = () => true,
+): string | null {
+  const deploys = records.filter((r) => r.action === "deploy" && r.result === "ok");
+  const rejected = new Set(records.filter((r) => r.action === "rollback" && r.result === "ok").map((r) => r.prevSha));
+  let i = -1;
+  for (let k = deploys.length - 1; k >= 0; k--) {
+    if (sameCommit(deploys[k]!.sha, currentSha)) {
+      i = k;
+      break;
+    }
+  }
+  if (i < 0) {
+    const failed = records.findLast((r) => r.action === "deploy" && r.result !== "ok" && sameCommit(r.sha, currentSha));
+    if (!failed) return null;
+    if (failed.prevSha && !sameCommit(failed.prevSha, currentSha) && eligible(failed.prevSha)) return failed.prevSha;
+    i = deploys.length;
+  }
+  for (let j = i - 1; j >= 0; j--) {
+    const sha = deploys[j]!.sha;
+    if (!sameCommit(sha, currentSha) && ![...rejected].some((x) => sameCommit(x, sha)) && eligible(sha)) return sha;
+  }
+  return null;
+}
+
+/** `prod-<YYYYMMDDTHHMMSSZ>-<sha12>.dump`. Sorting the names sorts them by time. */
+export const BACKUP_NAME = /^prod-(\d{8}T\d{6}Z)-([0-9a-f]{7,40})\.dump$/;
+
+export function backupName(at: Date, sha: string): string {
+  const stamp = at.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  return `prod-${stamp}-${tagOf(sha)}.dump`;
+}
+
+/** Backup files to delete so that only the newest `keep` remain. Files that don't match the pattern are never touched. */
+export function backupsToPrune(names: readonly string[], keep = 10): string[] {
+  const backups = names.filter((n) => BACKUP_NAME.test(n)).sort();
+  return backups.slice(0, Math.max(0, backups.length - keep));
+}
+
+/** `rehearsal_<sha12>_<epoch ms>_<hex>`: unique per run. A live run holds an advisory lock on its name, so sweeps skip it. */
+export const REHEARSAL_NAME = /^rehearsal_[0-9a-f]{12}_(\d{13})_[0-9a-f]{6}$/;
+
+export function rehearsalDbName(sha: string, now = Date.now()): string {
+  return `rehearsal_${tagOf(sha)}_${now}_${randomBytes(3).toString("hex")}`;
+}
+
+/**
+ * The message a refused second deploy prints. The lock holder is a Postgres session whose application_name is
+ * `hglock <name> pid=<pid>@<host>` (scripts/lib/lock.ts); `since` is when that session started.
+ */
+export function busyMessage(holder: { backendPid: number; applicationName: string; since: string } | null): string {
+  if (!holder) return "deploy in progress by another process; nothing was changed";
+  const m = /pid=(\d+)(?:@(\S+))?/.exec(holder.applicationName);
+  const who = m ? `${m[1]}${m[2] ? ` on ${m[2]}` : ""}` : `backend ${holder.backendPid}`;
+  return `deploy in progress by ${who} since ${holder.since}; nothing was changed`;
+}
+
+export type DeployTarget = "testing" | "production";
+
+/** The branch each environment deploys from (TEAM.md → Code flow: ticket → dev → testing → main). */
+export const RELEASE_BRANCH: Record<DeployTarget, string> = { testing: "testing", production: "main" };
+
+export type GateInput = {
+  target: DeployTarget;
+  branch: string;
+  dirty: boolean;
+  sha: string;
+  /** `git rev-parse <release branch>` ("" if there is no such local branch) */
+  branchTip: string;
+  /** whether origin/<release branch> contains `sha` (reviewed and pushed) */
+  onOrigin: boolean;
+};
+
+/** Why `sha` may not be deployed to `target`, or null. Each env only takes the clean, pushed tip of its branch. */
+export function deployBlockedReason(g: GateInput): string | null {
+  const want = RELEASE_BRANCH[g.target];
+  if (g.dirty) return "tracked files have uncommitted changes";
+  if (g.branch !== want) return `branch "${g.branch}" is not ${want}`;
+  if (g.sha !== g.branchTip) return `HEAD ${tagOf(g.sha)} is not ${want}'s tip ${tagOf(g.branchTip)}`;
+  if (!g.onOrigin) return `${tagOf(g.sha)} is not on origin/${want} (push and merge it first)`;
+  return null;
+}
+
+/**
+ * Which deploy put `runningSha` on `env`: the newest successful record for that commit (a production deploy also
+ * deployed testing; a rollback counts for production). null if the log has none.
+ */
+export function deployedBy(records: readonly DeployRecord[], env: DeployTarget, runningSha: string): DeployRecord | null {
+  const counts = (r: DeployRecord) => (env === "production" ? r.action === "deploy" || r.action === "rollback" : r.action === "deploy" || r.action === "test-deploy");
+  return records.findLast((r) => r.result === "ok" && counts(r) && sameCommit(r.sha, runningSha)) ?? null;
+}
+
+export type TableCounts = Record<string, number>;
+
+/** Differences between two row-count snapshots: a restored backup must match production's snapshot exactly. */
+export function countMismatches(expected: TableCounts, actual: TableCounts): string[] {
+  const tables = [...new Set([...Object.keys(expected), ...Object.keys(actual)])].sort();
+  return tables
+    .filter((t) => expected[t] !== actual[t])
+    .map((t) => `${t}: production ${expected[t] ?? "missing"}, restored ${actual[t] ?? "missing"}`);
+}
+
+/** What the rehearsal refuses: a table that disappeared or lost rows during migration (expand/contract forbids both). */
+export function dataLossProblems(before: TableCounts, after: TableCounts): string[] {
+  const problems: string[] = [];
+  for (const [table, n] of Object.entries(before)) {
+    const m = after[table];
+    if (m === undefined) problems.push(`table ${table} disappeared`);
+    else if (m < n) problems.push(`table ${table} lost rows (${n} → ${m})`);
+  }
+  return problems;
+}
