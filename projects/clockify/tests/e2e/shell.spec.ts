@@ -1,4 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/account";
+
+// The shell is behind the session (CLK-3): every test starts signed in (shared account, fresh workspace).
+// Tests titled "desktop:" / "mobile:" run only in that Playwright project (grepInvert in playwright.config.ts).
+// One worker per project for this file, so the mobile project signs up a single account.
+test.describe.configure({ mode: "default" });
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/tracker");
+});
 
 const SECTIONS = [
   ["Time tracker", "/tracker"],

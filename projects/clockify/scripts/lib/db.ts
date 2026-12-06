@@ -25,7 +25,10 @@ async function appliedCount(sql: postgres.Sql): Promise<number> {
  * lock for the whole run. Concurrent migrators on the same database serialize; the later ones find nothing pending.
  * Returns how many migrations this call applied.
  */
-export async function runMigrations(url: string, opts: { onLockWait?: () => void } = {}): Promise<{ applied: number }> {
+export async function runMigrations(
+  url: string,
+  opts: { onLockWait?: () => void; migrationsFolder?: string } = {},
+): Promise<{ applied: number }> {
   // max: 1 pins every statement (lock, migrate transaction, unlock) to one session, which owns the advisory lock.
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
@@ -36,7 +39,8 @@ export async function runMigrations(url: string, opts: { onLockWait?: () => void
     }
     try {
       const before = await appliedCount(sql);
-      await migrate(drizzle(sql), { migrationsFolder: MIGRATIONS_DIR });
+      // The deploy pipeline passes the drizzle/ folder of the exact commit it deploys.
+      await migrate(drizzle(sql), { migrationsFolder: opts.migrationsFolder ?? MIGRATIONS_DIR });
       return { applied: (await appliedCount(sql)) - before };
     } finally {
       await sql`select pg_advisory_unlock(${MIGRATION_LOCK_KEY}::bigint)`;

@@ -8,6 +8,34 @@
       "when": 1796530246501,
       "tag": "0000_init_app_meta",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796530744984,
+      "tag": "0001_auth_workspaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796531184893,
+      "tag": "0002_time_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796534601032,
+      "tag": "0003_clients_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796534726560,
+      "tag": "0004_tags",
+      "breakpoints": true
     }
   ]
 }
