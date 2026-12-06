@@ -79,10 +79,13 @@ export async function waitHealthy(url: string, sha: string, timeoutMs = 90_000):
   throw new Error(`${url}/api/health not healthy on ${tagOf(sha)} within ${timeoutMs / 1000}s (last: ${last})`);
 }
 
-/** The read-only smoke suite (tests/smoke) against a running environment. Safe for production: it never writes. */
-export async function smokeTest(url: string, env: string, sha: string, echo: string): Promise<void> {
-  await must(join(PROJECT_ROOT, "node_modules", ".bin", "playwright"), ["test", "--config", "playwright.smoke.config.ts"], {
-    cwd: PROJECT_ROOT,
+/**
+ * The read-only smoke suite (tests/smoke) against a running environment. Safe for production: it never writes.
+ * `root` is where the suite comes from: a deploy passes the pinned commit's export (with node_modules linked in).
+ */
+export async function smokeTest(url: string, env: string, sha: string, echo: string, root = PROJECT_ROOT): Promise<void> {
+  await must(join(PROJECT_ROOT, "node_modules", ".bin", "playwright"), ["test", "--config", join(root, "playwright.smoke.config.ts")], {
+    cwd: root,
     env: { SMOKE_BASE_URL: url, SMOKE_ENV: env, SMOKE_VERSION: tagOf(sha) },
     echo,
   });
@@ -90,14 +93,15 @@ export async function smokeTest(url: string, env: string, sha: string, echo: str
 
 /**
  * Boots the new image against a database on the compose network (the rehearsal copy) and returns its health body.
- * The container is throwaway: unique name, labelled for sweeping, removed on exit.
+ * The container is throwaway: unique name, labelled with its rehearsal database for sweeping, removed on exit.
  */
-export async function bootCheck(sha: string, databaseUrlInNetwork: string, timeoutMs = 60_000): Promise<Health> {
+export async function bootCheck(sha: string, rehearsalDb: string, databaseUrlInNetwork: string, timeoutMs = 60_000): Promise<Health> {
   const name = `hourglass-rehearsal-${tagOf(sha)}-${randomBytes(3).toString("hex")}`;
   await must(
     "docker",
     [
-      "run", "--detach", "--rm", "--name", name, "--network", NETWORK, "--label", "hourglass.role=rehearsal",
+      "run", "--detach", "--rm", "--name", name, "--network", NETWORK,
+      "--label", "hourglass.role=rehearsal", "--label", `hourglass.rehearsal-db=${rehearsalDb}`,
       "-e", "DATABASE_URL", "-e", "BETTER_AUTH_SECRET",
       "-e", "NODE_ENV=production", "-e", "PORT=3000", "-e", "HOSTNAME=0.0.0.0", "-e", "APP_ENV=rehearsal",
       "-e", "APP_URL=http://127.0.0.1:3000", "-e", "BETTER_AUTH_URL=http://127.0.0.1:3000",
@@ -122,10 +126,14 @@ export async function bootCheck(sha: string, databaseUrlInNetwork: string, timeo
   }
 }
 
-/** Removes rehearsal containers a crashed deploy left behind. Only called while holding the deploy lock. */
-export async function sweepRehearsalContainers(): Promise<number> {
-  const ls = await run("docker", ["ps", "--all", "--quiet", "--filter", "label=hourglass.role=rehearsal"]);
-  const ids = ls.out.split("\n").filter(Boolean);
+/** Removes rehearsal containers left behind by crashed runs: every one whose rehearsal database no live run owns. */
+export async function sweepRehearsalContainers(liveDbs: readonly string[]): Promise<number> {
+  const ls = await run("docker", ["ps", "--all", "--filter", "label=hourglass.role=rehearsal", "--format", '{{.ID}} {{.Label "hourglass.rehearsal-db"}}']);
+  const ids = ls.out
+    .split("\n")
+    .map((l) => l.trim().split(" "))
+    .filter(([id, db]) => id && !liveDbs.includes(db ?? ""))
+    .map(([id]) => id!);
   if (ids.length) await run("docker", ["rm", "--force", ...ids]);
   return ids.length;
 }

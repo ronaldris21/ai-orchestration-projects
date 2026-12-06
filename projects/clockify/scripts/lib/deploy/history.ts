@@ -2,7 +2,9 @@
 // No I/O here, so every rule is unit-tested.
 import { randomBytes } from "node:crypto";
 
-export type DeployAction = "deploy" | "rollback";
+/** `test-deploy`: a branch shipped to testing only (`--allow-branch`); it never installs anything in production. */
+export type DeployAction = "deploy" | "test-deploy" | "rollback";
+const ACTIONS: readonly string[] = ["deploy", "test-deploy", "rollback"];
 export type DeployResult = "ok" | "failed";
 
 /** One line of .ai-setup/deploys.tsv. `prevSha` is what app-prod ran before this action ("" when nothing did). */
@@ -32,8 +34,8 @@ export function parseRecords(tsv: string): DeployRecord[] {
   for (const line of tsv.split("\n")) {
     if (!line.trim() || line === DEPLOYS_HEADER) continue;
     const [time = "", action = "", sha = "", result = "", dur = "0", prevSha = "", failedStep = "", note = ""] = line.split("\t");
-    if ((action !== "deploy" && action !== "rollback") || (result !== "ok" && result !== "failed")) continue;
-    out.push({ time, action, sha, result, durationS: Number(dur) || 0, prevSha: unclean(prevSha), failedStep: unclean(failedStep), note: unclean(note) });
+    if (!ACTIONS.includes(action) || (result !== "ok" && result !== "failed")) continue;
+    out.push({ time, action: action as DeployAction, sha, result, durationS: Number(dur) || 0, prevSha: unclean(prevSha), failedStep: unclean(failedStep), note: unclean(note) });
   }
   return out;
 }
@@ -46,9 +48,14 @@ export const sameCommit = (a: string, b: string) => a.length > 0 && b.length > 0
  * The commit `pnpm pipeline rollback` returns production to, given the log and what app-prod runs now.
  * It walks back through successful deploys: the newest successful deploy older than the one that installed the
  * current commit, skipping commits that were rolled back away from. Rolling back twice goes two deploys back,
- * never forth again. null when there is nothing older to go to.
+ * never forth again. Commits that fail `eligible` (in practice: not on origin/main) are skipped too.
+ * null when there is nothing older to go to.
  */
-export function rollbackTarget(records: readonly DeployRecord[], currentSha: string): string | null {
+export function rollbackTarget(
+  records: readonly DeployRecord[],
+  currentSha: string,
+  eligible: (sha: string) => boolean = () => true,
+): string | null {
   const deploys = records.filter((r) => r.action === "deploy" && r.result === "ok");
   const rejected = new Set(records.filter((r) => r.action === "rollback" && r.result === "ok").map((r) => r.prevSha));
   let i = -1;
@@ -61,7 +68,7 @@ export function rollbackTarget(records: readonly DeployRecord[], currentSha: str
   if (i < 0) return null;
   for (let j = i - 1; j >= 0; j--) {
     const sha = deploys[j]!.sha;
-    if (!sameCommit(sha, currentSha) && ![...rejected].some((x) => sameCommit(x, sha))) return sha;
+    if (!sameCommit(sha, currentSha) && ![...rejected].some((x) => sameCommit(x, sha)) && eligible(sha)) return sha;
   }
   return null;
 }
@@ -80,7 +87,7 @@ export function backupsToPrune(names: readonly string[], keep = 10): string[] {
   return backups.slice(0, Math.max(0, backups.length - keep));
 }
 
-/** `rehearsal_<sha12>_<epoch ms>_<hex>`: unique per run, and the timestamp lets a later run sweep orphans. */
+/** `rehearsal_<sha12>_<epoch ms>_<hex>`: unique per run. A live run holds an advisory lock on its name, so sweeps skip it. */
 export const REHEARSAL_NAME = /^rehearsal_[0-9a-f]{12}_(\d{13})_[0-9a-f]{6}$/;
 
 export function rehearsalDbName(sha: string, now = Date.now()): string {
@@ -92,7 +99,34 @@ export function busyMessage(holder: { pid: number; startedAt: string; command: s
   return `deploy in progress by ${holder.pid} since ${holder.startedAt} (${holder.command}); nothing was changed`;
 }
 
+export type ProductionGateInput = {
+  branch: string;
+  dirty: boolean;
+  sha: string;
+  /** `git rev-parse main` */
+  mainSha: string;
+  /** whether origin/main contains `sha` (reviewed and pushed) */
+  onOriginMain: boolean;
+};
+
+/** Why this commit may not reach production, or null. Production only ever runs reviewed commits from a clean main. */
+export function productionBlockedReason(g: ProductionGateInput): string | null {
+  if (g.dirty) return "tracked files have uncommitted changes";
+  if (g.branch !== "main") return `branch "${g.branch}" is not main`;
+  if (g.sha !== g.mainSha) return `HEAD ${tagOf(g.sha)} is not main's tip ${tagOf(g.mainSha)}`;
+  if (!g.onOriginMain) return `${tagOf(g.sha)} is not on origin/main (push and merge it first)`;
+  return null;
+}
+
 export type TableCounts = Record<string, number>;
+
+/** Differences between two row-count snapshots: a restored backup must match production's snapshot exactly. */
+export function countMismatches(expected: TableCounts, actual: TableCounts): string[] {
+  const tables = [...new Set([...Object.keys(expected), ...Object.keys(actual)])].sort();
+  return tables
+    .filter((t) => expected[t] !== actual[t])
+    .map((t) => `${t}: production ${expected[t] ?? "missing"}, restored ${actual[t] ?? "missing"}`);
+}
 
 /** What the rehearsal refuses: a table that disappeared or lost rows during migration (expand/contract forbids both). */
 export function dataLossProblems(before: TableCounts, after: TableCounts): string[] {

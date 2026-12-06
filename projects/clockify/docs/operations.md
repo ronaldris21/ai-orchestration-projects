@@ -5,36 +5,40 @@ Production (:3200, `db-prod`) holds customer data. It changes only through `pnpm
 sit behind the `app` profile, so a plain `docker compose up -d` never recreates them).
 
 ## Deploy: `pnpm pipeline deploy`
-Run it from a clean `main` checkout (tracked files unchanged). `pnpm run pipeline deploy --allow-branch` deploys
-another branch, for pre-merge proofs only (`pnpm run`, because plain `pnpm` swallows unknown flags).
-It stops at the first failure. The steps:
+Production only takes a clean `main` whose tip is on `origin/main` (reviewed and merged). Anything else is refused.
+`pnpm run pipeline deploy --allow-branch` ships another commit to **testing only** (steps 1–2, recorded as
+`test-deploy`); `pnpm run`, because pnpm 12's built-in `pipeline` swallows unknown flags. Stops at the first failure:
 
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
-2. **test**: migrate the testing DB, swap `app-test` to the new tag, wait for `/api/health` to report the new
-   version, run the smoke suite (`tests/smoke`, read-only) against :3100.
-3. **rehearsal**: `pg_dump` production → restore into `rehearsal_<sha12>_<ms>_<hex>` on the testing server →
-   migrate it (and again, which must be a no-op) → check that no table or row was lost → boot the new image against
-   the copy and check its health → drop the copy. If the rehearsal fails, production is never touched.
-4. **backup**: `pg_dump` production to `.ai-setup/backups/prod-<UTC time>-<sha12>.dump` (gitignored, mode 600,
-   checked with `pg_restore --list`). The last 10 are kept.
+2. **test**: migrate the testing DB, swap `app-test`, wait until `/api/health` reports the new version, run the
+   read-only smoke suite (`tests/smoke`, from the pinned commit) against :3100.
+3. **backup**: `pg_dump` production straight to `.ai-setup/backups/prod-<UTC time>-<sha12>.dump` (gitignored, mode
+   600, `.partial` until complete), with production's row counts read in the same snapshot. The last 10 are kept.
+4. **rehearsal**: restore *that backup file* into `rehearsal_<sha12>_<ms>_<hex>` on the testing server, and require
+   its row counts to equal production's (so every backup is proven restorable) → migrate the copy (a second run must
+   be a no-op) → no table or row lost → boot the new image on the copy → drop it. Production is untouched so far.
 5. **prod**: migrate production, swap `app-prod`, wait for health, smoke-test :3200.
-6. **on failure in step 5**: swap `app-prod` back to the image it ran before and print the restore command.
-   The database is **never** restored automatically: expand → migrate → contract keeps the old version working.
+6. **on failure or interrupt in step 5**: swap `app-prod` back to the image it ran before and print the restore
+   command. The database is **never** restored automatically: expand → migrate → contract keeps the old version working.
 7. Every run appends a line to `.ai-setup/deploys.tsv` (time, action, sha, result, duration, previous sha, failed step).
 
+The pipeline migrates production by calling the migrator itself after steps 3–4. It never runs `pnpm db:migrate`,
+which refuses production (`HOURGLASS_DEPLOY=1` overrides that; nothing sets it).
+
 ## Race safety
-- `deploy` and `rollback` hold one exclusive lock (`.ai-setup/.state/locks/deploy.lock` in the main checkout:
-  O_EXCL file with pid + start time; a lock whose pid is dead is taken over). A second run exits at once with
-  `deploy in progress by <pid> since <time>` (exit 75) and changes nothing.
-- The commit is pinned at the start. The image, migrations and rehearsal all come from `git archive <sha>`, so
-  commits landing on `main` mid-deploy can't leak in.
-- Migrations hold a Postgres advisory lock. Rehearsal databases get unique names. Leftovers from a crashed deploy
-  (rehearsal DBs, rehearsal containers) are swept at the start of the next deploy, under the lock.
+- `deploy` and `rollback` hold one exclusive lock (`deploy` in `.ai-setup/.state/locks/` of the main checkout, via
+  `scripts/lib/lock.ts`). A second run exits at once with `deploy in progress by <pid> since <time>` (exit 75).
+- The commit is pinned at the start: image, migrations, rehearsal and smoke suite all come from `git archive <sha>`.
+- Migrations hold a Postgres advisory lock. Each rehearsal copy has a unique name, and its run holds an advisory lock
+  on that name while the copy exists. The sweep at deploy start drops only copies (and their containers) whose lock is
+  free, i.e. whose run is dead; a live run's copy is never touched.
+- SIGINT/SIGTERM/SIGHUP: the copy is dropped, a partial backup and the temp export are deleted, production is swapped
+  back if step 5 had started, the run is recorded as `failed (interrupted)`, and the lock is released.
 
 ## Rollback: `pnpm pipeline rollback`
-Swaps `app-prod` to the newest successful deploy older than the running one (from `deploys.tsv`; commits already
-rolled back away from are skipped), waits for health, and smoke-tests it. It never touches the database. Running it
-again goes one more deploy back.
+Swaps `app-prod` to the newest successful production deploy older than the running one that is on `origin/main`
+(from `deploys.tsv`; commits already rolled back away from are skipped), waits for health, and smoke-tests it.
+It never touches the database. Running it again goes one more deploy back.
 
 ## Restore (a human decision, never automatic)
 Only for data loss or corruption. Stop writes first (`docker compose -f infra/docker-compose.yml stop app-prod`), then:
@@ -46,6 +50,5 @@ Only for data loss or corruption. Stop writes first (`docker compose -f infra/do
 Then start `app-prod` again and run `pnpm pipeline status`. A failed deploy prints this command with the right file.
 
 ## Look around
-- `pnpm pipeline status`: containers, image tags and health for every environment.
-- `column -t -s $'\t' .ai-setup/deploys.tsv`: deploy history.
-- Test hook: `HOURGLASS_DEPLOY_FAIL_AT=<build|test|rehearsal|backup|prod>` fails the run right after that step's work.
+- `pnpm pipeline status`: containers, image tags and health. `column -t -s $'\t' .ai-setup/deploys.tsv`: history.
+- Test hook: `HOURGLASS_DEPLOY_FAIL_AT=<build|test|backup|rehearsal|prod>` fails the run right after that step's work.

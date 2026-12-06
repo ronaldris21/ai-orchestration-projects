@@ -6,12 +6,40 @@ import {
   backupName,
   backupsToPrune,
   busyMessage,
+  countMismatches,
   dataLossProblems,
   formatRecord,
   parseRecords,
+  productionBlockedReason,
   rehearsalDbName,
   rollbackTarget,
 } from "./history";
+
+describe("production gate", () => {
+  const sha = "d".repeat(40);
+  const ok = { branch: "main", dirty: false, sha, mainSha: sha, onOriginMain: true };
+
+  it("lets a clean main tip that is on origin/main through", () => {
+    expect(productionBlockedReason(ok)).toBeNull();
+  });
+
+  it("blocks branches, dirty trees, a HEAD that isn't main's tip, and unpushed commits", () => {
+    expect(productionBlockedReason({ ...ok, branch: "t/CLK-2-deploy-pipeline" })).toMatch(/not main/);
+    expect(productionBlockedReason({ ...ok, dirty: true })).toMatch(/uncommitted/);
+    expect(productionBlockedReason({ ...ok, mainSha: "e".repeat(40) })).toMatch(/not main's tip/);
+    expect(productionBlockedReason({ ...ok, onOriginMain: false })).toMatch(/not on origin\/main/);
+  });
+});
+
+describe("countMismatches", () => {
+  it("is empty only when every table has the same count on both sides", () => {
+    expect(countMismatches({ "public.a": 3, "public.b": 0 }, { "public.a": 3, "public.b": 0 })).toEqual([]);
+    expect(countMismatches({ "public.a": 3 }, { "public.a": 2, "public.c": 1 })).toEqual([
+      "public.a: production 3, restored 2",
+      "public.c: production missing, restored 1",
+    ]);
+  });
+});
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -50,6 +78,13 @@ describe("rollbackTarget", () => {
   it("skips a commit that was rolled back away from", () => {
     const log = [rec("deploy", A, "ok"), rec("deploy", B, "ok", A), rec("rollback", A, "ok", B), rec("deploy", C, "ok", A)];
     expect(rollbackTarget(log, C)).toBe(A);
+  });
+
+  it("ignores testing-only deploys and skips commits that aren't eligible (not on origin/main)", () => {
+    const log = [rec("deploy", A, "ok"), rec("deploy", B, "ok", A), rec("test-deploy", C, "ok", B), rec("deploy", C, "ok", B)];
+    expect(rollbackTarget(log, C)).toBe(B);
+    expect(rollbackTarget(log, C, (sha) => sha !== B)).toBe(A);
+    expect(parseRecords(formatRecord(rec("test-deploy", C, "ok")))).toHaveLength(1);
   });
 
   it("is null with no older deploy, or when the running commit isn't in the log", () => {
