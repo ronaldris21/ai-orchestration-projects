@@ -75,12 +75,12 @@ export async function createThrowawayDb(kind: ThrowawayKind): Promise<ThrowawayD
   await withAdmin((sql) => sql.unsafe(`create database "${name}"`));
   const u = new URL(testingAdminUrl());
   u.pathname = `/${name}`;
-  let dropped = false;
-  const drop = async () => {
-    if (dropped) return;
-    dropped = true;
-    unregister();
-    await withAdmin((sql) => sql.unsafe(`drop database if exists "${name}" with (force)`));
+  // Memoized, and unregistered only once the DROP has finished: a signal-time cleanup and a `finally` may both call
+  // drop(), and the signal handler must wait for an in-flight drop rather than exit underneath it.
+  let dropping: Promise<void> | undefined;
+  const drop = () => {
+    dropping ??= withAdmin((sql) => sql.unsafe(`drop database if exists "${name}" with (force)`)).then(() => unregister());
+    return dropping;
   };
   const unregister = registerCleanup(drop);
   return { name, url: u.toString(), drop };

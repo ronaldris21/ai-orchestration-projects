@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getContext } from "@/server/context";
 import { canManageTeam } from "@/server/roles";
-import { initials } from "@/components/shell/top-bar-menus";
+import { initials } from "@/lib/initials";
 import { WorkspaceNameForm } from "./workspace-name-form";
 
 export const metadata: Metadata = { title: "Settings" };

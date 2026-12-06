@@ -2,7 +2,7 @@
 
 Reference product: Clockify (clockify.me). We copy behavior, information architecture and layout patterns. Name, logo, copy, colors and illustrations are ours.
 
-**Sources** (surveyed 2026-12-05 by the PM): Clockify's public features page and help-center articles on creating time entries, the timesheet view, the summary, detailed and weekly reports, and workspace settings. No logged-in browser was available. Screens are described in words below instead of with screenshots, and nothing from the reference product is committed to `docs/reference/`.
+**Sources** (surveyed 2026-12-05 by the PM): Clockify's public features page and help-center articles (time entries, timesheet, summary, detailed and weekly reports, workspace settings), plus screens captured from the user's own logged-in Clockify workspace. The captures are in [`reference/`](reference/README.md), with the logo hidden and personal data masked. They are internal references and never ship in the app.
 
 **Priority:** `P0` = needed for a credible demo of the core loop. `P1` = a Clockify user expects it. `P2` = nice to have.
 **Milestone:** M0 scaffold · M1 core loop · M2 breadth · M3 polish and Level-3 bets. The milestones are defined in [`roadmap.md`](roadmap.md).
