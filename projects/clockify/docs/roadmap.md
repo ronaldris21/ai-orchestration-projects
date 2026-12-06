@@ -44,7 +44,7 @@ Each builder stays in one area of files: A in `src/app/(app)/tracker/` and `src/
 
 ## Rules that keep parallel branches mergeable
 
-1. **Schema per domain.** Each ticket puts its tables in its own file `src/db/schema/<domain>.ts` and adds one export line to the schema entry (`src/db/schema.ts`). Nobody rewrites another domain's file.
+1. **Schema per domain.** Each ticket puts its tables in its own file `src/db/schema/<domain>.ts` and adds one export line to `src/db/schema/index.ts`. Nobody rewrites another domain's file.
 2. **Migrations conflict on `drizzle/meta`.** Never merge a conflict by hand in `drizzle/meta/*` or in a migration that hasn't been deployed. Rebase on `main`, delete your branch's generated migration and its snapshot, then run `pnpm db:generate` again. The orchestrator merges schema tickets one at a time.
 3. **Expand only.** Every M1 and M2 migration adds tables or nullable or defaulted columns. Nothing drops or renames. A contract step would be its own later ticket.
 4. **Server modules own access.** Each domain has one `src/server/<domain>.ts` that takes `{user, workspace, role}` from `src/server/context.ts`. Each ticket that touches data includes an integration test proving that another workspace's IDs are rejected (IDOR).

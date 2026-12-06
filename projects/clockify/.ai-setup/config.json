@@ -1,7 +1,7 @@
 {
   "ticketPrefix": "CLK",
-  "tracker": "local",
-  "jiraProjectKey": "",
+  "tracker": "jira",
+  "jiraProjectKey": "CLOCK",
   "maxBuilders": 5,
   "stopGate": "",
   "permissionMode": "acceptEdits",
