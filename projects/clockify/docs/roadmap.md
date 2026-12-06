@@ -90,6 +90,7 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
   - Burn note: the PM has spent most of its tokens on the clone-map and reference capture so far. Jira bookkeeping goes to Haiku. If burn runs hot, drop CLK-7 from S1 before touching the seed path.
   - Scope change (22:32): CLK-11 projects page (CLOCK-13) was added to S1 because the orchestrator had free builder slots (maxBuilders 5). CLK-17 started early on its pure generator, as its ticket allows.
   - Scope change (22:37): stretch CLK-8 day list (CLOCK-10) was pulled into S1, starting alongside CLK-7 (CLOCK-9), once CLK-4 went to review.
+  - Scope change (22:48): owner request, night mode, added as CLK-31 (CLOCK-34, priority 1). It stacks on CLK-1 and only touches theme tokens, the root layout and one line of the shell.
   - Outcome: to be filled in at sprint review.
 
 ## Level-3 bets (M3)
