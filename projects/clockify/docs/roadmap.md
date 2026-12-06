@@ -44,11 +44,40 @@ Each builder stays in one area of files: A in `src/app/(app)/tracker/` and `src/
 
 ## Rules that keep parallel branches mergeable
 
-1. **Schema per domain.** Each ticket puts its tables in its own file `src/db/schema/<domain>.ts` and adds one export line to the schema entry (`src/db/schema.ts`). Nobody rewrites another domain's file.
+1. **Schema per domain.** Each ticket puts its tables in its own file `src/db/schema/<domain>.ts` and adds one export line to `src/db/schema/index.ts`. Nobody rewrites another domain's file.
 2. **Migrations conflict on `drizzle/meta`.** Never merge a conflict by hand in `drizzle/meta/*` or in a migration that hasn't been deployed. Rebase on `main`, delete your branch's generated migration and its snapshot, then run `pnpm db:generate` again. The orchestrator merges schema tickets one at a time.
 3. **Expand only.** Every M1 and M2 migration adds tables or nullable or defaulted columns. Nothing drops or renames. A contract step would be its own later ticket.
 4. **Server modules own access.** Each domain has one `src/server/<domain>.ts` that takes `{user, workspace, role}` from `src/server/context.ts`. Each ticket that touches data includes an integration test proving that another workspace's IDs are rejected (IDOR).
 5. **Testing bar for every ticket:** unit tests for pure logic, integration tests against a throwaway DB for every server function (including permissions and IDOR), and one Playwright e2e test per user-visible flow. `pnpm pipeline ci` is green before `in-review`.
+
+## Scrum cadence
+
+The user decided we run the MVP in Scrum sprints on Jira (site ronaldris.atlassian.net, project **CLOCK** "clocky", board 1 "SCRUM board"). Every local ticket carries its key (`jira: CLOCK-N`). Bookkeeping goes through the Atlassian MCP (`mcp__bc0d8aab-…`, never the `mcp__32a301a1-…` connector, which reaches another company's site), driven by a Haiku subagent or a compact loop. `ai-setup/bin/jira` works too once `.env.jira` exists.
+
+- **Length:** 5 hours for now, at least 2 sprints a day. The PM may change it once velocity is known.
+- **Capacity:** about `maxBuilders` × hours ÷ 1.5 = 3 × 5 ÷ 1.5 ≈ **10 tickets per sprint**, including review and QA time.
+- **Scope rule:** a `sev: 1` may enter mid-sprint. Everything else waits for the next sprint unless the goal is already met. Later sprints are releases: new features plus accepted `sev: 1`/`sev: 2` complaints.
+- **Token budget:** the usage limits reset Thu 2026-12-10 and Fri 2026-12-11. Each sprint review notes the rough burn. If burn runs hot, cut scope and parallelism (fewer builders, smaller M2) before the budget runs out, not after.
+- **Each sprint is logged below** with its goal, scope, outcome (shipped, not shipped, why) and a burn note.
+
+### Sprint plan (draft)
+
+| Sprint | Goal | Scope | Stretch |
+|---|---|---|---|
+| **S1** 22:15–03:15 CST | Production live: platform, deploy pipeline, auth, customer seed, first slice of the timer core loop | CLK-1, 2, 3, 6, 4, 5, 12, 13, 7, 17, 18 | CLK-8 |
+| S2 | Core loop complete in production: day list, entry actions, pickers, projects page, summary report | CLK-8, CLK-9, CLK-14, CLK-11, CLK-15, CLK-10, CLK-16, CLK-19 + accepted complaints | CLK-20 |
+| S3 | M2 part 1: filters, detailed and weekly reports, calendar, own timesheet | CLK-20, CLK-21, CLK-22, CLK-26, CLK-28, CLK-23 + accepted complaints | CLK-27 |
+| S4+ | M2 breadth (detailed and weekly reports, export, rates, team timesheet), then M3 from complaints | — | — |
+
+### Sprint log
+- **S1**: started 2026-12-05 22:15 CST, ends 03:15 CST. Jira sprint id 1 on board 1.
+  - Goal: production live with the platform, deploy pipeline, auth, customer seed and the first slice of the timer core loop.
+  - Scope: 11 tickets. The capacity rule says 10, and CLK-1 was already in progress at the start, so I took one extra.
+    - Order: CLK-1 (in progress) → CLK-2 and CLK-3 → CLK-6 (can run now) → CLK-4, CLK-5, CLK-12 → CLK-13 and CLK-7 → CLK-17 → CLK-18.
+    - Stretch: CLK-8 (stays in the backlog until a builder is free).
+  - Capacity assumption: 3 builders × about 4 usable hours after CLK-3, at about 1.2h per ticket including review and QA.
+  - Burn note: the PM has spent most of its tokens on the clone-map and reference capture so far. Jira bookkeeping goes to Haiku. If burn runs hot, drop CLK-7 from S1 before touching the seed path.
+  - Outcome: to be filled in at sprint review.
 
 ## Level-3 bets (M3)
 
@@ -62,4 +91,5 @@ Each builder stays in one area of files: A in `src/app/(app)/tracker/` and `src/
 ### 2026-12-05
 - PM ran clone-map for Clockify: wrote `feature-map.md` (50 rows: 20 P0, 16 P1, 14 P2) and this roadmap.
 - Tickets created: 27. M1: 16 (CLK-4 – CLK-19). M2: 11 (CLK-20 – CLK-30). No complaints in the inbox yet (0 accepted, 0 rejected).
+- Reference set: 15 screens captured from Clockify into `docs/reference/`. Every UI ticket now has a Reference section and a PR checklist (Jira key, acceptance criteria with evidence, reference vs Hourglass screenshots).
 - Top 3 to start: **CLK-4** (critical path), **CLK-5** and **CLK-12**, the moment CLK-3 merges. **CLK-6** can start now, since it needs only CLK-1.
