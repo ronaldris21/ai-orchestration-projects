@@ -2,6 +2,11 @@
 
 One entry per retro-driven change to ai-setup: date, problem (with evidence links), change, and how we'll know it worked.
 
+## 2026-12-05: v0.3–0.4
+- **Problem:** GitHub-only assumptions (gh, PR labels) blocked a fully local startup simulation. Descriptions containing `: ` silently broke skill frontmatter (caught by `claude plugin validate`). The Atlassian connector pointed at the wrong site. Desktop sessions can't start in an untrusted repo.
+- **Change:** local-first flow (local tickets → Jira via a curl script, local git → PRs when there's a remote), 3 environments with production data rules, human-required folder, Scrum sprints in the PM, PRs with references, Haiku for tracker chores. All frontmatter descriptions quoted. Fallback: when sessions can't start, the orchestrator runs builders as background subagents in worktrees.
+- **Signal:** first production deploy on 2026-12-06 with every change traceable ticket → PR → deploy.
+
 ## 2026-12-05: v0.2.0
 - **Problem:** with a fixed backlog the team would idle, and nobody outside the team tested the app.
 - **Change:** added a PM agent (triages complaints, refills the backlog), client agents with 6 personas, a local complaints inbox shared across worktrees, sev/security labels, and continuous production deploys on merge.
