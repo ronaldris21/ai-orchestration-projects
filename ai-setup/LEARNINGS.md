@@ -25,3 +25,6 @@ One entry per retro-driven change to ai-setup: date, problem (with evidence link
 - Rule: a test may write only to resources it creates and names for its own run (throwaway DB, `app-ci-<runid>` container, 33xx port), and it removes them on exit. Long-lived env containers and databases are deploy-pipeline only.
 - Encode: a check that fails CI when a test file references `app-test`, `app-prod`, `db-prod` or the testing env's main DB name (ticket for the PM once CLK-2's fix lands).
 - Also: smoke tests must change whenever an auth gate changes what a signed-out visitor sees. The S1-R1 smoke assumed signed-out `/` showed the tracker.
+
+## 2026-12-06 · `pnpm pipeline <name>` can silently do nothing
+The first production deploy "passed" in 2 s: pnpm 12's built-in pipeline runner printed "No projects are affected since origin/main. Nothing to run." and exited 0. Always invoke project pipelines as `pnpm run pipeline <name>`, and treat a deploy without a health-SHA line as failed. Proposed check: the deploy prints `DEPLOYED <env> <sha>` last, and the orchestrator greps for it.
