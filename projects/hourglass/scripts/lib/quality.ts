@@ -59,3 +59,18 @@ export function lowered(baseline: Baseline, current: Current): { next: Baseline 
   if (problems.length) return { problems };
   return { next: { eslint: countFindings(current.findings), duplication: { clones: current.clones.length } } };
 }
+
+/** Metrics where the branch's baseline is higher than the base branch's, so editing or recreating the file can't hide a rise. */
+export function baselineRises(base: Baseline, branch: Baseline): string[] {
+  const out: string[] = [];
+  for (const [file, rules] of Object.entries(branch.eslint)) {
+    for (const [rule, n] of Object.entries(rules) as [QualityRule, number][]) {
+      const was = base.eslint[file]?.[rule] ?? 0;
+      if (n > was) out.push(`${file}: ${rule} baseline ${n} > base ${was}`);
+    }
+  }
+  if (branch.duplication.clones > base.duplication.clones) {
+    out.push(`duplication: baseline ${branch.duplication.clones} clones > base ${base.duplication.clones}`);
+  }
+  return out;
+}

@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFil
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { PROJECT_ROOT } from "./lib/env";
-import { compare, countFindings, improvements, lowered, QUALITY_RULES, type Baseline, type Clone, type Finding, type QualityRule } from "./lib/quality";
+import { baselineRises, compare, countFindings, improvements, lowered, QUALITY_RULES, type Baseline, type Clone, type Finding, type QualityRule } from "./lib/quality";
 
 const BASELINE = join(PROJECT_ROOT, "quality-baseline.json");
 const METRICS = join(PROJECT_ROOT, "docs", "quality-metrics.tsv");
@@ -76,6 +76,15 @@ if (args.has("--record")) {
   appendFileSync(METRICS, `${new Date().toISOString().slice(0, 10)}\t${sha}\t${counts.join("\t")}\t${current.clones.length}\n`);
   console.log(`quality: metrics row appended to ${relative(PROJECT_ROOT, METRICS)}`);
 }
+
+const baseRef = process.env.BASE_REF ?? "origin/dev";
+const baseRefOk = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${baseRef}^{commit}`], { cwd: PROJECT_ROOT }).status === 0;
+if (!baseRefOk) fail(`base ${baseRef} not found. Run \`git fetch origin\`, or set BASE_REF.`);
+const shown = spawnSync("git", ["show", `${baseRef}:./quality-baseline.json`], { cwd: PROJECT_ROOT, encoding: "utf8" });
+// The file may be absent on the base only while the base has never had a baseline (the PR that introduces it).
+const baseBaseline: Baseline | undefined = shown.status === 0 ? JSON.parse(shown.stdout) : undefined;
+const rises = baseBaseline ? baselineRises(baseBaseline, baseline) : [];
+if (rises.length) fail(`quality-baseline.json is higher than on ${baseRef}; the baseline may only go down:\n${rises.join("\n")}`);
 
 const problems = compare(baseline, current);
 if (problems.length) fail(`worse than quality-baseline.json (${summary}):\n${problems.join("\n")}`);

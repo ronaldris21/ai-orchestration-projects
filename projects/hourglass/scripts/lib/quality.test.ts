@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compare, improvements, lowered, type Baseline, type Current, type Finding } from "./quality";
+import { baselineRises, compare, improvements, lowered, type Baseline, type Current, type Finding } from "./quality";
 
 const f = (file: string, line: number, rule: Finding["rule"] = "complexity"): Finding => ({ file, line, rule, message: "too complex" });
 const baseline: Baseline = { eslint: { "src/a.ts": { complexity: 1 } }, duplication: { clones: 2 } };
@@ -33,5 +33,13 @@ describe("quality ratchet", () => {
       next: { eslint: {}, duplication: { clones: 2 } },
     });
     expect("problems" in lowered(baseline, { ...same, findings: [f("src/b.ts", 1)] })).toBe(true);
+  });
+
+  it("fails when the branch's baseline is higher than the base's", () => {
+    expect(baselineRises(baseline, baseline)).toEqual([]);
+    expect(baselineRises(baseline, { ...baseline, duplication: { clones: 3 } })).toHaveLength(1);
+    expect(baselineRises(baseline, { ...baseline, eslint: { "src/a.ts": { complexity: 2 } } })).toHaveLength(1);
+    expect(baselineRises(baseline, { ...baseline, eslint: { ...baseline.eslint, "src/new.ts": { "max-params": 1 } } })).toHaveLength(1);
+    expect(baselineRises(baseline, { eslint: {}, duplication: { clones: 0 } })).toEqual([]);
   });
 });
