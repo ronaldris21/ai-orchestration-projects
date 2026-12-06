@@ -1,0 +1,159 @@
+/**
+ * Time zone aware day, week and range helpers. Pure: no DB, no React, never reads the
+ * server's local time zone. Every function takes the IANA `timeZone` explicitly.
+ *
+ * Civil dates ("2026-03-08") are plain strings and are manipulated with UTC calendar
+ * arithmetic, so they are immune to DST. Only the conversion between a civil date and a
+ * real instant goes through the zone.
+ */
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+
+/** 0 = Sunday, 1 = Monday, … 6 = Saturday (same as date-fns). */
+export type WeekStart = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+export type ZoneOptions = { timeZone: string; weekStartsOn: WeekStart };
+
+/** A half-open interval of instants: `start` inclusive, `end` exclusive. */
+export type InstantRange = { start: Date; end: Date };
+
+export type RangePresetName =
+  | "today"
+  | "yesterday"
+  | "thisWeek"
+  | "lastWeek"
+  | "thisMonth"
+  | "lastMonth"
+  | "thisYear"
+  | "last30Days";
+
+export const RANGE_PRESET_NAMES: readonly RangePresetName[] = [
+  "today",
+  "yesterday",
+  "thisWeek",
+  "lastWeek",
+  "thisMonth",
+  "lastMonth",
+  "thisYear",
+  "last30Days",
+];
+
+// ---- civil date helpers (UTC calendar math on "YYYY-MM-DD" strings) ----
+
+type Ymd = { y: number; m: number; d: number };
+
+function parseYmd(date: string): Ymd {
+  const [y, m, d] = date.split("-").map(Number);
+  return { y, m, d };
+}
+
+function toUtcMs({ y, m, d }: Ymd): number {
+  return Date.UTC(y, m - 1, d);
+}
+
+function fromUtcMs(ms: number): string {
+  const dt = new Date(ms);
+  return `${String(dt.getUTCFullYear()).padStart(4, "0")}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
+const DAY_MS = 86_400_000;
+
+/** Add (or subtract) calendar days to a civil date. */
+export function addDays(date: string, days: number): string {
+  return fromUtcMs(toUtcMs(parseYmd(date)) + days * DAY_MS);
+}
+
+function addMonths(date: string, months: number): string {
+  const { y, m } = parseYmd(date);
+  const idx = y * 12 + (m - 1) + months;
+  return fromUtcMs(Date.UTC(Math.floor(idx / 12), idx % 12, 1));
+}
+
+function weekday(date: string): number {
+  return new Date(toUtcMs(parseYmd(date))).getUTCDay();
+}
+
+/** Civil date of the first day of the week containing `date`. */
+export function startOfWeekDate(date: string, weekStartsOn: WeekStart): string {
+  return addDays(date, -((weekday(date) - weekStartsOn + 7) % 7));
+}
+
+// ---- instant <-> civil date ----
+
+/** The civil date ("YYYY-MM-DD") of an instant in `timeZone`. */
+export function localDate(instant: Date, timeZone: string): string {
+  return formatInTimeZone(instant, timeZone, "yyyy-MM-dd");
+}
+
+/**
+ * The first instant of a civil date in `timeZone`. Handles zones where local midnight does
+ * not exist (e.g. America/Havana spring forward skips 00:00–01:00): the day then starts at
+ * the first instant that is on that date. If midnight happens twice, the first one wins.
+ */
+export function startOfLocalDay(date: string, timeZone: string): Date {
+  let candidate = fromZonedTime(`${date}T00:00:00`, timeZone);
+  for (let i = 0; i < 24 * 60 && localDate(candidate, timeZone) < date; i++) {
+    candidate = new Date(candidate.getTime() + 60_000);
+  }
+  return candidate;
+}
+
+function range(startDate: string, endDate: string, timeZone: string): InstantRange {
+  return { start: startOfLocalDay(startDate, timeZone), end: startOfLocalDay(endDate, timeZone) };
+}
+
+/** The local day containing `instant`, as UTC instants. A DST day is 23h or 25h long. */
+export function dayRange(instant: Date, timeZone: string): InstantRange {
+  const day = localDate(instant, timeZone);
+  return range(day, addDays(day, 1), timeZone);
+}
+
+/** The local week containing `instant`, as UTC instants. */
+export function weekRange(instant: Date, { timeZone, weekStartsOn }: ZoneOptions): InstantRange {
+  const start = startOfWeekDate(localDate(instant, timeZone), weekStartsOn);
+  return range(start, addDays(start, 7), timeZone);
+}
+
+/**
+ * Named date ranges relative to `now`, as UTC instants of the local boundaries.
+ * `last30Days` is the 30 local days ending with today (today included).
+ */
+export function rangePreset(
+  name: RangePresetName,
+  { now, timeZone, weekStartsOn }: ZoneOptions & { now: Date },
+): InstantRange {
+  const today = localDate(now, timeZone);
+  const tomorrow = addDays(today, 1);
+  const { y, m } = parseYmd(today);
+  const monthStart = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-01`;
+  switch (name) {
+    case "today":
+      return range(today, tomorrow, timeZone);
+    case "yesterday":
+      return range(addDays(today, -1), today, timeZone);
+    case "thisWeek": {
+      const start = startOfWeekDate(today, weekStartsOn);
+      return range(start, addDays(start, 7), timeZone);
+    }
+    case "lastWeek": {
+      const start = startOfWeekDate(today, weekStartsOn);
+      return range(addDays(start, -7), start, timeZone);
+    }
+    case "thisMonth":
+      return range(monthStart, addMonths(monthStart, 1), timeZone);
+    case "lastMonth":
+      return range(addMonths(monthStart, -1), monthStart, timeZone);
+    case "thisYear":
+      return range(`${String(y).padStart(4, "0")}-01-01`, `${String(y + 1).padStart(4, "0")}-01-01`, timeZone);
+    case "last30Days":
+      return range(addDays(today, -29), tomorrow, timeZone);
+  }
+}
+
+/** "Today", "Yesterday", otherwise e.g. "Fri, Dec 5" (English, in `timeZone`). */
+export function dayLabel(instant: Date, now: Date, timeZone: string): string {
+  const day = localDate(instant, timeZone);
+  const today = localDate(now, timeZone);
+  if (day === today) return "Today";
+  if (day === addDays(today, -1)) return "Yesterday";
+  return formatInTimeZone(instant, timeZone, "EEE, MMM d");
+}
