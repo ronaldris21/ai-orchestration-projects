@@ -86,7 +86,7 @@ async function preview(): Promise<number> {
   if (build.status !== 0) return build.status ?? 1;
   const db = await createMigratedThrowawayDb("preview");
   try {
-    const server = await startStandalone({ databaseUrl: db.url, appEnv: "preview" });
+    const server = await startStandalone({ databaseUrl: db.url, appEnv: "preview", rateLimitProfile: "e2e" });
     console.log(`\npreview ready: ${server.url}  (database ${db.name}; Ctrl-C stops the server and drops the database)`);
     await new Promise<void>((resolve) => server.child.once("exit", () => resolve()));
     return 1; // the server exited on its own

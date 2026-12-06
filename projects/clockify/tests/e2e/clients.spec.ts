@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, SIGNED_OUT, test } from "./fixtures/account";
 
 const PASSWORD = "e2e-password-123";
 
@@ -6,21 +6,9 @@ function unique(label: string) {
   return `${label}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-/** Signs up a new owner with a fresh workspace; the session cookie stays on the page's context. */
-async function signUpOwner(page: Page) {
-  const email = `${unique("owner")}@example.test`;
-  await page.goto("/signup");
-  await page.getByLabel("Your name").fill("Olivia Owner");
-  await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await page.getByLabel("Workspace name").fill(unique("Studio"));
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/tracker$/);
-}
-
 test.describe("Clients page", () => {
   test("an admin adds a client, renames it, archives it and finds it under Archived", async ({ page }) => {
-    await signUpOwner(page);
+    await page.goto("/tracker");
     await page.goto("/clients");
     await expect(page.getByRole("heading", { level: 1, name: "Clients" })).toBeVisible();
     await expect(page.getByTestId("clients-empty")).toContainText("No clients yet");
@@ -70,7 +58,7 @@ test.describe("Clients page", () => {
   });
 
   test("changing the status filter right after typing a search keeps both (CLK-37)", async ({ page }) => {
-    await signUpOwner(page);
+    await page.goto("/tracker");
     await page.goto("/clients");
     for (const name of ["Acme Active", "Acme Old", "Zeta Old"]) {
       await page.getByLabel("New client name").fill(name);
@@ -95,7 +83,7 @@ test.describe("Clients page", () => {
   });
 
   test("a member sees the list read-only, with no add, rename or archive controls", async ({ page, browser }) => {
-    await signUpOwner(page);
+    await page.goto("/tracker");
     await page.goto("/clients");
     await page.getByLabel("New client name").fill("Visible Client");
     await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -111,7 +99,7 @@ test.describe("Clients page", () => {
     expect(link).toMatch(/\/invite\//);
     const token = link!.split("/invite/")[1]!;
 
-    const memberContext = await browser.newContext();
+    const memberContext = await browser.newContext(SIGNED_OUT);
     const member = await memberContext.newPage();
     await member.goto(`/signup?invite=${encodeURIComponent(token)}`);
     await member.getByLabel("Your name").fill("Max Member");

@@ -71,7 +71,17 @@ function launch(port: number, env: Record<string, string>, quiet: boolean) {
   return { child, outcome, stop };
 }
 
-export async function startStandalone(opts: { databaseUrl: string; appEnv: string; quiet?: boolean; ports?: number[] }): Promise<RunningServer> {
+/**
+ * `rateLimitProfile: "e2e"` raises the sign-up limit for a throwaway e2e or preview server (see
+ * src/lib/rate-limit-profile.ts). The app refuses to boot with it under any other APP_ENV.
+ */
+export async function startStandalone(opts: {
+  databaseUrl: string;
+  appEnv: string;
+  rateLimitProfile?: "e2e";
+  quiet?: boolean;
+  ports?: number[];
+}): Promise<RunningServer> {
   if (!existsSync(STANDALONE_SERVER)) throw new Error("no production build: run `pnpm build` first");
   for (const port of opts.ports ?? candidatePorts()) {
     // On macOS a 127.0.0.1 bind succeeds even when another process listens on 0.0.0.0 or :: for the same port, and would
@@ -88,6 +98,7 @@ export async function startStandalone(opts: { databaseUrl: string; appEnv: strin
       BETTER_AUTH_URL: url,
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
       DATABASE_URL: opts.databaseUrl,
+      ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
     };
     const server = launch(port, env, opts.quiet ?? false);
     const outcome = await server.outcome;

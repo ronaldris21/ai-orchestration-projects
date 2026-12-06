@@ -1,4 +1,5 @@
 import "server-only";
+import { type RateLimitProfile, rateLimitProfile } from "@/lib/rate-limit-profile";
 // Fixed-window attempt limiter kept in process memory. Hourglass runs as one Node process per environment, so this is
 // enough for now; a multi-instance deploy would move it to Postgres.
 
@@ -70,10 +71,18 @@ export function createLoginGuard() {
   };
 }
 
+export type SignupLimits = { perIp: number; global: number };
+
+/** Sign-ups per hour. "e2e" is for throwaway test servers only; see src/lib/rate-limit-profile.ts. */
+export const SIGNUP_LIMITS: Record<RateLimitProfile, SignupLimits> = {
+  standard: { perIp: 20, global: 300 },
+  e2e: { perIp: 1000, global: 10_000 },
+};
+
 /** Sign-ups: 20 per hour per trusted IP; without a trusted IP, a global 300 per hour so a flood can't run unchecked. */
-export function createSignupGuard() {
-  const perIp = createLimiter({ max: 20, windowMs: 60 * 60 * 1000 });
-  const global = createLimiter({ max: 300, windowMs: 60 * 60 * 1000 });
+export function createSignupGuard(limits: SignupLimits = SIGNUP_LIMITS.standard) {
+  const perIp = createLimiter({ max: limits.perIp, windowMs: 60 * 60 * 1000 });
+  const global = createLimiter({ max: limits.global, windowMs: 60 * 60 * 1000 });
   return (ip: string | null, now = Date.now()): Verdict => {
     const [limiter, key] = ip ? [perIp, ip] : [global, "*"];
     return limiter.hit(key, now) ? { ok: true } : { ok: false, retryAfter: limiter.retryAfter(key, now) };
@@ -81,4 +90,4 @@ export function createSignupGuard() {
 }
 
 export const checkLogin = createLoginGuard();
-export const checkSignup = createSignupGuard();
+export const checkSignup = createSignupGuard(SIGNUP_LIMITS[rateLimitProfile(process.env)]);
