@@ -1,0 +1,141 @@
+// Visual baseline (CLK-81): one full-page screenshot per screen at 1440x800, light and dark, for the screen groups that
+// CLK-63..65 and the Tailwind upgrade change. Run with `pnpm test:visual`; regenerate on purpose with
+// `pnpm test:visual:update` and review the image diff in the PR.
+//
+// Determinism: the shared account gets a fixed email and name, the workspace a fixed name, and every row is seeded with
+// fixed names, and entries on today at fixed UTC hours. Nothing on these screens shows a created-at time, so nothing
+// is masked; if a screen starts showing one, pass `mask` to `snap`.
+import type { Locator, Page } from "@playwright/test";
+import type postgres from "postgres";
+import { expect, SIGNED_OUT, test, type Workspace } from "../fixtures/account";
+
+const OWNER_EMAIL = "owner@visual.example.test";
+const MEMBER_EMAIL = "member@visual.example.test";
+const THEMES = ["light", "dark"] as const;
+
+type Sql = postgres.Sql;
+
+/** Emails are unique, and one throwaway database serves every test (and a restarted worker's second account). */
+async function freeEmail(db: Sql, email: string, keepUserId: string) {
+  await db`update "user" set email = 'retired-' || id || '@visual.example.test' where email = ${email} and id <> ${keepUserId}`;
+}
+
+async function seedOwner(db: Sql, workspace: Workspace) {
+  await freeEmail(db, OWNER_EMAIL, workspace.userId);
+  await db`update "user" set email = ${OWNER_EMAIL}, timezone = 'UTC' where id = ${workspace.userId}`;
+}
+
+async function seedCatalog(db: Sql, workspace: Workspace) {
+  const ws = workspace.id;
+  const [acme, globex] = await db<{ id: string }[]>`
+    insert into clients (workspace_id, name) values (${ws}, 'Acme Co'), (${ws}, 'Globex') returning id`;
+  await db`
+    insert into projects (workspace_id, client_id, name, color, billable_by_default) values
+      (${ws}, ${acme!.id}, 'Website redesign', '#2563eb', true),
+      (${ws}, ${acme!.id}, 'Brand guidelines', '#db2777', false),
+      (${ws}, ${globex!.id}, 'Quarterly report', '#16a34a', true),
+      (${ws}, null, 'Internal admin', '#ea580c', false)`;
+  await db`insert into tags (workspace_id, name) values (${ws}, 'design'), (${ws}, 'meeting'), (${ws}, 'review')`;
+}
+
+async function seedEntries(db: Sql, workspace: Workspace) {
+  // The list shows the last two weeks relative to the server's clock, so entries sit on today at fixed UTC hours:
+  // "This week" and "Today" never change, only the hours inside are fixed by the seed.
+  const today = new Date().toISOString().slice(0, 10);
+  const day = (iso: string, hour: number, minutes: number, description: string, billable: boolean) => ({
+    workspace_id: workspace.id,
+    user_id: workspace.userId,
+    description,
+    billable,
+    started_at: new Date(`${iso}T${String(hour).padStart(2, "0")}:00:00Z`),
+    ended_at: new Date(Date.parse(`${iso}T${String(hour).padStart(2, "0")}:00:00Z`) + minutes * 60_000),
+    duration_seconds: minutes * 60,
+  });
+  await db`insert into time_entries ${db([
+    day(today, 9, 90, "Wireframes for the pricing page", true),
+    day(today, 13, 45, "Client call", true),
+    day(today, 15, 120, "Brand guideline draft", false),
+  ])}`;
+}
+
+async function seedTeam(db: Sql, workspace: Workspace) {
+  const memberId = crypto.randomUUID();
+  await freeEmail(db, MEMBER_EMAIL, memberId);
+  await db`insert into "user" (id, name, email) values (${memberId}, 'Ada Member', ${MEMBER_EMAIL})`;
+  await db`insert into workspace_members (workspace_id, user_id, role) values (${workspace.id}, ${memberId}, 'member')`;
+}
+
+async function settle(page: Page) {
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => document.fonts.ready);
+}
+
+async function snap(page: Page, name: string, theme: string, mask: Locator[] = []) {
+  await settle(page);
+  await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true, mask });
+}
+
+for (const theme of THEMES) {
+  test.describe(`${theme} theme`, () => {
+    test.use({ colorScheme: theme, workspaceName: "Visual Studio" });
+
+    test.beforeEach(async ({ db, workspace }) => {
+      await seedOwner(db, workspace);
+    });
+
+    test(`shell and tracker, empty (${theme})`, async ({ page }) => {
+      await page.goto("/tracker");
+      await snap(page, "tracker-empty", theme);
+    });
+
+    test(`tracker with entries (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await snap(page, "tracker-entries", theme);
+    });
+
+    test(`clients (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await page.goto("/clients");
+      await snap(page, "clients", theme);
+    });
+
+    test(`projects (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await page.goto("/projects");
+      await snap(page, "projects", theme);
+    });
+
+    test(`tags (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await page.goto("/tags");
+      await snap(page, "tags", theme);
+    });
+
+    test(`team (${theme})`, async ({ page, db, workspace }) => {
+      await seedTeam(db, workspace);
+      await page.goto("/team");
+      await snap(page, "team", theme);
+    });
+
+    test(`profile (${theme})`, async ({ page }) => {
+      await page.goto("/profile");
+      await snap(page, "profile", theme);
+    });
+
+    test.describe("signed out", () => {
+      test.use({ storageState: SIGNED_OUT.storageState });
+
+      test(`login (${theme})`, async ({ page }) => {
+        await page.goto("/login");
+        await snap(page, "login", theme);
+      });
+
+      test(`signup (${theme})`, async ({ page }) => {
+        await page.goto("/signup");
+        await snap(page, "signup", theme);
+      });
+    });
+  });
+}
