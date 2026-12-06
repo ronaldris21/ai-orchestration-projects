@@ -8,6 +8,8 @@ cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null); [ -n "$cwd" ] |
 session=$(printf '%s' "$input" | jq -r '.session_id // "unknown"' 2>/dev/null)
 active=$(printf '%s' "$input" | jq -r '.stop_hook_active // false' 2>/dev/null)
 ai_locate "$cwd" || exit 0
+# Gate only ticket work: the orchestrator's checkout on main/dev/testing holds runtime files, not a change.
+[[ "$(git -C "$cwd" branch --show-current 2>/dev/null)" == t/* ]] || exit 0
 gate=$(ai_cfg .stopGate); [ -n "$gate" ] || exit 0
 
 dirty=$(git -C "$AI_ROOT" status --porcelain -- "$AI_PROJECT_REL" 2>/dev/null)
