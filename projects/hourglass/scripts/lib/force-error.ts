@@ -86,8 +86,8 @@ function parseLine(line: string): Parsed | null {
 }
 
 /**
- * What the captured server output gets wrong, one entry per failed check; `[]` is a pass. Only lines after the last
- * line containing `afterMarker` count (the server's start-up banner is not ours to format).
+ * What the captured server output gets wrong, one entry per failed check; `[]` is a pass. Pass only what the server
+ * printed since the run started: its start-up banner is Next's, not ours to format.
  *  (a) every non-empty line is a JSON object
  *  (b) the boundary's digest is in exactly one line: a render `request_error` with user and workspace IDs
  *  (c) the failed action logged a `request_error` with routeType "action"
@@ -95,10 +95,8 @@ function parseLine(line: string): Parsed | null {
  *  (e) no canary appears anywhere
  *  (f) no raw drizzle or Postgres text (`Failed query`, `params:`, `Key (`)
  */
-export function logProblems(output: string, o: { renderDigest: string | null; canaries: string[]; afterMarker?: string }): string[] {
-  let lines = output.split("\n").map((l) => l.trim()).filter(Boolean);
-  const at = o.afterMarker ? lines.map((l) => l.includes(o.afterMarker!)).lastIndexOf(true) : -1;
-  if (at >= 0) lines = lines.slice(at + 1);
+export function logProblems(output: string, o: { renderDigest: string | null; canaries: string[] }): string[] {
+  const lines = output.split("\n").map((l) => l.trim()).filter(Boolean);
   const problems: string[] = [];
   const parsed = lines.map(parseLine);
 

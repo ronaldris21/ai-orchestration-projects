@@ -57,8 +57,9 @@ function firstMatch(errors: unknown[], key: string, re: RegExp): string | null {
 
 /** Stack frames only. The message is cut out of the stack first, so a message line that looks like a frame can't pass. */
 function framesOf(e: unknown): string[] {
-  let stack = field(e, "stack");
-  if (typeof stack !== "string") return [];
+  const raw = field(e, "stack");
+  if (typeof raw !== "string") return [];
+  let stack = raw;
   const message = field(e, "message");
   if (typeof message === "string" && message) stack = stack.split(message).join("");
   return stack
@@ -242,7 +243,7 @@ export type ConsoleWrapperDeps = {
   holdMs?: number;
   now?: () => Date;
   app: AppInfo;
-  onExit?: (fn: () => void) => () => void;
+  onExit: (fn: () => void) => () => void;
 };
 
 const METHODS = ["error", "warn", "log", "info", "debug"] as const;
@@ -282,7 +283,7 @@ export function installConsoleWrapper(c: Console, deps: ConsoleWrapperDeps): () 
   const flush = () => {
     for (const entry of [...held]) settle(entry);
   };
-  const offExit = (deps.onExit ?? ((fn) => (process.once("exit", fn), () => void process.off("exit", fn))))(flush);
+  const offExit = deps.onExit(flush);
   return () => {
     for (const [m, fn] of original) c[m] = fn;
     offExit();

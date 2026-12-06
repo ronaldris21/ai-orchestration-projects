@@ -32,6 +32,8 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  { files: ["src/**/*.{ts,tsx}"], rules: { "no-console": "error" } },
+  { files: ["src/instrumentation.ts", "src/lib/error-log.ts", "src/**/*.test.{ts,tsx}"], rules: { "no-console": "off" } },
   ...qualityBlock,
   // Override default ignores of eslint-config-next.
   globalIgnores([

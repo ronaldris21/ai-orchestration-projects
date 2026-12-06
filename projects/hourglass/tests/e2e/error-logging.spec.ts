@@ -23,16 +23,16 @@ test.afterAll(async () => {
 test("a forced server error is one redacted JSON line and the boundary shows its digest", async ({ browser }) => {
   test.setTimeout(120_000);
   const canaries = makeCanaries();
+  const startup = server.output().length;
   const context = await browser.newContext();
   const page = await context.newPage();
   const { renderDigest, cookieValues } = await forceServerErrors(page, server.url, db.url, canaries);
   await context.close();
 
   expect.soft(renderDigest, "the error boundary shows a digest").not.toBeNull();
-  const problems = logProblems(server.output(), {
+  const problems = logProblems(server.output().slice(startup), {
     renderDigest,
     canaries: [canaries.email, canaries.name, canaries.password, canaries.text, ...cookieValues],
-    afterMarker: "Ready in",
   });
   expect(problems).toEqual([]);
 });
