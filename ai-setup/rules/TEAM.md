@@ -29,7 +29,8 @@ Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → 
 
 - **One ticket = one branch = one change.** Branch `t/<TICKET-ID>-<slug>`, in its own worktree, made from the latest `main`.
 - Commit messages: conventional commits that include the ticket ID: `feat(CLK-12): running timer survives reload`.
-- `main` is always deployable. Only the orchestrator merges into it, by squash, and only `verified` tickets whose QA SHA equals the branch head.
+- `main` is always deployable. Only the orchestrator merges code into it, by squash, and only `verified` tickets whose QA SHA equals the branch head. One exception: the PM commits its own `docs/` files (feature map, roadmap) straight to `main` as `docs(pm): ...`.
+- Worktrees don't get gitignored files. If your worktree is missing the project's `.env.*` files, copy them from the main checkout with `cp`, without printing their contents.
 - With a GitHub remote, the same change is a PR with `Closes`/ticket link. Without one, the ticket log is the PR: branch name, head SHA, evidence.
 
 ## The bar

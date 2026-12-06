@@ -14,3 +14,4 @@ test-results/
 *.tsbuildinfo
 next-env.d.ts
 .ai-setup/tickets/
+.ai-setup/log.tsv

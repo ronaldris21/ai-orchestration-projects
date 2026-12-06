@@ -1,0 +1,4 @@
+projects/*/.env.development
+projects/*/.env.testing
+projects/*/.env.production
+projects/*/.env.personas
