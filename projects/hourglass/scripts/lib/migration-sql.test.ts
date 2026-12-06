@@ -64,6 +64,7 @@ describe("classifySql", () => {
     ["ALTER TABLE t ADD c int NOT NULL", []],
     ["ALTER TABLE t ADD COLUMN c int CHECK (c IS NOT NULL)", []],
     ["ALTER TABLE t ADD CONSTRAINT k CHECK (a > 0)", []],
+    ["ALTER TABLE t ALTER COLUMN c DROP DEFAULT", []],
     ["ALTER TABLE t ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES u(id)", []],
     ["CREATE VIEW v AS SELECT 1", []],
   ])("contract: %s", async (sql, names) => {

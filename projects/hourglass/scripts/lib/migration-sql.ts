@@ -36,7 +36,7 @@ type Node = Record<string, unknown>;
 const OPAQUE = new Set(["DoStmt", "CreateFunctionStmt", "CallStmt", "ExecuteStmt", "PrepareStmt", "SelectStmt", "CopyStmt"]);
 const ROW_WRITES = ["DeleteStmt", "UpdateStmt", "MergeStmt", "InsertStmt", "TruncateStmt"];
 const SAFE_CREATE = new Set(["CreateStmt", "IndexStmt", "CreateEnumStmt", "CompositeTypeStmt", "CreateSeqStmt", "CommentStmt"]);
-const SAFE_ALTER = new Set(["AT_ColumnDefault", "AT_DropNotNull", "AT_ValidateConstraint"]);
+const SAFE_ALTER = new Set(["AT_DropNotNull", "AT_ValidateConstraint"]);
 
 const sval = (n: unknown): string => ((n as { String?: { sval?: string } })?.String?.sval ?? "");
 /** The unqualified name of a dropped object, whatever node wraps it (String, List, ObjectWithArgs, TypeName). */
@@ -75,6 +75,8 @@ function alterCmd(cmd: Cmd, table: string, createdHere: Set<string>, addedHere: 
         return contract(`ADD COLUMN ${col.colname} NOT NULL without a DEFAULT: the old app's inserts omit it`);
       return ok(`ADD COLUMN ${col.colname}`);
     }
+    case "AT_ColumnDefault":
+      return cmd.def ? ok(`SET DEFAULT on ${table}.${cmd.name}`) : contract(`DROP DEFAULT on ${table}.${cmd.name}: old inserts may rely on it`);
     case "AT_AddConstraint": {
       const c = cmd.def?.Constraint as { contype: string; skip_validation?: boolean; fk_attrs?: unknown[] };
       if (c.skip_validation) return ok(`${c.contype} NOT VALID`);
