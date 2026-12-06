@@ -121,6 +121,34 @@ describe.skipIf(!ready)("deploy stopped at each phase (stand-in production on th
     expect(run.out()).toContain(`swapped app-test back to hourglass:${prev}`);
   }, 300_000);
 
+  async function runToEnd(mode: "testing" | "production", env: Record<string, string>): Promise<{ code: number | null; out: string } | "busy"> {
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", join(process.cwd(), "tests/integration/fixtures/standin-deploy.ts"), db.name, join(dir, "backups"), join(dir, "deploys.tsv"), mode],
+      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } },
+    );
+    let out = "";
+    child.stdout?.on("data", (c: Buffer) => (out += c.toString()));
+    child.stderr?.on("data", (c: Buffer) => (out += c.toString()));
+    const code = await new Promise<number | null>((r) => child.once("exit", (c) => r(c)));
+    return code === 75 ? "busy" : { code, out };
+  }
+
+  for (const mode of ["testing", "production"] as const) {
+    it(`a failed smoke on ${mode} ends on the previous image (${mode === "testing" ? "real testing step" : "stand-in production"})`, async (ctx) => {
+      const r = await runToEnd(mode, { HOURGLASS_DEPLOY_BREAK_SMOKE: "1" });
+      if (r === "busy") return ctx.skip();
+      console.log(r.out);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(`${mode === "testing" ? "test" : "prod"} failed`);
+      expect(r.out).toContain(`swapped app-test back to hourglass:${prev}`);
+      expect(shaOfImage(await runningImage("app-test"))).toBe(prev);
+      await waitHealthy(APP["app-test"].url, prev, 30_000);
+      const last = readFileSync(join(dir, "deploys.tsv"), "utf8").trim().split("\n").at(-1) ?? "";
+      expect(last).toContain("\tfailed\t");
+    }, 300_000);
+  }
+
   it("afterwards the old image passes the smoke suite", async () => {
     await smokeTest(APP["app-test"].url, APP["app-test"].env, prev, "  smoke: ");
   }, 120_000);
