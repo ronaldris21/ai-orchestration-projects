@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# ai-slot <branch> <holder>   -> prints a leased treehouse worktree path, or exits 1.
+# ai-slot --return <path>      -> returns it.
+# Guarantees the path is a real worktree that is NOT the main checkout, so callers
+# can safely run `git -C "$(ai-slot ...)"`.
+set -euo pipefail
+th="${TREEHOUSE:-$HOME/.local/bin/treehouse}"
+main="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null | sed 's#/\.git$##')"
+if [[ "${1:-}" == "--return" ]]; then
+  [[ -n "${2:-}" && "$2" != "$main" ]] || { echo "ai-slot: refusing to return '$2'" >&2; exit 1; }
+  exec "$th" return "$2"
+fi
+branch="${1:?usage: ai-slot <branch> <holder>}"; holder="${2:?usage: ai-slot <branch> <holder>}"
+out="$("$th" get --lease -b "$branch" --lease-holder "$holder" 2>&1)" || { echo "ai-slot: treehouse failed: $out" >&2; exit 1; }
+path="$(printf '%s\n' "$out" | grep -E '^/' | tail -1)"
+if [[ -z "$path" || ! -d "$path" ]]; then echo "ai-slot: no slot (pool full?): $out" >&2; exit 1; fi
+real="$(cd "$path" && pwd -P)"; realmain="$(cd "$main" && pwd -P)"
+if [[ "$real" == "$realmain" ]]; then echo "ai-slot: lease returned the main checkout; refusing" >&2; exit 1; fi
+git -C "$path" rev-parse --is-inside-work-tree >/dev/null || { echo "ai-slot: $path is not a worktree" >&2; exit 1; }
+printf '%s\n' "$path"
