@@ -13,7 +13,7 @@ Production only takes a clean `main` whose tip is on `origin/main` (reviewed and
 2. **test**: migrate the testing DB, swap `app-test`, wait until `/api/health` reports the new version, run the
    read-only smoke suite (`tests/smoke`, from the pinned commit) against :3100.
 3. **backup**: `pg_dump` production straight to `.ai-setup/backups/prod-<UTC time>-<sha12>.dump` (gitignored, mode
-   600, `.partial` until complete), with production's row counts read in the same snapshot. The last 10 are kept.
+   600, `.partial` until complete), with production's row counts read in the same snapshot. The last 10 are kept; older ones are pruned only after step 4 proves the new one restores.
 4. **rehearsal**: restore *that backup file* into `rehearsal_<sha12>_<ms>_<hex>` on the testing server, and require
    its row counts to equal production's (so every backup is proven restorable) → migrate the copy (a second run must
    be a no-op) → no table or row lost → boot the new image on the copy → drop it. Production is untouched so far.

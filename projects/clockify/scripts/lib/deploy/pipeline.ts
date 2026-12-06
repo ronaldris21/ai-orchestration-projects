@@ -227,10 +227,8 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
         backupFile = join(dir, backupName(new Date(), sha));
         await lock.assertHeld();
         backupCounts = await backupProduction(backupFile);
-        const pruned = backupsToPrune(readdirSync(dir));
-        for (const f of pruned) rmSync(join(dir, f));
         const rows = Object.values(backupCounts).reduce((a, b) => a + b, 0);
-        return `${backupFile} (${(statSync(backupFile).size / 1024).toFixed(1)} KiB, mode 600; snapshot of ${Object.keys(backupCounts).length} tables / ${rows} rows)${pruned.length ? `; pruned ${pruned.length} old` : ""}`;
+        return `${backupFile} (${(statSync(backupFile).size / 1024).toFixed(1)} KiB, mode 600; snapshot of ${Object.keys(backupCounts).length} tables / ${rows} rows)`;
       });
 
       await step("rehearsal", async () => {
@@ -241,6 +239,10 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
           const restored = await tableCounts(db.url);
           const mismatches = countMismatches(backupCounts, restored);
           if (mismatches.length) throw new Error(`backup does not restore to production's data: ${mismatches.join("; ")}`);
+          // Old backups go only once the new one is proven to restore.
+          const pruned = backupsToPrune(readdirSync(paths().backups));
+          for (const f of pruned) rmSync(join(paths().backups, f));
+          if (pruned.length) log(`backup verified; pruned ${pruned.length} old backup(s), keeping the newest 10`);
           const { applied } = await runMigrations(db.url, { migrationsFolder: migrations });
           const again = await runMigrations(db.url, { migrationsFolder: migrations });
           if (again.applied !== 0) throw new Error(`migrations are not idempotent: a second run applied ${again.applied}`);
