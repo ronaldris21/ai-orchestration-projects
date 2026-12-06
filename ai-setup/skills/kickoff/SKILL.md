@@ -14,4 +14,4 @@ Run from the repo root with the project folder as the argument (`projects/<name>
 6. **Plugins** at project scope, if missing: `pstack@cursor-plugins` (`claude plugin marketplace add cursor/plugins`) and `ravn-core@ravn`.
 7. **Backlog**: the orchestrator writes the M0 platform tickets itself (scaffold, deploy pipeline, auth), since nothing exists yet for the PM to judge. In parallel, the PM runs `/ai-setup:clone-map` (for a clone) or turns owner requests into M1+ tickets. After kickoff, only the PM creates tickets.
 
-Done when `ai-doctor` passes, all three environments answer their health checks, `pnpm pipeline ci` is green on an empty app, and the M0 tickets are `ready`.
+Done when `ai-doctor` passes, all three environments answer their health checks, `pnpm pipeline ci` is green on an empty app, the M0 tickets are `ready`, the project has a `verify-<app>` skill that has run once, its `CLAUDE.md` has a "Rules and their enforcers" table (at least the data-access row), `.ai-setup/classes.tsv` exists, and `config.json` lists `riskPaths`.

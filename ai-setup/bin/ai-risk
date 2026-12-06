@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# ai-risk <ticket.md> [--diff <git-range>]
+# Prints "high" or "normal". High when the ticket's `touches:` or the paths changed in
+# <git-range> (e.g. origin/dev...HEAD) match any prefix in config.json "riskPaths".
+# With --diff, exits 1 if the diff is high but the ticket's `risk:` field says otherwise.
+set -euo pipefail
+ticket=$(cd "$(dirname "${1:?ticket file}")" && pwd)/$(basename "$1"); range=""; [ "${2:-}" = "--diff" ] && range=${3:?git range}
+cfg=$(dirname "$(dirname "$ticket")")/config.json
+paths=$(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1])).get("riskPaths",[])))' "$cfg")
+touches=$(sed -n 's/^touches:[[:space:]]*//p' "$ticket" | tr -d '[]' | tr ', ' '\n\n' | sed '/^$/d')
+changed=""; [ -n "$range" ] && changed=$(git diff --name-only "$range" | sed -E 's#^projects/[^/]+/##')
+hit() { local list=$1 p f; while read -r p; do [ -z "$p" ] && continue
+  while read -r f; do [ -n "$f" ] && case "$f" in "$p"*|*/"$p"*) return 0;; esac; done <<<"$list"; done <<<"$paths"; return 1; }
+risk=normal; { hit "$touches" || { [ -n "$changed" ] && hit "$changed"; }; } && risk=high
+echo "$risk"
+if [ -n "$range" ] && [ "$risk" = high ] && ! grep -q '^risk: *high' "$ticket"; then
+  echo "diff touches riskPaths but ticket is not risk: high" >&2; exit 1; fi

@@ -49,15 +49,19 @@ deployed on Vercel Hobby (free) with a preview deploy per PR.
 Clone the *functionality and layout* of the reference product, under our own name, logo and copy. Don't copy
 their assets, text or trademarks. This keeps the repo safe to make public and show in interviews.
 
-## Schedule (revised 2026-12-05 22:00: production tonight)
+## Schedule (revised 2026-12-06: token budget)
 
-| When | Focus |
-|---|---|
-| 22:00 | Kickoff done: 3 Postgres envs live. CLK-1 scaffold builder + PM backlog mapping start in parallel |
-| ~23:15 | CLK-1 review + QA → merge. CLK-2 (deploy pipeline) and CLK-3 (auth) start in parallel |
-| ~00:30 | **First production deploy** (shell + auth), customers seeded. Client agents start using production |
-| 00:30 → 02:45 | M1 core loop (timer, entries, projects, clients, tags, summary report) with 3 builders. A deploy after each verified batch |
-| then → Thu 12-10 | M2/M3 continuously. PM refills the backlog, clients complain, daily retro. Jira replaces local tickets once access exists |
+S1 shipped through `testing` (release S1-R2 verified, `main` = 1d19bc6) but the team hit the 5-hour usage limit before the first production deploy. The plan now budgets tokens like time (rules: `ai-setup/skills/orchestrate/SKILL.md` → Token budget).
+
+| Step | Work | Who / model |
+|---|---|---|
+| 1 | **First production deploy** of `main` 1d19bc6. Before it: list every migration since prod's 4e06f2d and confirm each is expand-only (adds tables/columns/indexes, no drop, rename or rewrite); split any that isn't into expand now, contract in a later deploy. Then `pnpm run pipeline deploy --env production` from a slot detached at the `origin/main` tip (backup → rehearsal on a prod copy → migrate → swap → smoke → auto-rollback) | orchestrator (no agent) |
+| 2 | Verified S1 tickets → `done`; sprint review; first client persona pass on production | script (`bin/jira`) · client on sonnet |
+| 3 | Unfinished S1: CLK-45 CD re-review, CLK-34 redesign (third round → attack the premise), then CLK-33 | reviewer/builder on opus (pipeline, secrets) |
+| 4 | S2 sprint (5 h): sev-2 first (CLK-46 stale timer, CLK-47 login limiter, CLK-49 input bounds), then CLK-13/17/18 and sev-3s. At most 3 builders, merge frontier ≤ 3 | builders on sonnet, opus only for auth/migrations |
+| 5 | One release per sprint: dev → testing → QA + one regression → main → prod deploy | QA on sonnet |
+
+**Production rule for every migration:** expand → migrate → contract across separate deploys. A deploy never drops, renames or rewrites a column that the running app still reads; backfills run as their own idempotent step.
 
 ## Decisions from research
 
