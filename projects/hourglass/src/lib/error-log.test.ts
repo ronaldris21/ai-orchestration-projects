@@ -1,0 +1,376 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  consoleLine,
+  createReportedSet,
+  type Ids,
+  installConsoleWrapper,
+  loggerFailureLine,
+  redactText,
+  requestErrorLine,
+  sanitizeError,
+  secretValues,
+  uncaughtLine,
+  withIdsTimeout,
+} from "./error-log";
+
+const APP = { version: "abc123", env: "test" };
+const NOW = new Date("2026-12-06T10:00:00.000Z");
+const IDS: Ids = { userId: "u-1", workspaceId: "w-1", idsError: null };
+const CANARIES = ["CANARY-desc", "x@canary.test", "CANARYTOKEN", "CANARY-cookie", "CANARY-stack", "CANARY-detail"];
+
+class DrizzleQueryError extends Error {
+  query: string;
+  params: unknown[];
+  constructor(query: string, params: unknown[], cause: Error) {
+    super(`Failed query: ${query}\nparams: ${params.join(",")}`);
+    this.query = query;
+    this.params = params;
+    this.cause = cause;
+  }
+}
+
+function pgError() {
+  const e = new Error('duplicate key value violates unique constraint "clients_name_idx"') as Error & Record<string, unknown>;
+  e.code = "23505";
+  e.constraint_name = "clients_name_idx";
+  e.table_name = "clients";
+  e.detail = "Key (email)=(x@canary.test) already exists.";
+  return e;
+}
+
+function canaryError() {
+  const err = new DrizzleQueryError('insert into "clients" ("name") values ($1)', ["CANARY-desc", "x@canary.test"], pgError());
+  Object.assign(err, { digest: "123456789" });
+  err.stack = `DrizzleQueryError: CANARY-stack first line\n    at createClient (/app/.next/server/chunks/a.js:1:2)\n    at async run (/app/.next/server/chunks/b.js:3:4)`;
+  return err;
+}
+
+const noCanary = (s: string) => {
+  for (const c of CANARIES) expect(s).not.toContain(c);
+};
+
+describe("sanitizeError", () => {
+  it("keeps the constructor name, SQLSTATE, schema identifiers and frames, and nothing else", () => {
+    const safe = sanitizeError(canaryError());
+    expect(safe).toEqual({
+      name: "DrizzleQueryError",
+      pgCode: "23505",
+      pgConstraint: "clients_name_idx",
+      pgTable: "clients",
+      frames: ["at createClient (/app/.next/server/chunks/a.js:1:2)", "at async run (/app/.next/server/chunks/b.js:3:4)"],
+    });
+    noCanary(JSON.stringify(safe));
+  });
+
+  it("does not take a frame-looking line out of the message", () => {
+    const e = new Error("boom\n    at CANARY-stack (evil.js:1:1)");
+    const safe = sanitizeError(e);
+    expect(JSON.stringify(safe)).not.toContain("CANARY-stack");
+  });
+
+  it("caps frames at 8 and each frame at 300 chars", () => {
+    const e = new Error("x");
+    e.stack = ["Error: x", ...Array.from({ length: 20 }, (_, i) => `    at f${i} (${"a".repeat(500)})`)].join("\n");
+    const safe = sanitizeError(e);
+    expect(safe.frames).toHaveLength(8);
+    expect(safe.frames.every((f) => f.length <= 300)).toBe(true);
+  });
+
+  it("rejects identifiers and codes that are not plain identifiers", () => {
+    const e = Object.assign(new Error("x"), { code: "not a code CANARY", constraint_name: "has spaces CANARY", table_name: "ok_table" });
+    const safe = sanitizeError(e);
+    expect(safe.pgCode).toBeNull();
+    expect(safe.pgConstraint).toBeNull();
+    expect(safe.pgTable).toBe("ok_table");
+  });
+
+  it("finds Postgres fields up to three causes deep and ignores deeper ones", () => {
+    const deep = Object.assign(new Error("x"), { code: "42P01" });
+    const three = new Error("a", { cause: new Error("b", { cause: new Error("c", { cause: deep }) }) });
+    expect(sanitizeError(three).pgCode).toBe("42P01");
+    const four = new Error("a", { cause: three });
+    expect(sanitizeError(four).pgCode).toBeNull();
+  });
+
+  it("handles values that are not Errors without reading them", () => {
+    expect(sanitizeError("CANARY-desc").name).toBe("NonError");
+    expect(JSON.stringify(sanitizeError({ message: "CANARY-desc" }))).not.toContain("CANARY");
+    expect(sanitizeError(null).frames).toEqual([]);
+  });
+});
+
+describe("requestErrorLine", () => {
+  const input = () => ({
+    err: canaryError(),
+    method: "POST",
+    routePath: "/invite/[token]",
+    routeType: "action",
+    renderSource: undefined,
+    ids: IDS,
+    now: NOW,
+    app: APP,
+  });
+
+  it("is one JSON line whose keys are exactly the documented schema", () => {
+    const line = requestErrorLine(input());
+    expect(line).not.toContain("\n");
+    const parsed = JSON.parse(line);
+    expect(Object.keys(parsed).sort()).toEqual(
+      ["app", "digest", "error", "evt", "idsError", "level", "method", "renderSource", "route", "routeType", "time", "userId", "workspaceId"].sort(),
+    );
+    expect(Object.keys(parsed.error).sort()).toEqual(["frames", "name", "pgCode", "pgConstraint", "pgTable"]);
+    expect(parsed).toMatchObject({
+      level: "error",
+      evt: "request_error",
+      time: "2026-12-06T10:00:00.000Z",
+      digest: "123456789",
+      method: "POST",
+      route: "/invite/[token]",
+      routeType: "action",
+      renderSource: null,
+      userId: "u-1",
+      workspaceId: "w-1",
+      idsError: null,
+      app: APP,
+    });
+    expect(parsed.error.pgCode).toBe("23505");
+  });
+
+  it("holds no canary from the message, params, detail, stack head, path, query or headers", () => {
+    const i = { ...input(), request: { path: "/invite/CANARYTOKEN?q=CANARY-desc", headers: { cookie: "s=CANARY-cookie" } } };
+    noCanary(requestErrorLine(i));
+  });
+
+  it("uses a digest only when it is a plain token", () => {
+    const e = Object.assign(new Error("x"), { digest: "CANARY-desc and more" });
+    expect(JSON.parse(requestErrorLine({ ...input(), err: e })).digest).toBeNull();
+  });
+
+  it("stays at or under 4096 chars by dropping frames first", () => {
+    const e = new Error("x");
+    e.stack = ["Error: x", ...Array.from({ length: 8 }, () => `    at f (${"a".repeat(280)})`)].join("\n");
+    const line = requestErrorLine({ ...input(), err: e, routePath: `/${"r".repeat(190)}` });
+    expect(line.length).toBeLessThanOrEqual(4096);
+    expect(() => JSON.parse(line)).not.toThrow();
+  });
+
+  it("records an ID lookup failure", () => {
+    const line = requestErrorLine({ ...input(), ids: { userId: null, workspaceId: null, idsError: "timeout" } });
+    expect(JSON.parse(line)).toMatchObject({ userId: null, workspaceId: null, idsError: "timeout" });
+  });
+});
+
+describe("other lines", () => {
+  it("uncaughtLine is one sanitized line", () => {
+    const parsed = JSON.parse(uncaughtLine(canaryError(), NOW, APP));
+    expect(parsed).toMatchObject({ level: "error", evt: "uncaught", app: APP });
+    noCanary(JSON.stringify(parsed));
+  });
+
+  it("loggerFailureLine names the failure and nothing else", () => {
+    expect(JSON.parse(loggerFailureLine({ digest: "12", route: "/x", now: NOW, app: APP }))).toMatchObject({
+      evt: "request_error",
+      digest: "12",
+      route: "/x",
+      error: { name: "LoggerFailure" },
+    });
+  });
+});
+
+describe("redactText", () => {
+  const secrets = ["s3cr3t-value-xyz"];
+  const cases: [string, string, string][] = [
+    ["an email", "user x@canary.test failed", "user [email] failed"],
+    ["a bearer token", "sent Bearer abc.def-ghi now", "sent Bearer [redacted] now"],
+    ["a JWT", "tok eyJhbGciOi.eyJzdWIiOi.SflKxwRJSM end", "tok [jwt] end"],
+    ["a postgres URL", "connect postgres://u:pw@h:5432/db failed", "connect [db-url] failed"],
+    ["a postgresql URL", "connect postgresql://u:pw@h/db", "connect [db-url]"],
+    ["a long token run", "id AbCdEfGhIjKlMnOpQrStUvWxYz012345 here", "id [redacted] here"],
+    ["a query string", "GET /api/x?token=abc&y=1 failed", "GET /api/x?[redacted] failed"],
+    ["a literal secret", "oops s3cr3t-value-xyz leaked", "oops [secret] leaked"],
+    ["only the first line", "first\nsecond CANARY", "first"],
+  ];
+  it.each(cases)("replaces %s", (_label, input, expected) => {
+    expect(redactText(input, secrets)).toBe(expected);
+  });
+
+  it("keeps short plain text and ends a question mark alone", () => {
+    expect(redactText("what now?", secrets)).toBe("what now?");
+  });
+
+  it("caps at 200 chars", () => {
+    expect(redactText("word ".repeat(100), secrets).length).toBeLessThanOrEqual(200);
+  });
+});
+
+describe("secretValues", () => {
+  it("collects secret-named values and the password of DATABASE_URL, not other variables", () => {
+    const got = secretValues({
+      BETTER_AUTH_SECRET: "auth-secret-value",
+      POSTGRES_PASSWORD: "pg-password-value",
+      DATABASE_URL: "postgres://user:db-pass-value@db:5432/app",
+      API_KEY: "short",
+      PATH: "/usr/bin:/bin",
+      APP_ENV: "production",
+      EMPTY_TOKEN: "",
+    });
+    expect(got).toEqual(expect.arrayContaining(["auth-secret-value", "pg-password-value", "db-pass-value", "postgres://user:db-pass-value@db:5432/app"]));
+    expect(got).not.toContain("/usr/bin:/bin");
+    expect(got).not.toContain("production");
+    expect(got).not.toContain("short");
+    expect(got).not.toContain("");
+  });
+});
+
+describe("consoleLine", () => {
+  it("redacts string arguments and sanitizes an Error argument", () => {
+    const line = consoleLine("error", ["failed for x@canary.test", canaryError()], [], NOW, APP);
+    const parsed = JSON.parse(line);
+    expect(parsed).toMatchObject({ level: "error", evt: "console", msg: "failed for [email]", app: APP });
+    expect(parsed.error.name).toBe("DrizzleQueryError");
+    noCanary(line);
+  });
+
+  it("ignores object arguments and has null msg and error when there is nothing to say", () => {
+    const parsed = JSON.parse(consoleLine("info", [{ customer: "CANARY-desc" }], [], NOW, APP));
+    expect(parsed).toMatchObject({ level: "info", msg: null, error: null });
+    expect(JSON.stringify(parsed)).not.toContain("CANARY");
+  });
+
+  it("injects a fake auth secret and DB URL into redaction", () => {
+    const line = consoleLine("warn", ["boom auth-secret-value postgres://u:pw@h/db"], ["auth-secret-value"], NOW, APP);
+    expect(line).not.toContain("auth-secret-value");
+    expect(line).not.toContain("u:pw");
+  });
+});
+
+describe("createReportedSet", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("remembers an error object, and its cause", () => {
+    const set = createReportedSet();
+    const inner = new Error("inner");
+    const outer = new Error("outer", { cause: inner });
+    set.add(outer);
+    expect(set.has(outer)).toBe(true);
+    expect(set.has(inner)).toBe(true);
+    expect(set.has(new Error("other"))).toBe(false);
+  });
+
+  it("matches a different error object with the same digest, until the ttl passes", () => {
+    vi.useFakeTimers();
+    const set = createReportedSet({ ttlMs: 60_000 });
+    set.add(Object.assign(new Error("a"), { digest: "d1" }));
+    expect(set.has(Object.assign(new Error("b"), { digest: "d1" }))).toBe(true);
+    vi.advanceTimersByTime(60_001);
+    expect(set.has(Object.assign(new Error("b"), { digest: "d1" }))).toBe(false);
+  });
+
+  it("keeps at most `max` digests, dropping the oldest", () => {
+    const set = createReportedSet({ max: 2 });
+    for (const d of ["d1", "d2", "d3"]) set.add(Object.assign(new Error(d), { digest: d }));
+    expect(set.has(Object.assign(new Error("x"), { digest: "d1" }))).toBe(false);
+    expect(set.has(Object.assign(new Error("x"), { digest: "d3" }))).toBe(true);
+  });
+});
+
+describe("withIdsTimeout", () => {
+  it("returns the lookup's IDs", async () => {
+    await expect(withIdsTimeout(async () => ({ userId: "u", workspaceId: "w" }), 50)).resolves.toEqual({ userId: "u", workspaceId: "w", idsError: null });
+  });
+
+  it("gives null IDs and `timeout` for a lookup that never resolves", async () => {
+    await expect(withIdsTimeout(() => new Promise(() => {}), 20)).resolves.toEqual({ userId: null, workspaceId: null, idsError: "timeout" });
+  });
+
+  it("gives null IDs and `failed` for a lookup that throws", async () => {
+    await expect(
+      withIdsTimeout(async () => {
+        throw new Error("db down CANARY-desc");
+      }, 50),
+    ).resolves.toEqual({ userId: null, workspaceId: null, idsError: "failed" });
+  });
+});
+
+describe("installConsoleWrapper", () => {
+  let lines: string[];
+  let fake: Console;
+  let reported: ReturnType<typeof createReportedSet>;
+  let exitHandlers: (() => void)[];
+  let uninstall: () => void;
+  const orig = vi.fn();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    lines = [];
+    exitHandlers = [];
+    reported = createReportedSet();
+    fake = { error: orig, warn: orig, log: orig, info: orig, debug: orig } as unknown as Console;
+    uninstall = installConsoleWrapper(fake, {
+      write: (l) => lines.push(l),
+      reported,
+      secrets: [],
+      holdMs: 1000,
+      now: () => NOW,
+      app: APP,
+      onExit: (fn) => (exitHandlers.push(fn), () => void exitHandlers.splice(exitHandlers.indexOf(fn), 1)),
+    });
+  });
+  afterEach(() => {
+    uninstall();
+    vi.useRealTimers();
+    orig.mockClear();
+  });
+
+  it("writes a call without an Error at once, as a JSON line, and never calls the original", () => {
+    fake.log("hello x@canary.test");
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toMatchObject({ evt: "console", level: "info", msg: "hello [email]" });
+    expect(orig).not.toHaveBeenCalled();
+  });
+
+  it("drops a held Error that onRequestError reported before it was printed", () => {
+    const err = canaryError();
+    reported.add(err);
+    fake.error(err);
+    vi.advanceTimersByTime(1500);
+    expect(lines).toEqual([]);
+  });
+
+  it("drops a held Error that onRequestError reports within the hold", () => {
+    const err = canaryError();
+    fake.error(err);
+    expect(lines).toEqual([]);
+    vi.advanceTimersByTime(400);
+    reported.add(err);
+    vi.advanceTimersByTime(1000);
+    expect(lines).toEqual([]);
+  });
+
+  it("writes a never-reported Error once, sanitized, after the hold", () => {
+    fake.error("⨯", canaryError());
+    vi.advanceTimersByTime(1001);
+    expect(lines).toHaveLength(1);
+    noCanary(lines[0]!);
+    expect(JSON.parse(lines[0]!)).toMatchObject({ evt: "console", level: "error", error: { name: "DrizzleQueryError" } });
+  });
+
+  it("flushes held Errors on exit, skipping reported ones", () => {
+    const kept = canaryError();
+    const dropped = new Error("dropped");
+    fake.error(kept);
+    fake.error(dropped);
+    reported.add(dropped);
+    for (const h of [...exitHandlers]) h();
+    expect(lines).toHaveLength(1);
+    vi.advanceTimersByTime(5000);
+    expect(lines).toHaveLength(1);
+  });
+
+  it("restores the original console methods and the exit handler on uninstall", () => {
+    uninstall();
+    expect(fake.error).toBe(orig);
+    expect(exitHandlers).toHaveLength(0);
+    uninstall = () => {};
+  });
+});

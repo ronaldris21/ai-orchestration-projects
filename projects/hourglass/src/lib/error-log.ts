@@ -1,0 +1,292 @@
+// The format of every server log line (CLK-71, contract in docs/operations.md → "Logs").
+//
+// A line is built from an allowlist of fields. No free text taken from an error object reaches a line: not `message`,
+// `detail`, `query`, `params`, `cause.message` and not the first line of `stack`. drizzle-orm's DrizzleQueryError
+// message embeds every bound value, and Postgres messages carry the offending input, so a customer's text can sit in
+// any of them. What is kept: the constructor name, the digest, the Postgres SQLSTATE with the schema identifiers
+// (constraint, table), and a few stack frames. Plain strings that libraries print go through `redactText`.
+//
+// Pure: no `server-only`, no I/O, so unit tests and instrumentation.ts can import it.
+
+export type SafeError = { name: string; pgCode: string | null; pgConstraint: string | null; pgTable: string | null; frames: string[] };
+export type Ids = { userId: string | null; workspaceId: string | null; idsError: "timeout" | "failed" | null };
+export type AppInfo = { version: string; env: string };
+export type RequestErrorInput = {
+  err: unknown;
+  method: string;
+  routePath: string;
+  routeType: string;
+  renderSource?: string;
+  ids: Ids;
+  now: Date;
+  app: AppInfo;
+};
+
+const MAX_LINE = 4096;
+const MAX_FRAMES = 8;
+const MAX_FRAME = 300;
+const MAX_CAUSE_DEPTH = 3;
+const MAX_MSG = 200;
+const SQLSTATE = /^[0-9A-Z]{5}$/;
+const IDENTIFIER = /^[A-Za-z0-9_]{1,63}$/;
+const TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
+const CONSTRUCTOR = /^[A-Za-z0-9_$]{1,64}$/;
+
+function field(e: unknown, key: string): unknown {
+  return e !== null && typeof e === "object" ? (e as Record<string, unknown>)[key] : undefined;
+}
+
+function matching(v: unknown, re: RegExp): string | null {
+  return typeof v === "string" && re.test(v) ? v : null;
+}
+
+/** `e` and its causes, at most MAX_CAUSE_DEPTH levels down. */
+function chain(e: unknown): unknown[] {
+  const out: unknown[] = [];
+  for (let cur = e, i = 0; cur !== null && typeof cur === "object" && i <= MAX_CAUSE_DEPTH; cur = field(cur, "cause"), i++) out.push(cur);
+  return out;
+}
+
+function firstMatch(errors: unknown[], key: string, re: RegExp): string | null {
+  for (const e of errors) {
+    const v = matching(field(e, key), re);
+    if (v) return v;
+  }
+  return null;
+}
+
+/** Stack frames only. The message is cut out of the stack first, so a message line that looks like a frame can't pass. */
+function framesOf(e: unknown): string[] {
+  let stack = field(e, "stack");
+  if (typeof stack !== "string") return [];
+  const message = field(e, "message");
+  if (typeof message === "string" && message) stack = stack.split(message).join("");
+  return stack
+    .split("\n")
+    .filter((l) => /^\s*at\s/.test(l))
+    .slice(0, MAX_FRAMES)
+    .map((l) => l.trim().slice(0, MAX_FRAME));
+}
+
+/** Never reads `message`, `detail`, `query` or `params`. */
+export function sanitizeError(e: unknown): SafeError {
+  if (!(e instanceof Error)) return { name: "NonError", pgCode: null, pgConstraint: null, pgTable: null, frames: [] };
+  const errors = chain(e);
+  return {
+    name: matching(e.constructor?.name, CONSTRUCTOR) ?? "Error",
+    pgCode: firstMatch(errors, "code", SQLSTATE),
+    pgConstraint: firstMatch(errors, "constraint_name", IDENTIFIER),
+    pgTable: firstMatch(errors, "table_name", IDENTIFIER),
+    frames: framesOf(e),
+  };
+}
+
+function digestOf(e: unknown): string | null {
+  return matching(field(e, "digest"), TOKEN);
+}
+
+/** Trims frames first, then `msg`, until the serialized line fits. */
+function fit(line: { error?: { frames: string[] } | null; msg?: string | null } & Record<string, unknown>): string {
+  let out = JSON.stringify(line);
+  while (out.length > MAX_LINE && line.error && line.error.frames.length > 0) {
+    line.error.frames.pop();
+    out = JSON.stringify(line);
+  }
+  while (out.length > MAX_LINE && line.msg) {
+    line.msg = line.msg.slice(0, Math.floor(line.msg.length / 2));
+    out = JSON.stringify(line);
+  }
+  return out;
+}
+
+/** The line for one error that Next reports through `onRequestError`. One line, no trailing newline, ≤ 4096 chars. */
+export function requestErrorLine(i: RequestErrorInput): string {
+  return fit({
+    level: "error",
+    evt: "request_error",
+    time: i.now.toISOString(),
+    digest: digestOf(i.err),
+    method: matching(i.method, /^[A-Z]{1,10}$/) ?? "UNKNOWN",
+    route: i.routePath.slice(0, 200),
+    routeType: matching(i.routeType, /^[a-z-]{1,40}$/),
+    renderSource: matching(i.renderSource, /^[a-z-]{1,40}$/),
+    userId: i.ids.userId,
+    workspaceId: i.ids.workspaceId,
+    idsError: i.ids.idsError,
+    error: sanitizeError(i.err),
+    app: i.app,
+  });
+}
+
+/** What `onRequestError` writes when building the real line failed. It carries nothing from the error. */
+export function loggerFailureLine(i: { digest: string | null; route: string; now: Date; app: AppInfo }): string {
+  return JSON.stringify({
+    level: "error",
+    evt: "request_error",
+    time: i.now.toISOString(),
+    digest: matching(i.digest, TOKEN),
+    route: i.route.slice(0, 200),
+    error: { name: "LoggerFailure" },
+    app: i.app,
+  });
+}
+
+export function uncaughtLine(err: unknown, now: Date, app: AppInfo): string {
+  return fit({ level: "error", evt: "uncaught", time: now.toISOString(), error: sanitizeError(err), app });
+}
+
+const SECRET_NAME = /SECRET|PASSWORD|TOKEN|KEY|DATABASE_URL/;
+const MIN_SECRET = 6;
+
+/** Values of secret-looking environment variables, plus the password part of DATABASE_URL. */
+export function secretValues(env: Readonly<Record<string, string | undefined>>): string[] {
+  const out = new Set<string>();
+  for (const [name, value] of Object.entries(env)) {
+    if (!value || !SECRET_NAME.test(name)) continue;
+    if (value.length >= MIN_SECRET) out.add(value);
+    if (name === "DATABASE_URL") {
+      try {
+        const password = decodeURIComponent(new URL(value).password);
+        if (password.length >= MIN_SECRET) out.add(password);
+      } catch {
+        // not a URL: the whole value is already in the set
+      }
+    }
+  }
+  return [...out];
+}
+
+/** For strings that libraries print. First line only, secrets, URLs, emails and token-like runs replaced, ≤ 200 chars. */
+export function redactText(s: string, secrets: readonly string[]): string {
+  let t = s.split(/\r?\n/, 1)[0] ?? "";
+  for (const secret of [...secrets].sort((a, b) => b.length - a.length)) if (secret) t = t.split(secret).join("[secret]");
+  t = t
+    .replace(/postgres(?:ql)?:\/\/\S+/gi, "[db-url]")
+    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[jwt]")
+    .replace(/\?\S+/g, "?[redacted]")
+    .replace(/[A-Za-z0-9_\-+/=]{24,}/g, "[redacted]");
+  return t.slice(0, MAX_MSG);
+}
+
+type ConsoleLevel = "error" | "warn" | "info" | "debug";
+
+/** The line for a call to console.*. String arguments are redacted, an Error argument is sanitized, the rest is dropped. */
+export function consoleLine(level: ConsoleLevel, args: readonly unknown[], secrets: readonly string[], now: Date, app: AppInfo): string {
+  const strings = args.filter((a): a is string => typeof a === "string").map((a) => redactText(a, secrets));
+  const err = args.find((a) => a instanceof Error);
+  return fit({
+    level,
+    evt: "console",
+    time: now.toISOString(),
+    msg: strings.length ? strings.join(" ").slice(0, MAX_MSG) : null,
+    error: err ? sanitizeError(err) : null,
+    app,
+  });
+}
+
+/** Which errors `onRequestError` has already written, by object (and its causes) and by digest. */
+export function createReportedSet(opts: { max?: number; ttlMs?: number } = {}): { add(err: unknown): void; has(err: unknown): boolean } {
+  const max = opts.max ?? 500;
+  const ttlMs = opts.ttlMs ?? 60_000;
+  const seen = new WeakSet<object>();
+  const digests = new Map<string, number>();
+  const fresh = (digest: string | null) => {
+    if (!digest) return false;
+    const at = digests.get(digest);
+    if (at === undefined) return false;
+    if (Date.now() - at > ttlMs) {
+      digests.delete(digest);
+      return false;
+    }
+    return true;
+  };
+  return {
+    add(err) {
+      for (const e of chain(err)) seen.add(e as object);
+      const digest = digestOf(err);
+      if (!digest) return;
+      digests.delete(digest);
+      digests.set(digest, Date.now());
+      while (digests.size > max) digests.delete(digests.keys().next().value as string);
+    },
+    has(err) {
+      return chain(err).some((e) => seen.has(e as object)) || fresh(digestOf(err));
+    },
+  };
+}
+
+/** Runs the ID lookup against a deadline. A database that is down can't hang or recurse the error path. */
+export async function withIdsTimeout(lookup: () => Promise<{ userId: string | null; workspaceId: string | null }>, timeoutMs: number): Promise<Ids> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+  });
+  const pending = lookup();
+  pending.catch(() => {});
+  try {
+    const got = await Promise.race([pending, deadline]);
+    return got === "timeout" ? { userId: null, workspaceId: null, idsError: "timeout" } : { ...got, idsError: null };
+  } catch {
+    return { userId: null, workspaceId: null, idsError: "failed" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export type ConsoleWrapperDeps = {
+  write: (line: string) => void;
+  reported: ReturnType<typeof createReportedSet>;
+  secrets: readonly string[];
+  holdMs?: number;
+  now?: () => Date;
+  app: AppInfo;
+  onExit?: (fn: () => void) => () => void;
+};
+
+const METHODS = ["error", "warn", "log", "info", "debug"] as const;
+const LEVEL: Record<(typeof METHODS)[number], ConsoleLevel> = { error: "error", warn: "warn", log: "info", info: "info", debug: "debug" };
+
+/**
+ * Replaces console.error/warn/log/info/debug so everything Next and libraries print becomes a JSON line. A call that
+ * carries an Error is held for `holdMs` and dropped when `onRequestError` reported that error (before or during the
+ * hold), because that error already has its own line. A held call is written on exit. Returns the uninstall function.
+ */
+export function installConsoleWrapper(c: Console, deps: ConsoleWrapperDeps): () => void {
+  const holdMs = deps.holdMs ?? 1000;
+  const now = deps.now ?? (() => new Date());
+  const original = METHODS.map((m) => [m, c[m]] as const);
+  const held = new Set<{ err: unknown; emit: () => void; timer: ReturnType<typeof setTimeout> }>();
+
+  const settle = (entry: { err: unknown; emit: () => void; timer: ReturnType<typeof setTimeout> }) => {
+    held.delete(entry);
+    clearTimeout(entry.timer);
+    if (!deps.reported.has(entry.err)) entry.emit();
+  };
+
+  for (const m of METHODS) {
+    c[m] = (...args: unknown[]) => {
+      try {
+        const emit = () => deps.write(consoleLine(LEVEL[m], args, deps.secrets, now(), deps.app));
+        const err = args.find((a) => a instanceof Error);
+        if (!err) return emit();
+        const entry = { err, emit, timer: setTimeout(() => settle(entry), holdMs) };
+        entry.timer.unref?.();
+        held.add(entry);
+      } catch {
+        // logging must never break the caller
+      }
+    };
+  }
+  const flush = () => {
+    for (const entry of [...held]) settle(entry);
+  };
+  const offExit = (deps.onExit ?? ((fn) => (process.once("exit", fn), () => void process.off("exit", fn))))(flush);
+  return () => {
+    for (const [m, fn] of original) c[m] = fn;
+    offExit();
+    for (const entry of held) clearTimeout(entry.timer);
+    held.clear();
+  };
+}
