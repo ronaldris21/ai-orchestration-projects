@@ -1,7 +1,7 @@
 "use client";
 
 import { MoreVertical, Pencil, Plus, Search } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { archiveProjectAction, restoreProjectAction, type ActionResult } from "@/app/(app)/projects/actions";
 import { Button } from "@/components/ui/button";
@@ -21,18 +21,21 @@ const STATUS_LABELS: Record<ArchiveStatus, string> = { active: "Active", archive
 export function ProjectsView({ projects, clients, status, search, canManage }: Props) {
   const router = useRouter();
   const pathname = usePathname();
-  const params = useSearchParams();
   const [query, setQuery] = useState(search);
   const [dialog, setDialog] = useState<{ open: boolean; project?: EditableProject }>({ open: false });
 
+  // Each update changes only the key it names and reads the rest from the live URL, so a debounced search firing
+  // after a status change can't put the old status back.
   function navigate(next: { status?: ArchiveStatus; q?: string }) {
-    const sp = new URLSearchParams(params.toString());
-    const nextStatus = next.status ?? status;
-    const nextQ = next.q ?? query;
-    if (nextStatus === "active") sp.delete("status");
-    else sp.set("status", nextStatus);
-    if (nextQ.trim()) sp.set("q", nextQ.trim());
-    else sp.delete("q");
+    const sp = new URLSearchParams(window.location.search);
+    if (next.status !== undefined) {
+      if (next.status === "active") sp.delete("status");
+      else sp.set("status", next.status);
+    }
+    if (next.q !== undefined) {
+      if (next.q.trim()) sp.set("q", next.q.trim());
+      else sp.delete("q");
+    }
     const qs = sp.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
@@ -64,7 +67,10 @@ export function ProjectsView({ projects, clients, status, search, canManage }: P
         <select
           aria-label="Filter projects by status"
           value={status}
-          onChange={(e) => navigate({ status: e.target.value as ArchiveStatus })}
+          onChange={(e) => {
+            clearTimeout(searchTimer.current);
+            navigate({ status: e.target.value as ArchiveStatus, q: query });
+          }}
           className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           {(Object.keys(STATUS_LABELS) as ArchiveStatus[]).map((s) => (
