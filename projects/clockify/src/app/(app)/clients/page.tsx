@@ -1,8 +1,29 @@
 import type { Metadata } from "next";
-import { PlaceholderPage } from "@/components/shell/placeholder-page";
+import { ClientsView } from "@/components/clients/clients-view";
+import { canManageCatalog, type ArchiveStatus } from "@/server/catalog-common";
+import { listClients } from "@/server/clients";
+import { getContext } from "@/server/context";
 
 export const metadata: Metadata = { title: "Clients" };
 
-export default function Page() {
-  return <PlaceholderPage title="Clients" description="The clients you track time for. Coming in a later ticket." />;
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+function parseStatus(value: unknown): ArchiveStatus {
+  return value === "archived" || value === "all" ? value : "active";
+}
+
+export default async function Page({ searchParams }: { searchParams: SearchParams }) {
+  const ctx = await getContext();
+  const params = await searchParams;
+  const status = parseStatus(params.status);
+  const search = typeof params.q === "string" ? params.q : "";
+  const rows = await listClients(ctx, { status, search });
+  return (
+    <ClientsView
+      clients={rows.map((c) => ({ id: c.id, name: c.name, archived: c.archivedAt !== null }))}
+      status={status}
+      search={search}
+      canManage={canManageCatalog(ctx.role)}
+    />
+  );
 }
