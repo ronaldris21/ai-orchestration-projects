@@ -1,4 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { signUp } from "./helpers";
+
+// The shell is behind the session (CLK-3): every test starts as a freshly signed-up user.
+// Tests titled "desktop:" / "mobile:" run only in that Playwright project (grepInvert in playwright.config.ts).
+test.beforeEach(async ({ page }) => {
+  await signUp(page);
+});
 
 const SECTIONS = [
   ["Time tracker", "/tracker"],
