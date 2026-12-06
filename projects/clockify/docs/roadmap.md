@@ -64,19 +64,35 @@ The user decided we run the MVP in Scrum sprints on Jira (site ronaldris.atlassi
 
 | Sprint | Goal | Scope | Stretch |
 |---|---|---|---|
-| **S1** 22:15–03:15 CST | Production live: platform, deploy pipeline, auth, customer seed, first slice of the timer core loop | CLK-1, 2, 3, 6, 4, 5, 12, 13, 7, 17, 18 | CLK-8 |
-| S2 | Core loop complete in production: day list, entry actions, pickers, projects page, summary report | CLK-8, CLK-9, CLK-14, CLK-11, CLK-15, CLK-10, CLK-16, CLK-19 + accepted complaints | CLK-20 |
+| **S1** 22:19–03:19 CST (Jira sprint 1, active) | Production live: platform, deploy pipeline, auth, customer seed, first slice of the timer core loop | CLK-1, 2, 3, 6, 4, 5, 12, 13, 7, 17, 18 | CLK-8 |
+| **S2** ~04:00–09:00 CST | Core loop complete in production: track, fix and categorize time, and see the summary add up | CLK-8, CLK-9, CLK-14, CLK-11, CLK-15, CLK-10, CLK-16, CLK-19 + S1 carry-over + accepted sev 1/2 complaints | CLK-20 |
 | S3 | M2 part 1: filters, detailed and weekly reports, calendar, own timesheet | CLK-20, CLK-21, CLK-22, CLK-26, CLK-28, CLK-23 + accepted complaints | CLK-27 |
 | S4+ | M2 breadth (detailed and weekly reports, export, rates, team timesheet), then M3 from complaints | — | — |
 
+### Sprint 2 draft (start ~04:00 CST, 5h)
+Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 and CLK-18 deployed). If CLK-17 or CLK-18 slip, they carry over first.
+- **Goal:** "A customer can track, fix and categorize a day of work in production and see a summary that adds up to the second."
+- **Scope, by wave** (maxBuilders is now 5, so up to 5 parallel):
+  - Wave 1: CLK-8 day list (if it wasn't S1 stretch), CLK-14 pickers, CLK-11 projects page, CLK-15 summary report, CLK-19 user preferences.
+  - Wave 2: CLK-9 entry actions (after CLK-8, and kept apart from CLK-14), CLK-10 manual mode (after CLK-14), CLK-16 charts and tag grouping (after CLK-15).
+- **Complaint budget:** up to 3 slots for accepted `sev: 1`/`sev: 2` complaints from the S1 client test plans ([`client-test-plans.md`](client-test-plans.md)). Any `sev: 1` enters immediately.
+- **Capacity assumption:** 5 builders × about 4h ÷ 1.5 ≈ 13 ticket slots, against 8 tickets + 3 complaint slots + carry-over.
+- **Stretch:** CLK-20 report filters (the start of M2).
+- **Exit check:** each persona's S1 test-plan flows plus "edit an entry, then see the summary change" pass on :3200.
+
 ### Sprint log
-- **S1**: started 2026-12-05 22:15 CST, ends 03:15 CST. Jira sprint id 1 on board 1.
+- **S1** "Sprint 1: Production live": started 2026-12-05 22:19 CST, ends 03:19 CST. Jira sprint id 1 on board 1, state active, 11 issues: CLOCK-3, 4, 5, 8, 6, 7, 14, 15, 9, 19, 20 (= CLK-1, 2, 3, 6, 4, 5, 12, 13, 7, 17, 18).
   - Goal: production live with the platform, deploy pipeline, auth, customer seed and the first slice of the timer core loop.
   - Scope: 11 tickets. The capacity rule says 10, and CLK-1 was already in progress at the start, so I took one extra.
     - Order: CLK-1 (in progress) → CLK-2 and CLK-3 → CLK-6 (can run now) → CLK-4, CLK-5, CLK-12 → CLK-13 and CLK-7 → CLK-17 → CLK-18.
     - Stretch: CLK-8 (stays in the backlog until a builder is free).
   - Capacity assumption: 3 builders × about 4 usable hours after CLK-3, at about 1.2h per ticket including review and QA.
   - Burn note: the PM has spent most of its tokens on the clone-map and reference capture so far. Jira bookkeeping goes to Haiku. If burn runs hot, drop CLK-7 from S1 before touching the seed path.
+  - Scope change (22:32): CLK-11 projects page (CLOCK-13) was added to S1 because the orchestrator had free builder slots (maxBuilders 5). CLK-17 started early on its pure generator, as its ticket allows.
+  - Scope change (22:37): stretch CLK-8 day list (CLOCK-10) was pulled into S1, starting alongside CLK-7 (CLOCK-9), once CLK-4 went to review.
+  - Scope change (22:48): owner request, night mode, added as CLK-31 (CLOCK-34, priority 1). It stacks on CLK-1 and only touches theme tokens, the root layout and one line of the shell.
+  - Triage (22:51): 3 complaints. Accepted: owner feature request (night mode → CLK-31) and QA bug sev 2 (the CI orphan sweep drops live preview DBs → CLK-32 / CLOCK-35, ready in the backlog, can be folded into CLK-1's rework). Rejected: QA migration-0002 clash, which works as intended under merge rule 2 (QA previews come from main plus one branch). Top priorities: get CLK-1, 3 and 4 through rework, then CLK-31, then CLK-32.
+  - Scope change (22:53): the orchestrator started CLK-32 (CLOCK-35, the sweep bug), so it joined S1.
   - Outcome: to be filled in at sprint review.
 
 ## Level-3 bets (M3)

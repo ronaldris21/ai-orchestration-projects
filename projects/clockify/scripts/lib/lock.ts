@@ -1,94 +1,92 @@
-// Cross-process lock for pipeline operations that touch shared state (the testing-server sweep now; CLK-2's deploy).
-// The lock is a file created with O_EXCL ('wx'), so exactly one process can create it. It holds the owner's pid and
-// start time. A lock whose pid is no longer alive is stale and gets taken over.
-import { execFileSync } from "node:child_process";
-import { mkdirSync, openSync, readFileSync, rmSync, writeSync, closeSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { PROJECT_ROOT } from "./env";
+// Cross-process lock for pipeline operations that touch shared state (the testing-server sweep now, CLK-2's deploy).
+//
+// It is a Postgres session advisory lock on the testing server, held on a dedicated connection. Postgres grants it to
+// exactly one session, so there is no takeover race. It is released when we call release(), or when the holding
+// process dies and its connection closes, so there are no stale locks to detect.
+import postgres from "postgres";
+import { registerCleanup } from "./cleanup";
+import { readEnvFile } from "./env";
+import { HOST } from "./proc";
 
-export type LockInfo = { pid: number; startedAt: string; command: string };
-export type Lock = { path: string; release: () => void };
+/** First key of the two-int advisory lock: our namespace ("HG"). The second key is hashtext(name). */
+const LOCK_NAMESPACE = 0x4847;
+
+export type LockHolder = { backendPid: number; applicationName: string; since: string };
+export type Lock = { name: string; release: () => Promise<void> };
 
 export class LockBusyError extends Error {
   constructor(
-    readonly path: string,
-    readonly holder: LockInfo,
+    readonly lockName: string,
+    readonly holder: LockHolder | null,
   ) {
-    super(`lock ${path} is held by pid ${holder.pid} since ${holder.startedAt} (${holder.command})`);
+    super(
+      holder
+        ? `lock "${lockName}" is held by ${holder.applicationName || "an unnamed session"} (backend ${holder.backendPid}, since ${holder.since})`
+        : `lock "${lockName}" is held by another session`,
+    );
   }
 }
 
-/** Locks live in the main checkout's gitignored .ai-setup/.state/locks, so every worktree sees the same ones. */
-export function defaultLockDir(): string {
-  try {
-    const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
-      cwd: PROJECT_ROOT,
-      stdio: ["ignore", "pipe", "ignore"],
-    })
-      .toString()
-      .trim();
-    return join(dirname(common), "projects", "clockify", ".ai-setup", ".state", "locks");
-  } catch {
-    return join(PROJECT_ROOT, ".ai-setup", ".state", "locks");
-  }
+function lockServerUrl(): string {
+  const url = readEnvFile("testing").DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL missing from .env.testing");
+  return url;
 }
 
-function pidAlive(pid: number): boolean {
+async function describeHolder(sql: postgres.Sql, name: string): Promise<LockHolder | null> {
+  const [row] = await sql<{ backend_pid: number; application_name: string; since: Date }[]>`
+    select a.pid as backend_pid, a.application_name, a.backend_start as since
+    from pg_locks l join pg_stat_activity a on a.pid = l.pid
+    where l.locktype = 'advisory' and l.granted and l.objsubid = 2
+      and l.classid = ${LOCK_NAMESPACE}
+      and l.objid::text::bigint = (hashtext(${name})::bigint & 4294967295)
+    limit 1`;
+  return row ? { backendPid: row.backend_pid, applicationName: row.application_name, since: row.since.toISOString() } : null;
+}
+
+/** Takes the named lock or throws LockBusyError. Never waits. */
+export async function acquireLock(name: string, opts: { url?: string } = {}): Promise<Lock> {
+  const sql = postgres(opts.url ?? lockServerUrl(), {
+    max: 1,
+    idle_timeout: 0,
+    max_lifetime: null, // the lock lives on this one connection: it must never be recycled
+    onnotice: () => {},
+    connection: { application_name: `hglock ${name} pid=${process.pid}@${HOST}`.slice(0, 63) },
+    onclose: () => {
+      if (!released) console.error(`warning: connection holding lock "${name}" closed; the lock is no longer held`);
+    },
+  });
+  let released = false;
+  let got: boolean;
   try {
-    process.kill(pid, 0);
-    return true;
+    const [row] = await sql<{ ok: boolean }[]>`select pg_try_advisory_lock(${LOCK_NAMESPACE}, hashtext(${name})) as ok`;
+    got = row?.ok === true;
+    if (!got) throw new LockBusyError(name, await describeHolder(sql, name));
   } catch (err) {
-    // EPERM: the process exists but belongs to someone else.
-    return (err as NodeJS.ErrnoException).code === "EPERM";
+    released = true;
+    await sql.end({ timeout: 1 });
+    throw err;
   }
-}
-
-function readHolder(path: string): LockInfo | null {
-  try {
-    return JSON.parse(readFileSync(path, "utf8")) as LockInfo;
-  } catch {
-    return null; // vanished, or half-written by a holder that is still creating it
-  }
-}
-
-/** Takes the named lock or throws LockBusyError. Stale locks (dead pid) are removed and retried once. */
-export function acquireLock(name: string, opts: { dir?: string; command?: string } = {}): Lock {
-  const dir = opts.dir ?? defaultLockDir();
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, `${name}.lock`);
-  const info: LockInfo = { pid: process.pid, startedAt: new Date().toISOString(), command: opts.command ?? process.argv.slice(1).join(" ") };
-
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const release = async () => {
+    if (released) return;
+    released = true;
+    unregister();
     try {
-      const fd = openSync(path, "wx");
-      writeSync(fd, JSON.stringify(info));
-      closeSync(fd);
-      let released = false;
-      return {
-        path,
-        release: () => {
-          if (released) return;
-          released = true;
-          if (readHolder(path)?.pid === process.pid) rmSync(path, { force: true });
-        },
-      };
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-      const holder = readHolder(path);
-      if (holder && pidAlive(holder.pid)) throw new LockBusyError(path, holder);
-      if (!holder) throw new LockBusyError(path, { pid: -1, startedAt: "unknown", command: "unreadable lock file" });
-      rmSync(path, { force: true }); // stale: its owner is dead
+      await sql`select pg_advisory_unlock(${LOCK_NAMESPACE}, hashtext(${name}))`;
+    } finally {
+      await sql.end({ timeout: 1 });
     }
-  }
-  throw new LockBusyError(path, readHolder(path) ?? { pid: -1, startedAt: "unknown", command: "unknown" });
+  };
+  const unregister = registerCleanup(release);
+  return { name, release };
 }
 
 /** Runs `fn` while holding the named lock; always releases it. */
-export async function withLock<T>(name: string, fn: () => Promise<T>, opts?: { dir?: string; command?: string }): Promise<T> {
-  const lock = acquireLock(name, opts);
+export async function withLock<T>(name: string, fn: () => Promise<T>, opts?: { url?: string }): Promise<T> {
+  const lock = await acquireLock(name, opts);
   try {
     return await fn();
   } finally {
-    lock.release();
+    await lock.release();
   }
 }
