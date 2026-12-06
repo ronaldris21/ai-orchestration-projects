@@ -1,4 +1,6 @@
 import type { Page } from "@playwright/test";
+import type postgres from "postgres";
+import { formatDuration } from "../../src/lib/time";
 import { expect, test } from "./fixtures/account";
 
 // Signed in as the worker's shared account (fixtures/account.ts), in a fresh workspace with no running timer.
@@ -18,6 +20,26 @@ async function elapsedSeconds(page: Page): Promise<number> {
   const text = (await elapsed(page).textContent()) ?? "";
   const [h, m, s] = text.trim().split(":").map(Number);
   return (h ?? 0) * 3600 + (m ?? 0) * 60 + (s ?? 0);
+}
+
+// Elapsed is judged against the server's started_at, never against a sleep: under load a sleep drifts from the moment
+// the server stamped the start. The bar's offset to the server clock is estimated from one page load, so allow a second.
+const SERVER_CLOCK_SLACK_SECONDS = 1;
+
+async function serverElapsedSeconds(db: postgres.Sql, userId: string): Promise<number> {
+  const [row] = await db<{ seconds: number }[]>`
+    select extract(epoch from clock_timestamp() - started_at)::float8 as seconds
+    from time_entries where user_id = ${userId} and ended_at is null`;
+  if (!row) throw new Error("no running timer on the server");
+  return row.seconds;
+}
+
+async function expectElapsedFromServerStart(page: Page, db: postgres.Sql, userId: string) {
+  const earliest = await serverElapsedSeconds(db, userId);
+  const shown = await elapsedSeconds(page);
+  const latest = await serverElapsedSeconds(db, userId);
+  expect(shown).toBeGreaterThanOrEqual(Math.floor(earliest) - SERVER_CLOCK_SLACK_SECONDS);
+  expect(shown).toBeLessThanOrEqual(Math.ceil(latest) + SERVER_CLOCK_SLACK_SECONDS);
 }
 
 function timeUntilState(page: Page, state: "running" | "idle"): Promise<number> {
@@ -56,7 +78,7 @@ test("the idle bar: placeholder, billable toggle, 0:00:00 and Start", async ({ p
   await expect(startButton(page)).toBeVisible();
 });
 
-test("start, reload: still running from the server's start time; stop saves and clears the bar", async ({ page }) => {
+test("start, reload: still running from the server's start time; stop saves and clears the bar", async ({ page, db, workspace }) => {
   await description(page).fill("Writing the proposal");
   await bar(page).getByRole("button", { name: "Billable" }).click();
   const shown = timeUntilState(page, "running");
@@ -65,12 +87,13 @@ test("start, reload: still running from the server's start time; stop saves and 
   await expect(stopButton(page)).toBeVisible();
   await expect(page).toHaveTitle(/^▶ 0:00:0\d · Writing the proposal$/);
 
-  await page.waitForTimeout(3_000);
+  await expect(bar(page)).toHaveAttribute("aria-busy", "false");
+  await db`update time_entries set started_at = started_at - interval '3 seconds' where user_id = ${workspace.userId} and ended_at is null`;
   await page.reload();
   await expect(stopButton(page)).toBeVisible();
   await expect(description(page)).toHaveValue("Writing the proposal");
   await expect(bar(page).getByRole("button", { name: "Billable" })).toHaveAttribute("aria-pressed", "true");
-  expect(await elapsedSeconds(page)).toBeGreaterThanOrEqual(3);
+  await expectElapsedFromServerStart(page, db, workspace.userId);
   const before = await elapsedSeconds(page);
   await expect.poll(() => elapsedSeconds(page), { timeout: 3_000 }).toBeGreaterThan(before);
 
@@ -78,7 +101,13 @@ test("start, reload: still running from the server's start time; stop saves and 
   await expect(startButton(page)).toBeVisible();
   await expect(description(page)).toHaveValue("");
   await expect(elapsed(page)).toHaveText("0:00:00");
-  await expect(page.getByTestId("timer-toast")).toHaveText(/^Saved 0:00:0[3-9]\.$/);
+  const savedSeconds = async () => {
+    const [row] = await db<{ duration_seconds: number }[]>`
+      select duration_seconds from time_entries where workspace_id = ${workspace.id} and ended_at is not null`;
+    return row?.duration_seconds ?? 0;
+  };
+  await expect.poll(savedSeconds).toBeGreaterThanOrEqual(3);
+  await expect(page.getByTestId("timer-toast")).toHaveText(`Saved ${formatDuration(await savedSeconds())}.`);
   await expect(page).toHaveTitle("Time tracker · Hourglass");
 
   await page.reload();
