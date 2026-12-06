@@ -88,6 +88,7 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
     - Stretch: CLK-8 (stays in the backlog until a builder is free).
   - Capacity assumption: 3 builders × about 4 usable hours after CLK-3, at about 1.2h per ticket including review and QA.
   - Burn note: the PM has spent most of its tokens on the clone-map and reference capture so far. Jira bookkeeping goes to Haiku. If burn runs hot, drop CLK-7 from S1 before touching the seed path.
+  - Scope change (22:32): CLK-11 projects page (CLOCK-13) was added to S1 because the orchestrator had free builder slots (maxBuilders 5). CLK-17 started early on its pure generator, as its ticket allows.
   - Outcome: to be filled in at sprint review.
 
 ## Level-3 bets (M3)
