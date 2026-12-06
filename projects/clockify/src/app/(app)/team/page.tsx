@@ -26,14 +26,18 @@ export default async function TeamPage() {
 
       <section className="overflow-hidden rounded-lg border bg-background">
         <div className="border-b bg-muted/50 px-4 py-2 text-sm font-medium text-muted-foreground">Members</div>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-xs tracking-wide text-muted-foreground uppercase">
               <tr className="border-b">
                 <th className="px-4 py-2 font-medium">Name</th>
                 <th className="px-4 py-2 font-medium">Email</th>
                 <th className="px-4 py-2 font-medium">Role</th>
-                {manage && <th className="px-4 py-2 font-medium sr-only">Actions</th>}
+                {manage && (
+                  <th className="px-4 py-2 font-medium">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
