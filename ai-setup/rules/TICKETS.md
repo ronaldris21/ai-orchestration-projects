@@ -16,6 +16,8 @@ milestone: M1
 assignee:                # session name, set by the orchestrator
 branch:                  # t/CLK-12-timer-reload, set by the builder
 source:                  # complaint file name, if any
+depends_on:              # [CLK-7] tickets whose code this one needs; empty = can run in parallel
+touches:                 # main areas it changes, e.g. src/server/time-entries, drizzle; overlap = don't run in parallel
 ---
 
 ## Story

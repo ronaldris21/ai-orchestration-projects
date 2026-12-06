@@ -19,6 +19,7 @@ Process every file in `<complaints>/inbox/`: `persona: owner` files first (those
 - **Decide**, then move the file:
   - Accepted → create the ticket ([`TICKETS.md`](../rules/TICKETS.md) format, `status: ready`, `source:` set to the complaint file), then move the complaint to `<complaints>/triaged/`, appending `ticket: <ID>`.
   - Rejected (working as intended, out of scope, can't reproduce after 2 tries) → move it to `<complaints>/rejected/`, appending `reason: <one line>`.
+- **Order and parallelism are yours.** Split chained work into a parent ticket and follow-ups, and set `depends_on:` (needs that ticket's code) and `touches:` (areas it changes) on every ticket. Independent tickets with disjoint `touches` run in parallel; a follow-up starts as a stacked branch on its parent while the parent is in review.
 - Severity: `sev:1` = data loss, security hole, or the core flow broken for everyone. `sev:2` = a feature broken or wrong. `sev:3` = cosmetic or minor. A `sev: 1` gets `priority: 1`. If it's a security hole in production, also notify the user.
 
 Done when `inbox/` is empty.
