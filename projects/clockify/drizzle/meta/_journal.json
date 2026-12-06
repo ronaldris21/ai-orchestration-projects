@@ -19,8 +19,22 @@
     {
       "idx": 2,
       "version": "7",
-      "when": 1796531214301,
-      "tag": "0002_tags",
+      "when": 1796531184893,
+      "tag": "0002_time_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796534601032,
+      "tag": "0003_clients_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796534726560,
+      "tag": "0004_tags",
       "breakpoints": true
     }
   ]

@@ -1,3 +1,4 @@
+import "server-only";
 // Tags of the caller's workspace. Every function takes the context from getContext() (the session) and only reads or
 // writes rows of ctx.workspace.id; ids and names from the client are re-validated here.
 import { and, asc, eq, ilike, isNotNull, isNull, sql, type SQL } from "drizzle-orm";

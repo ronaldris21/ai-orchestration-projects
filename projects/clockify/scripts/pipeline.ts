@@ -1,6 +1,6 @@
 // pnpm pipeline <ci | preview | status | deploy | rollback> — the project's only CI/CD entry point. No external CI.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createMigratedThrowawayDb, sweepOrphanDbs } from "./lib/db";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
@@ -33,14 +33,18 @@ async function ci(): Promise<number> {
   const runDir = join(PROJECT_ROOT, ".ai-setup", "runs", `ci-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   mkdirSync(runDir, { recursive: true });
 
-  // Housekeeping first: drop throwaway DBs that crashed runs left on the testing server (older than 2 h).
+  // Housekeeping first: drop throwaway DBs that crashed runs left on the testing server (older than 2 h, idle, owner
+  // dead), and stale generated route types (a reused worktree slot's .next/types can fail typecheck). Only the type
+  // folders: .next/standalone may be serving a preview from this worktree right now.
   const sweepStart = Date.now();
+  for (const dir of [".next/types", ".next/dev/types"]) rmSync(join(PROJECT_ROOT, dir), { recursive: true, force: true });
   try {
-    const dropped = await withLock("testing-db-sweep", () => sweepOrphanDbs());
-    console.log(`✓ sweep            ${secs(Date.now() - sweepStart).padStart(6)}  dropped ${dropped.length} orphaned throwaway db(s)`);
+    const { dropped, kept } = await withLock("testing-db-sweep", () => sweepOrphanDbs());
+    const old = kept.filter((k) => k.reason !== "young").length;
+    console.log(`✓ sweep            ${secs(Date.now() - sweepStart).padStart(6)}  dropped ${dropped.length} orphaned db(s), kept ${old} old but owned/in use; .next/types cleared`);
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
-    console.log(`- sweep            ${secs(Date.now() - sweepStart).padStart(6)}  skipped: another run is sweeping`);
+    console.log(`- sweep            ${secs(Date.now() - sweepStart).padStart(6)}  skipped: another run is sweeping; .next/types cleared`);
   }
 
   for (const stage of CI_STAGES) {

@@ -1,3 +1,4 @@
+import "server-only";
 // Fixed-window attempt limiter kept in process memory. Hourglass runs as one Node process per environment, so this is
 // enough for now; a multi-instance deploy would move it to Postgres.
 
@@ -41,10 +42,43 @@ export function createLimiter({ max, windowMs }: { max: number; windowMs: number
   };
 }
 
-/** Login: 10 attempts per 15 minutes per IP + email. Sign up: 20 per hour per IP. */
-export const loginLimiter = createLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
-export const signupLimiter = createLimiter({ max: 20, windowMs: 60 * 60 * 1000 });
-
 export function loginKey(ip: string, email: string): string {
   return `${ip}|${email.trim().toLowerCase()}`;
 }
+
+export type Verdict = { ok: true } | { ok: false; retryAfter: number };
+
+/**
+ * Login attempts: 10 per 15 minutes per IP + email when the IP comes from a trusted proxy, plus a cap of 30 per email
+ * across all IPs. Without a trusted IP (no proxy configured: the client could forge it) the limit is 10 per email.
+ * Rotating X-Forwarded-For therefore never buys more guesses against one account.
+ */
+export function createLoginGuard() {
+  const perIpEmail = createLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
+  const perEmail = createLimiter({ max: 30, windowMs: 15 * 60 * 1000 });
+  return (ip: string | null, email: string, now = Date.now()): Verdict => {
+    const checks: [Limiter, string][] = ip
+      ? [
+          [perIpEmail, loginKey(ip, email)],
+          [perEmail, loginKey("*", email)],
+        ]
+      : [[perIpEmail, loginKey("*", email)]];
+    for (const [limiter, key] of checks) {
+      if (!limiter.hit(key, now)) return { ok: false, retryAfter: limiter.retryAfter(key, now) };
+    }
+    return { ok: true };
+  };
+}
+
+/** Sign-ups: 20 per hour per trusted IP; without a trusted IP, a global 300 per hour so a flood can't run unchecked. */
+export function createSignupGuard() {
+  const perIp = createLimiter({ max: 20, windowMs: 60 * 60 * 1000 });
+  const global = createLimiter({ max: 300, windowMs: 60 * 60 * 1000 });
+  return (ip: string | null, now = Date.now()): Verdict => {
+    const [limiter, key] = ip ? [perIp, ip] : [global, "*"];
+    return limiter.hit(key, now) ? { ok: true } : { ok: false, retryAfter: limiter.retryAfter(key, now) };
+  };
+}
+
+export const checkLogin = createLoginGuard();
+export const checkSignup = createSignupGuard();
