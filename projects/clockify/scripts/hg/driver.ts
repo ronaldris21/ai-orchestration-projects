@@ -288,7 +288,7 @@ export async function run(invocation: Invocation, secrets: Secrets): Promise<Out
   if (access === "none") return fail(`port ${portOf(url)} is not allowed: ${PORT_RULE}`, steps[0].name);
   const password = findPassword();
   if (password) secrets.push(password.value);
-  return withSessionLock(`hg-${runId}.${session}`, () => drive(invocation, access, secrets));
+  return withSessionLock(`${runId}.${session}`, () => drive(invocation, access, secrets));
 }
 
 async function drive({ url, run: runId, session, steps }: Invocation, access: Access, secrets: Secrets): Promise<Output> {
