@@ -27,3 +27,4 @@ old-tree-path-moved	prev-commit-subdir-missing	none
 unawaited-write-reports-ok	settle-race-false-ok	none
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
+visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
