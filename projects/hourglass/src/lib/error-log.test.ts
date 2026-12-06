@@ -224,7 +224,7 @@ describe("secretValues", () => {
 
 describe("consoleLine", () => {
   it("redacts string arguments and sanitizes an Error argument", () => {
-    const line = consoleLine("error", ["failed for x@canary.test", canaryError()], [], NOW, APP);
+    const line = consoleLine("error", ["failed for x@canary.test", canaryError()], { secrets: [], now: NOW, app: APP });
     const parsed = JSON.parse(line);
     expect(parsed).toMatchObject({ level: "error", evt: "console", msg: "failed for [email]", app: APP });
     expect(parsed.error.name).toBe("DrizzleQueryError");
@@ -232,13 +232,13 @@ describe("consoleLine", () => {
   });
 
   it("ignores object arguments and has null msg and error when there is nothing to say", () => {
-    const parsed = JSON.parse(consoleLine("info", [{ customer: "CANARY-desc" }], [], NOW, APP));
+    const parsed = JSON.parse(consoleLine("info", [{ customer: "CANARY-desc" }], { secrets: [], now: NOW, app: APP }));
     expect(parsed).toMatchObject({ level: "info", msg: null, error: null });
     expect(JSON.stringify(parsed)).not.toContain("CANARY");
   });
 
   it("injects a fake auth secret and DB URL into redaction", () => {
-    const line = consoleLine("warn", ["boom auth-secret-value postgres://u:pw@h/db"], ["auth-secret-value"], NOW, APP);
+    const line = consoleLine("warn", ["boom auth-secret-value postgres://u:pw@h/db"], { secrets: ["auth-secret-value"], now: NOW, app: APP });
     expect(line).not.toContain("auth-secret-value");
     expect(line).not.toContain("u:pw");
   });

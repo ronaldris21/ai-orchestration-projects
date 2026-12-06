@@ -174,16 +174,16 @@ export function redactText(s: string, secrets: readonly string[]): string {
 type ConsoleLevel = "error" | "warn" | "info" | "debug";
 
 /** The line for a call to console.*. String arguments are redacted, an Error argument is sanitized, the rest is dropped. */
-export function consoleLine(level: ConsoleLevel, args: readonly unknown[], secrets: readonly string[], now: Date, app: AppInfo): string {
-  const strings = args.filter((a): a is string => typeof a === "string").map((a) => redactText(a, secrets));
+export function consoleLine(level: ConsoleLevel, args: readonly unknown[], ctx: { secrets: readonly string[]; now: Date; app: AppInfo }): string {
+  const strings = args.filter((a): a is string => typeof a === "string").map((a) => redactText(a, ctx.secrets));
   const err = args.find((a) => a instanceof Error);
   return fit({
     level,
     evt: "console",
-    time: now.toISOString(),
+    time: ctx.now.toISOString(),
     msg: strings.length ? strings.join(" ").slice(0, MAX_MSG) : null,
     error: err ? sanitizeError(err) : null,
-    app,
+    app: ctx.app,
   });
 }
 
@@ -269,7 +269,7 @@ export function installConsoleWrapper(c: Console, deps: ConsoleWrapperDeps): () 
   for (const m of METHODS) {
     c[m] = (...args: unknown[]) => {
       try {
-        const emit = () => deps.write(consoleLine(LEVEL[m], args, deps.secrets, now(), deps.app));
+        const emit = () => deps.write(consoleLine(LEVEL[m], args, { secrets: deps.secrets, now: now(), app: deps.app }));
         const err = args.find((a) => a instanceof Error);
         if (!err) return emit();
         const entry = { err, emit, timer: setTimeout(() => settle(entry), holdMs) };
