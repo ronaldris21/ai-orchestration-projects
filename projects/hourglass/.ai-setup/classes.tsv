@@ -29,3 +29,5 @@ test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
 prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/integration/compose-memory.test.ts + pnpm mem check
 compose-recreates-prod	plain-compose-up,compose-down-prod	scripts/compose-guard.ts (PreToolUse hook)
+visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
+risk-unflagged	riskpath-without-plan	bin/ai-risk --diff (reviewer step 2)
