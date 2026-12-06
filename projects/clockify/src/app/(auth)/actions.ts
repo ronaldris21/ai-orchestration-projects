@@ -3,11 +3,10 @@
 import { APIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getDb } from "@/db/client";
 import { getAuth } from "@/server/auth";
-import { loginKey, loginLimiter, signupLimiter } from "@/server/rate-limit";
+import { checkLogin, checkSignup } from "@/server/rate-limit";
 import { clientIp, field, isTimeZone, safeNext } from "@/server/request";
-import { createWorkspace } from "@/server/workspaces";
+import { registerAccount } from "@/server/signup";
 
 export type FormState = { error?: string } | undefined;
 
@@ -28,22 +27,13 @@ export async function signUp(_prev: FormState, form: FormData): Promise<FormStat
   if (!EMAIL.test(email) || email.length > 254) return { error: "Enter a valid email address." };
   if (password.length < 8 || password.length > 128) return { error: "Use a password of 8 to 128 characters." };
   if (!invite && (!workspaceName || workspaceName.length > 80)) return { error: "Name your workspace (up to 80 characters)." };
-  if (!signupLimiter.hit(await clientIp())) return { error: "Too many sign-ups from your network. Try again later." };
+  if (!checkSignup(await clientIp()).ok) return { error: "Too many sign-ups from your network. Try again later." };
 
-  let userId: string;
-  try {
-    const res = await getAuth().api.signUpEmail({ body: { name, email, password, timezone }, headers: await headers() });
-    userId = res.user.id;
-  } catch (err) {
-    if (err instanceof APIError) {
-      // Don't confirm whether the address already has an account.
-      return { error: "We couldn't create an account with those details. If you already have one, log in instead." };
-    }
-    throw err;
-  }
-  // Someone joining through an invite link accepts it next; everyone else gets their own workspace as owner.
+  const created = await registerAccount({ name, email, password, timezone, workspaceName: invite ? null : workspaceName });
+  // Don't confirm whether the address already has an account.
+  if (!created.ok) return { error: "We couldn't create an account with those details. If you already have one, log in instead." };
+  // Someone joining through an invite link accepts it next; everyone else now owns their new workspace.
   if (invite) redirect(`/invite/${encodeURIComponent(invite)}`);
-  await createWorkspace(getDb(), userId, workspaceName);
   redirect("/tracker");
 }
 
@@ -53,9 +43,9 @@ export async function logIn(_prev: FormState, form: FormData): Promise<FormState
   const next = safeNext(field(form, "next"));
   if (!email || !password) return { error: BAD_LOGIN };
 
-  const key = loginKey(await clientIp(), email);
-  if (!loginLimiter.hit(key)) {
-    const minutes = Math.max(1, Math.ceil(loginLimiter.retryAfter(key) / 60));
+  const verdict = checkLogin(await clientIp(), email);
+  if (!verdict.ok) {
+    const minutes = Math.max(1, Math.ceil(verdict.retryAfter / 60));
     return { error: `Too many login attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.` };
   }
   try {

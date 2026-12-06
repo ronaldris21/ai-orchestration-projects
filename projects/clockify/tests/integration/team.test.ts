@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import * as schema from "@/db/schema";
-import { acceptInvite, changeRole, createInvite, listInvites, listMembers, removeMember, renameWorkspace, type TeamContext } from "@/server/members";
+import { acceptInvite, changeRole, createInvite, listInvites, listMembers, removeMember, renameWorkspace, revokeInvite, type TeamContext } from "@/server/members";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
 
 const sql = postgres(inject("databaseUrl"), { max: 2, onnotice: () => {} });
@@ -97,5 +97,25 @@ describe("team management", () => {
 
     expect(await removeMember(db, ownerCtx, dana.id)).toEqual({ ok: true, value: undefined });
     expect(await roleOf(ws, dana.id)).toBeNull();
+  });
+});
+
+describe("invite edge cases", () => {
+  it("an expired invite can't be accepted, and a malformed revoke id is a clean failure", async () => {
+    const owner = await makeUser("owner2");
+    const late = await makeUser("late");
+    const ws = await createWorkspace(db, owner.id, "Expiry Co");
+    const ownerCtx = await contextFor(owner.id, ws);
+    const invite = await createInvite(db, ownerCtx, late.email, "member");
+    if (!invite.ok) throw new Error(invite.error);
+    await db
+      .update(schema.workspaceInvites)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(schema.workspaceInvites.token, invite.value.token));
+
+    expect(await acceptInvite(db, late, invite.value.token)).toEqual({ ok: false, error: "This invite link is invalid or has expired." });
+    expect(await roleOf(ws, late.id)).toBeNull();
+    expect(await listInvites(db, ownerCtx)).toEqual([]);
+    expect(await revokeInvite(db, ownerCtx, "not-a-uuid")).toEqual({ ok: false, error: "Invite not found." });
   });
 });
