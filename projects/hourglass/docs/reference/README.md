@@ -24,3 +24,7 @@ Internal references so QA and builders can compare our screens with the referenc
 | Tags | [tags-empty.png](tags-empty.png) | The same pattern as Clients, here showing the empty state ("No results") | add inline; search; archive | empty (shown); a duplicate name |
 | Team | [team-members.png](team-members.png) | Members, Groups and Reminders tabs; "Add new member"; filters (status, role, group) and search; a table with name, email, role badge, group and ⋮ | invite; change role; remove | the only owner can't be removed; pending invites |
 | Workspace settings | [settings-workspace.png](settings-workspace.png) | Left sub-nav (General, Time tracking, Finances, …, Roles & permissions); workspace name; week start; workdays; daily capacity | change the week start and workdays | settings only owners and admins can change |
+
+## Design reference products (CLK-62)
+
+`ref-*.png` are 1440×900 captures of public pages (light theme), taken 2026-12-06 for the redesign research: Toggl Track, Harvest, Linear, shadcn/ui dashboard example, Vercel Geist, Radix Colors and GitHub Primer. What to adopt and avoid from each is in [`../design/research.md`](../design/research.md). Same rule as above: never ship them or copy a brand's name, logo, illustrations, copy or colors.
