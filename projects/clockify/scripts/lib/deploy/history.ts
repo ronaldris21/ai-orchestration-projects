@@ -1,0 +1,104 @@
+// Pure helpers for the deploy pipeline's records: .ai-setup/deploys.tsv, backup retention and rehearsal DB names.
+// No I/O here, so every rule is unit-tested.
+import { randomBytes } from "node:crypto";
+
+export type DeployAction = "deploy" | "rollback";
+export type DeployResult = "ok" | "failed";
+
+/** One line of .ai-setup/deploys.tsv. `prevSha` is what app-prod ran before this action ("" when nothing did). */
+export type DeployRecord = {
+  time: string;
+  action: DeployAction;
+  sha: string;
+  result: DeployResult;
+  durationS: number;
+  prevSha: string;
+  failedStep: string;
+  note: string;
+};
+
+export const DEPLOYS_HEADER = "time\taction\tsha\tresult\tduration_s\tprev_sha\tfailed_step\tnote";
+
+const clean = (s: string) => s.replace(/[\t\r\n]+/g, " ").trim();
+
+export function formatRecord(r: DeployRecord): string {
+  return [r.time, r.action, r.sha, r.result, String(r.durationS), r.prevSha, clean(r.failedStep), clean(r.note)].join("\t");
+}
+
+export function parseRecords(tsv: string): DeployRecord[] {
+  const out: DeployRecord[] = [];
+  for (const line of tsv.split("\n")) {
+    if (!line.trim() || line === DEPLOYS_HEADER) continue;
+    const [time = "", action = "", sha = "", result = "", dur = "0", prevSha = "", failedStep = "", note = ""] = line.split("\t");
+    if ((action !== "deploy" && action !== "rollback") || (result !== "ok" && result !== "failed")) continue;
+    out.push({ time, action, sha, result, durationS: Number(dur) || 0, prevSha, failedStep, note });
+  }
+  return out;
+}
+
+/** Image tags carry the first 12 hex chars of the commit: `hourglass:<sha12>`. */
+export const tagOf = (sha: string) => sha.slice(0, 12);
+export const sameCommit = (a: string, b: string) => a.length > 0 && b.length > 0 && (a.startsWith(b) || b.startsWith(a));
+
+/**
+ * The commit `pnpm pipeline rollback` returns production to, given the log and what app-prod runs now.
+ * It walks back through successful deploys: the newest successful deploy older than the one that installed the
+ * current commit, skipping commits that were rolled back away from. Rolling back twice goes two deploys back,
+ * never forth again. null when there is nothing older to go to.
+ */
+export function rollbackTarget(records: readonly DeployRecord[], currentSha: string): string | null {
+  const deploys = records.filter((r) => r.action === "deploy" && r.result === "ok");
+  const rejected = new Set(records.filter((r) => r.action === "rollback" && r.result === "ok").map((r) => r.prevSha));
+  let i = -1;
+  for (let k = deploys.length - 1; k >= 0; k--) {
+    if (sameCommit(deploys[k]!.sha, currentSha)) {
+      i = k;
+      break;
+    }
+  }
+  if (i < 0) return null;
+  for (let j = i - 1; j >= 0; j--) {
+    const sha = deploys[j]!.sha;
+    if (!sameCommit(sha, currentSha) && ![...rejected].some((x) => sameCommit(x, sha))) return sha;
+  }
+  return null;
+}
+
+/** `prod-<YYYYMMDDTHHMMSSZ>-<sha12>.dump`. Sorting the names sorts them by time. */
+export const BACKUP_NAME = /^prod-(\d{8}T\d{6}Z)-([0-9a-f]{7,40})\.dump$/;
+
+export function backupName(at: Date, sha: string): string {
+  const stamp = at.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  return `prod-${stamp}-${tagOf(sha)}.dump`;
+}
+
+/** Backup files to delete so that only the newest `keep` remain. Files that don't match the pattern are never touched. */
+export function backupsToPrune(names: readonly string[], keep = 10): string[] {
+  const backups = names.filter((n) => BACKUP_NAME.test(n)).sort();
+  return backups.slice(0, Math.max(0, backups.length - keep));
+}
+
+/** `rehearsal_<sha12>_<epoch ms>_<hex>`: unique per run, and the timestamp lets a later run sweep orphans. */
+export const REHEARSAL_NAME = /^rehearsal_[0-9a-f]{12}_(\d{13})_[0-9a-f]{6}$/;
+
+export function rehearsalDbName(sha: string, now = Date.now()): string {
+  return `rehearsal_${tagOf(sha)}_${now}_${randomBytes(3).toString("hex")}`;
+}
+
+/** The message a refused second deploy prints. */
+export function busyMessage(holder: { pid: number; startedAt: string; command: string }): string {
+  return `deploy in progress by ${holder.pid} since ${holder.startedAt} (${holder.command}); nothing was changed`;
+}
+
+export type TableCounts = Record<string, number>;
+
+/** What the rehearsal refuses: a table that disappeared or lost rows during migration (expand/contract forbids both). */
+export function dataLossProblems(before: TableCounts, after: TableCounts): string[] {
+  const problems: string[] = [];
+  for (const [table, n] of Object.entries(before)) {
+    const m = after[table];
+    if (m === undefined) problems.push(`table ${table} disappeared`);
+    else if (m < n) problems.push(`table ${table} lost rows (${n} → ${m})`);
+  }
+  return problems;
+}
