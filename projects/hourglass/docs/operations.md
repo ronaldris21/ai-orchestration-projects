@@ -4,7 +4,7 @@ Production (:3200, `db-prod`) holds customer data. It changes only through `pnpm
 `pnpm pipeline rollback`. Code: `scripts/lib/deploy/`. Containers: `infra/docker-compose.yml` (`app-test`, `app-prod`
 sit behind the `app` profile, so a plain `docker compose up -d` never recreates them). **Never run a plain
 `docker compose up -d`: compose recreates every database whose settings differ from that checkout's file. That is
-db-test (it hosts the deploy and cd locks and every CI database), and db-prod too once CLK-101 changes its block.**
+db-dev and db-test (it hosts the deploy and cd locks and every CI database), and db-prod too once CLK-101 changes its block.**
 
 ## Deploy: `pnpm pipeline deploy` / `pnpm pipeline deploy-testing`
 Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only a clean tree whose HEAD (on the branch
@@ -74,11 +74,11 @@ one through dev → testing → main.
 ## Memory guards (CLK-68)
 One Docker VM serves every environment. A VM-wide OOM kills the process with the highest `oom_badness` (memory used +
 `oom_score_adj`); `mem_reservation` (cgroup `memory.low`) does not stop the OOM killer from choosing the container.
-- **Production**: `oom_score_adj` -900 (db-prod) / -500 (app-prod), a `mem_reservation`, **no `mem_limit`** (a cap would
-  cause the kill this prevents). app-prod gets its values at its swap. db-prod's compose block is unchanged, so a plain
-  `up -d` can't recreate it; CLK-101's cutover to its own Docker daemon creates it with 512m / -900 / 60 s.
+- **Production**: app-prod `oom_score_adj` -500 and a `mem_reservation` at its next swap, **no `mem_limit`** (a cap would
+  cause the kill this prevents). db-prod has no protection yet: its compose block is unchanged (a plain `up -d` can't
+  recreate it), and CLK-101's cutover to its own Docker daemon creates it with 512m / -900 / 60 s.
 - **Development and testing**: `mem_limit` (swap = 2 x) on db-dev, db-test, app-dev, app-test. The apps get it at their
-  next deploy; db-dev and db-test live (`docker update`, never a restart; skipped, with "NOT updated" in the deploy log, when the container uses over 80 % of the new limit or `docker stats` fails). Too low (OOM kills in `docker logs`)? Run
+  next deploy; db-dev and db-test live (`docker update`, never a restart; skipped, with "NOT updated" in the log and the deploy going on, when the container uses over 80 % of the new limit or docker can't be read). Too low (OOM kills in `docker logs`)? Run
   `docker update --memory <bigger> --memory-swap <2x> <container>`, then fix compose in a PR.
 - Values: 2 x the measured peak, with floors (`pnpm mem sample --seconds N`). `pnpm mem check`: every running service
   matches compose (exit 1 on a mismatch; db-dev/db-test recreate-only fields are a note). `pnpm mem probe <container>`: `victim=B` (exit 0) means it is protected.
@@ -96,7 +96,7 @@ Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints t
 
 Read them with `docker logs clockify-app-prod-1` (`app-test`, `app-dev` likewise). Every line the app prints is one JSON
 object; the app containers keep 5 files of 10 MB each (`json-file`, set in `infra/docker-compose*.yml`; a deploy recreates
-the container with it). The database containers keep Docker's default until CLK-68's recreate window.
+the container with it). The database containers keep Docker's default until their next recreate (db-prod: CLK-101's cutover).
 
 Messages are deliberately absent. drizzle-orm's error message lists every bound value and Postgres messages quote the
 offending input, so a customer's text can sit in any message. A line carries only an allowlist: the digest, the route

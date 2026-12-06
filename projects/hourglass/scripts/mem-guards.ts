@@ -1,5 +1,6 @@
 // pnpm mem <sample|check|probe> (CLK-68, docs/operations.md → "Memory guards"). Read-only towards every environment:
-// sample and check only read `docker stats` / `docker inspect`; probe runs its own throwaway, capped container.
+// sample reads `docker stats`; check reads `docker inspect`, `ps` and `compose config` and runs a read-only `cat /proc` in
+// db-prod; probe runs its own throwaway, capped container.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";

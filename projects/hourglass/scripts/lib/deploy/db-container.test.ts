@@ -149,6 +149,18 @@ describe("docker calls (run mocked)", () => {
       expect(updates()).toEqual([]);
     });
 
+    it.each([
+      ["a second container", () => (world.service = [ID, "b".repeat(64)]), /2 containers/],
+      ["an unreadable docker stats line", () => (world.stats = "-- / --"), /unreadable docker stats/],
+    ])("a failure (%s) skips the update and does not throw, so the deploy goes on", async (_name, arrange, reason) => {
+      live();
+      arrange();
+      const messages: string[] = [];
+      expect(await applyLiveMemory(["-f", "x.yml"], "db-test", (m) => messages.push(m))).toMatch(reason);
+      expect(updates()).toEqual([]);
+      expect(messages.join()).toMatch(/NOT updated/);
+    });
+
     it("leaves a service as is when compose sets no mem_limit", async () => {
       live({ HostConfig: { Memory: 1000, MemorySwap: 2000, MemoryReservation: 0, OomScoreAdj: 0 } });
       expect(await applyLiveMemory(["-f", "x.yml"], "db-dev", log)).toMatch(/no mem_limit/);

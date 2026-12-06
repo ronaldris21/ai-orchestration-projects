@@ -136,7 +136,7 @@ export const LIVE_HEADROOM = 0.8;
  * db-dev / db-test only: `docker update --memory --memory-swap --memory-reservation` to compose's values. Never
  * recreates or restarts. Skips (and says why) when the container uses more than 80 % of the new limit, or its use is unknown.
  */
-export async function applyLiveMemory(composeArgs: string[], service: "db-dev" | "db-test", log: (m: string) => void): Promise<string> {
+async function updateLive(composeArgs: string[], service: "db-dev" | "db-test", log: (m: string) => void): Promise<string> {
   const container = await composeContainer(composeArgs, service);
   if (!container) return `${service}: no container, nothing to update`;
   const want = await composeSettings(composeArgs, service);
@@ -152,4 +152,15 @@ export async function applyLiveMemory(composeArgs: string[], service: "db-dev" |
   const swap = want.memorySwap || want.memory;
   await must("docker", ["update", "--memory", String(want.memory), "--memory-swap", String(swap), "--memory-reservation", String(want.memoryReservation), container]);
   return `${service}: memory updated live (${drift.join(", ")}): ${describe({ ...want, memorySwap: swap })}`;
+}
+
+/** `updateLive`, except that an error (several containers, unreadable docker output, a failed update) is logged and skips the update: tuning a limit never stops a deploy. */
+export async function applyLiveMemory(composeArgs: string[], service: "db-dev" | "db-test", log: (m: string) => void): Promise<string> {
+  try {
+    return await updateLive(composeArgs, service, log);
+  } catch (err) {
+    const why = `${service}: NOT updated, ${err instanceof Error ? err.message : String(err)}`;
+    log(`!! ${why}`);
+    return why;
+  }
 }
