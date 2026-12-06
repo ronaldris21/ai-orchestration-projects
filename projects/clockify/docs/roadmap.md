@@ -108,6 +108,9 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
     4. **03:00 · promote** (orchestrator, 5 min): merge `testing` → `main` once every released ticket is `verified`.
     5. **03:05 · deploy production** (10 min): `pnpm pipeline deploy` from main (rehearsal on a copy of production, backup, migrate, swap `app-prod`, smoke :3200). Released tickets go to `done`. If the deploy fails, it rolls back automatically, and the sprint review reports it.
     6. **03:19 · sprint review** (PM): close Jira sprint 1. The outcome is judged against "foundation merged and on production from main", with done / carried over / rework rounds per ticket. Then S2 starts from the draft.
+  - Relabel (23:18, orchestrator): the old-flow `verified` tickets go back to `in-review` until they reach `dev` (CLK-4, 8, 11, 12). CLK-6 is on `dev` (`testing`), and CLK-3 is approved and moving to `dev` (`testing`). CLK-1 and CLK-35 are `done` (on main). Jira matches.
+  - Decision (23:18, orchestrator): the CLK-34 `pnpm hg` guard matches the **words** of customer names and fails closed, so look-alikes such as "Nomad Dev 2" are blocked. Twins are exempt by exact name. This supersedes the exact-name note above.
+  - Triage (23:20): the CLK-7 builder reported that the full e2e suite nearly hits the sign-up limit (20/h from 127.0.0.1). → CLK-42 (CLOCK-45, High, `ci-blocker`): a shared e2e session fixture plus a limiter profile for throwaway previews only, which the app refuses to boot with on testing or production. Backlog, `ready`. Sprint 1 is frozen, so pulling it in as a CI blocker is the orchestrator's call; it should land right after CLK-3.
   - Outcome: to be filled in at sprint review.
 
 ## Level-3 bets (M3)
