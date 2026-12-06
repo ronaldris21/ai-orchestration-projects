@@ -1,0 +1,177 @@
+import { spawnSync } from "node:child_process";
+import { verifyPassword } from "better-auth/crypto";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as schema from "@/db/schema";
+import { DEMO_CO, DEMO_LOGIN_EMAIL, CUSTOMER_SPECS, generateWorkspaces, summarize } from "@/db/seed";
+import { seedDatabase } from "@/db/seed/run";
+import { createMigratedThrowawayDb, type ThrowawayDb } from "../../scripts/lib/db";
+import { PROJECT_ROOT } from "../../scripts/lib/env";
+
+const PASSWORD = "seed-test-password-1";
+const NOW = new Date("2026-12-04T15:30:00Z");
+const OPTS = { seed: "dev", now: NOW } as const;
+
+let throwaway: ThrowawayDb;
+let sql: postgres.Sql;
+let db: ReturnType<typeof drizzle<typeof schema>>;
+
+beforeAll(async () => {
+  throwaway = await createMigratedThrowawayDb("ci");
+  sql = postgres(throwaway.url, { max: 4, onnotice: () => {} });
+  db = drizzle(sql, { schema });
+});
+afterAll(async () => {
+  await sql?.end();
+  await throwaway?.drop();
+});
+
+async function counts() {
+  const n = async (table: string) => (await sql.unsafe<{ n: number }[]>(`select count(*)::int as n from "${table}"`))[0]?.n ?? 0;
+  return {
+    users: await n("user"),
+    credentials: (await sql<{ n: number }[]>`select count(*)::int as n from account where provider_id = 'credential'`)[0]?.n ?? 0,
+    workspaces: await n("workspaces"),
+    members: await n("workspace_members"),
+    clients: await n("clients"),
+    projects: await n("projects"),
+    tags: await n("tags"),
+    entries: await n("time_entries"),
+  };
+}
+
+/** Everything about the entries except ids that the database assigns (the workspace id), in a stable order. */
+async function fingerprint() {
+  return sql`
+    select u.email, w.name as workspace, e.id, e.description, e.started_at, e.ended_at, e.duration_seconds, e.billable
+    from time_entries e join "user" u on u.id = e.user_id join workspaces w on w.id = e.workspace_id
+    order by u.email, e.started_at, e.id`;
+}
+
+describe("db:seed logic on a throwaway database", () => {
+  it("writes the Demo Co workspace with the expected row counts and a login that verifies", async () => {
+    const summary = await seedDatabase(db, { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS });
+    const expected = summarize(generateWorkspaces([DEMO_CO], OPTS));
+
+    expect(summary).toMatchObject({ workspaces: 1, users: 6, members: 6, clients: 4, projects: 10, tags: 6, entries: expected.entries });
+    expect(expected.entries).toBeGreaterThan(500);
+    expect(summary.totalHours).toBe(expected.totalHours);
+    expect(await counts()).toEqual({ users: 6, credentials: 6, workspaces: 1, members: 6, clients: 4, projects: 10, tags: 6, entries: expected.entries });
+
+    const [ws] = await db.select().from(schema.workspaces);
+    expect(ws?.name).toBe("Demo Co");
+    const members = await db.select({ email: schema.user.email, role: schema.workspaceMembers.role, tz: schema.user.timezone })
+      .from(schema.workspaceMembers)
+      .innerJoin(schema.user, eq(schema.user.id, schema.workspaceMembers.userId));
+    expect(members.filter((m) => m.role === "owner").map((m) => m.email)).toEqual([DEMO_LOGIN_EMAIL]);
+    expect(members.find((m) => m.email === "mei@demo.hourglass.test")?.tz).toBe("Pacific/Auckland");
+  });
+
+  it("creates users the way better-auth expects: a credential account whose hash better-auth verifies", async () => {
+    const [account] = await db
+      .select({ providerId: schema.account.providerId, accountId: schema.account.accountId, userId: schema.account.userId, password: schema.account.password })
+      .from(schema.account)
+      .innerJoin(schema.user, eq(schema.user.id, schema.account.userId))
+      .where(eq(schema.user.email, DEMO_LOGIN_EMAIL));
+    expect(account?.providerId).toBe("credential");
+    expect(account?.accountId).toBe(account?.userId);
+    expect(account?.password).toBeTruthy();
+    expect(account?.password).not.toContain(PASSWORD);
+    expect(await verifyPassword({ hash: account?.password ?? "", password: PASSWORD })).toBe(true);
+    expect(await verifyPassword({ hash: account?.password ?? "", password: `${PASSWORD}x` })).toBe(false);
+  });
+
+  it("every entry is consistent with the table's checks and no user's entries overlap", async () => {
+    const bad = await sql`select count(*)::int as n from time_entries where duration_seconds <> extract(epoch from (ended_at - started_at)) or ended_at is null`;
+    expect(bad[0]?.n).toBe(0);
+    const overlaps = await sql`
+      select count(*)::int as n from time_entries a join time_entries b
+        on a.user_id = b.user_id and a.id < b.id and a.started_at < b.ended_at and b.started_at < a.ended_at`;
+    expect(overlaps[0]?.n).toBe(0);
+    const [last] = await sql<{ latest: Date }[]>`select max(ended_at) as latest from time_entries`;
+    expect(last?.latest.getTime()).toBeLessThanOrEqual(NOW.getTime());
+  });
+
+  it("running it twice leaves the same end state (it resets first)", async () => {
+    const before = { counts: await counts(), rows: await fingerprint() };
+    await seedDatabase(db, { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS });
+    expect(await counts()).toEqual(before.counts);
+    expect(await fingerprint()).toEqual(before.rows);
+  });
+
+  it("reset removes rows that are not part of the seed", async () => {
+    await db.insert(schema.user).values({ id: "stray", name: "Stray", email: "stray@example.test" });
+    await seedDatabase(db, { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS });
+    expect((await counts()).users).toBe(6);
+    expect(await sql`select 1 from "user" where id = 'stray'`).toHaveLength(0);
+  });
+
+  it("loads the customers too: persona logins verify, people without a login cannot sign in with the persona password", async () => {
+    await seedDatabase(db, { specs: [DEMO_CO, ...CUSTOMER_SPECS], password: PASSWORD, reset: true, ...OPTS });
+    const c = await counts();
+    expect(c).toMatchObject({ workspaces: 4, users: 6 + 5 + 1 + 4 });
+    const hash = async (email: string) =>
+      (await sql<{ password: string }[]>`select a.password from account a join "user" u on u.id = a.user_id where u.email = ${email}`)[0]?.password;
+    for (const email of ["owner@brightline.test", "requester@brightline.test", "dev@nomad.test", "admin@kestrel.test"]) {
+      expect(await verifyPassword({ hash: (await hash(email)) ?? "", password: PASSWORD }), email).toBe(true);
+    }
+    for (const email of ["mia@brightline.test", "founder@kestrel.test"]) {
+      const h = await hash(email);
+      expect(h, email).toBeTruthy();
+      expect(await verifyPassword({ hash: h ?? "", password: PASSWORD }), email).toBe(false);
+    }
+    const roles = await sql<{ name: string; email: string; role: string }[]>`
+      select w.name, u.email, m.role from workspace_members m join workspaces w on w.id = m.workspace_id join "user" u on u.id = m.user_id
+      where u.email in ('owner@brightline.test', 'requester@brightline.test', 'dev@nomad.test', 'admin@kestrel.test', 'founder@kestrel.test')`;
+    expect(Object.fromEntries(roles.map((r) => [r.email, `${r.name}/${r.role}`]))).toEqual({
+      "owner@brightline.test": "Brightline Studio/owner",
+      "requester@brightline.test": "Brightline Studio/member",
+      "dev@nomad.test": "Nomad Dev/owner",
+      "admin@kestrel.test": "Kestrel Accounting/admin",
+      "founder@kestrel.test": "Kestrel Accounting/owner",
+    });
+  });
+
+  it("without reset it adds a workspace and leaves everything else alone", async () => {
+    await seedDatabase(db, { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS });
+    const before = await counts();
+    const extra = { ...DEMO_CO, key: "extra-co", name: "Extra Co", weeks: 1, members: [{ key: "x", name: "X", email: "x@extra.test", role: "owner" as const, timeZone: "UTC" }] };
+    await seedDatabase(db, { specs: [extra], password: PASSWORD, reset: false, ...OPTS });
+    const after = await counts();
+    expect(after.workspaces).toBe(before.workspaces + 1);
+    expect(after.users).toBe(before.users + 1);
+    expect(after.clients).toBe(before.clients + DEMO_CO.clients.length);
+  });
+});
+
+describe("pnpm db:seed refuses anything but development", () => {
+  const run = (env: Record<string, string>) =>
+    spawnSync("pnpm", ["exec", "tsx", "--conditions=react-server", "scripts/seed.ts"], {
+      cwd: PROJECT_ROOT,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env },
+      timeout: 60_000,
+    });
+
+  it("exits non-zero for APP_ENV=production before reading any database", () => {
+    const r = run({ APP_ENV: "production", DATABASE_URL: "postgres://x:pw-prod-1@localhost:54323/db" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/APP_ENV=development/);
+    expect(r.stderr + r.stdout).not.toContain("pw-prod-1");
+  });
+
+  it("exits non-zero for a :54323 URL even with APP_ENV=development", () => {
+    const r = run({ APP_ENV: "development", DATABASE_URL: "postgres://x:pw-prod-2@localhost:54323/db", PERSONA_PASSWORD: "unused-password-1" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/port 54323/);
+    expect(r.stderr + r.stdout).not.toContain("pw-prod-2");
+  });
+
+  it("exits non-zero for a :54322 URL", () => {
+    const r = run({ APP_ENV: "development", DATABASE_URL: "postgres://x:pw-test-3@localhost:54322/db", PERSONA_PASSWORD: "unused-password-1" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/port 54322/);
+  });
+});
