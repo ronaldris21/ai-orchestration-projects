@@ -1,6 +1,7 @@
 // Applies the pending migrations of drizzle/ with timeouts, one transaction per migration, and a non-transactional kind
 // for CREATE INDEX CONCURRENTLY. It reads the files and writes `drizzle.__drizzle_migrations` exactly as Drizzle's
-// migrate() does (same hash, same created_at, same pending rule), so a database moves between the two without a seam.
+// migrate() does (same hash, same created_at, same pending rule), so only the row format is shared: once a concurrently
+// migration exists, Drizzle's migrate() can no longer run the folder (docs/operations.md).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readMigrationFiles } from "drizzle-orm/migrator";

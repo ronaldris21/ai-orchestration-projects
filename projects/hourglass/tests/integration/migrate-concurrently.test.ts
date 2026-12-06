@@ -2,6 +2,7 @@
 import postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type ThrowawayDb, createThrowawayDb, runMigrations } from "../../scripts/lib/db";
+import { applyPending } from "../../scripts/lib/migrate";
 import { type FixtureFolder, fixtureFolder } from "./helpers/migration-fixture";
 
 const quiet = { max: 1, onnotice: () => {} } as const;
@@ -108,12 +109,28 @@ describe("the concurrently kind", () => {
     expect(await journalRows()).toBe(baseRows);
   });
 
+  it("two migrators over a concurrently migration serialize: both resolve, exactly one applies it", async () => {
+    fixture = fixtureFolder([
+      { name: "u", sql: "CREATE TABLE u (id serial primary key, ws int);" },
+      { name: "u_ws_idx", sql: CIC("u_ws_idx", "u (ws)") },
+    ]);
+    const outcomes = await Promise.allSettled([
+      runMigrations(db.url, { migrationsFolder: fixture.dir }),
+      runMigrations(db.url, { migrationsFolder: fixture.dir }),
+    ]);
+    console.log(outcomes.map((o) => (o.status === "fulfilled" ? `applied ${o.value.applied}` : `rejected ${(o.reason as { code?: string }).code} ${(o.reason as Error).message}`)).join(" | "));
+    expect(outcomes.map((o) => o.status)).toEqual(["fulfilled", "fulfilled"]);
+    const applied = outcomes.map((o) => (o.status === "fulfilled" ? o.value.applied : -1)).sort();
+    expect(applied).toEqual([0, 2]);
+    expect(await indexState("u_ws_idx")).toMatchObject({ valid: true });
+    expect(await journalRows()).toBe(baseRows + 2);
+  });
+
   it("leaves no lock_timeout behind on the session after a build that fails", async () => {
     await admin`create table t2 (ws int, v int)`;
     await admin`create index t_ws_idx on t2 (ws, v)`;
     fixture = fixtureFolder([{ name: "t_ws_idx", sql: CIC("t_ws_idx") }]);
-    const url = db.url;
-    await expect(runMigrations(url, { migrationsFolder: fixture.dir })).rejects.toThrow();
-    expect((await admin`show lock_timeout`)[0]!.lock_timeout).toBe("0");
+    await expect(applyPending(writer, fixture.dir)).rejects.toThrow(/another table than t/);
+    expect((await writer`show lock_timeout`)[0]!.lock_timeout).toBe("0");
   });
 });

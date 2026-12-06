@@ -3,6 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MIGRATIONS_DIR } from "../../../scripts/lib/db";
+import { parseHeader } from "../../../scripts/lib/migration-sql";
 
 export type FixtureFolder = { dir: string; remove: () => void };
 
@@ -19,6 +20,20 @@ export function fixtureFolder(extras: { name: string; sql: string }[]): FixtureF
     journal.entries.push({ idx, version: last.version, when: last.when + 1000, tag, breakpoints: true });
     writeFileSync(join(dir, `${tag}.sql`), extra.sql);
   }
+  writeFileSync(journalPath, JSON.stringify(journal, null, 2));
+  return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+/**
+ * A copy of `source` whose journal keeps only the transactional migrations, which is all Drizzle's own migrate() can run.
+ * Applying `source` afterwards continues from there, whatever concurrently migrations drizzle/ holds by then.
+ */
+export function transactionalOnly(source: string): FixtureFolder {
+  const dir = mkdtempSync(join(tmpdir(), "hg-migrations-tx-"));
+  cpSync(source, dir, { recursive: true });
+  const journalPath = join(dir, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as { entries: { tag: string }[] };
+  journal.entries = journal.entries.filter((e) => parseHeader(readFileSync(join(dir, `${e.tag}.sql`), "utf8")).kind !== "concurrently");
   writeFileSync(journalPath, JSON.stringify(journal, null, 2));
   return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }

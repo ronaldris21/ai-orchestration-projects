@@ -43,6 +43,9 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 - The migrator (`scripts/lib/migrate.ts`) runs each migration in its own transaction with `lock_timeout` 5 s, set after
   the advisory lock is taken. A lock timeout (SQLSTATE `55P03`) is retried 4 times with 1 s, 3 s and 9 s backoff; any
   other error fails at once. `statement_timeout` is 0 on the migrator, so a build is never cut off.
+- A migrator waiting for another migrator's advisory lock polls `pg_try_advisory_lock` every 250 ms instead of blocking: a
+  blocked waiter would hold a snapshot that the holder's `CREATE INDEX CONCURRENTLY` waits for, and Postgres would abort one
+  of them with a deadlock (40P01).
 - A deploy that fails with `<tag>: canceling statement due to lock timeout` met a long transaction that held a lock the
   DDL needs. The old app keeps serving and the swap never started. Find the holder with `pg_stat_activity` and
   `pg_locks`, then re-run the deploy. Earlier migrations of the run stay committed (every pending migration is

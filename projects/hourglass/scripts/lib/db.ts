@@ -12,6 +12,24 @@ export const MIGRATIONS_DIR = join(PROJECT_ROOT, "drizzle");
 /** Fixed advisory-lock key for migrations ("hrglsmig" as ASCII). Every migrator on a database takes this lock. */
 export const MIGRATION_LOCK_KEY = "7526191642780199271"; // bigint 0x6872676c736d6967
 
+const LOCK_POLL_MS = 250;
+
+/**
+ * Takes the migration lock by polling pg_try_advisory_lock. A blocking pg_advisory_lock would keep this session's
+ * snapshot open for the whole wait, and the holder's CREATE INDEX CONCURRENTLY waits for every older snapshot: the two
+ * would deadlock (40P01). Each poll is its own statement, so the waiter holds no snapshot between polls.
+ */
+async function acquireMigrationLock(sql: postgres.Sql, onWait?: () => void): Promise<void> {
+  let waited = false;
+  for (;;) {
+    const [got] = await sql<{ ok: boolean }[]>`select pg_try_advisory_lock(${MIGRATION_LOCK_KEY}::bigint) as ok`;
+    if (got?.ok) return;
+    if (!waited) onWait?.();
+    waited = true;
+    await new Promise((r) => setTimeout(r, LOCK_POLL_MS));
+  }
+}
+
 /**
  * Applies every pending migration in drizzle/ to the database at `url`, holding a session-level Postgres advisory
  * lock for the whole run. Concurrent migrators on the same database serialize; the later ones find nothing pending.
@@ -25,11 +43,7 @@ export async function runMigrations(
   // max: 1 pins every statement (lock, migrations, unlock) to one session, which owns the advisory lock.
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
-    const [got] = await sql<{ ok: boolean }[]>`select pg_try_advisory_lock(${MIGRATION_LOCK_KEY}::bigint) as ok`;
-    if (!got?.ok) {
-      opts.onLockWait?.();
-      await sql`select pg_advisory_lock(${MIGRATION_LOCK_KEY}::bigint)`;
-    }
+    await acquireMigrationLock(sql, opts.onLockWait);
     try {
       await sql`set statement_timeout = 0`;
       // The deploy pipeline passes the drizzle/ folder of the exact commit it deploys.

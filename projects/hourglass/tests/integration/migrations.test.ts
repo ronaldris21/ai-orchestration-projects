@@ -6,7 +6,7 @@ import { join } from "node:path";
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, MIGRATION_LOCK_KEY, type ThrowawayDb, createThrowawayDb, runMigrations } from "../../scripts/lib/db";
-import { fixtureFolder } from "./helpers/migration-fixture";
+import { fixtureFolder, transactionalOnly } from "./helpers/migration-fixture";
 
 const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8")) as { entries: unknown[] };
 const committed = journal.entries.length;
@@ -137,10 +137,12 @@ describe("compatibility with Drizzle's migrator", () => {
     db = await createThrowawayDb("ci");
     const sql = postgres(db.url, { max: 1, onnotice: () => {} });
     const fixture = fixtureFolder([{ name: "add_x", sql: ADD_COLUMN }]);
+    const drizzleStart = transactionalOnly(fixture.dir);
     try {
-      await migrate(drizzle(sql), { migrationsFolder: MIGRATIONS_DIR });
+      await migrate(drizzle(sql), { migrationsFolder: drizzleStart.dir });
+      const done = await appliedRows(db.url);
       const first = await runMigrations(db.url, { migrationsFolder: fixture.dir });
-      expect(first.applied).toBe(1);
+      expect(first.applied).toBe(committed + 1 - done);
       const files = readMigrationFiles({ migrationsFolder: fixture.dir });
       const last = files[files.length - 1]!;
       const [row] = await sql<{ hash: string; created_at: string }[]>`select hash, created_at from drizzle.__drizzle_migrations order by id desc limit 1`;
@@ -150,6 +152,7 @@ describe("compatibility with Drizzle's migrator", () => {
     } finally {
       await sql.end();
       fixture.remove();
+      drizzleStart.remove();
     }
   });
 });

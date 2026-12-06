@@ -356,7 +356,8 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       await step("prod", async () => {
         log(`migrating ${prod.label}`);
         migrated = true; // from here a stop reports that the database may have been migrated
-        // A migration can't be killed: a stop during it waits for it to commit or roll back inside its transaction.
+        // A migration can't be killed, and a stop doesn't interrupt the runner's lock-timeout retries: it waits for the
+        // current attempt to finish (commit or roll back; a concurrent build runs outside a transaction).
         await slow("migrate", prod.db.url);
         const { applied } = await runMigrations(prod.db.url, { migrationsFolder: migrations, ...migrationLog });
         // The last point of no return: nothing swaps once the run is stopped or the lock is gone.

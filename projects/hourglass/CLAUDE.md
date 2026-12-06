@@ -63,6 +63,7 @@ One Next.js app; there is no separate backend.
 
 ## Conventions
 - `src/server/` modules take the caller's workspace and user from the session and filter every query by `workspace_id`. Never trust a workspace ID or user ID from the client.
+- App connections (`src/db/client.ts`) cut a statement at 15 s and an idle transaction at 30 s. `src/server/` code keeps each query and each `db.transaction` well inside that, and does no slow non-DB work in a transaction.
 - Durations are stored as integer seconds, timestamps as `timestamptz` in UTC. Display uses the user's time zone.
 - Migrations are committed SQL under `drizzle/`. Never edit one that has been deployed.
 
