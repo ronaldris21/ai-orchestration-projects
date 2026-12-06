@@ -3,7 +3,6 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { type Clock, useElapsedSeconds } from "./use-elapsed";
 
-/** A clock the test moves by hand. Interval callbacks fire as time passes their next due instant. */
 function fakeClock(start: number) {
   let now = start;
   const timers = new Map<number, { fn: () => void; every: number; due: number }>();
@@ -46,7 +45,7 @@ describe("useElapsedSeconds", () => {
     const { clock, advance } = fakeClock(0);
     const { result } = renderHook(() => useElapsedSeconds(0, clock));
     let now = clock.now();
-    clock.now = () => now; // the wall clock jumps (sleep, throttled tab) without the interval firing
+    clock.now = () => now;
     now = 5 * 60_000;
     act(() => advance(0));
     act(() => {

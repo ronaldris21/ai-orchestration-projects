@@ -1,6 +1,3 @@
-// CLK-7: the timer bar's server actions refuse callers without a session. Nothing is mocked except the request
-// itself: next/headers returns the headers of a request with no (or a forged) session cookie, and the real
-// getContext() and better-auth decide.
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
@@ -39,7 +36,6 @@ async function redirectTarget(p: Promise<unknown>): Promise<string> {
 
 type Actions = typeof import("@/app/(app)/tracker/actions");
 
-/** A real user with a running timer: no unauthenticated call may stop, change or add to it. */
 let victim: { entryId: string };
 beforeAll(async () => {
   const userId = crypto.randomUUID();
