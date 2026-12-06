@@ -32,15 +32,17 @@ Pick one target. Prefer a fresh preview for anything mutating.
 
 ```bash
 pnpm install --frozen-lockfile        # once per worktree
-pnpm pipeline preview > /tmp/hg-preview-$$.log 2>&1 &
+mkdir -p .ai-setup/runs                 # gitignored
+LOG=.ai-setup/runs/preview-$$.log
+pnpm pipeline preview > "$LOG" 2>&1 &
 PREVIEW_PID=$!
 # Ready when the log has the "preview ready" line. The build alone takes 1–3 minutes.
-until grep -q "preview ready:" /tmp/hg-preview-$$.log; do sleep 5; kill -0 $PREVIEW_PID || { tail -40 /tmp/hg-preview-$$.log; break; }; done
-export HG_TARGET=$(grep -o "preview ready: http://127.0.0.1:[0-9]*" /tmp/hg-preview-$$.log | awk '{print $3}')
+until grep -q "preview ready:" "$LOG"; do sleep 5; kill -0 $PREVIEW_PID || { tail -40 "$LOG"; break; }; done
+export HG_TARGET=$(grep -o "preview ready: http://127.0.0.1:[0-9]*" "$LOG" | awk '{print $3}')
 echo "$HG_TARGET pid=$PREVIEW_PID"
 ```
 
-- The ready line reads `preview ready: http://127.0.0.1:33NN  (database preview_<ms>_<hex>; Ctrl-C stops the server and drops the database)`.
+- The ready line reads `preview ready: http://127.0.0.1:33NN  (database preview_<ms>_<hex>; Ctrl-C stops the server and drops the database)`. pnpm prefixes it with `. pipeline:preview: `, and the `grep -o` above allows for that.
 - Usable means `GET $HG_TARGET/api/health` returns `200` with `"db":"ok"`. Doctor checks this.
 - The preview database has the schema and **no data**: no personas, no clients, no tags. Sign up a fresh sandbox user first (`features/auth.md` → `auth-signup`).
 - Keep `PREVIEW_PID`. Cleanup stops exactly that process.
@@ -65,7 +67,7 @@ Drive only when all of these hold:
 
 - `ok` is `true`.
 - `env` matches the target you meant: `preview` for 33NN, `testing` for 3100, `production` for 3200.
-- `version` is the build you are verifying. For :3100 and :3200 it is the short SHA the deploy reported. A preview reports `unknown`, because `pnpm pipeline preview` doesn't set `APP_VERSION`. There, the build is whatever your worktree's `HEAD` was when the preview started, so record `git rev-parse --short HEAD` in `RUN.md`.
+- `version` is the build you are verifying. It is the short git SHA of `HEAD` when the app was built (`next.config.ts` bakes it in). For a preview, it must equal `git rev-parse --short HEAD`. Uncommitted changes are in the build but not in the SHA, so commit before you launch. For :3100 and :3200, it must match the SHA the deploy reported.
 - For persona logins, `PERSONA_PASSWORD` is `set`. If it is `missing`, run `pnpm personas:init` (where it exists) or copy `.env.personas` from the main checkout with `cp`, without printing it.
 
 Until CLK-34 merges `pnpm hg`, use this read-only stand-in: `curl -s "$HG_TARGET/api/health"`. It returns `{"status":"ok","env":"…","version":"…","db":"ok"}`.
@@ -89,9 +91,10 @@ Use `pnpm -s hg` so pnpm's banner doesn't land in stdout ahead of the JSON.
 Driving rules:
 
 - Address elements by role and accessible name, or by label. The feature files list the real names. Never use CSS selectors, coordinates or tab order.
-- Move between pages the way a user does. Click the sidebar link (`--role link --name "Clients"`) or the Account menu. There is no `goto`.
+- Move between pages the way a user does, by clicking the sidebar link (`--role link --name "Clients"`). There is no `goto`.
 - After each action, assert on the resulting state, usually with `snapshot --aria`, before the next action. Wait for the state you expect. Never wait a fixed time.
 - `click` and `fill` count as mutating even when the click only follows a link or types a search, so the guard refuses them in customer workspaces. Read-only journeys there can use only `login`, `snapshot` and `screenshot`, which means only the page `login` lands on (`/tracker`). Until `hg` gains a read-only way to navigate, report other customer-workspace journeys as not driven and repeat them in a sandbox.
+- Next.js puts a route announcer on every page: an element with `role=alert` that holds the page title, such as `Clients · Hourglass`. A form error is a second `alert`. Pick the error out by its text, never as "the alert".
 - Some journeys need a native `<select>`, a `confirm()` dialog or a second signed-in user. The first `hg` has no command for these. Each feature file's Gotchas names the step. Report the step as not driven, and don't swap in a different path.
 
 ## Evidence
@@ -110,6 +113,7 @@ Proof standards:
 - Capture the action and the resulting state, not only the final screen. For a mutation, take one capture before and one after.
 - Prove persistence from a second view. Reload or navigate away and back, then capture again, because a toast alone proves nothing.
 - Each capture shows the app identity: the Hourglass top bar with the workspace name.
+- When you drive with plain Playwright instead of `hg`, save `locator('body').ariaSnapshot()` as `<id>-<step>.aria.yml`, and say so in `RUN.md`.
 - Record a run log next to the captures, `docs/pr-shots/verify/<feature>/RUN.md`. It holds the target, the `doctor` JSON, the date, and for each step the sub-feature ID, the command, its JSON output and the files it produced. Leave secrets out.
 - Report a step you could not drive as **not verified**, with the command you tried and the precondition that was missing. Never report it as verified through a different path.
 
@@ -124,6 +128,7 @@ pnpm pipeline status          # your preview's port no longer answers
 ls docs/pr-shots/verify/*/    # the evidence is still there
 ```
 
+- After the SIGINT, pnpm prints `× "pnpm pipeline" failed`. That's expected, because the pipeline exits with 130.
 - Use SIGINT, not SIGKILL. SIGKILL skips the cleanup that drops the database. If that happens, the next `pnpm pipeline ci` sweeps throwaway databases older than 2 hours.
 - Data you created on :3100 stays. On :3200 you only ever created data inside a sandbox. List what you created in `RUN.md`.
 - To clear the `hg` session, delete `.ai-setup/hg/` in your own worktree. Never delete another worktree's.
@@ -133,7 +138,7 @@ ls docs/pr-shots/verify/*/    # the evidence is still there
 
 This skill ships no scripts of its own. It uses the project's commands:
 
-- `pnpm hg <command>` (`scripts/hg.ts`): the driver, described under Drive. It arrives with CLK-34. Until then, drive with Playwright from a short script, following the same feature recipes, and say so in `RUN.md`.
+- `pnpm hg <command>` (`scripts/hg.ts`): the driver, described under Drive. It arrives with CLK-34. Until then, drive with Playwright from a short script, following the same feature recipes, and say so in `RUN.md`. Import it from the project's `node_modules/@playwright/test`, and launch the headless shell that `playwright.config.ts` picks. `docs/pr-shots/verify/auth/RUN.md` and `catalog/RUN.md` record a run done this way.
 - `pnpm pipeline preview`: starts a throwaway instance (Launch).
 - `pnpm pipeline status`: shows every environment's containers and health.
 - `curl -s "$HG_TARGET/api/health"`: a read-only health and version check.

@@ -25,7 +25,7 @@ As of 2026-12-05, the features below are on separate unmerged branches. Before y
 
 - Start every recipe from the baseline state unless its preconditions say otherwise.
 - Address elements by ARIA role and accessible name, or by label, exactly as quoted. Never use CSS selectors or DOM position.
-- Move between pages through the sidebar (`Time tracker`, `Calendar`, `Reports`, `Projects`, `Clients`, `Tags`, `Team`, `Settings`) or the `Account menu`. These are links in the `Main` navigation.
+- Move between pages with the sidebar links in the `Main` navigation: `Time tracker`, `Calendar`, `Reports`, `Projects`, `Clients`, `Tags`, `Team`, `Settings`. `Profile` and `Log out` are in the top bar's `Account menu` (`auth.md`).
 - Each journey is tagged **read-only** or **mutating**. Run mutating journeys only on a preview, on :3100, or inside a sandbox workspace.
 - Use unique names for anything you create, such as `Verify Client 1733440000`, so reruns on :3100 don't hit duplicate-name errors.
 
@@ -34,7 +34,7 @@ As of 2026-12-05, the features below are on separate unmerged branches. Before y
 - Capture the user action and the resulting state, not only the final screen.
 - UI proof is an ARIA snapshot plus a screenshot, with the Hourglass top bar and workspace name visible.
 - Mutation proof includes a second view after a reload or navigation.
-- Name each artifact `<sub-feature-id>-<step>.<png|aria.json>` under `docs/pr-shots/verify/<feature>/`.
+- Name each artifact `<sub-feature-id>-<step>.<png|aria.json>` under `docs/pr-shots/verify/<feature>/`. Use `.aria.yml` when the snapshot comes from plain Playwright.
 - Report an unreachable step with the command you tried and the precondition that was missing.
 - Never report a skipped entry point as verified through a different one.
 
