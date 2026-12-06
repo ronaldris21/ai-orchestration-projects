@@ -30,7 +30,7 @@ if (!/^deploy-test-/.test(lockName)) throw new Error(`refusing lock name "${lock
 const sha = execFileSync("git", ["rev-parse", "HEAD"]).toString().trim();
 let lock;
 try {
-  lock = await acquireLock(lockName);
+  lock = await acquireLock(lockName, { checkTimeoutMs: 20_000 });
 } catch (err) {
   if (err instanceof LockBusyError) process.exit(75);
   throw err;
