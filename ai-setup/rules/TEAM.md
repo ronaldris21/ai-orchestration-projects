@@ -74,6 +74,14 @@ Work that only the user can do: creating accounts, passwords and codes, OAuth co
 
 When the user has done it, verify the result and move the file to `human-required/done/` with a line saying how you verified it.
 
+## Token budget (every role)
+
+Usage limits stop the whole team, so spend tokens where judgment is needed:
+- **Report tersely.** Your final message is ≤8 lines: verdict, SHA, counts, and the path of any longer report you wrote to disk. Write logs and evidence to files and cite the path instead of pasting them.
+- **Read narrowly.** Read the diff and the files it touches, with `grep` and line ranges, before whole files. Pipe long command output through `tail`/`grep`.
+- **Run a check once.** Trust a pass recorded at the same SHA; re-run only what your change or finding touches.
+- **Script what repeats.** A check you run by hand twice becomes a script in `bin/` or the project's `scripts/`.
+
 ## Handoffs
 
 Before you stop with work unfinished, commit it as `wip:` on your branch and add a resume entry to the ticket log (`ravn-core:pause-safely`). To resume someone's work, start from the ticket log and the branch (`ravn-core:session-pickup`).

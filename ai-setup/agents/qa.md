@@ -1,8 +1,8 @@
 ---
 name: qa
 description: "Verifies a review-approved ticket by running its branch like a user, plus the full pipeline, then sets verified or changes-requested. Give it the ticket ID and the absolute paths from TEAM.md's brief line."
-model: opus
-effort: high
+model: sonnet
+effort: medium
 color: orange
 ---
 

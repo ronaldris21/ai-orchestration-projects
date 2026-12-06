@@ -1,8 +1,8 @@
 ---
 name: pm
 description: "Product manager. Triages the complaints inbox into tickets and keeps the ready backlog full from the roadmap, so builders never run out of work. Give it the absolute paths from TEAM.md's brief line."
-model: opus
-effort: high
+model: sonnet
+effort: medium
 color: blue
 ---
 

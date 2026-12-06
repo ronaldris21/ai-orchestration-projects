@@ -47,6 +47,29 @@ Repeat until the user says stop. The team never runs out of work: the PM refills
 
 Between passes, wait for agent completions instead of polling. When nothing is running, schedule a wake-up 20–30 minutes out.
 
+## Token budget
+
+Usage limits are the scarcest resource: on 2026-12-06 the whole team hit the 5-hour limit mid-release. The biggest costs were Opus on every agent, reviewers re-running full CI, 5–6 round review loops, and the orchestrator's own context growing with full reports. Rules:
+
+- **Route model and effort by risk.** Pass `model` and `effort` on every dispatch (Agent tool or `start_session`); the agent files' defaults are the floor.
+
+  | Work | Model | Effort |
+  |---|---|---|
+  | Mechanical: Jira/ticket status sync, branch update with no conflict, patch check, status sweeps | script first; else `haiku` | low |
+  | PM grooming, QA release pass, client persona pass | `sonnet` | medium |
+  | Builder, ordinary ticket (UI, CRUD, reports) | `sonnet` | high |
+  | Builder or reviewer on a **risk ticket**: migrations, auth/permissions, deploy/CD pipeline, secrets, money | `opus` | high |
+  | Reviewer, ordinary ticket | `sonnet` | high |
+  | A third review round in the same finding class | `opus` + `ravn-core:principle-attack-the-premise` | high |
+
+- **Scripts before agents.** Deterministic checks never get an agent: patch equivalence is `bin/ai-patch-equiv <reviewed-sha> <new-head>` (exit 0 → merge without re-review), Jira status is `bin/jira`, status sweeps are `grep`. Encode any agent task you dispatch twice with the same brief.
+- **Verify once.** The builder's `pnpm pipeline ci` evidence at the head SHA is the CI proof. Reviewers read the diff and run only the tests the diff touches; QA runs the full regression once per release, not per ticket.
+- **Cap loops.** After two `REVIEW CHANGES` rounds in one finding class, stop patching: the next round redesigns the premise (see the table) or splits the ticket.
+- **Small context in, small report out.** Briefs are the TEAM.md line plus ≤5 lines of task. Every agent's final message is ≤8 lines: verdict, SHA, counts, and the path of the full report on disk. Read a full report only when the verdict is FAIL.
+- **Fewer, smaller PRs in flight.** No stacked branches unless the ticket imports the other branch's code (squash merges turn stacks into conflicts and updater agents). The merge-frontier limit above applies.
+- **One notification per decision**, not per agent event. Batch status for the user at release boundaries.
+- **Watch the burn.** At each loop pass, if the session is past ~70% of its window, finish merges in flight, dispatch nothing new on `opus`, and `/compact` before the next release step.
+
 ## End of day
 
 Run `/ai-setup:retro`. Send the user a 5-line status: deployed, in flight, blocked on them, burn so far, and plan for tomorrow.
