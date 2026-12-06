@@ -26,23 +26,29 @@ One Next.js app; there is no separate backend.
 - `pnpm test:e2e`: Playwright (`tests/e2e/`) against the production build on a free 33xx port with its own throwaway DB. Browser: `PW_EXECUTABLE_PATH`, else the newest Playwright headless shell in the local cache, else installed Google Chrome (nothing is downloaded)
 - `pnpm build`: standalone build into `.next/standalone` (DB/auth vars replaced by inert placeholders during the build; no `.env` file is left in the output)
 - `pnpm db:generate --name <slug>`: new SQL migration in `drizzle/` from `src/db/schema/index.ts` · `pnpm db:migrate`: apply to `$APP_ENV` (default development) under a Postgres advisory lock. It refuses production unless `HOURGLASS_DEPLOY=1`, which only the deploy pipeline sets
-- `pnpm pipeline ci`: sweep orphaned throwaway DBs (older than 2 h) → typecheck → lint → unit → integration → build → e2e. Fails fast, one line per stage, masked logs in `.ai-setup/runs/ci-*/`
+- `pnpm pipeline ci`: clear `.next/types` and sweep orphaned throwaway DBs → typecheck → lint → unit → integration → build → e2e. Fails fast, one line per stage, masked logs in `.ai-setup/runs/ci-*/`. The sweep only drops a DB that is older than 2 h, has no open connection, and whose owner process (recorded in `COMMENT ON DATABASE`) is dead. A DB with no owner record is kept for 24 h
 - `pnpm pipeline preview`: build, fresh migrated throwaway DB, server on a free 33xx port, prints the URL. Ctrl-C stops the server and drops the DB
 - `pnpm pipeline status`: compose containers, `hourglass:*` image tags, DB and app health for every env
 - `pnpm pipeline deploy | rollback`: not built yet (CLK-2). `pnpm db:seed` / `pnpm db:seed:customers`: not built yet
-- `pnpm hg <command>`: drive a running Hourglass (3100, 3200 or 3300–3399) from the shell, one JSON object per call: `doctor`, `login`, `goto`, `reload`, `click`, `fill`, `select`, `confirm`/`dismiss`, `snapshot --aria`, `screenshot`, `timer`. `pnpm hg help` lists the flags. Sessions live in `.ai-setup/runs/hg/` (gitignored). Mutating steps are refused in customer workspaces (Brightline, Nomad, Kestrel)
+- `pnpm hg <command>`: drive a running Hourglass from the shell, one JSON object per call: `doctor`, `login`, `goto`, `reload`, `click`, `fill`, `select`, `confirm`/`dismiss`, `snapshot --aria`, `screenshot`, `timer`. Targets: localhost on 3000, 3100 or 3300–3399 (read and write) or 3200 (read only). Set `HG_RUN` to your agent name (login and writes refuse the shared default). `pnpm hg help` lists the flags. Sessions live in `.ai-setup/runs/hg/` (gitignored). Mutating steps are refused in customer workspaces (Brightline, Nomad, Kestrel)
 - `pnpm pipeline <name>` is pnpm 12's built-in pipeline runner. `pnpm-workspace.yaml` maps each name to a `pipeline:<name>` script that runs `scripts/pipeline.ts`. `pnpm run pipeline <name>` runs the same thing without pnpm's frozen-install step
 
 ## Scripts and helpers (`scripts/lib/`)
-- `db.ts`: `runMigrations` (advisory lock), `createThrowawayDb` / `createMigratedThrowawayDb` (`ci_<ms>_<hex>` / `preview_<ms>_<hex>` on the testing server, dropped on exit or signal), `sweepOrphanDbs`
-- `server.ts`: `startStandalone` binds a 3300–3399 port and retries on EADDRINUSE. It never checks first and then uses the port. The server gets an explicit minimal env
-- `lock.ts`: `acquireLock` / `withLock`, an O_EXCL lock file holding pid and start time, taken over when its pid is dead. Locks live in the main checkout's `.ai-setup/.state/locks/`, shared by every worktree. CLK-2's deploy should use `withLock("deploy", ...)`
+- `db.ts`: `runMigrations` (advisory lock), `createThrowawayDb` / `createMigratedThrowawayDb` (`ci_<ms>_<hex>` / `preview_<ms>_<hex>` on the testing server, owner pid and host in the DB comment, dropped on exit or signal), `sweepOrphanDbs` (rules in `sweepDecision`)
+- `server.ts`: `startStandalone` binds a 3300–3399 port and retries on EADDRINUSE, so the bind decides any race. It also skips ports where something already answers on 127.0.0.1 or ::1. The server gets an explicit minimal env
+- `lock.ts`: `withLock(name, async (lock) => …)` / `acquireLock(name)`, a Postgres session advisory lock on the testing server, held on its own connection. Exactly one holder at a time. It is released on `release()` or when the holder dies, so there are no stale locks. **Losing the lock stops the holder.** If the connection closes or errors, or the 2 s heartbeat fails, `lock.signal` aborts and `withLock` rejects with `LockLostError`. **Call `await lock.assertHeld()` right before every irreversible step** (backup, production migrate, container swap). It checks `pg_locks` on the holding session. Pass `lock.signal` to long-running work. `LockBusyError.holder` names the current holder. CLK-2's deploy uses `withLock("deploy", ...)`. `proc.ts`: `pidAlive`, `HOST`
 - `env.ts`: `loadAppEnv`, `readEnvFile`, `maskSecrets` (pass anything you print through it). `cleanup.ts`: run cleanups on SIGINT/SIGTERM
 - `Dockerfile`: `docker build --build-arg GIT_SHA=$(git rev-parse --short HEAD) -t hourglass:<sha> .`. The container serves on :3000 and needs a `DATABASE_URL` it can reach. Inside the `clockify_default` network that means `db-<env>:5432`, not `localhost`
 
+## Rules and their enforcers
+| rule | enforced by | file | see it fail |
+|---|---|---|---|
+| Only `src/server/`, `src/db/`, `scripts/` and tests import `@/db` | ESLint `no-restricted-imports` for static imports and re-exports, `no-restricted-syntax` for `import()` (`pnpm lint`) | `eslint.config.mjs` | import `@/db/client` from a page under `src/app/` |
+| Client components can't import `src/server/` | `import "server-only"` first in every `src/server/*.ts` (`pnpm build`); the header itself is checked by `pnpm test:unit` | `tests/unit/data-access-boundary.test.ts` | import `@/server/health` from a `"use client"` component; or add a server file without the line |
+| Every customer table has a non-null `workspace_id` | schema walk over the migrated DB and the Drizzle exports (`pnpm test:integration`) | `tests/integration/schema-workspace-id.test.ts` | add a table without `workspace_id`; exemptions live in `EXEMPT` there, each with a reason |
+
 ## Conventions
-- Data access goes through `src/server/` modules that take the caller's workspace from the session. Never trust a workspace ID or user ID from the client.
-- Every table holding customer data has `workspace_id`, and every query filters by it.
+- `src/server/` modules take the caller's workspace and user from the session and filter every query by `workspace_id`. Never trust a workspace ID or user ID from the client.
 - Durations are stored as integer seconds, timestamps as `timestamptz` in UTC. Display uses the user's time zone.
 - Migrations are committed SQL under `drizzle/`. Never edit one that has been deployed.
 

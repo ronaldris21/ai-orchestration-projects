@@ -1,10 +1,11 @@
 // Starts the standalone production build on a preview port (3300–3399) with an explicit, minimal environment.
 //
-// Port allocation is race-free: there is no "is it free?" probe. We let the server bind a candidate port; the kernel
+// Port allocation is race-free: the server itself binds a candidate port and the kernel
 // lets exactly one process win. A loser exits with EADDRINUSE before printing "Ready", and we retry on another port.
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { registerCleanup } from "./cleanup";
 import { PROJECT_ROOT, maskSecrets } from "./env";
@@ -19,7 +20,21 @@ export function candidatePorts(from: number = PREVIEW_PORTS.from, to: number = P
   return Array.from({ length: span }, (_, i) => from + ((start + i) % span));
 }
 
-export type RunningServer = { url: string; port: number; child: ChildProcess; stop: () => Promise<void> };
+/** True when a TCP connect to the port succeeds on 127.0.0.1 or ::1. */
+export async function somethingListens(port: number): Promise<boolean> {
+  const probe = (host: string) =>
+    new Promise<boolean>((resolve) => {
+      const s = connect({ host, port });
+      s.setTimeout(300);
+      s.once("connect", () => (s.destroy(), resolve(true)));
+      s.once("timeout", () => (s.destroy(), resolve(false)));
+      s.once("error", () => resolve(false));
+    });
+  const [v4, v6] = await Promise.all([probe("127.0.0.1"), probe("::1")]);
+  return v4 || v6;
+}
+
+export type RunningServer ={ url: string; port: number; child: ChildProcess; stop: () => Promise<void> };
 type Outcome = { kind: "ready" } | { kind: "port-in-use" } | { kind: "failed"; reason: string };
 
 function launch(port: number, env: Record<string, string>, quiet: boolean) {
@@ -59,6 +74,10 @@ function launch(port: number, env: Record<string, string>, quiet: boolean) {
 export async function startStandalone(opts: { databaseUrl: string; appEnv: string; quiet?: boolean; ports?: number[] }): Promise<RunningServer> {
   if (!existsSync(STANDALONE_SERVER)) throw new Error("no production build: run `pnpm build` first");
   for (const port of opts.ports ?? candidatePorts()) {
+    // On macOS a 127.0.0.1 bind succeeds even when another process listens on 0.0.0.0 or :: for the same port, and would
+    // then steal that process's loopback traffic. Skip ports where anything already answers on loopback. The bind
+    // below is still what decides the race.
+    if (await somethingListens(port)) continue;
     const url = `http://127.0.0.1:${port}`;
     // Only what the app needs. Nothing is inherited from the caller's shell or any .env file.
     const env = {
