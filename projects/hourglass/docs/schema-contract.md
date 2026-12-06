@@ -31,10 +31,22 @@ and judges every statement:
 
 | kind | examples | allowed |
 |---|---|---|
-| expand | CREATE TABLE / INDEX / TYPE / SEQUENCE, COMMENT, `ALTER TYPE … ADD VALUE`, `ADD COLUMN` (nullable, or NOT NULL with a DEFAULT), `ADD CONSTRAINT … NOT VALID`, a constraint or FK on a table or column created in the same migration, SET DEFAULT, DROP NOT NULL, VALIDATE CONSTRAINT, plain INSERT | always |
+| expand | CREATE TABLE / TYPE / SEQUENCE, CREATE INDEX on a table created in the same migration, COMMENT, `ALTER TYPE … ADD VALUE`, `ADD COLUMN` (nullable, or NOT NULL with a DEFAULT), `ADD CONSTRAINT … NOT VALID`, a constraint or FK on a table or column created in the same migration, SET DEFAULT, DROP NOT NULL, VALIDATE CONSTRAINT, plain INSERT | always |
 | contract | any DROP, any RENAME (incl. `RENAME VALUE`, `RENAME CONSTRAINT`), SET SCHEMA, `ALTER COLUMN … TYPE`, `SET NOT NULL`, `ADD COLUMN … NOT NULL` without a DEFAULT, DROP DEFAULT, constraints validated on existing rows, every other statement not listed | only in a migration headed `-- contract: CLK-NN expands-in: <tag on origin/main>` |
 | backfill | `UPDATE … WHERE …`, `INSERT … ON CONFLICT DO UPDATE` | only in a migration of its own headed `-- backfill: CLK-NN` |
+| concurrently | `CREATE INDEX CONCURRENTLY IF NOT EXISTS "<name>" ON …` (not UNIQUE) | only alone in a migration headed `-- concurrently: CLK-NN` (CLK-70) |
+| blocking | a plain `CREATE INDEX` on a table that already exists: it blocks every write while it builds | never; write it as the concurrently kind |
 | never | TRUNCATE, DELETE, MERGE, UPDATE without WHERE, DO, CREATE FUNCTION/PROCEDURE, CALL, PREPARE/EXECUTE, SELECT, COPY, data-modifying CTEs | never, header or not: the check can't see into them, or they lose data |
+
+How to add an index to an existing table (CLK-70): declare it in `src/db/schema/index.ts` with `.concurrently()`, run
+`pnpm db:generate --name <slug>`, then edit the generated file by hand: put `-- concurrently: CLK-NN` first, make the
+statement `CREATE INDEX CONCURRENTLY IF NOT EXISTS "<name>" ON …` (add `INCLUDE` there if needed), and leave nothing else
+in the file. The migrator runs it outside a transaction, with a 60 s `lock_timeout` (writers are never blocked while it
+waits), drops an INVALID index left by an earlier failed build, rebuilds, checks the index is valid and on the right
+table, then records the migration. `IF NOT EXISTS` is required so a retry after a crash finds the finished build. An index
+on a table created by an earlier pending migration is flagged `blocking` (the check looks at one file at a time): write
+it as the concurrently kind too, which is safe on an empty table. `DROP INDEX CONCURRENTLY` and unique concurrent
+indexes are not supported yet.
 
 How to ship a breaking change: (1) **expand**: add the new shape and write both shapes from the app; deploy.
 (2) **migrate**: a `-- backfill:` migration copies old rows into the new shape; it must be idempotent (WHERE only the

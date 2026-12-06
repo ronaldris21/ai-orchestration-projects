@@ -11,12 +11,29 @@ function databaseUrl(): string {
   return url;
 }
 
+/** Session limits for every app connection: a slow query or a hung transaction is cut instead of holding locks for good. */
+export const DB_SESSION = { statementTimeoutMs: 15_000, idleInTransactionMs: 30_000 } as const;
+
+/** Sent as startup parameters, so they cover every pooled connection and nothing is set on the role or the database. */
+export function clientOptions(s: { statementTimeoutMs: number; idleInTransactionMs: number } = DB_SESSION) {
+  return {
+    max: 10,
+    connect_timeout: 3,
+    idle_timeout: 30,
+    connection: {
+      application_name: "hourglass-app",
+      statement_timeout: s.statementTimeoutMs,
+      idle_in_transaction_session_timeout: s.idleInTransactionMs,
+    },
+  };
+}
+
 /** One pooled client per DATABASE_URL, created on first use. */
 function client(): Client {
   const url = databaseUrl();
   let c = clients.get(url);
   if (!c) {
-    const sql = postgres(url, { max: 10, connect_timeout: 3, idle_timeout: 30 });
+    const sql = postgres(url, clientOptions());
     c = { sql, db: drizzle(sql, { schema }) };
     clients.set(url, c);
   }
