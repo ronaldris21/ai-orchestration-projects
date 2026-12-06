@@ -67,7 +67,7 @@ Severity scale for this report (TEAM.md, applied to security):
   attempts", so the 900 KB string was stored as a limiter key, where it stays for the 15-minute window. Next's 1 MB
   server-action body limit is the only cap. About 1,100 such requests in 15 minutes (roughly one per second) hold
   1 GB or more in the production process, and every request with a new email also runs a full password hash. No
-  login is needed, and S5 means no per-IP cap applies. Script: `login-key.mjs` (session scratchpad; not committed).
+  login is needed, and S5 means no per-IP cap applies. Rerun it with `docs/audits/security-proofs/login-key.mjs` (usage in its header; throwaway preview only).
 - **Fix (proposed: fold into CLK-47, which rewrites this module):** validate the email (format and at most 254
   characters, as `signUp` already does at `actions.ts:27`) and cap the password at 128 before `checkLogin`. Key the
   limiter on a fixed-size digest of the normalized email. Replace the O(n) sweep with expiry that costs O(1) per hit.
@@ -90,20 +90,31 @@ Severity scale for this report (TEAM.md, applied to security):
   Touches `infra/` (risk: high, needs a plan).
 
 ### S6. No security headers (sev 2)
-- **Where:** `next.config.ts:16-29` (no `headers()`, no `poweredByHeader: false`). The one inline script,
-  `src/app/layout.tsx:15` (`themeInitScript`, `src/lib/theme.ts:18`), is static.
+- **Where:** `next.config.ts:16-29` (no `headers()`, no `poweredByHeader: false`). Inline scripts:
+  `src/app/layout.tsx:15` (`themeInitScript`, `src/lib/theme.ts:18`), and the per-page `self.__next_f.push(...)`
+  flight-data scripts that Next inlines itself. `/login` on testing serves 4 inline `<script>` tags.
 - **Evidence (testing, `curl -D - http://localhost:3100/login`):** the response has `X-Powered-By: Next.js` and no
   `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` or `Permissions-Policy`.
   Any site can frame the app. A framed team page (`/team`) can trick an admin into clicking "Remove" or a role
   change. Without a CSP, any future XSS runs unrestricted. Invite links carry their token in the path
   (`/invite/<token>`), and no `Referrer-Policy` pins how it is sent on.
-- **Fix:** add `headers()` in `next.config.ts` for all routes: a CSP with `default-src 'self'`,
-  `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, and `script-src 'self'`
-  plus the sha256 of `themeInitScript`. A hash works because the script is static. A nonce would force dynamic
-  rendering. Also add `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` (strict-origin at least) and a
-  restrictive `Permissions-Policy`, and set `poweredByHeader: false`. Send HSTS only when served over TLS. E2E test:
-  assert the headers on `/login` and `/tracker`, and assert that the browser reports no CSP violations on the main
-  flows.
+- **Fix, in two steps (one ticket each):**
+  1. **Non-script headers (closes the clickjacking).** Add `headers()` in `next.config.ts` for all routes:
+     `Content-Security-Policy: frame-ancestors 'none'` (on its own, with no script directives) plus
+     `X-Frame-Options: DENY` for older browsers, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
+     (`strict-origin` at least), and a restrictive `Permissions-Policy`. Set `poweredByHeader: false`. Send HSTS only
+     when the app is served over TLS. E2E: assert the headers on `/login`, `/tracker` and `/invite/<token>`, and that
+     `X-Powered-By` is absent. This step can't break rendering.
+  2. **Script CSP with a per-request nonce (the target).** In `src/proxy.ts`, generate a nonce for each request and
+     set `Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-<n>' 'strict-dynamic';
+     object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`. Pass the nonce on the request
+     headers so Next applies it to its own inline scripts, and read it in `layout.tsx` for `themeInitScript`. A
+     sha256 hash of `themeInitScript` alone is **not** enough: Next's flight scripts change per page and per request,
+     so a hash-only `script-src` breaks hydration. A nonce makes every page dynamically rendered, which costs nothing
+     here because every app page already reads the session. `'unsafe-inline'` in `script-src` is acceptable only as a
+     documented interim between the two steps, never as the end state. E2E: the main flows (sign-up, login, timer,
+     team) hydrate and the browser reports no CSP violations, and an injected inline `<script>` without the nonce is
+     blocked.
 
 ### S7. The app connects to Postgres as the bootstrap superuser, with no row-level security (sev 3)
 - **Where:** `infra/docker-compose.yml:53` and `:60` (the app containers load the whole `.env.<env>`, including
