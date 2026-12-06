@@ -150,7 +150,7 @@ export async function smokeTest(url: string, env: string, sha: string, echo: str
  * origin checks. The port is claimed first (scripts/lib/ports.ts) and docker's bind has the last word: a clash with a
  * process outside the claim registry claims another port. Labelled for the rehearsal sweep.
  */
-export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlInNetwork: string): Promise<{ url: string; stop: () => Promise<void> }> {
+export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlInNetwork: string): Promise<{ url: string; name: string; stop: () => Promise<void> }> {
   const host = new URL(databaseUrlInNetwork);
   if (host.hostname !== "db-test" || host.pathname !== `/${rehearsalDb}` || !REHEARSAL_NAME.test(rehearsalDb))
     throw new Error(`refusing to start the old app on ${host.hostname}${host.pathname}: only a rehearsal copy on db-test`);
@@ -177,6 +177,7 @@ export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlI
     if (r.code === 0) {
       return {
         url,
+        name,
         stop: async () => {
           await run("docker", ["rm", "--force", name]);
           await claim.release();

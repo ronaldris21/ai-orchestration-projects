@@ -12,7 +12,8 @@ import { PROJECT_ROOT, maskSecrets } from "./env";
 import { candidatePorts, claimPort } from "./ports";
 
 export const STANDALONE_SERVER = join(PROJECT_ROOT, ".next", "standalone", "server.js");
-export type RunningServer ={ url: string; port: number; child: ChildProcess; stop: () => Promise<void> };
+/** `output()` is everything the child has printed so far (unmasked: tests that inspect it must not echo it). */
+export type RunningServer = { url: string; port: number; child: ChildProcess; stop: () => Promise<void>; output: () => string };
 type Outcome = { kind: "ready" } | { kind: "port-in-use" } | { kind: "failed"; reason: string };
 
 function launch(port: number, env: Record<string, string>, quiet: boolean) {
@@ -46,7 +47,7 @@ function launch(port: number, env: Record<string, string>, quiet: boolean) {
       setTimeout(() => child.kill("SIGKILL"), 5000).unref();
     });
   const unregister = registerCleanup(stop);
-  return { child, outcome, stop };
+  return { child, outcome, stop, output: () => output };
 }
 
 /**
@@ -99,7 +100,7 @@ export async function startStandalone(opts: {
       await stop();
       throw err;
     }
-    return { url, port, child: server.child, stop };
+    return { url, port, child: server.child, stop, output: server.output };
   }
 }
 

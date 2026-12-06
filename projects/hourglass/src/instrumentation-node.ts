@@ -1,0 +1,43 @@
+import { createReportedSet, installConsoleWrapper, loggerFailureLine, requestErrorLine, secretValues, uncaughtLine } from "@/lib/error-log";
+
+// Node runtime only (loaded by instrumentation.ts): process.stderr, process.on and the database lookup don't exist in edge.
+const reported = createReportedSet();
+const app = () => ({ version: process.env.APP_VERSION ?? "unknown", env: process.env.APP_ENV ?? "unknown" });
+
+// stderr directly, so a line never goes through the console wrapper.
+function write(line: string) {
+  process.stderr.write(`${line}\n`);
+}
+
+export function installLogging() {
+  installConsoleWrapper(console, {
+    write,
+    reported,
+    secrets: secretValues(process.env),
+    app: app(),
+    onExit: (fn) => (process.once("exit", fn), () => void process.off("exit", fn)),
+  });
+  process.on("uncaughtExceptionMonitor", (err) => write(uncaughtLine(err, new Date(), app())));
+}
+
+export function exitBoot(): never {
+  process.exit(1);
+}
+
+export type RequestInfo = { path: string; method: string; headers: NodeJS.Dict<string | string[]> };
+export type ErrorContext = { routePath: string; routeType: string; renderSource?: string };
+
+export async function reportRequestError(err: unknown, request: RequestInfo, context: ErrorContext) {
+  // Marked before the first await: Next may report one error twice (RSC pass, then SSR pass) with the same digest,
+  // and the console wrapper drops Next's own print of an error reported here.
+  if (reported.has(err)) return;
+  reported.add(err);
+  try {
+    const { idsFromHeaders } = await import("@/server/error-context");
+    const ids = await idsFromHeaders(request.headers);
+    write(requestErrorLine({ err, method: request.method, routePath: context.routePath, routeType: context.routeType, renderSource: context.renderSource, ids, now: new Date(), app: app() }));
+  } catch {
+    const digest = (err as { digest?: unknown } | null)?.digest;
+    write(loggerFailureLine({ digest: typeof digest === "string" ? digest : null, route: context.routePath, now: new Date(), app: app() }));
+  }
+}

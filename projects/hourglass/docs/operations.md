@@ -75,6 +75,36 @@ Only for data loss or corruption. Stop writes first (`docker compose -f infra/do
       < .ai-setup/backups/prod-<time>-<sha>.dump
 
 Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
+
+## Logs
+
+Read them with `docker logs clockify-app-prod-1` (`app-test`, `app-dev` likewise). Every line the app prints is one JSON
+object; the app containers keep 5 files of 10 MB each (`json-file`, set in `infra/docker-compose*.yml`; a deploy recreates
+the container with it). The database containers keep Docker's default until CLK-68's recreate window.
+
+Messages are deliberately absent. drizzle-orm's error message lists every bound value and Postgres messages quote the
+offending input, so a customer's text can sit in any message. A line carries only an allowlist: the digest, the route
+pattern (never the concrete path, which has query strings and invite tokens), the user and workspace IDs, the error's
+constructor name (minified in production builds), the Postgres SQLSTATE with constraint and table names, and up to 8
+stack frames. To debug: find the line by the digest the user was shown, read `pgCode` and the frames, then reproduce.
+Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is logged.
+
+```json
+{"level":"error","evt":"request_error","time":"<ISO>","digest":"<string|null>","method":"POST","route":"/(app)/clients","routeType":"action","renderSource":null,"userId":"<id|null>","workspaceId":"<id|null>","idsError":null,"error":{"name":"…","pgCode":"42P01","pgConstraint":null,"pgTable":null,"frames":["at …"]},"app":{"version":"<GIT_SHA>","env":"<APP_ENV>"}}
+{"level":"warn","evt":"console","time":"…","msg":"<redacted text|null>","error":{…}|null,"app":{…}}
+{"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
+```
+
+- `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
+  `failed` when the session lookup could not name the user (the IDs are then null). The same `digest` is what the error
+  boundary (`src/app/error.tsx`, `global-error.tsx`) shows the user as the reference. An error Next reports twice with
+  one digest within 60 s is written once, so identical failures in a burst are one line.
+- `console`: everything libraries and Next print through `console.*`, redacted (first line, emails, URLs, tokens and
+  secret environment values replaced). An error that has a `request_error` line is not repeated here.
+- `uncaught`: a crash. Node may still print its own raw trace before it exits (follow-up).
+- `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
+  `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
+
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
   commit stands on `origin/<branch>`). `column -t -s $'\t' .ai-setup/deploys.tsv`: history, with the branch per run.
