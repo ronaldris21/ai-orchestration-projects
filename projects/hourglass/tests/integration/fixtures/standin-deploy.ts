@@ -45,7 +45,7 @@ const code = await runDeploy(lock, {
   banner: ` · STAND-IN ${asTesting ? "testing" : "production"}: ${name} on :${port} + ${dbName}`,
   note: "stand-in",
   testing: asTesting ? { app, dbUrl: db.url } : null,
-  production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false },
+  production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false, reconcileDb: null },
   record: (r) => appendFileSync(recordFile, `${formatRecord(r)}\n`),
 });
 await lock.release();

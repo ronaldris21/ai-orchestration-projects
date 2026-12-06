@@ -2,6 +2,7 @@
 // swap app-dev to the new tag, wait until :3000 reports the commit. Development only: every step is pinned to
 // APP_ENV=development, the db-dev database and the app-dev service, and none of them can be pointed elsewhere.
 import { join } from "node:path";
+import { applyLiveMemory } from "../deploy/db-container";
 import { PROJECT_ROOT } from "../env";
 import { childEnv, lastLines, runLogged } from "./exec";
 import type { DeployOutcome } from "./plan";
@@ -68,6 +69,11 @@ export async function deployDevelopment(sha: string, source: string, logFile: st
     }
     // The commit's own migrator and migrations, against db-dev only (APP_ENV=development reads .env.development).
     await step("migrate", "pnpm", ["run", "db:migrate"], { cwd: source, env: childEnv({ APP_ENV: DEV.appEnv }) });
+    // db-dev's memory limit, applied live (docker update; never a restart).
+    const memory = await applyLiveMemory(devComposeArgs().slice(1), "db-dev", log).catch((err: unknown) => {
+      throw new StepError("memory", err instanceof Error ? err.message : String(err));
+    });
+    log(`  ✔ memory: ${memory}`);
     await step("swap", "docker", [...devComposeArgs(), "--profile", DEV.service, "up", "--detach", "--no-deps", "--wait", "--wait-timeout", "120", DEV.service], {
       cwd: PROJECT_ROOT,
       env: childEnv({ [DEV.tagVar]: tag }),

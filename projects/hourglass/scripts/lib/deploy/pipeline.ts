@@ -39,10 +39,12 @@ import {
   tableCounts,
   testingDbUrlInNetwork,
 } from "./database";
+import { applyLiveMemory, type DbReconcile, reconcileProdDb, recoverProdDb } from "./db-container";
 import {
   APP,
   type AppTarget,
   bootCheck,
+  COMPOSE_FILE,
   buildImage,
   imageExists,
   imageRef,
@@ -193,13 +195,23 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
     testing: { app: APP["app-test"], dbUrl: envUrl("testing") },
     production: testingOnly
       ? null
-      : { label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true },
+      : {
+          label: "production",
+          app: APP["app-prod"],
+          db: productionDb(),
+          backupsDir: paths().backups,
+          restoreHint: true,
+          reconcileDb: { composeArgs: ["-f", COMPOSE_FILE], service: "db-prod", dbUrl: productionDb().url, expect: { project: "clockify", volume: "clockify_db-prod" } },
+        },
     record: appendHistory,
   });
 }
 
-/** What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing. */
-export type ProdTarget = { label: string; app: AppTarget; db: DbTarget; backupsDir: string; restoreHint: boolean };
+/**
+ * What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing.
+ * `reconcileDb` is the `db` step (db-prod's container settings, CLK-68); stand-ins pass null.
+ */
+export type ProdTarget = { label: string; app: AppTarget; db: DbTarget; backupsDir: string; restoreHint: boolean; reconcileDb: DbReconcile | null };
 
 export type DeployPlan = {
   sha: string;
@@ -294,6 +306,8 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     if (testEnv) {
       const testApp = testEnv.app;
       await step("test", async () => {
+        // db-test's memory limit, live (never a restart: the deploy lock and every CI database live on db-test).
+        if (testApp.kind === "compose") log(await applyLiveMemory(["-f", COMPOSE_FILE], "db-test", log));
         const { applied } = await runMigrations(testEnv.dbUrl, { migrationsFolder: migrations });
         await guard.checkpoint();
         testSwapStarted = true; // from here a failure (e.g. the smoke) swaps the testing app back, like production
@@ -347,6 +361,12 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
         }
       });
 
+      const reconcile = prod.reconcileDb;
+      if (reconcile) {
+        // After the verified backup, before migrate: db-prod gets compose's oom_score_adj, reservation and stop grace.
+        await step("db", () => reconcileProdDb(reconcile, { lock, app: prod.app, appSha: prevProd, log, prefix }));
+      }
+
       await step("prod", async () => {
         log(`migrating ${prod.label}`);
         migrated = true; // from here a stop reports that the database may have been migrated
@@ -372,7 +392,10 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     await guard.recover(async () => {
       // The testing app goes back to its previous image too; its migrations stay (expand-only).
       if (current === "test" && plan.testing && testSwapStarted) await swapBack(plan.testing.app, prevTest, log, prefix);
-      if (!prod || current !== "prod") log(`${prod?.label ?? "production"} untouched: the run ended before the prod step`);
+      if (prod?.reconcileDb && current === "db") {
+        await recoverProdDb(prod.reconcileDb, log);
+        await swapBack(prod.app, prevProd, log, prefix);
+      } else if (!prod || current !== "prod") log(`${prod?.label ?? "production"} untouched: the run ended before the prod step`);
       else if (!swapStarted) log(`${prod.app.name} was never swapped: it still serves ${imageRef(prevProd)}`);
       else await swapBack(prod.app, prevProd, log, prefix);
       if (prod && migrated) printRestoreHint(backupFile, log, prod.restoreHint);
