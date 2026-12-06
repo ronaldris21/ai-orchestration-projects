@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # ai-jira-sync [--dry-run] [tickets-dir]  — zero-token mirror of local ticket status into Jira.
 # Local status → Jira status: ready→To Do, in-progress|changes-requested→In Progress,
-# in-review→In Review, testing|verified→Testing, done→Done. Uses bin/jira (needs .env.jira).
+# in-review→In Review, testing|verified→Testing, blocked→Blocked, done→Done. Uses bin/jira (needs .env.jira).
 # Prints one line per move. Run it every orchestrator pass, or: ai-jira-sync --watch 60
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); dry=0; watch=0
 [ "${1:-}" = "--dry-run" ] && { dry=1; shift; }
 [ "${1:-}" = "--watch" ] && { watch=${2:-60}; shift 2; }
 dir=${1:-${AI_SETUP_TICKETS:-.ai-setup/tickets}}
-map() { case $1 in ready) echo "To Do";; in-progress|changes-requested) echo "In Progress";; in-review) echo "In Review";; testing|verified) echo "Testing";; done) echo "Done";; *) echo "";; esac; }
+map() { case $1 in ready) echo "To Do";; in-progress|changes-requested) echo "In Progress";; in-review) echo "In Review";; testing|verified) echo "Testing";; blocked) echo "Blocked";; done) echo "Done";; *) echo "";; esac; }
 once() {
   local cur proj; proj=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("jiraProjectKey",""))' "$(dirname "$dir")/config.json")
   cur=$("$here/jira" list "project = $proj AND updated >= -30d" 2>/dev/null | cut -f1,2) || { echo "jira unavailable" >&2; return 3; }
