@@ -39,7 +39,7 @@ describe("createLoginGuard", () => {
     const g = createLoginGuard();
     for (let i = 0; i < 30; i++) {
       expect(g.attempt("203.0.113.7", "qa@example.test", i * 1_000)).toEqual(OK);
-      g.succeed("203.0.113.7", "qa@example.test");
+      g.succeed("203.0.113.7", "qa@example.test", i * 1_000);
     }
     expect(g.size()).toBe(0);
   });
@@ -47,7 +47,7 @@ describe("createLoginGuard", () => {
   it("a success after four failures starts the next run from zero", () => {
     const g = createLoginGuard();
     WRONG(g, null, "a@example.test", 4);
-    g.succeed(null, "a@example.test");
+    g.succeed(null, "a@example.test", 4);
     for (let i = 0; i < 5; i++) expect(g.attempt(null, "a@example.test", 100 + i)).toEqual(OK);
   });
 
@@ -56,7 +56,7 @@ describe("createLoginGuard", () => {
     const t = WRONG(g, null, "a@example.test", 6, 0);
     expect(g.attempt(null, "a@example.test", t)).toEqual({ ok: false, retryAfter: 1 });
     expect(g.attempt(null, "a@example.test", t + 1_500)).toEqual(OK);
-    g.succeed(null, "a@example.test");
+    g.succeed(null, "a@example.test", t + 1_500);
     expect(g.attempt(null, "a@example.test", t + 1_600)).toEqual(OK);
   });
 
@@ -110,24 +110,140 @@ describe("createLoginGuard", () => {
     expect(allowed).toBe(6);
   });
 
-  it("stores no key for a 1 MB email", () => {
+  it("stores no key for a 1 MB email and says the input is invalid", () => {
     const g = createLoginGuard();
     const huge = `${"a".repeat(1_000_000)}@example.test`;
-    expect(g.attempt(null, huge, 0)).toMatchObject({ ok: false });
-    expect(g.attempt("203.0.113.7", huge, 0)).toMatchObject({ ok: false });
-    g.succeed(null, huge);
+    expect(g.attempt(null, huge, 0)).toEqual({ ok: false, invalid: true });
+    expect(g.attempt("203.0.113.7", huge, 0)).toEqual({ ok: false, invalid: true });
+    g.succeed(null, huge, 0);
     expect(g.size()).toBe(0);
   });
 
-  it("memory stays flat: 10,000 distinct failing attempts never exceed the hard cap", () => {
-    const g = createLoginGuard({ maxEntries: 1_000 });
+  it("memory stays flat: 10,000 distinct failing attempts never exceed the hard caps", () => {
+    const caps = { delayEntries: 1_000, coldEntries: 1_000, pinnedEntries: 1_000 };
+    const g = createLoginGuard(caps);
     let afterHalf = 0;
     for (let i = 0; i < 10_000; i++) {
       g.attempt(`198.51.100.${i % 250}`, `user${i}@example.test`, i);
       if (i === 4_999) afterHalf = g.size();
     }
-    expect(afterHalf).toBe(1_000);
-    expect(g.size()).toBe(1_000);
+    expect(afterHalf).toBe(2_000);
+    expect(g.size()).toBe(2_000);
+    expect(g.sizes()).toEqual({ delays: 1_000, cold: 1_000, pinned: 0 });
+  });
+
+  it("every store stays within its cap whether the sprayed emails fail once or many times", () => {
+    const g = createLoginGuard({ delayEntries: 50, coldEntries: 20, pinnedEntries: 30 });
+    for (let i = 0; i < 200; i++) g.attempt(null, `once${i}@example.test`, i);
+    expect(g.sizes().cold).toBeLessThanOrEqual(20);
+    for (let i = 0; i < 200; i++) for (let j = 0; j < 7; j++) g.attempt(`10.0.${i % 250}.${j}`, `many${i}@example.test`, 1_000 + i * 10 + j);
+    const sizes = g.sizes();
+    expect(sizes.delays).toBeLessThanOrEqual(50);
+    expect(sizes.cold).toBeLessThanOrEqual(20);
+    expect(sizes.pinned).toBeLessThanOrEqual(30);
+    expect(sizes.pinned).toBeGreaterThan(0);
+  });
+});
+
+const DAY = 24 * 60 * 60_000;
+const QUARTER = 15 * 60_000;
+
+/** Attacker without a trusted IP polls `email` every `everyMs` and retries at once when allowed; returns the allowed times. */
+function poll(g: ReturnType<typeof createLoginGuard>, email: string, everyMs: number, durationMs: number, t0 = 0, ip: string | null = null): number[] {
+  const allowed: number[] = [];
+  for (let t = t0; t < t0 + durationMs; t += everyMs) if (g.attempt(ip, email, t).ok) allowed.push(t);
+  return allowed;
+}
+
+/** Drives `n` allowed attempts on one account from n different trusted IPs, so only the account ceiling can stop it. */
+function failFrom(g: ReturnType<typeof createLoginGuard>, email: string, n: number, t0: number): number {
+  for (let i = 0; i < n; i++) expect(g.attempt(`192.0.2.${i % 250}.${i}`, email, t0 + i).ok).toBe(true);
+  return t0 + n;
+}
+
+describe("daily ceiling per account", () => {
+  it("a poller at 2/s for the full 24 h window gets about 190 guesses: 100, then one per 15 minutes", () => {
+    const g = createLoginGuard();
+    const allowed = poll(g, "victim@example.test", 500, DAY);
+    expect(allowed.length).toBeGreaterThanOrEqual(100);
+    expect(allowed.length).toBeLessThanOrEqual(100 + 96);
+    for (let i = 100; i < allowed.length; i++) expect((allowed[i] ?? 0) - (allowed[i - 1] ?? 0)).toBeGreaterThanOrEqual(QUARTER);
+  });
+
+  it("a poller at 20/s for the first hour gets at most 102 guesses", () => {
+    const g = createLoginGuard();
+    expect(poll(g, "victim@example.test", 50, 60 * 60_000).length).toBeLessThanOrEqual(102);
+  });
+
+  it("the ceiling is per account whatever the IP: 5 trusted IPs polling for an hour share one budget", () => {
+    const g = createLoginGuard();
+    const allowed: number[] = [];
+    for (let t = 0; t < 60 * 60_000; t += 500) {
+      for (let k = 0; k < 5; k++) if (g.attempt(`198.51.100.${k}`, "victim@example.test", t).ok) allowed.push(t);
+    }
+    expect(allowed.length).toBeLessThanOrEqual(106);
+    expect(allowed.length).toBeGreaterThanOrEqual(100);
+  });
+
+  it("the 100th attempt is followed by a block of 15 minutes, even from a fresh IP", () => {
+    const g = createLoginGuard();
+    const t = failFrom(g, "victim@example.test", 100, 0);
+    const blocked = g.attempt("203.0.113.250", "victim@example.test", t);
+    if (blocked.ok || "invalid" in blocked) throw new Error("expected a block");
+    expect(blocked.retryAfter).toBeGreaterThanOrEqual(15 * 60 - 1);
+    expect(g.attempt("203.0.113.250", "victim@example.test", t + QUARTER + 1).ok).toBe(true);
+  });
+
+  it("the window ends after 24 h and the account starts again", () => {
+    const g = createLoginGuard();
+    failFrom(g, "victim@example.test", 100, 0);
+    expect(g.attempt(null, "victim@example.test", DAY + 1_000)).toEqual(OK);
+  });
+
+  it("a success undoes only its own attempt, so logins that succeed never use up the day", () => {
+    const g = createLoginGuard();
+    for (let i = 0; i < 300; i++) {
+      const now = i * 1_000;
+      expect(g.attempt("203.0.113.7", "qa@example.test", now)).toEqual(OK);
+      g.succeed("203.0.113.7", "qa@example.test", now);
+    }
+    const t = failFrom(g, "qa@example.test", 99, 400_000);
+    expect(g.attempt("198.51.100.1", "qa@example.test", t)).toEqual(OK);
+    g.succeed("198.51.100.1", "qa@example.test", t);
+    expect(g.attempt("198.51.100.2", "qa@example.test", t + 1)).toEqual(OK);
+    expect(g.attempt("198.51.100.3", "qa@example.test", t + 2)).toMatchObject({ ok: false });
+  });
+
+  it("a spray bigger than both caps combined doesn't reset a victim past 5 failures (default caps)", () => {
+    const g = createLoginGuard();
+    const t = failFrom(g, "victim@example.test", 90, 0);
+    for (let i = 0; i < 10_000 + 50_000 + 1; i++) g.attempt(null, `spray${i}@example.test`, t + i);
+    const after = t + 60_001;
+    let allowed = 0;
+    let blockedFor = 0;
+    for (let i = 0; i < 12 && !blockedFor; i++) {
+      const v = g.attempt(`203.0.113.${i}`, "victim@example.test", after + i);
+      if (v.ok) allowed++;
+      else if (!("invalid" in v)) blockedFor = v.retryAfter;
+    }
+    expect(allowed).toBe(10);
+    expect(blockedFor).toBeGreaterThanOrEqual(15 * 60 - 1);
+  });
+
+  it("the same with small injected caps: cold + 1 spray plus pinned fillers under the pinned cap", () => {
+    const g = createLoginGuard({ delayEntries: 100, coldEntries: 100, pinnedEntries: 100 });
+    const t = failFrom(g, "victim@example.test", 90, 0);
+    for (let i = 0; i < 101; i++) g.attempt(null, `spray${i}@example.test`, t + i);
+    for (let i = 0; i < 50; i++) for (let j = 0; j < 6; j++) g.attempt(`10.1.${j}.${i}`, `heavy${i}@example.test`, t + 1_000 + i * 10 + j);
+    let allowed = 0;
+    let blockedFor = 0;
+    for (let i = 0; i < 12 && !blockedFor; i++) {
+      const v = g.attempt(`203.0.113.${i}`, "victim@example.test", t + 10_000 + i);
+      if (v.ok) allowed++;
+      else if (!("invalid" in v)) blockedFor = v.retryAfter;
+    }
+    expect(allowed).toBe(10);
+    expect(blockedFor).toBeGreaterThanOrEqual(15 * 60 - 1);
   });
 });
 
