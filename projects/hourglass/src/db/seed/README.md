@@ -1,7 +1,7 @@
 # `src/db/seed`
 
 Deterministic generator of realistic workspace data (CLK-17). **Pure**: no DB, no clock, no host time zone.
-The DB writer (`pnpm db:seed`, and CLK-18's `db:seed:customers`) lands on top of this once CLK-4, 5, 12 and 13 are on main.
+The DB writer (`write.ts`, `run.ts`, used by `pnpm db:seed` and later CLK-18's `db:seed:customers`) sits on top of it.
 
 ```ts
 import { DEMO_CO, DEV_SPECS, generateWorkspace, generateWorkspaces, summarize } from "@/db/seed";
@@ -43,3 +43,17 @@ running (`endedAt` is always set).
 `validateWorkspaceSpec` / `validateSeedSpecs` return every problem with a spec (unique emails across workspaces, one
 owner, known clients/projects/time zones, lowercase `#rrggbb` colors, 1–8 entries per day, …); `generateWorkspace`
 throws on an invalid spec. `summarize(rows)` gives row counts per table and total hours for the `db:seed` printout.
+
+## Writer
+
+`seedDatabase(db, { specs, password, reset, seed, now })` (`run.ts`) generates, optionally empties every application table
+(`reset.ts`), then writes each workspace (`write.ts`): accounts as better-auth stores them (`user` plus a `credential`
+`account` hashed with `better-auth/crypto`), the workspace through `createWorkspace`, other members, then the product rows.
+It does not check where it points; `scripts/seed.ts` runs `guard.ts` first and tests use their own throwaway database.
+
+Generic helpers (`guard.ts`, `accounts.ts`, `reset.ts`, `scripts/lib/personas.ts`) must not name time-tracking concepts
+(`helpers-generic.test.ts`), so a project template can keep them. The generator, specs, types and `write.ts` are
+Hourglass's own.
+
+Not written yet: `entries.projectId` and `entryTags` (CLK-13 adds the column and table). Workspace ids are assigned by the
+database, so two runs agree on everything except those ids.

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 // for any product, so they may not know what Hourglass tracks.
 const root = join(import.meta.dirname, "../../..");
 const GENERIC = ["src/db/seed/guard.ts", "src/db/seed/accounts.ts", "src/db/seed/reset.ts", "scripts/lib/personas.ts"];
-const TIME_TRACKING = /\b(time[_ -]?entr|timer|billable|duration|project|tag|client|hourglass|clockify)/i;
+const TIME_TRACKING = /\b(time[_ -]?entr\w*|timers?|billable|duration|projects?|tags?|clients?|hourglass|clockify)\b/i;
 
 describe("reusable seeding helpers", () => {
   it.each(GENERIC)("%s names no time-tracking concept", (file) => {

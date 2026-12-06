@@ -5,6 +5,8 @@ import { logIn, PASSWORD } from "./helpers";
 const SEEDED_EMAIL = "demo@hourglass.test";
 const NO_LOGIN_EMAIL = "priya@demo.hourglass.test";
 
+test.describe.configure({ mode: "serial" });
+
 test.beforeAll(() => {
   execFileSync("pnpm", ["exec", "tsx", "--conditions=react-server", "tests/e2e/fixtures/seed-demo.ts"], {
     env: { ...process.env, DATABASE_URL: process.env.E2E_DATABASE_URL, SEED_PASSWORD: PASSWORD },

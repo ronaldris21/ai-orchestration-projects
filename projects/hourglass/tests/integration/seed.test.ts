@@ -90,8 +90,8 @@ describe("db:seed logic on a throwaway database", () => {
       select count(*)::int as n from time_entries a join time_entries b
         on a.user_id = b.user_id and a.id < b.id and a.started_at < b.ended_at and b.started_at < a.ended_at`;
     expect(overlaps[0]?.n).toBe(0);
-    const [last] = await sql<{ latest: Date }[]>`select max(ended_at) as latest from time_entries`;
-    expect(last?.latest.getTime()).toBeLessThanOrEqual(NOW.getTime());
+    const future = await sql`select count(*)::int as n from time_entries where ended_at > ${NOW.toISOString()}::timestamptz`;
+    expect(future[0]?.n).toBe(0);
   });
 
   it("running it twice leaves the same end state (it resets first)", async () => {
@@ -151,7 +151,7 @@ describe("pnpm db:seed refuses anything but development", () => {
     spawnSync("pnpm", ["exec", "tsx", "--conditions=react-server", "scripts/seed.ts"], {
       cwd: PROJECT_ROOT,
       encoding: "utf8",
-      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env },
+      env: { NODE_ENV: "test", PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env },
       timeout: 60_000,
     });
 

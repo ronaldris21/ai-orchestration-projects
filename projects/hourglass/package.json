@@ -21,6 +21,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "hg": "tsx scripts/hg.ts",
+    "db:seed": "tsx --conditions=react-server scripts/seed.ts",
+    "personas:init": "tsx scripts/personas-init.ts",
     "db:rebase-migration": "tsx scripts/rebase-migration.ts",
     "migrations": "tsx scripts/check-migrations.ts",
     "pipeline": "tsx scripts/pipeline.ts",
