@@ -5,7 +5,8 @@ Production (:3200, `db-prod`) holds customer data. It changes only through `pnpm
 sit behind the `app` profile, so a plain `docker compose up -d` never recreates them).
 
 ## Deploy: `pnpm pipeline deploy`
-Run it from a clean `main` checkout (tracked files unchanged). `--allow-branch` deploys another branch, for pre-merge proofs only.
+Run it from a clean `main` checkout (tracked files unchanged). `pnpm run pipeline deploy --allow-branch` deploys
+another branch, for pre-merge proofs only (`pnpm run`, because plain `pnpm` swallows unknown flags).
 It stops at the first failure. The steps:
 
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.

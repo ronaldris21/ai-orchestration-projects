@@ -170,7 +170,8 @@ async function deployLocked(opts: DeployOptions): Promise<number> {
   try {
     await step("build", async () => {
       mkdirSync(src);
-      await must("git", ["archive", "--format=tar", `--output=${join(work, "src.tar")}`, `${sha}:${git("rev-parse", "--show-prefix").replace(/\/$/, "")}`], { cwd: PROJECT_ROOT });
+      const subdir = git("rev-parse", "--show-prefix").replace(/\/$/, "");
+      await must("git", ["archive", "--format=tar", `--output=${join(work, "src.tar")}`, `${sha}:${subdir}`], { cwd: git("rev-parse", "--show-toplevel") });
       await must("tar", ["-xf", join(work, "src.tar"), "-C", src]);
       const built = await buildImage(sha, src, prefix);
       return built ? `built ${imageRef(sha)}` : `${imageRef(sha)} already exists, reused (idempotent)`;
