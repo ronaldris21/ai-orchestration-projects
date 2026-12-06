@@ -15,5 +15,4 @@ export function resolveTheme(choice: unknown, systemPrefersDark: boolean): Resol
   return parsed;
 }
 
-/** Runs in <head> before first paint. Must agree with resolveTheme (theme.test.ts runs it against all combinations). */
 export const themeInitScript = `(()=>{let c=null;try{c=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)})}catch{}const d=c==="dark"||(c!=="light"&&matchMedia(${JSON.stringify(THEME_MEDIA_QUERY)}).matches);const r=document.documentElement;r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light"})()`;

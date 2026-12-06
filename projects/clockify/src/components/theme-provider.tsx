@@ -44,7 +44,6 @@ export function useThemeChoice(): ThemeChoice {
   return useSyncExternalStore(subscribe, readChoice, () => "system");
 }
 
-/** The inline script in <head> sets the first paint; this keeps the class in step with the toggle, other tabs and the OS. */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     applyTheme();
