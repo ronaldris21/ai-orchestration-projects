@@ -1,6 +1,6 @@
 # class	aliases	enforcer
 stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	bin/ai-fresh-base
-secret-in-output	-	none
+secret-in-output	-	bin/ai-guard (transcript leaks); per-tool scrub tests for artifacts
 lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-shape	projects/clockify/eslint.config.mjs
 migration-journal-drift	deployed-migration-edit	projects/clockify/scripts/check-migrations.ts
 unmet-criterion	unproven-criterion	none
@@ -25,3 +25,5 @@ prod-isolation-gap	smoke-writes-leak-to-prod,rehearsal-env-unpinned	none
 ci-shares-deploy-lock	-	tests/unit/no-real-deploy-lock.test.ts
 old-tree-path-moved	prev-commit-subdir-missing	none
 unawaited-write-reports-ok	settle-race-false-ok	none
+test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
+local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
