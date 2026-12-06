@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "hourglass-db-dev":  { "command": "bash", "args": ["projects/hourglass/scripts/mcp-postgres.sh", "dev"] },
-    "hourglass-db-test": { "command": "bash", "args": ["projects/hourglass/scripts/mcp-postgres.sh", "test"] },
-    "hourglass-db-prod": { "command": "bash", "args": ["projects/hourglass/scripts/mcp-postgres.sh", "prod"] }
+    "hourglass-db-dev":  { "type": "sse", "url": "http://127.0.0.1:3400/sse" },
+    "hourglass-db-test": { "type": "sse", "url": "http://127.0.0.1:3401/sse" },
+    "hourglass-db-prod": { "type": "sse", "url": "http://127.0.0.1:3402/sse" }
   }
 }
