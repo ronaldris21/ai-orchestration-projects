@@ -1,0 +1,48 @@
+// Shared pieces of the clients and projects modules: the caller's workspace context, write permission, result type
+// and the mapping from Postgres constraint errors to user-facing failures.
+
+import type { WorkspaceRole } from "@/db/schema";
+import { UUID } from "./workspaces";
+
+export type Role = WorkspaceRole;
+
+/** What these modules need from `getContext()`. The workspace always comes from the session, never from input. */
+export type WorkspaceContext = { workspace: { id: string }; role: Role };
+
+export type FailureCode = "forbidden" | "not_found" | "duplicate" | "invalid" | "in_use";
+export type Failure = { ok: false; error: FailureCode; message: string };
+export type Result<T> = { ok: true; value: T } | Failure;
+
+export type ArchiveStatus = "active" | "archived" | "all";
+export type ListOptions = { status?: ArchiveStatus; search?: string };
+
+export function fail(error: FailureCode, message: string): Failure {
+  return { ok: false, error, message };
+}
+
+/** Owners and admins manage clients, projects and tags; members only read them. */
+export function canManageCatalog(role: Role): boolean {
+  return role === "owner" || role === "admin";
+}
+
+export function forbidden(): Failure {
+  return fail("forbidden", "Only workspace owners and admins can change this");
+}
+
+/** A malformed id can't name a row, so callers treat it as not found instead of letting Postgres raise 22P02. */
+export function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID.test(value);
+}
+
+/** Postgres SQLSTATE of an error, looking through Drizzle's query-error wrapper. */
+export function pgErrorCode(error: unknown): string | undefined {
+  for (let e: unknown = error, depth = 0; e && typeof e === "object" && depth < 4; depth++) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+export const PG_UNIQUE_VIOLATION = "23505";
+export const PG_FOREIGN_KEY_VIOLATION = "23503";
