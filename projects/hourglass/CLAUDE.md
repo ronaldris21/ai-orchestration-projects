@@ -58,6 +58,7 @@ One Next.js app; there is no separate backend.
 | PR heads are current with their base before review and merge | `$AI_SETUP_ROOT/bin/ai-fresh-base <branch> <base>` (builder before `gh pr ready`, orchestrator before review and merge) | `ai-setup/bin/ai-fresh-base` | run it on a branch behind `origin/dev`: exit 1 (clean) or 2 (conflict) |
 | Agents never read `.env*` secrets into a transcript | PreToolUse hook `bin/ai-guard` denies Read/Grep of `.env*` and shell readers (cat, grep, sed, curl…) on them; `.env.example`/`.env.sample` allowed | `$AI_SETUP_ROOT/bin/ai-guard`, `$AI_SETUP_ROOT/tests/ai-guard-cases.sh` | `cat .env.testing` in any agent shell |
 | A PR never weakens a test to pass | `$AI_SETUP_ROOT/bin/ai-test-edits <base>..<head>` lists deleted test files, removed assertions and added skip/only/fixme; the reviewer justifies each or blocks (`test-weakened`) | `$AI_SETUP_ROOT/bin/ai-test-edits` | delete an `expect(` line in a test and run it on the range |
+| `pnpm hg` never reports a step ok while a write it caused is pending or failed | `settle` and `drain` track the page's write requests (`pnpm test:unit`; `tests/e2e/hg-network.spec.ts` runs it against a slow write) | `scripts/hg/settle.test.ts` | make `settle` return `{ ok: true, writes: [] }` at once: the settle tests fail |
 
 ## Conventions
 - `src/server/` modules take the caller's workspace and user from the session and filter every query by `workspace_id`. Never trust a workspace ID or user ID from the client.
