@@ -6,7 +6,8 @@
 import { must, run } from "./exec";
 
 export type MemSettings = { memory: number; memorySwap: number; memoryReservation: number; oomScoreAdj: number; stopTimeoutS: number | null };
-export type Running = MemSettings & { id: string; image: string; volume: string | null; project: string; usage: number };
+export type Health = "healthy" | "starting" | "unhealthy" | "none";
+export type Running = MemSettings & { id: string; image: string; volume: string | null; project: string; usage: number; running: boolean; health: Health };
 export type DesiredService = { settings: MemSettings; image: string; volume: string | null; project: string };
 
 const MiB = 1024 * 1024;
@@ -77,13 +78,19 @@ export async function composeService(composeArgs: string[], service: string): Pr
 
 export const composeSettings = async (composeArgs: string[], service: string): Promise<MemSettings> => (await composeService(composeArgs, service)).settings;
 
+async function containerIds(...filters: string[]): Promise<string[]> {
+  const r = await must("docker", ["ps", "--all", "--no-trunc", "--quiet", ...filters.flatMap((f) => ["--filter", f])]);
+  return r.out.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
 /**
- * The one container compose has for `service`, or "" when there is none. Throws when there are several (e.g. a
- * `Created` leftover of an interrupted recreate): which one compose would act on is then unknowable.
+ * The one container compose has for `service`, or "" when there is none. One-off `run` containers don't count. Throws
+ * when there are several (e.g. a `Created` leftover of an interrupted recreate): which one compose would act on is
+ * then unknowable.
  */
-export async function composeContainer(composeArgs: string[], service: string): Promise<string> {
-  const r = await run("docker", ["compose", ...composeArgs, "--profile", "*", "ps", "--all", "--quiet", service]);
-  const ids = r.code === 0 ? r.out.split("\n").map((l) => l.trim()).filter(Boolean) : [];
+export async function composeContainer(composeArgs: string[], service: string, project?: string): Promise<string> {
+  const name = project ?? desiredService(await composeConfig(composeArgs), service).project;
+  const ids = await containerIds(`label=com.docker.compose.project=${name}`, `label=com.docker.compose.service=${service}`, "label=com.docker.compose.oneoff=False");
   if (ids.length > 1) throw new Error(`${service} has ${ids.length} containers (${ids.map((i) => i.slice(0, 12)).join(", ")}); a human removes the stray one first`);
   return ids[0] ?? "";
 }
@@ -94,7 +101,7 @@ type Inspect = {
   HostConfig: { Memory: number; MemorySwap: number; MemoryReservation: number; OomScoreAdj: number };
   Config: { StopTimeout?: number | null; Labels?: Record<string, string> };
   Mounts?: { Type: string; Name?: string; Destination: string }[];
-  State?: { Running?: boolean };
+  State?: { Running?: boolean; Health?: { Status?: string } };
 };
 
 /** A container's memory settings, image id, data volume, compose project and current memory use (read only). */
@@ -113,6 +120,8 @@ export async function runningSettings(container: string): Promise<Running> {
     volume: c.Mounts?.find((m) => m.Type === "volume")?.Name ?? null,
     project: c.Config.Labels?.["com.docker.compose.project"] ?? "",
     usage: stats?.code === 0 ? parseMemUsage(stats.out) : 0,
+    running: c.State?.Running === true,
+    health: (c.State?.Health?.Status as Health | undefined) ?? "none",
   };
 }
 
@@ -161,6 +170,23 @@ export async function applyLiveMemory(composeArgs: string[], service: "db-dev" |
 export type DbDriftTarget = { composeArgs: string[]; service: "db-prod"; expect: { project: string; volume: string } };
 export type DbDrift = { container: string; fields: (keyof MemSettings)[]; text: string };
 
+/**
+ * Read only (compose config, docker ps, inspect, stats). How db-prod's memory settings differ from compose's. Throws
+ * unless there is exactly one service container, running and healthy, in `expect.project`, on `expect.volume`, with
+ * no other container (of any project) mounting that volume: a deploy about to migrate must not go on against that.
+ */
 export async function dbDrift(t: DbDriftTarget): Promise<DbDrift> {
-  throw new Error(`not implemented (${t.service})`);
+  const want = await composeService(t.composeArgs, t.service);
+  const container = await composeContainer(t.composeArgs, t.service, want.project);
+  if (!container) throw new Error(`${t.service} has no container`);
+  const have = await runningSettings(container);
+  const { project, volume } = t.expect;
+  if (have.project !== project || want.project !== project) throw new Error(`${t.service} compose project: running ${have.project || "?"}, compose ${want.project || "?"}, expected ${project}`);
+  if (have.volume !== volume || want.volume !== volume) throw new Error(`${t.service} data volume: running ${have.volume ?? "none"}, compose ${want.volume ?? "none"}, expected ${volume}`);
+  if (!have.running) throw new Error(`${t.service} is not running`);
+  if (have.health !== "healthy") throw new Error(`${t.service} health "${have.health}", expected "healthy"`);
+  const others = (await containerIds(`volume=${volume}`)).filter((id) => id !== container);
+  if (others.length) throw new Error(`${volume} is also mounted by ${others.map((i) => i.slice(0, 12)).join(", ")}`);
+  const fields = [...liveDrift(want.settings, have), ...recreateDrift(want.settings, have)];
+  return { container, fields, text: fields.map((f) => `${f} want ${want.settings[f]} have ${have[f]}`).join(", ") };
 }

@@ -23,6 +23,7 @@ import { dirname, join } from "node:path";
 import { registerCleanup } from "../cleanup";
 import { PROJECT_ROOT, maskSecrets } from "../env";
 import { DEPLOY_LOCK, type Lock, LockBusyError, acquireLock } from "../lock";
+import { notify } from "../notify";
 import {
   backupProduction,
   createRehearsalDb,
@@ -39,7 +40,7 @@ import {
   tableCounts,
   testingDbUrlInNetwork,
 } from "./database";
-import { applyLiveMemory, type DbDriftTarget } from "./db-container";
+import { applyLiveMemory, type DbDriftTarget, dbDrift } from "./db-container";
 import {
   APP,
   type AppTarget,
@@ -201,7 +202,7 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
           db: productionDb(),
           backupsDir: paths().backups,
           restoreHint: true,
-          dbDrift: null,
+          dbDrift: { composeArgs: ["-f", COMPOSE_FILE], service: "db-prod", expect: { project: "clockify", volume: "clockify_db-prod" } },
         },
     record: appendHistory,
   });
@@ -258,6 +259,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   let migrated = false;
   let swapStarted = false;
   let testSwapStarted = false;
+  let driftNote = "";
   let recorded = false;
   // Test hook: HOURGLASS_DEPLOY_BREAK_SMOKE=1 makes the smoke suite expect another commit, so it genuinely fails.
   const smokeSha = process.env.HOURGLASS_DEPLOY_BREAK_SMOKE === "1" ? "0".repeat(12) : sha;
@@ -266,7 +268,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     if (recorded) return;
     recorded = true;
     const durationS = Math.round((Date.now() - t0) / 1000);
-    plan.record({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: prod ? prevProd : prevTest, failedStep, note: [plan.note, extra].filter(Boolean).join("; "), branch });
+    plan.record({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: prod ? prevProd : prevTest, failedStep, note: [plan.note, driftNote, extra].filter(Boolean).join("; "), branch });
     log(`${result === "ok" ? (prod ? "DEPLOYED" : "DEPLOYED TO TESTING") : "DEPLOY FAILED"} ${tagOf(sha)} in ${durationS}s`);
   };
   // Lock lost or SIGINT/SIGTERM/SIGHUP: the stop is sticky, children are killed, nothing new starts, and the catch
@@ -357,6 +359,19 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
           await db.drop();
         }
       });
+
+      const drift = prod.dbDrift;
+      if (drift) {
+        // Read only. Differences are reported and the deploy goes on; an odd db-prod (down, two containers) fails it before `prod`.
+        await step("db-drift", async () => {
+          const d = await dbDrift(drift);
+          if (!d.fields.length) return "db-prod matches compose";
+          const text = `db-prod settings differ from compose: ${d.text}; applied only by the attended db-reconcile (CLK-98)`;
+          log(`!! ${text}`);
+          driftNote = `db-prod drift: ${d.fields.join(", ")}`;
+          notify("Hourglass deploy: db-prod drift", text);
+        });
+      }
 
       await step("prod", async () => {
         log(`migrating ${prod.label}`);

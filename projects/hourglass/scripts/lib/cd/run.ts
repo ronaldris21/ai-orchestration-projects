@@ -9,8 +9,9 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import { PROJECT_ROOT, maskSecrets } from "../env";
 import { type Lock, LockBusyError, acquireLock } from "../lock";
+import { notify } from "../notify";
 import { deployDevelopment } from "./develop";
-import { cdPaths, childEnv, git, gitOk, lastLines, mainCheckout, runLogged, servedVersion } from "./exec";
+import { cdPaths, childEnv, git, gitOk, lastLines, runLogged, servedVersion } from "./exec";
 import {
   type CdRecord,
   type CycleDeps,
@@ -72,16 +73,6 @@ function appendRecord(r: CdRecord): void {
   const file = cdPaths().deploys;
   if (!existsSync(file)) appendFileSync(file, `${DEPLOYS_HEADER}\n`);
   appendFileSync(file, `${formatCdRecord(r)}\n`);
-}
-
-/** ai-setup/bin/notify if the team has one, else ai-notify; always also a loud line on stderr. */
-function notify(title: string, message: string): void {
-  const safeTitle = maskSecrets(title);
-  const safeMsg = maskSecrets(message);
-  console.error(`\n!!!!! ${safeTitle}\n!!!!! ${safeMsg}\n`);
-  const bin = join(mainCheckout(), "ai-setup", "bin");
-  const tool = ["notify", "ai-notify"].map((n) => join(bin, n)).find((p) => existsSync(p));
-  if (tool) spawnSync(tool, [safeTitle, safeMsg], { stdio: "ignore", timeout: 15_000 });
 }
 
 const realDeps = (): CycleDeps => ({
