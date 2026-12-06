@@ -15,4 +15,5 @@ pipelines:
   preview: ["pipeline:preview"]
   status: ["pipeline:status"]
   deploy: ["pipeline:deploy"]
+  deploy-testing: ["pipeline:deploy-testing"] # `pnpm pipeline` rejects flags, so `deploy --env testing` gets a name
   rollback: ["pipeline:rollback"]

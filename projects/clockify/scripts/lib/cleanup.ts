@@ -35,7 +35,10 @@ function install() {
     // `on`, not `once`: Ctrl-C reaches us twice (from the terminal's process group and relayed by tsx), and a second
     // signal must not fall through to the default handler and kill us mid-cleanup.
     process.on(sig, () => {
-      if (shuttingDown) return;
+      if (shuttingDown) {
+        console.error(`${sig} received again: cleanup is still running and will finish before exit`);
+        return;
+      }
       shuttingDown = true;
       void runAll().finally(() => process.exit(code));
     });

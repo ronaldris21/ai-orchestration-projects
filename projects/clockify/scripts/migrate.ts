@@ -1,5 +1,6 @@
 // pnpm db:migrate — applies drizzle/ migrations to the database of $APP_ENV (default: development).
-// Production is changed only by the deploy pipeline, which sets HOURGLASS_DEPLOY=1 after backup + rehearsal.
+// It refuses production: the deploy pipeline migrates production itself (runMigrations, after backup + rehearsal)
+// and never goes through this script. HOURGLASS_DEPLOY=1 overrides the refusal; nothing in the repo sets it.
 import { runMigrations } from "./lib/db";
 import { loadAppEnv, maskSecrets, migrationBlockedReason } from "./lib/env";
 
