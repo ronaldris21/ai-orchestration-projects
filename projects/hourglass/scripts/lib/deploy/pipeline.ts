@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { registerCleanup } from "../cleanup";
 import { PROJECT_ROOT, maskSecrets } from "../env";
-import { type Lock, LockBusyError, acquireLock } from "../lock";
+import { DEPLOY_LOCK, type Lock, LockBusyError, acquireLock } from "../lock";
 import {
   backupProduction,
   createRehearsalDb,
@@ -31,6 +31,8 @@ import {
   withSql,
   envUrl,
   migrationState,
+  backfillRerunProblems,
+  pendingMigrations,
   restoreIntoTesting,
   runMigrations,
   sweepRehearsalDbs,
@@ -47,12 +49,14 @@ import {
   runningImage,
   shaOfImage,
   smokeTest,
+  startOldApp,
   swapApp,
   sweepRehearsalContainers,
   waitHealthy,
 } from "./docker";
 import { must } from "./exec";
 import { guardRun, swapBack } from "./guard";
+import { projectDirAt } from "./project-dir";
 import {
   DEPLOYS_HEADER,
   type DeployAction,
@@ -122,7 +126,7 @@ function makeLogger(label: string) {
 async function underDeployLock(fn: (lock: Lock) => Promise<number>): Promise<number> {
   let lock: Lock;
   try {
-    lock = await acquireLock("deploy");
+    lock = await acquireLock(DEPLOY_LOCK);
   } catch (err) {
     if (err instanceof LockBusyError) {
       console.error(busyMessage(err.holder));
@@ -324,6 +328,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
           const pruned = backupsToPrune(readdirSync(prod.backupsDir));
           for (const f of pruned) rmSync(join(prod.backupsDir, f));
           if (pruned.length) log(`backup verified; pruned ${pruned.length} old backup(s), keeping the newest 10`);
+          const pending = await pendingMigrations(db.url, migrations);
           const { applied } = await runMigrations(db.url, { migrationsFolder: migrations });
           const again = await runMigrations(db.url, { migrationsFolder: migrations });
           if (again.applied !== 0) throw new Error(`migrations are not idempotent: a second run applied ${again.applied}`);
@@ -333,7 +338,10 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
           if (problems.length) throw new Error(`migration loses data: ${problems.join("; ")}`);
           const health = await bootCheck(sha, db.name, testingDbUrlInNetwork(db.name));
           if (health.db !== "ok" || health.version !== tagOf(sha)) throw new Error(`new image unhealthy on the copy: ${JSON.stringify(health)}`);
-          return `backup restored into ${db.name} and matches ${prod.label} row for row; +${applied} migrations, re-run no-op, no data lost, new image healthy on the copy; dropped`;
+          const notIdempotent = await backfillRerunProblems(db.url, pending);
+          if (notIdempotent.length) throw new Error(notIdempotent.join("; "));
+          const oldApp = await rehearseOldApp(prevProd, db.name, work, prefix, log);
+          return `backup restored into ${db.name} and matches ${prod.label} row for row; +${applied} migrations, re-run no-op, no data lost, new image healthy on the copy; ${oldApp}; dropped`;
         } finally {
           await db.drop();
         }
@@ -381,6 +389,36 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
 }
 
 /** The database is never restored automatically: expand/contract migrations keep the previous version working. */
+/**
+ * Expand → migrate → contract, proven: the image production runs now serves the migrated copy and passes its own
+ * commit's smoke suite, writes included, before production is touched. A first deploy has no old app to prove.
+ */
+async function rehearseOldApp(prevSha: string, dbName: string, work: string, echo: string, log: (m: string) => void): Promise<string> {
+  if (!prevSha) return "no image in production yet, so no old app to rehearse";
+  const oldSrc = join(work, "old-src");
+  mkdirSync(oldSrc);
+  const top = git("rev-parse", "--show-toplevel");
+  const { name } = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { name: string };
+  // The project may have lived in another folder at prevSha (CLK-53 renamed projects/clockify).
+  const subdir = projectDirAt(top, prevSha, git("rev-parse", "--show-prefix").replace(/\/$/, ""), name);
+  await must("git", ["archive", "--format=tar", `--output=${join(work, "old-src.tar")}`, subdir ? `${prevSha}:${subdir}` : prevSha], { cwd: top });
+  await must("tar", ["-xf", join(work, "old-src.tar"), "-C", oldSrc]);
+  symlinkSync(join(PROJECT_ROOT, "node_modules"), join(oldSrc, "node_modules"), "dir");
+  const app = await startOldApp(prevSha, dbName, testingDbUrlInNetwork(dbName));
+  try {
+    await waitHealthy(app.url, prevSha);
+    log(`old app ${imageRef(prevSha)} up on the migrated copy at ${app.url}; running its smoke`);
+    try {
+      await smokeTest(app.url, "rehearsal", prevSha, echo, oldSrc, true);
+    } catch (err) {
+      throw new Error(`old app ${imageRef(prevSha)} fails its smoke on the migrated schema, so production would break between migrate and swap: ${err instanceof Error ? err.message : err}`);
+    }
+    return `old app ${imageRef(prevSha)} passed its smoke on the migrated copy`;
+  } finally {
+    await app.stop();
+  }
+}
+
 function printRestoreHint(backupFile: string, log: (m: string) => void, forProduction: boolean) {
   log("The database was NOT restored: expand/contract migrations keep the previous version working.");
   if (backupFile && forProduction) {

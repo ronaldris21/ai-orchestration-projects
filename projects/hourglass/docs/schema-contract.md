@@ -24,6 +24,38 @@ Migrations: each ticket generates its own migration with `pnpm db:generate`. If 
 migration number, the one merged second regenerates its migration on top of `dev` with `pnpm db:rebase-migration`.
 `pnpm pipeline ci` fails (stage `migrations`) until it has, and it also fails on an edited or deleted deployed migration.
 
+### Expand → migrate → contract (CLK-52)
+Production keeps running the previous app between its migration and the container swap, so every migration that is
+not yet on `origin/main` must work with **both** apps. `pnpm migrations` parses each one with Postgres's own grammar
+and judges every statement:
+
+| kind | examples | allowed |
+|---|---|---|
+| expand | CREATE TABLE / INDEX / TYPE / SEQUENCE, COMMENT, `ALTER TYPE … ADD VALUE`, `ADD COLUMN` (nullable, or NOT NULL with a DEFAULT), `ADD CONSTRAINT … NOT VALID`, a constraint or FK on a table or column created in the same migration, SET DEFAULT, DROP NOT NULL, VALIDATE CONSTRAINT, plain INSERT | always |
+| contract | any DROP, any RENAME (incl. `RENAME VALUE`, `RENAME CONSTRAINT`), SET SCHEMA, `ALTER COLUMN … TYPE`, `SET NOT NULL`, `ADD COLUMN … NOT NULL` without a DEFAULT, DROP DEFAULT, constraints validated on existing rows, every other statement not listed | only in a migration headed `-- contract: CLK-NN expands-in: <tag on origin/main>` |
+| backfill | `UPDATE … WHERE …`, `INSERT … ON CONFLICT DO UPDATE` | only in a migration of its own headed `-- backfill: CLK-NN` |
+| never | TRUNCATE, DELETE, MERGE, UPDATE without WHERE, DO, CREATE FUNCTION/PROCEDURE, CALL, PREPARE/EXECUTE, SELECT, COPY, data-modifying CTEs | never, header or not: the check can't see into them, or they lose data |
+
+How to ship a breaking change: (1) **expand**: add the new shape and write both shapes from the app; deploy.
+(2) **migrate**: a `-- backfill:` migration copies old rows into the new shape; it must be idempotent (WHERE only the
+rows still missing it), because the deploy rehearsal re-runs it on the copy of production and fails if any row
+changes. Deletions are not backfills: DELETE is refused, since the rehearsal's data-loss check would block it anyway.
+(3) **contract**: once no code reads the old shape, on this branch **and on `origin/main`** (the app running during
+the deploy), drop it in a migration headed `-- contract: CLK-NN expands-in: <the expand migration's tag>`. The
+`expands-in` tag must be deployed, but any deployed tag passes: the real guard is the `src/` check, a whole-word
+`git grep` of every dropped or renamed name. Short names (`name`, `id`) may refuse falsely; that errs on the safe side.
+
+`NOT VALID` only skips checking the rows that already exist: new writes, including the old app's, are checked
+from the moment the migration runs. It makes a constraint cheap to add, not safe for the old app; the rehearsal's
+write smoke is the guard for that. Adding an FK to an existing column is two steps, because Drizzle's plain
+`ADD CONSTRAINT … FOREIGN KEY` is now refused: `ADD CONSTRAINT … NOT VALID` (expand), then `VALIDATE CONSTRAINT` in a
+later migration once old rows are clean. An FK on a column added in the same migration is allowed as is.
+
+Last line of defence, at deploy time: the rehearsal starts the image production runs now on the migrated copy and runs
+that commit's smoke suite, including `tests/smoke/rehearsal-writes.spec.ts` (sign up, run a timer, read it back),
+which writes only on the copy. A migration that is expand-shaped but still breaks old writes (for example a
+`CHECK … NOT VALID` the old inserts violate) fails there, before production is touched.
+
 ## Next wave: columns, modules and UI ownership (added by the PM, 2026-12-05)
 
 These extend the table above for the tickets that start after CLK-3. They don't change any existing row.

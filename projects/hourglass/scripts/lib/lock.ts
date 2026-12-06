@@ -14,6 +14,9 @@ import { registerCleanup } from "./cleanup";
 import { readEnvFile } from "./env";
 import { HOST } from "./proc";
 
+/** The one name production deploys and rollbacks lock under. Only scripts/lib/deploy/pipeline.ts may acquire it. */
+export const DEPLOY_LOCK = "deploy";
+
 /** First key of the two-int advisory lock: our namespace ("HG"). The second key is hashtext(name). */
 const LOCK_NAMESPACE = 0x4847;
 const HEARTBEAT_MS = 2000;
@@ -80,7 +83,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 }
 
 /** Takes the named lock or throws LockBusyError. Never waits. */
-export async function acquireLock(name: string, opts: { url?: string; heartbeatMs?: number } = {}): Promise<Lock> {
+export async function acquireLock(name: string, opts: { url?: string; heartbeatMs?: number; checkTimeoutMs?: number } = {}): Promise<Lock> {
   const controller = new AbortController();
   let state: "acquiring" | "held" | "lost" | "released" = "acquiring";
 
@@ -128,7 +131,7 @@ export async function acquireLock(name: string, opts: { url?: string; heartbeatM
               and classid = ${LOCK_NAMESPACE}
               and objid::text::bigint = (hashtext(${name})::bigint & 4294967295)
           ) as held`,
-        CHECK_TIMEOUT_MS,
+        opts.checkTimeoutMs ?? CHECK_TIMEOUT_MS,
         "lock check",
       );
       held = row?.held === true;
@@ -165,7 +168,7 @@ export async function acquireLock(name: string, opts: { url?: string; heartbeatM
  * LockLostError right away. `fn` cannot be cancelled from outside, so it should pass `lock.signal` to its work and
  * `await lock.assertHeld()` before each irreversible step.
  */
-export async function withLock<T>(name: string, fn: (lock: Lock) => Promise<T>, opts?: { url?: string; heartbeatMs?: number }): Promise<T> {
+export async function withLock<T>(name: string, fn: (lock: Lock) => Promise<T>, opts?: { url?: string; heartbeatMs?: number; checkTimeoutMs?: number }): Promise<T> {
   const lock = await acquireLock(name, opts);
   const lost = new Promise<never>((_, reject) => {
     lock.signal.addEventListener("abort", () => reject(lock.signal.reason), { once: true });
