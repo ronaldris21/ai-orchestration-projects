@@ -20,7 +20,7 @@ export const envUrl = (env: "testing" | "production"): string => {
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
-async function withSql<T>(url: string, fn: (sql: postgres.Sql) => Promise<T>): Promise<T> {
+export async function withSql<T>(url: string, fn: (sql: postgres.Sql) => Promise<T>): Promise<T> {
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
     return await fn(sql);
@@ -45,16 +45,24 @@ async function countTables(sql: Sql): Promise<TableCounts> {
 
 export const tableCounts = (url: string) => withSql(url, countTables);
 
+/** A database the deploy treats as production: its URL, its compose container and its name inside that container. */
+export type DbTarget = { url: string; container: "db-prod" | "db-test"; dbName: string };
+
+export const productionDb = (): DbTarget => {
+  const url = envUrl("production");
+  return { url, container: "db-prod", dbName: decodeURIComponent(new URL(url).pathname.slice(1)) };
+};
+
 /**
- * Backs production up to `file` (pg_dump custom format, mode 600) and returns production's row counts taken in the
+ * Backs production (or a stand-in `db`) up to `file` (pg_dump custom format, mode 600) and returns production's row counts taken in the
  * same snapshot as the dump, so a restore of the file can be checked against them exactly. The dump is written to
  * `<file>.partial` and renamed when complete; a failure or a signal removes the partial file.
  */
-export async function backupProduction(file: string): Promise<TableCounts> {
+export async function backupProduction(file: string, db: DbTarget = productionDb()): Promise<TableCounts> {
   const partial = `${file}.partial`;
   const unregister = registerCleanup(() => rmSync(partial, { force: true }));
   try {
-    return await withSql(envUrl("production"), (sql) =>
+    return await withSql(db.url, (sql) =>
       sql.begin("isolation level repeatable read read only", async (tx) => {
         const [snap] = await tx<{ id: string }[]>`select pg_export_snapshot() as id`;
         const counts = await countTables(tx);
@@ -62,7 +70,7 @@ export async function backupProduction(file: string): Promise<TableCounts> {
         try {
           const r = await run(
             "docker",
-            ["compose", "-f", COMPOSE_FILE, "exec", "-T", "-e", `SNAP=${snap!.id}`, "db-prod", "sh", "-c", 'pg_dump --format=custom --snapshot="$SNAP" -U "$POSTGRES_USER" -d "$POSTGRES_DB"'],
+            ["compose", "-f", COMPOSE_FILE, "exec", "-T", "-e", `SNAP=${snap!.id}`, "-e", `DB=${db.dbName}`, db.container, "sh", "-c", 'pg_dump --format=custom --snapshot="$SNAP" -U "$POSTGRES_USER" -d "$DB"'],
             { stdoutFd: fd },
           );
           if (r.code !== 0) throw new CommandError("pg_dump production", r);

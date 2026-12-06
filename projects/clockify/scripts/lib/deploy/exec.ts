@@ -1,27 +1,36 @@
 // Child-process helpers for the deploy pipeline. Every byte a child prints goes through maskSecrets.
 //
-// Every child is tracked until it exits. A run can bind a stop signal (the deploy binds "lock lost or interrupted"):
-// when it fires, each running child gets SIGTERM (SIGKILL after 10 s) and its run rejects with the signal's reason, and
-// new runs refuse to start. waitForChildren() lets an interrupt handler wait until nothing is in flight before it puts
-// production back.
+// Every child is tracked until it exits. A run binds a stop signal (the deploy binds "lock lost or interrupted"):
+// when it fires, each running child gets SIGTERM (SIGKILL after 10 s), its run rejects with the signal's reason, and
+// every later run refuses to start. The stop is sticky: nothing unbinds a fired signal. Only code inside
+// inRecovery() (putting production back) may still start commands; they are tracked like any other.
+// waitForChildren() waits until nothing is in flight.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { type ChildProcess, spawn } from "node:child_process";
 import { maskSecrets } from "../env";
 
 const inFlight = new Map<ChildProcess, Promise<void>>();
 let boundSignal: AbortSignal | null = null;
+const recovery = new AsyncLocalStorage<true>();
 
-/** Sets the stop signal every later run uses unless it passes its own `signal`. Pass null to clear it. */
+/** Sets the stop signal every later run uses. A signal that has fired stays bound: the stop is sticky. */
 export function bindStopSignal(signal: AbortSignal | null): void {
+  if (boundSignal?.aborted) return;
   boundSignal = signal;
 }
 
-/** Throws the bound stop signal's reason if it has fired. For in-process waits (health polling) between children. */
+/** Runs `fn` as a recovery: its commands run although the run was stopped (they are still tracked and awaited). */
+export const inRecovery = <T>(fn: () => Promise<T>): Promise<T> => recovery.run(true, fn);
+
+const activeSignal = (): AbortSignal | null => (recovery.getStore() ? null : boundSignal);
+
+/** Throws the stop signal's reason if it has fired (outside a recovery). For in-process waits between children. */
 export function throwIfStopped(): void {
-  boundSignal?.throwIfAborted();
+  activeSignal()?.throwIfAborted();
 }
 
-/** Whether a stop signal is bound (false while a recovery runs). */
-export const stoppable = (): boolean => boundSignal !== null;
+/** Whether a command started here can be stopped (false inside a recovery). */
+export const stoppable = (): boolean => activeSignal() !== null;
 
 /** Resolves once every child started so far has exited. */
 export async function waitForChildren(): Promise<void> {
@@ -39,7 +48,7 @@ export type RunOptions = {
   stdoutFd?: number;
   /** Print the child's output (masked) with this prefix. Default: captured only. */
   echo?: string;
-  /** Stops the child when it fires. Default: the signal from bindStopSignal; null runs regardless (recovery). */
+  /** Stops the child when it fires. Default: the bound stop signal, or none inside inRecovery(). */
   signal?: AbortSignal | null;
 };
 
@@ -60,7 +69,7 @@ export class CommandError extends Error {
  * Rejects with the stop signal's reason if the signal fires (the child is killed and awaited first).
  */
 export function run(cmd: string, args: readonly string[], opts: RunOptions = {}): Promise<RunResult> {
-  const signal = opts.signal === undefined ? boundSignal : opts.signal;
+  const signal = opts.signal === undefined ? activeSignal() : opts.signal;
   if (signal?.aborted) return Promise.reject(signal.reason);
   let markExited!: () => void;
   const exited = new Promise<void>((r) => (markExited = r));

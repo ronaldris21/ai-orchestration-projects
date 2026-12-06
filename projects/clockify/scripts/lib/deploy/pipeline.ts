@@ -26,6 +26,9 @@ import { type Lock, LockBusyError, acquireLock } from "../lock";
 import {
   backupProduction,
   createRehearsalDb,
+  type DbTarget,
+  productionDb,
+  withSql,
   envUrl,
   migrationState,
   restoreIntoTesting,
@@ -36,6 +39,7 @@ import {
 } from "./database";
 import {
   APP,
+  type AppService,
   bootCheck,
   buildImage,
   imageExists,
@@ -143,7 +147,6 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
   // 0. Pin the commit. Everything below uses `sha`, never HEAD or main again.
   const sha = git("rev-parse", "HEAD");
   const branch = git("rev-parse", "--abbrev-ref", "HEAD");
-  const { t0, log, prefix } = makeLogger(`deploy ${tagOf(sha)}`);
   const dirty = git("status", "--porcelain", "--untracked-files=no", "--", ".") !== "";
   if (dirty) {
     console.error(`refusing to deploy: tracked files under ${PROJECT_ROOT} have uncommitted changes`);
@@ -168,11 +171,55 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
     return 1;
   }
   const testingOnly = target === "testing" || blocked !== null;
-  const action: DeployAction = testingOnly ? "test-deploy" : "deploy";
-  log(`pinned ${sha} (branch ${branch})${testingOnly ? ` · TESTING ONLY${blocked ? `: ${blocked}` : ` (${want} → testing)`}` : ""}`);
-  const prevProd = shaOfImage(await runningImage("app-prod"));
-  const prevTest = shaOfImage(await runningImage("app-test"));
-  const note = blocked ? `testing only: ${blocked}` : "";
+  return runDeploy(lock, {
+    sha,
+    branch,
+    action: testingOnly ? "test-deploy" : "deploy",
+    banner: testingOnly ? ` · TESTING ONLY${blocked ? `: ${blocked}` : ` (${want} → testing)`}` : "",
+    note: blocked ? `testing only: ${blocked}` : "",
+    testing: "app-test",
+    production: testingOnly
+      ? null
+      : { label: "production", service: "app-prod", db: productionDb(), backupsDir: paths().backups, restoreHint: true },
+    record: appendHistory,
+  });
+}
+
+/** What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing. */
+export type ProdTarget = { label: string; service: AppService; db: DbTarget; backupsDir: string; restoreHint: boolean };
+
+export type DeployPlan = {
+  sha: string;
+  branch: string;
+  action: DeployAction;
+  banner: string;
+  note: string;
+  /** The testing app for step 2, or null to skip it (stand-in runs, where app-test is the stand-in production). */
+  testing: AppService | null;
+  /** Steps 3–5, or null for a testing-only deploy. */
+  production: ProdTarget | null;
+  record: (r: DeployRecord) => void;
+};
+
+// Test hook: HOURGLASS_DEPLOY_SLOW_PHASE=<build|backup|rehearsal|migrate|swap|smoke> holds that phase in flight for
+// HOURGLASS_DEPLOY_SLOW_S seconds (default 30) so a test can stop the run there. "migrate" holds an uninterruptible
+// in-process database call (like a real migration); "swap" holds after the container has already changed.
+const SLOW_PHASE = process.env.HOURGLASS_DEPLOY_SLOW_PHASE ?? "";
+const SLOW_S = process.env.HOURGLASS_DEPLOY_SLOW_S ?? "30";
+
+/** Runs the deploy steps under `lock`. Exported for tests; `pnpm pipeline deploy` reaches it only through the gate. */
+export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
+  const { sha, branch, action, production: prod } = plan;
+  const { t0, log, prefix } = makeLogger(`deploy ${tagOf(sha)}`);
+  log(`pinned ${sha} (branch ${branch})${plan.banner}`);
+  const slow = async (phase: string, dbUrl?: string) => {
+    if (SLOW_PHASE !== phase || !/^\d+$/.test(SLOW_S)) return;
+    log(`(test hook) holding ${phase} for ${SLOW_S}s`);
+    if (dbUrl) await withSql(dbUrl, (sql) => sql`select pg_sleep(${Number(SLOW_S)})`);
+    else await must("sleep", [SLOW_S]);
+  };
+  const prevProd = prod ? shaOfImage(await runningImage(prod.service)) : "";
+  const prevTest = plan.testing ? shaOfImage(await runningImage(plan.testing)) : "";
 
   // Leftovers of crashed runs. A rehearsal copy whose owner is still alive is never touched.
   const swept = await sweepRehearsalDbs();
@@ -186,27 +233,27 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
   let failedStep = "";
   let backupFile = "";
   let backupCounts: TableCounts = {};
+  let migrated = false;
+  let swapStarted = false;
   let recorded = false;
 
   const finish = (result: DeployRecord["result"], extra = "") => {
     if (recorded) return;
     recorded = true;
     const durationS = Math.round((Date.now() - t0) / 1000);
-    appendHistory({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: testingOnly ? prevTest : prevProd, failedStep, note: [note, extra].filter(Boolean).join("; "), branch });
-    log(`${result === "ok" ? (testingOnly ? "DEPLOYED TO TESTING" : "DEPLOYED") : "DEPLOY FAILED"} ${tagOf(sha)} in ${durationS}s (recorded in ${paths().deploys})`);
+    plan.record({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: prod ? prevProd : prevTest, failedStep, note: [plan.note, extra].filter(Boolean).join("; "), branch });
+    log(`${result === "ok" ? (prod ? "DEPLOYED" : "DEPLOYED TO TESTING") : "DEPLOY FAILED"} ${tagOf(sha)} in ${durationS}s`);
   };
-  // Lock lost or SIGINT/SIGTERM/SIGHUP: kill and await running commands, put production back if the prod step had
-  // started, then record the run (guard.ts). Cleanups run newest first, so the rehearsal copy and partial backup go
-  // before this, the work dir and the lock after it.
-  const guard = guardRun(lock, log, () => finish("failed", `interrupted during ${failedStep || "step"}`));
+  // Lock lost or SIGINT/SIGTERM/SIGHUP: the stop is sticky, children are killed, nothing new starts, and the catch
+  // below puts production back before the lock is released (guard.ts).
+  const guard = guardRun(lock, log);
 
   let current = "";
   const step = async (name: string, fn: () => Promise<string | void>) => {
     const s = Date.now();
     current = name;
-    failedStep = name; // until it succeeds, so an interrupt reports the step it hit
-    guard.signal.throwIfAborted();
-    await lock.assertHeld();
+    failedStep = name; // until it succeeds, so a stop reports the step it hit
+    await guard.checkpoint();
     log(`▶ ${name}`);
     const summary = await fn();
     if (INJECT === name) throw new Error(`injected failure after step "${name}" (HOURGLASS_DEPLOY_FAIL_AT)`);
@@ -216,6 +263,7 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
 
   try {
     await step("build", async () => {
+      await slow("build");
       mkdirSync(src);
       const subdir = git("rev-parse", "--show-prefix").replace(/\/$/, "");
       await must("git", ["archive", "--format=tar", `--output=${join(work, "src.tar")}`, `${sha}:${subdir}`], { cwd: git("rev-parse", "--show-toplevel") });
@@ -226,36 +274,41 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
       return built ? `built ${imageRef(sha)}` : `${imageRef(sha)} already exists, reused (idempotent)`;
     });
 
-    await step("test", async () => {
-      const { applied } = await runMigrations(envUrl("testing"), { migrationsFolder: migrations });
-      await swapApp("app-test", sha, prefix);
-      await waitHealthy(APP["app-test"].url, sha);
-      await smokeTest(APP["app-test"].url, APP["app-test"].env, sha, prefix, src);
-      return `testing migrated (+${applied}), app-test on ${imageRef(sha)}, smoke passed on :3100`;
-    });
+    const testApp = plan.testing;
+    if (testApp) {
+      await step("test", async () => {
+        const { applied } = await runMigrations(envUrl("testing"), { migrationsFolder: migrations });
+        await guard.checkpoint();
+        await swapApp(testApp, sha, prefix);
+        await waitHealthy(APP[testApp].url, sha);
+        await smokeTest(APP[testApp].url, APP[testApp].env, sha, prefix, src);
+        return `testing migrated (+${applied}), ${testApp} on ${imageRef(sha)}, smoke passed on ${APP[testApp].url}`;
+      });
+    }
 
-    if (!testingOnly) {
+    if (prod) {
       await step("backup", async () => {
-        const dir = paths().backups;
-        mkdirSync(dir, { recursive: true, mode: 0o700 });
-        backupFile = join(dir, backupName(new Date(), sha));
-        await lock.assertHeld();
-        backupCounts = await backupProduction(backupFile);
+        await slow("backup");
+        mkdirSync(prod.backupsDir, { recursive: true, mode: 0o700 });
+        backupFile = join(prod.backupsDir, backupName(new Date(), sha));
+        await guard.checkpoint();
+        backupCounts = await backupProduction(backupFile, prod.db);
         const rows = Object.values(backupCounts).reduce((a, b) => a + b, 0);
         return `${backupFile} (${(statSync(backupFile).size / 1024).toFixed(1)} KiB, mode 600; snapshot of ${Object.keys(backupCounts).length} tables / ${rows} rows)`;
       });
 
       await step("rehearsal", async () => {
+        await slow("rehearsal");
         const db = await createRehearsalDb(rehearsalDbName(sha));
         try {
           // The backup is verified by restoring it: the copy must hold exactly production's rows at backup time.
           await restoreIntoTesting(backupFile, db.name);
           const restored = await tableCounts(db.url);
           const mismatches = countMismatches(backupCounts, restored);
-          if (mismatches.length) throw new Error(`backup does not restore to production's data: ${mismatches.join("; ")}`);
+          if (mismatches.length) throw new Error(`backup does not restore to ${prod.label}'s data: ${mismatches.join("; ")}`);
           // Old backups go only once the new one is proven to restore.
-          const pruned = backupsToPrune(readdirSync(paths().backups));
-          for (const f of pruned) rmSync(join(paths().backups, f));
+          const pruned = backupsToPrune(readdirSync(prod.backupsDir));
+          for (const f of pruned) rmSync(join(prod.backupsDir, f));
           if (pruned.length) log(`backup verified; pruned ${pruned.length} old backup(s), keeping the newest 10`);
           const { applied } = await runMigrations(db.url, { migrationsFolder: migrations });
           const again = await runMigrations(db.url, { migrationsFolder: migrations });
@@ -266,32 +319,40 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
           if (problems.length) throw new Error(`migration loses data: ${problems.join("; ")}`);
           const health = await bootCheck(sha, db.name, testingDbUrlInNetwork(db.name));
           if (health.db !== "ok" || health.version !== tagOf(sha)) throw new Error(`new image unhealthy on the copy: ${JSON.stringify(health)}`);
-          return `backup restored into ${db.name} and matches production row for row; +${applied} migrations, re-run no-op, no data lost, new image healthy on the copy; dropped`;
+          return `backup restored into ${db.name} and matches ${prod.label} row for row; +${applied} migrations, re-run no-op, no data lost, new image healthy on the copy; dropped`;
         } finally {
           await db.drop();
         }
       });
 
       await step("prod", async () => {
-        // From here on any failure or stop swaps app-prod back. The database is never restored automatically.
-        guard.onStop(async () => {
-          await swapBack("app-prod", prevProd, log, prefix);
-          printRestoreHint(backupFile, log);
-        });
-        await lock.assertHeld();
-        const { applied } = await runMigrations(envUrl("production"), { migrationsFolder: migrations });
-        await lock.assertHeld();
-        await swapApp("app-prod", sha, prefix);
-        await waitHealthy(APP["app-prod"].url, sha);
-        await smokeTest(APP["app-prod"].url, APP["app-prod"].env, sha, prefix, src);
-        return `production migrated (+${applied}), app-prod on ${imageRef(sha)}, smoke passed on :3200`;
+        log(`migrating ${prod.label}`);
+        migrated = true; // from here a stop reports that the database may have been migrated
+        // A migration can't be killed: a stop during it waits for it to commit or roll back inside its transaction.
+        await slow("migrate", prod.db.url);
+        const { applied } = await runMigrations(prod.db.url, { migrationsFolder: migrations });
+        // The last point of no return: nothing swaps once the run is stopped or the lock is gone.
+        await guard.checkpoint();
+        log(`swapping ${prod.service}`);
+        swapStarted = true;
+        await swapApp(prod.service, sha, prefix);
+        await slow("swap");
+        await waitHealthy(APP[prod.service].url, sha);
+        log("smoke-testing");
+        await slow("smoke");
+        await smokeTest(APP[prod.service].url, APP[prod.service].env, sha, prefix, src);
+        return `${prod.label} migrated (+${applied}), ${prod.service} on ${imageRef(sha)}, smoke passed on ${APP[prod.service].url}`;
       });
     }
   } catch (err) {
     const stopped = guard.stopReason();
     log(`✘ ${current} ${stopped ? `stopped (${stopped})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
-    if (current !== "prod") log("production untouched: the run ended before the prod step");
-    await guard.recover();
+    await guard.recover(async () => {
+      if (!prod || current !== "prod") log(`${prod?.label ?? "production"} untouched: the run ended before the prod step`);
+      else if (!swapStarted) log(`${prod.service} was never swapped: it still serves ${imageRef(prevProd)}`);
+      else await swapBack(prod.service, prevProd, log, prefix);
+      if (prod && migrated) printRestoreHint(backupFile, log, prod.restoreHint);
+    });
     finish("failed", stopped ? `${stopped} during ${current}` : "");
     return 1;
   } finally {
@@ -304,9 +365,9 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
 }
 
 /** The database is never restored automatically: expand/contract migrations keep the previous version working. */
-function printRestoreHint(backupFile: string, log: (m: string) => void) {
+function printRestoreHint(backupFile: string, log: (m: string) => void, forProduction: boolean) {
   log("The database was NOT restored: expand/contract migrations keep the previous version working.");
-  if (backupFile) {
+  if (backupFile && forProduction) {
     log("Only if production data must be restored, a human runs:");
     log(`  docker compose -f ${paths().compose} exec -T db-prod sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < ${backupFile}`);
   }
@@ -328,14 +389,16 @@ async function rollbackLocked(lock: Lock): Promise<number> {
   let result: DeployRecord["result"] = "failed";
   let failedStep = "";
   let note = "";
-  // A stop mid-rollback kills the running command and records the run; there is nothing older to put back, and a
-  // second `pnpm pipeline rollback` picks the same target.
-  const guard = guardRun(lock, log, () => (note = "interrupted"));
+  // A stop mid-rollback kills the running command; if the swap had started, app-prod goes back to the image it ran
+  // before, and a second `pnpm pipeline rollback` picks the same target.
+  const guard = guardRun(lock, log);
+  let swapStarted = false;
   try {
     log(`app-prod ${imageRef(current)} → ${imageRef(target)}`);
     if (!(await imageExists(imageRef(target)))) throw new Error(`image ${imageRef(target)} no longer exists locally`);
     failedStep = "swap";
-    await lock.assertHeld();
+    await guard.checkpoint();
+    swapStarted = true;
     await swapApp("app-prod", target, prefix);
     await waitHealthy(APP["app-prod"].url, target);
     failedStep = "smoke";
@@ -345,9 +408,9 @@ async function rollbackLocked(lock: Lock): Promise<number> {
     log(`ROLLED BACK app-prod to ${imageRef(target)}; smoke passed on :3200. The database was not changed.`);
     return 0;
   } catch (err) {
-    note ||= guard.stopReason();
+    note = guard.stopReason();
     log(`✘ rollback ${note ? `stopped (${note})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
-    await guard.recover();
+    if (note && swapStarted) await guard.recover(async () => void (await swapBack("app-prod", current, log, prefix)));
     return 1;
   } finally {
     guard.end();
