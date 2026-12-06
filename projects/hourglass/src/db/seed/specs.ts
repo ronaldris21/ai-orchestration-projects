@@ -4,7 +4,7 @@
  *
  * Time zones are spread on purpose: totals, "Today" and week boundaries are the first things to go wrong across zones.
  */
-import type { ClientSpec, MemberSpec, ProjectSpec, TagSpec, WorkspaceSpec } from "./types";
+import type { ClientSpec, ProjectSpec, TagSpec, WorkspaceSpec } from "./types";
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16", "#06b6d4", "#a855f7"];
 const color = (i: number): string => COLORS[i % COLORS.length];
@@ -30,29 +30,20 @@ const demoProjects: ProjectSpec[] = [
   { key: "internal-learning", name: "Learning", clientKey: null, billableByDefault: false, weight: 0.5, descriptions: ["Reading group", "Conference talk prep", "Workshop: accessibility"] },
 ].map((p, i) => ({ ...p, color: color(i) }));
 
-const demoMember = (
-  key: string,
-  name: string,
-  email: string,
-  role: MemberSpec["role"],
-  timeZone: string,
-  extra: Partial<MemberSpec> = {},
-): MemberSpec => ({ key, name, email, role, timeZone, ...extra });
-
 export const DEMO_CO: WorkspaceSpec = {
   key: "demo-co",
   name: "Demo Co",
   weeks: 8,
   members: [
     // The demo login. Works a short day on weekends too, so "Yesterday" is never empty.
-    demoMember("demo", "Dana Demo", "demo@hourglass.test", "owner", "America/New_York", {
+    { key: "demo", name: "Dana Demo", email: "demo@hourglass.test", role: "owner", timeZone: "America/New_York",
       pattern: { alwaysWorkLastDay: true, evening: { probability: 0.12, startHour: 20, minutes: [30, 90] } },
-    }),
-    demoMember("priya", "Priya Nair", "priya@demo.hourglass.test", "admin", "Asia/Kolkata", { pattern: { startHour: 10, endHour: 19, lunchHour: 13.25 } }),
-    demoMember("hannah", "Hannah Weber", "hannah@demo.hourglass.test", "member", "Europe/Berlin", { projectKeys: ["acme-website", "acme-app", "delta-dashboard", "internal-ops"] }),
-    demoMember("tomas", "Tomás Reyes", "tomas@demo.hourglass.test", "member", "America/Bogota", { projectKeys: ["bluebird-brand", "bluebird-shop", "cedar-portal", "internal-learning"] }),
-    demoMember("mei", "Mei Tanaka", "mei@demo.hourglass.test", "member", "Pacific/Auckland", { pattern: { startHour: 8.5, endHour: 17, workdays: [1, 2, 3, 4, 5] } }),
-    demoMember("sam", "Sam Okafor", "sam@demo.hourglass.test", "member", "Europe/London", { pattern: { workdays: [1, 2, 3, 4] }, projectKeys: ["cedar-portal", "cedar-support", "delta-docs", "internal-ops"] }),
+    },
+    { key: "priya", name: "Priya Nair", email: "priya@demo.hourglass.test", role: "admin", timeZone: "Asia/Kolkata", pattern: { startHour: 10, endHour: 19, lunchHour: 13.25 } },
+    { key: "hannah", name: "Hannah Weber", email: "hannah@demo.hourglass.test", role: "member", timeZone: "Europe/Berlin", projectKeys: ["acme-website", "acme-app", "delta-dashboard", "internal-ops"] },
+    { key: "tomas", name: "Tomás Reyes", email: "tomas@demo.hourglass.test", role: "member", timeZone: "America/Bogota", projectKeys: ["bluebird-brand", "bluebird-shop", "cedar-portal", "internal-learning"] },
+    { key: "mei", name: "Mei Tanaka", email: "mei@demo.hourglass.test", role: "member", timeZone: "Pacific/Auckland", pattern: { startHour: 8.5, endHour: 17, workdays: [1, 2, 3, 4, 5] } },
+    { key: "sam", name: "Sam Okafor", email: "sam@demo.hourglass.test", role: "member", timeZone: "Europe/London", pattern: { workdays: [1, 2, 3, 4] }, projectKeys: ["cedar-portal", "cedar-support", "delta-docs", "internal-ops"] },
   ],
   clients: ["Acme Rockets", "Bluebird Bakery", "Cedar & Pine Co", "Delta Robotics"].map(client),
   projects: demoProjects,
