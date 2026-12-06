@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# ai-slot <branch> <holder>   -> prints a leased treehouse worktree path, or exits 1.
+# ai-slot <branch> <holder> [base] -> prints a leased treehouse worktree path, or exits 1.
+#   A new branch is cut from base (default dev; a stacked child passes t/<parent>) and reset
+#   to origin/<base>'s freshly fetched tip (a local base branch may be stale). dev/testing/main are fast-forwarded to their origin tip.
 # ai-slot --return <path>      -> returns it.
 # Guarantees the path is a real worktree that is NOT the main checkout, so callers
 # can safely run `git -C "$(ai-slot ...)"`.
@@ -10,19 +12,25 @@ if [[ "${1:-}" == "--return" ]]; then
   [[ -n "${2:-}" && "$2" != "$main" ]] || { echo "ai-slot: refusing to return '$2'" >&2; exit 1; }
   exec "$th" return "$2"
 fi
-branch="${1:?usage: ai-slot <branch> <holder>}"; holder="${2:?usage: ai-slot <branch> <holder>}"
+branch="${1:?usage: ai-slot <branch> <holder> [base]}"; holder="${2:?usage: ai-slot <branch> <holder> [base]}"; base="${3:-dev}"; base="${base#origin/}"
+git fetch -q origin 2>/dev/null || echo "ai-slot: fetch failed; refs may be stale" >&2
+behind=$(git rev-list --count origin/dev..origin/main -- ai-setup 2>/dev/null || echo 0)
+[[ "$behind" == 0 ]] || echo "ai-slot: origin/dev lacks $behind ai-setup commit(s) from main; use \$AI_SETUP_ROOT tools, and the orchestrator syncs main into dev" >&2
 exists=""
 if git show-ref --verify --quiet "refs/heads/$branch" || git show-ref --verify --quiet "refs/remotes/origin/$branch"; then exists=1; fi
 if [[ -n "$exists" ]]; then
   out="$("$th" get --lease --lease-holder "$holder" 2>&1)" || { echo "ai-slot: treehouse failed: $out" >&2; exit 1; }
 else
-  out="$("$th" get --lease -b "$branch" --lease-holder "$holder" 2>&1)" || { echo "ai-slot: treehouse failed: $out" >&2; exit 1; }
+  out="$("$th" get --lease --base "$base" -b "$branch" --lease-holder "$holder" 2>&1)" || { echo "ai-slot: treehouse failed: $out" >&2; exit 1; }
 fi
 path="$(printf '%s\n' "$out" | grep -E '^/' | tail -1)"
 if [[ -z "$path" || ! -d "$path" ]]; then echo "ai-slot: no slot (pool full?): $out" >&2; exit 1; fi
 real="$(cd "$path" && pwd -P)"; realmain="$(cd "$main" && pwd -P)"
 if [[ "$real" == "$realmain" ]]; then echo "ai-slot: lease returned the main checkout; refusing" >&2; exit 1; fi
 git -C "$path" rev-parse --is-inside-work-tree >/dev/null || { echo "ai-slot: $path is not a worktree" >&2; exit 1; }
+if [[ -z "$exists" ]]; then
+  git -C "$path" reset -q --hard "origin/$base" || { echo "ai-slot: cannot reset $branch to origin/$base" >&2; exit 1; }
+fi
 if [[ -n "$exists" ]]; then
   git -C "$path" fetch -q origin "$branch" 2>/dev/null || true
   # Prefer a local branch checkout; if another worktree holds it, fall back to a detached
@@ -31,6 +39,9 @@ if [[ -n "$exists" ]]; then
     tip="origin/$branch"; git -C "$path" rev-parse -q --verify "$tip" >/dev/null || tip="$branch"
     git -C "$path" switch -q --detach "$tip" || { echo "ai-slot: cannot check out $branch" >&2; exit 1; }
     echo "ai-slot: $branch is checked out elsewhere; slot is detached at $tip. Push with: git -C \"\$SLOT\" push origin HEAD:$branch" >&2
+  fi
+  if [[ "$branch" =~ ^(dev|testing|main)$ ]]; then
+    git -C "$path" merge -q --ff-only "origin/$branch" || { echo "ai-slot: $branch cannot fast-forward to origin/$branch" >&2; exit 1; }
   fi
 fi
 printf '%s\n' "$path"

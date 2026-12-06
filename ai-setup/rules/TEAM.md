@@ -9,7 +9,7 @@ Project specifics (stack, commands, ports, environments) live in the project's `
 All work is tracked as tickets. The tracker is set by `tracker` in the project's `.ai-setup/config.json`:
 
 - **`local`** (default): one markdown file per ticket in `AI_SETUP_TICKETS` (`<main checkout>/<project>/.ai-setup/tickets/`), shared by every worktree. Format: [`TICKETS.md`](TICKETS.md).
-- **`jira`**: the Jira project in `jiraProjectKey`, through `"${AI_SETUP_ROOT}/bin/jira"` (curl-based: `list`, `get`, `create`, `move`, `comment`, `link-pr`, sprint commands; reads the repo's gitignored `.env.jira`). Same fields, statuses and log entries, with Jira comments in place of the Log section. The local ticket file keeps a `jira: <KEY>` line. **Only the PM touches Jira** (the script, or an Atlassian MCP connected to the right site when `.env.jira` is absent). Everyone else edits the local ticket file; the PM mirrors status changes into Jira (a watcher maps in-progress/changes-requested→In Progress, in-review→In Review (code review), testing/verified→Testing (QA), done→Done) and links PRs. Hand bulk tracker chores to a Haiku subagent.
+- **`jira`**: the Jira project in `jiraProjectKey`, through `"${AI_SETUP_ROOT}/bin/jira"` (curl-based: `list`, `get`, `create`, `move`, `comment`, `link-pr`, sprint commands; reads the repo's gitignored `.env.jira`). Same fields, statuses and log entries, with Jira comments in place of the Log section. The local ticket file keeps a `jira: <KEY>` line. **Only the PM touches Jira**, apart from status mirroring: the orchestrator runs `bin/ai-jira-sync`, or a Haiku agent when there's no `.env.jira` (the script, or an Atlassian MCP connected to the right site when `.env.jira` is absent). Everyone else edits the local ticket file; the PM mirrors status changes into Jira (a watcher maps in-progress/changes-requested→In Progress, in-review→In Review (code review), testing/verified→Testing (QA), done→Done) and links PRs. Hand bulk tracker chores to a Haiku subagent.
 
 Statuses: `ready` → `in-progress` → `in-review` (PR into `dev`, code review) → `testing` (merged into `dev`, waiting for a release to the testing environment) → `verified` (QA passed on the testing environment) → `done` (on `main` and deployed to production). Either gate can send it to `changes-requested`, and fixes go back to `in-review` as a new PR into `dev`. QA only picks up `testing` tickets, so nothing reaches QA without an approved review. The branch flow is under "Code flow".
 
@@ -29,24 +29,25 @@ Statuses: `ready` → `in-progress` → `in-review` (PR into `dev`, code review)
 ## Code flow
 
 - **Branch flow (user decision 2026-12-05): `t/<ID>-<slug>` → `dev` → `testing` → `main`.**
-  1. **`dev`, code review.** Every ticket branch is made from the latest `dev` and opens its PR into `dev`. When the reviewer approves, the orchestrator squash-merges it (`gh pr merge --squash --match-head-commit <reviewed sha>`) and sets the ticket to `testing`. The development environment (:3000) runs `dev`.
+  1. **`dev`, code review.** Every ticket branch is made from the latest `dev` and opens its PR into `dev`. When the reviewer approves, the orchestrator merges it with a merge commit (`gh pr merge --merge --match-head-commit <reviewed sha>`; no squash, so stacked branches and updated heads keep sharing history instead of conflicting) and sets the ticket to `testing`. The development environment (:3000) runs `dev`.
   2. **`testing`, QA and regression.** The orchestrator promotes with a release PR `dev` → `testing` (`gh pr merge --merge`, never squash, so the long-lived branches keep one history), then deploys the `testing` branch to the testing environment. QA verifies each `testing` ticket in the release against its acceptance criteria on that environment, then runs **one general regression pass** over the whole app (the full e2e suite plus every flow in the feature map and client test plans) so the new features break nothing that already worked. Every ticket passes and the regression is clean → `verified`.
-  3. **`main`, production.** The orchestrator merges a release PR `testing` → `main` (`--merge`) and runs `pnpm pipeline deploy` from the `main` tip. Tickets in the release → `done`.
+  3. **`main`, production.** The orchestrator merges a release PR `testing` → `main` (`--merge`) and runs `pnpm run pipeline deploy` from the `main` tip. Tickets in the release → `done`.
   - A ticket that fails QA goes `changes-requested`. The orchestrator either waits for its fix PR into `dev` and re-promotes, or reverts it out of `dev` with a revert PR so the rest of the release can ship.
   - A `sev: 1` hotfix may branch from `main` and PR into `main` after review and QA. Then merge `main` → `testing` → `dev` so nothing diverges.
   - Release at least once per sprint, before the sprint review. Release again whenever `dev` holds reviewed work and the testing environment is free.
 - **One ticket = one branch = one change.** Branch `t/<TICKET-ID>-<slug>`, made from the latest `dev`, in its own worktree.
+- **Stacked tickets (follow-ups).** A ticket whose `depends_on:` names an unmerged ticket doesn't wait for it: its branch is made from the parent's branch head and its PR targets the parent branch (`gh pr create --base t/<parent>`), so the reviewer sees only the child's diff. At most one level deep (parent → child). When the parent changes, the child merges the parent's new head in (`git merge`, never rebase). When the parent lands in `dev`, the orchestrator retargets the child (`gh pr edit <PR> --base dev`) and merges it once approved; `ai-patch-equiv <reviewed-sha> <head> origin/dev` exit 0 means no re-review. Tickets with no `depends_on` run in parallel from `dev`.
 - **Worktrees come from the treehouse pool** when `treehouse` is installed and the repo has a `treehouse.toml`: `path=$(treehouse get --lease -b t/<ID>-<slug> --lease-holder <your name>)`, then work in `$path`. Slots keep `node_modules` and build caches, and env files are seeded from `.worktreeinclude`. When the work is pushed (or abandoned with a `wip:` commit pushed), release it with `treehouse return "$path"`. Never delete pool worktrees yourself.
 - Commit messages: conventional commits that include the ticket ID: `feat(CLK-12): running timer survives reload`.
 - `main` is always deployable and only receives release merges from `testing` (or a `sev: 1` hotfix). Only the orchestrator merges into `dev`, `testing` and `main`. One exception: the PM commits its own `docs/` files (feature map, roadmap) straight to `main` as `docs(pm): ...` and merges `main` back into `dev`.
 - Worktrees don't get gitignored files. If your worktree is missing the project's `.env.*` files, copy them from the main checkout with `cp`, without printing their contents.
-- **With a GitHub remote, every change is a PR** (`gh pr create --base dev`). Body: [`templates/github/pull_request_template.md`](../templates/github/pull_request_template.md). It must carry **references**: the ticket key(s) and link, the acceptance-criteria checklist with evidence, and for UI the reference screenshots (`docs/reference/`) next to screenshots of our implementation (`docs/screenshots/<ticket>/`). Put the Jira key in the PR title; the PM links it. Reviewer and QA verdicts go in PR reviews and comments *and* the ticket. The orchestrator merges ticket PRs into `dev` with `gh pr merge --squash` and release PRs with `--merge`.
+- **With a GitHub remote, every change is a PR** (`gh pr create --base dev`). Body: [`templates/github/pull_request_template.md`](../templates/github/pull_request_template.md). It must carry **references**: the ticket key(s) and link, the acceptance-criteria checklist with evidence, and for UI the reference screenshots (`docs/reference/`) next to screenshots of our implementation (`docs/screenshots/<ticket>/`). Put the Jira key in the PR title; the PM links it. Reviewer and QA verdicts go in PR reviews and comments *and* the ticket. The orchestrator merges ticket PRs and release PRs with `gh pr merge --merge`.
 - Without a remote, the ticket log is the PR: branch name, head SHA, evidence.
 
 ## The bar
 
 - Done means **proven on the real artifact**: the test ran, the page rendered, the query returned the row. Paste the evidence into the ticket log. "Should work" is not evidence (`ravn-core:principle-prove-it-works`).
-- Each change implements one ticket's acceptance criteria and nothing else. Unrelated fixes become complaints for the PM.
+- Each change implements one ticket's acceptance criteria and no other new behavior. The codebase is the team's own, and you will keep building on it: inside files the ticket already touches, merge duplicates and remove workarounds you'd otherwise build on. Unrelated fixes elsewhere become complaints for the PM. (Experiment from 2026-12-06, judged by the quality ratchet.)
 - Keep the pipeline green: `pnpm pipeline ci` passes before a ticket goes `in-review`.
 - The agent that wrote the code never approves or verifies it.
 
@@ -73,6 +74,20 @@ Work that only the user can do: creating accounts, passwords and codes, OAuth co
 4. Continue with other work. Never wait idle. Never type credentials, card numbers or codes yourself.
 
 When the user has done it, verify the result and move the file to `human-required/done/` with a line saying how you verified it.
+
+## Language
+Everything the team writes is in English: code, comments, tickets, commits, PRs, docs, logs and agent reports, whatever language the user speaks in chat.
+
+## Sprint start: dependency review (every sprint)
+Before the first builder of a sprint, the PM files a `chore` ticket that a builder runs first. It covers: `pnpm audit --prod` and `pnpm outdated`, with each advisory triaged (fix, accept with a reason, or ignore as dev-only), and lockfile changes reviewed for new or replaced packages, install scripts and maintainer changes. Upgrades are one package or one family per commit, majors only with their changelog's breaking changes read and listed in the PR. QA then validates the result: full `pnpm pipeline ci`, the regression pass, and an agent pass over the flows that unit, integration and e2e tests don't cover yet. Every uncovered flow it finds becomes a test ticket, because the goal is that tests cover everything. Never commit or print secrets, and never read `.env*` contents into a report.
+
+## Token budget (every role)
+
+Usage limits stop the whole team, so spend tokens where judgment is needed:
+- **Report tersely.** Your final message is ≤8 lines: verdict, SHA, counts, and the path of any longer report you wrote to disk. Write logs and evidence to files and cite the path instead of pasting them.
+- **Read narrowly.** Read the diff and the files it touches, with `grep` and line ranges, before whole files. Pipe long command output through `tail`/`grep`.
+- **Run a check once.** Trust a pass recorded at the same SHA; re-run only what your change or finding touches.
+- **Script what repeats.** A check you run by hand twice becomes a script in `bin/` or the project's `scripts/`.
 
 ## Handoffs
 

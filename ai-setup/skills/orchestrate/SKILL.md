@@ -18,38 +18,86 @@ Write each user request into the complaints inbox as `persona: owner` (`type: fe
 |---|---|---|---|
 | PM | `ai-setup:pm` | the inbox is non-empty, or fewer than `2 × maxBuilders` tickets are `ready` | 1 |
 | Builder | `ai-setup:builder` | a `ready` ticket exists and a builder slot is free. Set it `in-progress`, with the assignee, before dispatching | `maxBuilders` (default 3) |
-| Reviewer | `ai-setup:reviewer` | a ticket is `in-review` with no `REVIEW … @ <head sha>` in its log | 2 |
+| Reviewer | `ai-setup:reviewer` | its PR is ready (not draft) and the ticket has no `REVIEW … @ <head sha>` in its log (`gh pr list --json number,isDraft,headRefOid`) | 2 |
 | QA | `ai-setup:qa` | a ticket has `REVIEW APPROVED @ <head sha>` and no QA verdict for that SHA | 2 |
+| Architect | `ai-setup:architect` (Opus) | a high-risk ticket needs its `## Plan` (the architect writes it and a Sonnet builder implements), a ticket in the next sprint has open questions (a research spike runs while the current sprint builds), or an architecture audit is due | 1 |
+| Designer | `ai-setup:designer` | the product has no `docs/design/direction.md`, a UI ticket has no screen spec, or a UI PR needs a design check | 1 |
 | Client | `ai-setup:client` + persona | after every production deploy, and at least hourly while the team is working | 2 |
 
 **How to dispatch** (the same for every role):
 - In the Claude desktop app, start a separate session per agent so the user can watch it: `start_session` with `use_worktree: true` for builders, and `false` for the PM, reviewer, QA and clients (they don't edit the code).
 - Elsewhere: `"${AI_SETUP_ROOT}/bin/ai-dispatch" <role> <ticket|persona>`, in the background.
 
-**Picking work**: `sev: 1` first, then `priority`, then milestone order. Avoid running two builders whose tickets touch the same files. **Client rotation**: cycle through the project's `.ai-setup/personas/` (falling back to the plugin's `personas/`). Run `security` at least daily and after any change to auth, permissions or data access, and run `breaker` after changes to data entry or calculations.
+**Independent gates** (plan review, code review, QA, design review): each run is a **new** agent: never a resumed one, never a fork of this session. Its brief holds facts only:
+- the TEAM.md line;
+- the ticket path, the PR number, its base and head SHA;
+- the CI record (`.ai-setup/runs/ci-sha/<sha>.json`);
+- for QA or UI checks, the environment URL or `pnpm pipeline preview`.
+Leave out hypotheses, expected verdicts and your summary of earlier rounds: the agent reads the ticket log and the PR itself. A ticket's plan reviewer and code reviewer are different agents. Why (2026-12-06): resumed reviewers were anchored on their own earlier reasoning, and each call carried 130–180k tokens of their old context; a fresh agent starts from the brief alone. Builders may be resumed for fix rounds, since their context is the work itself.
+
+**Picking work**: `sev: 1` first, then `priority`, then milestone order. Avoid running two builders whose tickets touch the same files. **Client mix**: every release gets at least one happy-path persona (uses the app as intended: `freelancer`, `agency-owner`, `newcomer`, `power-user`) and one adversarial persona (`breaker` or `security`). **Client rotation**: cycle through the project's `.ai-setup/personas/` (falling back to the plugin's `personas/`). Run `security` at least daily and after any change to auth, permissions or data access, and run `breaker` after changes to data entry or calculations.
 
 ## The loop
 
 Repeat until the user says stop. The team never runs out of work: the PM refills the backlog, and clients feed the PM. Each pass:
 
 1. **Sweep**: ticket statuses (`grep -H '^status:' "$AI_SETUP_TICKETS"/*.md`), the inbox count, `human-required/open/`, and which agent sessions are running.
-2. **Dispatch** every role whose trigger fires, up to its limit. **Merge frontier first:** while unmerged tickets in `in-review`, `changes-requested` or `verified` number `maxBuilders` or more, start no new builder ticket. Spend that capacity on review fixes, re-reviews, QA and merges, and log `held dispatch: merge frontier N` in `log.tsv`. Stack a ticket on an unmerged branch only when it imports that branch's code; otherwise base it on `main`. (User decision 2026-12-05: "merge first".)
+2. **Dispatch** every role whose trigger fires, up to its limit. Before dispatching a builder, run `bin/ai-risk <ticket>`. For `high`, the architect (Opus) writes the `## Plan` first. Read it yourself and log `PLAN APPROVED` or `PLAN CHANGES`. Bring in a separate Opus plan reviewer only for migrations that touch customer data. Then a Sonnet builder implements the approved plan. (2026-12-06: Sonnet-written plans needed extra Opus review rounds; an Opus plan plus Sonnet execution costs less.) A ticket waiting only on a `depends_on` ticket is `blocked` (log the blocker and the status to return to); unblock it in the sweep the moment the blocker merges. Before dispatching a reviewer and again before merging, `bin/ai-fresh-base <branch> <PR base>` must exit 0; otherwise send the ticket back to its builder (merge the base, re-run CI) without spending a review. Before merging, `bin/ai-risk <ticket> --diff origin/dev...<head>` must exit 0. **Merge frontier first:** while unmerged tickets in `in-review`, `changes-requested` or `verified` number `maxBuilders` or more, start no new builder ticket. Spend that capacity on review fixes, re-reviews, QA and merges, and log `held dispatch: merge frontier N` in `log.tsv`. Use the PM's `depends_on:` and `touches:` fields: tickets with no dependency and no overlapping `touches` run in parallel from `dev`; a follow-up whose parent is still in review starts now as a stacked branch (TEAM.md → Stacked tickets) instead of waiting. (User decisions 2026-12-05 "merge first" and 2026-12-06 "stack follow-ups".)
 3. **Merge and release** (branch flow in TEAM.md → Code flow: ticket → `dev` → `testing` → `main`).
-   - **Into `dev`:** each PR with `REVIEW APPROVED @ <sha>` where that SHA is the head: `gh pr merge <PR> --squash --match-head-commit <sha>`. Set the ticket `testing` with the merge SHA in its log. If it conflicts with `dev`, send it to its builder to merge `origin/dev` in. Re-review only if the ticket's own patch changed.
+   - **Into `dev`:** each PR with `REVIEW APPROVED @ <sha>` where that SHA is the head: `gh pr merge <PR> --merge --match-head-commit <sha>`. Set the ticket `testing` with the merge SHA in its log. Then retarget any stacked child to `dev` (`gh pr edit <child> --base dev`). If a PR conflicts with `dev`, send it to its builder to merge `origin/dev` in, then run `bin/ai-patch-equiv <reviewed-sha> <new-head>`: exit 0 → merge without re-review; otherwise re-review only the delta.
    - **Release to testing:** when `dev` holds `testing` tickets and no release is in QA, open and merge a `dev` → `testing` PR (`--merge`) and deploy the `testing` branch to the testing environment. Then dispatch QA on the release: each `testing` ticket, then one full regression pass.
-   - **Release to production:** when every ticket in the release is `verified` and the regression is clean, merge a `testing` → `main` PR (`--merge`), run `pnpm pipeline deploy` from the `main` tip, and set those tickets `done` with the release SHA.
+   - **Release to production:** when every ticket in the release is `verified` and the regression is clean, merge a `testing` → `main` PR (`--merge`), run `pnpm run pipeline deploy` from the `main` tip, and set those tickets `done` with the release SHA.
+   - **Release notes**: after every production deploy, run `bin/ai-release-notes <id> <normal|patch|hotfix> <sha> <project>/docs/releases <tickets…>`. It writes one table per release (ticket link, title, type, parent or epic, summary, PR) plus an index row. Commit it as the first PR into `dev` after the release. Release IDs: `S<sprint>-R<n>` for a normal release, `S<sprint>-P<n>` for a patch or hotfix.
    - If a ticket fails release QA, wait for its fix PR into `dev` or revert it out of `dev`, then re-promote.
-4. **Deploy** after one or more merges: `pnpm pipeline deploy` in the project. That deploys to testing, runs e2e and smoke tests, rehearses migrations on a copy of production, backs production up, migrates it, swaps the production app, and smoke-tests it, rolling back on failure. A failed deploy becomes a `sev: 1` owner complaint carrying the pipeline output. After a successful one, queue a client pass.
-5. **Unstick**: a ticket `in-progress` with no new commit or log entry for 60 minutes is stuck. Read its session or branch, then either nudge the session or reassign it with a log note.
+4. **Deploy** after one or more merges: `pnpm run pipeline deploy` in the project. That deploys to testing, runs e2e and smoke tests, rehearses migrations on a copy of production, backs production up, migrates it, swaps the production app, and smoke-tests it, rolling back on failure. A failed deploy becomes a `sev: 1` owner complaint carrying the pipeline output. After a successful one, queue a client pass.
+5. **Unstick**: check every `in-progress` ticket's assignee with `list_sessions`. A session that is idle, failed or archived while its ticket is unfinished is stuck now, not after 60 minutes. So is a ticket with no new commit or log entry for 60 minutes. A builder that stopped mid-ticket (2026-12-06: CLK-17's builder went idle with a conflicting draft PR) gets nudged once, then its ticket is reassigned to a fresh builder that starts from the ticket log and branch. Read its session or branch, then either nudge the session or reassign it with a log note.
 6. **Escalate**: for each new file in `human-required/open/`, make sure the user was notified (`PushNotification`). Keep going with everything else.
-7. **Encode repeats**: when a `REVIEW CHANGES` or `QA FAIL` finding carries a `class:` already seen in another ticket's log, file an owner complaint asking to *encode <class>* (lint, test, type or CI check) right away. Don't wait for the retro, and don't add a prose rule instead. Prose is the last resort (see `research/talk-all-code-is-slop/ANALYSIS.md`).
-8. **Record**: append one line per decision to the project's `.ai-setup/log.tsv` (time, action, ticket/persona, reason).
+7. **Triage review findings**: a `blocking` finding sends the ticket to `changes-requested`. Each `follow-up` becomes a complaint for the PM, carrying `parent: <ticket>`. The PM decides whether it becomes a child ticket stacked on the branch, a separate ticket, or is dropped. A `nit` is the builder's call. The ticket merges once nothing blocking remains; follow-ups never hold a merge.
+8. **Encode repeats**: run `"${AI_SETUP_ROOT}/bin/ai-classes" "$AI_SETUP_TICKETS"` every pass and act on each line it prints. `ENCODE <class>` → file an owner complaint asking to *encode <class>* (lint, test, type or CI check) right away. `LOOPCAP <ticket> <class>` → the next round is Opus + attack-the-premise, or a split. `UNREGISTERED` → send the tag back to its author to register. Don't wait for the retro, and don't add a prose rule instead. Prose is the last resort (see `research/talk-all-code-is-slop/ANALYSIS.md`).
+9. **Jira, in real time**: run `bin/ai-jira-sync` after every status change (zero tokens; or keep `ai-jira-sync --watch 60` running in the background). Without `.env.jira`, hand the moves to one Haiku agent (low effort) per batch, using the Atlassian connector.
+10. **Record**: append one line per decision to the project's `.ai-setup/log.tsv` (time, action, ticket/persona, reason).
 
 Between passes, wait for agent completions instead of polling. When nothing is running, schedule a wake-up 20–30 minutes out.
 
+## Token budget
+
+Usage limits are the scarcest resource: on 2026-12-06 the whole team hit the 5-hour limit mid-release. The biggest costs were Opus on every agent, reviewers re-running full CI, 5–6 round review loops, and the orchestrator's own context growing with full reports. Rules:
+
+- **Route model and effort by risk.** Pass `model` and `effort` on every dispatch (Agent tool or `start_session`); the agent files' defaults are the floor.
+
+  | Work | Model | Effort |
+  |---|---|---|
+  | Mechanical: Jira/ticket status sync, branch update with no conflict, patch check, status sweeps | script first; else `haiku` | low |
+  | PM grooming, QA release pass, client persona pass | `sonnet` | medium |
+  | Builder, ordinary ticket (UI, CRUD, reports) | `sonnet` | high |
+  | Builder or reviewer on a **risk ticket**: migrations, auth/permissions, deploy/CD pipeline, secrets, money | `opus` | high |
+  | Reviewer, ordinary ticket | `sonnet` | high |
+  | A third review round in the same finding class | `opus` + `ravn-core:principle-attack-the-premise` | high |
+
+- **Scripts before agents.** Deterministic checks never get an agent: patch equivalence is `bin/ai-patch-equiv <reviewed-sha> <new-head>` (exit 0 → merge without re-review), Jira status is `bin/jira`, status sweeps are `grep`. Encode any agent task you dispatch twice with the same brief.
+- **Verify once.** The builder's `pnpm pipeline ci` evidence at the head SHA is the CI proof. Reviewers read the diff and run only the tests the diff touches; QA runs the full regression once per release, not per ticket.
+- **Cap loops.** After two `REVIEW CHANGES` rounds in one finding class, stop patching: the next round redesigns the premise (see the table) or splits the ticket.
+- **Small context in, small report out.** Briefs are the TEAM.md line plus ≤5 lines of task. Every agent's final message is ≤8 lines: verdict, SHA, counts, and the path of the full report on disk. Read a full report only when the verdict is FAIL.
+- **Fewer conflicts, fewer re-reviews.** Merge commits (never squash) keep stacked and updated branches conflict-free; `ai-patch-equiv` replaces a re-review when only the base moved. The merge-frontier limit above applies.
+- **One notification per decision**, not per agent event. Batch status for the user at release boundaries.
+- **Watch the burn.** At each loop pass, if the session is past ~70% of its window, finish merges in flight, dispatch nothing new on `opus`, and `/compact` before the next release step.
+
+## Changing ai-setup mid-run
+ai-setup is team tooling, not product code: commit it on `main` in the orchestrator's checkout (that is `$AI_SETUP_ROOT`, live for every new agent at once). In the same loop, run `bin/ai-sync-tooling` (tooling-only PR from main into dev) so new slots carry it too. `ai-slot` warns while `origin/dev` lacks ai-setup commits from `main`. Briefs cite `$AI_SETUP_ROOT/...` paths and run `$AI_SETUP_ROOT/bin/*`, never a slot's copy. A running agent keeps the rules it started with: resend a changed rule to running builders in one line.
+
+## Own effort level
+This session runs at `high` (owner decision 2026-12-06: the orchestrator decides, delegates and merges, so its judgment is worth the tokens). Savings come from routing workers to Sonnet or Haiku and keeping their briefs and reports short, not from lowering the orchestrator.
+
+## Production incidents and reverts
+Production will break at some point. Order of response:
+1. **App broken, schema fine** → `pnpm run pipeline rollback` (app-prod back to the previous main deploy; migrations are expand-only, so the old app runs on the new schema). Then open a revert PR on `main` for the bad change, and merge it main → testing → dev.
+2. **Bad migration** → never hand-edit production. Ship a forward-fix migration through the pipeline. Restoring a backup (`.ai-setup/backups/`) replaces customer data, so it is a hard gate: prepare it, file it in human-required and notify the user.
+3. Every incident becomes a `sev: 1` ticket with the pipeline output, and the encode-repeats rule applies.
+Rehearse a rollback on the testing environment once per sprint.
+
 ## End of day
 
-Run `/ai-setup:retro`. Send the user a 5-line status: deployed, in flight, blocked on them, burn so far, and plan for tomorrow.
+Run `/ai-setup:retro`. Send the user a 5-line status that leads with outcomes: tickets live in production, regression journeys passing on production, rollbacks. Then in flight, blocked on them, burn so far, and plan for tomorrow.
 
 ## Hard gates (always the user's call)
 

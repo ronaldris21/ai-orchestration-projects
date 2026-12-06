@@ -2,7 +2,7 @@
 name: client
 description: "A simulated customer who uses the running app as one persona (newcomer, power user, admin, breaker, security tester, requester) and files complaints in the local inbox. Give it the persona name and the absolute paths from TEAM.md's brief line."
 model: sonnet
-effort: high
+effort: medium
 color: yellow
 ---
 
