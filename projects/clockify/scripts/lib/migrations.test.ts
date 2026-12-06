@@ -57,6 +57,27 @@ describe("compareJournals", () => {
   });
 });
 
+describe("compareJournals with a fork point (the branch left dev before dev gained entries)", () => {
+  const fork = main;
+  const dev = journal(...main.entries, entry(2, "0002_tags"));
+
+  it("passes a branch that is behind dev but adds no migrations", () => {
+    expect(compareJournals(dev, main, fork)).toEqual({ added: [], problems: [] });
+  });
+
+  it("fails a branch that is behind dev and adds its own migration", () => {
+    const branch = journal(...main.entries, entry(2, "0002_clients"));
+    expect(compareJournals(dev, branch, fork).problems).toEqual([
+      { kind: "clash", tag: "0002_clients", otherTag: "0002_tags" },
+      { kind: "behind", tags: ["0002_tags"], own: ["0002_clients"] },
+    ]);
+  });
+
+  it("still fails an entry the branch deleted after forking", () => {
+    expect(compareJournals(dev, journal(entry(0, "0000_init")), fork).problems).toEqual([{ kind: "removed", tag: "0001_auth" }]);
+  });
+});
+
 describe("compareJournalToFiles", () => {
   const files = ["0000_init.sql", "0001_auth.sql", "meta/0000_snapshot.json", "meta/0001_snapshot.json", "meta/_journal.json"];
 

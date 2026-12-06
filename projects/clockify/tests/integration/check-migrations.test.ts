@@ -34,7 +34,13 @@ describe("against the PR target (dev)", () => {
     r.git("switch", "-q", "feature-b");
     const { problems } = check();
     expect(problems).toContain("0001_b reuses migration number 0001, which 0001_a already has on dev; run `pnpm db:rebase-migration`");
-    expect(problems).toContain("0001_a is on dev but missing from this branch's journal; run `pnpm db:rebase-migration`");
+    expect(problems).toContain(
+      "dev gained 0001_a after this branch generated 0001_b; merge dev into this branch, then run `pnpm db:rebase-migration`",
+    );
+  });
+
+  it("db:rebase-migration refuses until dev is merged in", () => {
+    expect(planRebase(r.root, "dev")).toMatchObject({ kind: "refuse", reason: expect.stringContaining("git merge dev") });
   });
 
   it("passes against main, which hasn't seen 0001_a (why the target must be dev)", () => {
@@ -51,6 +57,13 @@ describe("against the PR target (dev)", () => {
     r.commit("regenerated");
     expect(r.tags()).toEqual(["0000_init", "0001_a", "0002_b"]);
     expect(check()).toMatchObject({ problems: [], added: [expect.objectContaining({ tag: "0002_b" })] });
+  });
+});
+
+describe("a branch with no migrations of its own", () => {
+  it("passes while dev moves ahead of it", () => {
+    r.git("switch", "-q", "-c", "no-migrations", "main");
+    expect(check()).toEqual({ added: [], problems: [] });
   });
 });
 

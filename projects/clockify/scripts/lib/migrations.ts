@@ -12,6 +12,7 @@ export type Journal = { version: string; dialect: string; entries: JournalEntry[
 export type JournalProblem =
   | { kind: "changed"; tag: string }
   | { kind: "removed"; tag: string }
+  | { kind: "behind"; tags: string[]; own: string[] }
   | { kind: "duplicate-idx"; idx: number; tags: string[] }
   | { kind: "clash"; tag: string; otherTag: string }
   | { kind: "out-of-order"; tag: string; position: number }
@@ -31,14 +32,27 @@ function sameEntry(a: JournalEntry, b: JournalEntry): boolean {
   return a.idx === b.idx && a.version === b.version && a.when === b.when && a.tag === b.tag && a.breakpoints === b.breakpoints;
 }
 
-/** Pure: what `branch` adds to `base`, and every way it fails to be an append-only extension of it. */
-export function compareJournals(base: Journal, branch: Journal): { added: JournalEntry[]; problems: JournalProblem[] } {
+/**
+ * Pure: what `branch` adds to `base`, and every way merging it into `base` breaks the append-only history.
+ * `forkPoint` is the journal where the branch left `base` (default: `base` itself). A base entry missing from the
+ * branch was removed if the fork point had it; otherwise `base` gained it later, which only matters when the branch
+ * adds migrations of its own (they were generated without it).
+ */
+export function compareJournals(
+  base: Journal,
+  branch: Journal,
+  forkPoint: Journal = base,
+): { added: JournalEntry[]; problems: JournalProblem[] } {
   const problems: JournalProblem[] = [];
   const branchByTag = new Map(branch.entries.map((e) => [e.tag, e]));
+  const forkTags = new Set(forkPoint.entries.map((e) => e.tag));
+  const behind: string[] = [];
   base.entries.forEach((b, i) => {
     const mine = branchByTag.get(b.tag);
-    if (!mine) problems.push({ kind: "removed", tag: b.tag });
-    else if (!sameEntry(mine, b) || branch.entries[i]?.tag !== b.tag) problems.push({ kind: "changed", tag: b.tag });
+    if (!mine) {
+      if (forkTags.has(b.tag)) problems.push({ kind: "removed", tag: b.tag });
+      else behind.push(b.tag);
+    } else if (!sameEntry(mine, b) || branch.entries[i]?.tag !== b.tag) problems.push({ kind: "changed", tag: b.tag });
   });
 
   const byIdx = new Map<number, string[]>();
@@ -54,6 +68,7 @@ export function compareJournals(base: Journal, branch: Journal): { added: Journa
     if (other) problems.push({ kind: "clash", tag: e.tag, otherTag: other });
     else numberOwner.set(n, e.tag);
   }
+  if (behind.length && added.length) problems.push({ kind: "behind", tags: behind, own: added.map((e) => e.tag) });
   return { added, problems };
 }
 
@@ -87,6 +102,8 @@ export function describeProblem(p: JournalProblem, base: string, deployed = "ori
       return `${p.tag} is on ${base} but this branch's journal changed or moved it; ${REBASE_FIX}`;
     case "removed":
       return `${p.tag} is on ${base} but missing from this branch's journal; ${REBASE_FIX}`;
+    case "behind":
+      return `${base} gained ${p.tags.join(", ")} after this branch generated ${p.own.join(", ")}; merge ${base} into this branch, then ${REBASE_FIX}`;
     case "duplicate-idx":
       return `idx ${p.idx} is used by ${p.tags.join(" and ")}; ${REBASE_FIX}`;
     case "clash":
@@ -138,7 +155,7 @@ export type RebasePlan = { own: JournalEntry[]; deletes: string[]; restores: str
 export type PlanResult = { kind: "noop" } | { kind: "refuse"; reason: string } | { kind: "plan"; plan: RebasePlan };
 
 /**
- * Works out how to put this branch's migrations back on top of `base`: delete the files of the journal entries the
+ * Works out how to put this branch's migrations back on top of `base`, which must already be merged into HEAD: delete the files of the journal entries the
  * branch added, restore every drizzle/ file from `base`, then regenerate them as one migration. Refuses when a named
  * tag is on `base` (or names only some of the branch's migrations), when a file it would delete exists on `base`, or
  * when drizzle/ has uncommitted changes. A journal that already extends `base` is a no-op.
@@ -146,6 +163,9 @@ export type PlanResult = { kind: "noop" } | { kind: "refuse"; reason: string } |
 export function planRebase(root: string, base: string, onlyTags: string[] = []): PlanResult {
   const baseJournal = readJournalAt(root, base);
   const branch = readJournal(root);
+  if (spawnSync("git", ["merge-base", "--is-ancestor", base, "HEAD"], { cwd: root }).status !== 0) {
+    return { kind: "refuse", reason: `${base} isn't merged into this branch yet; run \`git merge ${base}\` first, then rerun` };
+  }
   const baseTags = new Set(baseJournal.entries.map((e) => e.tag));
 
   const onBase = onlyTags.filter((t) => baseTags.has(t));
@@ -216,7 +236,8 @@ export type CheckResult = { added: JournalEntry[]; problems: string[] };
 /** All three checks; `problems` holds one described line per distinct problem. */
 export function checkMigrations(root: string, { base, deployed }: { base: string; deployed: string }): CheckResult {
   const branch = readJournal(root);
-  const { added, problems } = compareJournals(readJournalAt(root, base), branch);
+  const forkPoint = git(root, ["merge-base", "HEAD", base]).trim();
+  const { added, problems } = compareJournals(readJournalAt(root, base), branch, readJournalAt(root, forkPoint));
   const all = [...problems, ...compareJournalToFiles(branch, drizzleFiles(root)), ...deployedEdits(root, deployed)];
   return { added, problems: [...new Set(all.map((p) => describeProblem(p, base, deployed)))] };
 }
