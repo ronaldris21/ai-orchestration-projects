@@ -41,6 +41,9 @@ export const timeEntries = pgTable(
       // Spelled with explicit "is not null" so a half-stopped row can't slip through as a NULL (= passing) check.
       sql`(ended_at is null and duration_seconds is null) or (ended_at is not null and duration_seconds is not null and ended_at > started_at and duration_seconds = extract(epoch from (ended_at - started_at)))`,
     ),
+    // Backstops for the server module's limits: no entry over 999 hours, none starting before 2000.
+    check("time_entries_duration_max", sql`duration_seconds is null or duration_seconds between 1 and 3596400`),
+    check("time_entries_started_at_floor", sql`started_at >= '2000-01-01 00:00:00+00'`),
   ],
 );
 

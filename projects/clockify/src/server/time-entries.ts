@@ -7,6 +7,8 @@
 //   colliding, and starting a timer stops the previous one at the same instant in the same transaction.
 // - Times are whole seconds from the database clock. A timer stopped in the second it started has no length; since
 //   the schema requires ended_at > started_at, such an entry is discarded rather than stored.
+// - No entry is longer than 999 hours, running or stopped. A timer left running past that is stopped at its 999-hour
+//   mark, so a stop can never store more (the database checks it as well).
 import { and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
@@ -16,8 +18,10 @@ import { canManageTeam } from "./roles";
 import {
   createEntryInput,
   listEntriesInput,
+  MAX_ENTRY_SECONDS,
   rangeProblem,
   restoreSnapshot,
+  runningProblem,
   secondsBetween,
   startTimerInput,
   updateEntryPatch,
@@ -78,7 +82,10 @@ async function dbNow(tx: Tx): Promise<Date> {
   return new Date(v);
 }
 
-/** Stops `userId`'s running timer (in any workspace) at `at`, or discards it when it started at or after `at`. */
+/**
+ * Stops `userId`'s running timer (in any workspace) at `at`, or at its 999-hour mark if that comes first. Discards it
+ * when it started at or after `at`.
+ */
 async function stopRunning(tx: Tx, userId: string, at: Date, workspaceId?: string): Promise<StoppedTimer | null> {
   const running = and(eq(timeEntries.userId, userId), isNull(timeEntries.endedAt), workspaceId ? eq(timeEntries.workspaceId, workspaceId) : undefined);
   const [row] = await tx.select().from(timeEntries).where(running).for("update").limit(1);
@@ -87,9 +94,10 @@ async function stopRunning(tx: Tx, userId: string, at: Date, workspaceId?: strin
     await tx.delete(timeEntries).where(eq(timeEntries.id, row.id));
     return { entry: row, discarded: true };
   }
+  const end = new Date(Math.min(at.getTime(), row.startedAt.getTime() + MAX_ENTRY_SECONDS * 1000));
   const [stopped] = await tx
     .update(timeEntries)
-    .set({ endedAt: at, durationSeconds: secondsBetween(row.startedAt, at) })
+    .set({ endedAt: end, durationSeconds: secondsBetween(row.startedAt, end) })
     .where(eq(timeEntries.id, row.id))
     .returning();
   if (!stopped) throw new Error("running entry vanished while locked");
@@ -199,7 +207,7 @@ export async function createEntry(input: CreateEntryInput): Promise<EntryResult<
 
 /**
  * Changes description, billable, start or end of an entry the caller may act on. Setting an end on a running timer
- * stops it. A running timer's start can't move into the future.
+ * stops it. A running timer's start can't move into the future or more than 999 hours back.
  */
 export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<EntryResult<TimeEntry>> {
   const parsed = updateEntryPatch.safeParse(patch);
@@ -218,10 +226,8 @@ export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<
         if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { [endAt ? "endAt" : "startAt"]: [problem] } };
         Object.assign(times, { startedAt: start, endedAt: end, durationSeconds: secondsBetween(start, end) });
       } else {
-        if (start.getTime() > (await dbNow(tx)).getTime()) {
-          const problem = "A running timer can't start in the future.";
-          return { ok: false, code: "invalid", error: problem, fieldErrors: { startAt: [problem] } };
-        }
+        const problem = runningProblem(start, await dbNow(tx));
+        if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startAt: [problem] } };
         times.startedAt = start;
       }
     }
@@ -248,7 +254,8 @@ export async function deleteEntry(id: string): Promise<EntryResult<TimeEntry>> {
 /**
  * Undo for deleteEntry: puts the snapshot back with its id. The snapshot comes from the client, so the entry always
  * lands in the caller's workspace and only for a user the caller may act on. Restoring twice is a no-op that returns
- * the entry. A running snapshot can't come back while its owner has another timer running.
+ * the entry. A running snapshot can't come back while its owner has another timer running, nor with a start more
+ * than 999 hours ago (the same rule as updateEntry).
  */
 export async function restoreEntry(snapshot: RestoreSnapshot): Promise<EntryResult<TimeEntry>> {
   const parsed = restoreSnapshot.safeParse(snapshot);
@@ -268,6 +275,8 @@ export async function restoreEntry(snapshot: RestoreSnapshot): Promise<EntryResu
     const existing = await findForUpdate(tx, me, s.id);
     if (existing) return ok(existing);
     if (!s.endedAt) {
+      const problem = runningProblem(s.startedAt, await dbNow(tx));
+      if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startedAt: [problem] } };
       const [running] = await tx
         .select({ id: timeEntries.id })
         .from(timeEntries)

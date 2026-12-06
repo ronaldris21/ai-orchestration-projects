@@ -815,6 +815,14 @@
         "time_entries_stopped_consistent": {
           "name": "time_entries_stopped_consistent",
           "value": "(ended_at is null and duration_seconds is null) or (ended_at is not null and duration_seconds is not null and ended_at > started_at and duration_seconds = extract(epoch from (ended_at - started_at)))"
+        },
+        "time_entries_duration_max": {
+          "name": "time_entries_duration_max",
+          "value": "duration_seconds is null or duration_seconds between 1 and 3596400"
+        },
+        "time_entries_started_at_floor": {
+          "name": "time_entries_started_at_floor",
+          "value": "started_at >= '2000-01-01 00:00:00+00'"
         }
       },
       "isRLSEnabled": false
