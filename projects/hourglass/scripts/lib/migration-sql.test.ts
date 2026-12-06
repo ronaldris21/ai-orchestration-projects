@@ -1,0 +1,112 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { classifySql, parseHeader } from "./migration-sql";
+
+const one = async (sql: string) => {
+  const all = await classifySql(sql);
+  const worst = all.find((s) => s.verdict === "never") ?? all.find((s) => s.verdict === "contract") ?? all.find((s) => s.verdict === "backfill") ?? all[0]!;
+  return worst;
+};
+
+describe("classifySql", () => {
+  it("finds nothing to refuse in any deployed Drizzle migration", async () => {
+    const dir = join(import.meta.dirname, "../../drizzle");
+    for (const f of readdirSync(dir).filter((f) => f.endsWith(".sql"))) {
+      const hits = (await classifySql(readFileSync(join(dir, f), "utf8"))).filter((s) => s.verdict !== "expand");
+      expect(hits, f).toEqual([]);
+    }
+  });
+
+  it.each([
+    ["CREATE TABLE t (id int)"],
+    ["CREATE UNIQUE INDEX i ON t (a)"],
+    ["CREATE TYPE e AS ENUM ('a')"],
+    ["CREATE SEQUENCE s"],
+    ["COMMENT ON TABLE t IS 'x'"],
+    ["ALTER TYPE e ADD VALUE 'b'"],
+    ["ALTER TABLE t ADD COLUMN c int"],
+    ["ALTER TABLE t ADD c int NOT NULL DEFAULT 0"],
+    ["ALTER TABLE t ALTER COLUMN c SET DEFAULT 1"],
+    ["ALTER TABLE t ALTER COLUMN c DROP NOT NULL"],
+    ["ALTER TABLE t ADD CONSTRAINT k CHECK (a > 0) NOT VALID"],
+    ["ALTER TABLE t ADD COLUMN p uuid; ALTER TABLE t ADD CONSTRAINT f FOREIGN KEY (p) REFERENCES u(id) ON DELETE cascade ON UPDATE no action"],
+    ["CREATE TABLE n (a int); ALTER TABLE n ADD CONSTRAINT k CHECK (a is not null)"],
+    ["INSERT INTO t (a) VALUES (1) ON CONFLICT DO NOTHING"],
+  ])("expand: %s", async (sql) => {
+    expect((await one(sql)).verdict).toBe("expand");
+  });
+
+  it.each([
+    ["DROP TABLE t", ["t"]],
+    ["DROP SCHEMA public CASCADE", ["public"]],
+    ["DROP VIEW v", ["v"]],
+    ["DROP SEQUENCE s", ["s"]],
+    ["DROP FUNCTION f()", ["f"]],
+    ["DROP EXTENSION pgcrypto", ["pgcrypto"]],
+    ["DROP TRIGGER tr ON t", ["tr"]],
+    ["DROP INDEX i", ["i"]],
+    ["DROP TYPE e", ["e"]],
+    ["ALTER TABLE t DROP COLUMN c", ["c"]],
+    ["ALTER TABLE t DROP c", ["c"]],
+    ["ALTER TABLE t DROP CONSTRAINT k", ["k"]],
+    ["ALTER TABLE t RENAME COLUMN c TO d", ["c"]],
+    ["ALTER TABLE t RENAME c TO d", ["c"]],
+    ["ALTER TABLE t RENAME TO u", ["t"]],
+    ["ALTER TABLE t RENAME CONSTRAINT a TO b", ["a"]],
+    ["ALTER TYPE e RENAME VALUE 'a' TO 'b'", ["a"]],
+    ["ALTER TABLE t SET SCHEMA s", ["t"]],
+    ["ALTER TABLE t ALTER COLUMN c TYPE bigint", []],
+    ["ALTER TABLE t ALTER c TYPE bigint", []],
+    ["ALTER TABLE t ALTER COLUMN c SET NOT NULL", []],
+    ["ALTER TABLE t ALTER c SET NOT NULL", []],
+    ["ALTER TABLE t ADD COLUMN c int NOT NULL", []],
+    ["ALTER TABLE t ADD c int NOT NULL", []],
+    ["ALTER TABLE t ADD COLUMN c int CHECK (c IS NOT NULL)", []],
+    ["ALTER TABLE t ADD CONSTRAINT k CHECK (a > 0)", []],
+    ["ALTER TABLE t ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES u(id)", []],
+    ["CREATE VIEW v AS SELECT 1", []],
+  ])("contract: %s", async (sql, names) => {
+    const s = await one(sql);
+    expect(s.verdict).toBe("contract");
+    expect(s.names).toEqual(names);
+  });
+
+  it.each([
+    ["UPDATE t SET a = 1 WHERE a IS NULL"],
+    ["INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET b = 2"],
+  ])("backfill: %s", async (sql) => {
+    expect((await one(sql)).verdict).toBe("backfill");
+  });
+
+  it.each([
+    ["TRUNCATE t"],
+    ["DELETE FROM t WHERE a = 1"],
+    ["UPDATE t SET a = 1"],
+    ["MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN DELETE"],
+    ["DO $$ BEGIN DROP TABLE t; END $$"],
+    ["CREATE FUNCTION f() RETURNS void LANGUAGE sql AS $$ DELETE FROM t $$"],
+    ["CALL p()"],
+    ["PREPARE q AS DELETE FROM t; EXECUTE q"],
+    ["SELECT f()"],
+    ["WITH x AS (DELETE FROM t RETURNING *) SELECT 1"],
+    ["WITH x AS (DELETE FROM t RETURNING *) INSERT INTO u SELECT * FROM x"],
+  ])("never: %s", async (sql) => {
+    expect((await one(sql)).verdict).toBe("never");
+  });
+
+  it("rejects SQL Postgres can't parse", async () => {
+    await expect(classifySql("ALTER TABLE t DROPP COLUMN c")).rejects.toThrow();
+  });
+});
+
+describe("parseHeader", () => {
+  it("reads a contract or backfill line among the leading comments", () => {
+    expect(parseHeader("-- why\n-- contract: CLK-9 expands-in: 0004_tags\nDROP TABLE t")).toEqual({ kind: "contract", ticket: "CLK-9", expandsIn: "0004_tags" });
+    expect(parseHeader("\n-- backfill: CLK-9\nUPDATE t SET a=1 WHERE a IS NULL")).toEqual({ kind: "backfill", ticket: "CLK-9" });
+  });
+  it("ignores a header after the first statement, and flags a malformed one", () => {
+    expect(parseHeader("DROP TABLE t;\n-- contract: CLK-9 expands-in: 0004_tags")).toEqual({ kind: "none" });
+    expect(parseHeader("-- contract: CLK-9")).toMatchObject({ kind: "malformed" });
+  });
+});

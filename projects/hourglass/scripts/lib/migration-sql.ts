@@ -1,0 +1,146 @@
+// Expand → migrate → contract, read from the SQL itself. Each statement of a pending migration is parsed with
+// Postgres's own grammar (libpg-query, PG 18) and sorted into what the running (old) app survives:
+// - expand: allowed anywhere (the allow-list below; everything not on it is denied by default);
+// - contract: drops, renames and other DDL the old app may break on; allowed only under a `-- contract:` header;
+// - backfill: row rewrites with a WHERE; allowed only under a `-- backfill:` header, alone in their migration;
+// - never: TRUNCATE, DELETE, and SQL the parser can't see into (DO, functions, CALL, EXECUTE, SELECT): no header helps.
+import { parse } from "libpg-query";
+
+export type Verdict = "expand" | "contract" | "backfill" | "never";
+export type Statement = { text: string; node: string; verdict: Verdict; why: string; names: string[] };
+export type Header =
+  | { kind: "none" }
+  | { kind: "contract"; ticket: string; expandsIn: string }
+  | { kind: "backfill"; ticket: string }
+  | { kind: "malformed"; line: string };
+
+const CONTRACT = /^--\s*contract:\s*([A-Z]+-\d+)\s+expands-in:\s*(\S+)\s*$/;
+const BACKFILL = /^--\s*backfill:\s*([A-Z]+-\d+)\s*$/;
+
+/** The `-- contract:` / `-- backfill:` line among the comment lines that open the file. */
+export function parseHeader(sql: string): Header {
+  for (const raw of sql.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (!line.startsWith("--")) break;
+    const c = CONTRACT.exec(line);
+    if (c) return { kind: "contract", ticket: c[1]!, expandsIn: c[2]! };
+    const b = BACKFILL.exec(line);
+    if (b) return { kind: "backfill", ticket: b[1]! };
+    if (/^--\s*(contract|backfill)\b/i.test(line)) return { kind: "malformed", line };
+  }
+  return { kind: "none" };
+}
+
+type Node = Record<string, unknown>;
+const OPAQUE = new Set(["DoStmt", "CreateFunctionStmt", "CallStmt", "ExecuteStmt", "PrepareStmt", "SelectStmt", "CopyStmt"]);
+const ROW_WRITES = ["DeleteStmt", "UpdateStmt", "MergeStmt", "InsertStmt", "TruncateStmt"];
+const SAFE_CREATE = new Set(["CreateStmt", "IndexStmt", "CreateEnumStmt", "CompositeTypeStmt", "CreateSeqStmt", "CommentStmt"]);
+const SAFE_ALTER = new Set(["AT_ColumnDefault", "AT_DropNotNull", "AT_ValidateConstraint"]);
+
+const sval = (n: unknown): string => ((n as { String?: { sval?: string } })?.String?.sval ?? "");
+/** The unqualified name of a dropped object, whatever node wraps it (String, List, ObjectWithArgs, TypeName). */
+function lastName(n: unknown): string {
+  if (Array.isArray(n)) return lastName(n[n.length - 1]);
+  const o = (n ?? {}) as { String?: unknown; List?: { items?: unknown[] }; ObjectWithArgs?: { objname?: unknown[] }; TypeName?: { names?: unknown[] } };
+  if (o.String) return sval(o);
+  return o.List ? lastName(o.List.items) : o.ObjectWithArgs ? lastName(o.ObjectWithArgs.objname) : o.TypeName ? lastName(o.TypeName.names) : "";
+}
+
+/** Every node type nested anywhere under `n`, so a DELETE hidden in a CTE is still seen. */
+function nestedTypes(n: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(n)) for (const x of n) nestedTypes(x, out);
+  else if (n && typeof n === "object") {
+    for (const [k, v] of Object.entries(n)) {
+      if (/^[A-Z]/.test(k)) out.add(k);
+      nestedTypes(v, out);
+    }
+  }
+  return out;
+}
+
+type Cmd = { subtype: string; def?: Node; name?: string };
+
+function alterCmd(cmd: Cmd, table: string, createdHere: Set<string>, addedHere: Set<string>): Pick<Statement, "verdict" | "why" | "names"> {
+  const ok = (why: string) => ({ verdict: "expand" as const, why, names: [] });
+  const contract = (why: string, names: string[] = []) => ({ verdict: "contract" as const, why, names });
+  if (SAFE_ALTER.has(cmd.subtype)) return ok(cmd.subtype);
+  if (createdHere.has(table)) return ok(`${cmd.subtype} on ${table}, created in this migration`);
+  switch (cmd.subtype) {
+    case "AT_AddColumn": {
+      const col = cmd.def?.ColumnDef as { colname: string; constraints?: { Constraint: { contype: string } }[] };
+      const kinds = (col.constraints ?? []).map((c) => c.Constraint.contype);
+      if (kinds.includes("CONSTR_CHECK")) return contract(`ADD COLUMN ${col.colname} with a CHECK: old inserts may violate it`);
+      if (kinds.includes("CONSTR_NOTNULL") && !kinds.some((k) => ["CONSTR_DEFAULT", "CONSTR_IDENTITY", "CONSTR_GENERATED"].includes(k)))
+        return contract(`ADD COLUMN ${col.colname} NOT NULL without a DEFAULT: the old app's inserts omit it`);
+      return ok(`ADD COLUMN ${col.colname}`);
+    }
+    case "AT_AddConstraint": {
+      const c = cmd.def?.Constraint as { contype: string; skip_validation?: boolean; fk_attrs?: unknown[] };
+      if (c.skip_validation) return ok(`${c.contype} NOT VALID`);
+      if (c.contype === "CONSTR_FOREIGN" && (c.fk_attrs ?? []).every((a) => addedHere.has(`${table}.${sval(a)}`)))
+        return ok("FOREIGN KEY on columns added in this migration");
+      return contract(`ADD ${c.contype} validated on existing rows of ${table}`);
+    }
+    case "AT_DropColumn":
+      return contract(`DROP COLUMN ${table}.${cmd.name}`, [cmd.name ?? ""]);
+    case "AT_DropConstraint":
+      return contract(`DROP CONSTRAINT ${cmd.name}`, [cmd.name ?? ""]);
+    default:
+      return contract(`ALTER TABLE ${table} ${cmd.subtype}`);
+  }
+}
+
+/** Sorts every statement of one migration file. Throws on SQL Postgres can't parse. */
+export async function classifySql(sql: string): Promise<Statement[]> {
+  const { stmts = [] } = (await parse(sql)) as { stmts?: { stmt: Node; stmt_location?: number; stmt_len?: number }[] };
+  const createdHere = new Set<string>();
+  const addedHere = new Set<string>();
+  const out: Statement[] = [];
+  for (const s of stmts) {
+    const [node, body] = Object.entries(s.stmt)[0] as [string, Node];
+    const start = s.stmt_location ?? 0;
+    const text = (s.stmt_len ? sql.slice(start, start + s.stmt_len) : sql.slice(start))
+      .replace(/--[^\n]*\n/g, " ").replace(/\s+/g, " ").trim();
+    const say = (verdict: Verdict, why: string, names: string[] = []) => out.push({ text, node, verdict, why, names: names.filter(Boolean) });
+    const nested = nestedTypes(body);
+    const relname = (body.relation as { relname?: string } | undefined)?.relname ?? "";
+
+    if (OPAQUE.has(node)) say("never", `${node}: the check can't see what it does`);
+    else if (node === "TruncateStmt") say("never", "TRUNCATE deletes every row");
+    else if (node === "DeleteStmt" || node === "MergeStmt") say("never", `${node} deletes or rewrites rows`);
+    else if (node !== "InsertStmt" && node !== "UpdateStmt" && ROW_WRITES.some((t) => nested.has(t))) say("never", `${node} hides a row write`);
+    else if (node === "UpdateStmt") {
+      if (!body.whereClause) say("never", "UPDATE without WHERE: not idempotent");
+      else if (ROW_WRITES.some((t) => nested.has(t))) say("never", "UPDATE hides another row write");
+      else say("backfill", `UPDATE ${relname}`);
+    } else if (node === "InsertStmt") {
+      const conflict = (body.onConflictClause as { action?: string } | undefined)?.action;
+      if (["DeleteStmt", "UpdateStmt", "MergeStmt", "TruncateStmt"].some((t) => nested.has(t))) say("never", "INSERT hides a row write");
+      else if (conflict === "ONCONFLICT_UPDATE") say("backfill", `INSERT … ON CONFLICT DO UPDATE on ${relname}`);
+      else say("expand", `INSERT into ${relname}`);
+    } else if (SAFE_CREATE.has(node)) {
+      if (node === "CreateStmt") createdHere.add(relname);
+      say("expand", node);
+    } else if (node === "AlterEnumStmt") {
+      if (body.oldVal) say("contract", `RENAME VALUE ${body.oldVal}: the old app writes the old label`, [String(body.oldVal)]);
+      else say("expand", `ADD VALUE ${body.newVal}`);
+    } else if (node === "AlterTableStmt") {
+      const cmds = ((body.cmds as { AlterTableCmd: Cmd }[]) ?? []).map((c) => c.AlterTableCmd);
+      for (const c of cmds)
+        if (c.subtype === "AT_AddColumn") addedHere.add(`${relname}.${(c.def?.ColumnDef as { colname: string }).colname}`);
+      const verdicts = cmds.map((c) => alterCmd(c, relname, createdHere, addedHere));
+      const bad = verdicts.filter((v) => v.verdict !== "expand");
+      if (bad.length) say("contract", bad.map((v) => v.why).join("; "), bad.flatMap((v) => v.names));
+      else say("expand", verdicts.map((v) => v.why).join("; "));
+    } else if (node === "DropStmt") {
+      const objects = (body.objects as unknown[]) ?? [];
+      say("contract", `DROP ${String(body.removeType).replace("OBJECT_", "")}`, objects.map(lastName));
+    } else if (node === "RenameStmt") {
+      const old = (body.subname as string | undefined) ?? relname ?? lastName(body.object);
+      say("contract", `RENAME ${String(body.renameType).replace("OBJECT_", "")} ${old}`, [old]);
+    } else if (node === "AlterObjectSchemaStmt") say("contract", `SET SCHEMA on ${relname}`, [relname]);
+    else say("contract", `${node} is not on the expand-safe list`);
+  }
+  return out;
+}
