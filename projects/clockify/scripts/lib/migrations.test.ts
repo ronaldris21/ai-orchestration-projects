@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareJournals, describeProblem, migrationNumber, type Journal, type JournalEntry } from "./migrations";
+import { compareJournals, compareJournalToFiles, describeProblem, migrationNumber, type Journal, type JournalEntry } from "./migrations";
 
 function entry(idx: number, tag: string, when = 1_000 + idx): JournalEntry {
   return { idx, version: "7", when, tag, breakpoints: true };
@@ -57,12 +57,41 @@ describe("compareJournals", () => {
   });
 });
 
+describe("compareJournalToFiles", () => {
+  const files = ["0000_init.sql", "0001_auth.sql", "meta/0000_snapshot.json", "meta/0001_snapshot.json", "meta/_journal.json"];
+
+  it("passes when every entry has its SQL file and snapshot and every SQL file has an entry", () => {
+    expect(compareJournalToFiles(main, files)).toEqual([]);
+  });
+
+  it("fails on a SQL file with no journal entry", () => {
+    expect(compareJournalToFiles(main, [...files, "0002_orphan.sql"])).toEqual([{ kind: "orphan-sql", file: "0002_orphan.sql" }]);
+  });
+
+  it("fails on a journal entry whose SQL file or snapshot is missing", () => {
+    expect(compareJournalToFiles(main, files.filter((f) => f !== "0001_auth.sql" && f !== "meta/0001_snapshot.json"))).toEqual([
+      { kind: "missing-file", tag: "0001_auth", file: "0001_auth.sql" },
+      { kind: "missing-file", tag: "0001_auth", file: "meta/0001_snapshot.json" },
+    ]);
+  });
+
+  it("fails when idx doesn't match the position or numbers don't increase", () => {
+    const swapped = journal(entry(0, "0001_auth"), entry(1, "0000_init"));
+    expect(compareJournalToFiles(swapped, files)).toEqual([{ kind: "out-of-order", tag: "0000_init", position: 1 }]);
+    expect(compareJournalToFiles(journal(entry(0, "0000_init"), entry(3, "0001_auth")), files)).toEqual([
+      { kind: "out-of-order", tag: "0001_auth", position: 1 },
+    ]);
+  });
+});
+
 describe("describeProblem", () => {
-  it("names the tags involved", () => {
-    expect(describeProblem({ kind: "clash", tag: "0002_b", otherTag: "0002_a" }, "origin/main")).toBe(
-      "0002_b reuses migration number 0002, which 0002_a already has",
+  it("names the tags involved and ends with the fix", () => {
+    expect(describeProblem({ kind: "clash", tag: "0002_b", otherTag: "0002_a" }, "origin/dev")).toBe(
+      "0002_b reuses migration number 0002, which 0002_a already has on origin/dev; run `pnpm db:rebase-migration`",
     );
-    expect(describeProblem({ kind: "removed", tag: "0001_auth" }, "origin/main")).toContain("is on origin/main");
+    expect(describeProblem({ kind: "deployed-edit", tag: "0000_init", file: "0000_init.sql", deleted: false }, "origin/dev")).toBe(
+      "migration 0000_init is deployed (on origin/main) but drizzle/0000_init.sql was edited; restore it with `git checkout origin/main -- drizzle/0000_init.sql` and add a new migration instead",
+    );
   });
 });
 

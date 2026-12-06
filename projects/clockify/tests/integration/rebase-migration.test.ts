@@ -1,70 +1,44 @@
 // db:rebase-migration on a throwaway git repo with real drizzle-kit migrations: main with 0000 and 0001, a branch
 // with its own 0002, and main gaining a different 0002 that the branch merges in.
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { applyRebase, compareJournals, git, planRebase, readJournal, readJournalAt } from "../../scripts/lib/migrations";
-import { PROJECT_ROOT } from "../../scripts/lib/env";
+import { applyRebase, compareJournals, planRebase, readJournal, readJournalAt } from "../../scripts/lib/migrations";
+import { createDrizzleRepo, type DrizzleRepo } from "./helpers/drizzle-repo";
 
-const DRIZZLE_KIT = join(PROJECT_ROOT, "node_modules", ".bin", "drizzle-kit");
+let r: DrizzleRepo;
 let repo: string;
-
-function table(name: string) {
-  return `export const ${name} = pgTable("${name}", { id: text("id").primaryKey() });\n`;
-}
-function writeSchema(tables: string[]) {
-  writeFileSync(join(repo, "schema.ts"), `import { pgTable, text } from "drizzle-orm/pg-core";\n${tables.map(table).join("")}`);
-}
-function generate(name: string) {
-  const r = spawnSync(DRIZZLE_KIT, ["generate", "--name", name], { cwd: repo, encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`drizzle-kit generate failed: ${r.stdout}${r.stderr}`);
-}
-function commit(message: string) {
-  git(repo, ["add", "-A"]);
-  git(repo, ["commit", "-q", "-m", message]);
-}
-const tags = () => readJournal(repo).entries.map((e) => e.tag);
-const status = () => git(repo, ["status", "--porcelain"]);
+const tags = () => r.tags();
+const status = () => r.git("status", "--porcelain");
+const generate = (name: string) => r.generate(name);
 
 beforeAll(() => {
-  repo = mkdtempSync(join(tmpdir(), "rebase-migration-"));
-  git(repo, ["init", "-q", "-b", "main"]);
-  git(repo, ["config", "user.email", "test@example.test"]);
-  git(repo, ["config", "user.name", "test"]);
-  symlinkSync(join(PROJECT_ROOT, "node_modules"), join(repo, "node_modules"));
-  writeFileSync(join(repo, ".gitignore"), "node_modules\n");
-  writeFileSync(
-    join(repo, "drizzle.config.ts"),
-    `import { defineConfig } from "drizzle-kit";\nexport default defineConfig({ dialect: "postgresql", schema: "./schema.ts", out: "./drizzle" });\n`,
-  );
-  writeSchema(["app_meta"]);
-  generate("init");
-  writeSchema(["app_meta", "workspaces"]);
-  generate("workspaces");
-  commit("main: 0000, 0001");
+  r = createDrizzleRepo("rebase-migration");
+  repo = r.root;
+  r.writeSchema(["app_meta"]);
+  r.generate("init");
+  r.writeSchema(["app_meta", "workspaces"]);
+  r.generate("workspaces");
+  r.commit("main: 0000, 0001");
 
-  git(repo, ["switch", "-q", "-c", "feature"]);
-  writeSchema(["app_meta", "workspaces", "time_entries"]);
-  generate("time_entries");
-  commit("feature: 0002_time_entries");
+  r.git("switch", "-q", "-c", "feature");
+  r.writeSchema(["app_meta", "workspaces", "time_entries"]);
+  r.generate("time_entries");
+  r.commit("feature: 0002_time_entries");
 
-  git(repo, ["switch", "-q", "main"]);
-  writeSchema(["app_meta", "workspaces", "clients"]);
-  generate("clients");
-  commit("main: 0002_clients");
+  r.git("switch", "-q", "main");
+  r.writeSchema(["app_meta", "workspaces", "clients"]);
+  r.generate("clients");
+  r.commit("main: 0002_clients");
 
   // The feature branch merges main and keeps its own drizzle files where they conflict, as a hurried merge does.
-  git(repo, ["switch", "-q", "feature"]);
-  git(repo, ["merge", "-q", "-X", "ours", "main", "-m", "merge main"]);
-  writeSchema(["app_meta", "workspaces", "clients", "time_entries"]);
-  commit("schema has both tables");
+  r.git("switch", "-q", "feature");
+  r.git("merge", "-q", "-X", "ours", "main", "-m", "merge main");
+  r.writeSchema(["app_meta", "workspaces", "clients", "time_entries"]);
+  r.commit("schema has both tables");
 }, 60_000);
 
-afterAll(() => {
-  if (repo) rmSync(repo, { recursive: true, force: true });
-});
+afterAll(() => r?.remove());
 
 describe("db:rebase-migration on a fixture repo", () => {
   it("starts from a broken history: main's 0002 lost from the journal and the number reused", () => {
@@ -77,9 +51,9 @@ describe("db:rebase-migration on a fixture repo", () => {
   });
 
   it("refuses, changing nothing, when asked to regenerate a migration that is on main", () => {
-    const before = git(repo, ["rev-parse", "HEAD"]) + status();
+    const before = r.git("rev-parse", "HEAD") + status();
     expect(planRebase(repo, "main", ["0001_workspaces"])).toMatchObject({ kind: "refuse" });
-    expect(git(repo, ["rev-parse", "HEAD"]) + status()).toBe(before);
+    expect(r.git("rev-parse", "HEAD") + status()).toBe(before);
   });
 
   it("refuses while drizzle/ has uncommitted changes", () => {
@@ -97,7 +71,7 @@ describe("db:rebase-migration on a fixture repo", () => {
     expect(tags()).toEqual(["0000_init", "0001_workspaces", "0002_clients", "0003_time_entries"]);
     expect(compareJournals(readJournalAt(repo, "main"), readJournal(repo)).problems).toEqual([]);
     // Of main's drizzle/ files only the journal differs (it gained 0003); the new 0003 files are untracked so far.
-    expect(git(repo, ["diff", "--name-only", "main", "--", "drizzle"]).trim()).toBe("drizzle/meta/_journal.json");
+    expect(r.git("diff", "--name-only", "main", "--", "drizzle").trim()).toBe("drizzle/meta/_journal.json");
     const sql = readFileSync(join(repo, "drizzle", "0003_time_entries.sql"), "utf8");
     expect(sql).toContain('CREATE TABLE "time_entries"');
     expect(sql).not.toContain('"clients"');
@@ -105,10 +79,10 @@ describe("db:rebase-migration on a fixture repo", () => {
   });
 
   it("is idempotent: once the journal extends main there is nothing to do", () => {
-    commit("regenerated");
-    const before = git(repo, ["rev-parse", "HEAD"]);
+    r.commit("regenerated");
+    const before = r.git("rev-parse", "HEAD");
     expect(planRebase(repo, "main")).toEqual({ kind: "noop" });
-    expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
+    expect(r.git("rev-parse", "HEAD")).toBe(before);
     expect(status()).toBe("");
   });
 });

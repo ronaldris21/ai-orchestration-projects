@@ -1,12 +1,12 @@
-// pnpm db:rebase-migration [--base <ref>] [tag...] — puts this branch's own migrations back on top of the base
-// branch's (default origin/main): deletes them, restores drizzle/ from the base, and regenerates with db:generate.
+// pnpm db:rebase-migration [--base <ref>] [tag...] — puts this branch's own migrations back on top of the PR target
+// (default origin/dev, or BASE_REF): deletes them, restores drizzle/ from the target, and regenerates with db:generate.
 import { spawnSync } from "node:child_process";
 import { applyRebase, planRebase } from "./lib/migrations";
 import { PROJECT_ROOT } from "./lib/env";
 
 const args = process.argv.slice(2);
 const flag = args.indexOf("--base");
-const base = (flag >= 0 ? args[flag + 1] : undefined) ?? process.env.MIGRATIONS_BASE ?? "origin/main";
+const base = (flag >= 0 ? args[flag + 1] : undefined) ?? process.env.BASE_REF ?? "origin/dev";
 const tags = args.filter((a, i) => a !== "--base" && i !== flag + 1);
 
 const result = planRebase(PROJECT_ROOT, base, tags);
