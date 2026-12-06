@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# ai-guard on `gh pr ready`: a qualifying ticket diff needs a review-and-simplify line for the PR head.
+# Builds a throwaway repo, tickets and a fake `gh`, then feeds ai-guard hook JSON.
+set -uo pipefail
+g=${1:-$(cd "$(dirname "$0")/.." && pwd)/bin/ai-guard}
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+repo=$tmp/repo tickets=$tmp/p/.ai-setup/tickets
+mkdir -p "$tmp/bin" "$tmp/prs" "$tickets"
+echo '{"riskPaths":["db/"]}' > "$tmp/p/.ai-setup/config.json"
+cat > "$tmp/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "pr view" ] && [ -f "$FAKE_PRS/$3" ] || { echo "no pull requests found" >&2; exit 1; }
+b=$(cat "$FAKE_PRS/$3")
+jq -n --arg b "$b" --arg o "$(git rev-parse "refs/heads/$b")" --argjson n "$3" '{number:$n,headRefName:$b,headRefOid:$o,baseRefName:"dev"}'
+EOF
+chmod +x "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH" FAKE_PRS="$tmp/prs" AI_SETUP_TICKETS="$tickets"
+G() { git -C "$repo" "$@"; }
+git init -q --bare "$tmp/origin.git"
+git init -q -b dev "$repo"; G config user.email t@t; G config user.name t; G remote add origin "$tmp/origin.git"
+echo base > "$repo/README.md"; G add -A; G commit -qm base; G push -q origin dev
+lines() { mkdir -p "$(dirname "$repo/$1")"; seq "$2" | sed 's/^/line /' > "$repo/$1"; }
+# pr <n> <branch> <file:lines>...: commit the files on a new branch from dev, register PR n.
+pr() { local n=$1 b=$2 f; shift 2; G switch -q -c "$b" dev
+  for f in "$@"; do lines "${f%%:*}" "${f##*:}"; done
+  G add -A; G commit -qm "$b"; echo "$b" > "$tmp/prs/$n"; G switch -q dev; }
+ticket() { printf -- '---\nid: %s\nstatus: in-progress\n%s---\n\n## Log\n' "$1" "${2:-}" > "$tickets/$1-x.md"; }
+logline() { echo "- 2026-12-06 12:00 · builder · review-and-simplify: $2" >> "$tickets/$1-x.md"; }
+sha12() { G rev-parse "refs/heads/$1" | cut -c1-12; }
+pr 1 t/T-1-code src/a.ts:60;                 ticket T-1
+pr 2 t/T-2-docs docs/guide.md:200 README.md:40; ticket T-2
+pr 3 t/T-3-tests src/a.test.ts:100 tests/x.sh:30; ticket T-3
+pr 4 t/T-4-tiny src/b.ts:10;                 ticket T-4
+pr 5 t/T-5-risky db/schema.sql:10;           ticket T-5
+pr 6 t/T-6-flagged src/c.ts:10;              ticket T-6 $'risk: high\n'
+pr 7 t/tooling-thing src/d.ts:60
+pr 8 t/T-8-lock pnpm-lock.yaml:900 src/e.ts:5; ticket T-8
+
+fail=0
+check() { local want=$1 label=$2 cmd=$3 got
+  got=$(jq -n --arg c "$cmd" --arg d "$repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null)
+  [ -z "$got" ] && got=allow
+  if [ "$got" = "$want" ]; then printf 'ok    %-5s %s\n' "$got" "$label"; else printf 'FAIL  %-5s %s (want %s)\n' "$got" "$label" "$want"; fail=1; fi; }
+
+check deny  "qualifying diff (60 code lines), no line"              "gh pr ready 1"
+check deny  "same, inside a list (cd && gh pr ready)"                "cd /tmp && gh pr ready 1 2>&1 | tail -1"
+logline T-1 "$(sha12 t/T-1-code) approve"
+check deny  "malformed line (no fixed/total)"                        "gh pr ready 1"
+logline T-1 "$(sha12 t/T-1-code) comment 2/3"
+check allow "line for the PR head"                                   "gh pr ready 1"
+G switch -q t/T-1-code; lines src/a.ts 70; G commit -qam more; G switch -q dev
+check deny  "stale-sha line (code changed after the line)"           "gh pr ready 1"
+logline T-1 "$(sha12 t/T-1-code) approve 0/0"
+check allow "new line for the new head"                              "gh pr ready 1"
+lines src/other.ts 5; G add -A; G commit -qm "dev moves"; G push -q origin dev
+G switch -q t/T-1-code; G merge -q --no-edit dev; G switch -q dev
+check allow "base merged in after the line (patch-equivalent)"       "gh pr ready 1"
+check allow "docs-only diff"                                         "gh pr ready 2"
+check allow "test-only diff"                                         "gh pr ready 3"
+check allow "tiny diff (10 lines)"                                   "gh pr ready 4"
+check deny  "tiny diff in riskPaths (ai-risk high)"                  "gh pr ready 5"
+check deny  "tiny diff, ticket risk: high"                           "gh pr ready 6"
+check allow "non-ticket branch"                                      "gh pr ready 7"
+check allow "lockfile churn plus 5 code lines"                       "gh pr ready 8"
+check allow "--undo (back to draft)"                                 "gh pr ready 5 --undo"
+check deny  "no PR number"                                           "gh pr ready"
+check allow "gh pr ready inside a commit message"                    "git commit -m 'run gh pr ready 5 later'"
+check allow "other gh pr commands"                                   "gh pr view 5"
+exit $fail
