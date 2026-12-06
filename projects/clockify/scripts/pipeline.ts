@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createMigratedThrowawayDb, sweepOrphanDbs } from "./lib/db";
+import { deployCommand, deployedVersions } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 import { LockBusyError, withLock } from "./lib/lock";
 import { startStandalone } from "./lib/server";
@@ -26,7 +27,7 @@ function runCaptured(cmd: string, args: string[], logFile: string): Promise<{ co
   });
 }
 
-const CI_STAGES = ["typecheck", "lint", "test:unit", "test:integration", "build", "test:e2e"] as const;
+const CI_STAGES = ["migrations", "typecheck", "lint", "test:unit", "test:integration", "build", "test:e2e"] as const;
 
 async function ci(): Promise<number> {
   const started = Date.now();
@@ -73,6 +74,7 @@ function summarize(stage: string, output: string): string {
     const skipped = /(\d+) skipped/.exec(output)?.[1];
     return [passed && `${passed} passed`, skipped && `${skipped} skipped`].filter(Boolean).join(", ");
   }
+  if (stage === "migrations") return /migrations ok: (.+)/.exec(output)?.[1] ?? "ok";
   return "ok";
 }
 
@@ -81,7 +83,7 @@ async function preview(): Promise<number> {
   if (build.status !== 0) return build.status ?? 1;
   const db = await createMigratedThrowawayDb("preview");
   try {
-    const server = await startStandalone({ databaseUrl: db.url, appEnv: "preview" });
+    const server = await startStandalone({ databaseUrl: db.url, appEnv: "preview", rateLimitProfile: "e2e" });
     console.log(`\npreview ready: ${server.url}  (database ${db.name}; Ctrl-C stops the server and drops the database)`);
     await new Promise<void>((resolve) => server.child.once("exit", () => resolve()));
     return 1; // the server exited on its own
@@ -137,6 +139,9 @@ async function status(): Promise<number> {
     const app = await appHealth(e.appPort);
     console.log(`  ${e.env.padEnd(12)} db ${e.db.padEnd(8)} ${dbState.padEnd(16)} app :${e.appPort} ${app}`);
   }
+  // CLK-2: which branch and commit each deployed environment runs.
+  console.log("deployed");
+  for (const line of await deployedVersions()) console.log(`  ${line}`);
   return 0;
 }
 
@@ -145,14 +150,9 @@ const handlers: Record<string, () => Promise<number>> = {
   ci,
   preview,
   status,
-  deploy: async () => {
-    console.error("pipeline deploy is not implemented yet (CLK-2). Use withLock('deploy', ...) from scripts/lib/lock.ts.");
-    return 2;
-  },
-  rollback: async () => {
-    console.error("pipeline rollback is not implemented yet (CLK-2).");
-    return 2;
-  },
+  // CLK-2: scripts/lib/deploy/pipeline.ts (docs/operations.md). Both hold the exclusive deploy lock.
+  deploy: () => deployCommand("deploy", process.argv.slice(3)),
+  rollback: () => deployCommand("rollback", process.argv.slice(3)),
 };
 
 const handler = command ? handlers[command] : undefined;

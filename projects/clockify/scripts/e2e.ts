@@ -2,9 +2,28 @@
 // Builds first if there is no build yet. Extra args go to `playwright test`.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import postgres from "postgres";
 import { createMigratedThrowawayDb } from "./lib/db";
 import { PROJECT_ROOT } from "./lib/env";
 import { STANDALONE_SERVER, startStandalone } from "./lib/server";
+
+/**
+ * Every password account in the throwaway database came from a sign-up in this run (fixtures may seed people who
+ * can't log in; those have no credential account and aren't counted). Specs share accounts through
+ * tests/e2e/fixtures/account.ts, so a full run should stay within SIGNUP_BUDGET even against the standard limit.
+ */
+const SIGNUP_BUDGET = 8;
+async function reportSignUps(url: string) {
+  const sql = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    const [row] = await sql<{ n: number }[]>`select count(*)::int as n from account where provider_id = 'credential'`;
+    const n = row?.n ?? 0;
+    const note = n > SIGNUP_BUDGET ? ` (over the budget of ${SIGNUP_BUDGET}: use the shared account fixture)` : "";
+    console.log(`e2e: ${n} sign-up${n === 1 ? "" : "s"} this run, budget ${SIGNUP_BUDGET}${note}`);
+  } finally {
+    await sql.end();
+  }
+}
 
 if (!existsSync(STANDALONE_SERVER)) {
   const build = spawnSync("pnpm", ["build"], { cwd: PROJECT_ROOT, stdio: "inherit" });
@@ -14,15 +33,16 @@ if (!existsSync(STANDALONE_SERVER)) {
 const db = await createMigratedThrowawayDb("ci");
 let code = 1;
 try {
-  const server = await startStandalone({ databaseUrl: db.url, appEnv: "e2e", quiet: true });
+  const server = await startStandalone({ databaseUrl: db.url, appEnv: "e2e", rateLimitProfile: "e2e", quiet: true });
   try {
     console.log(`e2e: server ${server.url}, database ${db.name}`);
     const run = spawnSync("playwright", ["test", ...process.argv.slice(2)], {
       cwd: PROJECT_ROOT,
       stdio: "inherit",
-      env: { ...process.env, E2E_BASE_URL: server.url },
+      env: { ...process.env, E2E_BASE_URL: server.url, E2E_DATABASE_URL: db.url },
     });
     code = run.status ?? 1;
+    await reportSignUps(db.url);
   } finally {
     await server.stop();
   }

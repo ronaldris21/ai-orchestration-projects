@@ -1,0 +1,81 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { EntryListView } from "./entry-list-view";
+import type { EntryView } from "./entry-row";
+
+const now = new Date("2026-12-05T18:00:00Z");
+const entry = (id: string, start: string, seconds: number, extra: Partial<EntryView> = {}): EntryView => ({
+  id,
+  description: "",
+  billable: false,
+  startedAt: new Date(start),
+  endedAt: new Date(new Date(start).getTime() + seconds * 1000),
+  durationSeconds: seconds,
+  ...extra,
+});
+
+function render(entries: EntryView[], hasOlder = false) {
+  const html = renderToStaticMarkup(
+    createElement(EntryListView, {
+      firstPage: { entries, from: "2026-11-23", hasOlder },
+      loadOlder: async () => ({ ok: false as const }),
+      now,
+      timeZone: "UTC",
+      weekStartsOn: 1,
+    }),
+  );
+  const texts = (testId: string) => [...html.matchAll(new RegExp(`data-testid="${testId}"[^>]*>([^<]*)<`, "g"))].map((m) => m[1]);
+  return { html, texts };
+}
+
+describe("EntryListView", () => {
+  it("groups 3 entries across 2 days with day and week totals", () => {
+    const { html, texts } = render([
+      entry("a", "2026-12-05T09:00:00Z", 3600, { description: "Write report", billable: true }),
+      entry("b", "2026-12-04T09:00:00Z", 1800),
+      entry("c", "2026-12-04T13:00:00Z", 900),
+    ]);
+    expect(html.match(/data-testid="entry-row"/g)).toHaveLength(3);
+    expect(texts("day-total")).toEqual(["1:00:00", "0:45:00"]);
+    expect(texts("week-total")).toEqual(["1:45:00"]);
+    expect(texts("entry-duration")).toEqual(["1:00:00", "0:15:00", "0:30:00"]);
+    expect(html.indexOf("Today")).toBeLessThan(html.indexOf("Yesterday"));
+    expect(html).toContain("This week");
+    expect(html).toContain("Write report");
+    expect(html).toContain("(no description)");
+    expect(html.match(/aria-label="Billable"/g)).toHaveLength(1);
+    expect(html).toContain("9:00 AM – 10:00 AM");
+  });
+
+  it("splits weeks on the week start and marks entries that end on a later day", () => {
+    const { html, texts } = render([
+      entry("a", "2026-11-30T23:00:00Z", 7200),
+      entry("b", "2026-11-29T10:00:00Z", 60),
+    ]);
+    expect(texts("week-total")).toEqual(["2:00:00", "0:01:00"]);
+    expect(html).toContain("Last week");
+    expect(html).toContain("Mon, Nov 30");
+    expect(html).toMatch(/11:00 PM – 1:00 AM<sup[^>]*>\+1</);
+  });
+
+  it("shows the empty state to a brand-new user", () => {
+    const { html } = render([]);
+    expect(html).toContain("Start your first timer above, or switch to manual mode");
+    expect(html).not.toContain("Load more");
+  });
+
+  it("offers older weeks when the last two are empty but older entries exist", () => {
+    const { html } = render([], true);
+    expect(html).toContain("Nothing tracked in the last two weeks.");
+    expect(html).toContain("Load more");
+  });
+
+  it("ends the list instead of offering Load more when there is nothing older", () => {
+    const rows = [entry("a", "2026-12-05T09:00:00Z", 60)];
+    expect(render(rows).html).not.toContain("Load more");
+    expect(render(rows).html).toContain("No older entries.");
+    expect(render(rows, true).html).toContain("Load more");
+    expect(render(rows, true).html).not.toContain("No older entries.");
+  });
+});

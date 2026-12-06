@@ -1,0 +1,485 @@
+// `pnpm pipeline deploy` and `pnpm pipeline rollback`. The steps and their safety rules are in docs/operations.md.
+//
+// Race safety: both commands hold the exclusive `deploy` lock (scripts/lib/lock.ts) for their whole run, and refuse
+// at once, changing nothing, when another process holds it. A deploy pins the commit it started from: the image,
+// the migrations, the rehearsal and the smoke suite all come from `git archive <sha>`, so commits landing on main
+// mid-deploy, or edits to the working tree, can't leak in.
+//
+// Each environment runs only the reviewed tip of its branch (TEAM.md → Code flow: ticket → dev → testing → main):
+// `deploy` ships a clean `main` tip that is on origin/main through testing to production; `deploy --env testing`
+// ships a clean `testing` tip that is on origin/testing to testing only. `--allow-branch` ships any other commit to
+// testing only.
+//
+// Losing the lock or getting a signal stops the run safely (guard.ts): running commands are killed and awaited, then
+// production is swapped back if this run had touched it, and only then is the lock released. Every irreversible step
+// is preceded by `lock.assertHeld()`.
+//
+// The pipeline migrates by calling runMigrations directly, after the backup and the rehearsal. It does not go through
+// `pnpm db:migrate` and does not set HOURGLASS_DEPLOY.
+import { execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { registerCleanup } from "../cleanup";
+import { PROJECT_ROOT, maskSecrets } from "../env";
+import { type Lock, LockBusyError, acquireLock } from "../lock";
+import {
+  backupProduction,
+  createRehearsalDb,
+  type DbTarget,
+  productionDb,
+  withSql,
+  envUrl,
+  migrationState,
+  restoreIntoTesting,
+  runMigrations,
+  sweepRehearsalDbs,
+  tableCounts,
+  testingDbUrlInNetwork,
+} from "./database";
+import {
+  APP,
+  type AppTarget,
+  bootCheck,
+  buildImage,
+  imageExists,
+  imageRef,
+  runningImage,
+  shaOfImage,
+  smokeTest,
+  swapApp,
+  sweepRehearsalContainers,
+  waitHealthy,
+} from "./docker";
+import { must } from "./exec";
+import { guardRun, swapBack } from "./guard";
+import {
+  DEPLOYS_HEADER,
+  type DeployAction,
+  type DeployRecord,
+  type TableCounts,
+  backupName,
+  backupsToPrune,
+  busyMessage,
+  countMismatches,
+  dataLossProblems,
+  formatRecord,
+  parseRecords,
+  RELEASE_BRANCH,
+  deployBlockedReason,
+  deployedBy,
+  type DeployTarget,
+  rehearsalDbName,
+  rollbackTarget,
+  tagOf,
+  testHookRefusal,
+  testHooksSet,
+} from "./history";
+
+export const EXIT_BUSY = 75; // EX_TEMPFAIL: another deploy holds the lock; try again later.
+
+const git = (...args: string[]) => execFileSync("git", args, { cwd: PROJECT_ROOT, stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+const gitOk = (...args: string[]) => spawnSync("git", args, { cwd: PROJECT_ROOT, stdio: "ignore" }).status === 0;
+
+/** Whether origin/main contains the commit (the commit object must exist locally; unknown commits are not on it). */
+const onOrigin = (sha: string, branch: string) => gitOk("merge-base", "--is-ancestor", sha, `origin/${branch}`);
+const onOriginMain = (sha: string) => onOrigin(sha, "main");
+
+/** The project folder in the main checkout: deploy records and backups are shared by every worktree, like the locks. */
+export function sharedProjectDir(): string {
+  const common = git("rev-parse", "--path-format=absolute", "--git-common-dir");
+  return join(dirname(common), git("rev-parse", "--show-prefix"));
+}
+
+const paths = () => {
+  const base = join(sharedProjectDir(), ".ai-setup");
+  return { deploys: join(base, "deploys.tsv"), backups: join(base, "backups"), compose: join(sharedProjectDir(), "infra", "docker-compose.yml") };
+};
+
+function readHistory(): DeployRecord[] {
+  const file = paths().deploys;
+  return existsSync(file) ? parseRecords(readFileSync(file, "utf8")) : [];
+}
+
+function appendHistory(r: DeployRecord): void {
+  const file = paths().deploys;
+  mkdirSync(dirname(file), { recursive: true });
+  if (!existsSync(file)) appendFileSync(file, `${DEPLOYS_HEADER}\n`);
+  appendFileSync(file, `${formatRecord(r)}\n`);
+}
+
+function makeLogger(label: string) {
+  const t0 = Date.now();
+  const log = (msg: string) => console.log(maskSecrets(`[${label} +${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`));
+  return { t0, log, prefix: `[${label}]   ` };
+}
+
+/**
+ * Runs `fn` holding the exclusive `deploy` lock (scripts/lib/lock.ts: a Postgres advisory lock with exactly one
+ * holder, released on exit, on SIGINT/SIGTERM, or when this process dies). If another run holds it, prints who and
+ * returns EXIT_BUSY having changed nothing.
+ */
+async function underDeployLock(fn: (lock: Lock) => Promise<number>): Promise<number> {
+  let lock: Lock;
+  try {
+    lock = await acquireLock("deploy");
+  } catch (err) {
+    if (err instanceof LockBusyError) {
+      console.error(busyMessage(err.holder));
+      return EXIT_BUSY;
+    }
+    throw err;
+  }
+  // Not withLock: on a lost lock it rejects at once, while this run must first kill its children and swap production
+  // back. lock.signal reaches every child through guardRun instead.
+  try {
+    return await fn(lock);
+  } finally {
+    await lock.release();
+  }
+}
+
+const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right after the named step's work
+
+export type DeployOptions = { env?: DeployTarget; allowBranch?: boolean };
+
+export async function deploy(opts: DeployOptions = {}): Promise<number> {
+  const target: DeployTarget = opts.env ?? "production";
+  const refusal = testHookRefusal(testHooksSet(process.env), target, opts.allowBranch === true);
+  if (refusal) {
+    console.error(`refusing to deploy to ${target}: ${refusal}. Nothing was changed.`);
+    return 1;
+  }
+  return underDeployLock((lock) => deployLocked(lock, opts));
+}
+
+async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
+  // 0. Pin the commit. Everything below uses `sha`, never HEAD or main again.
+  const sha = git("rev-parse", "HEAD");
+  const branch = git("rev-parse", "--abbrev-ref", "HEAD");
+  const dirty = git("status", "--porcelain", "--untracked-files=no", "--", ".") !== "";
+  if (dirty) {
+    console.error(`refusing to deploy: tracked files under ${PROJECT_ROOT} have uncommitted changes`);
+    return 1;
+  }
+  const target: DeployTarget = opts.env ?? "production";
+  const want = RELEASE_BRANCH[target];
+  const blocked = deployBlockedReason({
+    target,
+    branch,
+    dirty,
+    sha,
+    originTip: gitOk("rev-parse", "--verify", "--quiet", `origin/${want}`) ? git("rev-parse", `origin/${want}`) : "",
+  });
+  if (blocked && !opts.allowBranch) {
+    const hint =
+      target === "production" && branch === RELEASE_BRANCH.testing
+        ? "`pnpm pipeline deploy-testing` ships the testing branch to testing."
+        : "`pnpm run pipeline deploy --allow-branch` ships it to testing only.";
+    console.error(`refusing to deploy ${tagOf(sha)} to ${target}: ${blocked}. ${hint}`);
+    return 1;
+  }
+  const testingOnly = target === "testing" || blocked !== null;
+  return runDeploy(lock, {
+    sha,
+    branch,
+    action: testingOnly ? "test-deploy" : "deploy",
+    banner: testingOnly ? ` · TESTING ONLY${blocked ? `: ${blocked}` : ` (${want} → testing)`}` : "",
+    note: blocked ? `testing only: ${blocked}` : "",
+    testing: { app: APP["app-test"], dbUrl: envUrl("testing") },
+    production: testingOnly
+      ? null
+      : { label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true },
+    record: appendHistory,
+  });
+}
+
+/** What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing. */
+export type ProdTarget = { label: string; app: AppTarget; db: DbTarget; backupsDir: string; restoreHint: boolean };
+
+export type DeployPlan = {
+  sha: string;
+  branch: string;
+  action: DeployAction;
+  banner: string;
+  note: string;
+  /** Step 2's app and database (app-test on the testing DB), or null to skip it. */
+  testing: { app: AppTarget; dbUrl: string } | null;
+  /** Steps 3–5, or null for a testing-only deploy. */
+  production: ProdTarget | null;
+  record: (r: DeployRecord) => void;
+};
+
+// Test hook: HOURGLASS_DEPLOY_SLOW_PHASE=<build|backup|rehearsal|migrate|swap|smoke> holds that phase in flight for
+// HOURGLASS_DEPLOY_SLOW_S seconds (default 30) so a test can stop the run there. "migrate" holds an uninterruptible
+// in-process database call (like a real migration); "swap" holds after the container has already changed.
+const SLOW_PHASE = process.env.HOURGLASS_DEPLOY_SLOW_PHASE ?? "";
+const SLOW_S = process.env.HOURGLASS_DEPLOY_SLOW_S ?? "30";
+
+/** Runs the deploy steps under `lock`. Exported for tests; `pnpm pipeline deploy` reaches it only through the gate. */
+export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
+  const { sha, branch, action, production: prod } = plan;
+  const { t0, log, prefix } = makeLogger(`deploy ${tagOf(sha)}`);
+  log(`pinned ${sha} (branch ${branch})${plan.banner}`);
+  const slow = async (phase: string, dbUrl?: string) => {
+    if (SLOW_PHASE !== phase || !/^\d+$/.test(SLOW_S)) return;
+    log(`(test hook) holding ${phase} for ${SLOW_S}s`);
+    if (dbUrl) await withSql(dbUrl, (sql) => sql`select pg_sleep(${Number(SLOW_S)})`);
+    else await must("sleep", [SLOW_S]);
+  };
+  const prevProd = prod ? shaOfImage(await runningImage(prod.app)) : "";
+  const prevTest = plan.testing ? shaOfImage(await runningImage(plan.testing.app)) : "";
+
+  // Leftovers of crashed runs. A rehearsal copy whose owner is still alive is never touched.
+  const swept = await sweepRehearsalDbs();
+  const sweptContainers = await sweepRehearsalContainers(swept.live);
+  if (swept.dropped.length || sweptContainers) log(`swept leftovers of crashed runs: ${swept.dropped.length} databases, ${sweptContainers} containers`);
+
+  const work = mkdtempSync(join(tmpdir(), `hourglass-deploy-${tagOf(sha)}-`));
+  const unregisterWork = registerCleanup(() => rmSync(work, { recursive: true, force: true }));
+  const src = join(work, "src");
+  const migrations = join(src, "drizzle");
+  let failedStep = "";
+  let backupFile = "";
+  let backupCounts: TableCounts = {};
+  let migrated = false;
+  let swapStarted = false;
+  let testSwapStarted = false;
+  let recorded = false;
+  // Test hook: HOURGLASS_DEPLOY_BREAK_SMOKE=1 makes the smoke suite expect another commit, so it genuinely fails.
+  const smokeSha = process.env.HOURGLASS_DEPLOY_BREAK_SMOKE === "1" ? "0".repeat(12) : sha;
+
+  const finish = (result: DeployRecord["result"], extra = "") => {
+    if (recorded) return;
+    recorded = true;
+    const durationS = Math.round((Date.now() - t0) / 1000);
+    plan.record({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: prod ? prevProd : prevTest, failedStep, note: [plan.note, extra].filter(Boolean).join("; "), branch });
+    log(`${result === "ok" ? (prod ? "DEPLOYED" : "DEPLOYED TO TESTING") : "DEPLOY FAILED"} ${tagOf(sha)} in ${durationS}s`);
+  };
+  // Lock lost or SIGINT/SIGTERM/SIGHUP: the stop is sticky, children are killed, nothing new starts, and the catch
+  // below puts production back before the lock is released (guard.ts).
+  const guard = guardRun(lock, log);
+
+  let current = "";
+  const step = async (name: string, fn: () => Promise<string | void>) => {
+    const s = Date.now();
+    current = name;
+    failedStep = name; // until it succeeds, so a stop reports the step it hit
+    await guard.checkpoint();
+    log(`▶ ${name}`);
+    const summary = await fn();
+    if (INJECT === name) throw new Error(`injected failure after step "${name}" (HOURGLASS_DEPLOY_FAIL_AT)`);
+    failedStep = "";
+    log(`✔ ${name} (${((Date.now() - s) / 1000).toFixed(1)}s)${summary ? `: ${summary}` : ""}`);
+  };
+
+  try {
+    await step("build", async () => {
+      await slow("build");
+      mkdirSync(src);
+      const subdir = git("rev-parse", "--show-prefix").replace(/\/$/, "");
+      await must("git", ["archive", "--format=tar", `--output=${join(work, "src.tar")}`, `${sha}:${subdir}`], { cwd: git("rev-parse", "--show-toplevel") });
+      await must("tar", ["-xf", join(work, "src.tar"), "-C", src]);
+      const built = await buildImage(sha, src, prefix);
+      // The smoke suite runs from the pinned tree; it borrows this checkout's installed dependencies.
+      symlinkSync(join(PROJECT_ROOT, "node_modules"), join(src, "node_modules"), "dir");
+      return built ? `built ${imageRef(sha)}` : `${imageRef(sha)} already exists, reused (idempotent)`;
+    });
+
+    const testEnv = plan.testing;
+    if (testEnv) {
+      const testApp = testEnv.app;
+      await step("test", async () => {
+        const { applied } = await runMigrations(testEnv.dbUrl, { migrationsFolder: migrations });
+        await guard.checkpoint();
+        testSwapStarted = true; // from here a failure (e.g. the smoke) swaps the testing app back, like production
+        await swapApp(testApp, sha, prefix);
+        await waitHealthy(testApp.url, sha);
+        await smokeTest(testApp.url, testApp.env, smokeSha, prefix, src);
+        return `testing migrated (+${applied}), ${testApp.name} on ${imageRef(sha)}, smoke passed on ${testApp.url}`;
+      });
+    }
+
+    if (prod) {
+      await step("backup", async () => {
+        await slow("backup");
+        mkdirSync(prod.backupsDir, { recursive: true, mode: 0o700 });
+        backupFile = join(prod.backupsDir, backupName(new Date(), sha));
+        await guard.checkpoint();
+        backupCounts = await backupProduction(backupFile, prod.db);
+        const rows = Object.values(backupCounts).reduce((a, b) => a + b, 0);
+        return `${backupFile} (${(statSync(backupFile).size / 1024).toFixed(1)} KiB, mode 600; snapshot of ${Object.keys(backupCounts).length} tables / ${rows} rows)`;
+      });
+
+      await step("rehearsal", async () => {
+        await slow("rehearsal");
+        const db = await createRehearsalDb(rehearsalDbName(sha));
+        try {
+          // The backup is verified by restoring it: the copy must hold exactly production's rows at backup time.
+          await restoreIntoTesting(backupFile, db.name);
+          const restored = await tableCounts(db.url);
+          const mismatches = countMismatches(backupCounts, restored);
+          if (mismatches.length) throw new Error(`backup does not restore to ${prod.label}'s data: ${mismatches.join("; ")}`);
+          // Old backups go only once the new one is proven to restore.
+          const pruned = backupsToPrune(readdirSync(prod.backupsDir));
+          for (const f of pruned) rmSync(join(prod.backupsDir, f));
+          if (pruned.length) log(`backup verified; pruned ${pruned.length} old backup(s), keeping the newest 10`);
+          const { applied } = await runMigrations(db.url, { migrationsFolder: migrations });
+          const again = await runMigrations(db.url, { migrationsFolder: migrations });
+          if (again.applied !== 0) throw new Error(`migrations are not idempotent: a second run applied ${again.applied}`);
+          const state = await migrationState(db.url, migrations);
+          if (state.recorded < state.inJournal) throw new Error(`only ${state.recorded} of ${state.inJournal} migrations recorded`);
+          const problems = dataLossProblems(restored, await tableCounts(db.url));
+          if (problems.length) throw new Error(`migration loses data: ${problems.join("; ")}`);
+          const health = await bootCheck(sha, db.name, testingDbUrlInNetwork(db.name));
+          if (health.db !== "ok" || health.version !== tagOf(sha)) throw new Error(`new image unhealthy on the copy: ${JSON.stringify(health)}`);
+          return `backup restored into ${db.name} and matches ${prod.label} row for row; +${applied} migrations, re-run no-op, no data lost, new image healthy on the copy; dropped`;
+        } finally {
+          await db.drop();
+        }
+      });
+
+      await step("prod", async () => {
+        log(`migrating ${prod.label}`);
+        migrated = true; // from here a stop reports that the database may have been migrated
+        // A migration can't be killed: a stop during it waits for it to commit or roll back inside its transaction.
+        await slow("migrate", prod.db.url);
+        const { applied } = await runMigrations(prod.db.url, { migrationsFolder: migrations });
+        // The last point of no return: nothing swaps once the run is stopped or the lock is gone.
+        await guard.checkpoint();
+        log(`swapping ${prod.app.name}`);
+        swapStarted = true;
+        await swapApp(prod.app, sha, prefix);
+        await slow("swap");
+        await waitHealthy(prod.app.url, sha);
+        log("smoke-testing");
+        await slow("smoke");
+        await smokeTest(prod.app.url, prod.app.env, smokeSha, prefix, src);
+        return `${prod.label} migrated (+${applied}), ${prod.app.name} on ${imageRef(sha)}, smoke passed on ${prod.app.url}`;
+      });
+    }
+  } catch (err) {
+    const stopped = guard.stopReason();
+    log(`✘ ${current} ${stopped ? `stopped (${stopped})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
+    await guard.recover(async () => {
+      // The testing app goes back to its previous image too; its migrations stay (expand-only).
+      if (current === "test" && plan.testing && testSwapStarted) await swapBack(plan.testing.app, prevTest, log, prefix);
+      if (!prod || current !== "prod") log(`${prod?.label ?? "production"} untouched: the run ended before the prod step`);
+      else if (!swapStarted) log(`${prod.app.name} was never swapped: it still serves ${imageRef(prevProd)}`);
+      else await swapBack(prod.app, prevProd, log, prefix);
+      if (prod && migrated) printRestoreHint(backupFile, log, prod.restoreHint);
+    });
+    finish("failed", stopped ? `${stopped} during ${current}` : "");
+    return 1;
+  } finally {
+    guard.end();
+    unregisterWork();
+    rmSync(work, { recursive: true, force: true });
+  }
+  finish("ok");
+  return 0;
+}
+
+/** The database is never restored automatically: expand/contract migrations keep the previous version working. */
+function printRestoreHint(backupFile: string, log: (m: string) => void, forProduction: boolean) {
+  log("The database was NOT restored: expand/contract migrations keep the previous version working.");
+  if (backupFile && forProduction) {
+    log("Only if production data must be restored, a human runs:");
+    log(`  docker compose -f ${paths().compose} exec -T db-prod sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < ${backupFile}`);
+  }
+}
+
+export async function rollback(): Promise<number> {
+  const refusal = testHookRefusal(testHooksSet(process.env), "production", false);
+  if (refusal) {
+    console.error(`refusing to roll back: ${refusal}. Nothing was changed.`);
+    return 1;
+  }
+  return underDeployLock(rollbackLocked);
+}
+
+async function rollbackLocked(lock: Lock): Promise<number> {
+  const current = shaOfImage(await runningImage(APP["app-prod"]));
+  // Never roll production onto a commit that isn't on origin/main (e.g. a pre-review branch deploy).
+  const target = rollbackTarget(readHistory(), current, onOriginMain);
+  const { t0, log, prefix } = makeLogger(`rollback ${current || "none"}`);
+  if (!target) {
+    console.error(
+      `nothing to roll back to: no successful deploy of an origin/main commit older than the running ${current ? imageRef(current) : "(no app-prod)"} in ${paths().deploys}`,
+    );
+    return 1;
+  }
+  let result: DeployRecord["result"] = "failed";
+  let failedStep = "";
+  let note = "";
+  // A stop mid-rollback kills the running command; if the swap had started, app-prod goes back to the image it ran
+  // before, and a second `pnpm pipeline rollback` picks the same target.
+  const guard = guardRun(lock, log);
+  let swapStarted = false;
+  try {
+    log(`app-prod ${imageRef(current)} → ${imageRef(target)}`);
+    if (!(await imageExists(imageRef(target)))) throw new Error(`image ${imageRef(target)} no longer exists locally`);
+    failedStep = "swap";
+    await guard.checkpoint();
+    swapStarted = true;
+    await swapApp(APP["app-prod"], target, prefix);
+    await waitHealthy(APP["app-prod"].url, target);
+    failedStep = "smoke";
+    await smokeTest(APP["app-prod"].url, APP["app-prod"].env, target, prefix);
+    failedStep = "";
+    result = "ok";
+    log(`ROLLED BACK app-prod to ${imageRef(target)}; smoke passed on :3200. The database was not changed.`);
+    return 0;
+  } catch (err) {
+    note = guard.stopReason();
+    log(`✘ rollback ${note ? `stopped (${note})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
+    if (note && swapStarted) await guard.recover(async () => void (await swapBack(APP["app-prod"], current, log, prefix)));
+    return 1;
+  } finally {
+    guard.end();
+    const durationS = Math.round((Date.now() - t0) / 1000);
+    appendHistory({ time: new Date(t0).toISOString(), action: "rollback", sha: target, result, durationS, prevSha: current, failedStep, note, branch: RELEASE_BRANCH.production });
+  }
+}
+
+/** Entry for `pnpm pipeline deploy|rollback`. */
+export async function deployCommand(cmd: "deploy" | "rollback", args: readonly string[]): Promise<number> {
+  if (cmd === "rollback") return rollback();
+  const i = args.indexOf("--env");
+  const env = i >= 0 ? args[i + 1] : "production";
+  if (env !== "testing" && env !== "production") {
+    console.error(`--env must be testing or production, not ${env ?? "(missing)"}`);
+    return 2;
+  }
+  return deploy({ env, allowBranch: args.includes("--allow-branch") });
+}
+
+/**
+ * For `pnpm pipeline status`: which commit each deployed environment runs, the branch it was deployed from (from
+ * deploys.tsv) and where that commit stands against origin/<branch> now.
+ */
+export async function deployedVersions(): Promise<string[]> {
+  const records = readHistory();
+  const lines: string[] = [];
+  for (const [env, service] of [["testing", "app-test"], ["production", "app-prod"]] as const) {
+    const sha = shaOfImage(await runningImage(APP[service]));
+    if (!sha) {
+      lines.push(`${env.padEnd(12)} ${service}: not deployed`);
+      continue;
+    }
+    const by = deployedBy(records, env, sha);
+    const branch = by?.branch || "";
+    let where = "";
+    if (branch && gitOk("rev-parse", "--verify", "--quiet", `origin/${branch}`)) {
+      const tip = git("rev-parse", `origin/${branch}`);
+      where = tip.startsWith(sha) ? `tip of origin/${branch}` : onOrigin(sha, branch) ? `on origin/${branch}, behind its tip ${tagOf(tip)}` : `not on origin/${branch}`;
+    } else if (!branch) {
+      // Older records carry no branch: say which release branches contain the commit.
+      const on = ["main", "testing", "dev"].filter((b) => gitOk("cat-file", "-e", `${sha}^{commit}`) && onOrigin(sha, b));
+      where = on.length ? `on origin/${on.join(", origin/")}` : "on no release branch";
+    }
+    const how = by ? `${by.action} ${by.time.slice(0, 16).replace("T", " ")}Z` : "no record in deploys.tsv";
+    lines.push(`${env.padEnd(12)} ${service} ${sha}  branch ${branch || "?"}${where ? ` (${where})` : ""}  · ${how}`);
+  }
+  return lines;
+}

@@ -40,7 +40,8 @@ export default defineConfig({
   reporter: [["list"]],
   use: { baseURL, trace: "retain-on-failure" },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"], ...browser } },
-    { name: "mobile", use: { ...devices["Pixel 7"], ...browser }, testMatch: /shell\.spec\.ts/ },
+    // Tests titled "desktop:" / "mobile:" run only in that project.
+    { name: "desktop", use: { ...devices["Desktop Chrome"], ...browser }, grepInvert: /mobile:/ },
+    { name: "mobile", use: { ...devices["Pixel 7"], ...browser }, testMatch: /shell\.spec\.ts/, grepInvert: /desktop:/ },
   ],
 });
