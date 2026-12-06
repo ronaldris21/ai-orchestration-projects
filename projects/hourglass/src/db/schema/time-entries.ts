@@ -34,6 +34,8 @@ export const timeEntries = pgTable(
   },
   (t) => [
     index("time_entries_workspace_user_started_idx").on(t.workspaceId, t.userId, t.startedAt.desc()),
+    // Reports: workspace-wide started_at ranges (CLK-69). The migration adds INCLUDE (user_id, duration_seconds, billable), which Drizzle can't express.
+    index("time_entries_workspace_started_idx").on(t.workspaceId, t.startedAt).concurrently(),
     // One running timer per user, enforced by the database (not just by startTimer's lock).
     uniqueIndex("time_entries_one_running_per_user").on(t.userId).where(sql`ended_at is null`),
     check(

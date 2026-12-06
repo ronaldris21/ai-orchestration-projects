@@ -98,7 +98,7 @@ export function sharedProjectDir(): string {
   return join(dirname(common), git("rev-parse", "--show-prefix"));
 }
 
-const paths = () => {
+export const paths = () => {
   const base = join(sharedProjectDir(), ".ai-setup");
   return { deploys: join(base, "deploys.tsv"), backups: join(base, "backups"), compose: join(sharedProjectDir(), "infra", "docker-compose.yml") };
 };
