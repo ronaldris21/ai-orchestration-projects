@@ -27,7 +27,7 @@ test("add yesterday 09:00-10:30, see it under Yesterday, and manual mode survive
   await manualMode(page).click();
 
   await expect(field(page, "Date")).toHaveValue(localDate(new Date(), timeZone));
-  await bar(page).getByPlaceholder("What are you working on?").fill("Client call");
+  await bar(page).getByLabel("Description").fill("Client call");
   await field(page, "Date").fill(yesterday);
   await fillTimes(page, "09:00", "10:30");
   await expect(field(page, "Duration")).toHaveValue("1:30:00");
@@ -36,7 +36,7 @@ test("add yesterday 09:00-10:30, see it under Yesterday, and manual mode survive
   const day = page.getByTestId("entry-day").filter({ has: page.getByRole("heading", { name: "Yesterday" }) });
   await expect(day.getByTestId("entry-row")).toContainText("Client call");
   await expect(day.getByTestId("day-total")).toHaveText("1:30:00");
-  await expect(bar(page).getByPlaceholder("What are you working on?")).toHaveValue("");
+  await expect(bar(page).getByLabel("Description")).toHaveValue("");
   await expect(field(page, "Date")).toHaveValue(yesterday);
 
   await page.reload();
@@ -85,6 +85,7 @@ test("a manual entry doesn't touch a running timer", async ({ page }) => {
   await expect(bar(page)).toHaveAttribute("aria-busy", "false");
 
   await manualMode(page).click();
+  await bar(page).getByLabel("Description").fill("Past work");
   await fillTimes(page, "09:00", "09:45");
   await add(page).click();
   await expect(page.getByTestId("entry-row")).toContainText("0:45:00");
