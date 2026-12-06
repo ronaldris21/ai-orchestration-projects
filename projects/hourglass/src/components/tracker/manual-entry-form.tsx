@@ -4,6 +4,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import { useState } from "react";
 import { createEntryAction } from "@/app/(app)/tracker/actions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { editManualField, endDayOffset, formatClock, formatDuration, localDate, manualEntryRange, parseClock, parseDuration, type ManualField, type ManualFields } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { BillableToggle } from "./billable-toggle";
@@ -11,8 +12,7 @@ import { BillableToggle } from "./billable-toggle";
 type Notify = (kind: "error" | "info", text: string) => void;
 
 const NETWORK_ERROR = "Couldn't reach the server. Try again.";
-const inputClass =
-  "h-10 rounded-md border border-transparent bg-transparent px-2 text-center text-sm tabular-nums outline-none hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+const inputClass = "h-10 px-2 text-center tabular-nums";
 
 function nowFields(timeZone: string): ManualFields {
   const now = formatInTimeZone(new Date(), timeZone, "HH:mm");
@@ -56,30 +56,30 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
 
   return (
     <form onSubmit={(e) => void submit(e)} aria-label="Add a past entry" className="contents">
-      <input
+      <Input
         type="text"
         aria-label="Description"
         placeholder="What did you work on?"
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        className="h-10 min-w-0 flex-1 basis-full rounded-md border border-transparent bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:basis-auto"
+        className="h-10 flex-1 basis-full sm:w-auto sm:basis-auto"
       />
       <BillableToggle billable={billable} onToggle={() => setBillable((v) => !v)} />
       <div className="mx-1 hidden h-8 w-px bg-border sm:block" />
       <div className="flex items-center gap-1">
-        <input aria-label="Start time" inputMode="numeric" autoComplete="off" value={fields.start} onChange={edit("start")} onBlur={tidy("start")} className={cn(inputClass, "w-16")} />
+        <Input aria-label="Start time" inputMode="numeric" autoComplete="off" value={fields.start} onChange={edit("start")} onBlur={tidy("start")} className={cn(inputClass, "w-16")} />
         <span aria-hidden className="text-muted-foreground">
           –
         </span>
-        <input aria-label="End time" inputMode="numeric" autoComplete="off" value={fields.end} onChange={edit("end")} onBlur={tidy("end")} className={cn(inputClass, "w-16")} />
+        <Input aria-label="End time" inputMode="numeric" autoComplete="off" value={fields.end} onChange={edit("end")} onBlur={tidy("end")} className={cn(inputClass, "w-16")} />
         {offset > 0 && (
           <span data-testid="end-day-offset" title="Ends on a later day" className="text-xs font-medium text-muted-foreground">
             +{offset}
           </span>
         )}
       </div>
-      <input type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value)} className={cn(inputClass, "w-36")} />
-      <input
+      <Input type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value)} className={cn(inputClass, "w-36")} />
+      <Input
         aria-label="Duration"
         autoComplete="off"
         value={fields.duration}
@@ -90,9 +90,9 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
             return parsed.ok ? { ...prev, duration: formatDuration(parsed.seconds) } : prev;
           })
         }
-        className={cn(inputClass, "w-28 font-mono text-lg font-semibold")}
+        className={cn(inputClass, "w-28 text-base font-semibold")}
       />
-      <Button type="submit" size="lg" disabled={saving} className="h-10 w-24 uppercase">
+      <Button type="submit" size="lg" disabled={saving} className="w-24">
         Add
       </Button>
     </form>

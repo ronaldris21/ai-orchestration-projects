@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { addDays, dayLabel, formatDuration, groupEntriesByWeekAndDay, type DayGroup, type WeekStart } from "@/lib/time";
 import { dateRangeLabel, weekLabel } from "./entry-labels";
 import { EntryRow, type EntryView } from "./entry-row";
@@ -40,21 +41,21 @@ export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsO
 
   if (weeks.length === 0 && !older.hasOlder) {
     return (
-      <div data-testid="entry-list-empty" className="rounded-lg border border-dashed bg-background p-10 text-center text-sm text-muted-foreground">
-        Start your first timer above, or switch to manual mode
+      <div className="rounded-lg border bg-card shadow-xs">
+        <EmptyState data-testid="entry-list-empty" title="Start your first timer above, or switch to manual mode" />
       </div>
     );
   }
 
   return (
-    <section aria-label="Time entries" className="flex flex-col gap-8">
+    <section aria-label="Time entries" className="flex flex-col gap-6">
       {weeks.length === 0 && <p className="text-sm text-muted-foreground">Nothing tracked in the last two weeks.</p>}
       {weeks.map((week) => (
         <div key={week.weekStartDate} data-testid="entry-week" className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between px-1">
-            <h2 className="text-sm font-medium text-muted-foreground">{weekLabel(week.weekStartDate, now, timeZone, weekStartsOn)}</h2>
+            <h2 className="text-base font-semibold">{weekLabel(week.weekStartDate, now, timeZone, weekStartsOn)}</h2>
             <p className="text-sm text-muted-foreground">
-              Week total <span data-testid="week-total" className="ml-1 text-base font-semibold text-foreground tabular-nums">{formatDuration(week.totalSeconds, "full")}</span>
+              Week total <span data-testid="week-total" className="ml-1 text-sm font-semibold text-foreground tabular-nums">{formatDuration(week.totalSeconds, "full")}</span>
             </p>
           </div>
           {week.days.map((day) => (
@@ -78,8 +79,8 @@ export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsO
 
 function DayCard({ day, now, timeZone }: { day: DayGroup<EntryView>; now: Date; timeZone: string }) {
   return (
-    <article data-testid="entry-day" className="overflow-hidden rounded-lg border bg-card [contain-intrinsic-size:auto_12rem] [content-visibility:auto]">
-      <header className="flex items-baseline justify-between border-b bg-muted/60 px-4 py-2">
+    <article data-testid="entry-day" className="overflow-hidden rounded-lg border bg-card shadow-xs [contain-intrinsic-size:auto_12rem] [content-visibility:auto]">
+      <header className="flex h-10 items-center justify-between border-b bg-muted/50 px-4">
         <h3 className="text-sm font-medium">{dayLabel(day.start, now, timeZone)}</h3>
         <p className="text-xs text-muted-foreground">
           Total <span data-testid="day-total" className="ml-1 text-sm font-semibold text-foreground tabular-nums">{formatDuration(day.totalSeconds, "full")}</span>

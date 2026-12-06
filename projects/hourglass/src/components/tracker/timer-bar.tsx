@@ -1,13 +1,14 @@
 "use client";
 
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+import { CircleAlert, CircleCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getTimerAction, startTimerAction, stopTimerAction, updateTimerAction } from "@/app/(app)/tracker/actions";
 import type { RunningTimer, TimerActionResult, TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { Button } from "@/components/ui/button";
+import { Input, Label } from "@/components/ui/input";
 import { formatDuration } from "@/lib/time";
-import { cn } from "@/lib/utils";
 import { BillableToggle } from "./billable-toggle";
 import { ManualEntryForm } from "./manual-entry-form";
 import { ModeSwitch } from "./mode-switch";
@@ -300,12 +301,12 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
 
   return (
     <section aria-label="Timer" aria-busy={pending !== null} data-testid="timer-bar" data-state={bar.phase} className="relative">
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2 shadow-xs sm:h-16 sm:flex-nowrap sm:px-3">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-xs sm:h-16 sm:flex-nowrap sm:px-3">
         {manual ? (
           <ManualEntryForm timeZone={timeZone} notify={notify} />
         ) : (
           <>
-            <input
+            <Input
               type="text"
               aria-label="Description"
               placeholder="What are you working on?"
@@ -318,7 +319,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
                 if (bar.phase === "idle") void start();
                 else void saveDescription();
               }}
-              className="h-10 min-w-0 flex-1 basis-full rounded-md border border-transparent bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:basis-auto"
+              className="h-10 flex-1 basis-full sm:w-auto sm:basis-auto"
             />
             {/* Project and tag pickers (CLK-14) go here. */}
             <div data-slot="timer-pickers" className="hidden sm:block" />
@@ -333,13 +334,13 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
                   aria-expanded={editingStart}
                   disabled={!running.id}
                   onClick={() => setEditingStart((v) => !v)}
-                  className="h-10 min-w-28 rounded-md px-2 text-right font-mono text-lg font-semibold tabular-nums hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  className="h-10 min-w-28 rounded-md px-2 text-right text-xl font-semibold tabular-nums outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed"
                   suppressHydrationWarning
                 >
                   {formatDuration(elapsed)}
                 </button>
               ) : (
-                <span data-testid="timer-elapsed" className="inline-block h-10 min-w-28 px-2 text-right font-mono text-lg leading-10 font-semibold tabular-nums">
+                <span data-testid="timer-elapsed" className="inline-block h-10 min-w-28 px-2 text-right text-xl leading-10 font-semibold tabular-nums text-muted-foreground">
                   {formatDuration(0)}
                 </span>
               )}
@@ -354,11 +355,12 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
               )}
             </div>
             {running ? (
-              <Button size="lg" disabled={pending !== null || !running.id} onClick={() => void stop()} className="h-10 w-24 bg-destructive text-white uppercase hover:bg-destructive/85">
+              <Button size="lg" disabled={pending !== null || !running.id} onClick={() => void stop()} className="w-24">
+                <span aria-hidden className="size-2 rounded-full bg-primary-foreground" />
                 Stop
               </Button>
             ) : (
-              <Button size="lg" disabled={pending !== null} onClick={() => void start()} className="h-10 w-24 uppercase">
+              <Button size="lg" disabled={pending !== null} onClick={() => void start()} className="w-24">
                 Start
               </Button>
             )}
@@ -376,11 +378,13 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
           key={toast.key}
           role={toast.kind === "error" ? "alert" : "status"}
           data-testid="timer-toast"
-          className={cn(
-            "fixed right-4 bottom-4 z-50 max-w-sm rounded-lg border px-4 py-3 text-sm shadow-lg",
-            toast.kind === "error" ? "border-destructive/30 bg-background text-destructive" : "bg-foreground text-background",
-          )}
+          className="fixed right-4 bottom-4 z-50 flex max-w-sm items-start gap-3 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md"
         >
+          {toast.kind === "error" ? (
+            <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+          ) : (
+            <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+          )}
           {toast.text}
         </div>
       )}
@@ -440,12 +444,10 @@ function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }: StartE
       onSubmit={(e) => void submit(e)}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
       aria-label="Edit start time"
-      className="absolute top-full right-0 z-40 mt-2 flex w-72 flex-col gap-2 rounded-lg border bg-background p-3 shadow-lg"
+      className="absolute top-full right-0 z-40 mt-2 flex w-72 flex-col gap-3 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md"
     >
-      <label htmlFor="timer-start" className="text-sm font-medium">
-        Start time
-      </label>
-      <input
+      <Label htmlFor="timer-start">Start time</Label>
+      <Input
         id="timer-start"
         type="datetime-local"
         step={1}
@@ -457,10 +459,9 @@ function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }: StartE
           setValue(e.target.value);
           setError(null);
         }}
-        className="h-9 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
       />
       {error && (
-        <p id="timer-start-error" role="alert" className="text-sm text-destructive">
+        <p id="timer-start-error" role="alert" className="text-xs text-destructive">
           {error}
         </p>
       )}
