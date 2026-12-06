@@ -5,12 +5,55 @@ export function portOf(url: URL): number {
   return url.protocol === "https:" ? 443 : 80;
 }
 
-/** Testing (3100), production (3200) and previews (3300–3399). Never development or anything else. */
-export function isAllowedPort(port: number): boolean {
-  return port === 3100 || port === 3200 || (port >= 3300 && port <= 3399);
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+export function isLocalHost(url: URL): boolean {
+  return LOCAL_HOSTS.has(url.hostname);
 }
 
-/** Workspaces that hold customer data (docs/personas.md). Matched by word, case-insensitively, so renames like "Nomad Dev 2" still count. */
+/**
+ * What hg may do on a target: write on development (3000), testing (3100) and previews (3300–3399), only read on
+ * production (3200), nothing anywhere else. Only this machine counts.
+ */
+export type Access = "write" | "read" | "none";
+
+export function targetAccess(url: URL): Access {
+  if (!isLocalHost(url)) return "none";
+  const port = portOf(url);
+  if (port === 3000 || port === 3100 || (port >= 3300 && port <= 3399)) return "write";
+  return port === 3200 ? "read" : "none";
+}
+
+/**
+ * A path that can only resolve on the target: it starts with one `/`, and neither it nor its percent-decoded form
+ * holds a backslash, a `//` or a dot-segment (the same idea as safeNext in src/server/request.ts, made stricter).
+ */
+export function isSafePath(path: string): boolean {
+  if (!path.startsWith("/")) return false;
+  let decoded = path;
+  for (let i = 0; i < 3; i++) {
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      return false;
+    }
+  }
+  return [path, decoded].every((p) => !p.includes("\\") && !p.includes("//") && !/(^|\/)\.{1,2}(\/|$|\?|#)/.test(p));
+}
+
+export function sameOrigin(href: string, target: URL): boolean {
+  try {
+    return new URL(href, target).origin === target.origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Workspaces that hold customer data (docs/personas.md). Matched by word, case-insensitively, anywhere in the name:
+ * "Nomad Dev 2" is blocked on purpose (orchestrator decision: blocking a near-name is the safe failure). The twin
+ * sandboxes (Studio Twin, Freelance Twin, Accounting Twin) contain none of these words.
+ */
 export const CUSTOMER_WORKSPACES = ["Brightline", "Nomad", "Kestrel"] as const;
 
 export function customerWorkspace(workspaceName: string): (typeof CUSTOMER_WORKSPACES)[number] | null {
@@ -55,15 +98,23 @@ export function isMutating(command: Command): boolean {
 
 export const CUSTOMER_WORKSPACE_ERROR = "customer workspace";
 export const UNKNOWN_WORKSPACE_ERROR = "workspace unknown: no workspace name in the page header";
+export const READ_ONLY_TARGET_ERROR = "production (:3200) is read-only for hg";
 
 const NO_WORKSPACE_PATHS = [/^\/login$/, /^\/signup$/, /^\/invite\/[^/]+$/, /^\/welcome$/];
 
+export type PageFacts = { access: Access; workspace: string | null; pathname: string; heading: string | null };
+
 /**
  * Why a step must not run on this page, or null. `workspace` is the name in the page header. Only logged-out pages
- * and /welcome may lack one; anywhere else a missing header refuses mutating steps.
+ * and /welcome may lack one; anywhere else a missing header refuses mutating steps. On a page without a header, a
+ * heading that names a customer workspace ("Join Brightline Studio" on an invite) still refuses.
  */
-export function refusal(command: Command, page: { workspace: string | null; pathname: string }): string | null {
+export function refusal(command: Command, page: PageFacts): string | null {
   if (!isMutating(command)) return null;
-  if (page.workspace === null) return NO_WORKSPACE_PATHS.some((re) => re.test(page.pathname)) ? null : UNKNOWN_WORKSPACE_ERROR;
+  if (page.access !== "write") return READ_ONLY_TARGET_ERROR;
+  if (page.workspace === null) {
+    if (!NO_WORKSPACE_PATHS.some((re) => re.test(page.pathname))) return UNKNOWN_WORKSPACE_ERROR;
+    return page.heading !== null && customerWorkspace(page.heading) ? CUSTOMER_WORKSPACE_ERROR : null;
+  }
   return customerWorkspace(page.workspace) ? CUSTOMER_WORKSPACE_ERROR : null;
 }

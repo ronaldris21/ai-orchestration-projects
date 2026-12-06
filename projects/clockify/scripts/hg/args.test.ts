@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { type Invocation, parseArgs } from "./args";
 
-function ok(argv: string[], env: Record<string, string> = {}): Invocation {
+function ok(argv: string[], env: Record<string, string> = { HG_RUN: "agent-1" }): Invocation {
   const parsed = parseArgs(argv, env);
   if (!parsed.ok) throw new Error(`expected ok, got: ${parsed.error}`);
   return parsed.invocation;
 }
 
-function error(argv: string[], env: Record<string, string> = {}): string {
+function error(argv: string[], env: Record<string, string> = { HG_RUN: "agent-1" }): string {
   const parsed = parseArgs(argv, env);
   if (parsed.ok) throw new Error(`expected an error for ${argv.join(" ")}`);
   return parsed.error;
@@ -95,9 +95,14 @@ describe("parseArgs: errors", () => {
     [["click", "--text", "x", "--role", "button"], /one of --role with --name, --label or --text/],
     [["click", "--label", "x", "--role", "button"], /--label or --role/],
     [["select", "--label", "Role"], /select needs --option/],
-    [["goto"], /goto needs a path/],
-    [["goto", "http://evil.test/"], /goto needs a path/],
-    [["goto", "//evil.test/x"], /goto needs a path/],
+    [["goto"], /goto needs a plain path/],
+    [["goto", "http://evil.test/"], /goto needs a plain path/],
+    [["goto", "//evil.test/x"], /goto needs a plain path/],
+    [["goto", "/\\evil"], /goto needs a plain path/],
+    [["goto", "/%5C%5Cevil"], /goto needs a plain path/],
+    [["goto", "/.//evil"], /goto needs a plain path/],
+    [["login", "breaker", "--url", "https://attacker.test:3200"], /host must be localhost/],
+    [["doctor", "--url", "http://192.168.1.10:3100"], /host must be localhost/],
     [["confirm"], /chain it/],
     [["reload", "--name", "x"], /reload does not take --name/],
     [["doctor", "--session", "a.b"], /--session/],
@@ -122,7 +127,7 @@ describe("parseArgs: errors", () => {
 
 describe("parseArgs: target and run", () => {
   it("defaults to http://localhost:3100 and run 'default'", () => {
-    const inv = ok(["doctor"]);
+    const inv = ok(["doctor"], {});
     expect(inv.url.origin).toBe("http://localhost:3100");
     expect(inv.run).toBe("default");
   });
@@ -141,6 +146,17 @@ describe("parseArgs: target and run", () => {
     const inv = ok(["timer", "state", "--then", "snapshot", "--url", "http://127.0.0.1:3310", "--run", "qa-1"]);
     expect(inv.url.origin).toBe("http://127.0.0.1:3310");
     expect(inv.run).toBe("qa-1");
+  });
+
+  it("refuses login and writes on the shared default session, allows reads there", () => {
+    for (const argv of [["login", "freelancer"], ["timer", "start"], ["click", "--role", "button", "--name", "Save"], ["goto", "/x", "--then", "fill", "--label", "A", "--value", "b", "--submit"]]) {
+      expect(error(argv, {})).toMatch(/session of your own/);
+      expect(error(argv, { HG_RUN: "default" })).toMatch(/session of your own/);
+      expect(ok(argv, { HG_RUN: "agent-1" }).run).toBe("agent-1");
+      expect(ok(argv, { HG_SESSION: "b" }).session).toBe("b");
+    }
+    expect(ok(["snapshot", "--aria"], {}).run).toBe("default");
+    expect(ok(["goto", "/clients"], {}).run).toBe("default");
   });
 
   it("takes the run id from HG_RUN", () => {

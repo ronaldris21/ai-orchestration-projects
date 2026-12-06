@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
@@ -52,6 +52,50 @@ test.describe("desktop: pnpm hg", () => {
     expect(json.port).toBeGreaterThanOrEqual(3300);
     expect(json.port).toBeLessThanOrEqual(3399);
     expect(typeof (json.health as { version: unknown }).version).toBe("string");
+    expect(json.access).toBe("write");
+  });
+
+  test("refuses off-machine targets and paths that escape the target", async () => {
+    const hg = hgRunner(runId("escape"));
+    for (const args of [
+      ["login", "breaker", "--url", "https://attacker.test:3200"],
+      ["doctor", "--url", "http://192.168.1.10:3100"],
+      ["goto", "/\\127.0.0.1:3999/"],
+      ["goto", "//127.0.0.1:3999/"],
+      ["goto", "/%5C%5C127.0.0.1:3999/"],
+      ["goto", "/.//127.0.0.1:3999/"],
+    ]) {
+      const refused = await hg(...args);
+      expect(refused.code, args.join(" ")).toBe(2);
+      expect(refused.json.ok).toBe(false);
+    }
+  });
+
+  test("masks password and secret field values in snapshots, on stdout and in --path files", async ({}, testInfo) => {
+    const run = runId("mask");
+    runs.push(run);
+    const hg = hgRunner(run);
+    const fieldSecret = `Field-Secret-${Date.now()}`;
+    const path = testInfo.outputPath("signup.yml");
+    const out = await hg("goto", "/signup", "--then", "fill", "--label", "Password", "--value", fieldSecret, "--then", "snapshot", "--aria", "--then", "snapshot", "--aria", "--path", path);
+    expect(out.json.ok).toBe(true);
+    expect(out.stdout).not.toContain(fieldSecret);
+    expect((out.json.steps as { aria?: string }[])[2].aria).toMatch(/textbox "Password": \*\*\*/);
+    expect(readFileSync(path, "utf8")).not.toContain(fieldSecret);
+  });
+
+  test("concurrent calls on one session wait for each other and both finish", async ({ page }) => {
+    const run = runId("parallel");
+    runs.push(run);
+    const hg = hgRunner(run);
+    const { email } = await signUp(page, { workspace: "Breaker Sandbox" });
+    expect((await hg("login", "--email", email)).json.ok).toBe(true);
+    const [a, b] = await Promise.all([hg("goto", "/clients"), hg("goto", "/projects")]);
+    expect(a.json).toMatchObject({ ok: true, workspace: "Breaker Sandbox" });
+    expect(b.json).toMatchObject({ ok: true, workspace: "Breaker Sandbox" });
+    const after = await hg("reload");
+    expect(after.json).toMatchObject({ ok: true, workspace: "Breaker Sandbox" });
+    expect([a.json.url, b.json.url]).toContain(after.json.url);
   });
 
   test("login, then snapshot, timer state, a chained edit and a screenshot in a sandbox workspace", async ({ page }, testInfo) => {
@@ -104,6 +148,10 @@ test.describe("desktop: pnpm hg", () => {
     }
     const team = await hg("select", "--label", "Role", "--option", "admin", "--submit");
     expect(team.json).toMatchObject({ ok: false, error: "customer workspace" });
+
+    const chain = await hg("click", "--role", "link", "--name", "Settings", "--then", "click", "--role", "button", "--name", "Edit");
+    expect(chain.code).toBe(1);
+    expect(chain.json).toMatchObject({ ok: false, steps: [{ ok: true, url: expect.stringMatching(/\/settings$/) }, { ok: false, error: "customer workspace" }] });
 
     const nav = await hg("click", "--role", "link", "--name", "Settings");
     expect(nav.json).toMatchObject({ ok: true, url: expect.stringMatching(/\/settings$/) });

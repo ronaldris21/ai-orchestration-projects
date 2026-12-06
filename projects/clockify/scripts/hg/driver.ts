@@ -4,9 +4,10 @@ import { type BrowserContext, type Locator, type Page, chromium } from "@playwri
 import { browserLaunch } from "../lib/browser";
 import { PROJECT_ROOT } from "../lib/env";
 import type { ClickTarget, Command, Invocation } from "./args";
-import { type Output, type StepResult, combine, fail } from "./output";
+import { type Output, type StepResult, combine, fail, redactText } from "./output";
+import { withSessionLock } from "./session-lock";
 import { MISSING_PASSWORD, PERSONAS_DOC, findPassword, parsePersonas, resolvePersona } from "./personas";
-import { customerWorkspace, isAllowedPort, isMutating, portOf, refusal } from "./policy";
+import { type Access, customerWorkspace, isMutating, portOf, refusal, sameOrigin, targetAccess } from "./policy";
 
 export const STATE_DIR = join(PROJECT_ROOT, ".ai-setup", "runs", "hg");
 export const TIMER_MISSING = "timer bar not on this build";
@@ -19,10 +20,10 @@ function statePath(run: string, session: string) {
   return join(STATE_DIR, session === "default" ? `${run}.json` : `${run}.${session}.json`);
 }
 
-function loadState(file: string, origin: string): SavedState | null {
+function loadState(file: string, target: URL): SavedState | null {
   if (!existsSync(file)) return null;
   const saved = JSON.parse(readFileSync(file, "utf8")) as SavedState;
-  return saved.origin === origin ? saved : null;
+  return saved.origin === target.origin && sameOrigin(saved.url, target) ? saved : null;
 }
 
 function saveState(file: string, state: SavedState) {
@@ -41,6 +42,35 @@ async function headerWorkspace(page: Page): Promise<string | null> {
 async function settle(page: Page) {
   await page.waitForTimeout(300);
   await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
+}
+
+async function pageHeading(page: Page): Promise<string | null> {
+  const h1 = page.locator("h1").first();
+  if ((await h1.count()) === 0) return null;
+  return (await h1.textContent())?.trim() || null;
+}
+
+const SECRET_INPUTS =
+  "input[type=password], input[autocomplete*=password i], input[name*=token i], input[name*=secret i], input[name*=key i], input[aria-label*=token i], input[aria-label*=secret i], input[aria-label*=key i]";
+const SECRET_FIELD = /pass(word)?|token|secret|api[-_ ]?key|\bkey\b|otp|one-time/i;
+
+/** Values of password inputs and of fields whose name, label or autocomplete looks like a password, token, key or secret. */
+async function secretFieldValues(page: Page): Promise<string[]> {
+  return page.evaluate((source) => {
+    const pattern = new RegExp(source, "i");
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))) {
+      if (!el.value) continue;
+      const labels = "labels" in el && el.labels ? Array.from(el.labels).map((l) => l.textContent ?? "") : [];
+      const hints = [el.name, el.id, el.getAttribute("aria-label") ?? "", el.getAttribute("autocomplete") ?? "", el.getAttribute("placeholder") ?? "", ...labels];
+      if ((el instanceof HTMLInputElement && el.type === "password") || hints.some((h) => pattern.test(h))) out.push(el.value);
+    }
+    return out;
+  }, SECRET_FIELD.source);
+}
+
+function looksSecret(command: Extract<Command, { name: "fill" }>): boolean {
+  return SECRET_FIELD.test("label" in command.field ? command.field.label : command.field.name);
 }
 
 async function where(page: Page) {
@@ -74,7 +104,7 @@ type Secrets = string[];
 type DialogRecord = { type: string; message: string; accepted: boolean };
 /** Browser dialogs are answered as they open: accepted when the next step is `confirm`, else dismissed. */
 type DialogLog = { answer: "accept" | "dismiss"; seen: DialogRecord | null };
-type Ctx = { base: URL; secrets: Secrets; dialog: DialogLog };
+type Ctx = { base: URL; access: Access; secrets: Secrets; dialog: DialogLog };
 
 async function login(page: Page, command: Extract<Command, { name: "login" }>, base: URL, secrets: Secrets): Promise<StepResult> {
   let email: string;
@@ -130,7 +160,7 @@ async function timer(page: Page, command: Extract<Command, { name: "timer" }>): 
   return { ok: true, command: "timer", action: command.action, ...(await timerState(bar)), ...(await where(page)) };
 }
 
-async function step(page: Page, command: Command, { base, secrets, dialog }: Ctx): Promise<StepResult> {
+async function step(page: Page, command: Command, { base, access, secrets, dialog }: Ctx): Promise<StepResult> {
   if (command.name === "timer" && new URL(page.url()).pathname !== "/tracker") {
     await page.goto(new URL("/tracker", base).href);
     await settle(page);
@@ -140,7 +170,7 @@ async function step(page: Page, command: Command, { base, secrets, dialog }: Ctx
   }
   if (isMutating(command)) {
     const workspace = await headerWorkspace(page);
-    const refused = refusal(command, { workspace, pathname: new URL(page.url()).pathname });
+    const refused = refusal(command, { access, workspace, pathname: new URL(page.url()).pathname, heading: await pageHeading(page) });
     if (refused) return fail(refused, command.name, { url: page.url(), workspace });
   }
   switch (command.name) {
@@ -165,6 +195,7 @@ async function step(page: Page, command: Command, { base, secrets, dialog }: Ctx
       const target = await single(locate(page, command.target), what);
       if (!target.ok) return fail(target.error, "click", await where(page));
       const href = await target.el.getAttribute("href");
+      if (href && !sameOrigin(href, base)) return fail(`refusing to follow a link off the target: ${href}`, "click", await where(page));
       await target.el.click();
       if (href && !href.startsWith("#")) await page.waitForURL(new URL(href, page.url()).href);
       await settle(page);
@@ -174,11 +205,10 @@ async function step(page: Page, command: Command, { base, secrets, dialog }: Ctx
       const what = describe(command.field);
       const target = await single(locate(page, command.field), what);
       if (!target.ok) return fail(target.error, "fill", await where(page));
+      if (looksSecret(command)) secrets.push(command.value);
       await target.el.fill(command.value);
-      if (command.submit) {
-        await target.el.press("Enter");
-        await settle(page);
-      }
+      if (command.submit) await target.el.press("Enter");
+      await settle(page);
       return { ok: true, command: "fill", filled: what, submitted: command.submit, ...(await where(page)) };
     }
     case "select": {
@@ -193,12 +223,13 @@ async function step(page: Page, command: Command, { base, secrets, dialog }: Ctx
           return form !== null;
         });
         if (!submitted) return fail(`${what} is not in a form, so --submit has nothing to submit`, "select", await where(page));
-        await settle(page);
       }
+      await settle(page);
       return { ok: true, command: "select", selected: what, values: selected, submitted: command.submit, ...(await where(page)) };
     }
     case "snapshot": {
-      const aria = await page.ariaSnapshot();
+      secrets.push(...(await secretFieldValues(page)));
+      const aria = redactText(await page.ariaSnapshot(), secrets);
       if (command.path === undefined) return { ok: true, command: "snapshot", ...(await where(page)), aria };
       const path = resolve(command.path);
       mkdirSync(dirname(path), { recursive: true });
@@ -208,7 +239,7 @@ async function step(page: Page, command: Command, { base, secrets, dialog }: Ctx
     case "screenshot": {
       const path = resolve(command.path);
       mkdirSync(dirname(path), { recursive: true });
-      await page.screenshot({ path, fullPage: true });
+      await page.screenshot({ path, fullPage: true, mask: [page.locator(SECRET_INPUTS)] });
       return { ok: true, command: "screenshot", ...(await where(page)), path };
     }
     case "timer":
@@ -216,29 +247,35 @@ async function step(page: Page, command: Command, { base, secrets, dialog }: Ctx
   }
 }
 
+const PORT_RULE = "use localhost on 3000, 3100 or 3300-3399 (read and write) or 3200 (read only)";
+
 async function doctor(url: URL): Promise<StepResult> {
   const port = portOf(url);
-  const portAllowed = isAllowedPort(port);
+  const access = targetAccess(url);
   let health: Record<string, unknown>;
   let healthy = false;
-  try {
-    const res = await fetch(new URL("/api/health", url), { signal: AbortSignal.timeout(5000) });
-    const body = (await res.json()) as { status?: string; env?: string; version?: string; db?: string };
-    healthy = res.ok;
-    health = { httpStatus: res.status, status: body.status, env: body.env, version: body.version, db: body.db };
-  } catch (err) {
-    health = { error: (err as Error).message };
+  if (access === "none") health = { skipped: "target not allowed" };
+  else {
+    try {
+      const res = await fetch(new URL("/api/health", url), { signal: AbortSignal.timeout(5000) });
+      const body = (await res.json()) as { status?: string; env?: string; version?: string; db?: string };
+      healthy = res.ok;
+      health = { httpStatus: res.status, status: body.status, env: body.env, version: body.version, db: body.db };
+    } catch (err) {
+      health = { error: (err as Error).message };
+    }
   }
   const password = findPassword();
   const result = {
     command: "doctor",
     url: url.origin,
     port,
-    portAllowed,
+    portAllowed: access !== "none",
+    access,
     health,
     personaPassword: { name: "PERSONA_PASSWORD", set: password !== null, source: password?.source ?? null },
   };
-  if (!portAllowed) return { ok: false, error: `port ${port} is not allowed: use 3100, 3200 or 3300-3399`, ...result };
+  if (access === "none") return { ok: false, error: `port ${port} is not allowed: ${PORT_RULE}`, ...result };
   if (!healthy) return { ok: false, error: "health check failed", ...result };
   return { ok: true, ...result };
 }
@@ -247,17 +284,23 @@ async function doctor(url: URL): Promise<StepResult> {
 export async function run(invocation: Invocation, secrets: Secrets): Promise<Output> {
   const { url, run: runId, session, steps } = invocation;
   if (steps.length === 1 && steps[0].name === "doctor") return doctor(url);
-  const port = portOf(url);
-  if (!isAllowedPort(port)) return fail(`port ${port} is not allowed: use 3100, 3200 or 3300-3399`, steps[0].name);
+  const access = targetAccess(url);
+  if (access === "none") return fail(`port ${portOf(url)} is not allowed: ${PORT_RULE}`, steps[0].name);
+  const password = findPassword();
+  if (password) secrets.push(password.value);
+  return withSessionLock(`hg-${runId}.${session}`, () => drive(invocation, access, secrets));
+}
 
+async function drive({ url, run: runId, session, steps }: Invocation, access: Access, secrets: Secrets): Promise<Output> {
   const file = statePath(runId, session);
-  const saved = loadState(file, url.origin);
+  const saved = loadState(file, url);
   const { channel, launchOptions } = browserLaunch();
   const browser = await chromium.launch({ ...launchOptions, channel, headless: true });
   try {
     const context = await browser.newContext({ storageState: saved?.storage, viewport: { width: 1440, height: 800 } });
     context.setDefaultTimeout(10_000);
     context.setDefaultNavigationTimeout(20_000);
+    await context.route("**/*", (route) => (sameOrigin(route.request().url(), url) ? route.continue() : route.abort("blockedbyclient")));
     const page = await context.newPage();
     const dialog: DialogLog = { answer: "dismiss", seen: null };
     page.on("dialog", (d) => {
@@ -274,12 +317,15 @@ export async function run(invocation: Invocation, secrets: Secrets): Promise<Out
           dialog.answer = steps[i + 1]?.name === "confirm" ? "accept" : "dismiss";
           dialog.seen = null;
         }
-        const result = await step(page, command, { base: url, secrets, dialog }).catch((err: Error) => fail(err.message.split("\n")[0], command.name, { url: page.url() }));
+        let result = await step(page, command, { base: url, access, secrets, dialog }).catch((err: Error) => fail(err.message.split("\n")[0], command.name, { url: page.url() }));
+        if (!sameOrigin(page.url(), url)) result = fail(`left the target origin (${new URL(page.url()).origin})`, command.name);
         results.push(!answersDialog && dialog.seen ? { ...result, dialog: dialog.seen } : result);
+        secrets.push(...(await secretFieldValues(page).catch(() => [])));
         if (!result.ok) break;
       }
     } finally {
-      saveState(file, { origin: url.origin, url: page.url(), storage: await context.storageState() });
+      const last = sameOrigin(page.url(), url) ? page.url() : url.href;
+      saveState(file, { origin: url.origin, url: last, storage: await context.storageState() });
     }
     return combine(results);
   } finally {

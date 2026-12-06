@@ -13,9 +13,23 @@ export function combine(results: StepResult[]): Output {
   return { ok: results.every((r) => r.ok), steps: results };
 }
 
-/** One line of JSON with every known secret masked. `secrets` adds values only this run knows, such as the persona password. */
+const MIN_SECRET = 4;
+
+/** Masks postgres URL passwords, known env secrets, and `secrets` (values only this run knows) in one string. */
+export function redactText(text: string, secrets: readonly string[]): string {
+  let out = maskSecrets(text);
+  for (const s of secrets) if (s.length >= MIN_SECRET) out = out.split(s).join("***");
+  return out;
+}
+
+function redact(value: unknown, secrets: readonly string[]): unknown {
+  if (typeof value === "string") return redactText(value, secrets);
+  if (Array.isArray(value)) return value.map((v) => redact(v, secrets));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redact(v, secrets)]));
+  return value;
+}
+
+/** One line of JSON. Every string value is redacted before serializing, so masking can never break the JSON. */
 export function toJson(output: Output, secrets: readonly string[] = []): string {
-  let text = maskSecrets(JSON.stringify(output));
-  for (const s of secrets) if (s) text = text.split(s).join("***");
-  return text;
+  return JSON.stringify(redact(output, secrets));
 }

@@ -1,5 +1,6 @@
 import { parseArgs as parseFlags } from "node:util";
 import type { Page } from "@playwright/test";
+import { isLocalHost, isMutating, isSafePath } from "./policy";
 
 export type Role = Parameters<Page["getByRole"]>[0];
 
@@ -89,11 +90,18 @@ export const USAGE = [
   "  select (--role <role> --name <name> | --label <label>) --option <value or label> [--submit]",
   "  confirm | dismiss            accept or dismiss the browser dialog the previous step opened (chain it: click ... --then confirm)",
   "  snapshot --aria [--path <file>]",
-  "  screenshot --path <file>",
+  "  screenshot --path <file> | screenshot <file>",
   "  timer start [--description <d>] | timer stop | timer state",
-  "global: --url <url> (default $HG_URL, then http://localhost:3100) · --run <id> (default $HG_RUN, then default)",
+  "global: --url <url> or --target <url> (default $HG_URL, then $HG_TARGET, then http://localhost:3100). Hosts: localhost,",
+  "        127.0.0.1, [::1]. Ports: 3000, 3100, 3300-3399 read and write; 3200 (production) read only; others refused",
+  "        --run <id> (default $HG_RUN, then default): set it to your agent name. login and writes refuse the shared default",
   "        --session <name> (default $HG_SESSION, then default): a second browser session in the same run, for two-tab or two-user tests",
   "Each call opens a fresh page at the last URL with the saved session. Chain steps with --then to keep page state.",
+  "Calls on the same run and session wait for each other (a lock), so they never overwrite each other's session.",
+  "Guard: mutating steps (clicks other than links, tabs and shell controls; --submit; timer start/stop) are refused with",
+  "        error \"customer workspace\" when the workspace name contains Brightline, Nomad or Kestrel as a word, any case.",
+  "        Near-names such as \"Nomad Dev 2\" are blocked on purpose. Read-only navigation is always allowed.",
+  "Output: one JSON object on stdout. Exit 0 ok, 1 failed or refused, 2 bad usage.",
 ].join("\n");
 
 class UsageError extends Error {}
@@ -163,7 +171,7 @@ function toCommand(name: string, positionals: string[], values: Values): Command
     case "goto": {
       onePositional(positionals, name, 1);
       const [path] = positionals;
-      if (path === undefined || !path.startsWith("/") || path.startsWith("//")) throw new UsageError("goto needs a path on the target, e.g. /clients");
+      if (path === undefined || !isSafePath(path)) throw new UsageError("goto needs a plain path on the target, e.g. /clients (no //, \\, dot-segments or their encodings)");
       return { name, path };
     }
     case "snapshot":
@@ -232,6 +240,7 @@ function parseUrl(raw: string): URL {
     throw new UsageError(`--url "${raw}" is not a URL`);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new UsageError(`--url must be http(s), got ${url.protocol}`);
+  if (!isLocalHost(url)) throw new UsageError(`--url host must be localhost, 127.0.0.1 or [::1], got ${url.hostname}`);
   return new URL(url.origin);
 }
 
@@ -248,6 +257,9 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     const session = globals.session ?? env.HG_SESSION ?? "default";
     for (const [flag, id] of [["run", run], ["session", session]]) {
       if (!/^[\w-]{1,64}$/.test(id)) throw new UsageError(`--${flag} "${id}" must be letters, digits, dash or underscore`);
+    }
+    if (run === "default" && session === "default" && steps.some((s) => s.name === "login" || isMutating(s))) {
+      throw new UsageError("login and writes need a session of your own: set HG_RUN (or --run) to your agent name");
     }
     return { ok: true, invocation: { url, run, session, steps } };
   } catch (err) {

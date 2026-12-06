@@ -33,3 +33,14 @@ describe("JSON output", () => {
     expect(line).toContain("***");
   });
 });
+
+describe("redaction keeps the JSON valid", () => {
+  it("masks inside string values only, never keys or structure", () => {
+    const line = toJson({ ok: true, command: "snapshot", aria: '- textbox "Password": S3cretValue!' }, ["S3cretValue!", "command"]);
+    expect(JSON.parse(line)).toEqual({ ok: true, command: "snapshot", aria: '- textbox "Password": ***' });
+  });
+
+  it("ignores secrets shorter than 4 characters", () => {
+    expect(JSON.parse(toJson({ ok: true, command: "fill", url: "http://x/abc" }, ["ab"]))).toMatchObject({ url: "http://x/abc" });
+  });
+});

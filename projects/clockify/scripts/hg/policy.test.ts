@@ -1,16 +1,82 @@
 import { describe, expect, it } from "vitest";
 import type { Command } from "./args";
-import { CUSTOMER_WORKSPACE_ERROR, UNKNOWN_WORKSPACE_ERROR, customerWorkspace, isAllowedPort, isMutating, portOf, refusal } from "./policy";
+import {
+  CUSTOMER_WORKSPACE_ERROR,
+  READ_ONLY_TARGET_ERROR,
+  UNKNOWN_WORKSPACE_ERROR,
+  type PageFacts,
+  customerWorkspace,
+  isMutating,
+  isSafePath,
+  portOf,
+  refusal,
+  sameOrigin,
+  targetAccess,
+} from "./policy";
 
-describe("port rule", () => {
-  it.each([3100, 3200, 3300, 3342, 3399])("allows %i", (port) => expect(isAllowedPort(port)).toBe(true));
-  it.each([3000, 3099, 3101, 3199, 3299, 3400, 54323, 80, 443])("refuses %i", (port) => expect(isAllowedPort(port)).toBe(false));
+describe("target rule", () => {
+  it.each(["http://localhost:3000", "http://localhost:3100", "http://127.0.0.1:3300", "http://127.0.0.1:3342", "http://[::1]:3399"])("%s is read and write", (url) =>
+    expect(targetAccess(new URL(url))).toBe("write"),
+  );
+  it.each(["http://localhost:3200", "http://127.0.0.1:3200"])("%s (production) is read only", (url) => expect(targetAccess(new URL(url))).toBe("read"));
+  it.each([
+    "http://localhost:3099",
+    "http://localhost:3101",
+    "http://localhost:3299",
+    "http://localhost:3400",
+    "http://localhost:54323",
+    "http://localhost",
+    "https://attacker.test:3200",
+    "http://10.0.0.5:3100",
+    "http://localhost.attacker.test:3100",
+    "http://127.0.0.2:3100",
+  ])("%s is refused", (url) => expect(targetAccess(new URL(url))).toBe("none"));
 
   it("reads the port from a URL, with protocol defaults", () => {
     expect(portOf(new URL("http://127.0.0.1:3305"))).toBe(3305);
     expect(portOf(new URL("http://localhost"))).toBe(80);
     expect(portOf(new URL("https://example.test"))).toBe(443);
   });
+});
+
+describe("isSafePath (goto)", () => {
+  it.each(["/", "/clients", "/clients?archived=1", "/invite/abc-123_X", "/login?next=%2Ftracker", "/reports#week"])("allows %s", (p) =>
+    expect(isSafePath(p)).toBe(true),
+  );
+  it.each([
+    "/\\evil",
+    "/\\\\evil",
+    "//evil",
+    "/%5C%5Cevil",
+    "/%5cevil",
+    "/%2F%2Fevil",
+    "/%252F%252Fevil",
+    "/.//evil",
+    "/./clients",
+    "/../x",
+    "/clients/..",
+    "/%2e%2e/x",
+    "/%2E/x",
+    "clients",
+    "http://evil.test/",
+    "/%zz",
+  ])("refuses %s", (p) => expect(isSafePath(p)).toBe(false));
+
+  it("whatever it allows resolves on the target's origin", () => {
+    const target = new URL("http://127.0.0.1:3305");
+    for (const p of ["/", "/clients", "/login?next=%2Ftracker"]) expect(new URL(p, target).origin).toBe(target.origin);
+  });
+});
+
+describe("sameOrigin", () => {
+  const target = new URL("http://127.0.0.1:3305");
+  it("accepts paths and full URLs on the target", () => {
+    expect(sameOrigin("/clients", target)).toBe(true);
+    expect(sameOrigin("http://127.0.0.1:3305/x", target)).toBe(true);
+  });
+  it.each(["/\\127.0.0.1:3999/", "//evil.test/", "http://127.0.0.1:3999/", "https://127.0.0.1:3305/", "http://localhost:3305/"])("refuses %s", (href) =>
+    expect(sameOrigin(href, target)).toBe(false),
+  );
 });
 
 describe("customerWorkspace", () => {
@@ -21,7 +87,13 @@ describe("customerWorkspace", () => {
     ["kestrel accounting (old)", "Kestrel"],
   ])("%s is a customer workspace", (name, customer) => expect(customerWorkspace(name)).toBe(customer));
 
-  it.each(["Power User Sandbox", "Breaker Sandbox", "Newcomer", "Sandbox Alpha", "Sandbox Beta", "Nomadic Tests"])("%s is not", (name) =>
+  it("blocks near-names on purpose (word match)", () => {
+    expect(customerWorkspace("Nomad Dev 2")).toBe("Nomad");
+    expect(customerWorkspace("Kestrel Twin")).toBe("Kestrel");
+    expect(customerWorkspace("nomad-dev")).toBe("Nomad");
+  });
+
+  it.each(["Power User Sandbox", "Breaker Sandbox", "Newcomer", "Sandbox Alpha", "Sandbox Beta", "Nomadic Tests", "Studio Twin", "Freelance Twin", "Accounting Twin"])("%s is not", (name) =>
     expect(customerWorkspace(name)).toBeNull(),
   );
 });
@@ -64,7 +136,7 @@ describe("isMutating", () => {
 });
 
 describe("refusal (customer-workspace guard)", () => {
-  const app = (workspace: string | null) => ({ workspace, pathname: "/tracker" });
+  const app = (workspace: string | null): PageFacts => ({ access: "write", workspace, pathname: "/tracker", heading: null });
 
   for (const workspace of ["Brightline Studio", "Nomad Dev", "Kestrel Accounting"]) {
     it.each(mutating)(`refuses "%s" in ${workspace}`, (_, command) => expect(refusal(command, app(workspace))).toBe(CUSTOMER_WORKSPACE_ERROR));
@@ -77,7 +149,22 @@ describe("refusal (customer-workspace guard)", () => {
 
   it("allows mutating steps on logged-out pages and /welcome, which have no workspace", () => {
     const submit: Command = { name: "fill", field: { label: "Password" }, value: "x", submit: true };
-    for (const pathname of ["/login", "/signup", "/invite/abc123", "/welcome"]) expect(refusal(submit, { workspace: null, pathname })).toBeNull();
+    for (const pathname of ["/login", "/signup", "/invite/abc123", "/welcome"]) {
+      expect(refusal(submit, { access: "write", workspace: null, pathname, heading: "Log in" })).toBeNull();
+    }
+  });
+
+  it("refuses on a page without a header whose heading names a customer workspace (an invite)", () => {
+    const accept: Command = { name: "click", target: { role: "button", name: "Accept invite" } };
+    const invite = (heading: string): PageFacts => ({ access: "write", workspace: null, pathname: "/invite/abc123", heading });
+    expect(refusal(accept, invite("Join Brightline Studio"))).toBe(CUSTOMER_WORKSPACE_ERROR);
+    expect(refusal(accept, invite("Join Breaker Sandbox"))).toBeNull();
+  });
+
+  it("refuses every mutating step on a read-only target (production), whatever the workspace", () => {
+    const prod = (workspace: string): PageFacts => ({ access: "read", workspace, pathname: "/tracker", heading: null });
+    for (const [, command] of mutating) expect(refusal(command, prod("Breaker Sandbox"))).toBe(READ_ONLY_TARGET_ERROR);
+    for (const [, command] of readOnly) expect(refusal(command, prod("Nomad Dev"))).toBeNull();
   });
 
   it("refuses mutating steps on an app page whose header has no workspace name", () => {
