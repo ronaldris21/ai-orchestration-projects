@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addDays,
   dayLabel,
   dayRange,
   localDate,
@@ -262,5 +263,40 @@ describe("dayLabel", () => {
     const late = d("2026-12-05T23:30:00Z");
     expect(dayLabel(d("2026-12-05T10:00:00Z"), late, "America/New_York")).toBe("Today");
     expect(dayLabel(d("2026-12-05T10:00:00Z"), late, "Asia/Kolkata")).toBe("Yesterday");
+  });
+});
+
+describe("startOfLocalDay: sweep every day of 2026 and 2028 across zones", () => {
+  const zones = [
+    "UTC",
+    "America/New_York",
+    "America/Havana",
+    "America/Sao_Paulo",
+    "Europe/London",
+    "Europe/Berlin",
+    "Africa/Cairo",
+    "Asia/Kolkata",
+    "Asia/Kathmandu",
+    "Australia/Lord_Howe",
+    "Australia/Sydney",
+    "Pacific/Chatham",
+    "Pacific/Apia",
+    "Pacific/Kiritimati",
+    "Pacific/Pago_Pago",
+  ];
+  it.each(zones)("%s: each day starts at its first instant and days tile the timeline with no gaps", (tz) => {
+    for (const year of [2026, 2028]) {
+      let date = `${year}-01-01`;
+      let prevEnd: number | null = null;
+      while (date < `${year + 1}-01-01`) {
+        const start = startOfLocalDay(date, tz);
+        expect(localDate(start, tz), `${tz} ${date} start is on the date`).toBe(date);
+        expect(localDate(new Date(start.getTime() - 1), tz) < date, `${tz} ${date} 1ms earlier is the day before`).toBe(true);
+        if (prevEnd !== null) expect(start.getTime(), `${tz} ${date} is contiguous`).toBe(prevEnd);
+        const next = addDays(date, 1);
+        prevEnd = startOfLocalDay(next, tz).getTime();
+        date = next;
+      }
+    }
   });
 });

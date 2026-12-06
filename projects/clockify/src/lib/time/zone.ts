@@ -6,7 +6,7 @@
  * arithmetic, so they are immune to DST. Only the conversion between a civil date and a
  * real instant goes through the zone.
  */
-import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+import { formatInTimeZone, getTimezoneOffset } from "date-fns-tz";
 
 /** 0 = Sunday, 1 = Monday, … 6 = Saturday (same as date-fns). */
 export type WeekStart = 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -84,17 +84,30 @@ export function localDate(instant: Date, timeZone: string): string {
   return formatInTimeZone(instant, timeZone, "yyyy-MM-dd");
 }
 
+const MINUTE_MS = 60_000;
+
 /**
  * The first instant of a civil date in `timeZone`. Handles zones where local midnight does
  * not exist (e.g. America/Havana spring forward skips 00:00–01:00): the day then starts at
  * the first instant that is on that date. If midnight happens twice, the first one wins.
+ *
+ * Built on `Intl` offsets only (not on parsing local strings), so it gives the same answer
+ * whatever the host's own time zone is.
  */
 export function startOfLocalDay(date: string, timeZone: string): Date {
-  let candidate = fromZonedTime(`${date}T00:00:00`, timeZone);
-  for (let i = 0; i < 24 * 60 && localDate(candidate, timeZone) < date; i++) {
-    candidate = new Date(candidate.getTime() + 60_000);
-  }
-  return candidate;
+  const wallMs = toUtcMs(parseYmd(date)); // the date's midnight, pretending the zone is UTC
+  // Offsets either side of the date; at most one DST change fits in between.
+  const before = getTimezoneOffset(timeZone, new Date(wallMs - DAY_MS));
+  const after = getTimezoneOffset(timeZone, new Date(wallMs + DAY_MS));
+  const guesses = [wallMs - before, wallMs - after].filter(
+    (ms) => getTimezoneOffset(timeZone, new Date(ms)) === wallMs - ms,
+  );
+  // No guess is consistent when midnight falls in a DST gap: use the pre-gap offset.
+  let ms = guesses.length > 0 ? Math.min(...guesses) : wallMs - before;
+  // Land exactly on the first instant of the date (transitions are on minute boundaries).
+  for (let i = 0; i < 24 * 60 && localDate(new Date(ms - MINUTE_MS), timeZone) === date; i++) ms -= MINUTE_MS;
+  for (let i = 0; i < 24 * 60 && localDate(new Date(ms), timeZone) < date; i++) ms += MINUTE_MS;
+  return new Date(ms);
 }
 
 function range(startDate: string, endDate: string, timeZone: string): InstantRange {
