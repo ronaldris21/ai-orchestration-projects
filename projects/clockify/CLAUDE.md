@@ -39,9 +39,15 @@ One Next.js app; there is no separate backend.
 - `env.ts`: `loadAppEnv`, `readEnvFile`, `maskSecrets` (pass anything you print through it). `cleanup.ts`: run cleanups on SIGINT/SIGTERM
 - `Dockerfile`: `docker build --build-arg GIT_SHA=$(git rev-parse --short HEAD) -t hourglass:<sha> .`. The container serves on :3000 and needs a `DATABASE_URL` it can reach. Inside the `clockify_default` network that means `db-<env>:5432`, not `localhost`
 
+## Rules and their enforcers
+| rule | enforced by | file | see it fail |
+|---|---|---|---|
+| Only `src/server/`, `src/db/`, `scripts/` and tests import `@/db` | ESLint `no-restricted-imports` (`pnpm lint`) | `eslint.config.mjs` | import `@/db/client` from a page under `src/app/` |
+| Client components can't import `src/server/` | `import "server-only"` first in every `src/server/*.ts` (`pnpm build`); the header itself is checked by `pnpm test:unit` | `tests/unit/data-access-boundary.test.ts` | import `@/server/health` from a `"use client"` component; or add a server file without the line |
+| Every customer table has a non-null `workspace_id` | schema walk over the migrated DB and the Drizzle exports (`pnpm test:integration`) | `tests/integration/schema-workspace-id.test.ts` | add a table without `workspace_id`; exemptions live in `EXEMPT` there, each with a reason |
+
 ## Conventions
-- Data access goes through `src/server/` modules that take the caller's workspace from the session. Never trust a workspace ID or user ID from the client.
-- Every table holding customer data has `workspace_id`, and every query filters by it.
+- `src/server/` modules take the caller's workspace and user from the session and filter every query by `workspace_id`. Never trust a workspace ID or user ID from the client.
 - Durations are stored as integer seconds, timestamps as `timestamptz` in UTC. Display uses the user's time zone.
 - Migrations are committed SQL under `drizzle/`. Never edit one that has been deployed.
 
