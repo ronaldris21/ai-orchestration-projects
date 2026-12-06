@@ -1,0 +1,12 @@
+- text: Hourglass
+- heading "Log in" [level=1]
+- text: Email
+- textbox "Email"
+- text: Password
+- textbox "Password"
+- button "Log in"
+- paragraph:
+  - text: New to Hourglass?
+  - link "Create an account":
+    - /url: /signup?next=%2Fteam
+- alert
