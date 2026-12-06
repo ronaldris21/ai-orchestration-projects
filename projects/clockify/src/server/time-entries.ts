@@ -23,12 +23,14 @@ import {
   rangeProblem,
   restoreSnapshot,
   runningProblem,
+  runningTimerPatch,
   secondsBetween,
   startTimerInput,
   updateEntryPatch,
   type CreateEntryInput,
   type ListEntriesInput,
   type RestoreSnapshot,
+  type RunningTimerPatch,
   type StartTimerInput,
   type UpdateEntryPatch,
 } from "./time-entry-input";
@@ -155,15 +157,36 @@ export async function getRunning(): Promise<TimeEntry | null> {
   return row ?? null;
 }
 
+/** The caller's running timer in the current workspace, locked until the transaction ends. */
+async function runningHere(tx: Tx, me: Caller): Promise<TimeEntry | null> {
+  const [row] = await tx
+    .select()
+    .from(timeEntries)
+    .where(and(eq(timeEntries.workspaceId, me.workspace.id), eq(timeEntries.userId, me.user.id), isNull(timeEntries.endedAt)))
+    .for("update")
+    .limit(1);
+  return row ?? null;
+}
+
 /**
  * Starts a timer for the caller in the current workspace. A timer already running (in any of the caller's workspaces)
  * is stopped at the new timer's start instant, in the same transaction.
+ *
+ * `expectRunning` is the id of the timer the client shows as running in this workspace, or null when it shows none.
+ * When it is given and the server disagrees (another tab started or stopped a timer), nothing is written and the
+ * answer is a conflict, so a stale or repeated click can't stop a timer the user never saw.
  */
-export async function startTimer(input: StartTimerInput = {}): Promise<EntryResult<{ entry: TimeEntry; previous: StoppedTimer | null }>> {
+export async function startTimer(
+  input: StartTimerInput = {},
+  opts: { expectRunning?: string | null } = {},
+): Promise<EntryResult<{ entry: TimeEntry; previous: StoppedTimer | null }>> {
   const parsed = startTimerInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
   return withTimerLock(db, me.user.id, async (tx) => {
+    if (opts.expectRunning !== undefined && ((await runningHere(tx, me))?.id ?? null) !== opts.expectRunning) {
+      return fail("conflict", "A timer is already running.");
+    }
     const at = await dbNow(tx);
     const previous = await stopRunning(tx, me.user.id, at);
     const [entry] = await tx
@@ -175,12 +198,47 @@ export async function startTimer(input: StartTimerInput = {}): Promise<EntryResu
   });
 }
 
-/** Stops the caller's running timer in the current workspace. Not found when none is running. */
-export async function stopTimer(): Promise<EntryResult<StoppedTimer>> {
+/**
+ * Stops the caller's running timer in the current workspace. Not found when none is running. With `id`, stops only
+ * that entry: a different running timer is a conflict and stays running.
+ */
+export async function stopTimer(opts: { id?: string } = {}): Promise<EntryResult<StoppedTimer>> {
   const { db, me } = await caller();
   return withTimerLock(db, me.user.id, async (tx) => {
+    if (opts.id !== undefined) {
+      const running = await runningHere(tx, me);
+      if (!running) return fail("not_found", "No timer is running.");
+      if (running.id !== opts.id) return fail("conflict", "A different timer is running now.");
+    }
     const stopped = await stopRunning(tx, me.user.id, await dbNow(tx), me.workspace.id);
     return stopped ? ok(stopped) : fail("not_found", "No timer is running.");
+  });
+}
+
+/**
+ * Changes the description, billable flag or start of the caller's own running timer in the current workspace. The
+ * entry is checked to be running and the caller's under the timer lock, before anything is written: a stopped entry,
+ * or anyone else's, is not found and stays untouched.
+ */
+export async function updateRunningTimer(id: string, patch: RunningTimerPatch): Promise<EntryResult<TimeEntry>> {
+  const { db, me } = await caller();
+  const parsed = runningTimerPatch.safeParse(patch);
+  if (!parsed.success) return invalid(parsed.error);
+  const { startAt, ...rest } = parsed.data;
+  return withTimerLock(db, me.user.id, async (tx) => {
+    const running = await runningHere(tx, me);
+    if (!running || typeof id !== "string" || running.id !== id) return fail("not_found", "This timer isn't running anymore.");
+    if (startAt) {
+      const problem = runningProblem(startAt, await dbNow(tx));
+      if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startAt: [problem] } };
+    }
+    const [updated] = await tx
+      .update(timeEntries)
+      .set({ ...rest, ...(startAt ? { startedAt: startAt } : {}) })
+      .where(eq(timeEntries.id, running.id))
+      .returning();
+    if (!updated) throw new Error("running entry vanished while locked");
+    return ok(updated);
   });
 }
 
