@@ -19,3 +19,9 @@ One entry per retro-driven change to ai-setup: date, problem (with evidence link
 - 2026-12-05: an empty `treehouse get` path made a builder rebase in the main checkout. Builders now check the slot path and pin every git command to it with `git -C`.
 - 2026-12-05: stacking ten tickets on unmerged WIP meant three migration-0002 collisions and four foundation reworks before anything merged. The user chose "merge first": no new builders while the merge frontier is at or above maxBuilders.
 - Keep the `ai-slot` path in a shell variable. Never write it to a shared scratch file; two agents overwrote each other's on 2026-12-05.
+
+## 2026-12-06 · CI tests must never mutate a shared environment
+- What happened: CLK-2's `deploy-phases.test.ts` used the shared `app-test` container as its stand-in production. Every builder's `pnpm pipeline ci` swapped the testing environment (:3100) while release QA was running on it. The test passed review because each reviewer ran it alone.
+- Rule: a test may write only to resources it creates and names for its own run (throwaway DB, `app-ci-<runid>` container, 33xx port), and it removes them on exit. Long-lived env containers and databases are deploy-pipeline only.
+- Encode: a check that fails CI when a test file references `app-test`, `app-prod`, `db-prod` or the testing env's main DB name (ticket for the PM once CLK-2's fix lands).
+- Also: smoke tests must change whenever an auth gate changes what a signed-out visitor sees. The S1-R1 smoke assumed signed-out `/` showed the tracker.
