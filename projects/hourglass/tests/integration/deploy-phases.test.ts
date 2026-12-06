@@ -15,8 +15,9 @@ import { registerCleanup } from "../../scripts/lib/cleanup";
 import { type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
 import { envUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
 import { type AppTarget, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
-import { acquireLock } from "../../scripts/lib/lock";
+import { type Lock, acquireLock } from "../../scripts/lib/lock";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
+import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
 
 const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
 const head12 = execFileSync("git", ["rev-parse", "--short=12", "HEAD"]).toString().trim();
@@ -50,9 +51,11 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   let app: AppTarget & { kind: "standalone" };
   let unregister = () => {};
   let lockName = "";
+  let testsLock: Lock | undefined;
   const removeContainer = () => void docker("rm", "--force", app.name);
 
   beforeAll(async () => {
+    testsLock = await holdDeployTestsLock();
     lockName = `deploy-test-${process.pid}-${randomBytes(3).toString("hex")}`;
     // Leftover stand-ins of crashed runs: removed when the test process that created them (the pid in `app-ci-<pid>-<hex>`)
     // is gone. The owner-pid label is no use here: swapApp stamps it with the short-lived deploy child, which is dead after
@@ -85,6 +88,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   }, 1_700_000);
 
   afterAll(async () => {
+    await testsLock?.release();
     if (app) removeContainer();
     unregister();
     await db?.drop();

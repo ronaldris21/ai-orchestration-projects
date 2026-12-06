@@ -18,6 +18,8 @@ import { createRehearsalDb, runMigrations, testingDbUrl, testingDbUrlInNetwork }
 import { rehearsalDbName } from "../../scripts/lib/deploy/history";
 import { type AppTarget, assertStandalone, buildImage, imageRef, runningImage, shaOfImage, smokeTest, startOldApp, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { PROJECT_ROOT } from "../../scripts/lib/env";
+import { type Lock } from "../../scripts/lib/lock";
+import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
 import { JOURNAL_PATH, readJournal } from "../../scripts/lib/migrations";
 import { classifySql } from "../../scripts/lib/migration-sql";
 
@@ -37,10 +39,12 @@ let tree = "";
 let db: ThrowawayDb;
 let app: AppTarget & { kind: "standalone" };
 let unregister = () => {};
+let testsLock: Lock | undefined;
 let lockName = "";
 
 beforeAll(async () => {
   if (!ready) return;
+  testsLock = await holdDeployTestsLock();
   lockName = `deploy-test-${process.pid}-${randomBytes(3).toString("hex")}`;
   head = sh("git", ["rev-parse", "HEAD"]);
   work = mkdtempSync(join(tmpdir(), "hourglass-clk52-"));
@@ -86,6 +90,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!ready) return;
+  await testsLock?.release();
   if (app) spawnSync("docker", ["rm", "--force", app.name]);
   unregister();
   await db?.drop();
