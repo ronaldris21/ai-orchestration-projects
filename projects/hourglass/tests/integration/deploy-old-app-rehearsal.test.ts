@@ -1,0 +1,125 @@
+// CLK-52 AC4: the deploy rehearsal starts the image production runs now against the migrated copy and runs that
+// commit's smoke (writes included, on the copy only). Proven with a migration that migrates fine but breaks the old
+// app's inserts: a nullable column plus a CHECK … NOT VALID requiring it, which `pnpm migrations` allows (it is
+// expand-shaped) and only the old-app rehearsal can catch.
+// "Production" is a throwaway stand-in: an `app-ci-*` container running this commit (it carries the write smoke) on
+// a ci_* database. The deployed commit is this commit plus the planted migration, made in a detached temporary
+// worktree, so this checkout and its branches never change. Never touches app-test, app-prod or their databases.
+import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import postgres from "postgres";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { registerCleanup } from "../../scripts/lib/cleanup";
+import { type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
+import { testingDbUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
+import { type AppTarget, assertStandalone, buildImage, imageRef, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
+import { PROJECT_ROOT } from "../../scripts/lib/env";
+import { JOURNAL_PATH, readJournal } from "../../scripts/lib/migrations";
+import { classifySql } from "../../scripts/lib/migration-sql";
+
+const sh = (cmd: string, args: string[], cwd = PROJECT_ROOT) => {
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${r.stderr || r.stdout}`);
+  return r.stdout.trim();
+};
+const ready = spawnSync("docker", ["info"]).status === 0;
+const PLANT = `ALTER TABLE "time_entries" ADD COLUMN "rehearsal_probe" integer;--> statement-breakpoint
+ALTER TABLE "time_entries" ADD CONSTRAINT "time_entries_rehearsal_probe_set" CHECK ("rehearsal_probe" IS NOT NULL) NOT VALID;`;
+
+let head = "";
+let plantSha = "";
+let work = "";
+let tree = "";
+let db: ThrowawayDb;
+let app: AppTarget & { kind: "standalone" };
+let unregister = () => {};
+
+beforeAll(async () => {
+  if (!ready) return;
+  head = sh("git", ["rev-parse", "HEAD"]);
+  work = mkdtempSync(join(tmpdir(), "hourglass-clk52-"));
+  const prefix = sh("git", ["rev-parse", "--show-prefix"]).replace(/\/$/, "");
+  const top = sh("git", ["rev-parse", "--show-toplevel"]);
+  sh("git", ["worktree", "add", "--quiet", "--detach", join(work, "wt"), head], top);
+  tree = join(work, "wt", prefix);
+  symlinkSync(join(PROJECT_ROOT, "node_modules"), join(tree, "node_modules"), "dir");
+  copyFileSync(join(PROJECT_ROOT, ".env.testing"), join(tree, ".env.testing"));
+  const journal = readJournal(tree);
+  const last = journal.entries.at(-1)!;
+  const n = String(Number(last.tag.split("_")[0]) + 1).padStart(4, "0");
+  journal.entries.push({ ...last, idx: journal.entries.length, when: Date.now(), tag: `${n}_rehearsal_plant` });
+  writeFileSync(join(tree, JOURNAL_PATH), JSON.stringify(journal, null, 2));
+  writeFileSync(join(tree, "drizzle", `${n}_rehearsal_plant.sql`), PLANT);
+  copyFileSync(join(tree, "drizzle", "meta", `${last.tag.split("_")[0]}_snapshot.json`), join(tree, "drizzle", "meta", `${n}_snapshot.json`));
+  sh("git", ["add", "-f", "drizzle"], tree);
+  sh("git", ["-c", "user.name=clk52", "-c", "user.email=clk52@example.test", "commit", "--quiet", "-m", "test: planted migration"], tree);
+  plantSha = sh("git", ["rev-parse", "HEAD"], tree);
+
+  // "Production" runs this commit, which carries the write smoke.
+  const ctx = join(work, "head-src");
+  sh("mkdir", [ctx]);
+  sh("sh", ["-c", `git archive --format=tar ${head}:${prefix} | tar -x -C ${ctx}`], top);
+  await buildImage(head, ctx, "  head image: ");
+  db = await createMigratedThrowawayDb("ci");
+  const port = 3300 + Math.floor(Math.random() * 100);
+  app = {
+    kind: "standalone",
+    name: `app-ci-${process.pid}-${randomBytes(3).toString("hex")}`,
+    port,
+    url: `http://127.0.0.1:${port}`,
+    env: "ci-standin",
+    databaseUrlInNetwork: testingDbUrlInNetwork(db.name),
+    authSecret: randomBytes(32).toString("hex"),
+  };
+  assertStandalone(app);
+  unregister = registerCleanup(() => void spawnSync("docker", ["rm", "--force", app.name]));
+  await swapApp(app, head, "  stand-in: ");
+  await waitHealthy(app.url, head, 60_000);
+}, 900_000);
+
+afterAll(async () => {
+  if (!ready) return;
+  if (app) spawnSync("docker", ["rm", "--force", app.name]);
+  unregister();
+  await db?.drop();
+  if (plantSha) spawnSync("docker", ["rmi", "--force", imageRef(plantSha)]); // so no other test takes it for "previous"
+  spawnSync("git", ["worktree", "remove", "--force", join(work, "wt")], { cwd: PROJECT_ROOT });
+  rmSync(work, { recursive: true, force: true });
+});
+
+it.skipIf(!ready)("the plant is expand-shaped: pnpm migrations' classifier allows every statement", async () => {
+  expect((await classifySql(PLANT)).map((s) => s.verdict)).toEqual(["expand", "expand"]);
+});
+
+it.skipIf(!ready)("a migration the running app can't write under: the rehearsal's old-app smoke refuses it, production untouched", async (ctx) => {
+  const child = spawn(
+    process.execPath,
+    ["--import", "tsx", join(tree, "tests/integration/fixtures/standin-deploy.ts"), db.name, join(work, "backups"), join(work, "deploys.tsv"), app.name, String(app.port), "production"],
+    { cwd: tree, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_CI_AUTH_SECRET: app.authSecret } },
+  );
+  let out = "";
+  child.stdout.on("data", (c: Buffer) => (out += c.toString()));
+  child.stderr.on("data", (c: Buffer) => (out += c.toString()));
+  const code = await new Promise<number | null>((r) => child.once("exit", (c) => r(c)));
+  if (code === 75) return ctx.skip(); // a real deploy holds the lock
+  console.log(out);
+  expect(code).not.toBe(0);
+  // The copy migrated (migrate succeeded), the new image booted on it, then the old app failed its own smoke.
+  expect(out).toMatch(/old app hourglass:[0-9a-f]{12} up on the migrated copy/);
+  expect(out).toContain("fails its smoke on the migrated schema");
+  expect(out).toContain("the running app still signs up, tracks time");
+  expect(out).not.toContain("▶ prod");
+  expect(readFileSync(join(work, "deploys.tsv"), "utf8").trim().split("\n").at(-1)).toMatch(/\tfailed\t.*rehearsal/);
+  // Production (the stand-in) is untouched: same image, no planted column.
+  expect(shaOfImage(await runningImage(app))).toBe(head.slice(0, 12));
+  const sql = postgres(testingDbUrl(db.name), { max: 1, onnotice: () => {} });
+  try {
+    const cols = await sql`select 1 from information_schema.columns where table_name = 'time_entries' and column_name = 'rehearsal_probe'`;
+    expect(cols).toHaveLength(0);
+  } finally {
+    await sql.end();
+  }
+}, 1_200_000);
