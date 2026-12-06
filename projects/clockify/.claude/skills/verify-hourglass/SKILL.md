@@ -18,10 +18,11 @@ Production (:3200) holds paying customers' data. Each journey in `features/` is 
 | Preview (:3300–3399, throwaway DB) | yes | yes |
 | Testing (:3100) | yes | yes |
 | Dev (:3000, a builder's own server) | yes | yes, only on your own dev server |
-| Production (:3200), any workspace | yes, as that user would | **never with `hg`**. Run the journey on a preview or :3100 instead |
+| Production (:3200), any workspace | look-only: log in, navigate, snapshot and screenshot | **never with `hg`**. Run the journey on a preview or :3100 instead |
 
 - Read-only means following links, switching tabs, typing into a search box, and capturing evidence. Anything that writes is mutating: Start or Stop, Add, Save, Create, Rename, Archive, Restore, Invite, Remove, Accept. Logging in is allowed everywhere, with `HG_RUN` set.
 - On :3200, `hg` refuses every mutating step with `production (:3200) is read-only for hg`, in sandboxes (Power User Sandbox, Breaker Sandbox, the twins, `<persona>+<n>@sandbox.hourglass.test` sign-ups) as well as in customer workspaces. A sandbox write on production is a manual persona journey outside this skill.
+- On :3200, `hg` also limits the browser's network. Only `GET`, `HEAD` and `OPTIONS` go out, plus the login form's `POST` to `/login` (which creates a session row). Every other request is blocked, as is every WebSocket, and the step's JSON lists each one under `blocked`. Server actions are POSTs, so anything that calls one does nothing on :3200, even when the guard allows the click. That includes menu logout and background refreshes such as the timer bar's. So a :3200 recipe is look-only: `login`, `goto`, `reload`, `click --role link`, `snapshot` and `screenshot`. To filter a list there, open the URL (`goto "/clients?q=…"`) rather than typing. End a :3200 session by deleting your run's session files (Cleanup), not by logging out.
 - Never write to a production database directly, from any tool. TEAM.md → "Environments and data".
 
 `pnpm hg` enforces the rule. It checks the target first, then the workspace. Both checks go by the step's form, not by what the step actually does:
@@ -115,14 +116,14 @@ Drive only when all of these hold:
 
 ## Drive
 
-`pnpm hg` (`scripts/hg.ts`, CLK-34) is a Playwright driver. Its command and flag names were frozen at `7c21884` (PR #16). The security round at `257c5e2` added the run-name requirement and the target rules. Run `pnpm -s hg --help` for the usage of the build you have.
+`pnpm hg` (`scripts/hg.ts`, CLK-34) is a Playwright driver. Its command and flag names were frozen at `7c21884` (PR #16). The security round (`257c5e2`, then `466df05`) added the run-name requirement, the target rules and :3200's network policy. Run `pnpm -s hg --help` for the usage of the build you have.
 
 **How a call works.** Each call starts a headless browser and opens a **fresh page** at the URL the previous call ended on, carrying that call's session. It runs its steps, saves the session and the final URL, and closes. So:
 
 - Page state doesn't survive between calls. That covers an open menu or dialog, text typed but not submitted, and a toast. Put dependent steps in **one call** joined with `--then`.
 - The URL and the login do survive. A new call starts where the last one ended, so `goto` is needed only to change pages.
 - Sessions are saved in `.ai-setup/runs/hg/<run>.json`, or `<run>.<session>.json` for a named session (gitignored, mode 600). `<run>` comes from `--run <id>`, else `HG_RUN`, else `default`. `<session>` comes from `--session <name>`, else `HG_SESSION`, else `default`. IDs are 1–64 letters, digits, `-` and `_`.
-- **`login` and every mutating step need a run of your own.** If the run and the session are both `default`, the call exits 2 with `login and writes need a session of your own: set HG_RUN (or --run) to your agent name`, and no browser opens. Set `HG_RUN` once (Launch), or pass `--run <agent-name>` on the call. A named `--session` alone also passes, but it still shares the `default` run with every other agent, so always set `HG_RUN`. Read-only calls (`goto`, `snapshot`, `timer state`, …) run without it.
+- **`login` and every mutating step need a run of your own.** If the run is `default`, the call exits 2 with `login and writes need a session of your own: set HG_RUN (or --run) to your agent name`, and no browser opens. A named `--session` doesn't change that. Set `HG_RUN` once (Launch), or pass `--run <agent-name>` on the call. Read-only calls (`goto`, `snapshot`, `timer state`, …) run without it.
 - `--session` stays optional. Use a second session for a second user or tab: owner in your run's default session, invitee with `--session member`.
 - Calls on the same run and session wait for each other: a lock file sits next to the session. A call that waits over 60 s fails with `session busy: another hg call has held <run>.<session> …`. Calls on different runs or sessions never wait.
 - **Global flags (`--url`, `--target`, `--run`, `--session`) go after the command name**, never first. `pnpm -s hg goto /team --session member` works. `pnpm -s hg --session member goto /team` fails with exit 2 and `unknown command "--session"`.
@@ -163,7 +164,7 @@ Driving rules:
 - Address elements by role and exact accessible name, by exact label, or by exact text. The feature files list the real names. Never use CSS selectors, coordinates or tab order. A step fails with `no visible <what>` after waiting 5 s, or with `N visible elements match …` when the target isn't unique.
 - Quote any `goto` path that contains `?`. Unquoted, zsh treats it as a glob and stops with `no matches found`.
 - **Timing.** `click`, `fill`, `select`, `goto` and `reload` all wait 300 ms and then for the network to go quiet (`257c5e2`). So the result shows up in the same call: a server action's redirect, a new invite link, a duplicate-name alert, a typed search's filtered list (250 ms debounce), and the list after a status `select`. A same-call snapshot that lacks the expected state is inconclusive. Repeat the check in a fresh call before you report a failure.
-- `hg` stays on the target's origin. Requests to other origins are blocked, a `click` on an off-origin link fails with `refusing to follow a link off the target: <href>`, and a step that leaves the origin fails with `left the target origin`.
+- `hg` stays on the target's origin. Requests, redirect hops and WebSockets to other origins are blocked and listed under the step's `blocked`, a `click` on an off-origin link fails with `refusing to follow a link off the target: <href>`, and a step that leaves the origin fails with `left the target origin`.
 - Next.js puts a route announcer on every page: an element with `role=alert` that holds the page title, such as `Clients · Hourglass`. A form error is a second `alert`. Find the error by its text in the snapshot, never as "the alert".
 - When a feature file says a step isn't drivable, report it as not driven. Don't swap in a different path.
 
@@ -206,7 +207,8 @@ ls docs/pr-shots/verify/*/    # the evidence is still there
 
 - After the SIGINT, pnpm prints `× "pnpm pipeline" failed`. That's expected, because the pipeline exits with 130.
 - Use SIGINT, not SIGKILL. SIGKILL skips the cleanup that drops the database. If that happens, the next `pnpm pipeline ci` sweeps throwaway databases older than 2 hours.
-- Data you created on :3100 stays. `hg` creates nothing on :3200. List what you created in `RUN.md`.
+- Data you created on :3100 stays. On :3200, `hg` creates only the login's session row. List what you created in `RUN.md`.
+- **Ending a :3200 session.** Menu logout's POST is blocked on :3200, so don't log out there. Delete your run's session files with the `rm` above, which drops the browser's cookie. The server-side session row expires on its own.
 - Delete only your own run's session files (`<run>.json` and `<run>.<session>.json`). Never touch another run's files or another worktree's `.ai-setup/runs/hg/`. Each call removes its own `.lock` file when it ends.
 - Cleanup never deletes `docs/pr-shots/verify/`.
 

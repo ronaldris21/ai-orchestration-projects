@@ -39,4 +39,4 @@ Every command below except `tags-member` ran with CLK-34 `257c5e2` on a preview 
 - Names are capped at 100 characters. The input stops typing at 100, so a longer name is cut silently instead of being rejected.
 - The row menu is a popup rendered outside the table. Address `Archive` and `Restore` by role `menuitem`, in the same call that opened the menu.
 - On a fresh preview there are no tags. Seeded tags exist only where CLK-17 or CLK-18 data is loaded.
-- On :3200, only `tags-search` runs. Adding (`--submit` or `Add`) is refused with `production (:3200) is read-only for hg`, even for the member persona who is allowed to add, so test that on a preview or :3100.
+- On :3200, only `tags-search` runs, and only through the URL: `goto "/tags?q=…"`, then `snapshot`. Adding (`--submit` or `Add`) is refused with `production (:3200) is read-only for hg`, even for the member persona who is allowed to add, so test that on a preview or :3100.
