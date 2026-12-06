@@ -97,11 +97,15 @@ function makeLogger(label: string) {
   return { t0, log, prefix: `[${label}]   ` };
 }
 
-/** Takes the deploy lock (released on exit and on SIGINT/SIGTERM), or prints who holds it and returns null. */
-async function underDeployLock(command: string, fn: () => Promise<number>): Promise<number> {
+/**
+ * Runs `fn` holding the exclusive `deploy` lock (scripts/lib/lock.ts: a Postgres advisory lock with exactly one
+ * holder, released on exit, on SIGINT/SIGTERM, or when this process dies). If another run holds it, prints who and
+ * returns EXIT_BUSY having changed nothing.
+ */
+async function underDeployLock(fn: () => Promise<number>): Promise<number> {
   let lock: Lock;
   try {
-    lock = acquireLock("deploy", { command });
+    lock = await acquireLock("deploy");
   } catch (err) {
     if (err instanceof LockBusyError) {
       console.error(busyMessage(err.holder));
@@ -109,12 +113,10 @@ async function underDeployLock(command: string, fn: () => Promise<number>): Prom
     }
     throw err;
   }
-  const unregister = registerCleanup(() => lock.release());
   try {
     return await fn();
   } finally {
-    unregister();
-    lock.release();
+    await lock.release();
   }
 }
 
@@ -122,7 +124,7 @@ const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right af
 
 export type DeployOptions = { allowBranch?: boolean };
 
-export const deploy = (opts: DeployOptions = {}) => underDeployLock("pipeline deploy", () => deployLocked(opts));
+export const deploy = (opts: DeployOptions = {}) => underDeployLock(() => deployLocked(opts));
 
 async function deployLocked(opts: DeployOptions): Promise<number> {
   // 0. Pin the commit. Everything below uses `sha`, never HEAD or main again.
@@ -293,7 +295,7 @@ async function recoverProduction(prevProd: string, backupFile: string, log: (m: 
   }
 }
 
-export const rollback = () => underDeployLock("pipeline rollback", rollbackLocked);
+export const rollback = () => underDeployLock(rollbackLocked);
 
 async function rollbackLocked(): Promise<number> {
   const current = shaOfImage(await runningImage("app-prod"));

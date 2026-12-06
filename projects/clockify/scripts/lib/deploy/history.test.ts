@@ -117,9 +117,10 @@ describe("rehearsal database names", () => {
 
 describe("guards", () => {
   it("formats the refusal for a concurrent deploy", () => {
-    expect(busyMessage({ pid: 4242, startedAt: "2026-12-05T23:00:00.000Z", command: "deploy" })).toMatch(
-      /^deploy in progress by 4242 since 2026-12-05T23:00:00.000Z/,
-    );
+    const holder = { backendPid: 77, applicationName: "hglock deploy pid=4242@mac", since: "2026-12-05T23:00:00.000Z" };
+    expect(busyMessage(holder)).toBe("deploy in progress by 4242 on mac since 2026-12-05T23:00:00.000Z; nothing was changed");
+    expect(busyMessage({ ...holder, applicationName: "psql" })).toMatch(/^deploy in progress by backend 77 since /);
+    expect(busyMessage(null)).toMatch(/^deploy in progress by another process/);
   });
 
   it("flags lost tables and rows, allows new tables and growth", () => {

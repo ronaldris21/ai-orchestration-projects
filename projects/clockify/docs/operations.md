@@ -26,8 +26,9 @@ The pipeline migrates production by calling the migrator itself after steps 3–
 which refuses production (`HOURGLASS_DEPLOY=1` overrides that; nothing sets it).
 
 ## Race safety
-- `deploy` and `rollback` hold one exclusive lock (`deploy` in `.ai-setup/.state/locks/` of the main checkout, via
-  `scripts/lib/lock.ts`). A second run exits at once with `deploy in progress by <pid> since <time>` (exit 75).
+- `deploy` and `rollback` hold one exclusive lock, `deploy` (`scripts/lib/lock.ts`: a Postgres advisory lock on the
+  testing server, exactly one holder, freed when the holder exits or dies). A second run exits at once with
+  `deploy in progress by <pid> since <time>` (exit 75) and changes nothing.
 - The commit is pinned at the start: image, migrations, rehearsal and smoke suite all come from `git archive <sha>`.
 - Migrations hold a Postgres advisory lock. Each rehearsal copy has a unique name, and its run holds an advisory lock
   on that name while the copy exists. The sweep at deploy start drops only copies (and their containers) whose lock is

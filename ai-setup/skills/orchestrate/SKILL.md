@@ -38,7 +38,8 @@ Repeat until the user says stop. The team never runs out of work: the PM refills
 4. **Deploy** after one or more merges: `pnpm pipeline deploy` in the project. That deploys to testing, runs e2e and smoke tests, rehearses migrations on a copy of production, backs production up, migrates it, swaps the production app, and smoke-tests it, rolling back on failure. A failed deploy becomes a `sev: 1` owner complaint carrying the pipeline output. After a successful one, queue a client pass.
 5. **Unstick**: a ticket `in-progress` with no new commit or log entry for 60 minutes is stuck. Read its session or branch, then either nudge the session or reassign it with a log note.
 6. **Escalate**: for each new file in `human-required/open/`, make sure the user was notified (`PushNotification`). Keep going with everything else.
-7. **Record**: append one line per decision to the project's `.ai-setup/log.tsv` (time, action, ticket/persona, reason).
+7. **Encode repeats**: when a `REVIEW CHANGES` or `QA FAIL` finding carries a `class:` already seen in another ticket's log, file an owner complaint asking to *encode <class>* (lint, test, type or CI check) right away. Don't wait for the retro, and don't add a prose rule instead. Prose is the last resort (see `research/talk-all-code-is-slop/ANALYSIS.md`).
+8. **Record**: append one line per decision to the project's `.ai-setup/log.tsv` (time, action, ticket/persona, reason).
 
 Between passes, wait for agent completions instead of polling. When nothing is running, schedule a wake-up 20–30 minutes out.
 
@@ -49,3 +50,6 @@ Run `/ai-setup:retro`. Send the user a 5-line status: deployed, in flight, block
 ## Hard gates (always the user's call)
 
 Deleting or rewriting production data outside a reviewed migration, force-pushing `main`, spending money, creating accounts, entering secrets, and connecting new external services. Prepare the action, file it in `human-required/open/`, and continue with the rest.
+
+## pstack skills
+Fan out with `swarm`. Use `correct` when an agent drifts and `reflect` at the end of day (feeds `/retro`). Builders follow `poteto-mode`.

@@ -94,9 +94,15 @@ export function rehearsalDbName(sha: string, now = Date.now()): string {
   return `rehearsal_${tagOf(sha)}_${now}_${randomBytes(3).toString("hex")}`;
 }
 
-/** The message a refused second deploy prints. */
-export function busyMessage(holder: { pid: number; startedAt: string; command: string }): string {
-  return `deploy in progress by ${holder.pid} since ${holder.startedAt} (${holder.command}); nothing was changed`;
+/**
+ * The message a refused second deploy prints. The lock holder is a Postgres session whose application_name is
+ * `hglock <name> pid=<pid>@<host>` (scripts/lib/lock.ts); `since` is when that session started.
+ */
+export function busyMessage(holder: { backendPid: number; applicationName: string; since: string } | null): string {
+  if (!holder) return "deploy in progress by another process; nothing was changed";
+  const m = /pid=(\d+)(?:@(\S+))?/.exec(holder.applicationName);
+  const who = m ? `${m[1]}${m[2] ? ` on ${m[2]}` : ""}` : `backend ${holder.backendPid}`;
+  return `deploy in progress by ${who} since ${holder.since}; nothing was changed`;
 }
 
 export type ProductionGateInput = {

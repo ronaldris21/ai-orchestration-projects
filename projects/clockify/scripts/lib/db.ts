@@ -6,6 +6,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { registerCleanup } from "./cleanup";
 import { PROJECT_ROOT, readEnvFile } from "./env";
+import { HOST, pidAlive } from "./proc";
 
 export const MIGRATIONS_DIR = join(PROJECT_ROOT, "drizzle");
 
@@ -76,7 +77,12 @@ async function withAdmin<T>(fn: (sql: postgres.Sql) => Promise<T>): Promise<T> {
  */
 export async function createThrowawayDb(kind: ThrowawayKind): Promise<ThrowawayDb> {
   const name = `${kind}_${Date.now()}_${randomBytes(3).toString("hex")}`;
-  await withAdmin((sql) => sql.unsafe(`create database "${name}"`));
+  const owner: DbOwner = { owner: "hourglass-throwaway", pid: process.pid, host: HOST, createdAt: new Date().toISOString() };
+  await withAdmin(async (sql) => {
+    await sql.unsafe(`create database "${name}"`);
+    // The sweeper keeps a DB while this process is alive, however old it gets (long-running previews).
+    await sql.unsafe(`comment on database "${name}" is '${JSON.stringify(owner).replace(/'/g, "''")}'`);
+  });
   const u = new URL(testingAdminUrl());
   u.pathname = `/${name}`;
   // Memoized, and unregistered only once the DROP has finished: a signal-time cleanup and a `finally` may both call
@@ -102,24 +108,81 @@ export async function createMigratedThrowawayDb(kind: ThrowawayKind): Promise<Th
   return db;
 }
 
-/** Throwaway database names older than `maxAgeMs`, judged by the timestamp in the name. Pure, for testing. */
-export function orphanedNames(names: readonly string[], now: number, maxAgeMs: number): string[] {
-  return names.filter((n) => {
-    const m = THROWAWAY_NAME.exec(n);
-    return m !== null && now - Number(m[2]) > maxAgeMs;
-  });
+/** Who created a throwaway database. Stored as JSON in `COMMENT ON DATABASE`, read back by the sweeper. */
+export type DbOwner = { owner: "hourglass-throwaway"; pid: number; host: string; createdAt: string };
+
+export function parseOwner(comment: string | null): DbOwner | null {
+  if (!comment) return null;
+  try {
+    const o = JSON.parse(comment) as Partial<DbOwner>;
+    return o.owner === "hourglass-throwaway" && typeof o.pid === "number" && typeof o.host === "string" ? (o as DbOwner) : null;
+  } catch {
+    return null;
+  }
 }
 
-/** Drops `ci_*` / `preview_*` databases on the testing server older than `maxAgeMs` (default 2 h). */
-export async function sweepOrphanDbs(maxAgeMs = 2 * 60 * 60 * 1000): Promise<string[]> {
+export type SweepCandidate = { name: string; owner: DbOwner | null; connections: number };
+export type SweepPolicy = { now: number; maxAgeMs: number; unownedMaxAgeMs: number; isOwnerAlive: (o: DbOwner) => boolean };
+
+/**
+ * Whether the sweeper may drop a database: "drop", or the reason to keep it. Pure, for testing.
+ * Kept: anything not named like a throwaway DB, anything younger than maxAgeMs, anything with an open connection,
+ * anything whose owner process is still alive (or runs on another host, where we can't tell). A DB with no owner
+ * record (made before owners were recorded) is kept until unownedMaxAgeMs.
+ */
+export function sweepDecision(c: SweepCandidate, p: SweepPolicy): "drop" | string {
+  const m = THROWAWAY_NAME.exec(c.name);
+  if (!m) return "not a throwaway name";
+  const age = p.now - Number(m[2]);
+  if (age <= p.maxAgeMs) return "young";
+  if (c.connections > 0) return `in use (${c.connections} connection(s))`;
+  if (c.owner) {
+    if (c.owner.host !== HOST) return `owner on another host (${c.owner.host})`;
+    if (p.isOwnerAlive(c.owner)) return `owner pid ${c.owner.pid} alive`;
+    return "drop";
+  }
+  return age > p.unownedMaxAgeMs ? "drop" : "no owner record, kept until the unowned cutoff";
+}
+
+export type SweepResult = { dropped: string[]; kept: { name: string; reason: string }[] };
+
+/**
+ * Drops orphaned `ci_*` / `preview_*` databases on the testing server (see sweepDecision). A victim is first closed to
+ * new connections, re-checked for connections, and only then dropped. Without FORCE, a session that slipped in makes
+ * the DROP fail instead of being killed.
+ */
+export async function sweepOrphanDbs(opts: Partial<SweepPolicy> & { only?: readonly string[] } = {}): Promise<SweepResult> {
+  const policy: SweepPolicy = {
+    now: opts.now ?? Date.now(),
+    maxAgeMs: opts.maxAgeMs ?? 2 * 60 * 60 * 1000,
+    unownedMaxAgeMs: opts.unownedMaxAgeMs ?? 24 * 60 * 60 * 1000,
+    isOwnerAlive: opts.isOwnerAlive ?? ((o) => pidAlive(o.pid)),
+  };
   return withAdmin(async (sql) => {
-    const rows = await sql<{ datname: string }[]>`select datname from pg_database where datname ~ '^(ci|preview)_'`;
-    const victims = orphanedNames(
-      rows.map((r) => r.datname),
-      Date.now(),
-      maxAgeMs,
-    );
-    for (const name of victims) await sql.unsafe(`drop database if exists "${name}" with (force)`);
-    return victims;
+    const rows = await sql<{ datname: string; comment: string | null; connections: number }[]>`
+      select d.datname, shobj_description(d.oid, 'pg_database') as comment,
+             (select count(*)::int from pg_stat_activity a where a.datname = d.datname) as connections
+      from pg_database d where d.datname ~ '^(ci|preview)_'`;
+    const result: SweepResult = { dropped: [], kept: [] };
+    for (const r of rows) {
+      if (opts.only && !opts.only.includes(r.datname)) continue;
+      const decision = sweepDecision({ name: r.datname, owner: parseOwner(r.comment), connections: r.connections }, policy);
+      if (decision !== "drop") {
+        result.kept.push({ name: r.datname, reason: decision });
+        continue;
+      }
+      const ident = `"${r.datname}"`;
+      await sql.unsafe(`alter database ${ident} with allow_connections false`);
+      const [again] = await sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where datname = ${r.datname}`;
+      try {
+        if ((again?.n ?? 0) > 0) throw new Error(`${again?.n} connection(s) appeared`);
+        await sql.unsafe(`drop database ${ident}`);
+        result.dropped.push(r.datname);
+      } catch (err) {
+        await sql.unsafe(`alter database ${ident} with allow_connections true`).catch(() => {});
+        result.kept.push({ name: r.datname, reason: `drop aborted: ${err instanceof Error ? err.message : String(err)}` });
+      }
+    }
+    return result;
   });
 }

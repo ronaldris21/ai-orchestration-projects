@@ -16,3 +16,4 @@ One entry per retro-driven change to ai-setup: date, problem (with evidence link
 - **Problem:** no reusable setup. Each project re-invents agent roles and handoffs.
 - **Change:** initial plugin layered on pstack (orchestration) and ravn-core (principles, review, QA), with GitHub issues as the bus.
 - **Signal:** the first project reaches a merged M0 with no more than one human touch per PR.
+- 2026-12-05: an empty `treehouse get` path made a builder rebase in the main checkout. Builders now check the slot path and pin every git command to it with `git -C`.
