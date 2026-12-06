@@ -17,6 +17,7 @@ One Next.js app; there is no separate backend.
 
 - The folder was `projects/clockify` until CLK-53. Runtime identifiers keep the old name on purpose, because production data lives in them: compose project `clockify`, containers `clockify-*`, network `clockify_default`, volumes `clockify_db-*`. Renaming them is its own ops ticket (backup, restore rehearsal, expand/contract).
 - Containers: `docker compose -f infra/docker-compose.yml -f infra/docker-compose.app-dev.yml ps` (`app-dev` lives in its own file). The databases always run (`restart: unless-stopped`).
+- Database MCP (CLK-67): `.mcp.json` starts `scripts/mcp-postgres.sh dev|test|prod` per session over stdio (no listener, `postgres-mcp` has no authentication so no network server). Each container has `hourglass.mcp=1` + `hourglass.owner=<pid>` labels and `--memory 256m`; every launch removes containers whose owner is gone. `DATABASE_URI` goes in with `-e`, never argv. Image pinned by digest; prod is `--access-mode restricted`.
 - psql into an env without printing secrets: `docker compose -f infra/docker-compose.yml exec db-<dev|test|prod> sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`.
 - Previews and e2e runs use ports 3300–3399 with throwaway databases.
 
