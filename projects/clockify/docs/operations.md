@@ -34,15 +34,15 @@ Production is migrated by the pipeline calling the migrator, never `pnpm db:migr
 - The commit is pinned at the start: image, migrations, rehearsal and smoke suite all come from `git archive <sha>`.
 - Each rehearsal copy has a unique name, an advisory lock held by its run, and its owner (`pid`, `host`) in its
   database comment (CLK-1's record). The sweep drops a copy only if that lock is free and the owner pid is dead.
-- Stopping (SIGINT/SIGTERM/SIGHUP or lock lost; `guard.ts`): every running child (docker, pg_dump, pg_restore,
-  playwright) is killed and awaited; then, if step 5 had started, app-prod is swapped back and checked healthy; only
-  then is the run recorded and the lock released. A second signal only logs; it never skips the swap-back.
+- Stopping (SIGINT/SIGTERM/SIGHUP or lock lost; `guard.ts`) is sticky: running children are killed and awaited, and
+  nothing new starts (a check right before backup, migrate and swap). A migration in flight commits or rolls back in
+  its transaction; the swap then never starts and the old container keeps serving. If the swap had started, app-prod
+  is swapped back. Only then is the run recorded, the lock released and the exit non-zero. A 2nd signal only logs.
 
 ## Rollback: `pnpm pipeline rollback`
-Swaps `app-prod` to the newest successful production deploy older than the running one that is on `origin/main`
-(from `deploys.tsv`; commits already rolled back away from are skipped), waits for health, and smoke-tests it.
-It never touches the database. Running it again goes one more deploy back. If app-prod was left on a failed deploy's
-image, it returns to the image that deploy replaced.
+Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
+skipping commits rolled back away from; after a failed deploy, the image it replaced), checks health and smoke.
+It never touches the database. Running it again goes one more deploy back.
 
 ## Restore (a human decision, never automatic)
 Only for data loss or corruption. Stop writes first (`docker compose -f infra/docker-compose.yml stop app-prod`), then:
@@ -56,4 +56,4 @@ Then start `app-prod` again and run `pnpm pipeline status`. A failed deploy prin
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
   commit stands on `origin/<branch>`). `column -t -s $'\t' .ai-setup/deploys.tsv`: history, with the branch per run.
-- Test hooks: `HOURGLASS_DEPLOY_FAIL_AT=<step>` fails right after that step; `HOURGLASS_DEPLOY_SLOW_SWAP_S` slows swaps.
+- Test hooks: `HOURGLASS_DEPLOY_FAIL_AT=<step>` fails after that step; `HOURGLASS_DEPLOY_SLOW_PHASE=<phase>` holds one.
