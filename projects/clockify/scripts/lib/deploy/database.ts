@@ -5,8 +5,9 @@ import { closeSync, openSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
 import { registerCleanup } from "../cleanup";
-import { runMigrations } from "../db";
+import { type DbOwner, parseOwner, runMigrations } from "../db";
 import { readEnvFile } from "../env";
+import { HOST, pidAlive } from "../proc";
 import { COMPOSE_FILE } from "./docker";
 import { CommandError, run } from "./exec";
 import { REHEARSAL_NAME, type TableCounts } from "./history";
@@ -108,10 +109,21 @@ export function testingDbUrlInNetwork(dbName: string): string {
   return u.toString();
 }
 
-// Ownership of a rehearsal database: its run holds a session advisory lock keyed by the name, on the testing server's
-// own database, for as long as the copy exists. Postgres releases it when that session ends, crash included, so
-// "lock is free" means "no live run owns this copy".
+// Ownership of a rehearsal database, recorded two ways:
+// 1. its run holds a session advisory lock keyed by the name, on the testing server's own database, for as long as the
+//    copy exists. Postgres releases it when that session ends, crash included;
+// 2. the owner (pid, host) is stored in COMMENT ON DATABASE in CLK-1's DbOwner format (scripts/lib/db.ts), the same
+//    record the ci/preview sweeper reads.
+// The sweep keeps a copy while either says its owner is alive.
 const ownerKey = (sql: postgres.Sql, name: string) => sql`hashtextextended(${`hourglass-rehearsal:${name}`}, 0)`;
+
+/** Whether the sweep may drop a rehearsal copy: only when its ownership lock is free and no live owner is recorded. */
+export function rehearsalSweepDecision(c: { lockFree: boolean; owner: DbOwner | null }, alive: (o: DbOwner) => boolean): "drop" | string {
+  if (!c.lockFree) return "ownership lock held by a live run";
+  if (c.owner && c.owner.host !== HOST) return `owner on another host (${c.owner.host})`;
+  if (c.owner && alive(c.owner)) return `owner pid ${c.owner.pid} alive`;
+  return "drop";
+}
 
 export type Rehearsal = { name: string; url: string; drop: () => Promise<void> };
 
@@ -138,6 +150,8 @@ export async function createRehearsalDb(dbName: string): Promise<Rehearsal> {
   const unregister = registerCleanup(drop);
   try {
     await owner.unsafe(`create database "${dbName}"`);
+    const record: DbOwner = { owner: "hourglass-throwaway", pid: process.pid, host: HOST, createdAt: new Date().toISOString() };
+    await owner.unsafe(`comment on database "${dbName}" is '${JSON.stringify(record).replace(/'/g, "''")}'`);
   } catch (err) {
     await drop();
     throw err;
@@ -146,18 +160,21 @@ export async function createRehearsalDb(dbName: string): Promise<Rehearsal> {
 }
 
 /**
- * Drops rehearsal databases that no live run owns (their ownership lock is free) and returns them. Copies owned by a
- * live run are left alone and listed in `live`.
+ * Drops rehearsal databases that no live run owns (rehearsalSweepDecision) and returns them. Copies owned by a live
+ * run are left alone and listed in `live`.
  */
-export async function sweepRehearsalDbs(): Promise<{ dropped: string[]; live: string[] }> {
+export async function sweepRehearsalDbs(alive: (o: DbOwner) => boolean = (o) => pidAlive(o.pid)): Promise<{ dropped: string[]; live: string[] }> {
   return withSql(envUrl("testing"), async (sql) => {
-    const rows = await sql<{ datname: string }[]>`select datname from pg_database where datname like 'rehearsal\\_%'`;
+    const rows = await sql<{ datname: string; comment: string | null }[]>`
+      select datname, shobj_description(oid, 'pg_database') as comment from pg_database where datname like 'rehearsal\\_%'`;
     const dropped: string[] = [];
     const live: string[] = [];
-    for (const name of rows.map((r) => r.datname).filter((n) => REHEARSAL_NAME.test(n))) {
+    for (const { datname: name, comment } of rows.filter((r) => REHEARSAL_NAME.test(r.datname))) {
       const [got] = await sql<{ ok: boolean }[]>`select pg_try_advisory_lock(${ownerKey(sql, name)}) as ok`;
-      if (!got?.ok) {
+      const decision = rehearsalSweepDecision({ lockFree: got?.ok === true, owner: parseOwner(comment) }, alive);
+      if (decision !== "drop") {
         live.push(name);
+        if (got?.ok) await sql`select pg_advisory_unlock(${ownerKey(sql, name)})`;
         continue;
       }
       try {
@@ -168,6 +185,25 @@ export async function sweepRehearsalDbs(): Promise<{ dropped: string[]; live: st
       }
     }
     return { dropped, live };
+  });
+}
+
+/** scripts/lib/lock.ts's advisory-lock namespace ("HG"); tests/integration/deploy-lock.test.ts guards that they agree. */
+const LOCK_NAMESPACE = 0x4847;
+
+/**
+ * Whether this process still holds the named scripts/lib/lock.ts lock, asked of Postgres itself. lock.ts holds the
+ * lock on one connection; if that connection drops, the lock is gone and another run may take it, so the deploy checks
+ * this before every step that changes shared state.
+ */
+export async function lockHeldByThisProcess(name: string): Promise<boolean> {
+  return withSql(envUrl("testing"), async (sql) => {
+    const rows = await sql<{ app: string }[]>`
+      select a.application_name as app from pg_locks l join pg_stat_activity a on a.pid = l.pid
+      where l.locktype = 'advisory' and l.granted and l.objsubid = 2 and l.classid = ${LOCK_NAMESPACE}
+        and l.database = (select oid from pg_database where datname = current_database())
+        and l.objid::text::bigint = (hashtext(${name})::bigint & 4294967295)`;
+    return rows.some((r) => r.app.startsWith(`hglock ${name} pid=${process.pid}@`));
   });
 }
 

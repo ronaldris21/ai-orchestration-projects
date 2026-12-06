@@ -21,6 +21,7 @@ import {
   backupProduction,
   createRehearsalDb,
   envUrl,
+  lockHeldByThisProcess,
   migrationState,
   restoreIntoTesting,
   runMigrations,
@@ -188,6 +189,7 @@ async function deployLocked(opts: DeployOptions): Promise<number> {
     const s = Date.now();
     current = name;
     failedStep = name; // until it succeeds, so an interrupt reports the step it hit
+    await ensureDeployLock(name);
     log(`▶ ${name}`);
     const summary = await fn();
     if (INJECT === name) throw new Error(`injected failure after step "${name}" (HOURGLASS_DEPLOY_FAIL_AT)`);
@@ -253,6 +255,7 @@ async function deployLocked(opts: DeployOptions): Promise<number> {
       await step("prod", async () => {
         prodTouched = true;
         const { applied } = await runMigrations(envUrl("production"), { migrationsFolder: migrations });
+        await ensureDeployLock("the app-prod swap");
         await swapApp("app-prod", sha, prefix);
         await waitHealthy(APP["app-prod"].url, sha);
         await smokeTest(APP["app-prod"].url, APP["app-prod"].env, sha, prefix, src);
@@ -274,10 +277,24 @@ async function deployLocked(opts: DeployOptions): Promise<number> {
   return 0;
 }
 
+export class DeployLockLostError extends Error {}
+
+/**
+ * Throws unless this process still holds the deploy lock. lock.ts holds it on one Postgres connection, and if that
+ * connection drops the lock is gone (another run may already hold it), so every shared-state step checks first.
+ */
+async function ensureDeployLock(before: string): Promise<void> {
+  if (!(await lockHeldByThisProcess("deploy"))) {
+    throw new DeployLockLostError(`deploy lock lost before ${before}; aborting (another run may hold it now)`);
+  }
+}
+
 /** After a failure in the prod step: put the previous image back. The database is never restored automatically. */
 async function recoverProduction(prevProd: string, backupFile: string, log: (m: string) => void, prefix: string) {
   const now = shaOfImage(await runningImage("app-prod"));
-  if (!prevProd) log("no previous production image to swap back to (first deploy); app-prod left as is");
+  const lockHeld = await lockHeldByThisProcess("deploy").catch(() => false);
+  if (!lockHeld) log("!! the deploy lock is no longer ours, so app-prod is NOT swapped back (another run may own production now). Check `pnpm pipeline status`.");
+  else if (!prevProd) log("no previous production image to swap back to (first deploy); app-prod left as is");
   else if (now === prevProd) log(`app-prod still runs the previous image ${imageRef(prevProd)}; nothing to swap back`);
   else {
     try {

@@ -29,10 +29,15 @@ which refuses production (`HOURGLASS_DEPLOY=1` overrides that; nothing sets it).
 - `deploy` and `rollback` hold one exclusive lock, `deploy` (`scripts/lib/lock.ts`: a Postgres advisory lock on the
   testing server, exactly one holder, freed when the holder exits or dies). A second run exits at once with
   `deploy in progress by <pid> since <time>` (exit 75) and changes nothing.
+- The lock lives on one Postgres connection, so a dropped connection loses it. Before every step, and again between
+  the production migrate and the app-prod swap, the run checks it still holds the lock and aborts with
+  `deploy lock lost before <step>` if not. A run that lost the lock does not swap production back either: another run
+  may own it by then.
 - The commit is pinned at the start: image, migrations, rehearsal and smoke suite all come from `git archive <sha>`.
-- Migrations hold a Postgres advisory lock. Each rehearsal copy has a unique name, and its run holds an advisory lock
-  on that name while the copy exists. The sweep at deploy start drops only copies (and their containers) whose lock is
-  free, i.e. whose run is dead; a live run's copy is never touched.
+- Migrations hold a Postgres advisory lock. Each rehearsal copy has a unique name, its run holds an advisory lock on
+  that name while the copy exists, and the copy records its owner (`pid`, `host`) in its database comment, the same
+  record CLK-1's `ci_`/`preview_` databases use. The sweep at deploy start drops a copy (and its container) only when
+  its lock is free and its recorded owner pid is dead on this host; a live run's copy is never touched.
 - SIGINT/SIGTERM/SIGHUP: the copy is dropped, a partial backup and the temp export are deleted, production is swapped
   back if step 5 had started, the run is recorded as `failed (interrupted)`, and the lock is released.
 
