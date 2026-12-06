@@ -2,9 +2,10 @@
 // them to git, /api/health, the deploys, deploys.tsv, the log folder and the team notification path.
 //
 // The trigger stays thin: it decides *whether* to deploy and calls the deploy. Testing and production go through
-// `pnpm pipeline deploy --env <env>` (CLK-2) with every gate it has; development goes through deployDevelopment.
+// `pnpm run pipeline deploy --env <env>` (CLK-2) with every gate it has; development goes through deployDevelopment.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { PROJECT_ROOT, maskSecrets } from "../env";
 import { type Lock, LockBusyError, acquireLock } from "../lock";
@@ -13,6 +14,7 @@ import { cdPaths, childEnv, git, gitOk, lastLines, mainCheckout, runLogged, serv
 import {
   type CdRecord,
   type CycleDeps,
+  type CdEnv,
   type CycleOptions,
   DEPLOYS_HEADER,
   type DeployOutcome,
@@ -22,6 +24,7 @@ import {
   isCdEnv,
   lastAttempt,
   pairFor,
+  pinFor,
   parseCdRecords,
   runCycle,
   short,
@@ -36,7 +39,7 @@ const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 const log = (msg: string) => console.log(maskSecrets(`[cd ${new Date().toISOString().slice(11, 19)}] ${msg}`));
 
 /**
- * The one call into CLK-2's deploy: `pnpm pipeline deploy --env <env>` in the worktree, i.e. the deploy code of the very
+ * The one call into CLK-2's deploy: `pnpm run pipeline deploy --env <env>` in the worktree, i.e. the deploy code of the very
  * commit being shipped, with all of its gates. CLK-2's exit 75 (its deploy lock is busy) is not an attempt.
  */
 export async function runPipelineDeploy(env: "testing" | "production", source: string, logFile: string): Promise<DeployOutcome> {
@@ -96,22 +99,50 @@ const realDeps = (): CycleDeps => ({
   now: Date.now,
 });
 
-export type CdArgs = CycleOptions & { once: boolean };
+export type CdArgs = CycleOptions & { once: boolean; unpin?: CdEnv };
 
-/** `--once`, `--retry`, `--only <env>` (repeatable; only the three fixed environment names). */
+const envArg = (flag: string, env: string) => `${flag} takes one of ${PAIRS.map((p) => p.env).join(", ")}, not "${env}"`;
+
+/**
+ * `--once`, `--retry`, `--dry-run` (with --once), `--only <env>` (repeatable), `--unpin <env>` (alone). Environment
+ * names must be one of the three fixed ones.
+ */
 export function parseCdArgs(args: readonly string[]): CdArgs | string {
   const out: CdArgs = { once: false };
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a === "--once") out.once = true;
     else if (a === "--retry") out.retry = true;
-    else if (a === "--only") {
+    else if (a === "--dry-run") out.dryRun = true;
+    else if (a === "--only" || a === "--unpin") {
       const env = args[++i] ?? "";
-      if (!isCdEnv(env)) return `--only takes one of ${PAIRS.map((p) => p.env).join(", ")}, not "${env}"`;
-      out.only = [...(out.only ?? []), env];
+      if (!isCdEnv(env)) return envArg(a, env);
+      if (a === "--unpin") out.unpin = env;
+      else out.only = [...(out.only ?? []), env];
     } else return `unknown argument ${a}`;
   }
+  if (out.dryRun && !out.once) return "--dry-run goes with --once: `pnpm run pipeline cd --once --dry-run`";
+  if (out.unpin && (out.once || out.only || out.retry || out.dryRun)) return "--unpin <env> takes no other arguments";
   return out;
+}
+
+/**
+ * `--unpin <env>`: a human releases the env after a rollback. It appends an `unpinned` row; from then on CD ignores the
+ * env's earlier rollbacks and failed attempts, so the next pass may deploy the branch tip again. No lock: a running
+ * loop picks the row up on its next pass.
+ */
+function unpin(env: CdEnv): number {
+  const pair = pairFor(env);
+  const ref = `refs/remotes/origin/${pair.branch}`;
+  const tip = gitOk(["rev-parse", "--verify", "--quiet", ref]) ? git(["rev-parse", ref]) : null;
+  if (!tip) {
+    console.error(`origin/${pair.branch} is unknown; git fetch first`);
+    return 1;
+  }
+  const pin = pinFor(readRecords(), pair, tip);
+  appendRecord({ time: new Date().toISOString(), action: `cd-${env}`, sha: tip, result: "unpinned", durationS: 0, prevSha: "", failedStep: "", note: `unpinned by ${userInfo().username}`, branch: pair.branch });
+  log(`${env} unpinned${pin ? ` (was: ${pin.reason})` : " (it was not pinned)"}; earlier rollbacks and failed attempts no longer block origin/${pair.branch} ${short(tip)}`);
+  return 0;
 }
 
 async function underCdLock(fn: (lock: Lock) => Promise<number>): Promise<number> {
@@ -140,6 +171,13 @@ export async function cdCommand(args: readonly string[]): Promise<number> {
     return 2;
   }
   mkdirSync(cdPaths().runs, { recursive: true });
+  if (parsed.unpin) return unpin(parsed.unpin);
+  if (parsed.dryRun) {
+    // Changes nothing, so it takes no lock and doesn't fetch: the plan is against origin as of the last fetch.
+    log("dry run: plan against origin as of the last fetch; nothing is fetched, deployed, recorded or notified");
+    await runCycle(realDeps(), parsed);
+    return 0;
+  }
   return underCdLock(async (lock) => {
     if (parsed.once) {
       const entries = await runCycle(realDeps(), parsed);
@@ -216,7 +254,7 @@ export async function cdStatusLines(): Promise<string[]> {
     if (tip && served && /^[0-9a-f]{7,40}$/.test(served) && gitOk(["merge-base", "--is-ancestor", served, tip])) {
       behind = Number(git(["rev-list", "--count", `${served}..${tip}`]));
     }
-    lines.push(statusLine({ pair, tip, served, behind, last: lastAttempt(records, pair.env) }));
+    lines.push(statusLine({ pair, tip, served, behind, last: lastAttempt(records, pair.env), pin: tip ? pinFor(records, pair, tip) : null }));
   }
   return lines;
 }

@@ -90,6 +90,53 @@ describe("decide", () => {
     expect(decide({ pair: dev, tip: B, served: A, records }).deploy).toBe(true);
   });
 
+  describe("after a rollback", () => {
+    const prod = pairFor("production");
+    // B was deployed, then `pnpm pipeline rollback` took production from B back to A.
+    const rolledBack = rec({ action: "cd-production", branch: "main", sha: B.slice(0, 12), prevSha: A.slice(0, 12), result: "rolledback", time: "2026-12-06T08:00:00.000Z" });
+    const history = [rec({ action: "cd-production", branch: "main", sha: B, result: "ok" }), rolledBack];
+
+    it("pins the env: the same tip is not redeployed", () => {
+      const d = decide({ pair: prod, tip: B, served: A.slice(0, 12), records: history });
+      expect(d.deploy).toBe(false);
+      expect(d.reason).toBe(
+        "pinned after rollback of bbbbbbbbbbbb to aaaaaaaaaaaa on 2026-12-06T08:00Z: origin/main is still at bbbbbbbbbbbb, which was rolled back; waiting for a new commit or `pnpm run pipeline cd --unpin production`",
+      );
+      expect(!d.deploy && d.pin?.noticed).toBe(false);
+    });
+
+    it("--retry does not lift the pin", () => {
+      expect(decide({ pair: prod, tip: B, served: A, records: history, retry: true }).deploy).toBe(false);
+    });
+
+    it("deploys when the branch moves to a new commit", () => {
+      expect(decide({ pair: prod, tip: C, served: A, records: history }).deploy).toBe(true);
+    });
+
+    it("keeps an earlier failed commit pinned too", () => {
+      const records = [rec({ action: "cd-production", branch: "main", sha: C, result: "failed" }), ...history];
+      const d = decide({ pair: prod, tip: C, served: A, records, retry: true });
+      expect(d.deploy).toBe(false);
+      expect(d.reason).toMatch(/which was a failed deploy;/);
+    });
+
+    it("--unpin releases it: the same tip deploys again", () => {
+      const records = [...history, rec({ action: "cd-production", branch: "main", sha: B, result: "unpinned", time: "2026-12-06T09:00:00.000Z" })];
+      expect(decide({ pair: prod, tip: B, served: A, records })).toEqual({ deploy: true, reason: "serves aaaaaaaaaaaa, origin/main is at bbbbbbbbbbbb" });
+    });
+
+    it("--unpin also clears earlier failed attempts", () => {
+      const records = [rec({ sha: B, result: "failed" }), rec({ sha: B, result: "unpinned" })];
+      expect(decide({ pair: dev, tip: B, served: A, records }).deploy).toBe(true);
+    });
+
+    it("knows it already noticed the pin for this tip", () => {
+      const records = [...history, rec({ action: "cd-production", branch: "main", sha: B, result: "pinned", time: "2026-12-06T08:01:00.000Z" })];
+      const d = decide({ pair: prod, tip: B, served: A, records });
+      expect(!d.deploy && d.pin?.noticed).toBe(true);
+    });
+  });
+
   it("skips a branch that doesn't exist on origin", () => {
     expect(decide({ pair: dev, tip: null, served: A, records: [] })).toEqual({ deploy: false, reason: "origin/dev does not exist" });
   });
@@ -101,6 +148,21 @@ describe("deploys.tsv rows", () => {
     const line = formatCdRecord(r);
     expect(line.split("\t")).toHaveLength(DEPLOYS_HEADER.split("\t").length);
     expect(parseCdRecords(`${DEPLOYS_HEADER}\n${line}\n`)).toEqual([{ ...r, note: "tab here" }]);
+  });
+
+  it("reads CLK-2's successful rollback rows as production events (sha = rolled back from)", () => {
+    const tsv = [
+      DEPLOYS_HEADER,
+      `2026-12-06T08:00:00.000Z\trollback\t${A.slice(0, 12)}\tok\t20\t${B.slice(0, 12)}\t-\t-\tmain`,
+      `2026-12-06T08:05:00.000Z\trollback\t${A.slice(0, 12)}\tfailed\t20\t${C.slice(0, 12)}\tswap\t-\tmain`,
+    ].join("\n");
+    expect(parseCdRecords(tsv)).toEqual([
+      { time: "2026-12-06T08:00:00.000Z", action: "cd-production", sha: B.slice(0, 12), result: "rolledback", durationS: 20, prevSha: A.slice(0, 12), failedStep: "", note: "pnpm pipeline rollback to aaaaaaaaaaaa", branch: "main" },
+    ]);
+  });
+
+  it("round-trips pinned and unpinned rows", () => {
+    for (const result of ["pinned", "unpinned"] as const) expect(parseCdRecords(formatCdRecord(rec({ result })))).toEqual([rec({ result })]);
   });
 
   it("ignores CLK-2's own rows and junk", () => {
@@ -239,11 +301,60 @@ describe("runCycle", () => {
   });
 });
 
+describe("runCycle after a rollback", () => {
+  const rolledBack = rec({ action: "cd-production", branch: "main", sha: B.slice(0, 12), prevSha: A.slice(0, 12), result: "rolledback" });
+
+  it("records and notifies the pin once, then stays quiet, and never deploys the rolled-back tip", async () => {
+    const w = world({ tips: { main: B }, served: { 3200: A.slice(0, 12) } });
+    w.records.push(rolledBack);
+    for (let i = 0; i < 3; i++) await runCycle(w.deps, { only: ["production"] });
+    expect(w.deploys).toEqual([]);
+    expect(w.records.filter((r) => r.result === "pinned")).toHaveLength(1);
+    expect(w.notes).toHaveLength(1);
+    expect(w.notes[0]).toMatch(/^Hourglass CD: production pinned after rollback: pinned after rollback of bbbbbbbbbbbb to aaaaaaaaaaaa/);
+  });
+
+  it("resumes on a new main commit", async () => {
+    const tips: Partial<Record<CdBranch, string>> = { main: B };
+    const w = world({ tips, served: { 3200: A.slice(0, 12) } });
+    w.records.push(rolledBack);
+    await runCycle(w.deps, { only: ["production"] });
+    tips.main = C;
+    await runCycle(w.deps, { only: ["production"] });
+    expect(w.deploys).toEqual(["production@cccccccccccc"]);
+  });
+});
+
+describe("runCycle --dry-run", () => {
+  it("prints the plan and changes nothing", async () => {
+    const w = world({ tips: { main: A, testing: B, dev: C }, served: { 3200: A.slice(0, 12), 3100: A.slice(0, 12), 3000: null } });
+    w.records.push(rec({ sha: C, result: "failed", failedStep: "migrate" }));
+    const before = w.records.length;
+    await runCycle(w.deps, { dryRun: true });
+    expect(w.fetches()).toBe(0);
+    expect(w.deploys).toEqual([]);
+    expect(w.records).toHaveLength(before);
+    expect(w.notes).toEqual([]);
+    expect(w.logs).toEqual([
+      "production  served aaaaaaaaaaaa  tip aaaaaaaaaaaa  skip    up to date at aaaaaaaaaaaa",
+      "testing     served aaaaaaaaaaaa  tip bbbbbbbbbbbb  DEPLOY  serves aaaaaaaaaaaa, origin/testing is at bbbbbbbbbbbb",
+      expect.stringMatching(/^development served down {10}tip cccccccccccc  skip    cccccccccccc failed at migrate on .*; waiting for a new commit or a manual deploy$/),
+    ]);
+  });
+});
+
 describe("statusLine", () => {
   it("says up to date, behind, down or different", () => {
     expect(statusLine({ pair: dev, tip: A, served: A.slice(0, 12), behind: 0 })).toMatch(/development\s+dev\s+tip aaaaaaaaaaaa\s+deployed aaaaaaaaaaaa\s+up to date$/);
     expect(statusLine({ pair: dev, tip: B, served: A, behind: 3, last: rec({}) })).toMatch(/BEHIND by 3 commits · last cd ok aaaaaaaaaaaa 2026-12-05 23:00Z$/);
     expect(statusLine({ pair: dev, tip: B, served: null, behind: null })).toMatch(/deployed -\s+DOWN$/);
     expect(statusLine({ pair: dev, tip: B, served: A, behind: null })).toMatch(/DIFFERENT: serves a commit not on origin\/dev$/);
+  });
+
+  it("shows a pinned env", () => {
+    const rollback = rec({ action: "cd-production", branch: "main", sha: B.slice(0, 12), prevSha: A.slice(0, 12), result: "rolledback", time: "2026-12-06T08:00:00.000Z" });
+    expect(statusLine({ pair: pairFor("production"), tip: B, served: A.slice(0, 12), behind: 1, pin: { rollback, reason: "", noticed: true } })).toMatch(
+      /BEHIND by 1 commit · PINNED after rollback bbbbbbbbbbbb → aaaaaaaaaaaa \(2026-12-06 08:00Z\); --unpin production to release$/,
+    );
   });
 });

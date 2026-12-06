@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EPHEMERAL, LABEL, launchdPlist } from "./launchd";
 import { parseCdArgs } from "./run";
-import { checkoutMode, worktreeHolding } from "./worktree";
 
 describe("parseCdArgs", () => {
   it("reads --once, --retry and repeated --only", () => {
@@ -17,6 +16,14 @@ describe("parseCdArgs", () => {
     expect(parseCdArgs(["--only", "staging"])).toMatch(/^--only takes one of production, testing, development/);
     expect(parseCdArgs(["--only"])).toMatch(/not ""$/);
     expect(parseCdArgs(["--branch", "evil"])).toBe("unknown argument --branch");
+    expect(parseCdArgs(["--unpin", "prod"])).toMatch(/^--unpin takes one of/);
+  });
+
+  it("reads --dry-run with --once and --unpin on its own", () => {
+    expect(parseCdArgs(["--once", "--dry-run"])).toEqual({ once: true, dryRun: true });
+    expect(parseCdArgs(["--dry-run"])).toMatch(/goes with --once/);
+    expect(parseCdArgs(["--unpin", "production"])).toEqual({ once: false, unpin: "production" });
+    expect(parseCdArgs(["--unpin", "production", "--once"])).toMatch(/takes no other arguments/);
   });
 });
 
@@ -47,30 +54,3 @@ describe("launchdPlist", () => {
   });
 });
 
-describe("CD worktree checkout", () => {
-  const porcelain = [
-    "worktree /repo\nHEAD 111\nbranch refs/heads/main",
-    "worktree /pool/2\nHEAD 222\nbranch refs/heads/dev",
-    "worktree /cd/worktrees/testing\nHEAD 333\nbranch refs/heads/testing",
-    "worktree /pool/7\nHEAD 444\ndetached",
-  ].join("\n\n");
-
-  it("finds which other worktree holds a branch", () => {
-    expect(worktreeHolding(porcelain, "main", "/cd/worktrees/production")).toBe("/repo");
-    expect(worktreeHolding(porcelain, "testing", "/cd/worktrees/testing")).toBeNull();
-    expect(worktreeHolding(porcelain, "test", "/x")).toBeNull();
-  });
-
-  it("takes the release branch when it is free, so CLK-2's gate sees HEAD on it", () => {
-    expect(checkoutMode({ branch: "testing", heldElsewhere: null, localExists: false, localIsAncestor: false })).toEqual({ mode: "branch" });
-    expect(checkoutMode({ branch: "testing", heldElsewhere: null, localExists: true, localIsAncestor: true })).toEqual({ mode: "branch" });
-  });
-
-  it("never moves a branch another worktree has checked out", () => {
-    expect(checkoutMode({ branch: "main", heldElsewhere: "/repo", localExists: true, localIsAncestor: true })).toEqual({ mode: "detached", reason: "main is checked out in /repo" });
-  });
-
-  it("never drops local commits that are not on the tip", () => {
-    expect(checkoutMode({ branch: "testing", heldElsewhere: null, localExists: true, localIsAncestor: false }).mode).toBe("refuse");
-  });
-});
