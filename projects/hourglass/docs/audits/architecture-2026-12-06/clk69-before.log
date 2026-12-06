@@ -1,0 +1,70 @@
+          ?column?          
+----------------------------
+ time_entries rows: 2129505
+(1 row)
+
+### Q6 listEntries: two-week page for one user in the big workspace (per-user index should still win)
+                                                                                                                         QUERY PLAN                                                                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=0.532..0.535 rows=84.00 loops=1)
+   Sort Key: started_at DESC, id DESC
+   Sort Method: quicksort  Memory: 33kB
+   Buffers: shared hit=7 read=66
+   ->  Index Scan using time_entries_workspace_user_started_idx on time_entries (actual time=0.052..0.450 rows=84.00 loops=1)
+         Index Cond: ((workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid) AND (user_id = 'u7'::text) AND (started_at >= '2026-11-16 06:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-30 06:00:00+00'::timestamp with time zone))
+         Index Searches: 1
+         Buffers: shared hit=1 read=66
+ Planning:
+   Buffers: shared hit=213
+ Planning Time: 0.771 ms
+ Execution Time: 0.601 ms
+(12 rows)
+
+### Q8 reports: workspace-wide month summary by user
+                                                                                                            QUERY PLAN                                                                                                            
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate (actual time=0.654..10.733 rows=50.00 loops=1)
+   Group Key: user_id
+   Buffers: shared hit=6911 read=362 written=243
+   ->  Index Scan using time_entries_workspace_user_started_idx on time_entries (actual time=0.086..10.034 rows=9000.00 loops=1)
+         Index Cond: ((workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid) AND (started_at >= '2026-11-01 00:00:00+00'::timestamp with time zone) AND (started_at < '2026-12-01 00:00:00+00'::timestamp with time zone))
+         Index Searches: 101
+         Buffers: shared hit=6911 read=362 written=243
+ Planning:
+   Buffers: shared hit=23 read=1
+ Planning Time: 0.128 ms
+ Execution Time: 10.760 ms
+(11 rows)
+
+### Q9 reports: whole year, every user, by day
+                                                                                                                   QUERY PLAN                                                                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize GroupAggregate (actual time=54.084..56.583 rows=364.00 loops=1)
+   Group Key: (date_trunc('day'::text, (started_at AT TIME ZONE 'America/Chicago'::text)))
+   Buffers: shared hit=14003 read=18679 written=201
+   ->  Gather Merge (actual time=54.079..56.521 rows=464.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=14003 read=18679 written=201
+         ->  Sort (actual time=51.577..51.583 rows=154.67 loops=3)
+               Sort Key: (date_trunc('day'::text, (started_at AT TIME ZONE 'America/Chicago'::text)))
+               Sort Method: quicksort  Memory: 29kB
+               Buffers: shared hit=14003 read=18679 written=201
+               Worker 0:  Sort Method: quicksort  Memory: 29kB
+               Worker 1:  Sort Method: quicksort  Memory: 29kB
+               ->  Partial HashAggregate (actual time=51.501..51.522 rows=154.67 loops=3)
+                     Group Key: date_trunc('day'::text, (started_at AT TIME ZONE 'America/Chicago'::text))
+                     Batches: 1  Memory Usage: 97kB
+                     Buffers: shared hit=13989 read=18679 written=201
+                     Worker 0:  Batches: 1  Memory Usage: 97kB
+                     Worker 1:  Batches: 1  Memory Usage: 97kB
+                     ->  Parallel Seq Scan on time_entries (actual time=5.353..48.168 rows=36401.67 loops=3)
+                           Filter: ((started_at >= '2026-01-01 00:00:00+00'::timestamp with time zone) AND (started_at < '2027-01-01 00:00:00+00'::timestamp with time zone) AND (workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid))
+                           Rows Removed by Filter: 673433
+                           Buffers: shared hit=13989 read=18679 written=201
+ Planning:
+   Buffers: shared hit=11
+ Planning Time: 0.080 ms
+ Execution Time: 56.730 ms
+(27 rows)
+
