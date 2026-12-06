@@ -8,6 +8,7 @@
 # classes.tsv columns (tab-separated): class, aliases (comma list or -), enforcer (path or none).
 set -euo pipefail
 dir=${1:-${AI_SETUP_TICKETS:-.ai-setup/tickets}}
+if [ ! -d "$dir" ]; then set -- projects/*/.ai-setup/tickets; [ $# -eq 1 ] && [ -d "$1" ] && dir=$1; fi
 reg=${2:-$(dirname "$dir")/classes.tsv}
 [ -f "$reg" ] || { echo "no registry at $reg" >&2; exit 2; }
 # ENCODE counts every ticket; LOOPCAP only tickets still open (not testing/verified/done/rejected).
