@@ -1,0 +1,38 @@
+# Database MCP servers (CLK-67): one long-running SSE server per environment, in the same compose project as the
+# databases. Agents connect over http://127.0.0.1:3400-3402/sse (see the repo-root .mcp.json), so no session spawns
+# containers and no agent process ever reads a credential: each service builds its URI from its own env_file.
+# Start: docker compose -f infra/docker-compose.yml -f infra/docker-compose.mcp.yml up -d mcp-dev mcp-test mcp-prod
+# Wedged server: docker compose -f infra/docker-compose.yml -f infra/docker-compose.mcp.yml restart mcp-<env>
+x-mcp: &mcp
+  image: crystaldba/postgres-mcp
+  restart: unless-stopped
+  mem_limit: 256m
+  healthcheck:
+    test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
+    interval: 10s
+    timeout: 3s
+    retries: 3
+    start_period: 10s
+services:
+  mcp-dev:
+    <<: *mcp
+    env_file: ../.env.development
+    entrypoint: &entry
+      - /bin/sh
+      - -c
+      - |
+        exec postgres-mcp "postgresql://$$POSTGRES_USER:$$POSTGRES_PASSWORD@$$MCP_DB_HOST:5432/$$POSTGRES_DB" --access-mode "$$MCP_ACCESS_MODE" --transport sse --sse-host 0.0.0.0 --sse-port 8000
+    environment: { MCP_DB_HOST: db-dev, MCP_ACCESS_MODE: unrestricted }
+    ports: ["127.0.0.1:3400:8000"]
+  mcp-test:
+    <<: *mcp
+    env_file: ../.env.testing
+    entrypoint: *entry
+    environment: { MCP_DB_HOST: db-test, MCP_ACCESS_MODE: unrestricted }
+    ports: ["127.0.0.1:3401:8000"]
+  mcp-prod:
+    <<: *mcp
+    env_file: ../.env.production
+    entrypoint: *entry
+    environment: { MCP_DB_HOST: db-prod, MCP_ACCESS_MODE: restricted }
+    ports: ["127.0.0.1:3402:8000"]
