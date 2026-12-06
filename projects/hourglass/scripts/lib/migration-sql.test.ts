@@ -1,11 +1,11 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { classifySql, parseHeader } from "./migration-sql";
+import { classifySql, concurrentIndex, parseHeader } from "./migration-sql";
 
 const one = async (sql: string) => {
   const all = await classifySql(sql);
-  const worst = all.find((s) => s.verdict === "never") ?? all.find((s) => s.verdict === "contract") ?? all.find((s) => s.verdict === "backfill") ?? all[0]!;
+  const worst = all.find((s) => s.verdict === "never") ?? all.find((s) => s.verdict === "contract") ?? all.find((s) => s.verdict === "backfill") ?? all.find((s) => s.verdict === "blocking") ?? all[0]!;
   return worst;
 };
 
@@ -20,7 +20,8 @@ describe("classifySql", () => {
 
   it.each([
     ["CREATE TABLE t (id int)"],
-    ["CREATE UNIQUE INDEX i ON t (a)"],
+    ["CREATE TABLE t (a int); CREATE UNIQUE INDEX i ON t (a)"],
+    ["CREATE TABLE t (a int); CREATE INDEX i ON t (a)"],
     ["CREATE TYPE e AS ENUM ('a')"],
     ["CREATE SEQUENCE s"],
     ["COMMENT ON TABLE t IS 'x'"],
@@ -35,6 +36,22 @@ describe("classifySql", () => {
     ["INSERT INTO t (a) VALUES (1) ON CONFLICT DO NOTHING"],
   ])("expand: %s", async (sql) => {
     expect((await one(sql)).verdict).toBe("expand");
+  });
+
+  it.each([
+    ["CREATE INDEX x ON time_entries (workspace_id)"],
+    ["CREATE UNIQUE INDEX x ON time_entries (workspace_id)"],
+    ["CREATE TABLE IF NOT EXISTS time_entries (id uuid); CREATE INDEX x ON time_entries (id)"],
+    ["CREATE TABLE other.time_entries (id uuid); CREATE INDEX x ON time_entries (id)"],
+  ])("blocking: %s", async (sql) => {
+    expect((await one(sql)).verdict).toBe("blocking");
+  });
+
+  it("sorts CREATE INDEX CONCURRENTLY as concurrently and reports the index", async () => {
+    const [s] = await classifySql('CREATE INDEX CONCURRENTLY IF NOT EXISTS "t_ws_idx" ON "time_entries" ("workspace_id")');
+    expect(s).toMatchObject({ verdict: "concurrently", index: { name: "t_ws_idx", table: "time_entries", unique: false, ifNotExists: true } });
+    const [u] = await classifySql("CREATE UNIQUE INDEX CONCURRENTLY u ON t (a)");
+    expect(u).toMatchObject({ verdict: "concurrently", index: { unique: true, ifNotExists: false } });
   });
 
   it.each([
@@ -105,7 +122,20 @@ describe("classifySql", () => {
   });
 });
 
+describe("concurrentIndex", () => {
+  it("names the index of a lone CREATE INDEX CONCURRENTLY, and nothing else", async () => {
+    expect(await concurrentIndex("-- concurrently: CLK-70\nCREATE INDEX CONCURRENTLY IF NOT EXISTS i ON t (a);")).toEqual({ name: "i", table: "t" });
+    expect(await concurrentIndex("CREATE INDEX i ON t (a)")).toBeNull();
+    expect(await concurrentIndex("CREATE INDEX CONCURRENTLY a ON t (a); CREATE INDEX CONCURRENTLY b ON t (b)")).toBeNull();
+    expect(await concurrentIndex("ALTER TABLE t ADD COLUMN c int")).toBeNull();
+  });
+});
+
 describe("parseHeader", () => {
+  it("reads a concurrently line, and flags a malformed one", () => {
+    expect(parseHeader("-- concurrently: CLK-70\nCREATE INDEX CONCURRENTLY IF NOT EXISTS i ON t (a)")).toEqual({ kind: "concurrently", ticket: "CLK-70" });
+    expect(parseHeader("-- concurrently CLK-1\nCREATE INDEX CONCURRENTLY i ON t (a)")).toMatchObject({ kind: "malformed" });
+  });
   it("reads a contract or backfill line among the leading comments", () => {
     expect(parseHeader("-- why\n-- contract: CLK-9 expands-in: 0004_tags\nDROP TABLE t")).toEqual({ kind: "contract", ticket: "CLK-9", expandsIn: "0004_tags" });
     expect(parseHeader("\n-- backfill: CLK-9\nUPDATE t SET a=1 WHERE a IS NULL")).toEqual({ kind: "backfill", ticket: "CLK-9" });

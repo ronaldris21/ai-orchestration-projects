@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getRunning, startTimer, stopTimer, updateRunningTimer, type EntryResult, type TimeEntry } from "@/server/time-entries";
+import { createEntry, getRunning, startTimer, stopTimer, updateRunningTimer, type EntryResult, type TimeEntry } from "@/server/time-entries";
 import type { RunningTimer, TimerActionResult, TimerSnapshot } from "./timer-types";
 
 const toRunning = (e: TimeEntry): RunningTimer => ({
@@ -43,4 +43,16 @@ export async function updateTimerAction(
   patch: { description?: string; billable?: boolean; startAt?: string },
 ): Promise<TimerActionResult<RunningTimer>> {
   return shape(await updateRunningTimer(id, patch), toRunning);
+}
+
+/** Manual mode: adds a finished entry for the caller. Times are ISO strings with an offset; the server checks every field. */
+export async function createEntryAction(input: {
+  description: string;
+  billable: boolean;
+  startAt: string;
+  endAt: string;
+}): Promise<TimerActionResult<{ durationSeconds: number }>> {
+  const r = await createEntry(input);
+  if (r.ok) revalidatePath("/tracker");
+  return shape(r, (entry) => ({ durationSeconds: entry.durationSeconds ?? 0 }));
 }
