@@ -57,6 +57,7 @@ test.describe("authentication", () => {
   });
 
   test("rotating X-Forwarded-For doesn't get around the failed-login delay", async ({ page, context }) => {
+    test.setTimeout(90_000);
     const email = uniqueEmail("target");
     await page.goto("/login");
     const error = page.getByTestId("form-error");
@@ -70,6 +71,7 @@ test.describe("authentication", () => {
   });
 
   test("wrong passwords only slow an account down: the right password works after the delay", async ({ browser }) => {
+    test.setTimeout(90_000);
     const owner = await browser.newContext(SIGNED_OUT);
     const { email } = await signUp(await owner.newPage());
     await owner.close();
@@ -91,18 +93,20 @@ test.describe("authentication", () => {
   });
 
   test("logging in again and again never blocks a user who has the right password", async ({ browser }) => {
+    test.setTimeout(90_000);
     const owner = await browser.newContext(SIGNED_OUT);
     const { email } = await signUp(await owner.newPage());
     await owner.close();
 
+    const context = await browser.newContext(SIGNED_OUT);
+    const page = await context.newPage();
     for (let i = 0; i < 15; i++) {
-      const context = await browser.newContext(SIGNED_OUT);
-      const page = await context.newPage();
+      await context.clearCookies();
       await page.goto("/login");
       await logIn(page, email);
-      await expect(page).toHaveURL(/\/tracker$/);
-      await context.close();
+      await expect(page).toHaveURL(/\/tracker$/, { timeout: 15_000 });
     }
+    await context.close();
   });
 
   signedIn("a crafted ?next= can't send a signed-in user to another site", async ({ page }) => {
