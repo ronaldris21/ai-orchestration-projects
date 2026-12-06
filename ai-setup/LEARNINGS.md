@@ -31,3 +31,4 @@ The first production deploy "passed" in 2 s: pnpm 12's built-in pipeline runner 
 
 ## 2026-12-06 · `.git/info/exclude` is shared by every worktree
 During the folder rename I added `projects/hourglass/` to `.git/info/exclude` so the main checkout would stop listing the moved runtime files. That file lives in the common git dir, so for about an hour every worktree ignored new files under the renamed project, and `git add -A` drops ignored files without a word. No work was lost: the builders' new files were verified on their remote branches. Rule: never use `.git/info/exclude` for paths that exist on any branch. Put ignore rules in the project's tracked `.gitignore`.
+- `git -C "$S" ...` with an empty `$S` runs in the current directory: a failed `ai-slot` followed by cleanup detached the main checkout (2026-12-06). Write `git -C "${S:?}"`.
