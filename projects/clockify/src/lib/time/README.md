@@ -1,0 +1,49 @@
+# `src/lib/time`
+
+Pure time and duration helpers (CLK-6). No DB, no React, never the server's local time zone: every
+function that needs a zone takes an IANA `timeZone` (the user's `user.timezone`). Built on `date-fns-tz`.
+
+Import from the barrel: `import { parseDuration, groupEntriesByWeekAndDay } from "@/lib/time"`.
+
+Conventions: durations are **integer seconds**; instants are `Date` (UTC); a civil date is a
+`"YYYY-MM-DD"` string; ranges are half-open `[start, end)`; `weekStartsOn` is `0` (Sunday) … `6`, so `1` is Monday.
+
+## Durations (`duration.ts`)
+
+| function | notes |
+|---|---|
+| `parseDuration(text)` → `{ ok: true, seconds } \| { ok: false, error, message }` | `error` is `empty \| negative \| invalid \| too_large` |
+| `formatDuration(seconds, "full" \| "compact" \| "decimal")` | `1:30:05` · `1:30` (nearest minute, half up) · `1.50`. Hours never wrap at 24 |
+| `sumDurations(seconds[])` | exact integer sum; sum first, format last |
+
+`parseDuration` accepts `1:30`, `1:30:15`, `1h30m`, `1h 30m`, `90m`, `45s`, `1.5` and `1,5` (hours), and bare integers
+Clockify-style: 1–2 digits are hours (`2` = 2h), 3–4 digits are h:mm (`130` = 1:30, `1230` = 12:30).
+Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty input and anything over 999h are errors.
+
+## Days, weeks, ranges (`zone.ts`)
+
+| function | returns |
+|---|---|
+| `localDate(instant, tz)` | the local civil date |
+| `startOfLocalDay(date, tz)` | first instant of a civil date (handles zones with no local midnight) |
+| `dayRange(instant, tz)` | `{ start, end }` of the local day. 23h / 25h on DST days |
+| `weekRange(instant, { timeZone, weekStartsOn })` | `{ start, end }` of the local week |
+| `rangePreset(name, { now, timeZone, weekStartsOn })` | `today`, `yesterday`, `thisWeek`, `lastWeek`, `thisMonth`, `lastMonth`, `thisYear`, `last30Days` (30 local days, today included) |
+| `dayLabel(instant, now, tz)` | `"Today"`, `"Yesterday"`, else `"Fri, Dec 5"` |
+| `addDays(date, n)`, `startOfWeekDate(date, weekStartsOn)` | civil-date arithmetic |
+
+## Grouping (`group.ts`)
+
+```ts
+groupEntriesByWeekAndDay(entries, { timeZone, weekStartsOn, now })
+// → WeekGroup[]: { weekStartDate, start, end, totalSeconds, days: DayGroup[] }
+//   DayGroup:   { date, start, totalSeconds, entries }
+```
+
+Entries are anything with `{ startedAt: Date; endedAt: Date | null; durationSeconds?: number | null }` (extra fields are
+kept). Map Drizzle rows from `time_entries` (`started_at`, `ended_at`, `duration_seconds`) to these camelCase names.
+Weeks, days and entries are newest first. An entry belongs to the local day (and week) of `startedAt`, even when it runs
+past midnight. Row seconds are `durationSeconds`, else `endedAt - startedAt`; a running entry (`endedAt: null`) counts up
+to the injected `now`. Day and week totals are exact integer sums of their rows.
+
+Consumers should convert a `RangePresetName` to `{ start, end }` and filter on `started_at >= start AND started_at < end`.

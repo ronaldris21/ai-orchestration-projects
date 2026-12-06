@@ -1,3 +1,6 @@
+import "server-only";
+import { pingDatabase } from "@/db/client";
+
 export type HealthBody = {
   status: "ok" | "degraded";
   env: string;
@@ -23,4 +26,8 @@ export async function checkHealth(ping: () => Promise<void>, { env, version, tim
   } finally {
     clearTimeout(timer);
   }
+}
+
+export function checkDatabaseHealth(options: Options): Promise<HealthResult> {
+  return checkHealth(pingDatabase, options);
 }
