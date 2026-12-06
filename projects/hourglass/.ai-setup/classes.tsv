@@ -29,3 +29,4 @@ test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
 visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
 risk-unflagged	riskpath-without-plan	bin/ai-risk --diff (reviewer step 2)
+server-error-leaks-data	log-leak,error-message-in-log	projects/hourglass/tests/e2e/error-logging.spec.ts (e2e log guard), projects/hourglass/eslint.config.mjs (no-console)

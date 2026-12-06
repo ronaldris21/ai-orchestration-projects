@@ -2,6 +2,11 @@
 # production are built and swapped by `pnpm pipeline deploy` (docs/operations.md). They sit behind the `app` profile,
 # so a plain `docker compose up -d` never touches them; only the pipeline recreates them, with an explicit tag.
 name: clockify
+# json-file rotation for the app containers: 5 files of 10 MB each, so a log flood can't fill the disk. The db services
+# are not listed on purpose: changing one recreates it on the next plain `up`, which would restart production's database.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
 x-db: &db
   image: postgres:18-alpine
   restart: unless-stopped
@@ -15,6 +20,7 @@ x-db: &db
 # is <service>:5432, so the entrypoint swaps the URL's host:port for DB_HOSTPORT. Credentials stay in the env file.
 x-app: &app
   profiles: [app]
+  logging: *logging
   restart: unless-stopped
   entrypoint:
     - /bin/sh
