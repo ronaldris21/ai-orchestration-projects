@@ -1,7 +1,6 @@
 "use client";
 
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
-import { DollarSign } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getTimerAction, startTimerAction, stopTimerAction, updateTimerAction } from "@/app/(app)/tracker/actions";
@@ -9,7 +8,11 @@ import type { RunningTimer, TimerActionResult, TimerSnapshot } from "@/app/(app)
 import { Button } from "@/components/ui/button";
 import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { BillableToggle } from "./billable-toggle";
+import { ManualEntryForm } from "./manual-entry-form";
+import { ModeSwitch } from "./mode-switch";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
+import { useTrackerMode } from "./use-tracker-mode";
 
 const POLL_MS = 5_000;
 const SAVE_DEBOUNCE_MS = 800;
@@ -59,9 +62,11 @@ async function call<T>(fn: () => Promise<TimerActionResult<T>>): Promise<TimerAc
   }
 }
 
-type Props = { initial: TimerSnapshot; timeZone: string; clock?: Clock };
+type Props = { initial: TimerSnapshot; timeZone: string; userId: string; clock?: Clock };
 
-export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
+export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Props) {
+  const [mode, setMode] = useTrackerMode(userId);
+  const manual = mode === "manual";
   const [bar, setBar] = useState<Bar>(() =>
     initial.running ? { phase: "running", timer: fromServer(initial.running) } : { phase: "idle", draft: EMPTY_DRAFT },
   );
@@ -296,76 +301,76 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
   return (
     <section aria-label="Timer" aria-busy={pending !== null} data-testid="timer-bar" data-state={bar.phase} className="relative">
       <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2 shadow-xs sm:h-16 sm:flex-nowrap sm:px-3">
-        <input
-          type="text"
-          aria-label="Description"
-          placeholder="What are you working on?"
-          value={description}
-          onChange={(e) => editDescription(e.target.value)}
-          onBlur={() => void saveDescription()}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-            e.preventDefault();
-            if (bar.phase === "idle") void start();
-            else void saveDescription();
-          }}
-          className="h-10 min-w-0 flex-1 basis-full rounded-md border border-transparent bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:basis-auto"
-        />
-        {/* Project and tag pickers (CLK-14) go here. */}
-        <div data-slot="timer-pickers" className="hidden sm:block" />
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Billable"
-          aria-pressed={billable}
-          title={billable ? "Billable" : "Non-billable"}
-          onClick={() => void toggleBillable()}
-          className={cn("text-muted-foreground", billable && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary")}
-        >
-          <DollarSign className="size-5" />
-        </Button>
-        <div className="mx-1 hidden h-8 w-px bg-border sm:block" />
-        <div className="relative ml-auto sm:ml-0">
-          {running ? (
-            <button
-              type="button"
-              data-testid="timer-elapsed"
-              aria-label={`Elapsed ${formatDuration(elapsed)}. Edit start time`}
-              aria-expanded={editingStart}
-              disabled={!running.id}
-              onClick={() => setEditingStart((v) => !v)}
-              className="h-10 min-w-28 rounded-md px-2 text-right font-mono text-lg font-semibold tabular-nums hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-              suppressHydrationWarning
-            >
-              {formatDuration(elapsed)}
-            </button>
-          ) : (
-            <span data-testid="timer-elapsed" className="inline-block h-10 min-w-28 px-2 text-right font-mono text-lg leading-10 font-semibold tabular-nums">
-              {formatDuration(0)}
-            </span>
-          )}
-          {running && editingStart && (
-            <StartEditor
-              startedAt={running.startedAt}
-              timeZone={timeZone}
-              serverNow={() => clock.now() + serverMinusClientMs}
-              onSave={saveStart}
-              onClose={() => setEditingStart(false)}
-            />
-          )}
-        </div>
-        {running ? (
-          <Button size="lg" disabled={pending !== null || !running.id} onClick={() => void stop()} className="h-10 w-24 bg-destructive text-white uppercase hover:bg-destructive/85">
-            Stop
-          </Button>
+        {manual ? (
+          <ManualEntryForm timeZone={timeZone} notify={notify} />
         ) : (
-          <Button size="lg" disabled={pending !== null} onClick={() => void start()} className="h-10 w-24 uppercase">
-            Start
-          </Button>
+          <>
+            <input
+              type="text"
+              aria-label="Description"
+              placeholder="What are you working on?"
+              value={description}
+              onChange={(e) => editDescription(e.target.value)}
+              onBlur={() => void saveDescription()}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                if (bar.phase === "idle") void start();
+                else void saveDescription();
+              }}
+              className="h-10 min-w-0 flex-1 basis-full rounded-md border border-transparent bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:basis-auto"
+            />
+            {/* Project and tag pickers (CLK-14) go here. */}
+            <div data-slot="timer-pickers" className="hidden sm:block" />
+            <BillableToggle billable={billable} onToggle={() => void toggleBillable()} />
+            <div className="mx-1 hidden h-8 w-px bg-border sm:block" />
+            <div className="relative ml-auto sm:ml-0">
+              {running ? (
+                <button
+                  type="button"
+                  data-testid="timer-elapsed"
+                  aria-label={`Elapsed ${formatDuration(elapsed)}. Edit start time`}
+                  aria-expanded={editingStart}
+                  disabled={!running.id}
+                  onClick={() => setEditingStart((v) => !v)}
+                  className="h-10 min-w-28 rounded-md px-2 text-right font-mono text-lg font-semibold tabular-nums hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  suppressHydrationWarning
+                >
+                  {formatDuration(elapsed)}
+                </button>
+              ) : (
+                <span data-testid="timer-elapsed" className="inline-block h-10 min-w-28 px-2 text-right font-mono text-lg leading-10 font-semibold tabular-nums">
+                  {formatDuration(0)}
+                </span>
+              )}
+              {running && editingStart && (
+                <StartEditor
+                  startedAt={running.startedAt}
+                  timeZone={timeZone}
+                  serverNow={() => clock.now() + serverMinusClientMs}
+                  onSave={saveStart}
+                  onClose={() => setEditingStart(false)}
+                />
+              )}
+            </div>
+            {running ? (
+              <Button size="lg" disabled={pending !== null || !running.id} onClick={() => void stop()} className="h-10 w-24 bg-destructive text-white uppercase hover:bg-destructive/85">
+                Stop
+              </Button>
+            ) : (
+              <Button size="lg" disabled={pending !== null} onClick={() => void start()} className="h-10 w-24 uppercase">
+                Start
+              </Button>
+            )}
+          </>
         )}
-        {/* Timer / manual mode switch (CLK-10) goes here. */}
-        <div data-slot="timer-mode" />
+        <ModeSwitch mode={mode} onChange={setMode} />
       </div>
+      {manual && running && (
+        <p data-testid="timer-running-note" className="mt-2 px-1 text-sm text-muted-foreground">
+          A timer is running ({formatDuration(elapsed)}). Switch to timer mode to stop it.
+        </p>
+      )}
       {toast && (
         <div
           key={toast.key}
