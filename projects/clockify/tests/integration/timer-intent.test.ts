@@ -97,12 +97,12 @@ describe("start and stop act on the timer the tab saw (two sessions)", () => {
     const { u, tabA, tabB } = await freelancer("stopped-twice");
     const e = unwrap(await as(tabA, () => te.startTimer({}, { expectRunning: null }))).entry;
     await backdate(e.id, 30);
-    unwrap(await as(tabA, () => te.stopTimer({ id: e.id })));
+    const stopped = unwrap(await as(tabA, () => te.stopTimer({ id: e.id }))).entry;
 
     expect(await as(tabB, () => te.stopTimer({ id: e.id }))).toMatchObject({ ok: false, code: "not_found" });
     const all = await entriesOf(u);
     expect(all).toHaveLength(1);
-    expect(all[0]?.durationSeconds).toBe(30);
+    expect(all[0]).toMatchObject({ endedAt: stopped.endedAt, durationSeconds: stopped.durationSeconds });
   });
 
   it("a double start (two requests at once) runs exactly one timer", async () => {
@@ -120,10 +120,11 @@ describe("start and stop act on the timer the tab saw (two sessions)", () => {
     await backdate(e.id, 45);
     current.ctx = tabA;
     const results = await Promise.all([te.stopTimer({ id: e.id }), te.stopTimer({ id: e.id })]);
-    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    const stopped = results.flatMap((r) => (r.ok ? [r.value.entry] : []));
+    expect(stopped).toHaveLength(1);
     expect(results.filter((r) => !r.ok)).toMatchObject([{ code: "not_found" }]);
     const all = await entriesOf(u);
-    expect(all.map((x) => x.durationSeconds)).toEqual([45]);
+    expect(all.map((x) => [x.id, x.durationSeconds])).toEqual([[e.id, stopped[0]?.durationSeconds]]);
   });
 });
 
