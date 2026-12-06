@@ -49,8 +49,8 @@ describe("launchdPlist", () => {
   });
 
   it("knows which install locations get reset under it", () => {
-    expect(EPHEMERAL.some((re) => re.test("/Users/x/.treehouse/repo-1/5/repo-5/projects/clockify/"))).toBe(true);
-    expect(EPHEMERAL.some((re) => re.test("/Users/x/repo/projects/clockify/"))).toBe(false);
+    expect(EPHEMERAL.some((re) => re.test("/Users/x/.treehouse/repo-1/5/repo-5/projects/hourglass/"))).toBe(true);
+    expect(EPHEMERAL.some((re) => re.test("/Users/x/repo/projects/hourglass/"))).toBe(false);
   });
 });
 

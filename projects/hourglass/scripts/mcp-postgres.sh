@@ -11,7 +11,7 @@ case "${1:-}" in
 esac
 here="$(cd "$(dirname "$0")" && pwd)"
 main=$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")
-file="$main/projects/clockify/$envf"
+file="$main/projects/hourglass/$envf"
 [ -f "$file" ] || { echo "missing $file" >&2; exit 1; }
 user=$(grep '^POSTGRES_USER=' "$file" | cut -d= -f2-)
 pass=$(grep '^POSTGRES_PASSWORD=' "$file" | cut -d= -f2-)

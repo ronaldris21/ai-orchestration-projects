@@ -86,9 +86,9 @@ Project changes reach builders as tickets (owner complaints → PM). `ai-setup/`
 ### Do tonight while the sprint runs
 
 **T1. Hourglass verification skill + `hg` driver CLI + feature map (ticket D1).** 3–4 h.
-- `projects/clockify/.claude/skills/verify-hourglass/SKILL.md` with Launch (preview, or attach to :3200/:3100), Doctor, Drive, Evidence, Cleanup, Helpers, generated with pstack `create-verification-skill`.
+- `projects/hourglass/.claude/skills/verify-hourglass/SKILL.md` with Launch (preview, or attach to :3200/:3100), Doctor, Drive, Evidence, Cleanup, Helpers, generated with pstack `create-verification-skill`.
 - `features/README.md` plus `auth.md`, `timer.md`, `catalog.md`, `tags.md`, `team-roles.md`, seeded from `docs/client-test-plans.md`.
-- `projects/clockify/scripts/hg.ts` + `pnpm hg`: Playwright wrapper with JSON output; `doctor`, `login <persona>`, `click --role --name`, `fill`, `snapshot --aria`, `screenshot`, `timer start|stop|state`. `doctor` checks the `/api/health` SHA, the port range and that `PERSONA_PASSWORD` is set (name only). Refuses mutating journeys in customer workspaces.
+- `projects/hourglass/scripts/hg.ts` + `pnpm hg`: Playwright wrapper with JSON output; `doctor`, `login <persona>`, `click --role --name`, `fill`, `snapshot --aria`, `screenshot`, `timer start|stop|state`. `doctor` checks the `/api/health` SHA, the port range and that `PERSONA_PASSWORD` is set (name only). Refuses mutating journeys in customer workspaces.
 - Update `ai-setup/agents/qa.md` and `client.md` to use it.
 - Done when the skill has run once end to end with evidence kept, and `hg` has unit tests for argument parsing and the customer-workspace refusal.
 
@@ -119,8 +119,8 @@ Project changes reach builders as tickets (owner complaints → PM). `ai-setup/`
 
 | # | Change | Files | Done when | Effort |
 |---|---|---|---|---|
-| N1 | Formal verification skill for the timer (D4) | `projects/clockify/.claude/skills/verify-timer-model/` | Each invariant shown failing on a broken variant; covered files and sync SHA recorded; bug paths replayed via `hg` | 4–6 h |
-| N2 | Model the throwaway-DB and deploy-lock lifecycle in TLA+ | `projects/clockify/.claude/skills/verify-pipeline-model/` | Reproduces the preview-sweep and lock-takeover races; fixes make it pass | 3–4 h |
+| N1 | Formal verification skill for the timer (D4) | `projects/hourglass/.claude/skills/verify-timer-model/` | Each invariant shown failing on a broken variant; covered files and sync SHA recorded; bug paths replayed via `hg` | 4–6 h |
+| N2 | Model the throwaway-DB and deploy-lock lifecycle in TLA+ | `projects/hourglass/.claude/skills/verify-pipeline-model/` | Reproduces the preview-sweep and lock-takeover races; fixes make it pass | 3–4 h |
 | N3 | Daily `maintain-verification-skill`, plus after UI deploys | `orchestrate`, `qa.md` | One outcome per day in `log.tsv` | 1 h + runs |
 | N4 | Feature-map-driven client sessions; complaints cite `feature:` and `repro:` | `client.md`, `rules/COMPLAINTS.md` | PM reproduces 80% of bugs by replaying `repro:` | 1–2 h |
 | N5 | Release fuzz pass: a `swarm` of one verifier per feature file against :3200 sandboxes after each deploy | `orchestrate` deploy step | One report per deploy; no auto-merge | 2–3 h |
@@ -159,7 +159,7 @@ type chore · priority 1 · M1 · source: owner request (ANALYSIS.md T1)
 
 Story: As QA and as a client persona, I want one tested way to drive Hourglass and capture proof, so that verification tokens go to checking behavior, not rediscovering how to log in and click.
 
-- [ ] `projects/clockify/.claude/skills/verify-hourglass/SKILL.md` with Launch, Doctor, Drive, Evidence, Cleanup, Helpers and real commands.
+- [ ] `projects/hourglass/.claude/skills/verify-hourglass/SKILL.md` with Launch, Doctor, Drive, Evidence, Cleanup, Helpers and real commands.
 - [ ] `features/README.md` plus `auth.md`, `timer.md`, `catalog.md`, `tags.md`, `team-roles.md`, each with `Sub-features`, `How to get to it (user POV)`, `Driving it with hg`, `Gotchas`.
 - [ ] `pnpm hg doctor` prints JSON (target URL, health version, persona-env status), exits non-zero outside ports 3100, 3200, 3300–3399, never prints secrets.
 - [ ] `pnpm hg` supports `login`, `click`, `fill`, `snapshot --aria`, `screenshot`, `timer start|stop|state`, JSON output.
@@ -196,7 +196,7 @@ type chore · priority 2 · M1 · source: owner request (ANALYSIS.md T6, N1)
 
 Story: As a freelancer, I want the "never lose time, never two running" promise checked in every order of events, so multi-tab, retry and optimistic-UI races are caught before customers hit them.
 
-- [ ] `projects/clockify/.claude/skills/verify-timer-model/` with `Timer.tla`, `Timer.cfg`, a statechart view and a `SKILL.md`.
+- [ ] `projects/hourglass/.claude/skills/verify-timer-model/` with `Timer.tla`, `Timer.cfg`, a statechart view and a `SKILL.md`.
 - [ ] Invariants: at most one running entry per user across workspaces; no zero or negative stored duration; start-while-running ends the old entry at the start instant; tabs converge to server state after refetch; a rejected start leaves no running timer on screen.
 - [ ] Each invariant shown failing on a broken variant.
 - [ ] Mermaid statechart posted on the CLK-7 PR in user words.
