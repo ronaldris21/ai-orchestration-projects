@@ -110,3 +110,30 @@ it("a malformed header fails", async () => {
   plant(`-- contract: CLK-1\nDROP TABLE "keeper";`);
   expect((await check()).join()).toMatch(/malformed header `-- contract: CLK-1`/);
 });
+
+describe("indexes on an existing table (CLK-70)", () => {
+  const CIC = `CREATE INDEX CONCURRENTLY IF NOT EXISTS "keeper_id_idx" ON "keeper" ("id");`;
+  it("a plain CREATE INDEX is refused, naming the concurrently kind", async () => {
+    plant(`CREATE INDEX "keeper_id_idx" ON "keeper" ("id");`);
+    expect((await check()).join()).toMatch(/blocks writes on "keeper".*CREATE INDEX CONCURRENTLY IF NOT EXISTS.*-- concurrently: CLK-NN/);
+  });
+  it("a plain CREATE INDEX on a table created in the same migration passes", async () => {
+    plant(`CREATE TABLE "fresh" ("id" text PRIMARY KEY);--> statement-breakpoint\nCREATE INDEX "fresh_id_idx" ON "fresh" ("id");`);
+    expect(await check()).toEqual([]);
+  });
+  it("a lone CREATE INDEX CONCURRENTLY IF NOT EXISTS under the header passes", async () => {
+    plant(`-- concurrently: CLK-70\n${CIC}`);
+    expect(await check()).toEqual([]);
+  });
+  it.each([
+    ["CONCURRENTLY without the header", CIC, /needs the `-- concurrently: CLK-NN` header/],
+    ["the header with two statements", `-- concurrently: CLK-70\n${CIC}--> statement-breakpoint\nCREATE INDEX CONCURRENTLY IF NOT EXISTS "k2" ON "keeper" ("id");`, /exactly one statement/],
+    ["the header without IF NOT EXISTS", `-- concurrently: CLK-70\nCREATE INDEX CONCURRENTLY "keeper_id_idx" ON "keeper" ("id");`, /IF NOT EXISTS/],
+    ["the header with UNIQUE", `-- concurrently: CLK-70\nCREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "keeper_id_idx" ON "keeper" ("id");`, /UNIQUE/],
+    ["the header over other SQL", `-- concurrently: CLK-70\nALTER TABLE "keeper" ADD COLUMN "n" int;`, /exactly one statement|CREATE INDEX CONCURRENTLY/],
+    ["a malformed header", `-- concurrently CLK-70\n${CIC}`, /malformed header `-- concurrently CLK-70`/],
+  ])("refuses %s", async (_name, sql, msg) => {
+    plant(sql);
+    expect((await check()).join()).toMatch(msg);
+  });
+});

@@ -3,21 +3,27 @@
 // - expand: allowed anywhere (the allow-list below; everything not on it is denied by default);
 // - contract: drops, renames and other DDL the old app may break on; allowed only under a `-- contract:` header;
 // - backfill: row rewrites with a WHERE; allowed only under a `-- backfill:` header, alone in their migration;
+// - concurrently: CREATE INDEX CONCURRENTLY; allowed only under a `-- concurrently:` header, alone in its migration,
+//   because it can't run inside the migrator's transaction (docs/schema-contract.md);
+// - blocking: a plain CREATE INDEX on a table that already exists; it blocks every write while it builds, so it's always refused;
 // - never: TRUNCATE, DELETE, and SQL the parser can't see into (DO, functions, CALL, EXECUTE, SELECT): no header helps.
 import { parse } from "libpg-query";
 
-export type Verdict = "expand" | "contract" | "backfill" | "never";
-export type Statement = { text: string; node: string; verdict: Verdict; why: string; names: string[] };
+export type Verdict = "expand" | "contract" | "backfill" | "concurrently" | "blocking" | "never";
+export type IndexInfo = { name: string; table: string; unique: boolean; ifNotExists: boolean };
+export type Statement = { text: string; node: string; verdict: Verdict; why: string; names: string[]; index?: IndexInfo };
 export type Header =
   | { kind: "none" }
   | { kind: "contract"; ticket: string; expandsIn: string }
   | { kind: "backfill"; ticket: string }
+  | { kind: "concurrently"; ticket: string }
   | { kind: "malformed"; line: string };
 
 const CONTRACT = /^--\s*contract:\s*([A-Z]+-\d+)\s+expands-in:\s*(\S+)\s*$/;
 const BACKFILL = /^--\s*backfill:\s*([A-Z]+-\d+)\s*$/;
+const CONCURRENTLY = /^--\s*concurrently:\s*([A-Z]+-\d+)\s*$/;
 
-/** The `-- contract:` / `-- backfill:` line among the comment lines that open the file. */
+/** The `-- contract:` / `-- backfill:` / `-- concurrently:` line among the comment lines that open the file. */
 export function parseHeader(sql: string): Header {
   for (const raw of sql.split("\n")) {
     const line = raw.trim();
@@ -27,7 +33,9 @@ export function parseHeader(sql: string): Header {
     if (c) return { kind: "contract", ticket: c[1]!, expandsIn: c[2]! };
     const b = BACKFILL.exec(line);
     if (b) return { kind: "backfill", ticket: b[1]! };
-    if (/^--\s*(contract|backfill)\b/i.test(line)) return { kind: "malformed", line };
+    const k = CONCURRENTLY.exec(line);
+    if (k) return { kind: "concurrently", ticket: k[1]! };
+    if (/^--\s*(contract|backfill|concurrently)\b/i.test(line)) return { kind: "malformed", line };
   }
   return { kind: "none" };
 }
@@ -35,7 +43,7 @@ export function parseHeader(sql: string): Header {
 type Node = Record<string, unknown>;
 const OPAQUE = new Set(["DoStmt", "CreateFunctionStmt", "CallStmt", "ExecuteStmt", "PrepareStmt", "SelectStmt", "CopyStmt"]);
 const ROW_WRITES = ["DeleteStmt", "UpdateStmt", "MergeStmt", "InsertStmt", "TruncateStmt"];
-const SAFE_CREATE = new Set(["CreateStmt", "IndexStmt", "CreateEnumStmt", "CompositeTypeStmt", "CreateSeqStmt", "CommentStmt"]);
+const SAFE_CREATE = new Set(["CreateStmt", "CreateEnumStmt", "CompositeTypeStmt", "CreateSeqStmt", "CommentStmt"]);
 const SAFE_ALTER = new Set(["AT_DropNotNull", "AT_ValidateConstraint"]);
 
 const sval = (n: unknown): string => ((n as { String?: { sval?: string } })?.String?.sval ?? "");
@@ -104,7 +112,8 @@ export async function classifySql(sql: string): Promise<Statement[]> {
     const start = s.stmt_location ?? 0;
     const text = (s.stmt_len ? sql.slice(start, start + s.stmt_len) : sql.slice(start))
       .replace(/--[^\n]*\n/g, " ").replace(/\s+/g, " ").trim();
-    const say = (verdict: Verdict, why: string, names: string[] = []) => out.push({ text, node, verdict, why, names: names.filter(Boolean) });
+    const say = (verdict: Verdict, why: string, names: string[] = [], index?: IndexInfo) =>
+      out.push({ text, node, verdict, why, names: names.filter(Boolean), ...(index && { index }) });
     const nested = nestedTypes(body);
     const relation = body.relation as { relname?: string; schemaname?: string; relpersistence?: string } | undefined;
     const relname = relation?.relname ?? "";
@@ -123,6 +132,11 @@ export async function classifySql(sql: string): Promise<Statement[]> {
       if (["DeleteStmt", "UpdateStmt", "MergeStmt", "TruncateStmt"].some((t) => nested.has(t))) say("never", "INSERT hides a row write");
       else if (conflict === "ONCONFLICT_UPDATE") say("backfill", `INSERT … ON CONFLICT DO UPDATE on ${relname}`);
       else say("expand", `INSERT into ${relname}`);
+    } else if (node === "IndexStmt") {
+      const index: IndexInfo = { name: String(body.idxname ?? ""), table: relname, unique: Boolean(body.unique), ifNotExists: Boolean(body.if_not_exists) };
+      if (body.concurrent) say("concurrently", `CREATE INDEX CONCURRENTLY ${index.name}`, [], index);
+      else if (createdHere.has(table)) say("expand", `CREATE INDEX on ${relname}, created in this migration`, [], index);
+      else say("blocking", `CREATE INDEX ${index.name} blocks writes on "${relname}" while it builds`, [], index);
     } else if (SAFE_CREATE.has(node)) {
       // Only a new permanent table counts: IF NOT EXISTS may be a no-op on an existing one, and a TEMP table only
       // shadows the real one for this session.
@@ -149,4 +163,10 @@ export async function classifySql(sql: string): Promise<Statement[]> {
     else say("contract", `${node} is not on the expand-safe list`);
   }
   return out;
+}
+
+/** The index a migration file builds, when it holds exactly one CREATE INDEX CONCURRENTLY and nothing else. */
+export async function concurrentIndex(sql: string): Promise<{ name: string; table: string } | null> {
+  const [only, ...rest] = await classifySql(sql);
+  return !only || rest.length || only.verdict !== "concurrently" || !only.index ? null : { name: only.index.name, table: only.index.table };
 }
