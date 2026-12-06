@@ -1,6 +1,9 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import { EMAIL_MAX } from "@/lib/login-input";
 import { type RateLimitProfile, rateLimitProfile } from "@/lib/rate-limit-profile";
-// Fixed-window attempt limiter kept in process memory. Hourglass runs as one Node process per environment, so this is
+import { createExpiringStore } from "./expiring-store";
+// Attempt limiters kept in process memory. Hourglass runs as one Node process per environment, so this is
 // enough for now; a multi-instance deploy would move it to Postgres.
 
 export type Limiter = {
@@ -11,22 +14,15 @@ export type Limiter = {
   reset(key: string): void;
 };
 
+const MAX_ENTRIES = 10_000;
+
 export function createLimiter({ max, windowMs }: { max: number; windowMs: number }): Limiter {
-  const buckets = new Map<string, { count: number; resetAt: number }>();
-  const live = (key: string, now: number) => {
-    const b = buckets.get(key);
-    if (b && b.resetAt <= now) {
-      buckets.delete(key);
-      return undefined;
-    }
-    return b;
-  };
+  const buckets = createExpiringStore<{ count: number; resetAt: number }>({ maxEntries: MAX_ENTRIES });
   return {
     hit(key, now = Date.now()) {
-      if (buckets.size > 10_000) for (const k of buckets.keys()) live(k, now);
-      const b = live(key, now);
+      const b = buckets.get(key, now);
       if (!b) {
-        buckets.set(key, { count: 1, resetAt: now + windowMs });
+        buckets.set(key, { count: 1, resetAt: now + windowMs }, now + windowMs, now);
         return true;
       }
       if (b.count >= max) return false;
@@ -34,7 +30,7 @@ export function createLimiter({ max, windowMs }: { max: number; windowMs: number
       return true;
     },
     retryAfter(key, now = Date.now()) {
-      const b = live(key, now);
+      const b = buckets.get(key, now);
       return b && b.count >= max ? Math.ceil((b.resetAt - now) / 1000) : 0;
     },
     reset(key) {
@@ -43,31 +39,48 @@ export function createLimiter({ max, windowMs }: { max: number; windowMs: number
   };
 }
 
-export function loginKey(ip: string, email: string): string {
-  return `${ip}|${email.trim().toLowerCase()}`;
-}
-
 export type Verdict = { ok: true } | { ok: false; retryAfter: number };
 
+const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const FREE_FAILURES = 5;
+const MAX_DELAY_S = 30;
+
+/** Seconds to wait after the `failures`-th failure in a row: 0 up to 5, then 1, 2, 4, 8, 16, capped at 30. */
+function delaySeconds(failures: number): number {
+  return failures <= FREE_FAILURES ? 0 : Math.min(MAX_DELAY_S, 2 ** (failures - FREE_FAILURES - 1));
+}
+
+/** A fixed-size key, whatever the email or IP looks like, so case and spaces can't dodge the delay. Without a trusted IP the key is the email alone. */
+function loginKey(ip: string | null, email: string): string {
+  return createHash("sha256").update(ip ?? "*").update("\0").update(email.trim().toLowerCase()).digest("base64url");
+}
+
 /**
- * Login attempts: 10 per 15 minutes per IP + email when the IP comes from a trusted proxy, plus a cap of 30 per email
- * across all IPs. Without a trusted IP (no proxy configured: the client could forge it) the limit is 10 per email.
- * Rotating X-Forwarded-For therefore never buys more guesses against one account.
+ * Login attempts. An attempt is counted as a failure when it starts and forgiven by `succeed`, so parallel guesses
+ * can't slip past the delay. After 5 failures in a row for one email (and IP, when it comes from a trusted proxy) the
+ * next attempt has to wait 1, 2, 4 ... up to 30 seconds. Nobody is locked out: once the delay is over the correct
+ * password works, and a success resets the count. Without a trusted IP (no proxy configured, so the client could
+ * forge it) the delay is per email, so rotating X-Forwarded-For never buys more guesses. State is capped at
+ * `maxEntries` keys and the oldest goes first. Callers validate the email first (src/lib/login-input.ts); an email over
+ * the limit is refused here too and nothing is stored for it.
  */
-export function createLoginGuard() {
-  const perIpEmail = createLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
-  const perEmail = createLimiter({ max: 30, windowMs: 15 * 60 * 1000 });
-  return (ip: string | null, email: string, now = Date.now()): Verdict => {
-    const checks: [Limiter, string][] = ip
-      ? [
-          [perIpEmail, loginKey(ip, email)],
-          [perEmail, loginKey("*", email)],
-        ]
-      : [[perIpEmail, loginKey("*", email)]];
-    for (const [limiter, key] of checks) {
-      if (!limiter.hit(key, now)) return { ok: false, retryAfter: limiter.retryAfter(key, now) };
-    }
-    return { ok: true };
+export function createLoginGuard({ maxEntries = MAX_ENTRIES }: { maxEntries?: number } = {}) {
+  const state = createExpiringStore<{ failures: number; blockedUntil: number }>({ maxEntries });
+  const tooLong = (email: string) => email.length > EMAIL_MAX;
+  return {
+    attempt(ip: string | null, email: string, now = Date.now()): Verdict {
+      if (tooLong(email)) return { ok: false, retryAfter: 0 };
+      const key = loginKey(ip, email);
+      const current = state.get(key, now);
+      if (current && current.blockedUntil > now) return { ok: false, retryAfter: Math.ceil((current.blockedUntil - now) / 1000) };
+      const failures = (current?.failures ?? 0) + 1;
+      state.set(key, { failures, blockedUntil: now + delaySeconds(failures) * 1000 }, now + FAILURE_WINDOW_MS, now);
+      return { ok: true };
+    },
+    succeed(ip: string | null, email: string): void {
+      if (!tooLong(email)) state.delete(loginKey(ip, email));
+    },
+    size: () => state.size(),
   };
 }
 

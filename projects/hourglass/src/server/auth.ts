@@ -42,7 +42,7 @@ function createAuth() {
       database: { generateId: () => crypto.randomUUID() },
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
     },
-    // Our actions rate-limit by IP + email (src/server/rate-limit.ts); there is no public HTTP surface to limit here.
+    // Our actions delay repeated failed logins per email + IP (src/server/rate-limit.ts); there is no public HTTP surface to limit here.
     rateLimit: { enabled: false },
     plugins: [nextCookies()],
   });
