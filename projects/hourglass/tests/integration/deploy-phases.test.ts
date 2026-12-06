@@ -5,7 +5,7 @@
 // The container is removed on exit or signal. Needs Docker and an existing hourglass image to start from.
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
@@ -227,6 +227,27 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
       standIns.teardown();
     }
   }, 600_000);
+
+  it("a production deploy never runs a mutating docker command on db-prod, and never a compose up without --no-deps", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "hgci-docker-shim-"));
+    const log = join(bin, "docker.log");
+    const real = execFileSync("which", ["docker"]).toString().trim();
+    writeFileSync(join(bin, "docker"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    try {
+      const run = spawnDeploy("production", { PATH: `${bin}:${process.env.PATH}` });
+      const code = await run.exit;
+      console.log(run.out());
+      expect(code).toBe(0);
+      const lines = readFileSync(log, "utf8").trim().split("\n");
+      expect(lines.length).toBeGreaterThan(5);
+      expect(lines.filter((l) => /db-prod/.test(l) && /(^|\s)(update|stop|restart|kill|rm|pause|unpause|start|create|down|up|run)(\s|$)/.test(l))).toEqual([]);
+      expect(lines.filter((l) => /(^|\s)compose\s/.test(l) && /(^|\s)up(\s|$)/.test(l) && !/--no-deps/.test(l))).toEqual([]);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      await swapApp(app, prev, "  stand-in: ");
+      await waitHealthy(app.url, prev, 60_000);
+    }
+  }, 900_000);
 
   for (const mode of ["testing", "production"] as const) {
     it(`a failed smoke in the ${mode} step ends on the previous image`, async () => {
