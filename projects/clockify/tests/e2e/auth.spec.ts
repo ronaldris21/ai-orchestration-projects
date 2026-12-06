@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { SIGNED_OUT, test as signedIn } from "./fixtures/account";
 import { PASSWORD, logIn, logOut, signUp, uniqueEmail } from "./helpers";
+
+// Tests about signing up, logging out and lockout use their own accounts (or none). The rest borrow the worker's
+// shared account (fixtures/account.ts) and must not log it out.
 
 test.describe("authentication", () => {
   test("sign up creates a workspace, then log out and log back in", async ({ page }) => {
@@ -22,9 +26,11 @@ test.describe("authentication", () => {
     await expect(page.getByTestId("topbar")).toContainText(workspace);
   });
 
-  test("login errors don't reveal whether the email exists", async ({ page }) => {
-    const { email } = await signUp(page);
-    await logOut(page);
+  signedIn("login errors don't reveal whether the email exists", async ({ browser, account }) => {
+    const signedOut = await browser.newContext(SIGNED_OUT);
+    const page = await signedOut.newPage();
+    await page.goto("/login");
+    const email = account.email;
 
     const error = page.getByTestId("form-error");
     await logIn(page, email, "wrong-password-1");
@@ -32,6 +38,7 @@ test.describe("authentication", () => {
     await page.reload();
     await logIn(page, uniqueEmail("nobody"), PASSWORD);
     await expect(error).toHaveText("Invalid email or password.");
+    await signedOut.close();
   });
 
   test("rotating X-Forwarded-For doesn't get around the login rate limit", async ({ page, context }) => {
@@ -49,8 +56,7 @@ test.describe("authentication", () => {
     await expect(error).toHaveText(/^Too many login attempts\. Try again in \d+ minutes?\.$/);
   });
 
-  test("a crafted ?next= can't send a signed-in user to another site", async ({ page }) => {
-    await signUp(page);
+  signedIn("a crafted ?next= can't send a signed-in user to another site", async ({ page }) => {
     for (const next of ["/%09/evil.example/phish", "//evil.example", "/%5Cevil.example", "https://evil.example", "/.//evil.example", "/a/..//evil.example"]) {
       await page.goto(`/login?next=${next}`);
       await expect(page).toHaveURL(/\/tracker$/);
@@ -67,16 +73,15 @@ test.describe("authentication", () => {
     await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
   });
 
-  test("the session cookie is httpOnly and SameSite=Lax", async ({ page, context }) => {
-    await signUp(page);
+  signedIn("the session cookie is httpOnly and SameSite=Lax", async ({ page, context }) => {
+    await page.goto("/tracker");
     const cookie = (await context.cookies()).find((c) => c.name.endsWith("hourglass.session_token"));
     expect(cookie?.httpOnly).toBe(true);
     expect(cookie?.sameSite).toBe("Lax");
   });
 });
 
-test("profile: name and time zone are saved", async ({ page }) => {
-  await signUp(page, { name: "Old Name" });
+signedIn("profile: name and time zone are saved", async ({ page }) => {
   await page.goto("/profile");
   await page.getByLabel("Name").fill("New Name");
   await page.getByLabel("Time zone").selectOption("America/Chicago");
