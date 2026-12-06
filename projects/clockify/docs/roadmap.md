@@ -177,3 +177,18 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
 5. Standing rule: every flow QA finds without automated coverage becomes a test ticket.
 **Sprint 4: new features, by value** (Jira sprint 4, future): CLK-13 → CLK-14 (project and tag pickers), CLK-9 (entry edit/delete), CLK-10 (manual mode), CLK-15 → CLK-16 (summary report and charts), CLK-54 (placeholder copy). Sprint 4 tracker tickets start after CLK-63 lands, so they build on the redesigned screens.
 **Still in the backlog, unscheduled:** CLK-17, 18 (seeds), 32, 33, 56 (production watch), 57 (stale-base), M2 tickets.
+
+### 2026-12-06 (architecture audit findings, coverage-first decision)
+**Outcomes.** Live in production: main 30d2dd7 (14 tickets). Client complaints resolved: none yet. 12 complaints triaged into CLK-67..82 (all mirrored to Jira CLOCK-70..85); 2 human-required asks filed (Docker VM memory, off-host backup target).
+**Sprint 3 order (coverage first, then upgrades' consumers).**
+1. CLK-59 dependency upgrades (PR #36 plan).
+2. Coverage before any redesign or upgrade: CLK-79 (e2e settings/profile/welcome) and CLK-80 (e2e invite/calendar/reports) in parallel, CLK-81 (Playwright screenshot baseline per screen group); CLK-78 (hg settle awaits write, stacked on CLK-34).
+3. CLK-68 memory limits (sev 1, protects db-prod).
+4. CLK-82 Tailwind upgrade (after 79, 80, 81; closes if CLK-59 finds no major), then CLK-62 research, then CLK-63/64/65 redesign.
+5. CLK-60 security (CLK-47, 48, 49).
+6. CLK-69 reports index (before CLK-15).
+7. CLK-70 lock/statement timeouts and CLK-71 error logging, then CLK-56 production watch.
+8. CLK-72 scheduled backups, CLK-77 timer e2e flake.
+**Backlog (sev 3, from the audit):** CLK-73 server module conventions, CLK-74 user FK indexes (owner decision: account-deletion policy; PM recommends anonymise and keep entries), CLK-75 timer polling load, CLK-76 time column types enforced.
+**Overlaps:** `scripts/pipeline.ts` (CLK-51, 52, 55, 56, 58, 66, 18) one at a time; `timer-bar.tsx` (CLK-10, 14, 46, 75, 63).
+**Sprint 4 unchanged:** CLK-13, 14, 9, 10, 15, 16, 54.
