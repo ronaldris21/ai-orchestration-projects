@@ -30,6 +30,7 @@ One Next.js app; there is no separate backend.
 - `pnpm pipeline preview`: build, fresh migrated throwaway DB, server on a free 33xx port, prints the URL. Ctrl-C stops the server and drops the DB
 - `pnpm pipeline status`: compose containers, `hourglass:*` image tags, DB and app health for every env
 - `pnpm pipeline deploy | rollback`: not built yet (CLK-2). `pnpm db:seed` / `pnpm db:seed:customers`: not built yet
+- `pnpm hg <command>`: drive a running Hourglass (3100, 3200 or 3300–3399) from the shell, one JSON object per call: `doctor`, `login`, `goto`, `reload`, `click`, `fill`, `select`, `confirm`/`dismiss`, `snapshot --aria`, `screenshot`, `timer`. `pnpm hg help` lists the flags. Sessions live in `.ai-setup/runs/hg/` (gitignored). Mutating steps are refused in customer workspaces (Brightline, Nomad, Kestrel)
 - `pnpm pipeline <name>` is pnpm 12's built-in pipeline runner. `pnpm-workspace.yaml` maps each name to a `pipeline:<name>` script that runs `scripts/pipeline.ts`. `pnpm run pipeline <name>` runs the same thing without pnpm's frozen-install step
 
 ## Scripts and helpers (`scripts/lib/`)
