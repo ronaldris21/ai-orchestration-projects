@@ -271,7 +271,7 @@ async function recoverProduction(prevProd: string, backupFile: string, log: (m: 
   if (backupFile) {
     log("Only if production data must be restored, a human runs:");
     log(
-      `  docker compose -f ${COMPOSE_FILE} exec -T db-prod sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < ${backupFile}`,
+      `  docker compose -f ${join(sharedProjectDir(), "infra", "docker-compose.yml")} exec -T db-prod sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < ${backupFile}`,
     );
   }
 }
