@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { migrate } from "drizzle-orm/postgres-js/migrator";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, MIGRATION_LOCK_KEY, type ThrowawayDb, createThrowawayDb, runMigrations } from "../../scripts/lib/db";
+import { fixtureFolder } from "./helpers/migration-fixture";
 
 const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8")) as { entries: unknown[] };
 const committed = journal.entries.length;
@@ -23,6 +27,133 @@ async function appliedRows(url: string): Promise<number> {
   }
 }
 
+const ADD_COLUMN = "ALTER TABLE app_meta ADD COLUMN x integer;";
+
+describe("lock_timeout", () => {
+  it("fails fast when a transaction holds a lock the migration needs, and changes nothing", async () => {
+    db = await createThrowawayDb("ci");
+    await runMigrations(db.url);
+    const fixture = fixtureFolder([{ name: "add_x", sql: ADD_COLUMN }]);
+    const holder = postgres(db.url, { max: 1, onnotice: () => {} });
+    try {
+      await holder`begin`;
+      await holder`select 1 from app_meta`;
+      const started = Date.now();
+      const outcome = await Promise.race([
+        runMigrations(db.url, { migrationsFolder: fixture.dir, timeouts: { lockTimeoutMs: 500, attempts: 1 } }).then(
+          () => ({ error: null as unknown }),
+          (error: unknown) => ({ error }),
+        ),
+        new Promise<{ error: "still waiting" }>((r) => setTimeout(() => r({ error: "still waiting" }), 5_000)),
+      ]);
+      const ms = Date.now() - started;
+      console.log(`migration behind a held ACCESS SHARE lock: ${typeof outcome.error === "string" ? outcome.error : (outcome.error as { code?: string } | null)?.code} after ${ms} ms`);
+      await holder`rollback`;
+      expect((outcome.error as { code?: string } | null)?.code).toBe("55P03");
+      expect(ms).toBeLessThan(2_000);
+    } finally {
+      await holder.end();
+      fixture.remove();
+    }
+    const check = postgres(db.url, { max: 1, onnotice: () => {} });
+    try {
+      const [col] = await check<{ n: number }[]>`select count(*)::int as n from information_schema.columns where table_name = 'app_meta' and column_name = 'x'`;
+      expect(col?.n).toBe(0);
+    } finally {
+      await check.end();
+    }
+    expect(await appliedRows(db.url)).toBe(committed);
+  });
+
+  it("a writer queued behind the waiting migration gets through as soon as the migration gives up", async () => {
+    db = await createThrowawayDb("ci");
+    await runMigrations(db.url);
+    const fixture = fixtureFolder([{ name: "add_x", sql: ADD_COLUMN }]);
+    const holder = postgres(db.url, { max: 1, onnotice: () => {} });
+    const writer = postgres(db.url, { max: 1, onnotice: () => {} });
+    try {
+      await holder`begin`;
+      await holder`select 1 from app_meta`;
+      const migration = runMigrations(db.url, { migrationsFolder: fixture.dir, timeouts: { lockTimeoutMs: 500, attempts: 1 } }).catch((e: unknown) => e);
+      await new Promise((r) => setTimeout(r, 150));
+      const started = Date.now();
+      await writer.unsafe("set lock_timeout = '3s'");
+      await writer`insert into app_meta (key, value) values ('queued', 'writer')`;
+      const waited = Date.now() - started;
+      console.log(`writer behind the queued DDL waited ${waited} ms (migration lock_timeout 500 ms)`);
+      expect(waited).toBeLessThan(2_000);
+      expect(((await migration) as { code?: string }).code).toBe("55P03");
+      await holder`rollback`;
+    } finally {
+      await Promise.all([holder.end(), writer.end()]);
+      fixture.remove();
+    }
+  });
+
+  it("retries a lock timeout, so a deploy that meets a short-lived lock still succeeds", async () => {
+    db = await createThrowawayDb("ci");
+    await runMigrations(db.url);
+    const fixture = fixtureFolder([{ name: "add_x", sql: ADD_COLUMN }]);
+    const holder = postgres(db.url, { max: 1, onnotice: () => {} });
+    try {
+      await holder`begin`;
+      await holder`select 1 from app_meta`;
+      setTimeout(() => void holder`commit`.execute(), 700);
+      const retries: number[] = [];
+      const result = await runMigrations(db.url, {
+        migrationsFolder: fixture.dir,
+        timeouts: { lockTimeoutMs: 500, attempts: 3, backoffMs: [300, 300] },
+        onRetry: (_tag, attempt) => retries.push(attempt),
+      });
+      expect(retries.length).toBeGreaterThanOrEqual(1);
+      expect(result.migrations[0]?.attempts).toBeGreaterThanOrEqual(2);
+      expect(await appliedRows(db.url)).toBe(committed + 1);
+    } finally {
+      await holder.end();
+      fixture.remove();
+    }
+  });
+
+  it("gives up with the migration's tag in the message after the last attempt", async () => {
+    db = await createThrowawayDb("ci");
+    await runMigrations(db.url);
+    const fixture = fixtureFolder([{ name: "add_x", sql: ADD_COLUMN }]);
+    const holder = postgres(db.url, { max: 1, onnotice: () => {} });
+    try {
+      await holder`begin`;
+      await holder`select 1 from app_meta`;
+      await expect(
+        runMigrations(db.url, { migrationsFolder: fixture.dir, timeouts: { lockTimeoutMs: 200, attempts: 2, backoffMs: [100] } }),
+      ).rejects.toThrow(/^0005_add_x: /);
+    } finally {
+      await holder.end();
+      fixture.remove();
+    }
+  });
+});
+
+describe("compatibility with Drizzle's migrator", () => {
+  it("continues a database Drizzle migrated, with the hash and created_at Drizzle writes", async () => {
+    db = await createThrowawayDb("ci");
+    const sql = postgres(db.url, { max: 1, onnotice: () => {} });
+    const fixture = fixtureFolder([{ name: "add_x", sql: ADD_COLUMN }]);
+    try {
+      await migrate(drizzle(sql), { migrationsFolder: MIGRATIONS_DIR });
+      const first = await runMigrations(db.url, { migrationsFolder: fixture.dir });
+      expect(first.applied).toBe(1);
+      const files = readMigrationFiles({ migrationsFolder: fixture.dir });
+      const last = files[files.length - 1]!;
+      const [row] = await sql<{ hash: string; created_at: string }[]>`select hash, created_at from drizzle.__drizzle_migrations order by id desc limit 1`;
+      expect(row).toEqual({ hash: last.hash, created_at: String(last.folderMillis) });
+      expect((await runMigrations(db.url, { migrationsFolder: fixture.dir })).applied).toBe(0);
+      expect(await appliedRows(db.url)).toBe(committed + 1);
+    } finally {
+      await sql.end();
+      fixture.remove();
+    }
+  });
+});
+
 describe("migrations under the advisory lock", () => {
   it("two concurrent migrators on one fresh database serialize: one applies everything, the other finds nothing pending", async () => {
     db = await createThrowawayDb("ci");
@@ -33,7 +164,7 @@ describe("migrations under the advisory lock", () => {
     expect(await appliedRows(db.url)).toBe(committed);
   });
 
-  it("a migrator waits while another session holds the migration lock, then finishes", async () => {
+  it("a migrator waits for another session's migration lock for longer than its lock_timeout, then finishes", async () => {
     db = await createThrowawayDb("ci");
     const holder = postgres(db.url, { max: 1, onnotice: () => {} });
     try {
@@ -44,7 +175,7 @@ describe("migrations under the advisory lock", () => {
         done = true;
         return r;
       });
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 6_000));
       expect(waited).toBe(true);
       expect(done).toBe(false);
       await holder`select pg_advisory_unlock(${MIGRATION_LOCK_KEY}::bigint)`;

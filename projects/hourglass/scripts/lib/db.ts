@@ -1,11 +1,10 @@
 // Database helpers for scripts and tests: locked migrations and throwaway databases on the testing server.
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { drizzle } from "drizzle-orm/postgres-js";
-import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { registerCleanup } from "./cleanup";
 import { PROJECT_ROOT, readEnvFile } from "./env";
+import { type AppliedMigration, type ApplyOptions, applyPending } from "./migrate";
 import { HOST, pidAlive } from "./proc";
 
 export const MIGRATIONS_DIR = join(PROJECT_ROOT, "drizzle");
@@ -13,23 +12,17 @@ export const MIGRATIONS_DIR = join(PROJECT_ROOT, "drizzle");
 /** Fixed advisory-lock key for migrations ("hrglsmig" as ASCII). Every migrator on a database takes this lock. */
 export const MIGRATION_LOCK_KEY = "7526191642780199271"; // bigint 0x6872676c736d6967
 
-async function appliedCount(sql: postgres.Sql): Promise<number> {
-  const [exists] = await sql<{ t: string | null }[]>`select to_regclass('drizzle.__drizzle_migrations')::text as t`;
-  if (!exists?.t) return 0;
-  const [row] = await sql<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations`;
-  return row?.n ?? 0;
-}
-
 /**
  * Applies every pending migration in drizzle/ to the database at `url`, holding a session-level Postgres advisory
  * lock for the whole run. Concurrent migrators on the same database serialize; the later ones find nothing pending.
- * Returns how many migrations this call applied.
+ * Each migration runs in its own transaction under a lock_timeout (scripts/lib/migrate.ts), set only after the advisory
+ * lock is taken so that waiting for another migrator is never cut short. Returns what this call applied.
  */
 export async function runMigrations(
   url: string,
-  opts: { onLockWait?: () => void; migrationsFolder?: string } = {},
-): Promise<{ applied: number }> {
-  // max: 1 pins every statement (lock, migrate transaction, unlock) to one session, which owns the advisory lock.
+  opts: { onLockWait?: () => void; migrationsFolder?: string } & ApplyOptions = {},
+): Promise<{ applied: number; migrations: AppliedMigration[] }> {
+  // max: 1 pins every statement (lock, migrations, unlock) to one session, which owns the advisory lock.
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
     const [got] = await sql<{ ok: boolean }[]>`select pg_try_advisory_lock(${MIGRATION_LOCK_KEY}::bigint) as ok`;
@@ -38,10 +31,10 @@ export async function runMigrations(
       await sql`select pg_advisory_lock(${MIGRATION_LOCK_KEY}::bigint)`;
     }
     try {
-      const before = await appliedCount(sql);
+      await sql`set statement_timeout = 0`;
       // The deploy pipeline passes the drizzle/ folder of the exact commit it deploys.
-      await migrate(drizzle(sql), { migrationsFolder: opts.migrationsFolder ?? MIGRATIONS_DIR });
-      return { applied: (await appliedCount(sql)) - before };
+      const migrations = await applyPending(sql, opts.migrationsFolder ?? MIGRATIONS_DIR, opts);
+      return { applied: migrations.length, migrations };
     } finally {
       await sql`select pg_advisory_unlock(${MIGRATION_LOCK_KEY}::bigint)`;
     }
