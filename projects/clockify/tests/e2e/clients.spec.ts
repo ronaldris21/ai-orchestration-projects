@@ -10,9 +10,9 @@ function unique(label: string) {
 async function signUpOwner(page: Page) {
   const email = `${unique("owner")}@example.test`;
   await page.goto("/signup");
-  await page.getByLabel("Name").fill("Olivia Owner");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel("Your name").fill("Olivia Owner");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Workspace name").fill(unique("Studio"));
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/tracker$/);
@@ -36,7 +36,7 @@ test.describe("Clients page", () => {
     // A duplicate name, differing only by case, shows an inline error instead of a 500
     await page.getByLabel("New client name").fill("ACME corp");
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByRole("alert")).toContainText('A client named "ACME corp" already exists');
+    await expect(page.locator("#add-client-error")).toHaveText('A client named "ACME corp" already exists');
     await expect(rows).toHaveCount(1);
 
     // Rename in place
@@ -80,7 +80,7 @@ test.describe("Clients page", () => {
     const memberEmail = `${unique("member")}@example.test`;
     await page.goto("/team");
     await page.getByLabel("Add new member").fill(memberEmail);
-    await page.getByLabel("Role").selectOption("member");
+    await page.getByLabel("Role", { exact: true }).selectOption("member");
     await page.getByRole("button", { name: "Invite" }).click();
     const link = (await page.getByTestId("invite-link").textContent())?.trim();
     expect(link).toMatch(/\/invite\//);
@@ -89,11 +89,11 @@ test.describe("Clients page", () => {
     const memberContext = await browser.newContext();
     const member = await memberContext.newPage();
     await member.goto(`/signup?invite=${encodeURIComponent(token)}`);
-    await member.getByLabel("Name").fill("Max Member");
-    await member.getByLabel("Password").fill(PASSWORD);
+    await member.getByLabel("Your name").fill("Max Member");
+    await member.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await member.getByRole("button", { name: "Create account" }).click();
     await expect(member).toHaveURL(/\/invite\//);
-    await member.getByRole("button", { name: /join|accept/i }).click();
+    await member.getByRole("button", { name: "Accept invite" }).click();
     await expect(member).not.toHaveURL(/\/invite\//);
 
     await member.goto("/clients");
