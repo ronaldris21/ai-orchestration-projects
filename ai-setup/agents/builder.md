@@ -1,7 +1,6 @@
 ---
 name: builder
 description: "Implements one assigned ticket end to end on its own branch and worktree, proves it with the pipeline, and hands it to review. Give it the ticket ID and the absolute paths from TEAM.md's brief line."
-isolation: worktree
 model: sonnet
 effort: high
 color: green
