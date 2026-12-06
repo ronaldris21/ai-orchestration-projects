@@ -26,7 +26,7 @@ function runCaptured(cmd: string, args: string[], logFile: string): Promise<{ co
   });
 }
 
-const CI_STAGES = ["typecheck", "lint", "test:unit", "test:integration", "build", "test:e2e"] as const;
+const CI_STAGES = ["migrations", "typecheck", "lint", "test:unit", "test:integration", "build", "test:e2e"] as const;
 
 async function ci(): Promise<number> {
   const started = Date.now();
@@ -72,6 +72,7 @@ function summarize(stage: string, output: string): string {
     const skipped = /(\d+) skipped/.exec(output)?.[1];
     return [passed && `${passed} passed`, skipped && `${skipped} skipped`].filter(Boolean).join(", ");
   }
+  if (stage === "migrations") return /migrations ok: (.+)/.exec(output)?.[1] ?? "ok";
   return "ok";
 }
 

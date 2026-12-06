@@ -26,7 +26,8 @@ One Next.js app; there is no separate backend.
 - `pnpm test:e2e`: Playwright (`tests/e2e/`) against the production build on a free 33xx port with its own throwaway DB. Browser: `PW_EXECUTABLE_PATH`, else the newest Playwright headless shell in the local cache, else installed Google Chrome (nothing is downloaded)
 - `pnpm build`: standalone build into `.next/standalone` (DB/auth vars replaced by inert placeholders during the build; no `.env` file is left in the output)
 - `pnpm db:generate --name <slug>`: new SQL migration in `drizzle/` from `src/db/schema/index.ts` · `pnpm db:migrate`: apply to `$APP_ENV` (default development) under a Postgres advisory lock. It refuses production unless `HOURGLASS_DEPLOY=1`, which only the deploy pipeline sets
-- `pnpm pipeline ci`: clear `.next` and sweep orphaned throwaway DBs → typecheck → lint → unit → integration → build → e2e. Fails fast, one line per stage, masked logs in `.ai-setup/runs/ci-*/`. The sweep only drops a DB that is older than 2 h, has no open connection, and whose owner process (recorded in `COMMENT ON DATABASE`) is dead. A DB with no owner record is kept for 24 h
+- `pnpm migrations`: checks that `drizzle/meta/_journal.json` only appends to `origin/main`'s (`--base <ref>` for a stacked branch) · `pnpm db:rebase-migration [--base <ref>]`: when it doesn't, deletes this branch's own migrations, restores `drizzle/` from the base and regenerates them on top. Refuses anything that is on the base
+- `pnpm pipeline ci`: clear `.next` and sweep orphaned throwaway DBs → migrations → typecheck → lint → unit → integration → build → e2e. Fails fast, one line per stage, masked logs in `.ai-setup/runs/ci-*/`. The sweep only drops a DB that is older than 2 h, has no open connection, and whose owner process (recorded in `COMMENT ON DATABASE`) is dead. A DB with no owner record is kept for 24 h
 - `pnpm pipeline preview`: build, fresh migrated throwaway DB, server on a free 33xx port, prints the URL. Ctrl-C stops the server and drops the DB
 - `pnpm pipeline status`: compose containers, `hourglass:*` image tags, DB and app health for every env
 - `pnpm pipeline deploy | rollback`: not built yet (CLK-2). `pnpm db:seed` / `pnpm db:seed:customers`: not built yet
@@ -38,6 +39,11 @@ One Next.js app; there is no separate backend.
 - `lock.ts`: `acquireLock(name)` / `withLock(name, fn)`, a Postgres session advisory lock on the testing server, held on its own connection. Exactly one holder at a time. It is released on `release()` or when the holder dies, so there are no stale locks. `LockBusyError.holder` names the holder. CLK-2's deploy should use `withLock("deploy", ...)`. `proc.ts`: `pidAlive`, `HOST`
 - `env.ts`: `loadAppEnv`, `readEnvFile`, `maskSecrets` (pass anything you print through it). `cleanup.ts`: run cleanups on SIGINT/SIGTERM
 - `Dockerfile`: `docker build --build-arg GIT_SHA=$(git rev-parse --short HEAD) -t hourglass:<sha> .`. The container serves on :3000 and needs a `DATABASE_URL` it can reach. Inside the `clockify_default` network that means `db-<env>:5432`, not `localhost`
+
+## Rules and their enforcers
+| rule | enforced by | file | see it fail |
+|---|---|---|---|
+| Migrations only append to main's history: when two branches claim the same number, the one merged second regenerates its migration (roadmap merge rule 2, `docs/schema-contract.md`) | `pnpm migrations`, the first `pnpm pipeline ci` stage; fix with `pnpm db:rebase-migration` | `scripts/check-migrations.ts`, `scripts/lib/migrations.ts` | merge a branch whose `0002_*` differs from the base's, or edit an entry of `drizzle/meta/_journal.json` that is on main |
 
 ## Conventions
 - Data access goes through `src/server/` modules that take the caller's workspace from the session. Never trust a workspace ID or user ID from the client.

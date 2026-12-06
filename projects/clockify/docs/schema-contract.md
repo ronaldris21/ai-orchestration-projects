@@ -21,7 +21,8 @@ the orchestrator.
 | `src/lib/time/*` | CLK-6 | pure functions, no DB | parse/format durations, group by day in a tz, week ranges, presets |
 
 Migrations: each ticket generates its own migration with `pnpm db:generate`. If two branches generate the same
-migration number, the one merged second regenerates its migration after rebasing on `main` before QA.
+migration number, the one merged second regenerates its migration after rebasing on `main` before QA:
+`pnpm db:rebase-migration`. `pnpm pipeline ci` fails (stage `migrations`) until it has.
 
 ## Next wave: columns, modules and UI ownership (added by the PM, 2026-12-05)
 
