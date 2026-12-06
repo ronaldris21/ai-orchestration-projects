@@ -251,6 +251,18 @@ function srcMentions(root: string, name: string, ref?: string): boolean {
   return r.status === 0;
 }
 
+/** What the `-- concurrently:` kind demands of its file: one CREATE INDEX CONCURRENTLY IF NOT EXISTS, not UNIQUE. */
+function concurrentlyShape(statements: Statement[]): string[] {
+  const [only] = statements;
+  if (statements.length !== 1 || !only) return [`a \`-- concurrently:\` migration holds exactly one statement, a CREATE INDEX CONCURRENTLY (found ${statements.length}); move the rest to its own migration`];
+  if (only.verdict !== "concurrently" || !only.index) return [`a \`-- concurrently:\` migration holds a CREATE INDEX CONCURRENTLY, not ${only.node}`];
+  const problems: string[] = [];
+  if (!only.index.ifNotExists) problems.push(`write CREATE INDEX CONCURRENTLY IF NOT EXISTS "${only.index.name}": a retry after a crash must find the finished build`);
+  if (only.index.unique) problems.push("CREATE UNIQUE INDEX CONCURRENTLY is not supported yet: it can fail on existing duplicates and reject the old app's writes");
+  if (!only.index.name) problems.push("name the index explicitly");
+  return problems;
+}
+
 const SPLIT = "split it: expand now, contract in a later deploy (docs/schema-contract.md)";
 
 /**
@@ -274,13 +286,16 @@ export async function destructiveProblems(root: string, deployed: string): Promi
       say(null, `Postgres can't parse it (${err instanceof Error ? err.message : err})`);
       continue;
     }
-    if (header.kind === "malformed") say(null, `malformed header \`${header.line}\`; write \`-- contract: CLK-NN expands-in: <deployed migration tag>\` or \`-- backfill: CLK-NN\``);
+    if (header.kind === "malformed") say(null, `malformed header \`${header.line}\`; write \`-- contract: CLK-NN expands-in: <deployed migration tag>\`, \`-- backfill: CLK-NN\` or \`-- concurrently: CLK-NN\``);
+    if (header.kind === "concurrently") for (const m of concurrentlyShape(statements)) say(null, m);
     if (header.kind === "contract" && statements.some((s) => s.verdict === "contract")) {
       const expandsIn = header.expandsIn.replace(/\.sql$/, "");
       if (!deployedTags.has(expandsIn)) say(null, `contract expands-in ${header.expandsIn} is not deployed (not in ${deployed}'s journal); the expand must ship first`);
     }
     for (const s of statements) {
       if (s.verdict === "never") say(s, `${s.why}; refused even with a header`);
+      else if (s.verdict === "blocking") say(s, `${s.why}; write \`CREATE INDEX CONCURRENTLY IF NOT EXISTS "${s.index?.name}"\` alone in a migration headed \`-- concurrently: CLK-NN\` (docs/schema-contract.md)`);
+      else if (s.verdict === "concurrently" && header.kind !== "concurrently") say(s, "CREATE INDEX CONCURRENTLY can't run in the migrator's transaction and needs the `-- concurrently: CLK-NN` header");
       else if (s.verdict === "contract" && header.kind !== "contract") say(s, `${s.why}: the running app may still need it; ${SPLIT}, and mark the contract with \`-- contract: CLK-NN expands-in: <tag>\``);
       else if (s.verdict === "contract") {
         for (const name of s.names) {
