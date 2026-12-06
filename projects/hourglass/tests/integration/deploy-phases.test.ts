@@ -184,23 +184,6 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
   }, 600_000);
 
-  it("db step refused (db-prod image drift): the catch leaves the db-prod stand-in and the app untouched", async () => {
-    const standIns = dbStandIns();
-    try {
-      const s = standIns.start(standIns.otherImage());
-      const r = standIns.reconcileFor(s, await composeSettings(["-f", COMPOSE_FILE], "db-prod"), { image: "postgres:18-alpine" });
-      const before = standIns.containersOf(s);
-      const run = spawnDeploy("production", { HOURGLASS_STANDIN_DB_RECONCILE: JSON.stringify(r) });
-      await expectOnPrevious(await run.exit, run.out(), "\tdb\t");
-      expect(run.out()).toContain("✘ db failed: refusing to recreate db-prod: image");
-      expect(run.out()).toContain("db-prod untouched: the db step stopped before restarting it");
-      expect(run.out()).not.toContain(`swapping ${app.name}`);
-      expect(standIns.containersOf(s)).toEqual(before);
-    } finally {
-      standIns.teardown();
-    }
-  }, 600_000);
-
   const inspectDb = (id: string) => {
     const [c] = JSON.parse(docker("inspect", id).stdout) as { Id: string; State: { StartedAt: string }; HostConfig: { OomScoreAdj: number } }[];
     return { id: c?.Id, startedAt: c?.State.StartedAt, oomScoreAdj: c?.HostConfig.OomScoreAdj };

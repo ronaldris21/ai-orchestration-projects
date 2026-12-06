@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type MemSettings, composeContainer, dbDrift, desiredService, desiredSettings, liveDrift, parseDuration, parseMemUsage, recreateDrift, upDbArgs } from "./db-container";
+import { type MemSettings, composeContainer, dbDrift, desiredService, desiredSettings, liveDrift, parseDuration, parseMemUsage, recreateDrift } from "./db-container";
 import { run } from "./exec";
 
 vi.mock("./exec", () => {
@@ -84,16 +84,6 @@ describe("drift", () => {
 
   it("ignores a stop timeout compose doesn't set", () => {
     expect(recreateDrift({ ...none }, { ...none, stopTimeoutS: 10 })).toEqual([]);
-  });
-});
-
-describe("upDbArgs", () => {
-  it("recreates only the named service: no deps, no build, no pull, waits for health", () => {
-    const args = upDbArgs({ composeArgs: ["-f", "x.yml"], service: "db-prod" });
-    expect(args.slice(0, 4)).toEqual(["compose", "-f", "x.yml", "up"]);
-    expect(args).toEqual(expect.arrayContaining(["--no-deps", "--no-build", "--wait"]));
-    expect(args.join(" ")).toContain("--pull never");
-    expect(args.at(-1)).toBe("db-prod");
   });
 });
 

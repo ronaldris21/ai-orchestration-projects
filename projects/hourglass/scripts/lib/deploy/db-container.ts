@@ -1,13 +1,9 @@
 // Memory guards for the compose services (CLK-68, docs/operations.md → "Memory guards").
 // - dev/test databases: compose's memory limits are applied live with `docker update` (never a restart: the deploy and
 //   cd locks, and every CI database, live on db-test).
-// - db-prod: oom_score_adj and stop_grace_period can only change by recreating the container. `reconcileProdDb` does
-//   that once, under the deploy lock and after the backup, and only when db-prod differs from compose.
-import type { Lock } from "../lock";
-import { tableCounts, withSql } from "./database";
-import { type AppTarget, swapApp, waitHealthy } from "./docker";
+// - db-prod: oom_score_adj and stop_grace_period only change by recreating the container. Here db-prod is only
+//   reported (`dbDrift`, read only); the attended db-reconcile (CLK-98) is the one thing that recreates it.
 import { must, run } from "./exec";
-import { dataLossProblems } from "./history";
 
 export type MemSettings = { memory: number; memorySwap: number; memoryReservation: number; oomScoreAdj: number; stopTimeoutS: number | null };
 export type Running = MemSettings & { id: string; image: string; volume: string | null; project: string; usage: number };
@@ -160,134 +156,6 @@ export async function applyLiveMemory(composeArgs: string[], service: "db-dev" |
   const swap = want.memorySwap || want.memory;
   await must("docker", ["update", "--memory", String(want.memory), "--memory-swap", String(swap), "--memory-reservation", String(want.memoryReservation), container]);
   return `${service}: memory updated live (${drift.join(", ")}): ${describe({ ...want, memorySwap: swap })}`;
-}
-
-/** What the deploy's `db` step reconciles. Only db-prod: the type can't name db-test, whose restart would drop the locks. */
-export type DbReconcile = { composeArgs: string[]; service: "db-prod"; dbUrl: string; expect: { project: string; volume: string } };
-/** Set by `reconcileProdDb` right before its `docker compose up`: the deploy's catch may only recover db-prod after that. */
-export type DbStepState = { recreateStarted: boolean };
-export type ReconcileCtx = { lock: Pick<Lock, "assertHeld">; app: AppTarget | null; appSha: string; log: (m: string) => void; prefix?: string; state: DbStepState };
-
-async function imageId(ref: string): Promise<string> {
-  const r = await run("docker", ["image", "inspect", "--format", "{{.Id}}", ref]);
-  return r.code === 0 ? r.out.trim() : "";
-}
-
-/** Everything that must hold before db-prod is stopped. Returns the problems; empty means go. */
-async function recreatePreconditions(r: DbReconcile, want: DesiredService, have: Running): Promise<string[]> {
-  const problems: string[] = [];
-  if (have.project !== r.expect.project || want.project !== r.expect.project)
-    problems.push(`compose project: running ${have.project || "?"}, compose ${want.project || "?"}, expected ${r.expect.project}`);
-  if (have.volume !== r.expect.volume || want.volume !== r.expect.volume)
-    problems.push(`data volume: running ${have.volume ?? "none"}, compose ${want.volume ?? "none"}, expected ${r.expect.volume}`);
-  const id = await imageId(want.image);
-  if (!id || id !== have.image)
-    problems.push(`image: running ${have.image}, compose's ${want.image} is ${id || "not present locally"}; recreating would change the Postgres build`);
-  return problems;
-}
-
-/** `docker compose up` for the one database service: no deps, no build, no pull. */
-export const upDbArgs = (r: Pick<DbReconcile, "composeArgs" | "service">) => [
-  "compose", ...r.composeArgs, "up", "--detach", "--no-deps", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120", "--timeout", "60", r.service,
-];
-
-/** Auth bookkeeping rows expire and are deleted by the running app, so they may shrink during the restart. */
-const SHRINKABLE = ["public.session", "public.verification"];
-
-/** After the recreate: settings as compose says, same volume, no table lost rows, the app still serves. */
-async function verifyRecreate(r: DbReconcile, want: DesiredService, before: Record<string, number>, ctx: ReconcileCtx): Promise<string> {
-  const container = await composeContainer(r.composeArgs, r.service);
-  const now = await runningSettings(container);
-  const off = [...liveDrift(want.settings, now), ...recreateDrift(want.settings, now)];
-  if (off.length) throw new Error(`${r.service} recreated but differs from compose on ${off.join(", ")}: ${describe(now)}`);
-  if (now.volume !== r.expect.volume) throw new Error(`${r.service} came back on volume ${now.volume}, not ${r.expect.volume}`);
-  const after = await tableCounts(r.dbUrl);
-  const problems = dataLossProblems(before, after);
-  const lost = problems.filter((p) => !SHRINKABLE.some((t) => p.startsWith(`table ${t} lost rows`)));
-  if (problems.length > lost.length) ctx.log(`expired auth rows deleted during the restart (allowed): ${problems.filter((p) => !lost.includes(p)).join("; ")}`);
-  if (lost.length) throw new Error(`${r.service} lost data across the recreate: ${lost.join("; ")}`);
-  const changed = Object.keys(after).filter((t) => after[t] !== before[t]);
-  ctx.log(`row counts: ${Object.keys(before).length} tables, ${changed.length ? `grew in ${changed.join(", ")} (writes during the restart)` : "identical before and after"}`);
-  if (ctx.app && ctx.appSha) await appStillServes(ctx.app, ctx.appSha, ctx);
-  return container;
-}
-
-async function appStillServes(app: AppTarget, sha: string, ctx: ReconcileCtx): Promise<void> {
-  try {
-    await waitHealthy(app.url, sha, 60_000);
-  } catch (err) {
-    ctx.log(`${app.name} unhealthy after the database restart (${err instanceof Error ? err.message : err}); recreating it once on the same image`);
-    await swapApp(app, sha, ctx.prefix ?? "");
-    await waitHealthy(app.url, sha, 60_000);
-  }
-}
-
-/**
- * Production only (the deploy's `db` step, deploy lock held, after the backup). When db-prod matches compose it
- * returns at once (every deploy after the first). Otherwise it checks project, volume and image, checkpoints, counts
- * rows, recreates db-prod alone, and proves settings, volume, row counts and app health afterwards.
- */
-export async function reconcileProdDb(r: DbReconcile, ctx: ReconcileCtx): Promise<string> {
-  const want = await composeService(r.composeArgs, r.service);
-  const container = await composeContainer(r.composeArgs, r.service);
-  if (!container) throw new Error(`${r.service} has no container; refusing to create a production database from a deploy`);
-  const have = await runningSettings(container);
-  const drift = [...liveDrift(want.settings, have), ...recreateDrift(want.settings, have)];
-  if (!drift.length) return `${r.service} matches compose (no restart): ${describe(have)}`;
-  const problems = await recreatePreconditions(r, want, have);
-  if (problems.length) throw new Error(`refusing to recreate ${r.service}: ${problems.join("; ")}`);
-  await withSql(r.dbUrl, (sql) => sql`checkpoint`);
-  const before = await tableCounts(r.dbUrl);
-  ctx.log(`recreating ${r.service} (${drift.join(", ")} differ): ${describe(have)} → ${describe(want.settings)}`);
-  await ctx.lock.assertHeld();
-  ctx.state.recreateStarted = true;
-  // Not interruptible (signal: null), like a migration in flight: a stop or a lost lock here would kill compose
-  // mid-recreate and could leave db-prod stopped beside a stray `Created` container. --wait-timeout and --timeout bound it.
-  await must("docker", upDbArgs(r), { echo: ctx.prefix, signal: null });
-  const now = await verifyRecreate(r, want, before, ctx);
-  return `${r.service} recreated (${now.slice(0, 12)}): ${describe(want.settings)}; volume ${r.expect.volume}; no rows lost${ctx.app && ctx.appSha ? `; ${ctx.app.name} healthy` : ""}`;
-}
-
-async function recoveryProblems(r: DbReconcile): Promise<string[]> {
-  try {
-    const want = await composeService(r.composeArgs, r.service);
-    const container = await composeContainer(r.composeArgs, r.service);
-    return container ? await recreatePreconditions(r, want, await runningSettings(container)) : [];
-  } catch (err) {
-    return [err instanceof Error ? err.message : String(err)];
-  }
-}
-
-export type DbRecovery = "untouched" | "skipped" | "refused" | "recovered" | "failed";
-
-/**
- * The deploy's catch for a failed `db` step. db-prod is left alone unless the step had started its `docker compose
- * up`; then, only while this run still holds the deploy lock and project, volume and image still check out, it runs
- * the same `up` once more (a no-op when db-prod already runs as compose says).
- */
-export async function recoverProdDb(r: DbReconcile, state: DbStepState, lock: Pick<Lock, "assertHeld">, log: (m: string) => void): Promise<DbRecovery> {
-  const human = `A human checks ${r.service} and, only if it is down, runs: docker ${upDbArgs(r).join(" ")}`;
-  if (!state.recreateStarted) {
-    log(`${r.service} untouched: the db step stopped before restarting it`);
-    return "untouched";
-  }
-  try {
-    await lock.assertHeld();
-  } catch {
-    log(`!! deploy lock lost: ${r.service} not brought up again by this run. ${human}`);
-    return "skipped";
-  }
-  const problems = await recoveryProblems(r);
-  if (problems.length) {
-    log(`!! not bringing ${r.service} up again: ${problems.join("; ")}. ${human}`);
-    return "refused";
-  }
-  const up = await run("docker", upDbArgs(r), { signal: null });
-  const now = await composeContainer(r.composeArgs, r.service).catch(() => "");
-  log(`${r.service} after recovery (compose up exit ${up.code}): ${now ? describe(await runningSettings(now)) : "no container"}`);
-  if (up.code === 0) return "recovered";
-  log(`!! ${r.service} may be down. ${human}`);
-  return "failed";
 }
 
 export type DbDriftTarget = { composeArgs: string[]; service: "db-prod"; expect: { project: string; volume: string } };
