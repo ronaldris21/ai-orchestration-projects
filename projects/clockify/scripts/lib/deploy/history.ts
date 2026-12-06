@@ -121,22 +121,50 @@ export const RELEASE_BRANCH: Record<DeployTarget, string> = { testing: "testing"
 
 export type GateInput = {
   target: DeployTarget;
+  /** `git rev-parse --abbrev-ref HEAD`: the branch name, or "HEAD" when detached (CLK-45's deploy worktrees are). */
   branch: string;
   dirty: boolean;
   sha: string;
-  /** `git rev-parse <release branch>` ("" if there is no such local branch) */
-  branchTip: string;
-  /** whether origin/<release branch> contains `sha` (reviewed and pushed) */
-  onOrigin: boolean;
+  /** `git rev-parse origin/<release branch>` ("" if unknown) */
+  originTip: string;
 };
 
-/** Why `sha` may not be deployed to `target`, or null. Each env only takes the clean, pushed tip of its branch. */
+/**
+ * Why `sha` may not be deployed to `target`, or null. Each env only takes a clean tree whose HEAD is exactly the
+ * origin tip of its branch (reviewed, merged and pushed), checked out on that branch or detached at that commit.
+ */
 export function deployBlockedReason(g: GateInput): string | null {
   const want = RELEASE_BRANCH[g.target];
   if (g.dirty) return "tracked files have uncommitted changes";
-  if (g.branch !== want) return `branch "${g.branch}" is not ${want}`;
-  if (g.sha !== g.branchTip) return `HEAD ${tagOf(g.sha)} is not ${want}'s tip ${tagOf(g.branchTip)}`;
-  if (!g.onOrigin) return `${tagOf(g.sha)} is not on origin/${want} (push and merge it first)`;
+  if (g.branch !== want && g.branch !== "HEAD") return `branch "${g.branch}" is not ${want}`;
+  if (!g.originTip) return `origin/${want} is unknown (git fetch first)`;
+  if (g.sha !== g.originTip) return `HEAD ${tagOf(g.sha)} is not the tip of origin/${want} (${tagOf(g.originTip)}): push it or fetch first`;
+  return null;
+}
+
+/** The deploy's test hooks (read in pipeline.ts). Any other `HOURGLASS_DEPLOY_*` variable is treated as one too. */
+export const DEPLOY_TEST_HOOKS = [
+  "HOURGLASS_DEPLOY_FAIL_AT",
+  "HOURGLASS_DEPLOY_SLOW_PHASE",
+  "HOURGLASS_DEPLOY_SLOW_S",
+  "HOURGLASS_DEPLOY_BREAK_SMOKE",
+] as const;
+
+/** The test hooks set (non-empty) in `env`. `HOURGLASS_DEPLOY` itself (the migrator's production flag) is not one. */
+export function testHooksSet(env: Readonly<Record<string, string | undefined>>): string[] {
+  return Object.keys(env)
+    .filter((k) => k.startsWith("HOURGLASS_DEPLOY_") && (env[k] ?? "") !== "")
+    .sort();
+}
+
+/**
+ * Why a run with test hooks set may not start, or null. Hooks fail, stall or break a deploy on purpose: production
+ * (deploy or rollback) refuses them all; testing takes them only with `--allow-branch`. Checked before the lock.
+ */
+export function testHookRefusal(hooks: readonly string[], target: DeployTarget, allowBranch: boolean): string | null {
+  if (hooks.length === 0) return null;
+  if (target === "production") return `test hooks are refused for production (${hooks.join(", ")}): unset them`;
+  if (!allowBranch) return `test hooks (${hooks.join(", ")}) are accepted on testing only with --allow-branch`;
   return null;
 }
 
