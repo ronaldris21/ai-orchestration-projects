@@ -40,8 +40,10 @@ if [[ -n "$exists" ]]; then
     git -C "$path" switch -q --detach "$tip" || { echo "ai-slot: cannot check out $branch" >&2; exit 1; }
     echo "ai-slot: $branch is checked out elsewhere; slot is detached at $tip. Push with: git -C \"\$SLOT\" push origin HEAD:$branch" >&2
   fi
-  if [[ "$branch" =~ ^(dev|testing|main)$ ]]; then
-    git -C "$path" merge -q --ff-only "origin/$branch" || { echo "ai-slot: $branch cannot fast-forward to origin/$branch" >&2; exit 1; }
+  # A local copy of the branch may be behind its remote (another slot pushed): fast-forward it.
+  if git -C "$path" rev-parse -q --verify "origin/$branch" >/dev/null && ! git -C "$path" merge -q --ff-only "origin/$branch" 2>/dev/null; then
+    [[ "$branch" =~ ^(dev|testing|main)$ ]] && { echo "ai-slot: $branch cannot fast-forward to origin/$branch" >&2; exit 1; }
+    echo "ai-slot: local $branch has diverged from origin/$branch (unpushed commits?); merge origin/$branch before you push" >&2
   fi
 fi
 printf '%s\n' "$path"
