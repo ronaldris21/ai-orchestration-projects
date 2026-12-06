@@ -49,6 +49,7 @@ Record each run as one line in `.ai-setup/regression.tsv`: date, SHA, pass/fail 
 | D5 | Entry list | the new entries are under "Today". Day and week totals equal the sum of the rows to the second |
 | D6 | An entry crossing midnight | listed under its start day, with `+1` on the end time |
 | D7 | Change the profile time zone | displayed times shift, and durations and totals don't change |
+| D8 | Start, wait 1 s, Stop, reload at once (also with the stop response delayed 1 s) | the bar is idle and the entry is in the list, with no second reload (CLK-46) |
 
 ## E. Theme (CLK-31)
 | ID | Check | Pass when |
