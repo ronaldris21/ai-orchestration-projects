@@ -28,3 +28,4 @@ unawaited-write-reports-ok	settle-race-false-ok	scripts/hg/settle.test.ts
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
 visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
+risk-unflagged	riskpath-without-plan	bin/ai-risk --diff (reviewer step 2)

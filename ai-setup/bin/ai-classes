@@ -6,6 +6,8 @@
 #   ENCODE <class> <n>x <tickets>     seen in ≥2 tickets and enforcer is "none" → file "encode <class>"
 #   LOOPCAP <ticket> <class> <n>x     ≥2 findings of one class in one ticket → opus + attack-the-premise
 # classes.tsv columns (tab-separated): class, aliases (comma list or -), enforcer (path or none).
+# Rows in classes.local.tsv next to it (gitignored) count too: reviewers add new classes there,
+# and a class moves into the tracked classes.tsv by PR once it gets an enforcer. Tracked rows win.
 set -euo pipefail
 dir=${1:-${AI_SETUP_TICKETS:-.ai-setup/tickets}}
 if [ ! -d "$dir" ]; then for d in projects/*/.ai-setup/tickets; do [ -d "$d" ] && [ ! -L "$d" ] && { dir=$d; break; }; done; fi
@@ -15,9 +17,9 @@ reg=${2:-$(dirname "$dir")/classes.tsv}
 open=" $(grep -L -E '^status: (testing|verified|done|rejected)' "$dir"/*.md | sed -E 's#^.*/([A-Z]+-[0-9]+).*#\1#' | tr '\n' ' ')"
 grep -o 'class: *`\{0,1\}[a-z0-9][a-z0-9-]*' "$dir"/*.md 2>/dev/null \
   | sed -E 's#^.*/([A-Z]+-[0-9]+)[^:]*:class: *`?#\1 #' \
-  | awk -v reg="$reg" -v open="$open" '
-    BEGIN { FS="\t"
-      while ((getline l < reg) > 0) {
+  | awk -v reg="$reg" -v loc="$(dirname "$reg")/classes.local.tsv" -v open="$open" '
+    BEGIN { FS="\t"; files[1] = loc; files[2] = reg
+      for (k = 1; k <= 2; k++) while ((getline l < files[k]) > 0) {
         if (l ~ /^#/ || l == "") continue
         split(l, f, "\t"); canon[f[1]] = f[1]; enf[f[1]] = f[3]
         n = split(f[2], a, ","); for (i = 1; i <= n; i++) if (a[i] != "-" && a[i] != "") canon[a[i]] = f[1]
