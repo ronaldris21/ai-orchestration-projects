@@ -41,9 +41,12 @@ export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsO
 
   if (weeks.length === 0 && !older.hasOlder) {
     return (
-      <div className="rounded-lg border bg-card shadow-xs">
-        <EmptyState data-testid="entry-list-empty" title="Start your first timer above, or switch to manual mode" />
-      </div>
+      <EmptyState
+        bordered
+        data-testid="entry-list-empty"
+        title="No time tracked yet"
+        description="Start the timer above, or switch to manual mode to add a past entry."
+      />
     );
   }
 
@@ -52,7 +55,7 @@ export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsO
       {weeks.length === 0 && <p className="text-sm text-muted-foreground">Nothing tracked in the last two weeks.</p>}
       {weeks.map((week) => (
         <div key={week.weekStartDate} data-testid="entry-week" className="flex flex-col gap-3">
-          <div className="flex items-baseline justify-between px-1">
+          <div className="flex items-baseline justify-between">
             <h2 className="text-base font-semibold">{weekLabel(week.weekStartDate, now, timeZone, weekStartsOn)}</h2>
             <p className="text-sm text-muted-foreground">
               Week total <span data-testid="week-total" className="ml-1 text-sm font-semibold text-foreground tabular-nums">{formatDuration(week.totalSeconds, "full")}</span>
@@ -86,7 +89,7 @@ function DayCard({ day, now, timeZone }: { day: DayGroup<EntryView>; now: Date; 
           Total <span data-testid="day-total" className="ml-1 text-sm font-semibold text-foreground tabular-nums">{formatDuration(day.totalSeconds, "full")}</span>
         </p>
       </header>
-      <ul className="divide-y">
+      <ul className="@container divide-y">
         {day.entries.map((entry) => (
           <EntryRow key={entry.id} entry={entry} timeZone={timeZone} />
         ))}

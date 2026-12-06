@@ -9,6 +9,7 @@ import type { RunningTimer, TimerActionResult, TimerSnapshot } from "@/app/(app)
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { formatDuration } from "@/lib/time";
+import { cn } from "@/lib/utils";
 import { BillableToggle } from "./billable-toggle";
 import { ManualEntryForm } from "./manual-entry-form";
 import { ModeSwitch } from "./mode-switch";
@@ -301,72 +302,74 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
 
   return (
     <section aria-label="Timer" aria-busy={pending !== null} data-testid="timer-bar" data-state={bar.phase} className="relative">
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-xs sm:h-16 sm:flex-nowrap sm:px-3">
-        {manual ? (
-          <ManualEntryForm timeZone={timeZone} notify={notify} />
-        ) : (
-          <>
-            <Input
-              type="text"
-              aria-label="Description"
-              placeholder="What are you working on?"
-              value={description}
-              onChange={(e) => editDescription(e.target.value)}
-              onBlur={() => void saveDescription()}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-                e.preventDefault();
-                if (bar.phase === "idle") void start();
-                else void saveDescription();
-              }}
-              className="h-10 flex-1 basis-full sm:w-auto sm:basis-auto"
-            />
-            {/* Project and tag pickers (CLK-14) go here. */}
-            <div data-slot="timer-pickers" className="hidden sm:block" />
-            <BillableToggle billable={billable} onToggle={() => void toggleBillable()} />
-            <div className="mx-1 hidden h-8 w-px bg-border sm:block" />
-            <div className="relative ml-auto sm:ml-0">
+      <div className="@container relative">
+        <div className={cn("flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-xs", manual ? "@[980px]:h-16 @[980px]:flex-nowrap @[980px]:px-3" : "@[640px]:h-16 @[640px]:flex-nowrap @[640px]:px-3")}>
+          {manual ? (
+            <ManualEntryForm timeZone={timeZone} notify={notify} />
+          ) : (
+            <>
+              <Input
+                type="text"
+                aria-label="Description"
+                placeholder="What are you working on?"
+                value={description}
+                onChange={(e) => editDescription(e.target.value)}
+                onBlur={() => void saveDescription()}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  if (bar.phase === "idle") void start();
+                  else void saveDescription();
+                }}
+                className="h-10 min-w-60 flex-1 basis-full @[640px]:w-auto @[640px]:basis-auto"
+              />
+              {/* Project and tag pickers (CLK-14) go here. */}
+              <div data-slot="timer-pickers" className="hidden @[640px]:block" />
+              <BillableToggle billable={billable} onToggle={() => void toggleBillable()} />
+              <div className="mx-1 hidden h-8 w-px bg-border @[640px]:block" />
+              <div>
+                {running ? (
+                  <button
+                    type="button"
+                    data-testid="timer-elapsed"
+                    aria-label={`Elapsed ${formatDuration(elapsed)}. Edit start time`}
+                    aria-expanded={editingStart}
+                    disabled={!running.id}
+                    onClick={() => setEditingStart((v) => !v)}
+                    className="h-10 min-w-20 rounded-md px-2 @[640px]:min-w-28 text-right text-xl font-semibold tabular-nums outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed"
+                    suppressHydrationWarning
+                  >
+                    {formatDuration(elapsed)}
+                  </button>
+                ) : (
+                  <span data-testid="timer-elapsed" className="inline-block h-10 min-w-20 px-2 @[640px]:min-w-28 text-right text-xl leading-10 font-semibold tabular-nums text-muted-foreground">
+                    {formatDuration(0)}
+                  </span>
+                )}
+              </div>
               {running ? (
-                <button
-                  type="button"
-                  data-testid="timer-elapsed"
-                  aria-label={`Elapsed ${formatDuration(elapsed)}. Edit start time`}
-                  aria-expanded={editingStart}
-                  disabled={!running.id}
-                  onClick={() => setEditingStart((v) => !v)}
-                  className="h-10 min-w-28 rounded-md px-2 text-right text-xl font-semibold tabular-nums outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed"
-                  suppressHydrationWarning
-                >
-                  {formatDuration(elapsed)}
-                </button>
+                <Button size="lg" disabled={pending !== null || !running.id} onClick={() => void stop()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
+                  <span aria-hidden className="size-2 rounded-full bg-primary-foreground" />
+                  Stop
+                </Button>
               ) : (
-                <span data-testid="timer-elapsed" className="inline-block h-10 min-w-28 px-2 text-right text-xl leading-10 font-semibold tabular-nums text-muted-foreground">
-                  {formatDuration(0)}
-                </span>
+                <Button size="lg" disabled={pending !== null} onClick={() => void start()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
+                  Start
+                </Button>
               )}
-              {running && editingStart && (
-                <StartEditor
-                  startedAt={running.startedAt}
-                  timeZone={timeZone}
-                  serverNow={() => clock.now() + serverMinusClientMs}
-                  onSave={saveStart}
-                  onClose={() => setEditingStart(false)}
-                />
-              )}
-            </div>
-            {running ? (
-              <Button size="lg" disabled={pending !== null || !running.id} onClick={() => void stop()} className="w-24">
-                <span aria-hidden className="size-2 rounded-full bg-primary-foreground" />
-                Stop
-              </Button>
-            ) : (
-              <Button size="lg" disabled={pending !== null} onClick={() => void start()} className="w-24">
-                Start
-              </Button>
-            )}
-          </>
+            </>
+          )}
+          <ModeSwitch mode={mode} onChange={setMode} />
+        </div>
+        {running && editingStart && !manual && (
+          <StartEditor
+            startedAt={running.startedAt}
+            timeZone={timeZone}
+            serverNow={() => clock.now() + serverMinusClientMs}
+            onSave={saveStart}
+            onClose={() => setEditingStart(false)}
+          />
         )}
-        <ModeSwitch mode={mode} onChange={setMode} />
       </div>
       {manual && running && (
         <p data-testid="timer-running-note" className="mt-2 px-1 text-sm text-muted-foreground">
@@ -444,7 +447,7 @@ function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }: StartE
       onSubmit={(e) => void submit(e)}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
       aria-label="Edit start time"
-      className="absolute top-full right-0 z-40 mt-2 flex w-72 flex-col gap-3 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md"
+      className="absolute top-full right-0 z-40 mt-2 flex w-[min(18rem,100%)] flex-col gap-3 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md"
     >
       <Label htmlFor="timer-start">Start time</Label>
       <Input

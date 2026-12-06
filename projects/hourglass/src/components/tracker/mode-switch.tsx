@@ -15,7 +15,7 @@ export function ModeSwitch({ mode, onChange }: { mode: TrackerMode; onChange: (m
         <Button
           key={m}
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label={label}
           aria-pressed={mode === m}
           title={label}

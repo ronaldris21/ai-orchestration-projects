@@ -16,19 +16,18 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone }: { entry: Ent
   return (
     <li
       data-testid="entry-row"
-      className="grid min-h-11 grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-2 text-sm transition-colors duration-(--duration-fast) hover:bg-accent/50 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_1.5rem_11rem_5.5rem]"
+      className="grid min-h-11 grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-2 text-sm transition-colors duration-(--duration-fast) hover:bg-accent/50 @[560px]:grid-cols-[minmax(0,1fr)_1.5rem_11rem_5.5rem]"
     >
-      <span className="col-span-3 truncate sm:col-span-1">
+      <span className="col-span-3 truncate @[560px]:col-span-1">
         {entry.description || <span className="text-muted-foreground">(no description)</span>}
       </span>
-      <span data-slot="project" className="hidden sm:block" />
       <span
         aria-label={entry.billable ? "Billable" : undefined}
         className={entry.billable ? "text-center font-medium text-primary" : "text-center"}
       >
         {entry.billable ? "$" : null}
       </span>
-      <span className="whitespace-nowrap text-muted-foreground tabular-nums sm:text-right">
+      <span className="whitespace-nowrap text-muted-foreground tabular-nums @[560px]:text-right">
         {range.text}
         {range.extraDays > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{range.extraDays}</sup>}
       </span>

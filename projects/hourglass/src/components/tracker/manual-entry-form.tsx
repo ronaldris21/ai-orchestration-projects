@@ -62,10 +62,10 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
         placeholder="What did you work on?"
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        className="h-10 flex-1 basis-full sm:w-auto sm:basis-auto"
+        className="h-10 min-w-60 flex-1 basis-full @[980px]:w-auto @[980px]:basis-auto"
       />
       <BillableToggle billable={billable} onToggle={() => setBillable((v) => !v)} />
-      <div className="mx-1 hidden h-8 w-px bg-border sm:block" />
+      <div className="mx-1 hidden h-8 w-px bg-border @[980px]:block" />
       <div className="flex items-center gap-1">
         <Input aria-label="Start time" inputMode="numeric" autoComplete="off" value={fields.start} onChange={edit("start")} onBlur={tidy("start")} className={cn(inputClass, "w-16")} />
         <span aria-hidden className="text-muted-foreground">
@@ -92,7 +92,7 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
         }
         className={cn(inputClass, "w-28 text-base font-semibold")}
       />
-      <Button type="submit" size="lg" disabled={saving} className="w-24">
+      <Button type="submit" size="lg" disabled={saving} className="flex-1 @[980px]:w-24 @[980px]:flex-none">
         Add
       </Button>
     </form>
