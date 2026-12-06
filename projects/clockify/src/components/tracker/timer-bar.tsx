@@ -244,7 +244,7 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
   }, [toast]);
 
   return (
-    <section aria-label="Timer" data-testid="timer-bar" data-state={bar.phase} className="relative">
+    <section aria-label="Timer" aria-busy={running?.id === null} data-testid="timer-bar" data-state={bar.phase} className="relative">
       <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2 shadow-xs sm:h-16 sm:flex-nowrap sm:px-3">
         <input
           type="text"
