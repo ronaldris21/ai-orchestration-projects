@@ -19,10 +19,12 @@ export type DeployRecord = {
 
 export const DEPLOYS_HEADER = "time\taction\tsha\tresult\tduration_s\tprev_sha\tfailed_step\tnote";
 
-const clean = (s: string) => s.replace(/[\t\r\n]+/g, " ").trim();
+/** Empty fields are written as "-" so `column -t` keeps the columns aligned. */
+const clean = (s: string) => s.replace(/[\t\r\n]+/g, " ").trim() || "-";
+const unclean = (s: string) => (s === "-" ? "" : s);
 
 export function formatRecord(r: DeployRecord): string {
-  return [r.time, r.action, r.sha, r.result, String(r.durationS), r.prevSha, clean(r.failedStep), clean(r.note)].join("\t");
+  return [r.time, r.action, r.sha, r.result, String(r.durationS), clean(r.prevSha), clean(r.failedStep), clean(r.note)].join("\t");
 }
 
 export function parseRecords(tsv: string): DeployRecord[] {
@@ -31,7 +33,7 @@ export function parseRecords(tsv: string): DeployRecord[] {
     if (!line.trim() || line === DEPLOYS_HEADER) continue;
     const [time = "", action = "", sha = "", result = "", dur = "0", prevSha = "", failedStep = "", note = ""] = line.split("\t");
     if ((action !== "deploy" && action !== "rollback") || (result !== "ok" && result !== "failed")) continue;
-    out.push({ time, action, sha, result, durationS: Number(dur) || 0, prevSha, failedStep, note });
+    out.push({ time, action, sha, result, durationS: Number(dur) || 0, prevSha: unclean(prevSha), failedStep: unclean(failedStep), note: unclean(note) });
   }
   return out;
 }
