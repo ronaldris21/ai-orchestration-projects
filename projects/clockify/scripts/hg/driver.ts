@@ -55,8 +55,9 @@ const SECRET_FIELD = /pass(word)?|token|secret|api[-_ ]?key|\bkey\b|otp|one-time
 const FIELDS = "input, textarea";
 
 /**
- * The one secret detector: password inputs, and fields whose name, id, label, aria-label, autocomplete or placeholder
- * looks like a password, token, key or secret. Returns their positions among `input, textarea` (for screenshot masks)
+ * The one secret detector: password inputs, and fields whose accessible-name sources (aria-labelledby, aria-label,
+ * `<label>` by `for` or by wrapping, placeholder, title) or name, id or autocomplete look like a password, token, key
+ * or secret. Returns their positions among `input, textarea` (for screenshot masks)
  * and their non-empty values (for text redaction).
  */
 async function secretFields(page: Page): Promise<{ indexes: number[]; values: string[] }> {
@@ -66,8 +67,21 @@ async function secretFields(page: Page): Promise<{ indexes: number[]; values: st
       const indexes: number[] = [];
       const values: string[] = [];
       Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(selector)).forEach((el, i) => {
+        const labelledBy = (el.getAttribute("aria-labelledby") ?? "")
+          .split(/\s+/)
+          .filter(Boolean)
+          .map((id) => document.getElementById(id)?.textContent ?? "");
         const labels = el.labels ? Array.from(el.labels).map((l) => l.textContent ?? "") : [];
-        const hints = [el.name, el.id, el.getAttribute("aria-label") ?? "", el.getAttribute("autocomplete") ?? "", el.getAttribute("placeholder") ?? "", ...labels];
+        const hints = [
+          ...labelledBy,
+          el.getAttribute("aria-label") ?? "",
+          ...labels,
+          el.getAttribute("placeholder") ?? "",
+          el.getAttribute("title") ?? "",
+          el.name,
+          el.id,
+          el.getAttribute("autocomplete") ?? "",
+        ];
         if (!((el instanceof HTMLInputElement && el.type === "password") || hints.some((h) => pattern.test(h)))) return;
         indexes.push(i);
         if (el.value) values.push(el.value);
