@@ -55,7 +55,9 @@ export function MemberActions({ userId, name, role }: { userId: string; name: st
       <div className="flex items-center justify-end gap-2">
         <form action={roleAction} className="flex items-center gap-2">
           <input type="hidden" name="userId" value={userId} />
-          <NativeSelect name="role" defaultValue={role} aria-label={`Role for ${name}`} className="h-8">
+          {/* Keyed on the saved role: React resets the form after the action, and an uncontrolled select would fall back
+              to the role it was first rendered with. A new key remounts it with the role the server now reports. */}
+          <NativeSelect key={role} name="role" defaultValue={role} aria-label={`Role for ${name}`} className="h-8">
             <option value="member">Member</option>
             <option value="admin">Admin</option>
           </NativeSelect>
