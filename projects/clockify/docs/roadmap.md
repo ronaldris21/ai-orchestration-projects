@@ -52,7 +52,7 @@ Each builder stays in one area of files: A in `src/app/(app)/tracker/` and `src/
 
 ## Scrum cadence
 
-The user decided we run the MVP in Scrum sprints on Jira (site ronaldris.atlassian.net, project `SCRUM`, board 1). Bookkeeping uses `ai-setup/bin/jira` or a Haiku subagent, never long MCP sessions.
+The user decided we run the MVP in Scrum sprints on Jira (site ronaldris.atlassian.net, project **CLOCK** "clocky", board 1 "SCRUM board"). Every local ticket carries its key (`jira: CLOCK-N`). Bookkeeping goes through the Atlassian MCP (`mcp__bc0d8aab-…`, never the `mcp__32a301a1-…` connector, which reaches another company's site), driven by a Haiku subagent or a compact loop. `ai-setup/bin/jira` works too once `.env.jira` exists.
 
 - **Length:** 5 hours for now, at least 2 sprints a day. The PM may change it once velocity is known.
 - **Capacity:** about `maxBuilders` × hours ÷ 1.5 = 3 × 5 ÷ 1.5 ≈ **10 tickets per sprint**, including review and QA time.
@@ -64,13 +64,20 @@ The user decided we run the MVP in Scrum sprints on Jira (site ronaldris.atlassi
 
 | Sprint | Goal | Scope | Stretch |
 |---|---|---|---|
-| **S1** (starts when Jira is reachable) | Production live with the shell, auth and the start of the M1 core loop | CLK-1, CLK-2, CLK-3, CLK-6, CLK-4, CLK-5, CLK-12 | CLK-7, CLK-8, CLK-13 |
-| S2 | Core loop usable in production: timer, day list, projects and tags on entries, customers seeded | CLK-7, CLK-8, CLK-13, CLK-9, CLK-11, CLK-17, CLK-14, CLK-15, CLK-18 | CLK-10 |
-| S3 | Finish M1 and start M2: charts, preferences, report filters, calendar | CLK-10, CLK-16, CLK-19, CLK-20, CLK-26, CLK-28 + accepted complaints | CLK-21 |
+| **S1** 22:15–03:15 CST | Production live: platform, deploy pipeline, auth, customer seed, first slice of the timer core loop | CLK-1, 2, 3, 6, 4, 5, 12, 13, 7, 17, 18 | CLK-8 |
+| S2 | Core loop complete in production: day list, entry actions, pickers, projects page, summary report | CLK-8, CLK-9, CLK-14, CLK-11, CLK-15, CLK-10, CLK-16, CLK-19 + accepted complaints | CLK-20 |
+| S3 | M2 part 1: filters, detailed and weekly reports, calendar, own timesheet | CLK-20, CLK-21, CLK-22, CLK-26, CLK-28, CLK-23 + accepted complaints | CLK-27 |
 | S4+ | M2 breadth (detailed and weekly reports, export, rates, team timesheet), then M3 from complaints | — | — |
 
 ### Sprint log
-- **S1**: not started. Waiting for `.env.jira` (human-required ask `20261205-2206-jira-api-token.md`).
+- **S1**: started 2026-12-05 22:15 CST, ends 03:15 CST. Jira sprint id 1 on board 1.
+  - Goal: production live with the platform, deploy pipeline, auth, customer seed and the first slice of the timer core loop.
+  - Scope: 11 tickets. The capacity rule says 10, and CLK-1 was already in progress at the start, so I took one extra.
+    - Order: CLK-1 (in progress) → CLK-2 and CLK-3 → CLK-6 (can run now) → CLK-4, CLK-5, CLK-12 → CLK-13 and CLK-7 → CLK-17 → CLK-18.
+    - Stretch: CLK-8 (stays in the backlog until a builder is free).
+  - Capacity assumption: 3 builders × about 4 usable hours after CLK-3, at about 1.2h per ticket including review and QA.
+  - Burn note: the PM has spent most of its tokens on the clone-map and reference capture so far. Jira bookkeeping goes to Haiku. If burn runs hot, drop CLK-7 from S1 before touching the seed path.
+  - Outcome: to be filled in at sprint review.
 
 ## Level-3 bets (M3)
 

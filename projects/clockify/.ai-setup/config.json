@@ -2,7 +2,7 @@
   "ticketPrefix": "CLK",
   "tracker": "local",
   "jiraProjectKey": "",
-  "maxBuilders": 3,
+  "maxBuilders": 5,
   "stopGate": "",
   "permissionMode": "acceptEdits",
   "ntfyTopic": "",
