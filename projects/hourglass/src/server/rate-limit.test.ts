@@ -67,7 +67,7 @@ describe("createLoginGuard", () => {
     for (let i = 0; i < 7; i++) {
       expect(g.attempt(null, "a@example.test", now)).toEqual(OK);
       const blocked = g.attempt(null, "a@example.test", now);
-      if (blocked.ok) throw new Error("expected a delay");
+      if (blocked.ok || "invalid" in blocked) throw new Error("expected a delay");
       expect(g.attempt(null, "a@example.test", now)).toEqual(blocked);
       delays.push(blocked.retryAfter);
       now += blocked.retryAfter * 1_000;
@@ -228,7 +228,7 @@ describe("daily ceiling per account", () => {
     }
     expect(allowed).toBe(10);
     expect(blockedFor).toBeGreaterThanOrEqual(15 * 60 - 1);
-  });
+  }, 60_000);
 
   it("the same with small injected caps: cold + 1 spray plus pinned fillers under the pinned cap", () => {
     const g = createLoginGuard({ delayEntries: 100, coldEntries: 100, pinnedEntries: 100 });

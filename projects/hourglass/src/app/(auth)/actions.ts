@@ -14,6 +14,12 @@ export type FormState = { error?: string } | undefined;
 /** Same message whether the email exists or not, and whether the password or the email was wrong. */
 const BAD_LOGIN = "Invalid email or password.";
 
+function tooManyAttempts(retryAfter: number): string {
+  const seconds = Math.max(1, retryAfter);
+  if (seconds < 120) return `Too many failed attempts. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`;
+  return `Too many failed attempts. Try again in ${Math.ceil(seconds / 60)} minutes.`;
+}
+
 export async function signUp(_prev: FormState, form: FormData): Promise<FormState> {
   const name = field(form, "name").trim();
   const email = field(form, "email").trim().toLowerCase();
@@ -46,10 +52,7 @@ export async function logIn(_prev: FormState, form: FormData): Promise<FormState
 
   const ip = await clientIp();
   const verdict = checkLogin.attempt(ip, email);
-  if (!verdict.ok) {
-    const seconds = Math.max(1, verdict.retryAfter);
-    return { error: `Too many failed attempts. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.` };
-  }
+  if (!verdict.ok) return { error: "invalid" in verdict ? BAD_LOGIN : tooManyAttempts(verdict.retryAfter) };
   try {
     await getAuth().api.signInEmail({ body: { email, password }, headers: await headers() });
   } catch (err) {
