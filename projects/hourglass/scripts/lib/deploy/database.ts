@@ -10,6 +10,7 @@ import { readEnvFile } from "../env";
 import { HOST, pidAlive } from "../proc";
 import { COMPOSE_FILE } from "./docker";
 import { CommandError, run } from "./exec";
+import { parseHeader } from "../migration-sql";
 import { REHEARSAL_NAME, type TableCounts } from "./history";
 
 export const envUrl = (env: "testing" | "production"): string => {
@@ -208,3 +209,50 @@ export async function migrationState(url: string, migrationsFolder: string): Pro
 }
 
 export { runMigrations };
+
+/** One fingerprint per table in `public`: an md5 over every row, so any change to any row shows. */
+async function tableFingerprints(sql: Sql): Promise<Record<string, string>> {
+  const tables = await sql<{ t: string }[]>`select tablename as t from pg_tables where schemaname = 'public' order by 1`;
+  const out: Record<string, string> = {};
+  for (const { t } of tables) {
+    const [row] = await sql.unsafe<{ h: string }[]>(`select md5(coalesce(string_agg(x::text, ',' order by x::text), '')) as h from "${t.replace(/"/g, '""')}" x`);
+    out[t] = row?.h ?? "";
+  }
+  return out;
+}
+
+const ROLLBACK = Symbol("rollback");
+
+/**
+ * Backfills must be idempotent: each `-- backfill:` migration in `migrations` (already applied to `url`) runs once
+ * more inside a transaction that is always rolled back, and any table whose rows change is a problem.
+ */
+export async function backfillRerunProblems(url: string, migrations: { tag: string; sql: string }[]): Promise<string[]> {
+  const backfills = migrations.filter((m) => parseHeader(m.sql).kind === "backfill");
+  if (!backfills.length) return [];
+  return withSql(url, async (db) => {
+    const problems: string[] = [];
+    for (const m of backfills) {
+      await db
+        .begin(async (tx) => {
+          const before = await tableFingerprints(tx);
+          for (const chunk of m.sql.split("--> statement-breakpoint")) if (chunk.trim()) await tx.unsafe(chunk);
+          const after = await tableFingerprints(tx);
+          const changed = Object.keys(after).filter((t) => after[t] !== before[t]);
+          if (changed.length) problems.push(`backfill ${m.tag} is not idempotent: running it again changed ${changed.join(", ")}`);
+          throw ROLLBACK;
+        })
+        .catch((err) => {
+          if (err !== ROLLBACK) throw err;
+        });
+    }
+    return problems;
+  });
+}
+
+/** The journal entries `url` hasn't recorded yet, with their SQL, in the order drizzle applies them. */
+export async function pendingMigrations(url: string, migrationsFolder: string): Promise<{ tag: string; sql: string }[]> {
+  const journal = JSON.parse(readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8")) as { entries: { tag: string }[] };
+  const { recorded } = await migrationState(url, migrationsFolder);
+  return journal.entries.slice(recorded).map((e) => ({ tag: e.tag, sql: readFileSync(join(migrationsFolder, `${e.tag}.sql`), "utf8") }));
+}
