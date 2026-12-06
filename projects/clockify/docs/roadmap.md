@@ -146,3 +146,7 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
 - New fields `depends_on` / `touches` set on every `ready` ticket. Overlaps to keep apart: `scripts/pipeline.ts` (CLK-52, CLK-51, CLK-18), `timer-bar.tsx` (CLK-10, CLK-14, CLK-46), `src/server` (CLK-47, CLK-49). CLK-53 touches everything: nothing else dispatches during its freeze.
 - Sprint 2 (Jira id 2, future, not started: S1 is still active) order: CLK-46, 47, 49, 52, 53, 13, 17, 18, then sev-3s CLK-48, 50, 51. CLK-44 and the M2 backlog wait.
 - Top 3: CLK-46 / CLK-47 / CLK-49 (sev 2), then the migration check, then the rename freeze.
+
+### 2026-12-06 (first freelancer pass on production 30d2dd7)
+- 6 complaints triaged: 5 accepted into existing tickets (+1: CLK-9, 10, 14, 15, 26, 30) or new CLK-54 (sev 3, Jira CLOCK-57), 1 praise logged on CLK-46. Two were filed sev 1 (no pickers, no entry edit/delete): not release escapes. CLK-4 says "No project or tag columns here", CLK-7 "leave a slot", CLK-8 "project slot (empty until CLK-14)" and "row actions are CLK-9".
+- Added to Sprint 2 by value: CLK-9, CLK-10 (priority raised to 1), CLK-14, CLK-15, CLK-54. Order after the sev-2s: CLK-13, then CLK-9 and CLK-10 (not together with CLK-14), CLK-14, CLK-15. The sprint is now over capacity for 5 h: if it slips, CLK-18, CLK-48, CLK-50 and CLK-51 go first.
