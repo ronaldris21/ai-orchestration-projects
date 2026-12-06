@@ -41,8 +41,32 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
   database comment (CLK-1's record). The sweep drops a copy only if that lock is free and the owner pid is dead.
 - Stopping (SIGINT/SIGTERM/SIGHUP or lock lost; `guard.ts`) is sticky: running children are killed and awaited, and
   nothing new starts (a check right before backup, migrate and swap). A migration in flight commits or rolls back in
-  its transaction; the swap then never starts and the old container keeps serving. If the swap had started, app-prod
+  its transaction (the runner's lock-timeout retries, up to 4 attempts, are not interrupted by a stop yet, so a stop can
+  wait minutes during a blocked migration); the swap then never starts and the old container keeps serving. If the swap had started, app-prod
   is swapped back. Only then is the run recorded, the lock released and the exit non-zero. A 2nd signal only logs.
+
+## Migration locks and timeouts (CLK-70)
+- The migrator (`scripts/lib/migrate.ts`) runs each migration in its own transaction with `lock_timeout` 5 s, set after
+  the advisory lock is taken. A lock timeout (SQLSTATE `55P03`) is retried 4 times with 1 s, 3 s and 9 s backoff; any
+  other error fails at once. `statement_timeout` is 0 on the migrator, so a build is never cut off.
+- A migrator waiting for another migrator's advisory lock polls `pg_try_advisory_lock` every 250 ms instead of blocking: a
+  blocked waiter would hold a snapshot that the holder's `CREATE INDEX CONCURRENTLY` waits for, and Postgres would abort one
+  of them with a deadlock (40P01).
+- A deploy that fails with `<tag>: canceling statement due to lock timeout` met a long transaction that held a lock the
+  DDL needs. The old app keeps serving and the swap never started. Find the holder with `pg_stat_activity` and
+  `pg_locks`, then re-run the deploy. Earlier migrations of the run stay committed (every pending migration is
+  expand-only, so the old app runs on any prefix).
+- A `-- concurrently:` migration waits up to 60 s per attempt for older transactions, blocking no writer. An interrupted
+  build leaves an INVALID index; the next run drops it and rebuilds. `pg_dump` omits invalid indexes, so the rehearsal never
+  reproduces one left in production; only `tests/integration/migrate-concurrently.test.ts` covers the repair.
+- App connections (`src/db/client.ts`) carry `statement_timeout` 15 s and `idle_in_transaction_session_timeout` 30 s as
+  startup parameters, and `application_name = hourglass-app`: `select application_name, count(*) from pg_stat_activity group by 1`
+  shows whether a running container has them.
+- **Rollback is one-way once a `-- concurrently:` migration is on `origin/main`.** Until then, reverting CLK-70 restores
+  Drizzle's `migrate()`, which reads our `__drizzle_migrations` rows correctly. After the first concurrent migration
+  deploys, Drizzle's `migrate()` fails on every fresh database (CI throwaway DBs, previews, e2e) with "cannot run inside a
+  transaction block", and deleting the migration is refused (`deployed-edit`). So a runner bug is fixed forward with a
+  PR that corrects `scripts/lib/migrate.ts`. `pnpm pipeline rollback` (app image only) keeps working throughout.
 
 ## Rollback: `pnpm pipeline rollback`
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,

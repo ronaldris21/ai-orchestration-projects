@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { registerCleanup } from "../cleanup";
 import { PROJECT_ROOT, maskSecrets } from "../env";
+import type { ApplyOptions } from "../migrate";
 import { DEPLOY_LOCK, type Lock, LockBusyError, acquireLock } from "../lock";
 import { notify } from "../notify";
 import {
@@ -269,6 +270,11 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   // Lock lost or SIGINT/SIGTERM/SIGHUP: the stop is sticky, children are killed, nothing new starts, and the catch
   // below puts production back before the lock is released (guard.ts).
   const guard = guardRun(lock, log);
+  // Per-migration timing; the rehearsal's lines are the measured build times that later index tickets cite.
+  const migrationLog: ApplyOptions = {
+    onApplied: (m) => log(`  ${m.tag} ${m.kind} ${m.ms}ms (attempts ${m.attempts})`),
+    onRetry: (tag, attempt, err) => log(`  ${tag} attempt ${attempt} hit a lock timeout (${err.message}); retrying`),
+  };
 
   let current = "";
   const step = async (name: string, fn: () => Promise<string | void>) => {
@@ -301,7 +307,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       const testApp = testEnv.app;
       await step("test", async () => {
         if (testApp.kind === "compose") log(await applyLiveMemory(["-f", COMPOSE_FILE], "db-test", log));
-        const { applied } = await runMigrations(testEnv.dbUrl, { migrationsFolder: migrations });
+        const { applied } = await runMigrations(testEnv.dbUrl, { migrationsFolder: migrations, ...migrationLog });
         await guard.checkpoint();
         testSwapStarted = true; // from here a failure (e.g. the smoke) swaps the testing app back, like production
         await swapApp(testApp, sha, prefix);
@@ -336,7 +342,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
           for (const f of pruned) rmSync(join(prod.backupsDir, f));
           if (pruned.length) log(`backup verified; pruned ${pruned.length} old backup(s), keeping the newest 10`);
           const pending = await pendingMigrations(db.url, migrations);
-          const { applied } = await runMigrations(db.url, { migrationsFolder: migrations });
+          const { applied } = await runMigrations(db.url, { migrationsFolder: migrations, ...migrationLog });
           const again = await runMigrations(db.url, { migrationsFolder: migrations });
           if (again.applied !== 0) throw new Error(`migrations are not idempotent: a second run applied ${again.applied}`);
           const state = await migrationState(db.url, migrations);
@@ -369,9 +375,10 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       await step("prod", async () => {
         log(`migrating ${prod.label}`);
         migrated = true; // from here a stop reports that the database may have been migrated
-        // A migration can't be killed: a stop during it waits for it to commit or roll back inside its transaction.
+        // A migration can't be killed, and a stop doesn't interrupt the runner's lock-timeout retries: it waits for the
+        // current attempt to finish (commit or roll back; a concurrent build runs outside a transaction).
         await slow("migrate", prod.db.url);
-        const { applied } = await runMigrations(prod.db.url, { migrationsFolder: migrations });
+        const { applied } = await runMigrations(prod.db.url, { migrationsFolder: migrations, ...migrationLog });
         // The last point of no return: nothing swaps once the run is stopped or the lock is gone.
         await guard.checkpoint();
         log(`swapping ${prod.app.name}`);
