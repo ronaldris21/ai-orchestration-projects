@@ -29,3 +29,4 @@ test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
 visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
 risk-unflagged	riskpath-without-plan	bin/ai-risk --diff (reviewer step 2)
+guessed-port	port-bind-race,check-then-use-port	tests/unit/no-guessed-ports.test.ts

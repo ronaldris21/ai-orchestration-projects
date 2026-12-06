@@ -2,12 +2,14 @@ import { createServer } from "node:net";
 import { describe, expect, it } from "vitest";
 import { claimPort } from "../../scripts/lib/ports";
 
-// Ports far from 3300–3399 so a real preview or stand-in is never in the way; claims are per-port locks on the testing server.
-const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i);
+// Claims are per-port locks on the testing server, shared by every parallel run. Each test file takes its own block of ports,
+// far from 3300–3399 and keyed by pid, so another run's copy of this test is never a claimant here.
+const BASE = 20_000 + (process.pid % 4_000) * 10;
+const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => BASE + from + i);
 
 describe("claimPort: one claimant per port, from choosing it until release (CLK-90)", () => {
   it("hands 6 concurrent claimants 6 different ports out of 6", async () => {
-    const ports = range(41_100, 6);
+    const ports = range(0, 6);
     const claims = await Promise.all(ports.map(() => claimPort({ ports, listens: async () => false })));
     try {
       expect(new Set(claims.map((c) => c.port)).size).toBe(6);
@@ -17,7 +19,7 @@ describe("claimPort: one claimant per port, from choosing it until release (CLK-
   });
 
   it("refuses a seventh claimant while all six are held, and hands the port out again after release", async () => {
-    const ports = range(41_200, 6);
+    const ports = range(0, 6);
     const claims = await Promise.all(ports.map(() => claimPort({ ports, listens: async () => false })));
     try {
       await expect(claimPort({ ports, listens: async () => false })).rejects.toThrow(/no free port/);
@@ -31,7 +33,7 @@ describe("claimPort: one claimant per port, from choosing it until release (CLK-
   });
 
   it("skips a port that something already answers on, and does not keep its claim", async () => {
-    const [busy, free] = [41_300, 41_301];
+    const [busy, free] = [BASE + 8, BASE + 9];
     const server = createServer();
     await new Promise<void>((resolve) => server.listen(busy, "127.0.0.1", resolve));
     try {
