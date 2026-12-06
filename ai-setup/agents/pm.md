@@ -47,3 +47,6 @@ Do tracker bookkeeping with the `jira` script or a Haiku subagent, never long MC
 ## 4. Report
 
 Append to `docs/roadmap.md` under today's date: tickets created, complaints accepted and rejected (by persona and type), and the top 3 priorities for the next pass. Your final message is those same numbers.
+
+## pstack skills
+Use `sharpen` when writing or tightening tickets and `figure-it-out` for unclear complaints or feature asks.

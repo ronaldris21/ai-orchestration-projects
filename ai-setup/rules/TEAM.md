@@ -9,7 +9,7 @@ Project specifics (stack, commands, ports, environments) live in the project's `
 All work is tracked as tickets. The tracker is set by `tracker` in the project's `.ai-setup/config.json`:
 
 - **`local`** (default): one markdown file per ticket in `AI_SETUP_TICKETS` (`<main checkout>/<project>/.ai-setup/tickets/`), shared by every worktree. Format: [`TICKETS.md`](TICKETS.md).
-- **`jira`**: the Jira project in `jiraProjectKey`, through `"${AI_SETUP_ROOT}/bin/jira"` (curl-based: `list`, `get`, `create`, `move`, `comment`, `link-pr`, sprint commands; reads the repo's gitignored `.env.jira`). Same fields, statuses and log entries, with Jira comments in place of the Log section. The local ticket file keeps a `jira: <KEY>` line. Prefer the script over MCP tools, and hand bulk tracker chores (imports, mass moves) to a Haiku subagent: they are mechanical and shouldn't spend an Opus context.
+- **`jira`**: the Jira project in `jiraProjectKey`, through `"${AI_SETUP_ROOT}/bin/jira"` (curl-based: `list`, `get`, `create`, `move`, `comment`, `link-pr`, sprint commands; reads the repo's gitignored `.env.jira`). Same fields, statuses and log entries, with Jira comments in place of the Log section. The local ticket file keeps a `jira: <KEY>` line. **Only the PM touches Jira** (the script, or an Atlassian MCP connected to the right site when `.env.jira` is absent). Everyone else edits the local ticket file; the PM mirrors status changes into Jira (a watcher maps in-progress→In Progress, in-review/verified→In Review, done→Done) and links PRs. Hand bulk tracker chores to a Haiku subagent.
 
 Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → `verified` → `done`.
 
@@ -32,7 +32,7 @@ Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → 
 - Commit messages: conventional commits that include the ticket ID: `feat(CLK-12): running timer survives reload`.
 - `main` is always deployable. Only the orchestrator merges code into it, by squash, and only `verified` tickets whose QA SHA equals the branch head. One exception: the PM commits its own `docs/` files (feature map, roadmap) straight to `main` as `docs(pm): ...`.
 - Worktrees don't get gitignored files. If your worktree is missing the project's `.env.*` files, copy them from the main checkout with `cp`, without printing their contents.
-- **With a GitHub remote, every change is a PR** (`gh pr create --base main`). Body: [`templates/github/pull_request_template.md`](../templates/github/pull_request_template.md). It must carry **references**: the ticket key(s) and link, the acceptance-criteria checklist with evidence, and for UI the reference screenshots (`docs/reference/`) next to screenshots of our implementation (`docs/screenshots/<ticket>/`). Link the PR to the ticket (`jira link-pr`). Reviewer and QA verdicts go in PR reviews and comments *and* the ticket. The orchestrator merges with `gh pr merge --squash`.
+- **With a GitHub remote, every change is a PR** (`gh pr create --base main`). Body: [`templates/github/pull_request_template.md`](../templates/github/pull_request_template.md). It must carry **references**: the ticket key(s) and link, the acceptance-criteria checklist with evidence, and for UI the reference screenshots (`docs/reference/`) next to screenshots of our implementation (`docs/screenshots/<ticket>/`). Put the Jira key in the PR title; the PM links it. Reviewer and QA verdicts go in PR reviews and comments *and* the ticket. The orchestrator merges with `gh pr merge --squash`.
 - Without a remote, the ticket log is the PR: branch name, head SHA, evidence.
 
 ## The bar
@@ -69,3 +69,6 @@ When the user has done it, verify the result and move the file to `human-require
 ## Handoffs
 
 Before you stop with work unfinished, commit it as `wip:` on your branch and add a resume entry to the ticket log (`ravn-core:pause-safely`). To resume someone's work, start from the ticket log and the branch (`ravn-core:session-pickup`).
+
+## pstack skills
+pstack (`pstack@cursor-plugins`, enabled in the repo's `.claude/settings.json`) supplies the playbooks each role names under "pstack skills". Most can't be invoked with the Skill tool (`disable-model-invocation`), so read the skill's `SKILL.md` and follow it: `$(ls -d ~/.claude/plugins/cache/cursor-plugins/pstack/*/ | tail -1)skills/<name>/SKILL.md`. For multi-step work, start from `poteto-mode` and use the playbook it picks; spawn helpers as `pstack:poteto-agent`.

@@ -235,3 +235,71 @@ Both plugins can be installed side by side. Names differ by namespace (`pstack:`
 - https://github.com/ravnhq/ravn-core (local copy at ~/.claude/plugins/cache/ravn/ravn-core/0.31.0)
 - https://flaviocopes.com/pstack/ (secondary)
 - https://raw.githubusercontent.com/michael-denyer/pstack-claude/main/README.md (third-party port, from search results)
+
+## 6. Installed and evaluated (2026-12-05)
+
+### What's installed
+
+- Marketplace `cursor-plugins` (`github: cursor/plugins`) and `pstack@cursor-plugins` **v0.15.51**, at **user scope** (`~/.claude/settings.json`). `claude plugin list` shows it enabled. The cache is `~/.claude/plugins/cache/cursor-plugins/pstack/0.15.51/`.
+- **Project scope:** `/Users/ris/ai-adoption-learning/.claude/settings.json` (new file, not committed) declares the same marketplace in `extraKnownMarketplaces` and sets `enabledPlugins["pstack@cursor-plugins"]: true`.
+- **Checks:** `claude plugin validate` passed. All 60 `SKILL.md` and both agent frontmatters parse as YAML, and each skill's `name` matches its folder. A live session listed `pstack:setup-pstack` right after install. Headless `claude -p` is **not logged in**, so the headless skill listing was skipped.
+- **Important constraint:** 59 of the 60 skills set `disable-model-invocation: true`, so an agent **cannot call them through the Skill tool**. Only a typed slash command reaches them, or an agent that reads the file. For our subagents that means "Read `<plugin>/skills/<name>/SKILL.md` and follow it", the same way `poteto-agent` loads `poteto-mode`. `setup-pstack` is the only skill an agent can invoke.
+
+### "potato"
+
+No skill, alias or file in the repo contains "potato". It almost certainly refers to **`poteto-mode`**: "poteto" is Lauren Tan's handle and is pronounced "potato". `poteto-mode` is the router. It matches a task to one of 22 playbooks, copies the playbook's steps into the todo list, applies the principles index, and hands `worker.md` to every spawned agent. It triggers on "poteto" or `/pstack:poteto-mode <task>`. Related items: `poteto-help`, which answers "which pstack skill fits?", and the agent `poteto-agent`, the delegate wrapper.
+
+### Skills (60)
+
+Workflow and utility skills:
+- architect: sketch types, signatures and modules before code, then stay in the loop.
+- arena: N parallel candidates at one task; pick a base and graft in the best parts of the others.
+- automate-me: capture the user's working style as a `-mode` skill.
+- benchmark-checklist: vet a perf measurement before reporting it.
+- blast-radius: find what a change breaks outside the diff and prove the fact it's safe because of.
+- bro: restate the last message in plain language.
+- correct: make repeated agent mistakes impossible (architecture, then types, then a lint, then a test).
+- create-/maintain-formal-verification-skill: generate or refresh a project skill for formal verification.
+- create-/maintain-verification-skill: generate or refresh a project skill that drives the app like a user.
+- figure-it-out: design an auditable playbook for big or ambiguous work.
+- how: code walkthrough, plus placement and ownership questions.
+- in-your-own-words: restate the user's goal.
+- interrogate: adversarial multi-model review.
+- ketchup / ketchup-video: catch the user up on what changed, with a video option.
+- make-bot-ui: build a bot or chat UI.
+- no-comments: the Comment Sicko comment review, then fixes.
+- no-prose: replace agent-facing prose with code, lints and tests.
+- poteto-help: the pstack guide.
+- poteto-mode: the router (see above).
+- recall: rebuild recent working context.
+- reflect: turn transcript learnings into skill edits.
+- reframe / sharpen: improve a prompt (expert vocabulary / deeper scope).
+- setup-pstack: choose models per role.
+- show-me-your-work: TSV decision log.
+- statechart: TLA+/Lean check drawn as Mermaid.
+- swarm: fan out N workers and return one report.
+- tdd: test-first, only when asked for or when the test is cheap.
+- teach: explain a body of work (how + why).
+- technical-writing: a layered docs standard.
+- typescript-best-practices: TS rules.
+- unslop: cut AI tells from prose.
+- why: cited design rationale.
+
+Principles (24, one rule each): attack-the-premise, boundary-discipline, build-the-lever, encode-lessons-in-structure, exhaust-the-design-space, experience-first, explain-the-number, fix-root-causes, foundational-thinking, guard-the-context-window, laziness-protocol, make-operations-idempotent, migrate-callers-then-delete-legacy-apis, minimize-reader-load, model-the-domain, never-block-on-the-human, outcome-oriented-execution, prove-it-works, redesign-from-first-principles, separate-before-serializing-shared-state, sequence-verifiable-units, subtract-before-you-add, test-behavior-not-implementation, type-system-discipline.
+
+Agents: `poteto-agent` (delegate wrapper) and `comment-sicko` (read-only comment reviewer).
+
+### Which skills each of our agents should use
+
+Our agents can only use pstack skills by reading their files (see the constraint above). Where ravn-core has an equivalent that agents can invoke, keep using it.
+
+| agent | step | pstack skill |
+|---|---|---|
+| builder | before coding | `poteto-mode` playbooks `feature.md` / `bug-fix.md` / `refactoring.md` as the step list; `architect` for new modules |
+| builder | while building | `principle-laziness-protocol`, `principle-test-behavior-not-implementation`, `tdd` (bugs) |
+| builder | before handoff | `blast-radius`, `no-comments`, then `poteto-mode/playbooks/opening-a-pr.md` |
+| reviewer | review | `interrogate` alongside `ravn-core:review-and-simplify`; `principle-minimize-reader-load` |
+| qa | verify | `create-verification-skill` once per project, then `maintain-verification-skill`; `principle-prove-it-works` |
+| pm | tickets and roadmap | `principle-experience-first`, `sharpen` for ticket wording, `figure-it-out` for epics |
+| client | none | it doesn't see code; at most `unslop` for complaint wording |
+| orchestrator / lead | runs and retros | `poteto-mode` (`autonomous-run.md`, `autopilot-full.md`), `swarm`, `correct` + `reflect` after a run |
