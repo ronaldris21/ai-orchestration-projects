@@ -59,7 +59,7 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
       <input
         type="text"
         aria-label="Description"
-        placeholder="What have you worked on?"
+        placeholder="What did you work on?"
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         className="h-10 min-w-0 flex-1 basis-full rounded-md border border-transparent bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:basis-auto"
