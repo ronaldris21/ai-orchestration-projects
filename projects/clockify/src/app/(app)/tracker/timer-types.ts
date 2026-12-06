@@ -4,4 +4,4 @@ export type TimerSnapshot = { running: RunningTimer | null; serverNow: string };
 
 export type TimerActionResult<T> =
   | { ok: true; value: T }
-  | { ok: false; error: string; code: "not_found" | "invalid" | "conflict" | "stopped"; field?: string };
+  | { ok: false; error: string; code: "not_found" | "invalid" | "conflict"; field?: string };

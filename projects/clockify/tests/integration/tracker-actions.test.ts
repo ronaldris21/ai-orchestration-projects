@@ -58,9 +58,9 @@ async function expectNothingWritten() {
 
 const CASES: [string, (a: Actions) => Promise<unknown>][] = [
   ["getTimerAction", (a) => a.getTimerAction()],
-  ["startTimerAction", (a) => a.startTimerAction({ description: "sneaky", billable: true })],
-  ["stopTimerAction", (a) => a.stopTimerAction()],
-  ["updateTimerAction", (a) => a.updateTimerAction(victim.entryId, { description: "sneaky", billable: true, startAt: new Date(0).toISOString() })],
+  ["startTimerAction", (a) => a.startTimerAction({ description: "sneaky", billable: true }, null)],
+  ["stopTimerAction", (a) => a.stopTimerAction(victim.entryId)],
+  ["updateTimerAction", (a) => a.updateTimerAction(victim.entryId, { description: "sneaky", billable: true, startAt: new Date(Date.now() - 3_600_000).toISOString() })],
 ];
 
 describe("tracker actions without a valid session", () => {

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getRunning, startTimer, stopTimer, updateEntry, type EntryResult, type TimeEntry } from "@/server/time-entries";
+import { getRunning, startTimer, stopTimer, updateRunningTimer, type EntryResult, type TimeEntry } from "@/server/time-entries";
 import type { RunningTimer, TimerActionResult, TimerSnapshot } from "./timer-types";
 
 const toRunning = (e: TimeEntry): RunningTimer => ({
@@ -21,14 +21,19 @@ export async function getTimerAction(): Promise<TimerSnapshot> {
   return { running: running ? toRunning(running) : null, serverNow: new Date().toISOString() };
 }
 
-export async function startTimerAction(input: { description: string; billable: boolean }): Promise<TimerActionResult<TimerSnapshot>> {
-  const r = await startTimer(input);
+/** `expectRunning`: the id of the timer this tab shows as running, or null. A mismatch is a conflict, not a switch. */
+export async function startTimerAction(
+  input: { description: string; billable: boolean },
+  expectRunning: string | null,
+): Promise<TimerActionResult<TimerSnapshot>> {
+  const r = await startTimer(input, { expectRunning: typeof expectRunning === "string" ? expectRunning : null });
   if (r.ok && r.value.previous) revalidatePath("/tracker");
   return shape(r, (v) => ({ running: toRunning(v.entry), serverNow: new Date().toISOString() }));
 }
 
-export async function stopTimerAction(): Promise<TimerActionResult<{ durationSeconds: number | null; discarded: boolean }>> {
-  const r = await stopTimer();
+/** Stops the timer with this id only. */
+export async function stopTimerAction(id: string): Promise<TimerActionResult<{ durationSeconds: number | null; discarded: boolean }>> {
+  const r = await stopTimer({ id: String(id) });
   revalidatePath("/tracker");
   return shape(r, (v) => ({ durationSeconds: v.entry.durationSeconds, discarded: v.discarded }));
 }
@@ -37,10 +42,5 @@ export async function updateTimerAction(
   id: string,
   patch: { description?: string; billable?: boolean; startAt?: string },
 ): Promise<TimerActionResult<RunningTimer>> {
-  const r = await updateEntry(id, patch);
-  if (r.ok && r.value.endedAt !== null) {
-    revalidatePath("/tracker");
-    return { ok: false, error: "This timer was already stopped.", code: "stopped" };
-  }
-  return shape(r, toRunning);
+  return shape(await updateRunningTimer(id, patch), toRunning);
 }

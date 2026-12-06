@@ -89,6 +89,15 @@ export const updateEntryPatch = z
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "Nothing to update." });
 
+/** The fields of a running timer its owner may change from the timer bar. No end time: stopping goes through stopTimer. */
+export const runningTimerPatch = z
+  .strictObject({
+    description: description.optional(),
+    billable: z.boolean().optional(),
+    startAt: entryInstant.optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "Nothing to update." });
+
 export const listEntriesInput = z
   .strictObject({
     from: instant,
@@ -127,5 +136,6 @@ export const restoreSnapshot = z
 export type StartTimerInput = z.input<typeof startTimerInput>;
 export type CreateEntryInput = z.input<typeof createEntryInput>;
 export type UpdateEntryPatch = z.input<typeof updateEntryPatch>;
+export type RunningTimerPatch = z.input<typeof runningTimerPatch>;
 export type ListEntriesInput = z.input<typeof listEntriesInput>;
 export type RestoreSnapshot = z.input<typeof restoreSnapshot>;

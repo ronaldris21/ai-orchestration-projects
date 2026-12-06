@@ -42,13 +42,14 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
   const [toast, setToast] = useState<Toast | null>(null);
   const [editingStart, setEditingStart] = useState(false);
 
+  const [pending, setPending] = useState<"start" | "stop" | null>(null);
+
   const barRef = useRef(bar);
   useEffect(() => {
     barRef.current = bar;
   }, [bar]);
   const inflight = useRef(0);
   const mutationGeneration = useRef(0);
-  const confirmedStartId = useRef<Promise<string | null>>(Promise.resolve(null));
   const descriptionUnsaved = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -105,76 +106,77 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
     };
   }, [refresh]);
 
-  const runningId = async (): Promise<string | null> => {
+  const confirmedId = (): string | null => {
     const b = barRef.current;
-    if (b.phase !== "running") return null;
-    return b.timer.id ?? confirmedStartId.current;
+    return b.phase === "running" ? b.timer.id : null;
   };
 
   const reportAndResync = (r: Extract<TimerActionResult<unknown>, { ok: false }>) => {
-    notify("error", r.code === "not_found" || r.code === "stopped" ? STOPPED_ELSEWHERE : r.error);
+    notify("error", r.code === "not_found" ? STOPPED_ELSEWHERE : r.error);
     void refresh();
   };
 
   const saveDescription = async () => {
     clearTimeout(saveTimer.current);
-    if (!descriptionUnsaved.current) return;
-    const id = await runningId();
     const b = barRef.current;
-    if (!id || b.phase !== "running" || !descriptionUnsaved.current) return;
+    if (!descriptionUnsaved.current || b.phase !== "running" || !b.timer.id) return;
     descriptionUnsaved.current = false;
+    const id = b.timer.id;
     const r = await mutate(() => updateTimerAction(id, { description: b.timer.description }));
     if (!r.ok) reportAndResync(r);
   };
 
-  const start = () => {
+  const start = async () => {
     const b = barRef.current;
-    if (b.phase !== "idle") return;
+    if (pending || b.phase !== "idle") return;
     const draft = { description: b.draft.description.trim(), billable: b.draft.billable };
+    setPending("start");
     setBar({ phase: "running", timer: { id: null, ...draft, startedAt: clock.now() + serverMinusClientMs } });
     descriptionUnsaved.current = false;
-    confirmedStartId.current = mutate(() => startTimerAction(draft)).then((r) => {
-      if (!r.ok) {
-        setBar((prev) => (prev.phase === "running" && prev.timer.id === null ? { phase: "idle", draft: { description: prev.timer.description, billable: prev.timer.billable } } : prev));
-        notify("error", r.error);
-        return null;
-      }
-      const server = fromServer(r.value.running!);
-      setServerMinusClientMs(Date.parse(r.value.serverNow) - clock.now());
-      setBar((prev) => {
-        if (prev.phase !== "running" || prev.timer.id !== null) return prev;
-        const local = prev.timer;
-        if (local.description !== server.description) descriptionUnsaved.current = true;
-        return { phase: "running", timer: { ...server, description: local.description, billable: local.billable } };
-      });
-      return server.id;
-    });
-    void confirmedStartId.current.then((id) => {
-      if (id && descriptionUnsaved.current) void saveDescription();
-      const b2 = barRef.current;
-      if (id && b2.phase === "running" && (b2.timer.id ?? id) === id && b2.timer.billable !== draft.billable) {
-        void mutate(() => updateTimerAction(id, { billable: b2.timer.billable })).then((r) => !r.ok && reportAndResync(r));
-      }
-    });
+    const r = await mutate(() => startTimerAction(draft, null));
+    setPending(null);
+    if (!r.ok) {
+      setBar((prev) => (prev.phase === "running" && prev.timer.id === null ? { phase: "idle", draft: { description: prev.timer.description, billable: prev.timer.billable } } : prev));
+      notify("error", r.error);
+      if (r.code === "conflict") void refresh();
+      return;
+    }
+    const serverId = r.value.running!.id;
+    const server = fromServer(r.value.running!);
+    const local = barRef.current.phase === "running" ? barRef.current.timer : null;
+    setServerMinusClientMs(Date.parse(r.value.serverNow) - clock.now());
+    const confirmed = { ...server, description: local?.description ?? server.description, billable: local?.billable ?? server.billable };
+    barRef.current = { phase: "running", timer: confirmed };
+    setBar(barRef.current);
+    if (confirmed.description !== server.description) {
+      descriptionUnsaved.current = true;
+      void saveDescription();
+    }
+    if (confirmed.billable !== server.billable) {
+      void mutate(() => updateTimerAction(serverId, { billable: confirmed.billable })).then((u) => !u.ok && reportAndResync(u));
+    }
   };
 
   const stop = async () => {
     const b = barRef.current;
-    if (b.phase !== "running") return;
+    if (pending || b.phase !== "running" || !b.timer.id) return;
+    const id = b.timer.id;
     clearTimeout(saveTimer.current);
-    const pending = descriptionUnsaved.current ? b.timer.description : undefined;
+    const unsaved = descriptionUnsaved.current ? b.timer.description : undefined;
     descriptionUnsaved.current = false;
     setEditingStart(false);
+    setPending("stop");
     setBar({ phase: "idle", draft: EMPTY_DRAFT });
     const r = await mutate(async () => {
-      const id = b.timer.id ?? (await confirmedStartId.current);
-      if (id && pending !== undefined) await updateTimerAction(id, { description: pending });
-      return stopTimerAction();
+      if (unsaved !== undefined) await updateTimerAction(id, { description: unsaved });
+      return stopTimerAction(id);
     });
+    setPending(null);
     if (r.ok) {
       notify("info", r.value.discarded ? "Under a second: nothing was saved." : `Saved ${formatDuration(r.value.durationSeconds ?? 0)}.`);
-    } else if (r.code === "not_found") {
-      notify("error", STOPPED_ELSEWHERE);
+    } else if (r.code === "not_found" || r.code === "conflict") {
+      notify("error", r.code === "not_found" ? STOPPED_ELSEWHERE : r.error);
+      void refresh();
     } else {
       setBar((prev) => (prev.phase === "idle" ? { phase: "running", timer: b.timer } : prev));
       notify("error", r.error);
@@ -200,12 +202,13 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
     const billable = !b.timer.billable;
     setBar({ phase: "running", timer: { ...b.timer, billable } });
     if (!b.timer.id) return;
-    const r = await mutate(() => updateTimerAction(b.timer.id!, { billable }));
+    const id = b.timer.id;
+    const r = await mutate(() => updateTimerAction(id, { billable }));
     if (!r.ok) reportAndResync(r);
   };
 
   const saveStart = async (startedAt: Date): Promise<string | null> => {
-    const id = await runningId();
+    const id = confirmedId();
     if (!id) return null;
     const r = await mutate(() => updateTimerAction(id, { startAt: startedAt.toISOString() }));
     if (r.ok) {
@@ -230,7 +233,7 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
   }, [toast]);
 
   return (
-    <section aria-label="Timer" aria-busy={running?.id === null} data-testid="timer-bar" data-state={bar.phase} className="relative">
+    <section aria-label="Timer" aria-busy={pending !== null} data-testid="timer-bar" data-state={bar.phase} className="relative">
       <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2 shadow-xs sm:h-16 sm:flex-nowrap sm:px-3">
         <input
           type="text"
@@ -242,7 +245,7 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
             e.preventDefault();
-            if (bar.phase === "idle") start();
+            if (bar.phase === "idle") void start();
             else void saveDescription();
           }}
           className="h-10 min-w-0 flex-1 basis-full rounded-md border border-transparent bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:basis-auto"
@@ -268,6 +271,7 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
               data-testid="timer-elapsed"
               aria-label={`Elapsed ${formatDuration(elapsed)}. Edit start time`}
               aria-expanded={editingStart}
+              disabled={!running.id}
               onClick={() => setEditingStart((v) => !v)}
               className="h-10 min-w-28 rounded-md px-2 text-right font-mono text-lg font-semibold tabular-nums hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
               suppressHydrationWarning
@@ -290,11 +294,11 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
           )}
         </div>
         {running ? (
-          <Button size="lg" onClick={() => void stop()} className="h-10 w-24 bg-destructive text-white uppercase hover:bg-destructive/85">
+          <Button size="lg" disabled={pending !== null || !running.id} onClick={() => void stop()} className="h-10 w-24 bg-destructive text-white uppercase hover:bg-destructive/85">
             Stop
           </Button>
         ) : (
-          <Button size="lg" onClick={start} className="h-10 w-24 uppercase">
+          <Button size="lg" disabled={pending !== null} onClick={() => void start()} className="h-10 w-24 uppercase">
             Start
           </Button>
         )}
