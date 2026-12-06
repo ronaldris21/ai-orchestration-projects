@@ -11,4 +11,4 @@ A repo where an autonomous agent team (the `ai-setup` plugin) builds real produc
 ## Port registry (avoid clashes between projects)
 | project | dev app | `pnpm dev` | dev db | test app | test db | prod app | prod db | previews |
 |---|---|---|---|---|---|---|---|---|
-| clockify | 3000 (`app-dev`) | 3001 | 54321 | 3100 | 54322 | 3200 | 54323 | 3300–3399 |
+| hourglass | 3000 (`app-dev`) | 3001 | 54321 | 3100 | 54322 | 3200 | 54323 | 3300–3399 |

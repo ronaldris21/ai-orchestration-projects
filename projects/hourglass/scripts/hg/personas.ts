@@ -43,4 +43,4 @@ export function findPassword(env: Record<string, string | undefined> = process.e
   return fromFile ? { value: fromFile, source: ".env.personas" } : null;
 }
 
-export const MISSING_PASSWORD = `${PASSWORD_VAR} is not set: add it to projects/clockify/.env.personas (gitignored) or export it`;
+export const MISSING_PASSWORD = `${PASSWORD_VAR} is not set: add it to projects/hourglass/.env.personas (gitignored) or export it`;

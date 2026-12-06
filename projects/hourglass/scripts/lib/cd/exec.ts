@@ -10,7 +10,7 @@ export const gitOk = (args: string[], cwd = PROJECT_ROOT) => spawnSync("git", ar
 
 /** The repository's main checkout (from the shared git dir), whichever worktree this runs in. */
 export const mainCheckout = () => dirname(git(["rev-parse", "--path-format=absolute", "--git-common-dir"]));
-/** This project's path inside a checkout, e.g. "projects/clockify". */
+/** This project's path inside a checkout, e.g. "projects/hourglass". */
 export const projectPrefix = () => git(["rev-parse", "--show-prefix"]).replace(/\/$/, "");
 /** The project folder in the main checkout. Logs, deploys.tsv and env files are shared from here, like the locks. */
 export const sharedProjectDir = () => join(mainCheckout(), projectPrefix());
