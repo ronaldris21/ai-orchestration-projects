@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEPLOY_TEST_HOOKS,
   type DeployRecord,
   DEPLOYS_HEADER,
   REHEARSAL_NAME,
@@ -11,6 +12,8 @@ import {
   formatRecord,
   parseRecords,
   deployBlockedReason,
+  testHookRefusal,
+  testHooksSet,
   deployedBy,
   rehearsalDbName,
   rollbackTarget,
@@ -19,23 +22,37 @@ import {
 
 describe("deploy gate (ticket → dev → testing → main)", () => {
   const sha = "d".repeat(40);
-  const prod = { target: "production" as const, branch: "main", dirty: false, sha, branchTip: sha, onOrigin: true };
+  const prod = { target: "production" as const, branch: "main", dirty: false, sha, originTip: sha };
   const test = { ...prod, target: "testing" as const, branch: "testing" };
 
-  it("lets each env take the clean, pushed tip of its own branch", () => {
+  it("takes a clean HEAD that is exactly the origin tip of the env's branch, on the branch or detached", () => {
     expect(deployBlockedReason(prod)).toBeNull();
     expect(deployBlockedReason(test)).toBeNull();
+    expect(deployBlockedReason({ ...prod, branch: "HEAD" })).toBeNull();
+    expect(deployBlockedReason({ ...test, branch: "HEAD" })).toBeNull();
   });
 
-  it("blocks other branches, dirty trees, a HEAD that isn't the branch tip, and unpushed commits", () => {
+  it("refuses a detached HEAD that isn't the origin tip", () => {
+    expect(deployBlockedReason({ ...prod, branch: "HEAD", sha: "e".repeat(40) })).toMatch(/not the tip of origin\/main/);
+    expect(deployBlockedReason({ ...test, branch: "HEAD", sha: "e".repeat(40) })).toMatch(/not the tip of origin\/testing/);
+  });
+
+  it("refuses a dirty tree, on the branch or detached", () => {
+    expect(deployBlockedReason({ ...prod, dirty: true })).toMatch(/uncommitted/);
+    expect(deployBlockedReason({ ...test, branch: "HEAD", dirty: true })).toMatch(/uncommitted/);
+  });
+
+  it("refuses an unpushed commit: the branch is ahead of its origin tip", () => {
+    expect(deployBlockedReason({ ...prod, originTip: "e".repeat(40) })).toMatch(/not the tip of origin\/main.*push it/);
+    expect(deployBlockedReason({ ...test, originTip: "e".repeat(40) })).toMatch(/not the tip of origin\/testing/);
+  });
+
+  it("refuses other branches, even at the right commit, and an unknown origin tip", () => {
     expect(deployBlockedReason({ ...prod, branch: "t/CLK-2-deploy-pipeline" })).toMatch(/is not main/);
     expect(deployBlockedReason({ ...prod, branch: "testing" })).toMatch(/"testing" is not main/);
     expect(deployBlockedReason({ ...test, branch: "main" })).toMatch(/"main" is not testing/);
     expect(deployBlockedReason({ ...test, branch: "dev" })).toMatch(/"dev" is not testing/);
-    expect(deployBlockedReason({ ...prod, dirty: true })).toMatch(/uncommitted/);
-    expect(deployBlockedReason({ ...test, branchTip: "e".repeat(40) })).toMatch(/not testing's tip/);
-    expect(deployBlockedReason({ ...prod, onOrigin: false })).toMatch(/not on origin\/main/);
-    expect(deployBlockedReason({ ...test, onOrigin: false })).toMatch(/not on origin\/testing/);
+    expect(deployBlockedReason({ ...prod, originTip: "" })).toMatch(/unknown/);
   });
 });
 
@@ -169,5 +186,40 @@ describe("guards", () => {
   it("flags lost tables and rows, allows new tables and growth", () => {
     expect(dataLossProblems({ a: 3, b: 5 }, { a: 4, b: 5, c: 0 })).toEqual([]);
     expect(dataLossProblems({ a: 3, b: 5 }, { a: 2 })).toEqual(["table a lost rows (3 → 2)", "table b disappeared"]);
+  });
+});
+
+describe("test hooks gate (checked before the deploy lock)", () => {
+  const sample: Record<string, string> = {
+    HOURGLASS_DEPLOY_FAIL_AT: "test",
+    HOURGLASS_DEPLOY_SLOW_PHASE: "swap",
+    HOURGLASS_DEPLOY_SLOW_S: "5",
+    HOURGLASS_DEPLOY_BREAK_SMOKE: "1",
+  };
+  for (const hook of DEPLOY_TEST_HOOKS) {
+    const hooks = testHooksSet({ [hook]: sample[hook] });
+    it(`${hook}: refused for production, with or without --allow-branch`, () => {
+      expect(hooks).toEqual([hook]);
+      for (const allow of [false, true]) expect(testHookRefusal(hooks, "production", allow)).toMatch(/refused for production/);
+    });
+    it(`${hook}: refused for testing without --allow-branch`, () => {
+      expect(testHookRefusal(hooks, "testing", false)).toMatch(/only with --allow-branch/);
+    });
+    it(`${hook}: accepted for testing with --allow-branch`, () => {
+      expect(testHookRefusal(hooks, "testing", true)).toBeNull();
+    });
+  }
+  it("no hooks: every env and mode may run", () => {
+    const none = testHooksSet({ PATH: "/bin", HOURGLASS_DEPLOY: "1", HOURGLASS_DEPLOY_SLOW_PHASE: "" });
+    expect(none).toEqual([]);
+    for (const target of ["production", "testing"] as const)
+      for (const allow of [false, true]) expect(testHookRefusal(none, target, allow)).toBeNull();
+  });
+  it("an unknown HOURGLASS_DEPLOY_* variable counts as a hook, and the refusal names every hook set", () => {
+    const hooks = testHooksSet({ HOURGLASS_DEPLOY_NEW_THING: "x", HOURGLASS_DEPLOY_BREAK_SMOKE: "1" });
+    expect(hooks).toEqual(["HOURGLASS_DEPLOY_BREAK_SMOKE", "HOURGLASS_DEPLOY_NEW_THING"]);
+    expect(testHookRefusal(hooks, "production", true)).toBe(
+      "test hooks are refused for production (HOURGLASS_DEPLOY_BREAK_SMOKE, HOURGLASS_DEPLOY_NEW_THING): unset them",
+    );
   });
 });
