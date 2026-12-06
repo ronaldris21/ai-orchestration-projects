@@ -4,7 +4,7 @@
 # <git-range> (e.g. origin/dev...HEAD) match any prefix in config.json "riskPaths".
 # With --diff, exits 1 if the diff is high but the ticket's `risk:` field says otherwise.
 set -euo pipefail
-ticket=${1:?ticket file}; range=""; [ "${2:-}" = "--diff" ] && range=${3:?git range}
+ticket=$(cd "$(dirname "${1:?ticket file}")" && pwd)/$(basename "$1"); range=""; [ "${2:-}" = "--diff" ] && range=${3:?git range}
 cfg=$(dirname "$(dirname "$ticket")")/config.json
 paths=$(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1])).get("riskPaths",[])))' "$cfg")
 touches=$(sed -n 's/^touches:[[:space:]]*//p' "$ticket" | tr -d '[]' | tr ', ' '\n\n' | sed '/^$/d')
