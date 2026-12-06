@@ -10,6 +10,7 @@ import { withSessionLock } from "./session-lock";
 import { MISSING_PASSWORD, PERSONAS_DOC, findPassword, parsePersonas, resolvePersona } from "./personas";
 import { type Access, customerWorkspace, isMutating, onTarget, portOf, refusal, requestAllowed, sameOrigin, targetAccess } from "./policy";
 import { type Blocked, startProxy } from "./proxy";
+import { type Mark, type RequestTracker, type SettleResult, attachTracker, drain, expectFor, settle } from "./settle";
 
 export const STATE_DIR = join(PROJECT_ROOT, ".ai-setup", "runs", "hg");
 export const TIMER_MISSING = "timer bar not on this build";
@@ -39,12 +40,6 @@ async function headerWorkspace(page: Page): Promise<string | null> {
   const name = page.locator("header [data-testid=workspace-name]").first();
   if ((await name.count()) === 0) return null;
   return (await name.textContent())?.trim() || null;
-}
-
-/** Lets a click's server action or client navigation start, then waits for the network to go quiet. */
-async function settle(page: Page) {
-  await page.waitForTimeout(300);
-  await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
 }
 
 async function pageHeading(page: Page): Promise<string | null> {
@@ -98,9 +93,17 @@ type Secrets = string[];
 type DialogRecord = { type: string; message: string; accepted: boolean };
 /** Browser dialogs are answered as they open: accepted when the next step is `confirm`, else dismissed. */
 type DialogLog = { answer: "accept" | "dismiss"; seen: DialogRecord | null };
-type Ctx = { base: URL; access: Access; secrets: Secrets; dialog: DialogLog };
+type Ctx = { base: URL; access: Access; secrets: Secrets; dialog: DialogLog; tracker: RequestTracker };
 
-async function login(page: Page, command: Extract<Command, { name: "login" }>, base: URL, secrets: Secrets): Promise<StepResult> {
+/** The failure a step reports when its write did not land. */
+async function unsettled(page: Page, command: string, s: Extract<SettleResult, { ok: false }>): Promise<StepResult> {
+  return fail(s.error, command, { writes: s.writes, ...(await where(page)) });
+}
+
+/** Successful results list the writes the step caused, and only when there were some. */
+const landed = (s: SettleResult) => (s.writes.length > 0 ? { writes: s.writes } : {});
+
+async function login(page: Page, command: Extract<Command, { name: "login" }>, base: URL, secrets: Secrets, tracker: RequestTracker): Promise<StepResult> {
   let email: string;
   if ("email" in command.who) email = command.who.email;
   else {
@@ -133,8 +136,10 @@ async function login(page: Page, command: Extract<Command, { name: "login" }>, b
   } finally {
     await api.dispose();
   }
+  const m = tracker.mark();
   await page.goto(new URL(res.headers().location ?? "/", base).href);
-  await settle(page);
+  const s = await settle(tracker, m, "none");
+  if (!s.ok) return unsettled(page, "login", s);
   if (new URL(page.url()).pathname === "/login") return fail("login failed: the session was not accepted", "login", { email });
   return { ok: true, command: "login", email, ...(await where(page)) };
 }
@@ -166,7 +171,7 @@ async function timerState(page: Page, bar: Locator) {
   return { running, description, elapsed };
 }
 
-async function timer(page: Page, command: Extract<Command, { name: "timer" }>): Promise<StepResult> {
+async function timer(page: Page, command: Extract<Command, { name: "timer" }>, tracker: RequestTracker, m: Mark): Promise<StepResult> {
   const bar = page.getByRole("region", { name: "Timer", exact: true });
   await bar.waitFor({ timeout: 3000 }).catch(() => {});
   if ((await bar.count()) === 0) return fail(TIMER_MISSING, "timer", await where(page));
@@ -181,36 +186,41 @@ async function timer(page: Page, command: Extract<Command, { name: "timer" }>): 
     await bar.getByRole("button", { name: "Stop", exact: true }).click();
     await bar.getByRole("button", { name: "Start", exact: true }).waitFor();
   }
-  await settle(page);
-  return { ok: true, command: "timer", action: command.action, ...(await timerState(page, bar)), ...(await where(page)) };
+  const s = await settle(tracker, m, expectFor(command, false));
+  if (!s.ok) return unsettled(page, "timer", s);
+  return { ok: true, command: "timer", action: command.action, ...(await timerState(page, bar)), ...(await where(page)), ...landed(s) };
 }
 
-async function step(page: Page, command: Command, { base, access, secrets, dialog }: Ctx): Promise<StepResult> {
+async function step(page: Page, command: Command, { base, access, secrets, dialog, tracker }: Ctx): Promise<StepResult> {
   if (command.name === "timer" && new URL(page.url()).pathname !== "/tracker") {
+    const entered = tracker.mark();
     await page.goto(new URL("/tracker", base).href);
-    await settle(page);
-    const landed = new URL(page.url()).pathname;
-    if (landed === "/login") return fail(NOT_LOGGED_IN, "timer", { url: page.url() });
-    if (landed !== "/tracker") return fail(`the tracker redirected to ${landed}`, "timer", await where(page));
+    const s = await settle(tracker, entered, "none");
+    if (!s.ok) return unsettled(page, "timer", s);
+    const arrived = new URL(page.url()).pathname;
+    if (arrived === "/login") return fail(NOT_LOGGED_IN, "timer", { url: page.url() });
+    if (arrived !== "/tracker") return fail(`the tracker redirected to ${arrived}`, "timer", await where(page));
   }
   if (isMutating(command)) {
     const workspace = await headerWorkspace(page);
     const refused = refusal(command, { access, workspace, pathname: new URL(page.url()).pathname, heading: await pageHeading(page) });
     if (refused) return fail(refused, command.name, { url: page.url(), workspace });
   }
+  const m = tracker.mark();
+  const settleStep = () => settle(tracker, m, expectFor(command, dialog.seen?.accepted === true));
   switch (command.name) {
     case "doctor":
       return fail("doctor does not run in a page", "doctor");
     case "login":
-      return login(page, command, base, secrets);
+      return login(page, command, base, secrets, tracker);
     case "goto":
-      await page.goto(new URL(command.path, base).href);
-      await settle(page);
-      return { ok: true, command: "goto", ...(await where(page)) };
-    case "reload":
-      await page.reload();
-      await settle(page);
-      return { ok: true, command: "reload", ...(await where(page)) };
+    case "reload": {
+      if (command.name === "goto") await page.goto(new URL(command.path, base).href);
+      else await page.reload();
+      const s = await settleStep();
+      if (!s.ok) return unsettled(page, command.name, s);
+      return { ok: true, command: command.name, ...(await where(page)), ...landed(s) };
+    }
     case "confirm":
     case "dismiss":
       if (dialog.seen === null) return fail("no dialog appeared in the previous step", command.name, await where(page));
@@ -223,8 +233,9 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
       if (href && !sameOrigin(href, base)) return fail(`refusing to follow a link off the target: ${href}`, "click", await where(page));
       await target.el.click();
       if (href && !href.startsWith("#")) await page.waitForURL(new URL(href, page.url()).href);
-      await settle(page);
-      return { ok: true, command: "click", clicked: what, ...(await where(page)) };
+      const s = await settleStep();
+      if (!s.ok) return unsettled(page, "click", s);
+      return { ok: true, command: "click", clicked: what, ...(await where(page)), ...landed(s) };
     }
     case "fill": {
       const what = describe(command.field);
@@ -233,8 +244,9 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
       if (!(await isReadable(target.el, await scanFields(page)))) secrets.push(command.value);
       await target.el.fill(command.value);
       if (command.submit) await target.el.press("Enter");
-      await settle(page);
-      return { ok: true, command: "fill", filled: what, submitted: command.submit, ...(await where(page)) };
+      const s = await settleStep();
+      if (!s.ok) return unsettled(page, "fill", s);
+      return { ok: true, command: "fill", filled: what, submitted: command.submit, ...(await where(page)), ...landed(s) };
     }
     case "select": {
       const what = describe(command.field);
@@ -249,8 +261,9 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
         });
         if (!submitted) return fail(`${what} is not in a form, so --submit has nothing to submit`, "select", await where(page));
       }
-      await settle(page);
-      return { ok: true, command: "select", selected: what, values: selected, submitted: command.submit, ...(await where(page)) };
+      const s = await settleStep();
+      if (!s.ok) return unsettled(page, "select", s);
+      return { ok: true, command: "select", selected: what, values: selected, submitted: command.submit, ...(await where(page)), ...landed(s) };
     }
     case "snapshot": {
       const scan = await scanFields(page);
@@ -273,7 +286,7 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
       return { ok: true, command: "screenshot", ...(await where(page)), path, masked: fields.count, maskedText: text.length };
     }
     case "timer":
-      return timer(page, command);
+      return timer(page, command, tracker, m);
   }
 }
 
@@ -358,13 +371,15 @@ async function drive({ url, run: runId, session, steps }: Invocation, access: Ac
     context.setDefaultNavigationTimeout(20_000);
     await confine(context, url, access, blocked);
     const page = await context.newPage();
+    const tracker = attachTracker(page, url);
     const dialog: DialogLog = { answer: "dismiss", seen: null };
     page.on("dialog", (d) => {
       dialog.seen = { type: d.type(), message: d.message(), accepted: dialog.answer === "accept" };
       void (dialog.answer === "accept" ? d.accept() : d.dismiss());
     });
+    const opened = tracker.mark();
     await page.goto(saved?.url ?? url.href);
-    await settle(page);
+    await settle(tracker, opened, "none");
     const results: StepResult[] = [];
     try {
       for (const [i, command] of steps.entries()) {
@@ -375,7 +390,10 @@ async function drive({ url, run: runId, session, steps }: Invocation, access: Ac
         }
         blocked.length = 0;
         secrets.push(...(await scanFields(page).catch(() => ({ scrub: [] }))).scrub);
-        let result = await step(page, command, { base: url, access, secrets, dialog }).catch((err: Error) => fail(err.message.split("\n")[0], command.name, { url: page.url() }));
+        const earlier = await drain(tracker);
+        let result = earlier.ok
+          ? await step(page, command, { base: url, access, secrets, dialog, tracker }).catch((err: Error) => fail(err.message.split("\n")[0], command.name, { url: page.url() }))
+          : fail(earlier.error, command.name, { writes: earlier.writes, url: page.url() });
         if (!sameOrigin(page.url(), url)) result = fail(`left the target origin (${new URL(page.url()).origin})`, command.name);
         if (!answersDialog && dialog.seen) result = { ...result, dialog: dialog.seen };
         if (blocked.length > 0) result = { ...result, blocked: [...blocked] };
@@ -383,6 +401,9 @@ async function drive({ url, run: runId, session, steps }: Invocation, access: Ac
         secrets.push(...(await scanFields(page).catch(() => ({ scrub: [] }))).scrub);
         if (!result.ok) break;
       }
+      const final = await drain(tracker);
+      const last = results.at(-1);
+      if (!final.ok && last?.ok) results[results.length - 1] = fail(final.error, last.command, { writes: final.writes, url: page.url() });
     } finally {
       const last = sameOrigin(page.url(), url) ? page.url() : url.href;
       saveState(file, { origin: url.origin, url: last, storage: await context.storageState() }, secrets);
