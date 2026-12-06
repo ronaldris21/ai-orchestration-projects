@@ -14,7 +14,7 @@ git fetch -q origin 2>/dev/null || true
 git rev-parse -q --verify "origin/$head^{commit}" >/dev/null && head="origin/$head"
 if git merge-base --is-ancestor "$base" "$head"; then echo "fresh: $head contains $base"; exit 0; fi
 missing=$(git rev-list --count "$head..$base")
-code=$(git diff --name-only "$(git merge-base "$head" "$base")" "$base" | grep -vE '(\.md$|^ai-setup/|/\.ai-setup/|^human-required/|^treehouse\.toml$)' || true)
+code=$(git diff --name-only "$(git merge-base "$head" "$base")" "$base" | grep -vE '(\.md$|^ai-setup/|^\.claude/|/\.ai-setup/|^human-required/|^treehouse\.toml$)' || true)
 if [ -z "$code" ]; then echo "fresh enough: $missing base commit(s) behind, docs/tooling-only"; exit 0; fi
 if git merge-tree --write-tree "$base" "$head" >/dev/null 2>&1; then
   echo "stale: $missing base commit(s) behind, merges clean; merge $base and re-run CI"; exit 1
