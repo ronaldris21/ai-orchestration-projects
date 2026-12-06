@@ -10,3 +10,4 @@ The source index is https://ai.engineer/talks; add `.md` to any talk URL to get 
 | [Your sub-agents are a distributed system](https://ai.engineer/talks/DxP5aW4VknQ-your-sub-agents-are-distributed-system-treat) (Girish Konda) | to analyze after Sprint 2 | validate sub-agent output as untrusted data |
 | [Your PR says the tests passed. Prove it.](https://ai.engineer/talks/gbeuC0ud1p4-your-pr-says-tests-passed-prove-it) (Stephen and Cassandra Chin) | to analyze after Sprint 2 | check PR claims against session evidence |
 | [Build the workshop before the software factory](https://ai.engineer/talks/JNexz3Tbiu8-build-workshop-before-software-factory) (Armin Ronacher) | backlog | ranked lower by the scout |
+| Security talk (prompt injection, agent security, audits): to find on ai.engineer/talks | to search and analyze after Sprint 2, for Sprint 3 (security) | owner request 2026-12-06 |
