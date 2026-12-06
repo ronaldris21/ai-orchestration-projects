@@ -47,9 +47,11 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   let dir: string;
   let app: AppTarget & { kind: "standalone" };
   let unregister = () => {};
+  let lockName = "";
   const removeContainer = () => void docker("rm", "--force", app.name);
 
   beforeAll(async () => {
+    lockName = `deploy-test-${process.pid}-${randomBytes(3).toString("hex")}`;
     // Leftover stand-ins of crashed runs: removed when their owner process is gone.
     for (const line of (docker("ps", "--all", "--filter", "label=hourglass.role=ci-standin", "--format", '{{.Names}} {{.Label "hourglass.owner-pid"}}').stdout ?? "").split("\n")) {
       const [name, pid] = line.trim().split(" ");
@@ -87,7 +89,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   function spawnDeploy(mode: "testing" | "production", env: Record<string, string>) {
     const child = spawn(
       process.execPath,
-      ["--import", "tsx", join(process.cwd(), "tests/integration/fixtures/standin-deploy.ts"), db.name, join(dir, "backups"), join(dir, "deploys.tsv"), app.name, String(app.port), mode],
+      ["--import", "tsx", join(process.cwd(), "tests/integration/fixtures/standin-deploy.ts"), db.name, join(dir, "backups"), join(dir, "deploys.tsv"), app.name, String(app.port), mode, lockName],
       { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_CI_AUTH_SECRET: app.authSecret, ...env } },
     );
     let out = "";
@@ -97,13 +99,12 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     return { child, out: () => out, exit };
   }
 
-  async function start(phase: string, seconds: number): Promise<Run | "busy"> {
+  async function start(phase: string, seconds: number): Promise<Run> {
     const run = spawnDeploy("production", { HOURGLASS_DEPLOY_SLOW_PHASE: phase, HOURGLASS_DEPLOY_SLOW_S: String(seconds) });
     const end = Date.now() + 540_000; // the first case to need the image may build it (slow under load)
     while (!run.out().includes(`holding ${phase}`)) {
       if (run.child.exitCode !== null) {
-        if (run.child.exitCode === 75) return "busy";
-        throw new Error(`stand-in deploy ended before reaching ${phase}:\n${run.out()}`);
+        throw new Error(`${run.child.exitCode === 75 ? `private lock ${lockName} was held (a leak)` : "stand-in deploy ended"} before reaching ${phase}:\n${run.out()}`);
       }
       if (Date.now() > end) throw new Error(`never reached ${phase}:\n${run.out()}`);
       await sleep(100);
@@ -114,7 +115,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   async function killLockConnection(pid: number) {
     const sql = postgres(envUrl("testing"), { max: 1, onnotice: () => {} });
     try {
-      await sql`select pg_terminate_backend(pid) from pg_stat_activity where application_name = ${`hglock deploy pid=${pid}@${HOST}`.slice(0, 63)}`;
+      await sql`select pg_terminate_backend(pid) from pg_stat_activity where application_name = ${`hglock ${lockName} pid=${pid}@${HOST}`.slice(0, 63)}`;
     } finally {
       await sql.end();
     }
@@ -129,7 +130,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     await sleep(8000);
     expect(shaOfImage(await runningImage(app))).toBe(prev);
     await waitHealthy(app.url, prev, 5_000);
-    const lock = await acquireLock("deploy");
+    const lock = await acquireLock(lockName);
     await lock.release();
     const last = readFileSync(join(dir, "deploys.tsv"), "utf8").trim().split("\n").at(-1) ?? "";
     expect(last).toContain("\tfailed\t");
@@ -137,9 +138,8 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   }
 
   for (const phase of ["build", "backup", "rehearsal", "swap", "smoke"]) {
-    it(`SIGTERM during ${phase}`, async (ctx) => {
+    it(`SIGTERM during ${phase}`, async () => {
       const run = await start(phase, 60);
-      if (run === "busy") return ctx.skip();
       run.child.kill("SIGTERM");
       await expectOnPrevious(await run.exit, run.out(), "interrupted during");
       if (phase === "swap" || phase === "smoke") expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
@@ -147,9 +147,8 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     }, 600_000);
   }
 
-  it("SIGTERM during migrate: the migration finishes, the swap never starts, the old container keeps serving", async (ctx) => {
+  it("SIGTERM during migrate: the migration finishes, the swap never starts, the old container keeps serving", async () => {
     const run = await start("migrate", 6);
-    if (run === "busy") return ctx.skip();
     run.child.kill("SIGTERM");
     await sleep(300);
     run.child.kill("SIGTERM"); // a second signal only logs
@@ -159,27 +158,25 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     expect(run.out()).not.toContain(`swapping ${app.name}`);
   }, 600_000);
 
-  it("lock lost during migrate: no swap after it", async (ctx) => {
+  it("lock lost during migrate: no swap after it", async () => {
     const run = await start("migrate", 6);
-    if (run === "busy") return ctx.skip();
     await killLockConnection(run.child.pid ?? 0);
     await expectOnPrevious(await run.exit, run.out(), "deploy lock lost during prod");
     expect(run.out()).not.toContain(`swapping ${app.name}`);
   }, 600_000);
 
-  it("lock lost during the swap: swapped back", async (ctx) => {
+  it("lock lost during the swap: swapped back", async () => {
     const run = await start("swap", 60);
-    if (run === "busy") return ctx.skip();
     await killLockConnection(run.child.pid ?? 0);
     await expectOnPrevious(await run.exit, run.out(), "deploy lock lost during prod");
     expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
   }, 600_000);
 
   for (const mode of ["testing", "production"] as const) {
-    it(`a failed smoke in the ${mode} step ends on the previous image`, async (ctx) => {
+    it(`a failed smoke in the ${mode} step ends on the previous image`, async () => {
       const run = spawnDeploy(mode, { HOURGLASS_DEPLOY_BREAK_SMOKE: "1" });
       const code = await run.exit;
-      if (code === 75) return ctx.skip();
+      expect(code, `private lock ${lockName} was held (a leak)`).not.toBe(75);
       await expectOnPrevious(code, run.out(), "\tfailed\t");
       expect(run.out()).toContain(`${mode === "testing" ? "test" : "prod"} failed`);
       expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);

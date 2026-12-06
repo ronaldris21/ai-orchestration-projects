@@ -1,9 +1,9 @@
-// Child process for deploy-phases.test.ts: the real deploy steps (runDeploy) under the real `deploy` lock, against a
+// Child process for deploy-phases.test.ts: the real deploy steps (runDeploy) under a per-run `deploy-test-*` lock (never the real `deploy` lock), against a
 // throwaway STAND-IN that the test owns: the standalone container argv[5] (`app-ci-*`) on port argv[6], backed by the
 // throwaway database argv[2] on the testing server. It never touches app-test, app-prod, db-test's main database or
-// db-prod. Prints "READY" once the lock is held, or exits 75 if a real deploy holds it.
+// db-prod. Prints "READY" once the lock is held, or exits 75 if that private lock is somehow held (a leak).
 // argv[3]: backups dir, argv[4]: file the run record is appended to, argv[7]: "production" (default: steps 1, 3–5 on
-// the stand-in) or "testing" (steps 1–2 on the stand-in).
+// the stand-in) or "testing" (steps 1–2 on the stand-in), argv[8]: the lock name, which must match ^deploy-test-.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { testingDbUrl, testingDbUrlInNetwork } from "../../../scripts/lib/deploy/database";
@@ -12,7 +12,7 @@ import { formatRecord } from "../../../scripts/lib/deploy/history";
 import { runDeploy } from "../../../scripts/lib/deploy/pipeline";
 import { LockBusyError, acquireLock } from "../../../scripts/lib/lock";
 
-const [dbName = "", backupsDir = "", recordFile = "", name = "", port = "", mode = "production"] = process.argv.slice(2);
+const [dbName = "", backupsDir = "", recordFile = "", name = "", port = "", mode = "production", lockName = ""] = process.argv.slice(2);
 const app: AppTarget = {
   kind: "standalone",
   name,
@@ -25,10 +25,12 @@ const app: AppTarget = {
 assertStandalone(app); // fails fast on app-test / app-prod or a port outside 3300–3399
 if (!/^ci_\d{13}_[0-9a-f]{6}$/.test(dbName)) throw new Error(`refusing stand-in database ${dbName}: only ci_* throwaway databases`);
 
+if (!/^deploy-test-/.test(lockName)) throw new Error(`refusing lock name "${lockName}": stand-in deploys only take deploy-test-* locks`);
+
 const sha = execFileSync("git", ["rev-parse", "HEAD"]).toString().trim();
 let lock;
 try {
-  lock = await acquireLock("deploy");
+  lock = await acquireLock(lockName);
 } catch (err) {
   if (err instanceof LockBusyError) process.exit(75);
   throw err;

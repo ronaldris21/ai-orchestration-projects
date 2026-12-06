@@ -14,6 +14,9 @@ import { registerCleanup } from "./cleanup";
 import { readEnvFile } from "./env";
 import { HOST } from "./proc";
 
+/** The one name production deploys and rollbacks lock under. Only scripts/lib/deploy/pipeline.ts may acquire it. */
+export const DEPLOY_LOCK = "deploy";
+
 /** First key of the two-int advisory lock: our namespace ("HG"). The second key is hashtext(name). */
 const LOCK_NAMESPACE = 0x4847;
 const HEARTBEAT_MS = 2000;
