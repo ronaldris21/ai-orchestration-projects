@@ -5,29 +5,37 @@ import { describe, expect, it } from "vitest";
 import { DB_BOUNDARY_MESSAGE } from "../../eslint.config.mjs";
 
 const root = join(import.meta.dirname, "../..");
-const fixture = readFileSync(join(root, "tests/fixtures/page-imports-db.tsx"), "utf8");
+const eslint = new ESLint({ cwd: root });
 
-async function boundaryErrors(filePath: string): Promise<string[]> {
-  const [result] = await new ESLint({ cwd: root }).lintText(fixture, { filePath });
-  return (result?.messages ?? []).filter((m) => m.ruleId === "no-restricted-imports").map((m) => m.message);
+const dbImports = {
+  "static @/db": 'import { db } from "@/db";',
+  "static @/db/client": 'import { getDb } from "@/db/client";',
+  "static relative ../../db": 'import { getDb } from "../../db";',
+  "dynamic @/db/client": 'export const load = () => import("@/db/client");',
+  "dynamic relative ../../db": 'export const load = () => import("../../db");',
+  'export * from "@/db"': 'export * from "@/db";',
+  'export { x } from "../db"': 'export { x } from "../db";',
+};
+
+async function boundaryErrors(code: string, filePath: string): Promise<string[]> {
+  const [result] = await eslint.lintText(code, { filePath: join(root, filePath) });
+  return (result?.messages ?? []).filter((m) => m.message.includes(DB_BOUNDARY_MESSAGE)).map((m) => m.message);
 }
 
-describe("data-access boundary", () => {
-  it("lint rejects @/db imports from src/app and names the fix", { timeout: 30_000 }, async () => {
-    const errors = await boundaryErrors(join(root, "src/app/(app)/fixture/page.tsx"));
-    expect(errors).toHaveLength(2);
-    for (const e of errors) expect(e).toContain(DB_BOUNDARY_MESSAGE);
+describe("data-access boundary lint", { timeout: 30_000 }, () => {
+  it.each(Object.entries(dbImports))("rejects %s from src/app with the fix message", async (_, code) => {
+    expect(await boundaryErrors(code, "src/app/(app)/fixture/page.tsx")).toHaveLength(1);
   });
 
-  it("lint allows @/db imports from src/server", { timeout: 30_000 }, async () => {
-    expect(await boundaryErrors(join(root, "src/server/fixture.tsx"))).toEqual([]);
+  it.each(Object.entries(dbImports))("allows %s from src/server", async (_, code) => {
+    expect(await boundaryErrors(code, "src/server/fixture.ts")).toEqual([]);
   });
+});
 
-  it('every src/server module starts with import "server-only"', () => {
-    const dir = join(root, "src/server");
-    const missing = readdirSync(dir)
-      .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
-      .filter((f) => !readFileSync(join(dir, f), "utf8").startsWith('import "server-only";'));
-    expect(missing, 'add import "server-only"; as the first line').toEqual([]);
-  });
+it('every module under src/server starts with import "server-only"', () => {
+  const dir = join(root, "src/server");
+  const missing = readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+    .filter((f) => !readFileSync(join(dir, f), "utf8").startsWith('import "server-only";'));
+  expect(missing, 'add import "server-only"; as the first line').toEqual([]);
 });
