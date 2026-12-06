@@ -83,7 +83,7 @@ async function login(page: Page, command: Extract<Command, { name: "login" }>, b
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password.value);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
-  const alert = page.getByRole("alert");
+  const alert = page.locator("form").getByRole("alert");
   const outcome = await Promise.race([
     page.waitForURL((u) => u.pathname !== "/login", { timeout: 15_000 }).then(() => "in" as const, () => "timeout" as const),
     alert.first().waitFor({ timeout: 15_000 }).then(() => "alert" as const, () => "timeout" as const),
@@ -140,7 +140,9 @@ async function step(page: Page, command: Command, base: URL, secrets: Secrets): 
       const what = `${command.role} named "${command.text}"`;
       const target = await single(page.getByRole(command.role, { name: command.text, exact: true }), what);
       if (!target.ok) return fail(target.error, "click", await where(page));
+      const href = await target.el.getAttribute("href");
       await target.el.click();
+      if (href && !href.startsWith("#")) await page.waitForURL(new URL(href, page.url()).href);
       await settle(page);
       return { ok: true, command: "click", clicked: what, ...(await where(page)) };
     }
