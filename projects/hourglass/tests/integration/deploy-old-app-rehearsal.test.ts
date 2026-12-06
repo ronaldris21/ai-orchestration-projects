@@ -7,7 +7,7 @@
 // worktree, so this checkout and its branches never change. Never touches app-test, app-prod or their databases.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
@@ -112,7 +112,8 @@ it.skipIf(!ready)("a migration the running app can't write under: the rehearsal'
     if (code === 75) await new Promise((r) => setTimeout(r, 5_000));
   }
   if (code === 75) return ctx.skip(); // a real deploy held the lock for 10 minutes
-  console.log(out);
+  mkdirSync(join(PROJECT_ROOT, "test-results"), { recursive: true });
+  writeFileSync(join(PROJECT_ROOT, "test-results", "deploy-old-app-rehearsal.log"), out); // evidence for the ticket
   expect(code).not.toBe(0);
   // The copy migrated (migrate succeeded), the new image booted on it, then the old app failed its own smoke.
   expect(out).toMatch(/old app hourglass:[0-9a-f]{12} up on the migrated copy/);
