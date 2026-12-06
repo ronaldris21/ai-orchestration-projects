@@ -12,11 +12,16 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint --max-warnings 0",
     "test:unit": "vitest run --project unit",
-    "test:integration": "vitest run --project integration",
+    "test:integration": "vitest run --project integration --reporter=verbose",
     "test:e2e": "tsx scripts/e2e.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
-    "pipeline": "tsx scripts/pipeline.ts"
+    "pipeline": "tsx scripts/pipeline.ts",
+    "pipeline:ci": "tsx scripts/pipeline.ts ci",
+    "pipeline:preview": "tsx scripts/pipeline.ts preview",
+    "pipeline:status": "tsx scripts/pipeline.ts status",
+    "pipeline:deploy": "tsx scripts/pipeline.ts deploy",
+    "pipeline:rollback": "tsx scripts/pipeline.ts rollback"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
