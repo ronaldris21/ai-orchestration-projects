@@ -3,6 +3,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildRecord, writeRecord, type StageResult } from "./lib/ci-record";
+import { git, sharedProjectDir } from "./lib/cd/exec";
 import { cdInstall, cdUninstall } from "./lib/cd/launchd";
 import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
 import { createMigratedThrowawayDb, sweepOrphanDbs } from "./lib/db";
@@ -32,7 +34,44 @@ function runCaptured(cmd: string, args: string[], logFile: string): Promise<{ co
 
 const CI_STAGES = ["migrations", "typecheck", "lint", "test:unit", "test:integration", "build", "test:e2e"] as const;
 
+/** HEAD and whether the tree is clean (untracked files count). An unreadable repo is "unknown" and dirty, never ok. */
+function treeState(): { sha: string; clean: boolean; branch: string } {
+  try {
+    return {
+      sha: git(["rev-parse", "HEAD"]),
+      // Untracked files count, judged by .gitignore files only: a local .git/info/exclude can hide a whole project folder.
+      clean: git(["status", "--porcelain"]) === "" && git(["ls-files", "--others", "--exclude-per-directory=.gitignore"]) === "",
+      branch: git(["rev-parse", "--abbrev-ref", "HEAD"]),
+    };
+  } catch {
+    return { sha: "unknown", clean: false, branch: "unknown" };
+  }
+}
+
+/** Runs the stages, then records the outcome by the SHA the run started on (CLK-55). */
 async function ci(): Promise<number> {
+  const startedAt = new Date();
+  const start = treeState();
+  const stages: StageResult[] = [];
+  const code = await runCi(stages);
+  const end = treeState();
+  try {
+    const file = writeRecord(
+      join(sharedProjectDir(), ".ai-setup", "runs", "ci-sha"),
+      buildRecord({
+        sha: start.sha, endSha: end.sha, branch: start.branch, cleanAtStart: start.clean, cleanAtEnd: end.clean,
+        stages, expectedStages: CI_STAGES, startedAt, finishedAt: new Date(),
+      }),
+    );
+    console.log(`record: ${file}`);
+  } catch (err) {
+    console.error(`could not write the CI record: ${(err as Error).message}`);
+    return 1;
+  }
+  return code;
+}
+
+async function runCi(results: StageResult[]): Promise<number> {
   const started = Date.now();
   const runDir = join(PROJECT_ROOT, ".ai-setup", "runs", `ci-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   mkdirSync(runDir, { recursive: true });
@@ -56,6 +95,7 @@ async function ci(): Promise<number> {
     const logFile = join(runDir, `${stage.replace(":", "-")}.log`);
     const { code, output } = await runCaptured("pnpm", ["run", stage], logFile);
     const took = secs(Date.now() - t0).padStart(6);
+    results.push({ name: stage, ok: code === 0, seconds: Math.round((Date.now() - t0) / 100) / 10 });
     if (code !== 0) {
       console.log(`✗ ${stage.padEnd(16)} ${took}  FAILED (log: ${logFile})`);
       console.log(output.split("\n").slice(-60).join("\n"));
