@@ -15,6 +15,13 @@
       "when": 1796530744984,
       "tag": "0001_auth_workspaces",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796531214301,
+      "tag": "0002_tags",
+      "breakpoints": true
     }
   ]
 }
