@@ -1,0 +1,324 @@
+### Q1 getSession (better-auth findSession: session joined to user by token)
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
+ Limit (actual time=1.915..1.916 rows=1.00 loops=1)
+   Buffers: shared hit=3 read=4
+   ->  Nested Loop Left Join (actual time=1.913..1.914 rows=1.00 loops=1)
+         Buffers: shared hit=3 read=4
+         ->  Index Scan using session_token_unique on session s (actual time=1.865..1.865 rows=1.00 loops=1)
+               Index Cond: (token = '76b8297b8fbc56d7c5254d09831c694a'::text)
+               Index Searches: 1
+               Buffers: shared read=4
+         ->  Index Scan using user_pkey on "user" u (actual time=0.041..0.041 rows=1.00 loops=1)
+               Index Cond: (id = s.user_id)
+               Index Searches: 1
+               Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=331 read=3
+ Planning Time: 8.494 ms
+ Execution Time: 2.079 ms
+(16 rows)
+
+### Q2 resolveMembership (active workspace)
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=2.792..2.794 rows=1.00 loops=1)
+   Buffers: shared hit=3 read=3
+   ->  Nested Loop (actual time=2.790..2.791 rows=1.00 loops=1)
+         Buffers: shared hit=3 read=3
+         ->  Index Scan using workspace_members_user_id_idx on workspace_members m (actual time=2.725..2.725 rows=1.00 loops=1)
+               Index Cond: (user_id = 'u7'::text)
+               Filter: (workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid)
+               Index Searches: 1
+               Buffers: shared read=3
+         ->  Index Scan using workspaces_pkey on workspaces w (actual time=0.060..0.060 rows=1.00 loops=1)
+               Index Cond: (id = '00000000-0000-0000-0000-0000000000b1'::uuid)
+               Index Searches: 1
+               Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=99
+ Planning Time: 3.681 ms
+ Execution Time: 3.704 ms
+(17 rows)
+
+### Q3 listMemberships (fallback when active workspace is unset)
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=0.158..0.159 rows=1.00 loops=1)
+   Sort Key: m.created_at, w.name
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=12
+   ->  Nested Loop (actual time=0.050..0.052 rows=1.00 loops=1)
+         Buffers: shared hit=6
+         ->  Index Scan using workspace_members_user_id_idx on workspace_members m (actual time=0.018..0.019 rows=1.00 loops=1)
+               Index Cond: (user_id = 'u7'::text)
+               Index Searches: 1
+               Buffers: shared hit=3
+         ->  Index Scan using workspaces_pkey on workspaces w (actual time=0.024..0.024 rows=1.00 loops=1)
+               Index Cond: (id = m.workspace_id)
+               Index Searches: 1
+               Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=122 read=3
+ Planning Time: 2.443 ms
+ Execution Time: 0.225 ms
+(18 rows)
+
+### Q4 getRunning (polled every 5 s per visible tab)
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.051..0.052 rows=1.00 loops=1)
+   Buffers: shared hit=3
+   ->  Index Scan using time_entries_one_running_per_user on time_entries (actual time=0.050..0.050 rows=1.00 loops=1)
+         Index Cond: (user_id = 'u10'::text)
+         Filter: (workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid)
+         Index Searches: 1
+         Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=102
+ Planning Time: 3.010 ms
+ Execution Time: 0.064 ms
+(11 rows)
+
+### Q5 stopRunning (any workspace, FOR UPDATE)
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.108..0.109 rows=1.00 loops=1)
+   Buffers: shared hit=5
+   ->  LockRows (actual time=0.108..0.108 rows=1.00 loops=1)
+         Buffers: shared hit=5
+         ->  Index Scan using time_entries_one_running_per_user on time_entries (actual time=0.014..0.014 rows=1.00 loops=1)
+               Index Cond: (user_id = 'u10'::text)
+               Filter: (ended_at IS NULL)
+               Index Searches: 1
+               Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.113 ms
+ Execution Time: 0.129 ms
+(13 rows)
+
+### Q6 listEntries: two-week page for one user in the big workspace
+                                                                                                                         QUERY PLAN                                                                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=30.395..30.403 rows=84.00 loops=1)
+   Sort Key: started_at DESC, id DESC
+   Sort Method: quicksort  Memory: 33kB
+   Buffers: shared hit=4 read=66
+   ->  Index Scan using time_entries_workspace_user_started_idx on time_entries (actual time=2.226..30.252 rows=84.00 loops=1)
+         Index Cond: ((workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid) AND (user_id = 'u7'::text) AND (started_at >= '2026-11-16 06:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-30 06:00:00+00'::timestamp with time zone))
+         Index Searches: 1
+         Buffers: shared hit=1 read=66
+ Planning:
+   Buffers: shared hit=13
+ Planning Time: 0.450 ms
+ Execution Time: 30.450 ms
+(12 rows)
+
+### Q7 hasFinishedEntriesBefore
+                                                                                      QUERY PLAN                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.262..0.263 rows=1.00 loops=1)
+   Buffers: shared hit=3 read=1
+   ->  Index Scan using time_entries_workspace_user_started_idx on time_entries (actual time=0.261..0.261 rows=1.00 loops=1)
+         Index Cond: ((workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid) AND (user_id = 'u7'::text) AND (started_at < '2026-11-16 06:00:00+00'::timestamp with time zone))
+         Filter: (ended_at IS NOT NULL)
+         Index Searches: 1
+         Buffers: shared hit=3 read=1
+ Planning Time: 0.175 ms
+ Execution Time: 0.302 ms
+(9 rows)
+
+### Q8 reports (not built yet): workspace-wide month summary by user
+                                                                                                                  QUERY PLAN                                                                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate (actual time=126.218..131.665 rows=50.00 loops=1)
+   Group Key: user_id
+   Buffers: shared hit=243 read=362
+   ->  Sort (actual time=126.119..127.052 rows=9000.00 loops=1)
+         Sort Key: user_id
+         Sort Method: quicksort  Memory: 595kB
+         Buffers: shared hit=243 read=362
+         ->  Bitmap Heap Scan on time_entries (actual time=112.308..121.128 rows=9000.00 loops=1)
+               Recheck Cond: ((workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid) AND (started_at >= '2026-11-01 00:00:00+00'::timestamp with time zone) AND (started_at < '2026-12-01 00:00:00+00'::timestamp with time zone))
+               Heap Blocks: exact=137
+               Buffers: shared hit=243 read=362
+               ->  Bitmap Index Scan on time_entries_workspace_user_started_idx (actual time=110.655..110.655 rows=9000.00 loops=1)
+                     Index Cond: ((workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid) AND (started_at >= '2026-11-01 00:00:00+00'::timestamp with time zone) AND (started_at < '2026-12-01 00:00:00+00'::timestamp with time zone))
+                     Index Searches: 101
+                     Buffers: shared hit=179 read=289
+ Planning:
+   Buffers: shared hit=18 read=1
+ Planning Time: 1.266 ms
+ Execution Time: 135.456 ms
+(19 rows)
+
+### Q9 reports: whole year, every user, by day
+                                                                                                                   QUERY PLAN                                                                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize GroupAggregate (actual time=902.351..918.270 rows=364.00 loops=1)
+   Group Key: (date_trunc('day'::text, (started_at AT TIME ZONE 'America/Chicago'::text)))
+   Buffers: shared hit=13293 read=19389
+   ->  Gather Merge (actual time=902.317..917.505 rows=434.00 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=13293 read=19389
+         ->  Sort (actual time=888.342..888.356 rows=144.67 loops=3)
+               Sort Key: (date_trunc('day'::text, (started_at AT TIME ZONE 'America/Chicago'::text)))
+               Sort Method: quicksort  Memory: 29kB
+               Buffers: shared hit=13293 read=19389
+               Worker 0:  Sort Method: quicksort  Memory: 29kB
+               Worker 1:  Sort Method: quicksort  Memory: 29kB
+               ->  Partial HashAggregate (actual time=888.030..888.137 rows=144.67 loops=3)
+                     Group Key: date_trunc('day'::text, (started_at AT TIME ZONE 'America/Chicago'::text))
+                     Batches: 1  Memory Usage: 161kB
+                     Buffers: shared hit=13279 read=19389
+                     Worker 0:  Batches: 1  Memory Usage: 161kB
+                     Worker 1:  Batches: 1  Memory Usage: 161kB
+                     ->  Parallel Seq Scan on time_entries (actual time=88.426..854.508 rows=36401.67 loops=3)
+                           Filter: ((started_at >= '2026-01-01 00:00:00+00'::timestamp with time zone) AND (started_at < '2027-01-01 00:00:00+00'::timestamp with time zone) AND (workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid))
+                           Rows Removed by Filter: 673433
+                           Buffers: shared hit=13279 read=19389
+ Planning:
+   Buffers: shared hit=11
+ Planning Time: 0.137 ms
+ Execution Time: 920.256 ms
+(27 rows)
+
+### Q10 FK check on user delete: time_entries.created_by (ON DELETE SET NULL)
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Gather (actual time=100.812..565.769 rows=181.00 loops=1)
+   Workers Planned: 2
+   Workers Launched: 2
+   Buffers: shared hit=13561 read=19107
+   ->  Parallel Seq Scan on time_entries (actual time=84.605..521.781 rows=60.33 loops=3)
+         Filter: (created_by = 'u9000'::text)
+         Rows Removed by Filter: 709775
+         Buffers: shared hit=13561 read=19107
+ Planning Time: 0.482 ms
+ Execution Time: 565.880 ms
+(10 rows)
+
+### Q11 FK check on user delete: time_entries.user_id (NO ACTION)
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
+ Index Only Scan using time_entries_workspace_user_started_idx on time_entries (actual time=232.715..1992.396 rows=181.00 loops=1)
+   Index Cond: (user_id = 'u9000'::text)
+   Heap Fetches: 0
+   Index Searches: 2003
+   Buffers: shared hit=4056 read=3545 written=465
+ Planning Time: 1.942 ms
+ Execution Time: 2003.089 ms
+(7 rows)
+
+### Q12 FK check on user delete: workspace_invites.invited_by
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Seq Scan on workspace_invites (actual time=2.875..2.878 rows=0.00 loops=1)
+   Filter: (invited_by = 'u9000'::text)
+ Planning:
+   Buffers: shared hit=40 read=3
+ Planning Time: 109.548 ms
+ Execution Time: 20.563 ms
+(6 rows)
+
+### Q13 listProjects with search in the big workspace
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=123.378..123.904 rows=200.00 loops=1)
+   Sort Key: (lower(p.name)), p.id
+   Sort Method: quicksort  Memory: 51kB
+   Buffers: shared read=33
+   ->  Hash Left Join (actual time=66.304..107.303 rows=200.00 loops=1)
+         Hash Cond: (p.client_id = c.id)
+         Buffers: shared read=33
+         ->  Bitmap Heap Scan on projects p (actual time=38.362..70.193 rows=200.00 loops=1)
+               Recheck Cond: (workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid)
+               Filter: ((archived_at IS NULL) AND (name ~~* '%ject 3%'::text))
+               Rows Removed by Filter: 800
+               Heap Blocks: exact=16
+               Buffers: shared read=27
+               ->  Bitmap Index Scan on projects_workspace_client_name_key (actual time=14.934..14.934 rows=1000.00 loops=1)
+                     Index Cond: (workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid)
+                     Index Searches: 1
+                     Buffers: shared read=11
+         ->  Hash (actual time=18.662..18.664 rows=200.00 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 23kB
+               Buffers: shared read=6
+               ->  Bitmap Heap Scan on clients c (actual time=17.153..17.181 rows=200.00 loops=1)
+                     Recheck Cond: (workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid)
+                     Heap Blocks: exact=3
+                     Buffers: shared read=6
+                     ->  Bitmap Index Scan on clients_workspace_name_key (actual time=11.440..11.440 rows=200.00 loops=1)
+                           Index Cond: (workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid)
+                           Index Searches: 1
+                           Buffers: shared read=3
+ Planning:
+   Buffers: shared hit=140 read=12
+ Planning Time: 261.536 ms
+ Execution Time: 144.968 ms
+(32 rows)
+
+### Q14 listMembers in the big workspace
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=53.973..55.506 rows=50.00 loops=1)
+   Sort Key: m.created_at
+   Sort Method: quicksort  Memory: 28kB
+   Buffers: shared hit=126 read=1
+   ->  Hash Join (actual time=46.541..51.243 rows=50.00 loops=1)
+         Hash Cond: (u.id = m.user_id)
+         Buffers: shared hit=126 read=1
+         ->  Seq Scan on "user" u (actual time=9.424..10.514 rows=10050.00 loops=1)
+               Buffers: shared hit=124
+         ->  Hash (actual time=31.260..31.262 rows=50.00 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 11kB
+               Buffers: shared hit=2 read=1
+               ->  Bitmap Heap Scan on workspace_members m (actual time=22.432..23.666 rows=50.00 loops=1)
+                     Recheck Cond: (workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid)
+                     Heap Blocks: exact=1
+                     Buffers: shared hit=2 read=1
+                     ->  Bitmap Index Scan on workspace_members_workspace_user_key (actual time=12.458..12.458 rows=50.00 loops=1)
+                           Index Cond: (workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid)
+                           Index Searches: 1
+                           Buffers: shared hit=1 read=1
+ Planning:
+   Buffers: shared hit=10 read=2
+ Planning Time: 484.174 ms
+ Execution Time: 99.216 ms
+(24 rows)
+
+### index usage after the run
+              indexrelname               | idx_scan 
+-----------------------------------------+----------
+ account_pkey                            |        0
+ account_user_id_idx                     |        0
+ app_meta_pkey                           |        0
+ clients_pkey                            |        2
+ clients_workspace_id_id_key             |     1000
+ clients_workspace_name_key              |        2
+ projects_client_idx                     |        2
+ projects_pkey                           |        0
+ projects_workspace_client_name_key      |        1
+ session_pkey                            |        0
+ session_token_unique                    |        1
+ session_user_id_idx                     |        2
+ tags_pkey                               |        0
+ tags_workspace_id_id_key                |        0
+ tags_workspace_name_key                 |        0
+ time_entries_one_running_per_user       |        2
+ time_entries_pkey                       |        0
+ time_entries_workspace_user_started_idx |     2106
+ user_email_unique                       |        0
+ user_pkey                               |  4289165
+ verification_identifier_idx             |        0
+ verification_pkey                       |        0
+ workspace_invites_pkey                  |        0
+ workspace_invites_token_unique          |        0
+ workspace_invites_workspace_id_idx      |        0
+ workspace_members_user_id_idx           |        5
+ workspace_members_workspace_user_key    |        3
+ workspaces_pkey                         |  2167059
+(28 rows)
+
