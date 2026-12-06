@@ -1,0 +1,31 @@
+# Hourglass (Clockify-style) local environments. The databases always run. The app containers for testing and
+# production are built and swapped by `pnpm pipeline deploy`.
+name: clockify
+x-db: &db
+  image: postgres:17-alpine
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+services:
+  db-dev:
+    <<: *db
+    env_file: ../.env.development
+    ports: ["127.0.0.1:54321:5432"]
+    volumes: [db-dev:/var/lib/postgresql/data]
+  db-test:
+    <<: *db
+    env_file: ../.env.testing
+    ports: ["127.0.0.1:54322:5432"]
+    volumes: [db-test:/var/lib/postgresql/data]
+  db-prod:
+    <<: *db
+    env_file: ../.env.production
+    ports: ["127.0.0.1:54323:5432"]
+    volumes: [db-prod:/var/lib/postgresql/data]
+volumes:
+  db-dev:
+  db-test:
+  db-prod:

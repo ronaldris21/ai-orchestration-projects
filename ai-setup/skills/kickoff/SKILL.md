@@ -12,6 +12,6 @@ Run from the repo root with the project folder as the argument (`projects/<name>
 4. **Environments**: development, testing and production, each with its own database container that stays running, on project-unique ports. Write the port table and persona accounts into the project `CLAUDE.md`. Credentials go only in gitignored `.env.<env>` files.
 5. **Pipeline**: `pnpm pipeline ci | preview | deploy | status`, as described in TEAM.md and the orchestrate skill. Deploys back up production and rehearse migrations on a copy of it.
 6. **Plugins** at project scope, if missing: `pstack@cursor-plugins` (`claude plugin marketplace add cursor/plugins`) and `ravn-core@ravn`.
-7. **Backlog**: the PM runs `/ai-setup:clone-map` for a clone; otherwise the orchestrator writes the M0 owner requests to the inbox.
+7. **Backlog**: the orchestrator writes the M0 platform tickets itself (scaffold, deploy pipeline, auth), since nothing exists yet for the PM to judge. In parallel, the PM runs `/ai-setup:clone-map` (for a clone) or turns owner requests into M1+ tickets. After kickoff, only the PM creates tickets.
 
 Done when `ai-doctor` passes, all three environments answer their health checks, `pnpm pipeline ci` is green on an empty app, and the M0 tickets are `ready`.

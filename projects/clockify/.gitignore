@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+.env*
+!.env.example
+.ai-setup/.state/
+.ai-setup/runs/
+.ai-setup/complaints/
+.ai-setup/backups/
+.claude/worktrees/
+*.tsbuildinfo
+next-env.d.ts

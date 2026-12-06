@@ -1,0 +1,13 @@
+{
+  "ticketPrefix": "CLK",
+  "tracker": "local",
+  "jiraProjectKey": "",
+  "maxBuilders": 3,
+  "stopGate": "",
+  "permissionMode": "acceptEdits",
+  "ntfyTopic": "",
+  "testTargets": [
+    "http://localhost:3200 (production)",
+    "http://localhost:3100 (testing)"
+  ]
+}
