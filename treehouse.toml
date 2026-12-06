@@ -1,0 +1,6 @@
+# Worktree pool for agents (https://github.com/kunchenguid/treehouse). Builders and QA lease a slot instead of
+# creating fresh worktrees, so node_modules and build caches survive between agents.
+max_trees = 12
+root = ""
+unique_leaf = true
+apfs_sharing = "fresh"

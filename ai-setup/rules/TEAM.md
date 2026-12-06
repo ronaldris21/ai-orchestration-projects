@@ -9,16 +9,17 @@ Project specifics (stack, commands, ports, environments) live in the project's `
 All work is tracked as tickets. The tracker is set by `tracker` in the project's `.ai-setup/config.json`:
 
 - **`local`** (default): one markdown file per ticket in `AI_SETUP_TICKETS` (`<main checkout>/<project>/.ai-setup/tickets/`), shared by every worktree. Format: [`TICKETS.md`](TICKETS.md).
-- **`jira`**: the Jira project in `jiraProjectKey`, through the Atlassian MCP tools. Same fields, statuses and log entries, with comments in place of the Log section.
+- **`jira`**: the Jira project in `jiraProjectKey`, through `"${AI_SETUP_ROOT}/bin/jira"` (curl-based: `list`, `get`, `create`, `move`, `comment`, `link-pr`, sprint commands; reads the repo's gitignored `.env.jira`). Same fields, statuses and log entries, with Jira comments in place of the Log section. The local ticket file keeps a `jira: <KEY>` line. **Only the PM touches Jira** (the script, or an Atlassian MCP connected to the right site when `.env.jira` is absent). Everyone else edits the local ticket file; the PM mirrors status changes into Jira (a watcher maps in-progress/changes-requested→In Progress, in-review→In Review (code review), testing/verified→Testing (QA), done→Done) and links PRs. Hand bulk tracker chores to a Haiku subagent.
 
-Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → `verified` → `done`.
+Statuses: `ready` → `in-progress` → `in-review` (code review) → `testing` (QA) → `verified` → `done`. Either gate can send it to `changes-requested`, and fixes go back to `in-review`. QA only picks up `testing` tickets, so nothing reaches QA without an approved review.
 
 | who | may do |
 |---|---|
 | PM | create tickets, set priority and severity, reject complaints |
 | orchestrator | assign a `ready` ticket to an agent (`in-progress`), merge `verified` work (`done`) |
 | builder | `in-progress` → `in-review`, and fix `changes-requested` |
-| reviewer / qa | `in-review` → `changes-requested`; qa: → `verified` |
+| reviewer | `in-review` → `testing` (approved) or `changes-requested` |
+| qa | `testing` → `verified` (pass) or `changes-requested` |
 
 - **Assignment, not claiming.** Only the orchestrator moves a ticket to `in-progress`, and it names the assignee. Agents never pick up work on their own.
 - **Append-only log.** Each status change adds a log entry: time, agent, what changed, evidence, next step. Never edit someone else's entry.
@@ -27,11 +28,13 @@ Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → 
 
 ## Code flow
 
-- **One ticket = one branch = one change.** Branch `t/<TICKET-ID>-<slug>`, in its own worktree, made from the latest `main`.
+- **One ticket = one branch = one change.** Branch `t/<TICKET-ID>-<slug>`, made from the latest `main`, in its own worktree.
+- **Worktrees come from the treehouse pool** when `treehouse` is installed and the repo has a `treehouse.toml`: `path=$(treehouse get --lease -b t/<ID>-<slug> --lease-holder <your name>)`, then work in `$path`. Slots keep `node_modules` and build caches, and env files are seeded from `.worktreeinclude`. When the work is pushed (or abandoned with a `wip:` commit pushed), release it with `treehouse return "$path"`. Never delete pool worktrees yourself.
 - Commit messages: conventional commits that include the ticket ID: `feat(CLK-12): running timer survives reload`.
 - `main` is always deployable. Only the orchestrator merges code into it, by squash, and only `verified` tickets whose QA SHA equals the branch head. One exception: the PM commits its own `docs/` files (feature map, roadmap) straight to `main` as `docs(pm): ...`.
 - Worktrees don't get gitignored files. If your worktree is missing the project's `.env.*` files, copy them from the main checkout with `cp`, without printing their contents.
-- With a GitHub remote, the same change is a PR with `Closes`/ticket link. Without one, the ticket log is the PR: branch name, head SHA, evidence.
+- **With a GitHub remote, every change is a PR** (`gh pr create --base main`). Body: [`templates/github/pull_request_template.md`](../templates/github/pull_request_template.md). It must carry **references**: the ticket key(s) and link, the acceptance-criteria checklist with evidence, and for UI the reference screenshots (`docs/reference/`) next to screenshots of our implementation (`docs/screenshots/<ticket>/`). Put the Jira key in the PR title; the PM links it. Reviewer and QA verdicts go in PR reviews and comments *and* the ticket. The orchestrator merges with `gh pr merge --squash`.
+- Without a remote, the ticket log is the PR: branch name, head SHA, evidence.
 
 ## The bar
 
@@ -50,6 +53,7 @@ Every project has at least **development**, **testing** and **production**, each
   - Change it only through the deploy pipeline. No manual writes, resets, truncates or drops, from any tool, MCP included.
   - Migrations are **expand → migrate → contract**. Each one must work with both the currently running app version and the new one. A destructive step (dropping or renaming a column or table) ships in a later deploy, once nothing reads the old shape.
   - The pipeline backs production up before each migration and rehearses the migration on a copy of production data first. If the rehearsal fails, production is never touched.
+- **Concurrency**: many agents run at once, so anything shared is race-safe by construction. Migrations hold a Postgres advisory lock. Deploys and rollbacks hold one exclusive deploy lock (pid + start time, stale-lock detection). Throwaway databases get unique names and are dropped on exit. Ports are allocated by binding, never check-then-use. A deploy pins the SHA it started with.
 - **Secrets**: credentials live only in each environment's gitignored `.env.<env>` file. Never print, paste, log or commit them, or put them in tickets, complaints or chat. Reference the variable name instead.
 
 ## Never block on the human
@@ -66,3 +70,9 @@ When the user has done it, verify the result and move the file to `human-require
 ## Handoffs
 
 Before you stop with work unfinished, commit it as `wip:` on your branch and add a resume entry to the ticket log (`ravn-core:pause-safely`). To resume someone's work, start from the ticket log and the branch (`ravn-core:session-pickup`).
+
+## pstack skills
+pstack (`pstack@cursor-plugins`, enabled in the repo's `.claude/settings.json`) supplies the playbooks each role names under "pstack skills". Most can't be invoked with the Skill tool (`disable-model-invocation`), so read the skill's `SKILL.md` and follow it: `$(ls -d ~/.claude/plugins/cache/cursor-plugins/pstack/*/ | tail -1)skills/<name>/SKILL.md`. For multi-step work, start from `poteto-mode` and use the playbook it picks; spawn helpers as `pstack:poteto-agent`.
+
+## Worktree slots (every role)
+Get a slot only with `SLOT=$("${AI_SETUP_ROOT:-ai-setup}/bin/ai-slot" <branch> <holder>) || exit 1` and return it with `ai-slot --return "$SLOT"`. `ai-slot` exits non-zero when the pool is full or the lease comes back empty, so a failed lease stops you instead of falling through to the main checkout. Keep `$SLOT` in a shell variable, never in a shared file. Run every git command as `git -C "$SLOT" ...`. Builders, reviewers and QA never run `checkout`, `reset` or `rebase` in the main checkout. (This happened twice on 2026-12-05.)

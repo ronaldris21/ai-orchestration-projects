@@ -34,6 +34,19 @@ Target: at least `2 × maxBuilders` tickets at `status: ready` (config: `.ai-set
 
 Each ticket is one branch's worth of work (under 2 hours for a builder), with observable acceptance criteria. Done when the ready count meets the target.
 
-## 3. Report
+## 3. Run the sprint (Scrum)
+
+Work in sprints on the tracker's board. Choose the sprint length yourself (default: what `docs/roadmap.md` says the user wants).
+- **Planning**: pick a goal and the tickets that fit the team's capacity (about `maxBuilders` × hours ÷ 1.5 tickets), create and start the sprint (`jira sprint-create`, `sprint-add`, `sprint-start`).
+- **During**: new `sev: 1` work may enter mid-sprint. Everything else waits for the next sprint, unless the sprint goal is already met.
+- **Review**: close the sprint (`sprint-close`), move unfinished tickets to the next one, and record the goal, what shipped, what didn't, and why.
+- **Budget**: watch the token budget the user gave you (in `docs/roadmap.md`). Scale scope and parallelism down before it runs out, not after.
+
+Do tracker bookkeeping with the `jira` script or a Haiku subagent, never long MCP sessions.
+
+## 4. Report
 
 Append to `docs/roadmap.md` under today's date: tickets created, complaints accepted and rejected (by persona and type), and the top 3 priorities for the next pass. Your final message is those same numbers.
+
+## pstack skills
+Use `sharpen` when writing or tightening tickets and `figure-it-out` for unclear complaints or feature asks.
