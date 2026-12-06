@@ -16,9 +16,9 @@ describe("db-drift step", () => {
     vi.stubEnv("HOURGLASS_NO_NOTIFY", "1");
     vi.mocked(dbDrift).mockResolvedValue(drifted);
     const log = vi.fn();
-    const r = await dbDriftStep(target, log);
+    const note = await dbDriftStep(target, log);
     expect(notify).toHaveBeenCalledWith("Hourglass deploy: db-prod drift", expect.stringContaining("oomScoreAdj want -900 have 0"));
-    expect(r.note).toBe("db-prod drift: oomScoreAdj");
+    expect(note).toBe("db-prod drift: oomScoreAdj");
     expect(log).toHaveBeenCalledWith(expect.stringContaining("db-reconcile (CLK-98)"));
   });
 
@@ -32,8 +32,7 @@ describe("db-drift step", () => {
 
   it("a matching db-prod notifies nobody and adds no note", async () => {
     vi.mocked(dbDrift).mockResolvedValue({ ...drifted, fields: [], text: "" });
-    const r = await dbDriftStep(target, vi.fn());
-    expect(r).toEqual({ summary: "db-prod matches compose", note: "" });
+    expect(await dbDriftStep(target, vi.fn())).toBe("");
     expect(notify).not.toHaveBeenCalled();
   });
 });

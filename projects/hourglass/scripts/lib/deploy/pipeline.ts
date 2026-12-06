@@ -220,15 +220,14 @@ export type DeployPlan = {
   notify?: (title: string, message: string) => void;
 };
 
-/** Read only. A drift is logged, noted and sent to `send`; a db-prod that is not exactly one healthy container throws. */
-export async function dbDriftStep(drift: DbDriftTarget, log: (m: string) => void, send = notify): Promise<{ summary: string; note: string }> {
+/** Read only. Logs and sends a drift to `send` and returns its deploys.tsv note ("" for none); throws unless db-prod is one healthy container. */
+export async function dbDriftStep(drift: DbDriftTarget, log: (m: string) => void, send = notify): Promise<string> {
   const d = await dbDrift(drift);
-  if (!d.fields.length) return { summary: "db-prod matches compose", note: "" };
+  if (!d.fields.length) return "";
   const text = `db-prod settings differ from compose: ${d.text}; applied only by the attended db-reconcile (CLK-98)`;
   log(`!! ${text}`);
   send("Hourglass deploy: db-prod drift", text);
-  const note = `db-prod drift: ${d.fields.join(", ")}`;
-  return { summary: note, note };
+  return `db-prod drift: ${d.fields.join(", ")}`;
 }
 
 // Test hook: HOURGLASS_DEPLOY_SLOW_PHASE=<build|backup|rehearsal|migrate|swap|smoke> holds that phase in flight for
@@ -374,9 +373,8 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       const drift = prod.dbDrift;
       if (drift) {
         await step("db-drift", async () => {
-          const r = await dbDriftStep(drift, log, plan.notify);
-          driftNote = r.note;
-          return r.summary;
+          driftNote = await dbDriftStep(drift, log, plan.notify);
+          return driftNote || "db-prod matches compose";
         });
       }
 
