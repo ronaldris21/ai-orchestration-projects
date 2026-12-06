@@ -203,6 +203,12 @@ test.describe("desktop: pnpm hg network confinement", () => {
     expect(aria).toContain("saved");
   });
 
+  test("desktop: a write the server rejects makes the step fail", async () => {
+    const out = await hg("goto", "/slow-fail", "--then", "click", "--role", "button", "--name", "Save");
+    expect(out.code).toBe(1);
+    expect(out.json).toMatchObject({ ok: false, steps: [{ ok: true }, { ok: false, error: "write failed: POST /slow-reject → 500", writes: [{ method: "POST", path: "/slow-reject", status: 500 }] }] });
+  });
+
   test("planted secrets: no leaked shape, in any encoding, reaches stdout, stderr, url, a snapshot file or the session files", async ({}, testInfo) => {
     const file = testInfo.outputPath("planted.aria.yml");
     const out = await hg(
