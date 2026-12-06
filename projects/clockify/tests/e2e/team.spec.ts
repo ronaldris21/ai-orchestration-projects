@@ -56,3 +56,41 @@ test("settings: the owner renames the workspace", async ({ page }) => {
   await expect(page.getByTestId("settings-workspace-name")).toHaveText("After Name");
   await expect(page.getByTestId("topbar")).toContainText("After Name");
 });
+
+test("CLK-43: after a role change the role select and the badge agree, with and without a reload", async ({ page, browser }) => {
+  await signUp(page, { name: "Rhea Owner", workspace: "Rhea Studio" });
+  await page.goto("/team");
+  const memberEmail = uniqueEmail("sam");
+  await page.getByLabel("Add new member").fill(memberEmail);
+  await page.getByRole("button", { name: "Invite" }).click();
+  const link = (await page.getByTestId("invite-link").textContent())?.trim() ?? "";
+
+  const samContext = await browser.newContext();
+  const sam = await samContext.newPage();
+  await signUp(sam, { name: "Sam Member", email: memberEmail, workspace: "Sam Solo" });
+  await sam.goto(link);
+  await sam.getByRole("button", { name: "Accept invite" }).click();
+  await expect(sam).toHaveURL(/\/tracker$/);
+  await samContext.close();
+
+  await page.reload();
+  const row = page.getByTestId("member-row").filter({ hasText: "Sam Member" });
+  const select = row.getByLabel("Role for Sam Member");
+  const badge = row.getByTestId("role-badge");
+  await expect(badge).toHaveText("Member");
+  await expect(select).toHaveValue("member");
+
+  // Twice in a row with no reload, then once more after a reload.
+  for (const [value, label] of [["admin", "Admin"], ["member", "Member"], ["admin", "Admin"], ["member", "Member"]] as const) {
+    await select.selectOption(value);
+    await row.getByRole("button", { name: "Save" }).click();
+    await expect(badge).toHaveText(label);
+    await expect(select).toHaveValue(value);
+  }
+  await row.getByLabel("Role for Sam Member").selectOption("admin");
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(badge).toHaveText("Admin");
+  await page.reload();
+  await expect(badge).toHaveText("Admin");
+  await expect(select).toHaveValue("admin");
+});

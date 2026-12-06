@@ -45,7 +45,7 @@ export default async function TeamPage() {
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{m.email}</td>
                   <td className="px-4 py-3">
-                    <span className={`rounded px-2 py-0.5 text-xs font-medium ${roleBadge[m.role]}`}>{roleLabel[m.role]}</span>
+                    <span data-testid="role-badge" className={`rounded px-2 py-0.5 text-xs font-medium ${roleBadge[m.role]}`}>{roleLabel[m.role]}</span>
                   </td>
                   {manage && (
                     <td className="px-4 py-3 text-right">
