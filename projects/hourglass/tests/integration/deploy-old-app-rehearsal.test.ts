@@ -95,16 +95,22 @@ it.skipIf(!ready)("the plant is expand-shaped: pnpm migrations' classifier allow
 });
 
 it.skipIf(!ready)("a migration the running app can't write under: the rehearsal's old-app smoke refuses it, production untouched", async (ctx) => {
-  const child = spawn(
-    process.execPath,
-    ["--import", "tsx", join(tree, "tests/integration/fixtures/standin-deploy.ts"), db.name, join(work, "backups"), join(work, "deploys.tsv"), app.name, String(app.port), "production"],
-    { cwd: tree, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_CI_AUTH_SECRET: app.authSecret } },
-  );
+  // The deploy lock is shared with real deploys (CD runs every 60 s): wait for it rather than skip.
   let out = "";
-  child.stdout.on("data", (c: Buffer) => (out += c.toString()));
-  child.stderr.on("data", (c: Buffer) => (out += c.toString()));
-  const code = await new Promise<number | null>((r) => child.once("exit", (c) => r(c)));
-  if (code === 75) return ctx.skip(); // a real deploy holds the lock
+  let code: number | null = 75;
+  for (const end = Date.now() + 600_000; code === 75 && Date.now() < end; ) {
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", join(tree, "tests/integration/fixtures/standin-deploy.ts"), db.name, join(work, "backups"), join(work, "deploys.tsv"), app.name, String(app.port), "production"],
+      { cwd: tree, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_CI_AUTH_SECRET: app.authSecret } },
+    );
+    out = "";
+    child.stdout.on("data", (c: Buffer) => (out += c.toString()));
+    child.stderr.on("data", (c: Buffer) => (out += c.toString()));
+    code = await new Promise<number | null>((r) => child.once("exit", (c) => r(c)));
+    if (code === 75) await new Promise((r) => setTimeout(r, 5_000));
+  }
+  if (code === 75) return ctx.skip(); // a real deploy held the lock for 10 minutes
   console.log(out);
   expect(code).not.toBe(0);
   // The copy migrated (migrate succeeded), the new image booted on it, then the old app failed its own smoke.
