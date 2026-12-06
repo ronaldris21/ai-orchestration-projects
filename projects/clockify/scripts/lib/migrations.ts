@@ -1,0 +1,243 @@
+// Drizzle migration history checks, run by `pnpm migrations`:
+// - against the PR's target (origin/dev): the journal only appends, with migration numbers of its own;
+// - against itself: every journal entry has its SQL file and snapshot, and every SQL file has an entry, in order;
+// - against what production runs (origin/main): deployed SQL files and snapshots are unchanged.
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+export type JournalEntry = { idx: number; version: string; when: number; tag: string; breakpoints: boolean };
+export type Journal = { version: string; dialect: string; entries: JournalEntry[] };
+
+export type JournalProblem =
+  | { kind: "changed"; tag: string }
+  | { kind: "removed"; tag: string }
+  | { kind: "behind"; tags: string[]; own: string[] }
+  | { kind: "duplicate-idx"; idx: number; tags: string[] }
+  | { kind: "clash"; tag: string; otherTag: string }
+  | { kind: "out-of-order"; tag: string; position: number }
+  | { kind: "missing-file"; tag: string; file: string }
+  | { kind: "orphan-sql"; file: string }
+  | { kind: "deployed-edit"; tag: string; file: string; deleted: boolean };
+
+export const JOURNAL_PATH = "drizzle/meta/_journal.json";
+export const EMPTY_JOURNAL: Journal = { version: "7", dialect: "postgresql", entries: [] };
+
+/** "0002_time_entries" → "0002". Drizzle names the migration file and its snapshot by this number. */
+export function migrationNumber(tag: string): string {
+  return tag.split("_")[0] ?? tag;
+}
+
+function sameEntry(a: JournalEntry, b: JournalEntry): boolean {
+  return a.idx === b.idx && a.version === b.version && a.when === b.when && a.tag === b.tag && a.breakpoints === b.breakpoints;
+}
+
+/**
+ * Pure: what `branch` adds to `base`, and every way merging it into `base` breaks the append-only history.
+ * `forkPoint` is the journal where the branch left `base` (default: `base` itself). A base entry missing from the
+ * branch was removed if the fork point had it; otherwise `base` gained it later, which only matters when the branch
+ * adds migrations of its own (they were generated without it).
+ */
+export function compareJournals(
+  base: Journal,
+  branch: Journal,
+  forkPoint: Journal = base,
+): { added: JournalEntry[]; problems: JournalProblem[] } {
+  const problems: JournalProblem[] = [];
+  const branchByTag = new Map(branch.entries.map((e) => [e.tag, e]));
+  const forkTags = new Set(forkPoint.entries.map((e) => e.tag));
+  const behind: string[] = [];
+  base.entries.forEach((b, i) => {
+    const mine = branchByTag.get(b.tag);
+    if (!mine) {
+      if (forkTags.has(b.tag)) problems.push({ kind: "removed", tag: b.tag });
+      else behind.push(b.tag);
+    } else if (!sameEntry(mine, b) || branch.entries[i]?.tag !== b.tag) problems.push({ kind: "changed", tag: b.tag });
+  });
+
+  const byIdx = new Map<number, string[]>();
+  for (const e of branch.entries) byIdx.set(e.idx, [...(byIdx.get(e.idx) ?? []), e.tag]);
+  for (const [idx, tags] of byIdx) if (tags.length > 1) problems.push({ kind: "duplicate-idx", idx, tags });
+
+  const baseTags = new Set(base.entries.map((e) => e.tag));
+  const added = branch.entries.filter((e) => !baseTags.has(e.tag));
+  const numberOwner = new Map(base.entries.map((e) => [migrationNumber(e.tag), e.tag]));
+  for (const e of added) {
+    const n = migrationNumber(e.tag);
+    const other = numberOwner.get(n);
+    if (other) problems.push({ kind: "clash", tag: e.tag, otherTag: other });
+    else numberOwner.set(n, e.tag);
+  }
+  if (behind.length && added.length) problems.push({ kind: "behind", tags: behind, own: added.map((e) => e.tag) });
+  return { added, problems };
+}
+
+/** Pure: the journal against the files in drizzle/ (paths relative to it, e.g. "0001_x.sql", "meta/0001_snapshot.json"). */
+export function compareJournalToFiles(journal: Journal, files: readonly string[]): JournalProblem[] {
+  const problems: JournalProblem[] = [];
+  const present = new Set(files);
+  let previous = -1;
+  journal.entries.forEach((e, i) => {
+    const n = Number(migrationNumber(e.tag));
+    if (e.idx !== i || !(n > previous)) problems.push({ kind: "out-of-order", tag: e.tag, position: i });
+    previous = Math.max(previous, n);
+    for (const file of migrationFiles(e.tag)) if (!present.has(file)) problems.push({ kind: "missing-file", tag: e.tag, file });
+  });
+  const tags = new Set(journal.entries.map((e) => `${e.tag}.sql`));
+  for (const file of files) if (!file.includes("/") && file.endsWith(".sql") && !tags.has(file)) problems.push({ kind: "orphan-sql", file });
+  return problems;
+}
+
+/** The files drizzle writes for one migration, relative to drizzle/. */
+export function migrationFiles(tag: string): [string, string] {
+  return [`${tag}.sql`, `meta/${migrationNumber(tag)}_snapshot.json`];
+}
+
+const REBASE_FIX = "run `pnpm db:rebase-migration`";
+
+/** One line per problem, each ending in the fix. `base` is the PR target, `deployed` what production runs. */
+export function describeProblem(p: JournalProblem, base: string, deployed = "origin/main"): string {
+  switch (p.kind) {
+    case "changed":
+      return `${p.tag} is on ${base} but this branch's journal changed or moved it; ${REBASE_FIX}`;
+    case "removed":
+      return `${p.tag} is on ${base} but missing from this branch's journal; ${REBASE_FIX}`;
+    case "behind":
+      return `${base} gained ${p.tags.join(", ")} after this branch generated ${p.own.join(", ")}; merge ${base} into this branch, then ${REBASE_FIX}`;
+    case "duplicate-idx":
+      return `idx ${p.idx} is used by ${p.tags.join(" and ")}; ${REBASE_FIX}`;
+    case "clash":
+      return `${p.tag} reuses migration number ${migrationNumber(p.tag)}, which ${p.otherTag} already has on ${base}; ${REBASE_FIX}`;
+    case "out-of-order":
+      return `journal entry ${p.position} (${p.tag}) is out of order: idx must equal its position and numbers must increase; ${REBASE_FIX}`;
+    case "missing-file":
+      return `journal entry ${p.tag} has no drizzle/${p.file}; restore the file, or drop the entry and rerun \`pnpm db:generate\``;
+    case "orphan-sql":
+      return `drizzle/${p.file} has no journal entry, so it would never run; delete it and generate migrations with \`pnpm db:generate\``;
+    case "deployed-edit":
+      return `migration ${p.tag} is deployed (on ${deployed}) but drizzle/${p.file} was ${p.deleted ? "deleted" : "edited"}; restore it with \`git checkout ${deployed} -- drizzle/${p.file}\` and add a new migration instead`;
+  }
+}
+
+export function git(root: string, args: string[]): string {
+  const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.stderr.trim()}`);
+  return r.stdout;
+}
+
+function parseJournal(text: string, where: string): Journal {
+  const j = JSON.parse(text) as Journal;
+  if (!Array.isArray(j.entries)) throw new Error(`${where}: not a drizzle journal`);
+  return j;
+}
+
+export function readJournal(root: string): Journal {
+  const file = join(root, JOURNAL_PATH);
+  return existsSync(file) ? parseJournal(readFileSync(file, "utf8"), file) : EMPTY_JOURNAL;
+}
+
+/** The journal at a git ref, or the empty journal when the ref has none yet. Throws if the ref doesn't exist. */
+export function readJournalAt(root: string, ref: string): Journal {
+  git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  const r = spawnSync("git", ["show", `${ref}:./${JOURNAL_PATH}`], { cwd: root, encoding: "utf8" });
+  return r.status === 0 ? parseJournal(r.stdout, `${ref}:${JOURNAL_PATH}`) : EMPTY_JOURNAL;
+}
+
+function filesAt(root: string, ref: string, dir: string): string[] {
+  const prefix = git(root, ["rev-parse", "--show-prefix"]).trim();
+  return git(root, ["ls-tree", "-r", "--name-only", ref, "--", `./${dir}`])
+    .split("\n")
+    .filter(Boolean)
+    .map((p) => (prefix && p.startsWith(prefix) ? p.slice(prefix.length) : p));
+}
+
+export type RebasePlan = { own: JournalEntry[]; deletes: string[]; restores: string[]; name: string };
+export type PlanResult = { kind: "noop" } | { kind: "refuse"; reason: string } | { kind: "plan"; plan: RebasePlan };
+
+/**
+ * Works out how to put this branch's migrations back on top of `base`, which must already be merged into HEAD: delete the files of the journal entries the
+ * branch added, restore every drizzle/ file from `base`, then regenerate them as one migration. Refuses when a named
+ * tag is on `base` (or names only some of the branch's migrations), when a file it would delete exists on `base`, or
+ * when drizzle/ has uncommitted changes. A journal that already extends `base` is a no-op.
+ */
+export function planRebase(root: string, base: string, onlyTags: string[] = []): PlanResult {
+  const baseJournal = readJournalAt(root, base);
+  const branch = readJournal(root);
+  if (spawnSync("git", ["merge-base", "--is-ancestor", base, "HEAD"], { cwd: root }).status !== 0) {
+    return { kind: "refuse", reason: `${base} isn't merged into this branch yet; run \`git merge ${base}\` first, then rerun` };
+  }
+  const baseTags = new Set(baseJournal.entries.map((e) => e.tag));
+
+  const onBase = onlyTags.filter((t) => baseTags.has(t));
+  if (onBase.length) return { kind: "refuse", reason: `${onBase.join(", ")} is on ${base}; only this branch's own migrations can be regenerated` };
+  const unknown = onlyTags.filter((t) => !branch.entries.some((e) => e.tag === t));
+  if (unknown.length) return { kind: "refuse", reason: `${unknown.join(", ")} is not in this branch's journal` };
+
+  const { problems, added } = compareJournals(baseJournal, branch);
+  if (!onlyTags.length && problems.length === 0) return { kind: "noop" };
+
+  const dirty = git(root, ["status", "--porcelain", "--", "./drizzle"]).trim();
+  if (dirty) return { kind: "refuse", reason: `drizzle/ has uncommitted changes; commit them first:\n${dirty}` };
+
+  // Restoring base's journal drops every entry the branch added, so they are regenerated together.
+  const own = added;
+  const skipped = own.filter((e) => onlyTags.length && !onlyTags.includes(e.tag)).map((e) => e.tag);
+  if (skipped.length) return { kind: "refuse", reason: `regenerating also replaces ${skipped.join(", ")}; name every one of this branch's migrations, or none` };
+  const baseFiles = new Set(filesAt(root, base, "drizzle"));
+  const deletes: string[] = [];
+  for (const e of own) {
+    for (const file of [`drizzle/${e.tag}.sql`, `drizzle/meta/${migrationNumber(e.tag)}_snapshot.json`]) {
+      if (baseFiles.has(file)) continue; // restored from base below instead of deleted
+      if (existsSync(join(root, file))) deletes.push(file);
+    }
+  }
+  const sqlOnBase = own.map((e) => `drizzle/${e.tag}.sql`).filter((f) => baseFiles.has(f));
+  if (sqlOnBase.length) return { kind: "refuse", reason: `${sqlOnBase.join(", ")} exists on ${base}; refusing to touch it` };
+
+  const name = own[0]?.tag.split("_").slice(1).join("_") || "migration";
+  return { kind: "plan", plan: { own, deletes, restores: [...baseFiles], name } };
+}
+
+/** Applies a plan, then calls `generate(name)` to write the regenerated migration. */
+export function applyRebase(root: string, base: string, plan: RebasePlan, generate: (name: string) => void): void {
+  for (const file of plan.deletes) rmSync(join(root, file));
+  if (plan.restores.length) git(root, ["checkout", base, "--", ...plan.restores.map((f) => `./${f}`)]);
+  else rmSync(join(root, JOURNAL_PATH), { force: true });
+  generate(plan.name);
+}
+
+/** Every file under drizzle/ in the working tree, relative to it. */
+export function drizzleFiles(root: string): string[] {
+  const dir = join(root, "drizzle");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((d) => d.isFile())
+    .map((d) => join(d.parentPath, d.name).slice(dir.length + 1));
+}
+
+/** Deployed migrations (journal entries at `deployed`) whose SQL file or snapshot differs in the working tree. */
+export function deployedEdits(root: string, deployed: string): JournalProblem[] {
+  const problems: JournalProblem[] = [];
+  for (const e of readJournalAt(root, deployed).entries) {
+    for (const file of migrationFiles(e.tag)) {
+      const path = `./drizzle/${file}`;
+      if (spawnSync("git", ["cat-file", "-e", `${deployed}:${path}`], { cwd: root }).status !== 0) continue;
+      const diff = spawnSync("git", ["diff", "--quiet", deployed, "--", path], { cwd: root });
+      if (diff.status === 0) continue;
+      if (diff.status !== 1) throw new Error(`git diff ${deployed} -- ${path} failed: ${diff.stderr}`);
+      problems.push({ kind: "deployed-edit", tag: e.tag, file, deleted: !existsSync(join(root, "drizzle", file)) });
+    }
+  }
+  return problems;
+}
+
+export type CheckResult = { added: JournalEntry[]; problems: string[] };
+
+/** All three checks; `problems` holds one described line per distinct problem. */
+export function checkMigrations(root: string, { base, deployed }: { base: string; deployed: string }): CheckResult {
+  const branch = readJournal(root);
+  const forkPoint = git(root, ["merge-base", "HEAD", base]).trim();
+  const { added, problems } = compareJournals(readJournalAt(root, base), branch, readJournalAt(root, forkPoint));
+  const all = [...problems, ...compareJournalToFiles(branch, drizzleFiles(root)), ...deployedEdits(root, deployed)];
+  return { added, problems: [...new Set(all.map((p) => describeProblem(p, base, deployed)))] };
+}
