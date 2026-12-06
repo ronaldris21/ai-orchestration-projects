@@ -54,6 +54,6 @@ Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints t
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
   commit stands on `origin/<branch>`). `column -t -s $'\t' .ai-setup/deploys.tsv`: history, with the branch per run.
-- Test hooks: `HOURGLASS_DEPLOY_FAIL_AT=<step>` fails after that step; `HOURGLASS_DEPLOY_SLOW_PHASE=<phase>` holds one;
-  `HOURGLASS_DEPLOY_BREAK_SMOKE=1` fails the smoke. `tests/integration/deploy-phases.test.ts` deploys only to its own
-  `app-ci-*` container (33xx port, throwaway `ci_*` DB); `assertStandalone` refuses `app-test` and `app-prod`.
+- Test hooks (testing with `--allow-branch` only; production and rollback refuse them): `HOURGLASS_DEPLOY_FAIL_AT=<step>`
+  fails after that step, `HOURGLASS_DEPLOY_SLOW_PHASE=<phase>` holds one, `HOURGLASS_DEPLOY_BREAK_SMOKE=1` fails the smoke.
+  `deploy-phases.test.ts` deploys only to its own `app-ci-*` container; `assertStandalone` refuses app-test and app-prod.

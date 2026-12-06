@@ -72,6 +72,8 @@ import {
   rehearsalDbName,
   rollbackTarget,
   tagOf,
+  testHookRefusal,
+  testHooksSet,
 } from "./history";
 
 export const EXIT_BUSY = 75; // EX_TEMPFAIL: another deploy holds the lock; try again later.
@@ -141,7 +143,15 @@ const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right af
 
 export type DeployOptions = { env?: DeployTarget; allowBranch?: boolean };
 
-export const deploy = (opts: DeployOptions = {}) => underDeployLock((lock) => deployLocked(lock, opts));
+export async function deploy(opts: DeployOptions = {}): Promise<number> {
+  const target: DeployTarget = opts.env ?? "production";
+  const refusal = testHookRefusal(testHooksSet(process.env), target, opts.allowBranch === true);
+  if (refusal) {
+    console.error(`refusing to deploy to ${target}: ${refusal}. Nothing was changed.`);
+    return 1;
+  }
+  return underDeployLock((lock) => deployLocked(lock, opts));
+}
 
 async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
   // 0. Pin the commit. Everything below uses `sha`, never HEAD or main again.
@@ -379,7 +389,14 @@ function printRestoreHint(backupFile: string, log: (m: string) => void, forProdu
   }
 }
 
-export const rollback = () => underDeployLock(rollbackLocked);
+export async function rollback(): Promise<number> {
+  const refusal = testHookRefusal(testHooksSet(process.env), "production", false);
+  if (refusal) {
+    console.error(`refusing to roll back: ${refusal}. Nothing was changed.`);
+    return 1;
+  }
+  return underDeployLock(rollbackLocked);
+}
 
 async function rollbackLocked(lock: Lock): Promise<number> {
   const current = shaOfImage(await runningImage(APP["app-prod"]));

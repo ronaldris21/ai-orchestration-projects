@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEPLOY_TEST_HOOKS,
   type DeployRecord,
   DEPLOYS_HEADER,
   REHEARSAL_NAME,
@@ -11,6 +12,8 @@ import {
   formatRecord,
   parseRecords,
   deployBlockedReason,
+  testHookRefusal,
+  testHooksSet,
   deployedBy,
   rehearsalDbName,
   rollbackTarget,
@@ -183,5 +186,40 @@ describe("guards", () => {
   it("flags lost tables and rows, allows new tables and growth", () => {
     expect(dataLossProblems({ a: 3, b: 5 }, { a: 4, b: 5, c: 0 })).toEqual([]);
     expect(dataLossProblems({ a: 3, b: 5 }, { a: 2 })).toEqual(["table a lost rows (3 → 2)", "table b disappeared"]);
+  });
+});
+
+describe("test hooks gate (checked before the deploy lock)", () => {
+  const sample: Record<string, string> = {
+    HOURGLASS_DEPLOY_FAIL_AT: "test",
+    HOURGLASS_DEPLOY_SLOW_PHASE: "swap",
+    HOURGLASS_DEPLOY_SLOW_S: "5",
+    HOURGLASS_DEPLOY_BREAK_SMOKE: "1",
+  };
+  for (const hook of DEPLOY_TEST_HOOKS) {
+    const hooks = testHooksSet({ [hook]: sample[hook] });
+    it(`${hook}: refused for production, with or without --allow-branch`, () => {
+      expect(hooks).toEqual([hook]);
+      for (const allow of [false, true]) expect(testHookRefusal(hooks, "production", allow)).toMatch(/refused for production/);
+    });
+    it(`${hook}: refused for testing without --allow-branch`, () => {
+      expect(testHookRefusal(hooks, "testing", false)).toMatch(/only with --allow-branch/);
+    });
+    it(`${hook}: accepted for testing with --allow-branch`, () => {
+      expect(testHookRefusal(hooks, "testing", true)).toBeNull();
+    });
+  }
+  it("no hooks: every env and mode may run", () => {
+    const none = testHooksSet({ PATH: "/bin", HOURGLASS_DEPLOY: "1", HOURGLASS_DEPLOY_SLOW_PHASE: "" });
+    expect(none).toEqual([]);
+    for (const target of ["production", "testing"] as const)
+      for (const allow of [false, true]) expect(testHookRefusal(none, target, allow)).toBeNull();
+  });
+  it("an unknown HOURGLASS_DEPLOY_* variable counts as a hook, and the refusal names every hook set", () => {
+    const hooks = testHooksSet({ HOURGLASS_DEPLOY_NEW_THING: "x", HOURGLASS_DEPLOY_BREAK_SMOKE: "1" });
+    expect(hooks).toEqual(["HOURGLASS_DEPLOY_BREAK_SMOKE", "HOURGLASS_DEPLOY_NEW_THING"]);
+    expect(testHookRefusal(hooks, "production", true)).toBe(
+      "test hooks are refused for production (HOURGLASS_DEPLOY_BREAK_SMOKE, HOURGLASS_DEPLOY_NEW_THING): unset them",
+    );
   });
 });
