@@ -17,6 +17,12 @@ case "$old" in
   ready|changes-requested|blocked) ;;
   *) echo "ai-assign: $id is '$old'; only ready, changes-requested or blocked tickets are assigned" >&2; exit 1 ;;
 esac
+# A high-risk ticket needs an approved plan before a builder takes it (same rule ai-fresh-base enforces later).
+risk=$(sed -n 's/^risk: *//p' "$f" | head -1)
+if [ "$risk" != high ] && [ -x "$(dirname "$0")/ai-risk" ] && "$(dirname "$0")/ai-risk" "$f" 2>/dev/null | grep -qx high; then risk=high; fi
+if [ "$risk" = high ] && ! awk '/^- .*· *(reviewer|orchestrator)[^·]*· *PLAN APPROVED/{ok=1} /^- .*· *reviewer[^·]*· *PLAN CHANGES/{ok=0} END{exit !ok}' "$f"; then
+  echo "ai-assign: $id is risk high without an approved plan; dispatch the architect first" >&2; exit 1
+fi
 max=$(jq -r '.maxBuilders // 3' "$dir/../config.json" 2>/dev/null || echo 3)
 # grep -l exits 1 when nothing is in-progress; under pipefail that would end the script silently.
 busy=$({ grep -l '^status: *in-progress' "$dir"/*.md 2>/dev/null || true; } | wc -l | tr -d ' ')
