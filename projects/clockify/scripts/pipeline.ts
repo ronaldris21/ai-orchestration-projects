@@ -35,16 +35,17 @@ async function ci(): Promise<number> {
   mkdirSync(runDir, { recursive: true });
 
   // Housekeeping first: drop throwaway DBs that crashed runs left on the testing server (older than 2 h, idle, owner
-  // dead), and stale build output (a reused worktree slot's .next/types can fail typecheck).
+  // dead), and stale generated route types (a reused worktree slot's .next/types can fail typecheck). Only the type
+  // folders: .next/standalone may be serving a preview from this worktree right now.
   const sweepStart = Date.now();
-  rmSync(join(PROJECT_ROOT, ".next"), { recursive: true, force: true });
+  for (const dir of [".next/types", ".next/dev/types"]) rmSync(join(PROJECT_ROOT, dir), { recursive: true, force: true });
   try {
     const { dropped, kept } = await withLock("testing-db-sweep", () => sweepOrphanDbs());
     const old = kept.filter((k) => k.reason !== "young").length;
-    console.log(`✓ sweep            ${secs(Date.now() - sweepStart).padStart(6)}  dropped ${dropped.length} orphaned db(s), kept ${old} old but owned/in use; .next cleared`);
+    console.log(`✓ sweep            ${secs(Date.now() - sweepStart).padStart(6)}  dropped ${dropped.length} orphaned db(s), kept ${old} old but owned/in use; .next/types cleared`);
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
-    console.log(`- sweep            ${secs(Date.now() - sweepStart).padStart(6)}  skipped: another run is sweeping; .next cleared`);
+    console.log(`- sweep            ${secs(Date.now() - sweepStart).padStart(6)}  skipped: another run is sweeping; .next/types cleared`);
   }
 
   for (const stage of CI_STAGES) {

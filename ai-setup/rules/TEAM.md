@@ -72,3 +72,6 @@ Before you stop with work unfinished, commit it as `wip:` on your branch and add
 
 ## pstack skills
 pstack (`pstack@cursor-plugins`, enabled in the repo's `.claude/settings.json`) supplies the playbooks each role names under "pstack skills". Most can't be invoked with the Skill tool (`disable-model-invocation`), so read the skill's `SKILL.md` and follow it: `$(ls -d ~/.claude/plugins/cache/cursor-plugins/pstack/*/ | tail -1)skills/<name>/SKILL.md`. For multi-step work, start from `poteto-mode` and use the playbook it picks; spawn helpers as `pstack:poteto-agent`.
+
+## Worktree slots (every role)
+Get a slot only with `SLOT=$("${AI_SETUP_ROOT:-ai-setup}/bin/ai-slot" <branch> <holder>) || exit 1` and return it with `ai-slot --return "$SLOT"`. `ai-slot` exits non-zero when the pool is full or the lease comes back empty, so a failed lease stops you instead of falling through to the main checkout. Run every git command as `git -C "$SLOT" ...`. Builders, reviewers and QA never run `checkout`, `reset` or `rebase` in the main checkout. (This happened twice on 2026-12-05.)

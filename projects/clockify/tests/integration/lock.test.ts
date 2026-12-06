@@ -2,7 +2,9 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LockBusyError, acquireLock, withLock } from "../../scripts/lib/lock";
+import postgres from "postgres";
+import { readEnvFile } from "../../scripts/lib/env";
+import { LockBusyError, LockLostError, acquireLock, withLock } from "../../scripts/lib/lock";
 
 const uniqueName = () => `test-${randomBytes(4).toString("hex")}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -72,5 +74,45 @@ describe("pipeline lock (Postgres advisory lock on the testing server)", () => {
     }
     expect(lock).toBeDefined();
     await lock?.release();
+  });
+
+  it("losing the connection stops the holder: signal aborts within 3 s, fn sees LockLostError, withLock rejects, lock is free", async () => {
+    const name = uniqueName();
+    const admin = postgres(readEnvFile("testing").DATABASE_URL ?? "", { max: 1, onnotice: () => {} });
+    try {
+      let terminatedAt = 0;
+      let abortedAfterMs = -1;
+      let fnSaw: unknown;
+      const run = withLock(name, async (lock) => {
+        await lock.assertHeld(); // held: no throw
+        const holder = await admin<{ pid: number }[]>`
+          select pid from pg_stat_activity where application_name like ${`hglock ${name} %`}`;
+        expect(holder).toHaveLength(1);
+        terminatedAt = Date.now();
+        await admin`select pg_terminate_backend(${holder[0]!.pid})`;
+        await new Promise<void>((resolve) => {
+          if (lock.signal.aborted) return resolve();
+          lock.signal.addEventListener("abort", () => resolve(), { once: true });
+          setTimeout(resolve, 5000);
+        });
+        abortedAfterMs = lock.signal.aborted ? Date.now() - terminatedAt : -1;
+        fnSaw = await lock.assertHeld().then(
+          () => "still held?!",
+          (e: unknown) => e,
+        );
+        return "fn finished";
+      });
+      await expect(run).rejects.toBeInstanceOf(LockLostError);
+      // Give fn a moment to record what it saw after withLock has already rejected.
+      for (let i = 0; i < 50 && fnSaw === undefined; i++) await sleep(100);
+      console.log(`lock lost: signal aborted ${abortedAfterMs}ms after pg_terminate_backend; fn saw ${(fnSaw as Error)?.name}`);
+      expect(abortedAfterMs).toBeGreaterThanOrEqual(0);
+      expect(abortedAfterMs).toBeLessThan(3000);
+      expect(fnSaw).toBeInstanceOf(LockLostError);
+      const next = await acquireLock(name);
+      await next.release();
+    } finally {
+      await admin.end();
+    }
   });
 });
