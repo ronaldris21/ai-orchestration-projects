@@ -8,6 +8,7 @@ services:
     profiles: [app-dev] # a plain `docker compose up -d` never starts it; only CD recreates it, with an explicit tag
     image: hourglass:${HOURGLASS_DEV_TAG:-none}
     restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
     env_file: ../.env.development
     # The env file's DATABASE_URL points at the host (localhost:54321). Inside the compose network the database is
     # db-dev:5432, so the entrypoint swaps the URL's host:port. Credentials stay in the env file.

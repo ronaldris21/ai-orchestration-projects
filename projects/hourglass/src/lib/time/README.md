@@ -20,6 +20,15 @@ Conventions: durations are **integer seconds**; instants are `Date` (UTC); a civ
 Clockify-style: 1–2 digits are hours (`2` = 2h), 3–4 digits are h:mm (`130` = 1:30, `1230` = 12:30).
 Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty input and anything over 999h are errors.
 
+## Manual entry (`manual-entry.ts`, CLK-10)
+
+| function | notes |
+|---|---|
+| `parseClock(text)` | `9`, `09:00`, `900` → minutes since midnight, else `null` |
+| `editManualField(fields, "start" \| "end" \| "duration", value)` | start/end set the duration (an end not after the start is the next day; equal is zero), a duration sets the end. An unparsable field changes nothing else |
+| `endDayOffset(fields)` | the `+1` shown next to an end past midnight |
+| `manualEntryRange(fields, date, tz)` | `{ ok, startAt, endAt }` (start in `tz`, end = start + duration, exact across DST) or `{ ok: false, error }` |
+
 ## Days, weeks, ranges (`zone.ts`)
 
 | function | returns |
