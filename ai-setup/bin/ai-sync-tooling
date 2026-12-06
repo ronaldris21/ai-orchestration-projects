@@ -11,7 +11,7 @@ n=$(git rev-list --count "origin/$base..origin/main" -- ai-setup)
 [ "$n" -gt 0 ] || { echo "in sync: origin/$base has every ai-setup commit from main"; exit 0; }
 branch="t/sync-tooling-$(date -u +%Y%m%d%H%M)"
 S=$("$here/ai-slot" "$branch" sync-tooling "$base")
-trap 'git -C "${S:?}" merge --abort 2>/dev/null; "$here/ai-slot" --return "${S:?}" >/dev/null' EXIT
+trap 'git -C "${S:?}" merge --abort 2>/dev/null || true; "$here/ai-slot" --return "${S:?}" >/dev/null || true' EXIT
 git -C "${S:?}" merge -q --no-edit origin/main || { echo "ai-sync-tooling: merge conflicts; resolve by hand" >&2; exit 1; }
 other=$(git -C "$S" diff --name-only "origin/$base" HEAD | grep -vE '(\.md$|^ai-setup/|/\.ai-setup/|^human-required/|^treehouse\.toml$)' || true)
 [ -z "$other" ] || { echo "ai-sync-tooling: main carries non-tooling changes; release flow, not a sync:" >&2; echo "$other" >&2; exit 1; }
