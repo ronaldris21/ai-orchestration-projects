@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "hourglass-db-dev":  { "command": "bash", "args": ["projects/clockify/scripts/mcp-postgres.sh", "dev"] },
+    "hourglass-db-test": { "command": "bash", "args": ["projects/clockify/scripts/mcp-postgres.sh", "test"] },
+    "hourglass-db-prod": { "command": "bash", "args": ["projects/clockify/scripts/mcp-postgres.sh", "prod"] }
+  }
+}

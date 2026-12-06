@@ -2,7 +2,7 @@
 # production are built and swapped by `pnpm pipeline deploy`.
 name: clockify
 x-db: &db
-  image: postgres:17-alpine
+  image: postgres:18-alpine
   restart: unless-stopped
   healthcheck:
     test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
@@ -14,17 +14,17 @@ services:
     <<: *db
     env_file: ../.env.development
     ports: ["127.0.0.1:54321:5432"]
-    volumes: [db-dev:/var/lib/postgresql/data]
+    volumes: [db-dev:/var/lib/postgresql]
   db-test:
     <<: *db
     env_file: ../.env.testing
     ports: ["127.0.0.1:54322:5432"]
-    volumes: [db-test:/var/lib/postgresql/data]
+    volumes: [db-test:/var/lib/postgresql]
   db-prod:
     <<: *db
     env_file: ../.env.production
     ports: ["127.0.0.1:54323:5432"]
-    volumes: [db-prod:/var/lib/postgresql/data]
+    volumes: [db-prod:/var/lib/postgresql]
 volumes:
   db-dev:
   db-test:
