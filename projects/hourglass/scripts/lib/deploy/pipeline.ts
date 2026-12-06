@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { registerCleanup } from "../cleanup";
 import { PROJECT_ROOT, maskSecrets } from "../env";
-import { type Lock, LockBusyError, acquireLock } from "../lock";
+import { DEPLOY_LOCK, type Lock, LockBusyError, acquireLock } from "../lock";
 import {
   backupProduction,
   createRehearsalDb,
@@ -126,7 +126,7 @@ function makeLogger(label: string) {
 async function underDeployLock(fn: (lock: Lock) => Promise<number>): Promise<number> {
   let lock: Lock;
   try {
-    lock = await acquireLock("deploy");
+    lock = await acquireLock(DEPLOY_LOCK);
   } catch (err) {
     if (err instanceof LockBusyError) {
       console.error(busyMessage(err.holder));
