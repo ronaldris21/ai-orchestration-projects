@@ -5,21 +5,24 @@ This directory is the maintained source for verifying Hourglass's user-facing be
 ## Baseline preconditions
 
 - An instance from `../SKILL.md` → Launch, with `HG_URL` set to it.
+- `HG_RUN` set to your agent name (`export HG_RUN=<your-agent-name>`). Every `login` and every recipe marked **writes** exits 2 without it, with `login and writes need a session of your own: set HG_RUN (or --run) to your agent name`.
 - `pnpm -s hg doctor` returns `ok: true`, with the `env` you meant to target.
 - A signed-in user whose role fits the journey. On a preview, sign up a fresh owner (`auth.md` → `auth-signup`). On :3100 or :3200, log in as a persona from `docs/personas.md` with `pnpm -s hg login <persona|email>`.
-- You know whether the active workspace is a customer workspace (Brightline Studio, Nomad Dev, Kestrel Accounting). If it is, run read-only journeys only.
+- You know whether the active workspace is a customer workspace (Brightline Studio, Nomad Dev, Kestrel Accounting). If it is, or if the target is :3200, run read-only journeys only.
 
 ## Which build has which feature
 
-As of 2026-12-05, the features below are on separate unmerged branches. Before you drive a feature, check that the build has it. A page reading "Coming in a later ticket" means the feature isn't on this build. Report that as not verified, not as a bug.
+As of 2026-12-06, `dev` has auth, team and roles, clients and tags. Projects, the timer bar and `pnpm hg` itself are on unmerged branches. Before you drive a feature, check that the build has it. A page reading "Coming in a later ticket" means the feature isn't on this build. Report that as not verified, not as a bug.
 
 | Feature file | Ticket and branch | On a build when |
 |---|---|---|
-| `auth.md` | CLK-3 `t/CLK-3-auth-workspaces` | `/login` and `/signup` render forms |
-| `team-roles.md` | CLK-3 `t/CLK-3-auth-workspaces` | `/team` shows a Members table |
-| `catalog.md` | CLK-5 and CLK-11, `t/CLK-11-projects-page` (it includes CLK-5) | `/clients` has "Add new client" and `/projects` has "Create project" |
-| `tags.md` | CLK-12 `t/CLK-12-tags` | `/tags` has "Add new tag" |
-| `timer.md` | CLK-4 and CLK-7, `t/CLK-7-timer-bar` | `/tracker` has a Timer region with a Start button |
+| `auth.md` | CLK-3, on `dev` | `/login` and `/signup` render forms |
+| `team-roles.md` | CLK-3, on `dev` | `/team` shows a Members table |
+| `catalog.md`, clients | CLK-5, on `dev` | `/clients` has "Add new client" |
+| `catalog.md`, projects | CLK-11 `t/CLK-11-projects-page` | `/projects` has "Create project" |
+| `tags.md` | CLK-12, on `dev` | `/tags` has "Add new tag" |
+| `timer.md` | CLK-7 `t/CLK-7-timer-bar` | `/tracker` has a Timer region with a Start button |
+| the `hg` driver | CLK-34 `t/CLK-34-hg-driver-cli` | `pnpm -s hg --help` prints the usage |
 
 ## Driving conventions
 
@@ -27,7 +30,7 @@ As of 2026-12-05, the features below are on separate unmerged branches. Before y
 - Each `hg` call opens a fresh page at the last URL. Keep steps that depend on page state (an open menu or dialog, typed text, a toast) in one call joined with `--then`. Use a separate call to prove persistence.
 - Address elements by ARIA role and accessible name, or by label, exactly as quoted. Never use CSS selectors or DOM position.
 - Move between pages with the sidebar links in the `Main` navigation: `Time tracker`, `Calendar`, `Reports`, `Projects`, `Clients`, `Tags`, `Team`, `Settings`. `Profile` and `Log out` are in the top bar's `Account menu` (`auth.md`).
-- Each journey is tagged **read-only** or **mutating**. Run mutating journeys only on a preview, on :3100, or inside a sandbox workspace.
+- Each sub-feature is tagged **read-only** or **mutating**, and each recipe that `hg` counts as a login or a write says so in its label (**login**, **writes**). The label follows the guard's rule, not the app's: a form login's `Log in` click and the switcher's `click --text` are **writes**, and so they need `HG_RUN`. Run mutating journeys only on a preview or :3100, never in a customer workspace. `hg` refuses every write on :3200.
 - Use unique names for anything you create, such as `Verify Client 1733440000`, so reruns on :3100 don't hit duplicate-name errors.
 
 ## Proof and skip reporting

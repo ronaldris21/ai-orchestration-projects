@@ -1,6 +1,6 @@
 ---
 name: verify-hourglass
-description: "Drive the running Hourglass web app (Clockify-style time tracker) the way a user does and capture proof: launch a preview or attach to testing :3100 or production :3200, check it with `pnpm hg doctor`, drive it with `pnpm hg`, and save screenshots and ARIA snapshots per feature. Use whenever QA, a client persona, or a builder must prove behavior in the real app (login, timer, clients, projects, tags, team roles), reproduce a complaint, or check a deploy. Not for unit or integration tests."
+description: "Drive the running Hourglass web app (Clockify-style time tracker) the way a user does and capture proof: launch a preview or attach to testing :3100 or production :3200 (read-only), check it with `pnpm hg doctor`, drive it with `pnpm hg`, and save screenshots and ARIA snapshots per feature. Use whenever QA, a client persona, or a builder must prove behavior in the real app (login, timer, clients, projects, tags, team roles), reproduce a complaint, or check a deploy. Not for unit or integration tests."
 ---
 
 # Verify Hourglass
@@ -17,34 +17,43 @@ Production (:3200) holds paying customers' data. Each journey in `features/` is 
 |---|---|---|
 | Preview (:3300–3399, throwaway DB) | yes | yes |
 | Testing (:3100) | yes | yes |
-| Production (:3200), customer workspaces **Brightline Studio, Nomad Dev, Kestrel Accounting** | yes, as that customer would | **never** |
-| Production (:3200), sandbox workspaces (Power User Sandbox, Breaker Sandbox, Newcomer, Sandbox Alpha, Sandbox Beta, or a fresh `<persona>+<n>@sandbox.hourglass.test` sign-up) | yes | yes, only inside the sandbox |
+| Dev (:3000, a builder's own server) | yes | yes, only on your own dev server |
+| Production (:3200), any workspace | yes, as that user would | **never with `hg`**. Run the journey on a preview or :3100 instead |
 
-- Read-only means following links, switching tabs, typing into a search box, and capturing evidence. Anything that writes is mutating: Start or Stop, Add, Save, Create, Rename, Archive, Restore, Invite, Remove, Accept. Logging in is allowed everywhere.
+- Read-only means following links, switching tabs, typing into a search box, and capturing evidence. Anything that writes is mutating: Start or Stop, Add, Save, Create, Rename, Archive, Restore, Invite, Remove, Accept. Logging in is allowed everywhere, with `HG_RUN` set.
+- On :3200, `hg` refuses every mutating step with `production (:3200) is read-only for hg`, in sandboxes (Power User Sandbox, Breaker Sandbox, the twins, `<persona>+<n>@sandbox.hourglass.test` sign-ups) as well as in customer workspaces. A sandbox write on production is a manual persona journey outside this skill.
 - Never write to a production database directly, from any tool. TEAM.md → "Environments and data".
 
-`pnpm hg` backs the rule up with a guard. The guard decides from the step's form, not from what the step does:
+`pnpm hg` enforces the rule. It checks the target first, then the workspace. Both checks go by the step's form, not by what the step actually does:
 
-- **Customer workspace**: the workspace name in the page header contains the word `Brightline`, `Nomad` or `Kestrel`, in any case, on any port. In one, every mutating step fails with `{"ok":false,"error":"customer workspace",…}` and exit code 1.
+- **Target.** Only `localhost`, `127.0.0.1` and `[::1]` are accepted. Any other host exits 2 with `--url host must be localhost, 127.0.0.1 or [::1], got <host>`. Ports 3000, 3100 and 3300–3399 allow writes. Port 3200 allows reads only: every mutating step fails there with `production (:3200) is read-only for hg` and exit code 1. Any other port is refused outright.
+- **Customer workspace**: the workspace name in the page header contains the word `Brightline`, `Nomad` or `Kestrel`, in any case. On a page without a header, such as an invite, the check reads the page's heading instead (`Join Brightline Studio`). In a customer workspace, every mutating step fails with `{"ok":false,"error":"customer workspace",…}` and exit code 1. This also covers a customer-named workspace on a preview or :3100.
 - **Read-only steps**, which always run: `doctor`, `login`, `goto`, `reload`, `snapshot`, `screenshot`, `timer state`, `confirm` and `dismiss`. Also these:
   - `click --role link` and `click --role tab`.
   - Any `click` whose name, label or text is a shell control: `Account menu`, `Open menu`, `Collapse sidebar`, `Expand sidebar`, `Help`, `Notifications`, `Close` or `Log out`, in any case.
   - `fill` and `select` without `--submit`.
-- **Mutating steps**, refused in customer workspaces:
+- **Mutating steps**, refused on :3200 and in customer workspaces:
   - Every other `click`: buttons, menu items, radios, checkboxes. It also includes a link clicked by `--label` or `--text` instead of `--role link`.
   - `fill … --submit` (it presses Enter) and `select … --submit` (it submits the form).
   - `timer start` and `timer stop`.
 - A mutating step on a page with no workspace in its header fails with `workspace unknown: no workspace name in the page header`. The exceptions are `/login`, `/signup`, `/invite/<token>` and `/welcome`, where that's normal.
+- **Run name.** `login` and every mutating step also need a named run (Drive → How a call works). Without one, the call exits 2 before a browser opens.
 
-Checked on a preview of CLK-34 `7c21884` merged with CLK-11, in a workspace named `Kestrel Guard …`. `goto`, `fill` on the search box, the `Projects` link, `select` on the status filter and `click --label "Account menu"` all ran. `click --role button --name "Add"`, `fill … --submit` and `timer start` were refused with `customer workspace`, and no client was created.
+Checked against a preview of CLK-34 `7c21884` merged with CLK-11, in a workspace named `Kestrel Guard …`. `goto`, `fill` on the search box, the `Projects` link, `select` on the status filter and `click --label "Account menu"` all ran. `click --role button --name "Add"`, `fill … --submit` and `timer start` were refused with `customer workspace`, and no client was created. Re-checked with `257c5e2`: `doctor --url http://127.0.0.1:3200` reports `"access":"read"`, and a `click --role button --name "Log in"` on production's `/login` was refused with `production (:3200) is read-only for hg` before it ran (`docs/pr-shots/verify/auth/RUN-hg-257c5e2.md`).
 
 The guard is a backstop, not permission:
 
-- A read-only journey can need a step the guard counts as mutating, such as opening a row's `More actions for …` button. That step fails in a customer workspace, so report the journey as not driven there and repeat it in a sandbox.
+- A read-only journey can need a step the guard counts as mutating, such as opening a row's `More actions for …` button. That step fails in a customer workspace and anywhere on :3200, so report the journey as not driven there and repeat it on a preview or :3100.
 - A step the guard counts as read-only can still write when the page autosaves. A `fill` on a running timer's `Description` is one (`features/timer.md`). The journey's tag is what counts.
 - Never work around a refusal with raw Playwright, curl, SQL or an MCP tool.
 
 ## Launch
+
+First name your run, once per shell. `login` and every write refuse without it:
+
+```bash
+export HG_RUN=<your-agent-name>        # e.g. builder-clk33, qa-clk12: letters, digits, - and _
+```
 
 Pick one target. Prefer a fresh preview for anything mutating.
 
@@ -69,9 +78,9 @@ echo "$HG_URL pid=$PREVIEW_PID"
 
 **Attach to testing**: `export HG_URL=http://127.0.0.1:3100`. This is the staging copy of `main`, run by the pipeline in Docker (`app-test`). If it is down, use a preview. Don't start or restart it yourself.
 
-**Attach to production**: `export HG_URL=http://127.0.0.1:3200`. This is Docker `app-prod`, changed only by `pnpm pipeline deploy`. Read the production rule above before your first command.
+**Attach to production**: `export HG_URL=http://127.0.0.1:3200`. This is Docker `app-prod`, changed only by `pnpm pipeline deploy`. `hg` only reads here. Read the production rule above before your first command.
 
-`hg` picks its target in this order: `--url <url>` or `--target <url>` on the command, then `HG_URL`, then `HG_TARGET`, then `http://localhost:3100`. An `HG_URL` left over in your shell beats `HG_TARGET`, so always set `HG_URL`. Run `pnpm -s hg doctor` to see which target won.
+`hg` picks its target in this order: `--url <url>` or `--target <url>` on the command, then `HG_URL`, then `HG_TARGET`, then `http://localhost:3100`. An `HG_URL` left over in your shell beats `HG_TARGET`, so always set `HG_URL`. The host must be `localhost`, `127.0.0.1` or `[::1]`. Run `pnpm -s hg doctor` to see which target won and what it allows.
 
 `pnpm pipeline status` lists every environment's container and app health at once.
 
@@ -83,41 +92,52 @@ Run this first, and again whenever anything looks off (an unexpected page, a ref
 pnpm -s hg doctor
 ```
 
-Real output from a preview:
+Real output from a preview (`257c5e2`):
 
 ```json
-{"ok":true,"command":"doctor","url":"http://127.0.0.1:3337","port":3337,"portAllowed":true,"health":{"httpStatus":200,"status":"ok","env":"preview","version":"cffdc88","db":"ok"},"personaPassword":{"name":"PERSONA_PASSWORD","set":false,"source":null}}
+{"ok":true,"command":"doctor","url":"http://127.0.0.1:3383","port":3383,"portAllowed":true,"access":"write","health":{"httpStatus":200,"status":"ok","env":"preview","version":"e776ee4","db":"ok"},"personaPassword":{"name":"PERSONA_PASSWORD","set":false,"source":null}}
 ```
 
-It exits 1 with `port N is not allowed: use 3100, 3200 or 3300-3399` for any other port, including dev's :3000, and 1 with `health check failed` when health doesn't answer 200. It never prints the password. `personaPassword.source` is `env` (your shell) or `.env.personas`. `doctor` runs alone, never inside a `--then` chain.
+- `access` is `write` on 3000, 3100 and 3300–3399, and `read` on 3200.
+- Any other port exits 1 with `port N is not allowed: use localhost on 3000, 3100 or 3300-3399 (read and write) or 3200 (read only)`, and `access` is `none`.
+- If health doesn't answer 200, it exits 1 with `health check failed`.
+- It never prints the password. `personaPassword.source` is `env` (your shell) or `.env.personas`.
+- `doctor` runs alone, never inside a `--then` chain. It needs no run name.
 
 Drive only when all of these hold:
 
 - `ok` is `true`.
 - `health.env` matches the target you meant: `preview` for 33NN, `testing` for 3100, `production` for 3200.
+- `access` is `write` if the journey is mutating.
+- `HG_RUN` is set (`echo "$HG_RUN"`) if the journey logs in or writes.
 - `health.version` is the build you are verifying. It is the short git SHA of `HEAD` when the app was built (`next.config.ts` bakes it in). For a preview, it must equal `git rev-parse --short HEAD`. Uncommitted changes are in the build but not in the SHA, so commit before you launch. For :3100 and :3200, it must match the SHA the deploy reported.
 - For persona logins, `personaPassword.set` is `true`. If it is `false`, run `pnpm personas:init` (where it exists) or copy `.env.personas` from the main checkout with `cp`, without printing it.
 
 ## Drive
 
-`pnpm hg` (`scripts/hg.ts`, CLK-34) is a Playwright driver. Its command and flag names were frozen at `7c21884` (PR #16). Run `pnpm -s hg --help` for the usage of the build you have.
+`pnpm hg` (`scripts/hg.ts`, CLK-34) is a Playwright driver. Its command and flag names were frozen at `7c21884` (PR #16). The security round at `257c5e2` added the run-name requirement and the target rules. Run `pnpm -s hg --help` for the usage of the build you have.
 
 **How a call works.** Each call starts a headless browser and opens a **fresh page** at the URL the previous call ended on, carrying that call's session. It runs its steps, saves the session and the final URL, and closes. So:
 
 - Page state doesn't survive between calls. That covers an open menu or dialog, text typed but not submitted, and a toast. Put dependent steps in **one call** joined with `--then`.
 - The URL and the login do survive. A new call starts where the last one ended, so `goto` is needed only to change pages.
-- Sessions are saved in `.ai-setup/runs/hg/<run>.json`, or `<run>.<session>.json` for a named session (gitignored, mode 600). `<run>` comes from `--run <id>`, else `HG_RUN`, else `default`. `<session>` comes from `--session <name>`, else `HG_SESSION`, else `default`. Use a second session for a second user or tab: owner in the default session, invitee with `--session member`. IDs are letters, digits, `-` and `_`.
+- Sessions are saved in `.ai-setup/runs/hg/<run>.json`, or `<run>.<session>.json` for a named session (gitignored, mode 600). `<run>` comes from `--run <id>`, else `HG_RUN`, else `default`. `<session>` comes from `--session <name>`, else `HG_SESSION`, else `default`. IDs are 1–64 letters, digits, `-` and `_`.
+- **`login` and every mutating step need a run of your own.** If the run and the session are both `default`, the call exits 2 with `login and writes need a session of your own: set HG_RUN (or --run) to your agent name`, and no browser opens. Set `HG_RUN` once (Launch), or pass `--run <agent-name>` on the call. A named `--session` alone also passes, but it still shares the `default` run with every other agent, so always set `HG_RUN`. Read-only calls (`goto`, `snapshot`, `timer state`, …) run without it.
+- `--session` stays optional. Use a second session for a second user or tab: owner in your run's default session, invitee with `--session member`.
+- Calls on the same run and session wait for each other: a lock file sits next to the session. A call that waits over 60 s fails with `session busy: another hg call has held <run>.<session> …`. Calls on different runs or sessions never wait.
 - **Global flags (`--url`, `--target`, `--run`, `--session`) go after the command name**, never first. `pnpm -s hg goto /team --session member` works. `pnpm -s hg --session member goto /team` fails with exit 2 and `unknown command "--session"`.
 
-**Output.** A single step prints its result: `{"ok":true,"command":…,"url":…,"workspace":…,"customerWorkspace":…}`. A chain prints `{"ok":…,"steps":[…]}` and stops at the first failed step. A step that opened a browser dialog also reports `dialog: {type, message, accepted}`. A step failure exits 1, and a usage error exits 2 with `usage` in the JSON. pnpm echoes `$ tsx scripts/hg.ts <args>` to **stderr**, even with `-s`, and that echo includes every `--value`. Never pass a secret as an argument.
+**Output.** A single step prints its result: `{"ok":true,"command":…,"url":…,"workspace":…,"customerWorkspace":…}`. A chain prints `{"ok":…,"steps":[…]}` and stops at the first failed step. A step that opened a browser dialog also reports `dialog: {type, message, accepted}`. A step failure exits 1, and a usage error exits 2 with `usage` in the JSON. The JSON masks secrets field by field: passwords typed this run, password-like field values, and known env secrets. pnpm echoes `$ tsx scripts/hg.ts <args>` to **stderr**, even with `-s`, and that echo includes every `--value` unmasked. Never pass a secret as an argument.
+
+In the Guard column, **mutating** steps need `HG_RUN` and are refused on :3200 and in customer workspaces. `login` is read-only but also needs `HG_RUN`.
 
 | Command | What it does | Guard |
 |---|---|---|
-| `pnpm -s hg doctor` | target, health and persona-password check. Runs alone | read-only |
-| `pnpm -s hg login <persona\|email>` · `login --email <email>` | clears cookies, then logs in with `PERSONA_PASSWORD`. `<persona>` is a persona file name from `docs/personas.md` (`freelancer`, `agency-owner`) or an email's local part (`security-a`) | read-only |
-| `pnpm -s hg goto <path>` | opens a path on the target, such as `/clients` or `"/clients?status=archived"`. Full URLs are refused | read-only |
+| `pnpm -s hg doctor` | target, health and persona-password check. Runs alone | read-only, no run name needed |
+| `pnpm -s hg login <persona\|email>` · `login --email <email>` | clears cookies, then logs in with `PERSONA_PASSWORD`. `<persona>` is a persona file name from `docs/personas.md` (`freelancer`, `agency-owner`) or an email's local part (`security-a`) | read-only, **needs `HG_RUN`** |
+| `pnpm -s hg goto <path>` | opens a path on the target, such as `/clients` or `"/clients?status=archived"`. Full URLs and paths with `//`, `\` or `.`/`..` segments (plain or percent-encoded) exit 2 | read-only |
 | `pnpm -s hg reload` | reloads the current page | read-only |
-| `pnpm -s hg click --role <role> --name "<name>"` · `--label "<label>"` · `--text "<text>"` | clicks the one visible element with that ARIA role and exact name, that exact label, or that exact text | read-only for `--role link`, `--role tab` and shell controls, else mutating |
+| `pnpm -s hg click --role <role> --name "<name>"` · `--label "<label>"` · `--text "<text>"` | clicks the one visible element with that ARIA role and exact name, that exact label, or that exact text. A link to another origin is refused | read-only for `--role link`, `--role tab` and shell controls, else mutating |
 | `pnpm -s hg fill --label "<label>" --value "<text>" [--submit]` (or `--role <role> --name "<name>"`) | fills the one visible field. `--submit` presses Enter | read-only without `--submit` |
 | `pnpm -s hg select --label "<label>" --option "<value or label>" [--submit]` (or `--role <role> --name "<name>"`) | picks an option in a native `<select>`. `--submit` submits its form | read-only without `--submit` |
 | `pnpm -s hg confirm` · `dismiss` | answers the browser dialog that the step before it opened. Chain it: `click … --then confirm`. A dialog nobody answers is dismissed and reported | read-only |
@@ -125,9 +145,10 @@ Drive only when all of these hold:
 | `pnpm -s hg screenshot --path <file>` | a full-page PNG | read-only |
 | `pnpm -s hg timer start [--description "<d>"]` · `timer stop` · `timer state` | goes to `/tracker` and drives the `Timer` region. Reports `running`, `description` and `elapsed` | start and stop: mutating |
 
-Example: sign up a fresh owner on a preview, in one call. Run on a preview of CLK-34 `7c21884` merged with CLK-11. The last step's `url` ends in `/tracker`.
+Example: sign up a fresh owner on a preview, in one call. Run with `257c5e2` on a preview of dev. The last step's `url` ends in `/tracker`.
 
 ```bash
+export HG_RUN=builder-clk33                                  # your agent name: the Create account click is a write
 R=$(date +%s); PW=$(openssl rand -base64 12 | tr -d '/+=')   # throwaway, not PERSONA_PASSWORD
 pnpm -s hg goto /signup \
   --then fill --label "Your name" --value "Verify Owner" \
@@ -141,11 +162,8 @@ Driving rules:
 
 - Address elements by role and exact accessible name, by exact label, or by exact text. The feature files list the real names. Never use CSS selectors, coordinates or tab order. A step fails with `no visible <what>` after waiting 5 s, or with `N visible elements match …` when the target isn't unique.
 - Quote any `goto` path that contains `?`. Unquoted, zsh treats it as a glob and stops with `no matches found`.
-- **Timing.** `click`, `select --submit`, `fill --submit`, `goto` and `reload` wait 300 ms and then for the network to go quiet. A server action's result is therefore in the same call: the sign-up redirect, a new invite link, a duplicate-name alert. Two cases are different (both seen on `7c21884`):
-  - **Client-side navigation from a `select`.** `select --label "Filter clients by status"` updates the URL, but the list re-renders after the call's snapshot. Check from a fresh call, which reloads the new URL.
-  - **`fill` without `--submit` doesn't wait at all.** The browser closes before a debounced search fires, so typing into `Search clients` changes nothing you can observe. Prove the filtered result with `goto "/clients?q=<text>"`, and report the typed-search path as not driven.
-
-  A same-call snapshot that lacks the expected state is inconclusive. Repeat the check in a fresh call before you report a failure.
+- **Timing.** `click`, `fill`, `select`, `goto` and `reload` all wait 300 ms and then for the network to go quiet (`257c5e2`). So the result shows up in the same call: a server action's redirect, a new invite link, a duplicate-name alert, a typed search's filtered list (250 ms debounce), and the list after a status `select`. A same-call snapshot that lacks the expected state is inconclusive. Repeat the check in a fresh call before you report a failure.
+- `hg` stays on the target's origin. Requests to other origins are blocked, a `click` on an off-origin link fails with `refusing to follow a link off the target: <href>`, and a step that leaves the origin fails with `left the target origin`.
 - Next.js puts a route announcer on every page: an element with `role=alert` that holds the page title, such as `Clients · Hourglass`. A form error is a second `alert`. Find the error by its text in the snapshot, never as "the alert".
 - When a feature file says a step isn't drivable, report it as not driven. Don't swap in a different path.
 
@@ -154,7 +172,7 @@ Driving rules:
 Save evidence under `docs/pr-shots/verify/<feature>/`. `<feature>` is the feature file's name (`auth`, `timer`, `catalog`, `tags`, `team-roles`). Name each file after the sub-feature ID and the step. Capture right after the action, in the same call:
 
 ```bash
-D=docs/pr-shots/verify/catalog
+D=docs/pr-shots/verify/catalog       # HG_RUN is set (Launch): Add is a write
 pnpm -s hg goto /clients \
   --then fill --label "New client name" --value "Verify Client $R" \
   --then click --role button --name "Add" \
@@ -182,21 +200,21 @@ Stop only what you started. Never kill by process name or port.
 kill -INT "$PREVIEW_PID"     # the pipeline stops the server and drops the throwaway database
 wait "$PREVIEW_PID" 2>/dev/null
 pnpm pipeline status          # your preview's port no longer answers
-rm -f .ai-setup/runs/hg/"${HG_RUN:-default}".json .ai-setup/runs/hg/"${HG_RUN:-default}".*.json   # your hg sessions, in your worktree only
+rm -f .ai-setup/runs/hg/"$HG_RUN".json .ai-setup/runs/hg/"$HG_RUN".*.json   # your run's hg sessions, in your worktree only
 ls docs/pr-shots/verify/*/    # the evidence is still there
 ```
 
 - After the SIGINT, pnpm prints `× "pnpm pipeline" failed`. That's expected, because the pipeline exits with 130.
 - Use SIGINT, not SIGKILL. SIGKILL skips the cleanup that drops the database. If that happens, the next `pnpm pipeline ci` sweeps throwaway databases older than 2 hours.
-- Data you created on :3100 stays. On :3200 you only ever created data inside a sandbox. List what you created in `RUN.md`.
-- Delete only your own run's session files (`<run>.json` and `<run>.<session>.json`). Never touch another worktree's `.ai-setup/runs/hg/`.
+- Data you created on :3100 stays. `hg` creates nothing on :3200. List what you created in `RUN.md`.
+- Delete only your own run's session files (`<run>.json` and `<run>.<session>.json`). Never touch another run's files or another worktree's `.ai-setup/runs/hg/`. Each call removes its own `.lock` file when it ends.
 - Cleanup never deletes `docs/pr-shots/verify/`.
 
 ## Helpers
 
 This skill ships no scripts of its own. It uses the project's commands:
 
-- `pnpm hg <command>` (`scripts/hg.ts`, CLK-34): the driver, described under Drive. `docs/pr-shots/verify/{auth,team-roles,catalog}/RUN-hg.md` record a full run with it. On a build without it, drive with plain Playwright from a short script, following the same recipes, and say so in `RUN.md`. `auth/RUN.md` and `catalog/RUN.md` record a run done that way.
+- `pnpm hg <command>` (`scripts/hg.ts`, CLK-34): the driver, described under Drive. `docs/pr-shots/verify/{auth,team-roles,catalog}/RUN-hg.md` record a full run with `7c21884`. `docs/pr-shots/verify/{auth,catalog,tags}/RUN-hg-257c5e2.md` record the run-name and target rules, typed search, select-then-snapshot, and the tags recipes, all with `257c5e2`. On a build without it, drive with plain Playwright from a short script, following the same recipes, and say so in `RUN.md`. `auth/RUN.md` and `catalog/RUN.md` record a run done that way.
 - `pnpm pipeline preview`: starts a throwaway instance (Launch).
 - `pnpm pipeline status`: shows every environment's containers and health.
 

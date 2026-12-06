@@ -1,0 +1,52 @@
+- banner:
+  - button "Collapse sidebar" [expanded]
+  - link "Hourglass home":
+    - /url: /tracker
+    - text: Hourglass
+  - text: Verify 1796535110
+  - button "Help"
+  - button "Notifications"
+  - group: VO
+- complementary:
+  - navigation "Main":
+    - link "Time tracker":
+      - /url: /tracker
+    - link "Calendar":
+      - /url: /calendar
+    - paragraph: Analyze
+    - link "Reports":
+      - /url: /reports
+    - paragraph: Manage
+    - link "Projects":
+      - /url: /projects
+    - link "Clients":
+      - /url: /clients
+    - link "Tags":
+      - /url: /tags
+    - link "Team":
+      - /url: /team
+    - link "Settings":
+      - /url: /settings
+- main:
+  - heading "Tags" [level=1]
+  - combobox "Filter tags by status":
+    - option "Show active" [selected]
+    - option "Show archived"
+    - option "Show all"
+  - searchbox "Search tags"
+  - textbox "New tag name":
+    - /placeholder: Add new tag
+  - button "Add"
+  - text: Tags
+  - table:
+    - rowgroup:
+      - row "Name Actions":
+        - columnheader "Name"
+        - columnheader "Actions"
+    - rowgroup:
+      - row "verify-1796535110 Rename verify-1796535110 More actions for verify-1796535110":
+        - cell "verify-1796535110"
+        - cell "Rename verify-1796535110 More actions for verify-1796535110":
+          - button "Rename verify-1796535110"
+          - button "More actions for verify-1796535110"
+- alert

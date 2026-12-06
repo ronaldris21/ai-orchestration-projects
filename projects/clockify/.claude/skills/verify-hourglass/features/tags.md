@@ -20,23 +20,23 @@ Tags label work that cuts across projects, such as meetings or bug fixes. Every 
 Preconditions:
 
 - The build has tags. `/tags` shows `Add new tag` (see the README's build table).
-- Signed in as an owner or admin of a preview workspace or a sandbox. A fresh workspace shows `No tags yet`.
+- `HG_RUN` is set to your agent name (`../SKILL.md` → Launch). Recipes marked **writes** exit 2 without it.
+- Signed in as an owner or admin of a workspace on a preview or :3100. A fresh workspace shows `No tags yet`.
 - `R=$(date +%s)` and `G=docs/pr-shots/verify/tags`.
 
-Not run yet: the tags build (CLK-12) and `hg` haven't shared a preview. The commands follow the catalog recipes, which did run (`catalog.md`), and the labels in CLK-12's code and e2e test.
+Every command below except `tags-member` ran with CLK-34 `257c5e2` on a preview of `dev` (which includes CLK-12). The outputs are in `docs/pr-shots/verify/tags/RUN-hg-257c5e2.md`.
 
-- **Add (`tags-add`).** Run `pnpm -s hg goto /tags --then fill --label "New tag name" --value "  verify-$R " --submit --then screenshot --path $G/tags-add-after.png --then snapshot --aria --path $G/tags-add-after.aria.yml`. Enter submits the add form, just like `Add`. The table has a row `verify-<R>` with the spaces trimmed.
-- **Duplicate (`tags-add`).** Run `pnpm -s hg fill --label "New tag name" --value "VERIFY-$R" --submit --then snapshot --aria`. The snapshot has the alert `A tag named "VERIFY-<R>" already exists` and still one row.
-- **Rename (`tags-rename`).** Run `pnpm -s hg reload --then click --role button --name "Rename verify-$R" --then fill --label "Tag name" --value "verify-$R-renamed" --submit --then snapshot --aria`. The row reads `verify-<R>-renamed`.
-- **Search (`tags-search`).** Run `pnpm -s hg goto "/tags?q=zzz" --then snapshot --aria`. The list shows `No tags match "zzz"`. This is read-only.
-- **Archive and restore (`tags-archive`).** Run `pnpm -s hg goto /tags --then click --role button --name "More actions for verify-$R-renamed" --then click --role menuitem --name "Archive" --then select --label "Filter tags by status" --option archived --then click --role button --name "More actions for verify-$R-renamed" --then click --role menuitem --name "Restore"`. A fresh `pnpm -s hg goto "/tags?status=archived" --then snapshot --aria` shows `No archived tags`.
-- **Member (`tags-member`).** As a member (`team-roles.md` → `team-accept`), run `pnpm -s hg goto /tags --session member --then fill --label "New tag name" --value "member-$R" --submit --then snapshot --aria`. The tag is added. The row has no `Rename …` or `More actions for …` buttons.
+- **Add (`tags-add`, writes).** Run `pnpm -s hg goto /tags --then fill --label "New tag name" --value "  verify-$R " --submit --then screenshot --path $G/tags-add-after.png --then snapshot --aria --path $G/tags-add-after.aria.yml`. Enter submits the add form, just like `Add`. The table has a row `verify-<R>` with the spaces trimmed.
+- **Duplicate (`tags-add`, writes).** Run `pnpm -s hg fill --label "New tag name" --value "VERIFY-$R" --submit --then snapshot --aria --path $G/tags-add-duplicate.aria.yml`. The snapshot has the alert `A tag named "VERIFY-<R>" already exists` and still one row.
+- **Rename (`tags-rename`, writes).** Run `pnpm -s hg reload --then click --role button --name "Rename verify-$R" --then fill --label "Tag name" --value "verify-$R-renamed" --submit --then snapshot --aria --path $G/tags-rename-after.aria.yml`. The row reads `verify-<R>-renamed`.
+- **Search (`tags-search`).** Run `pnpm -s hg goto /tags --then fill --label "Search tags" --value zzz --then snapshot --aria --path $G/tags-search-no-match.aria.yml`. The `url` ends in `?q=zzz`, and the list shows `No tags match "zzz"`. This is read-only.
+- **Archive and restore (`tags-archive`, writes).** Run `pnpm -s hg goto /tags --then click --role button --name "More actions for verify-$R-renamed" --then click --role menuitem --name "Archive" --then select --label "Filter tags by status" --option archived --then snapshot --aria --path $G/tags-archive-archived.aria.yml`. The `url` ends in `?status=archived`, and the row is listed without a `Rename …` button. Then run `pnpm -s hg click --role button --name "More actions for verify-$R-renamed" --then click --role menuitem --name "Restore" --then select --label "Filter tags by status" --option active --then snapshot --aria --path $G/tags-archive-restored.aria.yml`, which shows the row active again with its `Rename …` button.
+- **Member (`tags-member`, writes).** As a member (`team-roles.md` → `team-accept`), run `pnpm -s hg goto /tags --session member --then fill --label "New tag name" --value "member-$R" --submit --then snapshot --aria`. The tag is added. The row has no `Rename …` or `More actions for …` buttons. *Not run yet.*
 
 ## Gotchas
 
 - Members **can** add tags. `docs/client-test-plans.md` (requester, admin) expects tags to be read-only for members, but the code allows adds and limits rename and archive to managers. Verify what the code does, and file the mismatch as a complaint for the PM. Don't weaken either check.
 - Names are capped at 100 characters. The input stops typing at 100, so a longer name is cut silently instead of being rejected.
-- Typed search can't be observed with `hg`, for the reason in `catalog.md`. Use `goto "/tags?q=…"`.
 - The row menu is a popup rendered outside the table. Address `Archive` and `Restore` by role `menuitem`, in the same call that opened the menu.
 - On a fresh preview there are no tags. Seeded tags exist only where CLK-17 or CLK-18 data is loaded.
-- In customer workspaces on :3200, only `tags-search` runs. Adding (`--submit` or `Add`) is refused, even for the member persona who is allowed to add, so test that in a sandbox.
+- On :3200, only `tags-search` runs. Adding (`--submit` or `Add`) is refused with `production (:3200) is read-only for hg`, even for the member persona who is allowed to add, so test that on a preview or :3100.
