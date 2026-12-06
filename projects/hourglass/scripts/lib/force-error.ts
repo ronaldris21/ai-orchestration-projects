@@ -74,6 +74,8 @@ export async function forceServerErrors(
   return { renderDigest, cookieValues };
 }
 
+const RAW_DB_TEXT = /Failed query|params:|Key \(/;
+
 type Parsed = Record<string, unknown>;
 
 function parseLine(line: string): Parsed | null {
@@ -83,6 +85,18 @@ function parseLine(line: string): Parsed | null {
   } catch {
     return null;
   }
+}
+
+/** The numbers `pnpm prove:error-log` prints: how often each thing shows up in the captured output. */
+export function logStats(output: string, o: { renderDigest: string | null; canaries: string[] }) {
+  const lines = output.split("\n").map((l) => l.trim()).filter(Boolean);
+  const text = lines.join("\n");
+  return {
+    digestLines: o.renderDigest ? lines.filter((l) => l.includes(o.renderDigest!)).length : 0,
+    actionLines: lines.filter((l) => parseLine(l)?.routeType === "action").length,
+    canaries: o.canaries.filter((v) => v && text.includes(v)).length,
+    rawLines: lines.filter((l) => RAW_DB_TEXT.test(l)).length,
+  };
 }
 
 /**
@@ -124,7 +138,7 @@ export function logProblems(output: string, o: { renderDigest: string | null; ca
   const leaked = o.canaries.filter((v) => v && text.includes(v));
   if (leaked.length) problems.push(`(e) ${leaked.length} canary value(s) in the output: ${leaked.map((v) => `${v.slice(0, 10)}…`).join(", ")}`);
 
-  const raw = lines.filter((l) => /Failed query|params:|Key \(/.test(l));
+  const raw = lines.filter((l) => RAW_DB_TEXT.test(l));
   if (raw.length) problems.push(`(f) ${raw.length} line(s) with raw database text`);
   return problems;
 }
