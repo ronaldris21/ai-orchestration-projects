@@ -6,3 +6,5 @@
 **Steps:** in a terminal, run `gh auth login`, then pick GitHub.com → HTTPS → "Login with a web browser", and approve.
 
 **Done when:** `gh auth status` shows you logged in, and the orchestrator opens the CLK-1 PR.
+
+**Resolved 2026-12-05 22:35:** `gh auth status` shows ronaldris21 logged in; `gh repo view` returns viewerPermission ADMIN.

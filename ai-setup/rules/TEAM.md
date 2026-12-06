@@ -27,7 +27,8 @@ Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → 
 
 ## Code flow
 
-- **One ticket = one branch = one change.** Branch `t/<TICKET-ID>-<slug>`, in its own worktree, made from the latest `main`.
+- **One ticket = one branch = one change.** Branch `t/<TICKET-ID>-<slug>`, made from the latest `main`, in its own worktree.
+- **Worktrees come from the treehouse pool** when `treehouse` is installed and the repo has a `treehouse.toml`: `path=$(treehouse get --lease -b t/<ID>-<slug> --lease-holder <your name>)`, then work in `$path`. Slots keep `node_modules` and build caches, and env files are seeded from `.worktreeinclude`. When the work is pushed (or abandoned with a `wip:` commit pushed), release it with `treehouse return "$path"`. Never delete pool worktrees yourself.
 - Commit messages: conventional commits that include the ticket ID: `feat(CLK-12): running timer survives reload`.
 - `main` is always deployable. Only the orchestrator merges code into it, by squash, and only `verified` tickets whose QA SHA equals the branch head. One exception: the PM commits its own `docs/` files (feature map, roadmap) straight to `main` as `docs(pm): ...`.
 - Worktrees don't get gitignored files. If your worktree is missing the project's `.env.*` files, copy them from the main checkout with `cp`, without printing their contents.
@@ -51,6 +52,7 @@ Every project has at least **development**, **testing** and **production**, each
   - Change it only through the deploy pipeline. No manual writes, resets, truncates or drops, from any tool, MCP included.
   - Migrations are **expand → migrate → contract**. Each one must work with both the currently running app version and the new one. A destructive step (dropping or renaming a column or table) ships in a later deploy, once nothing reads the old shape.
   - The pipeline backs production up before each migration and rehearses the migration on a copy of production data first. If the rehearsal fails, production is never touched.
+- **Concurrency**: many agents run at once, so anything shared is race-safe by construction. Migrations hold a Postgres advisory lock. Deploys and rollbacks hold one exclusive deploy lock (pid + start time, stale-lock detection). Throwaway databases get unique names and are dropped on exit. Ports are allocated by binding, never check-then-use. A deploy pins the SHA it started with.
 - **Secrets**: credentials live only in each environment's gitignored `.env.<env>` file. Never print, paste, log or commit them, or put them in tickets, complaints or chat. Reference the variable name instead.
 
 ## Never block on the human
