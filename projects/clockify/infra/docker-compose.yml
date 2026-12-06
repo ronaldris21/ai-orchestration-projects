@@ -1,5 +1,6 @@
 # Hourglass (Clockify-style) local environments. The databases always run. The app containers for testing and
-# production are built and swapped by `pnpm pipeline deploy`.
+# production are built and swapped by `pnpm pipeline deploy` (docs/operations.md). They sit behind the `app` profile,
+# so a plain `docker compose up -d` never touches them; only the pipeline recreates them, with an explicit tag.
 name: clockify
 x-db: &db
   image: postgres:18-alpine
@@ -9,6 +10,27 @@ x-db: &db
     interval: 5s
     timeout: 3s
     retries: 20
+# App containers run `hourglass:<sha>`; the pipeline picks the tag through HOURGLASS_TEST_TAG / HOURGLASS_PROD_TAG.
+# The env file's DATABASE_URL points at the host (localhost:<published port>). Inside the compose network the database
+# is <service>:5432, so the entrypoint swaps the URL's host:port for DB_HOSTPORT. Credentials stay in the env file.
+x-app: &app
+  profiles: [app]
+  restart: unless-stopped
+  entrypoint:
+    - /bin/sh
+    - -c
+    - |
+      DATABASE_URL="$$(printf '%s' "$$DATABASE_URL" | sed -E "s#@[^/@]+/#@$$DB_HOSTPORT/#")"
+      export DATABASE_URL
+      exec "$$@"
+    - app
+  command: ["node", "server.js"]
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 20s
 services:
   db-dev:
     <<: *db
@@ -25,6 +47,20 @@ services:
     env_file: ../.env.production
     ports: ["127.0.0.1:54323:5432"]
     volumes: [db-prod:/var/lib/postgresql]
+  app-test:
+    <<: *app
+    image: hourglass:${HOURGLASS_TEST_TAG:-none}
+    env_file: ../.env.testing
+    environment: { NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-test:5432" }
+    ports: ["127.0.0.1:3100:3000"]
+    depends_on: { db-test: { condition: service_healthy } }
+  app-prod:
+    <<: *app
+    image: hourglass:${HOURGLASS_PROD_TAG:-none}
+    env_file: ../.env.production
+    environment: { NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-prod:5432" }
+    ports: ["127.0.0.1:3200:3000"]
+    depends_on: { db-prod: { condition: service_healthy } }
 volumes:
   db-dev:
   db-test:
