@@ -36,6 +36,8 @@ function createAuth() {
     },
     advanced: {
       cookiePrefix: "hourglass",
+      // Secure (HTTPS-only) cookies whenever the app is served over TLS; local http environments can't use them.
+      useSecureCookies: baseURL?.startsWith("https://") ?? false,
       database: { generateId: () => crypto.randomUUID() },
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
     },

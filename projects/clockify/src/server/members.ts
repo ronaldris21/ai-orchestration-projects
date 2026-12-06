@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { user, workspaceInvites, workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
 import { canManageTeam, isAssignableRole, memberChangeDenied } from "./roles";
-import type { Db } from "./workspaces";
+import { UUID, type Db } from "./workspaces";
 
 export type TeamContext = { user: { id: string }; workspace: { id: string }; role: WorkspaceRole };
 export type Result<T = undefined> = { ok: true; value: T } | { ok: false; error: string };
@@ -67,6 +67,7 @@ export async function createInvite(db: Db, ctx: TeamContext, rawEmail: string, r
 
 export async function revokeInvite(db: Db, ctx: TeamContext, inviteId: string): Promise<Result> {
   if (!canManageTeam(ctx.role)) return fail("Only owners and admins can revoke invites.");
+  if (!UUID.test(inviteId)) return fail("Invite not found.");
   await db.delete(workspaceInvites).where(and(eq(workspaceInvites.id, inviteId), eq(workspaceInvites.workspaceId, ctx.workspace.id)));
   return ok(undefined);
 }
