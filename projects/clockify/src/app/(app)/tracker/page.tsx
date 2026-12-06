@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
-import { PlaceholderPage } from "@/components/shell/placeholder-page";
+import { EntryList } from "@/components/tracker/entry-list";
 
 export const metadata: Metadata = { title: "Time tracker" };
 
 export default function Page() {
-  return <PlaceholderPage title="Time tracker" description="Start a timer or add time manually. Coming in a later ticket." />;
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 sm:p-6">
+      <h1 className="text-2xl font-semibold tracking-tight">Time tracker</h1>
+      <EntryList />
+    </div>
+  );
 }
