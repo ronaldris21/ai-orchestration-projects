@@ -1,3 +1,4 @@
+import "server-only";
 // Pure permission rules for workspace roles. Every team action checks these on the server before touching the DB.
 import type { WorkspaceRole } from "@/db/schema";
 
