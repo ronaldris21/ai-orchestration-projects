@@ -14,7 +14,7 @@ copy worktreeinclude .worktreeinclude
 mkdir -p "$proj/.ai-setup/personas" "$proj/.ai-setup/tickets" "$proj/.ai-setup/complaints/"{inbox,triaged,rejected} "$root/human-required/"{open,done}
 touch "$proj/.ai-setup/personas/.gitkeep" "$root/human-required/open/.gitkeep" "$root/human-required/done/.gitkeep"
 gi="$proj/.gitignore"; touch "$gi"
-for line in ".ai-setup/.state/" ".ai-setup/runs/" ".ai-setup/complaints/" ".env*" "!.env.example" ".claude/worktrees/"; do
+for line in ".ai-setup/.state/" ".ai-setup/runs/" ".ai-setup/complaints/" ".ai-setup/tickets/" ".ai-setup/backups/" ".env*" "!.env.example" ".claude/worktrees/"; do
   grep -qxF -- "$line" "$gi" || { echo "$line" >> "$gi"; echo "add   .gitignore: $line"; }
 done
-echo "Tickets are tracked in $proj/.ai-setup/tickets (commit them, or switch config.tracker to jira)."
+echo "Tickets live in $proj/.ai-setup/tickets (gitignored, shared by every worktree) until config.tracker is jira."

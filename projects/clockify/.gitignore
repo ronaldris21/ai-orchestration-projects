@@ -13,3 +13,4 @@ test-results/
 .claude/worktrees/
 *.tsbuildinfo
 next-env.d.ts
+.ai-setup/tickets/
