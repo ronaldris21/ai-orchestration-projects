@@ -81,7 +81,7 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
 - **Exit check:** each persona's S1 test-plan flows plus "edit an entry, then see the summary change" pass on :3200.
 
 ### Sprint log
-- **S1** "Hourglass S1": started 2026-12-05 22:19 CST, ends 03:19 CST. Jira sprint id 1 on board 1, state active, 11 issues: CLOCK-3, 4, 5, 8, 6, 7, 14, 15, 9, 19, 20 (= CLK-1, 2, 3, 6, 4, 5, 12, 13, 7, 17, 18).
+- **S1** "Sprint 1: Production live": started 2026-12-05 22:19 CST, ends 03:19 CST. Jira sprint id 1 on board 1, state active, 11 issues: CLOCK-3, 4, 5, 8, 6, 7, 14, 15, 9, 19, 20 (= CLK-1, 2, 3, 6, 4, 5, 12, 13, 7, 17, 18).
   - Goal: production live with the platform, deploy pipeline, auth, customer seed and the first slice of the timer core loop.
   - Scope: 11 tickets. The capacity rule says 10, and CLK-1 was already in progress at the start, so I took one extra.
     - Order: CLK-1 (in progress) → CLK-2 and CLK-3 → CLK-6 (can run now) → CLK-4, CLK-5, CLK-12 → CLK-13 and CLK-7 → CLK-17 → CLK-18.
