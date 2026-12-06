@@ -166,7 +166,7 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
     void startPromise.current.then((id) => {
       if (id && dirty.current) void saveDescription();
       const b2 = barRef.current;
-      if (id && b2.phase === "running" && b2.timer.id === id && b2.timer.billable !== draft.billable) {
+      if (id && b2.phase === "running" && (b2.timer.id ?? id) === id && b2.timer.billable !== draft.billable) {
         void mutate(() => updateTimerAction(id, { billable: b2.timer.billable })).then((r) => !r.ok && failed(r));
       }
     });
