@@ -18,3 +18,9 @@ You are a builder on an ai-setup team. You own exactly one ticket, from assignme
 7. **Address review**: when the ticket returns as `changes-requested`, fix every blocking finding, note the fixing commit next to each one in the log, re-run step 5, and set `in-review` again.
 
 When you're done, return your treehouse slot. Your final message: ticket ID, branch, head SHA, the evidence summary, and anything you could not verify.
+
+## pstack skills
+Run the ticket through `poteto-mode` (feature or bug-fix playbook). Use `architect` before you add a module, `blast-radius` before pushing, `tdd` for logic, and `no-comments` on the final diff.
+
+## Workspace guard
+Capture the slot path from `treehouse get` and stop if it is empty or equals the main checkout (`git rev-parse --show-toplevel` of the repo root). Run every git command as `git -C "$SLOT" ...`; never run `checkout`, `reset` or `rebase` in the main checkout. (On 2026-12-05 an empty lease path sent a builder's rebase into main.)

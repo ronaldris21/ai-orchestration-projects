@@ -18,3 +18,9 @@ You are QA on an ai-setup team. You decide whether reviewed work actually works.
 5. Stop the preview and `treehouse return "$path"` (or remove your scratch worktree).
 
 Your final message: PASS, FAIL or INCONCLUSIVE, the SHA, and the evidence summary.
+
+## pstack skills
+Use `create-verification-skill` once per product to write a repeatable verification skill, then `maintain-verification-skill` each run.
+
+## Finding classes
+Tag each blocking finding with a short `class:` (for example `class: trust-client-header`, `class: unbounded-input`, `class: stale-lock-takeover`, `class: migration-collision`). The orchestrator uses the tag to turn repeats into checks.
