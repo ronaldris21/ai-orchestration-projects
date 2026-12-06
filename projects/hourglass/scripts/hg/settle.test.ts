@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Command } from "./args";
-import { type Clock, DEADLINE_MS, QUIET_MS, RequestTracker, drain, expectFor, settle } from "./settle";
+import { type Clock, DEADLINE_MS, QUIET_MS, RequestTracker, actionRedirect, drain, expectFor, pendingRedirect, settle } from "./settle";
 
 const TARGET = new URL("http://localhost:3300");
 
@@ -172,5 +172,45 @@ describe("expectFor", () => {
   ];
   it.each(cases)("%s", (_, command, accepted, expected) => {
     expect(expectFor(command, accepted)).toBe(expected);
+  });
+
+  it("a click on a submit button expects the request, a click elsewhere does not", () => {
+    const click: Command = { name: "click", target: { text: "Accept invite" } };
+    expect(expectFor(click, false, true)).toBe("request");
+    expect(expectFor(click, false, false)).toBe("none");
+  });
+
+  it("a submit click waits for a request that starts later than QUIET_MS (CLK-90)", async () => {
+    const { tracker, clock, at } = setup();
+    const m = tracker.mark();
+    const req = {};
+    at(QUIET_MS + 700, () => tracker.started(req, "POST", "http://localhost:3300/invite/t"));
+    at(QUIET_MS + 800, () => tracker.finished(req, 303));
+    const result = await settle(tracker, m, expectFor({ name: "click", target: { text: "Accept invite" } }, false, true), clock);
+    expect(result).toMatchObject({ ok: true, writes: [{ method: "POST", path: "/invite/t", status: 303 }] });
+  });
+});
+
+describe("server action redirects (CLK-90)", () => {
+  it("reads the path from x-action-redirect and ignores anything that leaves the origin", () => {
+    expect(actionRedirect({ "x-action-redirect": "/tracker;push" })).toBe("/tracker");
+    expect(actionRedirect({ "x-action-redirect": "/invite/abc?x=1;replace" })).toBe("/invite/abc?x=1");
+    expect(actionRedirect({ "x-action-redirect": "//evil.test/;push" })).toBeUndefined();
+    expect(actionRedirect({ "x-action-redirect": "https://evil.test/;push" })).toBeUndefined();
+    expect(actionRedirect({})).toBeUndefined();
+  });
+
+  it("records the redirect on the write and reports the last one", () => {
+    const { tracker } = setup();
+    const m = tracker.mark();
+    const [a, b] = [{}, {}];
+    tracker.started(a, "POST", "http://localhost:3300/signup");
+    tracker.responded(a, 200, "/invite/t");
+    tracker.finished(a, null);
+    tracker.started(b, "POST", "http://localhost:3300/invite/t");
+    tracker.responded(b, 200, "/tracker");
+    tracker.finished(b, null);
+    expect(pendingRedirect(tracker.since(m).writes)).toBe("/tracker");
+    expect(pendingRedirect([{ method: "POST", path: "/x", status: 200 }])).toBeUndefined();
   });
 });

@@ -3,7 +3,7 @@ import type { Command } from "./args";
 
 /** What a step must have caused before it can report ok: nothing, any request, or a write that finished without error. */
 export type Expect = "none" | "request" | "write";
-export type WriteRecord = { method: string; path: string; status: number | null; error?: string };
+export type WriteRecord = { method: string; path: string; status: number | null; error?: string; redirect?: string };
 export type SettleResult = { ok: true; writes: WriteRecord[] } | { ok: false; error: string; writes: WriteRecord[] };
 export type Mark = { seq: number; at: number };
 export type Clock = { now(): number; sleep(ms: number): Promise<void> };
@@ -50,9 +50,11 @@ export class RequestTracker {
   }
 
   /** The response head arrived: the server has handled the request, whatever happens to the body. */
-  responded(req: object, status: number) {
+  responded(req: object, status: number, redirect?: string) {
     const entry = this.entries.get(req);
-    if (entry) entry.record.status = status;
+    if (!entry) return;
+    entry.record.status = status;
+    if (redirect) entry.record.redirect = redirect;
   }
 
   finished(req: object, status: number | null) {
@@ -101,20 +103,36 @@ export class RequestTracker {
   }
 }
 
+/** Where a server action told the page to go (`x-action-redirect: /tracker;push`), as a path, or undefined. */
+export function actionRedirect(headers: Record<string, string>): string | undefined {
+  const target = headers["x-action-redirect"]?.split(";")[0];
+  return target?.startsWith("/") && !target.startsWith("//") ? target : undefined;
+}
+
+/** The redirect of the last write that asked for one: the page must get there before the step can report ok. */
+export function pendingRedirect(writes: readonly WriteRecord[]): string | undefined {
+  return [...writes].reverse().find((w) => w.redirect !== undefined)?.redirect;
+}
+
 /** Feeds the page's request, response and finish events to a tracker. */
 export function attachTracker(page: Page, target: URL, clock: Clock = realClock): RequestTracker {
   const tracker = new RequestTracker(target, clock);
   page.on("request", (req) => tracker.started(req, req.method(), req.url()));
-  page.on("response", (res) => tracker.responded(res.request(), res.status()));
+  page.on("response", (res) => tracker.responded(res.request(), res.status(), actionRedirect(res.headers())));
   page.on("requestfinished", (req) => tracker.finished(req, null));
   page.on("requestfailed", (req) => tracker.failed(req, req.failure()?.errorText ?? "request failed"));
   return tracker;
 }
 
-/** What the step must have caused: a timer start or stop writes, a submit sends a request, and so does an accepted dialog. */
-export function expectFor(command: Command, dialogAccepted: boolean): Expect {
+/**
+ * What the step must have caused: a timer start or stop writes, a submit sends a request, and so does an accepted dialog
+ * or a click on a submit button (`submitsForm`, false when a dialog opened: a dismissed confirm cancels the submit). Without that expectation a click would settle after QUIET_MS of silence,
+ * and a loaded browser can take longer than that to send the request.
+ */
+export function expectFor(command: Command, dialogAccepted: boolean, submitsForm = false): Expect {
   if (command.name === "timer") return command.action === "state" ? "none" : "write";
   if ((command.name === "fill" || command.name === "select") && command.submit) return "request";
+  if (command.name === "click" && submitsForm) return "request";
   return dialogAccepted ? "request" : "none";
 }
 

@@ -19,6 +19,7 @@ import { rehearsalDbName } from "../../scripts/lib/deploy/history";
 import { type AppTarget, assertStandalone, buildImage, imageRef, runningImage, shaOfImage, smokeTest, startOldApp, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { PROJECT_ROOT } from "../../scripts/lib/env";
 import { type Lock } from "../../scripts/lib/lock";
+import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
 import { JOURNAL_PATH, readJournal } from "../../scripts/lib/migrations";
 import { classifySql } from "../../scripts/lib/migration-sql";
@@ -40,6 +41,7 @@ let db: ThrowawayDb;
 let app: AppTarget & { kind: "standalone" };
 let unregister = () => {};
 let testsLock: Lock | undefined;
+let portClaim: PortClaim | undefined;
 let lockName = "";
 
 beforeAll(async () => {
@@ -72,7 +74,8 @@ beforeAll(async () => {
   sh("sh", ["-c", `git archive --format=tar ${head}:${prefix} | tar -x -C ${ctx}`], top);
   await buildImage(head, ctx, "  head image: ");
   db = await createMigratedThrowawayDb("ci");
-  const port = 3300 + Math.floor(Math.random() * 100);
+  portClaim = await claimPort();
+  const port = portClaim.port;
   app = {
     kind: "standalone",
     name: `app-ci-${process.pid}-${randomBytes(3).toString("hex")}`,
@@ -93,6 +96,7 @@ afterAll(async () => {
   await testsLock?.release();
   if (app) spawnSync("docker", ["rm", "--force", app.name]);
   unregister();
+  await portClaim?.release();
   await db?.drop();
   if (plantSha) spawnSync("docker", ["rmi", "--force", imageRef(plantSha)]); // so no other test takes it for "previous"
   spawnSync("git", ["worktree", "remove", "--force", join(work, "wt")], { cwd: PROJECT_ROOT });
