@@ -204,7 +204,7 @@ function ClientRow({ client, canManage, showArchivedTag }: { client: ClientRowDa
 
   return (
     <TableRow data-testid="client-row" aria-busy={pending || undefined}>
-      <TableCell className="px-4 py-3 align-top">
+      <TableCell className="px-4 py-2 align-middle">
         {editing ? (
           <form
             className="flex items-center gap-1"
@@ -248,7 +248,7 @@ function ClientRow({ client, canManage, showArchivedTag }: { client: ClientRowDa
           </p>
         )}
       </TableCell>
-      <TableCell className="px-4 py-3 text-right align-top">
+      <TableCell className="px-4 py-2 text-right align-middle">
         {canManage && (
           <div className="flex justify-end gap-1">
             {!editing && !client.archived && (
