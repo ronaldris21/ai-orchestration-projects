@@ -126,7 +126,7 @@ export function attachTracker(page: Page, target: URL, clock: Clock = realClock)
 
 /**
  * What the step must have caused: a timer start or stop writes, a submit sends a request, and so does an accepted dialog
- * or a click on a submit button (`submitsForm`). Without that expectation a click would settle after QUIET_MS of silence,
+ * or a click on a submit button (`submitsForm`, false when a dialog opened: a dismissed confirm cancels the submit). Without that expectation a click would settle after QUIET_MS of silence,
  * and a loaded browser can take longer than that to send the request.
  */
 export function expectFor(command: Command, dialogAccepted: boolean, submitsForm = false): Expect {

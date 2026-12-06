@@ -225,7 +225,7 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
   }
   const m = tracker.mark();
   const settleStep = async (submitsForm = false): Promise<SettleResult> => {
-    const s = await settle(tracker, m, expectFor(command, dialog.seen?.accepted === true, submitsForm));
+    const s = await settle(tracker, m, expectFor(command, dialog.seen?.accepted === true, submitsForm && dialog.seen === null));
     return s.ok ? arrivedAtRedirect(page, s, base) : s;
   };
   switch (command.name) {
