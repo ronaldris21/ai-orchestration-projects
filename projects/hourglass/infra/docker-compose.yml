@@ -2,9 +2,14 @@
 # production are built and swapped by `pnpm pipeline deploy` (docs/operations.md). They sit behind the `app` profile,
 # so a plain `docker compose up -d` never touches them; only the pipeline recreates them, with an explicit tag.
 name: clockify
+# Memory guards (CLK-68, docs/operations.md → "Memory guards"). Dev/test services get a hard cap (mem_limit, swap = 2x)
+# so a runaway workload OOMs inside its own cgroup. Production gets no cap: a reservation (cgroup memory.low) and a
+# negative oom_score_adj, so in a VM-wide OOM the kernel kills anything else first. Values: 2x the measured peak
+# (`pnpm mem sample`), with floors; the measurements are in the CLK-68 PR. Never run a plain `docker compose up -d`.
 x-db: &db
   image: postgres:18-alpine
   restart: unless-stopped
+  stop_grace_period: 60s # Postgres stops on SIGINT (fast shutdown); the default would SIGKILL it mid-checkpoint
   healthcheck:
     test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
     interval: 5s
@@ -37,16 +42,22 @@ services:
     env_file: ../.env.development
     ports: ["127.0.0.1:54321:5432"]
     volumes: [db-dev:/var/lib/postgresql]
+    mem_limit: 1024m
+    memswap_limit: 2048m
   db-test:
     <<: *db
     env_file: ../.env.testing
     ports: ["127.0.0.1:54322:5432"]
     volumes: [db-test:/var/lib/postgresql]
+    mem_limit: 1536m
+    memswap_limit: 3072m
   db-prod:
     <<: *db
     env_file: ../.env.production
     ports: ["127.0.0.1:54323:5432"]
     volumes: [db-prod:/var/lib/postgresql]
+    mem_reservation: 512m
+    oom_score_adj: -900 # not -1000: a bloated db-prod itself must stay killable
   app-test:
     <<: *app
     image: hourglass:${HOURGLASS_TEST_TAG:-none}
@@ -54,6 +65,8 @@ services:
     environment: { NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-test:5432" }
     ports: ["127.0.0.1:3100:3000"]
     depends_on: { db-test: { condition: service_healthy } }
+    mem_limit: 768m
+    memswap_limit: 1536m
   app-prod:
     <<: *app
     image: hourglass:${HOURGLASS_PROD_TAG:-none}
@@ -61,6 +74,8 @@ services:
     environment: { NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-prod:5432" }
     ports: ["127.0.0.1:3200:3000"]
     depends_on: { db-prod: { condition: service_healthy } }
+    mem_reservation: 256m
+    oom_score_adj: -500
 volumes:
   db-dev:
   db-test:
