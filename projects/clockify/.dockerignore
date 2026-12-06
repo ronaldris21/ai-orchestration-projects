@@ -1,0 +1,13 @@
+.env*
+!.env.example
+node_modules
+.next
+.git
+.ai-setup
+coverage
+playwright-report
+test-results
+docs
+infra
+human-required
+*.tsbuildinfo

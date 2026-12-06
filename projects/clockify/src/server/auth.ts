@@ -7,10 +7,22 @@ import { nextCookies } from "better-auth/next-js";
 import { getDb } from "@/db/client";
 import * as schema from "@/db/schema";
 
+/** The app URL plus its localhost/127.0.0.1 twin, so either spelling of a local URL passes the origin check. */
+export function trustedOrigins(baseURL: string | undefined): string[] {
+  if (!baseURL) return [];
+  const u = new URL(baseURL);
+  const out = new Set([u.origin]);
+  if (u.hostname === "localhost") out.add(u.origin.replace("//localhost", "//127.0.0.1"));
+  if (u.hostname === "127.0.0.1") out.add(u.origin.replace("//127.0.0.1", "//localhost"));
+  return [...out];
+}
+
 function createAuth() {
+  const baseURL = process.env.BETTER_AUTH_URL ?? process.env.APP_URL;
   return betterAuth({
     appName: "Hourglass",
-    baseURL: process.env.BETTER_AUTH_URL ?? process.env.APP_URL,
+    baseURL,
+    trustedOrigins: trustedOrigins(baseURL),
     secret: process.env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(getDb(), { provider: "pg", schema }),
     emailAndPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 128, autoSignIn: true },
@@ -24,6 +36,8 @@ function createAuth() {
     },
     advanced: {
       cookiePrefix: "hourglass",
+      // Secure (HTTPS-only) cookies whenever the app is served over TLS; local http environments can't use them.
+      useSecureCookies: baseURL?.startsWith("https://") ?? false,
       database: { generateId: () => crypto.randomUUID() },
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
     },

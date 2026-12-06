@@ -1,5 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { isTimeZone, safeNext } from "./request";
+import { isTimeZone, safeNext, trustedClientIp } from "./request";
+
+describe("safeNext: open-redirect attempts fall back to /tracker", () => {
+  it.each([
+    "//evil.example",
+    "/\\evil.example",
+    "/\t/evil.example",
+    "/\n/evil.example",
+    "/\r/evil.example",
+    "/%09/evil.example",
+    "/%0a/evil.example",
+    "/%2F%2Fevil.example",
+    "/%2f/evil.example",
+    "/%5Cevil.example",
+    "%2F%2Fevil.example",
+    "https://evil.example",
+    "javascript:alert(1)",
+    " /team",
+  ])("%j", (next) => {
+    expect(safeNext(next)).toBe("/tracker");
+  });
+
+  it("keeps ordinary same-site paths with their query and hash", () => {
+    expect(safeNext("/team?tab=members#invites")).toBe("/team?tab=members#invites");
+    expect(safeNext("/projects?q=web%20design")).toBe("/projects?q=web%20design");
+  });
+});
+
+describe("trustedClientIp", () => {
+  it("ignores X-Forwarded-For unless a trusted proxy is configured", () => {
+    expect(trustedClientIp("203.0.113.7", undefined)).toBeNull();
+    expect(trustedClientIp("203.0.113.7", "0")).toBeNull();
+    expect(trustedClientIp("203.0.113.7", "nope")).toBeNull();
+  });
+
+  it("takes the address the outermost trusted proxy saw (hop-th from the right)", () => {
+    expect(trustedClientIp("6.6.6.6, 203.0.113.7", "1")).toBe("203.0.113.7");
+    expect(trustedClientIp("6.6.6.6, 203.0.113.7, 10.0.0.2", "2")).toBe("203.0.113.7");
+    expect(trustedClientIp("203.0.113.7", "2")).toBeNull();
+  });
+});
 
 describe("safeNext", () => {
   it("keeps same-site paths and rejects other origins", () => {
