@@ -1,4 +1,4 @@
-import type { Command, Role } from "./args";
+import type { ClickTarget, Command, Role } from "./args";
 
 export function portOf(url: URL): number {
   if (url.port) return Number(url.port);
@@ -20,17 +20,33 @@ export function customerWorkspace(workspaceName: string): (typeof CUSTOMER_WORKS
 const READ_ONLY_CLICK_ROLES: ReadonlySet<Role> = new Set(["link", "tab"]);
 const SHELL_CONTROLS = new Set(["account menu", "open menu", "collapse sidebar", "expand sidebar", "help", "notifications", "close", "log out"]);
 
-/** Conservative: a click counts as mutating unless it is a link, a tab, or a shell control that only opens or closes UI. */
+function clickName(target: ClickTarget): string {
+  if ("text" in target) return target.text;
+  return "label" in target ? target.label : target.name;
+}
+
+/**
+ * Conservative: a click counts as mutating unless it targets a link or tab by role, or a shell control that only
+ * opens or closes UI. Filling or selecting mutates only with --submit. Navigation and reading never mutate.
+ */
 export function isMutating(command: Command): boolean {
   switch (command.name) {
-    case "click":
-      return !READ_ONLY_CLICK_ROLES.has(command.role) && !SHELL_CONTROLS.has(command.text.trim().toLowerCase());
+    case "click": {
+      const { target } = command;
+      if ("role" in target && READ_ONLY_CLICK_ROLES.has(target.role)) return false;
+      return !SHELL_CONTROLS.has(clickName(target).trim().toLowerCase());
+    }
     case "fill":
+    case "select":
       return command.submit;
     case "timer":
       return command.action !== "state";
     case "doctor":
     case "login":
+    case "goto":
+    case "reload":
+    case "confirm":
+    case "dismiss":
     case "snapshot":
     case "screenshot":
       return false;

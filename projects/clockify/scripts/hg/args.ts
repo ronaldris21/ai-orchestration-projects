@@ -15,18 +15,22 @@ const ROLES = [
 ] as const satisfies readonly Role[];
 
 export type Field = { role: Role; name: string } | { label: string };
+export type ClickTarget = Field | { text: string };
 
 export type Command =
   | { name: "doctor" }
   | { name: "login"; who: { persona: string } | { email: string } }
-  | { name: "click"; role: Role; text: string }
+  | { name: "click"; target: ClickTarget }
   | { name: "fill"; field: Field; value: string; submit: boolean }
+  | { name: "select"; field: Field; option: string; submit: boolean }
+  | { name: "confirm" | "dismiss" | "reload" }
+  | { name: "goto"; path: string }
   | { name: "snapshot"; path?: string }
   | { name: "screenshot"; path: string }
   | { name: "timer"; action: "start"; description?: string }
   | { name: "timer"; action: "stop" | "state" };
 
-export type Invocation = { url: URL; run: string; steps: Command[] };
+export type Invocation = { url: URL; run: string; session: string; steps: Command[] };
 export type Parsed = { ok: true; invocation: Invocation } | { ok: false; error: string };
 
 export const DEFAULT_URL = "http://localhost:3100";
@@ -36,11 +40,14 @@ const FLAGS = {
   url: { type: "string" },
   target: { type: "string" },
   run: { type: "string" },
+  session: { type: "string" },
   email: { type: "string" },
   role: { type: "string" },
   name: { type: "string" },
   label: { type: "string" },
   value: { type: "string" },
+  option: { type: "string" },
+  text: { type: "string" },
   submit: { type: "boolean" },
   aria: { type: "boolean" },
   path: { type: "string" },
@@ -50,7 +57,7 @@ const FLAGS = {
 type Flag = keyof typeof FLAGS;
 type Values = { [K in Flag]?: (typeof FLAGS)[K]["type"] extends "boolean" ? boolean : string };
 
-const GLOBAL = ["url", "target", "run"] as const;
+const GLOBAL = ["url", "target", "run", "session"] as const;
 type Globals = { [K in (typeof GLOBAL)[number]]?: string };
 
 function isGlobal(flag: Flag): flag is (typeof GLOBAL)[number] {
@@ -59,8 +66,13 @@ function isGlobal(flag: Flag): flag is (typeof GLOBAL)[number] {
 const ALLOWED: Record<Command["name"], Flag[]> = {
   doctor: [],
   login: ["email"],
-  click: ["role", "name"],
+  click: ["role", "name", "label", "text"],
   fill: ["role", "name", "label", "value", "submit"],
+  select: ["role", "name", "label", "option", "submit"],
+  confirm: [],
+  dismiss: [],
+  reload: [],
+  goto: [],
   snapshot: ["aria", "path"],
   screenshot: ["path"],
   timer: ["description"],
@@ -70,12 +82,17 @@ export const USAGE = [
   "pnpm hg <command> [flags] [--then <command> [flags] ...]",
   "  doctor",
   "  login <persona|email> | login --email <email>",
-  "  click --role <role> --name <name>",
+  "  goto <path>                 open a path on the target, e.g. goto /clients",
+  "  reload",
+  "  click (--role <role> --name <name> | --label <label> | --text <text>)",
   "  fill (--role <role> --name <name> | --label <label>) --value <value> [--submit]",
+  "  select (--role <role> --name <name> | --label <label>) --option <value or label> [--submit]",
+  "  confirm | dismiss            accept or dismiss the browser dialog the previous step opened (chain it: click ... --then confirm)",
   "  snapshot --aria [--path <file>]",
   "  screenshot --path <file>",
   "  timer start [--description <d>] | timer stop | timer state",
   "global: --url <url> (default $HG_URL, then http://localhost:3100) · --run <id> (default $HG_RUN, then default)",
+  "        --session <name> (default $HG_SESSION, then default): a second browser session in the same run, for two-tab or two-user tests",
   "Each call opens a fresh page at the last URL with the saved session. Chain steps with --then to keep page state.",
 ].join("\n");
 
@@ -85,7 +102,7 @@ function isRole(value: string): value is Role {
   return (ROLES as readonly string[]).includes(value);
 }
 
-function need(values: Values, flag: "role" | "name" | "label" | "path" | "email", command: string): string {
+function need(values: Values, flag: "role" | "name" | "label" | "text" | "option" | "path" | "email", command: string): string {
   const v = values[flag];
   if (v === undefined || v === "") throw new UsageError(`${command} needs --${flag}`);
   return v;
@@ -95,6 +112,12 @@ function role(values: Values, command: string): Role {
   const r = need(values, "role", command);
   if (!isRole(r)) throw new UsageError(`unknown role "${r}" (an ARIA role such as button, link, textbox)`);
   return r;
+}
+
+function field(values: Values, command: string): Field {
+  if (values.label === undefined) return { role: role(values, command), name: need(values, "name", command) };
+  if (values.role !== undefined || values.name !== undefined) throw new UsageError(`${command} takes --label or --role with --name, not both`);
+  return { label: need(values, "label", command) };
 }
 
 function onePositional(positionals: string[], command: string, max: number) {
@@ -114,18 +137,34 @@ function toCommand(name: string, positionals: string[], values: Values): Command
       if (who === undefined) throw new UsageError("login needs a persona (e.g. freelancer) or an email");
       return { name, who: who.includes("@") ? { email: who } : { persona: who } };
     }
-    case "click":
+    case "click": {
       onePositional(positionals, name, 0);
-      return { name, role: role(values, name), text: need(values, "name", name) };
+      if (values.text !== undefined) {
+        if (values.label !== undefined || values.role !== undefined || values.name !== undefined) throw new UsageError("click takes one of --role with --name, --label or --text");
+        return { name, target: { text: need(values, "text", name) } };
+      }
+      return { name, target: field(values, name) };
+    }
     case "fill": {
       onePositional(positionals, name, 0);
-      const byLabel = values.label !== undefined;
-      if (byLabel && (values.role !== undefined || values.name !== undefined)) {
-        throw new UsageError("fill takes --label or --role with --name, not both");
-      }
-      const field: Field = byLabel ? { label: need(values, "label", name) } : { role: role(values, name), name: need(values, "name", name) };
+      const target = field(values, name);
       if (values.value === undefined) throw new UsageError("fill needs --value");
-      return { name, field, value: values.value, submit: values.submit ?? false };
+      return { name, field: target, value: values.value, submit: values.submit ?? false };
+    }
+    case "select": {
+      onePositional(positionals, name, 0);
+      return { name, field: field(values, name), option: need(values, "option", name), submit: values.submit ?? false };
+    }
+    case "confirm":
+    case "dismiss":
+    case "reload":
+      onePositional(positionals, name, 0);
+      return { name };
+    case "goto": {
+      onePositional(positionals, name, 1);
+      const [path] = positionals;
+      if (path === undefined || !path.startsWith("/") || path.startsWith("//")) throw new UsageError("goto needs a path on the target, e.g. /clients");
+      return { name, path };
     }
     case "snapshot":
       onePositional(positionals, name, 0);
@@ -202,11 +241,15 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     const globals: Globals = {};
     const steps = splitChain(argv).map((tokens) => parseStep(tokens, globals));
     if (steps.length > 1 && steps.some((s) => s.name === "doctor")) throw new UsageError("doctor runs alone, not in a chain");
+    if (steps[0].name === "confirm" || steps[0].name === "dismiss") throw new UsageError(`${steps[0].name} answers a dialog opened by the step before it: chain it, e.g. click ... --then ${steps[0].name}`);
     if (globals.url !== undefined && globals.target !== undefined) throw new UsageError("give --url or --target, not both");
     const url = parseUrl(globals.url ?? globals.target ?? env.HG_URL ?? env.HG_TARGET ?? DEFAULT_URL);
     const run = globals.run ?? env.HG_RUN ?? "default";
-    if (!/^[\w.-]{1,64}$/.test(run)) throw new UsageError(`--run "${run}" must be letters, digits, dot, dash or underscore`);
-    return { ok: true, invocation: { url, run, steps } };
+    const session = globals.session ?? env.HG_SESSION ?? "default";
+    for (const [flag, id] of [["run", run], ["session", session]]) {
+      if (!/^[\w-]{1,64}$/.test(id)) throw new UsageError(`--${flag} "${id}" must be letters, digits, dash or underscore`);
+    }
+    return { ok: true, invocation: { url, run, session, steps } };
   } catch (err) {
     if (err instanceof UsageError) return { ok: false, error: err.message };
     throw err;

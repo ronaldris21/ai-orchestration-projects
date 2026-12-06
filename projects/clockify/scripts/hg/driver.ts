@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { type BrowserContext, type Locator, type Page, chromium } from "@playwright/test";
 import { browserLaunch } from "../lib/browser";
 import { PROJECT_ROOT } from "../lib/env";
-import type { Command, Field, Invocation } from "./args";
+import type { ClickTarget, Command, Invocation } from "./args";
 import { type Output, type StepResult, combine, fail } from "./output";
 import { MISSING_PASSWORD, PERSONAS_DOC, findPassword, parsePersonas, resolvePersona } from "./personas";
 import { customerWorkspace, isAllowedPort, isMutating, portOf, refusal } from "./policy";
@@ -15,20 +15,18 @@ export const NOT_LOGGED_IN = "not logged in: run `pnpm hg login` first";
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 type SavedState = { origin: string; url: string; storage: StorageState };
 
-function statePath(run: string) {
-  return join(STATE_DIR, `${run}.json`);
+function statePath(run: string, session: string) {
+  return join(STATE_DIR, session === "default" ? `${run}.json` : `${run}.${session}.json`);
 }
 
-function loadState(run: string, origin: string): SavedState | null {
-  const file = statePath(run);
+function loadState(file: string, origin: string): SavedState | null {
   if (!existsSync(file)) return null;
   const saved = JSON.parse(readFileSync(file, "utf8")) as SavedState;
   return saved.origin === origin ? saved : null;
 }
 
-function saveState(run: string, state: SavedState) {
+function saveState(file: string, state: SavedState) {
   mkdirSync(STATE_DIR, { recursive: true });
-  const file = statePath(run);
   writeFileSync(file, JSON.stringify(state), { mode: 0o600 });
   chmodSync(file, 0o600);
 }
@@ -39,7 +37,9 @@ async function headerWorkspace(page: Page): Promise<string | null> {
   return (await name.textContent())?.trim() || null;
 }
 
+/** Lets a click's server action or client navigation start, then waits for the network to go quiet. */
 async function settle(page: Page) {
+  await page.waitForTimeout(300);
   await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
 }
 
@@ -60,11 +60,21 @@ async function single(locator: Locator, what: string): Promise<{ ok: true; el: L
   return n === 1 ? { ok: true, el: visible } : { ok: false, error: `${n} visible elements match ${what}` };
 }
 
-function describeField(field: Field) {
-  return "label" in field ? `field labelled "${field.label}"` : `${field.role} named "${field.name}"`;
+function describe(target: ClickTarget) {
+  if ("text" in target) return `text "${target.text}"`;
+  return "label" in target ? `element labelled "${target.label}"` : `${target.role} named "${target.name}"`;
+}
+
+function locate(page: Page, target: ClickTarget): Locator {
+  if ("text" in target) return page.getByText(target.text, { exact: true });
+  return "label" in target ? page.getByLabel(target.label, { exact: true }) : page.getByRole(target.role, { name: target.name, exact: true });
 }
 
 type Secrets = string[];
+type DialogRecord = { type: string; message: string; accepted: boolean };
+/** Browser dialogs are answered as they open: accepted when the next step is `confirm`, else dismissed. */
+type DialogLog = { answer: "accept" | "dismiss"; seen: DialogRecord | null };
+type Ctx = { base: URL; secrets: Secrets; dialog: DialogLog };
 
 async function login(page: Page, command: Extract<Command, { name: "login" }>, base: URL, secrets: Secrets): Promise<StepResult> {
   let email: string;
@@ -120,11 +130,13 @@ async function timer(page: Page, command: Extract<Command, { name: "timer" }>): 
   return { ok: true, command: "timer", action: command.action, ...(await timerState(bar)), ...(await where(page)) };
 }
 
-async function step(page: Page, command: Command, base: URL, secrets: Secrets): Promise<StepResult> {
+async function step(page: Page, command: Command, { base, secrets, dialog }: Ctx): Promise<StepResult> {
   if (command.name === "timer" && new URL(page.url()).pathname !== "/tracker") {
     await page.goto(new URL("/tracker", base).href);
     await settle(page);
-    if (new URL(page.url()).pathname === "/login") return fail(NOT_LOGGED_IN, "timer", { url: page.url() });
+    const landed = new URL(page.url()).pathname;
+    if (landed === "/login") return fail(NOT_LOGGED_IN, "timer", { url: page.url() });
+    if (landed !== "/tracker") return fail(`the tracker redirected to ${landed}`, "timer", await where(page));
   }
   if (isMutating(command)) {
     const workspace = await headerWorkspace(page);
@@ -136,9 +148,21 @@ async function step(page: Page, command: Command, base: URL, secrets: Secrets): 
       return fail("doctor does not run in a page", "doctor");
     case "login":
       return login(page, command, base, secrets);
+    case "goto":
+      await page.goto(new URL(command.path, base).href);
+      await settle(page);
+      return { ok: true, command: "goto", ...(await where(page)) };
+    case "reload":
+      await page.reload();
+      await settle(page);
+      return { ok: true, command: "reload", ...(await where(page)) };
+    case "confirm":
+    case "dismiss":
+      if (dialog.seen === null) return fail("no dialog appeared in the previous step", command.name, await where(page));
+      return { ok: true, command: command.name, dialog: dialog.seen, ...(await where(page)) };
     case "click": {
-      const what = `${command.role} named "${command.text}"`;
-      const target = await single(page.getByRole(command.role, { name: command.text, exact: true }), what);
+      const what = describe(command.target);
+      const target = await single(locate(page, command.target), what);
       if (!target.ok) return fail(target.error, "click", await where(page));
       const href = await target.el.getAttribute("href");
       await target.el.click();
@@ -147,9 +171,8 @@ async function step(page: Page, command: Command, base: URL, secrets: Secrets): 
       return { ok: true, command: "click", clicked: what, ...(await where(page)) };
     }
     case "fill": {
-      const what = describeField(command.field);
-      const locator = "label" in command.field ? page.getByLabel(command.field.label, { exact: true }) : page.getByRole(command.field.role, { name: command.field.name, exact: true });
-      const target = await single(locator, what);
+      const what = describe(command.field);
+      const target = await single(locate(page, command.field), what);
       if (!target.ok) return fail(target.error, "fill", await where(page));
       await target.el.fill(command.value);
       if (command.submit) {
@@ -157,6 +180,22 @@ async function step(page: Page, command: Command, base: URL, secrets: Secrets): 
         await settle(page);
       }
       return { ok: true, command: "fill", filled: what, submitted: command.submit, ...(await where(page)) };
+    }
+    case "select": {
+      const what = describe(command.field);
+      const target = await single(locate(page, command.field), what);
+      if (!target.ok) return fail(target.error, "select", await where(page));
+      const selected = await target.el.selectOption(command.option);
+      if (command.submit) {
+        const submitted = await target.el.evaluate((el) => {
+          const form = (el as HTMLSelectElement).form;
+          form?.requestSubmit();
+          return form !== null;
+        });
+        if (!submitted) return fail(`${what} is not in a form, so --submit has nothing to submit`, "select", await where(page));
+        await settle(page);
+      }
+      return { ok: true, command: "select", selected: what, values: selected, submitted: command.submit, ...(await where(page)) };
     }
     case "snapshot": {
       const aria = await page.ariaSnapshot();
@@ -206,12 +245,13 @@ async function doctor(url: URL): Promise<StepResult> {
 
 /** Runs every step in one page with the run's saved session, then saves the session and the last URL. */
 export async function run(invocation: Invocation, secrets: Secrets): Promise<Output> {
-  const { url, run: runId, steps } = invocation;
+  const { url, run: runId, session, steps } = invocation;
   if (steps.length === 1 && steps[0].name === "doctor") return doctor(url);
   const port = portOf(url);
   if (!isAllowedPort(port)) return fail(`port ${port} is not allowed: use 3100, 3200 or 3300-3399`, steps[0].name);
 
-  const saved = loadState(runId, url.origin);
+  const file = statePath(runId, session);
+  const saved = loadState(file, url.origin);
   const { channel, launchOptions } = browserLaunch();
   const browser = await chromium.launch({ ...launchOptions, channel, headless: true });
   try {
@@ -219,17 +259,27 @@ export async function run(invocation: Invocation, secrets: Secrets): Promise<Out
     context.setDefaultTimeout(10_000);
     context.setDefaultNavigationTimeout(20_000);
     const page = await context.newPage();
+    const dialog: DialogLog = { answer: "dismiss", seen: null };
+    page.on("dialog", (d) => {
+      dialog.seen = { type: d.type(), message: d.message(), accepted: dialog.answer === "accept" };
+      void (dialog.answer === "accept" ? d.accept() : d.dismiss());
+    });
     await page.goto(saved?.url ?? url.href);
     await settle(page);
     const results: StepResult[] = [];
     try {
-      for (const command of steps) {
-        const result = await step(page, command, url, secrets).catch((err: Error) => fail(err.message.split("\n")[0], command.name, { url: page.url() }));
-        results.push(result);
+      for (const [i, command] of steps.entries()) {
+        const answersDialog = command.name === "confirm" || command.name === "dismiss";
+        if (!answersDialog) {
+          dialog.answer = steps[i + 1]?.name === "confirm" ? "accept" : "dismiss";
+          dialog.seen = null;
+        }
+        const result = await step(page, command, { base: url, secrets, dialog }).catch((err: Error) => fail(err.message.split("\n")[0], command.name, { url: page.url() }));
+        results.push(!answersDialog && dialog.seen ? { ...result, dialog: dialog.seen } : result);
         if (!result.ok) break;
       }
     } finally {
-      saveState(runId, { origin: url.origin, url: page.url(), storage: await context.storageState() });
+      saveState(file, { origin: url.origin, url: page.url(), storage: await context.storageState() });
     }
     return combine(results);
   } finally {

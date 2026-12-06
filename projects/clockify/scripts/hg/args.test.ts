@@ -25,7 +25,9 @@ describe("parseArgs: commands", () => {
   });
 
   it("click", () => {
-    expect(ok(["click", "--role", "button", "--name", "Save"]).steps).toEqual([{ name: "click", role: "button", text: "Save" }]);
+    expect(ok(["click", "--role", "button", "--name", "Save"]).steps).toEqual([{ name: "click", target: { role: "button", name: "Save" } }]);
+    expect(ok(["click", "--label", "Account menu"]).steps).toEqual([{ name: "click", target: { label: "Account menu" } }]);
+    expect(ok(["click", "--text", "Log out"]).steps).toEqual([{ name: "click", target: { text: "Log out" } }]);
   });
 
   it("fill by role and name, or by label, with optional --submit", () => {
@@ -39,6 +41,22 @@ describe("parseArgs: commands", () => {
 
   it("fill accepts an empty value (to clear a field)", () => {
     expect(ok(["fill", "--label", "Search", "--value", ""]).steps[0]).toMatchObject({ value: "" });
+  });
+
+  it("select by label or role, with optional --submit", () => {
+    expect(ok(["select", "--label", "Role for Ana", "--option", "admin", "--submit"]).steps).toEqual([
+      { name: "select", field: { label: "Role for Ana" }, option: "admin", submit: true },
+    ]);
+    expect(ok(["select", "--role", "combobox", "--name", "Time zone", "--option", "Europe/Lisbon"]).steps).toEqual([
+      { name: "select", field: { role: "combobox", name: "Time zone" }, option: "Europe/Lisbon", submit: false },
+    ]);
+  });
+
+  it("goto, reload, and confirm or dismiss after a step", () => {
+    expect(ok(["goto", "/clients?archived=1"]).steps).toEqual([{ name: "goto", path: "/clients?archived=1" }]);
+    expect(ok(["reload"]).steps).toEqual([{ name: "reload" }]);
+    expect(ok(["click", "--label", "Remove Ana", "--then", "confirm"]).steps[1]).toEqual({ name: "confirm" });
+    expect(ok(["click", "--label", "Remove Ana", "--then", "dismiss"]).steps[1]).toEqual({ name: "dismiss" });
   });
 
   it("snapshot with and without --path", () => {
@@ -74,6 +92,15 @@ describe("parseArgs: errors", () => {
     [["fill", "--role", "textbox", "--name", "Email"], /fill needs --value/],
     [["fill", "--label", "Email", "--role", "textbox", "--value", "x"], /--label or --role/],
     [["fill", "--value", "x"], /fill needs --role/],
+    [["click", "--text", "x", "--role", "button"], /one of --role with --name, --label or --text/],
+    [["click", "--label", "x", "--role", "button"], /--label or --role/],
+    [["select", "--label", "Role"], /select needs --option/],
+    [["goto"], /goto needs a path/],
+    [["goto", "http://evil.test/"], /goto needs a path/],
+    [["goto", "//evil.test/x"], /goto needs a path/],
+    [["confirm"], /chain it/],
+    [["reload", "--name", "x"], /reload does not take --name/],
+    [["doctor", "--session", "a.b"], /--session/],
     [["login"], /login needs a persona/],
     [["login", "freelancer", "--email", "a@b.test"], /not both/],
     [["screenshot"], /screenshot needs --path/],
@@ -118,5 +145,11 @@ describe("parseArgs: target and run", () => {
 
   it("takes the run id from HG_RUN", () => {
     expect(ok(["doctor"], { HG_RUN: "client-freelancer" }).run).toBe("client-freelancer");
+  });
+
+  it("takes the session from --session, then HG_SESSION, else default", () => {
+    expect(ok(["reload"]).session).toBe("default");
+    expect(ok(["reload"], { HG_SESSION: "tab2" }).session).toBe("tab2");
+    expect(ok(["reload", "--session", "b"], { HG_SESSION: "tab2" }).session).toBe("b");
   });
 });

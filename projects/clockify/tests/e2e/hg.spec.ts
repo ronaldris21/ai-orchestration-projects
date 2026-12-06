@@ -12,9 +12,9 @@ const TIMER_MISSING = "timer bar not on this build";
 type HgResult = { code: number; stdout: string; json: Record<string, unknown> & { ok: boolean; error?: string } };
 
 /** Runs `pnpm hg` the way an agent does: a fresh process per command, the session carried in the run's state file. */
-function hgRunner(run: string) {
+function hgRunner(run: string, session = "default") {
   return async (...args: string[]): Promise<HgResult> => {
-    const env = { ...process.env, HG_URL: process.env.E2E_BASE_URL, HG_RUN: run, PERSONA_PASSWORD: PASSWORD };
+    const env = { ...process.env, HG_URL: process.env.E2E_BASE_URL, HG_RUN: run, HG_SESSION: session, PERSONA_PASSWORD: PASSWORD };
     const out = await exec(process.execPath, ["--import", "tsx", "scripts/hg.ts", ...args], { cwd: PROJECT_ROOT, env }).then(
       ({ stdout }) => ({ code: 0, stdout }),
       (err: { code: number; stdout: string }) => ({ code: err.code, stdout: err.stdout }),
@@ -33,7 +33,7 @@ test.describe("desktop: pnpm hg", () => {
   test.setTimeout(120_000);
   const runs: string[] = [];
   test.afterAll(() => {
-    for (const run of runs) rmSync(join(PROJECT_ROOT, ".ai-setup", "runs", "hg", `${run}.json`), { force: true });
+    for (const run of runs) for (const file of [`${run}.json`, `${run}.b.json`]) rmSync(join(PROJECT_ROOT, ".ai-setup", "runs", "hg", file), { force: true });
   });
 
   test("doctor reports the target, its health and the persona password by name only", async () => {
@@ -98,6 +98,13 @@ test.describe("desktop: pnpm hg", () => {
     const login = await hg("login", email);
     expect(login.json).toMatchObject({ ok: true, workspace: "Nomad Dev", customerWorkspace: true });
 
+    for (const args of [["goto", "/clients"], ["reload"], ["click", "--label", "Account menu"], ["click", "--role", "link", "--name", "Team"]]) {
+      const allowed = await hg(...args);
+      expect(allowed.json, args.join(" ")).toMatchObject({ ok: true, workspace: "Nomad Dev" });
+    }
+    const team = await hg("select", "--label", "Role", "--option", "admin", "--submit");
+    expect(team.json).toMatchObject({ ok: false, error: "customer workspace" });
+
     const nav = await hg("click", "--role", "link", "--name", "Settings");
     expect(nav.json).toMatchObject({ ok: true, url: expect.stringMatching(/\/settings$/) });
 
@@ -117,5 +124,46 @@ test.describe("desktop: pnpm hg", () => {
 
     await page.goto("/settings");
     await expect(page.getByTestId("settings-workspace-name")).toHaveText("Nomad Dev");
+  });
+
+  test("invite a member with select, accept it in a second session, then dismiss and confirm the remove dialog", async ({ page }) => {
+    const run = runId("dialog");
+    runs.push(run);
+    const owner = hgRunner(run);
+    const member = hgRunner(run, "b");
+    const { email } = await signUp(page, { workspace: "Breaker Sandbox" });
+    expect((await owner("login", "--email", email)).json.ok).toBe(true);
+
+    const memberEmail = `member-${Date.now()}@sandbox.hourglass.test`;
+    const invite = await owner(
+      "goto", "/team",
+      "--then", "fill", "--label", "Add new member", "--value", memberEmail,
+      "--then", "select", "--label", "Role", "--option", "admin",
+      "--then", "click", "--role", "button", "--name", "Invite",
+      "--then", "snapshot", "--aria",
+    );
+    expect(invite.json).toMatchObject({ ok: true, steps: [{}, {}, { command: "select", values: ["admin"] }, {}, {}] });
+    const invitePath = /\/invite\/[\w-]+/.exec(String((invite.json.steps as { aria?: string }[])[4].aria))?.[0];
+    expect(invitePath).toBeTruthy();
+
+    const join = await member(
+      "goto", invitePath!,
+      "--then", "click", "--role", "link", "--name", "Create an account to join",
+      "--then", "fill", "--label", "Your name", "--value", "Mem",
+      "--then", "fill", "--label", "Password", "--value", PASSWORD, "--submit",
+      "--then", "click", "--role", "button", "--name", "Accept invite",
+    );
+    expect(join.json).toMatchObject({ ok: true });
+    expect((join.json.steps as { workspace: string }[]).at(-1)).toMatchObject({ workspace: "Breaker Sandbox", url: expect.stringMatching(/\/tracker$/) });
+
+    const kept = await owner("goto", "/team", "--then", "click", "--label", "Remove Mem", "--then", "dismiss");
+    expect(kept.json).toMatchObject({ ok: true, steps: [{}, { dialog: { type: "confirm", accepted: false } }, { command: "dismiss" }] });
+
+    const removed = await owner("goto", "/team", "--then", "click", "--label", "Remove Mem", "--then", "confirm", "--then", "snapshot", "--aria");
+    expect(removed.json).toMatchObject({ ok: true, steps: [{}, { dialog: { message: "Remove Mem from this workspace?", accepted: true } }, { command: "confirm" }, {}] });
+    expect((removed.json.steps as { aria?: string }[])[3].aria).not.toContain("Remove Mem");
+
+    const cutOff = await member("reload");
+    expect(cutOff.json).toMatchObject({ ok: true, workspace: null });
   });
 });
