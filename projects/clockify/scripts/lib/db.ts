@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { registerCleanup } from "./cleanup";
 import { PROJECT_ROOT, readEnvFile } from "./env";
 
 export const MIGRATIONS_DIR = join(PROJECT_ROOT, "drizzle");
@@ -65,20 +66,6 @@ async function withAdmin<T>(fn: (sql: postgres.Sql) => Promise<T>): Promise<T> {
   }
 }
 
-const liveDrops = new Set<() => Promise<void>>();
-let signalHandlersInstalled = false;
-
-/** On SIGINT/SIGTERM, drop every throwaway database this process created, then exit. */
-function installSignalHandlers() {
-  if (signalHandlersInstalled) return;
-  signalHandlersInstalled = true;
-  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-    process.once(sig, () => {
-      void Promise.allSettled([...liveDrops].map((d) => d())).finally(() => process.exit(sig === "SIGINT" ? 130 : 143));
-    });
-  }
-}
-
 /**
  * Creates a fresh, empty database on the testing server (54322) with a unique name, so parallel runs never share one.
  * It is dropped by `drop()`, or on SIGINT/SIGTERM; anything left behind by a crash is removed by `sweepOrphanDbs`.
@@ -92,11 +79,10 @@ export async function createThrowawayDb(kind: ThrowawayKind): Promise<ThrowawayD
   const drop = async () => {
     if (dropped) return;
     dropped = true;
-    liveDrops.delete(drop);
+    unregister();
     await withAdmin((sql) => sql.unsafe(`drop database if exists "${name}" with (force)`));
   };
-  liveDrops.add(drop);
-  installSignalHandlers();
+  const unregister = registerCleanup(drop);
   return { name, url: u.toString(), drop };
 }
 
