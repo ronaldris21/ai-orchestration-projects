@@ -5,8 +5,8 @@ import { must, run } from "./exec";
 
 export type MemSettings = { memory: number; memorySwap: number; memoryReservation: number; oomScoreAdj: number; stopTimeoutS: number | null };
 type Health = "healthy" | "starting" | "unhealthy" | "none";
-export type Running = MemSettings & { id: string; image: string; volume: string | null; project: string; usage: number; running: boolean; health: Health };
-export type DesiredService = { settings: MemSettings; image: string; volume: string | null; project: string };
+export type Running = MemSettings & { volume: string | null; project: string; usage: number | null; running: boolean; health: Health };
+export type DesiredService = { settings: MemSettings; volume: string | null; project: string };
 
 const MiB = 1024 * 1024;
 const UNITS: Record<string, number> = { b: 1, kib: 1024, mib: MiB, gib: 1024 * MiB, kb: 1e3, mb: 1e6, gb: 1e9 };
@@ -59,7 +59,7 @@ export function desiredService(composeJson: unknown, service: string): DesiredSe
   };
   const source = svc.volumes?.find((v) => v.type === "volume")?.source;
   const volume = source ? (doc.volumes?.[source]?.name ?? `${doc.name}_${source}`) : null;
-  return { settings, image: svc.image ?? "", volume, project: doc.name ?? "" };
+  return { settings, volume, project: doc.name ?? "" };
 }
 
 export const desiredSettings = (composeJson: unknown, service: string): MemSettings => desiredService(composeJson, service).settings;
@@ -91,7 +91,6 @@ export async function composeContainer(composeArgs: string[], service: string, p
 
 type Inspect = {
   Id: string;
-  Image: string;
   HostConfig: { Memory: number; MemorySwap: number; MemoryReservation: number; OomScoreAdj: number };
   Config: { StopTimeout?: number | null; Labels?: Record<string, string> };
   Mounts?: { Type: string; Name?: string; Destination: string }[];
@@ -104,16 +103,14 @@ export async function runningSettings(container: string): Promise<Running> {
   if (!c) throw new Error(`no container ${container}`);
   const stats = c.State?.Running ? await run("docker", ["stats", "--no-stream", "--format", "{{.MemUsage}}", c.Id]) : null;
   return {
-    id: c.Id,
     memory: c.HostConfig.Memory,
     memorySwap: c.HostConfig.MemorySwap,
     memoryReservation: c.HostConfig.MemoryReservation,
     oomScoreAdj: c.HostConfig.OomScoreAdj,
     stopTimeoutS: c.Config.StopTimeout ?? null,
-    image: c.Image,
     volume: c.Mounts?.find((m) => m.Type === "volume")?.Name ?? null,
     project: c.Config.Labels?.["com.docker.compose.project"] ?? "",
-    usage: stats?.code === 0 ? parseMemUsage(stats.out) : 0,
+    usage: !stats ? 0 : stats.code === 0 ? parseMemUsage(stats.out) : null,
     running: c.State?.Running === true,
     health: (c.State?.Health?.Status as Health | undefined) ?? "none",
   };
@@ -141,7 +138,7 @@ export const LIVE_HEADROOM = 0.8;
 
 /**
  * db-dev / db-test only: `docker update --memory --memory-swap --memory-reservation` to compose's values. Never
- * recreates or restarts. Skips (and says why) when the container uses more than 80 % of the new limit.
+ * recreates or restarts. Skips (and says why) when the container uses more than 80 % of the new limit, or its use is unknown.
  */
 export async function applyLiveMemory(composeArgs: string[], service: "db-dev" | "db-test", log: (m: string) => void): Promise<string> {
   const container = await composeContainer(composeArgs, service);
@@ -151,8 +148,8 @@ export async function applyLiveMemory(composeArgs: string[], service: "db-dev" |
   const drift = liveDrift(want, have);
   if (!drift.length) return `${service}: memory matches compose (${describe(have)})`;
   if (!want.memory) return `${service}: compose sets no mem_limit; left as is`;
-  if (have.usage > LIVE_HEADROOM * want.memory) {
-    const why = `${service}: NOT updated, it uses ${mib(have.usage)}, above ${LIVE_HEADROOM * 100} % of the new limit ${mib(want.memory)}`;
+  if (have.usage === null || have.usage > LIVE_HEADROOM * want.memory) {
+    const why = `${service}: NOT updated, ${have.usage === null ? "its memory use is unknown (docker stats failed)" : `it uses ${mib(have.usage)}, above ${LIVE_HEADROOM * 100} % of the new limit ${mib(want.memory)}`}`;
     log(`!! ${why}`);
     return why;
   }

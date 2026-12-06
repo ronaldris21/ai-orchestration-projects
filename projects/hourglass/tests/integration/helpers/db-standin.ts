@@ -35,7 +35,7 @@ export function dbStandIns() {
       "    environment: { POSTGRES_USER: ci, POSTGRES_DB: ci, POSTGRES_HOST_AUTH_METHOD: trust }",
       `    ports: ["127.0.0.1:${port}:5432"]`,
       "    volumes: [db-prod:/var/lib/postgresql]",
-      `    labels: { hourglass.role: db-reconcile-test, hourglass.owner-pid: "${process.pid}" }`,
+      `    labels: { hourglass.role: db-drift-test, hourglass.owner-pid: "${process.pid}" }`,
       "    healthcheck:",
       '      test: ["CMD-SHELL", "pg_isready -U ci -d ci"]',
       "      interval: 1s",
@@ -84,7 +84,7 @@ export function dbStandIns() {
   function strayContainer(s: StandIn): string {
     const made = docker(
       "create", "--label", `com.docker.compose.project=${s.project}`, "--label", "com.docker.compose.service=db-prod", "--label", "com.docker.compose.oneoff=False",
-      "--label", "hourglass.role=db-reconcile-test", "-v", `${s.project}_db-prod:/var/lib/postgresql`, "postgres:18-alpine",
+      "--label", "hourglass.role=db-drift-test", "-v", `${s.project}_db-prod:/var/lib/postgresql`, "postgres:18-alpine",
     );
     if (made.status !== 0) throw new Error(`could not create a stray container: ${made.stderr}`);
     return made.stdout.trim();

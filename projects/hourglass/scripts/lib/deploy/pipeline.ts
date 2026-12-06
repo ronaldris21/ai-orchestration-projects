@@ -197,12 +197,10 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
     testing: { app: APP["app-test"], dbUrl: envUrl("testing") },
     production: testingOnly
       ? null
-      : { label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true, dbDrift: PROD_DB_DRIFT },
+      : { label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true, dbDrift: { composeArgs: ["-f", COMPOSE_FILE], service: "db-prod", expect: { project: "clockify", volume: "clockify_db-prod" } } },
     record: appendHistory,
   });
 }
-
-const PROD_DB_DRIFT: DbDriftTarget = { composeArgs: ["-f", COMPOSE_FILE], service: "db-prod", expect: { project: "clockify", volume: "clockify_db-prod" } };
 
 /** What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing. */
 export type ProdTarget = { label: string; app: AppTarget; db: DbTarget; backupsDir: string; restoreHint: boolean; dbDrift: DbDriftTarget | null };
@@ -218,7 +216,20 @@ export type DeployPlan = {
   /** Steps 3–5, or null for a testing-only deploy. */
   production: ProdTarget | null;
   record: (r: DeployRecord) => void;
+  /** Where the db-drift notice goes. Production never sets it (the real notifier); the stand-in fixture does. */
+  notify?: (title: string, message: string) => void;
 };
+
+/** Read only. A drift is logged, noted and sent to `send`; a db-prod that is not exactly one healthy container throws. */
+export async function dbDriftStep(drift: DbDriftTarget, log: (m: string) => void, send = notify): Promise<{ summary: string; note: string }> {
+  const d = await dbDrift(drift);
+  if (!d.fields.length) return { summary: "db-prod matches compose", note: "" };
+  const text = `db-prod settings differ from compose: ${d.text}; applied only by the attended db-reconcile (CLK-98)`;
+  log(`!! ${text}`);
+  send("Hourglass deploy: db-prod drift", text);
+  const note = `db-prod drift: ${d.fields.join(", ")}`;
+  return { summary: note, note };
+}
 
 // Test hook: HOURGLASS_DEPLOY_SLOW_PHASE=<build|backup|rehearsal|migrate|swap|smoke> holds that phase in flight for
 // HOURGLASS_DEPLOY_SLOW_S seconds (default 30) so a test can stop the run there. "migrate" holds an uninterruptible
@@ -363,12 +374,9 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       const drift = prod.dbDrift;
       if (drift) {
         await step("db-drift", async () => {
-          const d = await dbDrift(drift);
-          if (!d.fields.length) return "db-prod matches compose";
-          const text = `db-prod settings differ from compose: ${d.text}; applied only by the attended db-reconcile (CLK-98)`;
-          log(`!! ${text}`);
-          driftNote = `db-prod drift: ${d.fields.join(", ")}`;
-          notify("Hourglass deploy: db-prod drift", text);
+          const r = await dbDriftStep(drift, log, plan.notify);
+          driftNote = r.note;
+          return r.summary;
         });
       }
 

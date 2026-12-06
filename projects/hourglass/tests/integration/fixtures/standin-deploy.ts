@@ -15,7 +15,6 @@ import { formatRecord } from "../../../scripts/lib/deploy/history";
 import { runDeploy } from "../../../scripts/lib/deploy/pipeline";
 import { LockBusyError, acquireLock } from "../../../scripts/lib/lock";
 
-process.env.HOURGLASS_NO_NOTIFY = "1"; // the db-drift step notifies; a test must not ping the team
 const [dbName = "", backupsDir = "", recordFile = "", name = "", port = "", mode = "production", lockName = ""] = process.argv.slice(2);
 const app: AppTarget = {
   kind: "standalone",
@@ -55,6 +54,7 @@ const code = await runDeploy(lock, {
   testing: asTesting ? { app, dbUrl: db.url } : null,
   production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false, dbDrift },
   record: (r) => appendFileSync(recordFile, `${formatRecord(r)}\n`),
+  notify: (title, message) => console.error(`!!!!! ${title}: ${message}`), // a test must not ping the team
 });
 await lock.release();
 process.exit(code);

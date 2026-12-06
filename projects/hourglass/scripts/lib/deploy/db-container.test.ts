@@ -37,7 +37,7 @@ describe("desiredSettings", () => {
   });
 
   it("resolves the data volume's real name and the project", () => {
-    expect(desiredService(compose, "db-prod")).toMatchObject({ volume: "clockify_db-prod", project: "clockify", image: "postgres:18-alpine" });
+    expect(desiredService(compose, "db-prod")).toMatchObject({ volume: "clockify_db-prod", project: "clockify" });
     expect(desiredService(compose, "app-test").volume).toBeNull();
   });
 
@@ -178,7 +178,7 @@ describe("docker reads (run mocked)", () => {
     it("skips when the memory use is unknown (docker stats failed)", async () => {
       live();
       world.stats = null;
-      expect(await applyLiveMemory(["-f", "x.yml"], "db-test", log)).toMatch(/memory use unknown/);
+      expect(await applyLiveMemory(["-f", "x.yml"], "db-test", log)).toMatch(/memory use is unknown/);
       expect(updates()).toEqual([]);
     });
 
