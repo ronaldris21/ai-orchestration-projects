@@ -1,3 +1,4 @@
+import "server-only";
 // The only way server code learns who is calling and in which workspace. Everything comes from the session cookie,
 // validated by better-auth against the session table; nothing is read from client input (form fields, query, body).
 import { headers } from "next/headers";
@@ -8,6 +9,7 @@ import type { WorkspaceRole } from "@/db/schema";
 import { getAuth } from "./auth";
 import { resolveMembership } from "./workspaces";
 
+export type Session = { user: SessionUser; sessionId: string; activeWorkspaceId: string | null };
 export type SessionUser = { id: string; name: string; email: string; timezone: string };
 export type Context = {
   user: SessionUser;
@@ -17,7 +19,7 @@ export type Context = {
 };
 
 /** The signed-in user and session id, or null. Cached per request. */
-export const getSession = cache(async (): Promise<{ user: SessionUser; sessionId: string; activeWorkspaceId: string | null } | null> => {
+export const getSession = cache(async (): Promise<Session | null> => {
   const result = await getAuth().api.getSession({ headers: await headers() });
   if (!result) return null;
   const u = result.user as typeof result.user & { timezone?: string | null };

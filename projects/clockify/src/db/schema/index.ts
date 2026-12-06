@@ -2,4 +2,5 @@
 export * from "./app-meta";
 export * from "./auth";
 export * from "./workspaces";
+export * from "./time-entries";
 export * from "./clients-projects";

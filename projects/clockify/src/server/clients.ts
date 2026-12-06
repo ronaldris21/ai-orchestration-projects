@@ -1,3 +1,4 @@
+import "server-only";
 import { and, asc, eq, ilike, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { clients, type Client } from "@/db/schema";

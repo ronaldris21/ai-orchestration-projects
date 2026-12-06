@@ -1,3 +1,4 @@
+import "server-only";
 // Fixed-window attempt limiter kept in process memory. Hourglass runs as one Node process per environment, so this is
 // enough for now; a multi-instance deploy would move it to Postgres.
 
