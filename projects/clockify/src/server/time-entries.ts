@@ -1,3 +1,4 @@
+import "server-only";
 // Time entries (owner: CLK-4). Every exported function reads the caller from getContext() (the session) and never
 // takes a user or workspace id that decides access. Rules:
 // - A member reads and writes only their own entries; an owner or admin, any entry in their workspace.

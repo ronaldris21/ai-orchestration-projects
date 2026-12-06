@@ -34,6 +34,29 @@ test.describe("authentication", () => {
     await expect(error).toHaveText("Invalid email or password.");
   });
 
+  test("rotating X-Forwarded-For doesn't get around the login rate limit", async ({ page, context }) => {
+    const email = uniqueEmail("target");
+    await page.goto("/login");
+    const error = page.getByTestId("form-error");
+    for (let i = 1; i <= 10; i++) {
+      await context.setExtraHTTPHeaders({ "X-Forwarded-For": `198.51.100.${i}` });
+      await logIn(page, email, `wrong-password-${i}`);
+      await expect(error).toHaveText("Invalid email or password.");
+      await page.reload();
+    }
+    await context.setExtraHTTPHeaders({ "X-Forwarded-For": "198.51.100.99" });
+    await logIn(page, email, "wrong-password-11");
+    await expect(error).toHaveText(/^Too many login attempts\. Try again in \d+ minutes?\.$/);
+  });
+
+  test("a crafted ?next= can't send a signed-in user to another site", async ({ page }) => {
+    await signUp(page);
+    for (const next of ["/%09/evil.example/phish", "//evil.example", "/%5Cevil.example", "https://evil.example", "/.//evil.example", "/a/..//evil.example"]) {
+      await page.goto(`/login?next=${next}`);
+      await expect(page).toHaveURL(/\/tracker$/);
+    }
+  });
+
   test("every app route needs a session; health and auth pages don't", async ({ page, request }) => {
     for (const path of ["/", "/tracker", "/team", "/settings", "/profile"]) {
       await page.goto(path);

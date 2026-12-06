@@ -1,3 +1,4 @@
+import "server-only";
 // Read-only helper for the tracker's entry list (CLK-8). Same access as listEntries' default: the caller's own
 // entries in the current workspace.
 import { and, eq, isNotNull, lt } from "drizzle-orm";

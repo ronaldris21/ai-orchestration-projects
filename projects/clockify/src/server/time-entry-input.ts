@@ -1,3 +1,4 @@
+import "server-only";
 // Input validation for src/server/time-entries.ts (owner: CLK-4). Pure: no database, no request context, so the rules
 // are unit-tested on their own. Every timestamp is cut to the whole second, which keeps duration_seconds exact.
 import { z } from "zod";
