@@ -52,10 +52,13 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
 
   beforeAll(async () => {
     lockName = `deploy-test-${process.pid}-${randomBytes(3).toString("hex")}`;
-    // Leftover stand-ins of crashed runs: removed when their owner process is gone.
-    for (const line of (docker("ps", "--all", "--filter", "label=hourglass.role=ci-standin", "--format", '{{.Names}} {{.Label "hourglass.owner-pid"}}').stdout ?? "").split("\n")) {
-      const [name, pid] = line.trim().split(" ");
-      if (name && !pidAlive(Number(pid))) docker("rm", "--force", name);
+    // Leftover stand-ins of crashed runs: removed when the test process that created them (the pid in `app-ci-<pid>-<hex>`)
+    // is gone. The owner-pid label is no use here: swapApp stamps it with the short-lived deploy child, which is dead after
+    // every case, so a parallel run's sweep would delete this run's live stand-in.
+    for (const line of (docker("ps", "--all", "--filter", "label=hourglass.role=ci-standin", "--format", "{{.Names}}").stdout ?? "").split("\n")) {
+      const name = line.trim();
+      const owner = /^app-ci-(\d+)-/.exec(name)?.[1];
+      if (owner && !pidAlive(Number(owner))) docker("rm", "--force", name);
     }
     db = await createMigratedThrowawayDb("ci");
     dir = mkdtempSync(join(tmpdir(), "hourglass-phases-"));
