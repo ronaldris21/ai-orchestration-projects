@@ -7,7 +7,6 @@ import { PASSWORD, signUp } from "./helpers";
 
 const exec = promisify(execFile);
 const PROJECT_ROOT = join(import.meta.dirname, "..", "..");
-const TIMER_MISSING = "timer bar not on this build";
 
 type HgResult = { code: number; stdout: string; json: Record<string, unknown> & { ok: boolean; error?: string } };
 
@@ -114,8 +113,7 @@ test.describe("desktop: pnpm hg", () => {
     expect(snapshot.json.aria).toContain('link "Settings"');
 
     const timer = await hg("timer", "state");
-    if (timer.json.ok) expect(timer.json).toMatchObject({ command: "timer", running: false });
-    else expect(timer.json.error).toBe(TIMER_MISSING);
+    expect(timer.json).toMatchObject({ ok: true, command: "timer", running: false });
 
     const edit = await hg(
       "click", "--role", "link", "--name", "Settings",
@@ -172,6 +170,31 @@ test.describe("desktop: pnpm hg", () => {
 
     await page.goto("/settings");
     await expect(page.getByTestId("settings-workspace-name")).toHaveText("Nomad Dev");
+  });
+
+  test("refuses fill on the timer bar's autosaving Description in a customer workspace, and nothing is written", async ({ page }) => {
+    const run = runId("customer-timer");
+    runs.push(run);
+    const hg = hgRunner(run);
+    const { email } = await signUp(page, { workspace: "Nomad Dev" });
+
+    await page.goto("/tracker");
+    const bar = page.getByTestId("timer-bar");
+    await bar.getByPlaceholder("What are you working on?").fill("customer original");
+    await bar.getByRole("button", { name: "Start" }).click();
+    await expect(bar.getByRole("button", { name: "Stop" })).toBeVisible();
+    await expect(bar).toHaveAttribute("aria-busy", "false");
+
+    expect((await hg("login", email)).json).toMatchObject({ ok: true, workspace: "Nomad Dev", customerWorkspace: true });
+    const refused = await hg("goto", "/tracker", "--then", "fill", "--label", "Description", "--value", "overwritten by hg", "--then", "click", "--role", "link", "--name", "Clients");
+    expect(refused.code).toBe(1);
+    expect(refused.json).toMatchObject({ ok: false, steps: [{ ok: true }, { ok: false, error: "customer workspace", workspace: "Nomad Dev" }] });
+    expect(refused.json.steps).toHaveLength(2);
+
+    await page.waitForTimeout(1500);
+    await page.reload();
+    await expect(bar.getByPlaceholder("What are you working on?")).toHaveValue("customer original");
+    await expect(bar.getByRole("button", { name: "Stop" })).toBeVisible();
   });
 
   test("invite a member with select, accept it in a second session, then dismiss and confirm the remove dialog", async ({ page }) => {

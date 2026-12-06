@@ -97,7 +97,8 @@ function clickName(target: ClickTarget): string {
 
 /**
  * Conservative: a click counts as mutating unless it targets a link or tab by role, or a shell control that only
- * opens or closes UI. Filling or selecting mutates only with --submit. Navigation and reading never mutate.
+ * opens or closes UI. Every fill and select counts, with or without --submit: the timer bar's Description autosaves on
+ * change and on blur. Navigation and reading never mutate.
  */
 export function isMutating(command: Command): boolean {
   switch (command.name) {
@@ -108,7 +109,7 @@ export function isMutating(command: Command): boolean {
     }
     case "fill":
     case "select":
-      return command.submit;
+      return true;
     case "timer":
       return command.action !== "state";
     case "doctor":

@@ -146,6 +146,8 @@ const mutating: [string, Command][] = [
   ["click by text", { name: "click", target: { text: "Delete" } }],
   ["fill and submit", { name: "fill", field: { label: "Client name" }, value: "Acme", submit: true }],
   ["select and submit", { name: "select", field: { label: "Role for Ana" }, option: "admin", submit: true }],
+  ["fill without submitting (the timer bar autosaves)", { name: "fill", field: { label: "Description" }, value: "x", submit: false }],
+  ["select without submitting", { name: "select", field: { label: "Time zone" }, option: "Europe/Lisbon", submit: false }],
   ["timer start", { name: "timer", action: "start" }],
   ["timer stop", { name: "timer", action: "stop" }],
 ];
@@ -159,8 +161,6 @@ const readOnly: [string, Command][] = [
   ["collapse the sidebar", { name: "click", target: { role: "button", name: "Collapse sidebar" } }],
   ["open the account menu by label", { name: "click", target: { label: "Account menu" } }],
   ["log out by text", { name: "click", target: { text: "Log out" } }],
-  ["fill without submitting", { name: "fill", field: { label: "Search" }, value: "x", submit: false }],
-  ["select without submitting", { name: "select", field: { label: "Time zone" }, option: "Europe/Lisbon", submit: false }],
   ["goto", { name: "goto", path: "/clients" }],
   ["reload", { name: "reload" }],
   ["confirm", { name: "confirm" }],
