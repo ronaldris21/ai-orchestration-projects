@@ -15,6 +15,7 @@ One Next.js app; there is no separate backend.
 | testing | Docker `app-test` → :3100 | `db-test` → :54322 | `.env.testing` | the pipeline. CI makes throwaway DBs here |
 | production | Docker `app-prod` → :3200 | `db-prod` → :54323 | `.env.production` | **the deploy pipeline only** |
 
+- The folder was `projects/clockify` until CLK-53. Runtime identifiers keep the old name on purpose, because production data lives in them: compose project `clockify`, containers `clockify-*`, network `clockify_default`, volumes `clockify_db-*`. Renaming them is its own ops ticket (backup, restore rehearsal, expand/contract).
 - Containers: `docker compose -f infra/docker-compose.yml ps`. The databases always run (`restart: unless-stopped`).
 - psql into an env without printing secrets: `docker compose -f infra/docker-compose.yml exec db-<dev|test|prod> sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`.
 - Previews and e2e runs use ports 3300–3399 with throwaway databases.
