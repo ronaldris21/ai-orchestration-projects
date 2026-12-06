@@ -39,7 +39,7 @@ import {
 } from "./database";
 import {
   APP,
-  type AppService,
+  type AppTarget,
   bootCheck,
   buildImage,
   imageExists,
@@ -72,6 +72,8 @@ import {
   rehearsalDbName,
   rollbackTarget,
   tagOf,
+  testHookRefusal,
+  testHooksSet,
 } from "./history";
 
 export const EXIT_BUSY = 75; // EX_TEMPFAIL: another deploy holds the lock; try again later.
@@ -141,7 +143,15 @@ const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right af
 
 export type DeployOptions = { env?: DeployTarget; allowBranch?: boolean };
 
-export const deploy = (opts: DeployOptions = {}) => underDeployLock((lock) => deployLocked(lock, opts));
+export async function deploy(opts: DeployOptions = {}): Promise<number> {
+  const target: DeployTarget = opts.env ?? "production";
+  const refusal = testHookRefusal(testHooksSet(process.env), target, opts.allowBranch === true);
+  if (refusal) {
+    console.error(`refusing to deploy to ${target}: ${refusal}. Nothing was changed.`);
+    return 1;
+  }
+  return underDeployLock((lock) => deployLocked(lock, opts));
+}
 
 async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
   // 0. Pin the commit. Everything below uses `sha`, never HEAD or main again.
@@ -159,8 +169,7 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
     branch,
     dirty,
     sha,
-    branchTip: gitOk("rev-parse", "--verify", "--quiet", want) ? git("rev-parse", want) : "",
-    onOrigin: onOrigin(sha, want),
+    originTip: gitOk("rev-parse", "--verify", "--quiet", `origin/${want}`) ? git("rev-parse", `origin/${want}`) : "",
   });
   if (blocked && !opts.allowBranch) {
     const hint =
@@ -177,16 +186,16 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
     action: testingOnly ? "test-deploy" : "deploy",
     banner: testingOnly ? ` · TESTING ONLY${blocked ? `: ${blocked}` : ` (${want} → testing)`}` : "",
     note: blocked ? `testing only: ${blocked}` : "",
-    testing: "app-test",
+    testing: { app: APP["app-test"], dbUrl: envUrl("testing") },
     production: testingOnly
       ? null
-      : { label: "production", service: "app-prod", db: productionDb(), backupsDir: paths().backups, restoreHint: true },
+      : { label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true },
     record: appendHistory,
   });
 }
 
 /** What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing. */
-export type ProdTarget = { label: string; service: AppService; db: DbTarget; backupsDir: string; restoreHint: boolean };
+export type ProdTarget = { label: string; app: AppTarget; db: DbTarget; backupsDir: string; restoreHint: boolean };
 
 export type DeployPlan = {
   sha: string;
@@ -194,8 +203,8 @@ export type DeployPlan = {
   action: DeployAction;
   banner: string;
   note: string;
-  /** The testing app for step 2, or null to skip it (stand-in runs, where app-test is the stand-in production). */
-  testing: AppService | null;
+  /** Step 2's app and database (app-test on the testing DB), or null to skip it. */
+  testing: { app: AppTarget; dbUrl: string } | null;
   /** Steps 3–5, or null for a testing-only deploy. */
   production: ProdTarget | null;
   record: (r: DeployRecord) => void;
@@ -218,8 +227,8 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     if (dbUrl) await withSql(dbUrl, (sql) => sql`select pg_sleep(${Number(SLOW_S)})`);
     else await must("sleep", [SLOW_S]);
   };
-  const prevProd = prod ? shaOfImage(await runningImage(prod.service)) : "";
-  const prevTest = plan.testing ? shaOfImage(await runningImage(plan.testing)) : "";
+  const prevProd = prod ? shaOfImage(await runningImage(prod.app)) : "";
+  const prevTest = plan.testing ? shaOfImage(await runningImage(plan.testing.app)) : "";
 
   // Leftovers of crashed runs. A rehearsal copy whose owner is still alive is never touched.
   const swept = await sweepRehearsalDbs();
@@ -277,16 +286,17 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       return built ? `built ${imageRef(sha)}` : `${imageRef(sha)} already exists, reused (idempotent)`;
     });
 
-    const testApp = plan.testing;
-    if (testApp) {
+    const testEnv = plan.testing;
+    if (testEnv) {
+      const testApp = testEnv.app;
       await step("test", async () => {
-        const { applied } = await runMigrations(envUrl("testing"), { migrationsFolder: migrations });
+        const { applied } = await runMigrations(testEnv.dbUrl, { migrationsFolder: migrations });
         await guard.checkpoint();
         testSwapStarted = true; // from here a failure (e.g. the smoke) swaps the testing app back, like production
         await swapApp(testApp, sha, prefix);
-        await waitHealthy(APP[testApp].url, sha);
-        await smokeTest(APP[testApp].url, APP[testApp].env, smokeSha, prefix, src);
-        return `testing migrated (+${applied}), ${testApp} on ${imageRef(sha)}, smoke passed on ${APP[testApp].url}`;
+        await waitHealthy(testApp.url, sha);
+        await smokeTest(testApp.url, testApp.env, smokeSha, prefix, src);
+        return `testing migrated (+${applied}), ${testApp.name} on ${imageRef(sha)}, smoke passed on ${testApp.url}`;
       });
     }
 
@@ -337,15 +347,15 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
         const { applied } = await runMigrations(prod.db.url, { migrationsFolder: migrations });
         // The last point of no return: nothing swaps once the run is stopped or the lock is gone.
         await guard.checkpoint();
-        log(`swapping ${prod.service}`);
+        log(`swapping ${prod.app.name}`);
         swapStarted = true;
-        await swapApp(prod.service, sha, prefix);
+        await swapApp(prod.app, sha, prefix);
         await slow("swap");
-        await waitHealthy(APP[prod.service].url, sha);
+        await waitHealthy(prod.app.url, sha);
         log("smoke-testing");
         await slow("smoke");
-        await smokeTest(APP[prod.service].url, APP[prod.service].env, smokeSha, prefix, src);
-        return `${prod.label} migrated (+${applied}), ${prod.service} on ${imageRef(sha)}, smoke passed on ${APP[prod.service].url}`;
+        await smokeTest(prod.app.url, prod.app.env, smokeSha, prefix, src);
+        return `${prod.label} migrated (+${applied}), ${prod.app.name} on ${imageRef(sha)}, smoke passed on ${prod.app.url}`;
       });
     }
   } catch (err) {
@@ -353,10 +363,10 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     log(`✘ ${current} ${stopped ? `stopped (${stopped})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
     await guard.recover(async () => {
       // The testing app goes back to its previous image too; its migrations stay (expand-only).
-      if (current === "test" && plan.testing && testSwapStarted) await swapBack(plan.testing, prevTest, log, prefix);
+      if (current === "test" && plan.testing && testSwapStarted) await swapBack(plan.testing.app, prevTest, log, prefix);
       if (!prod || current !== "prod") log(`${prod?.label ?? "production"} untouched: the run ended before the prod step`);
-      else if (!swapStarted) log(`${prod.service} was never swapped: it still serves ${imageRef(prevProd)}`);
-      else await swapBack(prod.service, prevProd, log, prefix);
+      else if (!swapStarted) log(`${prod.app.name} was never swapped: it still serves ${imageRef(prevProd)}`);
+      else await swapBack(prod.app, prevProd, log, prefix);
       if (prod && migrated) printRestoreHint(backupFile, log, prod.restoreHint);
     });
     finish("failed", stopped ? `${stopped} during ${current}` : "");
@@ -379,10 +389,17 @@ function printRestoreHint(backupFile: string, log: (m: string) => void, forProdu
   }
 }
 
-export const rollback = () => underDeployLock(rollbackLocked);
+export async function rollback(): Promise<number> {
+  const refusal = testHookRefusal(testHooksSet(process.env), "production", false);
+  if (refusal) {
+    console.error(`refusing to roll back: ${refusal}. Nothing was changed.`);
+    return 1;
+  }
+  return underDeployLock(rollbackLocked);
+}
 
 async function rollbackLocked(lock: Lock): Promise<number> {
-  const current = shaOfImage(await runningImage("app-prod"));
+  const current = shaOfImage(await runningImage(APP["app-prod"]));
   // Never roll production onto a commit that isn't on origin/main (e.g. a pre-review branch deploy).
   const target = rollbackTarget(readHistory(), current, onOriginMain);
   const { t0, log, prefix } = makeLogger(`rollback ${current || "none"}`);
@@ -405,7 +422,7 @@ async function rollbackLocked(lock: Lock): Promise<number> {
     failedStep = "swap";
     await guard.checkpoint();
     swapStarted = true;
-    await swapApp("app-prod", target, prefix);
+    await swapApp(APP["app-prod"], target, prefix);
     await waitHealthy(APP["app-prod"].url, target);
     failedStep = "smoke";
     await smokeTest(APP["app-prod"].url, APP["app-prod"].env, target, prefix);
@@ -416,7 +433,7 @@ async function rollbackLocked(lock: Lock): Promise<number> {
   } catch (err) {
     note = guard.stopReason();
     log(`✘ rollback ${note ? `stopped (${note})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
-    if (note && swapStarted) await guard.recover(async () => void (await swapBack("app-prod", current, log, prefix)));
+    if (note && swapStarted) await guard.recover(async () => void (await swapBack(APP["app-prod"], current, log, prefix)));
     return 1;
   } finally {
     guard.end();
@@ -445,7 +462,7 @@ export async function deployedVersions(): Promise<string[]> {
   const records = readHistory();
   const lines: string[] = [];
   for (const [env, service] of [["testing", "app-test"], ["production", "app-prod"]] as const) {
-    const sha = shaOfImage(await runningImage(service));
+    const sha = shaOfImage(await runningImage(APP[service]));
     if (!sha) {
       lines.push(`${env.padEnd(12)} ${service}: not deployed`);
       continue;

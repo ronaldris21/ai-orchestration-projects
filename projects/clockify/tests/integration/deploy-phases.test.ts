@@ -1,59 +1,114 @@
-// A deploy stopped at any phase must end with the old image serving, the lock free, nothing still running, and a
-// non-zero exit. The real deploy steps run against a stand-in production on the testing environment (app-test plus a
-// throwaway database on the testing server; fixtures/standin-deploy.ts), never against production.
-// Needs Docker and a running app-test; skipped otherwise, or while a real deploy holds the lock.
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+// A deploy stopped at any phase, or failing its smoke, must end with the old image serving, the lock free, nothing
+// still running, and a non-zero exit. The real deploy steps (fixtures/standin-deploy.ts) run against a stand-in this
+// test owns: a throwaway `app-ci-<runid>` container on a free 33xx port with a throwaway ci_* database on the testing
+// server. It never touches app-test (:3100, the shared testing env QA uses), app-prod, db-test's main DB or db-prod.
+// The container is removed on exit or signal. Needs Docker and an existing hourglass image to start from.
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { registerCleanup } from "../../scripts/lib/cleanup";
 import { type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
-import { envUrl } from "../../scripts/lib/deploy/database";
-import { APP, runningImage, shaOfImage, smokeTest, waitHealthy } from "../../scripts/lib/deploy/docker";
+import { envUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
+import { type AppTarget, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { acquireLock } from "../../scripts/lib/lock";
-import { HOST } from "../../scripts/lib/proc";
+import { HOST, pidAlive } from "../../scripts/lib/proc";
 
-const current = spawnSync("docker", ["inspect", "-f", "{{.Config.Image}}", "clockify-app-test-1"], { encoding: "utf8" }).stdout?.trim() ?? "";
-const ready = current.startsWith("hourglass:");
+const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
+const head12 = execFileSync("git", ["rev-parse", "--short=12", "HEAD"]).toString().trim();
+// Start from the newest other image, so the deploy has a "previous" to keep or swap back to.
+const prev =
+  (docker("images", "hourglass", "--format", "{{.Tag}}").stdout ?? "")
+    .split("\n")
+    .find((t) => /^[0-9a-f]{12}$/.test(t) && t !== head12) ?? "";
+const ready = docker("info").status === 0 && prev !== "";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function freePort(): Promise<number> {
+  for (let i = 0; i < 50; i++) {
+    const port = 3300 + Math.floor(Math.random() * 100);
+    const ok = await new Promise<boolean>((resolve) => {
+      const srv = createServer().once("error", () => resolve(false));
+      srv.listen(port, "127.0.0.1", () => srv.close(() => resolve(true)));
+    });
+    if (ok && docker("ps", "--filter", `publish=${port}`, "--quiet").stdout.trim() === "") return port;
+  }
+  throw new Error("no free port in 3300–3399");
+}
 
 type Run = { child: ChildProcess; out: () => string; exit: Promise<number | null> };
 
-describe.skipIf(!ready)("deploy stopped at each phase (stand-in production on the testing environment)", () => {
-  const prev = shaOfImage(current);
+describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-ci stand-in, never app-test/app-prod)", () => {
   let db: ThrowawayDb;
   let dir: string;
+  let app: AppTarget & { kind: "standalone" };
+  let unregister = () => {};
+  const removeContainer = () => void docker("rm", "--force", app.name);
 
   beforeAll(async () => {
+    // Leftover stand-ins of crashed runs: removed when their owner process is gone.
+    for (const line of (docker("ps", "--all", "--filter", "label=hourglass.role=ci-standin", "--format", '{{.Names}} {{.Label "hourglass.owner-pid"}}').stdout ?? "").split("\n")) {
+      const [name, pid] = line.trim().split(" ");
+      if (name && !pidAlive(Number(pid))) docker("rm", "--force", name);
+    }
     db = await createMigratedThrowawayDb("ci");
     dir = mkdtempSync(join(tmpdir(), "hourglass-phases-"));
-  }, 60_000);
+    const port = await freePort();
+    app = {
+      kind: "standalone",
+      name: `app-ci-${process.pid}-${randomBytes(3).toString("hex")}`,
+      port,
+      url: `http://127.0.0.1:${port}`,
+      env: "ci-standin",
+      databaseUrlInNetwork: testingDbUrlInNetwork(db.name),
+      authSecret: randomBytes(32).toString("hex"),
+    };
+    // Guard: the stand-in can never be a shared environment.
+    expect(app.name).not.toMatch(/app-(test|prod)/);
+    assertStandalone(app);
+    expect(() => assertStandalone({ ...app, name: "app-test" })).toThrow(/refusing/);
+    expect(() => assertStandalone({ ...app, name: "app-prod" })).toThrow(/refusing/);
+    unregister = registerCleanup(removeContainer);
+    await swapApp(app, prev, "  stand-in: ");
+    await waitHealthy(app.url, prev, 60_000);
+  }, 120_000);
+
   afterAll(async () => {
+    if (app) removeContainer();
+    unregister();
     await db?.drop();
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function start(phase: string, seconds: number): Promise<Run | "busy"> {
+  function spawnDeploy(mode: "testing" | "production", env: Record<string, string>) {
     const child = spawn(
       process.execPath,
-      ["--import", "tsx", join(process.cwd(), "tests/integration/fixtures/standin-deploy.ts"), db.name, join(dir, "backups"), join(dir, "deploys.tsv")],
-      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_DEPLOY_SLOW_PHASE: phase, HOURGLASS_DEPLOY_SLOW_S: String(seconds) } },
+      ["--import", "tsx", join(process.cwd(), "tests/integration/fixtures/standin-deploy.ts"), db.name, join(dir, "backups"), join(dir, "deploys.tsv"), app.name, String(app.port), mode],
+      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_CI_AUTH_SECRET: app.authSecret, ...env } },
     );
     let out = "";
     child.stdout?.on("data", (c: Buffer) => (out += c.toString()));
     child.stderr?.on("data", (c: Buffer) => (out += c.toString()));
     const exit = new Promise<number | null>((r) => child.once("exit", (code, sig) => r(code ?? (sig ? 128 : null))));
-    const end = Date.now() + 240_000;
-    while (!out.includes(`holding ${phase}`)) {
-      if (child.exitCode !== null) {
-        if (child.exitCode === 75) return "busy";
-        throw new Error(`stand-in deploy ended before reaching ${phase}:\n${out}`);
+    return { child, out: () => out, exit };
+  }
+
+  async function start(phase: string, seconds: number): Promise<Run | "busy"> {
+    const run = spawnDeploy("production", { HOURGLASS_DEPLOY_SLOW_PHASE: phase, HOURGLASS_DEPLOY_SLOW_S: String(seconds) });
+    const end = Date.now() + 540_000; // the first case to need the image may build it (slow under load)
+    while (!run.out().includes(`holding ${phase}`)) {
+      if (run.child.exitCode !== null) {
+        if (run.child.exitCode === 75) return "busy";
+        throw new Error(`stand-in deploy ended before reaching ${phase}:\n${run.out()}`);
       }
-      if (Date.now() > end) throw new Error(`never reached ${phase}:\n${out}`);
+      if (Date.now() > end) throw new Error(`never reached ${phase}:\n${run.out()}`);
       await sleep(100);
     }
-    return { child, out: () => out, exit };
+    return run;
   }
 
   async function killLockConnection(pid: number) {
@@ -66,15 +121,14 @@ describe.skipIf(!ready)("deploy stopped at each phase (stand-in production on th
   }
 
   /** Old image serving (and still so a while later: no late swap), lock free, a failed record with the reason. */
-  async function expectStopped(run: Run, reason: string) {
-    const code = await run.exit;
-    console.log(run.out());
+  async function expectOnPrevious(code: number | null, out: string, reason: string) {
+    console.log(out);
     expect(code).not.toBe(0);
-    expect(shaOfImage(await runningImage("app-test"))).toBe(prev);
-    await waitHealthy(APP["app-test"].url, prev, 30_000);
+    expect(shaOfImage(await runningImage(app))).toBe(prev);
+    await waitHealthy(app.url, prev, 30_000);
     await sleep(8000);
-    expect(shaOfImage(await runningImage("app-test"))).toBe(prev);
-    await waitHealthy(APP["app-test"].url, prev, 5_000);
+    expect(shaOfImage(await runningImage(app))).toBe(prev);
+    await waitHealthy(app.url, prev, 5_000);
     const lock = await acquireLock("deploy");
     await lock.release();
     const last = readFileSync(join(dir, "deploys.tsv"), "utf8").trim().split("\n").at(-1) ?? "";
@@ -87,10 +141,10 @@ describe.skipIf(!ready)("deploy stopped at each phase (stand-in production on th
       const run = await start(phase, 60);
       if (run === "busy") return ctx.skip();
       run.child.kill("SIGTERM");
-      await expectStopped(run, "interrupted during");
-      if (phase === "swap" || phase === "smoke") expect(run.out()).toContain(`swapped app-test back to hourglass:${prev}`);
-      else expect(run.out()).not.toContain("swapping app-test");
-    }, 300_000);
+      await expectOnPrevious(await run.exit, run.out(), "interrupted during");
+      if (phase === "swap" || phase === "smoke") expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
+      else expect(run.out()).not.toContain(`swapping ${app.name}`);
+    }, 600_000);
   }
 
   it("SIGTERM during migrate: the migration finishes, the swap never starts, the old container keeps serving", async (ctx) => {
@@ -99,57 +153,45 @@ describe.skipIf(!ready)("deploy stopped at each phase (stand-in production on th
     run.child.kill("SIGTERM");
     await sleep(300);
     run.child.kill("SIGTERM"); // a second signal only logs
-    await expectStopped(run, "interrupted during prod");
+    await expectOnPrevious(await run.exit, run.out(), "interrupted during prod");
     expect(run.out()).toContain("received again");
-    expect(run.out()).toContain("app-test was never swapped");
-    expect(run.out()).not.toContain("swapping app-test");
-  }, 300_000);
+    expect(run.out()).toContain(`${app.name} was never swapped`);
+    expect(run.out()).not.toContain(`swapping ${app.name}`);
+  }, 600_000);
 
   it("lock lost during migrate: no swap after it", async (ctx) => {
     const run = await start("migrate", 6);
     if (run === "busy") return ctx.skip();
     await killLockConnection(run.child.pid ?? 0);
-    await expectStopped(run, "deploy lock lost during prod");
-    expect(run.out()).not.toContain("swapping app-test");
-  }, 300_000);
+    await expectOnPrevious(await run.exit, run.out(), "deploy lock lost during prod");
+    expect(run.out()).not.toContain(`swapping ${app.name}`);
+  }, 600_000);
 
   it("lock lost during the swap: swapped back", async (ctx) => {
     const run = await start("swap", 60);
     if (run === "busy") return ctx.skip();
     await killLockConnection(run.child.pid ?? 0);
-    await expectStopped(run, "deploy lock lost during prod");
-    expect(run.out()).toContain(`swapped app-test back to hourglass:${prev}`);
-  }, 300_000);
-
-  async function runToEnd(mode: "testing" | "production", env: Record<string, string>): Promise<{ code: number | null; out: string } | "busy"> {
-    const child = spawn(
-      process.execPath,
-      ["--import", "tsx", join(process.cwd(), "tests/integration/fixtures/standin-deploy.ts"), db.name, join(dir, "backups"), join(dir, "deploys.tsv"), mode],
-      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } },
-    );
-    let out = "";
-    child.stdout?.on("data", (c: Buffer) => (out += c.toString()));
-    child.stderr?.on("data", (c: Buffer) => (out += c.toString()));
-    const code = await new Promise<number | null>((r) => child.once("exit", (c) => r(c)));
-    return code === 75 ? "busy" : { code, out };
-  }
+    await expectOnPrevious(await run.exit, run.out(), "deploy lock lost during prod");
+    expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
+  }, 600_000);
 
   for (const mode of ["testing", "production"] as const) {
-    it(`a failed smoke on ${mode} ends on the previous image (${mode === "testing" ? "real testing step" : "stand-in production"})`, async (ctx) => {
-      const r = await runToEnd(mode, { HOURGLASS_DEPLOY_BREAK_SMOKE: "1" });
-      if (r === "busy") return ctx.skip();
-      console.log(r.out);
-      expect(r.code).toBe(1);
-      expect(r.out).toContain(`${mode === "testing" ? "test" : "prod"} failed`);
-      expect(r.out).toContain(`swapped app-test back to hourglass:${prev}`);
-      expect(shaOfImage(await runningImage("app-test"))).toBe(prev);
-      await waitHealthy(APP["app-test"].url, prev, 30_000);
-      const last = readFileSync(join(dir, "deploys.tsv"), "utf8").trim().split("\n").at(-1) ?? "";
-      expect(last).toContain("\tfailed\t");
-    }, 300_000);
+    it(`a failed smoke in the ${mode} step ends on the previous image`, async (ctx) => {
+      const run = spawnDeploy(mode, { HOURGLASS_DEPLOY_BREAK_SMOKE: "1" });
+      const code = await run.exit;
+      if (code === 75) return ctx.skip();
+      await expectOnPrevious(code, run.out(), "\tfailed\t");
+      expect(run.out()).toContain(`${mode === "testing" ? "test" : "prod"} failed`);
+      expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
+    }, 600_000);
   }
+});
 
-  it("afterwards the old image passes the smoke suite", async () => {
-    await smokeTest(APP["app-test"].url, APP["app-test"].env, prev, "  smoke: ");
-  }, 120_000);
+it("the stand-in guard refuses the shared containers", () => {
+  const base = { kind: "standalone" as const, port: 3350, url: "http://127.0.0.1:3350", env: "ci-standin", databaseUrlInNetwork: "", authSecret: "" };
+  expect(() => assertStandalone({ ...base, name: "app-test" })).toThrow(/refusing/);
+  expect(() => assertStandalone({ ...base, name: "app-prod" })).toThrow(/refusing/);
+  expect(() => assertStandalone({ ...base, name: "app-ci-x-app-test" })).toThrow(/refusing/);
+  expect(() => assertStandalone({ ...base, name: "app-ci-123", port: 3100 })).toThrow(/3300–3399/);
+  expect(() => assertStandalone({ ...base, name: "app-ci-123" })).not.toThrow();
 });

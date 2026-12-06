@@ -11,7 +11,7 @@
 // A second signal only logs (cleanup.ts). SIGKILL is the only way to skip the wind-down.
 import { registerCleanup } from "../cleanup";
 import type { Lock } from "../lock";
-import { APP, type AppService, imageRef, swapApp, waitHealthy } from "./docker";
+import { type AppTarget, imageRef, swapApp, waitHealthy } from "./docker";
 import { bindStopSignal, inRecovery, waitForChildren } from "./exec";
 
 export type RunGuard = {
@@ -64,18 +64,18 @@ export function guardRun(lock: Lock, log: (m: string) => void): RunGuard {
  * Puts `service` back on the `prev` image and waits until it is healthy on it. Always re-applies the swap, because a
  * killed `docker compose up` can leave the container recreated, stopped or missing. Never touches a database.
  */
-export async function swapBack(service: AppService, prev: string, log: (m: string) => void, prefix: string): Promise<boolean> {
+export async function swapBack(target: AppTarget, prev: string, log: (m: string) => void, prefix: string): Promise<boolean> {
   if (!prev) {
-    log(`no previous ${service} image to swap back to (first deploy); ${service} left as is`);
+    log(`no previous ${target.name} image to swap back to (first deploy); ${target.name} left as is`);
     return false;
   }
   try {
-    await swapApp(service, prev, prefix);
-    await waitHealthy(APP[service].url, prev);
-    log(`swapped ${service} back to ${imageRef(prev)} (healthy)`);
+    await swapApp(target, prev, prefix);
+    await waitHealthy(target.url, prev);
+    log(`swapped ${target.name} back to ${imageRef(prev)} (healthy)`);
     return true;
   } catch (err) {
-    log(`!! swapping ${service} back to ${imageRef(prev)} FAILED: ${err instanceof Error ? err.message : String(err)}`);
+    log(`!! swapping ${target.name} back to ${imageRef(prev)} FAILED: ${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
 }
