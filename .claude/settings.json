@@ -10,5 +10,19 @@
         "repo": "cursor/plugins"
       }
     }
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/projects/hourglass/scripts/compose-guard.ts\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }
