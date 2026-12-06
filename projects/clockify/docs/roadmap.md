@@ -77,7 +77,7 @@ Decision (2026-12-05 23:15, PM): customer workspaces are **look-only** for agent
 Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 and CLK-18 deployed). If CLK-17 or CLK-18 slip, they carry over first.
 - **Goal:** "A customer can track, fix and categorize a day of work in production and see a summary that adds up to the second."
 - **Scope, by wave** (maxBuilders is now 5, so up to 5 parallel):
-  - Wave 0 (first): CLK-42 e2e sign-up limit (CI blocker; every e2e-heavy ticket rebases onto it), CLK-44 account-menu a11y (small; coordinate with CLK-31).
+  - Wave 0 (first): CLK-44 account-menu a11y (small; coordinate with CLK-31).
   - Wave 1: CLK-8 day list (if it wasn't S1 stretch), CLK-14 pickers, CLK-11 projects page, CLK-15 summary report, CLK-19 user preferences.
   - Wave 2: CLK-9 entry actions (after CLK-8, and kept apart from CLK-14), CLK-10 manual mode (after CLK-14), CLK-16 charts and tag grouping (after CLK-15).
 - **Complaint budget:** up to 3 slots for accepted `sev: 1`/`sev: 2` complaints from the S1 client test plans ([`client-test-plans.md`](client-test-plans.md)). Any `sev: 1` enters immediately.
@@ -114,6 +114,7 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
   - Triage (23:20): the CLK-7 builder reported that the full e2e suite nearly hits the sign-up limit (20/h from 127.0.0.1). → CLK-42 (CLOCK-45, High, `ci-blocker`): a shared e2e session fixture plus a limiter profile for throwaway previews only, which the app refuses to boot with on testing or production. Backlog, `ready`. Sprint 1 is frozen, so pulling it in as a CI blocker is the orchestrator's call; it should land right after CLK-3.
   - Decision (23:25, orchestrator): CLK-42 stays out of S1 and goes first in S2 (Wave 0). About 12 tickets are unmerged against a limit of 5, so no new builder tickets start. CI is green because CLK-7 already signs up once per worker. If `pnpm pipeline ci` goes red on the sign-up limit before 02:30, CLK-42 comes in as a sev-1 CI blocker. Progress: CLK-3 is on `dev` at 80162c0. PRs #2, #5, #7, #8, #14 and #16 now target `dev`.
   - Triage and scope change (23:31): CLK-33's real `hg` runs found 2 CLK-3 UI bugs on `dev`. → CLK-43 (CLOCK-46, sev 2, the role dropdown shows the old role after a change, so an admin could re-save the wrong role) **joins S1 as a release blocker**. It must be on `dev` before the 02:30 cut, and regression row B7 checks it. → CLK-44 (CLOCK-47, sev 3, the account menu trigger isn't a button) goes to the backlog for S2.
+  - Scope change (23:34, orchestrator): **CLK-42 (CLOCK-45) is pulled into S1 as a release blocker** and assigned to builder-clk1, target 01:15. `dev`'s e2e now makes 17+ sign-ups per run against the 20/h limit, so a second CI run or the release QA within the hour would fail. It leaves the S2 Wave 0 draft. On `dev`: CLK-1, 35, 6, 3, 4, 5 (+37), 8, 12, 7 (d0316f9), 31 (c89397c). In review: CLK-43 (#17), CLK-36 (#15), CLK-34 (#16), CLK-2 (#6, release critical path). CLK-11 is being updated onto `dev`.
   - Outcome: to be filled in at sprint review.
 
 ## Level-3 bets (M3)
