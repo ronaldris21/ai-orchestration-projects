@@ -1,20 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
-
-// Signs up a fresh user (who owns a new workspace) through CLK-3's sign-up form, so every run starts with no tags.
-async function signUpFreshOwner(page: Page) {
-  const email = `tags-${Date.now()}-${Math.random().toString(16).slice(2, 8)}@example.test`;
-  await page.goto("/signup");
-  await page.getByLabel("Your name").fill("Tag Tester");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("correct-horse-42");
-  await page.getByLabel("Workspace name").fill("Tags Workspace");
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/tracker$/);
-}
+import { expect, test } from "@playwright/test";
+import { signUp } from "./helpers";
 
 test("add a tag, rename it, archive it and find it under Archived", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "desktop layout");
-  await signUpFreshOwner(page);
+  // A fresh owner with a brand-new workspace, so the page starts with no tags.
+  await signUp(page, { name: "Tag Tester", workspace: "Tags Workspace" });
   await page.goto("/tags");
   await expect(page.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
   await expect(page.getByTestId("tags-empty")).toContainText("No tags yet");
