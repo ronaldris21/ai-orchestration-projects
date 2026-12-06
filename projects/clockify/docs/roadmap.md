@@ -166,3 +166,14 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
 - CLK-55 CI record per SHA (parent, `risk: high`) and CLK-58 quality ratchet (follow-up, `depends_on: [CLK-55]`, `risk: high` because it adds one stage line to `scripts/pipeline.ts`): stacked PR on the parent's branch.
 - In flight: CLK-45 and CLK-53 (testing), CLK-34 (changes-requested, round 5).
 **Moved to the Sprint 3 backlog:** CLK-9, 10, 13, 14, 15, 17, 18, 32, 33, 47, 48, 49, 50, 51, 54, 56, 57. Sev-2 CLK-47 and CLK-49 lead Sprint 3, then CLK-13 → CLK-14.
+
+### 2026-12-06 (owner roadmap decisions: Sprints 3 and 4, Sprint 2 scope unchanged)
+**Outcomes.** Live in production: main 30d2dd7 (14 tickets). Client complaints resolved: none yet; their gaps are in Sprint 4.
+**Sprint 3: security, redesign and architecture audit** (Jira sprint 3, future).
+1. CLK-59 dependency review chore, first ticket, run before any other builder (TEAM.md "Sprint start: dependency review"); QA then validates and every uncovered flow becomes a test ticket.
+2. CLK-60 security audit: OWASP top 10 over server actions and auth, tenant isolation (`workspace_id`), secrets handling, rate limits, headers/CSP, invite tokens. CLK-47 (login limiter) and CLK-48 (invite hashing, sign-up enumeration) are folded in as its first fixes, with CLK-49 (unbounded input).
+3. CLK-61 architecture audit: scalability, maintainability, data model and indexes, observability. Output: findings plus follow-up tickets.
+4. UI/UX redesign track: CLK-62 research (reference products and design systems, a written direction with tokens, typography, spacing and states; the owner approves it), then one ticket per screen group, each with before/after screenshots: CLK-63 shell and tracker, CLK-64 Clients/Projects/Tags/Team, CLK-65 auth and profile.
+5. Standing rule: every flow QA finds without automated coverage becomes a test ticket.
+**Sprint 4: new features, by value** (Jira sprint 4, future): CLK-13 → CLK-14 (project and tag pickers), CLK-9 (entry edit/delete), CLK-10 (manual mode), CLK-15 → CLK-16 (summary report and charts), CLK-54 (placeholder copy). Sprint 4 tracker tickets start after CLK-63 lands, so they build on the redesigned screens.
+**Still in the backlog, unscheduled:** CLK-17, 18 (seeds), 32, 33, 56 (production watch), 57 (stale-base), M2 tickets.
