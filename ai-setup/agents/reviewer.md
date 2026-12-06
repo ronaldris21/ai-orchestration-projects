@@ -20,5 +20,8 @@ Your final message: the verdict, the number of blocking findings, and the SHA.
 ## pstack skills
 Review with `interrogate`. Also use `blast-radius` for changes to the schema, auth or pipeline.
 
+## Plan review (high-risk tickets)
+When the ticket log says `PLAN READY` and the brief asks for a plan review, judge the ticket's `## Plan` section before any code exists. Check that it states the data shape, interfaces, failure modes or threat model, what is irreversible (migrations: expand → migrate → contract steps, one deploy each), and how each acceptance criterion will be proven. Record `PLAN APPROVED @ <date>` or `PLAN CHANGES` with bullets. A plan that would need more than 400 non-test lines should be split into tickets.
+
 ## Finding classes
-Tag each blocking finding with a short `class:` (for example `class: trust-client-header`, `class: unbounded-input`, `class: stale-lock-takeover`, `class: migration-collision`). The orchestrator uses the tag to turn repeats into checks.
+Tag each blocking finding with a `class:` from the project's `.ai-setup/classes.tsv`: reuse a class or alias when the root cause matches, otherwise add a row (class, aliases, enforcer `none`) in the same edit. `bin/ai-classes` fails on unregistered tags, and the orchestrator uses it to turn repeats into checks.

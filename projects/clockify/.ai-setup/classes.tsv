@@ -1,0 +1,22 @@
+# class	aliases	enforcer
+stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	none
+secret-in-output	-	none
+lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-shape	projects/clockify/eslint.config.mjs
+migration-journal-drift	deployed-migration-edit	projects/clockify/scripts/check-migrations.ts
+unmet-criterion	unproven-criterion	none
+url-allowlist-bypass	redirect-bypasses-route-allowlist	none
+unbounded-input	-	none
+cd-undoes-rollback	-	none
+nested-files-unchecked	-	none
+doc-drift-from-dependency	-	none
+write-then-reject	-	none
+validate-before-auth	-	none
+unscoped-stale-mutation	-	none
+stale-url-read	-	none
+sr-only-escapes-scroller	-	none
+shared-default-session	-	none
+interrupt-recovery-race	-	none
+guard-spec-mismatch	-	none
+double-submit-toggle	-	none
+detached-branch-recorded-as-	-	none
+ci-shares-deploy-lock	-	none

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# ai-classes [tickets-dir] [classes.tsv]
+# Zero-token check over review/QA finding classes (`class: <name>` in ticket logs).
+# Prints one line per problem and exits 1 if any:
+#   UNREGISTERED <tag> <ticket>       tag not in classes.tsv (add a row or reuse a class/alias)
+#   ENCODE <class> <n>x <tickets>     seen in ≥2 tickets and enforcer is "none" → file "encode <class>"
+#   LOOPCAP <ticket> <class> <n>x     ≥2 findings of one class in one ticket → opus + attack-the-premise
+# classes.tsv columns (tab-separated): class, aliases (comma list or -), enforcer (path or none).
+set -euo pipefail
+dir=${1:-${AI_SETUP_TICKETS:-.ai-setup/tickets}}
+reg=${2:-$(dirname "$dir")/classes.tsv}
+[ -f "$reg" ] || { echo "no registry at $reg" >&2; exit 2; }
+# ENCODE counts every ticket; LOOPCAP only tickets still open (not testing/verified/done/rejected).
+open=" $(grep -L -E '^status: (testing|verified|done|rejected)' "$dir"/*.md | sed -E 's#^.*/([A-Z]+-[0-9]+).*#\1#' | tr '\n' ' ')"
+grep -o 'class: *`\{0,1\}[a-z0-9][a-z0-9-]*' "$dir"/*.md 2>/dev/null \
+  | sed -E 's#^.*/([A-Z]+-[0-9]+)[^:]*:class: *`?#\1 #' \
+  | awk -v reg="$reg" -v open="$open" '
+    BEGIN { FS="\t"
+      while ((getline l < reg) > 0) {
+        if (l ~ /^#/ || l == "") continue
+        split(l, f, "\t"); canon[f[1]] = f[1]; enf[f[1]] = f[3]
+        n = split(f[2], a, ","); for (i = 1; i <= n; i++) if (a[i] != "-" && a[i] != "") canon[a[i]] = f[1]
+      }
+      FS=" "; bad = 0 }
+    { t = $1; tag = $2
+      if (!(tag in canon)) { print "UNREGISTERED " tag " " t; bad = 1; next }
+      c = canon[tag]; per[t SUBSEP c]++; tot[c]++
+      if (!((c SUBSEP t) in seen)) { seen[c SUBSEP t] = 1; tk[c] = tk[c] " " t; nt[c]++ } }
+    END {
+      for (c in tot) if (nt[c] >= 2 && enf[c] == "none") { print "ENCODE " c " " tot[c] "x" tk[c]; bad = 1 }
+      for (k in per) if (per[k] >= 2) { split(k, p, SUBSEP); if (index(open, " " p[1] " ") == 0) continue; print "LOOPCAP " p[1] " " p[2] " " per[k] "x"; bad = 1 }
+      exit bad }'

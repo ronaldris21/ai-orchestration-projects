@@ -47,7 +47,7 @@ Statuses: `ready` → `in-progress` → `in-review` (PR into `dev`, code review)
 ## The bar
 
 - Done means **proven on the real artifact**: the test ran, the page rendered, the query returned the row. Paste the evidence into the ticket log. "Should work" is not evidence (`ravn-core:principle-prove-it-works`).
-- Each change implements one ticket's acceptance criteria and nothing else. Unrelated fixes become complaints for the PM.
+- Each change implements one ticket's acceptance criteria and no other new behavior. The codebase is the team's own, and you will keep building on it: inside files the ticket already touches, merge duplicates and remove workarounds you'd otherwise build on. Unrelated fixes elsewhere become complaints for the PM. (Experiment from 2026-12-06, judged by the quality ratchet.)
 - Keep the pipeline green: `pnpm pipeline ci` passes before a ticket goes `in-review`.
 - The agent that wrote the code never approves or verifies it.
 
