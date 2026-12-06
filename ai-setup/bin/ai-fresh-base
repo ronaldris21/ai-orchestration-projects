@@ -11,7 +11,8 @@
 #          orchestrator for a plan. Only for a t/<ID>-... branch whose ticket file exists (found as
 #          ai-review-gate does: AI_SETUP_TICKETS, else ai_locate). Risk is high when
 #          `ai-risk <ticket> --diff <base>...<head>` prints high or the ticket says `risk: high`; an
-#          approval is a `PLAN APPROVED` line in the ticket. Checked first, so 3 wins over 1 and 2.
+#          approval is a log line `- <date> · <reviewer|orchestrator…> · PLAN APPROVED…` that no later
+#          reviewer `PLAN CHANGES` line supersedes (prose that merely mentions the phrase doesn't count). Checked first, so 3 wins over 1 and 2.
 # Any nonzero exit means "not ready": callers that only test for zero stay correct.
 # Silent breaks (clean merge, broken behaviour) are why exit 1 needs a CI re-run.
 set -euo pipefail
@@ -29,7 +30,8 @@ if [[ "$name" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]]; then
   if [ -n "$ticket" ]; then
     risk=$("$(dirname "$0")/ai-risk" "$ticket" --diff "$base...$head" 2>/dev/null | head -1 || true)
     grep -qE '^risk:[[:space:]]*high' "$ticket" && risk=high
-    if [ "$risk" = high ] && ! grep -q 'PLAN APPROVED' "$ticket"; then
+    plan_approved() { awk '/^- .*· *(reviewer|orchestrator)[^·]*· *PLAN APPROVED/{ok=1} /^- .*· *reviewer[^·]*· *PLAN CHANGES/{ok=0} END{exit !ok}' "$1"; }
+    if [ "$risk" = high ] && ! plan_approved "$ticket"; then
       echo "risk high without an approved plan; stop and ask the orchestrator for a plan" >&2; exit 3
     fi
   fi

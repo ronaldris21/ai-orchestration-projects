@@ -32,6 +32,8 @@ branch t/T-9-stale-normal src/d.ts;     ticket T-9
 branch t/T-10-conflict shared.txt;      ticket T-10
 branch t/T-11-noticket db/schema.sql
 branch t/tooling-thing db/schema.sql
+branch t/T-15-prose db/schema.sql; ticket T-15 $'risk: high\n' $'- 2026-12-06 · orchestrator · will close once CLK-1 PLAN APPROVED\n'
+branch t/T-16-reopened db/schema.sql; ticket T-16 $'risk: high\n' "$APPROVED"$'- 2026-12-06 11:00 · reviewer · PLAN CHANGES (rev 2)\n'
 branch t/T-14-planchanges db/schema.sql; ticket T-14 $'risk: high\n' $'- 2026-12-06 · reviewer · PLAN CHANGES\n'
 G push -q origin t/T-1-normal
 
@@ -51,6 +53,8 @@ check 3 "diff in riskPaths, ticket not flagged, no plan"         t/T-4-unflagged
 check 3 "ticket touches: db/, diff elsewhere, no plan"           t/T-5-touches
 check 3 "ticket risk: high only (ai-risk prints normal), no plan" t/T-6-flagonly
 check 3 "PLAN CHANGES is not an approval"                        t/T-14-planchanges
+check 3 "prose mentioning PLAN APPROVED is not an approval"       t/T-15-prose
+check 3 "a later reviewer PLAN CHANGES supersedes an approval"    t/T-16-reopened
 check 0 "ticket branch with no ticket file is not risk-checked"  t/T-11-noticket
 check 0 "non-ticket branch is not risk-checked"                  t/tooling-thing
 
