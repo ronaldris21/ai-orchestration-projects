@@ -1,0 +1,31 @@
+# app-dev: the development app on :3000, always the `dev` tip. Continuous deploy (`pnpm pipeline cd`,
+# scripts/lib/cd/develop.ts) builds hourglass:<sha12>, migrates db-dev, and recreates this service with that tag.
+# It lives in its own file so docker-compose.yml (databases, and CLK-2's app-test/app-prod) stays as it is.
+# Always use both files:  docker compose -f infra/docker-compose.yml -f infra/docker-compose.app-dev.yml ps
+name: clockify
+services:
+  app-dev:
+    profiles: [app-dev] # a plain `docker compose up -d` never starts it; only CD recreates it, with an explicit tag
+    image: hourglass:${HOURGLASS_DEV_TAG:-none}
+    restart: unless-stopped
+    env_file: ../.env.development
+    # The env file's DATABASE_URL points at the host (localhost:54321). Inside the compose network the database is
+    # db-dev:5432, so the entrypoint swaps the URL's host:port. Credentials stay in the env file.
+    environment: { APP_ENV: development, NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-dev:5432" }
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        DATABASE_URL="$$(printf '%s' "$$DATABASE_URL" | sed -E "s#@[^/@]+/#@$$DB_HOSTPORT/#")"
+        export DATABASE_URL
+        exec "$$@"
+      - app
+    command: ["node", "server.js"]
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: { db-dev: { condition: service_healthy } }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
