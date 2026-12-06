@@ -5,37 +5,40 @@ import { addDays, dayLabel, formatDuration, groupEntriesByWeekAndDay, type DayGr
 import { dateRangeLabel, weekLabel } from "./entry-labels";
 import { EntryRow, type EntryView } from "./entry-row";
 
+type Page = { entries: EntryView[]; from: string; hasOlder: boolean };
+
 type Props = {
-  firstPage: EntryView[];
-  oldestLoaded: string;
-  isNewUser: boolean;
-  loadOlder: (before: string) => Promise<{ entries: EntryView[]; from: string }>;
+  firstPage: Page;
+  loadOlder: (before: string) => Promise<{ ok: true; value: Page } | { ok: false }>;
   now: Date;
   timeZone: string;
   weekStartsOn: WeekStart;
 };
 
-export function EntryListView({ firstPage, oldestLoaded, isNewUser, loadOlder, now, timeZone, weekStartsOn }: Props) {
-  const [older, setOlder] = useState<{ entries: EntryView[]; from: string; emptyRange?: string }>({ entries: [], from: oldestLoaded });
+export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsOn }: Props) {
+  const [older, setOlder] = useState<Page & { emptyRange?: string }>({ entries: [], from: firstPage.from, hasOlder: firstPage.hasOlder });
   const [loading, startLoading] = useTransition();
   const weeks = useMemo(
-    () => groupEntriesByWeekAndDay([...firstPage, ...older.entries], { timeZone, weekStartsOn, now }),
-    [firstPage, older.entries, timeZone, weekStartsOn, now],
+    () => groupEntriesByWeekAndDay([...firstPage.entries, ...older.entries], { timeZone, weekStartsOn, now }),
+    [firstPage.entries, older.entries, timeZone, weekStartsOn, now],
   );
 
   function loadMore() {
     const before = older.from;
     startLoading(async () => {
-      const page = await loadOlder(before);
+      const result = await loadOlder(before);
+      if (!result.ok) return;
+      const page = result.value;
       setOlder((prev) => ({
         entries: [...prev.entries, ...page.entries],
         from: page.from,
+        hasOlder: page.hasOlder,
         emptyRange: page.entries.length ? undefined : dateRangeLabel(page.from, addDays(before, -1), now, timeZone),
       }));
     });
   }
 
-  if (weeks.length === 0 && isNewUser) {
+  if (weeks.length === 0 && !older.hasOlder) {
     return (
       <div data-testid="entry-list-empty" className="rounded-lg border border-dashed bg-background p-10 text-center text-sm text-muted-foreground">
         Start your first timer above, or switch to manual mode
@@ -60,11 +63,15 @@ export function EntryListView({ firstPage, oldestLoaded, isNewUser, loadOlder, n
         </div>
       ))}
       {older.emptyRange && <p className="text-center text-sm text-muted-foreground" role="status">Nothing tracked {older.emptyRange}.</p>}
-      <div className="flex justify-center">
-        <Button variant="outline" onClick={loadMore} disabled={loading}>
-          {loading ? "Loading…" : "Load more"}
-        </Button>
-      </div>
+      {older.hasOlder ? (
+        <div className="flex justify-center">
+          <Button variant="outline" onClick={loadMore} disabled={loading}>
+            {loading ? "Loading…" : "Load more"}
+          </Button>
+        </div>
+      ) : (
+        <p data-testid="entry-list-end" className="text-center text-sm text-muted-foreground">No older entries.</p>
+      )}
     </section>
   );
 }

@@ -15,13 +15,11 @@ const entry = (id: string, start: string, seconds: number, extra: Partial<EntryV
   ...extra,
 });
 
-function render(entries: EntryView[], isNewUser = entries.length === 0) {
+function render(entries: EntryView[], hasOlder = false) {
   const html = renderToStaticMarkup(
     createElement(EntryListView, {
-      firstPage: entries,
-      oldestLoaded: "2026-11-23",
-      isNewUser,
-      loadOlder: async () => ({ entries: [], from: "2026-11-09" }),
+      firstPage: { entries, from: "2026-11-23", hasOlder },
+      loadOlder: async () => ({ ok: false as const }),
       now,
       timeZone: "UTC",
       weekStartsOn: 1,
@@ -48,7 +46,6 @@ describe("EntryListView", () => {
     expect(html).toContain("(no description)");
     expect(html.match(/aria-label="Billable"/g)).toHaveLength(1);
     expect(html).toContain("9:00 AM – 10:00 AM");
-    expect(html).toContain("Load more");
   });
 
   it("splits weeks on the week start and marks entries that end on a later day", () => {
@@ -63,14 +60,22 @@ describe("EntryListView", () => {
   });
 
   it("shows the empty state to a brand-new user", () => {
-    const { html } = render([], true);
+    const { html } = render([]);
     expect(html).toContain("Start your first timer above, or switch to manual mode");
     expect(html).not.toContain("Load more");
   });
 
   it("offers older weeks when the last two are empty but older entries exist", () => {
-    const { html } = render([], false);
+    const { html } = render([], true);
     expect(html).toContain("Nothing tracked in the last two weeks.");
     expect(html).toContain("Load more");
+  });
+
+  it("ends the list instead of offering Load more when there is nothing older", () => {
+    const rows = [entry("a", "2026-12-05T09:00:00Z", 60)];
+    expect(render(rows).html).not.toContain("Load more");
+    expect(render(rows).html).toContain("No older entries.");
+    expect(render(rows, true).html).toContain("Load more");
+    expect(render(rows, true).html).not.toContain("No older entries.");
   });
 });

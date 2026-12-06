@@ -86,12 +86,21 @@ test("Load more brings in the next two older weeks", async ({ page }) => {
   await expect(page.getByTestId("entry-week")).toHaveCount(1);
   await expect(page.getByText("Two weeks back")).toHaveCount(0);
 
+  const action = page.waitForRequest((r) => r.method() === "POST" && r.headers()["next-action"] !== undefined);
   await page.getByRole("button", { name: "Load more" }).click();
   await expect(page.getByTestId("entry-week")).toHaveCount(3);
+  const real = await action;
+  for (const forged of ["2026-13-01", "2026-02-31", "garbage", ""]) {
+    const res = await page.request.post(real.url(), { headers: { ...real.headers(), "content-type": "text/plain;charset=UTF-8" }, data: JSON.stringify([forged]) });
+    expect(res.status(), `forged week ${JSON.stringify(forged)}`).toBe(200);
+    expect(await res.text()).toContain('"code":"invalid"');
+  }
   await expect(page.getByText("Two weeks back")).toBeVisible();
   const lastRow = page.getByTestId("entry-row").filter({ hasText: "Three weeks back" });
   await expect(lastRow).toContainText("11:00 PM – 1:00 AM+1");
   await expect(page.getByTestId("week-total")).toHaveText(["0:10:00", "0:20:00", "2:00:00"]);
+  await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+  await expect(page.getByTestId("entry-list-end")).toHaveText("No older entries.");
 });
 
 test("a brand-new user sees the empty state", async ({ page }) => {

@@ -26,6 +26,11 @@ afterAll(async () => {
   await sql.end();
 });
 
+function unwrap<T>(r: { ok: true; value: T } | { ok: false; error: string }): T {
+  if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
+  return r.value;
+}
+
 async function makeCaller(timezone: string) {
   const userId = crypto.randomUUID();
   await db.insert(schema.user).values({ id: userId, name: "u", email: `list-${userId.slice(0, 8)}@example.test`, timezone });
@@ -52,8 +57,9 @@ describe("loadEntryPage", () => {
 
     const seen: Date[] = [];
     let before = "2026-12-14";
-    for (let i = 0; i < 5; i++) {
-      const page = await loadEntryPage(before);
+    for (let i = 0; i < 6; i++) {
+      const page = unwrap(await loadEntryPage(before));
+      expect(page.hasOlder).toBe(i < 5);
       expect(page.from).toBe(addDays(before, -14));
       const lo = startOfLocalDay(page.from, tz).getTime();
       const hi = startOfLocalDay(before, tz).getTime();
@@ -66,9 +72,7 @@ describe("loadEntryPage", () => {
       seen.push(...page.entries.map((e) => e.startedAt));
       before = page.from;
     }
-    const firstPageStart = startOfLocalDay("2026-10-05", tz).getTime();
-    const expected = starts.filter((s) => s.getTime() >= firstPageStart).map((s) => s.getTime()).sort((a, b) => b - a);
-    expect(seen.map((s) => s.getTime())).toEqual(expected);
+    expect(seen.map((s) => s.getTime())).toEqual(starts.map((s) => s.getTime()).sort((a, b) => b - a));
   });
 
   it("returns only the caller's own entries in the current workspace", async () => {
@@ -81,12 +85,14 @@ describe("loadEntryPage", () => {
       durationSeconds: 3600,
     });
     await makeCaller("UTC");
-    expect((await loadEntryPage("2026-12-07")).entries).toEqual([]);
+    expect(unwrap(await loadEntryPage("2026-12-07"))).toEqual({ entries: [], from: "2026-11-23", hasOlder: false });
   });
 
-  it("rejects a malformed week", async () => {
+  it("answers invalid, without throwing, for a forged week", async () => {
     await makeCaller("UTC");
-    await expect(loadEntryPage("2026-13-45")).rejects.toThrow("Invalid week.");
-    await expect(loadEntryPage("next week")).rejects.toThrow("Invalid week.");
+    for (const before of ["2026-13-01", "2026-02-31", "garbage", "", "0001-01-01", "2026-12-07T00:00:00Z", 20261207, null, undefined]) {
+      expect(await loadEntryPage(before)).toEqual({ ok: false, code: "invalid", error: "Invalid week." });
+    }
+    expect((await loadEntryPage("2028-02-29")).ok).toBe(true);
   });
 });
