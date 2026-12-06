@@ -1,0 +1,7 @@
+{
+  "name": "ai-setup",
+  "version": "0.1.0",
+  "description": "Autonomous multi-agent product team on GitHub: orchestrator, builders in worktrees, reviewer, QA, daily retro. Layers on pstack and ravn-core.",
+  "license": "MIT",
+  "keywords": ["multi-agent", "orchestration", "github", "autonomous"]
+}

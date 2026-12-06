@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Preflight for an ai-setup repo. Prints PASS/FAIL per check; exits 1 if any required check fails.
+set -u
+fail=0
+check() { # check <required:1|0> <label> <command...>
+  local req=$1 label=$2; shift 2
+  if "$@" >/dev/null 2>&1; then echo "PASS  $label"
+  elif [ "$req" = 1 ]; then echo "FAIL  $label"; fail=1
+  else echo "WARN  $label"; fi
+}
+check 1 "git repo"                     git rev-parse --show-toplevel
+check 1 "gh CLI installed"             command -v gh
+check 1 "gh authenticated"             gh auth status
+check 1 "GitHub remote 'origin'"       git remote get-url origin
+check 1 "jq installed"                 command -v jq
+check 1 "node installed"               command -v node
+check 0 "pnpm installed"               command -v pnpm
+check 1 "claude CLI installed"         command -v claude
+check 0 ".ai-setup/config.json exists" test -f "$(git rev-parse --show-toplevel 2>/dev/null)/.ai-setup/config.json"
+check 0 "status labels exist"          bash -c 'gh label list --limit 100 --json name --jq ".[].name" | grep -qx "status:ready"'
+check 0 "vercel CLI installed"         command -v vercel
+exit $fail

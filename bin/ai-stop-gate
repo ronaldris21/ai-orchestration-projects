@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Stop hook. In an opted-in repo with "stopGate" set in .ai-setup/config.json, runs that command whenever the
+# session has uncommitted or unpushed changes. On failure it exits 2 so the agent keeps working and sees the
+# output. At most 3 blocks per session, so a broken gate can't trap an agent forever.
+set -u
+input=$(cat)
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null); [ -n "$cwd" ] || cwd=$PWD
+session=$(printf '%s' "$input" | jq -r '.session_id // "unknown"' 2>/dev/null)
+active=$(printf '%s' "$input" | jq -r '.stop_hook_active // false' 2>/dev/null)
+
+root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
+cfg="$root/.ai-setup/config.json"
+[ -f "$cfg" ] || exit 0
+gate=$(jq -r '.stopGate // empty' "$cfg" 2>/dev/null)
+[ -n "$gate" ] || exit 0
+
+# Only gate sessions that changed something.
+dirty=$(git -C "$root" status --porcelain 2>/dev/null)
+ahead=$(git -C "$root" log --oneline '@{upstream}..HEAD' 2>/dev/null)
+if [ -z "$dirty" ] && [ -z "$ahead" ]; then
+  base=$(git -C "$root" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
+  ahead=$(git -C "$root" log --oneline "$base..HEAD" 2>/dev/null | head -1)
+  [ -n "$ahead" ] || exit 0
+fi
+
+counter_dir="$root/.ai-setup/.state"; mkdir -p "$counter_dir"
+counter="$counter_dir/stop-gate-$session"
+count=$(cat "$counter" 2>/dev/null || echo 0)
+if [ "$active" = "true" ] && [ "$count" -ge 3 ]; then
+  echo "ai-setup stop gate: still failing after 3 attempts; letting the session stop. Leave a wip commit and a resume note." >&2
+  exit 0
+fi
+
+out=$(cd "$root" && bash -c "$gate" 2>&1); status=$?
+if [ $status -ne 0 ]; then
+  echo $((count + 1)) > "$counter"
+  {
+    echo "ai-setup stop gate failed: \`$gate\` exited $status. Fix it before stopping (attempt $((count + 1))/3)."
+    printf '%s\n' "$out" | tail -40
+  } >&2
+  exit 2
+fi
+rm -f "$counter"
+exit 0
