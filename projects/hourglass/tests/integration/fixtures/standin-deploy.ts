@@ -4,12 +4,9 @@
 // db-prod. Prints "READY" once the lock is held, or exits 75 if that private lock is somehow held (a leak).
 // argv[3]: backups dir, argv[4]: file the run record is appended to, argv[7]: "production" (default: steps 1, 3–5 on
 // the stand-in) or "testing" (steps 1–2 on the stand-in), argv[8]: the lock name, which must match ^deploy-test-.
-// HOURGLASS_STANDIN_DB_DRIFT (JSON DbDriftTarget, test-only): the `db-drift` step against a throwaway `hgci-*` db-prod
-// stand-in (helpers/db-standin.ts); absent, the step is skipped as for every other stand-in.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { testingDbUrl, testingDbUrlInNetwork } from "../../../scripts/lib/deploy/database";
-import type { DbDriftTarget } from "../../../scripts/lib/deploy/db-container";
 import { type AppTarget, assertStandalone } from "../../../scripts/lib/deploy/docker";
 import { formatRecord } from "../../../scripts/lib/deploy/history";
 import { runDeploy } from "../../../scripts/lib/deploy/pipeline";
@@ -27,10 +24,6 @@ const app: AppTarget = {
 };
 assertStandalone(app); // fails fast on app-test / app-prod or a port outside 3300–3399
 if (!/^ci_\d{13}_[0-9a-f]{6}$/.test(dbName)) throw new Error(`refusing stand-in database ${dbName}: only ci_* throwaway databases`);
-
-const dbDrift = process.env.HOURGLASS_STANDIN_DB_DRIFT ? (JSON.parse(process.env.HOURGLASS_STANDIN_DB_DRIFT) as DbDriftTarget) : null;
-if (dbDrift && (!/^hgci-/.test(dbDrift.expect.project) || dbDrift.composeArgs[0] !== "-p" || dbDrift.composeArgs[1] !== dbDrift.expect.project))
-  throw new Error(`refusing db stand-in ${dbDrift.expect.project}: only throwaway hgci-* compose projects, named with -p`);
 
 if (!/^deploy-test-/.test(lockName)) throw new Error(`refusing lock name "${lockName}": stand-in deploys only take deploy-test-* locks`);
 
@@ -52,9 +45,8 @@ const code = await runDeploy(lock, {
   banner: ` · STAND-IN ${asTesting ? "testing" : "production"}: ${name} on :${port} + ${dbName}`,
   note: "stand-in",
   testing: asTesting ? { app, dbUrl: db.url } : null,
-  production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false, dbDrift },
+  production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false },
   record: (r) => appendFileSync(recordFile, `${formatRecord(r)}\n`),
-  notify: (title, message) => console.error(`!!!!! ${title}: ${message}`), // a test must not ping the team
 });
 await lock.release();
 process.exit(code);

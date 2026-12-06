@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type MemSettings, applyLiveMemory, composeContainer, dbDrift, desiredService, desiredSettings, liveDrift, parseDuration, parseMemUsage, recreateDrift } from "./db-container";
+import { type MemSettings, applyLiveMemory, composeContainer, desiredService, desiredSettings, liveDrift, parseDuration, parseMemUsage, recreateDrift } from "./db-container";
 import { run } from "./exec";
 
 vi.mock("./exec", () => {
@@ -88,29 +88,26 @@ describe("drift", () => {
   });
 });
 
-describe("docker reads (run mocked)", () => {
+describe("docker calls (run mocked)", () => {
   const ID = "a".repeat(64);
-  const volume = "clockify_db-prod";
-  const target = { composeArgs: ["-f", "x.yml"], service: "db-prod" as const, expect: { project: "clockify", volume } };
   const matching = {
     Id: ID,
-    Image: "sha256:img",
-    HostConfig: { Memory: 0, MemorySwap: 0, MemoryReservation: 536870912, OomScoreAdj: -900 },
-    Config: { StopTimeout: 60, Labels: { "com.docker.compose.project": "clockify" } },
-    Mounts: [{ Type: "volume", Name: volume, Destination: "/var/lib/postgresql" }],
-    State: { Running: true, Health: { Status: "healthy" } },
+    HostConfig: { Memory: 0, MemorySwap: 0, MemoryReservation: 0, OomScoreAdj: 0 },
+    Config: { StopTimeout: null, Labels: { "com.docker.compose.project": "clockify" } },
+    Mounts: [],
+    State: { Running: true },
   };
   const calls: string[][] = [];
-  let world: { service: string[]; onVolume: string[]; inspect: object; stats: string | null };
+  let world: { service: string[]; inspect: object; stats: string | null };
 
   beforeEach(() => {
     calls.length = 0;
-    world = { service: [ID], onVolume: [ID], inspect: matching, stats: "34MiB / 7.75GiB" };
+    world = { service: [ID], inspect: matching, stats: "34MiB / 7.75GiB" };
     vi.mocked(run).mockImplementation(async (_cmd, args = []) => {
       calls.push([...args]);
       const ok = (out: string) => ({ code: 0, out, err: "" });
       if (args[0] === "compose") return ok(JSON.stringify(compose));
-      if (args[0] === "ps") return ok((args.some((a) => a.startsWith("volume=")) ? world.onVolume : world.service).join("\n"));
+      if (args[0] === "ps") return ok(world.service.join("\n"));
       if (args[0] === "inspect") return ok(JSON.stringify([world.inspect]));
       if (args[0] === "stats") return world.stats === null ? { code: 1, out: "", err: "no stats" } : ok(world.stats);
       if (args[0] === "update") return ok("");
@@ -118,36 +115,6 @@ describe("docker reads (run mocked)", () => {
     });
   });
   const withInspect = (over: object) => (world.inspect = { ...matching, ...over });
-
-  it("dbDrift runs only read commands and reports no drift for a matching db-prod", async () => {
-    expect(await dbDrift(target)).toEqual({ container: ID, fields: [], text: "" });
-    expect(calls.length).toBeGreaterThan(2);
-    for (const args of calls) {
-      const read = args[0] === "inspect" || args[0] === "stats" || args[0] === "ps" || (args[0] === "compose" && args.includes("config") && !args.includes("up"));
-      expect(read, args.join(" ")).toBe(true);
-    }
-  });
-
-  it("lists the fields that differ, live ones first", async () => {
-    withInspect({ HostConfig: { ...matching.HostConfig, MemoryReservation: 0, OomScoreAdj: 0 }, Config: { ...matching.Config, StopTimeout: 1 } });
-    const d = await dbDrift(target);
-    expect(d.fields).toEqual(["memoryReservation", "oomScoreAdj", "stopTimeoutS"]);
-    expect(d.text).toMatch(/oomScoreAdj want -900 have 0/);
-  });
-
-  it.each([
-    ["no container", () => (world.service = []), /no container/],
-    ["two containers", () => (world.service = [ID, "b".repeat(64)]), /2 containers/],
-    ["not running", () => withInspect({ State: { Running: false, Health: { Status: "healthy" } } }), /not running/],
-    ["health starting", () => withInspect({ State: { Running: true, Health: { Status: "starting" } } }), /health "starting"/],
-    ["no healthcheck", () => withInspect({ State: { Running: true } }), /health "none"/],
-    ["a foreign container on the volume", () => (world.onVolume = [ID, "c".repeat(64)]), /also mounted by/],
-    ["the wrong volume", () => withInspect({ Mounts: [{ Type: "volume", Name: "other", Destination: "/x" }] }), /data volume/],
-    ["the wrong project", () => withInspect({ Config: { ...matching.Config, Labels: { "com.docker.compose.project": "other" } } }), /project/],
-  ])("throws for %s", async (_name, arrange, reason) => {
-    arrange();
-    await expect(dbDrift(target)).rejects.toThrow(reason);
-  });
 
   it("composeContainer ignores one-off containers", async () => {
     expect(await composeContainer(["-f", "x.yml"], "db-prod")).toBe(ID);

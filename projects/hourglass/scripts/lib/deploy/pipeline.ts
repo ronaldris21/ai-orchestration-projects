@@ -24,7 +24,6 @@ import { registerCleanup } from "../cleanup";
 import { PROJECT_ROOT, maskSecrets } from "../env";
 import type { ApplyOptions } from "../migrate";
 import { DEPLOY_LOCK, type Lock, LockBusyError, acquireLock } from "../lock";
-import { notify } from "../notify";
 import {
   backupProduction,
   createRehearsalDb,
@@ -41,7 +40,7 @@ import {
   tableCounts,
   testingDbUrlInNetwork,
 } from "./database";
-import { applyLiveMemory, type DbDriftTarget, dbDrift } from "./db-container";
+import { applyLiveMemory } from "./db-container";
 import {
   APP,
   type AppTarget,
@@ -197,13 +196,13 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
     testing: { app: APP["app-test"], dbUrl: envUrl("testing") },
     production: testingOnly
       ? null
-      : { label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true, dbDrift: { composeArgs: ["-f", COMPOSE_FILE], service: "db-prod", expect: { project: "clockify", volume: "clockify_db-prod" } } },
+      : { label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true },
     record: appendHistory,
   });
 }
 
 /** What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing. */
-export type ProdTarget = { label: string; app: AppTarget; db: DbTarget; backupsDir: string; restoreHint: boolean; dbDrift: DbDriftTarget | null };
+export type ProdTarget = { label: string; app: AppTarget; db: DbTarget; backupsDir: string; restoreHint: boolean };
 
 export type DeployPlan = {
   sha: string;
@@ -216,18 +215,7 @@ export type DeployPlan = {
   /** Steps 3–5, or null for a testing-only deploy. */
   production: ProdTarget | null;
   record: (r: DeployRecord) => void;
-  notify?: (title: string, message: string) => void;
 };
-
-/** Read only. Logs and sends a drift to `send` and returns its deploys.tsv note ("" for none); throws unless db-prod is one healthy container. */
-export async function dbDriftStep(drift: DbDriftTarget, log: (m: string) => void, send = notify): Promise<string> {
-  const d = await dbDrift(drift);
-  if (!d.fields.length) return "";
-  const text = `db-prod settings differ from compose: ${d.text}; applied only by the attended db-reconcile (CLK-98)`;
-  log(`!! ${text}`);
-  send("Hourglass deploy: db-prod drift", text);
-  return `db-prod drift: ${d.fields.join(", ")}`;
-}
 
 // Test hook: HOURGLASS_DEPLOY_SLOW_PHASE=<build|backup|rehearsal|migrate|swap|smoke> holds that phase in flight for
 // HOURGLASS_DEPLOY_SLOW_S seconds (default 30) so a test can stop the run there. "migrate" holds an uninterruptible
@@ -264,7 +252,6 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   let migrated = false;
   let swapStarted = false;
   let testSwapStarted = false;
-  let driftNote = "";
   let recorded = false;
   // Test hook: HOURGLASS_DEPLOY_BREAK_SMOKE=1 makes the smoke suite expect another commit, so it genuinely fails.
   const smokeSha = process.env.HOURGLASS_DEPLOY_BREAK_SMOKE === "1" ? "0".repeat(12) : sha;
@@ -273,7 +260,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     if (recorded) return;
     recorded = true;
     const durationS = Math.round((Date.now() - t0) / 1000);
-    plan.record({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: prod ? prevProd : prevTest, failedStep, note: [plan.note, driftNote, extra].filter(Boolean).join("; "), branch });
+    plan.record({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: prod ? prevProd : prevTest, failedStep, note: [plan.note, extra].filter(Boolean).join("; "), branch });
     log(`${result === "ok" ? (prod ? "DEPLOYED" : "DEPLOYED TO TESTING") : "DEPLOY FAILED"} ${tagOf(sha)} in ${durationS}s`);
   };
   // Lock lost or SIGINT/SIGTERM/SIGHUP: the stop is sticky, children are killed, nothing new starts, and the catch
@@ -368,14 +355,6 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
           await db.drop();
         }
       });
-
-      const drift = prod.dbDrift;
-      if (drift) {
-        await step("db-drift", async () => {
-          driftNote = await dbDriftStep(drift, log, plan.notify);
-          return driftNote || "db-prod matches compose";
-        });
-      }
 
       await step("prod", async () => {
         log(`migrating ${prod.label}`);

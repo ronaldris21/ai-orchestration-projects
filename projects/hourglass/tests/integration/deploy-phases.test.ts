@@ -17,9 +17,6 @@ import { type AppTarget, assertStandalone, runningImage, shaOfImage, swapApp, wa
 import { type Lock, acquireLock } from "../../scripts/lib/lock";
 import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
-import { composeSettings } from "../../scripts/lib/deploy/db-container";
-import { COMPOSE_FILE } from "../../scripts/lib/deploy/docker";
-import { dbStandIns } from "./helpers/db-standin";
 import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
 
 const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
@@ -173,59 +170,6 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     await killLockConnection(run.child.pid ?? 0);
     await expectOnPrevious(await run.exit, run.out(), "deploy lock lost during prod");
     expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
-  }, 600_000);
-
-  /** Everything a recreate, `update`, `stop` or `rm` of a stand-in db-prod would change. */
-  const inspectDb = (id: string) => {
-    const [c] = JSON.parse(docker("inspect", id).stdout) as {
-      Id: string;
-      State: { Running: boolean; StartedAt: string };
-      HostConfig: { OomScoreAdj: number; Memory: number; MemorySwap: number; MemoryReservation: number };
-    }[];
-    const h = c?.HostConfig;
-    return { id: c?.Id, running: c?.State.Running, startedAt: c?.State.StartedAt, adj: h?.OomScoreAdj, memory: h?.Memory, swap: h?.MemorySwap, reservation: h?.MemoryReservation };
-  };
-
-  it("db-drift reports and never recreates", async () => {
-    const standIns = dbStandIns();
-    try {
-      const s = standIns.start();
-      const target = standIns.driftFor(s, await composeSettings(["-f", COMPOSE_FILE], "db-prod"));
-      const before = standIns.containersOf(s).map(inspectDb);
-      expect(before).toHaveLength(1);
-      expect(before[0]?.adj).toBe(0);
-      const run = spawnDeploy("production", { HOURGLASS_STANDIN_DB_DRIFT: JSON.stringify(target) });
-      const code = await run.exit;
-      console.log(run.out());
-      expect(code).toBe(0);
-      expect(run.out()).toMatch(/!! db-prod settings differ from compose: .*oomScoreAdj/);
-      const last = readFileSync(join(dir, "deploys.tsv"), "utf8").trim().split("\n").at(-1) ?? "";
-      expect(last).toContain("\tok\t");
-      expect(last).toMatch(/db-prod drift: .*oomScoreAdj/);
-      expect(standIns.containersOf(s).map(inspectDb)).toEqual(before);
-    } finally {
-      standIns.teardown();
-      await swapApp(app, prev, "  stand-in: ");
-      await waitHealthy(app.url, prev, 60_000);
-    }
-  }, 900_000);
-
-  it("db-drift fails closed on a second container", async () => {
-    const standIns = dbStandIns();
-    try {
-      const s = standIns.start();
-      const target = standIns.driftFor(s, await composeSettings(["-f", COMPOSE_FILE], "db-prod"));
-      standIns.strayContainer(s);
-      const before = standIns.containersOf(s).map(inspectDb);
-      expect(before).toHaveLength(2);
-      const run = spawnDeploy("production", { HOURGLASS_STANDIN_DB_DRIFT: JSON.stringify(target) });
-      await expectOnPrevious(await run.exit, run.out(), "\tdb-drift\t");
-      expect(run.out()).toContain("✘ db-drift failed: db-prod has 2 containers");
-      expect(run.out()).not.toContain(`swapping ${app.name}`);
-      expect(standIns.containersOf(s).map(inspectDb)).toEqual(before);
-    } finally {
-      standIns.teardown();
-    }
   }, 600_000);
 
   it("a production deploy never runs a mutating docker command on db-prod, and never a compose up without --no-deps", async () => {

@@ -4,7 +4,7 @@ Production (:3200, `db-prod`) holds customer data. It changes only through `pnpm
 `pnpm pipeline rollback`. Code: `scripts/lib/deploy/`. Containers: `infra/docker-compose.yml` (`app-test`, `app-prod`
 sit behind the `app` profile, so a plain `docker compose up -d` never recreates them). **Never run a plain
 `docker compose up -d`: compose recreates every database whose settings differ from that checkout's file. That is
-db-prod (no backup) and db-test (it hosts the deploy and cd locks and every CI database).**
+db-test (it hosts the deploy and cd locks and every CI database), and db-prod too once CLK-101 changes its block.**
 
 ## Deploy: `pnpm pipeline deploy` / `pnpm pipeline deploy-testing`
 Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only a clean tree whose HEAD (on the branch
@@ -22,9 +22,6 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 4. **rehearsal**: restore *that backup file* into `rehearsal_<sha12>_<ms>_<hex>` on the testing server, and require
    its row counts to equal production's (so every backup is proven restorable) → migrate the copy (a second run must
    be a no-op) → no table or row lost → boot the new image on the copy → drop it. Production is untouched so far.
-4b. **db-drift** (CLK-68, production deploys only, read only): compare db-prod with compose's memory settings. A
-   difference is logged, added to the `deploys.tsv` note (`db-prod drift: <fields>`) and notified; the deploy goes on.
-   Unless db-prod is one running, healthy container on `clockify_db-prod` that nothing else mounts, it fails here.
 5. **prod**: migrate production (`pnpm db:migrate` refuses it), swap `app-prod`, wait for health, smoke-test :3200.
 6. **on failure or stop in step 5**: swap `app-prod` back to the previous image and print the restore command. The
    database is **never** restored automatically: expand → migrate → contract keeps the old version working.
@@ -72,14 +69,14 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
 skipping commits rolled back away from; after a failed deploy, the image it replaced), checks health and smoke.
 It never touches the database. Running it again goes one more deploy back. It keeps the current compose settings: undo
-one through dev → testing → main; db-prod's change only through `db-reconcile` (CLK-98).
+one through dev → testing → main.
 
 ## Memory guards (CLK-68)
 One Docker VM serves every environment. A VM-wide OOM kills the process with the highest `oom_badness` (memory used +
 `oom_score_adj`); `mem_reservation` (cgroup `memory.low`) does not stop the OOM killer from choosing the container.
 - **Production**: `oom_score_adj` -900 (db-prod) / -500 (app-prod), a `mem_reservation`, **no `mem_limit`** (a cap would
-  cause the kill this prevents). app-prod gets them at its swap. db-prod gets them only through the attended
-  `db-reconcile` (CLK-98); until then every production deploy's `db-drift` warns.
+  cause the kill this prevents). app-prod gets its values at its swap. db-prod's compose block is unchanged, so a plain
+  `up -d` can't recreate it; CLK-101's cutover to its own Docker daemon creates it with 512m / -900 / 60 s.
 - **Development and testing**: `mem_limit` (swap = 2 x) on db-dev, db-test, app-dev, app-test. The apps get it at their
   next deploy; db-dev and db-test live (`docker update`, never a restart; skipped, with "NOT updated" in the deploy log, when the container uses over 80 % of the new limit or `docker stats` fails). Too low (OOM kills in `docker logs`)? Run
   `docker update --memory <bigger> --memory-swap <2x> <container>`, then fix compose in a PR.
