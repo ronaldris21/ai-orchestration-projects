@@ -10,7 +10,7 @@ import { withSessionLock } from "./session-lock";
 import { MISSING_PASSWORD, PERSONAS_DOC, findPassword, parsePersonas, resolvePersona } from "./personas";
 import { type Access, customerWorkspace, isMutating, onTarget, portOf, refusal, requestAllowed, sameOrigin, targetAccess } from "./policy";
 import { type Blocked, startProxy } from "./proxy";
-import { type Mark, type RequestTracker, type SettleResult, attachTracker, drain, expectFor, settle } from "./settle";
+import { type Mark, type RequestTracker, type SettleResult, attachTracker, DEADLINE_MS, drain, expectFor, pendingRedirect, settle } from "./settle";
 
 export const STATE_DIR = join(PROJECT_ROOT, ".ai-setup", "runs", "hg");
 export const TIMER_MISSING = "timer bar not on this build";
@@ -101,6 +101,23 @@ async function unsettled(page: Page, command: string, s: Extract<SettleResult, {
 }
 
 /** Successful results list the writes the step caused, and only when there were some. */
+/**
+ * A server action that redirects answers first and the page navigates after rendering the target, which on a loaded
+ * browser is silent on the network for longer than QUIET_MS. The step is ok only once the page is at the redirect.
+ */
+async function arrivedAtRedirect(page: Page, s: Extract<SettleResult, { ok: true }>, base: URL): Promise<SettleResult> {
+  const redirect = pendingRedirect(s.writes);
+  if (redirect === undefined) return s;
+  const target = new URL(redirect, base);
+  const here = () => new URL(page.url());
+  try {
+    await page.waitForURL((url) => url.pathname === target.pathname && url.search === target.search, { timeout: DEADLINE_MS });
+  } catch {
+    return { ok: false, error: `the write redirected to ${redirect} but the page is still at ${here().pathname} after ${DEADLINE_MS / 1000} s`, writes: s.writes };
+  }
+  return s;
+}
+
 const landed = (s: SettleResult) => (s.writes.length > 0 ? { writes: s.writes } : {});
 
 async function login(page: Page, command: Extract<Command, { name: "login" }>, base: URL, secrets: Secrets, tracker: RequestTracker): Promise<StepResult> {
@@ -207,7 +224,10 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
     if (refused) return fail(refused, command.name, { url: page.url(), workspace });
   }
   const m = tracker.mark();
-  const settleStep = () => settle(tracker, m, expectFor(command, dialog.seen?.accepted === true));
+  const settleStep = async (submitsForm = false): Promise<SettleResult> => {
+    const s = await settle(tracker, m, expectFor(command, dialog.seen?.accepted === true, submitsForm && dialog.seen === null));
+    return s.ok ? arrivedAtRedirect(page, s, base) : s;
+  };
   switch (command.name) {
     case "doctor":
       return fail("doctor does not run in a page", "doctor");
@@ -231,9 +251,10 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
       if (!target.ok) return fail(target.error, "click", await where(page));
       const href = await target.el.getAttribute("href");
       if (href && !sameOrigin(href, base)) return fail(`refusing to follow a link off the target: ${href}`, "click", await where(page));
+      const submitsForm = await target.el.evaluate((el) => (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) && el.type === "submit" && el.form !== null);
       await target.el.click();
       if (href && !href.startsWith("#")) await page.waitForURL(new URL(href, page.url()).href);
-      const s = await settleStep();
+      const s = await settleStep(submitsForm);
       if (!s.ok) return unsettled(page, "click", s);
       return { ok: true, command: "click", clicked: what, ...(await where(page)), ...landed(s) };
     }

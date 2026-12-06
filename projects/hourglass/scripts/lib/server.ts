@@ -1,39 +1,17 @@
 // Starts the standalone production build on a preview port (3300–3399) with an explicit, minimal environment.
 //
-// Port allocation is race-free: the server itself binds a candidate port and the kernel
-// lets exactly one process win. A loser exits with EADDRINUSE before printing "Ready", and we retry on another port.
+// The port is claimed first (scripts/lib/ports.ts), so no other run's stand-in or server takes it. The server then binds
+// it and the kernel has the last word: a process outside the claim registry that wins the bind makes the server exit with
+// EADDRINUSE before printing "Ready", and we claim another port.
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { connect } from "node:net";
 import { join } from "node:path";
 import { registerCleanup } from "./cleanup";
 import { PROJECT_ROOT, maskSecrets } from "./env";
+import { candidatePorts, claimPort } from "./ports";
 
 export const STANDALONE_SERVER = join(PROJECT_ROOT, ".next", "standalone", "server.js");
-export const PREVIEW_PORTS = { from: 3300, to: 3399 } as const;
-
-/** Candidate ports in [from, to], starting at a random offset so parallel runs rarely collide at all. */
-export function candidatePorts(from: number = PREVIEW_PORTS.from, to: number = PREVIEW_PORTS.to, rand = Math.random): number[] {
-  const span = to - from + 1;
-  const start = Math.floor(rand() * span);
-  return Array.from({ length: span }, (_, i) => from + ((start + i) % span));
-}
-
-/** True when a TCP connect to the port succeeds on 127.0.0.1 or ::1. */
-export async function somethingListens(port: number): Promise<boolean> {
-  const probe = (host: string) =>
-    new Promise<boolean>((resolve) => {
-      const s = connect({ host, port });
-      s.setTimeout(300);
-      s.once("connect", () => (s.destroy(), resolve(true)));
-      s.once("timeout", () => (s.destroy(), resolve(false)));
-      s.once("error", () => resolve(false));
-    });
-  const [v4, v6] = await Promise.all([probe("127.0.0.1"), probe("::1")]);
-  return v4 || v6;
-}
-
 /** `output()` is everything the child has printed so far (unmasked: tests that inspect it must not echo it). */
 export type RunningServer = { url: string; port: number; child: ChildProcess; stop: () => Promise<void>; output: () => string };
 type Outcome = { kind: "ready" } | { kind: "port-in-use" } | { kind: "failed"; reason: string };
@@ -84,11 +62,11 @@ export async function startStandalone(opts: {
   ports?: number[];
 }): Promise<RunningServer> {
   if (!existsSync(STANDALONE_SERVER)) throw new Error("no production build: run `pnpm build` first");
-  for (const port of opts.ports ?? candidatePorts()) {
-    // On macOS a 127.0.0.1 bind succeeds even when another process listens on 0.0.0.0 or :: for the same port, and would
-    // then steal that process's loopback traffic. Skip ports where anything already answers on loopback. The bind
-    // below is still what decides the race.
-    if (await somethingListens(port)) continue;
+  const taken = new Set<number>();
+  const candidates = opts.ports ?? candidatePorts();
+  for (;;) {
+    const claim = await claimPort({ ports: candidates.filter((p) => !taken.has(p)) });
+    const port = claim.port;
     const url = `http://127.0.0.1:${port}`;
     // Only what the app needs. Nothing is inherited from the caller's shell or any .env file.
     const env = {
@@ -102,21 +80,28 @@ export async function startStandalone(opts: {
       ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
     };
     const server = launch(port, env, opts.quiet ?? false);
-    const outcome = await server.outcome;
-    if (outcome.kind === "port-in-use") continue;
-    if (outcome.kind === "failed") {
+    const stop = async () => {
       await server.stop();
+      await claim.release();
+    };
+    const outcome = await server.outcome;
+    if (outcome.kind === "port-in-use") {
+      taken.add(port);
+      await claim.release();
+      continue;
+    }
+    if (outcome.kind === "failed") {
+      await stop();
       throw new Error(`preview server failed on port ${port}: ${outcome.reason}`);
     }
     try {
       await waitForHealthy(url, server.child);
     } catch (err) {
-      await server.stop();
+      await stop();
       throw err;
     }
-    return { url, port, child: server.child, stop: server.stop, output: server.output };
+    return { url, port, child: server.child, stop, output: server.output };
   }
-  throw new Error(`no free port in ${PREVIEW_PORTS.from}-${PREVIEW_PORTS.to}`);
 }
 
 async function waitForHealthy(url: string, child: ChildProcess, timeoutMs = 30_000): Promise<void> {
