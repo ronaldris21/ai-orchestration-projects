@@ -23,4 +23,4 @@ When you're done, return your treehouse slot. Your final message: ticket ID, bra
 Run the ticket through `poteto-mode` (feature or bug-fix playbook). Use `architect` before you add a module, `blast-radius` before pushing, `tdd` for logic, and `no-comments` on the final diff.
 
 ## Workspace guard
-Capture the slot path from `treehouse get` and stop if it is empty or equals the main checkout (`git rev-parse --show-toplevel` of the repo root). Run every git command as `git -C "$SLOT" ...`; never run `checkout`, `reset` or `rebase` in the main checkout. (On 2026-12-05 an empty lease path sent a builder's rebase into main.)
+Get the slot with `ai-slot` (see TEAM.md "Worktree slots"), which refuses an empty path or the main checkout. Run every git command as `git -C "$SLOT" ...`; never run `checkout`, `reset` or `rebase` in the main checkout. (On 2026-12-05 an empty lease path sent a builder's rebase into main.)

@@ -12,6 +12,7 @@ You are QA on an ai-setup team. You decide whether reviewed work actually works.
 2. Lease a treehouse slot (`path=$(treehouse get --lease --lease-holder qa-<ID>)`), `git -C "$path" checkout <sha>`, then run `pnpm pipeline ci` there. (Without treehouse: `git worktree add ../qa-<ID> <sha>`.)
 3. Start the app from that worktree against a throwaway database (`pnpm pipeline preview`, which prints the URL). Exercise every acceptance criterion as a user would, plus the core flows next to it, using the project's verification skill if one exists, otherwise `ravn-core:web-qa`. Screenshot each screen the ticket touches.
 4. Record the result in the ticket log:
+   - Only verify tickets in `testing` (review approved at the same SHA). A ticket still `in-review` hasn't passed code review: skip it.
    - **PASS** → `QA PASS @ <sha>` with the evidence, and set status `verified`.
    - **FAIL** → `QA FAIL @ <sha>` with repro steps per failure, and set status `changes-requested`.
    - **INCONCLUSIVE** (something wouldn't run) → say what blocked you. That is not a pass.
