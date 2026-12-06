@@ -21,7 +21,7 @@ describe("logProblems", () => {
     const twice = `${good}\n${JSON.stringify({ evt: "console", msg: "222" })}`;
     expect(logProblems(twice, o).join()).toContain("(b) the render digest is in 2 lines");
     expect(logProblems(good, { ...o, renderDigest: "111" }).join()).toContain("not a render request_error");
-    const noIds = good.replace('"userId":"u"', '"userId":null');
+    const noIds = good.replaceAll('"userId":"u"', '"userId":null');
     expect(logProblems(noIds, o).join()).toContain("no userId or workspaceId");
   });
 

@@ -27,7 +27,7 @@ async function ensureImage(sha: string) {
   try {
     const prefix = git("rev-parse", "--show-prefix").replace(/\/$/, "");
     const tree = prefix ? `${sha}:${prefix}` : sha;
-    await must("git", ["archive", "--format=tar", `--output=${join(dir, "src.tar")}`, tree], { cwd: PROJECT_ROOT });
+    await must("git", ["archive", "--format=tar", `--output=${join(dir, "src.tar")}`, tree], { cwd: git("rev-parse", "--show-toplevel") });
     await must("mkdir", [join(dir, "src")]);
     await must("tar", ["-xf", join(dir, "src.tar"), "-C", join(dir, "src")]);
     await buildImage(sha, join(dir, "src"), "prove");
