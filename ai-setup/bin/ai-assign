@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# ai-assign <TICKET-ID> <assignee>
+# Hand a ticket to a builder before dispatching it: status → in-progress, assignee set,
+# one log line. Builders refuse a ticket that is not in-progress with an assignee, so
+# dispatching without this wastes the agent's start-up. Allowed from ready,
+# changes-requested and blocked, and only while fewer than maxBuilders tickets are
+# in-progress; anything else exits 1 and changes nothing.
+set -euo pipefail
+. "$(dirname "$0")/_ai-lib.sh"
+id=${1:?usage: ai-assign <TICKET-ID> <assignee>}; who=${2:?usage: ai-assign <TICKET-ID> <assignee>}
+dir=${AI_SETUP_TICKETS:-}
+if [ -z "$dir" ]; then ai_locate "$PWD" || { echo "ai-assign: run inside a project or set AI_SETUP_TICKETS" >&2; exit 1; }; dir=$AI_TICKETS; fi
+f=$(ls "$dir/$id"-*.md 2>/dev/null | head -1)
+[ -n "$f" ] || { echo "ai-assign: no ticket $id in $dir" >&2; exit 1; }
+old=$(sed -n 's/^status: *//p' "$f" | head -1)
+case "$old" in
+  ready|changes-requested|blocked) ;;
+  *) echo "ai-assign: $id is '$old'; only ready, changes-requested or blocked tickets are assigned" >&2; exit 1 ;;
+esac
+max=$(jq -r '.maxBuilders // 3' "$dir/../config.json" 2>/dev/null || echo 3)
+busy=$(grep -l '^status: *in-progress' "$dir"/*.md 2>/dev/null | wc -l | tr -d ' ')
+[ "$busy" -lt "$max" ] || { echo "ai-assign: $busy tickets already in-progress (maxBuilders $max); wait for one to reach in-review" >&2; exit 1; }
+grep -q '^assignee:' "$f" || { echo "ai-assign: $id has no assignee: line" >&2; exit 1; }
+sed -i.bak -e "1,/^status:/s/^status:.*/status: in-progress/" -e "1,/^assignee:/s/^assignee:.*/assignee: $who/" "$f" && rm -f "$f.bak"
+printf -- '- %s · orchestrator · %s → in-progress. Assigned to %s.\n' "$(date -u '+%Y-%m-%d %H:%M')" "$old" "$who" >> "$f"
+echo "$id: $old → in-progress, assignee $who"

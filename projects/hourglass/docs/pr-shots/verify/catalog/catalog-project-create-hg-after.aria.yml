@@ -1,0 +1,55 @@
+- banner:
+  - button "Collapse sidebar" [expanded]
+  - link "Hourglass home":
+    - /url: /tracker
+    - text: Hourglass
+  - text: Verify 1796533953 Renamed
+  - button "Help"
+  - button "Notifications"
+  - group: VR
+- complementary:
+  - navigation "Main":
+    - link "Time tracker":
+      - /url: /tracker
+    - link "Calendar":
+      - /url: /calendar
+    - paragraph: Analyze
+    - link "Reports":
+      - /url: /reports
+    - paragraph: Manage
+    - link "Projects":
+      - /url: /projects
+    - link "Clients":
+      - /url: /clients
+    - link "Tags":
+      - /url: /tags
+    - link "Team":
+      - /url: /team
+    - link "Settings":
+      - /url: /settings
+- main:
+  - heading "Projects" [level=1]
+  - button "Create project"
+  - text: Filter
+  - combobox "Filter projects by status":
+    - option "Active" [selected]
+    - option "Archived"
+    - option "All"
+  - searchbox "Search projects"
+  - text: Projects
+  - table:
+    - rowgroup:
+      - row "Name Client Billable Actions":
+        - columnheader "Name"
+        - columnheader "Client"
+        - columnheader "Billable"
+        - columnheader "Actions"
+    - rowgroup:
+      - row "Verify Project 1796533953 Inline Client 1796533953 Billable Edit Verify Project 1796533953 More actions for Verify Project 1796533953":
+        - cell "Verify Project 1796533953"
+        - cell "Inline Client 1796533953"
+        - cell "Billable"
+        - cell "Edit Verify Project 1796533953 More actions for Verify Project 1796533953":
+          - button "Edit Verify Project 1796533953"
+          - button "More actions for Verify Project 1796533953"
+- alert

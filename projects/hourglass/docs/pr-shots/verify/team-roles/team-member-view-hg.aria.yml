@@ -1,0 +1,48 @@
+- banner:
+  - button "Collapse sidebar" [expanded]
+  - link "Hourglass home":
+    - /url: /tracker
+    - text: Hourglass
+  - text: Probe 1796534069
+  - button "Help"
+  - button "Notifications"
+  - group: VM
+- complementary:
+  - navigation "Main":
+    - link "Time tracker":
+      - /url: /tracker
+    - link "Calendar":
+      - /url: /calendar
+    - paragraph: Analyze
+    - link "Reports":
+      - /url: /reports
+    - paragraph: Manage
+    - link "Projects":
+      - /url: /projects
+    - link "Clients":
+      - /url: /clients
+    - link "Tags":
+      - /url: /tags
+    - link "Team":
+      - /url: /team
+    - link "Settings":
+      - /url: /settings
+- main:
+  - heading "Team" [level=1]
+  - text: Members
+  - table:
+    - rowgroup:
+      - row "Name Email Role":
+        - columnheader "Name"
+        - columnheader "Email"
+        - columnheader "Role"
+    - rowgroup:
+      - row "Probe probe+1796534069@sandbox.hourglass.test Owner":
+        - cell "Probe"
+        - cell "probe+1796534069@sandbox.hourglass.test"
+        - cell "Owner"
+      - row "Verify Member (you) verify+m1796534119@sandbox.hourglass.test Member":
+        - cell "Verify Member (you)"
+        - cell "verify+m1796534119@sandbox.hourglass.test"
+        - cell "Member"
+- alert

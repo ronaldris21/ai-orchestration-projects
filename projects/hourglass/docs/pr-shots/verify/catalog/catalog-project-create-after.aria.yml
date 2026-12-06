@@ -1,0 +1,55 @@
+- alert: Projects · Hourglass
+- banner:
+  - button "Collapse sidebar" [expanded]
+  - link "Hourglass home":
+    - /url: /tracker
+    - text: Hourglass
+  - text: Verify mxbdg1ar
+  - button "Help"
+  - button "Notifications"
+  - group: VO
+- complementary:
+  - navigation "Main":
+    - link "Time tracker":
+      - /url: /tracker
+    - link "Calendar":
+      - /url: /calendar
+    - paragraph: Analyze
+    - link "Reports":
+      - /url: /reports
+    - paragraph: Manage
+    - link "Projects":
+      - /url: /projects
+    - link "Clients":
+      - /url: /clients
+    - link "Tags":
+      - /url: /tags
+    - link "Team":
+      - /url: /team
+    - link "Settings":
+      - /url: /settings
+- main:
+  - heading "Projects" [level=1]
+  - button "Create project"
+  - text: Filter
+  - combobox "Filter projects by status":
+    - option "Active" [selected]
+    - option "Archived"
+    - option "All"
+  - searchbox "Search projects"
+  - text: Projects
+  - table:
+    - rowgroup:
+      - row "Name Client Billable Actions":
+        - columnheader "Name"
+        - columnheader "Client"
+        - columnheader "Billable"
+        - columnheader "Actions"
+    - rowgroup:
+      - row "Verify Project mxbdg1ar Inline Client mxbdg1ar Billable Edit Verify Project mxbdg1ar More actions for Verify Project mxbdg1ar":
+        - cell "Verify Project mxbdg1ar"
+        - cell "Inline Client mxbdg1ar"
+        - cell "Billable"
+        - cell "Edit Verify Project mxbdg1ar More actions for Verify Project mxbdg1ar":
+          - button "Edit Verify Project mxbdg1ar"
+          - button "More actions for Verify Project mxbdg1ar"
