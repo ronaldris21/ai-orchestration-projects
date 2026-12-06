@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signUp } from "./helpers";
 
 const html = (page: Page) => page.locator("html");
 
@@ -27,14 +28,14 @@ test.describe("OS preference dark", () => {
   test.use({ colorScheme: "dark" });
 
   test("a fresh browser follows the OS and marks System", async ({ page }) => {
-    await page.goto("/tracker");
+    await signUp(page);
     await expect(html(page)).toHaveClass(/\bdark\b/);
     await page.getByRole("button", { name: "Theme" }).click();
     await expect(page.getByRole("menuitemradio", { name: "System" })).toHaveAttribute("aria-checked", "true");
   });
 
   test("picking Light wins over the OS, survives a reload, and the menu marks it", async ({ page }) => {
-    await page.goto("/tracker");
+    await signUp(page);
     await pick(page, "Light");
     await expect(html(page)).not.toHaveClass(/\bdark\b/);
     await page.reload();
@@ -55,7 +56,7 @@ test.describe("OS preference light", () => {
   test.use({ colorScheme: "light" });
 
   test("a fresh browser is light, and Dark persists across reloads with no light frame", async ({ page }) => {
-    await page.goto("/tracker");
+    await signUp(page);
     await expect(html(page)).not.toHaveClass(/\bdark\b/);
     await pick(page, "Dark");
     await expect(html(page)).toHaveClass(/\bdark\b/);
@@ -69,7 +70,7 @@ test.describe("OS preference light", () => {
   });
 
   test("the stored choice also applies outside the app shell (login and sign-up have no toggle)", async ({ page }) => {
-    await page.goto("/tracker");
+    await signUp(page);
     await pick(page, "Dark");
     await page.goto("/no-such-page");
     await expect(html(page)).toHaveClass(/\bdark\b/);
@@ -85,14 +86,14 @@ test.describe("OS preference light", () => {
   });
 
   test("an explicit choice ignores OS changes", async ({ page }) => {
-    await page.goto("/tracker");
+    await signUp(page);
     await pick(page, "Light");
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(html(page)).not.toHaveClass(/\bdark\b/);
   });
 
   test("switching back to System follows the OS again", async ({ page }) => {
-    await page.goto("/tracker");
+    await signUp(page);
     await pick(page, "Dark");
     await pick(page, "System");
     await expect(html(page)).not.toHaveClass(/\bdark\b/);
@@ -100,7 +101,7 @@ test.describe("OS preference light", () => {
   });
 
   test("the choice is per browser: a second context starts from System", async ({ page, browser }) => {
-    await page.goto("/tracker");
+    await signUp(page);
     await pick(page, "Dark");
     const other = await browser.newContext({ baseURL: test.info().project.use.baseURL, colorScheme: "light" });
     const second = await other.newPage();
@@ -115,7 +116,7 @@ test.describe("OS preference light", () => {
       if (/hydrat|did not match|suppressHydrationWarning/i.test(m.text())) problems.push(m.text());
     });
     page.on("pageerror", (e) => problems.push(e.message));
-    await page.goto("/tracker");
+    await signUp(page);
     await pick(page, "Dark");
     await page.reload();
     await page.getByRole("button", { name: "Theme" }).click();
