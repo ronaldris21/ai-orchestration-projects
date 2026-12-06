@@ -1,3 +1,4 @@
+import "server-only";
 // Workspace lookups that back getContext(). They take the db and ids explicitly so integration tests can call them.
 import { and, asc, eq } from "drizzle-orm";
 import type { getDb } from "@/db/client";

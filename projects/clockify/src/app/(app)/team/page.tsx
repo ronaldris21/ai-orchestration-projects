@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { getDb } from "@/db/client";
 import { getContext } from "@/server/context";
-import { listInvites, listMembers } from "@/server/members";
+import { getTeam } from "@/server/team";
 import { canManageTeam } from "@/server/roles";
 import { InviteForm, MemberActions, RevokeInvite } from "./team-forms";
 
@@ -16,9 +15,8 @@ const roleBadge = {
 
 export default async function TeamPage() {
   const ctx = await getContext();
-  const db = getDb();
   const manage = canManageTeam(ctx.role);
-  const [members, invites] = await Promise.all([listMembers(db, ctx), listInvites(db, ctx)]);
+  const { members, invites } = await getTeam(ctx);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 sm:p-6">

@@ -2,16 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/shell/logo";
 import { buttonVariants } from "@/components/ui/button";
-import { getDb } from "@/db/client";
 import { getSession } from "@/server/context";
-import { previewInvite } from "@/server/members";
+import { previewInviteByToken } from "@/server/signup";
 import { AcceptInviteForm } from "./accept-form";
 
 export const metadata: Metadata = { title: "Join a workspace" };
 
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const [invite, session] = await Promise.all([previewInvite(getDb(), token), getSession()]);
+  const [invite, session] = await Promise.all([previewInviteByToken(token), getSession()]);
   const here = `/invite/${encodeURIComponent(token)}`;
 
   return (
