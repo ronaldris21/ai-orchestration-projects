@@ -13,4 +13,4 @@ A repo where an autonomous agent team (the `ai-setup` plugin) builds real produc
 |---|---|---|---|---|---|---|---|---|
 | hourglass | 3000 (`app-dev`) | 3001 | 54321 | 3100 | 54322 | 3200 | 54323 | 3300–3399 |
 
-Database MCP (SSE, `127.0.0.1` only): hourglass `mcp-dev` 3400, `mcp-test` 3401, `mcp-prod` 3402 (restricted). Start with `docker compose -f infra/docker-compose.yml -f infra/docker-compose.mcp.yml up -d mcp-dev mcp-test mcp-prod` from `projects/hourglass`.
+Database MCP (SSE, `127.0.0.1` only): hourglass `mcp-dev` 3400, `mcp-test` 3401, `mcp-prod` 3402 (restricted). Start with `docker compose -f infra/docker-compose.yml -f infra/docker-compose.mcp.yml up -d --no-deps pgmcp-dev pgmcp-test pgmcp-prod mcp-dev mcp-test mcp-prod` from `projects/hourglass`.
