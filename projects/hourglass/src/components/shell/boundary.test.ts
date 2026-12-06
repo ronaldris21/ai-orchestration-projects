@@ -2,9 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// The shell (and the shared primitives in ui/) can become a reusable module (Sprint 8) only while they know nothing
+// The shell (and the shared primitives in ui/ and layout/) can become a reusable module (Sprint 8) only while they know nothing
 // about the product. Brand, navigation and page content come in from src/config/ and src/app/.
-const dirs = ["src/components/shell", "src/components/ui"].map((d) => join(process.cwd(), d));
+const dirs = ["src/components/shell", "src/components/ui", "src/components/layout"].map((d) => join(process.cwd(), d));
 const files = dirs.flatMap((dir) => readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !f.includes(".test.")).map((f) => join(dir, f)));
 
 const PRODUCT_IMPORT = /from\s+["']@\/(components\/(tracker|clients|projects|brand)|config|server|db|lib\/time)/;

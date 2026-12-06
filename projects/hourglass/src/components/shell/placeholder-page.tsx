@@ -1,14 +1,14 @@
+import { PageContainer, PageHeader } from "@/components/layout/page";
 import { EmptyState } from "@/components/ui/empty-state";
-import { PageContainer, PageHeader } from "./page";
+
+type Props = { title: string; emptyTitle: string; description: string };
 
 /** Temporary page body for sections that later tickets build out. */
-export function PlaceholderPage({ title, description }: { title: string; description: string }) {
+export function PlaceholderPage({ title, emptyTitle, description }: Props) {
   return (
     <PageContainer>
       <PageHeader title={title} />
-      <div className="rounded-lg border bg-card shadow-xs">
-        <EmptyState description={description} />
-      </div>
+      <EmptyState bordered title={emptyTitle} description={description} />
     </PageContainer>
   );
 }

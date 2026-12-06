@@ -4,5 +4,5 @@ import { PlaceholderPage } from "@/components/shell/placeholder-page";
 export const metadata: Metadata = { title: "Reports" };
 
 export default function Page() {
-  return <PlaceholderPage title="Reports" description="Summary and detailed reports of tracked time. Coming in a later ticket." />;
+  return <PlaceholderPage title="Reports" emptyTitle="Reports are on the way" description="Summary and detailed reports of your tracked time will appear here." />;
 }

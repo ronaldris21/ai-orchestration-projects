@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { PageContainer, PageHeader } from "@/components/shell/page";
+import { PageContainer, PageHeader } from "@/components/layout/page";
 import { EntryList } from "@/components/tracker/entry-list";
 import { TimerBar } from "@/components/tracker/timer-bar";
 import { getContext } from "@/server/context";

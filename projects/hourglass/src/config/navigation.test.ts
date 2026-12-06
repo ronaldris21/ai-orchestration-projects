@@ -5,7 +5,7 @@ import { NAV_SECTIONS } from "./navigation";
 const items = NAV_SECTIONS.flatMap((s) => s.items);
 
 describe("sidebar navigation", () => {
-  it("lists the eight sections in Clockify's order", () => {
+  it("lists the eight sections in the product's order", () => {
     expect(items.map((i) => i.label)).toEqual([
       "Time tracker",
       "Calendar",
