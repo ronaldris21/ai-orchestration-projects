@@ -19,3 +19,6 @@ Your final message: the verdict, the number of blocking findings, and the SHA.
 
 ## pstack skills
 Review with `interrogate`. Also use `blast-radius` for changes to the schema, auth or pipeline.
+
+## Finding classes
+Tag each blocking finding with a short `class:` (for example `class: trust-client-header`, `class: unbounded-input`, `class: stale-lock-takeover`, `class: migration-collision`). The orchestrator uses the tag to turn repeats into checks.

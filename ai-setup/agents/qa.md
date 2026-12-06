@@ -21,3 +21,6 @@ Your final message: PASS, FAIL or INCONCLUSIVE, the SHA, and the evidence summar
 
 ## pstack skills
 Use `create-verification-skill` once per product to write a repeatable verification skill, then `maintain-verification-skill` each run.
+
+## Finding classes
+Tag each blocking finding with a short `class:` (for example `class: trust-client-header`, `class: unbounded-input`, `class: stale-lock-takeover`, `class: migration-collision`). The orchestrator uses the tag to turn repeats into checks.
