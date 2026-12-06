@@ -9,7 +9,7 @@ Project specifics (stack, commands, ports, environments) live in the project's `
 All work is tracked as tickets. The tracker is set by `tracker` in the project's `.ai-setup/config.json`:
 
 - **`local`** (default): one markdown file per ticket in `AI_SETUP_TICKETS` (`<main checkout>/<project>/.ai-setup/tickets/`), shared by every worktree. Format: [`TICKETS.md`](TICKETS.md).
-- **`jira`**: the Jira project in `jiraProjectKey`, through the Atlassian MCP tools. Same fields, statuses and log entries, with comments in place of the Log section.
+- **`jira`**: the Jira project in `jiraProjectKey`, through `"${AI_SETUP_ROOT}/bin/jira"` (curl-based: `list`, `get`, `create`, `move`, `comment`, `link-pr`, sprint commands; reads the repo's gitignored `.env.jira`). Same fields, statuses and log entries, with Jira comments in place of the Log section. The local ticket file keeps a `jira: <KEY>` line. Prefer the script over MCP tools, and hand bulk tracker chores (imports, mass moves) to a Haiku subagent: they are mechanical and shouldn't spend an Opus context.
 
 Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → `verified` → `done`.
 
@@ -31,7 +31,8 @@ Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → 
 - Commit messages: conventional commits that include the ticket ID: `feat(CLK-12): running timer survives reload`.
 - `main` is always deployable. Only the orchestrator merges code into it, by squash, and only `verified` tickets whose QA SHA equals the branch head. One exception: the PM commits its own `docs/` files (feature map, roadmap) straight to `main` as `docs(pm): ...`.
 - Worktrees don't get gitignored files. If your worktree is missing the project's `.env.*` files, copy them from the main checkout with `cp`, without printing their contents.
-- With a GitHub remote, the same change is a PR with `Closes`/ticket link. Without one, the ticket log is the PR: branch name, head SHA, evidence.
+- **With a GitHub remote, every change is a PR** (`gh pr create --base main`). Body: [`templates/github/pull_request_template.md`](../templates/github/pull_request_template.md). It must carry **references**: the ticket key(s) and link, the acceptance-criteria checklist with evidence, and for UI the reference screenshots (`docs/reference/`) next to screenshots of our implementation (`docs/screenshots/<ticket>/`). Link the PR to the ticket (`jira link-pr`). Reviewer and QA verdicts go in PR reviews and comments *and* the ticket. The orchestrator merges with `gh pr merge --squash`.
+- Without a remote, the ticket log is the PR: branch name, head SHA, evidence.
 
 ## The bar
 
