@@ -4,6 +4,7 @@ import { type BrowserContext, type Locator, type Page, chromium } from "@playwri
 import { browserLaunch } from "../lib/browser";
 import { PROJECT_ROOT } from "../lib/env";
 import type { ClickTarget, Command, Invocation } from "./args";
+import { isReadable, maskFieldValues, scanFields } from "./fields";
 import { type Output, type StepResult, combine, fail, redactText } from "./output";
 import { withSessionLock } from "./session-lock";
 import { MISSING_PASSWORD, PERSONAS_DOC, findPassword, parsePersonas, resolvePersona } from "./personas";
@@ -51,49 +52,16 @@ async function pageHeading(page: Page): Promise<string | null> {
   return (await h1.textContent())?.trim() || null;
 }
 
-const SECRET_FIELD = /pass(word)?|token|secret|api[-_ ]?key|\bkey\b|otp|one-time/i;
-const FIELDS = "input, textarea";
-
-/**
- * The one secret detector: password inputs, and fields whose accessible-name sources (aria-labelledby, aria-label,
- * `<label>` by `for` or by wrapping, placeholder, title) or name, id or autocomplete look like a password, token, key
- * or secret. Returns their positions among `input, textarea` (for screenshot masks)
- * and their non-empty values (for text redaction).
- */
-async function secretFields(page: Page): Promise<{ indexes: number[]; values: string[] }> {
-  return page.evaluate(
-    ({ source, selector }) => {
-      const pattern = new RegExp(source, "i");
-      const indexes: number[] = [];
-      const values: string[] = [];
-      Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(selector)).forEach((el, i) => {
-        const labelledBy = (el.getAttribute("aria-labelledby") ?? "")
-          .split(/\s+/)
-          .filter(Boolean)
-          .map((id) => document.getElementById(id)?.textContent ?? "");
-        const labels = el.labels ? Array.from(el.labels).map((l) => l.textContent ?? "") : [];
-        const hints = [
-          ...labelledBy,
-          el.getAttribute("aria-label") ?? "",
-          ...labels,
-          el.getAttribute("placeholder") ?? "",
-          el.getAttribute("title") ?? "",
-          el.name,
-          el.id,
-          el.getAttribute("autocomplete") ?? "",
-        ];
-        if (!((el instanceof HTMLInputElement && el.type === "password") || hints.some((h) => pattern.test(h)))) return;
-        indexes.push(i);
-        if (el.value) values.push(el.value);
-      });
-      return { indexes, values };
-    },
-    { source: SECRET_FIELD.source, selector: FIELDS },
-  );
-}
-
-function looksSecret(command: Extract<Command, { name: "fill" }>): boolean {
-  return SECRET_FIELD.test("label" in command.field ? command.field.label : command.field.name);
+/** Elements whose visible text holds a secret (a known env secret, a password, a field value): screenshot masks. */
+async function secretText(page: Page, secrets: Secrets): Promise<Locator[]> {
+  const found: Locator[] = [];
+  for (const s of new Set(secrets)) {
+    if (s.length < 4) continue;
+    const matches = page.getByText(s).filter({ visible: true });
+    const n = await matches.count();
+    for (let i = 0; i < n; i++) found.push(matches.nth(i));
+  }
+  return found;
 }
 
 async function where(page: Page) {
@@ -157,9 +125,12 @@ async function login(page: Page, command: Extract<Command, { name: "login" }>, b
   return { ok: true, command: "login", email, ...(await where(page)) };
 }
 
-async function timerState(bar: Locator) {
+/** The bar's state. The description prints only while the field passes the allowlist (fields.ts), like any other value. */
+async function timerState(page: Page, bar: Locator) {
   const running = await bar.getByRole("button", { name: "Stop", exact: true }).isVisible();
-  const description = await bar.getByRole("textbox", { name: "Description" }).inputValue().catch(() => "");
+  const field = bar.getByRole("textbox", { name: "Description", exact: true });
+  const readable = await isReadable(field, await scanFields(page)).catch(() => false);
+  const description = readable ? await field.inputValue().catch(() => "") : "***";
   const elapsed = (await bar.getByTestId("timer-elapsed").textContent().catch(() => null))?.trim() ?? null;
   return { running, description, elapsed };
 }
@@ -168,7 +139,7 @@ async function timer(page: Page, command: Extract<Command, { name: "timer" }>): 
   const bar = page.getByRole("region", { name: "Timer", exact: true });
   await bar.waitFor({ timeout: 3000 }).catch(() => {});
   if ((await bar.count()) === 0) return fail(TIMER_MISSING, "timer", await where(page));
-  const before = await timerState(bar);
+  const before = await timerState(page, bar);
   if (command.action === "start") {
     if (before.running) return fail("timer already running", "timer", { ...before, ...(await where(page)) });
     if (command.description !== undefined) await bar.getByRole("textbox", { name: "Description" }).fill(command.description);
@@ -180,7 +151,7 @@ async function timer(page: Page, command: Extract<Command, { name: "timer" }>): 
     await bar.getByRole("button", { name: "Start", exact: true }).waitFor();
   }
   await settle(page);
-  return { ok: true, command: "timer", action: command.action, ...(await timerState(bar)), ...(await where(page)) };
+  return { ok: true, command: "timer", action: command.action, ...(await timerState(page, bar)), ...(await where(page)) };
 }
 
 async function step(page: Page, command: Command, { base, access, secrets, dialog }: Ctx): Promise<StepResult> {
@@ -228,7 +199,7 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
       const what = describe(command.field);
       const target = await single(locate(page, command.field), what);
       if (!target.ok) return fail(target.error, "fill", await where(page));
-      if (looksSecret(command)) secrets.push(command.value);
+      if (!(await isReadable(target.el, await scanFields(page)))) secrets.push(command.value);
       await target.el.fill(command.value);
       if (command.submit) await target.el.press("Enter");
       await settle(page);
@@ -251,8 +222,9 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
       return { ok: true, command: "select", selected: what, values: selected, submitted: command.submit, ...(await where(page)) };
     }
     case "snapshot": {
-      secrets.push(...(await secretFields(page)).values);
-      const aria = redactText(await page.ariaSnapshot(), secrets);
+      const scan = await scanFields(page);
+      secrets.push(...scan.scrub);
+      const aria = redactText(maskFieldValues(await page.ariaSnapshot(), scan.readable), secrets);
       if (command.path === undefined) return { ok: true, command: "snapshot", ...(await where(page)), aria };
       const path = resolve(command.path);
       mkdirSync(dirname(path), { recursive: true });
@@ -262,10 +234,11 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
     case "screenshot": {
       const path = resolve(command.path);
       mkdirSync(dirname(path), { recursive: true });
-      const secret = await secretFields(page);
-      secrets.push(...secret.values);
-      await page.screenshot({ path, fullPage: true, mask: secret.indexes.map((i) => page.locator(FIELDS).nth(i)) });
-      return { ok: true, command: "screenshot", ...(await where(page)), path, masked: secret.indexes.length };
+      const scan = await scanFields(page);
+      secrets.push(...scan.scrub);
+      const text = await secretText(page, secrets);
+      await page.screenshot({ path, fullPage: true, mask: [...scan.masks, ...text] });
+      return { ok: true, command: "screenshot", ...(await where(page)), path, masked: scan.masks.length, maskedText: text.length };
     }
     case "timer":
       return timer(page, command);
@@ -374,7 +347,7 @@ async function drive({ url, run: runId, session, steps }: Invocation, access: Ac
         if (!answersDialog && dialog.seen) result = { ...result, dialog: dialog.seen };
         if (blocked.length > 0) result = { ...result, blocked: [...blocked] };
         results.push(result);
-        secrets.push(...(await secretFields(page).catch(() => ({ values: [] }))).values);
+        secrets.push(...(await scanFields(page).catch(() => ({ scrub: [] }))).scrub);
         if (!result.ok) break;
       }
     } finally {

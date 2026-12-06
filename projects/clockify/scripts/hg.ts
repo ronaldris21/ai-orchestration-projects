@@ -2,6 +2,7 @@
 import { USAGE, parseArgs } from "./hg/args";
 import { run } from "./hg/driver";
 import { type Output, fail, toJson } from "./hg/output";
+import { knownSecrets } from "./hg/secrets";
 
 const argv = process.argv.slice(2);
 if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
@@ -10,7 +11,7 @@ if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
 }
 
 const parsed = parseArgs(argv, process.env);
-const secrets: string[] = [];
+const secrets = knownSecrets();
 let output: Output;
 let code: number;
 if (!parsed.ok) {

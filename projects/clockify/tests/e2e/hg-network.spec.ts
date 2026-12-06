@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -8,9 +8,18 @@ import { expect, test } from "@playwright/test";
 
 const exec = promisify(execFile);
 const PROJECT_ROOT = join(import.meta.dirname, "..", "..");
+const STATE = join(PROJECT_ROOT, ".ai-setup", "runs", "hg");
 const TOKEN = "tokABCDEF123456";
 const PIN = "ab";
 const LABELLEDBY_TOKEN = "dplXYZ987654321";
+const DESCRIBED_TOKEN = "dscQRS246813579";
+const DESCRIPTION_TOKEN = "adsLMN135792468";
+const DECOY_TOKEN = "dcyJKL112233445";
+/** A known secret: hg loads PERSONA_PASSWORD as one, and this page prints it as plain text. */
+const KNOWN_SECRET = `known-${Math.random().toString(36).slice(2, 12)}`;
+const FILLED_TOKEN = "filTUV864209753";
+/** Every shape a secret has leaked through in review, rounds 1 to 4, plus a known env secret in plain page text. */
+const PLANTED = { TOKEN, PIN, LABELLEDBY_TOKEN, DESCRIBED_TOKEN, DESCRIPTION_TOKEN, DECOY_TOKEN, KNOWN_SECRET, FILLED_TOKEN };
 
 type Hit = { method: string; url: string };
 
@@ -89,9 +98,15 @@ test.describe("desktop: pnpm hg network confinement", () => {
         case "/secret":
           return page(
             `<h1>secret</h1><label for="b">API token</label> <input id="b" value="${TOKEN}" style="width:300px;height:40px"><br>` +
-              `<label>PIN <input type="password" value="${PIN}"></label><br><label>Search <input value="visible-text"></label><br>` +
+              `<label>PIN <input type="password" value="${PIN}"></label><br>` +
+              `<input id="search" type="search" aria-label="Search clients" value="visible-text" style="width:300px;height:40px"><br>` +
               `<div role="group"><span id="field-label-7">Deploy token</span>` +
-              `<input id="base-ui-input-7" aria-labelledby="field-label-7" value="${LABELLEDBY_TOKEN}" style="width:300px;height:40px"></div>`,
+              `<input id="base-ui-input-7" aria-labelledby="field-label-7" value="${LABELLEDBY_TOKEN}" style="width:300px;height:40px"></div>` +
+              `<span id="hint">Deploy token</span><input id="described" aria-describedby="hint" value="${DESCRIBED_TOKEN}"><br>` +
+              `<input id="description" aria-description="Deploy token" value="${DESCRIPTION_TOKEN}"><br>` +
+              `<input id="decoy" type="password" aria-label="Description" value="${DECOY_TOKEN}"><br>` +
+              `<label>Recovery code <input id="recovery"></label><br>` +
+              `<p id="leak" style="font-size:24px">Your key: ${KNOWN_SECRET}</p>`,
           );
         default:
           return res.writeHead(404).end();
@@ -106,12 +121,16 @@ test.describe("desktop: pnpm hg network confinement", () => {
     await new Promise((r) => target.close(r));
   });
 
+  /** Everything hg printed (stdout and stderr) this suite, for the planted-secret check. */
+  const printed: string[] = [];
+
   async function hg(...args: string[]) {
-    const env = { ...process.env, HG_URL: targetUrl, HG_RUN: run };
+    const env = { ...process.env, HG_URL: targetUrl, HG_RUN: run, PERSONA_PASSWORD: KNOWN_SECRET };
     const out = await exec(process.execPath, ["--import", "tsx", "scripts/hg.ts", ...args], { cwd: PROJECT_ROOT, env }).then(
-      ({ stdout }) => ({ code: 0, stdout }),
-      (err: { code: number; stdout: string }) => ({ code: err.code, stdout: err.stdout }),
+      ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
+      (err: { code: number; stdout: string; stderr: string }) => ({ code: err.code, stdout: err.stdout, stderr: err.stderr }),
     );
+    printed.push(out.stdout, out.stderr);
     return { ...out, json: JSON.parse(out.stdout) as Record<string, unknown> & { ok: boolean } };
   }
 
@@ -137,27 +156,49 @@ test.describe("desktop: pnpm hg network confinement", () => {
     expect(targetPosts).toContain("note=kept");
   });
 
-  test("masks a label-only API token, an aria-labelledby (Base UI style) token and a short password in snapshots and screenshots", async ({ page }, testInfo) => {
+  test("planted secrets: no leaked shape reaches stdout, stderr, a snapshot file or the session files", async ({}, testInfo) => {
+    const file = testInfo.outputPath("planted.aria.yml");
+    const out = await hg(
+      "goto", "/secret",
+      "--then", "fill", "--label", "Recovery code", "--value", FILLED_TOKEN,
+      "--then", "snapshot", "--aria",
+      "--then", "snapshot", "--aria", "--path", file,
+      "--then", "screenshot", "--path", testInfo.outputPath("planted.png"),
+      "--then", "click", "--text", `Your key: ${KNOWN_SECRET}`,
+    );
+    expect(out.json.ok).toBe(true);
+    const written = [readFileSync(file, "utf8"), ...readdirSync(STATE).filter((f) => f.startsWith(run)).map((f) => readFileSync(join(STATE, f), "utf8"))];
+    for (const [shape, secret] of Object.entries(PLANTED)) {
+      const where = [...printed, ...written].findIndex((text) => (secret.length < 4 ? new RegExp(`: ${secret}$`, "m").test(text) : text.includes(secret)));
+      expect(where, `${shape} leaked`).toBe(-1);
+    }
+    expect(readFileSync(file, "utf8")).toContain('searchbox "Search clients": visible-text');
+  });
+
+  test("default-deny: masks every field value however it is named, scrubs known secrets in page text, and prints allowlisted fields", async ({ page }, testInfo) => {
     const snapshot = await hg("goto", "/secret", "--then", "snapshot", "--aria");
-    expect(snapshot.stdout).not.toContain(TOKEN);
-    expect(snapshot.stdout).not.toContain(LABELLEDBY_TOKEN);
+    for (const secret of [TOKEN, LABELLEDBY_TOKEN, DESCRIBED_TOKEN, DESCRIPTION_TOKEN, DECOY_TOKEN, KNOWN_SECRET]) expect(snapshot.stdout).not.toContain(secret);
     const aria = String((snapshot.json.steps as { aria?: string }[])[1].aria);
     expect(aria).toContain('textbox "API token": ***');
     expect(aria).toContain('textbox "Deploy token": ***');
+    expect(aria).toContain('textbox "Description": ***');
+    expect(aria).toContain("Your key: ***");
     expect(aria).not.toMatch(new RegExp(`: ${PIN}$`, "m"));
-    expect(aria).toContain("visible-text");
+    expect(aria).toContain('searchbox "Search clients": visible-text');
 
     const path = testInfo.outputPath("secret.png");
     const shot = await hg("screenshot", "--path", path);
-    expect(shot.json).toMatchObject({ ok: true, masked: 3 });
+    expect(shot.json).toMatchObject({ ok: true, masked: 7, maskedText: 1 });
 
     await page.setViewportSize({ width: 1440, height: 800 });
     await page.goto(`${targetUrl}/secret`);
     const box = (await page.locator("#b").boundingBox())!;
-    const search = (await page.getByLabel("Search").boundingBox())!;
+    const search = (await page.locator("#search").boundingBox())!;
     const labelled = (await page.locator("#base-ui-input-7").boundingBox())!;
     const png = `data:image/png;base64,${readFileSync(path).toString("base64")}`;
-    const [tokenPixel, searchPixel, labelledPixel] = await page.evaluate(
+    const described = (await page.locator("#described").boundingBox())!;
+    const leak = (await page.getByText(KNOWN_SECRET).boundingBox())!;
+    const [tokenPixel, searchPixel, labelledPixel, describedPixel, leakPixel] = await page.evaluate(
       async ({ src, points }) => {
         const img = new Image();
         img.src = src;
@@ -169,10 +210,12 @@ test.describe("desktop: pnpm hg network confinement", () => {
         ctx.drawImage(img, 0, 0);
         return points.map(([x, y]) => Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3)));
       },
-      { src: png, points: [[box.x + box.width / 2, box.y + box.height / 2], [search.x + 4, search.y + search.height / 2], [labelled.x + labelled.width / 2, labelled.y + labelled.height / 2]] },
+      { src: png, points: [[box.x + box.width / 2, box.y + box.height / 2], [search.x + 4, search.y + search.height / 2], [labelled.x + labelled.width / 2, labelled.y + labelled.height / 2], [described.x + described.width / 2, described.y + described.height / 2], [leak.x + leak.width / 2, leak.y + leak.height / 2]] },
     );
     expect(tokenPixel).toEqual([255, 0, 255]);
     expect(searchPixel).not.toEqual([255, 0, 255]);
     expect(labelledPixel).toEqual([255, 0, 255]);
+    expect(describedPixel).toEqual([255, 0, 255]);
+    expect(leakPixel).toEqual([255, 0, 255]);
   });
 });

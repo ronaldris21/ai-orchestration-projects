@@ -1,5 +1,6 @@
 import { parseArgs as parseFlags } from "node:util";
 import type { Page } from "@playwright/test";
+import { readableFieldsHelp } from "./fields";
 import { isLocalHost, isMutating, isSafePath } from "./policy";
 
 export type Role = Parameters<Page["getByRole"]>[0];
@@ -103,8 +104,26 @@ export const USAGE = [
   "Guard: mutating steps (clicks other than links, tabs and shell controls; --submit; timer start/stop) are refused with",
   "        error \"customer workspace\" when the workspace name contains Brightline, Nomad or Kestrel as a word, any case.",
   "        Near-names such as \"Nomad Dev 2\" are blocked on purpose. Read-only navigation is always allowed.",
+  "Values: every input, textarea, select and contenteditable value prints as *** (snapshots, files, results) and is",
+  "        masked in screenshots, except these fields, matched by exact accessible name and input type (scripts/hg/fields.ts):",
+  ...wrap(readableFieldsHelp().join(", "), "        "),
+  "        Known secrets (values in the gitignored .env files, PERSONA_PASSWORD) are scrubbed from all output as ***.",
   "Output: one JSON object on stdout. Exit 0 ok, 1 failed or refused, 2 bad usage.",
 ].join("\n");
+
+function wrap(text: string, indent: string, width = 118): string[] {
+  const lines: string[] = [];
+  let line = indent;
+  for (const word of text.split(" ")) {
+    if (line.length + word.length + 1 > width && line.trim()) {
+      lines.push(line.trimEnd());
+      line = indent;
+    }
+    line += `${word} `;
+  }
+  if (line.trim()) lines.push(line.trimEnd());
+  return lines;
+}
 
 class UsageError extends Error {}
 
