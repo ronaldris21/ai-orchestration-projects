@@ -1,33 +1,26 @@
 "use client";
-import { memo, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { addDays, dayLabel, formatDuration, groupEntriesByWeekAndDay, type DayGroup, type WeekStart } from "@/lib/time";
 import { dateRangeLabel, weekLabel } from "./entry-labels";
 import { EntryRow, type EntryView } from "./entry-row";
 
 type Props = {
-  /** The first page (current and previous week), refreshed by the server on every revalidation. */
-  entries: EntryView[];
-  /** First local date of that page. Older pages end where it starts. */
+  firstPage: EntryView[];
   oldestLoaded: string;
-  /** False for a brand-new user, who sees the empty state instead. */
-  showLoadMore: boolean;
+  isNewUser: boolean;
   loadOlder: (before: string) => Promise<{ entries: EntryView[]; from: string }>;
   now: Date;
   timeZone: string;
   weekStartsOn: WeekStart;
 };
 
-/**
- * Weeks, then days, newest first. Holds no clock: the timer bar ticks on its own, so the list renders again only when
- * its entries change, and each day re-renders only when its own group does.
- */
-export function EntryListView({ entries, oldestLoaded, showLoadMore, loadOlder, now, timeZone, weekStartsOn }: Props) {
+export function EntryListView({ firstPage, oldestLoaded, isNewUser, loadOlder, now, timeZone, weekStartsOn }: Props) {
   const [older, setOlder] = useState<{ entries: EntryView[]; from: string; emptyRange?: string }>({ entries: [], from: oldestLoaded });
   const [loading, startLoading] = useTransition();
   const weeks = useMemo(
-    () => groupEntriesByWeekAndDay([...entries, ...older.entries], { timeZone, weekStartsOn, now }),
-    [entries, older.entries, timeZone, weekStartsOn, now],
+    () => groupEntriesByWeekAndDay([...firstPage, ...older.entries], { timeZone, weekStartsOn, now }),
+    [firstPage, older.entries, timeZone, weekStartsOn, now],
   );
 
   function loadMore() {
@@ -42,7 +35,7 @@ export function EntryListView({ entries, oldestLoaded, showLoadMore, loadOlder, 
     });
   }
 
-  if (weeks.length === 0 && !showLoadMore) {
+  if (weeks.length === 0 && isNewUser) {
     return (
       <div data-testid="entry-list-empty" className="rounded-lg border border-dashed bg-background p-10 text-center text-sm text-muted-foreground">
         Start your first timer above, or switch to manual mode
@@ -76,7 +69,7 @@ export function EntryListView({ entries, oldestLoaded, showLoadMore, loadOlder, 
   );
 }
 
-const DayCard = memo(function DayCard({ day, now, timeZone }: { day: DayGroup<EntryView>; now: Date; timeZone: string }) {
+function DayCard({ day, now, timeZone }: { day: DayGroup<EntryView>; now: Date; timeZone: string }) {
   return (
     <article data-testid="entry-day" className="overflow-hidden rounded-lg border bg-card [contain-intrinsic-size:auto_12rem] [content-visibility:auto]">
       <header className="flex items-baseline justify-between border-b bg-muted/60 px-4 py-2">
@@ -92,4 +85,4 @@ const DayCard = memo(function DayCard({ day, now, timeZone }: { day: DayGroup<En
       </ul>
     </article>
   );
-});
+}

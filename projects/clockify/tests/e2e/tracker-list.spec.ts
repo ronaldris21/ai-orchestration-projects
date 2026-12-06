@@ -3,7 +3,6 @@ import postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { signUp } from "./helpers";
 
-// CLK-8: the entry list on /tracker. Entries are written straight into this run's throwaway database.
 const dbUrl = process.env.E2E_DATABASE_URL;
 if (!dbUrl) throw new Error("E2E_DATABASE_URL is not set: run e2e tests with `pnpm test:e2e`");
 const sql = postgres(dbUrl, { max: 2, onnotice: () => {} });
@@ -11,10 +10,14 @@ test.afterAll(async () => {
   await sql.end();
 });
 
-/** A zone where today isn't Monday (the week start), so "Yesterday" falls in "This week". */
+// The server's clock can't be faked, so the user lives where today isn't Monday (the week start) and "Yesterday" falls
+// in "This week". Honolulu and Kiritimati are 24 hours apart, so they are never both on Monday.
 function zoneNotOnMonday(now: Date): string {
-  const zones = ["UTC", "Pacific/Honolulu", "Pacific/Kiritimati"]; // UTC, -10, +14: one of them is never on Monday
-  return zones.find((timeZone) => new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(now) !== "Mon")!;
+  const zone = ["UTC", "Pacific/Honolulu", "Pacific/Kiritimati"].find(
+    (timeZone) => new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(now) !== "Mon",
+  );
+  if (!zone) throw new Error("no zone off Monday");
+  return zone;
 }
 const timeZone = zoneNotOnMonday(new Date());
 test.use({ timezoneId: timeZone });
@@ -76,8 +79,8 @@ test("Load more brings in the next two older weeks", async ({ page }) => {
   const thisWeek = startOfWeekDate(localDate(new Date(), timeZone), 1);
   await seed(email, [
     { start: at(thisWeek, 9), seconds: 600 },
-    { start: at(addDays(thisWeek, -8), 9), seconds: 1200, description: "Two weeks back" }, // a Sunday
-    { start: at(addDays(thisWeek, -21), 23), seconds: 7200, description: "Three weeks back" }, // runs past midnight
+    { start: at(addDays(thisWeek, -8), 9), seconds: 1200, description: "Two weeks back" },
+    { start: at(addDays(thisWeek, -21), 23), seconds: 7200, description: "Three weeks back" },
   ]);
   await page.goto("/tracker");
   await expect(page.getByTestId("entry-week")).toHaveCount(1);
@@ -100,7 +103,6 @@ test("a brand-new user sees the empty state", async ({ page }) => {
 test("500 entries in one week render, with the week total equal to the sum of the rows", async ({ page }) => {
   const { email } = await signUp(page);
   const thisWeek = startOfWeekDate(localDate(new Date(), timeZone), 1);
-  // 500 one-minute entries spread over the 7 days of this week.
   await seed(
     email,
     Array.from({ length: 500 }, (_, i) => ({ start: at(addDays(thisWeek, i % 7), 1 + Math.floor(i / 7) / 4), seconds: 60, description: `Task ${i}` })),

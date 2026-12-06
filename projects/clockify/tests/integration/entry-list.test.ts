@@ -1,4 +1,3 @@
-// CLK-8: the entry list's week-window pages against a throwaway database. Only getContext() is replaced.
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
@@ -39,9 +38,8 @@ async function makeCaller(timezone: string) {
 
 describe("loadEntryPage", () => {
   it("pages by two local weeks with no overlap and no gaps, across a DST change", async () => {
-    const tz = "America/New_York"; // DST ends Sun, Nov 1 2026
+    const tz = "America/New_York";
     const { userId, workspaceId } = await makeCaller(tz);
-    // Entries on and next to every local midnight from Oct 5 to Dec 13, 2026.
     const starts: Date[] = [];
     for (let d = "2026-10-05"; d < "2026-12-14"; d = addDays(d, 1)) {
       const midnight = startOfLocalDay(d, tz);
@@ -50,11 +48,10 @@ describe("loadEntryPage", () => {
     await db.insert(schema.timeEntries).values(
       starts.map((s) => ({ workspaceId, userId, startedAt: s, endedAt: new Date(s.getTime() + 60_000), durationSeconds: 60 })),
     );
-    // A running timer is never listed.
     await db.insert(schema.timeEntries).values({ workspaceId, userId, startedAt: startOfLocalDay("2026-12-07", tz) });
 
-    const seen: string[] = [];
-    let before = "2026-12-14"; // a Monday
+    const seen: Date[] = [];
+    let before = "2026-12-14";
     for (let i = 0; i < 5; i++) {
       const page = await loadEntryPage(before);
       expect(page.from).toBe(addDays(before, -14));
@@ -66,12 +63,12 @@ describe("loadEntryPage", () => {
       }
       const times = page.entries.map((e) => e.startedAt.getTime());
       expect(times).toEqual([...times].sort((a, b) => b - a));
-      seen.push(...page.entries.map((e) => e.id));
+      seen.push(...page.entries.map((e) => e.startedAt));
       before = page.from;
     }
-    // Oct 5 + 70 days = Dec 14: five pages cover the seeded days exactly; the 1-second-before-Oct-5 entry is older.
-    expect(new Set(seen).size).toBe(seen.length);
-    expect(seen).toHaveLength(starts.length - 1);
+    const firstPageStart = startOfLocalDay("2026-10-05", tz).getTime();
+    const expected = starts.filter((s) => s.getTime() >= firstPageStart).map((s) => s.getTime()).sort((a, b) => b - a);
+    expect(seen.map((s) => s.getTime())).toEqual(expected);
   });
 
   it("returns only the caller's own entries in the current workspace", async () => {

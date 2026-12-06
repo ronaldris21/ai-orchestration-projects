@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dateRangeLabel, timeRange, weekLabel } from "./entry-labels";
 
 const tz = "America/New_York";
-const now = new Date("2026-12-05T15:00:00Z"); // Sat, Dec 5 2026, 10:00 AM in New York
+const now = new Date("2026-12-05T15:00:00Z");
 
 describe("weekLabel", () => {
   it("names the current and the previous week, and dates older ones", () => {

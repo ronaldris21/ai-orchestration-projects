@@ -1,6 +1,4 @@
 "use server";
-// Data for the entry list (CLK-8). Windows are whole local weeks in the caller's time zone, so consecutive pages
-// [before - 2 weeks, before) never overlap and never leave a gap.
 import type { EntryView } from "@/components/tracker/entry-row";
 import { addDays, startOfLocalDay } from "@/lib/time";
 import { getContext } from "@/server/context";
@@ -13,7 +11,7 @@ export type EntryPage = { entries: EntryView[]; from: string };
 
 /**
  * The caller's finished entries that start in the two local weeks before `before` (a "YYYY-MM-DD" week start),
- * newest first. A running timer is left out: the timer bar shows it.
+ * newest first. A running timer is left out.
  */
 export async function loadEntryPage(before: string): Promise<EntryPage> {
   if (!CIVIL_DATE.test(before) || Number.isNaN(Date.parse(before))) throw new Error("Invalid week.");

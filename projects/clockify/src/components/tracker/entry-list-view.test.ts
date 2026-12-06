@@ -1,11 +1,10 @@
-// Render test for the entry list (CLK-8). Grouping itself is covered by CLK-6's group.test.ts.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { EntryListView } from "./entry-list-view";
 import type { EntryView } from "./entry-row";
 
-const now = new Date("2026-12-05T18:00:00Z"); // Saturday
+const now = new Date("2026-12-05T18:00:00Z");
 const entry = (id: string, start: string, seconds: number, extra: Partial<EntryView> = {}): EntryView => ({
   id,
   description: "",
@@ -16,12 +15,12 @@ const entry = (id: string, start: string, seconds: number, extra: Partial<EntryV
   ...extra,
 });
 
-function render(entries: EntryView[], showLoadMore = entries.length > 0) {
+function render(entries: EntryView[], isNewUser = entries.length === 0) {
   const html = renderToStaticMarkup(
     createElement(EntryListView, {
-      entries,
+      firstPage: entries,
       oldestLoaded: "2026-11-23",
-      showLoadMore,
+      isNewUser,
       loadOlder: async () => ({ entries: [], from: "2026-11-09" }),
       now,
       timeZone: "UTC",
@@ -54,8 +53,8 @@ describe("EntryListView", () => {
 
   it("splits weeks on the week start and marks entries that end on a later day", () => {
     const { html, texts } = render([
-      entry("a", "2026-11-30T23:00:00Z", 7200), // Monday 11 PM → Tuesday 1 AM
-      entry("b", "2026-11-29T10:00:00Z", 60), // Sunday of the previous week
+      entry("a", "2026-11-30T23:00:00Z", 7200),
+      entry("b", "2026-11-29T10:00:00Z", 60),
     ]);
     expect(texts("week-total")).toEqual(["2:00:00", "0:01:00"]);
     expect(html).toContain("Last week");
@@ -64,13 +63,13 @@ describe("EntryListView", () => {
   });
 
   it("shows the empty state to a brand-new user", () => {
-    const { html } = render([], false);
+    const { html } = render([], true);
     expect(html).toContain("Start your first timer above, or switch to manual mode");
     expect(html).not.toContain("Load more");
   });
 
   it("offers older weeks when the last two are empty but older entries exist", () => {
-    const { html } = render([], true);
+    const { html } = render([], false);
     expect(html).toContain("Nothing tracked in the last two weeks.");
     expect(html).toContain("Load more");
   });

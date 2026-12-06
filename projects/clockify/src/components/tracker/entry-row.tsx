@@ -2,7 +2,6 @@ import { memo } from "react";
 import { formatDuration } from "@/lib/time";
 import { timeRange } from "./entry-labels";
 
-/** What the list needs of a finished time entry. */
 export type EntryView = {
   id: string;
   description: string;
@@ -12,7 +11,6 @@ export type EntryView = {
   durationSeconds: number;
 };
 
-/** One finished entry. Columns: description · project (CLK-14) · billable · start–end · duration · actions (CLK-9). */
 export const EntryRow = memo(function EntryRow({ entry, timeZone }: { entry: EntryView; timeZone: string }) {
   const range = timeRange(entry.startedAt, entry.endedAt, timeZone);
   return (
