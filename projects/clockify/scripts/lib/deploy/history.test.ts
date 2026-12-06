@@ -13,6 +13,7 @@ import {
   productionBlockedReason,
   rehearsalDbName,
   rollbackTarget,
+  sameCommit,
 } from "./history";
 
 describe("production gate", () => {
@@ -85,6 +86,13 @@ describe("rollbackTarget", () => {
     expect(rollbackTarget(log, C)).toBe(B);
     expect(rollbackTarget(log, C, (sha) => sha !== B)).toBe(A);
     expect(parseRecords(formatRecord(rec("test-deploy", C, "ok")))).toHaveLength(1);
+  });
+
+  it("returns the replaced image when production was left on a deploy that failed mid-swap", () => {
+    const log = [rec("deploy", A, "ok"), rec("deploy", B, "ok", A), rec("deploy", C, "failed", B.slice(0, 12))];
+    expect(rollbackTarget(log, C.slice(0, 12))).toBe(B.slice(0, 12));
+    // the replaced image is not eligible (not on origin/main): fall back to the newest eligible successful deploy
+    expect(rollbackTarget(log, C.slice(0, 12), (sha) => !sameCommit(sha, B))).toBe(A);
   });
 
   it("is null with no older deploy, or when the running commit isn't in the log", () => {

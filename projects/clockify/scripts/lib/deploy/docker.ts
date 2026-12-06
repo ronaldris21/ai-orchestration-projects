@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { PROJECT_ROOT } from "../env";
-import { must, run } from "./exec";
+import { must, run, stoppable, throwIfStopped } from "./exec";
 import { tagOf } from "./history";
 
 export const IMAGE = "hourglass";
@@ -57,6 +57,10 @@ export async function swapApp(service: AppService, sha: string, echo: string): P
     env: { [APP[service].tagVar]: tagOf(sha) },
     echo,
   });
+  // Test hook: keep the swap in flight after the container changed, so a test can stop the run mid-swap. A recovery's
+  // swap-back is not slowed.
+  const slow = process.env.HOURGLASS_DEPLOY_SLOW_SWAP_S;
+  if (slow && /^\d+$/.test(slow) && stoppable()) await must("sleep", [slow]);
 }
 
 export type Health = { status?: string; env?: string; version?: string; db?: string };
@@ -74,6 +78,7 @@ export async function waitHealthy(url: string, sha: string, timeoutMs = 90_000):
     } catch (err) {
       last = err instanceof Error ? err.message : String(err);
     }
+    throwIfStopped();
     await new Promise((r) => setTimeout(r, 1000));
   }
   throw new Error(`${url}/api/health not healthy on ${tagOf(sha)} within ${timeoutMs / 1000}s (last: ${last})`);
@@ -118,6 +123,7 @@ export async function bootCheck(sha: string, rehearsalDb: string, databaseUrlInN
       last = r.out.trim() || r.err.trim();
       const m = /^(\d+) (.*)$/s.exec(last);
       if (m?.[1] === "200") return JSON.parse(m[2]!) as Health;
+      throwIfStopped();
       await new Promise((res) => setTimeout(res, 1000));
     }
     throw new Error(`new image did not become healthy on the rehearsal database (last: ${last})`);

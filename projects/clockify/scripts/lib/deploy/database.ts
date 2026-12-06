@@ -188,26 +188,6 @@ export async function sweepRehearsalDbs(alive: (o: DbOwner) => boolean = (o) => 
   });
 }
 
-/** scripts/lib/lock.ts's advisory-lock namespace ("HG"); tests/integration/deploy-lock.test.ts guards that they agree. */
-const LOCK_NAMESPACE = 0x4847;
-
-/**
- * Whether this process still holds the named scripts/lib/lock.ts lock, asked of Postgres itself. lock.ts holds the
- * lock on one connection; if that connection drops, the lock is gone and another run may take it, so the deploy checks
- * this before every step that changes shared state.
- */
-export async function lockHeldByThisProcess(name: string): Promise<boolean> {
-  return withSql(envUrl("testing"), async (sql) => {
-    const rows = await sql<{ app: string }[]>`
-      select a.application_name as app from pg_locks l join pg_stat_activity a on a.pid = l.pid
-      where l.locktype = 'advisory' and l.granted and l.objsubid = 2 and l.classid = ${LOCK_NAMESPACE}
-        and l.database = (select oid from pg_database where datname = current_database())
-        and l.objid::text::bigint = (hashtext(${name})::bigint & 4294967295)`;
-    return rows.some((r) => r.app.startsWith(`hglock ${name} pid=${process.pid}@`));
-  });
-}
-
-/** How many migrations the database has recorded, and how many the commit's drizzle/ journal has. */
 export async function migrationState(url: string, migrationsFolder: string): Promise<{ recorded: number; inJournal: number }> {
   const journal = JSON.parse(readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8")) as { entries: unknown[] };
   const recorded = await withSql(url, async (sql) => {

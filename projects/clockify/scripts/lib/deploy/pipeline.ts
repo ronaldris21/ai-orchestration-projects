@@ -8,6 +8,10 @@
 // Production only ever runs reviewed commits: a clean `main` whose tip is on origin/main. `--allow-branch` ships any
 // other commit to testing only.
 //
+// Losing the lock or getting a signal stops the run safely (guard.ts): running commands are killed and awaited, then
+// production is swapped back if this run had touched it, and only then is the lock released. Every irreversible step
+// is preceded by `lock.assertHeld()`.
+//
 // The pipeline migrates by calling runMigrations directly, after the backup and the rehearsal. It does not go through
 // `pnpm db:migrate` and does not set HOURGLASS_DEPLOY.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -21,7 +25,6 @@ import {
   backupProduction,
   createRehearsalDb,
   envUrl,
-  lockHeldByThisProcess,
   migrationState,
   restoreIntoTesting,
   runMigrations,
@@ -43,6 +46,7 @@ import {
   waitHealthy,
 } from "./docker";
 import { must } from "./exec";
+import { guardRun, swapBack } from "./guard";
 import {
   DEPLOYS_HEADER,
   type DeployAction,
@@ -103,7 +107,7 @@ function makeLogger(label: string) {
  * holder, released on exit, on SIGINT/SIGTERM, or when this process dies). If another run holds it, prints who and
  * returns EXIT_BUSY having changed nothing.
  */
-async function underDeployLock(fn: () => Promise<number>): Promise<number> {
+async function underDeployLock(fn: (lock: Lock) => Promise<number>): Promise<number> {
   let lock: Lock;
   try {
     lock = await acquireLock("deploy");
@@ -114,8 +118,10 @@ async function underDeployLock(fn: () => Promise<number>): Promise<number> {
     }
     throw err;
   }
+  // Not withLock: on a lost lock it rejects at once, while this run must first kill its children and swap production
+  // back. lock.signal reaches every child through guardRun instead.
   try {
-    return await fn();
+    return await fn(lock);
   } finally {
     await lock.release();
   }
@@ -125,9 +131,9 @@ const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right af
 
 export type DeployOptions = { allowBranch?: boolean };
 
-export const deploy = (opts: DeployOptions = {}) => underDeployLock(() => deployLocked(opts));
+export const deploy = (opts: DeployOptions = {}) => underDeployLock((lock) => deployLocked(lock, opts));
 
-async function deployLocked(opts: DeployOptions): Promise<number> {
+async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
   // 0. Pin the commit. Everything below uses `sha`, never HEAD or main again.
   const sha = git("rev-parse", "HEAD");
   const branch = git("rev-parse", "--abbrev-ref", "HEAD");
@@ -166,7 +172,6 @@ async function deployLocked(opts: DeployOptions): Promise<number> {
   let failedStep = "";
   let backupFile = "";
   let backupCounts: TableCounts = {};
-  let prodTouched = false;
   let recorded = false;
 
   const finish = (result: DeployRecord["result"], extra = "") => {
@@ -176,20 +181,18 @@ async function deployLocked(opts: DeployOptions): Promise<number> {
     appendHistory({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: prevProd, failedStep, note: [note, extra].filter(Boolean).join("; ") });
     log(`${result === "ok" ? (testingOnly ? "DEPLOYED TO TESTING" : "DEPLOYED") : "DEPLOY FAILED"} ${tagOf(sha)} in ${durationS}s (recorded in ${paths().deploys})`);
   };
-  // Interrupted (SIGINT/SIGTERM/SIGHUP): put production back if we touched it, and record the run. Cleanups run newest
-  // first, so the rehearsal copy and partial backup go first, then this, then the work dir and the lock.
-  const unregisterInterrupt = registerCleanup(async () => {
-    log(`interrupted during ${failedStep || "step"}`);
-    if (prodTouched) await recoverProduction(prevProd, backupFile, log, prefix);
-    finish("failed", "interrupted");
-  });
+  // Lock lost or SIGINT/SIGTERM/SIGHUP: kill and await running commands, put production back if the prod step had
+  // started, then record the run (guard.ts). Cleanups run newest first, so the rehearsal copy and partial backup go
+  // before this, the work dir and the lock after it.
+  const guard = guardRun(lock, log, () => finish("failed", `interrupted during ${failedStep || "step"}`));
 
   let current = "";
   const step = async (name: string, fn: () => Promise<string | void>) => {
     const s = Date.now();
     current = name;
     failedStep = name; // until it succeeds, so an interrupt reports the step it hit
-    await ensureDeployLock(name);
+    guard.signal.throwIfAborted();
+    await lock.assertHeld();
     log(`▶ ${name}`);
     const summary = await fn();
     if (INJECT === name) throw new Error(`injected failure after step "${name}" (HOURGLASS_DEPLOY_FAIL_AT)`);
@@ -222,6 +225,7 @@ async function deployLocked(opts: DeployOptions): Promise<number> {
         const dir = paths().backups;
         mkdirSync(dir, { recursive: true, mode: 0o700 });
         backupFile = join(dir, backupName(new Date(), sha));
+        await lock.assertHeld();
         backupCounts = await backupProduction(backupFile);
         const pruned = backupsToPrune(readdirSync(dir));
         for (const f of pruned) rmSync(join(dir, f));
@@ -253,9 +257,14 @@ async function deployLocked(opts: DeployOptions): Promise<number> {
       });
 
       await step("prod", async () => {
-        prodTouched = true;
+        // From here on any failure or stop swaps app-prod back. The database is never restored automatically.
+        guard.onStop(async () => {
+          await swapBack("app-prod", prevProd, log, prefix);
+          printRestoreHint(backupFile, log);
+        });
+        await lock.assertHeld();
         const { applied } = await runMigrations(envUrl("production"), { migrationsFolder: migrations });
-        await ensureDeployLock("the app-prod swap");
+        await lock.assertHeld();
         await swapApp("app-prod", sha, prefix);
         await waitHealthy(APP["app-prod"].url, sha);
         await smokeTest(APP["app-prod"].url, APP["app-prod"].env, sha, prefix, src);
@@ -263,13 +272,14 @@ async function deployLocked(opts: DeployOptions): Promise<number> {
       });
     }
   } catch (err) {
-    log(`✘ ${current} failed: ${err instanceof Error ? err.message : String(err)}`);
-    if (prodTouched) await recoverProduction(prevProd, backupFile, log, prefix);
-    else log("production untouched: the failure came before the prod step");
-    finish("failed");
+    const stopped = guard.stopReason();
+    log(`✘ ${current} ${stopped ? `stopped (${stopped})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
+    if (current !== "prod") log("production untouched: the run ended before the prod step");
+    await guard.recover();
+    finish("failed", stopped ? `${stopped} during ${current}` : "");
     return 1;
   } finally {
-    unregisterInterrupt();
+    guard.end();
     unregisterWork();
     rmSync(work, { recursive: true, force: true });
   }
@@ -277,34 +287,8 @@ async function deployLocked(opts: DeployOptions): Promise<number> {
   return 0;
 }
 
-export class DeployLockLostError extends Error {}
-
-/**
- * Throws unless this process still holds the deploy lock. lock.ts holds it on one Postgres connection, and if that
- * connection drops the lock is gone (another run may already hold it), so every shared-state step checks first.
- */
-async function ensureDeployLock(before: string): Promise<void> {
-  if (!(await lockHeldByThisProcess("deploy"))) {
-    throw new DeployLockLostError(`deploy lock lost before ${before}; aborting (another run may hold it now)`);
-  }
-}
-
-/** After a failure in the prod step: put the previous image back. The database is never restored automatically. */
-async function recoverProduction(prevProd: string, backupFile: string, log: (m: string) => void, prefix: string) {
-  const now = shaOfImage(await runningImage("app-prod"));
-  const lockHeld = await lockHeldByThisProcess("deploy").catch(() => false);
-  if (!lockHeld) log("!! the deploy lock is no longer ours, so app-prod is NOT swapped back (another run may own production now). Check `pnpm pipeline status`.");
-  else if (!prevProd) log("no previous production image to swap back to (first deploy); app-prod left as is");
-  else if (now === prevProd) log(`app-prod still runs the previous image ${imageRef(prevProd)}; nothing to swap back`);
-  else {
-    try {
-      await swapApp("app-prod", prevProd, prefix);
-      await waitHealthy(APP["app-prod"].url, prevProd);
-      log(`rolled app-prod back to ${imageRef(prevProd)} (healthy)`);
-    } catch (err) {
-      log(`!! swapping app-prod back to ${imageRef(prevProd)} FAILED: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+/** The database is never restored automatically: expand/contract migrations keep the previous version working. */
+function printRestoreHint(backupFile: string, log: (m: string) => void) {
   log("The database was NOT restored: expand/contract migrations keep the previous version working.");
   if (backupFile) {
     log("Only if production data must be restored, a human runs:");
@@ -314,7 +298,7 @@ async function recoverProduction(prevProd: string, backupFile: string, log: (m: 
 
 export const rollback = () => underDeployLock(rollbackLocked);
 
-async function rollbackLocked(): Promise<number> {
+async function rollbackLocked(lock: Lock): Promise<number> {
   const current = shaOfImage(await runningImage("app-prod"));
   // Never roll production onto a commit that isn't on origin/main (e.g. a pre-review branch deploy).
   const target = rollbackTarget(readHistory(), current, onOriginMain);
@@ -327,10 +311,15 @@ async function rollbackLocked(): Promise<number> {
   }
   let result: DeployRecord["result"] = "failed";
   let failedStep = "";
+  let note = "";
+  // A stop mid-rollback kills the running command and records the run; there is nothing older to put back, and a
+  // second `pnpm pipeline rollback` picks the same target.
+  const guard = guardRun(lock, log, () => (note = "interrupted"));
   try {
     log(`app-prod ${imageRef(current)} → ${imageRef(target)}`);
     if (!(await imageExists(imageRef(target)))) throw new Error(`image ${imageRef(target)} no longer exists locally`);
     failedStep = "swap";
+    await lock.assertHeld();
     await swapApp("app-prod", target, prefix);
     await waitHealthy(APP["app-prod"].url, target);
     failedStep = "smoke";
@@ -340,11 +329,14 @@ async function rollbackLocked(): Promise<number> {
     log(`ROLLED BACK app-prod to ${imageRef(target)}; smoke passed on :3200. The database was not changed.`);
     return 0;
   } catch (err) {
-    log(`✘ rollback failed: ${err instanceof Error ? err.message : String(err)}`);
+    note ||= guard.stopReason();
+    log(`✘ rollback ${note ? `stopped (${note})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
+    await guard.recover();
     return 1;
   } finally {
+    guard.end();
     const durationS = Math.round((Date.now() - t0) / 1000);
-    appendHistory({ time: new Date(t0).toISOString(), action: "rollback", sha: target, result, durationS, prevSha: current, failedStep, note: "" });
+    appendHistory({ time: new Date(t0).toISOString(), action: "rollback", sha: target, result, durationS, prevSha: current, failedStep, note });
   }
 }
 

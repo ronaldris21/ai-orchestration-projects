@@ -49,7 +49,9 @@ export const sameCommit = (a: string, b: string) => a.length > 0 && b.length > 0
  * It walks back through successful deploys: the newest successful deploy older than the one that installed the
  * current commit, skipping commits that were rolled back away from. Rolling back twice goes two deploys back,
  * never forth again. Commits that fail `eligible` (in practice: not on origin/main) are skipped too.
- * null when there is nothing older to go to.
+ * If app-prod was left on the image of a deploy that failed (e.g. killed mid-swap), it returns the image that deploy
+ * replaced (its prevSha), or else the newest successful deploy.
+ * null when there is nothing older to go to, or the running commit isn't in the log at all.
  */
 export function rollbackTarget(
   records: readonly DeployRecord[],
@@ -65,7 +67,12 @@ export function rollbackTarget(
       break;
     }
   }
-  if (i < 0) return null;
+  if (i < 0) {
+    const failed = records.findLast((r) => r.action === "deploy" && r.result !== "ok" && sameCommit(r.sha, currentSha));
+    if (!failed) return null;
+    if (failed.prevSha && !sameCommit(failed.prevSha, currentSha) && eligible(failed.prevSha)) return failed.prevSha;
+    i = deploys.length;
+  }
   for (let j = i - 1; j >= 0; j--) {
     const sha = deploys[j]!.sha;
     if (!sameCommit(sha, currentSha) && ![...rejected].some((x) => sameCommit(x, sha)) && eligible(sha)) return sha;
