@@ -83,7 +83,7 @@ Usage limits are the scarcest resource: on 2026-12-06 the whole team hit the 5-h
 - **Watch the burn.** At each loop pass, if the session is past ~70% of its window, finish merges in flight, dispatch nothing new on `opus`, and `/compact` before the next release step.
 
 ## Changing ai-setup mid-run
-ai-setup is team tooling, not product code: commit it on `main` in the orchestrator's checkout (that is `$AI_SETUP_ROOT`, live for every new agent at once). In the same loop, sync it into `dev` (branch from `origin/dev`, `git merge origin/main`, tooling-only PR, merge commit) so new slots carry it too. `ai-slot` warns while `origin/dev` lacks ai-setup commits from `main`. Briefs cite `$AI_SETUP_ROOT/...` paths and run `$AI_SETUP_ROOT/bin/*`, never a slot's copy. A running agent keeps the rules it started with: resend a changed rule to running builders in one line.
+ai-setup is team tooling, not product code: commit it on `main` in the orchestrator's checkout (that is `$AI_SETUP_ROOT`, live for every new agent at once). In the same loop, run `bin/ai-sync-tooling` (tooling-only PR from main into dev) so new slots carry it too. `ai-slot` warns while `origin/dev` lacks ai-setup commits from `main`. Briefs cite `$AI_SETUP_ROOT/...` paths and run `$AI_SETUP_ROOT/bin/*`, never a slot's copy. A running agent keeps the rules it started with: resend a changed rule to running builders in one line.
 
 ## Own effort level
 This session runs at `high` (owner decision 2026-12-06: the orchestrator decides, delegates and merges, so its judgment is worth the tokens). Savings come from routing workers to Sonnet or Haiku and keeping their briefs and reports short, not from lowering the orchestrator.
