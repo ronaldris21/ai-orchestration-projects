@@ -49,18 +49,25 @@ export class RequestTracker {
     this.activity = this.clock.now();
   }
 
+  /** The response head arrived: the server has handled the request, whatever happens to the body. */
+  responded(req: object, status: number) {
+    const entry = this.entries.get(req);
+    if (entry) entry.record.status = status;
+  }
+
   finished(req: object, status: number | null) {
     const entry = this.entries.get(req);
     if (!entry) return;
-    entry.record.status = status;
+    entry.record.status = status ?? entry.record.status;
     entry.done = true;
     this.activity = this.clock.now();
   }
 
+  /** A request that fails after its response head arrived (the page navigated away from the body) did reach the server. */
   failed(req: object, errorText: string) {
     const entry = this.entries.get(req);
     if (!entry) return;
-    entry.record.error = errorText;
+    if (entry.record.status === null) entry.record.error = errorText;
     entry.done = true;
     this.activity = this.clock.now();
   }
@@ -94,17 +101,12 @@ export class RequestTracker {
   }
 }
 
-/** Feeds the page's request events to a tracker. A write's status is read once the request finishes. */
+/** Feeds the page's request, response and finish events to a tracker. */
 export function attachTracker(page: Page, target: URL, clock: Clock = realClock): RequestTracker {
   const tracker = new RequestTracker(target, clock);
   page.on("request", (req) => tracker.started(req, req.method(), req.url()));
-  page.on("requestfinished", (req) => {
-    void req
-      .response()
-      .then((res) => res?.status() ?? null)
-      .catch(() => null)
-      .then((status) => tracker.finished(req, status));
-  });
+  page.on("response", (res) => tracker.responded(res.request(), res.status()));
+  page.on("requestfinished", (req) => tracker.finished(req, null));
   page.on("requestfailed", (req) => tracker.failed(req, req.failure()?.errorText ?? "request failed"));
   return tracker;
 }

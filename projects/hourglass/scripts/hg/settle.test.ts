@@ -76,6 +76,16 @@ describe("settle never reports ok while a write is pending (unawaited-write-repo
     }
   });
 
+  it("counts a write as landed when the page navigates away after the server answered", async () => {
+    const { tracker, clock, at } = setup();
+    const req = {};
+    const m = tracker.mark();
+    tracker.started(req, "POST", "http://localhost:3300/x");
+    at(100, () => tracker.responded(req, 200));
+    at(150, () => tracker.failed(req, "net::ERR_ABORTED"));
+    expect(await settle(tracker, m, "write", clock)).toEqual({ ok: true, writes: [{ method: "POST", path: "/x", status: 200 }] });
+  });
+
   it("fails an expected write that never comes, even though only GETs were seen", async () => {
     const { tracker, clock, at } = setup();
     const get = {};
