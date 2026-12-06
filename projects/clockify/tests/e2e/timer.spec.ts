@@ -154,3 +154,50 @@ test("a start the server rejects rolls the bar back and shows a toast", async ({
   await page.reload();
   await expect(startButton(page)).toBeVisible();
 });
+
+test("double clicks: Start tracks one timer, and Stop stops it without starting another", async ({ page }) => {
+  await description(page).fill("Double clicked");
+  await startButton(page).dblclick();
+  await confirmedRunning(page);
+  await page.waitForTimeout(1_500);
+  await page.reload();
+  await expect(stopButton(page)).toBeVisible();
+  await expect(description(page)).toHaveValue("Double clicked");
+  expect(await elapsedSeconds(page)).toBeGreaterThanOrEqual(1);
+
+  await stopButton(page).dblclick();
+  await expect(bar(page)).toHaveAttribute("aria-busy", "false");
+  await expect(startButton(page)).toBeVisible();
+  await expect(page.getByTestId("timer-toast")).toHaveText(/^Saved 0:00:0\d\.$/);
+  await page.reload();
+  await expect(startButton(page)).toBeVisible();
+  await expect(description(page)).toHaveValue("");
+});
+
+test("a stale tab's Stop doesn't stop the newer timer another tab started", async ({ page, context }) => {
+  await description(page).fill("First");
+  await startButton(page).click();
+  await confirmedRunning(page);
+
+  const stale = await context.newPage();
+  await stale.clock.install();
+  await stale.goto("/tracker");
+  await expect(description(stale)).toHaveValue("First");
+  await stale.clock.pauseAt(Date.now() + 60_000); // no polling: this tab keeps showing "First"
+
+  await page.waitForTimeout(1_100);
+  await stopButton(page).click();
+  await expect(startButton(page)).toBeEnabled();
+  await description(page).fill("Second");
+  await startButton(page).click();
+  await confirmedRunning(page);
+
+  await stopButton(stale).click();
+  await expect(stale.getByTestId("timer-toast")).toHaveText("A different timer is running now.");
+  await expect(description(stale)).toHaveValue("Second");
+  await expect(stopButton(stale)).toBeVisible();
+
+  await page.reload();
+  await expect(stopButton(page)).toBeVisible();
+  await expect(description(page)).toHaveValue("Second");
+});
