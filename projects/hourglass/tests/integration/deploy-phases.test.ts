@@ -6,7 +6,6 @@
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
@@ -16,6 +15,7 @@ import { type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/d
 import { envUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
 import { type AppTarget, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { type Lock, acquireLock } from "../../scripts/lib/lock";
+import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
 import { composeSettings } from "../../scripts/lib/deploy/db-container";
 import { COMPOSE_FILE } from "../../scripts/lib/deploy/docker";
@@ -34,18 +34,6 @@ const prev =
 const ready = docker("info").status === 0 && prev !== "";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function freePort(): Promise<number> {
-  for (let i = 0; i < 50; i++) {
-    const port = 3300 + Math.floor(Math.random() * 100);
-    const ok = await new Promise<boolean>((resolve) => {
-      const srv = createServer().once("error", () => resolve(false));
-      srv.listen(port, "127.0.0.1", () => srv.close(() => resolve(true)));
-    });
-    if (ok && docker("ps", "--filter", `publish=${port}`, "--quiet").stdout.trim() === "") return port;
-  }
-  throw new Error("no free port in 3300–3399");
-}
-
 type Run = { child: ChildProcess; out: () => string; exit: Promise<number | null> };
 
 describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-ci stand-in, never app-test/app-prod)", () => {
@@ -55,6 +43,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   let unregister = () => {};
   let lockName = "";
   let testsLock: Lock | undefined;
+  let portClaim: PortClaim | undefined;
   const removeContainer = () => void docker("rm", "--force", app.name);
 
   beforeAll(async () => {
@@ -70,7 +59,8 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     }
     db = await createMigratedThrowawayDb("ci");
     dir = mkdtempSync(join(tmpdir(), "hourglass-phases-"));
-    const port = await freePort();
+    portClaim = await claimPort();
+    const port = portClaim.port;
     app = {
       kind: "standalone",
       name: `app-ci-${process.pid}-${randomBytes(3).toString("hex")}`,
@@ -94,6 +84,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     await testsLock?.release();
     if (app) removeContainer();
     unregister();
+    await portClaim?.release();
     await db?.drop();
     rmSync(dir, { recursive: true, force: true });
   });
