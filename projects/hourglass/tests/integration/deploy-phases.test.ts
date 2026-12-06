@@ -15,7 +15,8 @@ import { registerCleanup } from "../../scripts/lib/cleanup";
 import { type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
 import { envUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
 import { type AppTarget, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
-import { acquireLock } from "../../scripts/lib/lock";
+import { type Lock, acquireLock } from "../../scripts/lib/lock";
+import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
 
 const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
@@ -47,9 +48,11 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   let dir: string;
   let app: AppTarget & { kind: "standalone" };
   let unregister = () => {};
+  let testsLock: Lock | undefined;
   const removeContainer = () => void docker("rm", "--force", app.name);
 
   beforeAll(async () => {
+    testsLock = await holdDeployTestsLock();
     // Leftover stand-ins of crashed runs: removed when their owner process is gone.
     for (const line of (docker("ps", "--all", "--filter", "label=hourglass.role=ci-standin", "--format", '{{.Names}} {{.Label "hourglass.owner-pid"}}').stdout ?? "").split("\n")) {
       const [name, pid] = line.trim().split(" ");
@@ -75,9 +78,10 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     unregister = registerCleanup(removeContainer);
     await swapApp(app, prev, "  stand-in: ");
     await waitHealthy(app.url, prev, 60_000);
-  }, 120_000);
+  }, 1_700_000);
 
   afterAll(async () => {
+    await testsLock?.release();
     if (app) removeContainer();
     unregister();
     await db?.drop();

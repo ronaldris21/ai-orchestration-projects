@@ -18,6 +18,8 @@ import { createRehearsalDb, runMigrations, testingDbUrl, testingDbUrlInNetwork }
 import { rehearsalDbName } from "../../scripts/lib/deploy/history";
 import { type AppTarget, assertStandalone, buildImage, imageRef, runningImage, shaOfImage, smokeTest, startOldApp, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { PROJECT_ROOT } from "../../scripts/lib/env";
+import { type Lock } from "../../scripts/lib/lock";
+import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
 import { JOURNAL_PATH, readJournal } from "../../scripts/lib/migrations";
 import { classifySql } from "../../scripts/lib/migration-sql";
 
@@ -37,9 +39,11 @@ let tree = "";
 let db: ThrowawayDb;
 let app: AppTarget & { kind: "standalone" };
 let unregister = () => {};
+let testsLock: Lock | undefined;
 
 beforeAll(async () => {
   if (!ready) return;
+  testsLock = await holdDeployTestsLock();
   head = sh("git", ["rev-parse", "HEAD"]);
   work = mkdtempSync(join(tmpdir(), "hourglass-clk52-"));
   const prefix = sh("git", ["rev-parse", "--show-prefix"]).replace(/\/$/, "");
@@ -80,10 +84,11 @@ beforeAll(async () => {
   unregister = registerCleanup(() => void spawnSync("docker", ["rm", "--force", app.name]));
   await swapApp(app, head, "  stand-in: ");
   await waitHealthy(app.url, head, 60_000);
-}, 900_000);
+}, 2_400_000);
 
 afterAll(async () => {
   if (!ready) return;
+  await testsLock?.release();
   if (app) spawnSync("docker", ["rm", "--force", app.name]);
   unregister();
   await db?.drop();
