@@ -31,3 +31,4 @@ prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/i
 compose-recreates-prod	plain-compose-up,compose-down-prod	none (planned: capability boundary, human-required/open/20261206-1835-agent-docker-sandbox.md)
 visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
 risk-unflagged	riskpath-without-plan	bin/ai-risk --diff (reviewer step 2)
+server-error-leaks-data	log-leak,error-message-in-log	projects/hourglass/tests/e2e/error-logging.spec.ts (e2e log guard), projects/hourglass/eslint.config.mjs (no-console)

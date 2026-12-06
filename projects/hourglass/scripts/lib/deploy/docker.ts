@@ -150,7 +150,7 @@ export const REHEARSAL_PORTS = { min: 3300, max: 3399 } as const;
  * env file, no compose service): the copy's in-network URL, a fresh auth secret, its own URL for better-auth's
  * origin checks. The port is taken by docker's bind and retried on a clash. Labelled for the rehearsal sweep.
  */
-export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlInNetwork: string): Promise<{ url: string; stop: () => Promise<void> }> {
+export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlInNetwork: string): Promise<{ url: string; name: string; stop: () => Promise<void> }> {
   const host = new URL(databaseUrlInNetwork);
   if (host.hostname !== "db-test" || host.pathname !== `/${rehearsalDb}` || !REHEARSAL_NAME.test(rehearsalDb))
     throw new Error(`refusing to start the old app on ${host.hostname}${host.pathname}: only a rehearsal copy on db-test`);
@@ -171,7 +171,7 @@ export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlI
       ],
       { env: { DATABASE_URL: databaseUrlInNetwork, BETTER_AUTH_SECRET: randomBytes(32).toString("hex") } },
     );
-    if (r.code === 0) return { url, stop: async () => void (await run("docker", ["rm", "--force", name])) };
+    if (r.code === 0) return { url, name, stop: async () => void (await run("docker", ["rm", "--force", name])) };
     await run("docker", ["rm", "--force", name]);
     last = (r.err || r.out).trim();
     if (!/port is already allocated|address already in use/i.test(last)) break;
