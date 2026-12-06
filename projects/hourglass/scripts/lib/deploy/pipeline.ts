@@ -196,17 +196,12 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
     testing: { app: APP["app-test"], dbUrl: envUrl("testing") },
     production: testingOnly
       ? null
-      : {
-          label: "production",
-          app: APP["app-prod"],
-          db: productionDb(),
-          backupsDir: paths().backups,
-          restoreHint: true,
-          dbDrift: { composeArgs: ["-f", COMPOSE_FILE], service: "db-prod", expect: { project: "clockify", volume: "clockify_db-prod" } },
-        },
+      : { label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true, dbDrift: PROD_DB_DRIFT },
     record: appendHistory,
   });
 }
+
+const PROD_DB_DRIFT: DbDriftTarget = { composeArgs: ["-f", COMPOSE_FILE], service: "db-prod", expect: { project: "clockify", volume: "clockify_db-prod" } };
 
 /** What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing. */
 export type ProdTarget = { label: string; app: AppTarget; db: DbTarget; backupsDir: string; restoreHint: boolean; dbDrift: DbDriftTarget | null };
@@ -305,7 +300,6 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     if (testEnv) {
       const testApp = testEnv.app;
       await step("test", async () => {
-        // db-test's memory limit, live (never a restart: the deploy lock and every CI database live on db-test).
         if (testApp.kind === "compose") log(await applyLiveMemory(["-f", COMPOSE_FILE], "db-test", log));
         const { applied } = await runMigrations(testEnv.dbUrl, { migrationsFolder: migrations });
         await guard.checkpoint();
@@ -362,7 +356,6 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
 
       const drift = prod.dbDrift;
       if (drift) {
-        // Read only. Differences are reported and the deploy goes on; an odd db-prod (down, two containers) fails it before `prod`.
         await step("db-drift", async () => {
           const d = await dbDrift(drift);
           if (!d.fields.length) return "db-prod matches compose";

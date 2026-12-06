@@ -3,11 +3,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { mainCheckout } from "./cd/exec";
 import { maskSecrets } from "./env";
-
 /** ai-setup/bin/notify if the team has one, else ai-notify; always also a loud line on stderr. HOURGLASS_NO_NOTIFY=1 skips the tool (stand-in tests). */
 export function notify(title: string, message: string): void {
-  const safeTitle = maskSecrets(title);
-  const safeMsg = maskSecrets(message);
+  const [safeTitle, safeMsg] = [maskSecrets(title), maskSecrets(message)];
   console.error(`\n!!!!! ${safeTitle}\n!!!!! ${safeMsg}\n`);
   if (process.env.HOURGLASS_NO_NOTIFY === "1") return;
   const bin = join(mainCheckout(), "ai-setup", "bin");

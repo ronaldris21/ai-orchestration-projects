@@ -69,7 +69,6 @@ export async function deployDevelopment(sha: string, source: string, logFile: st
     }
     // The commit's own migrator and migrations, against db-dev only (APP_ENV=development reads .env.development).
     await step("migrate", "pnpm", ["run", "db:migrate"], { cwd: source, env: childEnv({ APP_ENV: DEV.appEnv }) });
-    // db-dev's memory limit, applied live (docker update; never a restart).
     const memory = await applyLiveMemory(devComposeArgs().slice(1), "db-dev", log).catch((err: unknown) => {
       throw new StepError("memory", err instanceof Error ? err.message : String(err));
     });

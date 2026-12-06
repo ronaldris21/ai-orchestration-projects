@@ -1,12 +1,10 @@
-// Memory guards for the compose services (CLK-68, docs/operations.md → "Memory guards").
-// - dev/test databases: compose's memory limits are applied live with `docker update` (never a restart: the deploy and
-//   cd locks, and every CI database, live on db-test).
-// - db-prod: oom_score_adj and stop_grace_period only change by recreating the container. Here db-prod is only
-//   reported (`dbDrift`, read only); the attended db-reconcile (CLK-98) is the one thing that recreates it.
+// Memory guards for the compose services (CLK-68, docs/operations.md). db-dev and db-test get compose's limits live
+// (`docker update`, never a restart: the locks and CI databases live on db-test). db-prod is only reported (`dbDrift`);
+// the attended db-reconcile (CLK-98) recreates it.
 import { must, run } from "./exec";
 
 export type MemSettings = { memory: number; memorySwap: number; memoryReservation: number; oomScoreAdj: number; stopTimeoutS: number | null };
-export type Health = "healthy" | "starting" | "unhealthy" | "none";
+type Health = "healthy" | "starting" | "unhealthy" | "none";
 export type Running = MemSettings & { id: string; image: string; volume: string | null; project: string; usage: number; running: boolean; health: Health };
 export type DesiredService = { settings: MemSettings; image: string; volume: string | null; project: string };
 
@@ -83,11 +81,7 @@ async function containerIds(...filters: string[]): Promise<string[]> {
   return r.out.split("\n").map((l) => l.trim()).filter(Boolean);
 }
 
-/**
- * The one container compose has for `service`, or "" when there is none. One-off `run` containers don't count. Throws
- * when there are several (e.g. a `Created` leftover of an interrupted recreate): which one compose would act on is
- * then unknowable.
- */
+/** The one non-one-off container compose has for `service`, or "". Throws when there are several (a `Created` leftover). */
 export async function composeContainer(composeArgs: string[], service: string, project?: string): Promise<string> {
   const name = project ?? desiredService(await composeConfig(composeArgs), service).project;
   const ids = await containerIds(`label=com.docker.compose.project=${name}`, `label=com.docker.compose.service=${service}`, "label=com.docker.compose.oneoff=False");
@@ -171,9 +165,8 @@ export type DbDriftTarget = { composeArgs: string[]; service: "db-prod"; expect:
 export type DbDrift = { container: string; fields: (keyof MemSettings)[]; text: string };
 
 /**
- * Read only (compose config, docker ps, inspect, stats). How db-prod's memory settings differ from compose's. Throws
- * unless there is exactly one service container, running and healthy, in `expect.project`, on `expect.volume`, with
- * no other container (of any project) mounting that volume: a deploy about to migrate must not go on against that.
+ * Read only (compose config, ps, inspect, stats): how db-prod differs from compose. Throws unless there is exactly one
+ * running, healthy container, in `expect.project` on `expect.volume`, that no other container mounts.
  */
 export async function dbDrift(t: DbDriftTarget): Promise<DbDrift> {
   const want = await composeService(t.composeArgs, t.service);

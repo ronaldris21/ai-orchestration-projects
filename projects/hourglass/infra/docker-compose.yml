@@ -2,10 +2,8 @@
 # production are built and swapped by `pnpm pipeline deploy` (docs/operations.md). They sit behind the `app` profile,
 # so a plain `docker compose up -d` never touches them; only the pipeline recreates them, with an explicit tag.
 name: clockify
-# Memory guards (CLK-68, docs/operations.md → "Memory guards"). Dev/test services get a hard cap (mem_limit, swap = 2x)
-# so a runaway workload OOMs inside its own cgroup. Production gets no cap: a reservation (cgroup memory.low) and a
-# negative oom_score_adj, so in a VM-wide OOM the kernel kills anything else first. Values: 2x the measured peak
-# (`pnpm mem sample`), with floors; the measurements are in the CLK-68 PR. Never run a plain `docker compose up -d`.
+# Memory guards (CLK-68, docs/operations.md): dev/test get a hard cap (swap = 2x), production a reservation and a
+# negative oom_score_adj, no cap. Values: 2x the measured peak, with floors. Never run a plain `docker compose up -d`.
 x-db: &db
   image: postgres:18-alpine
   restart: unless-stopped
