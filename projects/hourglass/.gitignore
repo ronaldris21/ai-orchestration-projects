@@ -16,3 +16,4 @@ next-env.d.ts
 .ai-setup/tickets/
 .ai-setup/log.tsv
 .ai-setup/deploys.tsv
+.ai-setup/regression.tsv
