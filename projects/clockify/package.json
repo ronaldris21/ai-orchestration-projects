@@ -16,6 +16,7 @@
     "test:e2e": "tsx scripts/e2e.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
+    "hg": "tsx scripts/hg.ts",
     "pipeline": "tsx scripts/pipeline.ts",
     "pipeline:ci": "tsx scripts/pipeline.ts ci",
     "pipeline:preview": "tsx scripts/pipeline.ts preview",

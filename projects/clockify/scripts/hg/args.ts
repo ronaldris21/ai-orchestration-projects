@@ -1,0 +1,214 @@
+import { parseArgs as parseFlags } from "node:util";
+import type { Page } from "@playwright/test";
+
+export type Role = Parameters<Page["getByRole"]>[0];
+
+const ROLES = [
+  "alert", "alertdialog", "application", "article", "banner", "blockquote", "button", "caption", "cell", "checkbox",
+  "code", "columnheader", "combobox", "complementary", "contentinfo", "definition", "deletion", "dialog", "directory",
+  "document", "emphasis", "feed", "figure", "form", "generic", "grid", "gridcell", "group", "heading", "img",
+  "insertion", "link", "list", "listbox", "listitem", "log", "main", "marquee", "math", "meter", "menu", "menubar",
+  "menuitem", "menuitemcheckbox", "menuitemradio", "navigation", "none", "note", "option", "paragraph", "presentation",
+  "progressbar", "radio", "radiogroup", "region", "row", "rowgroup", "rowheader", "scrollbar", "search", "searchbox",
+  "separator", "slider", "spinbutton", "status", "strong", "subscript", "superscript", "switch", "tab", "table",
+  "tablist", "tabpanel", "term", "textbox", "time", "timer", "toolbar", "tooltip", "tree", "treegrid", "treeitem",
+] as const satisfies readonly Role[];
+
+export type Field = { role: Role; name: string } | { label: string };
+
+export type Command =
+  | { name: "doctor" }
+  | { name: "login"; who: { persona: string } | { email: string } }
+  | { name: "click"; role: Role; text: string }
+  | { name: "fill"; field: Field; value: string; submit: boolean }
+  | { name: "snapshot"; path?: string }
+  | { name: "screenshot"; path: string }
+  | { name: "timer"; action: "start"; description?: string }
+  | { name: "timer"; action: "stop" | "state" };
+
+export type Invocation = { url: URL; run: string; steps: Command[] };
+export type Parsed = { ok: true; invocation: Invocation } | { ok: false; error: string };
+
+export const DEFAULT_URL = "http://localhost:3100";
+export const CHAIN = "--then";
+
+const FLAGS = {
+  url: { type: "string" },
+  target: { type: "string" },
+  run: { type: "string" },
+  email: { type: "string" },
+  role: { type: "string" },
+  name: { type: "string" },
+  label: { type: "string" },
+  value: { type: "string" },
+  submit: { type: "boolean" },
+  aria: { type: "boolean" },
+  path: { type: "string" },
+  description: { type: "string" },
+} as const;
+
+type Flag = keyof typeof FLAGS;
+type Values = { [K in Flag]?: (typeof FLAGS)[K]["type"] extends "boolean" ? boolean : string };
+
+const GLOBAL = ["url", "target", "run"] as const;
+type Globals = { [K in (typeof GLOBAL)[number]]?: string };
+
+function isGlobal(flag: Flag): flag is (typeof GLOBAL)[number] {
+  return (GLOBAL as readonly string[]).includes(flag);
+}
+const ALLOWED: Record<Command["name"], Flag[]> = {
+  doctor: [],
+  login: ["email"],
+  click: ["role", "name"],
+  fill: ["role", "name", "label", "value", "submit"],
+  snapshot: ["aria", "path"],
+  screenshot: ["path"],
+  timer: ["description"],
+};
+
+export const USAGE = [
+  "pnpm hg <command> [flags] [--then <command> [flags] ...]",
+  "  doctor",
+  "  login <persona|email> | login --email <email>",
+  "  click --role <role> --name <name>",
+  "  fill (--role <role> --name <name> | --label <label>) --value <value> [--submit]",
+  "  snapshot --aria [--path <file>]",
+  "  screenshot --path <file>",
+  "  timer start [--description <d>] | timer stop | timer state",
+  "global: --url <url> (default $HG_URL, then http://localhost:3100) · --run <id> (default $HG_RUN, then default)",
+  "Each call opens a fresh page at the last URL with the saved session. Chain steps with --then to keep page state.",
+].join("\n");
+
+class UsageError extends Error {}
+
+function isRole(value: string): value is Role {
+  return (ROLES as readonly string[]).includes(value);
+}
+
+function need(values: Values, flag: "role" | "name" | "label" | "path" | "email", command: string): string {
+  const v = values[flag];
+  if (v === undefined || v === "") throw new UsageError(`${command} needs --${flag}`);
+  return v;
+}
+
+function role(values: Values, command: string): Role {
+  const r = need(values, "role", command);
+  if (!isRole(r)) throw new UsageError(`unknown role "${r}" (an ARIA role such as button, link, textbox)`);
+  return r;
+}
+
+function onePositional(positionals: string[], command: string, max: number) {
+  if (positionals.length > max) throw new UsageError(`${command}: unexpected argument "${positionals[max]}"`);
+}
+
+function toCommand(name: string, positionals: string[], values: Values): Command {
+  switch (name) {
+    case "doctor":
+      onePositional(positionals, name, 0);
+      return { name };
+    case "login": {
+      onePositional(positionals, name, 1);
+      const [who] = positionals;
+      if (values.email !== undefined && who !== undefined) throw new UsageError("login takes a persona or --email, not both");
+      if (values.email !== undefined) return { name, who: { email: need(values, "email", name) } };
+      if (who === undefined) throw new UsageError("login needs a persona (e.g. freelancer) or an email");
+      return { name, who: who.includes("@") ? { email: who } : { persona: who } };
+    }
+    case "click":
+      onePositional(positionals, name, 0);
+      return { name, role: role(values, name), text: need(values, "name", name) };
+    case "fill": {
+      onePositional(positionals, name, 0);
+      const byLabel = values.label !== undefined;
+      if (byLabel && (values.role !== undefined || values.name !== undefined)) {
+        throw new UsageError("fill takes --label or --role with --name, not both");
+      }
+      const field: Field = byLabel ? { label: need(values, "label", name) } : { role: role(values, name), name: need(values, "name", name) };
+      if (values.value === undefined) throw new UsageError("fill needs --value");
+      return { name, field, value: values.value, submit: values.submit ?? false };
+    }
+    case "snapshot":
+      onePositional(positionals, name, 0);
+      return values.path === undefined ? { name } : { name, path: need(values, "path", name) };
+    case "screenshot": {
+      onePositional(positionals, name, 1);
+      const path = positionals[0] ?? need(values, "path", name);
+      if (positionals[0] !== undefined && values.path !== undefined) throw new UsageError("screenshot takes one path");
+      return { name, path };
+    }
+    case "timer": {
+      onePositional(positionals, name, 1);
+      const [action] = positionals;
+      if (action === "start") return values.description === undefined ? { name, action } : { name, action, description: values.description };
+      if (values.description !== undefined) throw new UsageError("--description only goes with timer start");
+      if (action === "stop" || action === "state") return { name, action };
+      throw new UsageError("timer needs start, stop or state");
+    }
+    default:
+      throw new UsageError(`unknown command "${name}"`);
+  }
+}
+
+function isCommandName(name: string): name is Command["name"] {
+  return Object.hasOwn(ALLOWED, name);
+}
+
+function parseStep(tokens: string[], globals: Globals): Command {
+  const [name, ...rest] = tokens;
+  if (name === undefined) throw new UsageError(`empty step: nothing between ${CHAIN} separators`);
+  if (!isCommandName(name)) throw new UsageError(`unknown command "${name}"`);
+  let parsed;
+  try {
+    parsed = parseFlags({ args: rest, options: FLAGS, allowPositionals: true, strict: true });
+  } catch (err) {
+    throw new UsageError(`${name}: ${(err as Error).message.split("\n")[0]}`);
+  }
+  const values = parsed.values as Values;
+  for (const flag of Object.keys(values) as Flag[]) {
+    if (isGlobal(flag)) {
+      const value = values[flag];
+      if (globals[flag] !== undefined && globals[flag] !== value) throw new UsageError(`--${flag} given twice with different values`);
+      globals[flag] = value;
+    } else if (!ALLOWED[name].includes(flag)) {
+      throw new UsageError(`${name} does not take --${flag}`);
+    }
+  }
+  return toCommand(name, parsed.positionals, values);
+}
+
+function splitChain(argv: string[]): string[][] {
+  const steps: string[][] = [[]];
+  for (const token of argv) {
+    if (token === CHAIN) steps.push([]);
+    else steps[steps.length - 1].push(token);
+  }
+  return steps;
+}
+
+function parseUrl(raw: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new UsageError(`--url "${raw}" is not a URL`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new UsageError(`--url must be http(s), got ${url.protocol}`);
+  return new URL(url.origin);
+}
+
+export function parseArgs(argv: string[], env: Record<string, string | undefined>): Parsed {
+  try {
+    if (argv.length === 0) throw new UsageError("no command");
+    const globals: Globals = {};
+    const steps = splitChain(argv).map((tokens) => parseStep(tokens, globals));
+    if (steps.length > 1 && steps.some((s) => s.name === "doctor")) throw new UsageError("doctor runs alone, not in a chain");
+    if (globals.url !== undefined && globals.target !== undefined) throw new UsageError("give --url or --target, not both");
+    const url = parseUrl(globals.url ?? globals.target ?? env.HG_URL ?? env.HG_TARGET ?? DEFAULT_URL);
+    const run = globals.run ?? env.HG_RUN ?? "default";
+    if (!/^[\w.-]{1,64}$/.test(run)) throw new UsageError(`--run "${run}" must be letters, digits, dot, dash or underscore`);
+    return { ok: true, invocation: { url, run, steps } };
+  } catch (err) {
+    if (err instanceof UsageError) return { ok: false, error: err.message };
+    throw err;
+  }
+}
