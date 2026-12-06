@@ -20,3 +20,6 @@ guard-spec-mismatch	-	none
 double-submit-toggle	-	none
 detached-branch-recorded-as-	-	none
 ci-shares-deploy-lock	-	none
+sql-check-false-positive	dml-matches-fk-clause	none
+sql-check-false-negative	destructive-sql-miss,contract-check-head-only	none
+prod-isolation-gap	smoke-writes-leak-to-prod,rehearsal-env-unpinned	none
