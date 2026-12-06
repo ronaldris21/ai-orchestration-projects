@@ -24,30 +24,28 @@ Each workspace has one owner plus admins and members. Owners and admins invite p
 Preconditions:
 
 - Signed in as the owner of a workspace you may mutate: a fresh sign-up on a preview (`auth.md` → `auth-signup`), or a sandbox persona.
-- For read-only checks on :3200, `pnpm -s hg login agency-owner` (Brightline) or `pnpm -s hg login admin` (Kestrel).
+- For read-only checks on :3200, `pnpm -s hg login agency-owner` (Brightline), `login admin` (Kestrel) or `login requester` (a Brightline member).
+- `R` as in `auth.md`, and `T=docs/pr-shots/verify/team-roles`.
 
-- **Members list (`team-list`).** Run `pnpm -s hg click --role link --name "Team" --then snapshot --aria --path docs/pr-shots/verify/team-roles/team-list.aria.yml --then screenshot --path docs/pr-shots/verify/team-roles/team-list.png`. This is read-only, so it runs in customer workspaces too. The snapshot has heading `Team` and one row per member with `Owner`, `Admin` or `Member`. Per `docs/personas.md`, Kestrel has 4 members with the founder as `Owner`.
-- **Invite (`team-invite`).** On `/team`, run `pnpm -s hg fill --label "Add new member" --value "verify+m$R@sandbox.hourglass.test" --then click --role button --name "Invite"`. Then check from a fresh call: `pnpm -s hg snapshot --aria --path docs/pr-shots/verify/team-roles/team-invite-after.aria.yml`. Under `Pending invites`, the snapshot lists the email with `Member` and a `/invite/…` code. Redact the token before you commit (SKILL.md → Evidence). Checked on `cffdc88`.
-- **Revoke (`team-revoke`).** With exactly one pending invite, run `pnpm -s hg click --role button --name "Revoke"`. A fresh-call snapshot no longer has the row.
-- **Rename workspace (`settings-rename`).** Run `pnpm -s hg click --role link --name "Settings" --then click --role button --name "Edit" --then fill --label "Workspace name" --value "Verify $R Renamed" --submit`. A fresh call's JSON has `workspace: "Verify <R> Renamed"`, because the top bar changed too. Checked on `cffdc88`.
-- **Member view (`team-member-view`).** On :3200, run `pnpm -s hg login requester --then click --role link --name "Team" --then snapshot --aria`. The snapshot has no `Add new member` field, no `Role for …` select and no `Remove …` button. `Settings` reads `Only owners and admins can change workspace settings.`
-- **Not drivable with `hg` at `cffdc88`:**
-  - `team-accept`: the invitee must open `/invite/<token>`, and there's no `goto`.
-  - `team-role-change` and inviting as `Admin`: both need a `<select>`.
-  - `team-remove`: it needs a `confirm()` dialog.
-  - A member view on a preview: it needs an accepted invite.
+Every command below ran on a preview of CLK-34 `7c21884` merged with CLK-11. The outputs are in `docs/pr-shots/verify/team-roles/RUN-hg.md`.
 
-  Report these as not driven.
+- **Members list (`team-list`).** Run `pnpm -s hg goto /team --then snapshot --aria --path $T/team-list.aria.yml`. This is read-only, so it runs in customer workspaces too. The snapshot has heading `Team` and one row per member, with `Owner`, `Admin` or `Member`.
+- **Invite (`team-invite`).** Run `pnpm -s hg goto /team --then fill --label "Add new member" --value "verify+m$R@sandbox.hourglass.test" --then click --role button --name "Invite" --then snapshot --aria`. The `aria` field has `Pending invites`, with the email, `Member` and a `/invite/<token>` code. Take the token out of the JSON into a shell variable without printing it. Redact it in any file you keep (SKILL.md → Evidence). To invite an admin, add `--then select --label "Role" --option admin` before the `Invite` click.
+- **Accept as a new user (`team-accept`).** In a second session, run `pnpm -s hg goto "/invite/$TOKEN" --session member --then click --role link --name "Create an account to join" --then fill --label "Your name" --value "Verify Member" --then fill --label "Password" --value "$PW" --then click --role button --name "Create account" --then click --role button --name "Accept invite" --then screenshot --path $T/team-accept-after.png`. The last `url` ends in `/tracker`, and `workspace` is the owner's workspace.
+- **Member view (`team-member-view`).** Run `pnpm -s hg goto /team --session member --then snapshot --aria --path $T/team-member-view.aria.yml`. The snapshot has no `Add new member`, no `Role for …` and no `Remove …`. On :3200, use `pnpm -s hg login requester --then goto /team --then snapshot --aria`.
+- **Change role (`team-role-change`).** As the owner, run `pnpm -s hg goto /team --then select --label "Role for Verify Member" --option admin --then click --role button --name "Save" --then snapshot --aria --path $T/team-role-change-after.aria.yml`. The member's row has the cell `Admin`.
+- **Remove (`team-remove`).** Run `pnpm -s hg click --role button --name "Remove Verify Member" --then confirm --then snapshot --aria --path $T/team-remove-after.aria.yml`. The click's JSON has `dialog: {type: "confirm", message: "Remove Verify Member from this workspace?", accepted: true}`, and the row is gone. Then run `pnpm -s hg reload --session member`. The member's `url` ends in `/welcome`, because they had no other workspace.
+- **Revoke (`team-revoke`).** With exactly one pending invite, run `pnpm -s hg goto /team --then click --role button --name "Revoke" --then snapshot --aria`. The row is gone from `Pending invites`. *This step hasn't been run.*
+- **Rename workspace (`settings-rename`).** Run `pnpm -s hg goto /settings --then click --role button --name "Edit" --then fill --label "Workspace name" --value "Verify $R Renamed" --submit --then screenshot --path $T/settings-rename-after.png`. The JSON's `workspace` is the new name, because the top bar changed too. As a member, `/settings` reads `Only owners and admins can change workspace settings.`
 
 ## Gotchas
 
-- An invite link is a bearer secret for that workspace. Keep it out of `RUN.md`, the ticket and the PR, and redact the token as `/invite/<token>` in committed snapshots. Don't commit a screenshot of `/team` while an invite is pending.
-- Clicking `Invite` returns before the server answers, so a snapshot in the same call can miss the new invite link. The fresh-call snapshot of `Pending invites` is the proof.
-- Several pending invites mean several `Revoke` buttons, and `click` then fails with `N visible elements match button named "Revoke"`. Revoke on a workspace with one invite.
+- An invite link is a bearer secret for that workspace. Keep it out of `RUN.md`, the ticket and the PR. Redact it as `/invite/<token>` in committed snapshots, and don't commit a screenshot of `/team` while an invite is pending. On a preview, the token dies with the database at cleanup, but redact it anyway.
+- After `Save` on a role change, the badge cell reads `Admin`, but the row's `Role for …` select shows `Member` again (seen on CLK-11 `383b485`). Treat the badge as the truth, and file the select's state as a complaint.
+- Several pending invites mean several `Revoke` buttons, and `click` then fails with `N visible elements match button named "Revoke"`.
+- `Remove …` opens a browser `confirm()`. Without `--then confirm`, `hg` dismisses it and reports `dialog.accepted: false`, and nothing is removed.
 - The invite is bound to its email. Accepting while signed in as anyone else fails with `This invite was sent to a different email address. Log in as that address to accept it.`
 - Used, revoked and expired links (7 days) show `Invite not available`.
-- To hold the owner and a member at once, give each a run ID, such as `HG_RUN=clk33-owner` and `HG_RUN=clk33-member`.
-- `Remove <name>` opens a browser `confirm()`. `hg` doesn't accept dialogs, and Playwright dismisses them by default, so the click does nothing. Don't read that as a bug.
 - The owner row and your own row have no controls, so the server's rules about changing the owner or yourself can't be reached from the UI. A crafted server-action call is a security-persona journey, sandboxes only.
 - Inviting an existing member fails with `That person is already a member of this workspace.`
-- In customer workspaces on :3200, `Invite`, `Revoke`, `Edit` and `Save` are mutating buttons, and the guard refuses them with `customer workspace`. The `fill` before them passes the guard because it has no `--submit`. Only `team-list` and `team-member-view` run there.
+- In customer workspaces on :3200, `Invite`, `Revoke`, `Save`, `Remove …`, `Edit` and `fill … --submit` are refused with `customer workspace`. Only `team-list` and `team-member-view` run there.
