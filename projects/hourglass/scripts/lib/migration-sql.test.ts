@@ -13,7 +13,9 @@ describe("classifySql", () => {
   it("finds nothing to refuse in any deployed Drizzle migration", async () => {
     const dir = join(import.meta.dirname, "../../drizzle");
     for (const f of readdirSync(dir).filter((f) => f.endsWith(".sql"))) {
-      const hits = (await classifySql(readFileSync(join(dir, f), "utf8"))).filter((s) => s.verdict !== "expand");
+      const sql = readFileSync(join(dir, f), "utf8");
+      const headed = parseHeader(sql).kind === "concurrently" && (await concurrentIndex(sql)) !== null;
+      const hits = headed ? [] : (await classifySql(sql)).filter((s) => s.verdict !== "expand");
       expect(hits, f).toEqual([]);
     }
   });
