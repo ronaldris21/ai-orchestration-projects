@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Notification hook: only inside ai-setup projects, tell the user an agent is waiting on a prompt.
+here="$(cd "$(dirname "$0")" && pwd)"; . "$here/_ai-lib.sh"
+input=$(cat); cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null); [ -n "$cwd" ] || cwd=$PWD
+ai_locate "$cwd" || exit 0
+"$here/ai-notify" "Claude needs you" "$(basename "$AI_PROJECT_REL"): an agent is waiting on a prompt"
+exit 0

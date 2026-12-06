@@ -1,0 +1,10 @@
+{
+  "ticketPrefix": "APP",
+  "tracker": "local",
+  "jiraProjectKey": "",
+  "maxBuilders": 3,
+  "stopGate": "",
+  "permissionMode": "acceptEdits",
+  "ntfyTopic": "",
+  "testTargets": []
+}

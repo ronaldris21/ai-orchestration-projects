@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# SessionStart hook. Silent unless the session is inside a repo with an ai-setup project (.ai-setup/config.json).
+set -u
+here="$(cd "$(dirname "$0")" && pwd)"; . "$here/_ai-lib.sh"
+input=$(cat)
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null); [ -n "$cwd" ] || cwd=$PWD
+ai_locate "$cwd" || exit 0
+plugin_root="${CLAUDE_PLUGIN_ROOT:-$(cd "$here/.." && pwd)}"
+if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  { echo "export AI_SETUP_ROOT=\"$plugin_root\""; echo "export AI_SETUP_TICKETS=\"$AI_TICKETS\"";
+    echo "export AI_SETUP_COMPLAINTS=\"$AI_COMPLAINTS\""; echo "export AI_SETUP_HUMAN=\"$AI_HUMAN\""; } >> "$CLAUDE_ENV_FILE"
+fi
+count() { ls "$1" 2>/dev/null | grep -c . ; }
+branch=$(git -C "$cwd" branch --show-current 2>/dev/null)
+echo "This repo runs an ai-setup agent team. Project: $AI_PROJECT_REL (tracker: $(ai_cfg .tracker | sed 's/^$/local/'))."
+echo "Team rules (read before acting; pass this path in every brief): $plugin_root/rules/TEAM.md"
+echo "AI_SETUP_ROOT=$plugin_root"
+echo "AI_SETUP_TICKETS=$AI_TICKETS ($(grep -l '^status: ready' "$AI_TICKETS"/*.md 2>/dev/null | grep -c .) ready)"
+echo "AI_SETUP_COMPLAINTS=$AI_COMPLAINTS ($(count "$AI_COMPLAINTS/inbox") in inbox)"
+echo "AI_SETUP_HUMAN=$AI_HUMAN ($(count "$AI_HUMAN/open") open asks for the user)"
+echo "Branch: ${branch:-detached}"
+if [[ "$branch" =~ ^t/([A-Z]+-[0-9]+)- ]]; then
+  t="${BASH_REMATCH[1]}"; f=$(ls "$AI_TICKETS/$t"-*.md 2>/dev/null | head -1)
+  [ -n "$f" ] && echo "Current ticket: $f ($(grep -m1 '^status:' "$f"))"
+fi
+exit 0

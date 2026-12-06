@@ -1,0 +1,36 @@
+# Local ticket format
+
+One file per ticket: `AI_SETUP_TICKETS/<ID>-<slug>.md`. IDs are `<PREFIX>-<n>`, using `ticketPrefix` from the
+project config (for example `CLK-12`). Only the PM creates files, and it takes the next number after the highest
+existing one.
+
+```markdown
+---
+id: CLK-12
+title: Running timer survives page reload
+status: ready            # ready | in-progress | in-review | changes-requested | verified | done | rejected
+type: feature            # feature | bug | security | chore
+sev:                     # 1 | 2 | 3, for bugs and security only
+priority: 2              # 1 = next, 2 = soon, 3 = later
+milestone: M1
+assignee:                # session name, set by the orchestrator
+branch:                  # t/CLK-12-timer-reload, set by the builder
+source:                  # complaint file name, if any
+---
+
+## Story
+As a freelancer, I want my running timer to keep going when I reload or close the tab, so that I never lose tracked time.
+
+## Acceptance criteria
+- [ ] Start a timer, reload: the same timer is still running with the correct elapsed time.
+- [ ] Start a timer in tab A, open tab B: B shows it running and can stop it.
+
+## Notes
+Out of scope: offline mode.
+
+## Log
+- 2026-12-05 22:10 · pm · created from owner request.
+```
+
+Changing status: update `status` in the frontmatter **and** append a log line in the same edit. The log is append-only.
+Find tickets with `grep -l '^status: ready' "$AI_SETUP_TICKETS"/*.md`.

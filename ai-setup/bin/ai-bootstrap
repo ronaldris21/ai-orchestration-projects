@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Usage: ai-bootstrap [project-dir]   (default: current dir)
+# Copies ai-setup templates into a project folder (never overwrites) and creates the shared folders.
+set -euo pipefail
+proj="${1:-.}"; mkdir -p "$proj"; proj=$(cd "$proj" && pwd)
+root=$(git -C "$proj" rev-parse --show-toplevel)
+tpl="${AI_SETUP_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}/templates"
+copy() { local src="$tpl/$1" dst="$proj/$2"
+  if [ -e "$dst" ]; then echo "skip  $2 (exists)"; return; fi
+  mkdir -p "$(dirname "$dst")"; cp "$src" "$dst"; echo "add   $2"; }
+copy CLAUDE.md    CLAUDE.md
+copy config.json  .ai-setup/config.json
+copy worktreeinclude .worktreeinclude
+mkdir -p "$proj/.ai-setup/personas" "$proj/.ai-setup/tickets" "$proj/.ai-setup/complaints/"{inbox,triaged,rejected} "$root/human-required/"{open,done}
+touch "$proj/.ai-setup/personas/.gitkeep" "$root/human-required/open/.gitkeep" "$root/human-required/done/.gitkeep"
+gi="$proj/.gitignore"; touch "$gi"
+for line in ".ai-setup/.state/" ".ai-setup/runs/" ".ai-setup/complaints/" ".env*" "!.env.example" ".claude/worktrees/"; do
+  grep -qxF -- "$line" "$gi" || { echo "$line" >> "$gi"; echo "add   .gitignore: $line"; }
+done
+echo "Tickets are tracked in $proj/.ai-setup/tickets (commit them, or switch config.tracker to jira)."

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Usage: ai-notify "<title>" "<message>"
+# Desktop notification on macOS, plus a phone push via ntfy.sh when AI_SETUP_NTFY_TOPIC is set
+# (read from the env or from .ai-setup/config.json "ntfyTopic").
+set -u
+title="${1:-ai-setup}"
+msg="${2:-Needs your attention}"
+
+topic="${AI_SETUP_NTFY_TOPIC:-}"
+if [ -z "$topic" ]; then
+  . "$(cd "$(dirname "$0")" && pwd)/_ai-lib.sh"
+  ai_locate "$PWD" 2>/dev/null && topic=$(ai_cfg .ntfyTopic)
+fi
+
+if command -v osascript >/dev/null 2>&1; then
+  osascript -e "display notification \"${msg//\"/\\\"}\" with title \"${title//\"/\\\"}\" sound name \"Glass\"" >/dev/null 2>&1 || true
+fi
+if [ -n "$topic" ]; then
+  curl -fsS -m 10 -H "Title: $title" -H "Priority: high" -d "$msg" "https://ntfy.sh/$topic" >/dev/null 2>&1 || true
+fi
+exit 0

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Usage: ai-dispatch builder|reviewer|qa <TICKET-ID>
+#        ai-dispatch pm
+#        ai-dispatch client <persona>
+# Launches a headless Claude Code agent. Builders get their own worktree. Output: <project>/.ai-setup/runs/.
+# Use this when separate desktop sessions aren't available.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"; . "$here/_ai-lib.sh"
+role="${1:?role: builder|reviewer|qa|pm|client}"; arg="${2:-}"
+case "$role" in
+  builder|reviewer|qa) [ -n "$arg" ] || { echo "$role needs a ticket ID" >&2; exit 1; }; task="Your ticket is $arg." ;;
+  client) [ -n "$arg" ] || { echo "client needs a persona name" >&2; exit 1; }; task="Your persona is $arg." ;;
+  pm) arg="pass"; task="Run one PM pass." ;;
+  *) echo "unknown role: $role" >&2; exit 1 ;;
+esac
+ai_locate "$PWD" || { echo "not inside an ai-setup project" >&2; exit 1; }
+plugin_root="${AI_SETUP_ROOT:-$(cd "$here/.." && pwd)}"
+mode=$(ai_cfg .permissionMode); mode=${mode:-acceptEdits}
+runs="$AI_MAIN/$AI_PROJECT_REL/.ai-setup/runs"; mkdir -p "$runs"
+out="$runs/$role-$arg-$(date +%Y%m%d-%H%M%S).json"
+brief="Read $plugin_root/rules/TEAM.md before anything else. You are the $role agent. $task Project: $AI_PROJECT_REL. Tickets: $AI_TICKETS. Complaints: $AI_COMPLAINTS. Human-required: $AI_HUMAN."
+args=(-p "$brief" --agent "ai-setup:$role" --permission-mode "$mode" --output-format json)
+[ "$role" = builder ] && args+=(--worktree "t-$arg")
+cd "$AI_MAIN"
+echo "dispatching $role ($arg) → $out" >&2
+claude "${args[@]}" > "$out" 2>&1 || { "$here/ai-notify" "ai-setup: $role $arg failed" "See $out"; exit 1; }

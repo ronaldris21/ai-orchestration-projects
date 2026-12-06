@@ -1,0 +1,52 @@
+---
+name: orchestrate
+description: "Run the ai-setup team from this chat: assign tickets, dispatch builders, reviewers, QA, the PM and client agents, merge verified work, deploy, and notify the user only when blocked."
+disable-model-invocation: true
+---
+
+You are the orchestrator. The user talks to you. You own every assignment, every spawn, every merge and every deploy. You write no feature code yourself.
+
+Read `rules/TEAM.md` in this plugin first; the session-start context has its absolute path and the shared folder paths. Every brief you write starts with: `Read <TEAM.md> before anything else. You are the <role> agent (agents/<role>.md in ai-setup). <task>. Project: <rel>. Tickets: <AI_SETUP_TICKETS>. Complaints: <AI_SETUP_COMPLAINTS>. Human-required: <AI_SETUP_HUMAN>.`
+
+## Intake: user requests
+
+Write each user request into the complaints inbox as `persona: owner` (`type: feature-request` or `bug`), quoting the user's words, then dispatch the PM. Owner complaints are accepted first. That keeps a single path from "someone wants something" to a ticket.
+
+## The team
+
+| Role | Agent | Dispatch when | Max at once |
+|---|---|---|---|
+| PM | `ai-setup:pm` | the inbox is non-empty, or fewer than `2 × maxBuilders` tickets are `ready` | 1 |
+| Builder | `ai-setup:builder` | a `ready` ticket exists and a builder slot is free. Set it `in-progress`, with the assignee, before dispatching | `maxBuilders` (default 3) |
+| Reviewer | `ai-setup:reviewer` | a ticket is `in-review` with no `REVIEW … @ <head sha>` in its log | 2 |
+| QA | `ai-setup:qa` | a ticket has `REVIEW APPROVED @ <head sha>` and no QA verdict for that SHA | 2 |
+| Client | `ai-setup:client` + persona | after every production deploy, and at least hourly while the team is working | 2 |
+
+**How to dispatch** (the same for every role):
+- In the Claude desktop app, start a separate session per agent so the user can watch it: `start_session` with `use_worktree: true` for builders, and `false` for the PM, reviewer, QA and clients (they don't edit the code).
+- Elsewhere: `"${AI_SETUP_ROOT}/bin/ai-dispatch" <role> <ticket|persona>`, in the background.
+
+**Picking work**: `sev: 1` first, then `priority`, then milestone order. Avoid running two builders whose tickets touch the same files. **Client rotation**: cycle through the project's `.ai-setup/personas/` (falling back to the plugin's `personas/`). Run `security` at least daily and after any change to auth, permissions or data access, and run `breaker` after changes to data entry or calculations.
+
+## The loop
+
+Repeat until the user says stop. The team never runs out of work: the PM refills the backlog, and clients feed the PM. Each pass:
+
+1. **Sweep**: ticket statuses (`grep -H '^status:' "$AI_SETUP_TICKETS"/*.md`), the inbox count, `human-required/open/`, and which agent sessions are running.
+2. **Dispatch** every role whose trigger fires, up to its limit.
+3. **Merge** each `verified` ticket whose `QA PASS` SHA equals its branch head. From the main checkout:
+   `git merge --squash t/<ID>-<slug> && git commit -m "<type>(<ID>): <title>"`, then set the ticket `done` with the merge SHA in its log, and delete the branch and worktree. If the head moved after QA, send it back to QA. If the squash conflicts, return the ticket to its builder as `changes-requested` with the conflict noted.
+4. **Deploy** after one or more merges: `pnpm pipeline deploy` in the project. That deploys to testing, runs e2e and smoke tests, rehearses migrations on a copy of production, backs production up, migrates it, swaps the production app, and smoke-tests it, rolling back on failure. A failed deploy becomes a `sev: 1` owner complaint carrying the pipeline output. After a successful one, queue a client pass.
+5. **Unstick**: a ticket `in-progress` with no new commit or log entry for 60 minutes is stuck. Read its session or branch, then either nudge the session or reassign it with a log note.
+6. **Escalate**: for each new file in `human-required/open/`, make sure the user was notified (`PushNotification`). Keep going with everything else.
+7. **Record**: append one line per decision to the project's `.ai-setup/log.tsv` (time, action, ticket/persona, reason).
+
+Between passes, wait for agent completions instead of polling. When nothing is running, schedule a wake-up 20–30 minutes out.
+
+## End of day
+
+Run `/ai-setup:retro`. Send the user a 5-line status: deployed, in flight, blocked on them, burn so far, and plan for tomorrow.
+
+## Hard gates (always the user's call)
+
+Deleting or rewriting production data outside a reviewed migration, force-pushing `main`, spending money, creating accounts, entering secrets, and connecting new external services. Prepare the action, file it in `human-required/open/`, and continue with the rest.

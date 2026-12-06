@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "ai-setup",
-      "source": "./",
+      "source": "./ai-setup",
       "description": "Autonomous multi-agent product team on GitHub, layered on pstack and ravn-core."
     }
   ],

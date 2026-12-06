@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Stop hook. When the project's config sets "stopGate", runs it (in the project folder) if this checkout has
+# uncommitted or unmerged changes. On failure exits 2 so the agent keeps working; at most 3 blocks per session.
+set -u
+here="$(cd "$(dirname "$0")" && pwd)"; . "$here/_ai-lib.sh"
+input=$(cat)
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null); [ -n "$cwd" ] || cwd=$PWD
+session=$(printf '%s' "$input" | jq -r '.session_id // "unknown"' 2>/dev/null)
+active=$(printf '%s' "$input" | jq -r '.stop_hook_active // false' 2>/dev/null)
+ai_locate "$cwd" || exit 0
+gate=$(ai_cfg .stopGate); [ -n "$gate" ] || exit 0
+
+dirty=$(git -C "$AI_ROOT" status --porcelain -- "$AI_PROJECT_REL" 2>/dev/null)
+ahead=$(git -C "$AI_ROOT" log --oneline "main..HEAD" -- "$AI_PROJECT_REL" 2>/dev/null | head -1)
+[ -n "$dirty" ] || [ -n "$ahead" ] || exit 0
+
+state="$AI_MAIN/$AI_PROJECT_REL/.ai-setup/.state"; mkdir -p "$state"
+counter="$state/stop-gate-$session"; count=$(cat "$counter" 2>/dev/null || echo 0)
+if [ "$active" = "true" ] && [ "$count" -ge 3 ]; then
+  echo "ai-setup stop gate: still failing after 3 attempts; letting the session stop. Leave a wip commit and a resume note in the ticket log." >&2
+  exit 0
+fi
+out=$(cd "$AI_PROJECT_DIR" && bash -c "$gate" 2>&1); status=$?
+if [ $status -ne 0 ]; then
+  echo $((count + 1)) > "$counter"
+  { echo "ai-setup stop gate failed: \`$gate\` exited $status in $AI_PROJECT_REL. Fix it before stopping (attempt $((count + 1))/3)."
+    printf '%s\n' "$out" | tail -40; } >&2
+  exit 2
+fi
+rm -f "$counter"; exit 0

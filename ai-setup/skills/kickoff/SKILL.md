@@ -1,0 +1,17 @@
+---
+name: kickoff
+description: "Set up a new project folder for an ai-setup team: config, tracker, environments, pipeline, plugins, and the first backlog."
+disable-model-invocation: true
+---
+
+Run from the repo root with the project folder as the argument (`projects/<name>`). The repo root holds the shared setup; each product lives in its own folder under `projects/`.
+
+1. **Preflight**: `"${AI_SETUP_ROOT}/bin/ai-doctor"`. Docker must be running. GitHub is optional: without a remote, the team works on local branches.
+2. **Bootstrap**: `"${AI_SETUP_ROOT}/bin/ai-bootstrap" projects/<name>`. It copies the templates (project `CLAUDE.md`, `.ai-setup/config.json`, personas folder) without overwriting anything, and creates the shared folders: tickets, complaints, and `human-required/`.
+3. **Config**: set `ticketPrefix`, `stopGate` (the fast checks), `testTargets` (testing and production URLs), and `tracker` (`local` until Jira access exists, then `jira` plus `jiraProjectKey`).
+4. **Environments**: development, testing and production, each with its own database container that stays running, on project-unique ports. Write the port table and persona accounts into the project `CLAUDE.md`. Credentials go only in gitignored `.env.<env>` files.
+5. **Pipeline**: `pnpm pipeline ci | preview | deploy | status`, as described in TEAM.md and the orchestrate skill. Deploys back up production and rehearse migrations on a copy of it.
+6. **Plugins** at project scope, if missing: `pstack@cursor-plugins` (`claude plugin marketplace add cursor/plugins`) and `ravn-core@ravn`.
+7. **Backlog**: the PM runs `/ai-setup:clone-map` for a clone; otherwise the orchestrator writes the M0 owner requests to the inbox.
+
+Done when `ai-doctor` passes, all three environments answer their health checks, `pnpm pipeline ci` is green on an empty app, and the M0 tickets are `ready`.

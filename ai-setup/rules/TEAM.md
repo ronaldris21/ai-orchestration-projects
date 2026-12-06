@@ -1,0 +1,67 @@
+# Team rules
+
+Every agent on an ai-setup team reads this file before doing anything else: orchestrator, pm, builder, reviewer, qa, client, and any subagent they spawn. When you spawn an agent, the first line of its brief is `Read <absolute path of this file> before anything else.` The brief also gives the project folder, the tracker folder (`AI_SETUP_TICKETS`) and the complaints folder (`AI_SETUP_COMPLAINTS`).
+
+Project specifics (stack, commands, ports, environments) live in the project's `CLAUDE.md`. Read it second.
+
+## Tickets
+
+All work is tracked as tickets. The tracker is set by `tracker` in the project's `.ai-setup/config.json`:
+
+- **`local`** (default): one markdown file per ticket in `AI_SETUP_TICKETS` (`<main checkout>/<project>/.ai-setup/tickets/`), shared by every worktree. Format: [`TICKETS.md`](TICKETS.md).
+- **`jira`**: the Jira project in `jiraProjectKey`, through the Atlassian MCP tools. Same fields, statuses and log entries, with comments in place of the Log section.
+
+Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → `verified` → `done`.
+
+| who | may do |
+|---|---|
+| PM | create tickets, set priority and severity, reject complaints |
+| orchestrator | assign a `ready` ticket to an agent (`in-progress`), merge `verified` work (`done`) |
+| builder | `in-progress` → `in-review`, and fix `changes-requested` |
+| reviewer / qa | `in-review` → `changes-requested`; qa: → `verified` |
+
+- **Assignment, not claiming.** Only the orchestrator moves a ticket to `in-progress`, and it names the assignee. Agents never pick up work on their own.
+- **Append-only log.** Each status change adds a log entry: time, agent, what changed, evidence, next step. Never edit someone else's entry.
+- **Bugs and security**: `type: bug|security` with `sev: 1` (data loss, security hole, core flow broken), `2` (feature broken) or `3` (cosmetic). `sev: 1` is worked first.
+- **Clients never write tickets.** They write to the complaints inbox ([`COMPLAINTS.md`](COMPLAINTS.md)) and the PM decides.
+
+## Code flow
+
+- **One ticket = one branch = one change.** Branch `t/<TICKET-ID>-<slug>`, in its own worktree, made from the latest `main`.
+- Commit messages: conventional commits that include the ticket ID: `feat(CLK-12): running timer survives reload`.
+- `main` is always deployable. Only the orchestrator merges into it, by squash, and only `verified` tickets whose QA SHA equals the branch head.
+- With a GitHub remote, the same change is a PR with `Closes`/ticket link. Without one, the ticket log is the PR: branch name, head SHA, evidence.
+
+## The bar
+
+- Done means **proven on the real artifact**: the test ran, the page rendered, the query returned the row. Paste the evidence into the ticket log. "Should work" is not evidence (`ravn-core:principle-prove-it-works`).
+- Each change implements one ticket's acceptance criteria and nothing else. Unrelated fixes become complaints for the PM.
+- Keep the pipeline green: `pnpm pipeline ci` passes before a ticket goes `in-review`.
+- The agent that wrote the code never approves or verifies it.
+
+## Environments and data
+
+Every project has at least **development**, **testing** and **production**, each with its own database container that stays running. Ports and names are in the project's `CLAUDE.md`.
+
+- **Development** is yours to reset and reseed freely.
+- **Testing** is the staging copy of `main`. CI runs create a throwaway database per run on the testing server. Never share one between runs.
+- **Production holds customer data.** Treat it as if real people depend on it, because in this exercise they do:
+  - Change it only through the deploy pipeline. No manual writes, resets, truncates or drops, from any tool, MCP included.
+  - Migrations are **expand → migrate → contract**. Each one must work with both the currently running app version and the new one. A destructive step (dropping or renaming a column or table) ships in a later deploy, once nothing reads the old shape.
+  - The pipeline backs production up before each migration and rehearses the migration on a copy of production data first. If the rehearsal fails, production is never touched.
+- **Secrets**: credentials live only in each environment's gitignored `.env.<env>` file. Never print, paste, log or commit them, or put them in tickets, complaints or chat. Reference the variable name instead.
+
+## Never block on the human
+
+Work that only the user can do: creating accounts, passwords and codes, OAuth consent, payments, API keys, installing system software, connecting MCP servers, or anything irreversible outside this repo.
+
+1. Do everything up to that step, so the user's part is a single action.
+2. Write `<repo>/human-required/open/<YYYYMMDD-HHMM>-<slug>.md` with: **what** (one line), **why** (one line), **steps** (exact clicks or commands), and **how we'll know it's done**. Check `open/` first so you don't file a duplicate.
+3. Notify: call the `PushNotification` tool if you have it, otherwise run `"${AI_SETUP_ROOT}/bin/ai-notify" "<title>" "<one-line ask>"`.
+4. Continue with other work. Never wait idle. Never type credentials, card numbers or codes yourself.
+
+When the user has done it, verify the result and move the file to `human-required/done/` with a line saying how you verified it.
+
+## Handoffs
+
+Before you stop with work unfinished, commit it as `wip:` on your branch and add a resume entry to the ticket log (`ravn-core:pause-safely`). To resume someone's work, start from the ticket log and the branch (`ravn-core:session-pickup`).
