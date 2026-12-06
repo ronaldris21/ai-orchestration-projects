@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createMigratedThrowawayDb, sweepOrphanDbs } from "./lib/db";
+import { deployCommand } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 import { LockBusyError, withLock } from "./lib/lock";
 import { startStandalone } from "./lib/server";
@@ -141,14 +142,9 @@ const handlers: Record<string, () => Promise<number>> = {
   ci,
   preview,
   status,
-  deploy: async () => {
-    console.error("pipeline deploy is not implemented yet (CLK-2). Use withLock('deploy', ...) from scripts/lib/lock.ts.");
-    return 2;
-  },
-  rollback: async () => {
-    console.error("pipeline rollback is not implemented yet (CLK-2).");
-    return 2;
-  },
+  // CLK-2: scripts/lib/deploy/pipeline.ts (docs/operations.md). Both hold the exclusive deploy lock.
+  deploy: () => deployCommand("deploy", process.argv.slice(3)),
+  rollback: () => deployCommand("rollback", process.argv.slice(3)),
 };
 
 const handler = command ? handlers[command] : undefined;
