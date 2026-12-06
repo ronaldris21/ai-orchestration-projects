@@ -1,3 +1,4 @@
+import "server-only";
 // Shared pieces of the clients and projects modules: the caller's workspace context, write permission, result type
 // and the mapping from Postgres constraint errors to user-facing failures.
 

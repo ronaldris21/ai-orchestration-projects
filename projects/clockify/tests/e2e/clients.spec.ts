@@ -69,6 +69,31 @@ test.describe("Clients page", () => {
     await expect(rows.first()).toContainText("Acme Industries");
   });
 
+  test("changing the status filter right after typing a search keeps both (CLK-37)", async ({ page }) => {
+    await signUpOwner(page);
+    await page.goto("/clients");
+    for (const name of ["Acme Active", "Acme Old", "Zeta Old"]) {
+      await page.getByLabel("New client name").fill(name);
+      await page.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(page.getByTestId("client-row").filter({ hasText: name })).toBeVisible();
+    }
+    for (const name of ["Acme Old", "Zeta Old"]) {
+      await page.getByRole("button", { name: `More actions for ${name}` }).click();
+      await page.getByRole("menuitem", { name: "Archive" }).click();
+      await expect(page.getByTestId("client-row").filter({ hasText: name })).toHaveCount(0);
+    }
+
+    // Switch the filter while the 250 ms search debounce is still pending.
+    await page.getByLabel("Search clients").fill("acme");
+    await page.getByLabel("Filter clients by status").selectOption("archived");
+    await page.waitForTimeout(500);
+
+    await expect(page).toHaveURL(/[?&]status=archived(&|$)/);
+    await expect(page).toHaveURL(/[?&]q=acme(&|$)/);
+    await expect(page.getByLabel("Filter clients by status")).toHaveValue("archived");
+    await expect(page.getByTestId("client-row")).toHaveText(["Acme Old"]);
+  });
+
   test("a member sees the list read-only, with no add, rename or archive controls", async ({ page, browser }) => {
     await signUpOwner(page);
     await page.goto("/clients");

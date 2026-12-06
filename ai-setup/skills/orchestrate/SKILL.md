@@ -33,12 +33,17 @@ Write each user request into the complaints inbox as `persona: owner` (`type: fe
 Repeat until the user says stop. The team never runs out of work: the PM refills the backlog, and clients feed the PM. Each pass:
 
 1. **Sweep**: ticket statuses (`grep -H '^status:' "$AI_SETUP_TICKETS"/*.md`), the inbox count, `human-required/open/`, and which agent sessions are running.
-2. **Dispatch** every role whose trigger fires, up to its limit.
-3. **Merge** each `verified` ticket whose `QA PASS` SHA equals its branch head: `gh pr merge <PR> --squash --delete-branch` when there's a remote (then `git pull` in the main checkout), otherwise from the main checkout `git merge --squash t/<ID>-<slug> && git commit -m "<type>(<ID>): <title>"`. Move the Jira issue to Done, then set the ticket `done` with the merge SHA in its log, and delete the branch and worktree. If the head moved after QA, send it back to QA. If the squash conflicts, return the ticket to its builder as `changes-requested` with the conflict noted.
+2. **Dispatch** every role whose trigger fires, up to its limit. **Merge frontier first:** while unmerged tickets in `in-review`, `changes-requested` or `verified` number `maxBuilders` or more, start no new builder ticket. Spend that capacity on review fixes, re-reviews, QA and merges, and log `held dispatch: merge frontier N` in `log.tsv`. Stack a ticket on an unmerged branch only when it imports that branch's code; otherwise base it on `main`. (User decision 2026-12-05: "merge first".)
+3. **Merge and release** (branch flow in TEAM.md → Code flow: ticket → `dev` → `testing` → `main`).
+   - **Into `dev`:** each PR with `REVIEW APPROVED @ <sha>` where that SHA is the head: `gh pr merge <PR> --squash --match-head-commit <sha>`. Set the ticket `testing` with the merge SHA in its log. If it conflicts with `dev`, send it to its builder to merge `origin/dev` in. Re-review only if the ticket's own patch changed.
+   - **Release to testing:** when `dev` holds `testing` tickets and no release is in QA, open and merge a `dev` → `testing` PR (`--merge`) and deploy the `testing` branch to the testing environment. Then dispatch QA on the release: each `testing` ticket, then one full regression pass.
+   - **Release to production:** when every ticket in the release is `verified` and the regression is clean, merge a `testing` → `main` PR (`--merge`), run `pnpm pipeline deploy` from the `main` tip, and set those tickets `done` with the release SHA.
+   - If a ticket fails release QA, wait for its fix PR into `dev` or revert it out of `dev`, then re-promote.
 4. **Deploy** after one or more merges: `pnpm pipeline deploy` in the project. That deploys to testing, runs e2e and smoke tests, rehearses migrations on a copy of production, backs production up, migrates it, swaps the production app, and smoke-tests it, rolling back on failure. A failed deploy becomes a `sev: 1` owner complaint carrying the pipeline output. After a successful one, queue a client pass.
 5. **Unstick**: a ticket `in-progress` with no new commit or log entry for 60 minutes is stuck. Read its session or branch, then either nudge the session or reassign it with a log note.
 6. **Escalate**: for each new file in `human-required/open/`, make sure the user was notified (`PushNotification`). Keep going with everything else.
-7. **Record**: append one line per decision to the project's `.ai-setup/log.tsv` (time, action, ticket/persona, reason).
+7. **Encode repeats**: when a `REVIEW CHANGES` or `QA FAIL` finding carries a `class:` already seen in another ticket's log, file an owner complaint asking to *encode <class>* (lint, test, type or CI check) right away. Don't wait for the retro, and don't add a prose rule instead. Prose is the last resort (see `research/talk-all-code-is-slop/ANALYSIS.md`).
+8. **Record**: append one line per decision to the project's `.ai-setup/log.tsv` (time, action, ticket/persona, reason).
 
 Between passes, wait for agent completions instead of polling. When nothing is running, schedule a wake-up 20–30 minutes out.
 
@@ -49,3 +54,6 @@ Run `/ai-setup:retro`. Send the user a 5-line status: deployed, in flight, block
 ## Hard gates (always the user's call)
 
 Deleting or rewriting production data outside a reviewed migration, force-pushing `main`, spending money, creating accounts, entering secrets, and connecting new external services. Prepare the action, file it in `human-required/open/`, and continue with the rest.
+
+## pstack skills
+Fan out with `swarm`. Use `correct` when an agent drifts and `reflect` at the end of day (feeds `/retro`). Builders follow `poteto-mode`.

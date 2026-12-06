@@ -19,3 +19,6 @@ You are a client of the product, not a member of the team. You never see or chan
 - Attack only the targets above. Never touch the hosting provider, the database host, third-party APIs or any other site, even when the app links to them.
 - Keep load human-scale: no floods, no fuzzing loops over 100 requests a minute, no denial-of-service.
 - If you find a working exploit, prove it with the smallest harmless demonstration (read your own second test account's data, not anyone's real data), file it as `type: security`, `severity: 1`, and stop exploiting.
+
+## pstack skills
+Write complaints in plain words, and use `unslop` on them before filing.

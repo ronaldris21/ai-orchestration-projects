@@ -1,5 +1,5 @@
 {
-  "id": "1e072e04-0563-4f7d-bf96-92b8556644da",
+  "id": "2f585c66-e554-4a5e-9dca-a5f05b6c89ce",
   "prevId": "b8a3f84b-0108-48c9-ae7c-bb7655159033",
   "version": "7",
   "dialect": "postgresql",
@@ -646,8 +646,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.clients": {
-      "name": "clients",
+    "public.time_entries": {
+      "name": "time_entries",
       "schema": "",
       "columns": {
         "id": {
@@ -663,131 +663,47 @@
           "primaryKey": false,
           "notNull": true
         },
-        "name": {
-          "name": "name",
+        "user_id": {
+          "name": "user_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "archived_at": {
-          "name": "archived_at",
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ended_at": {
+          "name": "ended_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "clients_workspace_name_key": {
-          "name": "clients_workspace_name_key",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "clients_workspace_id_workspaces_id_fk": {
-          "name": "clients_workspace_id_workspaces_id_fk",
-          "tableFrom": "clients",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "clients_workspace_id_id_key": {
-          "name": "clients_workspace_id_id_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "workspace_id",
-            "id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.projects": {
-      "name": "projects",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "uuid",
+        "duration_seconds": {
+          "name": "duration_seconds",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "color": {
-          "name": "color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "billable_by_default": {
-          "name": "billable_by_default",
+        "billable": {
+          "name": "billable",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
-          "default": true
+          "default": false
         },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -807,8 +723,8 @@
         }
       },
       "indexes": {
-        "projects_workspace_client_name_key": {
-          "name": "projects_workspace_client_name_key",
+        "time_entries_workspace_user_started_idx": {
+          "name": "time_entries_workspace_user_started_idx",
           "columns": [
             {
               "expression": "workspace_id",
@@ -817,30 +733,15 @@
               "nulls": "last"
             },
             {
-              "expression": "coalesce(\"client_id\", '00000000-0000-0000-0000-000000000000'::uuid)",
+              "expression": "user_id",
+              "isExpression": false,
               "asc": true,
-              "isExpression": true,
               "nulls": "last"
             },
             {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "projects_client_idx": {
-          "name": "projects_client_idx",
-          "columns": [
-            {
-              "expression": "client_id",
+              "expression": "started_at",
               "isExpression": false,
-              "asc": true,
+              "asc": false,
               "nulls": "last"
             }
           ],
@@ -848,12 +749,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "time_entries_one_running_per_user": {
+          "name": "time_entries_one_running_per_user",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "ended_at is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
-        "projects_workspace_id_workspaces_id_fk": {
-          "name": "projects_workspace_id_workspaces_id_fk",
-          "tableFrom": "projects",
+        "time_entries_workspace_id_workspaces_id_fk": {
+          "name": "time_entries_workspace_id_workspaces_id_fk",
+          "tableFrom": "time_entries",
           "tableTo": "workspaces",
           "columnsFrom": [
             "workspace_id"
@@ -864,19 +781,30 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "projects_client_fk": {
-          "name": "projects_client_fk",
-          "tableFrom": "projects",
-          "tableTo": "clients",
+        "time_entries_user_id_user_id_fk": {
+          "name": "time_entries_user_id_user_id_fk",
+          "tableFrom": "time_entries",
+          "tableTo": "user",
           "columnsFrom": [
-            "workspace_id",
-            "client_id"
+            "user_id"
           ],
           "columnsTo": [
-            "workspace_id",
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "time_entries_created_by_user_id_fk": {
+          "name": "time_entries_created_by_user_id_fk",
+          "tableFrom": "time_entries",
+          "tableTo": "user",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -884,9 +812,17 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "projects_color_hex": {
-          "name": "projects_color_hex",
-          "value": "\"projects\".\"color\" ~ '^#[0-9a-f]{6}$'"
+        "time_entries_stopped_consistent": {
+          "name": "time_entries_stopped_consistent",
+          "value": "(ended_at is null and duration_seconds is null) or (ended_at is not null and duration_seconds is not null and ended_at > started_at and duration_seconds = extract(epoch from (ended_at - started_at)))"
+        },
+        "time_entries_duration_max": {
+          "name": "time_entries_duration_max",
+          "value": "duration_seconds is null or duration_seconds between 1 and 3596400"
+        },
+        "time_entries_started_at_floor": {
+          "name": "time_entries_started_at_floor",
+          "value": "started_at >= '2000-01-01 00:00:00+00'"
         }
       },
       "isRLSEnabled": false
