@@ -75,11 +75,6 @@ describe("decide", () => {
     expect(decide({ pair: dev, tip: C, served: A, records }).deploy).toBe(true);
   });
 
-  it("does not re-check a commit whose deploy was skipped as unavailable", () => {
-    const records = [rec({ action: "cd-testing", branch: "testing", sha: B, result: "skipped", note: "no deploy yet" })];
-    expect(decide({ pair: pairFor("testing"), tip: B, served: A, records }).deploy).toBe(false);
-  });
-
   it("--retry ignores the earlier failed attempt", () => {
     const records = [rec({ sha: B, result: "failed" })];
     expect(decide({ pair: dev, tip: B, served: A, records, retry: true }).deploy).toBe(true);
@@ -114,6 +109,7 @@ describe("deploys.tsv rows", () => {
       `2026-12-05T20:00:00Z\tdeploy\t${A}\tok\t300\t-\t-\t-\tmain`,
       `2026-12-05T20:00:00Z\tcd-staging\t${A}\tok\t1\t-\t-\t-\tdev`,
       `2026-12-05T20:00:00Z\tcd-testing\tnot-a-sha\tok\t1\t-\t-\t-\ttesting`,
+      `2026-12-05T20:00:00Z\tcd-testing\t${A}\tskipped\t1\t-\t-\t-\ttesting`,
       formatCdRecord(rec({})),
     ].join("\n");
     expect(parseCdRecords(tsv)).toEqual([rec({})]);
@@ -209,11 +205,14 @@ describe("runCycle", () => {
     expect(w.records.map((r) => r.result)).toEqual(["ok"]);
   });
 
-  it("records a skipped deploy without notifying", async () => {
-    const w = world({ tips: { main: B }, served: { 3200: A }, outcome: () => ({ result: "skipped", note: "pnpm pipeline deploy is not on this commit yet (CLK-2)" }) });
+  it("records CLK-2's gate refusing a production deploy as that commit's failed attempt", async () => {
+    const note = 'refusing to deploy aaaaaaaaaaaa to production: branch "HEAD" is not main';
+    const w = world({ tips: { main: B }, served: { 3200: A }, outcome: () => ({ result: "failed", failedStep: "pipeline deploy", note }) });
     await runCycle(w.deps, { only: ["production"] });
-    expect(w.records[0]).toMatchObject({ action: "cd-production", result: "skipped", branch: "main" });
-    expect(w.notes).toEqual([]);
+    await runCycle(w.deps, { only: ["production"] });
+    expect(w.deploys).toEqual(["production@bbbbbbbbbbbb"]);
+    expect(w.records[0]).toMatchObject({ action: "cd-production", result: "failed", branch: "main", note });
+    expect(w.notes).toHaveLength(1);
   });
 
   it("turns a thrown deploy error into a failed attempt", async () => {

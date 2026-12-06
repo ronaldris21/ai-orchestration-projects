@@ -27,8 +27,8 @@ const HEX = /^[0-9a-f]{7,40}$/;
 export const sameCommit = (a: string | null, b: string | null): boolean =>
   !!a && !!b && HEX.test(a) && HEX.test(b) && (a.startsWith(b) || b.startsWith(a));
 
-/** `ok`: deployed and verified. `failed`: spent this commit's one attempt. `skipped`: no deploy exists for it yet. */
-export type CdResult = "ok" | "failed" | "skipped";
+/** `ok`: deployed and verified. `failed`: spent this commit's one attempt. */
+export type CdResult = "ok" | "failed";
 export type CdAction = `cd-${CdEnv}`;
 
 /**
@@ -64,7 +64,7 @@ export function parseCdRecords(tsv: string): CdRecord[] {
   for (const line of tsv.split("\n")) {
     const [time = "", action = "", sha = "", result = "", dur = "0", prevSha = "", failedStep = "", note = ""] = line.split("\t");
     const env = action.startsWith("cd-") ? action.slice(3) : "";
-    if (!isCdEnv(env) || !["ok", "failed", "skipped"].includes(result) || !HEX.test(sha)) continue;
+    if (!isCdEnv(env) || !["ok", "failed"].includes(result) || !HEX.test(sha)) continue;
     out.push({
       time,
       action: `cd-${env}`,
@@ -92,7 +92,7 @@ export type DecideInput = {
   /** The `version` the environment's /api/health reports; null when it doesn't answer. */
   served: string | null;
   records: readonly CdRecord[];
-  /** Ignore an earlier failed or skipped attempt at this commit (`--retry`, the manual way to try again). */
+  /** Ignore an earlier failed attempt at this commit (`--retry`, the manual way to try again). */
   retry?: boolean;
 };
 
@@ -105,8 +105,8 @@ export function decide({ pair, tip, served, records, retry = false }: DecideInpu
   if (!tip) return { deploy: false, reason: `origin/${pair.branch} does not exist` };
   if (sameCommit(served, tip)) return { deploy: false, reason: `up to date at ${short(tip)}` };
   const last = lastAttempt(records, pair.env, tip);
-  if (last && last.result !== "ok" && !retry) {
-    const why = last.result === "failed" ? `failed${last.failedStep ? ` at ${last.failedStep}` : ""}` : `was skipped (${last.note})`;
+  if (last?.result === "failed" && !retry) {
+    const why = `failed${last.failedStep ? ` at ${last.failedStep}` : ""}`;
     return { deploy: false, reason: `${short(tip)} ${why} on ${last.time.slice(0, 16)}Z; waiting for a new commit or a manual deploy` };
   }
   const now = served ? `serves ${short(served)}` : `:${pair.port} is down`;
@@ -181,7 +181,6 @@ export async function runCycle(deps: CycleDeps, opts: CycleOptions = {}): Promis
     });
     const where = outcome.log ? ` (log: ${outcome.log})` : "";
     if (outcome.result === "ok") deps.log(`${pair.env.padEnd(11)} DEPLOYED ${short(tip)} on :${pair.port}${where}`);
-    else if (outcome.result === "skipped") deps.log(`${pair.env.padEnd(11)} SKIPPED ${short(tip)}: ${outcome.note ?? ""}${where}`);
     else {
       const msg = `${short(tip)} from origin/${pair.branch} failed${outcome.failedStep ? ` at ${outcome.failedStep}` : ""}: ${outcome.note ?? "see log"}${where}. CD will not retry this commit.`;
       deps.log(`${pair.env.padEnd(11)} FAILED ${msg}`);

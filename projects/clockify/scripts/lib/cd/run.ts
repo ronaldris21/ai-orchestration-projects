@@ -36,14 +36,10 @@ const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 const log = (msg: string) => console.log(maskSecrets(`[cd ${new Date().toISOString().slice(11, 19)}] ${msg}`));
 
 /**
- * THE call into CLK-2's deploy, and its stub until CLK-2 is on the deployed branch: runs `pnpm pipeline deploy --env
- * <env>` in the worktree, i.e. the deploy code of the very commit being deployed. If that commit doesn't have CLK-2's
- * deploy yet, the attempt is recorded as skipped. CLK-2's exit 75 (its deploy lock is busy) is not an attempt.
+ * The one call into CLK-2's deploy: `pnpm pipeline deploy --env <env>` in the worktree, i.e. the deploy code of the very
+ * commit being shipped, with all of its gates. CLK-2's exit 75 (its deploy lock is busy) is not an attempt.
  */
 export async function runPipelineDeploy(env: "testing" | "production", source: string, logFile: string): Promise<DeployOutcome> {
-  if (!existsSync(join(source, "scripts", "lib", "deploy", "pipeline.ts"))) {
-    return { result: "skipped", note: "pnpm pipeline deploy is not on this commit yet (CLK-2)", log: logFile };
-  }
   // `pnpm run`, not `pnpm pipeline`: pnpm's built-in pipeline command rejects flags such as --env.
   const r = await runLogged("pnpm", ["run", "pipeline", "deploy", "--env", env], logFile, { cwd: source, env: childEnv() });
   if (r.code === 0) return { result: "ok", log: logFile };
@@ -55,7 +51,7 @@ async function deployPair(pair: Pair, sha: string): Promise<DeployOutcome> {
   const logFile = join(cdPaths().runs, `${stamp()}-${pair.env}-${short(sha)}.log`);
   let source: string;
   try {
-    source = await prepareWorktree(pair.env, sha, logFile);
+    source = await prepareWorktree(pair, sha, logFile);
   } catch (err) {
     return { result: "failed", failedStep: "worktree", note: err instanceof Error ? err.message : String(err), log: logFile };
   }

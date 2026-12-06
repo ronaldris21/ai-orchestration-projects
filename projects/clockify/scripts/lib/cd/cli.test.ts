@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EPHEMERAL, LABEL, launchdPlist } from "./launchd";
 import { parseCdArgs } from "./run";
+import { checkoutMode, worktreeHolding } from "./worktree";
 
 describe("parseCdArgs", () => {
   it("reads --once, --retry and repeated --only", () => {
@@ -43,5 +44,33 @@ describe("launchdPlist", () => {
   it("knows which install locations get reset under it", () => {
     expect(EPHEMERAL.some((re) => re.test("/Users/x/.treehouse/repo-1/5/repo-5/projects/clockify/"))).toBe(true);
     expect(EPHEMERAL.some((re) => re.test("/Users/x/repo/projects/clockify/"))).toBe(false);
+  });
+});
+
+describe("CD worktree checkout", () => {
+  const porcelain = [
+    "worktree /repo\nHEAD 111\nbranch refs/heads/main",
+    "worktree /pool/2\nHEAD 222\nbranch refs/heads/dev",
+    "worktree /cd/worktrees/testing\nHEAD 333\nbranch refs/heads/testing",
+    "worktree /pool/7\nHEAD 444\ndetached",
+  ].join("\n\n");
+
+  it("finds which other worktree holds a branch", () => {
+    expect(worktreeHolding(porcelain, "main", "/cd/worktrees/production")).toBe("/repo");
+    expect(worktreeHolding(porcelain, "testing", "/cd/worktrees/testing")).toBeNull();
+    expect(worktreeHolding(porcelain, "test", "/x")).toBeNull();
+  });
+
+  it("takes the release branch when it is free, so CLK-2's gate sees HEAD on it", () => {
+    expect(checkoutMode({ branch: "testing", heldElsewhere: null, localExists: false, localIsAncestor: false })).toEqual({ mode: "branch" });
+    expect(checkoutMode({ branch: "testing", heldElsewhere: null, localExists: true, localIsAncestor: true })).toEqual({ mode: "branch" });
+  });
+
+  it("never moves a branch another worktree has checked out", () => {
+    expect(checkoutMode({ branch: "main", heldElsewhere: "/repo", localExists: true, localIsAncestor: true })).toEqual({ mode: "detached", reason: "main is checked out in /repo" });
+  });
+
+  it("never drops local commits that are not on the tip", () => {
+    expect(checkoutMode({ branch: "testing", heldElsewhere: null, localExists: true, localIsAncestor: false }).mode).toBe("refuse");
   });
 });
