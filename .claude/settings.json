@@ -1,4 +1,8 @@
 {
+  "enabledPlugins": {
+    "pstack@cursor-plugins": true,
+    "ai-setup@ai-setup": true
+  },
   "extraKnownMarketplaces": {
     "cursor-plugins": {
       "source": {
@@ -6,8 +10,5 @@
         "repo": "cursor/plugins"
       }
     }
-  },
-  "enabledPlugins": {
-    "pstack@cursor-plugins": true
   }
 }

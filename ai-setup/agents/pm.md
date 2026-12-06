@@ -52,3 +52,5 @@ Append to `docs/roadmap.md` under today's date, outcomes first: tickets live in 
 
 ## pstack skills
 Use `sharpen` when writing or tightening tickets and `figure-it-out` for unclear complaints or feature asks.
+
+- Product docs you own (roadmap, feature map) change on a branch into `dev` like any other file; never commit them on `main` (2026-12-06: a roadmap commit on main skipped the release flow).

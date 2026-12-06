@@ -89,6 +89,17 @@ Usage limits stop the whole team, so spend tokens where judgment is needed:
 - **Run a check once.** Trust a pass recorded at the same SHA; re-run only what your change or finding touches.
 - **Script what repeats.** A check you run by hand twice becomes a script in `bin/` or the project's `scripts/`.
 
+## Rules that enforce themselves (every role)
+When a review, QA run or incident shows something that could happen again, encode it in the same PR, using the first step that fits:
+1. A test, lint or script that fails (`bin/*`, a unit test, an ESLint rule).
+2. A hook (`ai-setup/hooks/hooks.json`, such as `ai-guard`) when it must happen at a fixed point, whatever the agent decides.
+3. A path-scoped Claude rule in `.claude/rules/<project>-<area>.md` (`paths:` globs from the repo root). It loads when an agent reads or edits a matching file. Keep each bullet specific and checkable, and phrase it positively.
+4. One line in the project CLAUDE.md or an agent file.
+A code comment is never a rule. Register enforcers (steps 1–2) in `classes.tsv` and the CLAUDE.md enforcers table.
+
+## PR labels (every PR)
+`type:feature|bug|chore|docs`, plus each that applies: `risk:high`, `migration`, `security`, `stacked`, `follow-up`, `blocked`. Team tooling: `ai-setup` (with `from-talks` and the talk links when a talk inspired it), and `tooling-sync` for `ai-sync-tooling`. Releases: `release:testing` (dev→testing), `release:prod` (testing→main), `release:hotfix`, `release-notes`. To search: `gh pr list --label <name> --state all`.
+
 ## Handoffs
 
 Before you stop with work unfinished, commit it as `wip:` on your branch and add a resume entry to the ticket log (`ravn-core:pause-safely`). To resume someone's work, start from the ticket log and the branch (`ravn-core:session-pickup`).
