@@ -20,7 +20,7 @@ try {
     const run = spawnSync("playwright", ["test", ...process.argv.slice(2)], {
       cwd: PROJECT_ROOT,
       stdio: "inherit",
-      env: { ...process.env, E2E_BASE_URL: server.url },
+      env: { ...process.env, E2E_BASE_URL: server.url, E2E_DATABASE_URL: db.url },
     });
     code = run.status ?? 1;
   } finally {

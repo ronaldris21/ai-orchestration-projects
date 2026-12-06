@@ -1,0 +1,98 @@
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import * as schema from "@/db/schema";
+import type { Context } from "@/server/context";
+import { addDays, startOfLocalDay } from "@/lib/time";
+import { createWorkspace, resolveMembership } from "@/server/workspaces";
+
+const current = vi.hoisted(() => ({ ctx: null as Context | null }));
+vi.mock("@/server/context", () => ({
+  getContext: async () => {
+    if (!current.ctx) throw new Error("test forgot to set a caller");
+    return current.ctx;
+  },
+}));
+
+const { loadEntryPage } = await import("@/app/(app)/tracker/entry-list-actions");
+
+const sql = postgres(inject("databaseUrl"), { max: 4, onnotice: () => {} });
+const db = drizzle(sql, { schema });
+
+beforeAll(() => {
+  process.env.DATABASE_URL = inject("databaseUrl");
+});
+afterAll(async () => {
+  await sql.end();
+});
+
+function unwrap<T>(r: { ok: true; value: T } | { ok: false; error: string }): T {
+  if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
+  return r.value;
+}
+
+async function makeCaller(timezone: string) {
+  const userId = crypto.randomUUID();
+  await db.insert(schema.user).values({ id: userId, name: "u", email: `list-${userId.slice(0, 8)}@example.test`, timezone });
+  const workspaceId = await createWorkspace(db, userId, "W");
+  const m = await resolveMembership(db, userId, workspaceId);
+  if (!m) throw new Error("no membership");
+  current.ctx = { user: { id: userId, name: "u", email: "u@example.test", timezone }, workspace: m.workspace, role: m.role, sessionId: "s" };
+  return { userId, workspaceId };
+}
+
+describe("loadEntryPage", () => {
+  it("pages by two local weeks with no overlap and no gaps, across a DST change", async () => {
+    const tz = "America/New_York";
+    const { userId, workspaceId } = await makeCaller(tz);
+    const starts: Date[] = [];
+    for (let d = "2026-10-05"; d < "2026-12-14"; d = addDays(d, 1)) {
+      const midnight = startOfLocalDay(d, tz);
+      starts.push(midnight, new Date(midnight.getTime() - 1000), new Date(midnight.getTime() + 3600_000));
+    }
+    await db.insert(schema.timeEntries).values(
+      starts.map((s) => ({ workspaceId, userId, startedAt: s, endedAt: new Date(s.getTime() + 60_000), durationSeconds: 60 })),
+    );
+    await db.insert(schema.timeEntries).values({ workspaceId, userId, startedAt: startOfLocalDay("2026-12-07", tz) });
+
+    const seen: Date[] = [];
+    let before = "2026-12-14";
+    for (let i = 0; i < 6; i++) {
+      const page = unwrap(await loadEntryPage(before));
+      expect(page.hasOlder).toBe(i < 5);
+      expect(page.from).toBe(addDays(before, -14));
+      const lo = startOfLocalDay(page.from, tz).getTime();
+      const hi = startOfLocalDay(before, tz).getTime();
+      for (const e of page.entries) {
+        expect(e.startedAt.getTime()).toBeGreaterThanOrEqual(lo);
+        expect(e.startedAt.getTime()).toBeLessThan(hi);
+      }
+      const times = page.entries.map((e) => e.startedAt.getTime());
+      expect(times).toEqual([...times].sort((a, b) => b - a));
+      seen.push(...page.entries.map((e) => e.startedAt));
+      before = page.from;
+    }
+    expect(seen.map((s) => s.getTime())).toEqual(starts.map((s) => s.getTime()).sort((a, b) => b - a));
+  });
+
+  it("returns only the caller's own entries in the current workspace", async () => {
+    const other = await makeCaller("UTC");
+    await db.insert(schema.timeEntries).values({
+      workspaceId: other.workspaceId,
+      userId: other.userId,
+      startedAt: new Date("2026-12-01T10:00:00Z"),
+      endedAt: new Date("2026-12-01T11:00:00Z"),
+      durationSeconds: 3600,
+    });
+    await makeCaller("UTC");
+    expect(unwrap(await loadEntryPage("2026-12-07"))).toEqual({ entries: [], from: "2026-11-23", hasOlder: false });
+  });
+
+  it("answers invalid, without throwing, for a forged week", async () => {
+    await makeCaller("UTC");
+    for (const before of ["2026-13-01", "2026-02-31", "garbage", "", "0001-01-01", "2026-12-07T00:00:00Z", 20261207, null, undefined]) {
+      expect(await loadEntryPage(before)).toEqual({ ok: false, code: "invalid", error: "Invalid week." });
+    }
+    expect((await loadEntryPage("2028-02-29")).ok).toBe(true);
+  });
+});

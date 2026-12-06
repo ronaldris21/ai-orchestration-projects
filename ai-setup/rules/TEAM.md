@@ -9,16 +9,17 @@ Project specifics (stack, commands, ports, environments) live in the project's `
 All work is tracked as tickets. The tracker is set by `tracker` in the project's `.ai-setup/config.json`:
 
 - **`local`** (default): one markdown file per ticket in `AI_SETUP_TICKETS` (`<main checkout>/<project>/.ai-setup/tickets/`), shared by every worktree. Format: [`TICKETS.md`](TICKETS.md).
-- **`jira`**: the Jira project in `jiraProjectKey`, through `"${AI_SETUP_ROOT}/bin/jira"` (curl-based: `list`, `get`, `create`, `move`, `comment`, `link-pr`, sprint commands; reads the repo's gitignored `.env.jira`). Same fields, statuses and log entries, with Jira comments in place of the Log section. The local ticket file keeps a `jira: <KEY>` line. Prefer the script over MCP tools, and hand bulk tracker chores (imports, mass moves) to a Haiku subagent: they are mechanical and shouldn't spend an Opus context.
+- **`jira`**: the Jira project in `jiraProjectKey`, through `"${AI_SETUP_ROOT}/bin/jira"` (curl-based: `list`, `get`, `create`, `move`, `comment`, `link-pr`, sprint commands; reads the repo's gitignored `.env.jira`). Same fields, statuses and log entries, with Jira comments in place of the Log section. The local ticket file keeps a `jira: <KEY>` line. **Only the PM touches Jira** (the script, or an Atlassian MCP connected to the right site when `.env.jira` is absent). Everyone else edits the local ticket file; the PM mirrors status changes into Jira (a watcher maps in-progress/changes-requested→In Progress, in-review→In Review (code review), testing/verified→Testing (QA), done→Done) and links PRs. Hand bulk tracker chores to a Haiku subagent.
 
-Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → `verified` → `done`.
+Statuses: `ready` → `in-progress` → `in-review` (PR into `dev`, code review) → `testing` (merged into `dev`, waiting for a release to the testing environment) → `verified` (QA passed on the testing environment) → `done` (on `main` and deployed to production). Either gate can send it to `changes-requested`, and fixes go back to `in-review` as a new PR into `dev`. QA only picks up `testing` tickets, so nothing reaches QA without an approved review. The branch flow is under "Code flow".
 
 | who | may do |
 |---|---|
 | PM | create tickets, set priority and severity, reject complaints |
-| orchestrator | assign a `ready` ticket to an agent (`in-progress`), merge `verified` work (`done`) |
+| orchestrator | assign a `ready` ticket to an agent (`in-progress`); merge approved PRs into `dev` (`testing`); promote `dev` → `testing` → `main` and deploy (`done`) |
 | builder | `in-progress` → `in-review`, and fix `changes-requested` |
-| reviewer / qa | `in-review` → `changes-requested`; qa: → `verified` |
+| reviewer | approve (`REVIEW APPROVED @ sha`, the orchestrator then merges into `dev`) or `changes-requested` |
+| qa | on the testing environment: `testing` → `verified` (pass) or `changes-requested`, plus the release regression pass |
 
 - **Assignment, not claiming.** Only the orchestrator moves a ticket to `in-progress`, and it names the assignee. Agents never pick up work on their own.
 - **Append-only log.** Each status change adds a log entry: time, agent, what changed, evidence, next step. Never edit someone else's entry.
@@ -27,12 +28,19 @@ Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → 
 
 ## Code flow
 
-- **One ticket = one branch = one change.** Branch `t/<TICKET-ID>-<slug>`, made from the latest `main`, in its own worktree.
+- **Branch flow (user decision 2026-12-05): `t/<ID>-<slug>` → `dev` → `testing` → `main`.**
+  1. **`dev`, code review.** Every ticket branch is made from the latest `dev` and opens its PR into `dev`. When the reviewer approves, the orchestrator squash-merges it (`gh pr merge --squash --match-head-commit <reviewed sha>`) and sets the ticket to `testing`. The development environment (:3000) runs `dev`.
+  2. **`testing`, QA and regression.** The orchestrator promotes with a release PR `dev` → `testing` (`gh pr merge --merge`, never squash, so the long-lived branches keep one history), then deploys the `testing` branch to the testing environment. QA verifies each `testing` ticket in the release against its acceptance criteria on that environment, then runs **one general regression pass** over the whole app (the full e2e suite plus every flow in the feature map and client test plans) so the new features break nothing that already worked. Every ticket passes and the regression is clean → `verified`.
+  3. **`main`, production.** The orchestrator merges a release PR `testing` → `main` (`--merge`) and runs `pnpm pipeline deploy` from the `main` tip. Tickets in the release → `done`.
+  - A ticket that fails QA goes `changes-requested`. The orchestrator either waits for its fix PR into `dev` and re-promotes, or reverts it out of `dev` with a revert PR so the rest of the release can ship.
+  - A `sev: 1` hotfix may branch from `main` and PR into `main` after review and QA. Then merge `main` → `testing` → `dev` so nothing diverges.
+  - Release at least once per sprint, before the sprint review. Release again whenever `dev` holds reviewed work and the testing environment is free.
+- **One ticket = one branch = one change.** Branch `t/<TICKET-ID>-<slug>`, made from the latest `dev`, in its own worktree.
 - **Worktrees come from the treehouse pool** when `treehouse` is installed and the repo has a `treehouse.toml`: `path=$(treehouse get --lease -b t/<ID>-<slug> --lease-holder <your name>)`, then work in `$path`. Slots keep `node_modules` and build caches, and env files are seeded from `.worktreeinclude`. When the work is pushed (or abandoned with a `wip:` commit pushed), release it with `treehouse return "$path"`. Never delete pool worktrees yourself.
 - Commit messages: conventional commits that include the ticket ID: `feat(CLK-12): running timer survives reload`.
-- `main` is always deployable. Only the orchestrator merges code into it, by squash, and only `verified` tickets whose QA SHA equals the branch head. One exception: the PM commits its own `docs/` files (feature map, roadmap) straight to `main` as `docs(pm): ...`.
+- `main` is always deployable and only receives release merges from `testing` (or a `sev: 1` hotfix). Only the orchestrator merges into `dev`, `testing` and `main`. One exception: the PM commits its own `docs/` files (feature map, roadmap) straight to `main` as `docs(pm): ...` and merges `main` back into `dev`.
 - Worktrees don't get gitignored files. If your worktree is missing the project's `.env.*` files, copy them from the main checkout with `cp`, without printing their contents.
-- **With a GitHub remote, every change is a PR** (`gh pr create --base main`). Body: [`templates/github/pull_request_template.md`](../templates/github/pull_request_template.md). It must carry **references**: the ticket key(s) and link, the acceptance-criteria checklist with evidence, and for UI the reference screenshots (`docs/reference/`) next to screenshots of our implementation (`docs/screenshots/<ticket>/`). Link the PR to the ticket (`jira link-pr`). Reviewer and QA verdicts go in PR reviews and comments *and* the ticket. The orchestrator merges with `gh pr merge --squash`.
+- **With a GitHub remote, every change is a PR** (`gh pr create --base dev`). Body: [`templates/github/pull_request_template.md`](../templates/github/pull_request_template.md). It must carry **references**: the ticket key(s) and link, the acceptance-criteria checklist with evidence, and for UI the reference screenshots (`docs/reference/`) next to screenshots of our implementation (`docs/screenshots/<ticket>/`). Put the Jira key in the PR title; the PM links it. Reviewer and QA verdicts go in PR reviews and comments *and* the ticket. The orchestrator merges ticket PRs into `dev` with `gh pr merge --squash` and release PRs with `--merge`.
 - Without a remote, the ticket log is the PR: branch name, head SHA, evidence.
 
 ## The bar
@@ -47,7 +55,7 @@ Statuses: `ready` → `in-progress` → `in-review` ⇄ `changes-requested` → 
 Every project has at least **development**, **testing** and **production**, each with its own database container that stays running. Ports and names are in the project's `CLAUDE.md`.
 
 - **Development** is yours to reset and reseed freely.
-- **Testing** is the staging copy of `main`. CI runs create a throwaway database per run on the testing server. Never share one between runs.
+- **Development** runs the `dev` branch. **Testing** runs the `testing` branch: the release candidate that QA and the regression pass check before it reaches `main`. CI runs create a throwaway database per run on the testing server. Never share one between runs.
 - **Production holds customer data.** Treat it as if real people depend on it, because in this exercise they do:
   - Change it only through the deploy pipeline. No manual writes, resets, truncates or drops, from any tool, MCP included.
   - Migrations are **expand → migrate → contract**. Each one must work with both the currently running app version and the new one. A destructive step (dropping or renaming a column or table) ships in a later deploy, once nothing reads the old shape.
@@ -69,3 +77,9 @@ When the user has done it, verify the result and move the file to `human-require
 ## Handoffs
 
 Before you stop with work unfinished, commit it as `wip:` on your branch and add a resume entry to the ticket log (`ravn-core:pause-safely`). To resume someone's work, start from the ticket log and the branch (`ravn-core:session-pickup`).
+
+## pstack skills
+pstack (`pstack@cursor-plugins`, enabled in the repo's `.claude/settings.json`) supplies the playbooks each role names under "pstack skills". Most can't be invoked with the Skill tool (`disable-model-invocation`), so read the skill's `SKILL.md` and follow it: `$(ls -d ~/.claude/plugins/cache/cursor-plugins/pstack/*/ | tail -1)skills/<name>/SKILL.md`. For multi-step work, start from `poteto-mode` and use the playbook it picks; spawn helpers as `pstack:poteto-agent`.
+
+## Worktree slots (every role)
+Get a slot only with `SLOT=$("${AI_SETUP_ROOT:-ai-setup}/bin/ai-slot" <branch> <holder>) || exit 1` and return it with `ai-slot --return "$SLOT"`. `ai-slot` exits non-zero when the pool is full or the lease comes back empty, so a failed lease stops you instead of falling through to the main checkout. Keep `$SLOT` in a shell variable, never in a shared file. Run every git command as `git -C "$SLOT" ...`. Builders, reviewers and QA never run `checkout`, `reset` or `rebase` in the main checkout. (This happened twice on 2026-12-05.)
