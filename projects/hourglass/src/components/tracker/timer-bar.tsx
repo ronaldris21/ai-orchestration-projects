@@ -2,6 +2,7 @@
 
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { DollarSign } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getTimerAction, startTimerAction, stopTimerAction, updateTimerAction } from "@/app/(app)/tracker/actions";
 import type { RunningTimer, TimerActionResult, TimerSnapshot } from "@/app/(app)/tracker/timer-types";
@@ -20,6 +21,32 @@ type Draft = { description: string; billable: boolean };
 type Timer = { id: string | null; description: string; billable: boolean; startedAt: number };
 type Bar = { phase: "idle"; draft: Draft } | { phase: "running"; timer: Timer };
 type Toast = { kind: "error" | "info"; text: string; key: number };
+
+const STOPPING_KEY = "hourglass:stopping";
+const STOPPING_RETRY_MS = 400;
+const STOPPING_GIVE_UP_MS = 15_000;
+
+/** A stop that was in flight when the page unloaded leaves its timer id here, so the next load can wait for the server to catch up. */
+const stoppingMarker = {
+  read: (): { id: string; at: number } | null => {
+    try {
+      const v = JSON.parse(sessionStorage.getItem(STOPPING_KEY) ?? "null");
+      return v && typeof v.id === "string" && typeof v.at === "number" ? v : null;
+    } catch {
+      return null;
+    }
+  },
+  set: (id: string) => {
+    try {
+      sessionStorage.setItem(STOPPING_KEY, JSON.stringify({ id, at: Date.now() }));
+    } catch {}
+  },
+  clear: () => {
+    try {
+      sessionStorage.removeItem(STOPPING_KEY);
+    } catch {}
+  },
+};
 
 const EMPTY_DRAFT: Draft = { description: "", billable: false };
 const fromServer = (r: RunningTimer): Timer => ({ ...r, startedAt: Date.parse(r.startedAt) });
@@ -41,6 +68,7 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
   const [serverMinusClientMs, setServerMinusClientMs] = useState(() => Date.parse(initial.serverNow) - clock.now());
   const [toast, setToast] = useState<Toast | null>(null);
   const [editingStart, setEditingStart] = useState(false);
+  const router = useRouter();
 
   const [pending, setPending] = useState<"start" | "stop" | null>(null);
 
@@ -69,6 +97,7 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
   const adopt = useCallback(
     (snap: TimerSnapshot) => {
       setServerMinusClientMs(Date.parse(snap.serverNow) - clock.now());
+      if (!snap.running && barRef.current.phase === "running") router.refresh();
       setBar((prev) => {
         if (!snap.running) return prev.phase === "idle" ? prev : { phase: "idle", draft: EMPTY_DRAFT };
         const server = fromServer(snap.running);
@@ -78,7 +107,7 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
         return { phase: "running", timer: server };
       });
     },
-    [clock],
+    [clock, router],
   );
 
   const refresh = useCallback(async () => {
@@ -91,6 +120,35 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
     }
     if (snap && inflight.current === 0 && seen === mutationGeneration.current) adopt(snap);
   }, [adopt]);
+
+  useEffect(() => {
+    const marker = stoppingMarker.read();
+    if (!marker) return;
+    if (!initial.running || initial.running.id !== marker.id) return stoppingMarker.clear();
+    let cancelled = false;
+    void (async () => {
+      while (!cancelled && Date.now() - marker.at < STOPPING_GIVE_UP_MS) {
+        await new Promise((r) => setTimeout(r, STOPPING_RETRY_MS));
+        let snap: TimerSnapshot;
+        try {
+          snap = await getTimerAction();
+        } catch {
+          continue;
+        }
+        if (cancelled || snap.running?.id === marker.id) continue;
+        stoppingMarker.clear();
+        if (inflight.current === 0) adopt(snap);
+        router.refresh();
+        return;
+      }
+      if (!cancelled) stoppingMarker.clear();
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Runs once per page load: `initial` is the server render this load started from.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const onVisible = () => {
@@ -167,11 +225,13 @@ export function TimerBar({ initial, timeZone, clock = systemClock }: Props) {
     setEditingStart(false);
     setPending("stop");
     setBar({ phase: "idle", draft: EMPTY_DRAFT });
+    stoppingMarker.set(id);
     const r = await mutate(async () => {
       if (unsaved !== undefined) await updateTimerAction(id, { description: unsaved });
       return stopTimerAction(id);
     });
     setPending(null);
+    stoppingMarker.clear();
     if (r.ok) {
       notify("info", r.value.discarded ? "Under a second: nothing was saved." : `Saved ${formatDuration(r.value.durationSeconds ?? 0)}.`);
     } else if (r.code === "not_found" || r.code === "conflict") {

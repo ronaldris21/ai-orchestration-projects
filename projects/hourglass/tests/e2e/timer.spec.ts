@@ -210,3 +210,37 @@ test("a stale tab's Stop doesn't stop the newer timer another tab started", asyn
   await expect(stopButton(page)).toBeVisible();
   await expect(description(page)).toHaveValue("Second");
 });
+
+test("stop then an immediate reload: the bar is idle and the entry is listed (CLK-46)", async ({ page }) => {
+  const label = `stop-reload ${Date.now()}`;
+  await description(page).fill(label);
+  await startButton(page).click();
+  await confirmedRunning(page);
+  await page.waitForTimeout(1_200);
+  await stopButton(page).click();
+  await page.reload();
+  await expect(startButton(page)).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByText(label).first()).toBeVisible({ timeout: 8_000 });
+  await expect(bar(page)).toHaveAttribute("data-state", "idle");
+});
+
+test("stop response delayed 1 s, reload mid-flight: the bar and list match the server (CLK-46)", async ({ page }) => {
+  const label = `stop-slow ${Date.now()}`;
+  await description(page).fill(label);
+  await startButton(page).click();
+  await confirmedRunning(page);
+  await page.waitForTimeout(1_200);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  await page.route("**/tracker", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    setTimeout(release, 1_000);
+    await gate;
+    await route.continue().catch(() => {});
+  });
+  await stopButton(page).click();
+  await page.reload();
+  await page.unroute("**/tracker");
+  await expect(startButton(page)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(label).first()).toBeVisible({ timeout: 10_000 });
+});
