@@ -3,15 +3,19 @@
 import { Bell, CircleHelp, Menu } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { SidebarNav } from "./sidebar-nav";
+import { ThemeToggle } from "./theme-toggle";
+import { UserMenu, WorkspaceSwitcher } from "./top-bar-menus";
+
+type Ws = { id: string; name: string };
+type Props = { children: React.ReactNode; user: { name: string; email: string }; workspace: Ws; workspaces: Ws[] };
 
 /** Clockify-style layout: full-width top bar, collapsible left sidebar on desktop, slide-out drawer on mobile. */
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, user, workspace, workspaces }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -41,7 +45,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Logo />
         </Link>
         <div className="ml-4 hidden items-center gap-2 border-l pl-4 text-sm text-muted-foreground sm:flex">
-          <span className="font-medium text-foreground">My workspace</span>
+          <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} />
         </div>
         <div className="ml-auto flex items-center gap-1">
           <Button variant="ghost" size="icon" aria-label="Help">
@@ -50,9 +54,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Button variant="ghost" size="icon" aria-label="Notifications">
             <Bell />
           </Button>
-          <Avatar className="ml-1 size-8">
-            <AvatarFallback className="bg-primary text-xs text-primary-foreground">HG</AvatarFallback>
-          </Avatar>
+          <ThemeToggle />
+          <UserMenu user={user} />
         </div>
       </header>
 
