@@ -22,6 +22,7 @@ test("the running app still signs up, tracks time and reads it back on the migra
   await bar.getByPlaceholder("What are you working on?").fill("Rehearsal entry");
   await bar.getByRole("button", { name: "Start" }).click();
   await expect(bar).toHaveAttribute("data-state", "running");
+  await expect(bar).toHaveAttribute("aria-busy", "false"); // the server answered: the start is saved, or refused
   await page.reload();
   await expect(bar.getByRole("button", { name: "Stop" })).toBeVisible();
   await page.waitForTimeout(1_100);
