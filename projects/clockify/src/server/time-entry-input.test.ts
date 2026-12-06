@@ -5,8 +5,10 @@ import {
   createEntryInput,
   instant,
   listEntriesInput,
+  entryInstant,
   rangeProblem,
   restoreSnapshot,
+  runningProblem,
   startTimerInput,
   updateEntryPatch,
 } from "./time-entry-input";
@@ -115,5 +117,30 @@ describe("restoreSnapshot", () => {
 describe("rangeProblem", () => {
   it("returns null for a valid range", () => {
     expect(rangeProblem(new Date(start), new Date(end))).toBeNull();
+  });
+});
+
+describe("time bounds and the running rule", () => {
+  it("entry times must be in [2000, 2100)", () => {
+    expect(entryInstant.safeParse("2000-01-01T00:00:00Z").success).toBe(true);
+    expect(entryInstant.safeParse("1999-12-31T23:59:59Z").success).toBe(false);
+    expect(entryInstant.safeParse("1926-05-01T00:00:00Z").success).toBe(false);
+    expect(entryInstant.safeParse("2100-01-01T00:00:00Z").success).toBe(false);
+    expect(updateEntryPatch.safeParse({ startAt: "1926-05-01T00:00:00Z" }).success).toBe(false);
+  });
+
+  it("a running timer can't start in the future or more than 999h before now", () => {
+    const now = new Date("2026-12-05T12:00:00Z");
+    expect(runningProblem(new Date(now.getTime() - MAX_ENTRY_SECONDS * 1000), now)).toBeNull();
+    expect(runningProblem(new Date(now.getTime() - (MAX_ENTRY_SECONDS + 1) * 1000), now)).toBe("A running timer can't be longer than 999 hours.");
+    expect(runningProblem(new Date(now.getTime() + 1000), now)).toBe("A running timer can't start in the future.");
+  });
+
+  it("restore snapshots are capped like create: 1900 to 2026 and over 999h are rejected", () => {
+    const base = { id: crypto.randomUUID(), userId: "u1", description: "", billable: false };
+    expect(restoreSnapshot.safeParse({ ...base, startedAt: "1900-01-01T00:00:00Z", endedAt: "2026-01-01T00:00:00Z" }).success).toBe(false);
+    expect(restoreSnapshot.safeParse({ ...base, startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-02-12T16:00:00Z" }).success).toBe(false);
+    expect(restoreSnapshot.safeParse({ ...base, startedAt: "1950-01-01T00:00:00Z", endedAt: null }).success).toBe(false);
+    expect(restoreSnapshot.safeParse({ ...base, startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T01:00:00Z" }).success).toBe(true);
   });
 });

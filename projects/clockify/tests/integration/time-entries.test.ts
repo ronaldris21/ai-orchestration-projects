@@ -91,8 +91,9 @@ describe("schema guarantees", () => {
     const ws = await createWorkspace(db, u, "W");
     const base = { workspaceId: ws, userId: u, startedAt: iso("2026-01-01T09:00:00Z") };
     const bad = [
-      { ...base, endedAt: iso("2026-01-01T09:00:00Z"), durationSeconds: 0 },
-      { ...base, endedAt: iso("2026-01-01T08:00:00Z"), durationSeconds: -3600 },
+      // Durations inside 1..999h, so only the consistency check can be the one that fires.
+      { ...base, endedAt: iso("2026-01-01T09:00:00Z"), durationSeconds: 1 },
+      { ...base, endedAt: iso("2026-01-01T08:00:00Z"), durationSeconds: 3600 },
       { ...base, endedAt: iso("2026-01-01T10:00:00Z"), durationSeconds: 3599 },
       { ...base, endedAt: iso("2026-01-01T10:00:00Z"), durationSeconds: null },
       { ...base, endedAt: null, durationSeconds: 60 },
@@ -344,5 +345,105 @@ describe("listEntries", () => {
     expect(rows.map((r) => r.id)).toEqual([b.id, c.id, a.id]);
 
     expect(await te.listEntries({ from: "2026-12-02T00:00:00Z", to: "2026-12-01T00:00:00Z" })).toMatchObject({ ok: false, code: "invalid" });
+  });
+});
+
+describe("999-hour limit and time floor (review probes on PR #5)", () => {
+  const HOUR = 3_600_000;
+
+  /** Asserts every timer operation still answers normally (no thrown error = no 500) for this caller. */
+  async function timersStillWork(userId: string) {
+    const started = unwrap(await te.startTimer({ description: "still works" })).entry;
+    await backdate(started.id, 30);
+    expect(unwrap(await te.stopTimer()).entry.durationSeconds).toBeGreaterThanOrEqual(30);
+    expect(await runningCount(userId)).toBe(0);
+  }
+
+  it("a running timer's start can't move more than 999h back or before 2000; stop and start keep working", async () => {
+    const u = await makeUser("backdate");
+    const wsA = await createWorkspace(db, u, "A");
+    const wsB = await createWorkspace(db, u, "B");
+    await actAs(u, wsA);
+    const run = unwrap(await te.startTimer({ description: "running" })).entry;
+
+    const thousandHoursAgo = new Date(run.startedAt.getTime() - 1000 * HOUR);
+    const tooFar = await te.updateEntry(run.id, { startAt: thousandHoursAgo });
+    expect(tooFar).toMatchObject({ ok: false, code: "invalid", error: "A running timer can't be longer than 999 hours." });
+    expect(await te.updateEntry(run.id, { startAt: "1926-05-01T00:00:00Z" })).toMatchObject({ ok: false, code: "invalid" });
+    const [row] = await db.select().from(timeEntries).where(eq(timeEntries.id, run.id));
+    expect(row?.startedAt.getTime()).toBe(run.startedAt.getTime());
+
+    // 998 hours back is fine, and stopping it stores under 999 hours.
+    const ok998 = unwrap(await te.updateEntry(run.id, { startAt: new Date(run.startedAt.getTime() - 998 * HOUR) }));
+    const stopped = unwrap(await te.stopTimer()).entry;
+    expect(stopped.id).toBe(ok998.id);
+    expect(stopped.durationSeconds).toBeLessThanOrEqual(999 * 3600);
+
+    await timersStillWork(u);
+    await actAs(u, wsB);
+    await timersStillWork(u);
+  });
+
+  it("a timer left running past 999h is stopped at its 999-hour mark, by stopTimer or by a start elsewhere", async () => {
+    const u = await makeUser("forgotten");
+    const wsA = await createWorkspace(db, u, "A");
+    const wsB = await createWorkspace(db, u, "B");
+    // Simulates a timer nobody stopped for 1000 hours (valid when started, too long now).
+    const [old] = await db
+      .insert(timeEntries)
+      .values({ workspaceId: wsA, userId: u, startedAt: dsql`date_trunc('second', now()) - interval '1000 hours'` })
+      .returning();
+    await actAs(u, wsA);
+    const stopped = unwrap(await te.stopTimer());
+    expect(stopped.entry).toMatchObject({ id: old!.id, durationSeconds: 999 * 3600 });
+    expect(stopped.entry.endedAt!.getTime() - old!.startedAt.getTime()).toBe(999 * HOUR);
+
+    const [again] = await db
+      .insert(timeEntries)
+      .values({ workspaceId: wsA, userId: u, startedAt: dsql`date_trunc('second', now()) - interval '5000 hours'` })
+      .returning();
+    await actAs(u, wsB);
+    const { previous } = unwrap(await te.startTimer({ description: "new" }));
+    expect(previous?.entry).toMatchObject({ id: again!.id, durationSeconds: 999 * 3600 });
+    expect(await runningCount(u)).toBe(1);
+  });
+
+  it("restore snapshots get the same limits: 1900→2026, over 999h, and a running 1950 snapshot are invalid", async () => {
+    const owner = await makeUser("rowner");
+    const member = await makeUser("rmember");
+    const ws = await createWorkspace(db, owner, "W");
+    await addMember(ws, member, "member");
+    const base = { userId: member, description: "forged", billable: false };
+
+    await actAs(owner, ws);
+    const longAgo = await te.restoreEntry({ ...base, id: crypto.randomUUID(), startedAt: "1900-01-01T00:00:00Z", endedAt: "2026-01-01T00:00:00Z" });
+    expect(longAgo).toMatchObject({ ok: false, code: "invalid" });
+    const over999 = await te.restoreEntry({ ...base, id: crypto.randomUUID(), startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-02-12T16:00:00Z" });
+    expect(over999).toMatchObject({ ok: false, code: "invalid", error: "An entry can't be longer than 999 hours." });
+    const running1950 = await te.restoreEntry({ ...base, id: crypto.randomUUID(), startedAt: "1950-01-01T00:00:00Z", endedAt: null });
+    expect(running1950).toMatchObject({ ok: false, code: "invalid" });
+    const running1000h = await te.restoreEntry({ ...base, id: crypto.randomUUID(), startedAt: new Date(Date.now() - 1000 * HOUR), endedAt: null });
+    expect(running1000h).toMatchObject({ ok: false, code: "invalid", error: "A running timer can't be longer than 999 hours." });
+    expect(await db.select().from(timeEntries).where(eq(timeEntries.userId, member))).toEqual([]);
+
+    // The member was never locked out of their timer.
+    await actAs(member, ws);
+    await timersStillWork(member);
+  });
+
+  it("the database backstops reject a duration over 999h and a start before 2000", async () => {
+    const u = await makeUser("backstop");
+    const ws = await createWorkspace(db, u, "W");
+    const cases: [Record<string, unknown>, string][] = [
+      [{ startedAt: iso("2026-01-01T00:00:00Z"), endedAt: iso("2026-02-11T16:00:01Z"), durationSeconds: 999 * 3600 + 1 }, "time_entries_duration_max"],
+      [{ startedAt: iso("1999-12-31T23:59:59Z") }, "time_entries_started_at_floor"],
+    ];
+    for (const [values, constraint] of cases) {
+      const err = await db
+        .insert(timeEntries)
+        .values({ workspaceId: ws, userId: u, startedAt: new Date(), ...values })
+        .catch((e: unknown) => e);
+      expect((err as { cause?: { constraint_name?: string } }).cause?.constraint_name).toBe(constraint);
+    }
   });
 });

@@ -4,6 +4,9 @@ import { z } from "zod";
 
 export const MAX_DESCRIPTION_LENGTH = 3000;
 export const MAX_ENTRY_SECONDS = 999 * 60 * 60;
+/** Entry times must fall in [EARLIEST_ENTRY_TIME, LATEST_ENTRY_TIME). The database checks the floor too. */
+export const EARLIEST_ENTRY_TIME = new Date("2000-01-01T00:00:00Z");
+export const LATEST_ENTRY_TIME = new Date("2100-01-01T00:00:00Z");
 /** The widest range listEntries serves in one call. */
 export const MAX_LIST_RANGE_DAYS = 366;
 
@@ -25,6 +28,16 @@ export function rangeProblem(start: Date, end: Date, opts: { maxSeconds?: number
   return null;
 }
 
+/**
+ * Why a running timer can't have this start, given the database clock `now`, or null. Same 999-hour limit as a stopped
+ * entry, so stopping it can never store more than 999 hours.
+ */
+export function runningProblem(start: Date, now: Date): string | null {
+  if (start.getTime() > now.getTime()) return "A running timer can't start in the future.";
+  if (secondsBetween(start, now) > MAX_ENTRY_SECONDS) return "A running timer can't be longer than 999 hours.";
+  return null;
+}
+
 const isDate = (v: unknown): v is Date => v instanceof Date;
 
 const description = z
@@ -43,6 +56,11 @@ export const instant = z
   ])
   .transform((v) => toWholeSecond(typeof v === "string" ? new Date(v) : v));
 
+/** An instant that can be stored on an entry: from 2000 up to (not including) 2100. */
+export const entryInstant = instant.refine((d) => d.getTime() >= EARLIEST_ENTRY_TIME.getTime() && d.getTime() < LATEST_ENTRY_TIME.getTime(), {
+  message: "Times must be between the years 2000 and 2099.",
+});
+
 export const startTimerInput = z.strictObject({
   description: description.default(""),
   billable: z.boolean().default(false),
@@ -51,8 +69,8 @@ export const startTimerInput = z.strictObject({
 export const createEntryInput = z
   .strictObject({
     description: description.default(""),
-    startAt: instant,
-    endAt: instant,
+    startAt: entryInstant,
+    endAt: entryInstant,
     billable: z.boolean().default(false),
   })
   .superRefine((v, ctx) => {
@@ -66,8 +84,8 @@ export const updateEntryPatch = z
   .strictObject({
     description: description.optional(),
     billable: z.boolean().optional(),
-    startAt: instant.optional(),
-    endAt: instant.optional(),
+    startAt: entryInstant.optional(),
+    endAt: entryInstant.optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "Nothing to update." });
 
@@ -87,23 +105,23 @@ export const listEntriesInput = z
 
 /**
  * What deleteEntry returned, handed back for undo. It comes from the client, so the server re-checks who may own it and
- * forces the caller's workspace. No length cap on the range: a long timer that was legitimately stopped must restore.
+ * forces the caller's workspace. Same limits as create; a running snapshot also gets runningProblem() in restoreEntry,
+ * which needs the database clock. Any entry this module stored passes these (stops are capped at 999 hours).
  */
 export const restoreSnapshot = z
   .object({
     id: z.uuid(),
     userId: z.string().min(1).max(200),
     description,
-    startedAt: instant,
-    endedAt: instant.nullable(),
+    startedAt: entryInstant,
+    endedAt: entryInstant.nullable(),
     billable: z.boolean(),
     createdAt: instant.optional(),
   })
   .superRefine((v, ctx) => {
-    if (!isDate(v.startedAt)) return;
-    if (isDate(v.endedAt) && v.endedAt.getTime() <= v.startedAt.getTime()) {
-      ctx.addIssue({ code: "custom", path: ["endedAt"], message: "End time must be after start time." });
-    }
+    if (!isDate(v.startedAt) || !isDate(v.endedAt)) return;
+    const problem = rangeProblem(v.startedAt, v.endedAt);
+    if (problem) ctx.addIssue({ code: "custom", path: ["endedAt"], message: problem });
   });
 
 export type StartTimerInput = z.input<typeof startTimerInput>;

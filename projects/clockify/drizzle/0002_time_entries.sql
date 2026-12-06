@@ -10,7 +10,9 @@ CREATE TABLE "time_entries" (
 	"created_by" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "time_entries_stopped_consistent" CHECK ((ended_at is null and duration_seconds is null) or (ended_at is not null and duration_seconds is not null and ended_at > started_at and duration_seconds = extract(epoch from (ended_at - started_at))))
+	CONSTRAINT "time_entries_stopped_consistent" CHECK ((ended_at is null and duration_seconds is null) or (ended_at is not null and duration_seconds is not null and ended_at > started_at and duration_seconds = extract(epoch from (ended_at - started_at)))),
+	CONSTRAINT "time_entries_duration_max" CHECK (duration_seconds is null or duration_seconds between 1 and 3596400),
+	CONSTRAINT "time_entries_started_at_floor" CHECK (started_at >= '2000-01-01 00:00:00+00')
 );
 --> statement-breakpoint
 ALTER TABLE "time_entries" ADD CONSTRAINT "time_entries_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
