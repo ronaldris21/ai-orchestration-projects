@@ -40,10 +40,12 @@ let db: ThrowawayDb;
 let app: AppTarget & { kind: "standalone" };
 let unregister = () => {};
 let testsLock: Lock | undefined;
+let lockName = "";
 
 beforeAll(async () => {
   if (!ready) return;
   testsLock = await holdDeployTestsLock();
+  lockName = `deploy-test-${process.pid}-${randomBytes(3).toString("hex")}`;
   head = sh("git", ["rev-parse", "HEAD"]);
   work = mkdtempSync(join(tmpdir(), "hourglass-clk52-"));
   const prefix = sh("git", ["rev-parse", "--show-prefix"]).replace(/\/$/, "");
@@ -117,23 +119,17 @@ it.skipIf(!ready)("control: the same image and write smoke pass on a copy migrat
   }
 }, 300_000);
 
-it.skipIf(!ready)("a migration the running app can't write under: the rehearsal's old-app smoke refuses it, production untouched", async (ctx) => {
-  // The deploy lock is shared with real deploys (CD runs every 60 s): wait for it rather than skip.
+it.skipIf(!ready)("a migration the running app can't write under: the rehearsal's old-app smoke refuses it, production untouched", async () => {
+  const child = spawn(
+    process.execPath,
+    ["--import", "tsx", join(tree, "tests/integration/fixtures/standin-deploy.ts"), db.name, join(work, "backups"), join(work, "deploys.tsv"), app.name, String(app.port), "production", lockName],
+    { cwd: tree, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_CI_AUTH_SECRET: app.authSecret } },
+  );
   let out = "";
-  let code: number | null = 75;
-  for (const end = Date.now() + 600_000; code === 75 && Date.now() < end; ) {
-    const child = spawn(
-      process.execPath,
-      ["--import", "tsx", join(tree, "tests/integration/fixtures/standin-deploy.ts"), db.name, join(work, "backups"), join(work, "deploys.tsv"), app.name, String(app.port), "production"],
-      { cwd: tree, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_CI_AUTH_SECRET: app.authSecret } },
-    );
-    out = "";
-    child.stdout.on("data", (c: Buffer) => (out += c.toString()));
-    child.stderr.on("data", (c: Buffer) => (out += c.toString()));
-    code = await new Promise<number | null>((r) => child.once("exit", (c) => r(c)));
-    if (code === 75) await new Promise((r) => setTimeout(r, 5_000));
-  }
-  if (code === 75) return ctx.skip(); // a real deploy held the lock for 10 minutes
+  child.stdout.on("data", (c: Buffer) => (out += c.toString()));
+  child.stderr.on("data", (c: Buffer) => (out += c.toString()));
+  const code = await new Promise<number | null>((r) => child.once("exit", (c) => r(c)));
+  expect(code, `private lock ${lockName} was held (a leak)\n${out}`).not.toBe(75);
   mkdirSync(join(PROJECT_ROOT, "test-results"), { recursive: true });
   writeFileSync(join(PROJECT_ROOT, "test-results", "deploy-old-app-rehearsal.log"), out); // evidence for the ticket
   expect(code).not.toBe(0);

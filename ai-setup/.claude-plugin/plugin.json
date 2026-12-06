@@ -1,6 +1,6 @@
 {
   "name": "ai-setup",
-  "version": "0.4.0",
+  "version": "0.5.8",
   "description": "Autonomous multi-agent product company on GitHub: orchestrator, PM, builders in worktrees, reviewer, QA, client personas that file complaints, daily retro. Layers on pstack and ravn-core.",
   "license": "MIT",
   "keywords": [
