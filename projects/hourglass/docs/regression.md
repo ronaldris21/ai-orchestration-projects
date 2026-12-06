@@ -28,6 +28,7 @@ Record each run as one line in `.ai-setup/regression.tsv`: date, SHA, pass/fail 
 | B4 | Team page as owner | invite link created. Signing up through it in a private window joins as `member` |
 | B5 | As that member | the Team page has no role or remove controls. A crafted role-change call is refused |
 | B6 | IDOR: Sandbox Alpha vs Sandbox Beta | Alpha's member list, clients and entries are never visible or editable from Beta. A forbidden ID returns "not found" |
+| B7 | Team page as owner: change a member to Admin, then back to Member (CLK-43) | the role dropdown and the badge agree after each change, without a reload and after one |
 
 ## C. Catalog: clients, projects and tags (CLK-5, CLK-11, CLK-12, CLK-37)
 | ID | Check | Pass when |

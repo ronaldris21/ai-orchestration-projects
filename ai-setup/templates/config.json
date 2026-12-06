@@ -6,5 +6,10 @@
   "stopGate": "",
   "permissionMode": "acceptEdits",
   "ntfyTopic": "",
-  "testTargets": []
+  "testTargets": [],
+  "riskPaths": [
+    "migrations/",
+    "auth",
+    "deploy"
+  ]
 }

@@ -2,12 +2,25 @@
   "ticketPrefix": "CLK",
   "tracker": "jira",
   "jiraProjectKey": "CLOCK",
-  "maxBuilders": 5,
+  "maxBuilders": 3,
   "stopGate": "pnpm typecheck && pnpm lint && pnpm test:unit",
   "permissionMode": "acceptEdits",
   "ntfyTopic": "",
   "testTargets": [
     "http://localhost:3200 (production)",
     "http://localhost:3100 (testing)"
-  ]
+  ],
+  "riskPaths": [
+    "drizzle/",
+    "src/db/schema",
+    "src/server/auth",
+    "src/server/context",
+    "scripts/pipeline.ts",
+    "scripts/lib/deploy",
+    "scripts/lib/lock.ts",
+    "scripts/lib/cd",
+    "scripts/hg",
+    "infra/"
+  ],
+  "jiraBaseUrl": "https://ronaldris.atlassian.net"
 }
