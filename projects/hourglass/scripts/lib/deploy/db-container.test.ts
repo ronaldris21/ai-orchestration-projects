@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type MemSettings, composeContainer, dbDrift, desiredService, desiredSettings, liveDrift, parseDuration, parseMemUsage, recreateDrift } from "./db-container";
+import { type MemSettings, applyLiveMemory, composeContainer, dbDrift, desiredService, desiredSettings, liveDrift, parseDuration, parseMemUsage, recreateDrift } from "./db-container";
 import { run } from "./exec";
 
 vi.mock("./exec", () => {
@@ -18,6 +18,7 @@ const compose = {
       volumes: [{ type: "volume", source: "db-prod", target: "/var/lib/postgresql" }],
     },
     "db-test": { image: "postgres:18-alpine", mem_limit: "1610612736", memswap_limit: "3221225472", volumes: [{ type: "volume", source: "db-test" }] },
+    "db-dev": { image: "postgres:18-alpine" },
     "app-test": { image: "hourglass:none" },
   },
   volumes: { "db-prod": { name: "clockify_db-prod" }, "db-test": { name: "clockify_db-test" } },
@@ -100,18 +101,19 @@ describe("docker reads (run mocked)", () => {
     State: { Running: true, Health: { Status: "healthy" } },
   };
   const calls: string[][] = [];
-  let world: { service: string[]; onVolume: string[]; inspect: object };
+  let world: { service: string[]; onVolume: string[]; inspect: object; stats: string | null };
 
   beforeEach(() => {
     calls.length = 0;
-    world = { service: [ID], onVolume: [ID], inspect: matching };
+    world = { service: [ID], onVolume: [ID], inspect: matching, stats: "34MiB / 7.75GiB" };
     vi.mocked(run).mockImplementation(async (_cmd, args = []) => {
       calls.push([...args]);
       const ok = (out: string) => ({ code: 0, out, err: "" });
       if (args[0] === "compose") return ok(JSON.stringify(compose));
       if (args[0] === "ps") return ok((args.some((a) => a.startsWith("volume=")) ? world.onVolume : world.service).join("\n"));
       if (args[0] === "inspect") return ok(JSON.stringify([world.inspect]));
-      if (args[0] === "stats") return ok("34MiB / 7.75GiB");
+      if (args[0] === "stats") return world.stats === null ? { code: 1, out: "", err: "no stats" } : ok(world.stats);
+      if (args[0] === "update") return ok("");
       throw new Error(`unexpected docker ${args.join(" ")}`);
     });
   });
@@ -152,5 +154,38 @@ describe("docker reads (run mocked)", () => {
     const ps = calls.find((a) => a[0] === "ps") ?? [];
     const filters = ps.flatMap((a, i) => (ps[i - 1] === "--filter" ? [a] : []));
     expect(filters).toEqual(expect.arrayContaining(["label=com.docker.compose.project=clockify", "label=com.docker.compose.service=db-prod", "label=com.docker.compose.oneoff=False"]));
+  });
+
+  describe("applyLiveMemory", () => {
+    const live = (over: object = {}) => withInspect({ HostConfig: { Memory: 0, MemorySwap: 0, MemoryReservation: 0, OomScoreAdj: 0 }, ...over });
+    const updates = () => calls.filter((a) => a[0] === "update");
+    const log = vi.fn();
+
+    it("updates only the memory flags of the one container, and nothing but read commands besides", async () => {
+      live();
+      expect(await applyLiveMemory(["-f", "x.yml"], "db-test", log)).toMatch(/memory updated live/);
+      expect(updates()).toEqual([["update", "--memory", "1610612736", "--memory-swap", "3221225472", "--memory-reservation", "0", ID]]);
+      expect(calls.filter((a) => !["update", "inspect", "stats", "ps"].includes(a[0]!) && a[0] !== "compose")).toEqual([]);
+    });
+
+    it("skips when the container already uses more than 80 % of the new limit", async () => {
+      live();
+      world.stats = "1.4GiB / 7.75GiB";
+      expect(await applyLiveMemory(["-f", "x.yml"], "db-test", log)).toMatch(/NOT updated/);
+      expect(updates()).toEqual([]);
+    });
+
+    it("skips when the memory use is unknown (docker stats failed)", async () => {
+      live();
+      world.stats = null;
+      expect(await applyLiveMemory(["-f", "x.yml"], "db-test", log)).toMatch(/memory use unknown/);
+      expect(updates()).toEqual([]);
+    });
+
+    it("leaves a service as is when compose sets no mem_limit", async () => {
+      live({ HostConfig: { Memory: 1000, MemorySwap: 2000, MemoryReservation: 0, OomScoreAdj: 0 } });
+      expect(await applyLiveMemory(["-f", "x.yml"], "db-dev", log)).toMatch(/no mem_limit/);
+      expect(updates()).toEqual([]);
+    });
   });
 });

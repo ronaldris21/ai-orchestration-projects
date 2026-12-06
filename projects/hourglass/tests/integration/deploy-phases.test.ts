@@ -175,9 +175,15 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
   }, 600_000);
 
+  /** Everything a recreate, `update`, `stop` or `rm` of a stand-in db-prod would change. */
   const inspectDb = (id: string) => {
-    const [c] = JSON.parse(docker("inspect", id).stdout) as { Id: string; State: { StartedAt: string }; HostConfig: { OomScoreAdj: number } }[];
-    return { id: c?.Id, startedAt: c?.State.StartedAt, oomScoreAdj: c?.HostConfig.OomScoreAdj };
+    const [c] = JSON.parse(docker("inspect", id).stdout) as {
+      Id: string;
+      State: { Running: boolean; StartedAt: string };
+      HostConfig: { OomScoreAdj: number; Memory: number; MemorySwap: number; MemoryReservation: number };
+    }[];
+    const h = c?.HostConfig;
+    return { id: c?.Id, running: c?.State.Running, startedAt: c?.State.StartedAt, adj: h?.OomScoreAdj, memory: h?.Memory, swap: h?.MemorySwap, reservation: h?.MemoryReservation };
   };
 
   it("db-drift reports and never recreates", async () => {
@@ -187,7 +193,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
       const target = standIns.driftFor(s, await composeSettings(["-f", COMPOSE_FILE], "db-prod"));
       const before = standIns.containersOf(s).map(inspectDb);
       expect(before).toHaveLength(1);
-      expect(before[0]?.oomScoreAdj).toBe(0);
+      expect(before[0]?.adj).toBe(0);
       const run = spawnDeploy("production", { HOURGLASS_STANDIN_DB_DRIFT: JSON.stringify(target) });
       const code = await run.exit;
       console.log(run.out());
