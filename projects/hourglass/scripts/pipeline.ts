@@ -154,7 +154,7 @@ async function appHealth(port: number): Promise<string> {
 }
 
 async function status(): Promise<number> {
-  const ps = spawnSync("docker", ["compose", "-f", "infra/docker-compose.yml", "-f", "infra/docker-compose.app-dev.yml", "-f", "infra/docker-compose.mcp.yml", "ps", "--all", "--format", "json"], { cwd: PROJECT_ROOT });
+  const ps = spawnSync("docker", ["compose", "-f", "infra/docker-compose.yml", "-f", "infra/docker-compose.app-dev.yml", "ps", "--all", "--format", "json"], { cwd: PROJECT_ROOT });
   if (ps.status !== 0) {
     console.error(maskSecrets(ps.stderr.toString()));
     return 1;
