@@ -156,3 +156,13 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
 **Planned.** 3 owner complaints accepted: CLK-55 (CI record per SHA + quality ratchet, Jira CLOCK-58), CLK-56 (production watch, CLOCK-59), CLK-57 (encode stale-base, CLOCK-60), all sev 2, priority 1, placed in Sprint 2 after CLK-46/47/49 and the migration check.
 **Risk.** `risk: high` by `bin/ai-risk` on CLK-13, 18, 24, 48, 51, 52, 55 and 56 (drizzle, schema, auth or `scripts/pipeline.ts` in `touches`): plan approved before code. CLK-55, 56, 51, 52 and 18 all touch `scripts/pipeline.ts`: run one at a time.
 **Next.** Top 3: CLK-46/47/49, CLK-52 (migration check), then CLK-13 → CLK-14.
+
+### 2026-12-06 (Sprint 2 re-plan: validate the new flow)
+**Sprint 2 goal: validate the new flow.** 2 h sprint, ends 14:10 UTC, one release at ~13:30 UTC (dev → testing → QA + regression → main → production). The owner accepts the short scope: the point is to exercise the new rules, not to ship features.
+**Outcomes so far.** Live in production: main 30d2dd7 (14 tickets done). Client complaints resolved: none yet; the freelancer's gaps (pickers, entry edit/delete, manual mode, reports) wait in the Sprint 3 backlog.
+**Scope, one ticket per rule under test.**
+- CLK-46 stale timer (sev 2): plain parallel ticket, Sonnet.
+- CLK-52 destructive-migration check: `risk: high`, so `## Plan` → Opus plan review → code.
+- CLK-55 CI record per SHA (parent, `risk: high`) and CLK-58 quality ratchet (follow-up, `depends_on: [CLK-55]`, `risk: high` because it adds one stage line to `scripts/pipeline.ts`): stacked PR on the parent's branch.
+- In flight: CLK-45 and CLK-53 (testing), CLK-34 (changes-requested, round 5).
+**Moved to the Sprint 3 backlog:** CLK-9, 10, 13, 14, 15, 17, 18, 32, 33, 47, 48, 49, 50, 51, 54, 56, 57. Sev-2 CLK-47 and CLK-49 lead Sprint 3, then CLK-13 → CLK-14.
