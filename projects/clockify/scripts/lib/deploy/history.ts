@@ -17,25 +17,27 @@ export type DeployRecord = {
   prevSha: string;
   failedStep: string;
   note: string;
+  /** The branch the deploy ran from ("" in records written before this column existed). */
+  branch: string;
 };
 
-export const DEPLOYS_HEADER = "time\taction\tsha\tresult\tduration_s\tprev_sha\tfailed_step\tnote";
+export const DEPLOYS_HEADER = "time\taction\tsha\tresult\tduration_s\tprev_sha\tfailed_step\tnote\tbranch";
 
 /** Empty fields are written as "-" so `column -t` keeps the columns aligned. */
 const clean = (s: string) => s.replace(/[\t\r\n]+/g, " ").trim() || "-";
 const unclean = (s: string) => (s === "-" ? "" : s);
 
 export function formatRecord(r: DeployRecord): string {
-  return [r.time, r.action, r.sha, r.result, String(r.durationS), clean(r.prevSha), clean(r.failedStep), clean(r.note)].join("\t");
+  return [r.time, r.action, r.sha, r.result, String(r.durationS), clean(r.prevSha), clean(r.failedStep), clean(r.note), clean(r.branch)].join("\t");
 }
 
 export function parseRecords(tsv: string): DeployRecord[] {
   const out: DeployRecord[] = [];
   for (const line of tsv.split("\n")) {
     if (!line.trim() || line === DEPLOYS_HEADER) continue;
-    const [time = "", action = "", sha = "", result = "", dur = "0", prevSha = "", failedStep = "", note = ""] = line.split("\t");
+    const [time = "", action = "", sha = "", result = "", dur = "0", prevSha = "", failedStep = "", note = "", branch = ""] = line.split("\t");
     if (!ACTIONS.includes(action) || (result !== "ok" && result !== "failed")) continue;
-    out.push({ time, action: action as DeployAction, sha, result, durationS: Number(dur) || 0, prevSha: unclean(prevSha), failedStep: unclean(failedStep), note: unclean(note) });
+    out.push({ time, action: action as DeployAction, sha, result, durationS: Number(dur) || 0, prevSha: unclean(prevSha), failedStep: unclean(failedStep), note: unclean(note), branch: unclean(branch) });
   }
   return out;
 }
@@ -112,23 +114,39 @@ export function busyMessage(holder: { backendPid: number; applicationName: strin
   return `deploy in progress by ${who} since ${holder.since}; nothing was changed`;
 }
 
-export type ProductionGateInput = {
+export type DeployTarget = "testing" | "production";
+
+/** The branch each environment deploys from (TEAM.md → Code flow: ticket → dev → testing → main). */
+export const RELEASE_BRANCH: Record<DeployTarget, string> = { testing: "testing", production: "main" };
+
+export type GateInput = {
+  target: DeployTarget;
   branch: string;
   dirty: boolean;
   sha: string;
-  /** `git rev-parse main` */
-  mainSha: string;
-  /** whether origin/main contains `sha` (reviewed and pushed) */
-  onOriginMain: boolean;
+  /** `git rev-parse <release branch>` ("" if there is no such local branch) */
+  branchTip: string;
+  /** whether origin/<release branch> contains `sha` (reviewed and pushed) */
+  onOrigin: boolean;
 };
 
-/** Why this commit may not reach production, or null. Production only ever runs reviewed commits from a clean main. */
-export function productionBlockedReason(g: ProductionGateInput): string | null {
+/** Why `sha` may not be deployed to `target`, or null. Each env only takes the clean, pushed tip of its branch. */
+export function deployBlockedReason(g: GateInput): string | null {
+  const want = RELEASE_BRANCH[g.target];
   if (g.dirty) return "tracked files have uncommitted changes";
-  if (g.branch !== "main") return `branch "${g.branch}" is not main`;
-  if (g.sha !== g.mainSha) return `HEAD ${tagOf(g.sha)} is not main's tip ${tagOf(g.mainSha)}`;
-  if (!g.onOriginMain) return `${tagOf(g.sha)} is not on origin/main (push and merge it first)`;
+  if (g.branch !== want) return `branch "${g.branch}" is not ${want}`;
+  if (g.sha !== g.branchTip) return `HEAD ${tagOf(g.sha)} is not ${want}'s tip ${tagOf(g.branchTip)}`;
+  if (!g.onOrigin) return `${tagOf(g.sha)} is not on origin/${want} (push and merge it first)`;
   return null;
+}
+
+/**
+ * Which deploy put `runningSha` on `env`: the newest successful record for that commit (a production deploy also
+ * deployed testing; a rollback counts for production). null if the log has none.
+ */
+export function deployedBy(records: readonly DeployRecord[], env: DeployTarget, runningSha: string): DeployRecord | null {
+  const counts = (r: DeployRecord) => (env === "production" ? r.action === "deploy" || r.action === "rollback" : r.action === "deploy" || r.action === "test-deploy");
+  return records.findLast((r) => r.result === "ok" && counts(r) && sameCommit(r.sha, runningSha)) ?? null;
 }
 
 export type TableCounts = Record<string, number>;

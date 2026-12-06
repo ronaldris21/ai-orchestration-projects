@@ -5,8 +5,10 @@
 // the migrations, the rehearsal and the smoke suite all come from `git archive <sha>`, so commits landing on main
 // mid-deploy, or edits to the working tree, can't leak in.
 //
-// Production only ever runs reviewed commits: a clean `main` whose tip is on origin/main. `--allow-branch` ships any
-// other commit to testing only.
+// Each environment runs only the reviewed tip of its branch (TEAM.md → Code flow: ticket → dev → testing → main):
+// `deploy` ships a clean `main` tip that is on origin/main through testing to production; `deploy --env testing`
+// ships a clean `testing` tip that is on origin/testing to testing only. `--allow-branch` ships any other commit to
+// testing only.
 //
 // Losing the lock or getting a signal stops the run safely (guard.ts): running commands are killed and awaited, then
 // production is swapped back if this run had touched it, and only then is the lock released. Every irreversible step
@@ -59,7 +61,10 @@ import {
   dataLossProblems,
   formatRecord,
   parseRecords,
-  productionBlockedReason,
+  RELEASE_BRANCH,
+  deployBlockedReason,
+  deployedBy,
+  type DeployTarget,
   rehearsalDbName,
   rollbackTarget,
   tagOf,
@@ -71,7 +76,8 @@ const git = (...args: string[]) => execFileSync("git", args, { cwd: PROJECT_ROOT
 const gitOk = (...args: string[]) => spawnSync("git", args, { cwd: PROJECT_ROOT, stdio: "ignore" }).status === 0;
 
 /** Whether origin/main contains the commit (the commit object must exist locally; unknown commits are not on it). */
-const onOriginMain = (sha: string) => gitOk("merge-base", "--is-ancestor", sha, "origin/main");
+const onOrigin = (sha: string, branch: string) => gitOk("merge-base", "--is-ancestor", sha, `origin/${branch}`);
+const onOriginMain = (sha: string) => onOrigin(sha, "main");
 
 /** The project folder in the main checkout: deploy records and backups are shared by every worktree, like the locks. */
 export function sharedProjectDir(): string {
@@ -129,7 +135,7 @@ async function underDeployLock(fn: (lock: Lock) => Promise<number>): Promise<num
 
 const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right after the named step's work
 
-export type DeployOptions = { allowBranch?: boolean };
+export type DeployOptions = { env?: DeployTarget; allowBranch?: boolean };
 
 export const deploy = (opts: DeployOptions = {}) => underDeployLock((lock) => deployLocked(lock, opts));
 
@@ -143,22 +149,30 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
     console.error(`refusing to deploy: tracked files under ${PROJECT_ROOT} have uncommitted changes`);
     return 1;
   }
-  const blocked = productionBlockedReason({
+  const target: DeployTarget = opts.env ?? "production";
+  const want = RELEASE_BRANCH[target];
+  const blocked = deployBlockedReason({
+    target,
     branch,
     dirty,
     sha,
-    mainSha: gitOk("rev-parse", "--verify", "--quiet", "main") ? git("rev-parse", "main") : "",
-    onOriginMain: onOriginMain(sha),
+    branchTip: gitOk("rev-parse", "--verify", "--quiet", want) ? git("rev-parse", want) : "",
+    onOrigin: onOrigin(sha, want),
   });
   if (blocked && !opts.allowBranch) {
-    console.error(`refusing to deploy ${tagOf(sha)} to production: ${blocked}. \`pnpm run pipeline deploy --allow-branch\` ships it to testing only.`);
+    const hint =
+      target === "production" && branch === RELEASE_BRANCH.testing
+        ? "`pnpm pipeline deploy-testing` ships the testing branch to testing."
+        : "`pnpm run pipeline deploy --allow-branch` ships it to testing only.";
+    console.error(`refusing to deploy ${tagOf(sha)} to ${target}: ${blocked}. ${hint}`);
     return 1;
   }
-  const testingOnly = blocked !== null;
+  const testingOnly = target === "testing" || blocked !== null;
   const action: DeployAction = testingOnly ? "test-deploy" : "deploy";
-  log(`pinned ${sha} (branch ${branch})${testingOnly ? ` · TESTING ONLY: ${blocked}` : ""}`);
+  log(`pinned ${sha} (branch ${branch})${testingOnly ? ` · TESTING ONLY${blocked ? `: ${blocked}` : ` (${want} → testing)`}` : ""}`);
   const prevProd = shaOfImage(await runningImage("app-prod"));
-  const note = testingOnly ? `testing only: ${blocked}` : "";
+  const prevTest = shaOfImage(await runningImage("app-test"));
+  const note = blocked ? `testing only: ${blocked}` : "";
 
   // Leftovers of crashed runs. A rehearsal copy whose owner is still alive is never touched.
   const swept = await sweepRehearsalDbs();
@@ -178,7 +192,7 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
     if (recorded) return;
     recorded = true;
     const durationS = Math.round((Date.now() - t0) / 1000);
-    appendHistory({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: prevProd, failedStep, note: [note, extra].filter(Boolean).join("; ") });
+    appendHistory({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: testingOnly ? prevTest : prevProd, failedStep, note: [note, extra].filter(Boolean).join("; "), branch });
     log(`${result === "ok" ? (testingOnly ? "DEPLOYED TO TESTING" : "DEPLOYED") : "DEPLOY FAILED"} ${tagOf(sha)} in ${durationS}s (recorded in ${paths().deploys})`);
   };
   // Lock lost or SIGINT/SIGTERM/SIGHUP: kill and await running commands, put production back if the prod step had
@@ -338,11 +352,44 @@ async function rollbackLocked(lock: Lock): Promise<number> {
   } finally {
     guard.end();
     const durationS = Math.round((Date.now() - t0) / 1000);
-    appendHistory({ time: new Date(t0).toISOString(), action: "rollback", sha: target, result, durationS, prevSha: current, failedStep, note });
+    appendHistory({ time: new Date(t0).toISOString(), action: "rollback", sha: target, result, durationS, prevSha: current, failedStep, note, branch: RELEASE_BRANCH.production });
   }
 }
 
 /** Entry for `pnpm pipeline deploy|rollback`. */
 export async function deployCommand(cmd: "deploy" | "rollback", args: readonly string[]): Promise<number> {
-  return cmd === "deploy" ? deploy({ allowBranch: args.includes("--allow-branch") }) : rollback();
+  if (cmd === "rollback") return rollback();
+  const i = args.indexOf("--env");
+  const env = i >= 0 ? args[i + 1] : "production";
+  if (env !== "testing" && env !== "production") {
+    console.error(`--env must be testing or production, not ${env ?? "(missing)"}`);
+    return 2;
+  }
+  return deploy({ env, allowBranch: args.includes("--allow-branch") });
+}
+
+/**
+ * For `pnpm pipeline status`: which commit each deployed environment runs, the branch it was deployed from (from
+ * deploys.tsv) and where that commit stands against origin/<branch> now.
+ */
+export async function deployedVersions(): Promise<string[]> {
+  const records = readHistory();
+  const lines: string[] = [];
+  for (const [env, service] of [["testing", "app-test"], ["production", "app-prod"]] as const) {
+    const sha = shaOfImage(await runningImage(service));
+    if (!sha) {
+      lines.push(`${env.padEnd(12)} ${service}: not deployed`);
+      continue;
+    }
+    const by = deployedBy(records, env, sha);
+    const branch = by?.branch || "";
+    let where = "";
+    if (branch && gitOk("rev-parse", "--verify", "--quiet", `origin/${branch}`)) {
+      const tip = git("rev-parse", `origin/${branch}`);
+      where = tip.startsWith(sha) ? `tip of origin/${branch}` : onOrigin(sha, branch) ? `on origin/${branch}, behind its tip ${tagOf(tip)}` : `not on origin/${branch}`;
+    }
+    const how = by ? `${by.action} ${by.time.slice(0, 16).replace("T", " ")}Z` : "no record in deploys.tsv";
+    lines.push(`${env.padEnd(12)} ${service} ${sha}  branch ${branch || "?"}${where ? ` (${where})` : ""}  · ${how}`);
+  }
+  return lines;
 }

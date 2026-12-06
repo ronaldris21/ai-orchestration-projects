@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createMigratedThrowawayDb, sweepOrphanDbs } from "./lib/db";
-import { deployCommand } from "./lib/deploy/pipeline";
+import { deployCommand, deployedVersions } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 import { LockBusyError, withLock } from "./lib/lock";
 import { startStandalone } from "./lib/server";
@@ -138,6 +138,9 @@ async function status(): Promise<number> {
     const app = await appHealth(e.appPort);
     console.log(`  ${e.env.padEnd(12)} db ${e.db.padEnd(8)} ${dbState.padEnd(16)} app :${e.appPort} ${app}`);
   }
+  // CLK-2: which branch and commit each deployed environment runs.
+  console.log("deployed");
+  for (const line of await deployedVersions()) console.log(`  ${line}`);
   return 0;
 }
 

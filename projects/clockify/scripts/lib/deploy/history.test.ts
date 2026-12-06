@@ -10,25 +10,52 @@ import {
   dataLossProblems,
   formatRecord,
   parseRecords,
-  productionBlockedReason,
+  deployBlockedReason,
+  deployedBy,
   rehearsalDbName,
   rollbackTarget,
   sameCommit,
 } from "./history";
 
-describe("production gate", () => {
+describe("deploy gate (ticket → dev → testing → main)", () => {
   const sha = "d".repeat(40);
-  const ok = { branch: "main", dirty: false, sha, mainSha: sha, onOriginMain: true };
+  const prod = { target: "production" as const, branch: "main", dirty: false, sha, branchTip: sha, onOrigin: true };
+  const test = { ...prod, target: "testing" as const, branch: "testing" };
 
-  it("lets a clean main tip that is on origin/main through", () => {
-    expect(productionBlockedReason(ok)).toBeNull();
+  it("lets each env take the clean, pushed tip of its own branch", () => {
+    expect(deployBlockedReason(prod)).toBeNull();
+    expect(deployBlockedReason(test)).toBeNull();
   });
 
-  it("blocks branches, dirty trees, a HEAD that isn't main's tip, and unpushed commits", () => {
-    expect(productionBlockedReason({ ...ok, branch: "t/CLK-2-deploy-pipeline" })).toMatch(/not main/);
-    expect(productionBlockedReason({ ...ok, dirty: true })).toMatch(/uncommitted/);
-    expect(productionBlockedReason({ ...ok, mainSha: "e".repeat(40) })).toMatch(/not main's tip/);
-    expect(productionBlockedReason({ ...ok, onOriginMain: false })).toMatch(/not on origin\/main/);
+  it("blocks other branches, dirty trees, a HEAD that isn't the branch tip, and unpushed commits", () => {
+    expect(deployBlockedReason({ ...prod, branch: "t/CLK-2-deploy-pipeline" })).toMatch(/is not main/);
+    expect(deployBlockedReason({ ...prod, branch: "testing" })).toMatch(/"testing" is not main/);
+    expect(deployBlockedReason({ ...test, branch: "main" })).toMatch(/"main" is not testing/);
+    expect(deployBlockedReason({ ...test, branch: "dev" })).toMatch(/"dev" is not testing/);
+    expect(deployBlockedReason({ ...prod, dirty: true })).toMatch(/uncommitted/);
+    expect(deployBlockedReason({ ...test, branchTip: "e".repeat(40) })).toMatch(/not testing's tip/);
+    expect(deployBlockedReason({ ...prod, onOrigin: false })).toMatch(/not on origin\/main/);
+    expect(deployBlockedReason({ ...test, onOrigin: false })).toMatch(/not on origin\/testing/);
+  });
+});
+
+describe("deployedBy (pnpm pipeline status)", () => {
+  const at = (r: DeployRecord, branch: string, time: string) => ({ ...r, branch, time });
+  const log = [
+    at(rec("deploy", A, "ok"), "main", "2026-12-05T10:00:00Z"),
+    at(rec("test-deploy", B, "ok"), "testing", "2026-12-05T11:00:00Z"),
+    at(rec("test-deploy", C, "failed"), "testing", "2026-12-05T12:00:00Z"),
+  ];
+
+  it("names the successful deploy that put the running commit on each env", () => {
+    expect(deployedBy(log, "production", A.slice(0, 12))?.branch).toBe("main");
+    expect(deployedBy(log, "testing", A.slice(0, 12))?.branch).toBe("main"); // a production deploy goes through testing
+    expect(deployedBy(log, "testing", B.slice(0, 12))?.branch).toBe("testing");
+  });
+
+  it("ignores failed runs and testing-only deploys for production", () => {
+    expect(deployedBy(log, "testing", C)).toBeNull();
+    expect(deployedBy(log, "production", B)).toBeNull();
   });
 });
 
@@ -55,9 +82,17 @@ const rec = (action: DeployRecord["action"], sha: string, result: DeployRecord["
   prevSha,
   failedStep: "",
   note: "",
+  branch: "",
 });
 
 describe("deploys.tsv", () => {
+  it("round-trips the branch column and still reads rows written before it existed", () => {
+    const r = { ...rec("test-deploy", B, "ok"), branch: "testing" };
+    expect(parseRecords(`${DEPLOYS_HEADER}\n${formatRecord(r)}\n`)).toEqual([r]);
+    const old = ["2026-12-05T23:00:00Z", "deploy", A, "ok", "3", "-", "-", "-"].join("\t");
+    expect(parseRecords(old)[0]?.branch).toBe("");
+  });
+
   it("round-trips records and skips the header, blanks and junk", () => {
     const r = { ...rec("deploy", A, "failed", B), failedStep: "test", note: "smoke\tfailed\non :3100" };
     const tsv = [DEPLOYS_HEADER, formatRecord(r), "", "garbage line"].join("\n");
