@@ -1,0 +1,106 @@
+// Applies the pending migrations of drizzle/ with timeouts, one transaction per migration, and a non-transactional kind
+// for CREATE INDEX CONCURRENTLY. It reads the files and writes `drizzle.__drizzle_migrations` exactly as Drizzle's
+// migrate() does (same hash, same created_at, same pending rule), so only the row format is shared: once a concurrently
+// migration exists, Drizzle's migrate() can no longer run the folder (docs/operations.md).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import type postgres from "postgres";
+import { concurrentIndex, parseHeader } from "./migration-sql";
+
+export type MigrationKind = "transactional" | "concurrently";
+export type MigrationTimeouts = { lockTimeoutMs: number; concurrentLockTimeoutMs: number; attempts: number; backoffMs: readonly number[] };
+/**
+ * A migration waits at most `lockTimeoutMs` for a lock, so a long transaction can't queue every writer behind our DDL.
+ * CREATE INDEX CONCURRENTLY only waits for older transactions and blocks no writer, so it may wait longer; a wait that
+ * outlasts that is retried, and when every attempt fails the deploy stops before the swap.
+ */
+export const MIGRATION_TIMEOUTS: MigrationTimeouts = { lockTimeoutMs: 5_000, concurrentLockTimeoutMs: 60_000, attempts: 4, backoffMs: [1_000, 3_000, 9_000] };
+
+export type AppliedMigration = { tag: string; kind: MigrationKind; ms: number; attempts: number };
+export type ApplyOptions = {
+  timeouts?: Partial<MigrationTimeouts>;
+  onApplied?: (m: AppliedMigration) => void;
+  onRetry?: (tag: string, attempt: number, err: Error) => void;
+};
+
+const LOCK_NOT_AVAILABLE = "55P03";
+export const isLockTimeout = (err: unknown): boolean => (err as { code?: string } | null)?.code === LOCK_NOT_AVAILABLE;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
+
+function milliseconds(ms: number): string {
+  if (!Number.isInteger(ms) || ms < 0) throw new Error(`timeout must be a non-negative integer of milliseconds, got ${ms}`);
+  return `'${ms}ms'`;
+}
+
+type Pending = { tag: string; sql: string[]; hash: string; folderMillis: number };
+
+async function pendingMigrations(sql: postgres.Sql, folder: string): Promise<Pending[]> {
+  await sql.unsafe("CREATE SCHEMA IF NOT EXISTS drizzle");
+  await sql.unsafe("CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)");
+  const [last] = await sql<{ created_at: string | null }[]>`select created_at from drizzle.__drizzle_migrations order by created_at desc limit 1`;
+  const { entries } = JSON.parse(readFileSync(join(folder, "meta", "_journal.json"), "utf8")) as { entries: { tag: string }[] };
+  return readMigrationFiles({ migrationsFolder: folder })
+    .map((m, i) => ({ tag: entries[i]!.tag, sql: m.sql, hash: m.hash, folderMillis: m.folderMillis }))
+    .filter((m) => !last || Number(last.created_at) < m.folderMillis);
+}
+
+const record = (sql: postgres.Sql | postgres.TransactionSql, m: Pending) =>
+  sql`insert into drizzle.__drizzle_migrations (hash, created_at) values (${m.hash}, ${m.folderMillis})`;
+
+async function applyTransactional(sql: postgres.Sql, m: Pending, lockTimeoutMs: number): Promise<void> {
+  await sql.begin(async (tx) => {
+    await tx.unsafe(`set local lock_timeout = ${milliseconds(lockTimeoutMs)}`);
+    for (const stmt of m.sql) await tx.unsafe(stmt);
+    await record(tx, m);
+  });
+}
+
+async function applyConcurrently(sql: postgres.Sql, m: Pending, lockTimeoutMs: number): Promise<void> {
+  const index = m.sql.length === 1 && /\bcreate\s+index\s+concurrently\b/i.test(m.sql[0]!) ? await concurrentIndex(m.sql[0]!) : null;
+  if (!index) throw new Error(`${m.tag}: a \`-- concurrently:\` migration holds exactly one CREATE INDEX CONCURRENTLY and nothing else`);
+  const oid = (name: string) => sql<{ valid: boolean; table_oid: string }[]>`
+    select i.indisvalid as valid, i.indrelid::text as table_oid from pg_index i where i.indexrelid = to_regclass(format('public.%I', ${name}::text))`;
+  try {
+    await sql.unsafe(`set lock_timeout = ${milliseconds(lockTimeoutMs)}`);
+    // A failed or killed earlier build leaves an INVALID index that IF NOT EXISTS would skip; the planner never reads it.
+    const [old] = await oid(index.name);
+    if (old && !old.valid) await sql.unsafe(`DROP INDEX CONCURRENTLY IF EXISTS public.${ident(index.name)}`).simple();
+    await sql.unsafe(m.sql[0]!).simple();
+    const [built] = await oid(index.name);
+    if (!built?.valid) throw new Error(`${m.tag}: index ${index.name} is missing or invalid after the build`);
+    const [table] = await sql<{ oid: string }[]>`select to_regclass(format('public.%I', ${index.table}::text))::oid::text as oid`;
+    if (built.table_oid !== table?.oid) throw new Error(`${m.tag}: index ${index.name} already exists on another table than ${index.table}`);
+    await record(sql, m);
+  } finally {
+    await sql.unsafe("reset lock_timeout");
+  }
+}
+
+/** Runs on a session that already holds MIGRATION_LOCK_KEY. Same pending rule as Drizzle: folderMillis > last created_at. */
+export async function applyPending(sql: postgres.Sql, folder: string, opts: ApplyOptions = {}): Promise<AppliedMigration[]> {
+  const t = { ...MIGRATION_TIMEOUTS, ...opts.timeouts };
+  const applied: AppliedMigration[] = [];
+  for (const m of await pendingMigrations(sql, folder)) {
+    const kind: MigrationKind = parseHeader(m.sql[0] ?? "").kind === "concurrently" ? "concurrently" : "transactional";
+    const started = Date.now();
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await (kind === "concurrently" ? applyConcurrently(sql, m, t.concurrentLockTimeoutMs) : applyTransactional(sql, m, t.lockTimeoutMs));
+        applied.push({ tag: m.tag, kind, ms: Date.now() - started, attempts: attempt });
+        opts.onApplied?.(applied[applied.length - 1]!);
+        break;
+      } catch (err) {
+        if (!isLockTimeout(err) || attempt >= t.attempts) {
+          if (err instanceof Error && !err.message.startsWith(m.tag)) err.message = `${m.tag}: ${err.message}`;
+          throw err;
+        }
+        opts.onRetry?.(m.tag, attempt, err as Error);
+        await sleep(t.backoffMs[attempt - 1] ?? t.backoffMs[t.backoffMs.length - 1] ?? 0);
+      }
+    }
+  }
+  return applied;
+}

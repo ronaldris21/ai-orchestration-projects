@@ -1,0 +1,41 @@
+- banner:
+  - button "Collapse sidebar" [expanded]
+  - link "Hourglass home":
+    - /url: /tracker
+    - text: Hourglass
+  - text: Verify 1796567276
+  - button "Help"
+  - button "Notifications"
+  - button "Theme"
+  - group: VO
+- complementary:
+  - navigation "Main":
+    - link "Time tracker":
+      - /url: /tracker
+    - link "Calendar":
+      - /url: /calendar
+    - paragraph: Analyze
+    - link "Reports":
+      - /url: /reports
+    - paragraph: Manage
+    - link "Projects":
+      - /url: /projects
+    - link "Clients":
+      - /url: /clients
+    - link "Tags":
+      - /url: /tags
+    - link "Team":
+      - /url: /team
+    - link "Settings":
+      - /url: /settings
+- main:
+  - heading "Time tracker" [level=1]
+  - region "Timer":
+    - textbox "Description":
+      - /placeholder: What are you working on?
+      - text: Verify run 1796567276
+    - button "Billable"
+    - button "Elapsed 0:00:00. Edit start time": 0:00:00
+    - button "Stop"
+  - text: Start your first timer above, or switch to manual mode
+- alert

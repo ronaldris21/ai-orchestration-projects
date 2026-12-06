@@ -34,7 +34,8 @@ export async function somethingListens(port: number): Promise<boolean> {
   return v4 || v6;
 }
 
-export type RunningServer ={ url: string; port: number; child: ChildProcess; stop: () => Promise<void> };
+/** `output()` is everything the child has printed so far (unmasked: tests that inspect it must not echo it). */
+export type RunningServer = { url: string; port: number; child: ChildProcess; stop: () => Promise<void>; output: () => string };
 type Outcome = { kind: "ready" } | { kind: "port-in-use" } | { kind: "failed"; reason: string };
 
 function launch(port: number, env: Record<string, string>, quiet: boolean) {
@@ -68,7 +69,7 @@ function launch(port: number, env: Record<string, string>, quiet: boolean) {
       setTimeout(() => child.kill("SIGKILL"), 5000).unref();
     });
   const unregister = registerCleanup(stop);
-  return { child, outcome, stop };
+  return { child, outcome, stop, output: () => output };
 }
 
 /**
@@ -113,7 +114,7 @@ export async function startStandalone(opts: {
       await server.stop();
       throw err;
     }
-    return { url, port, child: server.child, stop: server.stop };
+    return { url, port, child: server.child, stop: server.stop, output: server.output };
   }
   throw new Error(`no free port in ${PREVIEW_PORTS.from}-${PREVIEW_PORTS.to}`);
 }
