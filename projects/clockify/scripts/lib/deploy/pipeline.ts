@@ -387,6 +387,10 @@ export async function deployedVersions(): Promise<string[]> {
     if (branch && gitOk("rev-parse", "--verify", "--quiet", `origin/${branch}`)) {
       const tip = git("rev-parse", `origin/${branch}`);
       where = tip.startsWith(sha) ? `tip of origin/${branch}` : onOrigin(sha, branch) ? `on origin/${branch}, behind its tip ${tagOf(tip)}` : `not on origin/${branch}`;
+    } else if (!branch) {
+      // Older records carry no branch: say which release branches contain the commit.
+      const on = ["main", "testing", "dev"].filter((b) => gitOk("cat-file", "-e", `${sha}^{commit}`) && onOrigin(sha, b));
+      where = on.length ? `on origin/${on.join(", origin/")}` : "on no release branch";
     }
     const how = by ? `${by.action} ${by.time.slice(0, 16).replace("T", " ")}Z` : "no record in deploys.tsv";
     lines.push(`${env.padEnd(12)} ${service} ${sha}  branch ${branch || "?"}${where ? ` (${where})` : ""}  · ${how}`);
