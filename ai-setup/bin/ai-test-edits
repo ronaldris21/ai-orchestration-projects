@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# ai-test-edits [range=origin/dev...HEAD]
+# Lists ways a diff could weaken existing tests: deleted test files, removed
+# assertion lines, and added skip/only/fixme/todo markers. Exit 1 when any are
+# found; the reviewer then justifies each one in the review (a changed contract)
+# or blocks it (a test bent to pass). New tests and added assertions are fine.
+set -euo pipefail
+range=${1:-origin/dev...HEAD}
+tests='(^|/)(tests?|e2e|__tests__)/|\.(test|spec)\.[cm]?[jt]sx?$'
+found=0
+del=$(git diff --name-only --diff-filter=D "$range" | grep -E "$tests" || true)
+[ -z "$del" ] || { echo "deleted test files:"; sed 's/^/  /' <<<"$del"; found=1; }
+files=$(git diff --name-only --diff-filter=M "$range" | grep -E "$tests" || true)
+for f in $files; do
+  rem=$(git diff -U0 "$range" -- "$f" | grep -E '^-[^-]' | grep -E 'expect\(|assert|toBe|toEqual|toThrow|toHave|toMatch|toContain' || true)
+  add=$(git diff -U0 "$range" -- "$f" | grep -E '^\+[^+]' | grep -E '\.(skip|only|fixme|todo)\(|\bxit\(|\bxdescribe\(' || true)
+  [ -z "$rem$add" ] && continue
+  found=1; echo "$f:"
+  [ -z "$rem" ] || sed 's/^/  removed: /; s/^  removed: -/  removed: /' <<<"$rem" | head -20
+  [ -z "$add" ] || sed 's/^/  added marker: /; s/^  added marker: +/  added marker: /' <<<"$add" | head -10
+done
+[ "$found" = 0 ] && echo "no existing test weakened in $range"
+exit $found

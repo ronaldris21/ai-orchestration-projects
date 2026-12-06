@@ -62,7 +62,7 @@ Every project has at least **development**, **testing** and **production**, each
   - Migrations are **expand → migrate → contract**. Each one must work with both the currently running app version and the new one. A destructive step (dropping or renaming a column or table) ships in a later deploy, once nothing reads the old shape.
   - The pipeline backs production up before each migration and rehearses the migration on a copy of production data first. If the rehearsal fails, production is never touched.
 - **Concurrency**: many agents run at once, so anything shared is race-safe by construction. Migrations hold a Postgres advisory lock. Deploys and rollbacks hold one exclusive deploy lock (pid + start time, stale-lock detection). Throwaway databases get unique names and are dropped on exit. Ports are allocated by binding, never check-then-use. A deploy pins the SHA it started with.
-- **Secrets**: credentials live only in each environment's gitignored `.env.<env>` file. Never print, paste, log or commit them, or put them in tickets, complaints or chat. Reference the variable name instead.
+- **Secrets**: credentials live only in each environment's gitignored `.env.<env>` file. Never print, paste, log or commit them, or put them in tickets, complaints or chat. Reference the variable name instead. The `bin/ai-guard` PreToolUse hook denies reading, grepping or printing `.env*` files (`.env.example` is fine); load a file with `. <file>` inside the command that needs it.
 
 ## Never block on the human
 
