@@ -1,10 +1,12 @@
 // Drizzle migration history checks, run by `pnpm migrations`:
 // - against the PR's target (origin/dev): the journal only appends, with migration numbers of its own;
 // - against itself: every journal entry has its SQL file and snapshot, and every SQL file has an entry, in order;
-// - against what production runs (origin/main): deployed SQL files and snapshots are unchanged.
+// - against what production runs (origin/main): deployed SQL files and snapshots are unchanged;
+// - pending SQL (not yet on origin/main) follows expand → migrate → contract: destructiveProblems.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { type Statement, classifySql, parseHeader } from "./migration-sql";
 
 export type JournalEntry = { idx: number; version: string; when: number; tag: string; breakpoints: boolean };
 export type Journal = { version: string; dialect: string; entries: JournalEntry[] };
@@ -240,4 +242,54 @@ export function checkMigrations(root: string, { base, deployed }: { base: string
   const { added, problems } = compareJournals(readJournalAt(root, base), branch, readJournalAt(root, forkPoint));
   const all = [...problems, ...compareJournalToFiles(branch, drizzleFiles(root)), ...deployedEdits(root, deployed)];
   return { added, problems: [...new Set(all.map((p) => describeProblem(p, base, deployed)))] };
+}
+
+/** Whether `name` appears as a whole word in `src/` at `ref` (undefined: the working tree). */
+function srcMentions(root: string, name: string, ref?: string): boolean {
+  const r = spawnSync("git", ["grep", "-q", "-w", "-F", "-e", name, ...(ref ? [ref] : []), "--", "./src"], { cwd: root });
+  if (r.status !== 0 && r.status !== 1) throw new Error(`git grep ${name} ${ref ?? ""} failed: ${r.stderr}`);
+  return r.status === 0;
+}
+
+const SPLIT = "split it: expand now, contract in a later deploy (docs/schema-contract.md)";
+
+/**
+ * Expand → migrate → contract, for every migration production hasn't run yet (not in `deployed`'s journal):
+ * statements the old app can't survive need a `-- contract:` header whose dropped and renamed names nothing in `src/`
+ * reads, at this branch or at `deployed`; row rewrites need a `-- backfill:` migration of their own.
+ */
+export async function destructiveProblems(root: string, deployed: string): Promise<string[]> {
+  const deployedTags = new Set(readJournalAt(root, deployed).entries.map((e) => e.tag));
+  const problems: string[] = [];
+  for (const e of readJournal(root).entries.filter((e) => !deployedTags.has(e.tag))) {
+    const file = `drizzle/${e.tag}.sql`;
+    if (!existsSync(join(root, file))) continue; // compareJournalToFiles reports it
+    const sql = readFileSync(join(root, file), "utf8");
+    const header = parseHeader(sql);
+    const say = (s: { text: string } | null, msg: string) => problems.push(`${file}: ${s ? `\`${s.text.slice(0, 80)}\`: ` : ""}${msg}`);
+    let statements: Statement[];
+    try {
+      statements = await classifySql(sql);
+    } catch (err) {
+      say(null, `Postgres can't parse it (${err instanceof Error ? err.message : err})`);
+      continue;
+    }
+    if (header.kind === "malformed") say(null, `malformed header \`${header.line}\`; write \`-- contract: CLK-NN expands-in: <deployed migration tag>\` or \`-- backfill: CLK-NN\``);
+    if (header.kind === "contract" && statements.some((s) => s.verdict === "contract")) {
+      const expandsIn = header.expandsIn.replace(/\.sql$/, "");
+      if (!deployedTags.has(expandsIn)) say(null, `contract expands-in ${header.expandsIn} is not deployed (not in ${deployed}'s journal); the expand must ship first`);
+    }
+    for (const s of statements) {
+      if (s.verdict === "never") say(s, `${s.why}; refused even with a header`);
+      else if (s.verdict === "contract" && header.kind !== "contract") say(s, `${s.why}: the running app may still need it; ${SPLIT}, and mark the contract with \`-- contract: CLK-NN expands-in: <tag>\``);
+      else if (s.verdict === "contract") {
+        for (const name of s.names) {
+          const at = [srcMentions(root, name) && "this branch", srcMentions(root, name, deployed) && deployed].filter(Boolean);
+          if (at.length) say(s, `\`${name}\` is still referenced under src/ at ${at.join(" and ")}; contract only once no deployed or new code reads it`);
+        }
+      } else if (s.verdict === "backfill" && header.kind !== "backfill") say(s, `${s.why} rewrites existing rows; ship it as its own migration with \`-- backfill: CLK-NN\``);
+      else if (s.verdict !== "backfill" && header.kind === "backfill") say(s, `a backfill migration holds only UPDATE … WHERE / INSERT … ON CONFLICT DO UPDATE; move ${s.node} to its own migration`);
+    }
+  }
+  return problems;
 }
