@@ -24,7 +24,7 @@ sql-check-false-negative	destructive-sql-miss,contract-check-head-only	none
 prod-isolation-gap	smoke-writes-leak-to-prod,rehearsal-env-unpinned	none
 ci-shares-deploy-lock	-	tests/unit/no-real-deploy-lock.test.ts
 old-tree-path-moved	prev-commit-subdir-missing	none
-unawaited-write-reports-ok	settle-race-false-ok	none
+unawaited-write-reports-ok	settle-race-false-ok	scripts/hg/settle.test.ts
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
 prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/integration/compose-memory.test.ts + pnpm mem check

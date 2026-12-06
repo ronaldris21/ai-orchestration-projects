@@ -27,6 +27,10 @@ case "$tool" in
       if [[ "$seg" =~ $secret_re ]] && grep -qE '(^|[;&|[:space:]])(cat|head|tail|less|more|bat|grep|rg|awk|sed|cut|sort|strings|xxd|od|base64|diff|scp|curl|nl|open|code)([[:space:]]|$)' <<<"$seg"; then
         deny "ai-guard: this command would print or copy a .env file. Load it with '. <file>' inside the command that needs it, never display it."
       fi
+      # `compose config` prints the resolved project, every env_file value included.
+      if grep -qE '(^|[[:space:]/])(docker[[:space:]]+compose|docker-compose)([[:space:]].*)?[[:space:]]config([[:space:]]|$)' <<<"$seg"; then
+        deny "ai-guard: 'compose config' prints every env_file secret. Read the compose YAML files instead, or use 'compose ps' / 'compose ls'."
+      fi
     done <<<"$segs" ;;
 esac
 exit 0
