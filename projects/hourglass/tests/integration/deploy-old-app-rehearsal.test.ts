@@ -14,8 +14,9 @@ import postgres from "postgres";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { registerCleanup } from "../../scripts/lib/cleanup";
 import { type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
-import { testingDbUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
-import { type AppTarget, assertStandalone, buildImage, imageRef, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
+import { createRehearsalDb, runMigrations, testingDbUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
+import { rehearsalDbName } from "../../scripts/lib/deploy/history";
+import { type AppTarget, assertStandalone, buildImage, imageRef, runningImage, shaOfImage, smokeTest, startOldApp, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { PROJECT_ROOT } from "../../scripts/lib/env";
 import { JOURNAL_PATH, readJournal } from "../../scripts/lib/migrations";
 import { classifySql } from "../../scripts/lib/migration-sql";
@@ -94,6 +95,22 @@ afterAll(async () => {
 it.skipIf(!ready)("the plant is expand-shaped: pnpm migrations' classifier allows every statement", async () => {
   expect((await classifySql(PLANT)).map((s) => s.verdict)).toEqual(["expand", "expand"]);
 });
+
+it.skipIf(!ready)("control: the same image and write smoke pass on a copy migrated without the plant", async () => {
+  const copy = await createRehearsalDb(rehearsalDbName(head));
+  try {
+    await runMigrations(copy.url);
+    const old = await startOldApp(head, copy.name, testingDbUrlInNetwork(copy.name));
+    try {
+      await waitHealthy(old.url, head, 60_000);
+      await smokeTest(old.url, "rehearsal", head, "  control: ", PROJECT_ROOT, true);
+    } finally {
+      await old.stop();
+    }
+  } finally {
+    await copy.drop();
+  }
+}, 300_000);
 
 it.skipIf(!ready)("a migration the running app can't write under: the rehearsal's old-app smoke refuses it, production untouched", async (ctx) => {
   // The deploy lock is shared with real deploys (CD runs every 60 s): wait for it rather than skip.
