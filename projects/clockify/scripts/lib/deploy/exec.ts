@@ -38,6 +38,8 @@ export async function waitForChildren(): Promise<void> {
 }
 
 const KILL_GRACE_MS = 10_000;
+/** After the child exits, how long its stdio may stay open (held by a grandchild) before it is cut off. */
+const STDIO_DRAIN_MS = 2_000;
 
 export type RunOptions = {
   cwd?: string;
@@ -104,15 +106,33 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions = {})
     };
     child.stdout?.on("data", sink("out"));
     child.stderr?.on("data", sink("err"));
-    child.once("error", (e) => {
-      done();
-      reject(e);
-    });
-    child.once("close", (code) => {
+    let settled = false;
+    let drainTimer: ReturnType<typeof setTimeout> | undefined;
+    const settle = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(drainTimer);
       done();
       if (signal?.aborted) reject(signal.reason);
       else resolve({ code: code ?? 1, out, err });
+    };
+    child.once("error", (e) => {
+      if (settled) return;
+      settled = true;
+      done();
+      reject(e);
     });
+    // "close" waits for the child's stdio to close too. A grandchild that inherited it and hangs (seen: a
+    // `docker-credential-desktop get` left behind by buildx) would keep it open forever, so once the child itself
+    // has exited, its output gets a short grace to drain and is then cut off.
+    child.once("exit", (code) => {
+      drainTimer = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        settle(code);
+      }, STDIO_DRAIN_MS);
+    });
+    child.once("close", (code) => settle(code));
   });
 }
 
