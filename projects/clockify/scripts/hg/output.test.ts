@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { combine, fail, toJson } from "./output";
+import { combine, fail, redactText, secretForms, toJson } from "./output";
 
 describe("JSON output", () => {
   it("prints one line with ok and the command", () => {
@@ -49,5 +49,22 @@ describe("short secrets", () => {
   it("masks a short password value where a snapshot prints it, and nowhere else", () => {
     const aria = '- textbox "PIN": ab\n- link "abc"\n- textbox "Search": ab cd';
     expect(JSON.parse(toJson({ ok: true, command: "snapshot", aria }, ["ab"])).aria).toBe('- textbox "PIN": ***\n- link "abc"\n- textbox "Search": ab cd');
+  });
+});
+
+describe("encoded forms", () => {
+  const secret = "p+w/d=1&2 x'\"<";
+  it("scrubs a secret raw, URL-encoded (path, query, form), HTML-escaped and JSON-escaped", () => {
+    const text = [
+      secret,
+      `http://localhost:3100/notes?note=${encodeURIComponent(secret)}`,
+      `/search?${new URLSearchParams({ q: secret })}`,
+      `<p>${secret.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;")}</p>`,
+      JSON.stringify({ secret }),
+    ].join("\n");
+    const out = redactText(text, [secret]);
+    for (const form of secretForms(secret)) expect(out).not.toContain(form);
+    expect(out).toContain("note=***");
+    expect(out).toContain("q=***");
   });
 });

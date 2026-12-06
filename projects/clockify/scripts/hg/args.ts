@@ -83,7 +83,7 @@ const ALLOWED: Record<Command["name"], Flag[]> = {
 export const USAGE = [
   "pnpm hg <command> [flags] [--then <command> [flags] ...]",
   "  doctor",
-  "  login <persona|email> | login --email <email>",
+  "  login <persona|email> | login --email <email>   posts the login form over HTTP: the password never enters the page",
   "  goto <path>                 open a path on the target, e.g. goto /clients",
   "  reload",
   "  click (--role <role> --name <name> | --label <label> | --text <text>)",
@@ -107,7 +107,8 @@ export const USAGE = [
   "Values: every input, textarea, select and contenteditable value prints as *** (snapshots, files, results) and is",
   "        masked in screenshots, except these fields, matched by exact accessible name and input type (scripts/hg/fields.ts):",
   ...wrap(readableFieldsHelp().join(", "), "        "),
-  "        Known secrets (values in the gitignored .env files, PERSONA_PASSWORD) are scrubbed from all output as ***.",
+  "        Known secrets (values in the gitignored .env files, PERSONA_PASSWORD) are scrubbed as *** from all output and",
+  "        the session files, raw, URL-encoded and HTML-escaped. Cookies and storage state are never printed.",
   "Output: one JSON object on stdout. Exit 0 ok, 1 failed or refused, 2 bad usage.",
 ].join("\n");
 

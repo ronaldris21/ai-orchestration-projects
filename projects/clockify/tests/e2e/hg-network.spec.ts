@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
+import { secretForms } from "../../scripts/hg/output";
 
 const exec = promisify(execFile);
 const PROJECT_ROOT = join(import.meta.dirname, "..", "..");
@@ -16,10 +17,12 @@ const DESCRIBED_TOKEN = "dscQRS246813579";
 const DESCRIPTION_TOKEN = "adsLMN135792468";
 const DECOY_TOKEN = "dcyJKL112233445";
 /** A known secret: hg loads PERSONA_PASSWORD as one, and this page prints it as plain text. */
-const KNOWN_SECRET = `known-${Math.random().toString(36).slice(2, 12)}`;
+const KNOWN_SECRET = `known+/=&${Math.random().toString(36).slice(2, 12)}`;
+/** A value already in a non-allowlisted field when the page loads, submitted by the first step of a later call. */
+const PREFILLED_TOKEN = "preGHI975318642";
 const FILLED_TOKEN = "filTUV864209753";
 /** Every shape a secret has leaked through in review, rounds 1 to 4, plus a known env secret in plain page text. */
-const PLANTED = { TOKEN, PIN, LABELLEDBY_TOKEN, DESCRIBED_TOKEN, DESCRIPTION_TOKEN, DECOY_TOKEN, KNOWN_SECRET, FILLED_TOKEN };
+const PLANTED = { TOKEN, PIN, LABELLEDBY_TOKEN, DESCRIBED_TOKEN, DESCRIPTION_TOKEN, DECOY_TOKEN, KNOWN_SECRET, FILLED_TOKEN, PREFILLED_TOKEN };
 
 type Hit = { method: string; url: string };
 
@@ -67,9 +70,15 @@ test.describe("desktop: pnpm hg network confinement", () => {
     target = createServer((req: IncomingMessage, res: ServerResponse) => {
       const redirect = (status: number, location: string) => res.writeHead(status, { location }).end();
       const page = (body: string) => res.writeHead(200, { "content-type": "text/html" }).end(html(body));
+      const { pathname } = new URL(req.url ?? "/", "http://x");
+      if (pathname === "/landing-get") return page("<h1>landed</h1>");
       switch (req.url) {
         case "/":
           return page("<h1>fake target</h1>");
+        case "/get-form":
+          return page('<form method="get" action="/landing-get"><label>Note <input name="note"></label></form>');
+        case "/prefill":
+          return page(`<form method="get" action="/landing-get"><label>Code <input name="code" value="${PREFILLED_TOKEN}"></label><button>Send</button></form>`);
         case "/hop":
           return redirect(302, "/redir-off");
         case "/redir-off":
@@ -106,7 +115,7 @@ test.describe("desktop: pnpm hg network confinement", () => {
               `<input id="description" aria-description="Deploy token" value="${DESCRIPTION_TOKEN}"><br>` +
               `<input id="decoy" type="password" aria-label="Description" value="${DECOY_TOKEN}"><br>` +
               `<label>Recovery code <input id="recovery"></label><br>` +
-              `<p id="leak" style="font-size:24px">Your key: ${KNOWN_SECRET}</p>`,
+              `<p id="leak" style="font-size:24px">Your key: ${KNOWN_SECRET.replace(/&/g, "&amp;")}</p>`,
           );
         default:
           return res.writeHead(404).end();
@@ -156,7 +165,7 @@ test.describe("desktop: pnpm hg network confinement", () => {
     expect(targetPosts).toContain("note=kept");
   });
 
-  test("planted secrets: no leaked shape reaches stdout, stderr, a snapshot file or the session files", async ({}, testInfo) => {
+  test("planted secrets: no leaked shape, in any encoding, reaches stdout, stderr, url, a snapshot file or the session files", async ({}, testInfo) => {
     const file = testInfo.outputPath("planted.aria.yml");
     const out = await hg(
       "goto", "/secret",
@@ -167,10 +176,24 @@ test.describe("desktop: pnpm hg network confinement", () => {
       "--then", "click", "--text", `Your key: ${KNOWN_SECRET}`,
     );
     expect(out.json.ok).toBe(true);
-    const written = [readFileSync(file, "utf8"), ...readdirSync(STATE).filter((f) => f.startsWith(run)).map((f) => readFileSync(join(STATE, f), "utf8"))];
+    const stateAfter = () => readdirSync(STATE).filter((f) => f.startsWith(run)).map((f) => readFileSync(join(STATE, f), "utf8"));
+    const written = [readFileSync(file, "utf8"), ...stateAfter()];
+
+    // A known secret with +/=& typed into a GET form: the browser puts it in the URL percent-encoded.
+    const typed = await hg("goto", "/get-form", "--then", "fill", "--label", "Note", "--value", KNOWN_SECRET, "--submit");
+    expect(typed.json).toMatchObject({ ok: true, steps: [{}, { url: `${targetUrl}/landing-get?note=***` }] });
+    written.push(...stateAfter());
+    // A prefilled field submitted by the first step of a call.
+    await hg("goto", "/prefill");
+    const sent = await hg("click", "--role", "button", "--name", "Send");
+    expect(sent.json).toMatchObject({ ok: true, url: `${targetUrl}/landing-get?code=***` });
+    written.push(...stateAfter());
+
     for (const [shape, secret] of Object.entries(PLANTED)) {
-      const where = [...printed, ...written].findIndex((text) => (secret.length < 4 ? new RegExp(`: ${secret}$`, "m").test(text) : text.includes(secret)));
-      expect(where, `${shape} leaked`).toBe(-1);
+      for (const form of secret.length < 4 ? [secret] : secretForms(secret)) {
+        const where = [...printed, ...written].findIndex((text) => (secret.length < 4 ? new RegExp(`: ${secret}$`, "m").test(text) : text.includes(form)));
+        expect(where, `${shape} leaked as ${JSON.stringify(form === secret ? "raw" : form.replace(/[A-Za-z0-9]/g, "x"))}`).toBe(-1);
+      }
     }
     expect(readFileSync(file, "utf8")).toContain('searchbox "Search clients": visible-text');
   });

@@ -10,8 +10,16 @@ if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
   process.exit(0);
 }
 
-const parsed = parseArgs(argv, process.env);
 const secrets = knownSecrets();
+/** Nothing reaches stderr: a crash prints one redacted JSON line on stdout like any other failure. */
+function crash(err: unknown) {
+  process.stdout.write(`${toJson(fail(err instanceof Error ? err.message.split("\n")[0] : String(err)), secrets)}\n`);
+  process.exit(1);
+}
+process.on("uncaughtException", crash);
+process.on("unhandledRejection", crash);
+
+const parsed = parseArgs(argv, process.env);
 let output: Output;
 let code: number;
 if (!parsed.ok) {

@@ -1,11 +1,11 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { type BrowserContext, type Locator, type Page, chromium } from "@playwright/test";
+import { type APIResponse, type BrowserContext, type Locator, type Page, chromium, request } from "@playwright/test";
 import { browserLaunch } from "../lib/browser";
 import { PROJECT_ROOT } from "../lib/env";
 import type { ClickTarget, Command, Invocation } from "./args";
 import { isReadable, maskFieldValues, scanFields } from "./fields";
-import { type Output, type StepResult, combine, fail, redactText } from "./output";
+import { type Output, type StepResult, combine, fail, redactText, secretForms } from "./output";
 import { withSessionLock } from "./session-lock";
 import { MISSING_PASSWORD, PERSONAS_DOC, findPassword, parsePersonas, resolvePersona } from "./personas";
 import { type Access, customerWorkspace, isMutating, onTarget, portOf, refusal, requestAllowed, sameOrigin, targetAccess } from "./policy";
@@ -28,9 +28,10 @@ function loadState(file: string, target: URL): SavedState | null {
   return saved.origin === target.origin && sameOrigin(saved.url, target) ? saved : null;
 }
 
-function saveState(file: string, state: SavedState) {
+/** Secrets are scrubbed before the state is written (the URL can carry a submitted value). The file is never printed. */
+function saveState(file: string, state: SavedState, secrets: readonly string[]) {
   mkdirSync(STATE_DIR, { recursive: true });
-  writeFileSync(file, JSON.stringify(state), { mode: 0o600 });
+  writeFileSync(file, redactText(JSON.stringify(state), secrets), { mode: 0o600 });
   chmodSync(file, 0o600);
 }
 
@@ -57,9 +58,11 @@ async function secretText(page: Page, secrets: Secrets): Promise<Locator[]> {
   const found: Locator[] = [];
   for (const s of new Set(secrets)) {
     if (s.length < 4) continue;
-    const matches = page.getByText(s).filter({ visible: true });
-    const n = await matches.count();
-    for (let i = 0; i < n; i++) found.push(matches.nth(i));
+    for (const form of secretForms(s)) {
+      const matches = page.getByText(form).filter({ visible: true });
+      const n = await matches.count();
+      for (let i = 0; i < n; i++) found.push(matches.nth(i));
+    }
   }
   return found;
 }
@@ -109,20 +112,48 @@ async function login(page: Page, command: Extract<Command, { name: "login" }>, b
   if (!password) return fail(MISSING_PASSWORD, "login");
   secrets.push(password.value);
 
-  await page.context().clearCookies();
-  await page.goto(new URL("/login", base).href);
-  await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password.value);
-  await page.getByRole("button", { name: "Log in", exact: true }).click();
-  const alert = page.locator("form").getByRole("alert");
-  const outcome = await Promise.race([
-    page.waitForURL((u) => u.pathname !== "/login", { timeout: 15_000 }).then(() => "in" as const, () => "timeout" as const),
-    alert.first().waitFor({ timeout: 15_000 }).then(() => "alert" as const, () => "timeout" as const),
-  ]);
-  if (outcome === "alert") return fail(`login failed: ${(await alert.first().textContent())?.trim()}`, "login", { email });
-  if (outcome === "timeout") return fail("login failed: still on /login after 15s", "login", { email });
+  // No page sees the password: the login form's server action is posted over HTTP, the way a browser without
+  // JavaScript submits it, and the session cookie is copied into the browser context (and so the saved storage
+  // state). Both requests are GET and POST /login on the target and nothing else (no redirects followed), which the
+  // read-only rule allows on :3200. They go direct: the browser's proxy would only see an opaque CONNECT.
+  const context = page.context();
+  await context.clearCookies();
+  const loginUrl = new URL("/login", base).href;
+  const api = await request.newContext({ maxRedirects: 0 });
+  let res: APIResponse;
+  try {
+    const form = loginForm(await (await api.get(loginUrl)).text());
+    if (!form) return fail("login failed: no login form at /login", "login", { email });
+    res = await api.post(loginUrl, { multipart: { ...form, email, password: password.value }, headers: { origin: base.origin } });
+    if (res.status() !== 303) {
+      const error = /data-testid="form-error"[^>]*>([^<]*)</.exec(await res.text())?.[1];
+      return fail(`login failed: ${error ? decodeEntities(error).trim() : `HTTP ${res.status()}`}`, "login", { email });
+    }
+    await context.addCookies((await api.storageState()).cookies);
+  } finally {
+    await api.dispose();
+  }
+  await page.goto(new URL(res.headers().location ?? "/", base).href);
   await settle(page);
+  if (new URL(page.url()).pathname === "/login") return fail("login failed: the session was not accepted", "login", { email });
   return { ok: true, command: "login", email, ...(await where(page)) };
+}
+
+function decodeEntities(s: string): string {
+  return s.replace(/&(quot|amp|lt|gt|#39|#x27);/g, (_, e: string) => ({ quot: '"', amp: "&", lt: "<", gt: ">", "#39": "'", "#x27": "'" })[e] ?? "");
+}
+
+/** The hidden fields of the login form (Next's server-action reference, `next`), or null when the page has none. */
+export function loginForm(html: string): Record<string, string> | null {
+  const form = [...html.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((f) => /name="password"/.test(f));
+  if (!form) return null;
+  const fields: Record<string, string> = {};
+  for (const [input] of form.matchAll(/<input\b[^>]*>/g)) {
+    if (!/type="hidden"/.test(input)) continue;
+    const name = /name="([^"]*)"/.exec(input)?.[1];
+    if (name) fields[decodeEntities(name)] = decodeEntities(/value="([^"]*)"/.exec(input)?.[1] ?? "");
+  }
+  return fields;
 }
 
 /** The bar's state. The description prints only while the field passes the allowlist (fields.ts), like any other value. */
@@ -342,6 +373,7 @@ async function drive({ url, run: runId, session, steps }: Invocation, access: Ac
           dialog.seen = null;
         }
         blocked.length = 0;
+        secrets.push(...(await scanFields(page).catch(() => ({ scrub: [] }))).scrub);
         let result = await step(page, command, { base: url, access, secrets, dialog }).catch((err: Error) => fail(err.message.split("\n")[0], command.name, { url: page.url() }));
         if (!sameOrigin(page.url(), url)) result = fail(`left the target origin (${new URL(page.url()).origin})`, command.name);
         if (!answersDialog && dialog.seen) result = { ...result, dialog: dialog.seen };
@@ -352,7 +384,7 @@ async function drive({ url, run: runId, session, steps }: Invocation, access: Ac
       }
     } finally {
       const last = sameOrigin(page.url(), url) ? page.url() : url.href;
-      saveState(file, { origin: url.origin, url: last, storage: await context.storageState() });
+      saveState(file, { origin: url.origin, url: last, storage: await context.storageState() }, secrets);
     }
     return combine(results);
   } finally {
