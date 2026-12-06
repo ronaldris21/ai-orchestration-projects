@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# ai-fresh-base <branch-or-sha> [base]
+# Is a PR head current with its base? Run before `gh pr ready`, before
+# dispatching a reviewer, and before merging.
+#   exit 0  base is an ancestor, or every missing base commit is docs or team tooling
+#          (*.md, ai-setup/, .ai-setup/, human-required/, treehouse.toml)
+#   exit 1  behind with code changes, merges clean: `git merge` the base, re-run CI
+#   exit 2  behind and conflicts: the builder merges and resolves; no review yet
+# Silent breaks (clean merge, broken behaviour) are why exit 1 needs a CI re-run.
+set -euo pipefail
+head=${1:?branch or sha}; base=${2:-origin/dev}; base=origin/${base#origin/}
+git fetch -q origin 2>/dev/null || true
+# Prefer the remote tip: a local branch copy may be stale.
+git rev-parse -q --verify "origin/$head^{commit}" >/dev/null && head="origin/$head"
+if git merge-base --is-ancestor "$base" "$head"; then echo "fresh: $head contains $base"; exit 0; fi
+missing=$(git rev-list --count "$head..$base")
+code=$(git diff --name-only "$(git merge-base "$head" "$base")" "$base" | grep -vE '(\.md$|^ai-setup/|^\.claude/|/\.ai-setup/|^human-required/|^treehouse\.toml$)' || true)
+if [ -z "$code" ]; then echo "fresh enough: $missing base commit(s) behind, docs/tooling-only"; exit 0; fi
+if git merge-tree --write-tree "$base" "$head" >/dev/null 2>&1; then
+  echo "stale: $missing base commit(s) behind, merges clean; merge $base and re-run CI"; exit 1
+fi
+echo "stale: $missing base commit(s) behind, CONFLICTS:"
+git merge-tree --write-tree --name-only "$base" "$head" 2>/dev/null | sed -n '2,/^$/p' | grep -v '^$' || true
+exit 2

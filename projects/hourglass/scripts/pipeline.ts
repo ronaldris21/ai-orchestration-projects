@@ -1,0 +1,221 @@
+// pnpm pipeline <ci | preview | status | deploy | rollback | cd> — the project's only CI/CD entry point. No external CI yet
+// (docs/deploy.md maps each local piece to its external equivalent).
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { buildRecord, writeRecord, type StageResult } from "./lib/ci-record";
+import { git, sharedProjectDir } from "./lib/cd/exec";
+import { cdInstall, cdUninstall } from "./lib/cd/launchd";
+import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
+import { createMigratedThrowawayDb, sweepOrphanDbs } from "./lib/db";
+import { deployCommand, deployedVersions } from "./lib/deploy/pipeline";
+import { PROJECT_ROOT, maskSecrets } from "./lib/env";
+import { LockBusyError, withLock } from "./lib/lock";
+import { startStandalone } from "./lib/server";
+
+const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+
+/** Runs a command with output captured (masked) to a log file. Never streams raw output to the terminal. */
+function runCaptured(cmd: string, args: string[], logFile: string): Promise<{ code: number; output: string }> {
+  return new Promise((resolve) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", CI: "1" };
+    delete env.FORCE_COLOR; // pnpm sets it; it would override NO_COLOR and put ANSI codes in the logs
+    const child = spawn(cmd, args, { cwd: PROJECT_ROOT, env });
+    let output = "";
+    child.stdout.on("data", (c: Buffer) => (output += c.toString()));
+    child.stderr.on("data", (c: Buffer) => (output += c.toString()));
+    child.on("close", (code) => {
+      const masked = maskSecrets(output);
+      writeFileSync(logFile, masked);
+      resolve({ code: code ?? 1, output: masked });
+    });
+  });
+}
+
+const CI_STAGES = ["migrations", "typecheck", "lint", "quality", "test:unit", "test:integration", "build", "test:e2e"] as const;
+
+/** HEAD and whether the tree is clean (untracked files count). An unreadable repo is "unknown" and dirty, never ok. */
+function treeState(): { sha: string; clean: boolean; branch: string } {
+  try {
+    return {
+      sha: git(["rev-parse", "HEAD"]),
+      // Untracked files count, judged by .gitignore files only: a local .git/info/exclude can hide a whole project folder.
+      clean: git(["status", "--porcelain"]) === "" && git(["ls-files", "--others", "--exclude-per-directory=.gitignore"]) === "",
+      branch: git(["rev-parse", "--abbrev-ref", "HEAD"]),
+    };
+  } catch {
+    return { sha: "unknown", clean: false, branch: "unknown" };
+  }
+}
+
+/** Runs the stages, then records the outcome by the SHA the run started on (CLK-55). */
+async function ci(): Promise<number> {
+  const startedAt = new Date();
+  const start = treeState();
+  const stages: StageResult[] = [];
+  const code = await runCi(stages);
+  const end = treeState();
+  try {
+    const file = writeRecord(
+      join(sharedProjectDir(), ".ai-setup", "runs", "ci-sha"),
+      buildRecord({
+        sha: start.sha, endSha: end.sha, branch: start.branch, cleanAtStart: start.clean, cleanAtEnd: end.clean,
+        stages, expectedStages: CI_STAGES, startedAt, finishedAt: new Date(),
+      }),
+    );
+    console.log(`record: ${file}`);
+  } catch (err) {
+    console.error(`could not write the CI record: ${(err as Error).message}`);
+    return 1;
+  }
+  return code;
+}
+
+async function runCi(results: StageResult[]): Promise<number> {
+  const started = Date.now();
+  const runDir = join(PROJECT_ROOT, ".ai-setup", "runs", `ci-${new Date().toISOString().replace(/[:.]/g, "-")}`);
+  mkdirSync(runDir, { recursive: true });
+
+  // Housekeeping first: drop throwaway DBs that crashed runs left on the testing server (older than 2 h, idle, owner
+  // dead), and stale generated route types (a reused worktree slot's .next/types can fail typecheck). Only the type
+  // folders: .next/standalone may be serving a preview from this worktree right now.
+  const sweepStart = Date.now();
+  for (const dir of [".next/types", ".next/dev/types"]) rmSync(join(PROJECT_ROOT, dir), { recursive: true, force: true });
+  try {
+    const { dropped, kept } = await withLock("testing-db-sweep", () => sweepOrphanDbs());
+    const old = kept.filter((k) => k.reason !== "young").length;
+    console.log(`✓ sweep            ${secs(Date.now() - sweepStart).padStart(6)}  dropped ${dropped.length} orphaned db(s), kept ${old} old but owned/in use; .next/types cleared`);
+  } catch (err) {
+    if (!(err instanceof LockBusyError)) throw err;
+    console.log(`- sweep            ${secs(Date.now() - sweepStart).padStart(6)}  skipped: another run is sweeping; .next/types cleared`);
+  }
+
+  for (const stage of CI_STAGES) {
+    const t0 = Date.now();
+    const logFile = join(runDir, `${stage.replace(":", "-")}.log`);
+    const { code, output } = await runCaptured("pnpm", ["run", stage], logFile);
+    const took = secs(Date.now() - t0).padStart(6);
+    results.push({ name: stage, ok: code === 0, seconds: Math.round((Date.now() - t0) / 100) / 10 });
+    if (code !== 0) {
+      console.log(`✗ ${stage.padEnd(16)} ${took}  FAILED (log: ${logFile})`);
+      console.log(output.split("\n").slice(-60).join("\n"));
+      console.log(`ci FAILED at ${stage} after ${secs(Date.now() - started)}`);
+      return 1;
+    }
+    console.log(`✓ ${stage.padEnd(16)} ${took}  ${summarize(stage, output)}`);
+  }
+  console.log(`ci passed in ${secs(Date.now() - started)} (logs: ${runDir})`);
+  return 0;
+}
+
+/** A short, stage-specific detail for the summary line, e.g. "15 passed". */
+function summarize(stage: string, output: string): string {
+  const vitest = /Tests\s+(.+?)\s*\(\d+\)/.exec(output)?.[1] ?? /Tests\s+([^\n]+)/.exec(output)?.[1];
+  if (stage.startsWith("test:unit") || stage.startsWith("test:integration")) return vitest?.trim() ?? "";
+  if (stage === "test:e2e") {
+    const passed = /(\d+) passed/.exec(output)?.[1];
+    const skipped = /(\d+) skipped/.exec(output)?.[1];
+    return [passed && `${passed} passed`, skipped && `${skipped} skipped`].filter(Boolean).join(", ");
+  }
+  if (stage === "migrations") return /migrations ok: (.+)/.exec(output)?.[1] ?? "ok";
+  return "ok";
+}
+
+async function preview(): Promise<number> {
+  const build = spawnSync("pnpm", ["run", "build"], { cwd: PROJECT_ROOT, stdio: "inherit" });
+  if (build.status !== 0) return build.status ?? 1;
+  const db = await createMigratedThrowawayDb("preview");
+  try {
+    const server = await startStandalone({ databaseUrl: db.url, appEnv: "preview", rateLimitProfile: "e2e" });
+    console.log(`\npreview ready: ${server.url}  (database ${db.name}; Ctrl-C stops the server and drops the database)`);
+    await new Promise<void>((resolve) => server.child.once("exit", () => resolve()));
+    return 1; // the server exited on its own
+  } finally {
+    await db.drop();
+  }
+}
+
+type ComposeRow = { Service: string; Name: string; Image: string; State: string; Health: string; Publishers?: { PublishedPort: number }[] };
+
+const ENVS = [
+  { env: "development", db: "db-dev", app: "app-dev", appPort: 3000 },
+  { env: "testing", db: "db-test", app: "app-test", appPort: 3100 },
+  { env: "production", db: "db-prod", app: "app-prod", appPort: 3200 },
+] as const;
+
+async function appHealth(port: number): Promise<string> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
+    const body = (await res.json()) as { status?: string; version?: string; db?: string };
+    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"}`;
+  } catch {
+    return "down";
+  }
+}
+
+async function status(): Promise<number> {
+  const ps = spawnSync("docker", ["compose", "-f", "infra/docker-compose.yml", "-f", "infra/docker-compose.app-dev.yml", "ps", "--all", "--format", "json"], { cwd: PROJECT_ROOT });
+  if (ps.status !== 0) {
+    console.error(maskSecrets(ps.stderr.toString()));
+    return 1;
+  }
+  const rows: ComposeRow[] = ps.stdout
+    .toString()
+    .split("\n")
+    .filter((l) => l.trim())
+    .flatMap((l) => {
+      const parsed = JSON.parse(l) as ComposeRow | ComposeRow[];
+      return Array.isArray(parsed) ? parsed : [parsed];
+    });
+  const byService = new Map(rows.map((r) => [r.Service, r]));
+
+  console.log("containers (compose project clockify)");
+  for (const r of rows) console.log(`  ${r.Service.padEnd(10)} ${r.Image.padEnd(28)} ${r.State}${r.Health ? ` (${r.Health})` : ""}`);
+
+  const images = spawnSync("docker", ["images", "hourglass", "--format", "{{.Repository}}:{{.Tag}}  {{.CreatedSince}}"]).stdout?.toString().trim();
+  console.log(`app images\n  ${images ? images.split("\n").join("\n  ") : "(none built yet)"}`);
+
+  // CLK-45: which commit each environment serves against its branch tip (pnpm pipeline cd keeps them equal).
+  console.log("continuous deploy (origin tip as of the last fetch vs the commit /api/health reports)");
+  for (const line of await cdStatusLines()) console.log(`  ${line}`);
+
+  console.log("health");
+  for (const e of ENVS) {
+    const db = byService.get(e.db);
+    const dbState = db ? `${db.State}${db.Health ? `/${db.Health}` : ""}` : "missing";
+    const app = await appHealth(e.appPort);
+    console.log(`  ${e.env.padEnd(12)} db ${e.db.padEnd(8)} ${dbState.padEnd(16)} app :${e.appPort} ${app}`);
+  }
+  // CLK-2: which branch and commit each deployed environment runs.
+  console.log("deployed");
+  for (const line of await deployedVersions()) console.log(`  ${line}`);
+  return 0;
+}
+
+const command = process.argv[2];
+const handlers: Record<string, () => Promise<number>> = {
+  // CLK-45 continuous deploy: scripts/lib/cd/ (docs/deploy.md).
+  cd: () => cdCommand(process.argv.slice(3)),
+  "cd-once": () => cdCommand(["--once", ...process.argv.slice(3)]),
+  "cd:install": () => cdInstall(process.argv.slice(3)),
+  "cd:uninstall": () => cdUninstall(process.argv.slice(3)),
+  "deploy-dev": () => deployDevCommand(process.argv.slice(3)),
+  ci,
+  preview,
+  status,
+  // CLK-2: scripts/lib/deploy/pipeline.ts (docs/operations.md). Both hold the exclusive deploy lock.
+  deploy: () => deployCommand("deploy", process.argv.slice(3)),
+  rollback: () => deployCommand("rollback", process.argv.slice(3)),
+};
+
+const handler = command ? handlers[command] : undefined;
+if (!handler) {
+  console.error("usage: pnpm pipeline <ci | preview | status | deploy | rollback | cd | cd-once | cd:install | cd:uninstall | deploy-dev>");
+  process.exit(2);
+}
+try {
+  process.exit(await handler());
+} catch (err) {
+  console.error(maskSecrets(`pipeline ${command} failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`));
+  process.exit(1);
+}
