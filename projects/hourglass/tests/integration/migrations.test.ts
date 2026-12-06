@@ -6,10 +6,12 @@ import { join } from "node:path";
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, MIGRATION_LOCK_KEY, type ThrowawayDb, createThrowawayDb, runMigrations } from "../../scripts/lib/db";
-import { fixtureFolder, transactionalOnly } from "./helpers/migration-fixture";
+import { FROZEN_MIGRATIONS, FROZEN_TAGS, beforeFirstConcurrently, fixtureFolder } from "./helpers/migration-fixture";
 
+// Only the advisory-lock tests run the real drizzle/: they prove the committed folder applies under concurrency.
 const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8")) as { entries: unknown[] };
 const committed = journal.entries.length;
+const frozen = FROZEN_TAGS.length;
 
 let db: ThrowawayDb | undefined;
 afterEach(async () => {
@@ -32,7 +34,7 @@ const ADD_COLUMN = "ALTER TABLE app_meta ADD COLUMN x integer;";
 describe("lock_timeout", () => {
   it("fails fast when a transaction holds a lock the migration needs, and changes nothing", async () => {
     db = await createThrowawayDb("ci");
-    await runMigrations(db.url);
+    await runMigrations(db.url, { migrationsFolder: FROZEN_MIGRATIONS });
     const fixture = fixtureFolder([{ name: "add_x", sql: ADD_COLUMN }]);
     const holder = postgres(db.url, { max: 1, onnotice: () => {} });
     try {
@@ -62,12 +64,12 @@ describe("lock_timeout", () => {
     } finally {
       await check.end();
     }
-    expect(await appliedRows(db.url)).toBe(committed);
+    expect(await appliedRows(db.url)).toBe(frozen);
   });
 
   it("a writer queued behind the waiting migration gets through as soon as the migration gives up", async () => {
     db = await createThrowawayDb("ci");
-    await runMigrations(db.url);
+    await runMigrations(db.url, { migrationsFolder: FROZEN_MIGRATIONS });
     const fixture = fixtureFolder([{ name: "add_x", sql: ADD_COLUMN }]);
     const holder = postgres(db.url, { max: 1, onnotice: () => {} });
     const writer = postgres(db.url, { max: 1, onnotice: () => {} });
@@ -92,7 +94,7 @@ describe("lock_timeout", () => {
 
   it("retries a lock timeout, so a deploy that meets a short-lived lock still succeeds", async () => {
     db = await createThrowawayDb("ci");
-    await runMigrations(db.url);
+    await runMigrations(db.url, { migrationsFolder: FROZEN_MIGRATIONS });
     const fixture = fixtureFolder([{ name: "add_x", sql: ADD_COLUMN }]);
     const holder = postgres(db.url, { max: 1, onnotice: () => {} });
     try {
@@ -107,7 +109,7 @@ describe("lock_timeout", () => {
       });
       expect(retries.length).toBeGreaterThanOrEqual(1);
       expect(result.migrations[0]?.attempts).toBeGreaterThanOrEqual(2);
-      expect(await appliedRows(db.url)).toBe(committed + 1);
+      expect(await appliedRows(db.url)).toBe(frozen + 1);
     } finally {
       await holder.end();
       fixture.remove();
@@ -116,7 +118,7 @@ describe("lock_timeout", () => {
 
   it("gives up with the migration's tag in the message after the last attempt", async () => {
     db = await createThrowawayDb("ci");
-    await runMigrations(db.url);
+    await runMigrations(db.url, { migrationsFolder: FROZEN_MIGRATIONS });
     const fixture = fixtureFolder([{ name: "add_x", sql: ADD_COLUMN }]);
     const holder = postgres(db.url, { max: 1, onnotice: () => {} });
     try {
@@ -124,7 +126,7 @@ describe("lock_timeout", () => {
       await holder`select 1 from app_meta`;
       await expect(
         runMigrations(db.url, { migrationsFolder: fixture.dir, timeouts: { lockTimeoutMs: 200, attempts: 2, backoffMs: [100] } }),
-      ).rejects.toThrow(/^0005_add_x: /);
+      ).rejects.toThrow(new RegExp(`^${fixture.tag("add_x")}: `));
     } finally {
       await holder.end();
       fixture.remove();
@@ -133,22 +135,29 @@ describe("lock_timeout", () => {
 });
 
 describe("compatibility with Drizzle's migrator", () => {
-  it("continues a database Drizzle migrated, with the hash and created_at Drizzle writes", async () => {
+  it("continues a database Drizzle migrated, past a concurrently migration, with the hash and created_at Drizzle writes", async () => {
     db = await createThrowawayDb("ci");
     const sql = postgres(db.url, { max: 1, onnotice: () => {} });
-    const fixture = fixtureFolder([{ name: "add_x", sql: ADD_COLUMN }]);
-    const drizzleStart = transactionalOnly(fixture.dir);
+    const fixture = fixtureFolder([
+      { name: "widgets_ws_idx", sql: "-- concurrently: CLK-70\nCREATE INDEX CONCURRENTLY IF NOT EXISTS widgets_ws_idx ON widgets (ws);" },
+      { name: "add_x", sql: ADD_COLUMN },
+    ]);
+    const drizzleStart = beforeFirstConcurrently(fixture.dir);
     try {
+      expect(drizzleStart.tags).toEqual([...FROZEN_TAGS]);
       await migrate(drizzle(sql), { migrationsFolder: drizzleStart.dir });
-      const done = await appliedRows(db.url);
+      expect(await appliedRows(db.url)).toBe(frozen);
       const first = await runMigrations(db.url, { migrationsFolder: fixture.dir });
-      expect(first.applied).toBe(committed + 1 - done);
+      expect(first.migrations.map((m) => [m.tag, m.kind])).toEqual([
+        [fixture.tag("widgets_ws_idx"), "concurrently"],
+        [fixture.tag("add_x"), "transactional"],
+      ]);
       const files = readMigrationFiles({ migrationsFolder: fixture.dir });
-      const last = files[files.length - 1]!;
-      const [row] = await sql<{ hash: string; created_at: string }[]>`select hash, created_at from drizzle.__drizzle_migrations order by id desc limit 1`;
-      expect(row).toEqual({ hash: last.hash, created_at: String(last.folderMillis) });
+      const expected = ["widgets_ws_idx", "add_x"].map((name) => files[fixture.tags.indexOf(fixture.tag(name))]!);
+      const rows = await sql<{ hash: string; created_at: string }[]>`select hash, created_at from drizzle.__drizzle_migrations order by id desc limit 2`;
+      expect(rows.reverse()).toEqual(expected.map((f) => ({ hash: f.hash, created_at: String(f.folderMillis) })));
       expect((await runMigrations(db.url, { migrationsFolder: fixture.dir })).applied).toBe(0);
-      expect(await appliedRows(db.url)).toBe(committed + 1);
+      expect(await appliedRows(db.url)).toBe(frozen + 2);
     } finally {
       await sql.end();
       fixture.remove();

@@ -1,39 +1,60 @@
-// A temporary copy of drizzle/ with extra migrations appended, so tests exercise the runner without touching the real journal.
+// Migration folders for runner tests. They start from a frozen folder with its own SQL files and journal and never read
+// drizzle/, so a new migration in drizzle/ (a concurrently one included) can't change what these tests start from.
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MIGRATIONS_DIR } from "../../../scripts/lib/db";
 import { parseHeader } from "../../../scripts/lib/migration-sql";
 
-export type FixtureFolder = { dir: string; remove: () => void };
+/** Two transactional migrations: `app_meta (key, value)` and `widgets (id, ws)`. Never edit it; append extras instead. */
+export const FROZEN_MIGRATIONS = join(import.meta.dirname, "..", "fixtures", "migrations");
 
-/** `extras` become migrations numbered after the real ones, in order, each with the SQL given. */
+type Journal = { entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[] };
+
+const readJournal = (dir: string): Journal => JSON.parse(readFileSync(join(dir, "meta", "_journal.json"), "utf8")) as Journal;
+const writeJournal = (dir: string, journal: Journal) => writeFileSync(join(dir, "meta", "_journal.json"), JSON.stringify(journal, null, 2));
+
+export const FROZEN_TAGS: readonly string[] = readJournal(FROZEN_MIGRATIONS).entries.map((e) => e.tag);
+
+export type MigrationFolder = { dir: string; tags: string[]; remove: () => void };
+export type FixtureFolder = MigrationFolder & { tag: (name: string) => string };
+
+function copyOf(source: string, prefix: string): { dir: string; remove: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  cpSync(source, dir, { recursive: true });
+  return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+/** A copy of FROZEN_MIGRATIONS with `extras` appended in order. `tag(name)` gives the tag an extra was written under. */
 export function fixtureFolder(extras: { name: string; sql: string }[]): FixtureFolder {
-  const dir = mkdtempSync(join(tmpdir(), "hg-migrations-"));
-  cpSync(MIGRATIONS_DIR, dir, { recursive: true });
-  const journalPath = join(dir, "meta", "_journal.json");
-  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as { entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[] };
+  const copy = copyOf(FROZEN_MIGRATIONS, "hg-migrations-");
+  const journal = readJournal(copy.dir);
+  const byName = new Map<string, string>();
   for (const extra of extras) {
     const last = journal.entries[journal.entries.length - 1]!;
     const idx = last.idx + 1;
     const tag = `${String(idx).padStart(4, "0")}_${extra.name}`;
     journal.entries.push({ idx, version: last.version, when: last.when + 1000, tag, breakpoints: true });
-    writeFileSync(join(dir, `${tag}.sql`), extra.sql);
+    writeFileSync(join(copy.dir, `${tag}.sql`), extra.sql);
+    byName.set(extra.name, tag);
   }
-  writeFileSync(journalPath, JSON.stringify(journal, null, 2));
-  return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
+  writeJournal(copy.dir, journal);
+  const tag = (name: string) => {
+    const found = byName.get(name);
+    if (!found) throw new Error(`no fixture migration named ${name}`);
+    return found;
+  };
+  return { ...copy, tags: journal.entries.map((e) => e.tag), tag };
 }
 
 /**
- * A copy of `source` whose journal keeps only the transactional migrations, which is all Drizzle's own migrate() can run.
- * Applying `source` afterwards continues from there, whatever concurrently migrations drizzle/ holds by then.
+ * A copy of `source` whose journal stops before its first concurrently migration: the part Drizzle's own migrate() can
+ * run. A prefix, not a filter, so the database's last created_at stays below every migration left for runMigrations.
  */
-export function transactionalOnly(source: string): FixtureFolder {
-  const dir = mkdtempSync(join(tmpdir(), "hg-migrations-tx-"));
-  cpSync(source, dir, { recursive: true });
-  const journalPath = join(dir, "meta", "_journal.json");
-  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as { entries: { tag: string }[] };
-  journal.entries = journal.entries.filter((e) => parseHeader(readFileSync(join(dir, `${e.tag}.sql`), "utf8")).kind !== "concurrently");
-  writeFileSync(journalPath, JSON.stringify(journal, null, 2));
-  return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
+export function beforeFirstConcurrently(source: string): MigrationFolder {
+  const copy = copyOf(source, "hg-migrations-tx-");
+  const journal = readJournal(copy.dir);
+  const cut = journal.entries.findIndex((e) => parseHeader(readFileSync(join(copy.dir, `${e.tag}.sql`), "utf8")).kind === "concurrently");
+  if (cut >= 0) journal.entries = journal.entries.slice(0, cut);
+  writeJournal(copy.dir, journal);
+  return { ...copy, tags: journal.entries.map((e) => e.tag) };
 }

@@ -3,7 +3,7 @@ import postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type ThrowawayDb, createThrowawayDb, runMigrations } from "../../scripts/lib/db";
 import { applyPending } from "../../scripts/lib/migrate";
-import { type FixtureFolder, fixtureFolder } from "./helpers/migration-fixture";
+import { FROZEN_MIGRATIONS, type FixtureFolder, fixtureFolder } from "./helpers/migration-fixture";
 
 const quiet = { max: 1, onnotice: () => {} } as const;
 const CIC = (name: string, on = "t (ws, v)") => `-- concurrently: CLK-70\nCREATE INDEX CONCURRENTLY IF NOT EXISTS ${name} ON ${on};`;
@@ -21,7 +21,7 @@ const indexState = async (name: string) =>
 
 beforeEach(async () => {
   db = await createThrowawayDb("ci");
-  await runMigrations(db.url);
+  await runMigrations(db.url, { migrationsFolder: FROZEN_MIGRATIONS });
   admin = postgres(db.url, quiet);
   writer = postgres(db.url, quiet);
   other = postgres(db.url, quiet);
@@ -60,7 +60,7 @@ describe("the concurrently kind", () => {
     console.log(`build phase "${phase}"; 20 inserts during the build took ${Date.now() - started} ms, none blocked`);
     await writer`commit`;
     const result = await migration;
-    expect(result.migrations).toMatchObject([{ tag: "0005_t_ws_idx", kind: "concurrently", attempts: 1 }]);
+    expect(result.migrations).toMatchObject([{ tag: fixture.tag("t_ws_idx"), kind: "concurrently", attempts: 1 }]);
     expect(await indexState("t_ws_idx")).toMatchObject({ valid: true });
     expect(await journalRows()).toBe(baseRows + 1);
   });
