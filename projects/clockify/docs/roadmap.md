@@ -56,6 +56,8 @@ The user decided we run the MVP in Scrum sprints on Jira (site ronaldris.atlassi
 
 Status mapping (local → Jira transition id): `in-progress` and `changes-requested` → In Progress (21) · `in-review` (code review) → In Review (31) · `testing` (QA) and `verified` → Testing (2) · `done` → Done (41). The Testing status was added 2026-12-05 23:10 (TEAM.md a4b6c26).
 
+Decision (2026-12-05 23:15, PM): customer workspaces are **look-only** for agents. Write steps in the client test plans run in twin sandboxes (Studio Twin, Freelance Twin, Accounting Twin), seeded by CLK-18. `pnpm hg` (CLK-34) enforces it. Why: production data belongs to the customers, and agents' writes would distort their history and reports.
+
 - **Length:** 5 hours for now, at least 2 sprints a day. The PM may change it once velocity is known.
 - **Capacity:** about `maxBuilders` × hours ÷ 1.5 = 3 × 5 ÷ 1.5 ≈ **10 tickets per sprint**, including review and QA time.
 - **Scope rule:** a `sev: 1` may enter mid-sprint. Everything else waits for the next sprint unless the goal is already met. Later sprints are releases: new features plus accepted `sev: 1`/`sev: 2` complaints.
