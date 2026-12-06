@@ -289,3 +289,10 @@ export async function recoverProdDb(r: DbReconcile, state: DbStepState, lock: Pi
   log(`!! ${r.service} may be down. ${human}`);
   return "failed";
 }
+
+export type DbDriftTarget = { composeArgs: string[]; service: "db-prod"; expect: { project: string; volume: string } };
+export type DbDrift = { container: string; fields: (keyof MemSettings)[]; text: string };
+
+export async function dbDrift(t: DbDriftTarget): Promise<DbDrift> {
+  throw new Error(`not implemented (${t.service})`);
+}

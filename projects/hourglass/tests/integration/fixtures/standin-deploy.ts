@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { testingDbUrl, testingDbUrlInNetwork } from "../../../scripts/lib/deploy/database";
-import type { DbReconcile } from "../../../scripts/lib/deploy/db-container";
+import type { DbDriftTarget, DbReconcile } from "../../../scripts/lib/deploy/db-container";
 import { type AppTarget, assertStandalone } from "../../../scripts/lib/deploy/docker";
 import { formatRecord } from "../../../scripts/lib/deploy/history";
 import { runDeploy } from "../../../scripts/lib/deploy/pipeline";
@@ -32,6 +32,10 @@ const reconcileDb = process.env.HOURGLASS_STANDIN_DB_RECONCILE ? (JSON.parse(pro
 if (reconcileDb && (!/^hgci-/.test(reconcileDb.expect.project) || reconcileDb.composeArgs[0] !== "-p" || reconcileDb.composeArgs[1] !== reconcileDb.expect.project))
   throw new Error(`refusing db stand-in ${reconcileDb.expect.project}: only throwaway hgci-* compose projects, named with -p`);
 
+const dbDrift = process.env.HOURGLASS_STANDIN_DB_DRIFT ? (JSON.parse(process.env.HOURGLASS_STANDIN_DB_DRIFT) as DbDriftTarget) : null;
+if (dbDrift && (!/^hgci-/.test(dbDrift.expect.project) || dbDrift.composeArgs[0] !== "-p" || dbDrift.composeArgs[1] !== dbDrift.expect.project))
+  throw new Error(`refusing db stand-in ${dbDrift.expect.project}: only throwaway hgci-* compose projects, named with -p`);
+
 if (!/^deploy-test-/.test(lockName)) throw new Error(`refusing lock name "${lockName}": stand-in deploys only take deploy-test-* locks`);
 
 const sha = execFileSync("git", ["rev-parse", "HEAD"]).toString().trim();
@@ -52,7 +56,7 @@ const code = await runDeploy(lock, {
   banner: ` · STAND-IN ${asTesting ? "testing" : "production"}: ${name} on :${port} + ${dbName}`,
   note: "stand-in",
   testing: asTesting ? { app, dbUrl: db.url } : null,
-  production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false, reconcileDb },
+  production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false, reconcileDb, dbDrift },
   record: (r) => appendFileSync(recordFile, `${formatRecord(r)}\n`),
 });
 await lock.release();

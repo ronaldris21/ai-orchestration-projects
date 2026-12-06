@@ -39,7 +39,7 @@ import {
   tableCounts,
   testingDbUrlInNetwork,
 } from "./database";
-import { applyLiveMemory, type DbReconcile, type DbStepState, reconcileProdDb, recoverProdDb } from "./db-container";
+import { applyLiveMemory, type DbDriftTarget, type DbReconcile, type DbStepState, reconcileProdDb, recoverProdDb } from "./db-container";
 import {
   APP,
   type AppTarget,
@@ -202,6 +202,7 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
           backupsDir: paths().backups,
           restoreHint: true,
           reconcileDb: { composeArgs: ["-f", COMPOSE_FILE], service: "db-prod", dbUrl: productionDb().url, expect: { project: "clockify", volume: "clockify_db-prod" } },
+          dbDrift: null,
         },
     record: appendHistory,
   });
@@ -211,7 +212,7 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
  * What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing.
  * `reconcileDb` is the `db` step (db-prod's container settings, CLK-68); stand-ins pass null.
  */
-export type ProdTarget = { label: string; app: AppTarget; db: DbTarget; backupsDir: string; restoreHint: boolean; reconcileDb: DbReconcile | null };
+export type ProdTarget = { label: string; app: AppTarget; db: DbTarget; backupsDir: string; restoreHint: boolean; reconcileDb: DbReconcile | null; dbDrift: DbDriftTarget | null };
 
 export type DeployPlan = {
   sha: string;
