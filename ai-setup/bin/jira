@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Minimal Jira Cloud CLI for agents: cheap, scriptable tracker operations (no MCP round-trips).
+# Credentials: <repo>/.env.jira (gitignored, written by the user): JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT.
+# Never print the token. Output is compact text or JSON for jq.
+#
+#   jira whoami
+#   jira list [JQL]                       default: project = $JIRA_PROJECT ORDER BY rank
+#   jira get KEY                          summary, status, type, labels, description text, last 5 comments
+#   jira create TYPE "Summary" [desc-file|-] [labels,comma,sep]   → prints KEY
+#   jira transitions KEY
+#   jira move KEY "Status name"           e.g. "In Progress", "Done"
+#   jira comment KEY "text" | -           (- reads stdin)
+#   jira link-pr KEY URL                  adds a remote link
+#   jira boards | jira sprints [BOARD_ID] | jira sprint-create BOARD_ID "Name" START_ISO END_ISO "goal"
+#   jira sprint-add SPRINT_ID KEY [KEY...] | jira sprint-start SPRINT_ID | jira sprint-close SPRINT_ID
+set -euo pipefail
+root=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null | xargs dirname 2>/dev/null || pwd)
+envf="${JIRA_ENV_FILE:-$root/.env.jira}"
+[ -f "$envf" ] || { echo "jira: missing $envf (JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT). File a human-required ask." >&2; exit 3; }
+set -a; . "$envf"; set +a
+: "${JIRA_BASE_URL:?}" "${JIRA_EMAIL:?}" "${JIRA_API_TOKEN:?}"; P="${JIRA_PROJECT:-SCRUM}"
+api() { local m=$1 path=$2; shift 2
+  curl -sS -f -X "$m" -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -H 'Accept: application/json' -H 'Content-Type: application/json' "$JIRA_BASE_URL$path" "$@"; }
+adf() { jq -Rs '{type:"doc",version:1,content:[split("\n\n")[]|select(length>0)|{type:"paragraph",content:[{type:"text",text:.}]}]}'; }
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  whoami) api GET /rest/api/3/myself | jq -r '"\(.displayName) <\(.emailAddress // "hidden")> account=\(.accountId)"' ;;
+  list) jql="${1:-project = $P ORDER BY rank}"
+    api POST /rest/api/3/search/jql -d "$(jq -n --arg j "$jql" '{jql:$j,maxResults:100,fields:["summary","status","issuetype","labels","priority","assignee"]}')" \
+      | jq -r '.issues[] | "\(.key)\t\(.fields.status.name)\t\(.fields.issuetype.name)\t\(.fields.summary)\t[\(.fields.labels|join(","))]"' ;;
+  get) api GET "/rest/api/3/issue/$1?fields=summary,status,issuetype,labels,priority,description,comment" | jq -r '
+      "\(.key) [\(.fields.issuetype.name)] \(.fields.status.name)  \(.fields.summary)\nlabels: \(.fields.labels|join(","))\n---",
+      ([.fields.description // {} | .. | .text? // empty] | join(" ")),
+      "--- comments:", (.fields.comment.comments[-5:][]? | "· \(.author.displayName): \([.body | .. | .text? // empty] | join(" "))")' ;;
+  create) type=$1 summary=$2 desc_src="${3:-}" labels="${4:-}"
+    if [ "$desc_src" = "-" ]; then desc=$(cat | adf); elif [ -n "$desc_src" ]; then desc=$(adf < "$desc_src"); else desc='null'; fi
+    body=$(jq -n --arg p "$P" --arg t "$type" --arg s "$summary" --argjson d "$desc" --arg l "$labels" \
+      '{fields:({project:{key:$p},issuetype:{name:$t},summary:$s,labels:($l|split(",")|map(select(length>0)))} + (if $d==null then {} else {description:$d} end))}')
+    api POST /rest/api/3/issue -d "$body" | jq -r .key ;;
+  transitions) api GET "/rest/api/3/issue/$1/transitions" | jq -r '.transitions[] | "\(.id)\t\(.name) → \(.to.name)"' ;;
+  move) key=$1 want=$2
+    id=$(api GET "/rest/api/3/issue/$key/transitions" | jq -r --arg w "$want" '[.transitions[] | select((.to.name|ascii_downcase)==($w|ascii_downcase) or (.name|ascii_downcase)==($w|ascii_downcase))][0].id // empty')
+    [ -n "$id" ] || { echo "jira: no transition to '$want' from current status of $key. Options:" >&2; "$0" transitions "$key" >&2; exit 4; }
+    api POST "/rest/api/3/issue/$key/transitions" -d "{\"transition\":{\"id\":\"$id\"}}" >/dev/null && echo "$key → $want" ;;
+  comment) key=$1; text="${2:--}"; [ "$text" = "-" ] && text=$(cat)
+    api POST "/rest/api/3/issue/$key/comment" -d "$(printf '%s' "$text" | adf | jq '{body:.}')" | jq -r '"commented on '"$key"' (\(.id))"' ;;
+  link-pr) api POST "/rest/api/3/issue/$1/remotelink" -d "$(jq -n --arg u "$2" '{object:{url:$u,title:("PR: "+$u)}}')" >/dev/null && echo "linked $2" ;;
+  boards) api GET "/rest/agile/1.0/board?projectKeyOrId=$P" | jq -r '.values[] | "\(.id)\t\(.type)\t\(.name)"' ;;
+  sprints) b="${1:-$(api GET "/rest/agile/1.0/board?projectKeyOrId=$P" | jq -r '.values[0].id')}"
+    api GET "/rest/agile/1.0/board/$b/sprint?state=active,future" | jq -r '.values[] | "\(.id)\t\(.state)\t\(.name)\t\(.startDate // "-") → \(.endDate // "-")"' ;;
+  sprint-create) api POST /rest/agile/1.0/sprint -d "$(jq -n --argjson b "$1" --arg n "$2" --arg s "$3" --arg e "$4" --arg g "${5:-}" '{originBoardId:$b,name:$n,startDate:$s,endDate:$e,goal:$g}')" | jq -r '"\(.id)\t\(.name)"' ;;
+  sprint-add) s=$1; shift; api POST "/rest/agile/1.0/sprint/$s/issue" -d "$(printf '%s\n' "$@" | jq -R . | jq -s '{issues:.}')" >/dev/null && echo "added $* to sprint $s" ;;
+  sprint-start) api POST "/rest/agile/1.0/sprint/$1" -d '{"state":"active"}' >/dev/null && echo "sprint $1 started" ;;
+  sprint-close) api POST "/rest/agile/1.0/sprint/$1" -d '{"state":"closed"}' >/dev/null && echo "sprint $1 closed" ;;
+  *) sed -n '2,17p' "$0"; exit 1 ;;
+esac
