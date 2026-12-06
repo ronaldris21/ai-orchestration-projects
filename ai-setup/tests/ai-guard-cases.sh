@@ -17,6 +17,11 @@ deny|cat ENV.dev
 deny|cat ENV.dev > /tmp/x
 deny|grep KEY ENV.jira
 deny|head -3 projects/x/ENV.production
+allow|rm ENV.dev; git log | tail -3
+allow|for f in ENV.a ENV.b; do [ -L "$f" ] && rm "$f"; done && git status | head
+deny|cd x && cat ENV.dev
+deny|ls; cat ENV.dev | tail -1
+deny|grep KEY < ENV.dev
 EOF
 printf '%-5s %-6s %s\n' "$([ "$(r /x/$E.dev)" = deny ] && echo ok || echo FAIL)" "read" "$E.dev"
 printf '%-5s %-6s %s\n' "$([ -z "$(r /x/$E.example)" ] && echo ok || echo FAIL)" "read" "$E.example"

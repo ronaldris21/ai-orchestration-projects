@@ -20,8 +20,13 @@ case "$tool" in
     c=$(jq -r '.tool_input.command // empty' <<<"$input")
     # Writing a file (redirect target) is not a leak: drop `> file` / `>> file` before matching.
     c2=$(sed -E -e 's/\.env\.(example|sample)//g' -e 's/>>?[[:space:]]*[^[:space:];|&]+//g' <<<"$c")
-    if [[ "$c2" =~ $secret_re ]] && grep -qE '(^|[;&|[:space:]])(cat|head|tail|less|more|bat|grep|rg|awk|sed|cut|sort|strings|xxd|od|base64|diff|scp|curl|nl|open|code)([[:space:]]|$)' <<<"$c2"; then
-      deny "ai-guard: this command would print or copy a .env file. Load it with '. <file>' inside the command that needs it, never display it."
-    fi ;;
+    # Judge each command of a list on its own (split on ; && || and newlines; a pipeline stays
+    # whole), so `rm <secret>; git log | tail` is not taken for a reader of the secret.
+    segs=${c2//&&/$'\n'}; segs=${segs//||/$'\n'}; segs=${segs//;/$'\n'}
+    while IFS= read -r seg; do
+      if [[ "$seg" =~ $secret_re ]] && grep -qE '(^|[;&|[:space:]])(cat|head|tail|less|more|bat|grep|rg|awk|sed|cut|sort|strings|xxd|od|base64|diff|scp|curl|nl|open|code)([[:space:]]|$)' <<<"$seg"; then
+        deny "ai-guard: this command would print or copy a .env file. Load it with '. <file>' inside the command that needs it, never display it."
+      fi
+    done <<<"$segs" ;;
 esac
 exit 0
