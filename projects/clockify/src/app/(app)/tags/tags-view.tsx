@@ -227,7 +227,7 @@ function TagRow({ tag, canManage, showArchivedBadge }: { tag: TagRowData; canMan
             </Button>
           </form>
         ) : (
-          <span className="font-medium">
+          <span className="inline-flex min-h-8 items-center font-medium">
             {tag.name}
             {showArchivedBadge && tag.archived && (
               <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">Archived</span>

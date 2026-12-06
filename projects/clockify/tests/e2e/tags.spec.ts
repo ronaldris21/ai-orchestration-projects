@@ -32,7 +32,7 @@ test("add a tag, rename it, archive it and find it under Archived", async ({ pag
   // A duplicate (ignoring case) shows an inline error and adds nothing.
   await add.fill("MEETING");
   await add.press("Enter");
-  await expect(page.getByRole("alert")).toHaveText('A tag named "MEETING" already exists');
+  await expect(page.getByRole("alert").filter({ hasText: "already exists" })).toHaveText('A tag named "MEETING" already exists');
   await expect(rows).toHaveCount(1);
   await add.fill("");
 
