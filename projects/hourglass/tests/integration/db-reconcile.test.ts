@@ -10,7 +10,16 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { registerCleanup } from "../../scripts/lib/cleanup";
 import { withSql } from "../../scripts/lib/deploy/database";
-import { type DbReconcile, composeContainer, composeSettings, type MemSettings, reconcileProdDb, runningSettings } from "../../scripts/lib/deploy/db-container";
+import {
+  type DbReconcile,
+  type DbStepState,
+  composeContainer,
+  composeSettings,
+  type MemSettings,
+  reconcileProdDb,
+  recoverProdDb,
+  runningSettings,
+} from "../../scripts/lib/deploy/db-container";
 import { COMPOSE_FILE } from "../../scripts/lib/deploy/docker";
 import { type Lock, acquireLock } from "../../scripts/lib/lock";
 
@@ -84,7 +93,8 @@ function startStandIn(image: string): { project: string; base: string; url: stri
 let real: MemSettings;
 let lock: Lock;
 const logs: string[] = [];
-const ctx = () => ({ lock, app: null, appSha: "", log: (m: string) => void logs.push(m) });
+const log = (m: string) => void logs.push(m);
+const ctx = (state: DbStepState = { recreateStarted: false }) => ({ lock, app: null, appSha: "", log, state });
 
 beforeAll(async () => {
   real = await composeSettings(["-f", COMPOSE_FILE], "db-prod");
@@ -146,9 +156,16 @@ describe("reconcileProdDb on a stand-in db-prod", () => {
       expect: { project: s.project, volume: `${s.project}_db-prod` },
     };
     const before = await runningSettings(await composeContainer(r.composeArgs, "db-prod"));
-    await expect(reconcileProdDb(r, ctx())).rejects.toThrow(/refusing to recreate db-prod: image/);
+    const state: DbStepState = { recreateStarted: false };
+    await expect(reconcileProdDb(r, ctx(state))).rejects.toThrow(/refusing to recreate db-prod: image/);
+    expect(state.recreateStarted).toBe(false);
+    // The deploy's catch for the refused step (runDeploy → recoverProdDb) must leave the container alone.
+    expect(await recoverProdDb(r, state, lock, log)).toBe("untouched");
+    // Even told the restart had started, recovery re-checks the image before any `up`.
+    expect(await recoverProdDb(r, { recreateStarted: true }, lock, log)).toBe("refused");
     const now = await runningSettings(await composeContainer(r.composeArgs, "db-prod"));
     expect(now.id).toBe(before.id);
+    expect(now.image).toBe(before.image);
     expect(now.oomScoreAdj).toBe(0);
   });
 
@@ -162,6 +179,8 @@ describe("reconcileProdDb on a stand-in db-prod", () => {
     };
     const before = await runningSettings(await composeContainer(r.composeArgs, "db-prod"));
     await expect(reconcileProdDb(r, ctx())).rejects.toThrow(/refusing to recreate db-prod: data volume/);
+    const lost = { assertHeld: () => Promise.reject(new Error("deploy lock lost")) };
+    expect(await recoverProdDb(r, { recreateStarted: true }, lost, log)).toBe("skipped");
     expect((await runningSettings(await composeContainer(r.composeArgs, "db-prod"))).id).toBe(before.id);
   });
 });

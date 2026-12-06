@@ -39,7 +39,7 @@ import {
   tableCounts,
   testingDbUrlInNetwork,
 } from "./database";
-import { applyLiveMemory, type DbReconcile, reconcileProdDb, recoverProdDb } from "./db-container";
+import { applyLiveMemory, type DbReconcile, type DbStepState, reconcileProdDb, recoverProdDb } from "./db-container";
 import {
   APP,
   type AppTarget,
@@ -261,6 +261,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   let migrated = false;
   let swapStarted = false;
   let testSwapStarted = false;
+  const dbStep: DbStepState = { recreateStarted: false }; // set right before db-prod's `docker compose up`
   let recorded = false;
   // Test hook: HOURGLASS_DEPLOY_BREAK_SMOKE=1 makes the smoke suite expect another commit, so it genuinely fails.
   const smokeSha = process.env.HOURGLASS_DEPLOY_BREAK_SMOKE === "1" ? "0".repeat(12) : sha;
@@ -364,7 +365,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       const reconcile = prod.reconcileDb;
       if (reconcile) {
         // After the verified backup, before migrate: db-prod gets compose's oom_score_adj, reservation and stop grace.
-        await step("db", () => reconcileProdDb(reconcile, { lock, app: prod.app, appSha: prevProd, log, prefix }));
+        await step("db", () => reconcileProdDb(reconcile, { lock, app: prod.app, appSha: prevProd, log, prefix, state: dbStep }));
       }
 
       await step("prod", async () => {
@@ -393,8 +394,8 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       // The testing app goes back to its previous image too; its migrations stay (expand-only).
       if (current === "test" && plan.testing && testSwapStarted) await swapBack(plan.testing.app, prevTest, log, prefix);
       if (prod?.reconcileDb && current === "db") {
-        await recoverProdDb(prod.reconcileDb, log);
-        await swapBack(prod.app, prevProd, log, prefix);
+        // A refusal (image, volume, project, no container, lock lost) never got to the `up`: nothing to put back.
+        if ((await recoverProdDb(prod.reconcileDb, dbStep, lock, log)) === "recovered") await swapBack(prod.app, prevProd, log, prefix);
       } else if (!prod || current !== "prod") log(`${prod?.label ?? "production"} untouched: the run ended before the prod step`);
       else if (!swapStarted) log(`${prod.app.name} was never swapped: it still serves ${imageRef(prevProd)}`);
       else await swapBack(prod.app, prevProd, log, prefix);
