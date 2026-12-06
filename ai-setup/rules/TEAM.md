@@ -62,7 +62,7 @@ Every project has at least **development**, **testing** and **production**, each
   - Migrations are **expand → migrate → contract**. Each one must work with both the currently running app version and the new one. A destructive step (dropping or renaming a column or table) ships in a later deploy, once nothing reads the old shape.
   - The pipeline backs production up before each migration and rehearses the migration on a copy of production data first. If the rehearsal fails, production is never touched.
 - **Concurrency**: many agents run at once, so anything shared is race-safe by construction. Migrations hold a Postgres advisory lock. Deploys and rollbacks hold one exclusive deploy lock (pid + start time, stale-lock detection). Throwaway databases get unique names and are dropped on exit. Ports are allocated by binding, never check-then-use. A deploy pins the SHA it started with.
-- **Secrets**: credentials live only in each environment's gitignored `.env.<env>` file. Never print, paste, log or commit them, or put them in tickets, complaints or chat. Reference the variable name instead.
+- **Secrets**: credentials live only in each environment's gitignored `.env.<env>` file. Never print, paste, log or commit them, or put them in tickets, complaints or chat. Reference the variable name instead. The `bin/ai-guard` PreToolUse hook denies reading, grepping or printing `.env*` files (`.env.example` is fine); load a file with `. <file>` inside the command that needs it.
 
 ## Never block on the human
 
@@ -88,6 +88,17 @@ Usage limits stop the whole team, so spend tokens where judgment is needed:
 - **Read narrowly.** Read the diff and the files it touches, with `grep` and line ranges, before whole files. Pipe long command output through `tail`/`grep`.
 - **Run a check once.** Trust a pass recorded at the same SHA; re-run only what your change or finding touches.
 - **Script what repeats.** A check you run by hand twice becomes a script in `bin/` or the project's `scripts/`.
+
+## Rules that enforce themselves (every role)
+When a review, QA run or incident shows something that could happen again, encode it in the same PR, using the first step that fits:
+1. A test, lint or script that fails (`bin/*`, a unit test, an ESLint rule).
+2. A hook (`ai-setup/hooks/hooks.json`, such as `ai-guard`) when it must happen at a fixed point, whatever the agent decides.
+3. A path-scoped Claude rule in `.claude/rules/<project>-<area>.md` (`paths:` globs from the repo root). It loads when an agent reads or edits a matching file. Keep each bullet specific and checkable, and phrase it positively.
+4. One line in the project CLAUDE.md or an agent file.
+A code comment is never a rule. Register enforcers (steps 1–2) in `classes.tsv` and the CLAUDE.md enforcers table.
+
+## PR labels (every PR)
+`type:feature|bug|chore|docs`, plus each that applies: `risk:high`, `migration`, `security`, `stacked`, `follow-up`, `blocked`. Team tooling: `ai-setup` (with `from-talks` and the talk links when a talk inspired it), and `tooling-sync` for `ai-sync-tooling`. Releases: `release:testing` (dev→testing), `release:prod` (testing→main), `release:hotfix`, `release-notes`. To search: `gh pr list --label <name> --state all`.
 
 ## Handoffs
 

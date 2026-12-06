@@ -4,7 +4,14 @@ set -u
 here="$(cd "$(dirname "$0")" && pwd)"; . "$here/_ai-lib.sh"
 input=$(cat)
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null); [ -n "$cwd" ] || cwd=$PWD
-ai_locate "$cwd" || exit 0
+if ! ai_locate "$cwd"; then
+  root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
+  many=$(cd "$root" && ls -d projects/*/.ai-setup 2>/dev/null | sed 's#/.ai-setup##' | tr '\n' ' ')
+  [ -n "$many" ] || exit 0
+  echo "This repo runs an ai-setup agent team with several projects: $many. Work on one from inside its folder (or set AI_SETUP_PROJECT)."
+  echo "Team rules (read before acting; pass this path in every brief): ${CLAUDE_PLUGIN_ROOT:-$(cd "$here/.." && pwd)}/rules/TEAM.md"
+  exit 0
+fi
 plugin_root="${CLAUDE_PLUGIN_ROOT:-$(cd "$here/.." && pwd)}"
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   { echo "export AI_SETUP_ROOT=\"$plugin_root\""; echo "export AI_SETUP_TICKETS=\"$AI_TICKETS\"";
