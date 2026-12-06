@@ -11,10 +11,26 @@ if [[ "${1:-}" == "--return" ]]; then
   exec "$th" return "$2"
 fi
 branch="${1:?usage: ai-slot <branch> <holder>}"; holder="${2:?usage: ai-slot <branch> <holder>}"
-out="$("$th" get --lease -b "$branch" --lease-holder "$holder" 2>&1)" || { echo "ai-slot: treehouse failed: $out" >&2; exit 1; }
+exists=""
+if git show-ref --verify --quiet "refs/heads/$branch" || git show-ref --verify --quiet "refs/remotes/origin/$branch"; then exists=1; fi
+if [[ -n "$exists" ]]; then
+  out="$("$th" get --lease --lease-holder "$holder" 2>&1)" || { echo "ai-slot: treehouse failed: $out" >&2; exit 1; }
+else
+  out="$("$th" get --lease -b "$branch" --lease-holder "$holder" 2>&1)" || { echo "ai-slot: treehouse failed: $out" >&2; exit 1; }
+fi
 path="$(printf '%s\n' "$out" | grep -E '^/' | tail -1)"
 if [[ -z "$path" || ! -d "$path" ]]; then echo "ai-slot: no slot (pool full?): $out" >&2; exit 1; fi
 real="$(cd "$path" && pwd -P)"; realmain="$(cd "$main" && pwd -P)"
 if [[ "$real" == "$realmain" ]]; then echo "ai-slot: lease returned the main checkout; refusing" >&2; exit 1; fi
 git -C "$path" rev-parse --is-inside-work-tree >/dev/null || { echo "ai-slot: $path is not a worktree" >&2; exit 1; }
+if [[ -n "$exists" ]]; then
+  git -C "$path" fetch -q origin "$branch" 2>/dev/null || true
+  # Prefer a local branch checkout; if another worktree holds it, fall back to a detached
+  # checkout of the newest tip (push with: git -C "$SLOT" push origin HEAD:$branch).
+  if ! git -C "$path" switch -q "$branch" 2>/dev/null; then
+    tip="origin/$branch"; git -C "$path" rev-parse -q --verify "$tip" >/dev/null || tip="$branch"
+    git -C "$path" switch -q --detach "$tip" || { echo "ai-slot: cannot check out $branch" >&2; exit 1; }
+    echo "ai-slot: $branch is checked out elsewhere; slot is detached at $tip. Push with: git -C \"\$SLOT\" push origin HEAD:$branch" >&2
+  fi
+fi
 printf '%s\n' "$path"
