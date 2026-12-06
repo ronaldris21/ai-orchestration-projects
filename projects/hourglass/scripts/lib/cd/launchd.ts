@@ -1,0 +1,119 @@
+// `pnpm pipeline cd:install | cd:uninstall`: a per-user macOS launchd agent that keeps `pnpm pipeline cd` running
+// across logins and reboots. `--dry-run` writes and lints the plist and prints the launchctl commands without running
+// them. Installing is the user's call: the orchestrator asks first.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
+import { dirname, join } from "node:path";
+import { PROJECT_ROOT } from "../env";
+import { cdPaths } from "./exec";
+
+export const LABEL = "dev.hourglass.cd";
+
+export type PlistInput = { label: string; node: string; tsxCli: string; root: string; path: string; logFile: string };
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** The agent definition. KeepAlive restarts the loop if it exits (lost lock, crash); ThrottleInterval spaces restarts. */
+export function launchdPlist(p: PlistInput): string {
+  const args = [p.node, p.tsxCli, "scripts/pipeline.ts", "cd"].map((a) => `    <string>${esc(a)}</string>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${esc(p.label)}</string>
+  <key>ProgramArguments</key>
+  <array>
+${args}
+  </array>
+  <key>WorkingDirectory</key>
+  <string>${esc(p.root)}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${esc(p.path)}</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>${esc(p.logFile)}</string>
+  <key>StandardErrorPath</key>
+  <string>${esc(p.logFile)}</string>
+</dict>
+</plist>
+`;
+}
+
+/** Install paths that a pool or agent may reset to another branch at any time; the agent must not run from them. */
+export const EPHEMERAL = [/\/\.treehouse\//, /\/\.claude\/worktrees\//, /\/hourglass-cd\/[^/]+\/worktrees\//];
+
+const which = (cmd: string) => {
+  const r = spawnSync("/usr/bin/which", [cmd], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : "";
+};
+
+function plistInput(): PlistInput {
+  const tsxCli = join(PROJECT_ROOT, "node_modules", "tsx", "dist", "cli.mjs");
+  if (!existsSync(tsxCli)) throw new Error(`missing ${tsxCli}: run pnpm install first`);
+  // launchd starts with a bare PATH: give it the directories of the tools CD runs (node, pnpm, git, docker).
+  const dirs = [dirname(process.execPath), ...["pnpm", "git", "docker"].map(which).filter(Boolean).map((p) => dirname(p)), "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+  return {
+    label: LABEL,
+    node: process.execPath,
+    tsxCli,
+    root: PROJECT_ROOT,
+    path: [...new Set(dirs)].join(":"),
+    logFile: join(cdPaths().runs, "launchd.log"),
+  };
+}
+
+const plistPath = () => join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
+const domain = () => `gui/${userInfo().uid}`;
+
+function show(cmd: string[], dryRun: boolean): number {
+  console.log(`${dryRun ? "would run" : "running"}: ${cmd.join(" ")}`);
+  if (dryRun) return 0;
+  return spawnSync(cmd[0]!, cmd.slice(1), { stdio: "inherit" }).status ?? 1;
+}
+
+export async function cdInstall(args: readonly string[]): Promise<number> {
+  const dryRun = args.includes("--dry-run");
+  const input = plistInput();
+  if (!dryRun && EPHEMERAL.some((re) => re.test(`${input.root}/`))) {
+    console.error(`refusing to install from ${input.root}: a worktree slot can be reset to another branch. Run it from the main checkout.`);
+    return 1;
+  }
+  const target = dryRun ? join(cdPaths().runs, `${LABEL}.plist`) : plistPath();
+  mkdirSync(dirname(target), { recursive: true });
+  mkdirSync(dirname(input.logFile), { recursive: true });
+  writeFileSync(target, launchdPlist(input));
+  execFileSync("plutil", ["-lint", target], { stdio: "inherit" });
+  console.log(`${dryRun ? "dry run: wrote" : "wrote"} ${target}\n  runs: ${input.node} ${input.tsxCli} scripts/pipeline.ts cd\n  in:   ${input.root}\n  log:  ${input.logFile}`);
+  const loaded = spawnSync("launchctl", ["print", `${domain()}/${LABEL}`], { stdio: "ignore" }).status === 0;
+  if (loaded) show(["launchctl", "bootout", `${domain()}/${LABEL}`], dryRun);
+  const code = show(["launchctl", "bootstrap", domain(), dryRun ? plistPath() : target], dryRun);
+  if (!dryRun && code === 0) console.log(`installed. Check it with: launchctl print ${domain()}/${LABEL}  ·  tail -f ${input.logFile}`);
+  return code;
+}
+
+export async function cdUninstall(args: readonly string[]): Promise<number> {
+  const dryRun = args.includes("--dry-run");
+  const loaded = spawnSync("launchctl", ["print", `${domain()}/${LABEL}`], { stdio: "ignore" }).status === 0;
+  console.log(`${LABEL} is ${loaded ? "loaded" : "not loaded"} in ${domain()}; plist ${existsSync(plistPath()) ? "present" : "absent"} at ${plistPath()}`);
+  if (loaded) {
+    const code = show(["launchctl", "bootout", `${domain()}/${LABEL}`], dryRun);
+    if (code !== 0) return code;
+  }
+  if (existsSync(plistPath())) {
+    console.log(`${dryRun ? "would remove" : "removing"} ${plistPath()}`);
+    if (!dryRun) rmSync(plistPath());
+  }
+  return 0;
+}
