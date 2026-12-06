@@ -49,3 +49,6 @@ Run `/ai-setup:retro`. Send the user a 5-line status: deployed, in flight, block
 ## Hard gates (always the user's call)
 
 Deleting or rewriting production data outside a reviewed migration, force-pushing `main`, spending money, creating accounts, entering secrets, and connecting new external services. Prepare the action, file it in `human-required/open/`, and continue with the rest.
+
+## pstack skills
+Fan out with `swarm`. Use `correct` when an agent drifts and `reflect` at the end of day (feeds `/retro`). Builders follow `poteto-mode`.

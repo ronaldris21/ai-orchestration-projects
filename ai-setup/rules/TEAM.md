@@ -69,3 +69,6 @@ When the user has done it, verify the result and move the file to `human-require
 ## Handoffs
 
 Before you stop with work unfinished, commit it as `wip:` on your branch and add a resume entry to the ticket log (`ravn-core:pause-safely`). To resume someone's work, start from the ticket log and the branch (`ravn-core:session-pickup`).
+
+## pstack skills
+pstack (`pstack@cursor-plugins`, enabled in the repo's `.claude/settings.json`) supplies the playbooks each role names under "pstack skills". Most can't be invoked with the Skill tool (`disable-model-invocation`), so read the skill's `SKILL.md` and follow it: `$(ls -d ~/.claude/plugins/cache/cursor-plugins/pstack/*/ | tail -1)skills/<name>/SKILL.md`. For multi-step work, start from `poteto-mode` and use the playbook it picks; spawn helpers as `pstack:poteto-agent`.
