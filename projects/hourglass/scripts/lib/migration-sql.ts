@@ -106,7 +106,9 @@ export async function classifySql(sql: string): Promise<Statement[]> {
       .replace(/--[^\n]*\n/g, " ").replace(/\s+/g, " ").trim();
     const say = (verdict: Verdict, why: string, names: string[] = []) => out.push({ text, node, verdict, why, names: names.filter(Boolean) });
     const nested = nestedTypes(body);
-    const relname = (body.relation as { relname?: string } | undefined)?.relname ?? "";
+    const relation = body.relation as { relname?: string; schemaname?: string; relpersistence?: string } | undefined;
+    const relname = relation?.relname ?? "";
+    const table = `${relation?.schemaname ?? "public"}.${relname}`;
 
     if (OPAQUE.has(node)) say("never", `${node}: the check can't see what it does`);
     else if (node === "TruncateStmt") say("never", "TRUNCATE deletes every row");
@@ -122,7 +124,9 @@ export async function classifySql(sql: string): Promise<Statement[]> {
       else if (conflict === "ONCONFLICT_UPDATE") say("backfill", `INSERT … ON CONFLICT DO UPDATE on ${relname}`);
       else say("expand", `INSERT into ${relname}`);
     } else if (SAFE_CREATE.has(node)) {
-      if (node === "CreateStmt") createdHere.add(relname);
+      // Only a new permanent table counts: IF NOT EXISTS may be a no-op on an existing one, and a TEMP table only
+      // shadows the real one for this session.
+      if (node === "CreateStmt" && !body.if_not_exists && relation?.relpersistence === "p") createdHere.add(table);
       say("expand", node);
     } else if (node === "AlterEnumStmt") {
       if (body.oldVal) say("contract", `RENAME VALUE ${body.oldVal}: the old app writes the old label`, [String(body.oldVal)]);
@@ -130,8 +134,8 @@ export async function classifySql(sql: string): Promise<Statement[]> {
     } else if (node === "AlterTableStmt") {
       const cmds = ((body.cmds as { AlterTableCmd: Cmd }[]) ?? []).map((c) => c.AlterTableCmd);
       for (const c of cmds)
-        if (c.subtype === "AT_AddColumn") addedHere.add(`${relname}.${(c.def?.ColumnDef as { colname: string }).colname}`);
-      const verdicts = cmds.map((c) => alterCmd(c, relname, createdHere, addedHere));
+        if (c.subtype === "AT_AddColumn") addedHere.add(`${table}.${(c.def?.ColumnDef as { colname: string }).colname}`);
+      const verdicts = cmds.map((c) => alterCmd(c, table, createdHere, addedHere));
       const bad = verdicts.filter((v) => v.verdict !== "expand");
       if (bad.length) say("contract", bad.map((v) => v.why).join("; "), bad.flatMap((v) => v.names));
       else say("expand", verdicts.map((v) => v.why).join("; "));
@@ -139,7 +143,7 @@ export async function classifySql(sql: string): Promise<Statement[]> {
       const objects = (body.objects as unknown[]) ?? [];
       say("contract", `DROP ${String(body.removeType).replace("OBJECT_", "")}`, objects.map(lastName));
     } else if (node === "RenameStmt") {
-      const old = (body.subname as string | undefined) ?? relname ?? lastName(body.object);
+      const old = (body.subname as string | undefined) || relname || lastName(body.object);
       say("contract", `RENAME ${String(body.renameType).replace("OBJECT_", "")} ${old}`, [old]);
     } else if (node === "AlterObjectSchemaStmt") say("contract", `SET SCHEMA on ${relname}`, [relname]);
     else say("contract", `${node} is not on the expand-safe list`);

@@ -56,6 +56,7 @@ import {
 } from "./docker";
 import { must } from "./exec";
 import { guardRun, swapBack } from "./guard";
+import { projectDirAt } from "./project-dir";
 import {
   DEPLOYS_HEADER,
   type DeployAction,
@@ -396,8 +397,11 @@ async function rehearseOldApp(prevSha: string, dbName: string, work: string, ech
   if (!prevSha) return "no image in production yet, so no old app to rehearse";
   const oldSrc = join(work, "old-src");
   mkdirSync(oldSrc);
-  const subdir = git("rev-parse", "--show-prefix").replace(/\/$/, "");
-  await must("git", ["archive", "--format=tar", `--output=${join(work, "old-src.tar")}`, `${prevSha}:${subdir}`], { cwd: git("rev-parse", "--show-toplevel") });
+  const top = git("rev-parse", "--show-toplevel");
+  const { name } = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { name: string };
+  // The project may have lived in another folder at prevSha (CLK-53 renamed projects/clockify).
+  const subdir = projectDirAt(top, prevSha, git("rev-parse", "--show-prefix").replace(/\/$/, ""), name);
+  await must("git", ["archive", "--format=tar", `--output=${join(work, "old-src.tar")}`, subdir ? `${prevSha}:${subdir}` : prevSha], { cwd: top });
   await must("tar", ["-xf", join(work, "old-src.tar"), "-C", oldSrc]);
   symlinkSync(join(PROJECT_ROOT, "node_modules"), join(oldSrc, "node_modules"), "dir");
   const app = await startOldApp(prevSha, dbName, testingDbUrlInNetwork(dbName));

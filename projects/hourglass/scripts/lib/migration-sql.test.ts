@@ -65,6 +65,10 @@ describe("classifySql", () => {
     ["ALTER TABLE t ADD COLUMN c int CHECK (c IS NOT NULL)", []],
     ["ALTER TABLE t ADD CONSTRAINT k CHECK (a > 0)", []],
     ["ALTER TABLE t ALTER COLUMN c DROP DEFAULT", []],
+    ["CREATE TABLE IF NOT EXISTS time_entries (id uuid); ALTER TABLE time_entries DROP COLUMN description", ["description"]],
+    ["CREATE TEMP TABLE time_entries (id uuid); ALTER TABLE time_entries DROP COLUMN description", ["description"]],
+    ["CREATE TABLE other.time_entries (id uuid); ALTER TABLE time_entries DROP COLUMN description", ["description"]],
+    ["ALTER TYPE workspace_role RENAME TO role", ["workspace_role"]],
     ["ALTER TABLE t ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES u(id)", []],
     ["CREATE VIEW v AS SELECT 1", []],
   ])("contract: %s", async (sql, names) => {
