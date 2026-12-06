@@ -1,7 +1,10 @@
-// pnpm pipeline <ci | preview | status | deploy | rollback> — the project's only CI/CD entry point. No external CI.
+// pnpm pipeline <ci | preview | status | deploy | rollback | cd> — the project's only CI/CD entry point. No external CI yet
+// (docs/deploy.md maps each local piece to its external equivalent).
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { cdInstall, cdUninstall } from "./lib/cd/launchd";
+import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
 import { createMigratedThrowawayDb, sweepOrphanDbs } from "./lib/db";
 import { deployCommand, deployedVersions } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
@@ -95,7 +98,7 @@ async function preview(): Promise<number> {
 type ComposeRow = { Service: string; Name: string; Image: string; State: string; Health: string; Publishers?: { PublishedPort: number }[] };
 
 const ENVS = [
-  { env: "development", db: "db-dev", app: "app-dev (pnpm dev)", appPort: 3000 },
+  { env: "development", db: "db-dev", app: "app-dev", appPort: 3000 },
   { env: "testing", db: "db-test", app: "app-test", appPort: 3100 },
   { env: "production", db: "db-prod", app: "app-prod", appPort: 3200 },
 ] as const;
@@ -111,7 +114,7 @@ async function appHealth(port: number): Promise<string> {
 }
 
 async function status(): Promise<number> {
-  const ps = spawnSync("docker", ["compose", "-f", "infra/docker-compose.yml", "ps", "--all", "--format", "json"], { cwd: PROJECT_ROOT });
+  const ps = spawnSync("docker", ["compose", "-f", "infra/docker-compose.yml", "-f", "infra/docker-compose.app-dev.yml", "ps", "--all", "--format", "json"], { cwd: PROJECT_ROOT });
   if (ps.status !== 0) {
     console.error(maskSecrets(ps.stderr.toString()));
     return 1;
@@ -132,6 +135,10 @@ async function status(): Promise<number> {
   const images = spawnSync("docker", ["images", "hourglass", "--format", "{{.Repository}}:{{.Tag}}  {{.CreatedSince}}"]).stdout?.toString().trim();
   console.log(`app images\n  ${images ? images.split("\n").join("\n  ") : "(none built yet)"}`);
 
+  // CLK-45: which commit each environment serves against its branch tip (pnpm pipeline cd keeps them equal).
+  console.log("continuous deploy (origin tip as of the last fetch vs the commit /api/health reports)");
+  for (const line of await cdStatusLines()) console.log(`  ${line}`);
+
   console.log("health");
   for (const e of ENVS) {
     const db = byService.get(e.db);
@@ -147,6 +154,12 @@ async function status(): Promise<number> {
 
 const command = process.argv[2];
 const handlers: Record<string, () => Promise<number>> = {
+  // CLK-45 continuous deploy: scripts/lib/cd/ (docs/deploy.md).
+  cd: () => cdCommand(process.argv.slice(3)),
+  "cd-once": () => cdCommand(["--once", ...process.argv.slice(3)]),
+  "cd:install": () => cdInstall(process.argv.slice(3)),
+  "cd:uninstall": () => cdUninstall(process.argv.slice(3)),
+  "deploy-dev": () => deployDevCommand(process.argv.slice(3)),
   ci,
   preview,
   status,
@@ -157,7 +170,7 @@ const handlers: Record<string, () => Promise<number>> = {
 
 const handler = command ? handlers[command] : undefined;
 if (!handler) {
-  console.error("usage: pnpm pipeline <ci | preview | status | deploy | rollback>");
+  console.error("usage: pnpm pipeline <ci | preview | status | deploy | rollback | cd | cd-once | cd:install | cd:uninstall | deploy-dev>");
   process.exit(2);
 }
 try {
