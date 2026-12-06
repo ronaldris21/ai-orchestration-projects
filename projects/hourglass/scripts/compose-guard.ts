@@ -4,6 +4,8 @@
 // checkouts' file differs from what db-prod runs. The deploy's own docker calls don't pass through this hook.
 // Runs with plain `node` (type stripping): no imports from the project, no non-erasable TypeScript.
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const PROD_DB = "db-prod";
@@ -16,15 +18,15 @@ const DOCKER_CONTAINER_CMDS = new Set(["rm", "stop", "restart", "kill", "update"
 
 const HINT =
   "Production changes only through `pnpm run pipeline deploy` (docs/operations.md → Memory guards). " +
-  "For development or testing, name the service and pass --no-deps (e.g. `docker compose -f infra/docker-compose.yml up -d --no-deps db-test`); " +
-  "to change a dev/test container's memory live, use `docker update` on clockify-db-dev-1 or clockify-db-test-1.";
+  "To recreate a development app, name it and pass --no-deps (e.g. `docker compose -f infra/docker-compose.yml -f infra/docker-compose.app-dev.yml up -d --no-deps app-dev`). " +
+  "db-dev and db-test are never recreated by hand (db-test holds the deploy/cd locks and every CI database): change their memory live with `docker update`.";
 
 const unquote = (t: string) => t.replace(/^['"]|['"]$/g, "");
 
-/** Splits a command line into simple commands (on ; && || | and newlines) and each into words, quotes dropped. */
+/** Splits a command line into simple commands (on ; && || | ( ) and newlines) and each into words, quotes dropped. */
 export function segments(command: string): string[][] {
   return command
-    .split(/\|\||&&|[;|\n]/)
+    .split(/\|\||&&|[;|\n()]/)
     .map((s) => s.trim().split(/\s+/).filter(Boolean).map(unquote))
     .filter((w) => w.length > 0);
 }
@@ -34,7 +36,9 @@ function isOurProject(words: string[], cwd: string): boolean {
   const text = words.join(" ");
   if (/(^|\s)(-p|--project-name)(\s+|=)clockify(\s|$)/.test(text) || /COMPOSE_PROJECT_NAME=clockify\b/.test(text)) return true;
   if (/(^|[\s=/])infra\/docker-compose(\.app-dev)?\.ya?ml\b/.test(text) || /COMPOSE_FILE=\S*infra\/docker-compose/.test(text)) return true;
-  if (!/hourglass\/infra\/?$/.test(cwd)) return false;
+  const i = words.findIndex((w) => w === "--project-directory" || w.startsWith("--project-directory="));
+  const projectDir = i < 0 ? cwd : resolve(cwd, words[i]!.includes("=") ? words[i]!.split("=")[1]! : (words[i + 1] ?? ""));
+  if (!/hourglass\/infra\/?$/.test(projectDir)) return false;
   const hasFile = words.some((w) => w === "-f" || w === "--file" || w.startsWith("--file="));
   return !hasFile || /(^|\s)(-f|--file)(\s+|=)(\.\/)?docker-compose(\.app-dev)?\.ya?ml\b/.test(text);
 }
@@ -77,14 +81,26 @@ function composeReason(words: string[], cwd: string): string | null {
 
 function dockerReason(words: string[]): string | null {
   const i = words.indexOf("docker");
-  if (i < 0 || !DOCKER_CONTAINER_CMDS.has(words[i + 1] ?? "")) return null;
-  return words.slice(i + 2).includes(PROD_DB_CONTAINER) ? `\`docker ${words[i + 1]} ${PROD_DB_CONTAINER}\` changes the production database container.` : null;
+  if (i < 0) return null;
+  const j = words[i + 1] === "container" ? i + 2 : i + 1;
+  if (!DOCKER_CONTAINER_CMDS.has(words[j] ?? "")) return null;
+  return words.slice(j + 1).includes(PROD_DB_CONTAINER) ? `\`docker ${words.slice(i + 1, j + 1).join(" ")} ${PROD_DB_CONTAINER}\` changes the production database container.` : null;
+}
+
+/** The directory after a `cd <dir>` / `pushd <dir>` in these words, relative to `cwd`; `cwd` when there is none. */
+function cdTarget(words: string[], cwd: string): string {
+  const i = words.findLastIndex((w) => w === "cd" || w === "pushd");
+  const dir = i < 0 ? undefined : words[i + 1];
+  if (!dir || dir === "-") return cwd;
+  return resolve(cwd, dir.replace(/^~(?=\/|$)/, homedir()));
 }
 
 /** Why the command must not run, or null when it can. */
 export function composeGuardReason(command: string, cwd = ""): string | null {
+  let dir = cwd;
   for (const words of segments(command)) {
-    const why = composeReason(words, cwd) ?? dockerReason(words);
+    dir = cdTarget(words, dir); // `cd <dir> && docker compose …`: later commands run there (subshells too, to be safe)
+    const why = composeReason(words, dir) ?? dockerReason(words);
     if (why) return `compose-guard (CLK-68): ${why} ${HINT}`;
   }
   return null;

@@ -26,6 +26,15 @@ describe("compose-guard: refused (would recreate, stop or remove db-prod)", () =
     ["docker rm -f clockify-db-prod-1", "/tmp"],
     ["docker update --memory 1g clockify-db-prod-1", "/tmp"],
     ["docker restart clockify-db-prod-1", "/tmp"],
+    [`cd ${HOURGLASS}/infra && docker compose up -d`, "/tmp"],
+    ["cd infra && docker compose up -d", HOURGLASS],
+    ["(cd infra && docker compose up -d)", HOURGLASS],
+    ["cd projects/hourglass/infra; docker-compose up -d", "/Users/x/repo"],
+    ["cd infra && docker compose -f docker-compose.yml -f docker-compose.app-dev.yml up -d", HOURGLASS],
+    [`docker compose --project-directory ${HOURGLASS}/infra up -d`, "/tmp"],
+    ["docker container rm -f clockify-db-prod-1", "/tmp"],
+    ["docker container stop clockify-db-prod-1", "/tmp"],
+    ["docker container update --memory 1g clockify-db-prod-1", "/tmp"],
   ])("%s (cwd %s)", (cmd, cwd) => {
     expect(composeGuardReason(cmd, cwd)).toMatch(/^compose-guard \(CLK-68\)/);
   });
@@ -47,6 +56,9 @@ describe("compose-guard: allowed", () => {
     ["docker inspect clockify-db-prod-1", "/tmp"],
     ["docker stats --no-stream clockify-db-prod-1", "/tmp"],
     ["pnpm run pipeline deploy", HOURGLASS],
+    ["cd infra && docker compose up -d --no-deps app-dev", HOURGLASS],
+    ["cd /tmp && docker compose up -d", HOURGLASS],
+    ["docker container stop clockify-db-test-1", "/tmp"],
   ])("%s (cwd %s)", (cmd, cwd) => {
     expect(composeGuardReason(cmd, cwd)).toBeNull();
   });
