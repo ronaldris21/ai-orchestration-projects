@@ -1,6 +1,6 @@
 // Docker side of the deploy: idempotent image builds, swapping the app containers' tag, health waits, smoke tests.
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { PROJECT_ROOT } from "../env";
 import { candidatePorts, claimPort } from "../ports";
 import { must, run, throwIfStopped } from "./exec";
@@ -12,18 +12,22 @@ export const NETWORK = "clockify_default";
 
 export type AppService = "app-test" | "app-prod";
 
+/** Which compose file (and, for a stand-in, which project) a compose target runs under. The real targets share REAL_COMPOSE. */
+export type ComposeRef = { readonly file: string; readonly project?: string };
+export const REAL_COMPOSE: ComposeRef = Object.freeze({ file: COMPOSE_FILE });
+
 /**
  * An app container the deploy swaps. The real deploy only ever uses the compose services in APP. A standalone target
  * exists for tests alone: a throwaway `app-ci-*` container on its own 33xx port and throwaway database, so CI never
  * swaps the shared app-test (:3100) or app-prod (:3200).
  */
 export type AppTarget =
-  | { kind: "compose"; name: AppService; tagVar: string; url: string; env: string }
+  | { kind: "compose"; name: string; tagVar: string; url: string; env: string; compose: ComposeRef }
   | { kind: "standalone"; name: string; port: number; url: string; env: string; databaseUrlInNetwork: string; authSecret: string };
 
 export const APP = {
-  "app-test": { kind: "compose", name: "app-test", tagVar: "HOURGLASS_TEST_TAG", url: "http://127.0.0.1:3100", env: "testing" },
-  "app-prod": { kind: "compose", name: "app-prod", tagVar: "HOURGLASS_PROD_TAG", url: "http://127.0.0.1:3200", env: "production" },
+  "app-test": { kind: "compose", name: "app-test", tagVar: "HOURGLASS_TEST_TAG", url: "http://127.0.0.1:3100", env: "testing", compose: REAL_COMPOSE },
+  "app-prod": { kind: "compose", name: "app-prod", tagVar: "HOURGLASS_PROD_TAG", url: "http://127.0.0.1:3200", env: "production", compose: REAL_COMPOSE },
 } as const satisfies Record<AppService, AppTarget>;
 
 export const STANDALONE_NAME = /^app-ci-[0-9a-z]+(-[0-9a-z]+)*$/;
@@ -35,6 +39,37 @@ export function assertStandalone(t: AppTarget): void {
     throw new Error(`refusing standalone app target "${t.name}": only throwaway app-ci-* containers`);
   }
   if (t.port < 3300 || t.port > 3399) throw new Error(`refusing standalone app target on port ${t.port}: previews and CI use 3300–3399`);
+}
+
+export type ComposeTarget = Extract<AppTarget, { kind: "compose" }>;
+
+/** `-f <file>`, plus `-p <project>` for a stand-in (`-p` outranks COMPOSE_PROJECT_NAME and the file's `name:`). The real targets name only the file. */
+export const composeArgs = (t: ComposeTarget): string[] => (t.compose.project === undefined ? ["-f", t.compose.file] : ["-f", t.compose.file, "-p", t.compose.project]);
+
+/** The one command that recreates a compose app: one service, never its dependencies (the databases). */
+export const appUpArgv = (t: ComposeTarget): string[] => ["compose", ...composeArgs(t), "--profile", "app", "up", "--detach", "--no-deps", t.name];
+
+const STANDIN_PROJECT = /^hgci-[0-9a-f]{8}$/;
+
+function composeTargetProblem(t: ComposeTarget): string | null {
+  if (t.compose === REAL_COMPOSE) {
+    const real = Object.hasOwn(APP, t.name) ? APP[t.name as AppService] : undefined;
+    if (!real) return "the shared compose file is only for app-test and app-prod";
+    return t.tagVar === real.tagVar ? null : `tagVar must be ${real.tagVar}`;
+  }
+  const { file, project } = t.compose;
+  if (!isAbsolute(file) || resolve(file) === COMPOSE_FILE) return "a stand-in needs its own absolute compose file";
+  if (!relative(PROJECT_ROOT, file).startsWith("..")) return "a stand-in's compose file must be outside the project";
+  if (project === undefined || !STANDIN_PROJECT.test(project)) return "a stand-in's project must match hgci-<8 hex>";
+  if (!STANDALONE_NAME.test(t.name) || t.name.includes("app-test") || t.name.includes("app-prod")) return "a stand-in's name must be app-ci-*";
+  return t.tagVar === "HGCI_TAG" ? null : "a stand-in's tagVar must be HGCI_TAG";
+}
+
+/** Throws unless a compose target is the real app-test or app-prod, or a throwaway stand-in that names its own file and project. */
+export function assertComposeTarget(t: AppTarget): void {
+  if (t.kind !== "compose") return;
+  const problem = composeTargetProblem(t);
+  if (problem) throw new Error(`refusing compose target "${t.name}": ${problem}`);
 }
 
 export const imageRef = (sha: string) => `${IMAGE}:${tagOf(sha)}`;
@@ -60,9 +95,10 @@ export async function buildImage(sha: string, contextDir: string, echo: string):
 
 /** The image the target currently runs (e.g. `hourglass:0123456789ab`), or null when there is no container. */
 export async function runningImage(target: AppTarget): Promise<string | null> {
+  assertComposeTarget(target);
   let id: string | undefined = target.name;
   if (target.kind === "compose") {
-    const ps = await run("docker", ["compose", "-f", COMPOSE_FILE, "--profile", "app", "ps", "--all", "--quiet", target.name]);
+    const ps = await run("docker", ["compose", ...composeArgs(target), "--profile", "app", "ps", "--all", "--quiet", target.name]);
     id = ps.code === 0 ? ps.out.trim().split("\n")[0] : undefined;
   }
   if (!id) return null;
@@ -78,11 +114,9 @@ export function shaOfImage(ref: string | null): string {
 
 /** Recreates one app container on `hourglass:<sha12>`. The other app containers and the databases are not touched. */
 export async function swapApp(target: AppTarget, sha: string, echo: string): Promise<void> {
+  assertComposeTarget(target);
   if (target.kind === "compose") {
-    await must("docker", ["compose", "-f", COMPOSE_FILE, "--profile", "app", "up", "--detach", "--no-deps", target.name], {
-      env: { [target.tagVar]: tagOf(sha) },
-      echo,
-    });
+    await must("docker", appUpArgv(target), { env: { [target.tagVar]: tagOf(sha) }, echo });
     return;
   }
   assertStandalone(target);

@@ -35,6 +35,7 @@ export function installDockerStub(dir: string, cfg: StubConfig): { binDir: strin
     dbs,
     issued: Object.fromEntries(Object.entries(dbs).map(([s, d]) => [d.id, s])),
   };
+  writeFileSync(logFile, "");
   writeFileSync(stateFile, JSON.stringify(state));
   writeFileSync(configFile, JSON.stringify({ ...cfg, statePath: stateFile, logPath: logFile }));
   writeFileSync(join(binDir, "docker"), `#!/bin/sh\nexec ${runner()} '${STUB}' '${configFile}' "$@"\n`);

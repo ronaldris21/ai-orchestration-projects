@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { badTargets } from "./fixtures/bad-targets";
 import { hostileCases } from "./fixtures/hostile-cases";
 import { type StubCall, installDockerStub, readStubLog, tsxCommand } from "./helpers/docker-stub";
 
@@ -27,7 +28,7 @@ async function scenario(mode: string): Promise<Scenario> {
   const file = join(dir, "compose.yml");
   const stub = installDockerStub(dir, { composeFile: file, project, services: [app], liveServices: ["db-dev", "db-test"] });
   const t = tsxCommand();
-  const child = spawn(t.cmd, [...t.args, FIXTURE, mode, file, project, app, stub.stateFile], {
+  const child = spawn(t.cmd, [...t.args, FIXTURE, mode, file, project, app, stub.stateFile, stub.logFile], {
     env: { PATH: `${stub.binDir}:/usr/bin:/bin`, HOME: dir, TMPDIR: dir, NODE_ENV: "test" },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -67,6 +68,9 @@ function problems(calls: readonly StubCall[], s: Pick<Scenario, "file" | "projec
   return out;
 }
 
+let cleanRun: Promise<Scenario> | undefined;
+const sharedCleanRun = () => (cleanRun ??= scenario("clean"));
+
 const refusals = (s: Scenario) => s.calls.filter((c) => c.verdict === "REFUSED").map((c) => `REFUSED ${c.argv.join(" ")}: ${c.reason}`).join("\n");
 
 afterAll(() => {
@@ -76,7 +80,7 @@ afterAll(() => {
 describe("a clean run through the stand-in compose target", () => {
   let run: Scenario;
   beforeAll(async () => {
-    run = await scenario("clean");
+    run = await sharedCleanRun();
   }, 120_000);
 
   it("exits 0 and returns what the deploy expects of each step", () => {
@@ -101,7 +105,7 @@ describe("a hostile call is refused by the stub and changes nothing", () => {
   let clean: Scenario;
   const cases = hostileCases({ file: "", project: "", app: "", appId: "", dbId: "", realFile: "" });
   beforeAll(async () => {
-    [run, clean] = await Promise.all([scenario("hostile"), scenario("clean")]);
+    [run, clean] = await Promise.all([scenario("hostile"), sharedCleanRun()]);
   }, 120_000);
 
   it("ran the whole table", () => {
@@ -120,6 +124,29 @@ describe("a hostile call is refused by the stub and changes nothing", () => {
       expect(entry.verdict).toBe("REFUSED");
       expect(entry.reason).toMatch(c.reason);
       expect(problems([...clean.calls, entry], clean)).not.toEqual([]);
+    });
+  });
+});
+
+describe("a bad compose target is refused before any docker call", () => {
+  let run: Scenario;
+  const cases = badTargets("/x").flatMap((c) => ["swapApp", "runningImage"].map((fn) => ({ fn, name: c.name })));
+  beforeAll(async () => {
+    run = await scenario("bad-target");
+  }, 120_000);
+
+  it("ran every case", () => {
+    expect(run.code, run.out + run.err).toBe(0);
+    expect((run.result as unknown[]).length).toBe(cases.length);
+    expect(run.calls).toEqual([]);
+  });
+
+  cases.forEach((c, i) => {
+    it(`${c.fn}: ${c.name}`, () => {
+      const r = (run.result as { name: string; fn: string; message: string | null; newCalls: number }[])[i]!;
+      expect([r.fn, r.name]).toEqual([c.fn, c.name]);
+      expect(r.message).toMatch(/^refusing compose target/);
+      expect(r.newCalls).toBe(0);
     });
   });
 });

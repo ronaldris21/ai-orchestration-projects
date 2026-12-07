@@ -1,18 +1,21 @@
 // Child process for deploy-compose-path.test.ts: the real runningImage, swapApp, swapBack and applyLiveMemory against a
 // stand-in compose target, with the recording `docker` stub first on PATH (tests/unit/fixtures/docker-stub-cli.ts).
-// argv: <mode> <compose file> <project> <app> <stub state file>. Modes: clean | hostile. Prints one `RESULT <json>` line.
+// argv: <mode> <compose file> <project> <app> <stub state file> <stub log file>. Modes: clean | hostile | bad-target.
+// Prints one `RESULT <json>` line.
 // Exit 96: the harness is not isolated (the stub is not what `docker` resolves to, or a COMPOSE_*/DOCKER_* variable is set).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { createServer } from "node:http";
 import { applyLiveMemory } from "../../../scripts/lib/deploy/db-container";
-import { COMPOSE_FILE, type AppTarget, runningImage, swapApp } from "../../../scripts/lib/deploy/docker";
+import { type ComposeTarget, COMPOSE_FILE, composeArgs, runningImage, swapApp } from "../../../scripts/lib/deploy/docker";
 import { run } from "../../../scripts/lib/deploy/exec";
 import { swapBack } from "../../../scripts/lib/deploy/guard";
+import { badTargets } from "./bad-targets";
 import { hostileCases } from "./hostile-cases";
 
-const [mode = "", file = "", project = "", app = "", stateFile = ""] = process.argv.slice(2);
+const [mode = "", file = "", project = "", app = "", stateFile = "", logFile = ""] = process.argv.slice(2);
 const A = "a".repeat(12).padEnd(40, "0");
 const B = "b".repeat(12).padEnd(40, "0");
 
@@ -40,24 +43,24 @@ async function healthServer(): Promise<{ url: string; close: () => void }> {
   return { url: `http://127.0.0.1:${port}`, close: () => server.close() };
 }
 
-function target(url: string): AppTarget {
-  return { kind: "compose", name: app, tagVar: "HGCI_TAG", url, env: "ci-standin", compose: { file, project } } as unknown as AppTarget;
+function target(url: string): ComposeTarget {
+  return { kind: "compose", name: app, tagVar: "HGCI_TAG", url, env: "ci-standin", compose: { file, project } };
 }
 
 const log = (m: string) => console.log(`  log: ${m}`);
 
-async function clean(t: AppTarget) {
+async function clean(t: ComposeTarget) {
   const before = await runningImage(t);
   await swapApp(t, A, "  ");
   const onA = await runningImage(t);
   await swapApp(t, B, "  ");
   const back = await swapBack(t, A, log, "  ");
-  const args = ["-f", file, "-p", project];
+  const args = composeArgs(t);
   const memory = [await applyLiveMemory(args, "db-test", log), await applyLiveMemory(args, "db-test", log), await applyLiveMemory(args, "db-dev", log)];
   return { before, onA, back, memory };
 }
 
-async function hostile(t: AppTarget) {
+async function hostile(t: ComposeTarget) {
   await swapApp(t, A, "  ");
   const s = state();
   const cases = hostileCases({ file, project, app, appId: s.apps[app]!.id!, dbId: s.dbs["db-dev"]!.id, realFile: COMPOSE_FILE });
@@ -70,11 +73,29 @@ async function hostile(t: AppTarget) {
   return results;
 }
 
+/** Each deploy function that takes a target must throw before it makes a single docker call when the target is wrong. */
+async function badTarget() {
+  const calls = () => (readFileSync(logFile, "utf8").match(/\n/g) ?? []).length;
+  const fns = { swapApp: (t: ComposeTarget) => swapApp(t, A, ""), runningImage: (t: ComposeTarget) => runningImage(t) };
+  const results = [];
+  for (const c of badTargets(dirname(stateFile))) {
+    for (const [fn, call] of Object.entries(fns)) {
+      const before = calls();
+      const message = await call(c.target).then(
+        () => null,
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      );
+      results.push({ name: c.name, fn, message, newCalls: calls() - before });
+    }
+  }
+  return results;
+}
+
 isolate();
 const health = await healthServer();
 try {
   const t = target(health.url);
-  const result = mode === "hostile" ? await hostile(t) : await clean(t);
+  const result = mode === "hostile" ? await hostile(t) : mode === "bad-target" ? await badTarget() : await clean(t);
   console.log(`RESULT ${JSON.stringify(result)}`);
 } finally {
   health.close();
