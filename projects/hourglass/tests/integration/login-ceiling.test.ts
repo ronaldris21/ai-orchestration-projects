@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } fro
 
 const url = inject("databaseUrl");
 process.env.DATABASE_URL = url;
+process.env.APP_ENV = "testing";
 process.env.BETTER_AUTH_SECRET ??= "integration-test-secret-at-least-32-chars";
 process.env.BETTER_AUTH_URL ??= "http://localhost:3000";
 
