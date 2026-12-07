@@ -1,6 +1,6 @@
 // Docker side of the deploy: idempotent image builds, swapping the app containers' tag, health waits, smoke tests.
 import { randomBytes } from "node:crypto";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { PROJECT_ROOT } from "../env";
 import { candidatePorts, claimPort } from "../ports";
 import { must, run, throwIfStopped } from "./exec";
@@ -58,8 +58,7 @@ function composeTargetProblem(t: ComposeTarget): string | null {
     return t.tagVar === real.tagVar ? null : `tagVar must be ${real.tagVar}`;
   }
   const { file, project } = t.compose;
-  if (!isAbsolute(file) || resolve(file) === COMPOSE_FILE) return "a stand-in needs its own absolute compose file";
-  if (!relative(PROJECT_ROOT, file).startsWith("..")) return "a stand-in's compose file must be outside the project";
+  if (!isAbsolute(file) || !relative(PROJECT_ROOT, file).startsWith("..")) return "a stand-in needs its own absolute compose file outside the project (COMPOSE_FILE is inside it)";
   if (project === undefined || !STANDIN_PROJECT.test(project)) return "a stand-in's project must match hgci-<8 hex>";
   if (!STANDALONE_NAME.test(t.name) || t.name.includes("app-test") || t.name.includes("app-prod")) return "a stand-in's name must be app-ci-*";
   return t.tagVar === "HGCI_TAG" ? null : "a stand-in's tagVar must be HGCI_TAG";
