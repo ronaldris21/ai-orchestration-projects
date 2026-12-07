@@ -40,10 +40,12 @@ import {
   tableCounts,
   testingDbUrlInNetwork,
 } from "./database";
+import { applyLiveMemory } from "./db-container";
 import {
   APP,
   type AppTarget,
   bootCheck,
+  COMPOSE_FILE,
   buildImage,
   imageExists,
   imageRef,
@@ -96,7 +98,7 @@ export function sharedProjectDir(): string {
   return join(dirname(common), git("rev-parse", "--show-prefix"));
 }
 
-const paths = () => {
+export const paths = () => {
   const base = join(sharedProjectDir(), ".ai-setup");
   return { deploys: join(base, "deploys.tsv"), backups: join(base, "backups"), compose: join(sharedProjectDir(), "infra", "docker-compose.yml") };
 };
@@ -300,6 +302,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     if (testEnv) {
       const testApp = testEnv.app;
       await step("test", async () => {
+        if (testApp.kind === "compose") log(await applyLiveMemory(["-f", COMPOSE_FILE], "db-test", log));
         const { applied } = await runMigrations(testEnv.dbUrl, { migrationsFolder: migrations, ...migrationLog });
         await guard.checkpoint();
         testSwapStarted = true; // from here a failure (e.g. the smoke) swaps the testing app back, like production

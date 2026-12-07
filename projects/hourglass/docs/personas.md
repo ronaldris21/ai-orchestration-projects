@@ -2,7 +2,7 @@
 
 Client agents log in to the app (production :3200, testing :3100) as these users. Every login shares one password: `PERSONA_PASSWORD` in the gitignored `projects/hourglass/.env.personas`. `pnpm personas:init` creates the file if it's missing. Never write the value in a doc, ticket, complaint or chat.
 
-**Status:** planned. The logins exist once CLK-18 (`pnpm db:seed:customers`) has been deployed. In development, `pnpm db:seed` (CLK-17) creates them too. CLK-18 keeps this table true.
+**Status:** planned. The logins exist once CLK-18 (`pnpm db:seed:customers`) has been deployed. In development, `pnpm db:seed` (CLK-17) creates the first four rows (Brightline Studio, Nomad Dev, Kestrel Accounting) plus a Demo Co workspace (`demo@hourglass.test`); the twins and sandboxes come with CLK-18. CLK-18 keeps this table true.
 
 | Persona file | Email | Workspace | Role | What's there |
 |---|---|---|---|---|

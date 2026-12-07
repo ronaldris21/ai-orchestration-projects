@@ -72,7 +72,7 @@ async function settle(page: Page) {
 
 async function snap(page: Page, name: string, theme: string, mask: Locator[] = []) {
   await settle(page);
-  await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true, mask });
+  await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true, mask, maskColor: "#7c898a" });
 }
 
 for (const theme of THEMES) {
@@ -93,6 +93,16 @@ for (const theme of THEMES) {
       await seedEntries(db, workspace);
       await page.goto("/tracker");
       await snap(page, "tracker-entries", theme);
+    });
+
+    test(`tracker with a running timer (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByLabel("Description").fill("Review the pricing page copy");
+      await page.getByRole("button", { name: "Start" }).click();
+      await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+      await snap(page, "tracker-running", theme, [page.getByTestId("timer-elapsed")]);
     });
 
     test(`tracker in manual mode (${theme})`, async ({ page, db, workspace }) => {

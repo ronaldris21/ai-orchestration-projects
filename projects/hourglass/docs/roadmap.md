@@ -192,3 +192,27 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
 **Backlog (sev 3, from the audit):** CLK-73 server module conventions, CLK-74 user FK indexes (owner decision: account-deletion policy; PM recommends anonymise and keep entries), CLK-75 timer polling load, CLK-76 time column types enforced.
 **Overlaps:** `scripts/pipeline.ts` (CLK-51, 52, 55, 56, 58, 66, 18) one at a time; `timer-bar.tsx` (CLK-10, 14, 46, 75, 63).
 **Sprint 4 unchanged:** CLK-13, 14, 9, 10, 15, 16, 54.
+
+### 2026-12-06 17:40 UTC (owner decisions: Sprint 2 closed, Sprints 3–8 scheduled)
+Jira: Sprint 2 closed (CLK-34 carried into Sprint 3, now released in S3-R1). Sprint 3 active. Sprints are now 24 h, sized to the weekly token budget (~9.6 %/day until the Dec 11 reset).
+| Sprint | Window (UTC) | Goal |
+|---|---|---|
+| S3 Security and architecture | Dec 6 14:10 → Dec 7 02:00 | S3-R1 to prod; CLK-47, 68, 83, 85, 90 |
+| S4 Redesign and core features | Dec 7 02:00 → Dec 8 02:00 | CLK-63/64/65 redesign, then CLK-13→14, 9, 15→16, 54 |
+| S5 SaaS landing page and M2 reports | Dec 8 02:00 → Dec 9 02:00 | **Owner:** a public landing page is the default page for signed-out visitors (hero, features, pricing, sign-up CTA, own brand); then filters, detailed and weekly reports, own timesheet |
+| S6 M2 breadth | Dec 9 02:00 → Dec 10 02:00 | calendar, CSV export, rates and amounts, team timesheet |
+| S7 Hardening and final release | Dec 10 02:00 → Dec 11 02:00 (**deadline Thu Dec 10**) | complaints, CLK-98 attended run with the owner, backups, final release, Level-3 report |
+| S8 Template refactor | after the Dec 11 12:00 reset | **Owner:** make hourglass's reusable parts (auth and workspaces, pipeline, migrations, CI, logging, limiter, UI shell) modules a new `projects/<name>` can start from; ADR first, not urgent |
+Design guidance from now on (owner, for S8): keep platform code (pipeline, migrations, auth and workspaces, logging, limiter) free of time-tracking concepts, so it can be lifted out later.
+
+### 2026-12-06 18:20 UTC (PM pass: 13 complaints triaged)
+Outcomes: nothing new reached production in this pass (triage and tickets only). Complaints in: 13 (architect 6, orchestrator 4, qa 3).
+- Accepted 11 (ticket or merge), rejected 2 (both ai-setup changes, handed to the orchestrator as notes).
+  - New tickets (Jira): CLK-103 (CLOCK-106), CLK-104 (107), CLK-105 (108), CLK-106 (109), CLK-107 (110), CLK-108 (111), CLK-109 (112), CLK-110 (113), CLK-111 (114), CLK-112 (115), CLK-113 (116), CLK-114 (117), CLK-115 (118).
+  - Merged: NUL byte 500 into CLK-49 (new AC); db-test connection exhaustion into CLK-92 and CLK-111; docker boundary into CLK-101.
+  - By type: security 4 (sev 2: 1, sev 3: 3), bug/ops sev 2: 2, ops/chore sev 3: 4, product sev 3: 1, process: 2 rejected.
+- Milestones: S3 gets CLK-107 (edge-aware pipeline, sev 2), CLK-109 (deploy no-op, sev 2), CLK-110 (lock check, sev 2) and CLK-112 (enforcer). S4 gets CLK-108. S7 hardening gets CLK-103, 104, 105, 106, 111, 113, 114, 115. CLK-83 now depends on CLK-107.
+- CLK-68 AC2/AC3 reworded in place (db-prod's part is CLK-98).
+- Decision: future-dated entries and entries over 24 h stay allowed (Clockify allows both).
+- Overlap: CLK-107, 109, 110 all touch `scripts/pipeline.ts`: one at a time, with the rest of the pipeline chain.
+- Top 3 for the next pass: (1) CLK-109 then CLK-110 (deploy safety), (2) CLK-107 before CLK-83, (3) keep S4 order CLK-63 then 64/65, CLK-13 then 14, 9, 15 then 16, 54.

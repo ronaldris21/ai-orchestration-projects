@@ -7,7 +7,7 @@ test("reports: a signed-in user reaches the Reports page from the sidebar, with 
   await expect(page).toHaveURL(/\/reports$/);
   await expect(page).toHaveTitle("Reports · Hourglass");
   await expect(page.getByRole("heading", { level: 1, name: "Reports" })).toBeVisible();
-  await expect(page.getByText("Summary and detailed reports of tracked time.")).toBeVisible();
+  await expect(page.getByText("Summary and detailed reports of your tracked time will appear here.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Reports" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("topbar")).toContainText("Hourglass");
 });
