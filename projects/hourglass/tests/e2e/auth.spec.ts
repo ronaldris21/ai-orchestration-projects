@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 import { SIGNED_OUT, test as signedIn } from "./fixtures/account";
 import { PASSWORD, logIn, logOut, signUp, uniqueEmail } from "./helpers";
@@ -13,7 +14,9 @@ async function failWithWrongPassword(page: Page, password: string, email = uniqu
   for (;;) {
     await logIn(page, email, password);
     await expect(error).toBeVisible();
-    const delay = DELAY.exec((await error.textContent()) ?? "");
+    const message = (await error.textContent()) ?? "";
+    const delay = DELAY.exec(message);
+    if (!delay) expect(message).toBe("Invalid email or password.");
     await page.reload();
     if (!delay) return;
     await page.waitForTimeout((Number(delay[1]) + 0.3) * 1000);
@@ -70,7 +73,7 @@ test.describe("authentication", () => {
     await expect(error).toHaveText(DELAY);
   });
 
-  test("wrong passwords only slow an account down: the right password works after the delay", async ({ browser }) => {
+  test("the delay ends once the stranger stops: the right password works after it", async ({ browser }) => {
     test.setTimeout(90_000);
     const owner = await browser.newContext(SIGNED_OUT);
     const { email } = await signUp(await owner.newPage());
@@ -105,6 +108,29 @@ test.describe("authentication", () => {
       await page.goto("/login");
       await logIn(page, email);
       await expect(page).toHaveURL(/\/tracker$/, { timeout: 15_000 });
+    }
+    await context.close();
+  });
+
+  signedIn("a stored ceiling block refuses even the right password, with the same text for an unregistered email", async ({ browser, db }) => {
+    const owner = await browser.newContext(SIGNED_OUT);
+    const { email } = await signUp(await owner.newPage());
+    await owner.close();
+    const stranger = uniqueEmail("never-registered");
+    // Spelled out here on purpose: if the app's key formula drifts from this one, the test fails instead of passing.
+    const accountKey = (e: string) => createHash("sha256").update(`acct\0${e}`).digest("base64url");
+    for (const e of [email, stranger]) {
+      await db`insert into login_attempts (key, attempts, window_ends_at, blocked_until)
+        values (${accountKey(e)}, 100, now() + interval '24 hours', now() + interval '15 minutes')`;
+    }
+
+    const context = await browser.newContext(SIGNED_OUT);
+    const page = await context.newPage();
+    for (const e of [email, stranger]) {
+      await page.goto("/login");
+      await logIn(page, e);
+      await expect(page.getByTestId("form-error")).toHaveText("Too many failed attempts. Try again in 15 minutes.");
+      await expect(page).toHaveURL(/\/login$/);
     }
     await context.close();
   });
