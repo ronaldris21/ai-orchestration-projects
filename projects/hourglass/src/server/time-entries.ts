@@ -10,17 +10,33 @@ import "server-only";
 //   the schema requires ended_at > started_at, such an entry is discarded rather than stored.
 // - No entry is longer than 999 hours, running or stopped. A timer left running past that is stopped at its 999-hour
 //   mark, so a stop can never store more (the database checks it as well).
+// - An entry may have a project and tags (CLK-13, src/server/entry-refs.ts). A write checks them inside its transaction:
+//   they must belong to the caller's workspace and, when newly set, not be archived. Setting a project the entry
+//   didn't have takes the project's billable default unless the caller sent `billable`.
 import { and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
 import { timeEntries, workspaceMembers, type TimeEntry, type WorkspaceRole } from "@/db/schema";
 import { getContext } from "./context";
+import {
+  checkProject,
+  checkTags,
+  currentTagIds,
+  loadEntryViews,
+  refViolation,
+  replaceTags,
+  type EntryView,
+  type Executor,
+  type RefProblem,
+  type Tx,
+} from "./entry-refs";
 import { canManageTeam } from "./roles";
 import {
   createEntryInput,
   listEntriesInput,
   MAX_ENTRY_SECONDS,
   rangeProblem,
+  resolveBillable,
   restoreSnapshot,
   runningProblem,
   runningTimerPatch,
@@ -36,7 +52,7 @@ import {
 } from "./time-entry-input";
 import { UUID, type Db } from "./workspaces";
 
-export type { TimeEntry };
+export type { EntryView, TimeEntry };
 export type EntryErrorCode = "not_found" | "invalid" | "conflict";
 export type EntryResult<T> =
   | { ok: true; value: T }
@@ -45,8 +61,6 @@ export type EntryResult<T> =
 export type StoppedTimer = { entry: TimeEntry; discarded: boolean };
 
 type Caller = { user: { id: string }; workspace: { id: string }; role: WorkspaceRole };
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-type Executor = Db | Tx;
 
 const NOT_FOUND = "Time entry not found.";
 const ok = <T>(value: T): EntryResult<T> => ({ ok: true, value });
@@ -59,6 +73,72 @@ function invalid(err: z.ZodError): EntryResult<never> {
     (fieldErrors[key] ??= []).push(issue.message);
   }
   return { ok: false, code: "invalid", error: err.issues[0]?.message ?? "Invalid input.", fieldErrors };
+}
+
+type Refs = { projectId: string | null; tagIds: readonly string[] };
+const NO_REFS: Refs = { projectId: null, tagIds: [] };
+type RefCheck = { ok: true; project: { billableByDefault: boolean } | null } | { ok: false; result: EntryResult<never> };
+
+function refInvalid({ field, message }: RefProblem): EntryResult<never> {
+  return { ok: false, code: "invalid", error: message, fieldErrors: { [field]: [message] } };
+}
+
+/**
+ * Checks the project and tags a write wants to set (`undefined` = not touched) against the caller's workspace.
+ * `keep` is what the entry already has: an archived project or tag stays acceptable there. `project` is the project's
+ * billable default, when a project is being set.
+ */
+async function checkRefs(tx: Tx, workspaceId: string, want: { projectId?: string | null; tagIds?: readonly string[] }, keep: Refs): Promise<RefCheck> {
+  let project: { billableByDefault: boolean } | null = null;
+  if (want.projectId) {
+    const found = await checkProject(tx, workspaceId, want.projectId, keep.projectId);
+    if (!found.ok) return { ok: false, result: refInvalid(found.problem) };
+    project = found;
+  }
+  const problem = want.tagIds ? await checkTags(tx, workspaceId, want.tagIds, keep.tagIds) : null;
+  return problem ? { ok: false, result: refInvalid(problem) } : { ok: true, project };
+}
+
+/**
+ * Checks an update of an entry that is locked as `row`, and returns the columns to set. A project that equals the
+ * entry's current one is not a change: it is neither checked for archiving nor does it touch `billable`.
+ */
+async function planRefs(
+  tx: Tx,
+  workspaceId: string,
+  row: TimeEntry,
+  patch: { projectId?: string | null; tagIds?: readonly string[]; billable?: boolean },
+): Promise<{ ok: true; set: { billable: boolean; projectId?: string | null } } | { ok: false; result: EntryResult<never> }> {
+  const changed = patch.projectId !== undefined && patch.projectId !== row.projectId;
+  const keepTags = patch.tagIds === undefined ? [] : await currentTagIds(tx, workspaceId, row.id);
+  const check = await checkRefs(tx, workspaceId, { projectId: changed ? patch.projectId : undefined, tagIds: patch.tagIds }, { projectId: row.projectId, tagIds: keepTags });
+  if (!check.ok) return check;
+  const billable = resolveBillable({ explicit: patch.billable, current: row.billable, newProject: check.project });
+  return { ok: true, set: { billable, ...(changed ? { projectId: patch.projectId } : {}) } };
+}
+
+/** A transaction whose project or tag foreign-key failures come back as results (see refGuarded). */
+function refTransaction<T>(db: Db, fn: (tx: Tx) => Promise<EntryResult<T>>): Promise<EntryResult<T>> {
+  return refGuarded(() => db.transaction(fn));
+}
+
+/** Inserts a new entry and its tag links; the caller has checked the project and tags. */
+async function insertEntry(tx: Tx, values: typeof timeEntries.$inferInsert, tagIds: readonly string[]): Promise<TimeEntry> {
+  const [entry] = await tx.insert(timeEntries).values(values).returning();
+  if (!entry) throw new Error("time entry insert returned nothing");
+  if (tagIds.length) await replaceTags(tx, values.workspaceId, entry.id, tagIds);
+  return entry;
+}
+
+/** A project or tag deleted after its check fails the foreign key; that is answered like any unknown id. */
+async function refGuarded<T>(fn: () => Promise<EntryResult<T>>): Promise<EntryResult<T>> {
+  try {
+    return await fn();
+  } catch (err) {
+    const problem = refViolation(err);
+    if (!problem) throw err;
+    return refInvalid(problem);
+  }
 }
 
 async function caller(): Promise<{ db: Db; me: Caller }> {
@@ -146,14 +226,14 @@ async function findForUpdate(tx: Executor, me: Caller, id: string): Promise<Time
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** The caller's running timer in the current workspace, or null. */
-export async function getRunning(): Promise<TimeEntry | null> {
+/** The caller's running timer in the current workspace, with its project and tags, or null. */
+export async function getRunning(): Promise<EntryView | null> {
   const { db, me } = await caller();
-  const [row] = await db
-    .select()
-    .from(timeEntries)
-    .where(and(eq(timeEntries.workspaceId, me.workspace.id), eq(timeEntries.userId, me.user.id), isNull(timeEntries.endedAt)))
-    .limit(1);
+  const [row] = await loadEntryViews(
+    db,
+    and(eq(timeEntries.workspaceId, me.workspace.id), eq(timeEntries.userId, me.user.id), isNull(timeEntries.endedAt)),
+    [],
+  );
   return row ?? null;
 }
 
@@ -183,19 +263,24 @@ export async function startTimer(
   const parsed = startTimerInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
-  return withTimerLock(db, me.user.id, async (tx) => {
-    if (opts.expectRunning !== undefined && ((await runningHere(tx, me))?.id ?? null) !== opts.expectRunning) {
-      return fail("conflict", "A timer is already running.");
-    }
-    const at = await dbNow(tx);
-    const previous = await stopRunning(tx, me.user.id, at);
-    const [entry] = await tx
-      .insert(timeEntries)
-      .values({ workspaceId: me.workspace.id, userId: me.user.id, createdBy: me.user.id, startedAt: at, ...parsed.data })
-      .returning();
-    if (!entry) throw new Error("time entry insert returned nothing");
-    return ok({ entry, previous });
-  });
+  const { projectId, tagIds, billable, ...rest } = parsed.data;
+  return refGuarded(() =>
+    withTimerLock(db, me.user.id, async (tx) => {
+      if (opts.expectRunning !== undefined && ((await runningHere(tx, me))?.id ?? null) !== opts.expectRunning) {
+        return fail("conflict", "A timer is already running.");
+      }
+      const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
+      if (!refs.ok) return refs.result;
+      const at = await dbNow(tx);
+      const previous = await stopRunning(tx, me.user.id, at);
+      const entry = await insertEntry(
+        tx,
+        { workspaceId: me.workspace.id, userId: me.user.id, createdBy: me.user.id, startedAt: at, projectId, billable: resolveBillable({ explicit: billable, current: false, newProject: refs.project }), ...rest },
+        tagIds,
+      );
+      return ok({ entry, previous });
+    }),
+  );
 }
 
 /**
@@ -224,22 +309,27 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
   const { db, me } = await caller();
   const parsed = runningTimerPatch.safeParse(patch);
   if (!parsed.success) return invalid(parsed.error);
-  const { startAt, ...rest } = parsed.data;
-  return withTimerLock(db, me.user.id, async (tx) => {
-    const running = await runningHere(tx, me);
-    if (!running || typeof id !== "string" || running.id !== id) return fail("not_found", "This timer isn't running anymore.");
-    if (startAt) {
-      const problem = runningProblem(startAt, await dbNow(tx));
-      if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startAt: [problem] } };
-    }
-    const [updated] = await tx
-      .update(timeEntries)
-      .set({ ...rest, ...(startAt ? { startedAt: startAt } : {}) })
-      .where(eq(timeEntries.id, running.id))
-      .returning();
-    if (!updated) throw new Error("running entry vanished while locked");
-    return ok(updated);
-  });
+  const { startAt, projectId, tagIds, billable, ...rest } = parsed.data;
+  return refGuarded(() =>
+    withTimerLock(db, me.user.id, async (tx) => {
+      const running = await runningHere(tx, me);
+      if (!running || typeof id !== "string" || running.id !== id) return fail("not_found", "This timer isn't running anymore.");
+      if (startAt) {
+        const problem = runningProblem(startAt, await dbNow(tx));
+        if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startAt: [problem] } };
+      }
+      const plan = await planRefs(tx, me.workspace.id, running, { projectId, tagIds, billable });
+      if (!plan.ok) return plan.result;
+      const [updated] = await tx
+        .update(timeEntries)
+        .set({ ...rest, ...plan.set, ...(startAt ? { startedAt: startAt } : {}) })
+        .where(eq(timeEntries.id, running.id))
+        .returning();
+      if (!updated) throw new Error("running entry vanished while locked");
+      if (tagIds) await replaceTags(tx, me.workspace.id, running.id, tagIds);
+      return ok(updated);
+    }),
+  );
 }
 
 /** Adds a finished entry for the caller (manual mode). */
@@ -247,74 +337,88 @@ export async function createEntry(input: CreateEntryInput): Promise<EntryResult<
   const parsed = createEntryInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
-  const { startAt, endAt, ...rest } = parsed.data;
-  const [entry] = await db
-    .insert(timeEntries)
-    .values({
-      workspaceId: me.workspace.id,
-      userId: me.user.id,
-      createdBy: me.user.id,
-      startedAt: startAt,
-      endedAt: endAt,
-      durationSeconds: secondsBetween(startAt, endAt),
-      ...rest,
-    })
-    .returning();
-  if (!entry) throw new Error("time entry insert returned nothing");
-  return ok(entry);
+  const { projectId, tagIds, billable, startAt, endAt, ...rest } = parsed.data;
+  return refTransaction(db, async (tx) => {
+    const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
+    if (!refs.ok) return refs.result;
+    const entry = await insertEntry(
+      tx,
+      {
+        workspaceId: me.workspace.id,
+        userId: me.user.id,
+        createdBy: me.user.id,
+        startedAt: startAt,
+        endedAt: endAt,
+        durationSeconds: secondsBetween(startAt, endAt),
+        projectId,
+        billable: resolveBillable({ explicit: billable, current: false, newProject: refs.project }),
+        ...rest,
+      },
+      tagIds,
+    );
+    return ok(entry);
+  });
 }
 
 /**
- * Changes description, billable, start or end of an entry the caller may act on. Setting an end on a running timer
- * stops it. A running timer's start can't move into the future or more than 999 hours back.
+ * Changes description, billable, start, end, project or tags of an entry the caller may act on. Setting an end on a
+ * running timer stops it. A running timer's start can't move into the future or more than 999 hours back. A project
+ * or tags left out stay as they are; `projectId: null` and `tagIds: []` clear them.
  */
 export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<EntryResult<TimeEntry>> {
   const parsed = updateEntryPatch.safeParse(patch);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
-  const { startAt, endAt, ...rest } = parsed.data;
-  return db.transaction(async (tx) => {
+  const { startAt, endAt, projectId, tagIds, billable, ...rest } = parsed.data;
+  return refTransaction(db, async (tx) => {
     const row = await findForUpdate(tx, me, id);
     if (!row) return fail("not_found", NOT_FOUND);
-    const start = startAt ?? row.startedAt;
-    const end = endAt ?? row.endedAt;
-    const times: Partial<Pick<TimeEntry, "startedAt" | "endedAt" | "durationSeconds">> = {};
-    if (startAt || endAt) {
-      if (end) {
-        const problem = rangeProblem(start, end);
-        if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { [endAt ? "endAt" : "startAt"]: [problem] } };
-        Object.assign(times, { startedAt: start, endedAt: end, durationSeconds: secondsBetween(start, end) });
-      } else {
-        const problem = runningProblem(start, await dbNow(tx));
-        if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startAt: [problem] } };
-        times.startedAt = start;
-      }
-    }
+    const timing = await planTimes(tx, row, startAt, endAt);
+    if (!timing.ok) return timing.result;
+    const plan = await planRefs(tx, me.workspace.id, row, { projectId, tagIds, billable });
+    if (!plan.ok) return plan.result;
     const [updated] = await tx
       .update(timeEntries)
-      .set({ ...rest, ...times })
+      .set({ ...rest, ...timing.times, ...plan.set })
       .where(and(eq(timeEntries.id, row.id), eq(timeEntries.workspaceId, me.workspace.id)))
       .returning();
-    return updated ? ok(updated) : fail("not_found", NOT_FOUND);
+    if (!updated) return fail("not_found", NOT_FOUND);
+    if (tagIds) await replaceTags(tx, me.workspace.id, row.id, tagIds);
+    return ok(updated);
   });
 }
 
-/** Deletes an entry the caller may act on and returns it, so the UI can offer undo through restoreEntry. */
-export async function deleteEntry(id: string): Promise<EntryResult<TimeEntry>> {
+type TimePlan = { ok: true; times: Partial<Pick<TimeEntry, "startedAt" | "endedAt" | "durationSeconds">> } | { ok: false; result: EntryResult<never> };
+
+/** The time columns an update changes (none when it sends no start or end), or why the new range is not valid. */
+async function planTimes(tx: Tx, row: TimeEntry, startAt: Date | undefined, endAt: Date | undefined): Promise<TimePlan> {
+  if (!startAt && !endAt) return { ok: true, times: {} };
+  const start = startAt ?? row.startedAt;
+  const end = endAt ?? row.endedAt;
+  const problem = end ? rangeProblem(start, end) : runningProblem(start, await dbNow(tx));
+  if (problem) return { ok: false, result: { ok: false, code: "invalid", error: problem, fieldErrors: { [endAt ? "endAt" : "startAt"]: [problem] } } };
+  return { ok: true, times: end ? { startedAt: start, endedAt: end, durationSeconds: secondsBetween(start, end) } : { startedAt: start } };
+}
+
+/** Deletes an entry the caller may act on and returns it with its tag ids, so the UI can offer undo through restoreEntry. */
+export async function deleteEntry(id: string): Promise<EntryResult<TimeEntry & { tagIds: string[] }>> {
   if (!UUID.test(id)) return fail("not_found", NOT_FOUND);
   const { db, me } = await caller();
-  const [deleted] = await db
-    .delete(timeEntries)
-    .where(and(eq(timeEntries.id, id), accessible(me)))
-    .returning();
-  return deleted ? ok(deleted) : fail("not_found", NOT_FOUND);
+  return db.transaction(async (tx) => {
+    const row = await findForUpdate(tx, me, id);
+    if (!row) return fail("not_found", NOT_FOUND);
+    const tagIds = await currentTagIds(tx, me.workspace.id, row.id);
+    await tx.delete(timeEntries).where(eq(timeEntries.id, row.id));
+    return ok({ ...row, tagIds });
+  });
 }
 
 /**
  * Undo for deleteEntry: puts the snapshot back with its id. The snapshot comes from the client, so the entry always
  * lands in the caller's workspace and only for a user the caller may act on. Restoring twice is a no-op that returns
  * the entry. A running snapshot can't come back while its owner has another timer running, nor with a start more
- * than 999 hours ago (the same rule as updateEntry).
+ * than 999 hours ago (the same rule as updateEntry). The project and tags are re-checked against the caller's
+ * workspace, but an archived one is fine: undo reproduces a state the entry already had.
  */
 export async function restoreEntry(snapshot: RestoreSnapshot): Promise<EntryResult<TimeEntry>> {
   const parsed = restoreSnapshot.safeParse(snapshot);
@@ -330,6 +434,10 @@ export async function restoreEntry(snapshot: RestoreSnapshot): Promise<EntryResu
       .limit(1);
     if (!member) return fail("not_found", NOT_FOUND);
   }
+  return refGuarded(() => restoreLocked(db, me, s));
+}
+
+async function restoreLocked(db: Db, me: Caller, s: z.output<typeof restoreSnapshot>): Promise<EntryResult<TimeEntry>> {
   return withTimerLock(db, s.userId, async (tx) => {
     const existing = await findForUpdate(tx, me, s.id);
     if (existing) return ok(existing);
@@ -343,6 +451,8 @@ export async function restoreEntry(snapshot: RestoreSnapshot): Promise<EntryResu
         .limit(1);
       if (running) return fail("conflict", "Another timer is running. Stop it before restoring this one.");
     }
+    const refs = await checkRefs(tx, me.workspace.id, s, s);
+    if (!refs.ok) return refs.result;
     const [restored] = await tx
       .insert(timeEntries)
       .values({
@@ -354,37 +464,38 @@ export async function restoreEntry(snapshot: RestoreSnapshot): Promise<EntryResu
         endedAt: s.endedAt,
         durationSeconds: s.endedAt ? secondsBetween(s.startedAt, s.endedAt) : null,
         billable: s.billable,
+        projectId: s.projectId,
         createdBy: me.user.id,
         ...(s.createdAt ? { createdAt: s.createdAt } : {}),
       })
       .onConflictDoNothing({ target: timeEntries.id })
       .returning();
     // The id belongs to an entry the caller can't see (another workspace or user): same answer as a missing one.
-    return restored ? ok(restored) : fail("not_found", NOT_FOUND);
+    if (!restored) return fail("not_found", NOT_FOUND);
+    if (s.tagIds.length) await replaceTags(tx, me.workspace.id, restored.id, s.tagIds);
+    return ok(restored);
   });
 }
 
 /**
- * Entries that start in [from, to), newest first. Defaults to the caller's own; owners and admins may pass the
+ * Entries (with their project and tags) that start in [from, to), newest first. Defaults to the caller's own; owners and admins may pass the
  * `userId` of anyone in their workspace. A member asking for someone else gets an empty list.
  */
-export async function listEntries(input: ListEntriesInput): Promise<EntryResult<TimeEntry[]>> {
+export async function listEntries(input: ListEntriesInput): Promise<EntryResult<EntryView[]>> {
   const parsed = listEntriesInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
   const target = parsed.data.userId ?? me.user.id;
   if (target !== me.user.id && !canManageTeam(me.role)) return ok([]);
-  const rows = await db
-    .select()
-    .from(timeEntries)
-    .where(
-      and(
-        eq(timeEntries.workspaceId, me.workspace.id),
-        eq(timeEntries.userId, target),
-        gte(timeEntries.startedAt, parsed.data.from),
-        lt(timeEntries.startedAt, parsed.data.to),
-      ),
-    )
-    .orderBy(desc(timeEntries.startedAt), desc(timeEntries.id));
+  const rows = await loadEntryViews(
+    db,
+    and(
+      eq(timeEntries.workspaceId, me.workspace.id),
+      eq(timeEntries.userId, target),
+      gte(timeEntries.startedAt, parsed.data.from),
+      lt(timeEntries.startedAt, parsed.data.to),
+    ),
+    [desc(timeEntries.startedAt), desc(timeEntries.id)],
+  );
   return ok(rows);
 }
