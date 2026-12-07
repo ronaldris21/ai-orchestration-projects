@@ -30,7 +30,7 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 ## Race safety
 - `deploy` and `rollback` hold one exclusive lock, `deploy` (`scripts/lib/lock.ts`: a Postgres advisory lock on the
   testing server, exactly one holder, freed when the holder exits or dies). A second run exits at once with
-  `deploy in progress by <pid> since <time>` (exit 75) and changes nothing.
+  `deploy in progress by <pid> since <time>` (exit 75 from `pnpm run pipeline deploy`; `pnpm pipeline deploy` reports it as exit 1) and changes nothing.
 - A dropped lock connection loses the lock at once and fires `lock.signal`. A lock check that gets no answer stays
   unknown for up to 10 s (one query, 3 growing windows, never re-sent) before the lock counts as lost, so a silent loss
   is noticed within about 22 s (2 x 10 s + the 2 s heartbeat). The loss message says `timeout-exhausted`,
