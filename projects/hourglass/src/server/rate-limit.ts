@@ -127,8 +127,9 @@ export function createAttemptCeiling(): AttemptCeiling {
 
 /** Deletes up to `limit` rows whose window has ended, skipping rows another statement holds. Safe to run twice. Returns the count. */
 export async function sweepLoginAttempts(now: number, limit = SWEEP_BATCH): Promise<number> {
-  const result = await getDb().execute(sql`DELETE FROM login_attempts WHERE key IN (
-    SELECT key FROM login_attempts WHERE window_ends_at <= ${at(now)}::timestamptz ORDER BY window_ends_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)`);
+  const result = await getDb().execute(sql`WITH doomed AS MATERIALIZED (
+    SELECT key FROM login_attempts WHERE window_ends_at <= ${at(now)}::timestamptz ORDER BY window_ends_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+    DELETE FROM login_attempts USING doomed WHERE login_attempts.key = doomed.key`);
   return result.count;
 }
 
