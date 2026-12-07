@@ -1,0 +1,166 @@
+// Memory guards for the compose services (CLK-68, docs/operations.md). db-dev and db-test get compose's limits live
+// (`docker update`, never a restart: the locks and CI databases live on db-test). db-prod is not touched here.
+import { must, run } from "./exec";
+
+export type MemSettings = { memory: number; memorySwap: number; memoryReservation: number; oomScoreAdj: number; stopTimeoutS: number | null };
+export type Running = MemSettings & { volume: string | null; project: string; usage: number | null };
+export type DesiredService = { settings: MemSettings; volume: string | null; project: string };
+
+const MiB = 1024 * 1024;
+const UNITS: Record<string, number> = { b: 1, kib: 1024, mib: MiB, gib: 1024 * MiB, kb: 1e3, mb: 1e6, gb: 1e9 };
+
+/** Bytes from `docker stats` ("180.9MiB / 7.75GiB" → the used part). */
+export function parseMemUsage(text: string): number {
+  const m = /^\s*([\d.]+)\s*([kKmMgG]?i?B)\b/.exec(text);
+  const unit = m ? UNITS[m[2]!.toLowerCase()] : undefined;
+  if (!m || unit === undefined) throw new Error(`unreadable docker stats memory "${text}"`);
+  return Math.round(Number(m[1]) * unit);
+}
+
+/** Seconds from a Go duration as compose prints it ("1m0s", "60s", "1m30s", "500ms"). */
+export function parseDuration(text: string): number {
+  let total = 0;
+  let rest = text;
+  for (const m of text.matchAll(/(\d+(?:\.\d+)?)(ms|h|m|s)/g)) {
+    total += Number(m[1]) * { ms: 0.001, h: 3600, m: 60, s: 1 }[m[2] as "ms" | "h" | "m" | "s"];
+    rest = rest.replace(m[0], "");
+  }
+  if (rest !== "" || text === "") throw new Error(`unreadable duration "${text}"`);
+  return total;
+}
+
+function bytes(v: unknown, key: string): number {
+  if (v === undefined || v === null) return 0;
+  const s = String(v);
+  if (!/^\d+$/.test(s)) throw new Error(`${key}: expected bytes, got "${s}"`);
+  return Number(s);
+}
+
+type ComposeService = Record<string, unknown> & { volumes?: { type?: string; source?: string }[]; image?: string };
+type ComposeJson = { name?: string; services?: Record<string, ComposeService>; volumes?: Record<string, { name?: string }> };
+
+/**
+ * One service from `docker compose <files> config --no-env-resolution --format json`. Compose normalizes the values
+ * itself: bytes come as strings ("268435456"), stop_grace_period as "1m0s"; an absent key is 0 / null.
+ */
+export function desiredService(composeJson: unknown, service: string): DesiredService {
+  const doc = composeJson as ComposeJson;
+  const svc = doc.services?.[service];
+  if (!svc) throw new Error(`compose has no service "${service}"`);
+  const grace = svc.stop_grace_period;
+  const settings: MemSettings = {
+    memory: bytes(svc.mem_limit, "mem_limit"),
+    memorySwap: bytes(svc.memswap_limit, "memswap_limit"),
+    memoryReservation: bytes(svc.mem_reservation, "mem_reservation"),
+    oomScoreAdj: Number(svc.oom_score_adj ?? 0),
+    stopTimeoutS: grace === undefined || grace === null ? null : parseDuration(String(grace)),
+  };
+  const source = svc.volumes?.find((v) => v.type === "volume")?.source;
+  const volume = source ? (doc.volumes?.[source]?.name ?? `${doc.name}_${source}`) : null;
+  return { settings, volume, project: doc.name ?? "" };
+}
+
+export const desiredSettings = (composeJson: unknown, service: string): MemSettings => desiredService(composeJson, service).settings;
+
+/** Every service of the compose files, all profiles included. Env files are not read (`--no-env-resolution`). */
+export async function composeConfig(composeArgs: string[]): Promise<unknown> {
+  const r = await must("docker", ["compose", ...composeArgs, "--profile", "*", "config", "--no-env-resolution", "--format", "json"]);
+  return JSON.parse(r.out) as unknown;
+}
+
+export async function composeService(composeArgs: string[], service: string): Promise<DesiredService> {
+  return desiredService(await composeConfig(composeArgs), service);
+}
+
+export const composeSettings = async (composeArgs: string[], service: string): Promise<MemSettings> => (await composeService(composeArgs, service)).settings;
+
+async function containerIds(...filters: string[]): Promise<string[]> {
+  const r = await must("docker", ["ps", "--all", "--no-trunc", "--quiet", ...filters.flatMap((f) => ["--filter", f])]);
+  return r.out.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+/** The one non-one-off container compose has for `service`, or "". Throws when there are several (a `Created` leftover). */
+export async function composeContainer(composeArgs: string[], service: string): Promise<string> {
+  const name = desiredService(await composeConfig(composeArgs), service).project;
+  const ids = await containerIds(`label=com.docker.compose.project=${name}`, `label=com.docker.compose.service=${service}`, "label=com.docker.compose.oneoff=False");
+  if (ids.length > 1) throw new Error(`${service} has ${ids.length} containers (${ids.map((i) => i.slice(0, 12)).join(", ")}); a human removes the stray one first`);
+  return ids[0] ?? "";
+}
+
+type Inspect = {
+  Id: string;
+  HostConfig: { Memory: number; MemorySwap: number; MemoryReservation: number; OomScoreAdj: number };
+  Config: { StopTimeout?: number | null; Labels?: Record<string, string> };
+  Mounts?: { Type: string; Name?: string; Destination: string }[];
+  State?: { Running?: boolean };
+};
+
+/** A container's memory settings, image id, data volume, compose project and current memory use (read only). */
+export async function runningSettings(container: string): Promise<Running> {
+  const [c] = JSON.parse((await must("docker", ["inspect", container])).out) as Inspect[];
+  if (!c) throw new Error(`no container ${container}`);
+  const stats = c.State?.Running ? await run("docker", ["stats", "--no-stream", "--format", "{{.MemUsage}}", c.Id]) : null;
+  return {
+    memory: c.HostConfig.Memory,
+    memorySwap: c.HostConfig.MemorySwap,
+    memoryReservation: c.HostConfig.MemoryReservation,
+    oomScoreAdj: c.HostConfig.OomScoreAdj,
+    stopTimeoutS: c.Config.StopTimeout ?? null,
+    volume: c.Mounts?.find((m) => m.Type === "volume")?.Name ?? null,
+    project: c.Config.Labels?.["com.docker.compose.project"] ?? "",
+    usage: !stats ? 0 : stats.code === 0 ? parseMemUsage(stats.out) : null,
+  };
+}
+
+/** Fields `docker update` can change on a running container. */
+export function liveDrift(want: MemSettings, have: MemSettings): (keyof MemSettings)[] {
+  return (["memory", "memorySwap", "memoryReservation"] as const).filter((k) => want[k] !== have[k]);
+}
+
+/** Fields that only a recreate changes. A stop timeout compose doesn't set (null) is not drift. */
+export function recreateDrift(want: MemSettings, have: MemSettings): (keyof MemSettings)[] {
+  const out: (keyof MemSettings)[] = [];
+  if (want.oomScoreAdj !== have.oomScoreAdj) out.push("oomScoreAdj");
+  if (want.stopTimeoutS !== null && want.stopTimeoutS !== have.stopTimeoutS) out.push("stopTimeoutS");
+  return out;
+}
+
+const mib = (n: number) => (n ? `${Math.round(n / MiB)} MiB` : "0");
+export const describe = (s: MemSettings) =>
+  `limit ${mib(s.memory)}, swap ${mib(s.memorySwap)}, reservation ${mib(s.memoryReservation)}, oom_score_adj ${s.oomScoreAdj}, stop ${s.stopTimeoutS === null ? "default" : `${s.stopTimeoutS} s`}`;
+
+/** A live limit is refused when the container already uses more than this share of it. */
+export const LIVE_HEADROOM = 0.8;
+
+/**
+ * db-dev / db-test only: `docker update --memory --memory-swap --memory-reservation` to compose's values. Never
+ * recreates or restarts. Skips (and says why) when the container uses more than 80 % of the new limit, or its use is unknown.
+ */
+async function updateLive(composeArgs: string[], service: "db-dev" | "db-test", log: (m: string) => void): Promise<string> {
+  const container = await composeContainer(composeArgs, service);
+  if (!container) return `${service}: no container, nothing to update`;
+  const want = await composeSettings(composeArgs, service);
+  const have = await runningSettings(container);
+  const drift = liveDrift(want, have);
+  if (!drift.length) return `${service}: memory matches compose (${describe(have)})`;
+  if (!want.memory) return `${service}: compose sets no mem_limit; left as is`;
+  if (have.usage === null || have.usage > LIVE_HEADROOM * want.memory) {
+    const why = `${service}: NOT updated, ${have.usage === null ? "its memory use is unknown (docker stats failed)" : `it uses ${mib(have.usage)}, above ${LIVE_HEADROOM * 100} % of the new limit ${mib(want.memory)}`}`;
+    log(`!! ${why}`);
+    return why;
+  }
+  const swap = want.memorySwap || want.memory;
+  await must("docker", ["update", "--memory", String(want.memory), "--memory-swap", String(swap), "--memory-reservation", String(want.memoryReservation), container]);
+  return `${service}: memory updated live (${drift.join(", ")}): ${describe({ ...want, memorySwap: swap })}`;
+}
+
+/** `updateLive`, except that an error (several containers, unreadable docker output, a failed update) is logged and skips the update: tuning a limit never stops a deploy. */
+export async function applyLiveMemory(composeArgs: string[], service: "db-dev" | "db-test", log: (m: string) => void): Promise<string> {
+  try {
+    return await updateLive(composeArgs, service, log);
+  } catch (err) {
+    const why = `${service}: NOT updated, ${err instanceof Error ? err.message : String(err)}`;
+    log(`!! ${why}`);
+    return why;
+  }
+}

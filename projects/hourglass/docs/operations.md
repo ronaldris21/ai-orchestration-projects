@@ -2,7 +2,9 @@
 
 Production (:3200, `db-prod`) holds customer data. It changes only through `pnpm pipeline deploy` and
 `pnpm pipeline rollback`. Code: `scripts/lib/deploy/`. Containers: `infra/docker-compose.yml` (`app-test`, `app-prod`
-sit behind the `app` profile, so a plain `docker compose up -d` never recreates them).
+sit behind the `app` profile, so a plain `docker compose up -d` never recreates them). **Never run a plain
+`docker compose up -d`: compose recreates every database whose settings differ from that checkout's file. That is
+db-dev and db-test (it hosts the deploy and cd locks and every CI database), and db-prod too once CLK-101 changes its block.**
 
 ## Deploy: `pnpm pipeline deploy` / `pnpm pipeline deploy-testing`
 Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only a clean tree whose HEAD (on the branch
@@ -11,7 +13,8 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 (pnpm 12 rejects them), so with flags write `pnpm run pipeline deploy --env testing [--allow-branch]`.
 
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
-2. **test**: migrate the testing DB, swap `app-test`, wait until `/api/health` reports the new version, run the
+2. **test**: apply db-test's memory limit live (`docker update`; never a restart, the locks and CI databases live on
+   db-test), migrate the testing DB, swap `app-test`, wait until `/api/health` reports the new version, run the
    smoke suite (`tests/smoke` from the pinned commit: signed out, read-only) against :3100. On failure `app-test`
    goes back to its previous image (migrations stay: expand-only).
 3. **backup**: `pg_dump` production to `.ai-setup/backups/prod-<UTC time>-<sha12>.dump` (gitignored, mode 600,
@@ -65,7 +68,20 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 ## Rollback: `pnpm pipeline rollback`
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
 skipping commits rolled back away from; after a failed deploy, the image it replaced), checks health and smoke.
-It never touches the database. Running it again goes one more deploy back.
+It never touches the database. Running it again goes one more deploy back. It keeps the current compose settings: undo
+one through dev → testing → main.
+
+## Memory guards (CLK-68)
+One Docker VM serves every environment. A VM-wide OOM kills the process with the highest `oom_badness` (memory used +
+`oom_score_adj`); `mem_reservation` (cgroup `memory.low`) does not stop the OOM killer from choosing the container.
+- **Production**: app-prod `oom_score_adj` -500 and a `mem_reservation` at its next swap, **no `mem_limit`** (a cap would
+  cause the kill this prevents). db-prod has no protection yet: its compose block is unchanged (a plain `up -d` can't
+  recreate it), and CLK-101's cutover to its own Docker daemon creates it with 512m / -900 / 60 s.
+- **Development and testing**: `mem_limit` (swap = 2 x) on db-dev, db-test, app-dev, app-test. The apps get it at their
+  next deploy; db-dev and db-test live (`docker update`, never a restart; skipped, with "NOT updated" in the log and the deploy going on, when the container uses over 80 % of the new limit or docker can't be read). Too low (OOM kills in `docker logs`)? Run
+  `docker update --memory <bigger> --memory-swap <2x> <container>`, then fix compose in a PR.
+- Values: 2 x the measured peak, with floors (`pnpm mem sample --seconds N`). `pnpm mem check`: every running service
+  matches compose (exit 1 on a mismatch; db-dev/db-test recreate-only fields are a note). `pnpm mem probe <container>`: `victim=B` (exit 0) means it is protected.
 
 ## Restore (a human decision, never automatic)
 Only for data loss or corruption. Stop writes first (`docker compose -f infra/docker-compose.yml stop app-prod`), then:
@@ -80,7 +96,7 @@ Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints t
 
 Read them with `docker logs clockify-app-prod-1` (`app-test`, `app-dev` likewise). Every line the app prints is one JSON
 object; the app containers keep 5 files of 10 MB each (`json-file`, set in `infra/docker-compose*.yml`; a deploy recreates
-the container with it). The database containers keep Docker's default until CLK-68's recreate window.
+the container with it). The database containers keep Docker's default until their next recreate (db-prod: CLK-101's cutover).
 
 Messages are deliberately absent. drizzle-orm's error message lists every bound value and Postgres messages quote the
 offending input, so a customer's text can sit in any message. A line carries only an allowlist: the digest, the route
