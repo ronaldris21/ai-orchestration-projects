@@ -39,3 +39,5 @@ skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bi
 unbounded-online-guessing	no-per-account-failure-ceiling,guess-rate-regression,mintable-limiter-key,evictable-ceiling	tests/integration/login-ceiling.test.ts (tests 1-4), tests/e2e/auth.spec.ts (stored ceiling block)
 budget-bound-undercounted	connection-ceiling-misses-source,derived-limit-no-floor	tests/integration/login-ceiling.test.ts (test 14), src/server/rate-limit.test.ts (U-cap)
 account-existence-oracle	success-reset-observable,shared-lane-reset,restore-moves-eviction-order,undo-entangles-ceiling-window	tests/integration/login-ceiling.test.ts (tests 8, 13, 13b, 13c, 13d), src/server/rate-limit.test.ts (U-evict, U-trace)
+pipeline-silent-noop	pnpm-pipeline-nothing-to-run	projects/hourglass/tests/unit/pipeline-entry.test.ts
+client-supplied-insert	undo-trusts-client-snapshot,restore-forged-row	projects/hourglass/tests/integration/entry-undo.test.ts (token-only restore, one test per guard), projects/hourglass/src/db/schema/time-entry-tombstones.test.ts (tombstone mirrors time_entries)

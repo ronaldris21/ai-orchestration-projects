@@ -1,5 +1,5 @@
 {
-  "id": "57124f56-3966-489e-a847-9d8ebf9ef270",
+  "id": "cfdba12c-5d95-4468-8813-31c2dbb992ec",
   "prevId": "de71a224-f949-4f23-9198-10479bb6fdb7",
   "version": "7",
   "dialect": "postgresql",
@@ -1360,41 +1360,116 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.login_attempts": {
-      "name": "login_attempts",
+    "public.time_entry_tombstones": {
+      "name": "time_entry_tombstones",
       "schema": "",
       "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
+        "id": {
+          "name": "id",
+          "type": "uuid",
           "primaryKey": true,
-          "notNull": true
+          "notNull": true,
+          "default": "gen_random_uuid()"
         },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
+        "entry_id": {
+          "name": "entry_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "window_ends_at": {
-          "name": "window_ends_at",
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },
-        "blocked_until": {
-          "name": "blocked_until",
+        "ended_at": {
+          "name": "ended_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "billable": {
+          "name": "billable",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tag_ids": {
+          "name": "tag_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "deleted_by": {
+          "name": "deleted_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
-        "login_attempts_window_ends_at_idx": {
-          "name": "login_attempts_window_ends_at_idx",
+        "time_entry_tombstones_workspace_expires_idx": {
+          "name": "time_entry_tombstones_workspace_expires_idx",
           "columns": [
             {
-              "expression": "window_ends_at",
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expires_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1406,20 +1481,64 @@
           "with": {}
         }
       },
-      "foreignKeys": {},
+      "foreignKeys": {
+        "time_entry_tombstones_workspace_id_workspaces_id_fk": {
+          "name": "time_entry_tombstones_workspace_id_workspaces_id_fk",
+          "tableFrom": "time_entry_tombstones",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "time_entry_tombstones_user_id_user_id_fk": {
+          "name": "time_entry_tombstones_user_id_user_id_fk",
+          "tableFrom": "time_entry_tombstones",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "time_entry_tombstones_created_by_user_id_fk": {
+          "name": "time_entry_tombstones_created_by_user_id_fk",
+          "tableFrom": "time_entry_tombstones",
+          "tableTo": "user",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "time_entry_tombstones_deleted_by_user_id_fk": {
+          "name": "time_entry_tombstones_deleted_by_user_id_fk",
+          "tableFrom": "time_entry_tombstones",
+          "tableTo": "user",
+          "columnsFrom": [
+            "deleted_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "login_attempts_key_digest": {
-          "name": "login_attempts_key_digest",
-          "value": "char_length(\"login_attempts\".\"key\") = 43"
-        },
-        "login_attempts_attempts_nonneg": {
-          "name": "login_attempts_attempts_nonneg",
-          "value": "\"login_attempts\".\"attempts\" >= 0"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

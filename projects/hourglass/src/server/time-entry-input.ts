@@ -129,32 +129,8 @@ export const listEntriesInput = z
     }
   });
 
-/**
- * What deleteEntry returned, handed back for undo. It comes from the client, so the server re-checks who may own it and
- * forces the caller's workspace. Same limits as create; a running snapshot also gets runningProblem() in restoreEntry,
- * which needs the database clock. Any entry this module stored passes these (stops are capped at 999 hours).
- */
-export const restoreSnapshot = z
-  .object({
-    id: z.uuid(),
-    userId: z.string().min(1).max(200),
-    description,
-    startedAt: entryInstant,
-    endedAt: entryInstant.nullable(),
-    billable: z.boolean(),
-    projectId: projectId.default(null),
-    tagIds: tagIds.default([]),
-    createdAt: instant.optional(),
-  })
-  .superRefine((v, ctx) => {
-    if (!isDate(v.startedAt) || !isDate(v.endedAt)) return;
-    const problem = rangeProblem(v.startedAt, v.endedAt);
-    if (problem) ctx.addIssue({ code: "custom", path: ["endedAt"], message: problem });
-  });
-
 export type StartTimerInput = z.input<typeof startTimerInput>;
 export type CreateEntryInput = z.input<typeof createEntryInput>;
 export type UpdateEntryPatch = z.input<typeof updateEntryPatch>;
 export type RunningTimerPatch = z.input<typeof runningTimerPatch>;
 export type ListEntriesInput = z.input<typeof listEntriesInput>;
-export type RestoreSnapshot = z.input<typeof restoreSnapshot>;
