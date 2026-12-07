@@ -2,6 +2,10 @@
 # production are built and swapped by `pnpm pipeline deploy` (docs/operations.md). They sit behind the `app` profile,
 # so a plain `docker compose up -d` never touches them; only the pipeline recreates them, with an explicit tag.
 name: clockify
+# Memory guards (CLK-68, docs/operations.md): dev/test get a hard cap (swap = 2x), app-prod a reservation and a negative
+# oom_score_adj. Values: 2x the measured peak, with floors. db-prod is left unchanged on purpose: CLK-101's cutover to its
+# own Docker daemon creates it with mem_reservation 512m, oom_score_adj -900 (not -1000) and stop_grace_period 60s. A
+# differing block would let a plain `docker compose up -d` recreate it with no backup. Never run that command.
 # json-file rotation for the app containers: 5 files of 10 MB each, so a log flood can't fill the disk. The db services
 # are not listed on purpose: changing one recreates it on the next plain `up`, which would restart production's database.
 x-logging: &logging
@@ -43,11 +47,17 @@ services:
     env_file: ../.env.development
     ports: ["127.0.0.1:54321:5432"]
     volumes: [db-dev:/var/lib/postgresql]
+    stop_grace_period: 60s # Postgres stops on SIGINT (fast shutdown); the default would SIGKILL it mid-checkpoint
+    mem_limit: 1024m
+    memswap_limit: 2048m
   db-test:
     <<: *db
     env_file: ../.env.testing
     ports: ["127.0.0.1:54322:5432"]
     volumes: [db-test:/var/lib/postgresql]
+    stop_grace_period: 60s
+    mem_limit: 1536m
+    memswap_limit: 3072m
   db-prod:
     <<: *db
     env_file: ../.env.production
@@ -60,6 +70,8 @@ services:
     environment: { NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-test:5432" }
     ports: ["127.0.0.1:3100:3000"]
     depends_on: { db-test: { condition: service_healthy } }
+    mem_limit: 768m
+    memswap_limit: 1536m
   app-prod:
     <<: *app
     image: hourglass:${HOURGLASS_PROD_TAG:-none}
@@ -67,6 +79,8 @@ services:
     environment: { NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-prod:5432" }
     ports: ["127.0.0.1:3200:3000"]
     depends_on: { db-prod: { condition: service_healthy } }
+    mem_reservation: 256m
+    oom_score_adj: -500
 volumes:
   db-dev:
   db-test:
