@@ -109,6 +109,14 @@ describe("tags CRUD and archive", () => {
   });
 });
 
+describe("restoring a tag that isn't archived", () => {
+  it("returns it unchanged", async () => {
+    const a = ctx(await newWorkspace("Not archived"));
+    const t = unwrap(await createTag(a, { name: "fresh" }));
+    expect(unwrap(await restoreTag(a, t.id))).toMatchObject({ id: t.id, archivedAt: null });
+  });
+});
+
 describe("tag permissions", () => {
   it("a member can list and create but can't rename, archive or restore", async () => {
     const ws = await newWorkspace("Roles");

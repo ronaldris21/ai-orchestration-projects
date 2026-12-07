@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { Logo } from "@/components/shell/logo";
+import { Logo } from "@/components/brand/logo";
 import { getOptionalContext, getSession } from "@/server/context";
 import { CreateWorkspaceForm } from "./create-workspace-form";
 
