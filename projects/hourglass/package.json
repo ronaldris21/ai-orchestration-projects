@@ -23,6 +23,7 @@
     "hg": "tsx scripts/hg.ts",
     "db:seed": "APP_ENV=${APP_ENV:-development} tsx --conditions=react-server scripts/seed.ts",
     "personas:init": "tsx scripts/personas-init.ts",
+    "mem": "tsx scripts/mem-guards.ts",
     "db:rebase-migration": "tsx scripts/rebase-migration.ts",
     "migrations": "tsx scripts/check-migrations.ts",
     "measure:migration": "tsx scripts/measure-migration.ts",
