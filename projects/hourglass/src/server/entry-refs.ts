@@ -49,8 +49,11 @@ export async function checkTags(ex: Executor, workspaceId: string, ids: readonly
   return null;
 }
 
-export async function currentTagIds(ex: Executor, entryId: string): Promise<string[]> {
-  const rows = await ex.select({ tagId: timeEntryTags.tagId }).from(timeEntryTags).where(eq(timeEntryTags.timeEntryId, entryId));
+export async function currentTagIds(ex: Executor, workspaceId: string, entryId: string): Promise<string[]> {
+  const rows = await ex
+    .select({ tagId: timeEntryTags.tagId })
+    .from(timeEntryTags)
+    .where(and(eq(timeEntryTags.timeEntryId, entryId), eq(timeEntryTags.workspaceId, workspaceId)));
   return rows.map((r) => r.tagId);
 }
 
@@ -75,7 +78,7 @@ export async function loadEntryViews(ex: Executor, where: SQL | undefined, order
   const entryTags = sql<EntryTag[]>`coalesce((
     select json_agg(json_build_object('id', t.id, 'name', t.name, 'archived', t.archived_at is not null) order by lower(t.name), t.id)
     from time_entry_tags l join tags t on t.workspace_id = l.workspace_id and t.id = l.tag_id
-    where l.time_entry_id = ${timeEntries.id}), '[]'::json)`;
+    where l.time_entry_id = ${timeEntries.id} and l.workspace_id = ${timeEntries.workspaceId}), '[]'::json)`;
   const rows = await ex
     .select({
       entry: getTableColumns(timeEntries),

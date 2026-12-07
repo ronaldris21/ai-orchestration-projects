@@ -110,7 +110,7 @@ async function planRefs(
   patch: { projectId?: string | null; tagIds?: readonly string[]; billable?: boolean },
 ): Promise<{ ok: true; set: { billable: boolean; projectId?: string | null } } | { ok: false; result: EntryResult<never> }> {
   const changed = patch.projectId !== undefined && patch.projectId !== row.projectId;
-  const keepTags = patch.tagIds === undefined ? [] : await currentTagIds(tx, row.id);
+  const keepTags = patch.tagIds === undefined ? [] : await currentTagIds(tx, workspaceId, row.id);
   const check = await checkRefs(tx, workspaceId, { projectId: changed ? patch.projectId : undefined, tagIds: patch.tagIds }, { projectId: row.projectId, tagIds: keepTags });
   if (!check.ok) return check;
   const billable = resolveBillable({ explicit: patch.billable, current: row.billable, newProject: check.project });
@@ -396,7 +396,7 @@ async function planTimes(tx: Tx, row: TimeEntry, startAt: Date | undefined, endA
   const start = startAt ?? row.startedAt;
   const end = endAt ?? row.endedAt;
   const problem = end ? rangeProblem(start, end) : runningProblem(start, await dbNow(tx));
-  if (problem) return { ok: false, result: { ok: false, code: "invalid", error: problem, fieldErrors: { [end && endAt ? "endAt" : "startAt"]: [problem] } } };
+  if (problem) return { ok: false, result: { ok: false, code: "invalid", error: problem, fieldErrors: { [endAt ? "endAt" : "startAt"]: [problem] } } };
   return { ok: true, times: end ? { startedAt: start, endedAt: end, durationSeconds: secondsBetween(start, end) } : { startedAt: start } };
 }
 
@@ -407,7 +407,7 @@ export async function deleteEntry(id: string): Promise<EntryResult<TimeEntry & {
   return db.transaction(async (tx) => {
     const row = await findForUpdate(tx, me, id);
     if (!row) return fail("not_found", NOT_FOUND);
-    const tagIds = await currentTagIds(tx, row.id);
+    const tagIds = await currentTagIds(tx, me.workspace.id, row.id);
     await tx.delete(timeEntries).where(eq(timeEntries.id, row.id));
     return ok({ ...row, tagIds });
   });

@@ -74,4 +74,10 @@ describe("time_entry_tags", () => {
     expect(idx?.def).toBe("CREATE INDEX time_entry_tags_tag_entry_idx ON public.time_entry_tags USING btree (tag_id, time_entry_id)");
     expect(idx?.valid).toBe(true);
   });
+
+  it("has an index that leads with workspace_id (the rule for every new table; also serves the workspace delete cascade), valid", async () => {
+    const idx = await index("time_entry_tags_workspace_tag_idx");
+    expect(idx?.def).toBe("CREATE INDEX time_entry_tags_workspace_tag_idx ON public.time_entry_tags USING btree (workspace_id, tag_id)");
+    expect(idx?.valid).toBe(true);
+  });
 });

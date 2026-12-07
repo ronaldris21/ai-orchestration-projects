@@ -22,6 +22,8 @@ export const timeEntryTags = pgTable(
     foreignKey({ name: "time_entry_tags_tag_fk", columns: [t.workspaceId, t.tagId], foreignColumns: [tags.workspaceId, tags.id] }).onDelete("restrict"),
     // Leading tag_id serves the RESTRICT check on a tag delete and tag filters in reports.
     index("time_entry_tags_tag_entry_idx").on(t.tagId, t.timeEntryId),
+    // Every new table has an index that leads with workspace_id; here it also serves the workspace delete cascade.
+    index("time_entry_tags_workspace_tag_idx").on(t.workspaceId, t.tagId),
   ],
 );
 
