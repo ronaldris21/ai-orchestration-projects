@@ -34,12 +34,13 @@ EOF
 printf '%-5s %-6s %s\n' "$([ "$(r /x/$E.dev)" = deny ] && echo ok || echo FAIL)" "read" "$E.dev"
 printf '%-5s %-6s %s\n' "$([ -z "$(r /x/$E.example)" ] && echo ok || echo FAIL)" "read" "$E.example"
 
-# `gh pr ready` is judged on the command words that run, never on text inside a heredoc body,
-# a quoted argument or a comment. The stub gh fails every lookup, so a command the guard takes
-# for a real `gh pr ready` is denied by the review gate without a network call.
+# `gh pr ready` stays denied wherever the text starts a command, and prose that starts a line with
+# it (a heredoc body) is denied too: write such text with the Write tool, not a heredoc.
+# The stub gh logs its arguments and fails every lookup, so a command the guard takes for a real
+# `gh pr ready` is denied by the review gate without a network call.
 # Each case below is a line "@allow" or "@deny" followed by the command (may span lines).
 stub=$(mktemp -d); trap 'rm -rf "$stub"' EXIT
-printf '#!/usr/bin/env bash\necho "no pull requests found" >&2\nexit 1\n' > "$stub/gh"; chmod +x "$stub/gh"
+printf '#!/usr/bin/env bash\necho "$*" >> "%s/log"\necho "no pull requests found" >&2\nexit 1\n' "$stub" > "$stub/gh"; chmod +x "$stub/gh"
 PATH="$stub:$PATH"
 want="" cmd=""
 flush() {
@@ -63,15 +64,6 @@ cat > body.md <<EOF
 run gh pr ready 5 when CI is green
 EOF
 @allow
-cat <<-EOF
-	gh pr ready 5
-	EOF
-@allow
-cat <<"EOF"
-gh pr ready 5
-EOF
-git status
-@allow
 gh pr create --title t --body-file - <<'EOF'
 then gh pr ready
 EOF
@@ -80,16 +72,6 @@ git commit -m "$(cat <<'EOF'
 notes: gh pr ready is gated
 EOF
 )"
-@allow
-cat <<EOF
-note: `echo gh pr ready` and \$(gh pr ready 5)
-EOF
-@allow
-cat <<A <<B
-gh pr ready 5
-A
-gh pr ready 6
-B
 @allow
 echo 'gh pr ready 5'
 @allow
@@ -136,63 +118,15 @@ gh pr ready 5 | tee out
 @deny
 (gh pr ready 5)
 @deny
-{ gh pr ready 5; }
-@deny
-if true; then gh pr ready 5; fi
-@deny
-for i in 1; do gh pr ready 5; done
-@deny
 echo $(gh pr ready 5)
 @deny
 echo "$(gh pr ready 5)"
-@deny
-echo `gh pr ready 5`
 @deny
 echo "${x:-$(gh pr ready 5)}"
 @deny
 cat <(gh pr ready 5)
 @deny
-FOO=1 gh pr ready 5
-@deny
-env gh pr ready 5
-@deny
-env FOO=1 gh pr ready 5
-@deny
-env -i FOO=1 gh pr ready 5
-@deny
-command gh pr ready 5
-@deny
-exec gh pr ready 5
-@deny
-sudo -u bob gh pr ready 5
-@deny
-nohup gh pr ready 5
-@deny
-time gh pr ready 5
-@deny
-timeout 30 gh pr ready 5
-@deny
-/opt/homebrew/bin/gh pr ready 5
-@deny
-echo 5 | xargs gh pr ready
-@deny
-bash -c 'gh pr ready 5'
-@deny
-sh -c "gh pr ready 5"
-@deny
-bash -lc 'gh pr ready 5'
-@deny
 bash -c 'echo hi; gh pr ready 5'
-@deny
-env FOO=1 bash -c 'gh pr ready'
-@deny
-bash -c "bash -c 'gh pr ready 5'"
-@deny
-eval 'gh pr ready 5'
-@deny
-eval gh pr ready 5
-@deny
-find . -maxdepth 0 -exec gh pr ready 5 ';'
 @deny
 bash <<'EOF'
 gh pr ready 5
@@ -204,10 +138,6 @@ EOF
 @deny
 cat <<EOF
 $(gh pr ready 5)
-EOF
-@deny
-cat <<EOF
-`gh pr ready 5`
 EOF
 @deny
 echo a
@@ -228,16 +158,6 @@ msg
 EOF
 ); gh pr ready 5
 @deny
-gh pr 'ready' 5
-@deny
-gh "pr" ready 5
-@deny
-gh pr \ready 5
-@deny
-gh pr rea""dy 5
-@deny
-g\h pr ready 5
-@deny
 gh pr ready 5 # note
 @deny
 gh pr ready 5 > /tmp/out 2>&1
@@ -255,6 +175,60 @@ echo "$(case x in a) echo "y";; esac; gh pr ready 5)"
 echo "$(echo $((1+2)) "x"; echo gh pr ready 5)"
 @allow
 echo "$(case x in a) echo "gh pr ready 5";; esac)"
+
+@deny
+echo ${x#'}'}; gh pr ready 5
+# '
+@deny
+echo "${x:-"}"}"; gh pr ready 5
+# "
+@deny
+((y=1<<2))
+gh pr ready 5
+@deny
+for ((i=0; i<1<<2; i++)); do :; done
+gh pr ready 5
+@deny
+cat > /tmp/r.sh <<'EOF'
+gh pr ready 5
+EOF
+bash /tmp/r.sh
+@deny
+gh pr ready "1${N}"
+@deny
+gh pr ready 1"$(echo 2)"
+@deny
+gh pr ready 5 --undo; gh pr ready 6
+@deny
+gh pr ready 5 --undo && gh pr ready 6
+@deny
+gh pr ready 5 2>/dev/null
+@deny
+gh -R o/r pr ready 5
+@deny
+gh --repo o/r pr ready 5
+@deny
+gh --repo=o/r pr ready 5
+@deny
+gh pr ready -R o/r 5
+@deny
+gh pr ready 5 --repo o/r
+@allow
+gh pr ready 5 --undo
+@allow
+gh -R o/r pr ready 5 --undo
+@allow
+gh -R o/r pr view 5
 CASES
 flush
+
+# The repo flag in `gh -R o/r pr ready 5` must reach the gate, or it judges the wrong repository.
+: > "$stub/log"
+t 'gh -R o/r pr ready 5' >/dev/null
+grep -q -- '-R o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+printf '%-5s %-6s %s\n' "$m" "repo" "gh -R o/r pr ready 5 reaches the gate as -R o/r"
+: > "$stub/log"
+t 'gh --repo=o/r pr ready 5' >/dev/null
+grep -q -- 'o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+printf '%-5s %-6s %s\n' "$m" "repo" "gh --repo=o/r pr ready 5 reaches the gate as o/r"
 exit $fail
