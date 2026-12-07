@@ -5,20 +5,28 @@
 // - Running children (docker, pg_dump, pg_restore, playwright) are killed at once. In-process work that can't be
 //   killed, like a migration inside its transaction, finishes or rolls back on its own.
 // - No new irreversible step starts: the run calls `checkpoint()` (signal + lock.assertHeld()) right before each one.
+//   An irreversible checkpoint also waits until `settleMs` after the lock was acquired, so an earlier holder that
+//   silently lost the deploy lock has noticed (DETECT_BOUND_MS) and killed its children (KILL_GRACE_MS) first.
 // - The run's own failure path is the only place that puts things back, inside inRecovery(). The signal handler
 //   just requests the stop, then waits until the run has wound down (recovered, recorded) and no child is in flight.
 //   Only after that do the remaining cleanups release the lock and the process exits non-zero.
 // A second signal only logs (cleanup.ts). SIGKILL is the only way to skip the wind-down.
 import { registerCleanup } from "../cleanup";
-import type { Lock } from "../lock";
+import { DETECT_BOUND_MS, type Lock } from "../lock";
 import { type AppTarget, imageRef, swapApp, waitHealthy } from "./docker";
-import { bindStopSignal, inRecovery, waitForChildren } from "./exec";
+import { KILL_GRACE_MS, bindStopSignal, inRecovery, waitForChildren } from "./exec";
+
+/** Every `deploy` lock holder uses the default lock options (tests/unit/no-real-deploy-lock.test.ts, N3), so this bound fits every pair of holders. */
+export const DEPLOY_SETTLE_MS = DETECT_BOUND_MS + KILL_GRACE_MS;
+
+/** `pre-build`: nothing irreversible follows before the next checkpoint, so it does not wait for the settle point. */
+export type CheckpointKind = "pre-build" | "irreversible";
 
 export type RunGuard = {
   /** Fires when the lock is lost or a signal arrives. Bound into every child process the run starts. */
   signal: AbortSignal;
   /** Call right before every irreversible step: throws if the run was stopped or the lock is no longer ours. */
-  checkpoint: () => Promise<void>;
+  checkpoint: (kind?: CheckpointKind) => Promise<void>;
   /** Waits until no child is in flight, then runs `fn` as a recovery (its commands run despite the stop). */
   recover: (fn: () => Promise<void>) => Promise<void>;
   /** Why the run was stopped from outside, or "" if it was not. */
@@ -27,7 +35,7 @@ export type RunGuard = {
   end: () => void;
 };
 
-export function guardRun(lock: Lock, log: (m: string) => void): RunGuard {
+export function guardRun(lock: Lock, log: (m: string) => void, opts: { settleMs: number }): RunGuard {
   const interrupt = new AbortController();
   const signal = AbortSignal.any([lock.signal, interrupt.signal]);
   bindStopSignal(signal);
@@ -39,10 +47,31 @@ export function guardRun(lock: Lock, log: (m: string) => void): RunGuard {
     await done;
     await waitForChildren();
   });
+  let announced = false;
+  const settle = async () => {
+    const wait = lock.acquiredAt + opts.settleMs - performance.now();
+    if (wait <= 0) return;
+    if (!announced) {
+      announced = true;
+      log(`waiting ${Math.ceil(wait / 1000)}s so an earlier holder that lost the deploy lock has stopped`);
+    }
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, wait);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  };
   return {
     signal,
-    checkpoint: async () => {
+    checkpoint: async (kind = "irreversible") => {
       signal.throwIfAborted();
+      if (kind === "irreversible") await settle();
       await lock.assertHeld();
       signal.throwIfAborted();
     },
