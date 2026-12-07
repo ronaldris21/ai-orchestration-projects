@@ -3,7 +3,9 @@
 # transcript (Read/Grep of .env*, or a shell command that prints one). .env.example
 # and sourcing a file into the environment (`. .env.dev`, `set -a`) stay allowed.
 # Enforcer for class secret-in-output. Not a sandbox: it stops the common leaks.
+# Also gates `gh pr ready` on review-and-simplify evidence (bin/ai-review-gate).
 set -u
+here=$(cd "$(dirname "$0")" && pwd)
 input=$(cat)
 tool=$(jq -r '.tool_name // empty' <<<"$input")
 deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
@@ -31,6 +33,12 @@ case "$tool" in
       if grep -qE '(^|[[:space:]/])(docker[[:space:]]+compose|docker-compose)([[:space:]].*)?[[:space:]]config([[:space:]]|$)' <<<"$seg"; then
         deny "ai-guard: 'compose config' prints every env_file secret. Read the compose YAML files instead, or use 'compose ps' / 'compose ls'."
       fi
-    done <<<"$segs" ;;
+    done <<<"$segs"
+    # Leaving draft starts code review: the diff must have had review-and-simplify first.
+    while IFS= read -r ready; do
+      read -ra av <<<"$(tr -d "\"'" <<<"${ready#*ready}")"
+      args=(); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] || args+=("$a"); done
+      why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
+    done < <(grep -oE '(^[[:space:]]*|[;&|(][[:space:]]*)gh[[:space:]]+pr[[:space:]]+ready([[:space:]][^;&|]*)?' <<<"$c") ;;
 esac
 exit 0
