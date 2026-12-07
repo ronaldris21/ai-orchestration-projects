@@ -137,11 +137,15 @@ class Parser:
     def code(self, closer):
         words, buf, quoted = [], None, False
         pending, mode, strip, strings = [], None, False, []
+        depth, cases = 0, 0
 
         def end_word():
-            nonlocal buf, quoted, mode
+            nonlocal buf, quoted, mode, cases
             if buf is None:
                 return
+            if not words and not quoted and mode is None:
+                cases += buf == "case"
+                cases -= buf == "esac" and cases > 0
             if mode == "skip":
                 mode = None
             elif mode == "here":
@@ -170,7 +174,7 @@ class Parser:
         while self.i < self.n:
             c = self.s[self.i]
             nxt = self.s[self.i + 1] if self.i + 1 < self.n else ""
-            if c == closer:
+            if c == closer and not (closer == ")" and (depth or cases)):
                 end_cmd()
                 self.i += 1
                 return
@@ -249,6 +253,8 @@ class Parser:
                     mode = "skip"
             elif c in ";&|()":
                 end_cmd()
+                depth += c == "("
+                depth -= c == ")" and depth > 0
                 self.i += 1
             else:
                 add(c)

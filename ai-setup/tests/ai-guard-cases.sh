@@ -245,6 +245,16 @@ gh pr ready 5 > /tmp/out 2>&1
 echo 'it'"'"'s' && gh pr ready 5
 @deny
 echo "a" ; gh pr ready "$PR"
+@deny
+echo "$(echo $((1+2)) "x"; gh pr ready 5)"
+@deny
+echo "$( (cd /tmp; ls) "x"; gh pr ready 5)"
+@deny
+echo "$(case x in a) echo "y";; esac; gh pr ready 5)"
+@allow
+echo "$(echo $((1+2)) "x"; echo gh pr ready 5)"
+@allow
+echo "$(case x in a) echo "gh pr ready 5";; esac)"
 CASES
 flush
 exit $fail
