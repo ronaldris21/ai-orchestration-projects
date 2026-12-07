@@ -15,7 +15,10 @@ export function tsxCommand(): { cmd: string; args: string[] } {
   return { cmd: process.execPath, args: ["--import", pathToFileURL(join(tsx, "dist", "loader.mjs")).href] };
 }
 
-const runner = () => [tsxCommand().cmd, ...tsxCommand().args].map((a) => `'${a}'`).join(" ");
+const runner = () => {
+  const { cmd, args } = tsxCommand();
+  return [cmd, ...args].map((a) => `'${a}'`).join(" ");
+};
 
 /**
  * Writes a `docker` (the recording stub) and a refuse-all `docker-compose` into `<dir>/bin`, plus the stub's config and

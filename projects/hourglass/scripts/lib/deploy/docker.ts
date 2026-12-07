@@ -17,9 +17,10 @@ export type ComposeRef = { readonly file: string; readonly project?: string };
 export const REAL_COMPOSE: ComposeRef = Object.freeze({ file: COMPOSE_FILE });
 
 /**
- * An app container the deploy swaps. The real deploy only ever uses the compose services in APP. A standalone target
- * exists for tests alone: a throwaway `app-ci-*` container on its own 33xx port and throwaway database, so CI never
- * swaps the shared app-test (:3100) or app-prod (:3200).
+ * An app container the deploy swaps. The real deploy only ever uses the compose services in APP. Two forms exist for
+ * tests alone: a standalone throwaway `app-ci-*` container on its own 33xx port and throwaway database, and a compose
+ * stand-in with its own file and an `hgci-<8 hex>` project (`assertComposeTarget`), so CI never swaps the shared
+ * app-test (:3100) or app-prod (:3200).
  */
 export type AppTarget =
   | { kind: "compose"; name: string; tagVar: string; url: string; env: string; compose: ComposeRef }

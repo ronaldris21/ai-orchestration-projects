@@ -188,6 +188,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
       const argvs = lines.map((l) => l.split(" "));
       expect(argvs.filter((a) => namesProd(a.filter((t) => t !== NETWORK))).map((a) => a.join(" "))).toEqual([]); // the stand-in joins the compose network to reach db-test
       expect(mutatesWithoutService(argvs)).toEqual([]);
+      expect(lines.filter((l) => /(^|\s)compose\s/.test(l) && /(^|\s)up(\s|$)/.test(l) && !/--no-deps/.test(l))).toEqual([]);
     } finally {
       rmSync(bin, { recursive: true, force: true });
       await swapApp(app, prev, "  stand-in: ");

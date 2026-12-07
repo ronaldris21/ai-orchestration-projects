@@ -143,6 +143,7 @@ export function checkDocker(argv: readonly string[], ctx: PolicyCtx): string | n
 }
 
 const VALUE_FLAGS = new Set(["-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory", "--parallel", "--ansi", "--progress", "--context", "-c", "--config", "-H", "--host", "-l", "--log-level", "--tlscacert", "--tlscert", "--tlskey"]);
+const VERB_VALUE_FLAGS = new Set(["-t", "--timeout", "-s", "--signal", "--rmi", "--scale"]);
 const WHOLE_PROJECT = new Set(["down", "stop", "restart", "kill", "rm", "pause", "unpause", "start", "up", "create"]);
 
 /** The first non-flag token at or after `from`, skipping flags that take a value. */
@@ -165,7 +166,7 @@ export function mutatesWithoutService(lines: readonly (readonly string[])[]): st
     const verb = argv[v];
     if (verb === undefined || !WHOLE_PROJECT.has(verb)) continue;
     const after = argv.slice(v + 1);
-    const named = after.some((t, i) => !t.startsWith("-") && after[i - 1] !== "-t" && after[i - 1] !== "--timeout");
+    const named = after.some((t, i) => !t.startsWith("-") && !VERB_VALUE_FLAGS.has(after[i - 1] ?? ""));
     if (!named) out.push(argv.join(" "));
   }
   return out;

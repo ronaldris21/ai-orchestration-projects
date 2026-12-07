@@ -124,6 +124,9 @@ describe("mutatesWithoutService (the standalone tripwire)", () => {
     expect(f(["compose", "-f", "F", "rm", "-sf"])).toHaveLength(1);
     expect(f(["compose", "-f", "F", "up", "--detach"])).toHaveLength(1);
     expect(f(["compose", "-f", "F", "stop", "-t", "10"])).toHaveLength(1);
+    expect(f(["compose", "-f", "F", "kill", "-s", "SIGKILL"])).toHaveLength(1);
+    expect(f(["compose", "-f", "F", "down", "--rmi", "all"])).toHaveLength(1);
+    expect(f(["compose", "-f", "F", "up", "--detach", "--scale", "app=2"])).toHaveLength(1);
   });
   it("lets a named service, reads and execs through", () => {
     expect(f(["compose", "-f", "F", "stop", "app-ci-x"])).toEqual([]);
