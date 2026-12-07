@@ -1,5 +1,7 @@
 // Cleanup on interrupt: throwaway databases, preview servers and locks register here, and SIGINT/SIGTERM/SIGHUP run
 // every registered cleanup (newest first) before the process exits. Normal paths still clean up in `finally`.
+import type { ChildProcess } from "node:child_process";
+
 const cleanups: Array<() => Promise<void> | void> = [];
 let installed = false;
 let shuttingDown = false;
@@ -43,4 +45,40 @@ function install() {
       void runAll().finally(() => process.exit(code));
     });
   }
+}
+
+function signalGroup(pgid: number, signal: NodeJS.Signals) {
+  try {
+    process.kill(-pgid, signal);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
+  }
+}
+
+/**
+ * For a child spawned `detached: true` (its own process group): on SIGINT/SIGTERM/SIGHUP, SIGTERM the whole group, wait
+ * for it to close, and SIGKILL the group after `graceMs`. A stage blocked in `spawnSync` cannot run its own handler, so
+ * only the group signal reaches Playwright, the server and their children. Returns the unregister function.
+ */
+export function killGroupOnCleanup(child: ChildProcess, graceMs = 30_000): () => void {
+  const pgid = child.pid;
+  let closed = child.exitCode !== null || child.signalCode !== null;
+  const done = new Promise<void>((resolve) =>
+    child.once("close", () => {
+      closed = true;
+      resolve();
+    }),
+  );
+  const unregister = registerCleanup(async () => {
+    if (closed || pgid === undefined) return;
+    signalGroup(pgid, "SIGTERM");
+    const timer = setTimeout(() => signalGroup(pgid, "SIGKILL"), graceMs);
+    try {
+      await done;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+  child.once("close", unregister);
+  return unregister;
 }
