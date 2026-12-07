@@ -7,7 +7,7 @@ test("calendar: a signed-in user reaches the Calendar page from the sidebar, wit
   await expect(page).toHaveURL(/\/calendar$/);
   await expect(page).toHaveTitle("Calendar · Hourglass");
   await expect(page.getByRole("heading", { level: 1, name: "Calendar" })).toBeVisible();
-  await expect(page.getByText("See your time entries on a calendar.")).toBeVisible();
+  await expect(page.getByText("Your time entries will appear here by day and week.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Calendar" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("topbar")).toContainText("Hourglass");
 });
