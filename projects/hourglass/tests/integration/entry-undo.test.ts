@@ -294,11 +294,13 @@ describe("restore re-validates (AC3)", () => {
     });
     await insertedRow;
     const restoring = te.restoreEntry(undoToken);
-    for (let i = 0; i < 100; i++) {
-      const [w] = await sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()`;
-      if (w!.n > 0) break;
-      await new Promise((r) => setTimeout(r, 50));
+    let waiting = false;
+    for (let i = 0; i < 200 && !waiting; i++) {
+      const [w] = await sql<{ n: number }[]>`select count(*)::int as n from pg_locks l join pg_stat_activity a using (pid) where l.locktype = 'transactionid' and not l.granted and a.datname = current_database()`;
+      waiting = w!.n > 0;
+      if (!waiting) await new Promise((r) => setTimeout(r, 25));
     }
+    expect(waiting).toBe(true);
     release();
     await rival;
     expect(await restoring).toMatchObject({ ok: false, code: "conflict" });
