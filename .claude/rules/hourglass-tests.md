@@ -8,3 +8,4 @@ paths: ["projects/hourglass/tests/**", "projects/hourglass/**/*.test.ts", "proje
 - Time assertions use the server's start time or an injected clock, never a wall-clock sleep. Several CI runs share this machine, and sleeps flake under load.
 - e2e logs in with seed or fixture users. Credentials come from the fixture files, never typed literals or `.env*` reads.
 - A new user flow gets an e2e spec in the same PR.
+- Deploy code (`swapApp`, `runningImage`, `swapBack`, `applyLiveMemory`) runs in tests only on a stand-in target (`standIn()` in `tests/unit/fixtures/bad-targets.ts`) under the recording `docker` stub (`tests/unit/helpers/docker-stub.ts`), never on an `APP[...]` target. `tests/unit/no-real-app-swap.test.ts` checks this (CLK-120).

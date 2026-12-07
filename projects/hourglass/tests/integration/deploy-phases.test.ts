@@ -13,10 +13,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { registerCleanup } from "../../scripts/lib/cleanup";
 import { type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
 import { envUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
-import { type AppTarget, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
+import { type AppTarget, NETWORK, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { type Lock, acquireLock } from "../../scripts/lib/lock";
 import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
+import { mutatesWithoutService, namesProd } from "../unit/helpers/docker-policy";
 import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
 
 const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
@@ -172,7 +173,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
   }, 600_000);
 
-  it("a production deploy never runs a mutating docker command on db-prod, and never a compose up without --no-deps", async () => {
+  it("tripwire for the standalone path (it never runs a compose up): no recorded docker call names production or acts on a whole compose project", async () => {
     const bin = mkdtempSync(join(tmpdir(), "hgci-docker-shim-"));
     const log = join(bin, "docker.log");
     const real = execFileSync("which", ["docker"]).toString().trim();
@@ -184,8 +185,9 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
       expect(code).toBe(0);
       const lines = readFileSync(log, "utf8").trim().split("\n");
       expect(lines.length).toBeGreaterThan(5);
-      expect(lines.filter((l) => /db-prod/.test(l) && /(^|\s)(update|stop|restart|kill|rm|pause|unpause|start|create|down|up|run)(\s|$)/.test(l))).toEqual([]);
-      expect(lines.filter((l) => /(^|\s)compose\s/.test(l) && /(^|\s)up(\s|$)/.test(l) && !/--no-deps/.test(l))).toEqual([]);
+      const argvs = lines.map((l) => l.split(" "));
+      expect(argvs.filter((a) => namesProd(a.filter((t) => t !== NETWORK))).map((a) => a.join(" "))).toEqual([]); // the stand-in joins the compose network to reach db-test
+      expect(mutatesWithoutService(argvs)).toEqual([]);
     } finally {
       rmSync(bin, { recursive: true, force: true });
       await swapApp(app, prev, "  stand-in: ");
