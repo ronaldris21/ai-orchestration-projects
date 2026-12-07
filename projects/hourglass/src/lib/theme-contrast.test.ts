@@ -36,6 +36,11 @@ function parse(value: string, under?: Rgb): Rgb {
   return rgb.map((v, i) => v * alpha + under[i] * (1 - alpha)) as Rgb;
 }
 
+function overBackdrop(theme: Record<string, string>, fg: string, backdrop: string, alpha: number): Rgb {
+  const under = parse(theme[backdrop]);
+  return parse(theme[fg]).map((v, i) => v * alpha + under[i] * (1 - alpha)) as Rgb;
+}
+
 const luminance = ([r, g, b]: Rgb) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 function ratio(a: Rgb, b: Rgb): number {
@@ -66,64 +71,97 @@ describe("the contrast math", () => {
   });
 });
 
-describe("dark theme defines every shadcn token the light theme defines", () => {
-  it("has the same token names as :root (minus radius)", () => {
-    const names = (t: Record<string, string>) => Object.keys(t).filter((k) => k !== "radius").sort();
-    expect(names(dark)).toEqual(names(light));
+const themes = { light, dark };
+const NAMES = Object.keys(light).filter((k) => k !== "radius");
+
+describe("both themes define the same tokens", () => {
+  it("has the same token names in :root and .dark (minus radius)", () => {
+    expect(Object.keys(dark).filter((k) => k !== "radius").sort()).toEqual([...NAMES].sort());
+  });
+
+  it("defines the status tokens the redesign added", () => {
+    for (const name of ["success", "warning", "info", "destructive-foreground", "primary-hover"]) {
+      expect(light[name], name).toBeDefined();
+      expect(dark[name], name).toBeDefined();
+    }
   });
 
   it("keeps the brand hue on primary and ring", () => {
-    for (const name of ["primary", "ring", "sidebar-primary"]) {
-      expect(dark[name], name).toMatch(/oklch\([\d.]+ [\d.]+ 195\)/);
+    for (const theme of [light, dark]) {
+      for (const name of ["primary", "ring", "sidebar-primary"]) {
+        expect(theme[name], name).toMatch(/oklch\([\d.]+ [\d.]+ 195\)/);
+      }
     }
   });
 });
 
-describe("dark theme meets WCAG AA", () => {
-  const textPairs: [string, string][] = [
-    ["foreground", "background"],
-    ["card-foreground", "card"],
-    ["popover-foreground", "popover"],
-    ["muted-foreground", "background"],
-    ["muted-foreground", "card"],
-    ["muted-foreground", "muted"],
-    ["secondary-foreground", "secondary"],
-    ["accent-foreground", "accent"],
-    ["primary-foreground", "primary"],
-    ["primary", "background"],
-    ["primary", "card"],
-    ["destructive", "background"],
-    ["destructive", "card"],
-    ["sidebar-foreground", "sidebar"],
-    ["sidebar-primary-foreground", "sidebar-primary"],
-    ["sidebar-accent-foreground", "sidebar-accent"],
-    ["sidebar-primary", "sidebar"],
-  ];
+const textPairs: [string, string][] = [
+  ["foreground", "background"],
+  ["card-foreground", "card"],
+  ["popover-foreground", "popover"],
+  ["muted-foreground", "background"],
+  ["muted-foreground", "card"],
+  ["muted-foreground", "muted"],
+  ["muted-foreground", "sidebar"],
+  ["secondary-foreground", "secondary"],
+  ["accent-foreground", "accent"],
+  ["primary-foreground", "primary"],
+  ["primary", "background"],
+  ["primary", "card"],
+  ["destructive", "background"],
+  ["destructive", "card"],
+  ["destructive", "muted"],
+  ["destructive-foreground", "destructive"],
+  ["success", "card"],
+  ["warning", "card"],
+  ["info", "card"],
+  ["sidebar-foreground", "sidebar"],
+  ["sidebar-primary-foreground", "sidebar-primary"],
+  ["sidebar-accent-foreground", "sidebar-accent"],
+  ["sidebar-primary", "sidebar"],
+];
+
+// `border` and `sidebar-border` are decorative dividers (CLK-62: about 1.3:1), so they have no pair here.
+// `input` is the control boundary and must reach 3:1 on every surface a control sits on.
+const uiPairs: [string, string][] = [
+  ["input", "background"],
+  ["input", "card"],
+  ["ring", "background"],
+  ["ring", "card"],
+  ["ring", "popover"],
+  ["sidebar-ring", "sidebar"],
+  ["primary", "card"],
+  ["chart-1", "card"],
+  ["chart-2", "card"],
+  ["chart-3", "card"],
+  ["chart-4", "card"],
+  ["chart-5", "card"],
+];
+
+describe.each(Object.entries(themes))("%s theme meets WCAG AA", (_name, theme) => {
   it.each(textPairs)("text %s on %s is at least 4.5:1", (fg, bg) => {
-    expect(contrast(dark, fg, bg)).toBeGreaterThanOrEqual(TEXT);
+    expect(contrast(theme, fg, bg)).toBeGreaterThanOrEqual(TEXT);
   });
 
-  const uiPairs: [string, string][] = [
-    ["border", "background"],
-    ["input", "background"],
-    ["ring", "background"],
-    ["ring", "card"],
-    ["sidebar-border", "sidebar"],
-    ["sidebar-ring", "sidebar"],
-    ["chart-5", "card"],
-  ];
   it.each(uiPairs)("%s against %s is at least 3:1", (fg, bg) => {
-    expect(contrast(dark, fg, bg)).toBeGreaterThanOrEqual(UI);
+    expect(contrast(theme, fg, bg)).toBeGreaterThanOrEqual(UI);
+  });
+
+  it("keeps decorative borders lighter than control borders", () => {
+    expect(contrast(theme, "border", "card")).toBeLessThan(contrast(theme, "input", "card"));
   });
 });
 
-describe("light theme (unchanged) still holds the pairs the dark theme is compared with", () => {
-  it.each([
-    ["foreground", "background"],
-    ["muted-foreground", "background"],
-    ["primary-foreground", "primary"],
-    ["primary", "background"],
-  ] as const)("text %s on %s is at least 4.5:1", (fg, bg) => {
-    expect(contrast(light, fg, bg)).toBeGreaterThanOrEqual(TEXT);
+describe.each(Object.entries(themes))("%s theme: text on the translucent fills components use", (_name, theme) => {
+  const fills: [string, string, string, number][] = [
+    ["foreground", "accent", "card", 0.5],
+    ["foreground", "accent", "background", 0.5],
+    ["muted-foreground", "muted", "card", 0.5],
+    ["foreground", "muted", "card", 0.5],
+    ["sidebar-foreground", "sidebar-accent", "sidebar", 0.6],
+  ];
+  it.each(fills)("%s on %s at %s alpha over %s is at least 4.5:1", (fg, fill, over, alpha) => {
+    const bg = overBackdrop(theme, fill, over, alpha);
+    expect(ratio(parse(theme[fg], bg), bg)).toBeGreaterThanOrEqual(TEXT);
   });
 });

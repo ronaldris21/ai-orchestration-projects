@@ -3,6 +3,9 @@
 #   A new branch is cut from base (default dev; a stacked child passes t/<parent>) and reset
 #   to origin/<base>'s freshly fetched tip (a local base branch may be stale). dev/testing/main are fast-forwarded to their origin tip.
 # ai-slot --return <path>      -> returns it.
+# <branch> is a bare local branch name. Exits 1 on origin/x, remotes/x, refs/x or any remote-tracking
+# ref (git would create a local branch literally named origin/x): pass `testing`, or detach with
+# `git checkout --detach origin/testing`.
 # Guarantees the path is a real worktree that is NOT the main checkout, so callers
 # can safely run `git -C "$(ai-slot ...)"`.
 set -euo pipefail
@@ -13,6 +16,9 @@ if [[ "${1:-}" == "--return" ]]; then
   exec "$th" return "$2"
 fi
 branch="${1:?usage: ai-slot <branch> <holder> [base]}"; holder="${2:?usage: ai-slot <branch> <holder> [base]}"; base="${3:-dev}"; base="${base#origin/}"
+if [[ "$branch" == origin/* || "$branch" == remotes/* || "$branch" == refs/* ]] || git show-ref --verify --quiet "refs/remotes/$branch"; then
+  echo "ai-slot: '$branch' names a remote ref, not a local branch; pass the bare name (e.g. testing) or detach (git checkout --detach origin/${branch#origin/})" >&2; exit 1
+fi
 git fetch -q origin 2>/dev/null || echo "ai-slot: fetch failed; refs may be stale" >&2
 behind=$(git rev-list --count origin/dev..origin/main -- ai-setup 2>/dev/null || echo 0)
 [[ "$behind" == 0 ]] || echo "ai-slot: origin/dev lacks $behind ai-setup commit(s) from main; use \$AI_SETUP_ROOT tools, and the orchestrator syncs main into dev" >&2

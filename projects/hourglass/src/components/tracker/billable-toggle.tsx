@@ -12,7 +12,7 @@ export function BillableToggle({ billable, onToggle }: { billable: boolean; onTo
       aria-pressed={billable}
       title={billable ? "Billable" : "Non-billable"}
       onClick={onToggle}
-      className={cn("text-muted-foreground", billable && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary")}
+      className={cn("text-muted-foreground", billable && "bg-accent text-accent-foreground")}
     >
       <DollarSign className="size-5" />
     </Button>
