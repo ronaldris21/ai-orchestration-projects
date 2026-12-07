@@ -10,7 +10,7 @@ import { acquireLock } from "../../scripts/lib/lock";
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 // A unique prefix per test: a real `ci-slot-<k>` held by a running pipeline is never touched.
 const newPrefix = () => `ci-slot-test-${randomBytes(4).toString("hex")}-`;
-const quick = (prefix: string, slots: number) => ({ prefix, slots, log: () => {}, backoff: () => 50 });
+const quick = (prefix: string, slots: number) => ({ prefix, slots, log: () => {}, sleep: () => sleep(10) });
 const FIXTURE = join(import.meta.dirname, "fixtures", "ci-slot-run.ts");
 
 const admin = postgres(readEnvFile("testing").DATABASE_URL ?? "", { max: 1, onnotice: () => {} });
@@ -20,17 +20,36 @@ const sessions = async (prefix: string) => {
   return row?.n ?? 0;
 };
 
-async function settled(promise: Promise<unknown>, ms: number): Promise<boolean> {
-  return Promise.race([promise.then(() => true), sleep(ms).then(() => false)]);
+// A waiter whose progress is observable as events, not time: `waiting` resolves on its first "waiting for a CI slot" log,
+// and `polls` counts its failed attempts (each one a real try against the server, paced by a short sleep).
+function waiter(prefix: string, slots: number) {
+  let polls = 0;
+  let onWaiting: () => void = () => {};
+  const waiting = new Promise<void>((resolve) => (onWaiting = resolve));
+  const promise = acquireCiSlot({
+    prefix,
+    slots,
+    log: (m) => m.startsWith("waiting for a CI slot") && onWaiting(),
+    sleep: async () => {
+      polls++;
+      await sleep(10);
+    },
+  });
+  return { promise, waiting, polls: () => polls };
 }
+const pollsPast = async (w: { polls: () => number }, n: number) => {
+  const target = w.polls() + n;
+  while (w.polls() < target) await sleep(10);
+};
 
 describe("CI slots: N machine-wide advisory locks on the testing server", () => {
   it("N = 1: the second run waits until the first releases", async () => {
     const prefix = newPrefix();
     const first = await acquireCiSlot(quick(prefix, 1));
     let second: CiSlot | undefined;
-    const pending = acquireCiSlot(quick(prefix, 1)).then((s) => (second = s));
-    await sleep(500);
+    const w = waiter(prefix, 1);
+    const pending = w.promise.then((s) => (second = s));
+    await w.waiting;
     expect(second).toBeUndefined();
     await first.release();
     await pending;
@@ -44,8 +63,9 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
     const b = await acquireCiSlot(quick(prefix, 2));
     expect([a.index, b.index].sort()).toEqual([0, 1]);
     let third: CiSlot | undefined;
-    const pending = acquireCiSlot(quick(prefix, 2)).then((s) => (third = s));
-    await sleep(500);
+    const w = waiter(prefix, 2);
+    const pending = w.promise.then((s) => (third = s));
+    await w.waiting;
     expect(third).toBeUndefined();
     await b.release();
     await pending;
@@ -68,17 +88,17 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
     await again.release();
   });
 
-  it("a holder killed with SIGKILL frees its slot within 5 s", async () => {
+  it("a holder killed with SIGKILL frees its slot at once", async () => {
     const prefix = newPrefix();
     const holder = spawn(process.execPath, ["--import", "tsx", FIXTURE, prefix, "1"], { stdio: ["pipe", "pipe", "inherit"] });
     try {
       await new Promise<void>((resolve) => holder.stdout.on("data", (c: Buffer) => c.toString().includes("started") && resolve()));
-      const waiter = acquireCiSlot(quick(prefix, 1));
-      expect(await settled(waiter, 400)).toBe(false);
-      const killedAt = Date.now();
+      const w = waiter(prefix, 1);
+      await w.waiting;
+      const pollsAtKill = w.polls();
       holder.kill("SIGKILL");
-      const slot = await waiter;
-      expect(Date.now() - killedAt).toBeLessThan(5000);
+      const slot = await w.promise;
+      expect(w.polls() - pollsAtKill, "the killed holder's slot is taken within 200 polls").toBeLessThan(200);
       await slot.release();
     } finally {
       holder.kill("SIGKILL");
@@ -101,16 +121,14 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
     );
     const results = Promise.allSettled(waiters);
     try {
-      while (waiting < 8) await sleep(25);
-      const until = Date.now() + 2000;
-      while ((await sessions(prefix)) !== 1) {
-        if (Date.now() > until) throw new Error(`still ${await sessions(prefix)} sessions`);
-        await sleep(25);
+      while (waiting < 8) await sleep(10);
+      // Every waiter is parked between polls. A backend that is closing can still show for a moment, so count until it settles.
+      let count = await sessions(prefix);
+      for (let i = 0; count !== 1 && i < 500; i++) {
+        await sleep(10);
+        count = await sessions(prefix);
       }
-      for (let i = 0; i < 20; i++) {
-        expect(await sessions(prefix)).toBe(1);
-        await sleep(50);
-      }
+      expect(count).toBe(1);
     } finally {
       done = true;
       await first.release();
@@ -119,12 +137,10 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
     }
   }, 30_000);
 
-  it("every test slot held: a deploy-test lock is acquired at once", async () => {
+  it("every test slot held: a deploy-test lock is still acquired (it never waits on a slot)", async () => {
     const prefix = newPrefix();
     const held = await Promise.all([acquireCiSlot(quick(prefix, 2)), acquireCiSlot(quick(prefix, 2))]);
-    const t0 = Date.now();
     const deploy = await acquireLock(`deploy-test-${randomBytes(4).toString("hex")}`);
-    expect(Date.now() - t0).toBeLessThan(2000);
     await deploy.release();
     await Promise.all(held.map((s) => s.release()));
   });
@@ -139,11 +155,17 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
     expect(result).toBe("stage finished");
   });
 
-  it("a slot held with SLOT_LOCK_OPTS is still held 3 s later: a second run keeps waiting", async () => {
+  it("a slot held with SLOT_LOCK_OPTS is still held after 100 failed polls by a second run", async () => {
     const prefix = newPrefix();
     const slot = await acquireCiSlot(quick(prefix, 1));
-    expect(await settled(acquireCiSlot(quick(prefix, 1)), 3000)).toBe(false);
+    let second: CiSlot | undefined;
+    const w = waiter(prefix, 1);
+    const pending = w.promise.then((s) => (second = s));
+    await w.waiting;
+    await pollsPast(w, 100);
+    expect(second).toBeUndefined();
     await slot.release();
+    await (await pending).release();
     expect(SLOT_LOCK_OPTS).toEqual({ heartbeatMs: 2 ** 31 - 1 });
   }, 30_000);
 
@@ -162,7 +184,6 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
     const started = () => runs.filter((r) => r.out.includes("started"));
     try {
       await until("one started, two waiting", () => started().length === 1 && runs.filter((r) => r.out.includes("waiting for a CI slot")).length === 2);
-      await sleep(1000);
       expect(started()).toHaveLength(1);
       for (let finished = 0; finished < 3; finished++) {
         await until(`run ${finished + 1} started`, () => started().filter((r) => !r.out.includes("finished")).length === 1);

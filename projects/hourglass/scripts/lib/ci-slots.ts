@@ -31,7 +31,6 @@ export type CiSlot = { index: number; total: number; release: () => Promise<void
 export type SlotOpts = {
   slots?: number;
   prefix?: string;
-  url?: string;
   log?: (message: string) => void;
   tryAcquire?: typeof acquireLock;
   backoff?: (attempt: number) => number;
@@ -57,7 +56,6 @@ export async function acquireCiSlot(opts: SlotOpts = {}): Promise<CiSlot> {
   const log = opts.log ?? ((m: string) => console.log(m));
   const backoff = opts.backoff ?? backoffMs;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const lockOpts = opts.url ? { ...SLOT_LOCK_OPTS, url: opts.url } : { ...SLOT_LOCK_OPTS };
   let attempt = 0;
   let otherErrors = 0;
   let lastLogged = 0;
@@ -65,7 +63,7 @@ export async function acquireCiSlot(opts: SlotOpts = {}): Promise<CiSlot> {
     const holders: string[] = [];
     for (let k = 0; k < total; k++) {
       try {
-        const lock = await tryAcquire(slotLockName(prefix, k), lockOpts);
+        const lock = await tryAcquire(slotLockName(prefix, k), SLOT_LOCK_OPTS);
         if (attempt > 0) log(`ci slot ${k + 1}/${total} acquired after waiting`);
         return { index: k, total, release: () => lock.release() };
       } catch (err) {
@@ -77,9 +75,9 @@ export async function acquireCiSlot(opts: SlotOpts = {}): Promise<CiSlot> {
         if (++otherErrors > OTHER_ERRORS_BEFORE_GIVING_UP) throw new Error(maskSecrets(`could not take a CI slot: ${err instanceof Error ? err.message : String(err)}`));
       }
     }
-    if (attempt === 0 || Date.now() - lastLogged >= REPEAT_LOG_MS) {
+    if (holders.length > 0 && (lastLogged === 0 || Date.now() - lastLogged >= REPEAT_LOG_MS)) {
       lastLogged = Date.now();
-      log(`waiting for a CI slot (all ${total} busy; held by ${holders.join(", ") || "unknown"})`);
+      log(`waiting for a CI slot (all ${total} busy; held by ${holders.join(", ")})`);
     }
     await sleep(backoff(attempt++));
   }

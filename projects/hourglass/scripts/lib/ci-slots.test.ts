@@ -92,7 +92,7 @@ describe("readCiSlots precedence: valve file, then the running worktree's config
 });
 
 describe("ciWorkers", () => {
-  it("N = 1 keeps today's vitest default (cores - 1), never cores", () => {
+  it("N = 1 keeps vitest's default (cores - 1), never below 2", () => {
     expect(ciWorkers(10, 1)).toBe(9);
     expect(ciWorkers(2, 1)).toBe(2);
   });
@@ -172,6 +172,15 @@ describe("acquireCiSlot with fakes", () => {
     }) as typeof acquireLock;
     await expect(acquireCiSlot({ slots: 1, tryAcquire, log: () => {}, sleep: noSleep })).rejects.toThrow(/could not take a CI slot: connect ECONNREFUSED/);
     expect(calls).toBe(6);
+  });
+
+  it("does not claim the slots are busy when the attempts failed with other errors", async () => {
+    const logs: string[] = [];
+    const tryAcquire = (async () => {
+      throw new Error("connect ECONNREFUSED");
+    }) as typeof acquireLock;
+    await expect(acquireCiSlot({ slots: 1, tryAcquire, log: (m) => logs.push(m), sleep: noSleep })).rejects.toThrow(/ECONNREFUSED/);
+    expect(logs).toEqual([]);
   });
 
   it("a busy answer resets the count of other errors", async () => {

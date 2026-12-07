@@ -57,6 +57,6 @@ export function readCiSlots(o: { valvePath?: string; configPath?: string } = {})
   return DEFAULT_CI_SLOTS;
 }
 
-/** Vitest workers for one run: today's default (cores - 1) at N = 1, a share of the cores otherwise, never below 2. */
+/** Vitest workers for one run: cores - 1 at N = 1 (vitest's own default), a share of the cores otherwise, never below 2. */
 export const ciWorkers = (cores: number = availableParallelism(), slots: number = readCiSlots()): number =>
   Math.max(2, Math.min(cores - 1, Math.floor(cores / slots)));
