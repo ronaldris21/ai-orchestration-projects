@@ -37,7 +37,8 @@ export async function waitForChildren(): Promise<void> {
   while (inFlight.size > 0) await Promise.all(inFlight.values());
 }
 
-const KILL_GRACE_MS = 10_000;
+/** How long a killed child gets to exit after SIGTERM before SIGKILL. */
+export const KILL_GRACE_MS = 10_000;
 /** After the child exits, how long its stdio may stay open (held by a grandchild) before it is cut off. */
 const STDIO_DRAIN_MS = 2_000;
 

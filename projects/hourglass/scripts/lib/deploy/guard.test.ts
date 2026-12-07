@@ -36,6 +36,9 @@ function guardOf(lock: Lock, settleMs: number): RunGuard {
   return guard;
 }
 
+// Fake timers move a setImmediate that is scheduled during a tick to the next millisecond, and yieldToIO nests two.
+const flush = () => vi.advanceTimersByTimeAsync(10);
+
 const outcome = (p: Promise<unknown>) => p.then(
   () => "resolved" as const,
   (e: unknown) => e,
@@ -122,11 +125,11 @@ describe("guardRun checkpoints", () => {
     const { lock } = await take(alwaysTrue);
     const guard = guardOf(lock, DEPLOY_SETTLE_MS);
     const early = guard.checkpoint("pre-build");
-    await vi.advanceTimersByTimeAsync(0);
+    await flush();
     await expect(early).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(40_000);
     const late = guard.checkpoint();
-    await vi.advanceTimersByTimeAsync(0);
+    await flush();
     await expect(late).resolves.toBeUndefined();
     expect(lines.filter((l) => l.includes("waiting"))).toEqual([]);
   });
@@ -135,7 +138,7 @@ describe("guardRun checkpoints", () => {
     const { lock } = await take(alwaysTrue);
     const guard = guardOf(lock, 0);
     const result = guard.checkpoint();
-    await vi.advanceTimersByTimeAsync(0);
+    await flush();
     await expect(result).resolves.toBeUndefined();
     expect(lines.filter((l) => l.includes("waiting"))).toEqual([]);
   });
