@@ -19,6 +19,8 @@ export const timeEntries = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id),
+    /** Optional. The FK restricts, so a project that has entries is archived, never deleted. */
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "restrict" }),
     description: text("description").notNull().default(""),
     startedAt: timestamp("started_at", tz).notNull(),
     /** Null while the timer is running. */
@@ -26,8 +28,6 @@ export const timeEntries = pgTable(
     /** Set when stopped; always equals ended_at - started_at in whole seconds. */
     durationSeconds: integer("duration_seconds"),
     billable: boolean("billable").notNull().default(false),
-    /** Optional. The FK restricts, so a project that has entries is archived, never deleted. */
-    projectId: uuid("project_id").references(() => projects.id, { onDelete: "restrict" }),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", tz)

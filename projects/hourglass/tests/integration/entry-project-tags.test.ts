@@ -102,11 +102,14 @@ describe("workspace isolation of the project and tag references (IDOR)", () => {
     const snapshot = { id: crypto.randomUUID(), userId: alice, description: "", startedAt: new Date("2026-12-02T09:00:00Z"), endedAt: new Date("2026-12-02T10:00:00Z"), billable: false, projectId: projB.id };
     const expected = { ok: false, code: "invalid", error: "Project not found.", fieldErrors: { projectId: ["Project not found."] } };
 
-    expect(await te.createEntry({ ...times, projectId: projB.id })).toEqual(expected);
-    expect(await te.updateEntry(own.id, { projectId: projB.id })).toEqual(expected);
-    expect(await te.updateRunningTimer(running.id, { projectId: projB.id })).toEqual(expected);
-    expect(await te.restoreEntry(snapshot)).toEqual(expected);
-    expect(await te.startTimer({ projectId: projB.id })).toEqual(expected);
+    const answers = {
+      createEntry: await te.createEntry({ ...times, projectId: projB.id }),
+      updateEntry: await te.updateEntry(own.id, { projectId: projB.id }),
+      updateRunningTimer: await te.updateRunningTimer(running.id, { projectId: projB.id }),
+      restoreEntry: await te.restoreEntry(snapshot),
+      startTimer: await te.startTimer({ projectId: projB.id }),
+    };
+    expect(answers).toEqual({ createEntry: expected, updateEntry: expected, updateRunningTimer: expected, restoreEntry: expected, startTimer: expected });
 
     expect(await db.select({ id: timeEntries.id }).from(timeEntries).where(eq(timeEntries.projectId, projB.id))).toEqual([]);
   });
@@ -119,11 +122,14 @@ describe("workspace isolation of the project and tag references (IDOR)", () => {
     const snapshot = { id: crypto.randomUUID(), userId: alice, description: "", startedAt: new Date("2026-12-02T09:00:00Z"), endedAt: new Date("2026-12-02T10:00:00Z"), billable: false, tagIds: [tagB.id] };
     const expected = { ok: false, code: "invalid", error: "Tag not found.", fieldErrors: { tagIds: ["Tag not found."] } };
 
-    expect(await te.createEntry({ ...times, tagIds: [tagB.id] })).toEqual(expected);
-    expect(await te.updateEntry(own.id, { tagIds: [tagB.id] })).toEqual(expected);
-    expect(await te.updateRunningTimer(running.id, { tagIds: [tagB.id] })).toEqual(expected);
-    expect(await te.restoreEntry(snapshot)).toEqual(expected);
-    expect(await te.startTimer({ tagIds: [tagB.id] })).toEqual(expected);
+    const answers = {
+      createEntry: await te.createEntry({ ...times, tagIds: [tagB.id] }),
+      updateEntry: await te.updateEntry(own.id, { tagIds: [tagB.id] }),
+      updateRunningTimer: await te.updateRunningTimer(running.id, { tagIds: [tagB.id] }),
+      restoreEntry: await te.restoreEntry(snapshot),
+      startTimer: await te.startTimer({ tagIds: [tagB.id] }),
+    };
+    expect(answers).toEqual({ createEntry: expected, updateEntry: expected, updateRunningTimer: expected, restoreEntry: expected, startTimer: expected });
 
     expect(await db.select().from(timeEntryTags).where(eq(timeEntryTags.tagId, tagB.id))).toEqual([]);
     expect(await db.select({ id: timeEntries.id }).from(timeEntries).where(eq(timeEntries.id, snapshot.id))).toEqual([]);
@@ -171,7 +177,7 @@ describe("setting and reading a project and tags", () => {
 
     const { entry: running } = unwrap(await te.startTimer({ projectId: p.id, tagIds: [t1.id] }));
     expect(running.projectId).toBe(p.id);
-    const now = unwrap(await te.getRunning());
+    const now = await te.getRunning();
     expect(now).toMatchObject({ id: running.id, project: { id: p.id, name: p.name, color: "#3366cc", clientName: client }, tags: [{ id: t1.id, name: t1.name }] });
 
     const [listed] = unwrap(await te.listEntries({ from: "2026-12-01T00:00:00Z", to: "2026-12-02T00:00:00Z" }));
@@ -318,7 +324,7 @@ describe("listEntries reads everything in one statement", () => {
     statements.n = 0;
     unwrap(await te.startTimer({ projectId: p.id, tagIds: ts.map((t) => t.id) }));
     statements.n = 0;
-    expect(unwrap(await te.getRunning())?.tags).toHaveLength(3);
+    expect((await te.getRunning())?.tags).toHaveLength(3);
     expect(statements.n).toBe(1);
   });
 
@@ -369,7 +375,8 @@ describe("delete, restore and the foreign keys", () => {
     await actAs(alice, wsA);
     const e = unwrap(await te.createEntry({ ...times, tagIds: [t.id] }));
     const err = await db.delete(tags).where(eq(tags.id, t.id)).catch((x: unknown) => x);
-    expect((err as { cause?: { code?: string; constraint_name?: string } }).cause).toMatchObject({ code: "23503", constraint_name: "time_entry_tags_tag_fk" });
+    // ON DELETE RESTRICT raises restrict_violation (23001); the 23503 of a missing target is what an insert gets.
+    expect((err as { cause?: { code?: string; constraint_name?: string } }).cause).toMatchObject({ code: "23001", constraint_name: "time_entry_tags_tag_fk" });
     expect(await linksOf(e.id)).toEqual([t.id]);
   });
 
