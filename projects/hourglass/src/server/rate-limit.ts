@@ -55,9 +55,7 @@ function delaySeconds(failures: number): number {
 
 /** A fixed-size key over the parts, so no email, IP or missing IP can change what a key means or how big it is. */
 function digest(...parts: string[]): string {
-  const hash = createHash("sha256");
-  parts.forEach((part, i) => hash.update(i === 0 ? part : `\0${part}`));
-  return hash.digest("base64url");
+  return createHash("sha256").update(parts.join("\0")).digest("base64url");
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -192,8 +190,8 @@ export const MAX_IN_FLIGHT = 32;
 
 /**
  * Login attempts. Only failures are recorded, and a success writes nothing to the limiter's state, so once it returns
- * nothing shows that the login happened. Three limits apply, in this order. The delay (memory): after 5 failures on an
- * email (and IP, once a trusted proxy exists) each attempt waits 1, 2, 4 ... up to 30 s. The in-flight cap (memory):
+ * nothing shows that the login happened. Three limits apply, in this order. The delay (memory): the first 5 failures on
+ * an email (and IP, once a trusted proxy exists) are free, then each attempt waits 1, 2, 4 ... up to 30 s. The in-flight cap (memory):
  * at most MAX_IN_FLIGHT logins run at once in a process; the rest are told to retry in 1 second. The ceiling
  * (Postgres, `login_attempts`): per account, whatever the IP, 100 failed attempts a day and then one per 15 minutes,
  * so online guessing is bounded to about 196 a day, and a restart or deploy keeps it. Attempts in flight are counted

@@ -3,24 +3,22 @@ import { expect, type Page, test } from "@playwright/test";
 import { SIGNED_OUT, test as signedIn } from "./fixtures/account";
 import { PASSWORD, logIn, logOut, signUp, uniqueEmail } from "./helpers";
 
-// Tests about signing up, logging out and lockout use their own accounts (or none). The rest borrow the worker's
+// Tests about signing up, logging out and the failed-login delay use their own accounts (or none). The rest borrow the worker's
 // shared account (fixtures/account.ts) and must not log it out.
 
 const DELAY = /^Too many failed attempts\. Try again in (\d+) seconds?\.$/;
 
-/** Submits a wrong password, first waiting out any delay the previous failures earned, and leaves a clean form. */
+/** Submits a wrong password, retrying while the server still answers with the delay its earlier failures earned (a refused attempt writes nothing), and leaves a clean form. */
 async function failWithWrongPassword(page: Page, password: string, email = uniqueEmail("target")) {
   const error = page.getByTestId("form-error");
-  for (;;) {
+  await expect(async () => {
+    await page.reload();
     await logIn(page, email, password);
     await expect(error).toBeVisible();
-    const message = (await error.textContent()) ?? "";
-    const delay = DELAY.exec(message);
-    if (!delay) expect(message).toBe("Invalid email or password.");
-    await page.reload();
-    if (!delay) return;
-    await page.waitForTimeout((Number(delay[1]) + 0.3) * 1000);
-  }
+    expect(await error.textContent()).not.toMatch(DELAY);
+  }).toPass({ intervals: [500], timeout: 60_000 });
+  await expect(error).toHaveText("Invalid email or password.");
+  await page.reload();
 }
 
 test.describe("authentication", () => {
@@ -85,13 +83,12 @@ test.describe("authentication", () => {
     for (let i = 1; i <= 8; i++) await failWithWrongPassword(page, `wrong-password-${i}`, email);
 
     await logIn(page, email);
-    const error = page.getByTestId("form-error");
-    await expect(error).toHaveText(DELAY);
-    const seconds = Number(DELAY.exec((await error.textContent()) ?? "")?.[1]);
-    await page.reload();
-    await page.waitForTimeout((seconds + 0.5) * 1000);
-    await logIn(page, email);
-    await expect(page).toHaveURL(/\/tracker$/);
+    await expect(page.getByTestId("form-error")).toHaveText(DELAY);
+    await expect(async () => {
+      await page.reload();
+      await logIn(page, email);
+      await expect(page).toHaveURL(/\/tracker$/, { timeout: 2_000 });
+    }).toPass({ intervals: [500], timeout: 60_000 });
     await context.close();
   });
 

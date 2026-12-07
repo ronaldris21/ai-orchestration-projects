@@ -2,6 +2,8 @@ import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { EMAIL_MAX, isValidEmail, PASSWORD_MAX, parseLoginInput } from "./login-input";
 
+const at = (n: number) => `${"a".repeat(n - "@example.test".length)}@example.test`;
+
 describe("parseLoginInput", () => {
   it("trims and lowercases a valid email", () => {
     expect(parseLoginInput("  Ana@Example.TEST ", "correct-horse-42")).toEqual({ email: "ana@example.test", password: "correct-horse-42" });
@@ -12,7 +14,6 @@ describe("parseLoginInput", () => {
   });
 
   it("accepts an email of exactly 254 characters and rejects 255", () => {
-    const at = (n: number) => `${"a".repeat(n - "@example.test".length)}@example.test`;
     expect(parseLoginInput(at(EMAIL_MAX), "pw")).not.toBeNull();
     expect(parseLoginInput(at(EMAIL_MAX + 1), "pw")).toBeNull();
   });
@@ -39,7 +40,6 @@ describe("isValidEmail", () => {
   });
 
   it("refuses a z.email-valid address of 255 characters", () => {
-    const at = (n: number) => `${"a".repeat(n - "@example.test".length)}@example.test`;
     expect(isValidEmail(at(EMAIL_MAX))).toBe(true);
     expect(isValidEmail(at(EMAIL_MAX + 1))).toBe(false);
   });

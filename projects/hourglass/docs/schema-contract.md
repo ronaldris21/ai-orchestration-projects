@@ -79,7 +79,7 @@ These extend the table above for the tickets that start after CLK-3. They don't 
 | `src/server/clients.ts`, `src/server/projects.ts` | CLK-5 | members can list; only owners and admins write |
 | `src/server/tags.ts`, `src/app/(app)/tags/**` | CLK-12 | |
 | `time_entries.project_id` uuid null FK → `projects.id`, `src/db/schema/time-entry-tags.ts` (`time_entry_id`, `tag_id`, `workspace_id`) | CLK-13 | expand-only migration |
-| `login_attempts`, `src/db/schema/login-attempts.ts` | CLK-47 | platform, no FK; key = sha256 digest of the email; rows deleted by the limiter's sweep only after their window ends; expand-only migration |
+| `login_attempts`, `src/db/schema/login-attempts.ts` | CLK-47 | platform, no FK; key = base64url sha256 of `acct`, a NUL byte and the trimmed lowercase email (43 characters); rows deleted by the limiter's sweep only after their window ends; expand-only migration |
 | `src/app/(app)/tracker/page.tsx`, `tracker/actions.ts`, `src/components/tracker/timer-bar.tsx` | CLK-7 | CLK-8 adds one `<EntryList />` line to `page.tsx` |
 | `src/components/tracker/entry-list.tsx`, `entry-row.tsx` | CLK-8 | CLK-9 and CLK-14 extend `entry-row.tsx` later, one at a time |
 | `src/db/seed/**`, `db:seed`, `personas:init` | CLK-17 | users created through better-auth's `user` + `account` (credential) |
