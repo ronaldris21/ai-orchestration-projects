@@ -1,6 +1,6 @@
 // CLK-128: Undo of a deleted entry takes only a server-issued token. deleteEntry writes a tombstone; restoreEntry
 // consumes it. Every guard in the WHERE of the restore has a test that goes red when that guard is dropped.
-import { and, eq, sql as dsql } from "drizzle-orm";
+import { and, eq, sql as dsql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
@@ -83,7 +83,8 @@ async function world() {
 }
 
 /** A tombstone written straight into the table, as a corrupted or hand-made row would be. */
-async function plant(o: Pick<typeof timeEntryTombstones.$inferInsert, "workspaceId" | "userId" | "deletedBy"> & Partial<typeof timeEntryTombstones.$inferInsert>) {
+type Planted = Omit<Partial<typeof timeEntryTombstones.$inferInsert>, "expiresAt"> & { expiresAt?: SQL };
+async function plant(o: Planted & Pick<typeof timeEntryTombstones.$inferInsert, "workspaceId" | "userId" | "deletedBy">) {
   const [t] = await db
     .insert(timeEntryTombstones)
     .values({
@@ -234,9 +235,8 @@ describe("the restored row comes from the record (AC2)", () => {
     const restored = unwrap(await te.restoreEntry(undoToken));
 
     const [after] = await entriesOf(e.id);
-    const { updatedAt: _b, ...was } = before!;
-    const { updatedAt: _a, ...now } = after!;
-    expect(now).toEqual(was);
+    const now = { ...after!, updatedAt: null };
+    expect(now).toEqual({ ...before!, updatedAt: null });
     expect(restored.id).toBe(e.id);
     expect(now).toMatchObject({ workspaceId: wsA, userId: alice, createdBy: alice, projectId: p.id, billable: true, durationSeconds: 3600 });
     expect(await linksOf(e.id)).toEqual([t1.id, t2.id].sort());

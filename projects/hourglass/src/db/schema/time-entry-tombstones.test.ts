@@ -1,4 +1,5 @@
 import { getTableColumns } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { timeEntries } from "./time-entries";
 import { timeEntryTombstones } from "./time-entry-tombstones";
@@ -13,8 +14,8 @@ const NOT_CARRIED: Record<string, string> = {
 
 describe("time_entry_tombstones mirrors time_entries", () => {
   it("carries every time_entries column with the same type and nullability, except the listed ones", () => {
-    const entry = getTableColumns(timeEntries);
-    const tombstone = getTableColumns(timeEntryTombstones) as Record<string, (typeof entry)[string]>;
+    const entry: Record<string, AnyPgColumn> = getTableColumns(timeEntries);
+    const tombstone: Record<string, AnyPgColumn> = getTableColumns(timeEntryTombstones);
     const missing: string[] = [];
     for (const [key, col] of Object.entries(entry)) {
       if (key in NOT_CARRIED) continue;

@@ -6,6 +6,7 @@ import { user } from "./auth";
 import { workspaces } from "./workspaces";
 
 const tz = { withTimezone: true } as const;
+const cascadingUser = (column: string) => text(column).notNull().references(() => user.id, { onDelete: "cascade" });
 
 export const timeEntryTombstones = pgTable(
   "time_entry_tombstones",
@@ -18,9 +19,7 @@ export const timeEntryTombstones = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     /** The entry's owner. */
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: cascadingUser("user_id"),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     /** No FK on purpose: a RESTRICT would block deleting the project during the window. Restore re-checks it. */
     projectId: uuid("project_id"),
@@ -32,9 +31,7 @@ export const timeEntryTombstones = pgTable(
     createdAt: timestamp("created_at", tz).notNull(),
     tagIds: uuid("tag_ids").array().notNull().default([]),
     /** The only user who may restore it. */
-    deletedBy: text("deleted_by")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    deletedBy: cascadingUser("deleted_by"),
     deletedAt: timestamp("deleted_at", tz).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", tz).notNull(),
   },
