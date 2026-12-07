@@ -181,6 +181,27 @@ describe("seedDatabase refuses to reset any database but the development one", (
     }
   });
 
+  it("adds rows without reset to a throwaway database on the testing server (what the e2e fixture does)", async () => {
+    const extra = { ...DEMO_CO, key: "extra-co", name: "Extra Co", weeks: 1, members: [{ key: "x", name: "X", email: "x@extra.test", role: "owner" as const, timeZone: "UTC" }] };
+    const summary = await seedDatabase(testingDrizzle, { specs: [extra], password: PASSWORD, reset: false, ...OPTS });
+    expect(summary).toMatchObject({ workspaces: 1, users: 1, clients: 4 });
+    await testingSql`truncate table "user" cascade`;
+  });
+
+  it.each([
+    ["production's port", "postgres://app:x@localhost:54323/ci_1796580869223_6e89af", /port 54323/],
+    ["the testing server's main database", "postgres://app:x@localhost:54322/hourglass_test", /throwaway/],
+    ["a rehearsal copy", "postgres://app:x@localhost:54322/rehearsal_1796580869223_6e89af", /throwaway/],
+    ["a database on another machine", "postgres://app:x@db.example.invalid:54322/ci_1796580869223_6e89af", /local/],
+  ])("rejects reset: false aimed at %s before connecting", async (_, url, why) => {
+    const aimed = postgres(url, { max: 1, onnotice: () => {}, connect_timeout: 1 });
+    try {
+      await expect(seedDatabase(drizzle(aimed, { schema }), { specs: [DEMO_CO], password: PASSWORD, reset: false, ...OPTS })).rejects.toThrow(why);
+    } finally {
+      await aimed.end();
+    }
+  });
+
   it("two seeds started together serialize instead of interleaving", async () => {
     const run = () => seedDatabase(db, { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS });
     const [a, b] = await Promise.all([run(), run()]);
