@@ -190,7 +190,7 @@ describe("seedDatabase refuses to reset any database but the development one", (
   });
 
   it.each([
-    ["production's port", "postgres://app:x@localhost:54323/ci_1796580869223_6e89af", /port 54323/],
+    ["a port that is not the development or testing one", "postgres://app:x@localhost:1/ci_1796580869223_6e89af", /port 1,/],
     ["the testing server's main database", "postgres://app:x@localhost:54322/hourglass_test", /throwaway/],
     ["a rehearsal copy", "postgres://app:x@localhost:54322/rehearsal_1796580869223_6e89af", /throwaway/],
     ["a database on another machine", "postgres://app:x@db.example.invalid:54322/ci_1796580869223_6e89af", /local/],
@@ -221,16 +221,16 @@ describe("pnpm db:seed refuses anything but development", () => {
     });
 
   it("exits non-zero for APP_ENV=production before reading any database", () => {
-    const r = run({ APP_ENV: "production", DATABASE_URL: "postgres://x:pw-prod-1@localhost:54323/db" });
+    const r = run({ APP_ENV: "production", DATABASE_URL: "postgres://x:pw-prod-1@localhost:1/db" });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/APP_ENV=development/);
     expect(r.stderr + r.stdout).not.toContain("pw-prod-1");
   });
 
-  it("exits non-zero for a :54323 URL even with APP_ENV=development", () => {
-    const r = run({ APP_ENV: "development", DATABASE_URL: "postgres://x:pw-prod-2@localhost:54323/db", PERSONA_PASSWORD: "unused-password-1" });
+  it("exits non-zero for a URL on another port even with APP_ENV=development", () => {
+    const r = run({ APP_ENV: "development", DATABASE_URL: "postgres://x:pw-prod-2@localhost:1/db", PERSONA_PASSWORD: "unused-password-1" });
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/port 54323/);
+    expect(r.stderr).toMatch(/port 1,/);
     expect(r.stderr + r.stdout).not.toContain("pw-prod-2");
   });
 
@@ -240,8 +240,8 @@ describe("pnpm db:seed refuses anything but development", () => {
     expect(r.stderr).toMatch(/APP_ENV=development/);
   });
 
-  it("exits non-zero for a :54323 URL with APP_ENV unset", () => {
-    const r = run({ DATABASE_URL: "postgres://x:pw-prod-5@localhost:54323/db", PERSONA_PASSWORD: "unused-password-1" });
+  it("exits non-zero for a URL on another port with APP_ENV unset", () => {
+    const r = run({ DATABASE_URL: "postgres://x:pw-prod-5@localhost:1/db", PERSONA_PASSWORD: "unused-password-1" });
     expect(r.status).not.toBe(0);
     expect(r.stderr + r.stdout).not.toContain("pw-prod-5");
   });
