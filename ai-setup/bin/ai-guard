@@ -36,9 +36,12 @@ case "$tool" in
     done <<<"$segs"
     # Leaving draft starts code review: the diff must have had review-and-simplify first.
     while IFS= read -r ready; do
-      read -ra av <<<"$(tr -d "\"'" <<<"${ready#*ready}")"
-      args=(); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] || args+=("$a"); done
+      # A repo flag before `pr` (`gh -R o/r pr ready 5`) goes to the gate too, or it judges the cwd repo.
+      repo=(); if [[ "$ready" =~ gh[[:space:]]+(-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]]+pr ]]; then repo=(-R "$(tr -d "\"'" <<<"${BASH_REMATCH[3]}")"); fi
+      [[ "$ready" =~ [[:space:]]pr[[:space:]]+ready(.*)$ ]]
+      read -ra av <<<"$(tr -d "\"'" <<<"${BASH_REMATCH[1]}")"
+      args=(${repo[@]+"${repo[@]}"}); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] || args+=("$a"); done
       why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
-    done < <(grep -oE '(^[[:space:]]*|[;&|(][[:space:]]*)gh[[:space:]]+pr[[:space:]]+ready([[:space:]][^;&|]*)?' <<<"$c") ;;
+    done < <(grep -oE '(^[[:space:]]*|[;&|(][[:space:]]*)gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+ready([[:space:]][^;&|]*)?' <<<"$c") ;;
 esac
 exit 0
