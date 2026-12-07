@@ -13,10 +13,12 @@ import "server-only";
 // - An entry may have a project and tags (CLK-13, src/server/entry-refs.ts). A write checks them inside its transaction:
 //   they must belong to the caller's workspace and, when newly set, not be archived. Setting a project the entry
 //   didn't have takes the project's billable default unless the caller sent `billable`.
-import { and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
+// - Undo (CLK-128): deleteEntry keeps the deleted row in time_entry_tombstones and returns that row's id as the undo
+//   token. restoreEntry takes only the token and re-inserts what the server kept, never anything the client sends.
+import { and, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
-import { timeEntries, workspaceMembers, type TimeEntry, type WorkspaceRole } from "@/db/schema";
+import { timeEntries, timeEntryTombstones, workspaceMembers, type TimeEntry, type TimeEntryTombstone, type WorkspaceRole } from "@/db/schema";
 import { getContext } from "./context";
 import {
   checkProject,
@@ -37,7 +39,6 @@ import {
   MAX_ENTRY_SECONDS,
   rangeProblem,
   resolveBillable,
-  restoreSnapshot,
   runningProblem,
   runningTimerPatch,
   secondsBetween,
@@ -45,7 +46,6 @@ import {
   updateEntryPatch,
   type CreateEntryInput,
   type ListEntriesInput,
-  type RestoreSnapshot,
   type RunningTimerPatch,
   type StartTimerInput,
   type UpdateEntryPatch,
@@ -400,81 +400,138 @@ async function planTimes(tx: Tx, row: TimeEntry, startAt: Date | undefined, endA
   return { ok: true, times: end ? { startedAt: start, endedAt: end, durationSeconds: secondsBetween(start, end) } : { startedAt: start } };
 }
 
-/** Deletes an entry the caller may act on and returns it with its tag ids, so the UI can offer undo through restoreEntry. */
-export async function deleteEntry(id: string): Promise<EntryResult<TimeEntry & { tagIds: string[] }>> {
+export const UNDO_WINDOW_SECONDS = 60;
+export type DeletedEntry = { id: string; undoToken: string; undoExpiresAt: Date };
+const UNDO_GONE = "This delete can no longer be undone.";
+
+async function purgeExpiredTombstones(tx: Tx, workspaceId: string): Promise<void> {
+  await tx.delete(timeEntryTombstones).where(and(eq(timeEntryTombstones.workspaceId, workspaceId), lt(timeEntryTombstones.expiresAt, sql`now()`)));
+}
+
+async function writeTombstone(tx: Tx, me: Caller, row: TimeEntry, tagIds: string[]): Promise<{ id: string; expiresAt: Date }> {
+  const [t] = await tx
+    .insert(timeEntryTombstones)
+    .values({
+      entryId: row.id,
+      workspaceId: me.workspace.id,
+      userId: row.userId,
+      createdBy: row.createdBy,
+      projectId: row.projectId,
+      description: row.description,
+      startedAt: row.startedAt,
+      endedAt: row.endedAt,
+      billable: row.billable,
+      createdAt: row.createdAt,
+      tagIds,
+      deletedBy: me.user.id,
+      expiresAt: sql`now() + make_interval(secs => ${UNDO_WINDOW_SECONDS})`,
+    })
+    .returning({ id: timeEntryTombstones.id, expiresAt: timeEntryTombstones.expiresAt });
+  if (!t) throw new Error("tombstone insert returned nothing");
+  return t;
+}
+
+/**
+ * Deletes an entry the caller may act on. The row is kept for UNDO_WINDOW_SECONDS in a tombstone, and the answer is the
+ * token that restoreEntry takes. Each delete of the same entry gets its own token.
+ */
+export async function deleteEntry(id: string): Promise<EntryResult<DeletedEntry>> {
   if (!UUID.test(id)) return fail("not_found", NOT_FOUND);
   const { db, me } = await caller();
   return db.transaction(async (tx) => {
     const row = await findForUpdate(tx, me, id);
     if (!row) return fail("not_found", NOT_FOUND);
     const tagIds = await currentTagIds(tx, me.workspace.id, row.id);
+    await purgeExpiredTombstones(tx, me.workspace.id);
     await tx.delete(timeEntries).where(eq(timeEntries.id, row.id));
-    return ok({ ...row, tagIds });
+    const tombstone = await writeTombstone(tx, me, row, tagIds);
+    return ok({ id: row.id, undoToken: tombstone.id, undoExpiresAt: tombstone.expiresAt });
   });
+}
+
+/** Whether the caller may restore an entry that belongs to `ownerId`: an owner or admin, for someone still in the workspace. */
+async function mayActFor(tx: Tx, me: Caller, ownerId: string): Promise<boolean> {
+  if (ownerId === me.user.id) return true;
+  if (!canManageTeam(me.role)) return false;
+  const [member] = await tx
+    .select({ userId: workspaceMembers.userId })
+    .from(workspaceMembers)
+    .where(and(eq(workspaceMembers.workspaceId, me.workspace.id), eq(workspaceMembers.userId, ownerId)))
+    .limit(1);
+  return !!member;
+}
+
+/** Re-inserts the entry a locked tombstone holds, using only the tombstone's values, and consumes the tombstone. */
+async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): Promise<EntryResult<TimeEntry>> {
+  if (!(await mayActFor(tx, me, t.userId))) return fail("not_found", UNDO_GONE);
+  await lockUserTimer(tx, t.userId);
+  if (!t.endedAt) {
+    const problem = runningProblem(t.startedAt, await dbNow(tx));
+    if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startedAt: [problem] } };
+    const [running] = await tx
+      .select({ id: timeEntries.id })
+      .from(timeEntries)
+      .where(and(eq(timeEntries.userId, t.userId), isNull(timeEntries.endedAt)))
+      .limit(1);
+    if (running) return fail("conflict", "Another timer is running. Stop it before restoring this one.");
+  }
+  const refs = { projectId: t.projectId, tagIds: t.tagIds };
+  const checked = await checkRefs(tx, t.workspaceId, refs, refs);
+  if (!checked.ok) return checked.result;
+  const [entry] = await tx
+    .insert(timeEntries)
+    .values({
+      id: t.entryId,
+      workspaceId: t.workspaceId,
+      userId: t.userId,
+      createdBy: t.createdBy,
+      projectId: t.projectId,
+      description: t.description,
+      startedAt: t.startedAt,
+      endedAt: t.endedAt,
+      durationSeconds: t.endedAt ? secondsBetween(t.startedAt, t.endedAt) : null,
+      billable: t.billable,
+      createdAt: t.createdAt,
+    })
+    .onConflictDoNothing({ target: timeEntries.id })
+    .returning();
+  if (!entry) return fail("conflict", "This entry already exists.");
+  if (t.tagIds.length) await replaceTags(tx, t.workspaceId, entry.id, t.tagIds);
+  await tx.delete(timeEntryTombstones).where(eq(timeEntryTombstones.id, t.id));
+  return ok(entry);
 }
 
 /**
- * Undo for deleteEntry: puts the snapshot back with its id. The snapshot comes from the client, so the entry always
- * lands in the caller's workspace and only for a user the caller may act on. Restoring twice is a no-op that returns
- * the entry. A running snapshot can't come back while its owner has another timer running, nor with a start more
- * than 999 hours ago (the same rule as updateEntry). The project and tags are re-checked against the caller's
- * workspace, but an archived one is fine: undo reproduces a state the entry already had.
+ * Undo for deleteEntry. `undoToken` comes from the client and is only a lookup key: it selects the tombstone this caller
+ * wrote in this workspace that has not expired, and nothing else the client sends is read. The entry comes back exactly
+ * as it was deleted, with its id, owner, project and tags, and the token is used up. A failed restore (another timer
+ * running, a deleted project) writes nothing and leaves the token usable until it expires. Every miss, whatever the
+ * reason, answers the same not_found.
  */
-export async function restoreEntry(snapshot: RestoreSnapshot): Promise<EntryResult<TimeEntry>> {
-  const parsed = restoreSnapshot.safeParse(snapshot);
-  if (!parsed.success) return invalid(parsed.error);
-  const s = parsed.data;
+export async function restoreEntry(undoToken: unknown): Promise<EntryResult<TimeEntry>> {
+  if (typeof undoToken !== "string" || !UUID.test(undoToken)) return fail("not_found", UNDO_GONE);
   const { db, me } = await caller();
-  if (s.userId !== me.user.id) {
-    if (!canManageTeam(me.role)) return fail("not_found", NOT_FOUND);
-    const [member] = await db
-      .select({ userId: workspaceMembers.userId })
-      .from(workspaceMembers)
-      .where(and(eq(workspaceMembers.workspaceId, me.workspace.id), eq(workspaceMembers.userId, s.userId)))
-      .limit(1);
-    if (!member) return fail("not_found", NOT_FOUND);
-  }
-  return refGuarded(() => restoreLocked(db, me, s));
-}
-
-async function restoreLocked(db: Db, me: Caller, s: z.output<typeof restoreSnapshot>): Promise<EntryResult<TimeEntry>> {
-  return withTimerLock(db, s.userId, async (tx) => {
-    const existing = await findForUpdate(tx, me, s.id);
-    if (existing) return ok(existing);
-    if (!s.endedAt) {
-      const problem = runningProblem(s.startedAt, await dbNow(tx));
-      if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startedAt: [problem] } };
-      const [running] = await tx
-        .select({ id: timeEntries.id })
-        .from(timeEntries)
-        .where(and(eq(timeEntries.userId, s.userId), isNull(timeEntries.endedAt)))
+  try {
+    return await refTransaction(db, async (tx) => {
+      const [t] = await tx
+        .select()
+        .from(timeEntryTombstones)
+        .where(
+          and(
+            eq(timeEntryTombstones.id, undoToken),
+            eq(timeEntryTombstones.workspaceId, me.workspace.id),
+            eq(timeEntryTombstones.deletedBy, me.user.id),
+            gt(timeEntryTombstones.expiresAt, sql`now()`),
+          ),
+        )
+        .for("update")
         .limit(1);
-      if (running) return fail("conflict", "Another timer is running. Stop it before restoring this one.");
-    }
-    const refs = await checkRefs(tx, me.workspace.id, s, s);
-    if (!refs.ok) return refs.result;
-    const [restored] = await tx
-      .insert(timeEntries)
-      .values({
-        id: s.id,
-        workspaceId: me.workspace.id,
-        userId: s.userId,
-        description: s.description,
-        startedAt: s.startedAt,
-        endedAt: s.endedAt,
-        durationSeconds: s.endedAt ? secondsBetween(s.startedAt, s.endedAt) : null,
-        billable: s.billable,
-        projectId: s.projectId,
-        createdBy: me.user.id,
-        ...(s.createdAt ? { createdAt: s.createdAt } : {}),
-      })
-      .onConflictDoNothing({ target: timeEntries.id })
-      .returning();
-    // The id belongs to an entry the caller can't see (another workspace or user): same answer as a missing one.
-    if (!restored) return fail("not_found", NOT_FOUND);
-    if (s.tagIds.length) await replaceTags(tx, me.workspace.id, restored.id, s.tagIds);
-    return ok(restored);
-  });
+      return t ? restoreFromTombstone(tx, me, t) : fail("not_found", UNDO_GONE);
+    });
+  } catch (err) {
+    if (isRunningConflict(err)) return fail("conflict", "Another timer is running. Stop it before restoring this one.");
+    throw err;
+  }
 }
 
 /**

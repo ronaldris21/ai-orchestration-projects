@@ -37,3 +37,5 @@ shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/c
 menu-focus-no-ring	focus-fill-only,outline-none-without-ring	projects/hourglass/src/components/focus-ring.test.ts
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
 ambient-env-skips-gate	env-interpolated-into-gate,gate-fails-open-on-unset-env	projects/hourglass/tests/unit/reserved-email-env.test.ts (compose literals), projects/hourglass/tests/integration/reserved-email.test.ts (unset APP_ENV refuses)
+pipeline-silent-noop	pnpm-pipeline-nothing-to-run	projects/hourglass/tests/unit/pipeline-entry.test.ts
+client-supplied-insert	undo-trusts-client-snapshot,restore-forged-row	projects/hourglass/tests/integration/entry-undo.test.ts (token-only restore, one test per guard), projects/hourglass/src/db/schema/time-entry-tombstones.test.ts (tombstone mirrors time_entries)

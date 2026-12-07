@@ -162,6 +162,16 @@ describe("projects CRUD and archive", () => {
   });
 });
 
+describe("restoring something that isn't archived", () => {
+  it("returns the client and the project unchanged and takes no snapshot", async () => {
+    const a = ctx(wsA);
+    const client = unwrap(await createClient(a, { name: "Never archived client" }));
+    const project = unwrap(await createProject(a, { name: "Never archived project", clientId: client.id }));
+    expect(unwrap(await restoreClient(a, client.id))).toMatchObject({ id: client.id, archivedAt: null });
+    expect(unwrap(await restoreProject(a, project.id))).toMatchObject({ id: project.id, archivedAt: null });
+  });
+});
+
 describe("roles", () => {
   it("members can list but every write is forbidden", async () => {
     const owner = ctx(wsA, "owner");

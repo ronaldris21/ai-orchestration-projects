@@ -30,10 +30,10 @@ describe("APP_ENV is a literal in each app container's environment", () => {
   const dev = read("infra/docker-compose.app-dev.yml");
 
   it.each([
-    ["app-prod", main, "production"],
-    ["app-test", main, "testing"],
-    ["app-dev", dev, "development"],
-  ])("%s sets APP_ENV: %s", (service, text, value) => {
+    ["app-prod", "production", main],
+    ["app-test", "testing", main],
+    ["app-dev", "development", dev],
+  ])("%s sets APP_ENV: %s", (service, value, text) => {
     const entries = environmentLine(text, service).match(/\bAPP_ENV: ([^,\s}]+)/g);
     expect(entries).toEqual([`APP_ENV: ${value}`]);
   });

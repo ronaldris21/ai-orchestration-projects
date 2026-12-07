@@ -94,45 +94,40 @@ const times = { startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T10:00:00Z" }
 const linksOf = async (entryId: string) => (await db.select().from(timeEntryTags).where(eq(timeEntryTags.timeEntryId, entryId))).map((l) => l.tagId).sort();
 
 describe("workspace isolation of the project and tag references (IDOR)", () => {
-  it("a project of another workspace is refused by start, create, update, running update and restore", async () => {
+  it("a project of another workspace is refused by start, create, update and running update", async () => {
     const { alice, wsA, projB } = await twoWorkspaces();
     await actAs(alice, wsA);
     const own = unwrap(await te.createEntry(times));
     const running = unwrap(await te.startTimer({})).entry;
-    const snapshot = { id: crypto.randomUUID(), userId: alice, description: "", startedAt: new Date("2026-12-02T09:00:00Z"), endedAt: new Date("2026-12-02T10:00:00Z"), billable: false, projectId: projB.id };
     const expected = { ok: false, code: "invalid", error: "Project not found.", fieldErrors: { projectId: ["Project not found."] } };
 
     const answers = {
       createEntry: await te.createEntry({ ...times, projectId: projB.id }),
       updateEntry: await te.updateEntry(own.id, { projectId: projB.id }),
       updateRunningTimer: await te.updateRunningTimer(running.id, { projectId: projB.id }),
-      restoreEntry: await te.restoreEntry(snapshot),
       startTimer: await te.startTimer({ projectId: projB.id }),
     };
-    expect(answers).toEqual({ createEntry: expected, updateEntry: expected, updateRunningTimer: expected, restoreEntry: expected, startTimer: expected });
+    expect(answers).toEqual({ createEntry: expected, updateEntry: expected, updateRunningTimer: expected, startTimer: expected });
 
     expect(await db.select({ id: timeEntries.id }).from(timeEntries).where(eq(timeEntries.projectId, projB.id))).toEqual([]);
   });
 
-  it("a tag of another workspace is refused by start, create, update, running update and restore, and writes no link", async () => {
+  it("a tag of another workspace is refused by start, create, update and running update, and writes no link", async () => {
     const { alice, wsA, tagB } = await twoWorkspaces();
     await actAs(alice, wsA);
     const own = unwrap(await te.createEntry(times));
     const running = unwrap(await te.startTimer({})).entry;
-    const snapshot = { id: crypto.randomUUID(), userId: alice, description: "", startedAt: new Date("2026-12-02T09:00:00Z"), endedAt: new Date("2026-12-02T10:00:00Z"), billable: false, tagIds: [tagB.id] };
     const expected = { ok: false, code: "invalid", error: "Tag not found.", fieldErrors: { tagIds: ["Tag not found."] } };
 
     const answers = {
       createEntry: await te.createEntry({ ...times, tagIds: [tagB.id] }),
       updateEntry: await te.updateEntry(own.id, { tagIds: [tagB.id] }),
       updateRunningTimer: await te.updateRunningTimer(running.id, { tagIds: [tagB.id] }),
-      restoreEntry: await te.restoreEntry(snapshot),
       startTimer: await te.startTimer({ tagIds: [tagB.id] }),
     };
-    expect(answers).toEqual({ createEntry: expected, updateEntry: expected, updateRunningTimer: expected, restoreEntry: expected, startTimer: expected });
+    expect(answers).toEqual({ createEntry: expected, updateEntry: expected, updateRunningTimer: expected, startTimer: expected });
 
     expect(await db.select().from(timeEntryTags).where(eq(timeEntryTags.tagId, tagB.id))).toEqual([]);
-    expect(await db.select({ id: timeEntries.id }).from(timeEntries).where(eq(timeEntries.id, snapshot.id))).toEqual([]);
   });
 
   it("the database itself refuses a link between a workspace and another workspace's tag", async () => {
@@ -339,20 +334,19 @@ describe("listEntries reads everything in one statement", () => {
 });
 
 describe("delete, restore and the foreign keys", () => {
-  it("deleteEntry removes the links and hands back the tag ids; restoreEntry brings the project and tags back", async () => {
+  it("deleteEntry removes the links; restoreEntry(token) brings the project and tags back", async () => {
     const { alice, wsA } = await twoWorkspaces();
     const p = await makeProject(wsA);
     const t = await makeTag(wsA, "undo");
     await actAs(alice, wsA);
     const e = unwrap(await te.createEntry({ ...times, projectId: p.id, tagIds: [t.id] }));
-    const snapshot = unwrap(await te.deleteEntry(e.id));
-    expect(snapshot).toMatchObject({ id: e.id, projectId: p.id, tagIds: [t.id] });
+    const { undoToken } = unwrap(await te.deleteEntry(e.id));
     expect(await linksOf(e.id)).toEqual([]);
 
-    unwrap(await te.restoreEntry(snapshot));
+    unwrap(await te.restoreEntry(undoToken));
     const [listed] = unwrap(await te.listEntries({ from: "2026-12-01T00:00:00Z", to: "2026-12-02T00:00:00Z" }));
     expect(listed).toMatchObject({ id: e.id, project: { id: p.id }, tags: [{ id: t.id }] });
-    expect(unwrap(await te.restoreEntry(snapshot)).id).toBe(e.id); // twice is a no-op
+    expect(await te.restoreEntry(undoToken)).toMatchObject({ ok: false, code: "not_found" }); // single use
     expect(await linksOf(e.id)).toEqual([t.id]);
   });
 
@@ -362,10 +356,10 @@ describe("delete, restore and the foreign keys", () => {
     const t = await makeTag(wsA, "arch");
     await actAs(alice, wsA);
     const e = unwrap(await te.createEntry({ ...times, projectId: p.id, tagIds: [t.id] }));
-    const snapshot = unwrap(await te.deleteEntry(e.id));
+    const { undoToken } = unwrap(await te.deleteEntry(e.id));
     await db.update(projects).set({ archivedAt: new Date() }).where(eq(projects.id, p.id));
     await db.update(tags).set({ archivedAt: new Date() }).where(eq(tags.id, t.id));
-    expect(unwrap(await te.restoreEntry(snapshot)).projectId).toBe(p.id);
+    expect(unwrap(await te.restoreEntry(undoToken)).projectId).toBe(p.id);
     expect(await linksOf(e.id)).toEqual([t.id]);
   });
 
