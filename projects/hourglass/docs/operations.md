@@ -27,7 +27,7 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 ## Race safety
 - `deploy` and `rollback` hold one exclusive lock, `deploy` (`scripts/lib/lock.ts`: a Postgres advisory lock on the
   testing server, exactly one holder, freed when the holder exits or dies). A second run exits at once with
-  `deploy in progress by <pid> since <time>` (exit 75) and changes nothing.
+  `deploy in progress by <pid> since <time>` (exit 75 from `pnpm run pipeline deploy`; `pnpm pipeline deploy` reports it as exit 1) and changes nothing.
 - A dropped lock connection loses the lock and fires `lock.signal`. `lock.assertHeld()` runs at every step and right
   before the backup, the production migrate and the app-prod swap. A lost lock stops the run like a signal (below).
 - The commit is pinned at the start: image, migrations, rehearsal and smoke suite all come from `git archive <sha>`.

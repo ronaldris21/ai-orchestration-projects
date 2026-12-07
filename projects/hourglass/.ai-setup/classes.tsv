@@ -32,3 +32,4 @@ risk-unflagged	riskpath-without-plan	bin/ai-risk --diff (reviewer step 2)
 guessed-port	port-bind-race,check-then-use-port	tests/unit/no-guessed-ports.test.ts
 server-error-leaks-data	log-leak,error-message-in-log	projects/hourglass/tests/e2e/error-logging.spec.ts (e2e log guard), projects/hourglass/eslint.config.mjs (no-console)
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
+pipeline-silent-noop	pnpm-pipeline-nothing-to-run	projects/hourglass/tests/unit/pipeline-entry.test.ts
