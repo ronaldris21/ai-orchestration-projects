@@ -30,9 +30,6 @@
     },
     "src/server/request.ts": {
       "complexity": 1
-    },
-    "src/server/time-entries.ts": {
-      "complexity": 1
     }
   },
   "duplication": {
