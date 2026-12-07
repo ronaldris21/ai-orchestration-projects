@@ -1,0 +1,37 @@
+Time: 0.159 ms
+Time: 44.285 ms
+Time: 254.812 ms
+Time: 0.538 ms
+Time: 4.383 ms
+Time: 1.981 ms
+Time: 162.958 ms
+Time: 234.846 ms
+Time: 3.406 ms
+Time: 65.038 ms
+Time: 21.871 ms
+Time: 111.454 ms
+Time: 4.037 ms
+Time: 105.315 ms
+Time: 8551.169 ms (00:08.551)
+Time: 55386.409 ms (00:55.386)
+Time: 92.371 ms
+Time: 1135.617 ms (00:01.136)
+      relname      | n_live_tup 
+-------------------+------------
+ time_entries      |    2130511
+ session           |      20100
+ projects          |      11000
+ tags              |      10300
+ user              |      10050
+ workspace_members |      10050
+ clients           |       6200
+ workspaces        |       2001
+(8 rows)
+
+Time: 2.525 ms
+ time_entries_total | time_entries_indexes 
+--------------------+----------------------
+ 470 MB             | 214 MB
+(1 row)
+
+Time: 0.758 ms

@@ -1,0 +1,62 @@
+### build time of drizzle/0005_reports_index.sql on the full seed
+Time: 3747.726 ms (00:03.748)
+ new_index_size 
+----------------
+ 120 MB
+(1 row)
+
+Time: 5.813 ms
+Time: 250.075 ms
+### Q6 listEntries: two-week page for one user in the big workspace (per-user index should still win)
+                                                                                                                         QUERY PLAN                                                                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=0.410..0.413 rows=84.00 loops=1)
+   Sort Key: started_at DESC, id DESC
+   Sort Method: quicksort  Memory: 33kB
+   Buffers: shared hit=71 read=2
+   ->  Index Scan using time_entries_workspace_user_started_idx on time_entries (actual time=0.100..0.294 rows=84.00 loops=1)
+         Index Cond: ((workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid) AND (user_id = 'u7'::text) AND (started_at >= '2026-11-16 06:00:00+00'::timestamp with time zone) AND (started_at < '2026-11-30 06:00:00+00'::timestamp with time zone))
+         Index Searches: 1
+         Buffers: shared hit=65 read=2
+ Planning:
+   Buffers: shared hit=212 read=2
+ Planning Time: 1.728 ms
+ Execution Time: 0.539 ms
+(12 rows)
+
+### Q8 reports: workspace-wide month summary by user
+                                                                                                            QUERY PLAN                                                                                                            
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate (actual time=1.954..1.963 rows=50.00 loops=1)
+   Group Key: user_id
+   Batches: 1  Memory Usage: 65kB
+   Buffers: shared hit=68 read=1
+   ->  Index Only Scan using time_entries_workspace_started_idx on time_entries (actual time=0.097..1.090 rows=9000.00 loops=1)
+         Index Cond: ((workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid) AND (started_at >= '2026-11-01 00:00:00+00'::timestamp with time zone) AND (started_at < '2026-12-01 00:00:00+00'::timestamp with time zone))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=68 read=1
+ Planning:
+   Buffers: shared hit=23 read=1
+ Planning Time: 0.230 ms
+ Execution Time: 2.050 ms
+(13 rows)
+
+### Q9 reports: whole year, every user, by day
+                                                                                                            QUERY PLAN                                                                                                            
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate (actual time=60.168..60.215 rows=364.00 loops=1)
+   Group Key: date_trunc('day'::text, (started_at AT TIME ZONE 'America/Chicago'::text))
+   Batches: 1  Memory Usage: 105kB
+   Buffers: shared hit=68 read=716
+   ->  Index Only Scan using time_entries_workspace_started_idx on time_entries (actual time=0.393..50.656 rows=109205.00 loops=1)
+         Index Cond: ((workspace_id = '00000000-0000-0000-0000-0000000000b1'::uuid) AND (started_at >= '2026-01-01 00:00:00+00'::timestamp with time zone) AND (started_at < '2027-01-01 00:00:00+00'::timestamp with time zone))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=68 read=716
+ Planning:
+   Buffers: shared hit=11
+ Planning Time: 0.064 ms
+ Execution Time: 60.405 ms
+(13 rows)
+
