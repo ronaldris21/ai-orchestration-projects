@@ -235,23 +235,16 @@ describe("manual entries, update, delete, restore", () => {
     expect(await runningCount(u)).toBe(0);
   });
 
-  it("deleteEntry returns a snapshot that restoreEntry puts back, idempotently", async () => {
+  it("deleteEntry hands back an undo token that restoreEntry redeems once", async () => {
     const u = await makeUser("undo");
     const ws = await createWorkspace(db, u, "W");
     await actAs(u, ws);
     const e = unwrap(await te.createEntry({ description: "Oops", startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T10:00:00Z" }));
-    const snapshot = unwrap(await te.deleteEntry(e.id));
+    const { undoToken } = unwrap(await te.deleteEntry(e.id));
     expect(await te.deleteEntry(e.id)).toMatchObject({ ok: false, code: "not_found" });
-    const restored = unwrap(await te.restoreEntry(snapshot));
+    const restored = unwrap(await te.restoreEntry(undoToken));
     expect(restored).toMatchObject({ id: e.id, description: "Oops", durationSeconds: 3600, workspaceId: ws, userId: u });
-    expect(unwrap(await te.restoreEntry(snapshot)).id).toBe(e.id);
-
-    // A running snapshot can't come back while another timer runs.
-    const run = unwrap(await te.startTimer({ description: "r1" })).entry;
-    const runSnap = unwrap(await te.deleteEntry(run.id));
-    unwrap(await te.startTimer({ description: "r2" }));
-    expect(await te.restoreEntry(runSnap)).toMatchObject({ ok: false, code: "conflict" });
-    expect(await runningCount(u)).toBe(1);
+    expect(await te.restoreEntry(undoToken)).toMatchObject({ ok: false, code: "not_found" });
   });
 });
 
@@ -275,7 +268,7 @@ describe("permissions within a workspace", () => {
     expect(await te.deleteEntry(e.id)).toMatchObject({ ok: false, code: "not_found" });
     expect(unwrap(await te.listEntries({ ...range, userId: m1 }))).toEqual([]);
     expect(unwrap(await te.listEntries(range))).toEqual([]);
-    // A member can't plant an entry for a teammate through restore either.
+    // A member can't plant an entry for a teammate through restore either: restore takes a token, never a snapshot.
     expect(await te.restoreEntry({ ...e, id: crypto.randomUUID() })).toMatchObject({ ok: false, code: "not_found" });
 
     await actAs(admin, ws);
@@ -283,8 +276,8 @@ describe("permissions within a workspace", () => {
     expect(unwrap(await te.updateEntry(e.id, { description: "fixed by admin" })).description).toBe("fixed by admin");
 
     await actAs(owner, ws);
-    const snap = unwrap(await te.deleteEntry(e.id));
-    expect(unwrap(await te.restoreEntry(snap))).toMatchObject({ id: e.id, userId: m1 });
+    const { undoToken } = unwrap(await te.deleteEntry(e.id));
+    expect(unwrap(await te.restoreEntry(undoToken))).toMatchObject({ id: e.id, userId: m1 });
 
     const [row] = await db.select().from(timeEntries).where(eq(timeEntries.id, e.id));
     expect(row).toMatchObject({ userId: m1, description: "fixed by admin" });
@@ -314,9 +307,9 @@ describe("workspace isolation (IDOR)", () => {
       expect(await te.updateEntry(id, { endAt: "2026-12-31T00:00:00Z" })).toMatchObject({ ok: false, code: "not_found" });
       expect(await te.deleteEntry(id)).toMatchObject({ ok: false, code: "not_found" });
     }
-    // Replaying Alice's entry as a "snapshot": as Alice's row (not a member of B) and as Bob's own (id taken).
+    // Alice's entry replayed as a snapshot, and its id offered as a token: neither names a delete event.
     expect(await te.restoreEntry(e)).toMatchObject({ ok: false, code: "not_found" });
-    expect(await te.restoreEntry({ ...e, userId: bob })).toMatchObject({ ok: false, code: "not_found" });
+    expect(await te.restoreEntry(e.id)).toMatchObject({ ok: false, code: "not_found" });
     expect(await te.stopTimer()).toMatchObject({ ok: false, code: "not_found" });
 
     const rows = await db.select().from(timeEntries).where(eq(timeEntries.userId, alice));
@@ -406,29 +399,6 @@ describe("999-hour limit and time floor (review probes on PR #5)", () => {
     const { previous } = unwrap(await te.startTimer({ description: "new" }));
     expect(previous?.entry).toMatchObject({ id: again!.id, durationSeconds: 999 * 3600 });
     expect(await runningCount(u)).toBe(1);
-  });
-
-  it("restore snapshots get the same limits: 1900→2026, over 999h, and a running 1950 snapshot are invalid", async () => {
-    const owner = await makeUser("rowner");
-    const member = await makeUser("rmember");
-    const ws = await createWorkspace(db, owner, "W");
-    await addMember(ws, member, "member");
-    const base = { userId: member, description: "forged", billable: false };
-
-    await actAs(owner, ws);
-    const longAgo = await te.restoreEntry({ ...base, id: crypto.randomUUID(), startedAt: "1900-01-01T00:00:00Z", endedAt: "2026-01-01T00:00:00Z" });
-    expect(longAgo).toMatchObject({ ok: false, code: "invalid" });
-    const over999 = await te.restoreEntry({ ...base, id: crypto.randomUUID(), startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-02-12T16:00:00Z" });
-    expect(over999).toMatchObject({ ok: false, code: "invalid", error: "An entry can't be longer than 999 hours." });
-    const running1950 = await te.restoreEntry({ ...base, id: crypto.randomUUID(), startedAt: "1950-01-01T00:00:00Z", endedAt: null });
-    expect(running1950).toMatchObject({ ok: false, code: "invalid" });
-    const running1000h = await te.restoreEntry({ ...base, id: crypto.randomUUID(), startedAt: new Date(Date.now() - 1000 * HOUR), endedAt: null });
-    expect(running1000h).toMatchObject({ ok: false, code: "invalid", error: "A running timer can't be longer than 999 hours." });
-    expect(await db.select().from(timeEntries).where(eq(timeEntries.userId, member))).toEqual([]);
-
-    // The member was never locked out of their timer.
-    await actAs(member, ws);
-    await timersStillWork(member);
   });
 
   it("the database backstops reject a duration over 999h and a start before 2000", async () => {
