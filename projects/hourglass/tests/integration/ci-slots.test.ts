@@ -139,20 +139,11 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
     expect(result).toBe("stage finished");
   });
 
-  it("a slow lock check never frees a slot: SLOT_LOCK_OPTS runs no check, a forced-slow check does", async () => {
+  it("a slot held with SLOT_LOCK_OPTS is still held 3 s later: a second run keeps waiting", async () => {
     const prefix = newPrefix();
     const slot = await acquireCiSlot(quick(prefix, 1));
     expect(await settled(acquireCiSlot(quick(prefix, 1)), 3000)).toBe(false);
     await slot.release();
-
-    const name = `${prefix}control`;
-    const slowCheck = await acquireLock(name, { heartbeatMs: 50, checkTimeoutMs: 1 });
-    let freed = false;
-    for (const until = Date.now() + 10_000; !freed && Date.now() < until; await sleep(100)) {
-      freed = await acquireLock(name).then((l) => l.release().then(() => true), () => false);
-    }
-    expect(freed, "the forced-slow check lost the lock, so the control case frees it").toBe(true);
-    await slowCheck.release();
     expect(SLOT_LOCK_OPTS).toEqual({ heartbeatMs: 2 ** 31 - 1 });
   }, 30_000);
 

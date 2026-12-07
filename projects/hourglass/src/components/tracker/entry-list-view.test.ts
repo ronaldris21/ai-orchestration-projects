@@ -61,7 +61,8 @@ describe("EntryListView", () => {
 
   it("shows the empty state to a brand-new user", () => {
     const { html } = render([]);
-    expect(html).toContain("Start your first timer above, or switch to manual mode");
+    expect(html).toContain("No time tracked yet");
+    expect(html).toContain("Start the timer above, or switch to manual mode to add a past entry.");
     expect(html).not.toContain("Load more");
   });
 

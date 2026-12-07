@@ -6,6 +6,15 @@ allowBuilds:
 # pnpm 12 has a built-in `pnpm pipeline <name>` command, so `pnpm pipeline ci` resolves here, not to a package.json
 # script. Each named pipeline is one task that runs our own fail-fast runner (scripts/pipeline.ts).
 # `pnpm run pipeline <name>` runs the same runner directly, without pnpm's frozen-install step.
+#
+# `pipelineBase` is the git ref pnpm diffs HEAD against to pick the "affected" projects. On a clean checkout with
+# HEAD == origin/main nothing is affected, so pnpm used to print "Nothing to run" and exit 0 without running a deploy (CLK-109).
+# The value below can be neither resolved nor created (a space is illegal in a ref name), so pnpm cannot find a merge base,
+# prints "[WARN] Cannot resolve the merge base of HEAD and ..." and runs every pipeline. That WARN is expected.
+# Never set a real ref, HEAD or any rev expression here. In a shallow clone each run first tries `git fetch --deepen=200`
+# (up to 5 times) before falling back; `git fetch --unshallow` once avoids that.
+# Guarded by tests/unit/pipeline-entry.test.ts.
+pipelineBase: "refs/hourglass/no merge base"
 pipelines:
   ci: ["pipeline:ci"]
   cd: ["pipeline:cd"] # continuous deploy loop (CLK-45, docs/deploy.md)

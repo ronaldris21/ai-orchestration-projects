@@ -6,22 +6,31 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { Logo } from "./logo";
+import type { NavSection } from "./nav";
 import { SidebarNav } from "./sidebar-nav";
 import { ThemeToggle } from "./theme-toggle";
 import { UserMenu, WorkspaceSwitcher } from "./top-bar-menus";
 
 type Ws = { id: string; name: string };
-type Props = { children: React.ReactNode; user: { name: string; email: string }; workspace: Ws; workspaces: Ws[] };
+type Props = {
+  children: React.ReactNode;
+  logo: React.ReactNode;
+  homeHref: string;
+  homeLabel: string;
+  nav: NavSection[];
+  user: { name: string; email: string };
+  workspace: Ws;
+  workspaces: Ws[];
+};
 
-/** Clockify-style layout: full-width top bar, collapsible left sidebar on desktop, slide-out drawer on mobile. */
-export function AppShell({ children, user, workspace, workspaces }: Props) {
+/** Full-width top bar, collapsible left sidebar on desktop, slide-out drawer on mobile. Knows nothing about the product: brand and navigation come in as props. */
+export function AppShell({ children, logo, homeHref, homeLabel, nav, user, workspace, workspaces }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
     <div className="flex h-dvh flex-col bg-background">
-      <header data-testid="topbar" className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-2 sm:px-3">
+      <header data-testid="topbar" className="flex h-14 shrink-0 items-center gap-2 border-b bg-card px-3 sm:px-4">
         <Button
           variant="ghost"
           size="icon"
@@ -34,15 +43,19 @@ export function AppShell({ children, user, workspace, workspaces }: Props) {
         <Button
           variant="ghost"
           size="icon"
-          className="hidden md:inline-flex"
+          className="hidden aria-expanded:bg-transparent aria-expanded:hover:bg-accent md:inline-flex"
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-expanded={!collapsed}
           onClick={() => setCollapsed((c) => !c)}
         >
           <Menu />
         </Button>
-        <Link href="/tracker" className="flex items-center" aria-label="Hourglass home">
-          <Logo />
+        <Link
+          href={homeHref}
+          className="flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+          aria-label={homeLabel}
+        >
+          {logo}
         </Link>
         <div className="ml-4 hidden items-center gap-2 border-l pl-4 text-sm text-muted-foreground sm:flex">
           <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} />
@@ -62,26 +75,21 @@ export function AppShell({ children, user, workspace, workspaces }: Props) {
       <div className="flex min-h-0 flex-1">
         <aside
           data-testid="sidebar"
-          className={cn(
-            "hidden shrink-0 overflow-y-auto border-r bg-sidebar transition-[width] duration-200 md:block",
-            collapsed ? "w-16" : "w-56",
-          )}
+          className={cn("hidden shrink-0 overflow-y-auto border-r border-sidebar-border bg-sidebar md:block", collapsed ? "w-16" : "w-56")}
         >
-          <SidebarNav collapsed={collapsed} />
+          <SidebarNav sections={nav} collapsed={collapsed} />
         </aside>
 
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
           <SheetContent side="left" className="w-64 gap-0 bg-sidebar p-0">
             <div className="flex h-14 items-center border-b px-4">
-              <SheetTitle>
-                <Logo />
-              </SheetTitle>
+              <SheetTitle>{logo}</SheetTitle>
             </div>
-            <SidebarNav onNavigate={() => setMobileOpen(false)} />
+            <SidebarNav sections={nav} onNavigate={() => setMobileOpen(false)} />
           </SheetContent>
         </Sheet>
 
-        <main className="min-w-0 flex-1 overflow-y-auto bg-muted/40">{children}</main>
+        <main className="min-w-0 flex-1 overflow-y-auto bg-background">{children}</main>
       </div>
     </div>
   );

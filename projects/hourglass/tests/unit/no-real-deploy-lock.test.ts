@@ -20,6 +20,24 @@ const ALLOWED_LITERALS: Record<string, string[]> = {
   "scripts/pipeline.ts": ["testing-db-sweep"],
 };
 const CONSTANT = /\bDEPLOY_LOCK\b/g;
+const TEST_SEAM = /\bacquireLockForTest\b/g;
+const SETTLE_VALUE = /\bsettleMs\s*:\s*([^,};)\n]+)/g;
+const SETTLE_SHORTHAND = /(?<![.\w])settleMs\b(?!\s*:)(?=\s*[,}])/g;
+const SETTLE_ALLOWED = new Set(["DEPLOY_SETTLE_MS", "plan.settleMs", "number"]);
+const DEPLOY_LOCK_CALL = /\bacquireLock\(\s*DEPLOY_LOCK\s*([^)]*)\)/g;
+
+const seamUsers = (file: string, source: string): string[] => (file === DEFINITION || file.endsWith(".test.ts") ? [] : [...source.matchAll(TEST_SEAM)].map(() => file));
+
+const settleViolations = (file: string, source: string): string[] =>
+  file.endsWith(".test.ts")
+    ? []
+    : [
+        ...[...source.matchAll(SETTLE_VALUE)].filter((m) => !SETTLE_ALLOWED.has((m[1] ?? "").trim())).map((m) => `${file}: settleMs: ${(m[1] ?? "").trim()}`),
+        ...[...source.matchAll(SETTLE_SHORTHAND)].map(() => `${file}: settleMs shorthand`),
+      ];
+
+const deployLockCallViolations = (source: string): string[] =>
+  [...source.matchAll(DEPLOY_LOCK_CALL)].filter((m) => (m[1] ?? "").trim() !== "").map((m) => m[0].replace(/\s+/g, " "));
 
 type Violation = { file: string; line: number; text: string };
 
@@ -95,5 +113,35 @@ describe("tests never take the real deploy lock", () => {
     for (const sample of bad) expect(violations("sample.ts", sample), sample).toHaveLength(1);
     const fine = ["await acquireLock(`deploy-test-${process.pid}-${hex}`);", "await acquireLock(lockName);", "await withLock(name, fn);"];
     for (const sample of fine) expect(violations("sample.ts", sample), sample).toEqual([]);
+  });
+
+  it("N1: acquireLockForTest (the fake-session seam) appears only in lock.ts and test files", () => {
+    const files = tsFiles("scripts", () => true).concat(tsFiles("src", () => true), tsFiles("tests", () => true));
+    const users = files.filter((f) => f !== SELF).flatMap((f) => seamUsers(f, readFileSync(join(root, f), "utf8")));
+    expect(users).toEqual([]);
+    expect(seamUsers("scripts/lib/deploy/pipeline.ts", "await acquireLockForTest(n, o, s);")).toHaveLength(1);
+    expect(seamUsers("scripts/lib/x.test.ts", "await acquireLockForTest(n, o, s);")).toEqual([]);
+    expect(seamUsers(DEFINITION, "export async function acquireLockForTest() {}")).toEqual([]);
+  });
+
+  it("N2: production code passes only DEPLOY_SETTLE_MS (or the plan's copy of it) as a settle bound", () => {
+    const files = tsFiles("scripts", (rel) => !rel.endsWith(".test.ts"));
+    const found = files.flatMap((f) => settleViolations(f, readFileSync(join(root, f), "utf8")));
+    expect(files.length).toBeGreaterThan(0);
+    expect(found).toEqual([]);
+    const bad = ["guardRun(lock, log, { settleMs: 0 });", "settleMs: 1_000,", "guardRun(lock, log, { settleMs });", "const plan = { settleMs: DEPLOY_SETTLE_MS / 2 };"];
+    for (const sample of bad) expect(settleViolations("scripts/lib/deploy/pipeline.ts", sample), sample).toHaveLength(1);
+    const fine = ["guardRun(lock, log, { settleMs: plan.settleMs });", "settleMs: DEPLOY_SETTLE_MS,", "opts: { settleMs: number }", "until = lock.acquiredAt + opts.settleMs;"];
+    for (const sample of fine) expect(settleViolations("scripts/lib/deploy/pipeline.ts", sample), sample).toEqual([]);
+    expect(settleViolations("scripts/lib/deploy/x.test.ts", "settleMs: 0")).toEqual([]);
+  });
+
+  it("N3: every deploy-lock holder uses the default lock options that DEPLOY_SETTLE_MS assumes", () => {
+    const source = readFileSync(join(root, PRODUCTION_ACQUIRER), "utf8");
+    expect([...source.matchAll(DEPLOY_LOCK_CALL)].length).toBeGreaterThan(0);
+    expect(deployLockCallViolations(source)).toEqual([]);
+    expect(deployLockCallViolations("lock = await acquireLock(DEPLOY_LOCK, { checkBudgetMs: 120_000 });")).toHaveLength(1);
+    expect(deployLockCallViolations("lock = await acquireLock(DEPLOY_LOCK, { heartbeatMs: 50 });")).toHaveLength(1);
+    expect(deployLockCallViolations("lock = await acquireLock(DEPLOY_LOCK);")).toEqual([]);
   });
 });

@@ -9,7 +9,6 @@ import {
   entryInstant,
   rangeProblem,
   resolveBillable,
-  restoreSnapshot,
   runningProblem,
   runningTimerPatch,
   startTimerInput,
@@ -98,27 +97,6 @@ describe("listEntriesInput", () => {
   });
 });
 
-describe("restoreSnapshot", () => {
-  it("accepts a deleted row (extra columns ignored) and rejects a non-uuid id", () => {
-    const row = {
-      id: crypto.randomUUID(),
-      workspaceId: crypto.randomUUID(),
-      userId: "u1",
-      description: "x",
-      startedAt: new Date(start),
-      endedAt: new Date(end),
-      durationSeconds: 5400,
-      billable: false,
-      createdBy: "u1",
-      createdAt: new Date(start),
-      updatedAt: new Date(end),
-    };
-    const parsed = restoreSnapshot.parse(row);
-    expect(parsed).not.toHaveProperty("workspaceId");
-    expect(restoreSnapshot.safeParse({ ...row, id: "1 or 1=1" }).success).toBe(false);
-  });
-});
-
 describe("rangeProblem", () => {
   it("returns null for a valid range", () => {
     expect(rangeProblem(new Date(start), new Date(end))).toBeNull();
@@ -140,14 +118,6 @@ describe("time bounds and the running rule", () => {
     expect(runningProblem(new Date(now.getTime() - (MAX_ENTRY_SECONDS + 1) * 1000), now)).toBe("A running timer can't be longer than 999 hours.");
     expect(runningProblem(new Date(now.getTime() + 1000), now)).toBe("A running timer can't start in the future.");
   });
-
-  it("restore snapshots are capped like create: 1900 to 2026 and over 999h are rejected", () => {
-    const base = { id: crypto.randomUUID(), userId: "u1", description: "", billable: false };
-    expect(restoreSnapshot.safeParse({ ...base, startedAt: "1900-01-01T00:00:00Z", endedAt: "2026-01-01T00:00:00Z" }).success).toBe(false);
-    expect(restoreSnapshot.safeParse({ ...base, startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-02-12T16:00:00Z" }).success).toBe(false);
-    expect(restoreSnapshot.safeParse({ ...base, startedAt: "1950-01-01T00:00:00Z", endedAt: null }).success).toBe(false);
-    expect(restoreSnapshot.safeParse({ ...base, startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T01:00:00Z" }).success).toBe(true);
-  });
 });
 
 const PROJECT = crypto.randomUUID();
@@ -155,7 +125,7 @@ const TAG_A = crypto.randomUUID();
 const TAG_B = crypto.randomUUID();
 
 describe("project and tags in the inputs", () => {
-  it("accepts a project id or null, and tag ids, on start, create, both patches and the snapshot", () => {
+  it("accepts a project id or null, and tag ids, on start, create, and both patches", () => {
     expect(startTimerInput.parse({ projectId: PROJECT, tagIds: [TAG_A] })).toMatchObject({ projectId: PROJECT, tagIds: [TAG_A] });
     expect(startTimerInput.parse({ projectId: null })).toMatchObject({ projectId: null });
     expect(createEntryInput.parse({ startAt: start, endAt: end, projectId: PROJECT, tagIds: [TAG_A, TAG_B] })).toMatchObject({ projectId: PROJECT, tagIds: [TAG_A, TAG_B] });
@@ -193,12 +163,6 @@ describe("project and tags in the inputs", () => {
     expect(updateEntryPatch.safeParse({ projectId: null }).success).toBe(true);
     expect(runningTimerPatch.safeParse({ tagIds: [] }).success).toBe(true);
     expect(updateEntryPatch.safeParse({}).success).toBe(false);
-  });
-
-  it("restoreSnapshot carries the project and tags, defaulting to none for an old snapshot", () => {
-    const row = { id: crypto.randomUUID(), userId: "u1", description: "", startedAt: new Date(start), endedAt: new Date(end), billable: false };
-    expect(restoreSnapshot.parse(row)).toMatchObject({ projectId: null, tagIds: [] });
-    expect(restoreSnapshot.parse({ ...row, projectId: PROJECT, tagIds: [TAG_A, TAG_A] })).toMatchObject({ projectId: PROJECT, tagIds: [TAG_A] });
   });
 });
 

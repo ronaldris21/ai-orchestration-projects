@@ -30,9 +30,17 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 ## Race safety
 - `deploy` and `rollback` hold one exclusive lock, `deploy` (`scripts/lib/lock.ts`: a Postgres advisory lock on the
   testing server, exactly one holder, freed when the holder exits or dies). A second run exits at once with
-  `deploy in progress by <pid> since <time>` (exit 75) and changes nothing.
-- A dropped lock connection loses the lock and fires `lock.signal`. `lock.assertHeld()` runs at every step and right
-  before the backup, the production migrate and the app-prod swap. A lost lock stops the run like a signal (below).
+  `deploy in progress by <pid> since <time>` (exit 75 from `pnpm run pipeline deploy`; `pnpm pipeline deploy` reports it as exit 1) and changes nothing.
+- A dropped lock connection loses the lock at once and fires `lock.signal`. A lock check that gets no answer stays
+  unknown for up to 10 s (one query, 3 growing windows, never re-sent) before the lock counts as lost, so a silent loss
+  is noticed within about 22 s (2 x 10 s + the 2 s heartbeat). The loss message says `timeout-exhausted`,
+  `connection-closed`, `not-held` or `check-error`. `lock.assertHeld()` runs at every step and right before the
+  backup, the production migrate and the app-prod swap; the "held" answer that lets one start is at most 2.5 s old.
+  A lost lock stops the run like a signal (below).
+- Every deploy and rollback checkpoint after the pre-build one waits until 32 s after the lock was acquired (22 s
+  detection + the 10 s child-kill grace, `DEPLOY_SETTLE_MS`), so an earlier holder that silently lost the lock has
+  stopped its commands. A rollback or a cached-image testing deploy therefore takes about 30 s longer (CLK-110). The
+  old holder's in-process work and its swap-back are not fenced (follow-up).
 - The commit is pinned at the start: image, migrations, rehearsal and smoke suite all come from `git archive <sha>`.
 - Each rehearsal copy has a unique name, an advisory lock held by its run, and its owner (`pid`, `host`) in its
   database comment (CLK-1's record). The sweep drops a copy only if that lock is free and the owner pid is dead.

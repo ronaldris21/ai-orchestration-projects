@@ -28,11 +28,17 @@ unawaited-write-reports-ok	settle-race-false-ok	scripts/hg/settle.test.ts
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
 prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/integration/compose-memory.test.ts + pnpm mem check
-compose-recreates-prod	plain-compose-up,compose-down-prod	tests/integration/compose-memory.test.ts (db-prod's block unchanged); agent isolation: capability boundary, human-required/done/20261206-1835-agent-docker-sandbox.md
+compose-recreates-prod	plain-compose-up,compose-down-prod	tests/unit/compose-db-prod-pin.test.ts (db-prod's whole effective block, parsed in-process), tests/unit/deploy-compose-path.test.ts (the real swap/runningImage/swapBack/applyLiveMemory against a recording docker stub that refuses down/stop/restart/kill/rm, up without --no-deps, a foreign compose file and unissued container IDs), tests/integration/compose-memory.test.ts (memory fields); agent isolation: capability boundary, human-required/done/20261206-1835-agent-docker-sandbox.md
 visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
 risk-unflagged	riskpath-without-plan	bin/ai-risk --diff (reviewer step 2)
 guessed-port	port-bind-race,check-then-use-port	tests/unit/no-guessed-ports.test.ts
 server-error-leaks-data	log-leak,error-message-in-log	projects/hourglass/tests/e2e/error-logging.spec.ts (e2e log guard), projects/hourglass/eslint.config.mjs (no-console)
+shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/components/shell/boundary.test.ts
+menu-focus-no-ring	focus-fill-only,outline-none-without-ring	projects/hourglass/src/components/focus-ring.test.ts
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
 ci-flood-db-test	parallel-ci-starves-machine	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/ci-wiring.test.ts
 orphaned-child-load	-	projects/hourglass/scripts/lib/cleanup.test.ts
+settle-wait-from-own-config	deploy-settle-from-run-options	tests/unit/no-real-deploy-lock.test.ts (N2: only DEPLOY_SETTLE_MS; N3: acquireLock(DEPLOY_LOCK) with no options), scripts/lib/deploy/guard.test.ts (G4/G5)
+ambient-env-skips-gate	env-interpolated-into-gate,gate-fails-open-on-unset-env	projects/hourglass/tests/unit/reserved-email-env.test.ts (compose literals), projects/hourglass/tests/integration/reserved-email.test.ts (unset APP_ENV refuses)
+pipeline-silent-noop	pnpm-pipeline-nothing-to-run	projects/hourglass/tests/unit/pipeline-entry.test.ts
+client-supplied-insert	undo-trusts-client-snapshot,restore-forged-row	projects/hourglass/tests/integration/entry-undo.test.ts (token-only restore, one test per guard), projects/hourglass/src/db/schema/time-entry-tombstones.test.ts (tombstone mirrors time_entries)

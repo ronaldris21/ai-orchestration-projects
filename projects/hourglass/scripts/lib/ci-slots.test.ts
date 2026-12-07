@@ -1,7 +1,8 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fakeLockSession, never } from "./fake-lock-session";
 import vitestConfig from "../../vitest.config";
 import {
   CI_SLOT_PREFIX,
@@ -18,7 +19,9 @@ import {
   withCiSlot,
 } from "./ci-slots";
 import { PROJECT_ROOT } from "./env";
-import { LockBusyError, type Lock, type acquireLock } from "./lock";
+import { LockBusyError, type Lock, acquireLockForTest, type acquireLock } from "./lock";
+
+vi.mock("./cleanup", () => ({ registerCleanup: () => () => {} }));
 
 const dir = mkdtempSync(join(tmpdir(), "ci-slots-test-"));
 const file = (name: string, content: string) => {
@@ -105,7 +108,7 @@ describe("ciWorkers", () => {
 });
 
 const busy = () => new LockBusyError("x", { backendPid: 1, applicationName: "hglock ci-slot-0 pid=42@box", since: "2026-12-07T05:00:00.000Z" });
-const fakeLock = (name: string): Lock => ({ name, signal: new AbortController().signal, assertHeld: async () => {}, release: async () => {} });
+const fakeLock = (name: string): Lock => ({ name, acquiredAt: 0, signal: new AbortController().signal, assertHeld: async () => {}, release: async () => {} });
 const noSleep = async () => {};
 
 describe("acquireCiSlot with fakes", () => {
@@ -206,5 +209,31 @@ describe("backoffMs", () => {
     expect(backoffMs(1, () => 1)).toBe(3000);
     expect(backoffMs(20, () => 1)).toBe(10_000);
     expect(backoffMs(20, () => 0)).toBe(5000);
+  });
+});
+
+describe("a slot lock runs no heartbeat check (CLK-110: a slow check is unknown and retried until its budget runs out, then lost)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  async function holdFor(opts: { heartbeatMs: number; checkBudgetMs?: number }, ms: number) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "performance"] });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const f = fakeLockSession(never);
+    const lock = await acquireLockForTest("ci-slot-test", opts, f.factory);
+    await vi.advanceTimersByTimeAsync(ms);
+    return { lock, checks: f.made().isHeld.mock.calls.length };
+  }
+
+  it("with SLOT_LOCK_OPTS no check is sent in 30 minutes and the lock is never lost, although every check would hang", async () => {
+    const { lock, checks } = await holdFor({ ...SLOT_LOCK_OPTS }, 30 * 60_000);
+    expect(checks).toBe(0);
+    expect(lock.signal.aborted).toBe(false);
+    await lock.release();
+  });
+
+  it("control: with a normal heartbeat the same hanging checks do lose the lock", async () => {
+    const { lock, checks } = await holdFor({ heartbeatMs: 50, checkBudgetMs: 300 }, 30_000);
+    expect(checks).toBeGreaterThan(0);
+    expect(lock.signal.aborted).toBe(true);
   });
 });

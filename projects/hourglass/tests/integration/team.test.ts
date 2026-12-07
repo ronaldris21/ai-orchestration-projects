@@ -1,13 +1,21 @@
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, describe, expect, inject, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 import { acceptInvite, changeRole, createInvite, listInvites, listMembers, removeMember, renameWorkspace, revokeInvite, type TeamContext } from "@/server/members";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
 
 const sql = postgres(inject("databaseUrl"), { max: 2, onnotice: () => {} });
 const db = drizzle(sql, { schema });
+
+beforeEach(() => {
+  vi.stubEnv("APP_ENV", "testing");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 afterAll(async () => {
   await sql.end();

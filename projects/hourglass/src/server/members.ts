@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { user, workspaceInvites, workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
 import { canManageTeam, isAssignableRole, memberChangeDenied } from "./roles";
+import { refuseReservedEmail } from "./reserved-email";
 import { UUID, type Db } from "./workspaces";
 
 export type TeamContext = { user: { id: string }; workspace: { id: string }; role: WorkspaceRole };
@@ -45,7 +46,7 @@ export async function listInvites(db: Db, ctx: TeamContext): Promise<PendingInvi
 export async function createInvite(db: Db, ctx: TeamContext, rawEmail: string, role: unknown): Promise<Result<{ token: string }>> {
   if (!canManageTeam(ctx.role)) return fail("Only owners and admins can invite people.");
   const email = rawEmail.trim().toLowerCase();
-  if (!EMAIL.test(email) || email.length > 254) return fail("Enter a valid email address.");
+  if (!EMAIL.test(email) || email.length > 254 || refuseReservedEmail(email)) return fail("Enter a valid email address.");
   if (!isAssignableRole(role)) return fail("That role can't be assigned.");
   const [existing] = await db
     .select({ id: user.id })

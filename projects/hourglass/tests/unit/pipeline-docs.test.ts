@@ -1,0 +1,38 @@
+// CLK-109 / AC4: the docs say what `pnpm pipeline <name>` really does, and never promise an exit code it does not give.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const root = join(import.meta.dirname, "../..");
+const read = (rel: string) => readFileSync(join(root, rel), "utf8");
+const claude = read("CLAUDE.md");
+const operations = read("docs/operations.md");
+const scriptsRule = read("../../.claude/rules/hourglass-scripts.md");
+const classes = read(".ai-setup/classes.tsv");
+
+describe("pipeline docs", () => {
+  it("CLAUDE.md explains pipelineBase and the exit-code mapping on the `pnpm pipeline <name>` line", () => {
+    const line = claude.split("\n").find((l) => l.startsWith("- `pnpm pipeline <name>` is pnpm 12's built-in"));
+    expect(line).toBeDefined();
+    expect(line).toContain("pipelineBase");
+    expect(line).toContain("tests/unit/pipeline-entry.test.ts");
+    expect(line).toContain("Cannot resolve the merge base");
+    expect(line).toContain("exits 1 for any failing task");
+    expect(line).not.toMatch(/silently/i);
+  });
+
+  it("no doc or rule says the bare `pnpm pipeline` can silently do nothing", () => {
+    for (const text of [claude, operations, scriptsRule]) expect(text).not.toMatch(/silently do nothing/i);
+  });
+
+  it("exit 75 is attributed to `pnpm run pipeline deploy`, never to the bare `pnpm pipeline deploy`", () => {
+    expect(operations).not.toMatch(/\(exit 75\)/);
+    expect(operations).toMatch(/exit 75 from `pnpm run pipeline deploy`/);
+    expect(operations).toMatch(/`pnpm pipeline deploy` reports it as exit 1/);
+  });
+
+  it("the Rules table row and the class registry name the enforcer", () => {
+    expect(claude).toMatch(/A named pipeline never exits 0 without running its script/);
+    expect(classes).toMatch(/^pipeline-silent-noop\tpnpm-pipeline-nothing-to-run\tprojects\/hourglass\/tests\/unit\/pipeline-entry\.test\.ts$/m);
+  });
+});
