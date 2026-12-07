@@ -12,9 +12,10 @@ export const CI_SLOT_PREFIX = "ci-slot-";
 export const SLOT_LOCK_OPTS = { heartbeatMs: 2 ** 31 - 1 } as const;
 /**
  * Step 0 (docs/operations.md "CI slots"): `runPeak` is the largest client-backend count of one full run minus the quiet
- * baseline, over every stage. `fixedOthers` = app-test pool 10 + cd loop 1 + idle MCP sessions 9 + one slot lock 1.
+ * baseline, over every stage (44 in test:integration on 2026-12-07). `fixedOthers` = app-test pool 10 + cd loop 1 + idle
+ * MCP sessions 9 + one slot lock 1.
  */
-export const MEASURED = { maxConnections: 100, runPeak: 77, fixedOthers: 21 } as const;
+export const MEASURED = { maxConnections: 100, runPeak: 44, fixedOthers: 21 } as const;
 
 type Measured = { maxConnections: number; runPeak: number; fixedOthers: number };
 
