@@ -35,10 +35,17 @@ case "$tool" in
       fi
     done <<<"$segs"
     # Leaving draft starts code review: the diff must have had review-and-simplify first.
+    # _ai-ready-calls.py finds the real invocations (not text in a heredoc, quote or comment).
+    if command -v python3 >/dev/null 2>&1; then
+      readies=$(python3 -I -S "$here/_ai-ready-calls.py" <<<"$c") || deny "ai-guard: could not parse this command to look for 'gh pr ready'; split it into simpler commands."
+    else
+      readies=$(grep -oE '(^[[:space:]]*|[;&|(][[:space:]]*)gh[[:space:]]+pr[[:space:]]+ready([[:space:]][^;&|]*)?' <<<"$c" | sed -E 's/.*gh[[:space:]]+pr[[:space:]]+ready/ready/' | tr -d "\"'" | tr -s '[:space:]' '\037')
+    fi
     while IFS= read -r ready; do
-      read -ra av <<<"$(tr -d "\"'" <<<"${ready#*ready}")"
-      args=(); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] || args+=("$a"); done
+      [ -n "$ready" ] || continue
+      IFS=$'\037' read -ra av <<<"$ready"
+      args=("${av[@]:1}")
       why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
-    done < <(grep -oE '(^[[:space:]]*|[;&|(][[:space:]]*)gh[[:space:]]+pr[[:space:]]+ready([[:space:]][^;&|]*)?' <<<"$c") ;;
+    done <<<"$readies" ;;
 esac
 exit 0
