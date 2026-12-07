@@ -1,6 +1,6 @@
-// How many CI slots a run may use, and how many vitest workers each gets (CLK-92). vitest.config.ts imports this file on
-// every vitest start, so it keeps to node built-ins and explicit `.ts` imports: a module graph of extensionless imports
-// would make Vite print a config-loader warning on every run.
+// How many CI slots a run may use, and how many vitest workers each gets (CLK-92). vitest.config.ts imports this file
+// (as `.js`, which Vite resolves to this `.ts`) on every vitest start, so it imports no other repo file: Vite prints a
+// config-loader warning on every run for a config whose import graph holds extensionless imports.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
