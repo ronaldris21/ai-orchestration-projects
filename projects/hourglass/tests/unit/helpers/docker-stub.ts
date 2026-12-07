@@ -9,11 +9,13 @@ export type StubCall = { argv: string[]; env: Record<string, string>; verdict: "
 const STUB = fileURLToPath(new URL("../fixtures/docker-stub-cli.ts", import.meta.url));
 const dbId = (n: number) => (0xdb000000 + n).toString(16).padStart(64, "0");
 
-/** The `node --import <tsx loader>` prefix with absolute paths: the stub's PATH is only /usr/bin:/bin, where a bare `node` is not found. */
-function runner(): string {
+/** `node --import <tsx loader>` with absolute paths: the stub's PATH is only /usr/bin:/bin, where a bare `node` is not found. */
+export function tsxCommand(): { cmd: string; args: string[] } {
   const tsx = dirname(createRequire(import.meta.url).resolve("tsx/package.json"));
-  return `'${process.execPath}' --import '${pathToFileURL(join(tsx, "dist", "loader.mjs")).href}'`;
+  return { cmd: process.execPath, args: ["--import", pathToFileURL(join(tsx, "dist", "loader.mjs")).href] };
 }
+
+const runner = () => [tsxCommand().cmd, ...tsxCommand().args].map((a) => `'${a}'`).join(" ");
 
 /**
  * Writes a `docker` (the recording stub) and a refuse-all `docker-compose` into `<dir>/bin`, plus the stub's config and
