@@ -5,3 +5,4 @@ export * from "./workspaces";
 export * from "./time-entries";
 export * from "./clients-projects";
 export * from "./tags";
+export * from "./time-entry-tags";

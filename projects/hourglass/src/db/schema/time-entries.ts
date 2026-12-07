@@ -1,9 +1,10 @@
 // Time entries (owner: CLK-4, per docs/schema-contract.md). A running timer is a row with ended_at null; the partial
 // unique index below lets each user have at most one, across all their workspaces. Timestamps are stored to the whole
-// second, so duration_seconds is always exactly ended_at - started_at. CLK-13 later adds project_id (expand only).
+// second, so duration_seconds is always exactly ended_at - started_at. CLK-13 added project_id (expand only).
 import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth";
+import { projects } from "./clients-projects";
 import { workspaces } from "./workspaces";
 
 const tz = { withTimezone: true } as const;
@@ -18,6 +19,8 @@ export const timeEntries = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id),
+    /** Optional. The FK restricts, so a project that has entries is archived, never deleted. */
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "restrict" }),
     description: text("description").notNull().default(""),
     startedAt: timestamp("started_at", tz).notNull(),
     /** Null while the timer is running. */
@@ -36,6 +39,8 @@ export const timeEntries = pgTable(
     index("time_entries_workspace_user_started_idx").on(t.workspaceId, t.userId, t.startedAt.desc()),
     // Reports: workspace-wide started_at ranges (CLK-69). The migration adds INCLUDE (user_id, duration_seconds, billable), which Drizzle can't express.
     index("time_entries_workspace_started_idx").on(t.workspaceId, t.startedAt).concurrently(),
+    // Report ranges by project (CLK-13). The migration adds INCLUDE (user_id, duration_seconds, billable), which Drizzle can't express.
+    index("time_entries_workspace_project_started_idx").on(t.workspaceId, t.projectId, t.startedAt).concurrently(),
     // One running timer per user, enforced by the database (not just by startTimer's lock).
     uniqueIndex("time_entries_one_running_per_user").on(t.userId).where(sql`ended_at is null`),
     check(

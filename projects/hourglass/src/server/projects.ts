@@ -11,6 +11,7 @@ import {
   isUuid,
   pgErrorCode,
   PG_FOREIGN_KEY_VIOLATION,
+  PG_RESTRICT_VIOLATION,
   PG_UNIQUE_VIOLATION,
   type Failure,
   type ListOptions,
@@ -181,7 +182,8 @@ export async function deleteProject(ctx: WorkspaceContext, id: string): Promise<
     const [row] = await getDb().delete(projects).where(scoped(ctx, id)).returning({ id: projects.id });
     return row ? { ok: true, value: row } : fail("not_found", NOT_FOUND);
   } catch (e) {
-    if (pgErrorCode(e) === PG_FOREIGN_KEY_VIOLATION) {
+    const code = pgErrorCode(e);
+    if (code === PG_FOREIGN_KEY_VIOLATION || code === PG_RESTRICT_VIOLATION) {
       return fail("in_use", "This project has time entries. Archive it instead.");
     }
     throw e;
