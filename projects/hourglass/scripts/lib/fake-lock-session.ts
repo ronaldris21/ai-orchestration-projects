@@ -15,7 +15,7 @@ export type FakeFactory = {
   factoryCalls: () => number;
 };
 
-/** A LockSession whose lock check is `isHeld` (unit tests only; pass `factory` to acquireLockForTest). */
+/** A LockSession whose lock check is `isHeld` (unit tests only; pass `factory` to the lock). */
 export function fakeLockSession(isHeld: () => Promise<boolean>, unlock: () => Promise<void> = async () => {}): FakeFactory {
   let made: FakeLockSession | undefined;
   let calls = 0;

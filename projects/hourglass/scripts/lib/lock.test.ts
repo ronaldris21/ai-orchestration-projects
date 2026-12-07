@@ -23,6 +23,9 @@ async function take(f: FakeFactory, opts: { heartbeatMs?: number; checkBudgetMs?
   return lock;
 }
 
+// Fake timers move a setImmediate that is scheduled during a tick to the next millisecond, and yieldToIO nests two.
+const flush = () => vi.advanceTimersByTimeAsync(10);
+
 const settle = (p: Promise<unknown>) => p.then(
   () => "resolved" as const,
   (e: unknown) => e,
@@ -46,6 +49,7 @@ describe("lock check: a late answer is unknown, not lost", () => {
     const lock = await take(f, { heartbeatMs: 1_000_000 });
     const check = lock.assertHeld();
     await vi.advanceTimersByTimeAsync(2000);
+    await flush();
     await expect(check).resolves.toBeUndefined();
     expect(lock.signal.aborted).toBe(false);
     expect(f.made().isHeld).toHaveBeenCalledTimes(1);
@@ -56,6 +60,7 @@ describe("lock check: a late answer is unknown, not lost", () => {
     const hb = fake(after(9900, true));
     const lock = await take(hb);
     await vi.advanceTimersByTimeAsync(2000 + 9900 + 100);
+    await flush();
     expect(lock.signal.aborted).toBe(false);
 
     let n = 0;
@@ -63,6 +68,7 @@ describe("lock check: a late answer is unknown, not lost", () => {
     const lock2 = await take(cp, { heartbeatMs: 1_000_000 });
     const check = lock2.assertHeld();
     await vi.advanceTimersByTimeAsync(9900);
+    await flush();
     await expect(check).resolves.toBeUndefined();
     expect(cp.made().isHeld).toHaveBeenCalledTimes(2);
   });
@@ -76,6 +82,7 @@ describe("lock check: a late answer is unknown, not lost", () => {
     await vi.advanceTimersByTimeAsync(9999);
     expect(done).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
+    await flush();
     const err = (await result) as LockLostError;
     expect(err).toBeInstanceOf(LockLostError);
     expect(err.kind).toBe("timeout-exhausted");
@@ -89,6 +96,7 @@ describe("lock check: a late answer is unknown, not lost", () => {
     const lock = await take(f, { heartbeatMs: 1_000_000 });
     const result = settle(lock.assertHeld());
     await vi.advanceTimersByTimeAsync(2000);
+    await flush();
     const err = (await result) as LockLostError;
     expect(err.kind).toBe("not-held");
   });
@@ -135,7 +143,7 @@ describe("lock check: a late answer is unknown, not lost", () => {
     const result = settle(lock.assertHeld());
     await vi.advanceTimersByTimeAsync(3999 - 2500);
     expect(f.made().isHeld).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(4001 - 3999);
+    await vi.advanceTimersByTimeAsync(4010 - 3999);
     expect(f.made().isHeld).toHaveBeenCalledTimes(2);
     expect(((await result) as LockLostError).kind).toBe("not-held");
   });
@@ -188,7 +196,7 @@ describe("lock check: a late answer is unknown, not lost", () => {
     });
     const lock = await take(f, { heartbeatMs: 1_000_000 });
     const result = settle(lock.assertHeld());
-    await vi.advanceTimersByTimeAsync(0);
+    await flush();
     expect(((await result) as LockLostError).kind).toBe("connection-closed");
   });
 
@@ -200,6 +208,7 @@ describe("lock check: a late answer is unknown, not lost", () => {
     await lock.release();
     expect(f.made().end).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(100);
+    await flush();
     const err = (await result) as LockLostError;
     expect(err).toBeInstanceOf(LockLostError);
     expect(err.kind).toBe("released");
@@ -213,6 +222,7 @@ describe("lock check: a late answer is unknown, not lost", () => {
     await vi.advanceTimersByTimeAsync(21_999);
     expect(lock.signal.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(24_000 - 21_999);
+    await flush();
     expect(lock.signal.aborted).toBe(true);
     expect((lock.signal.reason as LockLostError).kind).toBe("timeout-exhausted");
   });
@@ -228,6 +238,7 @@ describe("lock check: a late answer is unknown, not lost", () => {
     const t0 = performance.now();
     const check = lock.assertHeld();
     await vi.advanceTimersByTimeAsync(3500);
+    await flush();
     await expect(check).resolves.toBeUndefined();
     expect(f.made().isHeld).toHaveBeenCalledTimes(2);
     expect(sent[1]! - t0).toBeGreaterThanOrEqual(3000);
@@ -238,6 +249,7 @@ describe("lock check: a late answer is unknown, not lost", () => {
     const lock = await take(f, { heartbeatMs: 1_000_000 });
     const result = settle(lock.assertHeld());
     await vi.advanceTimersByTimeAsync(10_000);
+    await flush();
     const err = (await result) as LockLostError;
     expect(err.kind).toBe("timeout-exhausted");
     expect(err.message).toContain("fresher than 2500ms");
@@ -250,6 +262,7 @@ describe("awaitCheck", () => {
     const query = vi.fn(never);
     const verdict = awaitCheck(query(), 10_000, new AbortController().signal, (w, t) => slow.push([w, t]));
     await vi.advanceTimersByTimeAsync(10_000);
+    await flush();
     expect(await verdict).toMatchObject({ held: false, kind: "timeout-exhausted" });
     expect(slow).toEqual([
       [1500, 2],
@@ -265,9 +278,11 @@ describe("U9: the poll phase runs before a window counts as expired", () => {
     const server = createServer((socket) => {
       socket.on("data", () => {
         setTimeout(() => {
-          socket.write("r");
-          const until = Date.now() + 700;
-          while (Date.now() < until);
+          setImmediate(() => {
+            socket.write("r");
+            const until = Date.now() + 700;
+            while (Date.now() < until);
+          });
         }, 500);
       });
     });
