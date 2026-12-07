@@ -1,10 +1,13 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { EMAIL_MAX } from "@/lib/login-input";
+import { eq, sql } from "drizzle-orm";
+import { getDb } from "@/db/client";
+import { loginAttempts } from "@/db/schema";
+import { isValidEmail } from "@/lib/login-input";
 import { type RateLimitProfile, rateLimitProfile } from "@/lib/rate-limit-profile";
 import { createExpiringStore } from "./expiring-store";
-// Attempt limiters kept in process memory. Hourglass runs as one Node process per environment, so this is
-// enough for now; a multi-instance deploy would move it to Postgres.
+// Attempt limiters. The sign-up limits and the login delay and in-flight cap are kept in process memory: Hourglass
+// runs as one Node process per environment. The login ceiling lives in Postgres, so a restart or deploy keeps it.
 
 export type Limiter = {
   /** Records an attempt for `key`. Returns false (and records nothing) once the key is over its limit. */
@@ -60,91 +63,203 @@ function digest(...parts: string[]): string {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAILY_MAX = 100;
 const CEILING_BLOCK_MS = 15 * 60 * 1000;
-const PINNED_AFTER = 5;
-const PINNED_ENTRIES = 50_000;
+const SWEEP_EVERY_MS = 60 * 1000;
+const SWEEP_BATCH = 5_000;
+const OK: Verdict = { ok: true };
 
-type Account = { daily: number; windowEnd: number; blockedUntil: number };
+/** One account's row in `login_attempts`, with times as ms since the epoch. */
+export type CeilingRow = Readonly<{ attempts: number; windowEndsAt: number; blockedUntil: number | null }>;
 
 /**
- * The per-account daily ceiling: after DAILY_MAX attempts in a 24 h window, one attempt per 15 minutes. Accounts that
- * passed PINNED_AFTER attempts live in their own store, so a spray of fresh emails can only evict accounts that have
- * 5 attempts or fewer to lose. Both stores move an entry to the back when it is updated, so expiry order isn't strict;
- * `get` checks expiry itself, so a stale entry is never believed and only frees its memory a little later.
+ * Pure. `others` is how many attempts on this account are in flight in this process, taken before this one: each is a
+ * possible failure that is not in the row yet, so the 100th of them sets the 15-minute block ahead of its commit.
  */
-function createCeiling({ coldEntries, pinnedEntries }: { coldEntries: number; pinnedEntries: number }) {
-  const cold = createExpiringStore<Account>({ maxEntries: coldEntries });
-  const pinned = createExpiringStore<Account>({ maxEntries: pinnedEntries });
-  const read = (key: string, now: number) => pinned.get(key, now) ?? cold.get(key, now);
-  const write = (key: string, account: Account, now: number) => {
-    if (account.daily > PINNED_AFTER || pinned.get(key, now)) {
-      cold.delete(key);
-      pinned.set(key, account, account.windowEnd, now);
-    } else cold.set(key, account, account.windowEnd, now);
-  };
+export function ceilingVerdict(row: CeilingRow | undefined, now: number, others: number): Verdict {
+  const live = row && row.windowEndsAt > now ? row : undefined;
+  if (live?.blockedUntil && live.blockedUntil > now) return { ok: false, retryAfter: Math.max(1, Math.ceil((live.blockedUntil - now) / 1000)) };
+  if (others > 0 && (live?.attempts ?? 0) + others >= DAILY_MAX) return { ok: false, retryAfter: CEILING_BLOCK_MS / 1000 };
+  return OK;
+}
+
+export type AttemptCeiling = {
+  /** One primary-key SELECT, then `ceilingVerdict`. Never writes. */
+  check(key: string, now: number, others: number): Promise<Verdict>;
+  /** Counts one failed attempt. Only the guard's failure path calls it. */
+  fail(key: string, now: number): Promise<void>;
+  /** Starts `sweepLoginAttempts` detached if a minute has passed since the last start. Never awaited, never throws. */
+  sweepSoon(now: number): void;
+};
+
+const at = (ms: number) => new Date(ms).toISOString();
+
+/** The per-account ceiling in Postgres: DAILY_MAX failed attempts per 24 h window, then one per 15 minutes. */
+export function createAttemptCeiling(): AttemptCeiling {
+  let lastSweep = Number.NEGATIVE_INFINITY;
   return {
-    blockedUntil: (key: string, now: number) => read(key, now)?.blockedUntil ?? 0,
-    count(key: string, now: number) {
-      const current = read(key, now);
-      const daily = (current?.daily ?? 0) + 1;
-      const blockedUntil = daily >= DAILY_MAX ? now + CEILING_BLOCK_MS : 0;
-      write(key, { daily, windowEnd: current?.windowEnd ?? now + DAY_MS, blockedUntil }, now);
+    async check(key, now, others) {
+      const [row] = await getDb()
+        .select({ attempts: loginAttempts.attempts, windowEndsAt: loginAttempts.windowEndsAt, blockedUntil: loginAttempts.blockedUntil })
+        .from(loginAttempts)
+        .where(eq(loginAttempts.key, key));
+      return ceilingVerdict(row && { attempts: row.attempts, windowEndsAt: row.windowEndsAt.getTime(), blockedUntil: row.blockedUntil?.getTime() ?? null }, now, others);
     },
-    undo(key: string, now: number) {
-      const current = read(key, now);
-      if (!current) return;
-      const daily = current.daily - 1;
-      if (daily <= 0) {
-        cold.delete(key);
-        pinned.delete(key);
-      } else write(key, { ...current, daily, blockedUntil: daily >= DAILY_MAX ? current.blockedUntil : 0 }, now);
+    async fail(key, now) {
+      const ended = sql`${loginAttempts.windowEndsAt} <= ${at(now)}::timestamptz`;
+      await getDb()
+        .insert(loginAttempts)
+        .values({ key, attempts: 1, windowEndsAt: new Date(now + DAY_MS), blockedUntil: null })
+        .onConflictDoUpdate({
+          target: loginAttempts.key,
+          set: {
+            attempts: sql`CASE WHEN ${ended} THEN 1 ELSE ${loginAttempts.attempts} + 1 END`,
+            windowEndsAt: sql`CASE WHEN ${ended} THEN ${at(now + DAY_MS)}::timestamptz ELSE ${loginAttempts.windowEndsAt} END`,
+            blockedUntil: sql`CASE WHEN ${ended} THEN NULL
+              WHEN ${loginAttempts.attempts} + 1 >= ${DAILY_MAX} THEN GREATEST(${loginAttempts.blockedUntil}, ${at(now + CEILING_BLOCK_MS)}::timestamptz)
+              ELSE ${loginAttempts.blockedUntil} END`,
+          },
+        });
     },
-    sizes: () => ({ cold: cold.size(), pinned: pinned.size() }),
+    sweepSoon(now) {
+      if (now - lastSweep < SWEEP_EVERY_MS) return;
+      lastSweep = now;
+      sweepLoginAttempts(now).catch(() => {});
+    },
   };
 }
 
-export type LoginVerdict = Verdict | { ok: false; invalid: true };
+/** Deletes up to `limit` rows whose window has ended, skipping rows another statement holds. Safe to run twice. Returns the count. */
+export async function sweepLoginAttempts(now: number, limit = SWEEP_BATCH): Promise<number> {
+  const result = await getDb().execute(sql`DELETE FROM login_attempts WHERE key IN (
+    SELECT key FROM login_attempts WHERE window_ends_at <= ${at(now)}::timestamptz ORDER BY window_ends_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)`);
+  return result.count;
+}
+
+/** A count per key held only while attempts are in flight: at most one key per slot, deleted when its count reaches 0. */
+function createCounter() {
+  const counts = new Map<string, number>();
+  return {
+    get: (key: string) => counts.get(key) ?? 0,
+    /** Adds one and returns the count before it. */
+    take(key: string) {
+      const before = counts.get(key) ?? 0;
+      counts.set(key, before + 1);
+      return before;
+    },
+    release(key: string) {
+      const left = (counts.get(key) ?? 1) - 1;
+      if (left > 0) counts.set(key, left);
+      else counts.delete(key);
+    },
+    size: () => counts.size,
+  };
+}
+
+type Lane = Readonly<{ failures: number; blockedUntil: number }>;
+
+/** The progressive delay: committed failures in a capped store, plus the attempts in flight on each lane. */
+function createLanes(maxEntries: number) {
+  const store = createExpiringStore<Lane>({ maxEntries });
+  const pending = createCounter();
+  return {
+    /** Seconds this lane must still wait (0 = go), from committed failures plus attempts in flight. Never writes. */
+    wait(lane: string, now: number): number {
+      const committed = store.get(lane, now);
+      if (committed && committed.blockedUntil > now) return Math.ceil((committed.blockedUntil - now) / 1000);
+      const inFlight = pending.get(lane);
+      return inFlight > 0 ? delaySeconds((committed?.failures ?? 0) + inFlight) : 0;
+    },
+    take: pending.take,
+    release: pending.release,
+    /** One more committed failure on top of whatever the store holds now; never shortens a block. */
+    fail(lane: string, now: number) {
+      const current = store.get(lane, now);
+      const failures = (current?.failures ?? 0) + 1;
+      const blockedUntil = Math.max(current?.blockedUntil ?? 0, now + delaySeconds(failures) * 1000);
+      store.set(lane, { failures, blockedUntil }, now + FAILURE_WINDOW_MS, now);
+    },
+    size: store.size,
+    pendingKeys: pending.size,
+  };
+}
+
+export type LoginOutcome =
+  | { ok: true }
+  | { ok: false; invalid: true }
+  | { ok: false; rejected: true }
+  | { ok: false; retryAfter: number };
+
+export const MAX_IN_FLIGHT = 32;
 
 /**
- * Login attempts. An attempt is counted when it starts and forgiven by `succeed`, so parallel guesses can't slip past
- * the limits. Two limits apply. The delay: after 5 failures in a row for one email (and IP, when it comes from a
- * trusted proxy) the next attempt has to wait 1, 2, 4 ... up to 30 seconds, and a success resets it. The ceiling:
- * per account, whatever the IP, 100 attempts a day and then one per 15 minutes, so rotating X-Forwarded-For or
- * addresses never buys more guesses and online guessing is bounded to about 190 a day. A success only gives back its
- * own attempt. Nothing is locked for good, but a stranger who keeps polling an email also makes its owner wait; that
- * needs a second factor to fix (CLK-99). State is capped (see the options). Callers validate the email first
- * (src/lib/login-input.ts); an email over the limit is refused here too and nothing is stored for it.
+ * Login attempts. Only failures are recorded, and a success writes nothing to the limiter's state, so once it returns
+ * nothing shows that the login happened. Three limits apply, in this order. The delay (memory): after 5 failures on an
+ * email (and IP, once a trusted proxy exists) each attempt waits 1, 2, 4 ... up to 30 s. The in-flight cap (memory):
+ * at most MAX_IN_FLIGHT logins run at once in a process; the rest are told to retry in 1 second. The ceiling
+ * (Postgres, `login_attempts`): per account, whatever the IP, 100 failed attempts a day and then one per 15 minutes,
+ * so online guessing is bounded to about 196 a day, and a restart or deploy keeps it. Attempts in flight are counted
+ * with the committed failures, so parallel guesses can't slip through. Nothing is locked for good, but a stranger who
+ * keeps polling an email also makes its owner wait; that needs another way to sign in (CLK-99, CLK-88). Callers
+ * validate the input first (src/lib/login-input.ts); an email that fails the same check is refused here and nothing
+ * is stored for it.
  */
 export function createLoginGuard({
   delayEntries = MAX_ENTRIES,
-  coldEntries = MAX_ENTRIES,
-  pinnedEntries = PINNED_ENTRIES,
-}: { delayEntries?: number; coldEntries?: number; pinnedEntries?: number } = {}) {
-  const delays = createExpiringStore<{ failures: number; blockedUntil: number }>({ maxEntries: delayEntries });
-  const ceiling = createCeiling({ coldEntries, pinnedEntries });
-  const keys = (ip: string | null, email: string) => {
-    const normal = email.trim().toLowerCase();
-    return { lane: digest("lane", ip ?? "*", normal), account: digest("acct", normal) };
-  };
+  maxInFlight = MAX_IN_FLIGHT,
+  ceiling = createAttemptCeiling(),
+}: { delayEntries?: number; maxInFlight?: number; ceiling?: AttemptCeiling } = {}) {
+  const lanes = createLanes(delayEntries);
+  const accounts = createCounter();
+  let inFlight = 0;
+
+  type Slot = { lane: string; account: string; others: number };
+  async function attempt(slot: Slot, signIn: () => Promise<boolean>, now: number): Promise<LoginOutcome> {
+    let reachedSignIn = false;
+    let signedIn = false;
+    try {
+      const verdict = await ceiling.check(slot.account, now, slot.others);
+      if (!verdict.ok) return verdict;
+      reachedSignIn = true;
+      signedIn = await signIn();
+      return signedIn ? { ok: true } : { ok: false, rejected: true };
+    } finally {
+      await settle(slot, now, { signedIn, reachedSignIn });
+    }
+  }
+
+  /** Runs synchronously up to its first await. The slot is held until the ceiling has the failure, so a failure is never in neither place. */
+  async function settle(slot: Slot, now: number, outcome: { signedIn: boolean; reachedSignIn: boolean }) {
+    try {
+      lanes.release(slot.lane);
+      if (outcome.signedIn) return;
+      lanes.fail(slot.lane, now);
+      if (outcome.reachedSignIn) await ceiling.fail(slot.account, now);
+      ceiling.sweepSoon(now);
+    } finally {
+      accounts.release(slot.account);
+      inFlight -= 1;
+    }
+  }
+
   return {
-    attempt(ip: string | null, email: string, now = Date.now()): LoginVerdict {
-      if (email.length > EMAIL_MAX) return { ok: false, invalid: true };
-      const { lane, account } = keys(ip, email);
-      const current = delays.get(lane, now);
-      const until = Math.max(current?.blockedUntil ?? 0, ceiling.blockedUntil(account, now));
-      if (until > now) return { ok: false, retryAfter: Math.ceil((until - now) / 1000) };
-      const failures = (current?.failures ?? 0) + 1;
-      delays.set(lane, { failures, blockedUntil: now + delaySeconds(failures) * 1000 }, now + FAILURE_WINDOW_MS, now);
-      ceiling.count(account, now);
-      return { ok: true };
+    /** Validates and limits, runs `signIn` in an in-flight slot, and records the attempt only if it didn't sign in. */
+    async run(ip: string | null, email: string, signIn: () => Promise<boolean>, now = Date.now()): Promise<LoginOutcome> {
+      const trimmed = email.trim();
+      if (!isValidEmail(trimmed)) return { ok: false, invalid: true };
+      const normal = trimmed.toLowerCase();
+      const lane = digest("lane", ip ?? "*", normal);
+      const account = digest("acct", normal);
+      const wait = lanes.wait(lane, now);
+      if (wait > 0) return { ok: false, retryAfter: wait };
+      if (inFlight >= maxInFlight) return { ok: false, retryAfter: 1 };
+      lanes.take(lane);
+      const others = accounts.take(account);
+      inFlight += 1;
+      return attempt({ lane, account, others }, signIn, now);
     },
-    succeed(ip: string | null, email: string, now = Date.now()): void {
-      if (email.length > EMAIL_MAX) return;
-      const { lane, account } = keys(ip, email);
-      delays.delete(lane);
-      ceiling.undo(account, now);
-    },
-    size: () => delays.size() + ceiling.sizes().cold + ceiling.sizes().pinned,
-    sizes: () => ({ delays: delays.size(), ...ceiling.sizes() }),
+    size: lanes.size,
+    pendingLanes: lanes.pendingKeys,
+    pendingAccounts: accounts.size,
+    inFlight: () => inFlight,
   };
 }
 

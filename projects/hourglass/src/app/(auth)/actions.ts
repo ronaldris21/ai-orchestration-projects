@@ -50,17 +50,20 @@ export async function logIn(_prev: FormState, form: FormData): Promise<FormState
   if (!input) return { error: BAD_LOGIN };
   const { email, password } = input;
 
-  const ip = await clientIp();
-  const verdict = checkLogin.attempt(ip, email);
-  if (!verdict.ok) return { error: "invalid" in verdict ? BAD_LOGIN : tooManyAttempts(verdict.retryAfter) };
+  const outcome = await checkLogin.run(await clientIp(), email, () => credentialsAccepted(email, password));
+  if (outcome.ok) redirect(next);
+  return { error: "retryAfter" in outcome ? tooManyAttempts(outcome.retryAfter) : BAD_LOGIN };
+}
+
+/** True when better-auth signed the user in, false when it refused the credentials; anything else is a real failure. */
+async function credentialsAccepted(email: string, password: string): Promise<boolean> {
   try {
     await getAuth().api.signInEmail({ body: { email, password }, headers: await headers() });
+    return true;
   } catch (err) {
-    if (err instanceof APIError) return { error: BAD_LOGIN };
+    if (err instanceof APIError) return false;
     throw err;
   }
-  checkLogin.succeed(ip, email);
-  redirect(next);
 }
 
 export async function logOut(): Promise<void> {

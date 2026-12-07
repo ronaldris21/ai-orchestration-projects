@@ -46,7 +46,7 @@ async function row(email: string): Promise<Row | undefined> {
     select attempts, window_ends_at, blocked_until, xmin::text, ctid::text from login_attempts where key = ${acctKey(email)}`;
   return r && { attempts: r.attempts, windowEndsAt: r.window_ends_at.getTime(), blockedUntil: r.blocked_until?.getTime() ?? null, xmin: r.xmin, ctid: r.ctid };
 }
-const count = async (keys: string[]) => (await sql<{ n: number }[]>`select count(*)::int as n from login_attempts where key = any(${sql.array(keys)})`)[0]!.n;
+const count = async (keys: string[]) => (await sql<{ n: number }[]>`select count(*)::int as n from login_attempts where key = any(${keys}::text[])`)[0]!.n;
 
 const wrong = async () => false;
 const right = async () => true;
@@ -60,6 +60,14 @@ function deferred<T>() {
     resolve = res;
   });
   return { promise, resolve };
+}
+
+/** The owner's attempt, started and left waiting inside `signIn`. `reached` settles once it is in flight. */
+function startOwner(g: Guard, email: string, at: number) {
+  const gate = deferred<boolean>();
+  const reached = deferred<undefined>();
+  const outcome = g.run(null, email, () => (reached.resolve(undefined), gate.promise), at);
+  return { reached: reached.promise, finish: (signedIn = true) => (gate.resolve(signedIn), outcome) };
 }
 
 /** `n` failed attempts, each from its own trusted IP so only the account ceiling can refuse them. */
@@ -113,18 +121,18 @@ describe("the ceiling lives in Postgres", () => {
     expect(retry(afterRestart)).toBeGreaterThanOrEqual(899);
   });
 
-  it("3. can't be evicted: 14,000 attempts on 2,000 filler emails leave the victim blocked, then one attempt per 15 minutes", async () => {
+  it("3. can't be evicted: 3,500 attempts on 500 filler emails leave the victim blocked, then one attempt per 15 minutes", async () => {
     const victim = fresh("victim");
     const g = createLoginGuard({ delayEntries: 10 });
     await failFromIps(g, victim, 100, t0);
-    for (let i = 0; i < 2_000; i++) {
+    for (let i = 0; i < 500; i++) {
       const filler = fresh("filler");
       for (let j = 0; j < 7; j++) await g.run(ipFor(100_000 + i * 7 + j), filler, wrong, t0 + 10 * SEC);
     }
-    expect(retry(await g.run(null, victim, right, t0 + 20 * SEC))).toBeGreaterThanOrEqual(899);
-    expect(retry(await g.run(null, victim, right, t0 + 15 * MIN - 1))).toBeGreaterThanOrEqual(1);
+    expect(retry(await g.run(null, victim, right, t0 + 20 * SEC))).toBe(880);
+    expect(retry(await g.run(null, victim, right, t0 + 15 * MIN - 1))).toBe(1);
     expect(rejected(await g.run(null, victim, wrong, t0 + 15 * MIN))).toBe(true);
-    expect(retry(await g.run("203.0.113.9", victim, wrong, t0 + 15 * MIN + SEC))).toBeGreaterThanOrEqual(899);
+    expect(retry(await g.run("203.0.113.9", victim, wrong, t0 + 15 * MIN + SEC))).toBe(900 - 1);
     expect(rejected(await g.run("203.0.113.10", victim, wrong, t0 + 30 * MIN))).toBe(true);
   }, 180_000);
 
@@ -308,11 +316,10 @@ describe("races with the owner's attempt (tests 13b, 13c, 13d)", () => {
     const world = async (withOwner: boolean) => {
       const g = createLoginGuard();
       const email = fresh("window");
-      const gate = deferred<boolean>();
-      const owner = withOwner ? g.run(null, email, () => gate.promise, t0) : undefined;
+      const owner = withOwner ? startOwner(g, email, t0) : undefined;
+      await owner?.reached;
       expect(rejected(await g.run("198.51.100.1", email, wrong, t0 + 300))).toBe(true);
-      gate.resolve(true);
-      await owner;
+      await owner?.finish();
       const opened = await row(email);
       await failFromIps(g, email, 98, t0 + 300 + MIN, 10);
       const edge = t0 + 300 + DAY;
@@ -330,11 +337,10 @@ describe("races with the owner's attempt (tests 13b, 13c, 13d)", () => {
       const email = fresh("rollover");
       await failFromIps(g, email, 10, t0);
       const W = t0 + DAY;
-      const gate = deferred<boolean>();
-      const owner = withOwner ? g.run(null, email, () => gate.promise, W - 200) : undefined;
+      const owner = withOwner ? startOwner(g, email, W - 200) : undefined;
+      await owner?.reached;
       expect(rejected(await g.run("198.51.100.1", email, wrong, W + 100))).toBe(true);
-      gate.resolve(true);
-      await owner;
+      await owner?.finish();
       return await row(email);
     };
     const control = await world(false);
@@ -348,13 +354,12 @@ describe("races with the owner's attempt (tests 13b, 13c, 13d)", () => {
     const email = fresh("transient");
     await failFromIps(g, email, 99, t0);
     const baseline = await row(email);
-    const gate = deferred<boolean>();
-    const owner = g.run(null, email, () => gate.promise, t0 + SEC);
+    const owner = startOwner(g, email, t0 + SEC);
+    await owner.reached;
     const probe = await g.run("198.51.100.1", email, wrong, t0 + SEC + 50);
     expect(probe).toEqual({ ok: false, retryAfter: 900 });
     expect(await row(email)).toEqual(baseline);
-    gate.resolve(true);
-    await owner;
+    await owner.finish();
     expect(await row(email)).toEqual(baseline);
     expect(rejected(await g.run("198.51.100.2", email, wrong, t0 + 2 * SEC))).toBe(true);
     expect(await row(email)).toMatchObject({ attempts: 100, blockedUntil: t0 + 2 * SEC + 15 * MIN });
