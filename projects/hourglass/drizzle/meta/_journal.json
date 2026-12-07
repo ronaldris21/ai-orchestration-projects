@@ -64,6 +64,13 @@
       "when": 1796592606490,
       "tag": "0008_entries_project_index",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796627135078,
+      "tag": "0009_login_attempts",
+      "breakpoints": true
     }
   ]
 }
