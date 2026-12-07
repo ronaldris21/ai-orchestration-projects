@@ -67,7 +67,7 @@ services:
     <<: *app
     image: hourglass:${HOURGLASS_TEST_TAG:-none}
     env_file: ../.env.testing
-    environment: { NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-test:5432" }
+    environment: { APP_ENV: testing, NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-test:5432" }
     ports: ["127.0.0.1:3100:3000"]
     depends_on: { db-test: { condition: service_healthy } }
     mem_limit: 768m
@@ -76,7 +76,7 @@ services:
     <<: *app
     image: hourglass:${HOURGLASS_PROD_TAG:-none}
     env_file: ../.env.production
-    environment: { NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-prod:5432" }
+    environment: { APP_ENV: production, NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-prod:5432" }
     ports: ["127.0.0.1:3200:3000"]
     depends_on: { db-prod: { condition: service_healthy } }
     mem_reservation: 256m
