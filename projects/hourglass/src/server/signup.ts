@@ -1,7 +1,7 @@
 import "server-only";
 // Pre-session operations: they run before the visitor has a session (sign-up, the invite landing page), so there is
 // no getContext() to take a caller from. Each is limited to exactly what that moment needs.
-import { APIError } from "better-auth/api";
+import { isAPIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { getDb } from "@/db/client";
 import { getAuth } from "./auth";
@@ -24,7 +24,7 @@ export async function registerAccount(input: NewAccount): Promise<{ ok: true } |
     });
     userId = res.user.id;
   } catch (err) {
-    if (err instanceof APIError) return { ok: false };
+    if (isAPIError(err)) return { ok: false };
     throw err;
   }
   if (input.workspaceName) await createWorkspace(getDb(), userId, input.workspaceName);
