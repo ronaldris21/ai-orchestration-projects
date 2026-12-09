@@ -97,4 +97,27 @@ GIT_SSH_COMMAND="$tmp/slowssh" AI_GATE_FETCH_SECS=1 check deny "origin stalls (f
 [ $((SECONDS - start)) -lt 6 ] && echo "ok    cut off after $((SECONDS - start))s" || { echo "FAIL  stalled fetch took $((SECONDS - start))s"; fail=1; }
 G remote set-url origin "$good"
 check allow "origin back"                                            "gh pr ready 4"
+
+# CI record: where the project records CI (<project>/.ai-setup/runs/ci-sha exists), the PR head needs an ok, clean record.
+ci=$tmp/p/.ai-setup/runs/ci-sha; mkdir -p "$ci"
+h4=$(G rev-parse refs/heads/t/T-4-tiny); h1=$(G rev-parse refs/heads/t/T-1-code)
+rec() { jq -n --arg s "$1" --argjson ok "$2" --argjson clean "$3" --arg e "${4:-$1}" \
+  '{sha:$s,endSha:$e,branch:"b",clean:$clean,ok:$ok,stages:[{name:"typecheck",ok:true},{name:"test:unit",ok:$ok}]}' > "$ci/$1.json"; }
+check deny  "no CI record for the head"                              "gh pr ready 4"
+rec "$h1" true true
+check deny  "a record for another commit does not count"            "gh pr ready 4"
+rec "$h4" false true
+check deny  "CI record not ok"                                       "gh pr ready 4"
+rec "$h4" true false
+check deny  "CI record ok but the tree was dirty"                    "gh pr ready 4"
+rec "$h4" true true "$h1"
+check deny  "CI record whose HEAD moved during the run"              "gh pr ready 4"
+printf 'not json' > "$ci/$h4.json"
+check deny  "unreadable CI record"                                   "gh pr ready 4"
+rec "$h4" true true
+check allow "ok and clean CI record for the head"                    "gh pr ready 4"
+check allow "--undo needs no CI record"                              "gh pr ready 2 --undo"
+check allow "non-ticket branch needs no CI record"                   "gh pr ready 7"
+rm -rf "$ci"
+check allow "project without a CI record folder (not recorded)"      "gh pr ready 4"
 exit $fail
