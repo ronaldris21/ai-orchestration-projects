@@ -78,3 +78,21 @@ describe("tracker actions without a valid session", () => {
     }
   }
 });
+
+describe("picker and row actions without a valid session", () => {
+  const CASES: [string, () => Promise<unknown>][] = [
+    ["createPickerProjectAction", async () => (await import("@/app/(app)/tracker/picker-actions")).createPickerProjectAction("sneaky")],
+    ["createPickerTagAction", async () => (await import("@/app/(app)/tracker/picker-actions")).createPickerTagAction("sneaky")],
+    ["updateEntryRefsAction", async () => (await import("@/app/(app)/tracker/entry-actions")).updateEntryRefsAction(victim.entryId, { tagIds: [], billable: true })],
+  ];
+
+  for (const [name, run] of CASES) {
+    it(`${name} redirects to /login and writes nothing`, async () => {
+      request.cookie = "";
+      expect(await redirectTarget(run())).toBe("/login");
+      await expectNothingWritten();
+      const [created] = await sql<{ n: number }[]>`select (select count(*) from projects where name = 'sneaky') + (select count(*) from tags where name = 'sneaky') as n`;
+      expect(Number(created?.n)).toBe(0);
+    });
+  }
+});
