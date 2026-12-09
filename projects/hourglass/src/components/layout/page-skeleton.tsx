@@ -1,8 +1,8 @@
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
-/** The frame the catalog, team, settings and profile screens use. The tracker and placeholder pages use PageContainer's (`md:p-6`). */
-export const SCREEN_FRAME = "mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 sm:p-6";
+/** The frame of screens that render their own h1 (`sm:p-6`); PageContainer's frame switches at `md`. */
+const SCREEN_FRAME = "mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 sm:p-6";
 const PAGE_CONTAINER_FRAME = "mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6";
 
 type PageSkeletonProps = {
@@ -29,7 +29,7 @@ export function PageSkeleton({ label, frame = "screen", className, children }: P
   );
 }
 
-/** Filter, search and the add form of the Clients, Projects and Tags screens. */
+/** A filter, a search box and an add form: the toolbar above a list screen. */
 export function ToolbarSkeleton() {
   return (
     <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
