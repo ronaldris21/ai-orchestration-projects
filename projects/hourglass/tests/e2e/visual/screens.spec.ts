@@ -197,10 +197,38 @@ for (const theme of THEMES) {
       await snap(page, "tracker-manual", theme);
     });
 
+    test(`tracker manual mode asking about an overnight entry (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByRole("button", { name: "Manual mode" }).click();
+      const bar = page.getByTestId("timer-bar");
+      await bar.getByLabel("Description").fill("Client call");
+      await bar.getByLabel("Start time").fill("15:00");
+      await bar.getByLabel("End time").fill("14:00");
+      await bar.getByLabel("Date").fill("2026-12-01");
+      await bar.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(bar.getByTestId("overnight-confirm")).toBeVisible();
+      await snap(page, "tracker-manual-overnight", theme);
+    });
+
     test(`clients (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await page.goto("/clients");
       await snap(page, "clients", theme);
+    });
+
+    test(`clients, archive confirm and its toast (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await page.goto("/clients");
+      await page.getByRole("button", { name: "More actions for Acme Co" }).click();
+      await page.getByRole("menuitem", { name: "Archive" }).click();
+      const dialog = page.getByRole("dialog", { name: 'Archive "Acme Co"?' });
+      await expect(dialog).toBeVisible();
+      await snap(page, "clients-archive-confirm", theme);
+      await dialog.getByRole("button", { name: "Archive client and projects" }).click();
+      await expect(page.getByTestId("client-toast")).toContainText("Archived Acme Co and 2 projects.");
+      await snap(page, "clients-archive-toast", theme);
     });
 
     test(`projects (${theme})`, async ({ page, db, workspace }) => {

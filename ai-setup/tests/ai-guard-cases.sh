@@ -72,7 +72,7 @@ EOF
 cat > body.md <<EOF
 run gh pr ready 5 when CI is green
 EOF
-@allow
+@deny
 gh pr create --title t --body-file - <<'EOF'
 then gh pr ready
 EOF
@@ -304,6 +304,118 @@ gh pr create -H t/CLK-84-x --body-file /tmp/pr-body.md
 gh pr create --head fork:t/CLK-84-x --body-file /tmp/pr-body.md
 @deny
 gh pr create --draft --base dev --head t/CLK-84-x --body-file "/tmp/pr-body.md" --label type:feature
+@deny
+ai-fresh-base t/CLK-84-x dev; echo fresh=$?; gh pr ready 5
+@deny
+cd /x && ai-fresh-base t/CLK-84-x dev; echo fresh=$?; gh pr ready 5 2>&1 | tail -1
+@deny
+if ai-fresh-base t/CLK-84-x dev; then gh pr ready 5; fi
+@deny
+ai-fresh-base t/CLK-84-x dev
+if [ $? -eq 0 ]; then
+  gh pr ready 5
+fi
+@deny
+ai-fresh-base t/CLK-84-x dev; if [ $? -ne 0 ]; then echo stale; else gh pr ready 5; fi
+@deny
+while true; do gh pr ready 5; break; done
+@deny
+until ai-fresh-base t/CLK-84-x dev; do sleep 1; done; gh pr ready 5
+@deny
+! gh pr ready 5
+@deny
+{ gh pr ready 5; }
+@deny
+time gh pr ready 5
+@deny
+command gh pr ready 5
+@deny
+exec gh pr ready 5
+@deny
+env GH_TOKEN=x gh pr ready 5
+@deny
+FOO=1 gh pr ready 5
+@deny
+cd x; FOO=1 BAR=2 gh pr ready 5
+@deny
+nohup gh pr ready 5 &
+@deny
+sudo gh pr ready 5
+@deny
+echo 84 | xargs -n1 gh pr ready
+@deny
+/usr/local/bin/gh pr ready 5
+@deny
+cd x && /opt/homebrew/bin/gh pr ready 5
+@deny
+\gh pr ready 5
+@deny
+bash -c "gh pr ready 5"
+@deny
+sh -c 'gh pr ready 5'
+@deny
+zsh -lc "gh pr ready 5"
+@deny
+eval "gh pr ready 5"
+@deny
+echo `gh pr ready 5`
+@deny
+ai-fresh-base t/CLK-84-x dev && time gh -R o/r pr ready 5
+@deny
+if gh pr ready 5; then echo done; fi
+@deny
+if ! gh pr ready 5; then echo failed; fi
+@deny
+while ! gh pr ready 5; do sleep 1; done
+@deny
+until gh pr ready 5; do sleep 1; done
+@deny
+ai-fresh-base t/CLK-84-x dev
+if [ $? -eq 0 ]
+then gh pr ready 5
+fi
+@deny
+for i in 1 2
+do gh pr ready 5
+done
+@deny
+if [ -z "$X" ]; then :
+else gh pr ready 5
+fi
+@deny
+GH_TOKEN="$(gh auth token)" gh pr ready 5
+@deny
+FOO='x y' gh pr ready 5
+@deny
+env FOO="a b" gh pr ready 5
+@deny
+FOO=$(gh auth token) gh pr ready 5
+@deny
+cd x && A="1 2" B='3 4' gh pr ready 5
+@allow
+FOO='x y' gh pr view 5
+@allow
+GH_TOKEN="$(gh auth token)" gh pr list
+@allow
+echo "then gh pr ready 84"
+@allow
+echo if gh pr ready 84
+@allow
+git commit -m "fix: time gh pr ready 84 gate"
+@allow
+cat ai-setup/bin/ai-guard | grep "then gh pr ready"
+@allow
+ls /usr/local/bin/gh
+@allow
+env | grep pr
+@allow
+gh pr view 84 --json state
+@allow
+FOO=1 gh pr view 84
+@allow
+time gh pr list
+@allow
+bash -c "gh pr view 84"
 CASES
 flush
 
