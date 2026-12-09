@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { PASSWORD_CHANGED_URL } from "@/lib/password-changed";
-import { tooManyAttempts } from "@/lib/too-many-attempts";
+import { tooMany } from "@/lib/too-many-attempts";
 import {
   acceptInviteForSession,
   createWorkspaceForSession,
@@ -82,7 +82,7 @@ export async function changePasswordAction(_prev: ActionState, form: FormData): 
   }
   // The cookie was rotated: the re-render that follows an action still carries the old one, so start a new request.
   if (res.ok) redirect(PASSWORD_CHANGED_URL);
-  return { error: "retryAfter" in res ? tooManyAttempts(res.retryAfter) : PASSWORD_ERRORS[res.error] };
+  return { error: "retryAfter" in res ? tooMany("failed attempts", res.retryAfter) : PASSWORD_ERRORS[res.error] };
 }
 
 export async function logOutOtherDevicesAction(): Promise<ActionState> {
