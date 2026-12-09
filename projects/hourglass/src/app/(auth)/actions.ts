@@ -1,6 +1,6 @@
 "use server";
 
-import { APIError } from "better-auth/api";
+import { isAPIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { isValidEmail, parseLoginInput, PASSWORD_MAX } from "@/lib/login-input";
@@ -57,7 +57,7 @@ async function credentialsAccepted(email: string, password: string): Promise<boo
     await getAuth().api.signInEmail({ body: { email, password }, headers: await headers() });
     return true;
   } catch (err) {
-    if (err instanceof APIError) return false;
+    if (isAPIError(err)) return false;
     throw err;
   }
 }
@@ -67,7 +67,7 @@ export async function logOut(): Promise<void> {
     await getAuth().api.signOut({ headers: await headers() });
   } catch (err) {
     // No session (already logged out) is fine; anything else is a real failure.
-    if (!(err instanceof APIError)) throw err;
+    if (!isAPIError(err)) throw err;
   }
   redirect("/login");
 }
