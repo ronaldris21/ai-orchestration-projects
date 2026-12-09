@@ -304,6 +304,42 @@ gh pr create -H t/CLK-84-x --body-file /tmp/pr-body.md
 gh pr create --head fork:t/CLK-84-x --body-file /tmp/pr-body.md
 @deny
 gh pr create --draft --base dev --head t/CLK-84-x --body-file "/tmp/pr-body.md" --label type:feature
+@deny
+VAR=1 gh pr ready 5
+@deny
+A=1 B="x y" gh pr ready 5
+@deny
+env gh pr ready 5
+@deny
+env -i X=1 gh pr ready 5
+@deny
+env -u HOME X=1 gh pr ready 5
+@deny
+/usr/bin/env X=1 gh pr ready 5
+@deny
+X=1 env -i gh pr ready 5
+@deny
+ls && VAR=1 gh pr ready 5
+@deny
+(env X=1 gh pr ready 5)
+@deny
+GH_REPO=o/r gh pr edit --add-label x
+@deny
+GH_REPO=x gh pr edit 84 --body-file /tmp/CLK-85/pr-body.md
+@deny
+env GH_REPO=x gh pr edit 84 --body-file /tmp/pr-body.md
+@deny
+VAR=1 gh pr create --head t/CLK-84-x --body-file /tmp/pr-body.md
+@allow
+GH_REPO=x gh pr edit 84 --body-file /tmp/CLK-84/pr-body.md
+@allow
+env -i X=1 gh pr view 84
+@allow
+VAR=1 gh pr list --search ready
+@allow
+VAR=1 echo gh pr ready 5
+@allow
+echo env gh pr ready 5
 CASES
 flush
 

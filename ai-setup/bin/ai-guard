@@ -6,7 +6,7 @@
 # Also gates `gh pr ready` on review-and-simplify evidence and a fresh base (bin/ai-review-gate), and
 # keeps parallel builders from overwriting each other's PR text: `gh pr edit` must name its PR by
 # number, and a `--body-file` on `gh pr create|edit` for a ticket branch (t/<ID>-...) must have the
-# ticket id in its path (`--body` and stdin are exempt).
+# ticket id in its path (`--body` and stdin are exempt). A leading `VAR=1` or `env [-i] ...` does not hide a gh command.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 input=$(cat)
@@ -59,6 +59,8 @@ pr_text_gate() {
   shopt -u nocasematch
   [ "$n" -eq 0 ] || deny "ai-guard: --body-file $file has no $id in its path. Parallel builders share scratch folders and overwrite each other's files (one PR's body replaced another's this way). Put the ticket id in the name or folder, e.g. pr-body-$id.md, or pass --body / stdin."
 }
+# What may sit before a command word: NAME=value assignments and `env [-i] [-u NAME] [NAME=value]...`.
+cmd_prefix='(([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:];&|]*)|([^[:space:];&|]*/)?env([[:space:]]+(-[ivS0]+|--ignore-environment|(-u|--unset)([[:space:]]+|=)[^[:space:];&|]+))*)[[:space:]]+)*'
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
     p=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
@@ -93,6 +95,6 @@ case "$tool" in
       if [ "$verb" != ready ]; then pr_text_gate "$verb" ${av[@]+"${av[@]}"}; continue; fi
       args=(${repo[@]+"${repo[@]}"}); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] || args+=("$a"); done
       why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
-    done < <(grep -oE '(^[[:space:]]*|[;&|(][[:space:]]*)gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+(ready|create|edit)([[:space:]][^;&|]*)?' <<<"$c") ;;
+    done < <(grep -oE "(^[[:space:]]*|[;&|(][[:space:]]*)$cmd_prefix"'gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+(ready|create|edit)([[:space:]][^;&|]*)?' <<<"$c") ;;
 esac
 exit 0
