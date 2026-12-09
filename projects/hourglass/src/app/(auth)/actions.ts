@@ -14,10 +14,10 @@ export type FormState = { error?: string } | undefined;
 /** Same message whether the email exists or not, and whether the password or the email was wrong. */
 const BAD_LOGIN = "Invalid email or password.";
 
-function tooManyAttempts(retryAfter: number): string {
+function tooMany(what: "failed attempts" | "sign-up attempts", retryAfter: number): string {
   const seconds = Math.max(1, retryAfter);
-  if (seconds < 120) return `Too many failed attempts. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`;
-  return `Too many failed attempts. Try again in ${Math.ceil(seconds / 60)} minutes.`;
+  if (seconds < 120) return `Too many ${what}. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`;
+  return `Too many ${what}. Try again in ${Math.ceil(seconds / 60)} minutes.`;
 }
 
 export async function signUp(_prev: FormState, form: FormData): Promise<FormState> {
@@ -33,7 +33,8 @@ export async function signUp(_prev: FormState, form: FormData): Promise<FormStat
   if (!isValidEmail(email)) return { error: "Enter a valid email address." };
   if (password.length < 8 || password.length > PASSWORD_MAX) return { error: "Use a password of 8 to 128 characters." };
   if (!invite && (!workspaceName || workspaceName.length > 80)) return { error: "Name your workspace (up to 80 characters)." };
-  if (!checkSignup(await clientIp()).ok) return { error: "Too many sign-ups from your network. Try again later." };
+  const verdict = checkSignup(email);
+  if (!verdict.ok) return { error: tooMany("sign-up attempts", verdict.retryAfter) };
 
   const created = await registerAccount({ name, email, password, timezone, workspaceName: invite ? null : workspaceName });
   // Don't confirm whether the address already has an account.
@@ -52,7 +53,7 @@ export async function logIn(_prev: FormState, form: FormData): Promise<FormState
 
   const outcome = await checkLogin.run(await clientIp(), email, () => credentialsAccepted(email, password));
   if (outcome.ok) redirect(next);
-  return { error: "retryAfter" in outcome ? tooManyAttempts(outcome.retryAfter) : BAD_LOGIN };
+  return { error: "retryAfter" in outcome ? tooMany("failed attempts", outcome.retryAfter) : BAD_LOGIN };
 }
 
 /** True when better-auth signed the user in, false when it refused the credentials; anything else is a real failure. */
