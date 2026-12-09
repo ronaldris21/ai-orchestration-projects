@@ -75,6 +75,11 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
     notify("info", `Added ${formatDuration(r.seconds)}.`);
   };
 
+  const editDate = (value: string) => {
+    setOvernightSeconds(null);
+    setDate(value);
+  };
+
   const fixTimes = () => {
     setOvernightSeconds(null);
     endRef.current?.focus();
@@ -94,7 +99,10 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
       onSubmit={(e) => {
         e.preventDefault();
         void submit(false);
-      }} aria-label="Add a past entry" className="contents">
+      }}
+      aria-label="Add a past entry"
+      className="contents"
+    >
       <Input
         type="text"
         aria-label="Description"
@@ -107,21 +115,13 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
       <BillableToggle billable={picked.billable} onToggle={toggleBillable} />
       <div className="mx-1 hidden h-8 w-px bg-border @[980px]:block" />
       <ManualTimes fields={fields} offset={offset} edit={edit} tidy={tidy} endRef={endRef} />
-      <Input type="date" aria-label="Date" value={date} onChange={(e) => {
-          setOvernightSeconds(null);
-          setDate(e.target.value);
-        }} className={cn(inputClass, "w-36")} />
+      <Input type="date" aria-label="Date" value={date} onChange={(e) => editDate(e.target.value)} className={cn(inputClass, "w-36")} />
       <DurationField value={fields.duration} onChange={edit("duration")} onTidy={() => setFields((prev) => tidyDuration(prev))} />
       <Button type="submit" size="lg" disabled={saving} className="flex-1 @[980px]:w-24 @[980px]:flex-none">
         Add
       </Button>
       {overnightSeconds !== null && (
-        <OvernightConfirm
-          seconds={overnightSeconds}
-          disabled={saving}
-          onFix={fixTimes}
-          onConfirm={() => void submit(true)}
-        />
+        <OvernightConfirm seconds={overnightSeconds} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true)} />
       )}
     </form>
   );
