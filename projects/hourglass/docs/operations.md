@@ -113,7 +113,7 @@ the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted 
 - **Waiting**: a run behind others logs `waiting for a CI slot, queue position N of M (class): runs ahead of you hold or wait for the slots`;
   the run at the front logs `waiting for a CI slot, queue position 1 of M (class): all N busy, held by pid@host since <time>`.
   Both print again every 60 s and whenever the position changes; the front run polls with a jittered backoff (2 s, x1.5, up to 10 s),
-  and a run takes over at most one backoff after the run ahead of it holds a slot. There is no maximum wait: a hung holder is named in the log.
+  and a run takes over at most one backoff after the run ahead of it holds a slot. There is no maximum wait: the front run names a hung holder in the log, a run behind it only its queue position.
   **A live process that holds a ticket but never tries (hung before it polls) blocks the line behind it**: kill that pid
   or `rm` its file in `ci-queue/`. Holders:
   `select pid, application_name, backend_start from pg_stat_activity where application_name like 'hglock ci-slot-%'`;

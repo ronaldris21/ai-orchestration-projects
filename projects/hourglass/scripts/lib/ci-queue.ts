@@ -12,7 +12,7 @@ export type Priority = (typeof PRIORITIES)[number];
 /** A ticket from another host cannot be pid-checked here, so it expires by age instead. */
 export const DEAD_HOST_TICKET_MS = 24 * 60 * 60 * 1000;
 
-const NAME = /^([0-2])-(\d{15})-(\d+)$/;
+const NAME = new RegExp(`^([0-${PRIORITIES.length - 1}])-(\\d{15})-(\\d+)$`);
 
 export type Ticket = { name: string; cls: number; at: number; pid: number };
 export type QueueEnv = { host: string; now: () => number; pidAlive?: (pid: number) => boolean };
@@ -44,10 +44,11 @@ export function joinQueue(dir: string, input: JoinInput): Ticket {
   writeFileSync(tmp, JSON.stringify({ pid: input.pid, host: input.host, branch: input.branch, sha: input.sha }));
   try {
     for (let at = input.at; ; at++) {
-      const name = ticketName(PRIORITIES.indexOf(input.priority), at, input.pid);
+      const cls = PRIORITIES.indexOf(input.priority);
+      const name = ticketName(cls, at, input.pid);
       try {
         linkSync(tmp, join(dir, name));
-        return parseTicketName(name) as Ticket;
+        return { name, cls, at, pid: input.pid };
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
       }
