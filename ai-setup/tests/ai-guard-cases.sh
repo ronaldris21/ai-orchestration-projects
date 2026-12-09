@@ -72,7 +72,7 @@ EOF
 cat > body.md <<EOF
 run gh pr ready 5 when CI is green
 EOF
-@allow
+@deny
 gh pr create --title t --body-file - <<'EOF'
 then gh pr ready
 EOF
@@ -361,6 +361,41 @@ eval "gh pr ready 5"
 echo `gh pr ready 5`
 @deny
 ai-fresh-base t/CLK-84-x dev && time gh -R o/r pr ready 5
+@deny
+if gh pr ready 5; then echo done; fi
+@deny
+if ! gh pr ready 5; then echo failed; fi
+@deny
+while ! gh pr ready 5; do sleep 1; done
+@deny
+until gh pr ready 5; do sleep 1; done
+@deny
+ai-fresh-base t/CLK-84-x dev
+if [ $? -eq 0 ]
+then gh pr ready 5
+fi
+@deny
+for i in 1 2
+do gh pr ready 5
+done
+@deny
+if [ -z "$X" ]; then :
+else gh pr ready 5
+fi
+@deny
+GH_TOKEN="$(gh auth token)" gh pr ready 5
+@deny
+FOO='x y' gh pr ready 5
+@deny
+env FOO="a b" gh pr ready 5
+@deny
+FOO=$(gh auth token) gh pr ready 5
+@deny
+cd x && A="1 2" B='3 4' gh pr ready 5
+@allow
+FOO='x y' gh pr view 5
+@allow
+GH_TOKEN="$(gh auth token)" gh pr list
 @allow
 echo "then gh pr ready 84"
 @allow
