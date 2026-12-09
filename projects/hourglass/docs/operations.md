@@ -231,6 +231,28 @@ environment in one transaction (production only by the owner, after a backup):
 `psql -1 -f scripts/sql/strip-bidi-controls.sql`. Still dirty afterwards (names that collided):
 `select id, name from clients where name ~ '[\u202A-\u202E\u2066-\u2069]'` (same for `projects` and `tags`).
 
+## Rate limits (CLK-83)
+
+- **No client IP.** Docker Desktop delivers every connection, local or remote, from the network gateway, `TRUSTED_PROXY_HOPS`
+  is unset and `clientIp()` returns null in every environment. No sign-up limit reads an IP or any request header, so none
+  can be spoofed.
+- **Sign-up** (`createSignupGuard`, in memory, per process): per normalized email 5 per 15 minutes, per email domain 20 per
+  15 minutes, and a global cap of 250 per 15 minutes. The domain tier is skipped for the shared-mailbox providers in
+  `CONSUMER_DOMAINS` (gmail.com and so on), so no client can lock out every new user of one provider. An attempt refused by
+  any limit records nothing in any limit, so a client draining its own email or domain can't use up the global cap. A deploy
+  or restart resets the counts.
+- **Login** is unchanged (CLK-47): a per-email delay lane in memory plus a per-account ceiling in Postgres (`login_attempts`).
+- **Residual risk**: a client that rotates the email on every request can use up the global cap, at one consumer provider
+  (rotating local parts) or across domains, and sign-ups are then refused for everyone for as long as the flood lasts. Holding
+  it costs 250 attempts per 15-minute window (about 1,000 an hour), against 300 per hour with the old shared bucket. It can't
+  be closed without a client identity or email verification.
+- **Targeted lockout**: 20 attempts per window at one domain refuse every later sign-up and invite sign-up at that domain,
+  including a company's own domain and any shared-mailbox host missing from `CONSUMER_DOMAINS` (add it there: one line, and
+  extend the S3b test table). The cost to the attacker is 20 requests per 15 minutes; 5 requests do the same to one address.
+- **Testing**: personas and QA share one domain's 20 sign-ups per 15 minutes, so use distinct domains, or a consumer one,
+  for heavy sign-up testing. Throwaway servers (`e2e`, `preview`) run the higher `e2e` profile.
+- Per-IP limits wait for CLK-114, which needs a real edge in front of the app.
+
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
   commit stands on `origin/<branch>`). `column -t -s $'\t' .ai-setup/deploys.tsv`: history, with the branch per run.
