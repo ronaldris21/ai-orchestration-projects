@@ -20,6 +20,11 @@ export function installLogging() {
   process.on("uncaughtExceptionMonitor", (err) => write(uncaughtLine(err, new Date(), app())));
 }
 
+export async function startPurger() {
+  const { purgeExpiredTombstones, startTombstonePurger } = await import("@/server/tombstone-purge");
+  startTombstonePurger({ runOnce: () => purgeExpiredTombstones(), write, app: app() });
+}
+
 export function exitBoot(): never {
   process.exit(1);
 }
