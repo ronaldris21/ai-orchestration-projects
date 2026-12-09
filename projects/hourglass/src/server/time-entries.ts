@@ -457,7 +457,16 @@ async function mayActFor(tx: Tx, me: Caller, ownerId: string): Promise<boolean> 
   return !!member;
 }
 
-/** Re-inserts the entry a locked tombstone holds, using only the tombstone's values, and consumes the tombstone. */
+const RUNNING_CONFLICT = "Another timer is running. Stop it before restoring this one.";
+
+/** Thrown out of the restore transaction for every non-ok outcome, so the tombstone's DELETE rolls back with it. */
+class RestoreAborted extends Error {
+  constructor(readonly result: EntryResult<never>) {
+    super("restore aborted");
+  }
+}
+
+/** Re-inserts the entry a consumed tombstone held, using only the tombstone's values. */
 async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): Promise<EntryResult<TimeEntry>> {
   if (!(await mayActFor(tx, me, t.userId))) return fail("not_found", UNDO_GONE);
   await lockUserTimer(tx, t.userId);
@@ -469,7 +478,7 @@ async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): 
       .from(timeEntries)
       .where(and(eq(timeEntries.userId, t.userId), isNull(timeEntries.endedAt)))
       .limit(1);
-    if (running) return fail("conflict", "Another timer is running. Stop it before restoring this one.");
+    if (running) return fail("conflict", RUNNING_CONFLICT);
   }
   const refs = { projectId: t.projectId, tagIds: t.tagIds };
   const checked = await checkRefs(tx, t.workspaceId, refs, refs);
@@ -493,16 +502,16 @@ async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): 
     .returning();
   if (!entry) return fail("conflict", "This entry already exists.");
   if (t.tagIds.length) await replaceTags(tx, t.workspaceId, entry.id, t.tagIds);
-  await tx.delete(timeEntryTombstones).where(eq(timeEntryTombstones.id, t.id));
   return ok(entry);
 }
 
 /**
  * Undo for deleteEntry. `undoToken` comes from the client and is only a lookup key: it selects the tombstone this caller
- * wrote in this workspace that has not expired, and nothing else the client sends is read. The entry comes back exactly
- * as it was deleted, with its id, owner, project and tags, and the token is used up. A failed restore (another timer
- * running, a deleted project) writes nothing and leaves the token usable until it expires. Every miss, whatever the
- * reason, answers the same not_found.
+ * wrote in this workspace that has not expired, and nothing else the client sends is read. The tombstone is taken with
+ * DELETE ... RETURNING, which locks the row like FOR UPDATE does but needs no UPDATE privilege. The entry comes back
+ * exactly as it was deleted, with its id, owner, project and tags, and the token is used up. A failed restore (another
+ * timer running, a deleted project) throws out of the transaction, which puts the tombstone back: it writes nothing and
+ * leaves the token usable until it expires. Every miss, whatever the reason, answers the same not_found.
  */
 export async function restoreEntry(undoToken: unknown): Promise<EntryResult<TimeEntry>> {
   if (typeof undoToken !== "string" || !UUID.test(undoToken)) return fail("not_found", UNDO_GONE);
@@ -510,8 +519,7 @@ export async function restoreEntry(undoToken: unknown): Promise<EntryResult<Time
   try {
     return await refTransaction(db, async (tx) => {
       const [t] = await tx
-        .select()
-        .from(timeEntryTombstones)
+        .delete(timeEntryTombstones)
         .where(
           and(
             eq(timeEntryTombstones.id, undoToken),
@@ -520,12 +528,15 @@ export async function restoreEntry(undoToken: unknown): Promise<EntryResult<Time
             gt(timeEntryTombstones.expiresAt, sql`now()`),
           ),
         )
-        .for("update")
-        .limit(1);
-      return t ? restoreFromTombstone(tx, me, t) : fail("not_found", UNDO_GONE);
+        .returning();
+      if (!t) return fail("not_found", UNDO_GONE);
+      const restored = await restoreFromTombstone(tx, me, t);
+      if (!restored.ok) throw new RestoreAborted(restored);
+      return restored;
     });
   } catch (err) {
-    if (isRunningConflict(err)) return fail("conflict", "Another timer is running. Stop it before restoring this one.");
+    if (err instanceof RestoreAborted) return err.result;
+    if (isRunningConflict(err)) return fail("conflict", RUNNING_CONFLICT);
     throw err;
   }
 }
