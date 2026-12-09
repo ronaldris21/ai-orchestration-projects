@@ -124,36 +124,44 @@ Every db-test session is the one superuser, so nothing is reserved: 100 is the w
 `ciSlots` must satisfy `ciSlots <= max(1, floor((100 - fixedOthers) / runPeak))` (`scripts/lib/ci-slots.test.ts`, name carries the margin).
 `fixedOthers` = app-test pool 10 + cd loop 1 + idle MCP sessions 9 + the slot lock 1 = 21.
 
-**Measured (Step 0, CLK-92, 2026-12-07, origin/dev bc5ac8a/16b8478, one full `pnpm pipeline ci` per run, every stage including the
-stand-in deploy files and e2e).** Sampler: one read-only connection polling `pg_stat_activity` (client backends) at 132 Hz
-(runs 2-3; 4 Hz in run 1), baseline taken just before the run (5 sessions, quiet). Per stage, the peak of
-(a) total backends minus that baseline, which counts the run's own admin connections, and (b) the run's own connections,
-attributed by the owner pid in each database's comment or in the `hglock` name (plus the unattributed excess over baseline):
+**Test pools are capped (CLK-127).** `vitest.config.ts` gives every integration worker `DB_POOL_MAX=3` (`scripts/lib/test-pools.ts`);
+`poolMax()` in `src/db/client.ts` reads it and defaults to 10, so production, which never sets it, is unchanged. A value outside 1..10 throws.
+Why 3: a test awaits its queries in turn, so one file rarely holds more than a few; the one test that needs many
+(`login-ceiling`, 150 concurrent attempts) passed 3 of 3 alone and in the full runs. The e2e/preview server is **not** capped: a cap of 4 was
+tried and left its peak at 10-11 own connections while the median wall time grew 15 %. Not capped either: the CI stand-in app container
+of the deploy regression (a `scripts/lib/deploy` change, a risk path: its pool is still 10, held while the deploy tests run).
 
-| stage | (a) total - baseline | (b) own, attributed |
-|---|---|---|
-| sweep, migrations, typecheck, lint, quality, test:unit | 0-1 | 0-1 |
-| test:integration | **44** | **22** |
-| build | 11 | 5 |
-| test:e2e | 18 | 12 |
-| test:visual | 16 | 8 |
+**Sampler**: `pnpm tsx scripts/sample-connections.ts --hz 10 --out run.tsv -- pnpm test:integration` runs the command and polls
+`pg_stat_activity` (client backends, minus its own session) at 10 Hz. It prints the baseline (median of 5 samples before the start),
+the peak total, the peak **own** (connections on a throwaway database whose owner pid is the command or a descendant) and the peak
+**foreign** (other runs' throwaway databases). A box with other builders running makes `total - baseline` meaningless, so the run's
+peak is `max(total - foreign) - 20` (the fixed sources without the slot lock): an upper bound, since it also counts unattributed
+admin sessions of other runs.
 
-The box was quiet when each run started, but other builders' runs overlapped it (a foreign run held up to 39 connections at the
-same time as run 3's integration stage), so (a) is an upper bound for the run itself and (b) a close estimate. Runs 1 and 2
-gave (a) 28 and 39 and (b) 18 and 19 for integration. The architect's first measurement (origin/dev 9055c55, 0.8 Hz, stand-in deploy files failing)
-saw 62 own and 77 total - baseline; this method has not reproduced it, so **`MEASURED.runPeak` is 44**, the largest (a) of the
-builder's runs, and CLK-127 re-measures on a truly quiet box. **Steady-state margin = 100 - 21 - 44 = 35** (with the earlier 77 it would be 2).
+**Measured, CLK-127, 2026-12-09**, slot worktrees at origin/dev 9ea4a29 ("before") and with the cap ("after"), 3 full runs each, 10 Hz,
+host load average 7-11 (6-8 other builder runs overlapping, so foreign 13-36):
+
+| stage | | peak own | `max(total - foreign) - 20` | total - baseline (overlap included) | wall, median of 3 |
+|---|---|---|---|---|---|
+| test:integration | before | 32, 34, 29 | 27, 30, 30 | 44, 31, 33 | 320 s (one run failed the `login-ceiling` 1 s `waitFor` under load: 90 of 100 reached) |
+| test:integration | after | 19, 14, 15 | 19, 19, 23 | 51, 49, 35 | 317 s (-1 %) |
+| test:e2e | before (no cap) | 11, 11, 11 | not used: the fixed part was below 20 | 11, 17, 15 | 75 s |
+| test:e2e | server cap 4 (rejected) | 10, 11, 11 | not used | 10, 30, 20 | 86 s (+15 %) |
+
+So **`MEASURED.runPeak` is 23** (the largest after-cap `max(total - foreign) - 20`; it agrees with the peak own 19 plus up to 4 admin sessions of the run), down from 30 by the same method before; the earlier 44 was a
+`total - baseline` that counted whatever else was running. Own peak fell from 29-34 to 14-19. Other stages measured in CLK-92 (build 11,
+e2e 18, visual 16) are below it. **Steady-state margin at N = 1: 100 - 21 - 23 = 56; at N = 2: 100 - 21 - 46 = 33; the limit is 3** (3 x 23 + 21 = 90).
 
 Sources against the 100 (peaks, not sums of everything at once):
-- the slotted CI run: 44 measured (a); one slot lock 1 (included in `fixedOthers`)
+- each slotted CI run: 23 (integration); one slot lock 1 (included in `fixedOthers`)
 - app-test 10, cd loop 1, idle MCP db-test sessions 9 (`fixedOthers` with the slot lock: 21)
-- one deploy or rollback (`deploy` lock exclusive) up to about 25, not measured
+- one deploy or rollback (`deploy` lock exclusive): CLK-102 measured +13 to +24 over the baseline for the deploy regression, up to about 25 for a real deploy
 - ungated and not counted by slots: a second CI-shaped run (an old branch, QA's CI on `testing`, a direct `pnpm test:integration`) up to
-  about 44 each, `pnpm pipeline preview` up to 11 each, `pnpm prove:error-log` up to 12
+  about 23 each, `pnpm pipeline preview` up to 11 each, `pnpm prove:error-log` up to 12
 
-So one slotted run, app-test, cd and idle MCP fit with a margin of 35. A deploy at the same moment still fits (35 - 25 = 10), and a deploy plus one
-ungated CI-shaped run does not. N = 2 is outside the test's limit at 44 (2 x 44 + 21 = 109). The attributed peak alone (22) would
-allow it, and the valve file can set 2 for a day; the code keeps 1 until CLK-127's measurement says otherwise.
+At N = 2 two integration peaks, app-test, cd and idle MCP are 67 of 100 and a deploy at the same moment still fits (67 + 25 = 92). A deploy plus an ungated
+CI-shaped run on top of two slots does not (115). N = 3 fits the test's limit (90) but leaves no room for a deploy (115).
+The committed `ciSlots` stays 1; the measurement allows **2**, set for a day through the valve file (`echo 2 > .../.ai-setup/.state/ci-slots`).
 
 ### When db-test refuses a connection (`53300 too many clients`)
 - A CI stage that is refused fails; rerun it.
