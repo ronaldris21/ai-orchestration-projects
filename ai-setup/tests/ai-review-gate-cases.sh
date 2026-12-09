@@ -24,17 +24,20 @@ lines() { mkdir -p "$(dirname "$repo/$1")"; seq "$2" | sed 's/^/line /' > "$repo
 pr() { local n=$1 b=$2 f; shift 2; G switch -q -c "$b" dev
   for f in "$@"; do lines "${f%%:*}" "${f##*:}"; done
   G add -A; G commit -qm "$b"; echo "$b" > "$tmp/prs/$n"; G switch -q dev; }
-ticket() { printf -- '---\nid: %s\nstatus: in-progress\n%s---\n\n## Log\n' "$1" "${2:-}" > "$tickets/$1-x.md"; }
+ticket() { printf -- '---\nid: %s\nstatus: in-progress\n%s---\n\n## Log\n%s' "$1" "${2:-}" "${3:-}" > "$tickets/$1-x.md"; }
+APPROVED=$'- 2026-12-06 10:00 · reviewer · PLAN APPROVED @ 2026-12-06\n'
 logline() { echo "- 2026-12-06 12:00 · builder · review-and-simplify: $2" >> "$tickets/$1-x.md"; }
 sha12() { G rev-parse "refs/heads/$1" | cut -c1-12; }
 pr 1 t/T-1-code src/a.ts:60;                 ticket T-1
 pr 2 t/T-2-docs docs/guide.md:200 README.md:40; ticket T-2
 pr 3 t/T-3-tests src/a.test.ts:100 tests/x.sh:30; ticket T-3
 pr 4 t/T-4-tiny src/b.ts:10;                 ticket T-4
-pr 5 t/T-5-risky db/schema.sql:10;           ticket T-5
-pr 6 t/T-6-flagged src/c.ts:10;              ticket T-6 $'risk: high\n'
+pr 5 t/T-5-risky db/schema.sql:10;           ticket T-5 '' "$APPROVED"
+pr 6 t/T-6-flagged src/c.ts:10;              ticket T-6 $'risk: high\n' "$APPROVED"
 pr 7 t/tooling-thing src/d.ts:60
 pr 8 t/T-8-lock pnpm-lock.yaml:900 src/e.ts:5; ticket T-8
+pr 9 t/T-9-conflict src/other.ts:3;          ticket T-9
+pr 10 t/T-10-unplanned db/schema.sql:10;     ticket T-10 $'risk: high\n'
 
 fail=0
 check() { local want=$1 label=$2 cmd=$3 got
@@ -52,9 +55,6 @@ G switch -q t/T-1-code; lines src/a.ts 70; G commit -qam more; G switch -q dev
 check deny  "stale-sha line (code changed after the line)"           "gh pr ready 1"
 logline T-1 "$(sha12 t/T-1-code) approve 0/0"
 check allow "new line for the new head"                              "gh pr ready 1"
-lines src/other.ts 5; G add -A; G commit -qm "dev moves"; G push -q origin dev
-G switch -q t/T-1-code; G merge -q --no-edit dev; G switch -q dev
-check allow "base merged in after the line (patch-equivalent)"       "gh pr ready 1"
 check allow "docs-only diff"                                         "gh pr ready 2"
 check allow "test-only diff"                                         "gh pr ready 3"
 check allow "tiny diff (10 lines)"                                   "gh pr ready 4"
@@ -67,4 +67,21 @@ check deny  "no PR number"                                           "gh pr read
 check deny  "PR number in a shell variable"                          'gh pr ready "$PR"'
 check allow "gh pr ready inside a commit message"                    "git commit -m 'run gh pr ready 5 later'"
 check allow "other gh pr commands"                                   "gh pr view 5"
+
+# Base freshness: the gate also requires ai-fresh-base <head branch> origin/<base> to exit 0.
+logline T-10 "$(sha12 t/T-10-unplanned) approve 0/0"
+check deny  "unplanned risk high, review line present (ai-fresh-base exit 3)"             "gh pr ready 10"
+lines src/other.ts 5; G add -A; G commit -qm "dev moves"; G push -q origin dev
+check deny  "behind dev with code changes, merges clean (exit 1)"    "gh pr ready 4"
+check deny  "behind dev, conflicts (exit 2)"                         "gh pr ready 9"
+check deny  "stale head even with a review line for it"              "gh pr ready 1"
+check allow "docs-only diff, behind dev (docs/tooling exemption)"    "gh pr ready 2"
+check allow "non-ticket branch, behind dev"                          "gh pr ready 7"
+check allow "--undo, behind dev"                                     "gh pr ready 4 --undo"
+G switch -q t/T-4-tiny; G merge -q --no-edit dev; G switch -q dev
+check allow "tiny diff after merging dev in"                         "gh pr ready 4"
+G switch -q t/T-1-code; G merge -q --no-edit dev; G switch -q dev
+check allow "base merged in after the line (patch-equivalent)"       "gh pr ready 1"
+G switch -q t/T-9-conflict; G merge -q -X ours --no-edit dev; G switch -q dev
+check allow "conflict resolved by merging dev in"                    "gh pr ready 9"
 exit $fail
