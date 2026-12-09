@@ -161,6 +161,19 @@ for (const theme of THEMES) {
       await snap(page, "clients", theme);
     });
 
+    test(`clients, archive confirm and its toast (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await page.goto("/clients");
+      await page.getByRole("button", { name: "More actions for Acme Co" }).click();
+      await page.getByRole("menuitem", { name: "Archive" }).click();
+      const dialog = page.getByRole("dialog", { name: 'Archive "Acme Co"?' });
+      await expect(dialog).toBeVisible();
+      await snap(page, "clients-archive-confirm", theme);
+      await dialog.getByRole("button", { name: "Archive client and projects" }).click();
+      await expect(page.getByTestId("client-toast")).toContainText("Archived Acme Co and 2 projects.");
+      await snap(page, "clients-archive-toast", theme);
+    });
+
     test(`projects (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await page.goto("/projects");
