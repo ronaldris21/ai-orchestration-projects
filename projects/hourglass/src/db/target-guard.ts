@@ -9,6 +9,7 @@ export const TESTING_DB_PORT = 54322;
 export const THROWAWAY_DB_NAME = /^(ci|preview)_(\d{13})_[0-9a-f]{6}$/;
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1"];
 const PG_OVERRIDES = ["PGHOST", "PGHOSTADDR", "PGPORT", "PGSERVICE", "PGDATABASE", "PGUSER"] as const;
+type Env = Readonly<Record<string, string | undefined>>;
 const unbracket = (host: string) => host.replace(/^\[(.*)\]$/, "$1");
 
 export type DbTargetSpec = {
@@ -60,50 +61,66 @@ function throwawayProblem(target: ClientTarget): string | null {
   return null;
 }
 
-/**
- * Why `url` is not within `spec`, or null. Checked in order: it parses as a postgres URL; no PG* override in `env`;
- * no second host, no `%` in the path, no query string or fragment (each lets the client connect somewhere the URL does
- * not say); the always-refused ports and names; then the allow rules; and last the client library's own reading of the
- * URL, which must agree. Reasons never contain the URL, a password or an env value.
- */
-export function dbTargetProblem(url: string | undefined, spec: DbTargetSpec, env: Readonly<Record<string, string | undefined>> = process.env): string | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(url ?? "");
-  } catch {
-    return "DATABASE_URL is missing or not a valid URL";
-  }
-  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") return "DATABASE_URL is not a postgres:// URL";
-  const overridden = PG_OVERRIDES.find((name) => env[name] !== undefined && env[name] !== "");
+const isSet = (v: string | undefined) => v !== undefined && v !== "";
+
+function overrideProblem(url: string, parsed: URL, env: Env): string | null {
+  const overridden = PG_OVERRIDES.find((name) => isSet(env[name]));
   if (overridden) return `${overridden} is set in the environment and would override DATABASE_URL: unset it`;
-  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(url ?? "")?.[1] ?? "";
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(url)?.[1] ?? "";
   if (authority.slice(authority.lastIndexOf("@") + 1).includes(",")) return "DATABASE_URL names more than one host";
   if (parsed.pathname.includes("%")) return "DATABASE_URL has a percent-encoded database name, which the client decodes differently";
   if (parsed.search !== "" || parsed.hash !== "") return "DATABASE_URL has a query string or fragment, which can redirect the connection: remove it";
-  const name = parsed.pathname.slice(1);
-  const port = parsed.port === "" ? Number.NaN : Number(parsed.port);
-  if (spec.refusePorts?.includes(port)) return `the database is on port ${port}, which is never allowed here`;
-  const refused = spec.refuseNames?.find((r) => r.test(name));
-  if (refused) return `the database name matches ${refused.source}, which is always refused`;
-  const host = unbracket(parsed.hostname);
-  if (!(spec.hosts ?? LOCAL_HOSTS).map(unbracket).includes(host)) return "the database is not on this machine (expected localhost)";
-  if (!spec.ports.includes(port)) return `the database is on port ${parsed.port || "(none)"}, not ${spec.label} port ${spec.ports.join(" or ")}`;
-  if (!nameAllowed(spec, name)) return `the database name is not one ${spec.label} allows`;
+  return null;
+}
+
+const portOf = (parsed: URL) => (parsed.port === "" ? Number.NaN : Number(parsed.port));
+
+function refusedProblem(parsed: URL, spec: DbTargetSpec): string | null {
+  if (spec.refusePorts?.includes(portOf(parsed))) return `the database is on port ${parsed.port}, which is never allowed here`;
+  const refused = spec.refuseNames?.find((r) => r.test(parsed.pathname.slice(1)));
+  return refused ? `the database name matches ${refused.source}, which is always refused` : null;
+}
+
+function allowedProblem(parsed: URL, spec: DbTargetSpec): string | null {
+  if (!(spec.hosts ?? LOCAL_HOSTS).map(unbracket).includes(unbracket(parsed.hostname))) return "the database is not on this machine (expected localhost)";
+  if (!spec.ports.includes(portOf(parsed))) return `the database is on port ${parsed.port || "(none)"}, not ${spec.label} port ${spec.ports.join(" or ")}`;
+  return nameAllowed(spec, parsed.pathname.slice(1)) ? null : `the database name is not one ${spec.label} allows`;
+}
+
+function clientProblem(url: string, parsed: URL, spec: DbTargetSpec): string | null {
   let client: ReturnType<typeof postgres>;
   try {
-    client = postgres(url ?? "", { max: 1 });
+    client = postgres(url, { max: 1 });
   } catch {
     return "the client library cannot read DATABASE_URL";
   }
   void client.end();
   const o = client.options as ClientTarget;
-  const disagrees = o.host.length !== 1 || unbracket(o.host[0] ?? "") !== host || o.port.length !== 1 || o.port[0] !== port || o.database !== name;
-  if (disagrees) return "the client library would connect somewhere other than DATABASE_URL says";
+  const agrees = o.host.length === 1 && unbracket(o.host[0] ?? "") === unbracket(parsed.hostname) && o.port.length === 1 && o.port[0] === Number(parsed.port) && o.database === parsed.pathname.slice(1);
+  if (!agrees) return "the client library would connect somewhere other than DATABASE_URL says";
   if (["database", "user", "options"].some((k) => o.connection && k in o.connection)) return "DATABASE_URL carries connection settings that override the database or user";
   return dbClientProblem({ options: o }, spec);
 }
 
-export function assertDbTarget(url: string | undefined, spec: DbTargetSpec, env: Readonly<Record<string, string | undefined>> = process.env): void {
+/**
+ * Why `url` is not within `spec`, or null. Checked in order: it parses as a postgres URL; nothing (PG* variables, a second
+ * host, `%` in the path, a query string or fragment) lets the client connect somewhere the URL does not say; the
+ * always-refused ports and names, then the allow rules; last, the client library's own reading of the URL must agree.
+ * Reasons never contain the URL, a password or an env value.
+ */
+export function dbTargetProblem(url: string | undefined, spec: DbTargetSpec, env: Env = process.env): string | null {
+  const text = url ?? "";
+  let parsed: URL;
+  try {
+    parsed = new URL(text);
+  } catch {
+    return "DATABASE_URL is missing or not a valid URL";
+  }
+  if (!/^postgres(ql)?:$/.test(parsed.protocol)) return "DATABASE_URL is not a postgres:// URL";
+  return overrideProblem(text, parsed, env) ?? refusedProblem(parsed, spec) ?? allowedProblem(parsed, spec) ?? clientProblem(text, parsed, spec);
+}
+
+export function assertDbTarget(url: string | undefined, spec: DbTargetSpec, env: Env = process.env): void {
   const problem = dbTargetProblem(url, spec, env);
   if (problem) throw new Error(`refusing: ${problem}`);
 }
