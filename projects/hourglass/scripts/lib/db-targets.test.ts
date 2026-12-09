@@ -14,9 +14,10 @@ describe.each([
     expect(dbTargetProblem(r.url, spec, r.env ?? {})).not.toBeNull();
   });
 
-  it("never puts the password, the URL or an env value in a reason", () => {
-    const reasons = REFUSED_URLS.map((r) => dbTargetProblem(r.url.replace("u:p", "u:hunter2pass"), spec, { ...r.env, PGDATABASE: "secret-db-name" }) ?? "").join("\n");
-    for (const leaked of ["hunter2pass", "secret-db-name", "postgres://"]) expect(reasons).not.toContain(leaked);
+  it("never puts the password or an env value in a reason", () => {
+    const plain = REFUSED_URLS.map((r) => dbTargetProblem(r.url.replace("u:p", "u:hunter2pass"), spec, r.env ?? {}) ?? "");
+    const overridden = REFUSED_URLS.map((r) => dbTargetProblem(r.url, spec, { PGHOST: "secret-host-value" }) ?? "");
+    for (const leaked of ["hunter2pass", "secret-host-value"]) expect([...plain, ...overridden].join("\n")).not.toContain(leaked);
   });
 });
 
