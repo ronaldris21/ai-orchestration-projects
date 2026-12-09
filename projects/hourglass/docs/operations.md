@@ -101,10 +101,27 @@ the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted 
 - **What a slot is**: a Postgres session advisory lock `ci-slot-<k>` (k = 0..N-1) on the testing server, taken through
   `acquireLock` and held for the whole run (`scripts/lib/ci-slots.ts`). Postgres frees it when the holder's session ends, so a
   crash leaves nothing stale. The slot is taken before the run's clock starts, so waiting is not counted as run time.
-- **Waiting**: a run with no free slot logs `waiting for a CI slot (all N busy; held by pid@host since <time>)`, again every
-  60 s, and polls with a jittered backoff (2 s, x1.5, up to 10 s). A waiter holds no db-test connection between polls.
-  There is no maximum wait: a hung holder is named in the log. Holders:
-  `select pid, application_name, backend_start from pg_stat_activity where application_name like 'hglock ci-slot-%'`.
+- **The line (CLK-166)**: waiters are served first come, first served, with a priority lane. Each waiting run writes one
+  ticket file `<class>-<ms, 15 digits>-<pid>` (content: pid, host, branch, sha) into
+  `<main checkout>/projects/hourglass/.ai-setup/.state/ci-queue/` (gitignored, shared by every worktree). The class comes from
+  `CI_PRIORITY`: `release` = 0, `base-round` = 1, unset or `normal` = 2; any other value is refused before the run queues.
+  Plain string order of the names is the service order, so a `release` run jumps ahead of every waiting normal run, and a
+  later `release` run waits behind an earlier one. **Nothing preempts a holder**: a priority run still waits for a slot to
+  free. Use `CI_PRIORITY=release pnpm pipeline ci` for a release PR head or a hotfix and `CI_PRIORITY=base-round pnpm pipeline ci`
+  for the orchestrator's base round before a merge.
+  Only the run at the front of the line tries the locks (the advisory locks stay the real mutex), so a waiter holds no
+  connection and costs no `pg_stat_activity` slot. The holder deletes its ticket the moment it has the slot, and on exit or
+  SIGINT/SIGTERM/SIGHUP. A ticket whose pid is dead (same host) is deleted by the next run that looks, so a crashed waiter
+  cannot block the line; a ticket from another host expires after 24 h. A waiter whose ticket was deleted writes it again with
+  its original arrival time.
+- **Waiting**: a run behind others logs `waiting for a CI slot, queue position N of M (class): runs ahead of you hold or wait for the slots, next ahead: pid P (branch)`;
+  the run at the front logs `waiting for a CI slot, queue position 1 of M (class): all N busy, held by pid@host since <time>`.
+  Both print again every 60 s and whenever the position changes; the front run polls with a jittered backoff (2 s, x1.5, up to 10 s),
+  and a run takes over at most one backoff after the run ahead of it holds a slot. There is no maximum wait: the front run names a hung holder in the log, a run behind it its queue position and the next run ahead of it (pid and branch).
+  **A live process that holds a ticket but never tries (hung before it polls) blocks the line behind it**: kill that pid
+  or `rm` its file in `ci-queue/`. Holders:
+  `select pid, application_name, backend_start from pg_stat_activity where application_name like 'hglock ci-slot-%'`;
+  the line: `ls <main checkout>/projects/hourglass/.ai-setup/.state/ci-queue/`.
 - **Ending**: a slot ends when its process ends, or when its db-test connection closes (a network drop, `pg_terminate_backend`): the run then continues without a slot and a waiting run can start, so two runs overlap until the first finishes. Losing a slot never fails or stops a run. A run stopped by a signal writes no CI record, so it cannot overwrite an earlier green record for the same commit. SIGINT/SIGTERM/SIGHUP first kill every stage's process group (SIGTERM,
   SIGKILL after 30 s), then release the slot. A SIGKILLed pipeline frees its slot at once, but its stage group runs to the end of
   its stage (N + 1 runs for a few minutes). Slots never take or wait on the `deploy` lock, and a running deploy does not pause CI.
@@ -116,6 +133,7 @@ the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted 
   valve file breaks every vitest run in every worktree** (fail closed). Fix or delete the file.
 - **Workers**: vitest runs `ciWorkers()` = `max(2, min(cores - 1, floor(cores / N)))` workers, which at N = 1 is vitest's own
   default (9 on a 10-core host).
+- **Transition**: a run from a branch that predates CLK-166 polls the locks without joining the line and can still cut in until its branch merges `dev`. Only runs of the new code are ordered.
 - **Not gated**: direct `pnpm test:integration` / `test:e2e` / `pnpm pipeline preview` runs (CLK-111), QA's CI on the `testing`
   branch until a release carries this code, and branches that predate it until they merge `dev`.
 

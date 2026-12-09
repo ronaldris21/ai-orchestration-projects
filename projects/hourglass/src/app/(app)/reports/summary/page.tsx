@@ -1,0 +1,44 @@
+import type { Metadata } from "next";
+import { SummaryFilters } from "@/components/reports/summary-filters";
+import { SummaryTable } from "@/components/reports/summary-table";
+import { defaultRange, matchPreset, summaryPresets } from "@/lib/reports/ranges";
+import { parseSummaryParams } from "@/lib/reports/summary-url";
+import { DEFAULT_WEEK_STARTS_ON, formatDuration } from "@/lib/time";
+import { getContext } from "@/server/context";
+import { getSummaryReport } from "@/server/reports";
+
+export const metadata: Metadata = { title: "Summary report" };
+
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+const LABELS = { project: "Project", client: "Client", user: "User", description: "Description" } as const;
+
+export default async function Page({ searchParams }: { searchParams: SearchParams }) {
+  const ctx = await getContext();
+  const zone = { now: new Date(), timeZone: ctx.user.timezone, weekStartsOn: DEFAULT_WEEK_STARTS_ON };
+  const params = parseSummaryParams(await searchParams, defaultRange(zone));
+  const result = await getSummaryReport(params);
+  if (!result.ok) throw new Error(`summary report: ${result.error}`);
+  const report = result.value;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <SummaryFilters params={params} presets={summaryPresets(zone)} activePreset={matchPreset(params, zone)} />
+      <dl className="flex flex-wrap gap-x-12 gap-y-4 rounded-lg border bg-card p-4 shadow-xs">
+        <div>
+          <dt className="text-xs text-muted-foreground">Total</dt>
+          <dd data-testid="summary-total" className="text-xl font-semibold tabular-nums">
+            {formatDuration(report.totalSeconds, "full")}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Billable</dt>
+          <dd data-testid="summary-billable" className="text-xl font-semibold tabular-nums">
+            {formatDuration(report.billableSeconds, "full")}
+          </dd>
+        </div>
+      </dl>
+      <SummaryTable report={report} groupLabel={LABELS[params.group]} subLabel={params.sub ? LABELS[params.sub] : null} />
+      <p className="text-xs text-muted-foreground">A running timer isn&apos;t included until you stop it.</p>
+    </div>
+  );
+}

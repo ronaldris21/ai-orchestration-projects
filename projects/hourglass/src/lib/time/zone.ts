@@ -11,6 +11,9 @@ import { formatInTimeZone, getTimezoneOffset } from "date-fns-tz";
 /** 0 = Sunday, 1 = Monday, … 6 = Saturday (same as date-fns). */
 export type WeekStart = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
+/** Weeks start on Monday until a workspace setting exists; the tracker and the reports both read this. */
+export const DEFAULT_WEEK_STARTS_ON: WeekStart = 1;
+
 export type ZoneOptions = { timeZone: string; weekStartsOn: WeekStart };
 
 /** A half-open interval of instants: `start` inclusive, `end` exclusive. */
