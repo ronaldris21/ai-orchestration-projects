@@ -3,7 +3,10 @@
 # transcript (Read/Grep of .env*, or a shell command that prints one). .env.example
 # and sourcing a file into the environment (`. .env.dev`, `set -a`) stay allowed.
 # Enforcer for class secret-in-output. Not a sandbox: it stops the common leaks.
-# Also gates `gh pr ready` on review-and-simplify evidence (bin/ai-review-gate).
+# Also gates `gh pr ready` on review-and-simplify evidence and a fresh base (bin/ai-review-gate), and
+# keeps parallel builders from overwriting each other's PR text: `gh pr edit` must name its PR by
+# number, and a `--body-file` on `gh pr create|edit` for a ticket branch (t/<ID>-...) must have the
+# ticket id in its path (`--body` and stdin are exempt).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 input=$(cat)
@@ -11,6 +14,51 @@ tool=$(jq -r '.tool_name // empty' <<<"$input")
 deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
 secret_re='(^|[/[:space:]"'"'"'=])\.env(\.[A-Za-z0-9_-]+)?($|[[:space:]"'"'"';|&)])'
 is_secret_path() { local b; b=$(basename -- "$1"); [[ "$b" =~ ^\.env(\.[A-Za-z0-9_-]+)?$ && "$b" != .env.example && "$b" != .env.sample ]]; }
+# pr_text_gate <create|edit> <words after the verb...>; reads $repo (a -R pair for gh), may deny.
+pr_text_gate() {
+  local verb=$1 n num="" file="" head="" want="" w i id b cwd branch
+  shift
+  local -a words=("$@") rflag=(${repo[@]+"${repo[@]}"})
+  for ((i = 0; i < ${#words[@]}; i++)); do
+    w=${words[i]}
+    if [ -n "$want" ]; then
+      case $want in file) file=$w ;; head) head=$w ;; repo) rflag=(-R "$w") ;; esac
+      want=""; continue
+    fi
+    case $w in
+      --body-file=*) file=${w#*=} ;;
+      -F?*) file=${w#-F} ;;
+      --head=*) head=${w#*=} ;;
+      -H?*) head=${w#-H} ;;
+      --repo=*) rflag=(-R "${w#*=}") ;;
+      --body-file|-F) want=file ;;
+      --head|-H) want=head ;;
+      --repo|-R) want=repo ;;
+      --assignee|-a|--base|-B|--body|-b|--label|-l|--milestone|-m|--project|-p|--reviewer|-r|--template|-T|--title|-t|--add-assignee|--add-label|--add-project|--add-reviewer|--remove-assignee|--remove-label|--remove-project|--remove-reviewer) want=skip ;;
+      -*) ;;
+      *) [ -n "$num" ] || num=$w ;;
+    esac
+  done
+  if [ "$verb" = edit ]; then
+    [ -n "$num" ] || deny "ai-guard: gh pr edit with no PR number edits whichever PR the current branch has, and parallel builders share checkouts and scratch files. Name it: gh pr edit <number> ..."
+    [[ "$num" =~ ^[0-9]+$ || "$num" =~ /pull/[0-9]+ || "$num" == *'$'* || "$num" == *'`'* ]] || deny "ai-guard: gh pr edit takes the PR number, not '$num'."
+  fi
+  [ -n "$file" ] && [ "$file" != - ] || return 0
+  if [ "$verb" = edit ]; then
+    case $num in *'$'*|*'`'*) deny "ai-guard: write the PR number literally (gh pr edit 12 --body-file ...): this hook cannot expand $num." ;; esac
+    cwd=$(jq -r '.cwd // empty' <<<"$input")
+    branch=$(cd "$cwd" 2>/dev/null; gh pr view "$num" ${rflag[@]+"${rflag[@]}"} --json headRefName --jq .headRefName 2>&1) || deny "ai-guard: cannot resolve PR $num to check its --body-file name: $branch"
+  else
+    branch=${head#*:}
+    [ -n "$branch" ] || { cwd=$(jq -r '.cwd // empty' <<<"$input"); branch=$(git -C "${cwd:-.}" symbolic-ref -q --short HEAD 2>/dev/null); }
+  fi
+  [[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]] || return 0
+  id=${BASH_REMATCH[1]}
+  shopt -s nocasematch
+  [[ "$file" =~ (^|[^A-Za-z0-9])"$id"([^0-9]|$) ]]; n=$?
+  shopt -u nocasematch
+  [ "$n" -eq 0 ] || deny "ai-guard: --body-file $file has no $id in its path. Parallel builders share scratch folders and overwrite each other's files (one PR's body replaced another's this way). Put the ticket id in the name or folder, e.g. pr-body-$id.md, or pass --body / stdin."
+}
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
     p=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
@@ -34,14 +82,17 @@ case "$tool" in
         deny "ai-guard: 'compose config' prints every env_file secret. Read the compose YAML files instead, or use 'compose ps' / 'compose ls'."
       fi
     done <<<"$segs"
-    # Leaving draft starts code review: the diff must have had review-and-simplify first.
+    # Leaving draft starts code review: the diff must have had review-and-simplify and a fresh base.
+    # `gh pr create|edit` text goes through pr_text_gate.
     while IFS= read -r ready; do
       # A repo flag before `pr` (`gh -R o/r pr ready 5`) goes to the gate too, or it judges the cwd repo.
-      repo=(); if [[ "$ready" =~ gh[[:space:]]+(-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]]+pr ]]; then repo=(-R "$(tr -d "\"'" <<<"${BASH_REMATCH[3]}")"); fi
-      [[ "$ready" =~ [[:space:]]pr[[:space:]]+ready(.*)$ ]]
-      read -ra av <<<"$(tr -d "\"'" <<<"${BASH_REMATCH[1]}")"
+      repo=(); if [[ "$ready" =~ gh[[:space:]]+(-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]]+pr ]]; then rf=${BASH_REMATCH[3]}; repo=(-R "${rf//[\"\']/}"); fi
+      [[ "$ready" =~ [[:space:]]pr[[:space:]]+(ready|create|edit)(.*)$ ]]
+      verb=${BASH_REMATCH[1]} rest=${BASH_REMATCH[2]}; rest=${rest//[\"\']/}
+      read -ra av <<<"$rest"
+      if [ "$verb" != ready ]; then pr_text_gate "$verb" ${av[@]+"${av[@]}"}; continue; fi
       args=(${repo[@]+"${repo[@]}"}); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] || args+=("$a"); done
       why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
-    done < <(grep -oE '(^[[:space:]]*|[;&|(][[:space:]]*)gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+ready([[:space:]][^;&|]*)?' <<<"$c") ;;
+    done < <(grep -oE '(^[[:space:]]*|[;&|(][[:space:]]*)gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+(ready|create|edit)([[:space:]][^;&|]*)?' <<<"$c") ;;
 esac
 exit 0

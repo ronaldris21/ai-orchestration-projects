@@ -142,9 +142,9 @@ describe("T2: the pnpm-workspace.yaml guard", () => {
     for (const [name, s] of mapped) expect(s).toBe(`pipeline:${name}`);
   });
 
-  it("T4 static: writeRecord is called only inside ci() in scripts/pipeline.ts", () => {
+  it("T4 static: writeRecord is called only inside ciRun() (the body of the ci command, CLK-92) in scripts/pipeline.ts", () => {
     const src = readFileSync(join(root, "scripts/pipeline.ts"), "utf8");
-    const start = src.indexOf("async function ci()");
+    const start = src.indexOf("async function ciRun()");
     const end = src.indexOf("async function runCi(");
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
