@@ -174,7 +174,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
   }, 600_000);
 
-  const backupsEmpty = () => !existsSync(join(dir, "backups")) || readdirSync(join(dir, "backups")).length === 0;
+  const backupFiles = () => (existsSync(join(dir, "backups")) ? readdirSync(join(dir, "backups")).sort() : []);
 
   /** Nothing of a finished regression is left: no container owned by that deploy process, no ci_* database it created. */
   async function expectNoRegressionLeftovers(pid: number | undefined) {
@@ -189,6 +189,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   }
 
   it("a failing regression stops the deploy before test and backup: both stay on the old image, the step is named, the failing spec is in the last lines", async () => {
+    const backupsBefore = backupFiles();
     const run = spawnDeploy("full", { HOURGLASS_DEPLOY_BREAK_REGRESSION: "1", GH_TOKEN: "leak-canary" });
     const code = await run.exit;
     const out = run.out();
@@ -198,18 +199,19 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     expect(out).toContain("regression failed");
     expect(out).not.toContain("▶ test");
     expect(out).not.toContain("▶ backup");
-    expect(backupsEmpty()).toBe(true);
+    expect(backupFiles()).toEqual(backupsBefore);
     expect(readFileSync(join(dir, "deploys.tsv"), "utf8").trim().split("\n").at(-1)).toContain("\tregression\t");
     expect(lastLines(out, 2)).toContain("health.spec.ts");
     await expectNoRegressionLeftovers(run.child.pid);
   }, 900_000);
 
   it("lock lost during the regression: the run ends, nothing was swapped, no backup, no container or database left", async () => {
+    const backupsBefore = backupFiles();
     const run = await start("regression", 60, "full");
     await killLockConnection(run.child.pid ?? 0);
     await expectOnPrevious(await run.exit, run.out(), "deploy lock lost during regression");
     expect(run.out()).not.toContain("▶ backup");
-    expect(backupsEmpty()).toBe(true);
+    expect(backupFiles()).toEqual(backupsBefore);
     await expectNoRegressionLeftovers(run.child.pid);
   }, 600_000);
 
