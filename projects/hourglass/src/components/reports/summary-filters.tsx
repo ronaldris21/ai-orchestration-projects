@@ -11,7 +11,6 @@ const DIMENSION_LABELS: Record<SubGroup, string> = { project: "Project", client:
 
 type Props = { params: SummaryParams; presets: SummaryPreset[]; activePreset: string | null };
 
-/** The report's controls. Each change writes the new state into the URL, and the server renders the report from it. */
 /** The controls' state. The served params catch up after a navigation; two quick changes (From, then To) must build on
  * each other, not on the stale page. */
 function useSummaryNavigation(served: SummaryParams) {
@@ -32,6 +31,7 @@ function useSummaryNavigation(served: SummaryParams) {
   return { params, pending, go };
 }
 
+/** The report's controls. Each change writes the new state into the URL, and the server renders the report from it. */
 export function SummaryFilters({ params: served, presets, activePreset }: Props) {
   const { params, pending, go } = useSummaryNavigation(served);
   const [rangeError, setRangeError] = useState<string | null>(null);
