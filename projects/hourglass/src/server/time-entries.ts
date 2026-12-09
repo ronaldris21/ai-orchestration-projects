@@ -457,23 +457,38 @@ async function mayActFor(tx: Tx, me: Caller, ownerId: string): Promise<boolean> 
   return !!member;
 }
 
-/** Re-inserts the entry a locked tombstone holds, using only the tombstone's values, and consumes the tombstone. */
-async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): Promise<EntryResult<TimeEntry>> {
-  if (!(await mayActFor(tx, me, t.userId))) return fail("not_found", UNDO_GONE);
-  await lockUserTimer(tx, t.userId);
-  if (!t.endedAt) {
-    const problem = runningProblem(t.startedAt, await dbNow(tx));
-    if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startedAt: [problem] } };
-    const [running] = await tx
-      .select({ id: timeEntries.id })
-      .from(timeEntries)
-      .where(and(eq(timeEntries.userId, t.userId), isNull(timeEntries.endedAt)))
-      .limit(1);
-    if (running) return fail("conflict", "Another timer is running. Stop it before restoring this one.");
+/** Thrown out of the restore transaction for every non-ok outcome, so the tombstone's DELETE rolls back with it. */
+class RestoreAborted extends Error {
+  constructor(readonly result: EntryResult<never>) {
+    super("restore aborted");
   }
+}
+
+const abort = (code: EntryErrorCode, error: string): never => {
+  throw new RestoreAborted(fail(code, error));
+};
+
+/** Throws RestoreAborted unless the restored entry would not start a running timer that is too old or clashes with another. */
+async function assertRunningRestorable(tx: Tx, t: TimeEntryTombstone): Promise<void> {
+  if (t.endedAt) return;
+  const problem = runningProblem(t.startedAt, await dbNow(tx));
+  if (problem) throw new RestoreAborted({ ok: false, code: "invalid", error: problem, fieldErrors: { startedAt: [problem] } });
+  const [running] = await tx
+    .select({ id: timeEntries.id })
+    .from(timeEntries)
+    .where(and(eq(timeEntries.userId, t.userId), isNull(timeEntries.endedAt)))
+    .limit(1);
+  if (running) abort("conflict", "Another timer is running. Stop it before restoring this one.");
+}
+
+/** Re-inserts the entry a consumed tombstone held, using only the tombstone's values. Every refusal throws RestoreAborted. */
+async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): Promise<TimeEntry> {
+  if (!(await mayActFor(tx, me, t.userId))) abort("not_found", UNDO_GONE);
+  await lockUserTimer(tx, t.userId);
+  await assertRunningRestorable(tx, t);
   const refs = { projectId: t.projectId, tagIds: t.tagIds };
   const checked = await checkRefs(tx, t.workspaceId, refs, refs);
-  if (!checked.ok) return checked.result;
+  if (!checked.ok) throw new RestoreAborted(checked.result);
   const [entry] = await tx
     .insert(timeEntries)
     .values({
@@ -491,18 +506,18 @@ async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): 
     })
     .onConflictDoNothing({ target: timeEntries.id })
     .returning();
-  if (!entry) return fail("conflict", "This entry already exists.");
+  if (!entry) return abort("conflict", "This entry already exists.");
   if (t.tagIds.length) await replaceTags(tx, t.workspaceId, entry.id, t.tagIds);
-  await tx.delete(timeEntryTombstones).where(eq(timeEntryTombstones.id, t.id));
-  return ok(entry);
+  return entry;
 }
 
 /**
  * Undo for deleteEntry. `undoToken` comes from the client and is only a lookup key: it selects the tombstone this caller
- * wrote in this workspace that has not expired, and nothing else the client sends is read. The entry comes back exactly
- * as it was deleted, with its id, owner, project and tags, and the token is used up. A failed restore (another timer
- * running, a deleted project) writes nothing and leaves the token usable until it expires. Every miss, whatever the
- * reason, answers the same not_found.
+ * wrote in this workspace that has not expired, and nothing else the client sends is read. The tombstone is taken with
+ * DELETE ... RETURNING, which locks the row like FOR UPDATE does but needs no UPDATE privilege. The entry comes back
+ * exactly as it was deleted, with its id, owner, project and tags, and the token is used up. A failed restore (another
+ * timer running, a deleted project) throws out of the transaction, which puts the tombstone back: it writes nothing and
+ * leaves the token usable until it expires. Every miss, whatever the reason, answers the same not_found.
  */
 export async function restoreEntry(undoToken: unknown): Promise<EntryResult<TimeEntry>> {
   if (typeof undoToken !== "string" || !UUID.test(undoToken)) return fail("not_found", UNDO_GONE);
@@ -510,8 +525,7 @@ export async function restoreEntry(undoToken: unknown): Promise<EntryResult<Time
   try {
     return await refTransaction(db, async (tx) => {
       const [t] = await tx
-        .select()
-        .from(timeEntryTombstones)
+        .delete(timeEntryTombstones)
         .where(
           and(
             eq(timeEntryTombstones.id, undoToken),
@@ -520,11 +534,11 @@ export async function restoreEntry(undoToken: unknown): Promise<EntryResult<Time
             gt(timeEntryTombstones.expiresAt, sql`now()`),
           ),
         )
-        .for("update")
-        .limit(1);
-      return t ? restoreFromTombstone(tx, me, t) : fail("not_found", UNDO_GONE);
+        .returning();
+      return t ? ok(await restoreFromTombstone(tx, me, t)) : fail("not_found", UNDO_GONE);
     });
   } catch (err) {
+    if (err instanceof RestoreAborted) return err.result;
     if (isRunningConflict(err)) return fail("conflict", "Another timer is running. Stop it before restoring this one.");
     throw err;
   }
