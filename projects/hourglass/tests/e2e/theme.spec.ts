@@ -1,5 +1,5 @@
-import { expect, type Page } from "@playwright/test";
-import { test } from "./fixtures/account";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures/account";
 
 const html = (page: Page) => page.locator("html");
 
