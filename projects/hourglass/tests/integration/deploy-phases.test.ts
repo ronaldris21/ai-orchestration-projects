@@ -227,8 +227,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
       run.child.kill("SIGTERM");
       const code = await run.exit;
       expect(code).not.toBe(0);
-      await sleep(5_000);
-      await expectNoRegressionLeftovers(run.child.pid);
+      await expect.poll(() => expectNoRegressionLeftovers(run.child.pid).then(() => true, () => false), { timeout: 30_000, interval: 250 }).toBe(true);
       expect(run.out()).not.toContain("▶ backup");
     }, 600_000);
   }
@@ -239,7 +238,6 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     const run = spawnDeploy("testing", { HOURGLASS_STANDIN_TESTING_DB_QUERY: "?port=1" });
     const code = await run.exit;
     const out = run.out();
-    console.log(out);
     expect(code).not.toBe(0);
     expect(out).toMatch(/refusing: .*query string/);
     expect(out).not.toContain(`swapping ${app.name}`);

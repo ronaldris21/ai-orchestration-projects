@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { REFUSED_URLS } from "../../../tests/unit/helpers/db-target-urls";
+import { FORBIDDEN_ENV } from "../release-env";
 import type { RunResult } from "./exec";
 import {
-  FORBIDDEN_ENV,
   PROD_RUNNER_USER,
   REGRESSION_ENV_ALLOW,
   RegressionFailedError,

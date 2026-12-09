@@ -174,7 +174,7 @@ builder's runs, and CLK-127 re-measures on a truly quiet box. **Steady-state mar
 Sources against the 100 (peaks, not sums of everything at once):
 - the slotted CI run: 44 measured (a); one slot lock 1 (included in `fixedOthers`)
 - app-test 10, cd loop 1, idle MCP db-test sessions 9 (`fixedOthers` with the slot lock: 21)
-- one deploy (`deploy` lock exclusive): up to **30**, the regression (step 1b: up to 29 of its own by code, then the lock) and not the rehearsal (about 25) is its peak, because the two never overlap. CLK-102's proof run measured 13 to 24 over the baseline for the regression and 10 to 12 on its own `ci_*` database. A rollback is about 1
+- one deploy (`deploy` lock exclusive): up to **30**, the regression (step 1b: up to 29 of its own by code, then the lock) and not the rehearsal (about 25) is its peak, because the two never overlap. CLK-102's proof run measured 13 to 24 over the baseline for the regression and 10 to 12 on its own `ci_*` database. A rollback holds the lock connection and one more, about 2
 - ungated and not counted by slots: a second CI-shaped run (an old branch, QA's CI on `testing`, a direct `pnpm test:integration`) up to
   about 44 each, `pnpm pipeline preview` up to 11 each, `pnpm prove:error-log` up to 12
 

@@ -125,12 +125,15 @@ export function assertDbTarget(url: string | undefined, spec: DbTargetSpec, env:
   if (problem) throw new Error(`refusing: ${problem}`);
 }
 
+/** Why `url` is not the local development database, or null. Judged by the shared URL and client checks. */
 export const localDevTargetProblem = (url: string | undefined): string | null => dbTargetProblem(url, DEV_SPEC);
 
+/** Throws `refusing: <reason>` unless `url` is the local development database. */
 export function assertLocalDevTarget(url: string | undefined): void {
   assertDbTarget(url, DEV_SPEC);
 }
 
+/** Throws unless the client's resolved host, port and socket settings are the local development database's. */
 export function assertLocalDevClient(client: { options: ClientTarget }): void {
   const problem = devProblem(client.options);
   if (problem) throw new Error(`refusing: ${problem}`);

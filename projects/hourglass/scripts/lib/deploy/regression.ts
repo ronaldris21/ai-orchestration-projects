@@ -7,12 +7,10 @@ import { assertDbTarget } from "../../../src/db/target-guard";
 import { CI_DB, TESTING_SERVER_DB } from "../db-targets";
 import { createThrowawayDb, runMigrations } from "../db";
 import { PROJECT_ROOT, maskSecrets } from "../env";
-import { FORBIDDEN_ENV, forbiddenEnvNames } from "../release-env";
-import { envUrl } from "./database";
+import { envUrl, inNetworkUrl } from "./database";
 import { startThrowawayApp, removeRegressionContainers, waitHealthy } from "./docker";
 import { inRecovery, run } from "./exec";
 
-export { FORBIDDEN_ENV, forbiddenEnvNames };
 export const REGRESSION_TARGET_S = 180;
 export const REGRESSION_BUDGET_MS = 600_000;
 export const REGRESSION_WATCHDOG_MS = 720_000;
@@ -108,13 +106,6 @@ export type RegressionResult = { summary: RegressionSummary; seconds: number; db
 export const regressionLine = (r: RegressionResult, image: string): string =>
   `${r.summary.passed} passed, ${r.summary.skipped} skipped in ${r.seconds}s on ${image} + ${r.db}${r.seconds > REGRESSION_TARGET_S ? ` (over the ${REGRESSION_TARGET_S}s target)` : ""}${r.only ? ` (only ${r.only})` : ""}`;
 
-const inNetworkUrl = (dbUrl: string): string => {
-  const u = new URL(dbUrl);
-  u.hostname = "db-test";
-  u.port = "5432";
-  return u.toString();
-};
-
 type Env = Readonly<Record<string, string | undefined>>;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const refused = (e: unknown) => new RegressionRefusedError(message(e));
@@ -163,6 +154,7 @@ export async function regressionTest(
     await d.waitHealthy(app.url, sha);
     const dir = join(o.artifactsRoot, stamp(sha));
     mkdirSync(dir, { recursive: true, mode: 0o700 });
+    for (const old of readdirSync(o.artifactsRoot).sort().slice(0, -KEEP_RED_RUNS)) rmSync(join(o.artifactsRoot, old), { recursive: true, force: true });
     const cmd = regressionCommand({ root, dir, baseUrl: app.url, dbUrl: db.url, broken: o.broken === true, only: o.only }, d.env);
     const signal = AbortSignal.any([o.signal, AbortSignal.timeout(REGRESSION_WATCHDOG_MS)]);
     const result = await d.run(cmd.bin, cmd.args, { cwd: root, env: cmd.env, inheritEnv: false, echo: o.echo, signal }).catch((err: unknown) => {
@@ -177,7 +169,6 @@ export async function regressionTest(
       throw new RegressionFailedError(maskSecrets(`regression exited ${result.code} with no report: ${result.err.trim().split("\n").at(-1) ?? ""}`).slice(0, 500));
     }
     if (!summary.ok) {
-      for (const old of readdirSync(o.artifactsRoot).sort().slice(0, -KEEP_RED_RUNS)) rmSync(join(o.artifactsRoot, old), { recursive: true, force: true });
       throw new RegressionFailedError(failureText(summary, seconds, dir));
     }
     rmSync(dir, { recursive: true, force: true });

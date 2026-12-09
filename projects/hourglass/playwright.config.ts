@@ -12,7 +12,7 @@ const browser = browserLaunch();
 export default defineConfig({
   testDir: "tests/e2e",
   globalSetup: "./tests/e2e/fixtures/e2e-target-setup.ts",
-  testIgnore: onReleaseGate() ? [/visual\//, ...Object.keys(NOT_IN_RELEASE_GATE).map((f) => `**/${f}`)] : /visual\//,
+  testIgnore: [/visual\//, ...(onReleaseGate() ? Object.keys(NOT_IN_RELEASE_GATE).map((f) => `**/${f}`) : [])],
   fullyParallel: true,
   workers: 3,
   forbidOnly: true,

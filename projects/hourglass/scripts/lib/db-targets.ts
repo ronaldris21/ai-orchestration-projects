@@ -1,5 +1,5 @@
-// The databases the deploy and the e2e gate may connect to, as specs for src/db/target-guard.ts. Imports only the guard's
-// type, so the e2e globalSetup can load it from a `git archive` export that has no env file.
+// The databases the deploy and the e2e gate may connect to, as specs for src/db/target-guard.ts. Imports only from the guard (its
+// type and the testing port), which reads no file, so the e2e globalSetup can load it from a `git archive` export.
 import { type DbTargetSpec, TESTING_DB_PORT } from "../../src/db/target-guard";
 
 export { TESTING_DB_PORT };
