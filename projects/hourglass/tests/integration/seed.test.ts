@@ -1,15 +1,17 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { verifyPassword } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
-import { DEMO_CO, DEMO_LOGIN_EMAIL, CUSTOMER_SPECS, generateWorkspaces, summarize } from "@/db/seed";
+import { DEMO_CO, DEMO_LOGIN_EMAIL, CUSTOMER_SPECS, generateWorkspace, generateWorkspaces, summarize } from "@/db/seed";
+import { CUSTOMER_SEED, DEV_SPECS, PRODUCTION_SPECS } from "@/db/seed/customers";
 import { seedDatabase } from "@/db/seed/run";
 import { createMigratedThrowawayDb, type ThrowawayDb } from "../../scripts/lib/db";
 import { createDevServerDb, type DevServerDb } from "./helpers/dev-server-db";
 import { PROJECT_ROOT } from "../../scripts/lib/env";
+import { digestProblems, rowDigests } from "../../scripts/lib/row-digest";
 
 const PASSWORD = "seed-test-password-1";
 const NOW = new Date("2026-12-04T15:30:00Z");
@@ -142,6 +144,30 @@ describe("db:seed logic on a throwaway database", () => {
     });
   });
 
+  it("loads Demo Co plus the 12 production specs under their generated ids, with entries tied to projects and tags", async () => {
+    await seedDatabase(db, { specs: DEV_SPECS, password: PASSWORD, smokePassword: "smoke-test-password-1", reset: true, seed: CUSTOMER_SEED, now: NOW });
+    expect((await counts()).workspaces).toBe(13);
+    for (const spec of PRODUCTION_SPECS) {
+      const gen = generateWorkspace(spec, { seed: CUSTOMER_SEED, now: NOW });
+      const [row] = await sql<{ n: number }[]>`select count(*)::int as n from workspaces where id = ${gen.workspace.id} and name = ${spec.name}`;
+      expect(row?.n, spec.key).toBe(1);
+      const members = await sql<{ id: string }[]>`select user_id as id from workspace_members where workspace_id = ${gen.workspace.id} order by user_id`;
+      expect(members.map((m) => m.id), spec.key).toEqual(gen.users.map((u) => u.id).sort());
+    }
+    for (const key of ["brightline-studio", "nomad-dev", "kestrel-accounting", "power-user-sandbox"]) {
+      const spec = PRODUCTION_SPECS.find((x) => x.key === key);
+      const id = generateWorkspace(spec ?? DEMO_CO, { seed: CUSTOMER_SEED, now: NOW }).workspace.id;
+      const [r] = await sql<{ n: number; withProject: number; tagged: number }[]>`
+        select count(*)::int as n, count(project_id)::int as "withProject",
+          (select count(distinct time_entry_id)::int from time_entry_tags where workspace_id = ${id}) as tagged
+        from time_entries where workspace_id = ${id}`;
+      expect((r?.withProject ?? 0) / (r?.n ?? 1), key).toBeGreaterThan(0.8);
+      expect((r?.withProject ?? 0) / (r?.n ?? 1), key).toBeLessThan(0.9);
+      expect((r?.tagged ?? 0) / (r?.n ?? 1), key).toBeGreaterThan(0.55);
+      expect((r?.tagged ?? 0) / (r?.n ?? 1), key).toBeLessThan(0.65);
+    }
+  });
+
   it("without reset it adds a workspace and leaves everything else alone", async () => {
     await seedDatabase(db, { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS });
     const before = await counts();
@@ -211,9 +237,44 @@ describe("seedDatabase refuses to reset any database but the development one", (
   });
 });
 
+describe("pnpm db:seed:customers (add-only CLI) on a database of its own on the development server", () => {
+  const PASSWORDS = { PERSONA_PASSWORD: "cli-persona-pass-1", SMOKE_PASSWORD: "cli-smoke-pass-12" };
+  const cli = (args: string[], env: Record<string, string>) =>
+    new Promise<{ status: number | null; out: string }>((resolve) => {
+      const child = spawn("pnpm", ["exec", "tsx", "scripts/seed.ts", ...args], {
+        cwd: PROJECT_ROOT,
+        env: { NODE_ENV: "test", PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", APP_ENV: "development", DATABASE_URL: devDb.url, ...PASSWORDS, ...env },
+      });
+      let out = "";
+      child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+      child.stderr.on("data", (d: Buffer) => (out += d.toString()));
+      child.on("close", (status) => resolve({ status, out }));
+    });
+
+  it("adds the 12 workspaces once; running it again changes no row; no password is printed", async () => {
+    await sql`truncate table "user", workspaces cascade`;
+    const first = await cli(["--customers"], {});
+    expect(first.status, first.out).toBe(0);
+    expect(first.out).not.toMatch(/cli-persona-pass-1|cli-smoke-pass-12/);
+    const d1 = await rowDigests(sql);
+    expect((await counts()).workspaces).toBe(12);
+    const second = await cli(["--customers"], {});
+    expect(second.status, second.out).toBe(0);
+    expect(digestProblems(d1, await rowDigests(sql), { mode: "equal" })).toEqual([]);
+  }, 120_000);
+
+  it("db:seed and db:seed:customers started together serialize: both succeed and the end state is one set of 13", async () => {
+    const [a, b] = await Promise.all([cli([], {}), cli(["--customers"], {})]);
+    expect(a.status, a.out).toBe(0);
+    expect(b.status, b.out).toBe(0);
+    expect((await counts()).workspaces).toBe(13);
+    expect((await sql`select name from workspaces group by name having count(*) > 1`)).toHaveLength(0);
+  }, 180_000);
+});
+
 describe("pnpm db:seed refuses anything but development", () => {
-  const run = (env: Record<string, string>) =>
-    spawnSync("pnpm", ["exec", "tsx", "--conditions=react-server", "scripts/seed.ts"], {
+  const run = (env: Record<string, string>, args: string[] = []) =>
+    spawnSync("pnpm", ["exec", "tsx", "scripts/seed.ts", ...args], {
       cwd: PROJECT_ROOT,
       encoding: "utf8",
       env: { NODE_ENV: "test", PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env },
@@ -257,6 +318,20 @@ describe("pnpm db:seed refuses anything but development", () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(why);
     expect(r.stderr + r.stdout).not.toMatch(/pw-q-\d+|Failed query|seeded development/);
+  });
+
+  it.each([
+    ["APP_ENV=production", { APP_ENV: "production", DATABASE_URL: "postgres://x:pw-c-1@localhost:1/db" }, /APP_ENV=development/],
+    ["APP_ENV=testing", { APP_ENV: "testing", DATABASE_URL: "postgres://x:pw-c-2@localhost:1/db" }, /APP_ENV=development/],
+    ["AI_SETUP_PIPELINE=1 with APP_ENV=production", { AI_SETUP_PIPELINE: "1", APP_ENV: "production", DATABASE_URL: "postgres://x:pw-c-3@localhost:1/db" }, /APP_ENV=development/],
+    ["?port=54323", { APP_ENV: "development", DATABASE_URL: "postgres://x:pw-c-4@localhost:54321/db?port=54323" }, /query/],
+    ["PGPORT=54323", { APP_ENV: "development", DATABASE_URL: "postgres://x:pw-c-5@localhost:54321/db", PGPORT: "54323" }, /PGPORT/],
+    ["the production port", { APP_ENV: "development", DATABASE_URL: "postgres://x:pw-c-6@localhost:54323/db" }, /port 54323/],
+  ])("db:seed:customers exits 1 before connecting for %s", (_, env, why) => {
+    const r = run({ PERSONA_PASSWORD: "unused-password-1", SMOKE_PASSWORD: "unused-smoke-1234", ...env }, ["--customers"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(why);
+    expect(r.stderr + r.stdout).not.toMatch(/pw-c-\d|Failed query|seeded|seed:/);
   });
 
   it("exits non-zero for a :54322 URL", () => {

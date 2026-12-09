@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generateWorkspace, generateWorkspaces, historyDates, summarize, validateSeedSpecs, validateWorkspaceSpec } from "./generate";
-import { BRIGHTLINE_STUDIO, DEMO_CO, DEV_SPECS, KESTREL_ACCOUNTING, NOMAD_DEV } from "./specs";
+import { DEV_SPECS } from "./customers";
+import { BRIGHTLINE_STUDIO, DEMO_CO, KESTREL_ACCOUNTING, NOMAD_DEV } from "./specs";
 import { addDays, localDate, weekdayOf, zonedInstant } from "./tz";
 import type { EntryRow, GeneratedWorkspace, WorkspaceSpec } from "./types";
 
@@ -53,6 +54,20 @@ describe("determinism", () => {
     const alone = generateWorkspace(BRIGHTLINE_STUDIO, opts);
     const together = generateWorkspaces(DEV_SPECS, opts).find((g) => g.key === "brightline-studio");
     expect(together).toEqual(alone);
+  });
+
+  it("rowIdSeed changes every id but the workspace and user ids, and nothing else", () => {
+    const other = generateWorkspace(DEMO_CO, { ...opts, rowIdSeed: "run-2" });
+    expect(other.workspace).toEqual(demo.workspace);
+    expect(other.users).toEqual(demo.users);
+    expect(generateWorkspace(DEMO_CO, { ...opts, rowIdSeed: "" })).toEqual(demo);
+    const rowIds = (g: GeneratedWorkspace) => [...g.clients, ...g.projects, ...g.tags, ...g.entries].map((r) => r.id);
+    const mine = new Set(rowIds(demo));
+    expect(rowIds(other).filter((id) => mine.has(id))).toEqual([]);
+    const strip = (g: GeneratedWorkspace) => g.entries.map(({ id: _id, projectId: _p, ...rest }) => rest);
+    expect(strip(other)).toEqual(strip(demo));
+    expect(other.entries.map((e) => other.projects.findIndex((p) => p.id === e.projectId))).toEqual(demo.entries.map((e) => demo.projects.findIndex((p) => p.id === e.projectId)));
+    expect(other.entryTags.map((t) => other.tags.findIndex((x) => x.id === t.tagId))).toEqual(demo.entryTags.map((t) => demo.tags.findIndex((x) => x.id === t.tagId)));
   });
 
   it("ids are unique and well formed", () => {
@@ -579,7 +594,7 @@ describe("summarize", () => {
   it("adds up several workspaces", () => {
     const all = generateWorkspaces(DEV_SPECS, opts);
     expect(summarize(all).entries).toBe(all.reduce((n, g) => n + g.entries.length, 0));
-    expect(summarize(all).workspaces).toBe(4);
+    expect(summarize(all).workspaces).toBe(13);
   });
 });
 
