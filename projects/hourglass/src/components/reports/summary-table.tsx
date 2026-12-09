@@ -1,0 +1,98 @@
+"use client";
+
+import { ChevronRight } from "lucide-react";
+import { useState } from "react";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { formatPercent } from "@/lib/reports/percent";
+import { formatDuration } from "@/lib/time";
+import { cn } from "@/lib/utils";
+import type { SummaryChild, SummaryGroup, SummaryReport } from "@/server/reports";
+
+type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null };
+
+export function SummaryTable({ report, groupLabel, subLabel }: Props) {
+  if (report.groups.length === 0) {
+    return <EmptyState bordered data-testid="summary-empty" title="No time tracked in this range" description="Pick another date range, or track some time first." />;
+  }
+  return (
+    <div className="overflow-hidden rounded-lg border bg-card shadow-xs">
+      <Table>
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="px-4">{subLabel ? `${groupLabel} / ${subLabel}` : groupLabel}</TableHead>
+            <TableHead className="w-36 px-4 text-right">Duration</TableHead>
+            <TableHead className="w-28 px-4 text-right">% of total</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {report.groups.map((group) => (
+            <GroupRows key={group.key ?? "none"} group={group} totalSeconds={report.totalSeconds} />
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds: number }) {
+  const [open, setOpen] = useState(false);
+  const expandable = group.children.length > 0;
+  return (
+    <>
+      <TableRow data-testid="summary-group-row">
+        <TableCell className="px-4">
+          {expandable ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen((v) => !v)}
+              className="-ml-1 flex items-center gap-2 rounded-sm p-1 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              <ChevronRight aria-hidden className={cn("size-4 text-muted-foreground transition-transform duration-(--duration-fast)", open && "rotate-90")} />
+              <Name child={group} />
+            </button>
+          ) : (
+            <span className="flex items-center gap-2 font-medium">
+              <Name child={group} />
+            </span>
+          )}
+        </TableCell>
+        <Numbers child={group} totalSeconds={totalSeconds} className="font-medium" />
+      </TableRow>
+      {open &&
+        group.children.map((child) => (
+          <TableRow key={child.key ?? "none"} data-testid="summary-child-row" className="bg-muted/30">
+            <TableCell className="py-2 pr-4 pl-11">
+              <span className="flex items-center gap-2 text-muted-foreground">
+                <Name child={child} />
+              </span>
+            </TableCell>
+            <Numbers child={child} totalSeconds={totalSeconds} className="text-muted-foreground" />
+          </TableRow>
+        ))}
+    </>
+  );
+}
+
+function Name({ child }: { child: SummaryChild }) {
+  return (
+    <>
+      {child.color && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: child.color }} />}
+      <span className={cn("max-w-md truncate", child.key === null && "italic")} title={child.label}>
+        {child.label}
+      </span>
+    </>
+  );
+}
+
+function Numbers({ child, totalSeconds, className }: { child: SummaryChild; totalSeconds: number; className?: string }) {
+  return (
+    <>
+      <TableCell className={cn("px-4 text-right tabular-nums", className)} data-testid="summary-duration">
+        {formatDuration(child.seconds, "full")}
+      </TableCell>
+      <TableCell className={cn("px-4 text-right tabular-nums", className)}>{formatPercent(child.seconds, totalSeconds)}</TableCell>
+    </>
+  );
+}

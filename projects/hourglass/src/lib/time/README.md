@@ -40,6 +40,7 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | `rangePreset(name, { now, timeZone, weekStartsOn })` | `today`, `yesterday`, `thisWeek`, `lastWeek`, `thisMonth`, `lastMonth`, `thisYear`, `last30Days` (30 local days, today included) |
 | `dayLabel(instant, now, tz)` | `"Today"`, `"Yesterday"`, else `"Fri, Dec 5"` |
 | `addDays(date, n)`, `startOfWeekDate(date, weekStartsOn)` | civil-date arithmetic |
+| `DEFAULT_WEEK_STARTS_ON` | `1` (Monday), the week start the tracker and the reports share |
 
 ## Grouping (`group.ts`)
 
