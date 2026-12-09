@@ -305,7 +305,7 @@ export function createSignupGuard(limits: SignupLimits = SIGNUP_LIMITS.standard)
     const wait = Math.max(...tiers.map(([limiter, key]) => limiter.retryAfter(key, now)));
     if (wait > 0) return { ok: false, retryAfter: wait };
     for (const [limiter, key] of tiers) limiter.hit(key, now);
-    return { ok: true };
+    return OK;
   };
 }
 

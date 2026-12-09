@@ -233,9 +233,12 @@ processes on one database take turns and a locked row is retried on the next tic
   or restart resets the counts.
 - **Login** is unchanged (CLK-47): a per-email delay lane in memory plus a per-account ceiling in Postgres (`login_attempts`).
 - **Residual risk**: a client that rotates the email on every request can use up the global cap, at one consumer provider
-  (rotating local parts) or across domains, and sign-ups are then refused for everyone for up to 15 minutes. It costs 250
-  attempts per window, against 300 per hour with the old shared bucket. It can't be closed without a client identity or email
-  verification.
+  (rotating local parts) or across domains, and sign-ups are then refused for everyone for as long as the flood lasts. Holding
+  it costs 250 attempts per 15-minute window (about 1,000 an hour), against 300 per hour with the old shared bucket. It can't
+  be closed without a client identity or email verification.
+- **Targeted lockout**: 20 attempts per window at one domain refuse every later sign-up and invite sign-up at that domain,
+  including a company's own domain and any shared-mailbox host missing from `CONSUMER_DOMAINS` (add it there: one line, and
+  extend the S3b test table). The cost to the attacker is 20 requests per 15 minutes; 5 requests do the same to one address.
 - **Testing**: personas and QA share one domain's 20 sign-ups per 15 minutes, so use distinct domains, or a consumer one,
   for heavy sign-up testing. Throwaway servers (`e2e`, `preview`) run the higher `e2e` profile.
 - Per-IP limits wait for CLK-114, which needs a real edge in front of the app.
