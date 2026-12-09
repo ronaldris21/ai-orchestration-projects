@@ -97,10 +97,27 @@ the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted 
 - **What a slot is**: a Postgres session advisory lock `ci-slot-<k>` (k = 0..N-1) on the testing server, taken through
   `acquireLock` and held for the whole run (`scripts/lib/ci-slots.ts`). Postgres frees it when the holder's session ends, so a
   crash leaves nothing stale. The slot is taken before the run's clock starts, so waiting is not counted as run time.
-- **Waiting**: a run with no free slot logs `waiting for a CI slot (all N busy; held by pid@host since <time>)`, again every
-  60 s, and polls with a jittered backoff (2 s, x1.5, up to 10 s). A waiter holds no db-test connection between polls.
-  There is no maximum wait: a hung holder is named in the log. Holders:
-  `select pid, application_name, backend_start from pg_stat_activity where application_name like 'hglock ci-slot-%'`.
+- **The line (CLK-166)**: waiters are served first come, first served, with a priority lane. Each waiting run writes one
+  ticket file `<class>-<ms, 15 digits>-<pid>` (content: pid, host, branch, sha) into
+  `<main checkout>/projects/hourglass/.ai-setup/.state/ci-queue/` (gitignored, shared by every worktree). The class comes from
+  `CI_PRIORITY`: `release` = 0, `base-round` = 1, unset or `normal` = 2; any other value is refused before the run queues.
+  Plain string order of the names is the service order, so a `release` run jumps ahead of every waiting normal run, and a
+  later `release` run waits behind an earlier one. **Nothing preempts a holder**: a priority run still waits for a slot to
+  free. Use `CI_PRIORITY=release pnpm pipeline ci` for a release PR head or a hotfix and `CI_PRIORITY=base-round pnpm pipeline ci`
+  for the orchestrator's base round before a merge.
+  Only the run at the front of the line tries the locks (the advisory locks stay the real mutex), so a waiter holds no
+  connection and costs no `pg_stat_activity` slot. The holder deletes its ticket the moment it has the slot, and on exit or
+  SIGINT/SIGTERM/SIGHUP. A ticket whose pid is dead (same host) is deleted by the next run that looks, so a crashed waiter
+  cannot block the line; a ticket from another host expires after 24 h. A waiter whose ticket was deleted writes it again with
+  its original arrival time.
+- **Waiting**: a run behind others logs `waiting for a CI slot, queue position N of M (class): runs ahead of you hold or wait for the slots, next ahead: pid P (branch)`;
+  the run at the front logs `waiting for a CI slot, queue position 1 of M (class): all N busy, held by pid@host since <time>`.
+  Both print again every 60 s and whenever the position changes; the front run polls with a jittered backoff (2 s, x1.5, up to 10 s),
+  and a run takes over at most one backoff after the run ahead of it holds a slot. There is no maximum wait: the front run names a hung holder in the log, a run behind it its queue position and the next run ahead of it (pid and branch).
+  **A live process that holds a ticket but never tries (hung before it polls) blocks the line behind it**: kill that pid
+  or `rm` its file in `ci-queue/`. Holders:
+  `select pid, application_name, backend_start from pg_stat_activity where application_name like 'hglock ci-slot-%'`;
+  the line: `ls <main checkout>/projects/hourglass/.ai-setup/.state/ci-queue/`.
 - **Ending**: a slot ends when its process ends, or when its db-test connection closes (a network drop, `pg_terminate_backend`): the run then continues without a slot and a waiting run can start, so two runs overlap until the first finishes. Losing a slot never fails or stops a run. A run stopped by a signal writes no CI record, so it cannot overwrite an earlier green record for the same commit. SIGINT/SIGTERM/SIGHUP first kill every stage's process group (SIGTERM,
   SIGKILL after 30 s), then release the slot. A SIGKILLed pipeline frees its slot at once, but its stage group runs to the end of
   its stage (N + 1 runs for a few minutes). Slots never take or wait on the `deploy` lock, and a running deploy does not pause CI.
@@ -112,6 +129,7 @@ the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted 
   valve file breaks every vitest run in every worktree** (fail closed). Fix or delete the file.
 - **Workers**: vitest runs `ciWorkers()` = `max(2, min(cores - 1, floor(cores / N)))` workers, which at N = 1 is vitest's own
   default (9 on a 10-core host).
+- **Transition**: a run from a branch that predates CLK-166 polls the locks without joining the line and can still cut in until its branch merges `dev`. Only runs of the new code are ordered.
 - **Not gated**: direct `pnpm test:integration` / `test:e2e` / `pnpm pipeline preview` runs (CLK-111), QA's CI on the `testing`
   branch until a release carries this code, and branches that predate it until they merge `dev`.
 
@@ -120,36 +138,44 @@ Every db-test session is the one superuser, so nothing is reserved: 100 is the w
 `ciSlots` must satisfy `ciSlots <= max(1, floor((100 - fixedOthers) / runPeak))` (`scripts/lib/ci-slots.test.ts`, name carries the margin).
 `fixedOthers` = app-test pool 10 + cd loop 1 + idle MCP sessions 9 + the slot lock 1 = 21.
 
-**Measured (Step 0, CLK-92, 2026-12-07, origin/dev bc5ac8a/16b8478, one full `pnpm pipeline ci` per run, every stage including the
-stand-in deploy files and e2e).** Sampler: one read-only connection polling `pg_stat_activity` (client backends) at 132 Hz
-(runs 2-3; 4 Hz in run 1), baseline taken just before the run (5 sessions, quiet). Per stage, the peak of
-(a) total backends minus that baseline, which counts the run's own admin connections, and (b) the run's own connections,
-attributed by the owner pid in each database's comment or in the `hglock` name (plus the unattributed excess over baseline):
+**Test pools are capped (CLK-127).** `vitest.config.ts` gives every integration worker `DB_POOL_MAX=3` (`scripts/lib/test-pools.ts`);
+`poolMax()` in `src/db/client.ts` reads it and defaults to 10, so production, which never sets it, is unchanged. A value outside 1..10 throws.
+Why 3: a test awaits its queries in turn, so one file rarely holds more than a few; the one test that needs many
+(`login-ceiling`, 150 concurrent attempts) passed 3 of 3 alone and in the full runs. The e2e/preview server is **not** capped: a cap of 4 was
+tried and left its peak at 10-11 own connections while the median wall time grew 15 %. Not capped either: the CI stand-in app container
+of the deploy regression (a `scripts/lib/deploy` change, a risk path: its pool is still 10, held while the deploy tests run).
 
-| stage | (a) total - baseline | (b) own, attributed |
-|---|---|---|
-| sweep, migrations, typecheck, lint, quality, test:unit | 0-1 | 0-1 |
-| test:integration | **44** | **22** |
-| build | 11 | 5 |
-| test:e2e | 18 | 12 |
-| test:visual | 16 | 8 |
+**Sampler**: `pnpm tsx scripts/sample-connections.ts --hz 10 --out run.tsv -- pnpm test:integration` runs the command and polls
+`pg_stat_activity` (client backends, minus its own session) at 10 Hz. It prints the baseline (median of 5 samples before the start),
+the peak total, the peak **own** (connections on a throwaway database whose owner pid is the command or a descendant) and the peak
+**foreign** (other runs' throwaway databases). A box with other builders running makes `total - baseline` meaningless, so the run's
+peak is `max(total - foreign) - 20` (the fixed sources without the slot lock): an upper bound, since it also counts unattributed
+admin sessions of other runs.
 
-The box was quiet when each run started, but other builders' runs overlapped it (a foreign run held up to 39 connections at the
-same time as run 3's integration stage), so (a) is an upper bound for the run itself and (b) a close estimate. Runs 1 and 2
-gave (a) 28 and 39 and (b) 18 and 19 for integration. The architect's first measurement (origin/dev 9055c55, 0.8 Hz, stand-in deploy files failing)
-saw 62 own and 77 total - baseline; this method has not reproduced it, so **`MEASURED.runPeak` is 44**, the largest (a) of the
-builder's runs, and CLK-127 re-measures on a truly quiet box. **Steady-state margin = 100 - 21 - 44 = 35** (with the earlier 77 it would be 2).
+**Measured, CLK-127, 2026-12-09**, slot worktrees at origin/dev 9ea4a29 ("before") and with the cap ("after"), 3 full runs each, 10 Hz,
+host load average 7-11 (6-8 other builder runs overlapping, so foreign 13-36):
+
+| stage | | peak own | `max(total - foreign) - 20` | total - baseline (overlap included) | wall, median of 3 |
+|---|---|---|---|---|---|
+| test:integration | before | 32, 34, 29 | 27, 30, 30 | 44, 31, 33 | 320 s (one run failed the `login-ceiling` 1 s `waitFor` under load: 90 of 100 reached) |
+| test:integration | after | 19, 14, 15 | 19, 19, 23 | 51, 49, 35 | 317 s (-1 %) |
+| test:e2e | before (no cap) | 11, 11, 11 | not used: the fixed part was below 20 | 11, 17, 15 | 75 s |
+| test:e2e | server cap 4 (rejected) | 10, 11, 11 | not used | 10, 30, 20 | 86 s (+15 %) |
+
+So **`MEASURED.runPeak` is 23** (the largest after-cap `max(total - foreign) - 20`; it agrees with the peak own 19 plus up to 4 admin sessions of the run), down from 30 by the same method before; the earlier 44 was a
+`total - baseline` that counted whatever else was running. Own peak fell from 29-34 to 14-19. Other stages measured in CLK-92 (build 11,
+e2e 18, visual 16) are below it. **Steady-state margin at N = 1: 100 - 21 - 23 = 56; at N = 2: 100 - 21 - 46 = 33; the limit is 3** (3 x 23 + 21 = 90).
 
 Sources against the 100 (peaks, not sums of everything at once):
-- the slotted CI run: 44 measured (a); one slot lock 1 (included in `fixedOthers`)
+- each slotted CI run: 23 (integration); one slot lock 1 (included in `fixedOthers`)
 - app-test 10, cd loop 1, idle MCP db-test sessions 9 (`fixedOthers` with the slot lock: 21)
-- one deploy or rollback (`deploy` lock exclusive) up to about 25, not measured
+- one deploy or rollback (`deploy` lock exclusive): CLK-102 measured +13 to +24 over the baseline for the deploy regression, up to about 25 for a real deploy
 - ungated and not counted by slots: a second CI-shaped run (an old branch, QA's CI on `testing`, a direct `pnpm test:integration`) up to
-  about 44 each, `pnpm pipeline preview` up to 11 each, `pnpm prove:error-log` up to 12
+  about 23 each, `pnpm pipeline preview` up to 11 each, `pnpm prove:error-log` up to 12
 
-So one slotted run, app-test, cd and idle MCP fit with a margin of 35. A deploy at the same moment still fits (35 - 25 = 10), and a deploy plus one
-ungated CI-shaped run does not. N = 2 is outside the test's limit at 44 (2 x 44 + 21 = 109). The attributed peak alone (22) would
-allow it, and the valve file can set 2 for a day; the code keeps 1 until CLK-127's measurement says otherwise.
+At N = 2 two integration peaks, app-test, cd and idle MCP are 67 of 100 and a deploy at the same moment still fits (67 + 25 = 92). A deploy plus an ungated
+CI-shaped run on top of two slots does not (115). N = 3 fits the test's limit (90) but leaves no room for a deploy (115).
+The committed `ciSlots` stays 1; the measurement allows **2**, set for a day through the valve file (`echo 2 > .../.ai-setup/.state/ci-slots`).
 
 ### When db-test refuses a connection (`53300 too many clients`)
 - A CI stage that is refused fails; rerun it.
@@ -220,6 +246,16 @@ processes on one database take turns and a locked row is retried on the next tic
   The log line is `tombstone_purge` (see "Logs").
 - **Not covered**: nothing alerts on `purge=STALE` yet, and a future row-level-security policy (CLK-105) must let this DELETE
   see every workspace's rows.
+
+## Bidi control cleanup (CLK-155)
+
+The input boundary strips bidirectional embedding, override and isolate controls (U+202A-U+202E, U+2066-U+2069) from
+descriptions and from client, project and tag names (`stripBidiControls`, `src/lib/text.ts`); LRM/RLM, ZWJ and RTL text stay.
+Rows stored before that are cleaned once by `scripts/sql/strip-bidi-controls.sql`, which only touches rows that still contain
+one, so running it twice changes nothing. A name whose stripped form would collide with another is left alone. Run it per
+environment in one transaction (production only by the owner, after a backup):
+`psql -1 -f scripts/sql/strip-bidi-controls.sql`. Still dirty afterwards (names that collided):
+`select id, name from clients where name ~ '[\u202A-\u202E\u2066-\u2069]'` (same for `projects` and `tags`).
 
 ## Rate limits (CLK-83)
 

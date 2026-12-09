@@ -82,3 +82,33 @@ export function manualEntryRange(fields: ManualFields, date: string, timeZone: s
   const startAt = fromZonedTime(`${date}T${formatClock(start)}:00`, timeZone);
   return { ok: true, startAt, endAt: new Date(startAt.getTime() + duration.seconds * 1000) };
 }
+
+export type ManualSubmitInput = {
+  fields: ManualFields;
+  /** The field the user changed last: a duration typed on purpose is never questioned. */
+  edited: ManualField;
+  date: string;
+  timeZone: string;
+  overnightConfirmed: boolean;
+};
+
+export type ManualSubmit =
+  | { kind: "error"; error: string }
+  | { kind: "confirm-overnight"; seconds: number }
+  | { kind: "save"; startAt: Date; endAt: Date };
+
+/**
+ * What Add does with the fields. An end earlier than the start, typed on the clock fields, is not saved as an overnight
+ * entry until the user confirms it. A duration the user typed themselves is deliberate, so it is never asked about.
+ */
+export function planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed }: ManualSubmitInput): ManualSubmit {
+  const range = manualEntryRange(fields, date, timeZone);
+  if (!range.ok) return { kind: "error", error: range.error };
+  const start = parseClock(fields.start);
+  const end = parseClock(fields.end);
+  const endsBeforeStart = start !== null && end !== null && end < start;
+  if (endsBeforeStart && edited !== "duration" && !overnightConfirmed) {
+    return { kind: "confirm-overnight", seconds: (range.endAt.getTime() - range.startAt.getTime()) / 1000 };
+  }
+  return { kind: "save", startAt: range.startAt, endAt: range.endAt };
+}

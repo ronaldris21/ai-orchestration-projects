@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
@@ -10,7 +12,15 @@ import { acquireLock } from "../../scripts/lib/lock";
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 // A unique prefix per test: a real `ci-slot-<k>` held by a running pipeline is never touched.
 const newPrefix = () => `ci-slot-test-${randomBytes(4).toString("hex")}-`;
-const quick = (prefix: string, slots: number) => ({ prefix, slots, log: () => {}, sleep: () => sleep(10) });
+// Each prefix gets its own queue folder, so a real run's line in the main checkout is never joined by a test.
+const queues = new Map<string, string>();
+const queueFor = (prefix: string): string => {
+  const dir = queues.get(prefix) ?? mkdtempSync(join(tmpdir(), "ci-slots-queue-"));
+  queues.set(prefix, dir);
+  return dir;
+};
+// A shell with CI_PRIORITY set (`CI_PRIORITY=release pnpm pipeline ci`) must not change these runs: they name their class.
+const quick = (prefix: string, slots: number) => ({ prefix, queueDir: queueFor(prefix), priority: "normal" as const, slots, log: () => {}, sleep: () => sleep(10) });
 const FIXTURE = join(import.meta.dirname, "fixtures", "ci-slot-run.ts");
 
 const admin = postgres(readEnvFile("testing").DATABASE_URL ?? "", { max: 1, onnotice: () => {} });
@@ -28,6 +38,8 @@ function waiter(prefix: string, slots: number) {
   const waiting = new Promise<void>((resolve) => (onWaiting = resolve));
   const promise = acquireCiSlot({
     prefix,
+    queueDir: queueFor(prefix),
+    priority: "normal" as const,
     slots,
     log: (m) => m.startsWith("waiting for a CI slot") && onWaiting(),
     sleep: async () => {
@@ -90,7 +102,7 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
 
   it("a holder killed with SIGKILL frees its slot at once", async () => {
     const prefix = newPrefix();
-    const holder = spawn(process.execPath, ["--import", "tsx", FIXTURE, prefix, "1"], { stdio: ["pipe", "pipe", "inherit"] });
+    const holder = spawn(process.execPath, ["--import", "tsx", FIXTURE, prefix, "1", queueFor(prefix)], { stdio: ["pipe", "pipe", "inherit"] });
     try {
       await new Promise<void>((resolve) => holder.stdout.on("data", (c: Buffer) => c.toString().includes("started") && resolve()));
       const w = waiter(prefix, 1);
@@ -114,6 +126,8 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
     const waiters = Array.from({ length: 8 }, () =>
       acquireCiSlot({
         prefix,
+        queueDir: queueFor(prefix),
+        priority: "normal" as const,
         slots: 1,
         log: () => void waiting++,
         sleep: () => (done ? Promise.reject(new Error("test over")) : new Promise<void>((r) => wakers.push(r))),
@@ -173,7 +187,7 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
     const prefix = newPrefix();
     type Run = { child: ChildProcess; out: string; code: Promise<number | null> };
     const runs: Run[] = [1, 2, 3].map(() => {
-      const child = spawn(process.execPath, ["--import", "tsx", FIXTURE, prefix, "1"], { stdio: ["pipe", "pipe", "inherit"] });
+      const child = spawn(process.execPath, ["--import", "tsx", FIXTURE, prefix, "1", queueFor(prefix)], { stdio: ["pipe", "pipe", "inherit"] });
       const run: Run = { child, out: "", code: new Promise((r) => child.once("exit", (code) => r(code))) };
       child.stdout?.on("data", (c: Buffer) => (run.out += c.toString()));
       return run;
@@ -193,6 +207,43 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
       expect(await Promise.all(runs.map((r) => r.code))).toEqual([0, 0, 0]);
     } finally {
       for (const r of runs) r.child.kill("SIGKILL");
+    }
+  }, 60_000);
+
+  it("real processes, N = 1: a later CI_PRIORITY=release run starts before an earlier normal one, but only after the holder finishes", async () => {
+    const prefix = newPrefix();
+    const queue = queueFor(prefix);
+    const out = new Map<string, string>();
+    const start = (label: string, priority?: string) => {
+      const args = ["--import", "tsx", FIXTURE, prefix, "1", queue, ...(priority ? [priority] : [])];
+      const child = spawn(process.execPath, args, { stdio: ["pipe", "pipe", "inherit"] });
+      out.set(label, "");
+      child.stdout?.on("data", (c: Buffer) => out.set(label, (out.get(label) ?? "") + c.toString()));
+      return { child, code: new Promise<number | null>((r) => child.once("exit", (code) => r(code))) };
+    };
+    const until = async (what: string, ok: () => boolean) => {
+      for (const deadline = Date.now() + 20_000; !ok(); await sleep(50)) if (Date.now() > deadline) throw new Error(`timed out: ${what}\n${[...out].join("\n")}`);
+    };
+    const has = (label: string, text: string) => (out.get(label) ?? "").includes(text);
+    // Started one after another and each waited for, so who holds the slot and who arrived first is not a race.
+    const holder = start("holder");
+    await until("the holder started", () => has("holder", "started"));
+    const normal = start("normal");
+    await until("the normal run is queued", () => readdirSync(queue).length === 1 && has("normal", "queue position 1 of 1 (normal)"));
+    const release = start("release", "release");
+    try {
+      await until("the release run is queued ahead of it", () => has("release", "queue position 1 of 2 (release)") && has("normal", "queue position 2 of 2 (normal)"));
+      expect(has("release", "started") || has("normal", "started")).toBe(false);
+      holder.child.stdin?.write("finish\n");
+      await until("the release run started", () => has("release", "started"));
+      expect(has("normal", "started")).toBe(false);
+      release.child.stdin?.write("finish\n");
+      await until("the normal run started", () => has("normal", "started"));
+      normal.child.stdin?.write("finish\n");
+      expect(await Promise.all([holder.code, release.code, normal.code])).toEqual([0, 0, 0]);
+      expect(readdirSync(queue)).toEqual([]);
+    } finally {
+      for (const r of [holder, normal, release]) r.child.kill("SIGKILL");
     }
   }, 60_000);
 });

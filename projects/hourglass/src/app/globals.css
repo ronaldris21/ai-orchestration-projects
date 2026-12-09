@@ -152,6 +152,20 @@
   }
 }
 
+@keyframes skeleton-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Space is reserved at once; the skeleton itself only fades in after 200ms (direction section 8). */
+.skeleton-region {
+  animation: skeleton-reveal 100ms ease-out 200ms backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
