@@ -1,6 +1,6 @@
 /**
  * Spec format (input) and generated rows (output) of the seed generator. Pure data, no DB.
- * CLK-18 reuses these types for the customer workspaces; CLK-24 (rates) extends them.
+ * `customers.ts` reuses these types for the customer workspaces; CLK-24 (rates) extends them.
  *
  * Rows use the property names of the Drizzle tables (`startedAt` for column `started_at`), so the DB writer can
  * insert them as they are. Ids are generated here (deterministically) so rows can reference each other.
@@ -52,6 +52,8 @@ export type MemberSpec = {
   timeZone: string;
   /** False for people who only exist as names on timesheets. The DB writer gives them an unusable password. */
   hasLogin?: boolean;
+  /** Which secret the login's password comes from. Default: the shared persona password. */
+  passwordKey?: "smoke";
   pattern?: Partial<WorkPattern>;
   /** Projects this member works on; default: all of the workspace's. */
   projectKeys?: readonly string[];
@@ -101,6 +103,11 @@ export type GenerateOptions = {
   seed: string;
   /** Injected clock. History ends at the start of the member's local "today". */
   now: Date;
+  /**
+   * Feeds the ids of everything but the workspace and its users (clients, projects, tags, entries). The default `""`
+   * gives the same ids every time, for pure tests; the DB writer passes a fresh random value per workspace.
+   */
+  rowIdSeed?: string;
 };
 
 // ---- rows ----
