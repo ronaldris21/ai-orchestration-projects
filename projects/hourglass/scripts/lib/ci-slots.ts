@@ -17,11 +17,12 @@ export const CI_SLOT_PREFIX = "ci-slot-";
 /** The `setInterval` maximum: no heartbeat check ever runs, so a slow answer under load cannot free a held slot. */
 export const SLOT_LOCK_OPTS = { heartbeatMs: 2 ** 31 - 1 } as const;
 /**
- * Step 0 (docs/operations.md "CI slots"): `runPeak` is the largest client-backend count of one full run minus the quiet
- * baseline, over every stage (44 in test:integration on 2026-12-07). `fixedOthers` = app-test pool 10 + cd loop 1 + idle
- * MCP sessions 9 + one slot lock 1.
+ * docs/operations.md "CI slots" → "Connection budget": `runPeak` is the largest db-test client-backend count of one full run
+ * with other runs' connections subtracted and the fixed 20 removed, over every stage (23 in test:integration on 2026-12-09,
+ * after CLK-127 capped each vitest worker's pool at 3; it was 30 by the same method before). `fixedOthers` = app-test pool 10
+ * + cd loop 1 + idle MCP sessions 9 + one slot lock 1.
  */
-export const MEASURED = { maxConnections: 100, runPeak: 44, fixedOthers: 21 } as const;
+export const MEASURED = { maxConnections: 100, runPeak: 23, fixedOthers: 21 } as const;
 
 type Measured = { maxConnections: number; runPeak: number; fixedOthers: number };
 

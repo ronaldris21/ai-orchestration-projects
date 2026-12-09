@@ -44,8 +44,9 @@ describe("slot budget", () => {
     expect(ciSlotsLimit({ maxConnections: 100, fixedOthers: 21, runPeak: 20 })).toBe(3);
   });
 
-  it("a worktree config of 2 is over the limit at the measured peak", () => {
-    expect(readCiSlots({ valvePath: absent, configPath: config({ ciSlots: 2 }) })).toBeGreaterThan(ciSlotsLimit());
+  it("a worktree config of 4 is over the limit at the measured peak (limit 3: 3 x 23 + 21 = 90)", () => {
+    expect(ciSlotsLimit()).toBe(3);
+    expect(readCiSlots({ valvePath: absent, configPath: config({ ciSlots: 4 }) })).toBeGreaterThan(ciSlotsLimit());
   });
 });
 
