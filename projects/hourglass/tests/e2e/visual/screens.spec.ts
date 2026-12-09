@@ -76,6 +76,32 @@ async function catalogIds(db: Sql, workspace: Workspace, table: "projects" | "ta
   return Object.fromEntries(rows.map((r) => [r.name, r.id]));
 }
 
+async function seedReportEntries(db: Sql, workspace: Workspace) {
+  const today = new Date().toISOString().slice(0, 10);
+  const members = await db<{ id: string; name: string }[]>`
+    select u.id, u.name from workspace_members m join "user" u on u.id = m.user_id where m.workspace_id = ${workspace.id}`;
+  const projects = await db<{ id: string; name: string }[]>`select id, name from projects where workspace_id = ${workspace.id}`;
+  const projectId = (name: string) => projects.find((p) => p.name === name)?.id ?? null;
+  const entry = (userId: string, hour: number, seconds: number, project: string | null, description: string, billable: boolean) => ({
+    workspace_id: workspace.id,
+    user_id: userId,
+    project_id: project ? projectId(project) : null,
+    description,
+    billable,
+    started_at: new Date(`${today}T${String(hour).padStart(2, "0")}:00:00Z`),
+    ended_at: new Date(Date.parse(`${today}T${String(hour).padStart(2, "0")}:00:00Z`) + seconds * 1000),
+    duration_seconds: seconds,
+  });
+  const ada = members.find((m) => m.name === "Ada Member")?.id ?? workspace.userId;
+  await db`insert into time_entries ${db([
+    entry(workspace.userId, 8, 5400, "Website redesign", "Wireframes for the pricing page", true),
+    entry(workspace.userId, 13, 2700, "Quarterly report", "Client call", true),
+    entry(workspace.userId, 15, 7200 + 31, "Brand guidelines", "Brand guideline draft", false),
+    entry(ada, 10, 3600 + 12, "Website redesign", "Homepage build", true),
+    entry(ada, 16, 1500, null, "Admin", false),
+  ])}`;
+}
+
 async function seedTeam(db: Sql, workspace: Workspace) {
   const memberId = crypto.randomUUID();
   await freeEmail(db, MEMBER_EMAIL, memberId);
@@ -247,6 +273,31 @@ for (const theme of THEMES) {
       await seedTeam(db, workspace);
       await page.goto("/team");
       await snap(page, "team", theme);
+    });
+
+    test(`reports summary (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.goto("/reports/summary");
+      await snap(page, "reports-summary", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+    });
+
+    test(`reports summary by client and user, expanded (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.goto("/reports/summary");
+      await page.getByLabel("Group by").selectOption("client");
+      await page.getByLabel("Then by").selectOption("user");
+      await page.getByRole("button", { name: "Acme Co" }).click();
+      await expect(page.getByTestId("summary-child-row")).toHaveCount(2);
+      await snap(page, "reports-summary-nested", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+    });
+
+    test(`reports summary, empty (${theme})`, async ({ page }) => {
+      await page.goto("/reports/summary");
+      await snap(page, "reports-summary-empty", theme, [page.getByLabel("From"), page.getByLabel("To")]);
     });
 
     test(`profile (${theme})`, async ({ page }) => {
