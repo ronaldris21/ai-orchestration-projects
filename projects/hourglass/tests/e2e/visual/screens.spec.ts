@@ -93,6 +93,48 @@ async function snap(page: Page, name: string, theme: string, mask: Locator[] = [
   await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true, mask, maskColor: "#7c898a" });
 }
 
+// Route-level loading skeletons (CLK-116): the page's own request is held after the router has prefetched the loading
+// boundary, so the skeleton stays on screen for the shot. Each starts from another screen and follows a link to this one.
+const LOADING_SCREENS = [
+  { name: "tracker", path: "/tracker", from: "/profile" },
+  { name: "clients", path: "/clients", from: "/profile" },
+  { name: "projects", path: "/projects", from: "/profile" },
+  { name: "tags", path: "/tags", from: "/profile" },
+  { name: "team", path: "/team", from: "/profile" },
+  { name: "settings", path: "/settings", from: "/profile" },
+  { name: "profile", path: "/profile", from: "/settings" },
+] as const;
+
+async function snapLoading(page: Page, screen: (typeof LOADING_SCREENS)[number], theme: string) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.goto(screen.from);
+  if (screen.path === "/profile") {
+    // The Profile link sits in the closed account menu, which the router only prefetches once it has been shown.
+    const menu = page.getByLabel("Account menu");
+    await menu.click();
+    await expect(page.locator(`a[href="${screen.path}"]`)).toBeVisible();
+    await menu.click();
+  }
+  await settle(page);
+  await page.route(
+    (url) => url.pathname === screen.path,
+    async (route) => {
+      const headers = route.request().headers();
+      if (headers["rsc"] !== "1" || headers["next-router-prefetch"]) return route.continue();
+      await gate;
+      await route.continue().catch(() => {});
+    },
+  );
+  // A link click event, so the account menu (which holds the Profile link) stays closed in the shot.
+  await page.locator(`a[href="${screen.path}"]`).first().dispatchEvent("click");
+  await expect(page.getByTestId("loading-skeleton")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page).toHaveScreenshot(`loading-${screen.name}-${theme}.png`, { fullPage: true });
+  release();
+  await expect(page.getByTestId("loading-skeleton")).toBeHidden();
+}
+
 for (const theme of THEMES) {
   test.describe(`${theme} theme`, () => {
     test.use({ colorScheme: theme, workspaceName: "Visual Studio" });
@@ -211,6 +253,14 @@ for (const theme of THEMES) {
       await page.goto("/profile");
       await snap(page, "profile", theme);
     });
+
+    for (const screen of LOADING_SCREENS) {
+      test(`loading skeleton: ${screen.name} (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await seedTeam(db, workspace);
+        await snapLoading(page, screen, theme);
+      });
+    }
 
     test.describe("signed out", () => {
       test.use({ storageState: SIGNED_OUT.storageState });

@@ -383,12 +383,12 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
                 )}
               </div>
               {running ? (
-                <Button size="lg" disabled={pending !== null || !running.id} onClick={() => void stop()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
+                <Button size="lg" pending={pending !== null} disabled={!running.id} onClick={() => void stop()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
                   <span aria-hidden className="size-2 rounded-full bg-primary-foreground" />
                   Stop
                 </Button>
               ) : (
-                <Button size="lg" disabled={pending !== null} onClick={() => void start()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
+                <Button size="lg" pending={pending !== null} onClick={() => void start()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
                   Start
                 </Button>
               )}
