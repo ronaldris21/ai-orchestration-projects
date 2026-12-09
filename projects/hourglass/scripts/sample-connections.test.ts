@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { descendants, summarize } from "./sample-connections";
+import { descendants, flagValue, summarize } from "./sample-connections";
 
 describe("descendants", () => {
   it("follows ppid links from the root and ignores unrelated processes", () => {
@@ -16,5 +16,12 @@ describe("summarize", () => {
       { datname: "hourglass_test", owner_pid: null, n: 12 },
     ];
     expect(summarize(rows, new Set([10, 11]))).toEqual({ total: 49, own: 7, foreign: 30 });
+  });
+});
+
+describe("flagValue", () => {
+  it("reads the value after the flag and is undefined for a flag that is absent", () => {
+    expect(flagValue(["--hz", "10"], "--hz")).toBe("10");
+    expect(flagValue(["--hz", "10"], "--out")).toBeUndefined();
   });
 });

@@ -35,6 +35,11 @@ export function summarize(rows: readonly Row[], mine: ReadonlySet<number>): Omit
   return { total, own, foreign };
 }
 
+export function flagValue(flags: readonly string[], name: string): string | undefined {
+  const i = flags.indexOf(name);
+  return i === -1 ? undefined : flags[i + 1];
+}
+
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
 
 async function main() {
@@ -42,7 +47,7 @@ async function main() {
   const sep = argv.indexOf("--");
   if (sep === -1 || sep === argv.length - 1) throw new Error("usage: sample-connections [--hz N] [--out file] -- <command...>");
   const flags = argv.slice(0, sep);
-  const flag = (name: string) => flags[flags.indexOf(name) + 1];
+  const flag = (name: string) => flagValue(flags, name);
   const hz = Number(flag("--hz") ?? 10);
   const out = flag("--out");
   const [cmd, ...args] = argv.slice(sep + 1) as [string, ...string[]];
