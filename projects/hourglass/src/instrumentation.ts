@@ -5,6 +5,7 @@ import { rateLimitProfile } from "@/lib/rate-limit-profile";
 const nodeRuntime = () => process.env.NEXT_RUNTIME === "nodejs";
 
 // Runs once when the server starts. A misconfigured limiter profile stops the boot instead of serving with weak limits.
+// Then the tombstone purger starts (one timer per process; a second register() finds it and starts nothing).
 // Next only logs an error thrown here and keeps the process up, so exit explicitly.
 export async function register() {
   if (nodeRuntime()) (await import("./instrumentation-node")).installLogging();
@@ -15,6 +16,7 @@ export async function register() {
     if (nodeRuntime()) (await import("./instrumentation-node")).exitBoot();
     throw err;
   }
+  if (nodeRuntime()) await (await import("./instrumentation-node")).startPurger();
 }
 
 // One line per server error: route pattern (never the concrete path, which has query strings and invite tokens),

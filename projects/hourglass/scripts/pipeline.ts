@@ -13,6 +13,7 @@ import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
 import { createMigratedThrowawayDb, sweepOrphanDbs } from "./lib/db";
 import { deployCommand, deployedVersions } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
+import { purgeLabel } from "./lib/health-status";
 import { LockBusyError, withLock } from "./lib/lock";
 import { startStandalone } from "./lib/server";
 
@@ -152,8 +153,8 @@ const ENVS = [
 async function appHealth(port: number): Promise<string> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
-    const body = (await res.json()) as { status?: string; version?: string; db?: string };
-    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"}`;
+    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null } };
+    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())}`;
   } catch {
     return "down";
   }

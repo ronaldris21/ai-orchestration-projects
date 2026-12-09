@@ -136,6 +136,32 @@ export function uncaughtLine(err: unknown, now: Date, app: AppInfo): string {
   return fit({ level: "error", evt: "uncaught", time: now.toISOString(), error: sanitizeError(err), app });
 }
 
+export type PurgeLineInput = {
+  outcome: { deleted: number; batches: number; more: boolean; skipped: "busy" | null } | null;
+  err: unknown;
+  ms: number;
+  now: Date;
+  app: AppInfo;
+};
+
+/** One scheduled tombstone purge tick (CLK-144): counts and a sanitized error. `warn` is a lock timeout (SQLSTATE 55P03). */
+export function purgeLine(i: PurgeLineInput): string {
+  const failed = i.outcome === null;
+  const lockTimeout = failed && firstMatch(chain(i.err), "code", SQLSTATE) === "55P03";
+  return fit({
+    level: !failed ? "info" : lockTimeout ? "warn" : "error",
+    evt: "tombstone_purge",
+    time: i.now.toISOString(),
+    deleted: i.outcome?.deleted ?? null,
+    batches: i.outcome?.batches ?? null,
+    more: i.outcome?.more ?? null,
+    skipped: i.outcome?.skipped ?? null,
+    ms: Math.max(0, Math.round(i.ms)),
+    error: failed ? sanitizeError(i.err) : null,
+    app: i.app,
+  });
+}
+
 const SECRET_NAME = /SECRET|PASSWORD|TOKEN|KEY|DATABASE_URL/;
 const MIN_SECRET = 6;
 
@@ -290,8 +316,4 @@ export function installConsoleWrapper(c: Console, deps: ConsoleWrapperDeps): () 
     for (const entry of held) clearTimeout(entry.timer);
     held.clear();
   };
-}
-
-export function purgeLine(_i: unknown): string {
-  return "";
 }
