@@ -7,6 +7,7 @@ import { CREDENTIAL_ID_SUFFIX } from "../src/db/seed/ids";
 import { createMigratedThrowawayDb } from "./lib/db";
 import { PROJECT_ROOT } from "./lib/env";
 import { STANDALONE_SERVER, startStandalone } from "./lib/server";
+import { TEST_POOL_MAX } from "./lib/test-pools";
 
 /**
  * Every password account in the throwaway database came from a sign-up in this run (fixtures may seed people; the
@@ -40,7 +41,7 @@ try {
     const run = spawnSync("playwright", ["test", ...process.argv.slice(2)], {
       cwd: PROJECT_ROOT,
       stdio: "inherit",
-      env: { ...process.env, E2E_BASE_URL: server.url, E2E_DATABASE_URL: db.url },
+      env: { ...process.env, E2E_BASE_URL: server.url, E2E_DATABASE_URL: db.url, DB_POOL_MAX: String(TEST_POOL_MAX.server) },
     });
     code = run.status ?? 1;
     await reportSignUps(db.url);
