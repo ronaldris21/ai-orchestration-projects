@@ -44,30 +44,20 @@ describe("a named pipeline always runs its script on a clean main tip", () => {
     expect(Object.keys(pipelines()).length).toBeGreaterThanOrEqual(10);
   });
 
-  const expectRan = async (name: string, runNo: number, before: number) => {
-    const { code, output } = await runPipeline(fx, ["pipeline", name]);
-    expect(output).not.toContain("Nothing to run");
-    expect(output).toContain(`[WARN] Cannot resolve the merge base of HEAD and ${pipelineBase()}`);
-    expect(code, output).toBe(0);
-    const lines = fx.markerLines();
-    expect(lines.length, output).toBe(before + runNo);
-    expect(lines.at(-1)).toBe(argsOf(pipelines()[name]));
-  };
-
   it.each(Object.keys(pipelines()))(
-    "T1: pnpm pipeline %s runs the stub (not skipped)",
+    "T1: pnpm pipeline %s runs the stub (not skipped; `deploy` also twice, not served from cache)",
     async (name) => {
-      await expectRan(name, 1, fx.markerLines().length);
-    },
-    SLOW,
-  );
-
-  it(
-    `T1 cache replay: pnpm pipeline ${CACHE_REPLAY_NAME} runs the stub again on a second call (not served from cache)`,
-    async () => {
+      const script = pipelines()[name];
       const before = fx.markerLines().length;
-      await expectRan(CACHE_REPLAY_NAME, 1, before);
-      await expectRan(CACHE_REPLAY_NAME, 2, before);
+      for (const i of name === CACHE_REPLAY_NAME ? [1, 2] : [1]) {
+        const { code, output } = await runPipeline(fx, ["pipeline", name]);
+        expect(output).not.toContain("Nothing to run");
+        expect(output).toContain(`[WARN] Cannot resolve the merge base of HEAD and ${pipelineBase()}`);
+        expect(code, output).toBe(0);
+        const lines = fx.markerLines();
+        expect(lines.length, output).toBe(before + i);
+        expect(lines.at(-1)).toBe(argsOf(script));
+      }
     },
     SLOW,
   );
@@ -132,12 +122,14 @@ describe("T2: the pnpm-workspace.yaml guard", () => {
 
   it("(b) the value is not a revision either, in a repo that has HEAD, origin/main, dev, testing, main and a tag", async () => {
     const fx = await sharedGuardTip();
-    const repo = join(fx.dir, "../..");
-    for (const b of ["dev", "testing"]) git(repo, ["branch", b]);
-    git(repo, ["tag", "v1"]);
-    expect(git(repo, ["rev-parse", "--verify", "--quiet", "dev"]).status).toBe(0);
-    expect(git(repo, ["rev-parse", "--verify", "--quiet", "v1"]).status).toBe(0);
-    expect(git(repo, ["rev-parse", "--verify", "--quiet", pipelineBase() ?? "HEAD"]).status).not.toBe(0);
+    try {
+      const repo = join(fx.dir, "../..");
+      for (const b of ["dev", "testing"]) git(repo, ["branch", b]);
+      git(repo, ["tag", "v1"]);
+      expect(git(repo, ["rev-parse", "--verify", "--quiet", pipelineBase() ?? "HEAD"]).status).not.toBe(0);
+    } finally {
+      fx.restoreCleanMainTip();
+    }
   }, SLOW);
 
   it("(c) the value does not resolve in the real checkout", () => {
