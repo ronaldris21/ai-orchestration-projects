@@ -1,4 +1,4 @@
-// Runs under `tsx --conditions=react-server` (the seed writer imports server-only modules): seeds a trimmed Demo Co into
+// Runs under plain tsx: seeds a trimmed Demo Co into
 // the e2e throwaway database without resetting it, so the other specs' accounts stay untouched.
 import { getDb } from "@/db/client";
 import { DEMO_CO } from "@/db/seed";
