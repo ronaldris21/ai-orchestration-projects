@@ -8,7 +8,7 @@
 import type { BrowserContextOptions } from "@playwright/test";
 import postgres from "postgres";
 import { signUp, uniqueEmail } from "../helpers";
-import { test as base } from "./csp";
+import { test as base, withCspCollector } from "./csp";
 
 export { expect } from "@playwright/test";
 
@@ -46,12 +46,14 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 
   account: [
     async ({ browser, db }, provide, info) => {
-      const page = await browser.newPage({ baseURL: info.project.use.baseURL });
-      const { email, name } = await signUp(page, { name: ACCOUNT_NAME, workspace: "E2E Home" });
-      // Cookies only: no localStorage, so every test still starts as a fresh browser (e.g. no stored theme).
-      const { cookies } = await page.context().storageState();
-      const storageState = { cookies, origins: [] };
-      await page.context().close();
+      const { email, name, storageState } = await withCspCollector(browser, [], async () => {
+        const page = await browser.newPage({ baseURL: info.project.use.baseURL });
+        const signedUp = await signUp(page, { name: ACCOUNT_NAME, workspace: "E2E Home" });
+        // Cookies only: no localStorage, so every test still starts as a fresh browser (e.g. no stored theme).
+        const { cookies } = await page.context().storageState();
+        await page.context().close();
+        return { ...signedUp, storageState: { cookies, origins: [] } };
+      });
       const [user] = await db<{ id: string }[]>`select id from "user" where email = ${email}`;
       if (!user) throw new Error(`signed up ${email} but found no user row`);
       await provide({ userId: user.id, email, name, storageState });

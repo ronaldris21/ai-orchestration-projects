@@ -1,9 +1,9 @@
 // CLK-97: every e2e and visual test fails on a CSP violation. The page reports each securitypolicyviolation event
 // as a console line, and the test fails afterwards if any line is not allowed. Playwright injects init scripts over
 // CDP, so the page's own CSP doesn't block this listener. Every context the test makes is watched: its own
-// and any from `browser.newContext()` or `browser.newPage()`. Worker-scoped fixtures that make pages (the shared
-// account's sign-up) are not.
-import { type BrowserContext, expect, test as base } from "@playwright/test";
+// and any from `browser.newContext()` or `browser.newPage()`. The shared account's sign-up (a worker fixture) collects
+// on its own through withCspCollector.
+import { type Browser, type BrowserContext, expect, test as base } from "@playwright/test";
 
 export { expect } from "@playwright/test";
 
@@ -21,6 +21,33 @@ async function watch(context: BrowserContext, lines: string[]) {
   });
 }
 
+/**
+ * Runs `body` with every context made through `browser.newContext()` (and so `newPage()`) watched, then fails if a
+ * violation not matched by `allow` was reported. The original method is taken from Browser's prototype, so a nested
+ * call collects on its own and the outer one doesn't see its contexts.
+ */
+export async function withCspCollector<T>(browser: Browser, allow: RegExp[], body: () => Promise<T>): Promise<T> {
+  const lines: string[] = [];
+  const previous = browser.newContext;
+  const original = Object.getPrototypeOf(browser).newContext as Browser["newContext"];
+  browser.newContext = async (...args) => {
+    const made = await original.apply(browser, args);
+    await watch(made, lines);
+    return made;
+  };
+  let result: T;
+  try {
+    result = await body();
+  } finally {
+    browser.newContext = previous;
+  }
+  expect(
+    lines.filter((line) => !allow.some((re) => re.test(line))),
+    "CSP violations",
+  ).toEqual([]);
+  return result;
+}
+
 export const test = base.extend<{ allowCsp: RegExp[]; cspCollector: void }>({
   /** Violation lines a test expects: `test.use({ allowCsp: [/script-src-elem.*inline/] })`. */
   allowCsp: [[], { option: true }],
@@ -28,22 +55,7 @@ export const test = base.extend<{ allowCsp: RegExp[]; cspCollector: void }>({
   // Auto, so it is set up before any context exists: the test's own context is made through browser.newContext too.
   cspCollector: [
     async ({ browser, allowCsp }, provide) => {
-      const lines: string[] = [];
-      const newContext = browser.newContext;
-      browser.newContext = async (...args) => {
-        const made = await newContext.apply(browser, args);
-        await watch(made, lines);
-        return made;
-      };
-      try {
-        await provide();
-      } finally {
-        browser.newContext = newContext;
-      }
-      expect(
-        lines.filter((line) => !allowCsp.some((re) => re.test(line))),
-        "CSP violations",
-      ).toEqual([]);
+      await withCspCollector(browser, allowCsp, () => provide());
     },
     { auto: true },
   ],
