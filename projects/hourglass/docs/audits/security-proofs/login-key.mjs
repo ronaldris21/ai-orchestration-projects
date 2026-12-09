@@ -10,6 +10,6 @@ for (let i = 1; i <= 11; i++) {
   for (const [k, v] of fields) fd.append(k, v);
   fd.append("email", email); fd.append("password", "wrong-password-123");
   const body = await (await fetch(`${base}/login`, { method: "POST", body: fd, redirect: "manual" })).text();
-  const msg = body.includes("Too many login attempts") ? "throttled" : body.includes("Invalid email or password") ? "invalid" : "other";
+  const msg = body.includes("Too many failed attempts") ? "throttled" : body.includes("Invalid email or password") ? "invalid" : "other";
   console.log(`attempt ${i}: ${msg}`);
 }
