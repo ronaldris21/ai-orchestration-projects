@@ -1,4 +1,4 @@
-// pnpm sample:connections [--hz 10] [--out file.tsv] -- <command...> (CLK-127, docs/operations.md → "Connection budget").
+// pnpm tsx scripts/sample-connections.ts [--hz 10] [--out file.tsv] -- <command...> (CLK-127, docs/operations.md → "Connection budget").
 // Runs the command and polls db-test's pg_stat_activity (client backends, not this sampler) while it runs. Read-only.
 // Prints the baseline (median of 5 quiet samples before the start), the peak of the total, and the peak of the run's own
 // connections: those on a throwaway database whose owner pid (COMMENT ON DATABASE) is the command or a descendant.
