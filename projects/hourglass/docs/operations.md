@@ -221,6 +221,25 @@ processes on one database take turns and a locked row is retried on the next tic
 - **Not covered**: nothing alerts on `purge=STALE` yet, and a future row-level-security policy (CLK-105) must let this DELETE
   see every workspace's rows.
 
+## Rate limits (CLK-83)
+
+- **No client IP.** Docker Desktop delivers every connection, local or remote, from the network gateway, `TRUSTED_PROXY_HOPS`
+  is unset and `clientIp()` returns null in every environment. No sign-up limit reads an IP or any request header, so none
+  can be spoofed.
+- **Sign-up** (`createSignupGuard`, in memory, per process): per normalized email 5 per 15 minutes, per email domain 20 per
+  15 minutes, and a global cap of 250 per 15 minutes. The domain tier is skipped for the shared-mailbox providers in
+  `CONSUMER_DOMAINS` (gmail.com and so on), so no client can lock out every new user of one provider. An attempt refused by
+  any limit records nothing in any limit, so a client draining its own email or domain can't use up the global cap. A deploy
+  or restart resets the counts.
+- **Login** is unchanged (CLK-47): a per-email delay lane in memory plus a per-account ceiling in Postgres (`login_attempts`).
+- **Residual risk**: a client that rotates the email on every request can use up the global cap, at one consumer provider
+  (rotating local parts) or across domains, and sign-ups are then refused for everyone for up to 15 minutes. It costs 250
+  attempts per window, against 300 per hour with the old shared bucket. It can't be closed without a client identity or email
+  verification.
+- **Testing**: personas and QA share one domain's 20 sign-ups per 15 minutes, so use distinct domains, or a consumer one,
+  for heavy sign-up testing. Throwaway servers (`e2e`, `preview`) run the higher `e2e` profile.
+- Per-IP limits wait for CLK-114, which needs a real edge in front of the app.
+
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
   commit stands on `origin/<branch>`). `column -t -s $'\t' .ai-setup/deploys.tsv`: history, with the branch per run.
