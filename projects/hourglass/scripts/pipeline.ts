@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { buildRecord, writeRecord, type StageResult } from "./lib/ci-record";
 import { withCiSlot } from "./lib/ci-slots";
 import { CI_STAGES } from "./lib/ci-stages";
-import { killGroupOnCleanup } from "./lib/cleanup";
+import { isShuttingDown, killGroupOnCleanup } from "./lib/cleanup";
 import { git, sharedProjectDir } from "./lib/cd/exec";
 import { cdInstall, cdUninstall } from "./lib/cd/launchd";
 import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
@@ -57,6 +57,7 @@ async function ciRun(): Promise<number> {
   const start = treeState();
   const stages: StageResult[] = [];
   const code = await runCi(stages);
+  if (isShuttingDown()) return code;
   const end = treeState();
   try {
     const file = writeRecord(

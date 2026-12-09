@@ -31,6 +31,16 @@ describe("pnpm pipeline ci takes a CI slot", () => {
   });
 });
 
+describe("an interrupted run records nothing", () => {
+  it("ciRun skips the CI record once the cleanups have started", () => {
+    const body = bodyOf("ciRun");
+    const guard = body.indexOf("isShuttingDown()");
+    expect(guard, "ciRun asks isShuttingDown()").toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(body.indexOf("writeRecord("));
+    expect(source).toMatch(/import \{[^}]*\bisShuttingDown\b[^}]*\} from "\.\/lib\/cleanup";/);
+  });
+});
+
 describe("stage children run as process groups that the run's cleanup kills", () => {
   it("runCaptured spawns detached and registers the group kill", () => {
     const body = bodyOf("runCaptured");

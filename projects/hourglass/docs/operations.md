@@ -101,7 +101,7 @@ the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted 
   60 s, and polls with a jittered backoff (2 s, x1.5, up to 10 s). A waiter holds no db-test connection between polls.
   There is no maximum wait: a hung holder is named in the log. Holders:
   `select pid, application_name, backend_start from pg_stat_activity where application_name like 'hglock ci-slot-%'`.
-- **Ending**: a slot ends when its process ends, or when its db-test connection closes (a network drop, `pg_terminate_backend`): the run then continues without a slot and a waiting run can start, so two runs overlap until the first finishes. Losing a slot never fails or stops a run. SIGINT/SIGTERM/SIGHUP first kill every stage's process group (SIGTERM,
+- **Ending**: a slot ends when its process ends, or when its db-test connection closes (a network drop, `pg_terminate_backend`): the run then continues without a slot and a waiting run can start, so two runs overlap until the first finishes. Losing a slot never fails or stops a run. A run stopped by a signal writes no CI record, so it cannot overwrite an earlier green record for the same commit. SIGINT/SIGTERM/SIGHUP first kill every stage's process group (SIGTERM,
   SIGKILL after 30 s), then release the slot. A SIGKILLed pipeline frees its slot at once, but its stage group runs to the end of
   its stage (N + 1 runs for a few minutes). Slots never take or wait on the `deploy` lock, and a running deploy does not pause CI.
 - **N** is, in order: the valve file `<main checkout>/projects/hourglass/.ai-setup/.state/ci-slots` (one integer 1..16,

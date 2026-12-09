@@ -27,6 +27,7 @@ describe("killGroupOnCleanup", () => {
       run.kill("SIGTERM");
       expect(await exited).toBe(143);
       expect(pidAlive(grandchild), "the grandchild blocked in spawnSync died with the group").toBe(false);
+      expect(out, "cleanups see that the run is shutting down, so a killed run records nothing").toContain("shutting-down:true");
     } finally {
       run.kill("SIGKILL");
       if (grandchild > 0 && pidAlive(grandchild)) process.kill(grandchild, "SIGKILL");

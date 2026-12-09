@@ -6,6 +6,9 @@ const cleanups: Array<() => Promise<void> | void> = [];
 let installed = false;
 let shuttingDown = false;
 
+/** True once SIGINT/SIGTERM/SIGHUP started the cleanups: work that finishes after that point is an interrupted run. */
+export const isShuttingDown = (): boolean => shuttingDown;
+
 export function registerCleanup(fn: () => Promise<void> | void): () => void {
   cleanups.push(fn);
   install();
