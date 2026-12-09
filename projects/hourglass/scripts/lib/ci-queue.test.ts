@@ -1,5 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { acquireCiSlot } from "./ci-slots";
@@ -19,6 +20,7 @@ vi.mock("./cleanup", () => ({ registerCleanup: () => () => {} }));
 
 const newDir = () => mkdtempSync(join(tmpdir(), "ci-queue-test-"));
 const entry = { host: "box", branch: "t/x", sha: "abc" } as const;
+
 const env = (alive: number[], now = 1_000) => ({ host: "box", now: () => now, pidAlive: (pid: number) => alive.includes(pid) });
 
 describe("ticket names", () => {
@@ -51,12 +53,40 @@ describe("parsePriority (CI_PRIORITY)", () => {
   });
 });
 
+describe("docs", () => {
+  it("operations.md documents CI_PRIORITY, its three values and the queue folder", () => {
+    const doc = readFileSync(join(import.meta.dirname, "..", "..", "docs", "operations.md"), "utf8");
+    for (const word of ["CI_PRIORITY=release", "CI_PRIORITY=base-round", "queue position", ".state/ci-queue"]) expect(doc, word).toContain(word);
+  });
+});
+
 describe("the queue directory", () => {
   it("joinQueue writes one file per waiter holding pid, host, branch and sha, and leaves no temp file", () => {
     const dir = newDir();
     const t = joinQueue(dir, { priority: "normal", pid: 7, at: 100, ...entry });
     expect(readdirSync(dir)).toEqual([t.name]);
     expect(JSON.parse(readFileSync(join(dir, t.name), "utf8"))).toEqual({ pid: 7, host: "box", branch: "t/x", sha: "abc" });
+  });
+
+  it("two waiters of one process in the same millisecond get two tickets, never one overwritten", () => {
+    const dir = newDir();
+    const a = joinQueue(dir, { priority: "normal", pid: 7, at: 100, ...entry });
+    const b = joinQueue(dir, { priority: "normal", pid: 7, at: 100, ...entry });
+    expect(a.name).not.toBe(b.name);
+    expect(liveTickets(dir, env([7])).map((t) => t.name)).toEqual([a.name, b.name]);
+  });
+
+  it("uses the real process check by default: this process is live, a finished child is not", () => {
+    const dir = newDir();
+    const done = spawnSync(process.execPath, ["-e", "0"]);
+    const t = joinQueue(dir, { priority: "normal", pid: process.pid, at: 1, host: hostname(), branch: "b", sha: "s" });
+    joinQueue(dir, { priority: "normal", pid: done.pid, at: 2, host: hostname(), branch: "b", sha: "s" });
+    expect(liveTickets(dir, { host: hostname(), now: () => 5 }).map((x) => x.name)).toEqual([t.name]);
+  });
+
+  it("the default queue folder is the main checkout's .ai-setup/.state/ci-queue, next to the slot valve", () => {
+    const source = readFileSync(join(import.meta.dirname, "ci-slots.ts"), "utf8");
+    expect(source).toMatch(/join\(sharedProjectDir\(\), "\.ai-setup", "\.state", "ci-queue"\)/);
   });
 
   it("creates the directory when it does not exist", () => {
@@ -237,7 +267,7 @@ describe("acquireCiSlot queue", () => {
     const w = world();
     const holder = w.waiter(1, 100);
     await holder.done;
-    const doomed = w.waiter(2, 200);
+    const doomed = w.waiter(2, 200, "normal", () => new Promise<void>(() => {}));
     const next = w.waiter(3, 300);
     await ticks();
     await holder.got()?.release();
@@ -290,6 +320,20 @@ describe("acquireCiSlot queue", () => {
     expect(w.logs[4]?.join("\n")).toMatch(/waiting for a CI slot.*queue position 3 of 3 \(normal\)/);
     expect(w.logs[3]?.join("\n")).toMatch(/waiting for a CI slot.*queue position 1 of 2 \(base-round\).*pid=42@box/);
     expect(w.logs[4]).toHaveLength(1);
+  });
+
+  it("prints again at once when its position changes, not only every 60 s", async () => {
+    const w = world();
+    const holder = w.waiter(1, 100);
+    await holder.done;
+    w.waiter(2, 200, "normal", () => new Promise<void>(() => {}));
+    w.waiter(3, 300);
+    await ticks();
+    expect(w.logs[3]).toHaveLength(1);
+    w.alive.delete(2);
+    await ticks();
+    expect(w.logs[3]).toHaveLength(2);
+    expect(w.logs[3]?.[1]).toMatch(/queue position 1 of 1 \(normal\)/);
   });
 
   it("re-creates its ticket, keeping its place, when the file disappears while it waits", async () => {

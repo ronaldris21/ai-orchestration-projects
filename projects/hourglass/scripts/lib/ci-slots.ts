@@ -1,9 +1,15 @@
 // Machine-wide CI slots (CLK-92): `pnpm pipeline ci` holds one of N Postgres session advisory locks (`ci-slot-<k>`) on
 // the testing server for the whole run, so a third parallel run waits instead of starving the Docker VM. A waiter holds
-// no connection between polls. A slot is freed by Postgres when its holder's session ends, so a crash leaves nothing stale.
+// no connection between polls, and takes its turn from the queue in ci-queue.ts (CLK-166). A slot is freed by Postgres
+// when its holder's session ends, so a crash leaves nothing stale.
+import { join } from "node:path";
+import { git, sharedProjectDir } from "./cd/exec";
+import { type Priority, joinQueue, leaveQueue, liveTickets, parsePriority, queuePosition } from "./ci-queue";
 import { readCiSlots } from "./ci-slots-config";
+import { registerCleanup } from "./cleanup";
 import { maskSecrets } from "./env";
 import { LockBusyError, acquireLock } from "./lock";
+import { HOST } from "./proc";
 
 export { DEFAULT_CI_SLOTS, MAX_CI_SLOTS, ciWorkers, parseCiSlots, readCiSlots } from "./ci-slots-config";
 
@@ -28,6 +34,7 @@ export const backoffMs = (attempt: number, rand: () => number = Math.random): nu
   Math.min(2000 * 1.5 ** attempt, 10_000) * (0.5 + rand() / 2);
 
 export type CiSlot = { index: number; total: number; release: () => Promise<void> };
+export type TicketInfo = { host: string; branch: string; sha: string };
 export type SlotOpts = {
   slots?: number;
   prefix?: string;
@@ -35,6 +42,14 @@ export type SlotOpts = {
   tryAcquire?: typeof acquireLock;
   backoff?: (attempt: number) => number;
   sleep?: (ms: number) => Promise<void>;
+  /** The queue folder (default: `.ai-setup/.state/ci-queue` in the main checkout, shared by every worktree). */
+  queueDir?: string;
+  /** Default: `CI_PRIORITY`, which is `release`, `base-round` or unset (normal). */
+  priority?: Priority;
+  pid?: number;
+  pidAlive?: (pid: number) => boolean;
+  now?: () => number;
+  info?: () => TicketInfo;
 };
 
 const OTHER_ERRORS_BEFORE_GIVING_UP = 5;
@@ -48,8 +63,55 @@ const holderLabel = (err: unknown): string => {
   return `${/pid=\d+@\S+/.exec(holder.applicationName)?.[0] ?? "an unnamed session"} since ${holder.since}`;
 };
 
-/** Takes the first free slot, waiting (with jittered backoff, holding no connection) while all N are busy. */
+const defaultQueueDir = (): string => join(sharedProjectDir(), ".ai-setup", ".state", "ci-queue");
+
+function defaultInfo(): TicketInfo {
+  const read = (args: string[]) => {
+    try {
+      return git(args);
+    } catch {
+      return "unknown";
+    }
+  };
+  return { host: HOST, branch: read(["rev-parse", "--abbrev-ref", "HEAD"]), sha: read(["rev-parse", "HEAD"]) };
+}
+
+type Line = { position: () => { position: number; total: number }; label: string; leave: () => void };
+
+/** Takes a ticket and returns this waiter's view of the line. A ticket someone deleted is written again with its old arrival time. */
+function enterQueue(opts: SlotOpts, priority: Priority): Line {
+  const dir = opts.queueDir ?? defaultQueueDir();
+  const info = (opts.info ?? defaultInfo)();
+  const env = { host: info.host, now: opts.now ?? Date.now, pidAlive: opts.pidAlive };
+  const input = { priority, pid: opts.pid ?? process.pid, at: env.now(), ...info };
+  let ticket = joinQueue(dir, input);
+  const position = () => {
+    let live = liveTickets(dir, env);
+    if (!live.some((t) => t.name === ticket.name)) {
+      ticket = joinQueue(dir, input);
+      live = liveTickets(dir, env);
+    }
+    return queuePosition(live, ticket.name) ?? { position: 1, total: live.length + 1 };
+  };
+  return { position, label: priority, leave: () => leaveQueue(dir, ticket.name) };
+}
+
+/**
+ * Takes the first free slot, in line: only the waiter at the front of the queue (release, then base-round, then normal,
+ * each in arrival order) tries the locks, and it waits (with jittered backoff, holding no connection) while all N are busy.
+ */
 export async function acquireCiSlot(opts: SlotOpts = {}): Promise<CiSlot> {
+  const line = enterQueue(opts, opts.priority ?? parsePriority(process.env.CI_PRIORITY));
+  const unregister = registerCleanup(line.leave);
+  try {
+    return await takeSlot(opts, line);
+  } finally {
+    unregister();
+    line.leave();
+  }
+}
+
+async function takeSlot(opts: SlotOpts, line: Line): Promise<CiSlot> {
   const total = opts.slots ?? readCiSlots();
   const prefix = opts.prefix ?? CI_SLOT_PREFIX;
   const tryAcquire = opts.tryAcquire ?? acquireLock;
@@ -59,9 +121,11 @@ export async function acquireCiSlot(opts: SlotOpts = {}): Promise<CiSlot> {
   let attempt = 0;
   let otherErrors = 0;
   let lastLogged = 0;
+  let lastPosition = 0;
   for (;;) {
+    const { position, total: waiting } = line.position();
     const holders: string[] = [];
-    for (let k = 0; k < total; k++) {
+    for (let k = 0; position === 1 && k < total; k++) {
       try {
         const lock = await tryAcquire(slotLockName(prefix, k), SLOT_LOCK_OPTS);
         if (attempt > 0) log(`ci slot ${k + 1}/${total} acquired after waiting`);
@@ -75,9 +139,12 @@ export async function acquireCiSlot(opts: SlotOpts = {}): Promise<CiSlot> {
         if (++otherErrors > OTHER_ERRORS_BEFORE_GIVING_UP) throw new Error(maskSecrets(`could not take a CI slot: ${err instanceof Error ? err.message : String(err)}`));
       }
     }
-    if (holders.length > 0 && (lastLogged === 0 || Date.now() - lastLogged >= REPEAT_LOG_MS)) {
+    const cause = position > 1 ? "runs ahead of you hold or wait for the slots" : `all ${total} busy, held by ${holders.join(", ")}`;
+    const due = lastLogged === 0 || position !== lastPosition || Date.now() - lastLogged >= REPEAT_LOG_MS;
+    if ((position > 1 || holders.length > 0) && due) {
       lastLogged = Date.now();
-      log(`waiting for a CI slot (all ${total} busy; held by ${holders.join(", ")})`);
+      lastPosition = position;
+      log(`waiting for a CI slot, queue position ${position} of ${waiting} (${line.label}): ${cause}`);
     }
     await sleep(backoff(attempt++));
   }
