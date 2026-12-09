@@ -64,10 +64,17 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 - A `-- concurrently:` migration waits up to 60 s per attempt for older transactions, blocking no writer. An interrupted
   build leaves an INVALID index; the next run drops it and rebuilds. `pg_dump` omits invalid indexes, so the rehearsal never
   reproduces one left in production; only `tests/integration/migrate-concurrently.test.ts` covers the repair.
-- A UNIQUE `-- concurrently:` migration that fails with `index <name> exists but is not unique` (or `must include primary key
-  column(s)`) met a same-named index that an earlier crash or a hand-made `CREATE INDEX` left behind, and recorded
-  nothing. Drop that index (`DROP INDEX CONCURRENTLY`) or rename the migration's index, then re-run. `has no primary key (or
-  its primary key is deferrable)` means the table can't take a UNIQUE concurrent index at all.
+- A UNIQUE `-- concurrently:` migration that fails has one of these messages. Each one recorded nothing:
+  - `<tag>: UNIQUE index <name> on <table> must include primary key column(s) …` with no "already exists" prefix: the
+    migration's own SQL leaves a primary-key column out (or wraps it in an expression, `COLLATE` or an operator class), or
+    the database's primary key differs from the Drizzle snapshot that `pnpm migrations` judged (drift). Nothing was built.
+    Fix or regenerate the migration; for drift, find out why the database differs before anything else.
+  - `<tag>: a same-named index already exists and does not match: …` or `index <name> exists but is not unique`: an earlier
+    crash or a hand-made `CREATE INDEX` left an index with that name that is not the one the migration asks for (it lacks a
+    primary-key column, or keys it with another collation or operator class, or is partial). Drop it with
+    `DROP INDEX CONCURRENTLY`, or rename the migration's index, then re-run.
+  - `only the public schema is supported`: the migration targets another schema. Move the index to `public`.
+  - `has no primary key (or its primary key is deferrable)`: the table can't take a UNIQUE concurrent index at all.
 - App connections (`src/db/client.ts`) carry `statement_timeout` 15 s and `idle_in_transaction_session_timeout` 30 s as
   startup parameters, and `application_name = hourglass-app`: `select application_name, count(*) from pg_stat_activity group by 1`
   shows whether a running container has them.
