@@ -4,6 +4,7 @@ import "server-only";
 // an id says nothing about other workspaces. The reads and writes here run inside the entry's transaction.
 import { and, eq, getTableColumns, inArray, notInArray, sql, type SQL } from "drizzle-orm";
 import { clients, projects, tags, timeEntries, timeEntryTags, type TimeEntry } from "@/db/schema";
+import type { ProjectRef, TagRef } from "@/components/tracker/picker-types";
 import { PG_FOREIGN_KEY_VIOLATION } from "./catalog-common";
 import type { Db } from "./workspaces";
 
@@ -107,4 +108,10 @@ export function refViolation(err: unknown): RefProblem | null {
     if (pg.constraint_name === TAG_FK) return TAG_NOT_FOUND;
   }
   return null;
+}
+
+/** The project and tags of an entry as the pickers and rows show them: ids and display names, nothing else. */
+export function displayRefs(e: Pick<EntryView, "project" | "tags">): { project: ProjectRef | null; tags: TagRef[] } {
+  const p = e.project;
+  return { project: p && { id: p.id, name: p.name, color: p.color, clientName: p.clientName }, tags: e.tags.map((t) => ({ id: t.id, name: t.name })) };
 }
