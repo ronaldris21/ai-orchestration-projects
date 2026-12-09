@@ -6,6 +6,8 @@
 # AI_REVIEW_MIN_LINES (50) lines changed outside tests, docs and lockfiles.
 # A line for an older head still counts when ai-patch-equiv shows the same patch (base merged in).
 # Every ticket PR, qualifying or not, also needs `ai-fresh-base <branch> origin/<base>` to exit 0.
+# Every ticket PR also needs, where the project records CI (`<project>/.ai-setup/runs/ci-sha/` exists; override
+# with AI_SETUP_CI_RECORDS), a record for the PR head SHA with ok and clean true (`pnpm pipeline ci` writes it).
 # Prints the reason; exit 0 allow, exit 1 deny.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
@@ -56,6 +58,17 @@ tdir=${AI_SETUP_TICKETS:-}
 [ -n "$tdir" ] || { ai_locate "$PWD" && tdir=$AI_TICKETS; } || deny "cannot find the tickets folder; set AI_SETUP_TICKETS."
 ticket=$(ls "$tdir/$id"-*.md "$tdir/$id.md" 2>/dev/null | head -1)
 [ -n "$ticket" ] || deny "no ticket $id in $tdir."
+
+ci_dir=${AI_SETUP_CI_RECORDS:-}
+if [ -z "$ci_dir" ]; then
+  if ai_locate "$PWD"; then ci_dir=$AI_MAIN/$AI_PROJECT_REL/.ai-setup/runs/ci-sha; else ci_dir=$(dirname "$tdir")/runs/ci-sha; fi
+fi
+if [ -d "$ci_dir" ]; then
+  rec=$ci_dir/$head.json
+  [ -f "$rec" ] || deny "no CI record for ${head:0:12} in $ci_dir: run pnpm pipeline ci on the pushed head ($branch), then gh pr ready. A later commit, a base merge included, needs its own run."
+  jq -e '.ok == true and (.clean != false) and ((.endSha // .sha) == .sha)' "$rec" >/dev/null 2>&1 ||
+    deny "the CI record for ${head:0:12} is not ok and clean (failed stages: $(jq -r '[.stages[]? | select(.ok != true) | .name] | join(", ")' "$rec" 2>/dev/null)): fix, push, re-run pnpm pipeline ci, then gh pr ready."
+fi
 
 changed=$(git diff --numstat -M "$mb" "$head" | RE="$exempt_re" awk -F'\t' '
   { p=$3; gsub(/[{][^}]* => /,"",p); gsub(/[}]/,"",p); sub(/^.* => /,"",p)
