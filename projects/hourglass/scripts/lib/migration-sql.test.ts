@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { classifySql, concurrentIndex, parseHeader } from "./migration-sql";
+import { classifySql, concurrentIndex, parseHeader, uniqueIndexProblem } from "./migration-sql";
 
 const one = async (sql: string) => {
   const all = await classifySql(sql);
@@ -54,6 +54,21 @@ describe("classifySql", () => {
     expect(s).toMatchObject({ verdict: "concurrently", index: { name: "t_ws_idx", table: "time_entries", unique: false, ifNotExists: true } });
     const [u] = await classifySql("CREATE UNIQUE INDEX CONCURRENTLY u ON t (a)");
     expect(u).toMatchObject({ verdict: "concurrently", index: { unique: true, ifNotExists: false } });
+  });
+
+  it.each([
+    ["CREATE UNIQUE INDEX CONCURRENTLY u ON t (workspace_id, id)", { schema: "public", plainKeys: ["workspace_id", "id"], partial: false }],
+    ['CREATE UNIQUE INDEX CONCURRENTLY u ON "t" ("a", "b")', { plainKeys: ["a", "b"] }],
+    ["CREATE UNIQUE INDEX CONCURRENTLY u ON t (lower(id))", { plainKeys: [] }],
+    ['CREATE UNIQUE INDEX CONCURRENTLY u ON t (ws, id COLLATE "C")', { plainKeys: ["ws"] }],
+    ["CREATE UNIQUE INDEX CONCURRENTLY u ON t (ws, id text_pattern_ops)", { plainKeys: ["ws"] }],
+    ["CREATE UNIQUE INDEX CONCURRENTLY u ON t (ws) INCLUDE (id)", { plainKeys: ["ws"] }],
+    ["CREATE UNIQUE INDEX CONCURRENTLY u ON t (ws, id DESC)", { plainKeys: ["ws", "id"] }],
+    ["CREATE UNIQUE INDEX CONCURRENTLY u ON t (id) WHERE ws > 0", { plainKeys: ["id"], partial: true }],
+    ["CREATE UNIQUE INDEX CONCURRENTLY u ON other.t (id)", { schema: "other" }],
+  ])("reports the key facts of %s", async (sql, facts) => {
+    const [s] = await classifySql(sql);
+    expect(s?.index).toMatchObject(facts);
   });
 
   it.each([
@@ -126,7 +141,7 @@ describe("classifySql", () => {
 
 describe("concurrentIndex", () => {
   it("names the index of a lone CREATE INDEX CONCURRENTLY, and nothing else", async () => {
-    expect(await concurrentIndex("-- concurrently: CLK-70\nCREATE INDEX CONCURRENTLY IF NOT EXISTS i ON t (a);")).toEqual({ name: "i", table: "t" });
+    expect(await concurrentIndex("-- concurrently: CLK-70\nCREATE INDEX CONCURRENTLY IF NOT EXISTS i ON t (a);")).toMatchObject({ name: "i", table: "t" });
     expect(await concurrentIndex("CREATE INDEX i ON t (a)")).toBeNull();
     expect(await concurrentIndex("CREATE INDEX CONCURRENTLY a ON t (a); CREATE INDEX CONCURRENTLY b ON t (b)")).toBeNull();
     expect(await concurrentIndex("ALTER TABLE t ADD COLUMN c int")).toBeNull();
@@ -145,5 +160,46 @@ describe("parseHeader", () => {
   it("ignores a header after the first statement, and flags a malformed one", () => {
     expect(parseHeader("DROP TABLE t;\n-- contract: CLK-9 expands-in: 0004_tags")).toEqual({ kind: "none" });
     expect(parseHeader("-- contract: CLK-9")).toMatchObject({ kind: "malformed" });
+  });
+});
+
+describe("uniqueIndexProblem", () => {
+  const problem = async (sql: string, primaryKey: string[] | null) => {
+    const index = await concurrentIndex(`CREATE ${sql}`);
+    if (!index) throw new Error(`not a concurrent index: ${sql}`);
+    return uniqueIndexProblem(index, primaryKey);
+  };
+  const U = "UNIQUE INDEX CONCURRENTLY IF NOT EXISTS u ON";
+
+  it.each([
+    [`${U} t (workspace_id, id)`, ["id"]],
+    [`${U} t (id)`, ["id"]],
+    [`${U} t ("id", "workspace_id")`, ["id"]],
+    [`${U} t (workspace_id, id DESC)`, ["id"]],
+    [`${U} t (workspace_id, time_entry_id, tag_id)`, ["time_entry_id", "tag_id"]],
+    [`${U} public.t (workspace_id, id)`, ["id"]],
+    ["INDEX CONCURRENTLY IF NOT EXISTS i ON t (ws)", null],
+    ["INDEX CONCURRENTLY IF NOT EXISTS i ON t (lower(ws))", []],
+  ])("allows %s with primary key %j", async (sql, pk) => {
+    expect(await problem(sql, pk)).toBeNull();
+  });
+
+  it.each([
+    [`${U} t (workspace_id)`, ["id"], /primary key column\(s\) id /],
+    [`${U} t (workspace_id, time_entry_id)`, ["time_entry_id", "tag_id"], /primary key column\(s\) tag_id /],
+    [`${U} t (lower(id))`, ["id"], /primary key column\(s\) id as bare columns/],
+    [`${U} t (id COLLATE "C")`, ["id"], /bare columns \(no expression, COLLATE or opclass\)/],
+    [`${U} t (id text_pattern_ops)`, ["id"], /bare columns/],
+    [`${U} t (ws) INCLUDE (id)`, ["id"], /bare columns/],
+    [`${U} t (workspace_id, id) WHERE ws > 0`, ["id"], /partial \(WHERE\) unique index is not supported/],
+    [`${U} other.t (workspace_id, id)`, ["id"], /public schema/],
+    [`${U} t (id)`, null, /has no primary key/],
+    [`${U} t (id)`, [], /has no primary key/],
+  ])("refuses %s with primary key %j", async (sql, pk, message) => {
+    expect(await problem(sql, pk)).toMatch(message);
+  });
+
+  it("mutation row: a unique index without the primary key is refused (red if the PK condition is removed)", async () => {
+    expect(await problem("UNIQUE INDEX CONCURRENTLY IF NOT EXISTS u ON projects (workspace_id)", ["id"])).toMatch(/primary key/);
   });
 });
