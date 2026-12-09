@@ -12,13 +12,12 @@ const DIMENSION_LABELS: Record<SubGroup, string> = { project: "Project", client:
 type Props = { params: SummaryParams; presets: SummaryPreset[]; activePreset: string | null };
 
 /** The report's controls. Each change writes the new state into the URL, and the server renders the report from it. */
-export function SummaryFilters({ params: served, presets, activePreset }: Props) {
+/** The controls' state. The served params catch up after a navigation; two quick changes (From, then To) must build on
+ * each other, not on the stale page. */
+function useSummaryNavigation(served: SummaryParams) {
   const router = useRouter();
   const pathname = usePathname();
   const [pending, startTransition] = useTransition();
-  const [rangeError, setRangeError] = useState<string | null>(null);
-  // What the controls last asked for. The served params catch up after the navigation; two quick changes (From, then To)
-  // must build on each other, not on the stale page.
   const servedKey = serializeSummaryParams(served);
   const [seenKey, setSeenKey] = useState(servedKey);
   const [params, setParams] = useState(served);
@@ -26,11 +25,16 @@ export function SummaryFilters({ params: served, presets, activePreset }: Props)
     setSeenKey(servedKey);
     setParams(served);
   }
-
   function go(next: SummaryParams) {
     setParams(next);
     startTransition(() => router.replace(`${pathname}?${serializeSummaryParams(next)}`));
   }
+  return { params, pending, go };
+}
+
+export function SummaryFilters({ params: served, presets, activePreset }: Props) {
+  const { params, pending, go } = useSummaryNavigation(served);
+  const [rangeError, setRangeError] = useState<string | null>(null);
 
   function changeDate(field: "from" | "to", value: string) {
     const next = { ...params, [field]: value };

@@ -51,13 +51,35 @@ const summaryInput = z
 export type SummaryInput = { from: string; to: string; group: Group; sub: SubGroup | null };
 
 type Row = { gKey: string | null; gLabel: string | null; gColor: string | null; sKey: string | null; sLabel: string | null; sColor: string | null; seconds: string; billable: string };
+type Level = { key: string | null; label: string | null; color: string | null };
 
 function byDuration(a: SummaryChild, b: SummaryChild): number {
   return b.seconds - a.seconds || a.label.localeCompare(b.label) || (a.key ?? "").localeCompare(b.key ?? "");
 }
 
-function toChild(key: string | null, label: string | null, color: string | null, dimension: SubGroup, seconds: number, billableSeconds: number): SummaryChild {
+function toChild({ key, label, color }: Level, dimension: SubGroup, seconds: number, billableSeconds: number): SummaryChild {
   return { key, label: label ?? MISSING_LABELS[dimension], color, seconds, billableSeconds };
+}
+
+function assemble(rows: Row[], group: Group, sub: SubGroup | null): SummaryReport {
+  const groups = new Map<string, SummaryGroup>();
+  for (const r of rows) {
+    const seconds = Number(r.seconds);
+    const billableSeconds = Number(r.billable);
+    const id = r.gKey ?? "";
+    const grp = groups.get(id) ?? { ...toChild({ key: r.gKey, label: r.gLabel, color: r.gColor }, group, 0, 0), children: [] };
+    groups.set(id, grp);
+    grp.seconds += seconds;
+    grp.billableSeconds += billableSeconds;
+    if (sub) grp.children.push(toChild({ key: r.sKey, label: r.sLabel, color: r.sColor }, sub, seconds, billableSeconds));
+  }
+  const sorted = [...groups.values()].sort(byDuration);
+  for (const grp of sorted) grp.children.sort(byDuration);
+  return {
+    totalSeconds: sorted.reduce((n, x) => n + x.seconds, 0),
+    billableSeconds: sorted.reduce((n, x) => n + x.billableSeconds, 0),
+    groups: sorted,
+  };
 }
 
 export async function getSummaryReport(input: SummaryInput): Promise<ReportResult<SummaryReport>> {
@@ -81,8 +103,8 @@ export async function getSummaryReport(input: SummaryInput): Promise<ReportResul
       billable: sql<string>`coalesce(sum(${timeEntries.durationSeconds}) filter (where ${timeEntries.billable}), 0)::bigint`,
     })
     .from(timeEntries)
-    .leftJoin(projects, and(eq(projects.id, timeEntries.projectId), eq(projects.workspaceId, timeEntries.workspaceId)))
-    .leftJoin(clients, and(eq(clients.id, projects.clientId), eq(clients.workspaceId, projects.workspaceId)))
+    .leftJoin(projects, and(eq(projects.workspaceId, timeEntries.workspaceId), eq(projects.id, timeEntries.projectId)))
+    .leftJoin(clients, and(eq(clients.workspaceId, projects.workspaceId), eq(clients.id, projects.clientId)))
     .innerJoin(user, eq(user.id, timeEntries.userId))
     .where(
       and(
@@ -95,28 +117,5 @@ export async function getSummaryReport(input: SummaryInput): Promise<ReportResul
     )
     .groupBy(sql.raw(sub ? "1, 2, 3, 4, 5, 6" : "1, 2, 3"));
 
-  const groups = new Map<string, SummaryGroup>();
-  for (const r of rows) {
-    const seconds = Number(r.seconds);
-    const billableSeconds = Number(r.billable);
-    const id = r.gKey ?? "";
-    let grp = groups.get(id);
-    if (!grp) {
-      grp = { ...toChild(r.gKey, r.gLabel, r.gColor, group, 0, 0), children: [] };
-      groups.set(id, grp);
-    }
-    grp.seconds += seconds;
-    grp.billableSeconds += billableSeconds;
-    if (sub) grp.children.push(toChild(r.sKey, r.sLabel, r.sColor, sub, seconds, billableSeconds));
-  }
-  const sorted = [...groups.values()].sort(byDuration);
-  for (const grp of sorted) grp.children.sort(byDuration);
-  return {
-    ok: true,
-    value: {
-      totalSeconds: sorted.reduce((n, x) => n + x.seconds, 0),
-      billableSeconds: sorted.reduce((n, x) => n + x.billableSeconds, 0),
-      groups: sorted,
-    },
-  };
+  return { ok: true, value: assemble(rows, group, sub) };
 }
