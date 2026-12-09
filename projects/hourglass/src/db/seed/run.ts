@@ -1,21 +1,26 @@
+import { randomBytes } from "node:crypto";
 import type { Db } from "@/server/workspaces";
-import { hashPassword, unusablePasswordHash } from "./accounts";
-import { generateWorkspaces } from "./generate";
 import { assertDevOrThrowawayClient, assertLocalDevClient } from "../target-guard";
-import { truncateAppTables, withSeedLock } from "./reset";
+import { ensureWorkspaces, type EnsureResult, writeAll } from "./ensure";
+import { withSeedLock } from "./lock";
+import { truncateAppTables } from "./reset";
 import type { WorkspaceSpec } from "./types";
-import { type DbSummary, readSummary, writeWorkspace } from "./write";
+import { type DbSummary, readSummary } from "./write";
 
 export type SeedOptions = {
   specs: readonly WorkspaceSpec[];
   /** Every member with a login signs in with this password. Members with `hasLogin: false` get an unusable one. */
   password: string;
-  /** Empty every application table first. Without it, a workspace or user that already exists is an error. */
+  /** The password of members whose spec says `passwordKey: "smoke"`. Without it they get a random one nobody holds. */
+  smokePassword?: string;
+  /** Empty every application table first. Without it, a workspace that already exists is skipped whole. */
   reset: boolean;
   seed: string;
   /** The injected clock: history ends the day before this instant. */
   now: Date;
 };
+
+const passwordsOf = (o: Pick<SeedOptions, "password" | "smokePassword">) => ({ persona: o.password, smoke: o.smokePassword ?? randomBytes(24).toString("hex") });
 
 /**
  * Generates the specs' history and writes it, one seed at a time per database. With `reset: true` it refuses to run
@@ -26,15 +31,16 @@ export type SeedOptions = {
 export async function seedDatabase(db: Db, opts: SeedOptions): Promise<DbSummary> {
   if (opts.reset) assertLocalDevClient(db.$client);
   else assertDevOrThrowawayClient(db.$client);
-  const generated = generateWorkspaces(opts.specs, { seed: opts.seed, now: opts.now });
-  const shared = await hashPassword(opts.password);
-  const hashes = new Map<string, string>();
-  for (const gen of generated) {
-    for (const u of gen.users) hashes.set(u.id, u.hasLogin ? shared : await unusablePasswordHash());
-  }
+  const ensure = { specs: opts.specs, seed: opts.seed, now: opts.now, passwords: passwordsOf(opts) };
   return withSeedLock(db, async () => {
     if (opts.reset) await truncateAppTables(db);
-    for (const gen of generated) await writeWorkspace(db, gen, hashes);
+    await writeAll(db, ensure);
     return readSummary(db);
   });
+}
+
+/** `pnpm db:seed:customers`: adds the specs that are missing to the development database (or a throwaway one), under the seed lock. */
+export async function addWorkspaces(db: Db, opts: Omit<SeedOptions, "reset">, log?: (line: string) => void): Promise<EnsureResult> {
+  assertDevOrThrowawayClient(db.$client);
+  return ensureWorkspaces(db, { specs: opts.specs, seed: opts.seed, now: opts.now, passwords: passwordsOf(opts), log });
 }
