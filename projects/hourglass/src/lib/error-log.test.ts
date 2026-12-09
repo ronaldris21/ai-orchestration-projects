@@ -5,6 +5,7 @@ import {
   type Ids,
   installConsoleWrapper,
   loggerFailureLine,
+  purgeLine,
   redactText,
   requestErrorLine,
   sanitizeError,
@@ -372,5 +373,45 @@ describe("installConsoleWrapper", () => {
     expect(fake.error).toBe(orig);
     expect(exitHandlers).toHaveLength(0);
     uninstall = () => {};
+  });
+});
+
+describe("purgeLine", () => {
+  const outcome = { deleted: 7, batches: 2, more: false, skipped: null } as const;
+
+  it("carries counts and a sanitized error only", () => {
+    const err = new DrizzleQueryError("delete from time_entry_tombstones where description = $1 -- CANARY-desc", ["CANARY-desc", "x@canary.test"], pgError());
+    const line = purgeLine({ outcome: null, err, ms: 12, now: NOW, app: APP });
+    expect(line).not.toContain("CANARY");
+    expect(line).not.toContain("canary.test");
+    const parsed = JSON.parse(line) as Record<string, unknown>;
+    expect(Object.keys(parsed).sort()).toEqual(["app", "batches", "deleted", "error", "evt", "level", "more", "ms", "skipped", "time"]);
+    expect(parsed).toMatchObject({ evt: "tombstone_purge", level: "error", time: NOW.toISOString(), deleted: null, batches: null, more: null, skipped: null, ms: 12, app: APP });
+    expect(parsed.error).toMatchObject({ name: "DrizzleQueryError", pgCode: "23505" });
+  });
+
+  it("is info with the counts for a successful tick", () => {
+    expect(JSON.parse(purgeLine({ outcome, err: null, ms: 3, now: NOW, app: APP }))).toEqual({
+      level: "info",
+      evt: "tombstone_purge",
+      time: NOW.toISOString(),
+      deleted: 7,
+      batches: 2,
+      more: false,
+      skipped: null,
+      ms: 3,
+      error: null,
+      app: APP,
+    });
+  });
+
+  it("is warn for a lock timeout (55P03) and error for anything else", () => {
+    const lockTimeout = Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" });
+    expect(JSON.parse(purgeLine({ outcome: null, err: lockTimeout, ms: 500, now: NOW, app: APP })).level).toBe("warn");
+    expect(JSON.parse(purgeLine({ outcome: null, err: new Error("boom"), ms: 1, now: NOW, app: APP })).level).toBe("error");
+  });
+
+  it("stays one line under the size cap", () => {
+    expect(purgeLine({ outcome: null, err: new Error("x"), ms: 1, now: NOW, app: APP }).length).toBeLessThanOrEqual(4096);
   });
 });

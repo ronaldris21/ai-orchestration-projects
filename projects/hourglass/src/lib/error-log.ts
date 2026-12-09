@@ -291,3 +291,7 @@ export function installConsoleWrapper(c: Console, deps: ConsoleWrapperDeps): () 
     held.clear();
   };
 }
+
+export function purgeLine(_i: unknown): string {
+  return "";
+}
