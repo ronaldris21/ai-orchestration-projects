@@ -221,6 +221,38 @@ processes on one database take turns and a locked row is retried on the next tic
 - **Not covered**: nothing alerts on `purge=STALE` yet, and a future row-level-security policy (CLK-105) must let this DELETE
   see every workspace's rows.
 
+## Rate limits (CLK-83)
+
+- **No client IP.** Docker Desktop delivers every connection, local or remote, from the network gateway, `TRUSTED_PROXY_HOPS`
+  is unset and `clientIp()` returns null in every environment. No sign-up limit reads an IP or any request header, so none
+  can be spoofed.
+- **Sign-up** (`createSignupGuard`, in memory, per process): per normalized email 5 per 15 minutes, per email domain 20 per
+  15 minutes, and a global cap of 250 per 15 minutes. The domain tier is skipped for the shared-mailbox providers in
+  `CONSUMER_DOMAINS` (gmail.com and so on), so no client can lock out every new user of one provider. An attempt refused by
+  any limit records nothing in any limit, so a client draining its own email or domain can't use up the global cap. A deploy
+  or restart resets the counts.
+- **Login** is unchanged (CLK-47): a per-email delay lane in memory plus a per-account ceiling in Postgres (`login_attempts`).
+- **Residual risk**: a client that rotates the email on every request can use up the global cap, at one consumer provider
+  (rotating local parts) or across domains, and sign-ups are then refused for everyone for as long as the flood lasts. Holding
+  it costs 250 attempts per 15-minute window (about 1,000 an hour), against 300 per hour with the old shared bucket. It can't
+  be closed without a client identity or email verification.
+- **Targeted lockout**: 20 attempts per window at one domain refuse every later sign-up and invite sign-up at that domain,
+  including a company's own domain and any shared-mailbox host missing from `CONSUMER_DOMAINS` (add it there: one line, and
+  extend the S3b test table). The cost to the attacker is 20 requests per 15 minutes; 5 requests do the same to one address.
+- **Testing**: personas and QA share one domain's 20 sign-ups per 15 minutes, so use distinct domains, or a consumer one,
+  for heavy sign-up testing. Throwaway servers (`e2e`, `preview`) run the higher `e2e` profile.
+- Per-IP limits wait for CLK-114, which needs a real edge in front of the app.
+
+## Script CSP (CLK-97)
+
+- `src/proxy.ts` makes a 128-bit nonce per request and sets `script-src 'self' 'nonce-<n>' 'strict-dynamic'; object-src 'none'; base-uri 'none'` (policy in `src/lib/csp.ts`). Next reads the nonce from the forwarded request header and puts it on its scripts; the root layout reads `x-nonce` for the theme script. There is no `'unsafe-inline'`, and only development adds `'unsafe-eval'`. Every page renders per request, so none is prerendered or cached.
+- **Mode.** The throwaway servers (`startStandalone`: e2e, visual, preview) set `HOURGLASS_CSP=enforce` and send `Content-Security-Policy` with `frame-ancestors 'none'` added (it replaces CLK-84's header of the same name). Development, testing and production run report-only (`Content-Security-Policy-Report-Only`, no `frame-ancestors`, because browsers ignore it there; CLK-84's header still covers framing). CLK-97b deletes the switch and always enforces.
+- **Seeing violations.** In a real browser's DevTools console, only `[Report Only] Refused to ...` lines count as violations. Under enforce they are `Refused to ...` errors. Every e2e and visual test fails on one through the collector (`tests/e2e/fixtures/csp.ts`, which logs `[csp-violation]` lines), including pages in contexts a test makes with `browser.newContext()` or `browser.newPage()` and the shared account's sign-up. The lint rule keeps specs on it.
+- **A page broken under enforce:** `pnpm pipeline rollback`, or revert the change. No data is involved.
+- **No report endpoint:** it would be an unauthenticated public POST, and reports carry the page URL, which includes invite tokens (`/invite/<token>`).
+- **Skipped paths:** the proxy matcher skips `_next/static`, `_next/image`, icons, and any path whose last segment ends in `.png .jpg .jpeg .svg .webp .ico .txt` (including a dynamic route such as `/invite/x.png`). They get only CLK-84's header, no script CSP, and render without a nonce.
+- **New inline scripts:** adopting Base UI's `Tabs.Indicator` or `Slider.Thumb` renders an inline script before hydration, so wrap the app in Base UI's `<CSPProvider nonce>`. Without it the collector fails CI. `next/script` needs the nonce the same way.
+
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
   commit stands on `origin/<branch>`). `column -t -s $'\t' .ai-setup/deploys.tsv`: history, with the branch per run.
