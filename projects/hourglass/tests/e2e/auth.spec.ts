@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { SIGNED_OUT, test as signedIn } from "./fixtures/account";
+import { expect, test } from "./fixtures/csp";
 import { PASSWORD, logIn, logOut, signUp, uniqueEmail } from "./helpers";
 
 // Tests about signing up, logging out and the failed-login delay use their own accounts (or none). The rest borrow the worker's
