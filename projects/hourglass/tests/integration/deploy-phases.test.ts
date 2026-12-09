@@ -213,20 +213,25 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     await expectNoRegressionLeftovers(run.child.pid);
   }, 600_000);
 
-  it("a SIGTERM right after the regression starts leaves no regression container and drops its database", async () => {
-    const run = spawnDeploy("full", {});
-    const end = Date.now() + 540_000;
-    while (!run.out().includes("▶ regression")) {
-      if (run.child.exitCode !== null || Date.now() > end) throw new Error(`never reached the regression:\n${run.out()}`);
-      await sleep(50);
-    }
-    run.child.kill("SIGTERM");
-    const code = await run.exit;
-    expect(code).not.toBe(0);
-    await sleep(5_000);
-    await expectNoRegressionLeftovers(run.child.pid);
-    expect(run.out()).not.toContain("▶ backup");
-  }, 600_000);
+  for (const [when, marker] of [
+    ["right after the regression starts (the container may still be starting)", "▶ regression"],
+    ["while the suite is running", "e2e target:"],
+  ] as const) {
+    it(`a SIGTERM ${when} leaves no regression container, drops its database and never reaches the backup`, async () => {
+      const run = spawnDeploy("full", { HOURGLASS_DEPLOY_REGRESSION_SPEC: "tests/e2e/tracker-list.spec.ts" });
+      const end = Date.now() + 540_000;
+      while (!run.out().includes(marker)) {
+        if (run.child.exitCode !== null || Date.now() > end) throw new Error(`never reached ${marker}:\n${run.out()}`);
+        await sleep(50);
+      }
+      run.child.kill("SIGTERM");
+      const code = await run.exit;
+      expect(code).not.toBe(0);
+      await sleep(5_000);
+      await expectNoRegressionLeftovers(run.child.pid);
+      expect(run.out()).not.toContain("▶ backup");
+    }, 600_000);
+  }
 
   it("the test step refuses a testing database URL with a query string before it migrates or swaps anything (a closed port, never production's)", async () => {
     const migrationRows = () => withSql(testingDbUrl(db.name), async (sql) => (await sql<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations`)[0]?.n ?? -1);
