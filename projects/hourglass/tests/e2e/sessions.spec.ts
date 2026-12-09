@@ -4,6 +4,8 @@ import { expect, test } from "./fixtures/csp";
 import { logIn, PASSWORD, signUp, uniqueEmail } from "./helpers";
 
 const NEW_PASSWORD = "brand-new-passphrase-77";
+const CHANGED_MESSAGE = "Password changed. You're signed out on every other device.";
+const FLASH_COOKIE = "hourglass.password-changed";
 
 // Own users in own contexts: the shared `account` fixture would be revoked and sign out the worker's storageState.
 async function twoDevices(browser: Browser) {
@@ -16,7 +18,7 @@ async function twoDevices(browser: Browser) {
   await pageB.goto("/login");
   await logIn(pageB, email);
   await expect(pageB).toHaveURL(/\/tracker$/);
-  return { email, pageA, pageB, close: () => Promise.all([a.close(), b.close()]) };
+  return { email, pageA, pageB, contextA: a, close: () => Promise.all([a.close(), b.close()]) };
 }
 
 async function changePassword(page: Page, current: string, next: string) {
@@ -33,10 +35,17 @@ async function expectSignedOut(page: Page) {
 }
 
 test("changing the password signs out the other device and keeps this one", async ({ browser }) => {
-  const { email, pageA, pageB, close } = await twoDevices(browser);
+  const { email, pageA, pageB, contextA, close } = await twoDevices(browser);
   await changePassword(pageA, PASSWORD, NEW_PASSWORD);
-  await expect(pageA.getByRole("status")).toHaveText("Password changed. You're signed out on every other device.");
+  await expect(pageA.getByText(CHANGED_MESSAGE)).toHaveCount(1);
   await expect(pageA).toHaveURL(/\/profile$/);
+  await expect.poll(async () => (await contextA.cookies()).some((c) => c.name === FLASH_COOKIE)).toBe(false);
+  await pageA.reload();
+  await expect(pageA.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
+  await expect(pageA.getByText(CHANGED_MESSAGE)).toHaveCount(0);
+  await pageA.goto("/profile?password=changed");
+  await expect(pageA.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
+  await expect(pageA.getByText(CHANGED_MESSAGE)).toHaveCount(0);
 
   await expectSignedOut(pageB);
   await pageA.reload();
