@@ -19,7 +19,8 @@ const queueFor = (prefix: string): string => {
   queues.set(prefix, dir);
   return dir;
 };
-const quick = (prefix: string, slots: number) => ({ prefix, queueDir: queueFor(prefix), slots, log: () => {}, sleep: () => sleep(10) });
+// A shell with CI_PRIORITY set (`CI_PRIORITY=release pnpm pipeline ci`) must not change these runs: they name their class.
+const quick = (prefix: string, slots: number) => ({ prefix, queueDir: queueFor(prefix), priority: "normal" as const, slots, log: () => {}, sleep: () => sleep(10) });
 const FIXTURE = join(import.meta.dirname, "fixtures", "ci-slot-run.ts");
 
 const admin = postgres(readEnvFile("testing").DATABASE_URL ?? "", { max: 1, onnotice: () => {} });
@@ -38,6 +39,7 @@ function waiter(prefix: string, slots: number) {
   const promise = acquireCiSlot({
     prefix,
     queueDir: queueFor(prefix),
+    priority: "normal" as const,
     slots,
     log: (m) => m.startsWith("waiting for a CI slot") && onWaiting(),
     sleep: async () => {
@@ -125,6 +127,7 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
       acquireCiSlot({
         prefix,
         queueDir: queueFor(prefix),
+        priority: "normal" as const,
         slots: 1,
         log: () => void waiting++,
         sleep: () => (done ? Promise.reject(new Error("test over")) : new Promise<void>((r) => wakers.push(r))),

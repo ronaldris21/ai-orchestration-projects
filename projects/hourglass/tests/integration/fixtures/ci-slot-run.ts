@@ -10,6 +10,6 @@ await withCiSlot(
     await new Promise<void>((resolve) => process.stdin.once("data", () => resolve()));
     console.log("finished");
   },
-  { prefix, queueDir, priority: priority ? parsePriority(priority) : undefined, slots: Number(slots), backoff: () => 200 },
+  { prefix, queueDir, priority: parsePriority(priority), slots: Number(slots), backoff: () => 200 },
 );
 process.stdin.pause();

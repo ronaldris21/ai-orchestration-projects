@@ -4,7 +4,7 @@
 // when its holder's session ends, so a crash leaves nothing stale.
 import { join } from "node:path";
 import { git, sharedProjectDir } from "./cd/exec";
-import { type Priority, joinQueue, leaveQueue, liveTickets, parsePriority, queuePosition } from "./ci-queue";
+import { type Priority, joinQueue, leaveQueue, liveTickets, parsePriority, queuePosition, ticketAhead } from "./ci-queue";
 import { readCiSlots } from "./ci-slots-config";
 import { registerCleanup } from "./cleanup";
 import { maskSecrets } from "./env";
@@ -76,7 +76,8 @@ function defaultInfo(): TicketInfo {
   return { host: HOST, branch: read(["rev-parse", "--abbrev-ref", "HEAD"]), sha: read(["rev-parse", "HEAD"]) };
 }
 
-type Line = { position: () => { position: number; total: number }; label: string; leave: () => void };
+type Place = { position: number; total: number; ahead: string };
+type Line = { position: () => Place; label: string; leave: () => void };
 
 /** Takes a ticket and returns this waiter's view of the line. A ticket someone deleted is written again with its old arrival time. */
 function enterQueue(opts: SlotOpts, priority: Priority): Line {
@@ -91,7 +92,9 @@ function enterQueue(opts: SlotOpts, priority: Priority): Line {
       ticket = joinQueue(dir, input);
       live = liveTickets(dir, env);
     }
-    return queuePosition(live, ticket.name) ?? { position: 1, total: live.length + 1 };
+    const place = queuePosition(live, ticket.name) ?? { position: 1, total: live.length + 1 };
+    const next = ticketAhead(live, ticket.name);
+    return { ...place, ahead: next ? `pid ${next.pid} (${next.branch ?? "unknown branch"})` : "" };
   };
   return { position, label: priority, leave: () => leaveQueue(dir, ticket.name) };
 }
@@ -123,7 +126,7 @@ async function takeSlot(opts: SlotOpts, line: Line): Promise<CiSlot> {
   let lastLogged = 0;
   let lastPosition = 0;
   for (;;) {
-    const { position, total: waiting } = line.position();
+    const { position, total: waiting, ahead } = line.position();
     const holders: string[] = [];
     for (let k = 0; position === 1 && k < total; k++) {
       try {
@@ -139,7 +142,7 @@ async function takeSlot(opts: SlotOpts, line: Line): Promise<CiSlot> {
         if (++otherErrors > OTHER_ERRORS_BEFORE_GIVING_UP) throw new Error(maskSecrets(`could not take a CI slot: ${err instanceof Error ? err.message : String(err)}`));
       }
     }
-    const cause = position > 1 ? "runs ahead of you hold or wait for the slots" : `all ${total} busy, held by ${holders.join(", ")}`;
+    const cause = position > 1 ? `runs ahead of you hold or wait for the slots, next ahead: ${ahead}` : `all ${total} busy, held by ${holders.join(", ")}`;
     const due = lastLogged === 0 || position !== lastPosition || Date.now() - lastLogged >= REPEAT_LOG_MS;
     if ((position > 1 || holders.length > 0) && due) {
       lastLogged = Date.now();

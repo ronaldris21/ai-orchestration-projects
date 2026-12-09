@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acquireCiSlot } from "./ci-slots";
 import {
   DEAD_HOST_TICKET_MS,
@@ -185,7 +185,7 @@ function world() {
       slots: 1,
       queueDir,
       pid,
-      priority,
+      priority: priority ?? "normal",
       now: () => at,
       pidAlive: (p) => alive.has(p),
       info: () => ({ host: "box", branch: `b${pid}`, sha: "s" }),
@@ -203,6 +203,9 @@ function world() {
 }
 
 describe("acquireCiSlot queue", () => {
+  // `CI_PRIORITY=release pnpm pipeline ci` hands the variable to every stage, this file's tests included: a waiter that
+  // names no class must still be a normal one, or the documented command goes red.
+  beforeEach(() => vi.stubEnv("CI_PRIORITY", "release"));
   afterEach(() => vi.unstubAllEnvs());
 
   it("first come, first served: with the slot free, the earlier of two waiters gets it even if the later one polls first", async () => {
@@ -317,7 +320,7 @@ describe("acquireCiSlot queue", () => {
     w.waiter(3, 300, "base-round");
     w.waiter(4, 400);
     await ticks();
-    expect(w.logs[4]?.join("\n")).toMatch(/waiting for a CI slot.*queue position 3 of 3 \(normal\)/);
+    expect(w.logs[4]?.join("\n")).toMatch(/waiting for a CI slot.*queue position 3 of 3 \(normal\).*next ahead: pid 2 \(b2\)/);
     expect(w.logs[3]?.join("\n")).toMatch(/waiting for a CI slot.*queue position 1 of 2 \(base-round\).*pid=42@box/);
     expect(w.logs[4]).toHaveLength(1);
   });
