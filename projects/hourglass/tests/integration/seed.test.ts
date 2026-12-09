@@ -225,10 +225,13 @@ describe("seedDatabase refuses to reset any database but the development one", (
 
   it("adds rows without reset to a throwaway database on the testing server (what the e2e fixture does)", async () => {
     const extra = { ...DEMO_CO, key: "extra-co", name: "Extra Co", weeks: 1, members: [{ key: "x", name: "X", email: "x@extra.test", role: "owner" as const, timeZone: "UTC" }] };
-    await testingSql`truncate table "user" cascade`;
-    const summary = await seedDatabase(testingDrizzle, { specs: [extra], password: PASSWORD, reset: false, ...OPTS });
-    expect(summary).toMatchObject({ workspaces: 1, users: 1, clients: 4 });
-    await testingSql`truncate table "user" cascade`;
+    try {
+      await testingSql`truncate table "user" cascade`;
+      const summary = await seedDatabase(testingDrizzle, { specs: [extra], password: PASSWORD, reset: false, ...OPTS });
+      expect(summary).toMatchObject({ workspaces: 1, users: 1, clients: 4 });
+    } finally {
+      await testingSql`truncate table "user" cascade`;
+    }
   });
 
   it.each([
