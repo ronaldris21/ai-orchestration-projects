@@ -1,4 +1,5 @@
 import { checkDatabaseHealth } from "@/server/health";
+import { purgeStatus } from "@/server/tombstone-purge";
 
 export const dynamic = "force-dynamic";
 
@@ -7,5 +8,6 @@ export async function GET() {
     env: process.env.APP_ENV ?? "unknown",
     version: process.env.APP_VERSION ?? "unknown",
   });
-  return Response.json(body, { status: httpStatus, headers: { "cache-control": "no-store" } });
+  const tombstonePurge = { lastDrainedAt: purgeStatus().lastDrainedAt };
+  return Response.json({ ...body, tombstonePurge }, { status: httpStatus, headers: { "cache-control": "no-store" } });
 }
