@@ -26,10 +26,10 @@ const { createTag, renameTag } = await import("@/server/tags");
 const sql = postgres(url, { max: 4, onnotice: () => {} });
 const db = drizzle(sql, { schema });
 
-const RLO = "‮";
-const ISOLATE = "⁦";
-const POP = "⁩";
-const BIDI = /[‪-‮⁦-⁩]/;
+const RLO = "\u202E";
+const ISOLATE = "\u2066";
+const POP = "\u2069";
+const BIDI = /[\u202A-\u202E\u2066-\u2069]/;
 const COMPLAINT = `😀 مرحبا שלום 𝕏 ${RLO}evil`;
 const COMPLAINT_CLEAN = "😀 مرحبا שלום 𝕏 evil";
 
@@ -88,7 +88,7 @@ describe("input paths strip bidi controls", () => {
   });
 
   it("keeps RTL text, ZWJ emoji and the LRM/RLM marks end to end", async () => {
-    const text = "مرحبا שלום 👨‍👩‍👧 a‎b‏c";
+    const text = "مرحبا שלום 👨\u200D👩\u200D👧 a\u200Eb\u200Fc";
     const e = unwrap(await te.createEntry({ description: text, startAt: "2026-12-03T09:00:00Z", endAt: "2026-12-03T10:00:00Z" }));
     expect(await storedDescription(e.id)).toBe(text);
   });
@@ -110,7 +110,11 @@ describe("scripts/sql/strip-bidi-controls.sql", () => {
     const [taken] = await sql<{ id: string }[]>`insert into clients (workspace_id, name) values (${wsId}, ${"Dup"}) returning id`;
     const [clash] = await sql<{ id: string }[]>`insert into clients (workspace_id, name) values (${wsId}, ${`D${RLO}up`}) returning id`;
 
+    const [dirtyA] = await sql<{ id: string }[]>`insert into tags (workspace_id, name) values (${wsId}, ${`Twin${RLO}`}) returning id`;
+    const [dirtyB] = await sql<{ id: string }[]>`insert into tags (workspace_id, name) values (${wsId}, ${`Twin${ISOLATE}`}) returning id`;
+
     await sql.unsafe(script);
+    expect((await sql`select name from tags where id in ${sql([dirtyA!.id, dirtyB!.id])}`).every((r) => BIDI.test(r.name))).toBe(true);
     expect((await sql`select description from time_entries where id = ${entry!.id}`)[0]?.description).toBe(COMPLAINT_CLEAN);
     expect((await sql`select name from clients where id = ${client!.id}`)[0]?.name).toBe("Legacy Co");
     expect((await sql`select name from tags where id = ${tag!.id}`)[0]?.name).toBe("oldtag");
