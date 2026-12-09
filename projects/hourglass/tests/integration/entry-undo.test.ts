@@ -426,22 +426,6 @@ describe("other refusals (AC5)", () => {
   });
 });
 
-describe("expired tombstones are purged on the next delete in the workspace", () => {
-  it("removes this workspace's expired rows only", async () => {
-    const { alice, carol, wsA, wsB } = await world();
-    await plant({ workspaceId: wsA, userId: alice, deletedBy: alice, expiresAt: dsql`now() - interval '1 second'` });
-    const liveA = await plant({ workspaceId: wsA, userId: alice, deletedBy: alice });
-    const expiredB = await plant({ workspaceId: wsB, userId: carol, deletedBy: carol, expiresAt: dsql`now() - interval '1 second'` });
-
-    await actAs(alice, wsA);
-    const e = unwrap(await te.createEntry(span));
-    const fresh = unwrap(await te.deleteEntry(e.id)).undoToken;
-
-    expect((await tombstonesOf(wsA)).map((t) => t.id).sort()).toEqual([liveA.id, fresh].sort());
-    expect((await tombstonesOf(wsB)).map((t) => t.id)).toEqual([expiredB.id]);
-  });
-});
-
 describe("owners going away", () => {
   it("a tombstone goes with its workspace", async () => {
     const { alice, wsA } = await world();

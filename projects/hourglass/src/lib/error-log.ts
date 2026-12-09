@@ -136,6 +136,39 @@ export function uncaughtLine(err: unknown, now: Date, app: AppInfo): string {
   return fit({ level: "error", evt: "uncaught", time: now.toISOString(), error: sanitizeError(err), app });
 }
 
+export type PurgeLineInput = {
+  outcome: { deleted: number; batches: number; more: boolean; skipped: "busy" | null } | null;
+  err: unknown;
+  ms: number;
+  now: Date;
+  app: AppInfo;
+};
+
+const NO_COUNTS = { deleted: null, batches: null, more: null, skipped: null };
+
+function countsOf(o: PurgeLineInput["outcome"]) {
+  return o ? { deleted: o.deleted, batches: o.batches, more: o.more, skipped: o.skipped } : NO_COUNTS;
+}
+
+function purgeLevel(i: PurgeLineInput): "info" | "warn" | "error" {
+  if (i.outcome) return "info";
+  return firstMatch(chain(i.err), "code", SQLSTATE) === "55P03" ? "warn" : "error";
+}
+
+/** One scheduled tombstone purge tick (CLK-144): counts and a sanitized error. `warn` is a lock timeout (SQLSTATE 55P03). */
+export function purgeLine(i: PurgeLineInput): string {
+  const { outcome } = i;
+  return fit({
+    level: purgeLevel(i),
+    evt: "tombstone_purge",
+    time: i.now.toISOString(),
+    ...countsOf(outcome),
+    ms: Math.max(0, Math.round(i.ms)),
+    error: outcome ? null : sanitizeError(i.err),
+    app: i.app,
+  });
+}
+
 const SECRET_NAME = /SECRET|PASSWORD|TOKEN|KEY|DATABASE_URL/;
 const MIN_SECRET = 6;
 
