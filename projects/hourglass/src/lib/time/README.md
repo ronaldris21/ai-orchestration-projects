@@ -25,8 +25,9 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | function | notes |
 |---|---|
 | `parseClock(text)` | `9`, `09:00`, `900` → minutes since midnight, else `null` |
-| `editManualField(fields, "start" \| "end" \| "duration", value)` | start/end set the duration (an end not after the start is the next day; equal is zero), a duration sets the end. An unparsable field changes nothing else |
+| `editManualField(fields, "start" \| "end" \| "duration", value)` | start/end set the duration (an end not after the start is the next day, which Add confirms first; equal is zero), a duration sets the end. An unparsable field changes nothing else |
 | `endDayOffset(fields)` | the `+1` shown next to an end past midnight |
+| `planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed })` | what Add does (CLK-152): `{ kind: "error" }`, `{ kind: "confirm-overnight", seconds }` for an end earlier than the start on the clock fields (until confirmed; a typed duration is never asked about), or `{ kind: "save", startAt, endAt }` |
 | `manualEntryRange(fields, date, tz)` | `{ ok, startAt, endAt }` (start in `tz`, end = start + duration, exact across DST) or `{ ok: false, error }` |
 
 ## Days, weeks, ranges (`zone.ts`)
@@ -40,6 +41,7 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | `rangePreset(name, { now, timeZone, weekStartsOn })` | `today`, `yesterday`, `thisWeek`, `lastWeek`, `thisMonth`, `lastMonth`, `thisYear`, `last30Days` (30 local days, today included) |
 | `dayLabel(instant, now, tz)` | `"Today"`, `"Yesterday"`, else `"Fri, Dec 5"` |
 | `addDays(date, n)`, `startOfWeekDate(date, weekStartsOn)` | civil-date arithmetic |
+| `DEFAULT_WEEK_STARTS_ON` | `1` (Monday), the week start the tracker and the reports share |
 
 ## Grouping (`group.ts`)
 

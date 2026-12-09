@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 const SECTIONS = [
   ["Time tracker", "/tracker"],
   ["Calendar", "/calendar"],
-  ["Reports", "/reports"],
+  ["Reports", "/reports/summary"],
   ["Projects", "/projects"],
   ["Clients", "/clients"],
   ["Tags", "/tags"],
@@ -60,7 +60,7 @@ test("mobile: the sidebar is a drawer opened from the top bar", async ({ page },
   const drawer = page.getByRole("dialog");
   await expect(drawer).toBeVisible();
   await drawer.getByRole("link", { name: "Reports" }).click();
-  await expect(page).toHaveURL(/\/reports$/);
+  await expect(page).toHaveURL(/\/reports\/summary$/);
   await expect(page.getByRole("heading", { level: 1, name: "Reports" })).toBeVisible();
   await expect(drawer).toBeHidden();
 });

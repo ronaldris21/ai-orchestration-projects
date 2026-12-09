@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editManualField, endDayOffset, manualEntryRange, parseClock, type ManualFields } from "./manual-entry";
+import { editManualField, endDayOffset, manualEntryRange, parseClock, planManualSubmit, type ManualFields } from "./manual-entry";
 
 const fields = (start: string, end: string, duration: string): ManualFields => ({ start, end, duration });
 
@@ -96,4 +96,37 @@ describe("manualEntryRange", () => {
     [fields("09:00", "10:00", "1:00:00"), "2026-13-45", "Pick a date."],
     [fields("09:00", "10:00", "1000:00:00"), "2026-12-04", "Duration can't be longer than 999 hours."],
   ])("refuses %j on %j", (f, date, error) => expect(manualEntryRange(f, date, "UTC")).toEqual({ ok: false, error }));
+});
+
+describe("planManualSubmit: an end before the start is asked about, never saved unasked", () => {
+  const plan = (f: ManualFields, edited: "start" | "end" | "duration" = "end", confirmed = false) => planManualSubmit({ fields: f, edited, date: "2026-12-04", timeZone: "UTC", overnightConfirmed: confirmed });
+
+  it("saves an ordinary pair", () => {
+    expect(plan(fields("09:00", "10:30", "1:30:00"))).toEqual({ kind: "save", startAt: new Date("2026-12-04T09:00:00Z"), endAt: new Date("2026-12-04T10:30:00Z") });
+  });
+
+  it("asks for 15:00 to 14:00 and says it would be 23 hours long", () => {
+    expect(plan(fields("15:00", "14:00", "23:00:00"))).toEqual({ kind: "confirm-overnight", seconds: 23 * 3600 });
+  });
+
+  it("asks for 22:00 to 01:00, and the confirmed answer saves 3h across midnight", () => {
+    expect(plan(fields("22:00", "01:00", "3:00:00"))).toEqual({ kind: "confirm-overnight", seconds: 3 * 3600 });
+    expect(plan(fields("22:00", "01:00", "3:00:00"), "end", true)).toEqual({ kind: "save", startAt: new Date("2026-12-04T22:00:00Z"), endAt: new Date("2026-12-05T01:00:00Z") });
+  });
+
+  it("asks when the start was the field edited last", () => {
+    expect(plan(fields("15:00", "14:00", "23:00:00"), "start").kind).toBe("confirm-overnight");
+  });
+
+  it("does not ask when the user typed the duration themselves: 22:00 for 3h ends at 01:00 on purpose", () => {
+    expect(plan(fields("22:00", "01:00", "3:00:00"), "duration").kind).toBe("save");
+  });
+
+  it("keeps the zero-length error for equal times, without asking", () => {
+    expect(plan(fields("09:00", "09:00", "0:00:00"))).toEqual({ kind: "error", error: "The entry must be longer than zero." });
+  });
+
+  it("returns the field errors before asking", () => {
+    expect(plan(fields("", "01:00", "3:00:00"))).toEqual({ kind: "error", error: "Enter a start time like 09:00." });
+  });
 });

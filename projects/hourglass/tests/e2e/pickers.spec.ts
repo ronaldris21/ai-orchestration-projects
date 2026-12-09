@@ -41,9 +41,11 @@ test("with the keyboard only, a running timer gets a project and a tag, and the 
   await expect(bar.getByTestId("project-picker")).toContainText("Northwind");
   await expect(bar.getByRole("button", { name: "Billable" })).toHaveAttribute("aria-pressed", "true");
 
+  await expect(bar.getByTestId("project-picker")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(bar.getByTestId("tag-picker")).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("combobox", { name: "Search tags" })).toBeFocused();
   await page.keyboard.type("urg");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("option", { name: "Urgent", exact: true })).toHaveAttribute("aria-selected", "true");

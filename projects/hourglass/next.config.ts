@@ -24,6 +24,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
+  redirects: async () => [{ source: "/reports", destination: "/reports/summary", permanent: false }],
   outputFileTracingRoot: root,
   env: { APP_VERSION: gitSha() },
   turbopack: {
