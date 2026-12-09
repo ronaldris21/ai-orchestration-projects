@@ -239,6 +239,16 @@ processes on one database take turns and a locked row is retried on the next tic
 - **Not covered**: nothing alerts on `purge=STALE` yet, and a future row-level-security policy (CLK-105) must let this DELETE
   see every workspace's rows.
 
+## Bidi control cleanup (CLK-155)
+
+The input boundary strips bidirectional embedding, override and isolate controls (U+202A-U+202E, U+2066-U+2069) from
+descriptions and from client, project and tag names (`stripBidiControls`, `src/lib/text.ts`); LRM/RLM, ZWJ and RTL text stay.
+Rows stored before that are cleaned once by `scripts/sql/strip-bidi-controls.sql`, which only touches rows that still contain
+one, so running it twice changes nothing. A name whose stripped form would collide with another is left alone. Run it per
+environment in one transaction (production only by the owner, after a backup):
+`psql -1 -f scripts/sql/strip-bidi-controls.sql`. Still dirty afterwards (names that collided):
+`select id, name from clients where name ~ '[\u202A-\u202E\u2066-\u2069]'` (same for `projects` and `tags`).
+
 ## Rate limits (CLK-83)
 
 - **No client IP.** Docker Desktop delivers every connection, local or remote, from the network gateway, `TRUSTED_PROXY_HOPS`
