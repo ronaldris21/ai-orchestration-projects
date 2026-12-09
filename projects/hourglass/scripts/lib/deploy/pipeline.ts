@@ -40,11 +40,13 @@ import {
   tableCounts,
   testingDbUrlInNetwork,
 } from "./database";
+import { applyLiveMemory } from "./db-container";
 import {
   APP,
   type AppTarget,
   bootCheck,
   buildImage,
+  composeArgs,
   imageExists,
   imageRef,
   runningImage,
@@ -56,7 +58,7 @@ import {
   waitHealthy,
 } from "./docker";
 import { must } from "./exec";
-import { guardRun, swapBack } from "./guard";
+import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, swapBack } from "./guard";
 import { projectDirAt } from "./project-dir";
 import {
   DEPLOYS_HEADER,
@@ -96,7 +98,7 @@ export function sharedProjectDir(): string {
   return join(dirname(common), git("rev-parse", "--show-prefix"));
 }
 
-const paths = () => {
+export const paths = () => {
   const base = join(sharedProjectDir(), ".ai-setup");
   return { deploys: join(base, "deploys.tsv"), backups: join(base, "backups"), compose: join(sharedProjectDir(), "infra", "docker-compose.yml") };
 };
@@ -196,6 +198,7 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
       ? null
       : { label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true },
     record: appendHistory,
+    settleMs: DEPLOY_SETTLE_MS,
   });
 }
 
@@ -213,6 +216,8 @@ export type DeployPlan = {
   /** Steps 3–5, or null for a testing-only deploy. */
   production: ProdTarget | null;
   record: (r: DeployRecord) => void;
+  /** How long after acquiring the lock an irreversible step may first start (guard.ts). Stand-ins with a private lock pass 0. */
+  settleMs: number;
 };
 
 // Test hook: HOURGLASS_DEPLOY_SLOW_PHASE=<build|backup|rehearsal|migrate|swap|smoke> holds that phase in flight for
@@ -263,7 +268,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   };
   // Lock lost or SIGINT/SIGTERM/SIGHUP: the stop is sticky, children are killed, nothing new starts, and the catch
   // below puts production back before the lock is released (guard.ts).
-  const guard = guardRun(lock, log);
+  const guard = guardRun(lock, log, { settleMs: plan.settleMs });
   // Per-migration timing; the rehearsal's lines are the measured build times that later index tickets cite.
   const migrationLog: ApplyOptions = {
     onApplied: (m) => log(`  ${m.tag} ${m.kind} ${m.ms}ms (attempts ${m.attempts})`),
@@ -271,11 +276,11 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   };
 
   let current = "";
-  const step = async (name: string, fn: () => Promise<string | void>) => {
+  const step = async (name: string, fn: () => Promise<string | void>, kind: CheckpointKind = "irreversible") => {
     const s = Date.now();
     current = name;
     failedStep = name; // until it succeeds, so a stop reports the step it hit
-    await guard.checkpoint();
+    await guard.checkpoint(kind);
     log(`▶ ${name}`);
     const summary = await fn();
     if (INJECT === name) throw new Error(`injected failure after step "${name}" (HOURGLASS_DEPLOY_FAIL_AT)`);
@@ -294,12 +299,13 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       // The smoke suite runs from the pinned tree; it borrows this checkout's installed dependencies.
       symlinkSync(join(PROJECT_ROOT, "node_modules"), join(src, "node_modules"), "dir");
       return built ? `built ${imageRef(sha)}` : `${imageRef(sha)} already exists, reused (idempotent)`;
-    });
+    }, "pre-build");
 
     const testEnv = plan.testing;
     if (testEnv) {
       const testApp = testEnv.app;
       await step("test", async () => {
+        if (testApp.kind === "compose") log(await applyLiveMemory(composeArgs(testApp), "db-test", log));
         const { applied } = await runMigrations(testEnv.dbUrl, { migrationsFolder: migrations, ...migrationLog });
         await guard.checkpoint();
         testSwapStarted = true; // from here a failure (e.g. the smoke) swaps the testing app back, like production
@@ -459,7 +465,7 @@ async function rollbackLocked(lock: Lock): Promise<number> {
   let note = "";
   // A stop mid-rollback kills the running command; if the swap had started, app-prod goes back to the image it ran
   // before, and a second `pnpm pipeline rollback` picks the same target.
-  const guard = guardRun(lock, log);
+  const guard = guardRun(lock, log, { settleMs: DEPLOY_SETTLE_MS });
   let swapStarted = false;
   try {
     log(`app-prod ${imageRef(current)} → ${imageRef(target)}`);

@@ -2,7 +2,9 @@
 
 Production (:3200, `db-prod`) holds customer data. It changes only through `pnpm pipeline deploy` and
 `pnpm pipeline rollback`. Code: `scripts/lib/deploy/`. Containers: `infra/docker-compose.yml` (`app-test`, `app-prod`
-sit behind the `app` profile, so a plain `docker compose up -d` never recreates them).
+sit behind the `app` profile, so a plain `docker compose up -d` never recreates them). **Never run a plain
+`docker compose up -d`: compose recreates every database whose settings differ from that checkout's file. That is
+db-dev and db-test (it hosts the deploy and cd locks and every CI database), and db-prod too once CLK-101 changes its block.**
 
 ## Deploy: `pnpm pipeline deploy` / `pnpm pipeline deploy-testing`
 Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only a clean tree whose HEAD (on the branch
@@ -11,7 +13,8 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 (pnpm 12 rejects them), so with flags write `pnpm run pipeline deploy --env testing [--allow-branch]`.
 
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
-2. **test**: migrate the testing DB, swap `app-test`, wait until `/api/health` reports the new version, run the
+2. **test**: apply db-test's memory limit live (`docker update`; never a restart, the locks and CI databases live on
+   db-test), migrate the testing DB, swap `app-test`, wait until `/api/health` reports the new version, run the
    smoke suite (`tests/smoke` from the pinned commit: signed out, read-only) against :3100. On failure `app-test`
    goes back to its previous image (migrations stay: expand-only).
 3. **backup**: `pg_dump` production to `.ai-setup/backups/prod-<UTC time>-<sha12>.dump` (gitignored, mode 600,
@@ -27,9 +30,17 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 ## Race safety
 - `deploy` and `rollback` hold one exclusive lock, `deploy` (`scripts/lib/lock.ts`: a Postgres advisory lock on the
   testing server, exactly one holder, freed when the holder exits or dies). A second run exits at once with
-  `deploy in progress by <pid> since <time>` (exit 75) and changes nothing.
-- A dropped lock connection loses the lock and fires `lock.signal`. `lock.assertHeld()` runs at every step and right
-  before the backup, the production migrate and the app-prod swap. A lost lock stops the run like a signal (below).
+  `deploy in progress by <pid> since <time>` (exit 75 from `pnpm run pipeline deploy`; `pnpm pipeline deploy` reports it as exit 1) and changes nothing.
+- A dropped lock connection loses the lock at once and fires `lock.signal`. A lock check that gets no answer stays
+  unknown for up to 10 s (one query, 3 growing windows, never re-sent) before the lock counts as lost, so a silent loss
+  is noticed within about 22 s (2 x 10 s + the 2 s heartbeat). The loss message says `timeout-exhausted`,
+  `connection-closed`, `not-held` or `check-error`. `lock.assertHeld()` runs at every step and right before the
+  backup, the production migrate and the app-prod swap; the "held" answer that lets one start is at most 2.5 s old.
+  A lost lock stops the run like a signal (below).
+- Every deploy and rollback checkpoint after the pre-build one waits until 32 s after the lock was acquired (22 s
+  detection + the 10 s child-kill grace, `DEPLOY_SETTLE_MS`), so an earlier holder that silently lost the lock has
+  stopped its commands. A rollback or a cached-image testing deploy therefore takes about 30 s longer (CLK-110). The
+  old holder's in-process work and its swap-back are not fenced (follow-up).
 - The commit is pinned at the start: image, migrations, rehearsal and smoke suite all come from `git archive <sha>`.
 - Each rehearsal copy has a unique name, an advisory lock held by its run, and its owner (`pid`, `host`) in its
   database comment (CLK-1's record). The sweep drops a copy only if that lock is free and the owner pid is dead.
@@ -65,7 +76,86 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 ## Rollback: `pnpm pipeline rollback`
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
 skipping commits rolled back away from; after a failed deploy, the image it replaced), checks health and smoke.
-It never touches the database. Running it again goes one more deploy back.
+It never touches the database. Running it again goes one more deploy back. It keeps the current compose settings: undo
+one through dev → testing → main.
+
+## Memory guards (CLK-68)
+One Docker VM serves every environment. A VM-wide OOM kills the process with the highest `oom_badness` (memory used +
+`oom_score_adj`); `mem_reservation` (cgroup `memory.low`) does not stop the OOM killer from choosing the container.
+- **Production**: app-prod `oom_score_adj` -500 and a `mem_reservation` at its next swap, **no `mem_limit`** (a cap would
+  cause the kill this prevents). db-prod has no protection yet: its compose block is unchanged (a plain `up -d` can't
+  recreate it), and CLK-101's cutover to its own Docker daemon creates it with 512m / -900 / 60 s.
+- **Development and testing**: `mem_limit` (swap = 2 x) on db-dev, db-test, app-dev, app-test. The apps get it at their
+  next deploy; db-dev and db-test live (`docker update`, never a restart; skipped, with "NOT updated" in the log and the deploy going on, when the container uses over 80 % of the new limit or docker can't be read). Too low (OOM kills in `docker logs`)? Run
+  `docker update --memory <bigger> --memory-swap <2x> <container>`, then fix compose in a PR.
+- Values: 2 x the measured peak, with floors (`pnpm mem sample --seconds N`). `pnpm mem check`: every running service
+  matches compose (exit 1 on a mismatch; db-dev/db-test recreate-only fields are a note). `pnpm mem probe <container>`: `victim=B` (exit 0) means it is protected.
+
+## CI slots (CLK-92)
+`pnpm pipeline ci` takes one of N machine-wide slots before it starts, so a third parallel run waits instead of starving
+the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted db-test's connections).
+- **What a slot is**: a Postgres session advisory lock `ci-slot-<k>` (k = 0..N-1) on the testing server, taken through
+  `acquireLock` and held for the whole run (`scripts/lib/ci-slots.ts`). Postgres frees it when the holder's session ends, so a
+  crash leaves nothing stale. The slot is taken before the run's clock starts, so waiting is not counted as run time.
+- **Waiting**: a run with no free slot logs `waiting for a CI slot (all N busy; held by pid@host since <time>)`, again every
+  60 s, and polls with a jittered backoff (2 s, x1.5, up to 10 s). A waiter holds no db-test connection between polls.
+  There is no maximum wait: a hung holder is named in the log. Holders:
+  `select pid, application_name, backend_start from pg_stat_activity where application_name like 'hglock ci-slot-%'`.
+- **Ending**: a slot ends when its process ends, or when its db-test connection closes (a network drop, `pg_terminate_backend`): the run then continues without a slot and a waiting run can start, so two runs overlap until the first finishes. Losing a slot never fails or stops a run. A run stopped by a signal writes no CI record, so it cannot overwrite an earlier green record for the same commit. SIGINT/SIGTERM/SIGHUP first kill every stage's process group (SIGTERM,
+  SIGKILL after 30 s), then release the slot. A SIGKILLed pipeline frees its slot at once, but its stage group runs to the end of
+  its stage (N + 1 runs for a few minutes). Slots never take or wait on the `deploy` lock, and a running deploy does not pause CI.
+- **N** is, in order: the valve file `<main checkout>/projects/hourglass/.ai-setup/.state/ci-slots` (one integer 1..16,
+  gitignored, so it never dirties a tracked file and a manual deploy from the main checkout is not refused); else the running
+  worktree's committed `.ai-setup/config.json` `ciSlots` (no branch sets it); else **1**. Raise it for a day with
+  `echo 2 > <main checkout>/projects/hourglass/.ai-setup/.state/ci-slots`, undo it by deleting the file. A value that is not an
+  integer 1..16, or an unreadable file, throws and names the file. `vitest.config.ts` reads N for its worker cap, so **a bad
+  valve file breaks every vitest run in every worktree** (fail closed). Fix or delete the file.
+- **Workers**: vitest runs `ciWorkers()` = `max(2, min(cores - 1, floor(cores / N)))` workers, which at N = 1 is vitest's own
+  default (9 on a 10-core host).
+- **Not gated**: direct `pnpm test:integration` / `test:e2e` / `pnpm pipeline preview` runs (CLK-111), QA's CI on the `testing`
+  branch until a release carries this code, and branches that predate it until they merge `dev`.
+
+### Connection budget at `max_connections` 100
+Every db-test session is the one superuser, so nothing is reserved: 100 is the whole pool.
+`ciSlots` must satisfy `ciSlots <= max(1, floor((100 - fixedOthers) / runPeak))` (`scripts/lib/ci-slots.test.ts`, name carries the margin).
+`fixedOthers` = app-test pool 10 + cd loop 1 + idle MCP sessions 9 + the slot lock 1 = 21.
+
+**Measured (Step 0, CLK-92, 2026-12-07, origin/dev bc5ac8a/16b8478, one full `pnpm pipeline ci` per run, every stage including the
+stand-in deploy files and e2e).** Sampler: one read-only connection polling `pg_stat_activity` (client backends) at 132 Hz
+(runs 2-3; 4 Hz in run 1), baseline taken just before the run (5 sessions, quiet). Per stage, the peak of
+(a) total backends minus that baseline, which counts the run's own admin connections, and (b) the run's own connections,
+attributed by the owner pid in each database's comment or in the `hglock` name (plus the unattributed excess over baseline):
+
+| stage | (a) total - baseline | (b) own, attributed |
+|---|---|---|
+| sweep, migrations, typecheck, lint, quality, test:unit | 0-1 | 0-1 |
+| test:integration | **44** | **22** |
+| build | 11 | 5 |
+| test:e2e | 18 | 12 |
+| test:visual | 16 | 8 |
+
+The box was quiet when each run started, but other builders' runs overlapped it (a foreign run held up to 39 connections at the
+same time as run 3's integration stage), so (a) is an upper bound for the run itself and (b) a close estimate. Runs 1 and 2
+gave (a) 28 and 39 and (b) 18 and 19 for integration. The architect's first measurement (origin/dev 9055c55, 0.8 Hz, stand-in deploy files failing)
+saw 62 own and 77 total - baseline; this method has not reproduced it, so **`MEASURED.runPeak` is 44**, the largest (a) of the
+builder's runs, and CLK-127 re-measures on a truly quiet box. **Steady-state margin = 100 - 21 - 44 = 35** (with the earlier 77 it would be 2).
+
+Sources against the 100 (peaks, not sums of everything at once):
+- the slotted CI run: 44 measured (a); one slot lock 1 (included in `fixedOthers`)
+- app-test 10, cd loop 1, idle MCP db-test sessions 9 (`fixedOthers` with the slot lock: 21)
+- one deploy or rollback (`deploy` lock exclusive) up to about 25, not measured
+- ungated and not counted by slots: a second CI-shaped run (an old branch, QA's CI on `testing`, a direct `pnpm test:integration`) up to
+  about 44 each, `pnpm pipeline preview` up to 11 each, `pnpm prove:error-log` up to 12
+
+So one slotted run, app-test, cd and idle MCP fit with a margin of 35. A deploy at the same moment still fits (35 - 25 = 10), and a deploy plus one
+ungated CI-shaped run does not. N = 2 is outside the test's limit at 44 (2 x 44 + 21 = 109). The attributed peak alone (22) would
+allow it, and the valve file can set 2 for a day; the code keeps 1 until CLK-127's measurement says otherwise.
+
+### When db-test refuses a connection (`53300 too many clients`)
+- A CI stage that is refused fails; rerun it.
+- A CD deploy that is refused records `failed`, and CD holds that commit until a new commit lands or `pnpm run pipeline cd --once --retry`.
+- A manual deploy refused before production changed nothing in production: every new db-test connection comes before the `prod` step.
+- A rollback can be refused at its lock connection during a peak, with nothing changed: rerun it.
 
 ## Restore (a human decision, never automatic)
 Only for data loss or corruption. Stop writes first (`docker compose -f infra/docker-compose.yml stop app-prod`), then:
@@ -80,7 +170,7 @@ Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints t
 
 Read them with `docker logs clockify-app-prod-1` (`app-test`, `app-dev` likewise). Every line the app prints is one JSON
 object; the app containers keep 5 files of 10 MB each (`json-file`, set in `infra/docker-compose*.yml`; a deploy recreates
-the container with it). The database containers keep Docker's default until CLK-68's recreate window.
+the container with it). The database containers keep Docker's default until their next recreate (db-prod: CLK-101's cutover).
 
 Messages are deliberately absent. drizzle-orm's error message lists every bound value and Postgres messages quote the
 offending input, so a customer's text can sit in any message. A line carries only an allowlist: the digest, the route

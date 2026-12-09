@@ -62,9 +62,26 @@ export const entryInstant = instant.refine((d) => d.getTime() >= EARLIEST_ENTRY_
   message: "Times must be between the years 2000 and 2099.",
 });
 
+export const MAX_TAGS_PER_ENTRY = 50;
+const projectId = z.uuid().nullable();
+const tagIds = z
+  .array(z.uuid())
+  .max(MAX_TAGS_PER_ENTRY, `An entry can have at most ${MAX_TAGS_PER_ENTRY} tags.`)
+  .transform((ids) => [...new Set(ids)]);
+
+/**
+ * The billable flag of a write. An explicit value wins. Otherwise a project that is newly set on the entry (null when
+ * the project didn't change or was cleared) decides with its default, else the current value stays.
+ */
+export function resolveBillable(a: { explicit: boolean | undefined; current: boolean; newProject: { billableByDefault: boolean } | null }): boolean {
+  return a.explicit ?? (a.newProject ? a.newProject.billableByDefault : a.current);
+}
+
 export const startTimerInput = z.strictObject({
   description: description.default(""),
-  billable: z.boolean().default(false),
+  billable: z.boolean().optional(),
+  projectId: projectId.default(null),
+  tagIds: tagIds.default([]),
 });
 
 export const createEntryInput = z
@@ -72,7 +89,9 @@ export const createEntryInput = z
     description: description.default(""),
     startAt: entryInstant,
     endAt: entryInstant,
-    billable: z.boolean().default(false),
+    billable: z.boolean().optional(),
+    projectId: projectId.default(null),
+    tagIds: tagIds.default([]),
   })
   .superRefine((v, ctx) => {
     if (!isDate(v.startAt) || !isDate(v.endAt)) return; // a field already failed; zod still runs the refinement
@@ -80,24 +99,21 @@ export const createEntryInput = z
     if (problem) ctx.addIssue({ code: "custom", path: ["endAt"], message: problem });
   });
 
+const patchFields = {
+  description: description.optional(),
+  billable: z.boolean().optional(),
+  startAt: entryInstant.optional(),
+  projectId: projectId.optional(),
+  tagIds: tagIds.optional(),
+};
+const hasChange = (v: object) => Object.values(v).some((x) => x !== undefined);
+const NOTHING_TO_UPDATE = { message: "Nothing to update." };
+
 /** Only the fields that change. The start/end pair is checked against the stored row in updateEntry. */
-export const updateEntryPatch = z
-  .strictObject({
-    description: description.optional(),
-    billable: z.boolean().optional(),
-    startAt: entryInstant.optional(),
-    endAt: entryInstant.optional(),
-  })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "Nothing to update." });
+export const updateEntryPatch = z.strictObject({ ...patchFields, endAt: entryInstant.optional() }).refine(hasChange, NOTHING_TO_UPDATE);
 
 /** The fields of a running timer its owner may change from the timer bar. No end time: stopping goes through stopTimer. */
-export const runningTimerPatch = z
-  .strictObject({
-    description: description.optional(),
-    billable: z.boolean().optional(),
-    startAt: entryInstant.optional(),
-  })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "Nothing to update." });
+export const runningTimerPatch = z.strictObject(patchFields).refine(hasChange, NOTHING_TO_UPDATE);
 
 export const listEntriesInput = z
   .strictObject({
@@ -113,30 +129,8 @@ export const listEntriesInput = z
     }
   });
 
-/**
- * What deleteEntry returned, handed back for undo. It comes from the client, so the server re-checks who may own it and
- * forces the caller's workspace. Same limits as create; a running snapshot also gets runningProblem() in restoreEntry,
- * which needs the database clock. Any entry this module stored passes these (stops are capped at 999 hours).
- */
-export const restoreSnapshot = z
-  .object({
-    id: z.uuid(),
-    userId: z.string().min(1).max(200),
-    description,
-    startedAt: entryInstant,
-    endedAt: entryInstant.nullable(),
-    billable: z.boolean(),
-    createdAt: instant.optional(),
-  })
-  .superRefine((v, ctx) => {
-    if (!isDate(v.startedAt) || !isDate(v.endedAt)) return;
-    const problem = rangeProblem(v.startedAt, v.endedAt);
-    if (problem) ctx.addIssue({ code: "custom", path: ["endedAt"], message: problem });
-  });
-
 export type StartTimerInput = z.input<typeof startTimerInput>;
 export type CreateEntryInput = z.input<typeof createEntryInput>;
 export type UpdateEntryPatch = z.input<typeof updateEntryPatch>;
 export type RunningTimerPatch = z.input<typeof runningTimerPatch>;
 export type ListEntriesInput = z.input<typeof listEntriesInput>;
-export type RestoreSnapshot = z.input<typeof restoreSnapshot>;

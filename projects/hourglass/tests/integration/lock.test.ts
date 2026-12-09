@@ -39,7 +39,8 @@ describe("pipeline lock (Postgres advisory lock on the testing server)", () => {
     }
     console.log(`lock race: ${TRIALS} trials x ${ACQUIRERS} acquirers, ${acquiredTotal} acquisitions, max concurrent holders = ${maxHolders}`);
     expect(maxHolders).toBe(1);
-  });
+    // CLK-90: 3 s alone, worst 189 s with 8 parallel full integration suites (68 to 189 s over 8 runs), x1.5 headroom.
+  }, 285_000);
 
   it("a busy lock reports who holds it, and is free again after release", async () => {
     const name = uniqueName();

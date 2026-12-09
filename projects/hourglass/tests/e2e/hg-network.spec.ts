@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import { secretForms } from "../../scripts/hg/output";
+import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 
 const exec = promisify(execFile);
 const PROJECT_ROOT = join(import.meta.dirname, "..", "..");
@@ -38,11 +39,6 @@ async function listen(server: Server, ports: number[]): Promise<number> {
   throw new Error("no free port");
 }
 
-function previewPorts(): number[] {
-  const start = Math.floor(Math.random() * 100);
-  return Array.from({ length: 100 }, (_, i) => 3300 + ((start + i) % 100));
-}
-
 /** A write that takes far longer than the old 300 ms settle, so a false ok is deterministic without load. */
 const SLOW_MS = 1500;
 
@@ -62,6 +58,7 @@ test.describe("desktop: pnpm hg network confinement", () => {
   let listener: Server;
   let target: Server;
   let targetUrl: string;
+  let targetPort: PortClaim;
   const run = `e2e-net-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
 
   test.beforeAll(async () => {
@@ -144,13 +141,15 @@ test.describe("desktop: pnpm hg network confinement", () => {
           return res.writeHead(404).end();
       }
     });
-    targetUrl = `http://127.0.0.1:${await listen(target, previewPorts())}`;
+    targetPort = await claimPort();
+    targetUrl = `http://127.0.0.1:${await listen(target, [targetPort.port])}`;
   });
 
   test.afterAll(async () => {
     rmSync(join(PROJECT_ROOT, ".ai-setup", "runs", "hg", `${run}.json`), { force: true });
     await new Promise((r) => listener.close(r));
     await new Promise((r) => target.close(r));
+    await targetPort.release();
   });
 
   /** Everything hg printed (stdout and stderr) this suite, for the planted-secret check. */

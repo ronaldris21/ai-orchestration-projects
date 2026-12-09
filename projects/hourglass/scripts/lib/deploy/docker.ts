@@ -1,7 +1,8 @@
 // Docker side of the deploy: idempotent image builds, swapping the app containers' tag, health waits, smoke tests.
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { PROJECT_ROOT } from "../env";
+import { candidatePorts, claimPort } from "../ports";
 import { must, run, throwIfStopped } from "./exec";
 import { REHEARSAL_NAME, tagOf } from "./history";
 
@@ -11,18 +12,23 @@ export const NETWORK = "clockify_default";
 
 export type AppService = "app-test" | "app-prod";
 
+/** Which compose file (and, for a stand-in, which project) a compose target runs under. The real targets share REAL_COMPOSE. */
+export type ComposeRef = { readonly file: string; readonly project?: string };
+export const REAL_COMPOSE: ComposeRef = Object.freeze({ file: COMPOSE_FILE });
+
 /**
- * An app container the deploy swaps. The real deploy only ever uses the compose services in APP. A standalone target
- * exists for tests alone: a throwaway `app-ci-*` container on its own 33xx port and throwaway database, so CI never
- * swaps the shared app-test (:3100) or app-prod (:3200).
+ * An app container the deploy swaps. The real deploy only ever uses the compose services in APP. Two forms exist for
+ * tests alone: a standalone throwaway `app-ci-*` container on its own 33xx port and throwaway database, and a compose
+ * stand-in with its own file and an `hgci-<8 hex>` project (`assertComposeTarget`), so CI never swaps the shared
+ * app-test (:3100) or app-prod (:3200).
  */
 export type AppTarget =
-  | { kind: "compose"; name: AppService; tagVar: string; url: string; env: string }
+  | { kind: "compose"; name: string; tagVar: string; url: string; env: string; compose: ComposeRef }
   | { kind: "standalone"; name: string; port: number; url: string; env: string; databaseUrlInNetwork: string; authSecret: string };
 
 export const APP = {
-  "app-test": { kind: "compose", name: "app-test", tagVar: "HOURGLASS_TEST_TAG", url: "http://127.0.0.1:3100", env: "testing" },
-  "app-prod": { kind: "compose", name: "app-prod", tagVar: "HOURGLASS_PROD_TAG", url: "http://127.0.0.1:3200", env: "production" },
+  "app-test": { kind: "compose", name: "app-test", tagVar: "HOURGLASS_TEST_TAG", url: "http://127.0.0.1:3100", env: "testing", compose: REAL_COMPOSE },
+  "app-prod": { kind: "compose", name: "app-prod", tagVar: "HOURGLASS_PROD_TAG", url: "http://127.0.0.1:3200", env: "production", compose: REAL_COMPOSE },
 } as const satisfies Record<AppService, AppTarget>;
 
 export const STANDALONE_NAME = /^app-ci-[0-9a-z]+(-[0-9a-z]+)*$/;
@@ -34,6 +40,36 @@ export function assertStandalone(t: AppTarget): void {
     throw new Error(`refusing standalone app target "${t.name}": only throwaway app-ci-* containers`);
   }
   if (t.port < 3300 || t.port > 3399) throw new Error(`refusing standalone app target on port ${t.port}: previews and CI use 3300–3399`);
+}
+
+export type ComposeTarget = Extract<AppTarget, { kind: "compose" }>;
+
+/** `-f <file>`, plus `-p <project>` for a stand-in (`-p` outranks COMPOSE_PROJECT_NAME and the file's `name:`). The real targets name only the file. */
+export const composeArgs = (t: ComposeTarget): string[] => (t.compose.project === undefined ? ["-f", t.compose.file] : ["-f", t.compose.file, "-p", t.compose.project]);
+
+/** The one command that recreates a compose app: one service, never its dependencies (the databases). */
+export const appUpArgv = (t: ComposeTarget): string[] => ["compose", ...composeArgs(t), "--profile", "app", "up", "--detach", "--no-deps", t.name];
+
+const STANDIN_PROJECT = /^hgci-[0-9a-f]{8}$/;
+
+function composeTargetProblem(t: ComposeTarget): string | null {
+  if (t.compose === REAL_COMPOSE) {
+    const real = Object.hasOwn(APP, t.name) ? APP[t.name as AppService] : undefined;
+    if (!real) return "the shared compose file is only for app-test and app-prod";
+    return t.tagVar === real.tagVar ? null : `tagVar must be ${real.tagVar}`;
+  }
+  const { file, project } = t.compose;
+  if (!isAbsolute(file) || !relative(PROJECT_ROOT, file).startsWith("..")) return "a stand-in needs its own absolute compose file outside the project (COMPOSE_FILE is inside it)";
+  if (project === undefined || !STANDIN_PROJECT.test(project)) return "a stand-in's project must match hgci-<8 hex>";
+  if (!STANDALONE_NAME.test(t.name) || t.name.includes("app-test") || t.name.includes("app-prod")) return "a stand-in's name must be app-ci-*";
+  return t.tagVar === "HGCI_TAG" ? null : "a stand-in's tagVar must be HGCI_TAG";
+}
+
+/** Throws unless a compose target is the real app-test or app-prod, or a throwaway stand-in that names its own file and project. */
+export function assertComposeTarget(t: AppTarget): void {
+  if (t.kind !== "compose") return;
+  const problem = composeTargetProblem(t);
+  if (problem) throw new Error(`refusing compose target "${t.name}": ${problem}`);
 }
 
 export const imageRef = (sha: string) => `${IMAGE}:${tagOf(sha)}`;
@@ -59,9 +95,10 @@ export async function buildImage(sha: string, contextDir: string, echo: string):
 
 /** The image the target currently runs (e.g. `hourglass:0123456789ab`), or null when there is no container. */
 export async function runningImage(target: AppTarget): Promise<string | null> {
+  assertComposeTarget(target);
   let id: string | undefined = target.name;
   if (target.kind === "compose") {
-    const ps = await run("docker", ["compose", "-f", COMPOSE_FILE, "--profile", "app", "ps", "--all", "--quiet", target.name]);
+    const ps = await run("docker", ["compose", ...composeArgs(target), "--profile", "app", "ps", "--all", "--quiet", target.name]);
     id = ps.code === 0 ? ps.out.trim().split("\n")[0] : undefined;
   }
   if (!id) return null;
@@ -77,11 +114,9 @@ export function shaOfImage(ref: string | null): string {
 
 /** Recreates one app container on `hourglass:<sha12>`. The other app containers and the databases are not touched. */
 export async function swapApp(target: AppTarget, sha: string, echo: string): Promise<void> {
+  assertComposeTarget(target);
   if (target.kind === "compose") {
-    await must("docker", ["compose", "-f", COMPOSE_FILE, "--profile", "app", "up", "--detach", "--no-deps", target.name], {
-      env: { [target.tagVar]: tagOf(sha) },
-      echo,
-    });
+    await must("docker", appUpArgv(target), { env: { [target.tagVar]: tagOf(sha) }, echo });
     return;
   }
   assertStandalone(target);
@@ -142,13 +177,12 @@ export async function smokeTest(url: string, env: string, sha: string, echo: str
   });
 }
 
-export const REHEARSAL_PORTS = { min: 3300, max: 3399 } as const;
-
 /**
  * Starts the image production runs now (`sha`) against the migrated rehearsal copy, published on a 33xx port of
  * 127.0.0.1, so the old app's smoke can run on the new schema before production is touched. Explicit env only (no
  * env file, no compose service): the copy's in-network URL, a fresh auth secret, its own URL for better-auth's
- * origin checks. The port is taken by docker's bind and retried on a clash. Labelled for the rehearsal sweep.
+ * origin checks. The port is claimed first (scripts/lib/ports.ts) and docker's bind has the last word: a clash with a
+ * process outside the claim registry claims another port. Labelled for the rehearsal sweep.
  */
 export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlInNetwork: string): Promise<{ url: string; name: string; stop: () => Promise<void> }> {
   const host = new URL(databaseUrlInNetwork);
@@ -156,8 +190,11 @@ export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlI
     throw new Error(`refusing to start the old app on ${host.hostname}${host.pathname}: only a rehearsal copy on db-test`);
   const name = `hourglass-rehearsal-old-${tagOf(sha)}-${randomBytes(3).toString("hex")}`;
   let last = "";
+  const taken = new Set<number>();
+  const candidates = candidatePorts();
   for (let attempt = 0; attempt < 20; attempt++) {
-    const port = REHEARSAL_PORTS.min + Math.floor(Math.random() * (REHEARSAL_PORTS.max - REHEARSAL_PORTS.min + 1));
+    const claim = await claimPort({ ports: candidates.filter((p) => !taken.has(p)) });
+    const port = claim.port;
     const url = `http://127.0.0.1:${port}`;
     const r = await run(
       "docker",
@@ -171,8 +208,19 @@ export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlI
       ],
       { env: { DATABASE_URL: databaseUrlInNetwork, BETTER_AUTH_SECRET: randomBytes(32).toString("hex") } },
     );
-    if (r.code === 0) return { url, name, stop: async () => void (await run("docker", ["rm", "--force", name])) };
+    if (r.code === 0) {
+      return {
+        url,
+        name,
+        stop: async () => {
+          await run("docker", ["rm", "--force", name]);
+          await claim.release();
+        },
+      };
+    }
     await run("docker", ["rm", "--force", name]);
+    taken.add(port);
+    await claim.release();
     last = (r.err || r.out).trim();
     if (!/port is already allocated|address already in use/i.test(last)) break;
   }

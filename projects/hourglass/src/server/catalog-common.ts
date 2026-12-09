@@ -47,3 +47,5 @@ export function pgErrorCode(error: unknown): string | undefined {
 
 export const PG_UNIQUE_VIOLATION = "23505";
 export const PG_FOREIGN_KEY_VIOLATION = "23503";
+/** What an `ON DELETE RESTRICT` foreign key raises when a delete is refused (NO ACTION raises 23503 instead). */
+export const PG_RESTRICT_VIOLATION = "23001";
