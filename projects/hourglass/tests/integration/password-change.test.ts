@@ -18,6 +18,7 @@ let registerAccount: typeof import("@/server/signup").registerAccount;
 let getAuth: typeof import("@/server/auth").getAuth;
 let sessions: typeof import("@/server/sessions");
 let createLoginGuard: typeof import("@/server/rate-limit").createLoginGuard;
+let createAttemptCeiling: typeof import("@/server/rate-limit").createAttemptCeiling;
 
 beforeAll(async () => {
   process.env.DATABASE_URL = inject("databaseUrl");
@@ -27,7 +28,7 @@ beforeAll(async () => {
   ({ registerAccount } = await import("@/server/signup"));
   ({ getAuth } = await import("@/server/auth"));
   sessions = await import("@/server/sessions");
-  ({ createLoginGuard } = await import("@/server/rate-limit"));
+  ({ createLoginGuard, createAttemptCeiling } = await import("@/server/rate-limit"));
 });
 
 afterAll(async () => {
@@ -38,7 +39,10 @@ const OLD = "correct horse battery";
 const NEW = "a brand new passphrase";
 const SEC = 1_000;
 const DAY = 24 * 60 * 60 * SEC;
-let t0 = Date.UTC(2040, 0, 1);
+// Far past every other test file's clock (login-ceiling.test.ts starts in 2030), and with the sweep off: a guard that
+// sweeps at a later `now` deletes other files' still-live rows from the shared database.
+let t0 = Date.UTC(2100, 0, 1);
+const quietGuard = () => createLoginGuard({ ceiling: { ...createAttemptCeiling(), sweepSoon: () => {} } });
 let counter = 0;
 const fresh = () => `pw-${process.pid}-${counter++}@example.test`;
 const acctKey = (email: string) => createHash("sha256").update(`acct\0${email}`).digest("base64url");
@@ -70,7 +74,7 @@ const tokens = async (userId: string) => (await db.select({ token: schema.sessio
 const attempts = async (email: string) => (await sql<{ attempts: number }[]>`select attempts from login_attempts where key = ${acctKey(email)}`)[0]?.attempts;
 const canSignIn = (email: string, password: string) => getAuth().api.signInEmail({ body: { email, password } }).then(() => true, () => false);
 const change = (d: Device, input: Partial<{ currentPassword: string; newPassword: string; confirmPassword: string }>, extra: Partial<import("@/server/sessions").PasswordChangeDeps> = {}) =>
-  sessions.changeMyPassword(d.session, { currentPassword: OLD, newPassword: NEW, confirmPassword: NEW, ...input }, { headers: d.headers, ip: null, now: (t0 += 366 * DAY), ...extra });
+  sessions.changeMyPassword(d.session, { currentPassword: OLD, newPassword: NEW, confirmPassword: NEW, ...input }, { headers: d.headers, ip: null, guard: quietGuard(), now: (t0 += 366 * DAY), ...extra });
 
 describe("changeMyPassword", () => {
   it("I1: changes the password, leaves one fresh session that keeps the active workspace, ends the others", async () => {
@@ -84,7 +88,7 @@ describe("changeMyPassword", () => {
     expect(before).toHaveLength(2);
 
     const aSession = { ...a.session, activeWorkspaceId: workspace };
-    const result = await sessions.changeMyPassword(aSession, { currentPassword: OLD, newPassword: NEW, confirmPassword: NEW }, { headers: a.headers, ip: null, now: (t0 += 366 * DAY) });
+    const result = await sessions.changeMyPassword(aSession, { currentPassword: OLD, newPassword: NEW, confirmPassword: NEW }, { headers: a.headers, ip: null, guard: quietGuard(), now: (t0 += 366 * DAY) });
 
     expect(result).toEqual({ ok: true });
     const after = await db.select({ token: schema.session.token, ws: schema.session.activeWorkspaceId }).from(schema.session).where(eq(schema.session.userId, userId));
@@ -113,7 +117,7 @@ describe("changeMyPassword", () => {
     const email = fresh();
     await account(email);
     const a = await signIn(email);
-    const guard = createLoginGuard();
+    const guard = quietGuard();
     const now = (t0 += 366 * DAY);
     for (let i = 0; i < 6; i++) expect(await change(a, { currentPassword: `wrong ${i}` }, { guard, now })).toEqual({ ok: false, error: "wrong-current" });
     const seventh = await change(a, {}, { guard, now });
@@ -127,7 +131,7 @@ describe("changeMyPassword", () => {
     const email = fresh();
     await account(email);
     const a = await signIn(email);
-    const guard = createLoginGuard();
+    const guard = quietGuard();
     const now = (t0 += 366 * DAY);
     for (let i = 0; i < 6; i++) await guard.run(null, email, async () => false, now);
     expect(await change(a, {}, { guard, now })).toMatchObject({ ok: false, retryAfter: expect.any(Number) });
@@ -143,7 +147,7 @@ describe("changeMyPassword", () => {
     const email = fresh();
     await account(email);
     const a = await signIn(email);
-    const guard = createLoginGuard();
+    const guard = quietGuard();
     const run = vi.spyOn(guard, "run");
     expect(await change(a, input, { guard })).toEqual({ ok: false, error });
     expect(run).not.toHaveBeenCalled();
