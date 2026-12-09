@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { generatePersonaPassword, initPersonasFile, readPersonaPassword } from "./personas";
+import { generatePersonaPassword, initPersonasFile, readPersonaPassword, readPersonaSecret } from "./personas";
 
 let dir: string;
 let file: string;
@@ -21,23 +21,50 @@ describe("generatePersonaPassword", () => {
 });
 
 describe("initPersonasFile", () => {
-  it("creates the file with mode 600 and a 24-character PERSONA_PASSWORD", () => {
-    expect(initPersonasFile(file)).toBe("created");
+  it("creates the file with mode 600 and a 24-character value for each key", () => {
+    expect(initPersonasFile(file)).toEqual({ created: ["PERSONA_PASSWORD", "SMOKE_PASSWORD"], kept: [] });
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(readFileSync(file, "utf8")).toMatch(/^PERSONA_PASSWORD=[A-Za-z0-9]{24}\n$/);
+    expect(readFileSync(file, "utf8")).toMatch(/^PERSONA_PASSWORD=[A-Za-z0-9]{24}\nSMOKE_PASSWORD=[A-Za-z0-9]{24}\n$/);
   });
 
-  it("keeps an existing password: logins that already exist must keep working", () => {
+  it("keeps an existing PERSONA_PASSWORD (seeded logins must keep working) and adds SMOKE_PASSWORD", () => {
     writeFileSync(file, "PERSONA_PASSWORD=existing-value-123456789\n", { mode: 0o644 });
-    expect(initPersonasFile(file)).toBe("kept");
-    expect(readFileSync(file, "utf8")).toBe("PERSONA_PASSWORD=existing-value-123456789\n");
+    expect(initPersonasFile(file)).toEqual({ created: ["SMOKE_PASSWORD"], kept: ["PERSONA_PASSWORD"] });
+    expect(readFileSync(file, "utf8")).toMatch(/^PERSONA_PASSWORD=existing-value-123456789\nSMOKE_PASSWORD=[A-Za-z0-9]{24}\n$/);
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
-  it("adds the password to a file that has other lines but no PERSONA_PASSWORD", () => {
-    writeFileSync(file, "OTHER=1\n");
-    expect(initPersonasFile(file)).toBe("created");
-    expect(readFileSync(file, "utf8")).toMatch(/^OTHER=1\nPERSONA_PASSWORD=[A-Za-z0-9]{24}\n$/);
+  it("changes nothing when both keys exist", () => {
+    const text = "PERSONA_PASSWORD=existing-value-123456789\nSMOKE_PASSWORD=smoke-value-123456789\n";
+    writeFileSync(file, text);
+    expect(initPersonasFile(file)).toEqual({ created: [], kept: ["PERSONA_PASSWORD", "SMOKE_PASSWORD"] });
+    expect(readFileSync(file, "utf8")).toBe(text);
+  });
+
+  it("adds both keys to a file that has other lines", () => {
+    writeFileSync(file, "OTHER=1");
+    initPersonasFile(file);
+    expect(readFileSync(file, "utf8")).toMatch(/^OTHER=1\nPERSONA_PASSWORD=[A-Za-z0-9]{24}\nSMOKE_PASSWORD=[A-Za-z0-9]{24}\n$/);
+  });
+
+  it("never prints either value", () => {
+    writeFileSync(file, "PERSONA_PASSWORD=existing-value-123456789\n");
+    expect(JSON.stringify(initPersonasFile(file))).not.toMatch(/existing-value|[A-Za-z0-9]{24}/);
+  });
+});
+
+describe("readPersonaSecret", () => {
+  it("reads each key from the file, and the key's own environment value first", () => {
+    writeFileSync(file, "PERSONA_PASSWORD=persona-file-1\nSMOKE_PASSWORD=smoke-file-123\n");
+    expect(readPersonaSecret("SMOKE_PASSWORD", { file, env: {} })).toBe("smoke-file-123");
+    expect(readPersonaSecret("PERSONA_PASSWORD", { file, env: {} })).toBe("persona-file-1");
+    expect(readPersonaSecret("SMOKE_PASSWORD", { file, env: { SMOKE_PASSWORD: "smoke-env-1234" } })).toBe("smoke-env-1234");
+    expect(readPersonaSecret("PERSONA_PASSWORD", { file, env: { SMOKE_PASSWORD: "smoke-env-1234" } })).toBe("persona-file-1");
+  });
+
+  it("names the missing key and points at pnpm personas:init", () => {
+    writeFileSync(file, "PERSONA_PASSWORD=persona-file-1\n");
+    expect(() => readPersonaSecret("SMOKE_PASSWORD", { file, env: {} })).toThrow(/SMOKE_PASSWORD.*pnpm personas:init/);
   });
 });
 

@@ -42,20 +42,38 @@ async function seedEntries(db: Sql, workspace: Workspace) {
   // The list shows the last two weeks relative to the server's clock, so entries sit on today at fixed UTC hours:
   // "This week" and "Today" never change, only the hours inside are fixed by the seed.
   const today = new Date().toISOString().slice(0, 10);
-  const day = (iso: string, hour: number, minutes: number, description: string, billable: boolean) => ({
+  const ids = await catalogIds(db, workspace);
+  const day = (iso: string, hour: number, minutes: number, description: string, billable: boolean, project: string) => ({
     workspace_id: workspace.id,
     user_id: workspace.userId,
     description,
     billable,
+    project_id: ids[project]!,
     started_at: new Date(`${iso}T${String(hour).padStart(2, "0")}:00:00Z`),
     ended_at: new Date(Date.parse(`${iso}T${String(hour).padStart(2, "0")}:00:00Z`) + minutes * 60_000),
     duration_seconds: minutes * 60,
   });
-  await db`insert into time_entries ${db([
-    day(today, 9, 90, "Wireframes for the pricing page", true),
-    day(today, 13, 45, "Client call", true),
-    day(today, 15, 120, "Brand guideline draft", false),
-  ])}`;
+  const entries = await db<{ id: string; description: string }[]>`insert into time_entries ${db([
+    day(today, 9, 90, "Wireframes for the pricing page", true, "Website redesign"),
+    day(today, 13, 45, "Client call", true, "Quarterly report"),
+    day(today, 15, 120, "Brand guideline draft", false, "Brand guidelines"),
+  ])} returning id, description`;
+  const tagged: [string, string[]][] = [
+    ["Wireframes for the pricing page", ["design"]],
+    ["Client call", ["meeting"]],
+    ["Brand guideline draft", ["design", "review", "meeting"]],
+  ];
+  const tagIds = await catalogIds(db, workspace, "tags");
+  const links = tagged.flatMap(([description, names]) =>
+    names.map((name) => ({ time_entry_id: entries.find((e) => e.description === description)!.id, tag_id: tagIds[name]!, workspace_id: workspace.id })),
+  );
+  await db`insert into time_entry_tags ${db(links)}`;
+}
+
+/** Name to id for the projects (or tags) seedCatalog made. */
+async function catalogIds(db: Sql, workspace: Workspace, table: "projects" | "tags" = "projects"): Promise<Record<string, string>> {
+  const rows = await db<{ id: string; name: string }[]>`select id, name from ${db(table)} where workspace_id = ${workspace.id}`;
+  return Object.fromEntries(rows.map((r) => [r.name, r.id]));
 }
 
 async function seedTeam(db: Sql, workspace: Workspace) {
@@ -103,6 +121,24 @@ for (const theme of THEMES) {
       await page.getByRole("button", { name: "Start" }).click();
       await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
       await snap(page, "tracker-running", theme, [page.getByTestId("timer-elapsed")]);
+    });
+
+    test(`tracker with the project picker open (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByTestId("timer-bar").getByTestId("project-picker").click();
+      await expect(page.getByRole("option", { name: "No project" })).toBeVisible();
+      await snap(page, "tracker-project-picker", theme);
+    });
+
+    test(`tracker with the tag picker open (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByTestId("entry-row").first().getByTestId("tag-picker").click();
+      await expect(page.getByRole("option", { name: "design" })).toBeVisible();
+      await snap(page, "tracker-tag-picker", theme);
     });
 
     test(`tracker in manual mode (${theme})`, async ({ page, db, workspace }) => {
