@@ -87,6 +87,7 @@ case "$tool" in
     # Leaving draft starts code review: the diff must have had review-and-simplify and a fresh base.
     # `gh pr create|edit` text goes through pr_text_gate.
     while IFS= read -r ready; do
+      ready=$(sed -E "s#^[[:space:];&|(]*$cmd_prefix##" <<<"$ready")
       # A repo flag before `pr` (`gh -R o/r pr ready 5`) goes to the gate too, or it judges the cwd repo.
       repo=(); if [[ "$ready" =~ gh[[:space:]]+(-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]]+pr ]]; then rf=${BASH_REMATCH[3]}; repo=(-R "${rf//[\"\']/}"); fi
       [[ "$ready" =~ [[:space:]]pr[[:space:]]+(ready|create|edit)(.*)$ ]]

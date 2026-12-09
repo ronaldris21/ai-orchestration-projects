@@ -340,6 +340,12 @@ VAR=1 gh pr list --search ready
 VAR=1 echo gh pr ready 5
 @allow
 echo env gh pr ready 5
+@deny
+X=" pr create" gh pr ready 5
+@deny
+X=' pr edit 84' gh pr ready 5
+@deny
+env M=" pr create" gh pr ready 5
 CASES
 flush
 
