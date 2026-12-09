@@ -64,6 +64,10 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 - A `-- concurrently:` migration waits up to 60 s per attempt for older transactions, blocking no writer. An interrupted
   build leaves an INVALID index; the next run drops it and rebuilds. `pg_dump` omits invalid indexes, so the rehearsal never
   reproduces one left in production; only `tests/integration/migrate-concurrently.test.ts` covers the repair.
+- A UNIQUE `-- concurrently:` migration that fails with `index <name> exists but is not unique` (or `must include primary key
+  column(s)`) met a same-named index that an earlier crash or a hand-made `CREATE INDEX` left behind, and recorded
+  nothing. Drop that index (`DROP INDEX CONCURRENTLY`) or rename the migration's index, then re-run. `has no primary key (or
+  its primary key is deferrable)` means the table can't take a UNIQUE concurrent index at all.
 - App connections (`src/db/client.ts`) carry `statement_timeout` 15 s and `idle_in_transaction_session_timeout` 30 s as
   startup parameters, and `application_name = hourglass-app`: `select application_name, count(*) from pg_stat_activity group by 1`
   shows whether a running container has them.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareJournals, compareJournalToFiles, describeProblem, migrationNumber, type Journal, type JournalEntry } from "./migrations";
+import { compareJournals, compareJournalToFiles, describeProblem, migrationNumber, primaryKeyFromSnapshot, type Journal, type JournalEntry } from "./migrations";
 
 function entry(idx: number, tag: string, when = 1_000 + idx): JournalEntry {
   return { idx, version: "7", when, tag, breakpoints: true };
@@ -119,5 +119,35 @@ describe("describeProblem", () => {
 describe("migrationNumber", () => {
   it("is the tag's numeric prefix", () => {
     expect(migrationNumber("0012_time_entries")).toBe("0012");
+  });
+});
+
+describe("primaryKeyFromSnapshot", () => {
+  const snapshot = {
+    version: "7",
+    tables: {
+      "public.projects": { columns: { id: { primaryKey: true, notNull: true }, workspace_id: { primaryKey: false } }, compositePrimaryKeys: {} },
+      "public.time_entry_tags": {
+        columns: { time_entry_id: { primaryKey: false }, tag_id: { primaryKey: false } },
+        compositePrimaryKeys: { time_entry_tags_time_entry_id_tag_id_pk: { name: "time_entry_tags_time_entry_id_tag_id_pk", columns: ["time_entry_id", "tag_id"] } },
+      },
+      "public.nopk": { columns: { a: { primaryKey: false } }, compositePrimaryKeys: {} },
+      "other.projects": { columns: { uid: { primaryKey: true } } },
+    },
+  };
+
+  it("gives a single-column and a composite primary key", () => {
+    expect(primaryKeyFromSnapshot(snapshot, "projects")).toEqual(["id"]);
+    expect(primaryKeyFromSnapshot(snapshot, "time_entry_tags")).toEqual(["time_entry_id", "tag_id"]);
+  });
+
+  it.each([
+    ["a missing table", snapshot, "ghost"],
+    ["a table without a primary key", snapshot, "nopk"],
+    ["null", null, "projects"],
+    ["a string", "garbage", "projects"],
+    ["an object without tables", {}, "projects"],
+  ])("gives null for %s", (_name, input, table) => {
+    expect(primaryKeyFromSnapshot(input, table)).toBeNull();
   });
 });

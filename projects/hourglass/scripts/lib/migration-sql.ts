@@ -3,14 +3,25 @@
 // - expand: allowed anywhere (the allow-list below; everything not on it is denied by default);
 // - contract: drops, renames and other DDL the old app may break on; allowed only under a `-- contract:` header;
 // - backfill: row rewrites with a WHERE; allowed only under a `-- backfill:` header, alone in their migration;
-// - concurrently: CREATE INDEX CONCURRENTLY; allowed only under a `-- concurrently:` header, alone in its migration,
-//   because it can't run inside the migrator's transaction (docs/schema-contract.md);
+// - concurrently: CREATE [UNIQUE] INDEX CONCURRENTLY; allowed only under a `-- concurrently:` header, alone in its
+//   migration, because it can't run inside the migrator's transaction (docs/schema-contract.md). UNIQUE only when
+//   uniqueIndexProblem finds none;
 // - blocking: a plain CREATE INDEX on a table that already exists; it blocks every write while it builds, so it's always refused;
 // - never: TRUNCATE, DELETE, and SQL the parser can't see into (DO, functions, CALL, EXECUTE, SELECT): no header helps.
 import { parse } from "libpg-query";
 
 export type Verdict = "expand" | "contract" | "backfill" | "concurrently" | "blocking" | "never";
-export type IndexInfo = { name: string; table: string; unique: boolean; ifNotExists: boolean };
+export type IndexInfo = {
+  name: string;
+  schema: string;
+  table: string;
+  unique: boolean;
+  ifNotExists: boolean;
+  /** Key columns (not INCLUDE) that are bare column names: no expression, no COLLATE, no opclass. */
+  plainKeys: string[];
+  /** Has a WHERE clause. */
+  partial: boolean;
+};
 export type Statement = { text: string; node: string; verdict: Verdict; why: string; names: string[]; index?: IndexInfo };
 export type Header =
   | { kind: "none" }
@@ -133,7 +144,15 @@ export async function classifySql(sql: string): Promise<Statement[]> {
       else if (conflict === "ONCONFLICT_UPDATE") say("backfill", `INSERT … ON CONFLICT DO UPDATE on ${relname}`);
       else say("expand", `INSERT into ${relname}`);
     } else if (node === "IndexStmt") {
-      const index: IndexInfo = { name: String(body.idxname ?? ""), table: relname, unique: Boolean(body.unique), ifNotExists: Boolean(body.if_not_exists) };
+      const index: IndexInfo = {
+        name: String(body.idxname ?? ""),
+        schema: relation?.schemaname ?? "public",
+        table: relname,
+        unique: Boolean(body.unique),
+        ifNotExists: Boolean(body.if_not_exists),
+        plainKeys: plainKeyColumns(body.indexParams),
+        partial: Boolean(body.whereClause),
+      };
       if (body.concurrent) say("concurrently", `CREATE INDEX CONCURRENTLY ${index.name}`, [], index);
       else if (createdHere.has(table)) say("expand", `CREATE INDEX on ${relname}, created in this migration`, [], index);
       else say("blocking", `CREATE INDEX ${index.name} blocks writes on "${relname}" while it builds`, [], index);
@@ -165,8 +184,34 @@ export async function classifySql(sql: string): Promise<Statement[]> {
   return out;
 }
 
+type IndexElem = { name?: string; expr?: unknown; collation?: unknown[]; opclass?: unknown[] };
+
+function plainKeyColumns(params: unknown): string[] {
+  return ((params as { IndexElem: IndexElem }[] | undefined) ?? []).flatMap(({ IndexElem: e }) =>
+    e.name && !e.expr && !e.collation?.length && !e.opclass?.length ? [e.name] : [],
+  );
+}
+
 /** The index a migration file builds, when it holds exactly one CREATE INDEX CONCURRENTLY and nothing else. */
-export async function concurrentIndex(sql: string): Promise<{ name: string; table: string } | null> {
+export async function concurrentIndex(sql: string): Promise<IndexInfo | null> {
   const [only, ...rest] = await classifySql(sql);
-  return !only || rest.length || only.verdict !== "concurrently" || !only.index ? null : { name: only.index.name, table: only.index.table };
+  return !only || rest.length || only.verdict !== "concurrently" || !only.index ? null : only.index;
+}
+
+/**
+ * A UNIQUE index can't fail on existing rows, or reject a write the table's primary key accepts, when its key columns
+ * hold every primary-key column as a bare column: rows that differ on the PK differ on any superset of it, and PK
+ * columns are NOT NULL. The proof needs an immediate PK, which callers pass as `null` when there is none.
+ * Returns null when the index is fine (or not unique), otherwise the reason.
+ */
+export function uniqueIndexProblem(index: IndexInfo, primaryKey: readonly string[] | null): string | null {
+  if (!index.unique) return null;
+  const { name, table } = index;
+  if (index.schema !== "public") return `UNIQUE index ${name}: only the public schema is supported (the index is on ${index.schema}.${table})`;
+  if (!primaryKey?.length) return `UNIQUE index ${name}: ${table} has no primary key (or its primary key is deferrable), so the index could reject existing rows or the old app's writes`;
+  if (index.partial) return `UNIQUE index ${name}: a partial (WHERE) unique index is not supported`;
+  const missing = primaryKey.filter((c) => !index.plainKeys.includes(c));
+  return missing.length
+    ? `UNIQUE index ${name} on ${table} must include primary key column(s) ${missing.join(", ")} as bare columns (no expression, COLLATE or opclass): otherwise it can fail on existing duplicates and reject the old app's writes`
+    : null;
 }

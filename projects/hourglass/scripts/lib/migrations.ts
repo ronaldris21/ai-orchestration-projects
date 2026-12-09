@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type Statement, classifySql, parseHeader } from "./migration-sql";
+import { type Statement, classifySql, parseHeader, uniqueIndexProblem } from "./migration-sql";
 
 export type JournalEntry = { idx: number; version: string; when: number; tag: string; breakpoints: boolean };
 export type Journal = { version: string; dialect: string; entries: JournalEntry[] };
@@ -251,14 +251,37 @@ function srcMentions(root: string, name: string, ref?: string): boolean {
   return r.status === 0;
 }
 
-/** What the `-- concurrently:` kind demands of its file: one CREATE INDEX CONCURRENTLY IF NOT EXISTS, not UNIQUE. */
-function concurrentlyShape(statements: Statement[]): string[] {
+type SnapshotTable = { columns?: Record<string, { primaryKey?: boolean }>; compositePrimaryKeys?: Record<string, { columns?: string[] }> };
+
+/** The PK columns of `table` (public schema) in a drizzle v7 snapshot, or null when the table or its PK is absent. */
+export function primaryKeyFromSnapshot(snapshot: unknown, table: string): string[] | null {
+  const t = (snapshot as { tables?: Record<string, SnapshotTable> } | null)?.tables?.[`public.${table}`];
+  if (!t) return null;
+  const composite = Object.values(t.compositePrimaryKeys ?? {}).flatMap((k) => k.columns ?? []);
+  const single = Object.entries(t.columns ?? {}).filter(([, c]) => c.primaryKey).map(([name]) => name);
+  const pk = composite.length ? composite : single;
+  return pk.length ? pk : null;
+}
+
+function snapshotPrimaryKey(root: string, tag: string): (table: string) => string[] | null {
+  let snapshot: unknown = null;
+  try {
+    snapshot = JSON.parse(readFileSync(join(root, "drizzle", "meta", `${migrationNumber(tag)}_snapshot.json`), "utf8"));
+  } catch {
+    // compareJournalToFiles reports a missing snapshot; without one a UNIQUE index has no PK to be judged against
+  }
+  return (table) => primaryKeyFromSnapshot(snapshot, table);
+}
+
+/** What the `-- concurrently:` kind demands of its file: one CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS; UNIQUE only over the PK. */
+function concurrentlyShape(statements: Statement[], primaryKey: (table: string) => string[] | null): string[] {
   const [only] = statements;
   if (statements.length !== 1 || !only) return [`a \`-- concurrently:\` migration holds exactly one statement, a CREATE INDEX CONCURRENTLY (found ${statements.length}); move the rest to its own migration`];
   if (only.verdict !== "concurrently" || !only.index) return [`a \`-- concurrently:\` migration holds a CREATE INDEX CONCURRENTLY, not ${only.node}`];
   const problems: string[] = [];
   if (!only.index.ifNotExists) problems.push(`write CREATE INDEX CONCURRENTLY IF NOT EXISTS "${only.index.name}": a retry after a crash must find the finished build`);
-  if (only.index.unique) problems.push("CREATE UNIQUE INDEX CONCURRENTLY is not supported yet: it can fail on existing duplicates and reject the old app's writes");
+  const unique = uniqueIndexProblem(only.index, primaryKey(only.index.table));
+  if (unique) problems.push(unique);
   if (!only.index.name) problems.push("name the index explicitly");
   return problems;
 }
@@ -287,7 +310,7 @@ export async function destructiveProblems(root: string, deployed: string): Promi
       continue;
     }
     if (header.kind === "malformed") say(null, `malformed header \`${header.line}\`; write \`-- contract: CLK-NN expands-in: <deployed migration tag>\`, \`-- backfill: CLK-NN\` or \`-- concurrently: CLK-NN\``);
-    if (header.kind === "concurrently") for (const m of concurrentlyShape(statements)) say(null, m);
+    if (header.kind === "concurrently") for (const m of concurrentlyShape(statements, snapshotPrimaryKey(root, e.tag))) say(null, m);
     if (header.kind === "contract" && statements.some((s) => s.verdict === "contract")) {
       const expandsIn = header.expandsIn.replace(/\.sql$/, "");
       if (!deployedTags.has(expandsIn)) say(null, `contract expands-in ${header.expandsIn} is not deployed (not in ${deployed}'s journal); the expand must ship first`);
