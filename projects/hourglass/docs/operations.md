@@ -34,11 +34,13 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
      labelled with this process's pid, even if the container start was interrupted (a second pass 2 s later catches a
      daemon that finished creating it), then drops the `ci_*` database. A deploy killed with SIGKILL leaves them for the
      next deploy's start-of-run sweep (dead-owner containers) and `sweepOrphanDbs` (databases older than 2 h).
-   - **Connections**: the regression peaks at **29** db-test connections of its own (release container 10, 3 Playwright
+   - **Connections**: by code the regression peaks at **29** db-test connections of its own (release container 10, 3 Playwright
      workers x 2, the seeded-login seed child 10, globalSetup 1, create and migrate 1, admin 1), so the deploy's peak
-     is **30 with the `deploy` lock**. db-test has `max_connections` 100 and CI plus MCP sessions can already near it
+     is **30 with the `deploy` lock** (measured: 13 to 24 over the baseline, 10 to 12 on its own database; CLK-127 re-measures). db-test has `max_connections` 100 and CI plus MCP sessions can already near it
      (CLK-92, CLK-127 caps the pools). When Postgres refuses with 53300 the message starts with
      `db-test out of connections (53300), not a product failure`: nobody should chase a spec. Re-run when CI is idle.
+   - The suite's `pnpm exec` (seeded-login.spec.ts) runs with `pnpm_config_verify_deps_before_run=false`: by default pnpm
+     installs into the export's `node_modules`, which is a symlink to the shared checkout's.
    - Test hooks: `HOURGLASS_DEPLOY_BREAK_REGRESSION=1` makes `health.spec.ts` fail for real, and
      `HOURGLASS_DEPLOY_REGRESSION_SPEC=tests/e2e/<name>.spec.ts` runs one spec (the `✔` line and the deploy record end with
      ` (only <spec>)`). Both are refused for production, rollback and CD.
@@ -172,11 +174,11 @@ builder's runs, and CLK-127 re-measures on a truly quiet box. **Steady-state mar
 Sources against the 100 (peaks, not sums of everything at once):
 - the slotted CI run: 44 measured (a); one slot lock 1 (included in `fixedOthers`)
 - app-test 10, cd loop 1, idle MCP db-test sessions 9 (`fixedOthers` with the slot lock: 21)
-- one deploy or rollback (`deploy` lock exclusive) up to about 25, not measured
+- one deploy (`deploy` lock exclusive): up to **30**, the regression (step 1b: up to 29 of its own by code, then the lock) and not the rehearsal (about 25) is its peak, because the two never overlap. CLK-102's proof run measured 13 to 24 over the baseline for the regression and 10 to 12 on its own `ci_*` database. A rollback is about 1
 - ungated and not counted by slots: a second CI-shaped run (an old branch, QA's CI on `testing`, a direct `pnpm test:integration`) up to
   about 44 each, `pnpm pipeline preview` up to 11 each, `pnpm prove:error-log` up to 12
 
-So one slotted run, app-test, cd and idle MCP fit with a margin of 35. A deploy at the same moment still fits (35 - 25 = 10), and a deploy plus one
+So one slotted run, app-test, cd and idle MCP fit with a margin of 35. A deploy at the same moment still fits (35 - 30 = 5), and a deploy plus one
 ungated CI-shaped run does not. N = 2 is outside the test's limit at 44 (2 x 44 + 21 = 109). The attributed peak alone (22) would
 allow it, and the valve file can set 2 for a day; the code keeps 1 until CLK-127's measurement says otherwise.
 
