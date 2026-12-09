@@ -34,6 +34,24 @@ const eslintConfig = defineConfig([
   },
   { files: ["src/**/*.{ts,tsx}"], rules: { "no-console": "error" } },
   { files: ["src/instrumentation.ts", "src/lib/error-log.ts", "src/**/*.test.{ts,tsx}"], rules: { "no-console": "off" } },
+  {
+    files: ["tests/e2e/**/*.ts"],
+    ignores: ["tests/e2e/fixtures/csp.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@playwright/test",
+              importNames: ["test"],
+              message: "Import test from tests/e2e/fixtures (CSP violation collector, CLK-97).",
+            },
+          ],
+        },
+      ],
+    },
+  },
   ...qualityBlock,
   // Override default ignores of eslint-config-next.
   globalIgnores([
