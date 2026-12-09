@@ -29,6 +29,7 @@ const file = (name: string, content: string) => {
   writeFileSync(path, content);
   return path;
 };
+const newQueueDir = () => mkdtempSync(join(dir, "queue-"));
 const absent = join(dir, "no-such-valve");
 const config = (body: object) => file(`config-${Math.random().toString(36).slice(2)}.json`, JSON.stringify(body));
 
@@ -120,7 +121,7 @@ describe("acquireCiSlot with fakes", () => {
       if (seen.length < 3) throw busy();
       return fakeLock(name);
     }) as typeof acquireLock;
-    await acquireCiSlot({ slots: 3, tryAcquire, log: () => {}, sleep: noSleep });
+    await acquireCiSlot({ queueDir: newQueueDir(), slots: 3, tryAcquire, log: () => {}, sleep: noSleep });
     expect(seen).toHaveLength(3);
     for (const o of seen) expect(o).toEqual({ heartbeatMs: 2 ** 31 - 1 });
     expect(SLOT_LOCK_OPTS).toEqual({ heartbeatMs: 2 ** 31 - 1 });
@@ -133,7 +134,7 @@ describe("acquireCiSlot with fakes", () => {
       throw busy();
     }) as typeof acquireLock;
     const stop = new Error("stop");
-    await expect(acquireCiSlot({ slots: 3, tryAcquire, log: () => {}, sleep: async () => { throw stop; } })).rejects.toBe(stop);
+    await expect(acquireCiSlot({ queueDir: newQueueDir(), slots: 3, tryAcquire, log: () => {}, sleep: async () => { throw stop; } })).rejects.toBe(stop);
     expect(names).toEqual(["ci-slot-0", "ci-slot-1", "ci-slot-2"]);
     for (const n of names) expect(n).toMatch(/^ci-slot-\d+$/);
     expect(slotLockName(CI_SLOT_PREFIX, 4)).toBe("ci-slot-4");
@@ -147,7 +148,7 @@ describe("acquireCiSlot with fakes", () => {
     }) as typeof acquireLock;
     const logs: string[] = [];
     const sleeps: number[] = [];
-    const slot = await acquireCiSlot({ slots: 2, tryAcquire, log: (m) => logs.push(m), backoff: (a) => 100 + a, sleep: async (ms) => void sleeps.push(ms) });
+    const slot = await acquireCiSlot({ queueDir: newQueueDir(), slots: 2, tryAcquire, log: (m) => logs.push(m), backoff: (a) => 100 + a, sleep: async (ms) => void sleeps.push(ms) });
     expect(slot.index).toBe(0);
     expect(logs[0]).toMatch(/waiting for a CI slot.*pid=42@box since 2026-12-07T05:00:00.000Z/);
     expect(logs.filter((l) => /waiting for a CI slot/.test(l))).toHaveLength(1);
@@ -160,7 +161,7 @@ describe("acquireCiSlot with fakes", () => {
       if (++calls <= 7) throw Object.assign(new Error("sorry, too many clients already"), { code: "53300" });
       return fakeLock(name);
     }) as typeof acquireLock;
-    const slot = await acquireCiSlot({ slots: 1, tryAcquire, log: () => {}, sleep: noSleep });
+    const slot = await acquireCiSlot({ queueDir: newQueueDir(), slots: 1, tryAcquire, log: () => {}, sleep: noSleep });
     expect(slot.index).toBe(0);
     expect(calls).toBe(8);
   });
@@ -171,7 +172,7 @@ describe("acquireCiSlot with fakes", () => {
       calls++;
       throw new Error("connect ECONNREFUSED");
     }) as typeof acquireLock;
-    await expect(acquireCiSlot({ slots: 1, tryAcquire, log: () => {}, sleep: noSleep })).rejects.toThrow(/could not take a CI slot: connect ECONNREFUSED/);
+    await expect(acquireCiSlot({ queueDir: newQueueDir(), slots: 1, tryAcquire, log: () => {}, sleep: noSleep })).rejects.toThrow(/could not take a CI slot: connect ECONNREFUSED/);
     expect(calls).toBe(6);
   });
 
@@ -180,7 +181,7 @@ describe("acquireCiSlot with fakes", () => {
     const tryAcquire = (async () => {
       throw new Error("connect ECONNREFUSED");
     }) as typeof acquireLock;
-    await expect(acquireCiSlot({ slots: 1, tryAcquire, log: (m) => logs.push(m), sleep: noSleep })).rejects.toThrow(/ECONNREFUSED/);
+    await expect(acquireCiSlot({ queueDir: newQueueDir(), slots: 1, tryAcquire, log: (m) => logs.push(m), sleep: noSleep })).rejects.toThrow(/ECONNREFUSED/);
     expect(logs).toEqual([]);
   });
 
@@ -192,7 +193,7 @@ describe("acquireCiSlot with fakes", () => {
       if (step === "busy") throw busy();
       return fakeLock(name);
     }) as typeof acquireLock;
-    await expect(acquireCiSlot({ slots: 1, tryAcquire, log: () => {}, sleep: noSleep })).resolves.toMatchObject({ index: 0 });
+    await expect(acquireCiSlot({ queueDir: newQueueDir(), slots: 1, tryAcquire, log: () => {}, sleep: noSleep })).resolves.toMatchObject({ index: 0 });
   });
 
   it("withCiSlot releases when fn throws, and leaves process.env untouched", async () => {
@@ -204,7 +205,7 @@ describe("acquireCiSlot with fakes", () => {
       withCiSlot(async () => {
         inside = structuredClone(process.env);
         throw new Error("stage failed");
-      }, { slots: 1, tryAcquire }),
+      }, { queueDir: newQueueDir(), slots: 1, tryAcquire }),
     ).rejects.toThrow("stage failed");
     expect(released).toBe(1);
     expect(inside).toEqual(before);
