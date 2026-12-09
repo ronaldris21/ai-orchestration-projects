@@ -35,7 +35,7 @@ test("changing the password signs out the other device and keeps this one", asyn
   const { email, pageA, pageB, close } = await twoDevices(browser);
   await changePassword(pageA, PASSWORD, NEW_PASSWORD);
   await expect(pageA.getByRole("status")).toHaveText("Password changed. You're signed out on every other device.");
-  await expect(pageA.getByLabel("Current password")).toHaveValue("");
+  await expect(pageA).toHaveURL(/\/profile$/);
 
   await expectSignedOut(pageB);
   await pageA.reload();

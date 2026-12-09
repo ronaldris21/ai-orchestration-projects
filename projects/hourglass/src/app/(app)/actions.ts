@@ -6,6 +6,7 @@ import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { PASSWORD_CHANGED_URL } from "@/lib/password-changed";
 import { tooManyAttempts } from "@/lib/too-many-attempts";
 import {
   acceptInviteForSession,
@@ -73,13 +74,15 @@ export async function changePasswordAction(_prev: ActionState, form: FormData): 
   const s = await getSession();
   if (!s) redirect("/login");
   const input = { currentPassword: field(form, "currentPassword"), newPassword: field(form, "newPassword"), confirmPassword: field(form, "confirmPassword") };
+  let res: Awaited<ReturnType<typeof changeMyPassword>>;
   try {
-    const res = await changeMyPassword(s, input, { headers: await headers(), ip: await clientIp() });
-    if (res.ok) return { ok: "Password changed. You're signed out on every other device." };
-    return { error: "retryAfter" in res ? tooManyAttempts(res.retryAfter) : PASSWORD_ERRORS[res.error] };
+    res = await changeMyPassword(s, input, { headers: await headers(), ip: await clientIp() });
   } catch (err) {
     return endedSession(err);
   }
+  // The cookie was rotated: the re-render that follows an action still carries the old one, so start a new request.
+  if (res.ok) redirect(PASSWORD_CHANGED_URL);
+  return { error: "retryAfter" in res ? tooManyAttempts(res.retryAfter) : PASSWORD_ERRORS[res.error] };
 }
 
 export async function logOutOtherDevicesAction(): Promise<ActionState> {

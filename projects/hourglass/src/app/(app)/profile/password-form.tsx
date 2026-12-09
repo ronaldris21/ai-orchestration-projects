@@ -1,21 +1,21 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect } from "react";
 import { changePasswordAction } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { PASSWORD_CHANGED_MESSAGE } from "@/lib/password-changed";
 import { FormStatus } from "./form-status";
 
-export function PasswordForm() {
+export function PasswordForm({ changed }: { changed: boolean }) {
   const [state, action, pending] = useActionState(changePasswordAction, undefined);
-  const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (state?.ok) formRef.current?.reset();
-  }, [state]);
+    if (changed) window.history.replaceState(null, "", "/profile");
+  }, [changed]);
   return (
-    <form ref={formRef} action={action} className="flex flex-col gap-4 rounded-lg border bg-background p-6">
+    <form action={action} className="flex flex-col gap-4 rounded-lg border bg-background p-6">
       <h2 className="text-lg font-semibold">Password</h2>
-      <FormStatus state={state} />
+      <FormStatus state={state?.error || !changed ? state : { ok: PASSWORD_CHANGED_MESSAGE }} />
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="currentPassword">Current password</Label>
         <Input id="currentPassword" name="currentPassword" type="password" autoComplete="current-password" required maxLength={128} />
