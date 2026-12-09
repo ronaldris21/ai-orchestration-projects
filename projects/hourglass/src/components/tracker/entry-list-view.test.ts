@@ -12,6 +12,8 @@ const entry = (id: string, start: string, seconds: number, extra: Partial<EntryV
   startedAt: new Date(start),
   endedAt: new Date(new Date(start).getTime() + seconds * 1000),
   durationSeconds: seconds,
+  project: null,
+  tags: [],
   ...extra,
 });
 
@@ -46,6 +48,26 @@ describe("EntryListView", () => {
     expect(html).toContain("(no description)");
     expect(html.match(/aria-label="Billable"/g)).toHaveLength(1);
     expect(html).toContain("9:00 AM – 10:00 AM");
+  });
+
+  it("shows a row's project as a dot, the name and the client, with tag chips", () => {
+    const { html } = render([
+      entry("a", "2026-12-05T09:00:00Z", 3600, {
+        project: { id: "p1", name: "Website redesign", color: "#16a34a", clientName: "Northwind" },
+        tags: [
+          { id: "t1", name: "Urgent" },
+          { id: "t2", name: "Design" },
+          { id: "t3", name: "Review" },
+        ],
+      }),
+      entry("b", "2026-12-04T09:00:00Z", 1800, { project: { id: "p2", name: "Internal", color: "#475569", clientName: null } }),
+    ]);
+    expect(html).toContain('data-color="#16a34a"');
+    expect(html).toContain("Website redesign");
+    expect(html).toContain("· Northwind");
+    expect(html.match(/data-testid="tag-chip"/g)).toHaveLength(2);
+    expect(html).toContain("+1");
+    expect(html).not.toContain("· Internal");
   });
 
   it("splits weeks on the week start and marks entries that end on a later day", () => {

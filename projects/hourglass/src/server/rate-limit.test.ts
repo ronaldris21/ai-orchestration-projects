@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type AttemptCeiling, type CeilingRow, ceilingVerdict, createLimiter, createLoginGuard, createSignupGuard, type LoginOutcome, type Verdict } from "./rate-limit";
+import { type AttemptCeiling, type CeilingRow, CONSUMER_DOMAINS, ceilingVerdict, createLimiter, createLoginGuard, createSignupGuard, type LoginOutcome, MAX_ENTRIES, SIGNUP_LIMITS, type Verdict } from "./rate-limit";
 
 describe("createLimiter", () => {
   it("allows max attempts per window, then blocks until the window ends", () => {
@@ -454,11 +454,107 @@ describe("at most 32 logins in flight per process (U-cap)", () => {
 });
 
 describe("createSignupGuard", () => {
-  it("limits per trusted IP, and globally when the IP can't be trusted", () => {
+  const MIN = 60_000;
+  const WINDOW = 15 * MIN;
+  const t0 = 1_000_000;
+  const pass = (check: ReturnType<typeof createSignupGuard>, email: string, now = t0) => check(email, now).ok;
+
+  it("allows 5 attempts per email per 15 minutes, then refuses with a retryAfter of at most 900 s, and reopens when the window ends", () => {
     const check = createSignupGuard();
-    for (let i = 0; i < 20; i++) expect(check("203.0.113.7", i).ok).toBe(true);
-    expect(check("203.0.113.7", 21).ok).toBe(false);
-    for (let i = 0; i < 300; i++) expect(check(null, i).ok).toBe(true);
-    expect(check(null, 301).ok).toBe(false);
+    for (let i = 0; i < 5; i++) expect(check("a@flood.test", t0 + i).ok).toBe(true);
+    const refused = check("a@flood.test", t0 + 10);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.retryAfter).toBeGreaterThan(0);
+      expect(refused.retryAfter).toBeLessThanOrEqual(900);
+    }
+    expect(check("a@flood.test", t0 + WINDOW - 1).ok).toBe(false);
+    expect(check("a@flood.test", t0 + WINDOW).ok).toBe(true);
+  });
+
+  it("email keys are trimmed and case-insensitive", () => {
+    const check = createSignupGuard();
+    expect(pass(check, " A@Flood.TEST ")).toBe(true);
+    expect(pass(check, "a@flood.test")).toBe(true);
+    expect(pass(check, "A@FLOOD.test")).toBe(true);
+    expect(pass(check, "a@Flood.test ")).toBe(true);
+    expect(pass(check, " a@flood.TEST")).toBe(true);
+    expect(pass(check, "a@flood.test")).toBe(false);
+  });
+
+  it("allows 20 attempts per domain across distinct emails, then refuses the 21st at that domain while another domain passes", () => {
+    const check = createSignupGuard();
+    for (let i = 0; i < 20; i++) expect(pass(check, `u${i}@Corp.Test`)).toBe(true);
+    const refused = check("u20@corp.test", t0);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.retryAfter).toBeLessThanOrEqual(900);
+    expect(pass(check, "u0@other.test")).toBe(true);
+    expect(pass(check, "u20@corp.test", t0 + WINDOW)).toBe(true);
+  });
+
+  it.each(["gmail.com", "Outlook.COM", "icloud.com"])("consumer providers skip the domain tier (%s)", (host) => {
+    const check = createSignupGuard();
+    for (let i = 0; i < 25; i++) expect(pass(check, `user${i}@${host}`)).toBe(true);
+    for (let i = 0; i < 5; i++) expect(pass(check, `same@${host}`)).toBe(true);
+    expect(pass(check, `same@${host}`)).toBe(false);
+  });
+
+  it("one client draining its own email and domain leaves a different email at a different domain able to sign up", () => {
+    const check = createSignupGuard();
+    let passes = 0;
+    for (let i = 0; i < 1000; i++) {
+      const email = i < 5 ? "x@flood.test" : `x${i}@flood.test`;
+      if (check(email, t0 + i).ok) passes += 1;
+    }
+    expect(passes).toBe(20);
+    expect(check("x1@flood.test", t0 + 1001).ok).toBe(false);
+    expect(check("new@other.test", t0 + 1002).ok).toBe(true);
+  });
+
+  it("refused attempts record nothing, in any tier, including a refusal by the global cap", () => {
+    const limits = {
+      perEmail: { max: 2, windowMs: WINDOW },
+      perDomain: { max: 3, windowMs: WINDOW },
+      global: { max: 5, windowMs: MIN },
+    };
+    const check = createSignupGuard(limits);
+    for (let i = 0; i < 3; i++) expect(pass(check, `a${i}@d1.test`)).toBe(true);
+    for (let i = 0; i < 10_000; i++) expect(pass(check, `z${i}@d1.test`)).toBe(false);
+    expect(pass(check, "a@d2.test")).toBe(true);
+    expect(pass(check, "b@d3.test")).toBe(true);
+    expect(pass(check, "c@d4.test")).toBe(false);
+    const later = t0 + MIN;
+    expect(pass(check, "c@d4.test", later)).toBe(true);
+    expect(pass(check, "c@d4.test", later)).toBe(true);
+    expect(pass(check, "c@d4.test", later)).toBe(false);
+    expect(pass(check, "x@d4.test", later)).toBe(true);
+    expect(pass(check, "y@d4.test", later)).toBe(false);
+  });
+
+  it("a flood rotating email and domain stops at the global cap and reopens after its window", () => {
+    const check = createSignupGuard();
+    for (let i = 0; i < 250; i++) expect(pass(check, `a@d${i}.test`, t0 + i)).toBe(true);
+    const refused = check("a@d250.test", t0 + 250);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.retryAfter).toBeGreaterThan(0);
+      expect(refused.retryAfter).toBeLessThanOrEqual(900);
+    }
+    expect(pass(check, "a@d250.test", t0 + WINDOW)).toBe(true);
+  });
+
+  it("SIGNUP_LIMITS keep the order and the memory bound", () => {
+    for (const limits of Object.values(SIGNUP_LIMITS)) {
+      expect(limits.perEmail.max).toBeLessThan(limits.perDomain.max);
+      expect(limits.perDomain.max).toBeLessThan(limits.global.max);
+      expect(new Set([limits.perEmail.windowMs, limits.perDomain.windowMs, limits.global.windowMs]).size).toBe(1);
+      expect(2 * limits.global.max).toBeLessThanOrEqual(MAX_ENTRIES);
+    }
+    for (const key of ["perEmail", "perDomain", "global"] as const) {
+      expect(SIGNUP_LIMITS.e2e[key].max).toBeGreaterThanOrEqual(SIGNUP_LIMITS.standard[key].max);
+    }
+    expect(SIGNUP_LIMITS.standard).toMatchObject({ perEmail: { max: 5 }, perDomain: { max: 20 }, global: { max: 250 } });
+    expect(CONSUMER_DOMAINS.size).toBeGreaterThan(0);
+    for (const domain of CONSUMER_DOMAINS) expect(domain).toMatch(/^[a-z0-9.-]+$/);
   });
 });

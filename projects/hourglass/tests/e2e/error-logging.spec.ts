@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/csp";
 import { createMigratedThrowawayDb, type ThrowawayDb } from "../../scripts/lib/db";
 import { forceServerErrors, logProblems, makeCanaries } from "../../scripts/lib/force-error";
 import { type RunningServer, startStandalone } from "../../scripts/lib/server";

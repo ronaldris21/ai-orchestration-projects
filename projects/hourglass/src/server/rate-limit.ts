@@ -17,9 +17,11 @@ export type Limiter = {
   reset(key: string): void;
 };
 
-const MAX_ENTRIES = 10_000;
+export const MAX_ENTRIES = 10_000;
 
-export function createLimiter({ max, windowMs }: { max: number; windowMs: number }): Limiter {
+export type Rate = Readonly<{ max: number; windowMs: number }>;
+
+export function createLimiter({ max, windowMs }: Rate): Limiter {
   const buckets = createExpiringStore<{ count: number; resetAt: number }>({ maxEntries: MAX_ENTRIES });
   return {
     hit(key, now = Date.now()) {
@@ -262,21 +264,48 @@ export function createLoginGuard({
   };
 }
 
-export type SignupLimits = { perIp: number; global: number };
+export type SignupLimits = Readonly<{ perEmail: Rate; perDomain: Rate; global: Rate }>;
 
-/** Sign-ups per hour. "e2e" is for throwaway test servers only; see src/lib/rate-limit-profile.ts. */
+/** Shared-mailbox providers: one domain key there would let one client lock out every new user of the provider. Exact, lowercase host match. */
+export const CONSUMER_DOMAINS: ReadonlySet<string> = new Set([
+  "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "icloud.com", "me.com", "mac.com",
+  "aol.com", "proton.me", "protonmail.com", "gmx.com", "gmx.de", "web.de", "yandex.ru", "mail.ru", "qq.com", "163.com", "zoho.com", "fastmail.com",
+]);
+
+const SIGNUP_WINDOW_MS = 15 * 60 * 1000;
+
+/** Sign-up attempts per 15 minutes. "e2e" is for throwaway test servers only; see src/lib/rate-limit-profile.ts. */
 export const SIGNUP_LIMITS: Record<RateLimitProfile, SignupLimits> = {
-  standard: { perIp: 20, global: 300 },
-  e2e: { perIp: 1000, global: 10_000 },
+  standard: {
+    perEmail: { max: 5, windowMs: SIGNUP_WINDOW_MS },
+    perDomain: { max: 20, windowMs: SIGNUP_WINDOW_MS },
+    global: { max: 250, windowMs: SIGNUP_WINDOW_MS },
+  },
+  e2e: {
+    perEmail: { max: 20, windowMs: SIGNUP_WINDOW_MS },
+    perDomain: { max: 2_000, windowMs: SIGNUP_WINDOW_MS },
+    global: { max: 4_000, windowMs: SIGNUP_WINDOW_MS },
+  },
 };
 
-/** Sign-ups: 20 per hour per trusted IP; without a trusted IP, a global 300 per hour so a flood can't run unchecked. */
+/**
+ * Sign-ups, with no client IP: per email, per email domain (skipped for CONSUMER_DOMAINS) and one global backstop. An attempt
+ * refused by any limit records nothing in any of them. A client rotating both email and domain can still use up the global cap.
+ * `email` must already pass isValidEmail.
+ */
 export function createSignupGuard(limits: SignupLimits = SIGNUP_LIMITS.standard) {
-  const perIp = createLimiter({ max: limits.perIp, windowMs: 60 * 60 * 1000 });
-  const global = createLimiter({ max: limits.global, windowMs: 60 * 60 * 1000 });
-  return (ip: string | null, now = Date.now()): Verdict => {
-    const [limiter, key] = ip ? [perIp, ip] : [global, "*"];
-    return limiter.hit(key, now) ? { ok: true } : { ok: false, retryAfter: limiter.retryAfter(key, now) };
+  const perEmail = createLimiter(limits.perEmail);
+  const perDomain = createLimiter(limits.perDomain);
+  const global = createLimiter(limits.global);
+  return (email: string, now = Date.now()): Verdict => {
+    const normal = email.trim().toLowerCase();
+    const domain = normal.slice(normal.lastIndexOf("@") + 1);
+    const tiers: [Limiter, string][] = [[perEmail, digest("signup-email", normal)], [global, "global"]];
+    if (!CONSUMER_DOMAINS.has(domain)) tiers.push([perDomain, digest("signup-domain", domain)]);
+    const wait = Math.max(...tiers.map(([limiter, key]) => limiter.retryAfter(key, now)));
+    if (wait > 0) return { ok: false, retryAfter: wait };
+    for (const [limiter, key] of tiers) limiter.hit(key, now);
+    return OK;
   };
 }
 
