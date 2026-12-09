@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# ai-review-gate <gh pr ready args>   (ai-guard calls it on every `gh pr ready`)
+# A ticket PR (branch t/<ID>-...) whose diff qualifies may leave draft only when the ticket
+# log has `review-and-simplify: <PR head sha12> <approve|comment|request_changes> <fixed>/<total>`.
+# Qualifies: the ticket says `risk: high`, ai-risk on the diff prints high, or more than
+# AI_REVIEW_MIN_LINES (50) lines changed outside tests, docs and lockfiles.
+# A line for an older head still counts when ai-patch-equiv shows the same patch (base merged in).
+# Every ticket PR, qualifying or not, also needs `ai-fresh-base <branch> origin/<base>` to exit 0.
+# Prints the reason; exit 0 allow, exit 1 deny.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
+min=${AI_REVIEW_MIN_LINES:-50}
+exempt_re='(^|/)(docs?|tests?|__tests__|e2e|spec|fixtures?)/|\.(md|mdx|rst)$|\.(test|spec)\.[A-Za-z0-9]+$|(^|/)test_[^/]*\.py$|_test\.(go|py)$|(^|/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$'
+allow() { echo "ai-review-gate: $*"; exit 0; }
+deny() { echo "ai-review-gate: $*"; exit 1; }
+# git fetch that cannot hang the hook (10 s timeout): no prompts, a stalled-transfer limit and a hard cap.
+bounded_fetch() {
+  local p w
+  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes -o ConnectTimeout=4" \
+    git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=4 fetch -q origin "$@" >/dev/null 2>&1 &
+  p=$!
+  { sleep "${AI_GATE_FETCH_SECS:-6}"; kill "$p"; } >/dev/null 2>&1 &
+  w=$!
+  wait "$p"; local rc=$?
+  kill "$w" >/dev/null 2>&1; wait "$w" >/dev/null 2>&1
+  return $rc
+}
+
+sel="" skip=""
+for a in "$@"; do
+  [ -n "$skip" ] && { skip=""; continue; }
+  case $a in --undo) allow "--undo is exempt" ;; -R|--repo) skip=1 ;; -*) ;; *) sel=$a ;; esac
+done
+[ -n "$sel" ] || deny "name the PR: gh pr ready <number>."
+case $sel in *'$'*|*'`'*) deny "write the PR number literally (gh pr ready 12): this hook cannot expand $sel." ;; esac
+pr=$(gh pr view "$@" --json number,headRefName,headRefOid,baseRefName 2>&1) || deny "cannot resolve PR $sel: $pr"
+branch=$(jq -r .headRefName <<<"$pr"); head=$(jq -r .headRefOid <<<"$pr"); base=$(jq -r .baseRefName <<<"$pr")
+[[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]] || allow "$branch is not a ticket branch"
+id=${BASH_REMATCH[1]}
+
+git rev-parse --git-dir >/dev/null 2>&1 || deny "run gh pr ready from inside the repository."
+bounded_fetch "$base" "$branch" 2>/dev/null || deny "cannot refresh origin/$base and $branch (remote unreachable or too slow): the base-freshness check would run on stale refs, so ready is denied. Check the network and retry."
+git cat-file -e "$head^{commit}" 2>/dev/null || deny "PR head $head is not in this repo; git fetch origin $branch."
+mb=$(git merge-base "origin/$base" "$head" 2>/dev/null) || deny "no merge base between origin/$base and $head."
+
+fb=$(AI_FRESH_BASE_NO_FETCH=1 "$here/ai-fresh-base" "$branch" "origin/$base" 2>&1); rc=$?
+case $rc in
+  0) ;;
+  1) deny "$branch is behind origin/$base with code changes (ai-fresh-base exit 1): git merge origin/$base, re-run CI, then gh pr ready. ${fb##*$'\n'}" ;;
+  2) deny "$branch conflicts with origin/$base (ai-fresh-base exit 2): merge origin/$base, resolve, re-run CI, then gh pr ready. ${fb//$'\n'/ }" ;;
+  3) deny "$id is risk high without an approved plan (ai-fresh-base exit 3): stop and ask the orchestrator for a plan." ;;
+  *) deny "ai-fresh-base $branch origin/$base failed (exit $rc): ${fb//$'\n'/ }" ;;
+esac
+
+tdir=${AI_SETUP_TICKETS:-}
+[ -n "$tdir" ] || { ai_locate "$PWD" && tdir=$AI_TICKETS; } || deny "cannot find the tickets folder; set AI_SETUP_TICKETS."
+ticket=$(ls "$tdir/$id"-*.md "$tdir/$id.md" 2>/dev/null | head -1)
+[ -n "$ticket" ] || deny "no ticket $id in $tdir."
+
+changed=$(git diff --numstat -M "$mb" "$head" | RE="$exempt_re" awk -F'\t' '
+  { p=$3; gsub(/[{][^}]* => /,"",p); gsub(/[}]/,"",p); sub(/^.* => /,"",p)
+    if ($1 != "-" && p !~ ENVIRON["RE"]) n += $1 + $2 } END { print n+0 }')
+risk=normal
+if grep -qE '^risk:[[:space:]]*high' "$ticket" || [ "$("$here/ai-risk" "$ticket" --diff "$mb..$head" 2>/dev/null | head -1)" = high ]; then risk=high; fi
+[ "$risk" = high ] || [ "$changed" -gt "$min" ] || allow "not required: $changed changed lines outside tests/docs (limit $min), risk normal"
+
+shas=$(grep -oE 'review-and-simplify:[[:space:]]+[0-9a-f]{12,40}[[:space:]]+(approve|comment|request_changes)[[:space:]]+[0-9]+/[0-9]+' "$ticket" |
+  awk '{ split($4, c, "/"); if (c[1] + 0 <= c[2] + 0) s[++n] = $2 } END { for (i = n; i > 0; i--) print s[i] }')
+for s in $shas; do [[ "$head" == "$s"* ]] && allow "review-and-simplify recorded for ${head:0:12}"; done
+for s in $shas; do
+  old=$(git rev-parse -q --verify "$s^{commit}") || continue
+  "$here/ai-patch-equiv" "$old" "$head" "origin/$base" >/dev/null 2>&1 && allow "review-and-simplify at ${s:0:12} holds: same patch as ${head:0:12}"
+done
+newest=${shas%%$'\n'*}
+deny "$id needs ravn-core:review-and-simplify before review ($changed changed lines outside tests/docs, limit $min; risk $risk).${newest:+ The newest line is for ${newest:0:12}, but the PR head is ${head:0:12} with a different patch.} Run it review-only on the branch, fix the real findings or record why not, push, then append to $ticket: review-and-simplify: ${head:0:12} <approve|comment|request_changes> <fixed>/<total>"

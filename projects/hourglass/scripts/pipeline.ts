@@ -4,7 +4,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildRecord, writeRecord, type StageResult } from "./lib/ci-record";
+import { withCiSlot } from "./lib/ci-slots";
 import { CI_STAGES } from "./lib/ci-stages";
+import { isShuttingDown, killGroupOnCleanup } from "./lib/cleanup";
 import { git, sharedProjectDir } from "./lib/cd/exec";
 import { cdInstall, cdUninstall } from "./lib/cd/launchd";
 import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
@@ -21,7 +23,9 @@ function runCaptured(cmd: string, args: string[], logFile: string): Promise<{ co
   return new Promise((resolve) => {
     const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", CI: "1" };
     delete env.FORCE_COLOR; // pnpm sets it; it would override NO_COLOR and put ANSI codes in the logs
-    const child = spawn(cmd, args, { cwd: PROJECT_ROOT, env });
+    // Own process group, so a SIGTERM to this run reaches the whole stage tree, spawnSync'd children included.
+    const child = spawn(cmd, args, { cwd: PROJECT_ROOT, env, detached: true });
+    killGroupOnCleanup(child);
     let output = "";
     child.stdout.on("data", (c: Buffer) => (output += c.toString()));
     child.stderr.on("data", (c: Buffer) => (output += c.toString()));
@@ -47,12 +51,13 @@ function treeState(): { sha: string; clean: boolean; branch: string } {
   }
 }
 
-/** Runs the stages, then records the outcome by the SHA the run started on (CLK-55). */
-async function ci(): Promise<number> {
+/** Runs the stages, then records the outcome by the SHA the run started on (CLK-55). `ci` below takes a CI slot first. */
+async function ciRun(): Promise<number> {
   const startedAt = new Date();
   const start = treeState();
   const stages: StageResult[] = [];
   const code = await runCi(stages);
+  if (isShuttingDown()) return code;
   const end = treeState();
   try {
     const file = writeRecord(
@@ -69,6 +74,8 @@ async function ci(): Promise<number> {
   }
   return code;
 }
+
+const ci = () => withCiSlot(ciRun);
 
 async function runCi(results: StageResult[]): Promise<number> {
   const started = Date.now();

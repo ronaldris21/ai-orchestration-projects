@@ -1,9 +1,25 @@
-import { expect, test } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { expect, type Page, test } from "@playwright/test";
 import { SIGNED_OUT, test as signedIn } from "./fixtures/account";
 import { PASSWORD, logIn, logOut, signUp, uniqueEmail } from "./helpers";
 
-// Tests about signing up, logging out and lockout use their own accounts (or none). The rest borrow the worker's
+// Tests about signing up, logging out and the failed-login delay use their own accounts (or none). The rest borrow the worker's
 // shared account (fixtures/account.ts) and must not log it out.
+
+const DELAY = /^Too many failed attempts\. Try again in (\d+) seconds?\.$/;
+
+/** Submits a wrong password, retrying while the server still answers with the delay its earlier failures earned (a refused attempt writes nothing), and leaves a clean form. */
+async function failWithWrongPassword(page: Page, password: string, email = uniqueEmail("target")) {
+  const error = page.getByTestId("form-error");
+  await expect(async () => {
+    await page.reload();
+    await logIn(page, email, password);
+    await expect(error).toBeVisible();
+    expect(await error.textContent()).not.toMatch(DELAY);
+  }).toPass({ intervals: [500], timeout: 60_000 });
+  await expect(error).toHaveText("Invalid email or password.");
+  await page.reload();
+}
 
 test.describe("authentication", () => {
   test("sign up creates a workspace, then log out and log back in", async ({ page }) => {
@@ -41,19 +57,79 @@ test.describe("authentication", () => {
     await signedOut.close();
   });
 
-  test("rotating X-Forwarded-For doesn't get around the login rate limit", async ({ page, context }) => {
+  test("rotating X-Forwarded-For doesn't get around the failed-login delay", async ({ page, context }) => {
+    test.setTimeout(90_000);
     const email = uniqueEmail("target");
     await page.goto("/login");
     const error = page.getByTestId("form-error");
-    for (let i = 1; i <= 10; i++) {
+    for (let i = 1; i <= 8; i++) {
       await context.setExtraHTTPHeaders({ "X-Forwarded-For": `198.51.100.${i}` });
-      await logIn(page, email, `wrong-password-${i}`);
-      await expect(error).toHaveText("Invalid email or password.");
-      await page.reload();
+      await failWithWrongPassword(page, `wrong-password-${i}`, email);
     }
     await context.setExtraHTTPHeaders({ "X-Forwarded-For": "198.51.100.99" });
-    await logIn(page, email, "wrong-password-11");
-    await expect(error).toHaveText(/^Too many login attempts\. Try again in \d+ minutes?\.$/);
+    await logIn(page, email, "wrong-password-9");
+    await expect(error).toHaveText(DELAY);
+  });
+
+  test("the delay ends once the stranger stops: the right password works after it", async ({ browser }) => {
+    test.setTimeout(90_000);
+    const owner = await browser.newContext(SIGNED_OUT);
+    const { email } = await signUp(await owner.newPage());
+    await owner.close();
+
+    const context = await browser.newContext(SIGNED_OUT);
+    const page = await context.newPage();
+    await page.goto("/login");
+    for (let i = 1; i <= 8; i++) await failWithWrongPassword(page, `wrong-password-${i}`, email);
+
+    await logIn(page, email);
+    await expect(page.getByTestId("form-error")).toHaveText(DELAY);
+    await expect(async () => {
+      await page.reload();
+      await logIn(page, email);
+      await expect(page).toHaveURL(/\/tracker$/, { timeout: 2_000 });
+    }).toPass({ intervals: [500], timeout: 60_000 });
+    await context.close();
+  });
+
+  test("logging in again and again never blocks a user who has the right password", async ({ browser }) => {
+    test.setTimeout(90_000);
+    const owner = await browser.newContext(SIGNED_OUT);
+    const { email } = await signUp(await owner.newPage());
+    await owner.close();
+
+    const context = await browser.newContext(SIGNED_OUT);
+    const page = await context.newPage();
+    for (let i = 0; i < 15; i++) {
+      await context.clearCookies();
+      await page.goto("/login");
+      await logIn(page, email);
+      await expect(page).toHaveURL(/\/tracker$/, { timeout: 15_000 });
+    }
+    await context.close();
+  });
+
+  signedIn("a stored ceiling block refuses even the right password, with the same text for an unregistered email", async ({ browser, db }) => {
+    const owner = await browser.newContext(SIGNED_OUT);
+    const { email } = await signUp(await owner.newPage());
+    await owner.close();
+    const stranger = uniqueEmail("never-registered");
+    // Spelled out here on purpose: if the app's key formula drifts from this one, the test fails instead of passing.
+    const accountKey = (e: string) => createHash("sha256").update(`acct\0${e}`).digest("base64url");
+    for (const e of [email, stranger]) {
+      await db`insert into login_attempts (key, attempts, window_ends_at, blocked_until)
+        values (${accountKey(e)}, 100, now() + interval '24 hours', now() + interval '15 minutes')`;
+    }
+
+    const context = await browser.newContext(SIGNED_OUT);
+    const page = await context.newPage();
+    for (const e of [email, stranger]) {
+      await page.goto("/login");
+      await logIn(page, e);
+      await expect(page.getByTestId("form-error")).toHaveText("Too many failed attempts. Try again in 15 minutes.");
+      await expect(page).toHaveURL(/\/login$/);
+    }
+    await context.close();
   });
 
   signedIn("a crafted ?next= can't send a signed-in user to another site", async ({ page }) => {

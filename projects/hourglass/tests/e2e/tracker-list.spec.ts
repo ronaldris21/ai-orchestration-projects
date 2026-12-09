@@ -92,7 +92,8 @@ test("Load more brings in the next two older weeks", async ({ page, db, workspac
 
 test("a brand-new workspace shows the empty state", async ({ page }) => {
   await page.goto("/tracker");
-  await expect(page.getByTestId("entry-list-empty")).toHaveText("Start your first timer above, or switch to manual mode");
+  await expect(page.getByTestId("entry-list-empty")).toContainText("No time tracked yet");
+  await expect(page.getByTestId("entry-list-empty")).toContainText("Start the timer above, or switch to manual mode to add a past entry.");
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
 });
 

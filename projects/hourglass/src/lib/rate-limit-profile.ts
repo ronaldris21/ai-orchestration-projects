@@ -3,7 +3,7 @@
 //
 // - "standard": the real limits. The default, and the only profile testing and production may run.
 // - "e2e": a much higher sign-up limit for throwaway servers (`pnpm test:e2e`, `pnpm pipeline preview`), whose whole
-//   life is one test run. Login limits are the same in both profiles, so lockout is still tested.
+//   life is one test run. Login limits are the same in both profiles, so the failed-login delay is still tested.
 
 export type RateLimitProfile = "standard" | "e2e";
 

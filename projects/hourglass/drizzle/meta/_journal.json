@@ -36,6 +36,48 @@
       "when": 1796534726560,
       "tag": "0004_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796580113371,
+      "tag": "0005_reports_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796592592075,
+      "tag": "0006_entry_project",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796592599195,
+      "tag": "0007_time_entry_tags",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796592606490,
+      "tag": "0008_entries_project_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796624838612,
+      "tag": "0009_time_entry_tombstones",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796628268705,
+      "tag": "0010_login_attempts",
+      "breakpoints": true
     }
   ]
 }

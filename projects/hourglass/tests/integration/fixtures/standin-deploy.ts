@@ -30,7 +30,7 @@ if (!/^deploy-test-/.test(lockName)) throw new Error(`refusing lock name "${lock
 const sha = execFileSync("git", ["rev-parse", "HEAD"]).toString().trim();
 let lock;
 try {
-  lock = await acquireLock(lockName, { checkTimeoutMs: 120_000 });
+  lock = await acquireLock(lockName, { checkBudgetMs: 120_000 });
 } catch (err) {
   if (err instanceof LockBusyError) process.exit(75);
   throw err;
@@ -47,6 +47,7 @@ const code = await runDeploy(lock, {
   testing: asTesting ? { app, dbUrl: db.url } : null,
   production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false },
   record: (r) => appendFileSync(recordFile, `${formatRecord(r)}\n`),
+  settleMs: 0, // the private deploy-test-* lock has no earlier holder to wait for (guard.test.ts proves the wait itself)
 });
 await lock.release();
 process.exit(code);

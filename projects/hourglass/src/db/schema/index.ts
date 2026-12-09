@@ -5,3 +5,6 @@ export * from "./workspaces";
 export * from "./time-entries";
 export * from "./clients-projects";
 export * from "./tags";
+export * from "./time-entry-tags";
+export * from "./login-attempts";
+export * from "./time-entry-tombstones";

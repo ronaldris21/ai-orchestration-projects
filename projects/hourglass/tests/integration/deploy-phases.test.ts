@@ -5,8 +5,7 @@
 // The container is removed on exit or signal. Needs Docker and an existing hourglass image to start from.
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
@@ -14,9 +13,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { registerCleanup } from "../../scripts/lib/cleanup";
 import { type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
 import { envUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
-import { type AppTarget, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
+import { type AppTarget, NETWORK, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { type Lock, acquireLock } from "../../scripts/lib/lock";
+import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
+import { mutatesWithoutService, namesProd } from "../unit/helpers/docker-policy";
 import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
 
 const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
@@ -31,18 +32,6 @@ const prev =
 const ready = docker("info").status === 0 && prev !== "";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function freePort(): Promise<number> {
-  for (let i = 0; i < 50; i++) {
-    const port = 3300 + Math.floor(Math.random() * 100);
-    const ok = await new Promise<boolean>((resolve) => {
-      const srv = createServer().once("error", () => resolve(false));
-      srv.listen(port, "127.0.0.1", () => srv.close(() => resolve(true)));
-    });
-    if (ok && docker("ps", "--filter", `publish=${port}`, "--quiet").stdout.trim() === "") return port;
-  }
-  throw new Error("no free port in 3300–3399");
-}
-
 type Run = { child: ChildProcess; out: () => string; exit: Promise<number | null> };
 
 describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-ci stand-in, never app-test/app-prod)", () => {
@@ -52,6 +41,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   let unregister = () => {};
   let lockName = "";
   let testsLock: Lock | undefined;
+  let portClaim: PortClaim | undefined;
   const removeContainer = () => void docker("rm", "--force", app.name);
 
   beforeAll(async () => {
@@ -67,7 +57,8 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     }
     db = await createMigratedThrowawayDb("ci");
     dir = mkdtempSync(join(tmpdir(), "hourglass-phases-"));
-    const port = await freePort();
+    portClaim = await claimPort();
+    const port = portClaim.port;
     app = {
       kind: "standalone",
       name: `app-ci-${process.pid}-${randomBytes(3).toString("hex")}`,
@@ -91,6 +82,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     await testsLock?.release();
     if (app) removeContainer();
     unregister();
+    await portClaim?.release();
     await db?.drop();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -180,6 +172,29 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     await expectOnPrevious(await run.exit, run.out(), "deploy lock lost during prod");
     expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
   }, 600_000);
+
+  it("tripwire for the standalone path (it never runs a compose up): no recorded docker call names production or acts on a whole compose project", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "hgci-docker-shim-"));
+    const log = join(bin, "docker.log");
+    const real = execFileSync("which", ["docker"]).toString().trim();
+    writeFileSync(join(bin, "docker"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    try {
+      const run = spawnDeploy("production", { PATH: `${bin}:${process.env.PATH}` });
+      const code = await run.exit;
+      console.log(run.out());
+      expect(code).toBe(0);
+      const lines = readFileSync(log, "utf8").trim().split("\n");
+      expect(lines.length).toBeGreaterThan(5);
+      const argvs = lines.map((l) => l.split(" "));
+      expect(argvs.filter((a) => namesProd(a.filter((t) => t !== NETWORK))).map((a) => a.join(" "))).toEqual([]); // the stand-in joins the compose network to reach db-test
+      expect(mutatesWithoutService(argvs)).toEqual([]);
+      expect(lines.filter((l) => /(^|\s)compose\s/.test(l) && /(^|\s)up(\s|$)/.test(l) && !/--no-deps/.test(l))).toEqual([]);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      await swapApp(app, prev, "  stand-in: ");
+      await waitHealthy(app.url, prev, 60_000);
+    }
+  }, 900_000);
 
   for (const mode of ["testing", "production"] as const) {
     it(`a failed smoke in the ${mode} step ends on the previous image`, async () => {

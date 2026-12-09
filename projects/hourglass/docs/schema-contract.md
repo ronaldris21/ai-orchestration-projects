@@ -17,7 +17,7 @@ the orchestrator.
 | `clients`, `projects` | CLK-5 | uuid pk, workspace_id uuid fk not null | `src/db/schema/clients-projects.ts` |
 | `tags` | CLK-12 | uuid pk, workspace_id uuid fk not null, unique (workspace_id, lower(name)) | `src/db/schema/tags.ts` |
 | `time_entries` | CLK-4 | uuid pk, workspace_id uuid, user_id text, description, started_at timestamptz, ended_at timestamptz null, duration_seconds int null | running timer = ended_at null; partial unique index on user_id where ended_at is null |
-| `time_entry_tags`, project link | CLK-13 | — | — |
+| `time_entry_tags`, project link | CLK-13 | `time_entries.project_id` uuid null FK → `projects.id` ON DELETE RESTRICT; `time_entry_tags` (`time_entry_id` FK cascade, `tag_id`, `workspace_id` FK cascade), PK (`time_entry_id`, `tag_id`), composite FK (`workspace_id`, `tag_id`) → `tags` (`workspace_id`, `id`) RESTRICT | `src/db/schema/time-entry-tags.ts`; indexes `time_entries_workspace_project_started_idx` (workspace_id, project_id, started_at) INCLUDE (user_id, duration_seconds, billable) and `time_entry_tags_tag_entry_idx` (tag_id, time_entry_id). A RESTRICT refusal is SQLSTATE 23001, not 23503. No DB guard that the project is in the entry's workspace (the server checks it) |
 | `src/lib/time/*` | CLK-6 | pure functions, no DB | parse/format durations, group by day in a tz, week ranges, presets |
 
 Migrations: each ticket generates its own migration with `pnpm db:generate`. If two branches generate the same
@@ -75,10 +75,11 @@ These extend the table above for the tickets that start after CLK-3. They don't 
 | Table / module | Owner | Notes |
 |---|---|---|
 | `time_entries` extra columns | CLK-4 | `billable bool not null default false`, `created_by text` FK → `user.id`, `created_at`, `updated_at`; check `ended_at > started_at` |
-| `src/db/schema/time-entries.ts`, `src/server/time-entries.ts` | CLK-4 | CLK-13 later extends both: adds `project_id` and the tag functions |
+| `src/db/schema/time-entries.ts`, `src/server/time-entries.ts` | CLK-4 | CLK-13 extended both: `project_id`, tag links, `src/server/entry-refs.ts` (workspace and archive checks, one-statement reads) |
 | `src/server/clients.ts`, `src/server/projects.ts` | CLK-5 | members can list; only owners and admins write |
 | `src/server/tags.ts`, `src/app/(app)/tags/**` | CLK-12 | |
 | `time_entries.project_id` uuid null FK → `projects.id`, `src/db/schema/time-entry-tags.ts` (`time_entry_id`, `tag_id`, `workspace_id`) | CLK-13 | expand-only migration |
+| `login_attempts`, `src/db/schema/login-attempts.ts` | CLK-47 | platform, no FK; key = base64url sha256 of `acct`, a NUL byte and the trimmed lowercase email (43 characters); rows deleted by the limiter's sweep only after their window ends; expand-only migration |
 | `src/app/(app)/tracker/page.tsx`, `tracker/actions.ts`, `src/components/tracker/timer-bar.tsx` | CLK-7 | CLK-8 adds one `<EntryList />` line to `page.tsx` |
 | `src/components/tracker/entry-list.tsx`, `entry-row.tsx` | CLK-8 | CLK-9 and CLK-14 extend `entry-row.tsx` later, one at a time |
 | `src/db/seed/**`, `db:seed`, `personas:init` | CLK-17 | users created through better-auth's `user` + `account` (credential) |

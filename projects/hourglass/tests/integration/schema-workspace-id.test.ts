@@ -12,6 +12,7 @@ const EXEMPT: Record<string, string> = {
   verification: "better-auth: email and reset tokens exist before any workspace",
   app_meta: "deploy facts, not customer data",
   workspaces: "the tenant itself: its id is the workspace_id",
+  login_attempts: "platform login counter keyed by an email digest; exists before any workspace, holds no customer data",
 };
 
 type Table = { name: string; workspaceIdNotNull: boolean };

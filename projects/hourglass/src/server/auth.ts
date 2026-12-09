@@ -7,6 +7,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { getDb } from "@/db/client";
 import * as schema from "@/db/schema";
+import { refuseReservedEmail } from "./reserved-email";
 
 /** The app URL plus its localhost/127.0.0.1 twin, so either spelling of a local URL passes the origin check. */
 export function trustedOrigins(baseURL: string | undefined): string[] {
@@ -30,6 +31,8 @@ function createAuth() {
     user: {
       additionalFields: { timezone: { type: "string", required: false, defaultValue: "UTC", input: true } },
     },
+    // Returning false makes better-auth skip the insert, so a refused address creates no user, account or session.
+    databaseHooks: { user: { create: { before: async (u) => (refuseReservedEmail(u.email) ? false : undefined) } } },
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
@@ -42,7 +45,7 @@ function createAuth() {
       database: { generateId: () => crypto.randomUUID() },
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
     },
-    // Our actions rate-limit by IP + email (src/server/rate-limit.ts); there is no public HTTP surface to limit here.
+    // Our actions delay repeated failed logins per email + IP (src/server/rate-limit.ts); there is no public HTTP surface to limit here.
     rateLimit: { enabled: false },
     plugins: [nextCookies()],
   });

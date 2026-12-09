@@ -3,7 +3,7 @@
 What each client persona does against **production, http://localhost:3200**, once Sprint 1 ships. By then production should have the shell (CLK-1), auth with workspaces and roles (CLK-3), clients and projects (CLK-5), tags (CLK-12), the time-entry core (CLK-4) with the timer bar (CLK-7), and the customer seed (CLK-18). Logins are in [`personas.md`](personas.md), and the password is `PERSONA_PASSWORD` from `.env.personas`.
 
 **Rules for every client:**
-- Before the customer seed (CLK-18) is deployed, the persona logins don't exist. Until then, every persona signs up a fresh account named `<persona>+s1@sandbox.hourglass.test`, in its own new workspace.
+- Before the customer seed (CLK-18) is deployed, the persona logins don't exist. Until then, every persona signs up a fresh account named `<persona>+s1@example.com`, in its own new workspace. Production refuses `.test` addresses at sign-up and invite (CLK-125), so never use one for a fresh account.
 - **Customer workspaces are look-only.** Brightline Studio, Nomad Dev and Kestrel Accounting hold customer data, so agents only navigate and read there: history, totals, lists, layouts. Every step that creates, edits, starts or deletes something runs in that persona's **twin**, a sandbox workspace seeded with the same shape of data (CLK-18). `pnpm hg` (CLK-34) enforces this: it refuses mutating commands in the three customer workspaces. Steps below are tagged **[look]** (customer workspace) or **[twin]** (the twin login). Decision: PM, 2026-12-05 23:15.
 - Each complaint goes to the inbox in [`COMPLAINTS.md`](../../../ai-setup/rules/COMPLAINTS.md) format, with the build (`/api/health` version), exact steps, expected vs actual, and a screenshot when it's visual.
 - If something isn't built yet (a feature on the roadmap for S2, such as the entry list, editing, reports or the calendar), file it as a `feature-request` at most once, mentioning the roadmap. Don't file it as a bug.
@@ -76,7 +76,7 @@ What each client persona does against **production, http://localhost:3200**, onc
 
 ## security: `security-a@…` (Sandbox Alpha) and `security-b@…` (Sandbox Beta)
 1. **IDOR:** with B's session, read, update and archive A's clients, projects, tags and time entries by ID through server actions and API routes.
-2. **Authn:** logout invalidates the session cookie (replay it). Check the login rate limit (11 bad attempts) and session fixation.
+2. **Authn:** logout invalidates the session cookie (replay it). Check the login limits: after 6 bad attempts the delay message appears in seconds; a malformed email such as `x!1@y.test` gets the generic error; the 100-a-day ceiling is covered by tests, so don't drive it by hand. Check session fixation.
 3. **Cookies and headers:** HttpOnly, SameSite and Secure flags; CSP; no stack traces in errors; `/api/health` leaks nothing secret.
 4. **Injection:** stored XSS in every name and description field that renders elsewhere, and SQL metacharacters in search boxes.
 5. **Business logic:** a member granting themselves admin with a crafted role-change call, and accepting the same invite link twice.
