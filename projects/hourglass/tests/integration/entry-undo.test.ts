@@ -16,6 +16,12 @@ vi.mock("@/server/context", () => ({
   },
 }));
 
+const dbOverride = vi.hoisted(() => ({ db: undefined as unknown }));
+vi.mock("@/db/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/db/client")>();
+  return { ...actual, getDb: () => (dbOverride.db ?? actual.getDb()) as ReturnType<typeof actual.getDb> };
+});
+
 const te = await import("@/server/time-entries");
 
 const sql = postgres(inject("databaseUrl"), { max: 6, onnotice: () => {} });
@@ -435,5 +441,135 @@ describe("owners going away", () => {
     expect(await tombstonesOf(wsA)).toHaveLength(1);
     await db.delete(schema.workspaces).where(eq(schema.workspaces.id, wsA));
     expect(await tombstonesOf(wsA)).toEqual([]);
+  });
+});
+
+describe("a failed restore leaves the token usable (CLK-85a AC3)", () => {
+  const noEntry = async (entryId: string) => expect(await entriesOf(entryId)).toEqual([]);
+
+  it("not allowed: an admin demoted for the attempt and re-promoted", async () => {
+    const { bob, wsA } = await world();
+    const admin = await makeUser("admin");
+    await addMember(wsA, admin, "admin");
+    await actAs(bob, wsA);
+    const e = unwrap(await te.createEntry(span));
+    await actAs(admin, wsA);
+    const { undoToken } = unwrap(await te.deleteEntry(e.id));
+    const setRole = (role: schema.WorkspaceRole) => db.update(workspaceMembers).set({ role }).where(and(eq(workspaceMembers.workspaceId, wsA), eq(workspaceMembers.userId, admin)));
+
+    await setRole("member");
+    await actAs(admin, wsA);
+    expect(await te.restoreEntry(undoToken)).toEqual(GONE);
+    await noEntry(e.id);
+    await setRole("admin");
+    await actAs(admin, wsA);
+    expect(unwrap(await te.restoreEntry(undoToken)).id).toBe(e.id);
+  });
+
+  it("running conflict: the rival timer is deleted", async () => {
+    const { alice, wsA } = await world();
+    await actAs(alice, wsA);
+    const r1 = unwrap(await te.startTimer({ description: "r1" })).entry;
+    const { undoToken } = unwrap(await te.deleteEntry(r1.id));
+    const rival = unwrap(await te.startTimer({ description: "r2" })).entry;
+
+    expect(await te.restoreEntry(undoToken)).toMatchObject({ ok: false, code: "conflict" });
+    await noEntry(r1.id);
+    await db.delete(timeEntries).where(eq(timeEntries.id, rival.id));
+    expect(unwrap(await te.restoreEntry(undoToken)).id).toBe(r1.id);
+  });
+
+  it("invalid start: the tombstone's start is brought into range", async () => {
+    const { alice, wsA } = await world();
+    await actAs(alice, wsA);
+    const t = await plant({ workspaceId: wsA, userId: alice, deletedBy: alice, startedAt: new Date(Date.now() - 1000 * HOUR), endedAt: null });
+
+    expect(await te.restoreEntry(t.id)).toMatchObject({ ok: false, code: "invalid" });
+    await noEntry(t.entryId);
+    await db.update(timeEntryTombstones).set({ startedAt: new Date(Date.now() - HOUR) }).where(eq(timeEntryTombstones.id, t.id));
+    expect(unwrap(await te.restoreEntry(t.id)).id).toBe(t.entryId);
+  });
+
+  it("bad project: the project is restored", async () => {
+    const { alice, wsA } = await world();
+    const p = await makeProject(wsA);
+    await actAs(alice, wsA);
+    const e = unwrap(await te.createEntry({ ...span, projectId: p.id }));
+    const { undoToken } = unwrap(await te.deleteEntry(e.id));
+    await db.delete(schema.projects).where(eq(schema.projects.id, p.id));
+
+    expect(await te.restoreEntry(undoToken)).toMatchObject({ ok: false, code: "invalid", error: "Project not found." });
+    await noEntry(e.id);
+    await db.insert(schema.projects).values({ id: p.id, workspaceId: wsA, name: p.name, color: p.color });
+    expect(unwrap(await te.restoreEntry(undoToken)).projectId).toBe(p.id);
+  });
+
+  it("bad tag: the tag is restored", async () => {
+    const { alice, wsA } = await world();
+    const t = await makeTag(wsA);
+    await actAs(alice, wsA);
+    const e = unwrap(await te.createEntry({ ...span, tagIds: [t.id] }));
+    const { undoToken } = unwrap(await te.deleteEntry(e.id));
+    await db.delete(schema.tags).where(eq(schema.tags.id, t.id));
+
+    expect(await te.restoreEntry(undoToken)).toMatchObject({ ok: false, code: "invalid", error: "Tag not found." });
+    await noEntry(e.id);
+    await db.insert(schema.tags).values({ id: t.id, workspaceId: wsA, name: t.name });
+    expect(await linksOf(unwrap(await te.restoreEntry(undoToken)).id)).toEqual([t.id]);
+  });
+
+  it("already exists: the conflicting row is deleted", async () => {
+    const { alice, wsA } = await world();
+    await actAs(alice, wsA);
+    const live = unwrap(await te.createEntry(span));
+    const t = await plant({ workspaceId: wsA, userId: alice, deletedBy: alice, entryId: live.id });
+
+    expect(await te.restoreEntry(t.id)).toEqual({ ok: false, code: "conflict", error: "This entry already exists." });
+    expect(await tombstonesOf(wsA)).toHaveLength(1);
+    await db.delete(timeEntries).where(eq(timeEntries.id, live.id));
+    expect(unwrap(await te.restoreEntry(t.id)).id).toBe(live.id);
+  });
+});
+
+describe("undo works for a role that cannot UPDATE tombstones (CLK-85a main guard)", () => {
+  class Rollback extends Error {}
+
+  it("deleteEntry then restoreEntry succeed, UPDATE on time_entry_tombstones is 42501, and the role is gone", async () => {
+    const { alice, wsA } = await world();
+    await actAs(alice, wsA);
+    const role = `undo_probe_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    let updateCode: string | undefined;
+    let restored: string | undefined;
+    try {
+      await db.transaction(async (tx) => {
+        await tx.execute(dsql.raw(`CREATE ROLE ${role} NOLOGIN`));
+        await tx.execute(dsql.raw(`GRANT USAGE ON SCHEMA public TO ${role}`));
+        await tx.execute(dsql.raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`));
+        await tx.execute(dsql.raw(`REVOKE UPDATE ON time_entry_tombstones FROM ${role}`));
+        await tx.execute(dsql.raw(`SET LOCAL ROLE ${role}`));
+        dbOverride.db = tx;
+        try {
+          const e = unwrap(await te.createEntry(span));
+          const { undoToken } = unwrap(await te.deleteEntry(e.id));
+          restored = unwrap(await te.restoreEntry(undoToken)).id;
+          expect(restored).toBe(e.id);
+        } finally {
+          dbOverride.db = undefined;
+        }
+        try {
+          await tx.transaction(async (sp) => {
+            await sp.update(timeEntryTombstones).set({ description: "x" }).where(eq(timeEntryTombstones.workspaceId, wsA));
+          });
+        } catch (err) {
+          updateCode = ((err as { cause?: { code?: string } }).cause ?? (err as { code?: string })).code;
+        }
+        throw new Rollback();
+      });
+    } catch (err) {
+      if (!(err instanceof Rollback)) throw err;
+    }
+    expect(restored).toBeDefined();
+    expect(updateCode).toBe("42501");
+    expect(await sql`select 1 from pg_roles where rolname = ${role}`).toHaveLength(0);
   });
 });
