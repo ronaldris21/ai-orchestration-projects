@@ -155,7 +155,7 @@ export async function waitHealthy(url: string, sha: string, timeoutMs = 90_000):
     throwIfStopped();
     await new Promise((r) => setTimeout(r, 1000));
   }
-  throw new Error(`${url}/api/health not healthy on ${tagOf(sha)} within ${timeoutMs / 1000}s (last: ${last})`);
+  throw new Error(`${url}/api/health not healthy on ${tagOf(sha)} within ${timeoutMs / 1000}s (last: ${last}; if db-test is near max_connections, see docs/operations.md)`);
 }
 
 /**

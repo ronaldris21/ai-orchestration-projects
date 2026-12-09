@@ -41,6 +41,8 @@ import {
   testingDbUrlInNetwork,
 } from "./database";
 import { applyLiveMemory } from "./db-container";
+import { assertDbTarget } from "../../../src/db/target-guard";
+import { TESTING_SERVER_DB } from "../db-targets";
 import {
   APP,
   type AppTarget,
@@ -54,12 +56,14 @@ import {
   smokeTest,
   startThrowawayApp,
   swapApp,
+  sweepRegressionContainers,
   sweepRehearsalContainers,
   waitHealthy,
 } from "./docker";
 import { must } from "./exec";
 import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, swapBack } from "./guard";
 import { projectDirAt } from "./project-dir";
+import { RegressionFailedError, RegressionRefusedError, regressionLine, regressionTest } from "./regression";
 import {
   DEPLOYS_HEADER,
   type DeployAction,
@@ -220,7 +224,7 @@ export type DeployPlan = {
   settleMs: number;
 };
 
-// Test hook: HOURGLASS_DEPLOY_SLOW_PHASE=<build|backup|rehearsal|migrate|swap|smoke> holds that phase in flight for
+// Test hook: HOURGLASS_DEPLOY_SLOW_PHASE=<build|regression|backup|rehearsal|migrate|swap|smoke> holds that phase in flight for
 // HOURGLASS_DEPLOY_SLOW_S seconds (default 30) so a test can stop the run there. "migrate" holds an uninterruptible
 // in-process database call (like a real migration); "swap" holds after the container has already changed.
 const SLOW_PHASE = process.env.HOURGLASS_DEPLOY_SLOW_PHASE ?? "";
@@ -242,7 +246,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
 
   // Leftovers of crashed runs. A rehearsal copy whose owner is still alive is never touched.
   const swept = await sweepRehearsalDbs();
-  const sweptContainers = await sweepRehearsalContainers(swept.live);
+  const sweptContainers = (await sweepRehearsalContainers(swept.live)) + (await sweepRegressionContainers());
   if (swept.dropped.length || sweptContainers) log(`swept leftovers of crashed runs: ${swept.dropped.length} databases, ${sweptContainers} containers`);
 
   const work = mkdtempSync(join(tmpdir(), `hourglass-deploy-${tagOf(sha)}-`));
@@ -256,6 +260,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   let swapStarted = false;
   let testSwapStarted = false;
   let recorded = false;
+  let regressionNote = "";
   // Test hook: HOURGLASS_DEPLOY_BREAK_SMOKE=1 makes the smoke suite expect another commit, so it genuinely fails.
   const smokeSha = process.env.HOURGLASS_DEPLOY_BREAK_SMOKE === "1" ? "0".repeat(12) : sha;
 
@@ -263,8 +268,10 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     if (recorded) return;
     recorded = true;
     const durationS = Math.round((Date.now() - t0) / 1000);
-    plan.record({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: prod ? prevProd : prevTest, failedStep, note: [plan.note, extra].filter(Boolean).join("; "), branch });
-    log(`${result === "ok" ? (prod ? "DEPLOYED" : "DEPLOYED TO TESTING") : "DEPLOY FAILED"} ${tagOf(sha)} in ${durationS}s`);
+    const note = [plan.note, extra].filter(Boolean).join("; ");
+    plan.record({ time: new Date(t0).toISOString(), action, sha, result, durationS, prevSha: prod ? prevProd : prevTest, failedStep, note, branch });
+    // A failure names its step and reason on this last line, so a caller that keeps only the tail of the output (CD's note) still sees the failing spec.
+    log(result === "ok" ? `${prod ? "DEPLOYED" : "DEPLOYED TO TESTING"} ${tagOf(sha)} in ${durationS}s` : `DEPLOY FAILED ${tagOf(sha)} at ${failedStep}${extra ? `: ${extra}` : ""} (${durationS}s)`);
   };
   // Lock lost or SIGINT/SIGTERM/SIGHUP: the stop is sticky, children are killed, nothing new starts, and the catch
   // below puts production back before the lock is released (guard.ts).
@@ -304,7 +311,28 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     const testEnv = plan.testing;
     if (testEnv) {
       const testApp = testEnv.app;
+      // The full e2e suite against the release image on a throwaway ci_* database: red, refused or stopped here throws
+      // before hourglass_test, app-test or production is touched.
+      await step(
+        "regression",
+        async () => {
+          await slow("regression");
+          const r = await regressionTest(sha, src, {
+            migrations,
+            echo: prefix,
+            signal: guard.signal,
+            artifactsRoot: join(sharedProjectDir(), ".ai-setup", "runs", "deploy-regression"),
+            broken: process.env.HOURGLASS_DEPLOY_BREAK_REGRESSION === "1",
+            only: process.env.HOURGLASS_DEPLOY_REGRESSION_SPEC || undefined,
+          });
+          if (r.only) regressionNote = `regression (only ${r.only})`;
+          return regressionLine(r, imageRef(sha));
+        },
+        "irreversible",
+      );
+
       await step("test", async () => {
+        assertDbTarget(testEnv.dbUrl, TESTING_SERVER_DB);
         if (testApp.kind === "compose") log(await applyLiveMemory(composeArgs(testApp), "db-test", log));
         const { applied } = await runMigrations(testEnv.dbUrl, { migrationsFolder: migrations, ...migrationLog });
         await guard.checkpoint();
@@ -385,19 +413,20 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     await guard.recover(async () => {
       // The testing app goes back to its previous image too; its migrations stay (expand-only).
       if (current === "test" && plan.testing && testSwapStarted) await swapBack(plan.testing.app, prevTest, log, prefix);
-      if (!prod || current !== "prod") log(`${prod?.label ?? "production"} untouched: the run ended before the prod step`);
+      if (current === "regression") log("testing and production untouched: the regression runs before either, so both still serve their previous images");
+      else if (!prod || current !== "prod") log(`${prod?.label ?? "production"} untouched: the run ended before the prod step`);
       else if (!swapStarted) log(`${prod.app.name} was never swapped: it still serves ${imageRef(prevProd)}`);
       else await swapBack(prod.app, prevProd, log, prefix);
       if (prod && migrated) printRestoreHint(backupFile, log, prod.restoreHint);
     });
-    finish("failed", stopped ? `${stopped} during ${current}` : "");
+    finish("failed", stopped ? `${stopped} during ${current}` : err instanceof RegressionFailedError || err instanceof RegressionRefusedError ? err.message : "");
     return 1;
   } finally {
     guard.end();
     unregisterWork();
     rmSync(work, { recursive: true, force: true });
   }
-  finish("ok");
+  finish("ok", regressionNote);
   return 0;
 }
 
