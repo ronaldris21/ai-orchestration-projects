@@ -67,7 +67,7 @@ const plainKeyColumns = (sql: postgres.Sql) => sql`array(
   where s < i.indnkeyatts and i.indcollation[s] = a.attcollation and oc.opcdefault
   order by s)`;
 
-/** PK columns of public.<table>, in key order; null when there is none or it is deferrable (a transaction may hold duplicates). */
+/** Bare PK columns of public.<table>, in key order; null when there is none or it is deferrable (a transaction may hold duplicates). */
 async function primaryKeyColumns(sql: postgres.Sql, table: string): Promise<string[] | null> {
   const [pk] = await sql<{ keys: string[] }[]>`
     select ${plainKeyColumns(sql)} as keys from pg_index i

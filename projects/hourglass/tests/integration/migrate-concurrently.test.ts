@@ -210,14 +210,11 @@ describe("a UNIQUE index over the primary key (CLK-132)", () => {
       return runMigrations(db.url, { migrationsFolder: fixture.dir });
     };
 
-    it("refuses a leftover whose key column has another collation, and records nothing", async () => {
-      await admin.unsafe('CREATE UNIQUE INDEX CONCURRENTLY tt_ws_id_key ON tt (ws, id COLLATE ci)').simple();
-      await expect(migrate()).rejects.toThrow(/already exists and does not match: .*must include primary key column\(s\) id/);
-      expect(await journalRows()).toBe(baseRows);
-    });
-
-    it("refuses a leftover whose key column has a non-default operator class, and records nothing", async () => {
-      await admin.unsafe("CREATE UNIQUE INDEX CONCURRENTLY tt_ws_id_key ON tt (ws, id text_pattern_ops)").simple();
+    it.each([
+      ["another collation", "tt (ws, id COLLATE ci)"],
+      ["a non-default operator class", "tt (ws, id text_pattern_ops)"],
+    ])("refuses a leftover whose key column has %s, and records nothing", async (_what, keys) => {
+      await admin.unsafe(`CREATE UNIQUE INDEX CONCURRENTLY tt_ws_id_key ON ${keys}`).simple();
       await expect(migrate()).rejects.toThrow(/already exists and does not match: .*must include primary key column\(s\) id/);
       expect(await journalRows()).toBe(baseRows);
     });
