@@ -2,8 +2,11 @@
 
 // Server actions for signed-in users. Each one starts from getContext()/getSession(): the workspace and user come from
 // the session, and the only client input used is the thing being changed (a name, an email, a target member id).
+import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { tooManyAttempts } from "@/lib/too-many-attempts";
 import {
   acceptInviteForSession,
   createWorkspaceForSession,
@@ -11,7 +14,8 @@ import {
   updateMyProfile,
 } from "@/server/account";
 import { getContext, getSession } from "@/server/context";
-import { field, isTimeZone } from "@/server/request";
+import { clientIp, field, isTimeZone } from "@/server/request";
+import { changeMyPassword, logOutOtherDevices, type PasswordChangeError } from "@/server/sessions";
 import {
   inviteToWorkspace,
   removeFromWorkspace,
@@ -49,6 +53,44 @@ export async function updateProfile(_prev: ActionState, form: FormData): Promise
   await updateMyProfile(s, { name, timezone });
   revalidatePath("/", "layout");
   return { ok: "Profile saved." };
+}
+
+const PASSWORD_ERRORS: Record<PasswordChangeError, string> = {
+  "invalid-current": "Enter your current password.",
+  "invalid-new": "Use a new password of 8 to 128 characters.",
+  mismatch: "The new passwords don't match.",
+  same: "Choose a new password that differs from your current one.",
+  "wrong-current": "Your current password is incorrect.",
+};
+
+/** A session that ended mid-request (better-auth answers 401) goes to the login page; anything else is a real failure. */
+function endedSession(err: unknown): never {
+  if (err instanceof APIError && err.statusCode === 401) redirect("/login");
+  throw err;
+}
+
+export async function changePasswordAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const s = await getSession();
+  if (!s) redirect("/login");
+  const input = { currentPassword: field(form, "currentPassword"), newPassword: field(form, "newPassword"), confirmPassword: field(form, "confirmPassword") };
+  try {
+    const res = await changeMyPassword(s, input, { headers: await headers(), ip: await clientIp() });
+    if (res.ok) return { ok: "Password changed. You're signed out on every other device." };
+    return { error: "retryAfter" in res ? tooManyAttempts(res.retryAfter) : PASSWORD_ERRORS[res.error] };
+  } catch (err) {
+    return endedSession(err);
+  }
+}
+
+export async function logOutOtherDevicesAction(_prev: ActionState, _form: FormData): Promise<ActionState> {
+  const s = await getSession();
+  if (!s) redirect("/login");
+  try {
+    await logOutOtherDevices(await headers());
+  } catch (err) {
+    return endedSession(err);
+  }
+  return { ok: "Signed out of every other device." };
 }
 
 export async function inviteMember(_prev: ActionState, form: FormData): Promise<ActionState> {

@@ -262,6 +262,8 @@ export function createLoginGuard({
   };
 }
 
+export type LoginGuard = ReturnType<typeof createLoginGuard>;
+
 export type SignupLimits = { perIp: number; global: number };
 
 /** Sign-ups per hour. "e2e" is for throwaway test servers only; see src/lib/rate-limit-profile.ts. */

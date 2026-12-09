@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { getContext } from "@/server/context";
+import { OtherDevicesForm } from "./other-devices-form";
+import { PasswordForm } from "./password-form";
 import { ProfileForm } from "./profile-form";
 
 export const metadata: Metadata = { title: "Profile" };
@@ -12,6 +14,8 @@ export default async function ProfilePage() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold tracking-tight">Profile</h1>
       <ProfileForm name={user.name} email={user.email} timezone={user.timezone} zones={zones} />
+      <PasswordForm />
+      <OtherDevicesForm />
     </div>
   );
 }
