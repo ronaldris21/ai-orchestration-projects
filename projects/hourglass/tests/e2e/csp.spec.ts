@@ -92,7 +92,18 @@ plain.describe("the collector", () => {
 
   plain("fails a test that triggers a violation", async ({ page }) => {
     await injectIntoLogin(page);
+    const reported = page.waitForEvent("console", (msg) => msg.text().startsWith("[csp-violation]"));
     await page.goto("/login");
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __nonced?: number }).__nonced)).toBe(1);
+    await reported;
+  });
+
+  plain("fails a test that triggers a violation in a context it made with browser.newContext()", async ({ browser, baseURL }) => {
+    const other = await browser.newContext({ baseURL });
+    const page = await other.newPage();
+    await injectIntoLogin(page);
+    const reported = page.waitForEvent("console", (msg) => msg.text().startsWith("[csp-violation]"));
+    await page.goto("/login");
+    await reported;
+    await other.close();
   });
 });
