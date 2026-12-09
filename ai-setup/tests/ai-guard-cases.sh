@@ -36,11 +36,20 @@ printf '%-5s %-6s %s\n' "$([ -z "$(r /x/$E.example)" ] && echo ok || echo FAIL)"
 
 # `gh pr ready` stays denied wherever the text starts a command, and prose that starts a line with
 # it (a heredoc body) is denied too: write such text with the Write tool, not a heredoc.
-# The stub gh logs its arguments and fails every lookup, so a command the guard takes for a real
+# The stub gh logs its arguments and fails every lookup except PRs 84 and 85 (ticket branches) and 90 (not one), so a command the guard takes for a real
 # `gh pr ready` is denied by the review gate without a network call.
 # Each case below is a line "@allow" or "@deny" followed by the command (may span lines).
 stub=$(mktemp -d); trap 'rm -rf "$stub"' EXIT
-printf '#!/usr/bin/env bash\necho "$*" >> "%s/log"\necho "no pull requests found" >&2\nexit 1\n' "$stub" > "$stub/gh"; chmod +x "$stub/gh"
+cat > "$stub/gh" <<STUB
+#!/usr/bin/env bash
+echo "\$*" >> "$stub/log"
+if [ "\$1 \$2" = "pr view" ]; then
+  case \$3 in 84) echo t/CLK-84-x; exit 0 ;; 85) echo t/CLK-85-y; exit 0 ;; 90) echo t/tooling-thing; exit 0 ;; esac
+fi
+echo "no pull requests found" >&2
+exit 1
+STUB
+chmod +x "$stub/gh"
 PATH="$stub:$PATH"
 want="" cmd=""
 flush() {
@@ -219,8 +228,96 @@ gh pr ready 5 --undo
 gh -R o/r pr ready 5 --undo
 @allow
 gh -R o/r pr view 5
+@deny
+gh pr edit 84 --body-file /tmp/pr-body.md
+@deny
+gh pr edit 84 -F /tmp/pr-body-CLK-85.md
+@deny
+gh pr edit 84 --body-file=/tmp/pr-body.md
+@deny
+gh pr edit 84 --body-file "/tmp/pr-body.md"
+@deny
+gh pr edit 84 --body-file /tmp/CLK-841.md
+@deny
+cd x && gh pr edit 84 --body-file /tmp/pr-body.md
+@deny
+gh --repo o/r pr edit 84 --body-file /tmp/pr-body.md
+@deny
+gh pr edit 99 --body-file /tmp/pr-body-CLK-99.md
+@deny
+gh pr edit "$PR" --body-file /tmp/pr-body-CLK-84.md
+@allow
+gh pr edit 84 --body-file /tmp/scratch/pr-body-CLK-84.md
+@allow
+gh pr edit 84 -F pr-CLK-84-body.md
+@allow
+gh pr edit 84 --body-file=/tmp/clk-84.md
+@allow
+gh pr edit 84 --body-file -
+@allow
+gh pr edit 84 --body "text" --title "t"
+@allow
+gh pr edit 90 --body-file /tmp/pr-body.md
+@allow
+gh pr edit 84 --add-label type:feature --base dev
+@allow
+gh pr edit https://github.com/o/r/pull/84 --add-label x
+@allow
+gh pr edit "$PR" --add-label x
+@deny
+gh pr edit
+@deny
+gh pr edit --add-label x
+@deny
+gh pr edit --body-file /tmp/pr-body-CLK-84.md
+@deny
+gh pr edit --title "new" --add-reviewer bob
+@deny
+gh pr edit t/CLK-84-x --title x
+@deny
+ls && gh pr edit --base dev
+@allow
+echo 'gh pr edit'
+@allow
+git commit -m "then gh pr edit later"
+@allow
+gh pr create --head t/CLK-84-x --body-file /tmp/pr-body-CLK-84.md --title t
+@allow
+gh pr create --head=t/CLK-84-x -F /tmp/pr-body-CLK-84.md
+@allow
+gh pr create --head t/CLK-84-x --body-file -
+@allow
+gh pr create --head t/CLK-84-x --body "text"
+@allow
+gh pr create --head t/tooling-thing --body-file /tmp/pr-body.md
+@deny
+gh pr create --head t/CLK-84-x --body-file /tmp/pr-body.md --title t
+@deny
+gh pr create --title t -F /tmp/pr-body-CLK-85.md --head t/CLK-84-x
+@deny
+gh pr create -H t/CLK-84-x --body-file /tmp/pr-body.md
+@deny
+gh pr create --head fork:t/CLK-84-x --body-file /tmp/pr-body.md
+@deny
+gh pr create --draft --base dev --head t/CLK-84-x --body-file "/tmp/pr-body.md" --label type:feature
 CASES
 flush
+
+# `gh pr create` without --head judges the branch checked out in the hook's cwd.
+repo=$(mktemp -d); git init -q -b t/CLK-77-z "$repo"
+tc() { jq -n --arg c "$1" --arg d "$repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
+while IFS='|' read -r want cmd; do
+  got=$(tc "$cmd"); [ -z "$got" ] && got=allow
+  [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "$got" "$cmd (cwd on t/CLK-77-z)"
+done <<'EOF'
+deny|gh pr create --body-file /tmp/pr-body.md
+deny|gh pr create --title t --body-file /tmp/pr-body-CLK-78.md
+allow|gh pr create --title t --body-file /tmp/pr-body-CLK-77.md
+allow|gh pr create --title t --body-file -
+allow|gh pr create --title t --body x
+EOF
+rm -rf "$repo"
 
 # The repo flag in `gh -R o/r pr ready 5` must reach the gate, or it judges the wrong repository.
 : > "$stub/log"

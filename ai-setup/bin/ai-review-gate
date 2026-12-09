@@ -5,6 +5,7 @@
 # Qualifies: the ticket says `risk: high`, ai-risk on the diff prints high, or more than
 # AI_REVIEW_MIN_LINES (50) lines changed outside tests, docs and lockfiles.
 # A line for an older head still counts when ai-patch-equiv shows the same patch (base merged in).
+# Every ticket PR, qualifying or not, also needs `ai-fresh-base <branch> origin/<base>` to exit 0.
 # Prints the reason; exit 0 allow, exit 1 deny.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
@@ -30,6 +31,15 @@ git cat-file -e "$head^{commit}" 2>/dev/null || git fetch -q origin "$branch" 2>
 git cat-file -e "$head^{commit}" 2>/dev/null || deny "PR head $head is not in this repo; git fetch origin $branch."
 git rev-parse -q --verify "origin/$base^{commit}" >/dev/null || git fetch -q origin "$base" 2>/dev/null
 mb=$(git merge-base "origin/$base" "$head" 2>/dev/null) || deny "no merge base between origin/$base and $head."
+
+fb=$("$here/ai-fresh-base" "$branch" "origin/$base" 2>&1); rc=$?
+case $rc in
+  0) ;;
+  1) deny "$branch is behind origin/$base with code changes (ai-fresh-base exit 1): git merge origin/$base, re-run CI, then gh pr ready. ${fb##*$'\n'}" ;;
+  2) deny "$branch conflicts with origin/$base (ai-fresh-base exit 2): merge origin/$base, resolve, re-run CI, then gh pr ready. ${fb//$'\n'/ }" ;;
+  3) deny "$id is risk high without an approved plan (ai-fresh-base exit 3): stop and ask the orchestrator for a plan." ;;
+  *) deny "ai-fresh-base $branch origin/$base failed (exit $rc): ${fb//$'\n'/ }" ;;
+esac
 
 tdir=${AI_SETUP_TICKETS:-}
 [ -n "$tdir" ] || { ai_locate "$PWD" && tdir=$AI_TICKETS; } || deny "cannot find the tickets folder; set AI_SETUP_TICKETS."
