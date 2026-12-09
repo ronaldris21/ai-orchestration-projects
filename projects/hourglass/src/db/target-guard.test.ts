@@ -1,7 +1,7 @@
 import postgres from "postgres";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { THROWAWAY_NAME } from "../../scripts/lib/db";
-import { assertDevOrThrowawayClient, assertLocalDevClient, assertLocalDevTarget, localDevTargetProblem, THROWAWAY_DB_NAME } from "./target-guard";
+import { assertDevOrThrowawayClient, assertLocalDevClient, assertLocalDevTarget, type DbTargetSpec, dbClientProblem, dbTargetProblem, localDevTargetProblem, THROWAWAY_DB_NAME } from "./target-guard";
 
 const DEV = "postgres://app:secret@localhost:54321/app";
 afterEach(() => vi.unstubAllEnvs());
@@ -154,5 +154,37 @@ describe("assertDevOrThrowawayClient: where seeds may add rows without resetting
 
   it("uses the same throwaway name pattern as the throwaway database factory", () => {
     expect(THROWAWAY_DB_NAME.source).toBe(THROWAWAY_NAME.source);
+  });
+});
+
+describe("dbClientProblem: what the resolved client will use", () => {
+  const spec: DbTargetSpec = { label: "a test", ports: [54322], names: [/^ok_\d+$/] };
+  const opts = (o: Partial<Parameters<typeof dbClientProblem>[0]["options"]> = {}) => ({
+    options: { host: ["localhost"], port: [54322], database: "ok_1", ...o },
+  });
+
+  it("accepts a client on the spec's host, port and name", () => {
+    expect(dbClientProblem(opts(), spec)).toBeNull();
+  });
+  it("treats [::1] and ::1 as one host on both sides", () => {
+    expect(dbClientProblem(opts({ host: ["::1"] }), { ...spec, hosts: ["[::1]"] })).toBeNull();
+    expect(dbClientProblem(opts({ host: ["[::1]"] }), { ...spec, hosts: ["::1"] })).toBeNull();
+  });
+  it("refuses a unix socket path, a socket option, a second host, another port and another name", () => {
+    expect(dbClientProblem(opts({ path: "/tmp/s" }), spec)).toMatch(/socket/);
+    expect(dbClientProblem(opts({ socket: () => null }), spec)).toMatch(/socket/);
+    expect(dbClientProblem(opts({ host: ["localhost", "localhost"] }), spec)).toMatch(/one host/);
+    expect(dbClientProblem(opts({ port: [54323] }), spec)).toMatch(/port 54323/);
+    expect(dbClientProblem(opts({ database: "other" }), spec)).toMatch(/name|database/);
+  });
+});
+
+describe("dbTargetProblem on the development spec still behaves like CLK-17's guard", () => {
+  const dev: DbTargetSpec = { label: "the development", ports: [54321] };
+  it("refuses a query string, a fragment, %-encoding and multiple hosts, and accepts the plain URL", () => {
+    expect(dbTargetProblem(DEV, dev, {})).toBeNull();
+    for (const bad of [`${DEV}?sslmode=disable`, `${DEV}#x`, "postgres://a:b@localhost:54321/%61pp", "postgres://a:b@localhost:54321,localhost:54323/app"]) {
+      expect(dbTargetProblem(bad, dev, {})).not.toBeNull();
+    }
   });
 });
