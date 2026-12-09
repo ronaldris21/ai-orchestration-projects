@@ -46,6 +46,8 @@ export type RunOptions = {
   cwd?: string;
   /** Extra variables on top of process.env (secrets passed this way never appear in `ps`). */
   env?: Record<string, string | undefined>;
+  /** Default true. False: the child gets exactly `env` (undefined values dropped) and none of this process's variables. */
+  inheritEnv?: boolean;
   /** File descriptor for stdin / stdout (dump and restore stream through files, not memory). */
   stdinFd?: number;
   stdoutFd?: number;
@@ -54,6 +56,11 @@ export type RunOptions = {
   /** Stops the child when it fires. Default: the bound stop signal, or none inside inRecovery(). */
   signal?: AbortSignal | null;
 };
+
+function childEnv(opts: RunOptions): Record<string, string> {
+  const own = Object.entries({ ...(opts.inheritEnv === false ? {} : process.env), ...opts.env }).filter((e): e is [string, string] => e[1] !== undefined);
+  return Object.fromEntries(own);
+}
 
 export type RunResult = { code: number; out: string; err: string };
 
@@ -79,7 +86,7 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions = {})
   return new Promise<RunResult>((resolve, reject) => {
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
-      env: { ...process.env, ...opts.env },
+      env: childEnv(opts),
       stdio: [opts.stdinFd ?? "ignore", opts.stdoutFd ?? "pipe", "pipe"],
     });
     inFlight.set(child, exited);
