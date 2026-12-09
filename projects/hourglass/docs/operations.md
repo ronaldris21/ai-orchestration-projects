@@ -227,7 +227,7 @@ The input boundary strips bidirectional embedding, override and isolate controls
 descriptions and from client, project and tag names (`stripBidiControls`, `src/lib/text.ts`); LRM/RLM, ZWJ and RTL text stay.
 Rows stored before that are cleaned once by `scripts/sql/strip-bidi-controls.sql`, which only touches rows that still contain
 one, so running it twice changes nothing. A name whose stripped form would collide with another is left alone. Run it per
-environment in one transaction (production through a human-approved restore-grade session, never from an agent):
+environment in one transaction (production only by the owner, after a backup):
 `psql -1 -f scripts/sql/strip-bidi-controls.sql`. Still dirty afterwards (names that collided):
 `select id, name from clients where name ~ '[\u202A-\u202E\u2066-\u2069]'` (same for `projects` and `tags`).
 
