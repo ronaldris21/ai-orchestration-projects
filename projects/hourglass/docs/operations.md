@@ -221,6 +221,16 @@ processes on one database take turns and a locked row is retried on the next tic
 - **Not covered**: nothing alerts on `purge=STALE` yet, and a future row-level-security policy (CLK-105) must let this DELETE
   see every workspace's rows.
 
+## Bidi control cleanup (CLK-155)
+
+The input boundary strips bidirectional embedding, override and isolate controls (U+202A-U+202E, U+2066-U+2069) from
+descriptions and from client, project and tag names (`stripBidiControls`, `src/lib/text.ts`); LRM/RLM, ZWJ and RTL text stay.
+Rows stored before that are cleaned once by `scripts/sql/strip-bidi-controls.sql`, which only touches rows that still contain
+one, so running it twice changes nothing. A name whose stripped form would collide with another is left alone. Run it per
+environment in one transaction (production through a human-approved restore-grade session, never from an agent):
+`psql -1 -f scripts/sql/strip-bidi-controls.sql`. Still dirty afterwards (names that collided):
+`select id, name from clients where name ~ '[\u202A-\u202E\u2066-\u2069]'` (same for `projects` and `tags`).
+
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
   commit stands on `origin/<branch>`). `column -t -s $'\t' .ai-setup/deploys.tsv`: history, with the branch per run.

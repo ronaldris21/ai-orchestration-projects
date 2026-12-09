@@ -50,6 +50,20 @@ describe("createEntryInput", () => {
     expect(createEntryInput.safeParse({ startAt: start, endAt: start }).success).toBe(false);
   });
 
+  it("strips bidi override controls from a description on create, start and every patch, and keeps RTL, ZWJ and marks", () => {
+    const dirty = "😀 مرحبا שלום 𝕏 \u202Eevil \u2066x\u2069 👨\u200D👩 a\u200Eb\u200Fc";
+    const clean = "😀 مرحبا שלום 𝕏 evil x 👨\u200D👩 a\u200Eb\u200Fc";
+    expect(createEntryInput.parse({ description: dirty, startAt: start, endAt: end }).description).toBe(clean);
+    expect(startTimerInput.parse({ description: dirty }).description).toBe(clean);
+    expect(updateEntryPatch.parse({ description: dirty }).description).toBe(clean);
+    expect(runningTimerPatch.parse({ description: dirty }).description).toBe(clean);
+  });
+
+  it("counts the length after stripping controls", () => {
+    const padded = "x".repeat(MAX_DESCRIPTION_LENGTH) + "\u202E".repeat(5);
+    expect(createEntryInput.safeParse({ description: padded, startAt: start, endAt: end }).success).toBe(true);
+  });
+
   it("rejects a description over 3000 characters and accepts exactly 3000", () => {
     const long = createEntryInput.safeParse({ description: "x".repeat(MAX_DESCRIPTION_LENGTH + 1), startAt: start, endAt: end });
     expect(long.success).toBe(false);
