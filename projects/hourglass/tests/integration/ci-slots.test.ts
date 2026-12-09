@@ -222,13 +222,14 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
       for (const deadline = Date.now() + 20_000; !ok(); await sleep(50)) if (Date.now() > deadline) throw new Error(`timed out: ${what}\n${[...out].join("\n")}`);
     };
     const has = (label: string, text: string) => (out.get(label) ?? "").includes(text);
+    // Started one after another and each waited for, so who holds the slot and who arrived first is not a race.
     const holder = start("holder");
+    await until("the holder started", () => has("holder", "started"));
     const normal = start("normal");
+    await until("the normal run is queued", () => readdirSync(queue).length === 1 && has("normal", "queue position 1 of 1 (normal)"));
     const release = start("release", "release");
     try {
-      await until("holder started, two tickets queued", () => has("holder", "started") && readdirSync(queue).length === 2);
-      await until("the release run waits in line", () => has("release", "queue position 1 of 2 (release)"));
-      await until("the normal run waits in line", () => has("normal", "queue position 2 of 2 (normal)"));
+      await until("the release run is queued ahead of it", () => has("release", "queue position 1 of 2 (release)") && has("normal", "queue position 2 of 2 (normal)"));
       expect(has("release", "started") || has("normal", "started")).toBe(false);
       holder.child.stdin?.write("finish\n");
       await until("the release run started", () => has("release", "started"));
