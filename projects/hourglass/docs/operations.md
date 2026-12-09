@@ -9,10 +9,39 @@ db-dev and db-test (it hosts the deploy and cd locks and every CI database), and
 ## Deploy: `pnpm pipeline deploy` / `pnpm pipeline deploy-testing`
 Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only a clean tree whose HEAD (on the branch
 or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `origin/testing` tip (`deploy-testing`, steps
-1–2). `--allow-branch` ships any other commit to **testing only**. `pnpm pipeline <name>` takes **no arguments**
+1–2, including 1b). `--allow-branch` ships any other commit to **testing only**. `pnpm pipeline <name>` takes **no arguments**
 (pnpm 12 rejects them), so with flags write `pnpm run pipeline deploy --env testing [--allow-branch]`.
 
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
+1b. **regression** (CLK-102; every deploy with a testing step, before `test`): the full e2e suite (`tests/e2e` of the
+   pinned commit, minus `NOT_IN_RELEASE_GATE` in `tests/e2e/release-gate.ts`) against the release image
+   `hourglass:<sha12>`, in a throwaway container `hourglass-regression-<sha12>-<hex>` (127.0.0.1, a 33xx port, the compose
+   network, `--memory 768m`, labels `hourglass.role=regression` and `hourglass.owner-pid`), backed by a fresh migrated
+   `ci_*` database on db-test, never `hourglass_test`. Target **180 s**, hard bound 10 min (`--global-timeout`) with a
+   12 min watchdog; the `✔ regression` line reports the seconds and flags a run over the target. Playwright runs with an
+   allow-listed environment (`inheritEnv: false`: no `DOCKER_HOST`, `DATABASE_URL`, tokens, `PG*` or `HOURGLASS_*`) and
+   the e2e globalSetup refuses any database but a `ci_*` one on :54322, any app but a loopback 33xx port, and checks
+   `select current_database()`. The `.env.testing` URL and the `ci_*` URL go through one shared guard
+   (`src/db/target-guard.ts` `dbTargetProblem`, specs in `scripts/lib/db-targets.ts`): no query string, fragment,
+   second host, `%` in the path or `PG*` variable, never :54323 or a `rehearsal_*` name. The same guard now stops the
+   `test` step's migrate on a redirected `.env.testing` URL.
+   - **A red, refused or stopped regression stops the deploy before `test`**: `hourglass_test`, `app-test` and production
+     are untouched and keep their images, the failure line (`DEPLOY FAILED <tag> at regression: <file:line> failed …`,
+     also in `deploys.tsv` and CD's note) names the first failing spec, and artifacts (traces, `report.json`, newest 10
+     kept) are in `.ai-setup/runs/deploy-regression/`. A green run removes them. Flaky? Retries are 0, as in CI: fix the
+     flake, then re-run the deploy or `pnpm run pipeline cd --once --retry`.
+   - **Cleanup**: `finally`, inside `inRecovery` (so a stopped deploy still cleans up), removes every regression container
+     labelled with this process's pid, even if the container start was interrupted (a second pass 2 s later catches a
+     daemon that finished creating it), then drops the `ci_*` database. A deploy killed with SIGKILL leaves them for the
+     next deploy's start-of-run sweep (dead-owner containers) and `sweepOrphanDbs` (databases older than 2 h).
+   - **Connections**: the regression peaks at **29** db-test connections of its own (release container 10, 3 Playwright
+     workers x 2, the seeded-login seed child 10, globalSetup 1, create and migrate 1, admin 1), so the deploy's peak
+     is **30 with the `deploy` lock**. db-test has `max_connections` 100 and CI plus MCP sessions can already near it
+     (CLK-92, CLK-127 caps the pools). When Postgres refuses with 53300 the message starts with
+     `db-test out of connections (53300), not a product failure`: nobody should chase a spec. Re-run when CI is idle.
+   - Test hooks: `HOURGLASS_DEPLOY_BREAK_REGRESSION=1` makes `health.spec.ts` fail for real, and
+     `HOURGLASS_DEPLOY_REGRESSION_SPEC=tests/e2e/<name>.spec.ts` runs one spec (the `✔` line and the deploy record end with
+     ` (only <spec>)`). Both are refused for production, rollback and CD.
 2. **test**: apply db-test's memory limit live (`docker update`; never a restart, the locks and CI databases live on
    db-test), migrate the testing DB, swap `app-test`, wait until `/api/health` reports the new version, run the
    smoke suite (`tests/smoke` from the pinned commit: signed out, read-only) against :3100. On failure `app-test`
@@ -133,5 +162,6 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
   commit stands on `origin/<branch>`). `column -t -s $'\t' .ai-setup/deploys.tsv`: history, with the branch per run.
 - Test hooks (testing with `--allow-branch` only; production and rollback refuse them): `HOURGLASS_DEPLOY_FAIL_AT=<step>`
-  fails after that step, `HOURGLASS_DEPLOY_SLOW_PHASE=<phase>` holds one, `HOURGLASS_DEPLOY_BREAK_SMOKE=1` fails the smoke.
+  fails after that step, `HOURGLASS_DEPLOY_SLOW_PHASE=<phase>` holds one (`build`, `regression`, `backup`, ...), `HOURGLASS_DEPLOY_BREAK_SMOKE=1` fails the smoke,
+  `HOURGLASS_DEPLOY_BREAK_REGRESSION=1` fails the regression, `HOURGLASS_DEPLOY_REGRESSION_SPEC=<spec>` shortens it.
   `deploy-phases.test.ts` deploys only to its own `app-ci-*` container; `assertStandalone` refuses app-test and app-prod.

@@ -43,6 +43,13 @@ function* specsOf(suite: Json): Generator<Json> {
   for (const child of list(suite.suites)) yield* specsOf(obj(child));
 }
 
+/** Playwright reports a spec relative to where it was started, which for the export is a long `../../..` path: keep it from `tests/e2e/`. */
+const specFile = (file: unknown): string => {
+  const f = String(file);
+  const i = f.indexOf("tests/e2e/");
+  return i >= 0 ? f.slice(i) : f;
+};
+
 const errorText = (result: Json): string => [obj(result.error).message, ...list(result.errors).map((e) => obj(e).message)].filter((m): m is string => typeof m === "string").join("\n");
 
 /**
@@ -63,7 +70,7 @@ export function summarizeReport(report: unknown): RegressionSummary {
         else if (t.status === "expected") s.passed++;
         else {
           s.failed++;
-          if (s.failing.length < 5) s.failing.push(`${String(spec.file)}:${String(spec.line)} › ${String(spec.title)} [${String(t.projectName)}]`);
+          if (s.failing.length < 5) s.failing.push(`${specFile(spec.file)}:${String(spec.line)} › ${String(spec.title)} [${String(t.projectName)}]`);
           if (connectionExhausted(maskSecrets(errorText(last)).replace(ANSI, ""))) s.outOfConnections++;
         }
       }

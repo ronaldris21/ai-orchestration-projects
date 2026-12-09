@@ -47,6 +47,10 @@ describe("summarizeReport", () => {
     const s = summarizeReport(report([spec("a.spec.ts", 3, "one", "expected"), spec("b.spec.ts", 9, "two it", "unexpected", "boom"), spec("c.spec.ts", 1, "three", "skipped")]));
     expect(s).toMatchObject({ ok: false, passed: 1, failed: 1, skipped: 1, failing: ["b.spec.ts:9 › two it [desktop]"], outOfConnections: 0 });
   });
+  it("shortens the long relative path Playwright reports for the export to tests/e2e/<spec>", () => {
+    const s = summarizeReport(report([spec("../../../../private/var/folders/x/T/hourglass-deploy-1/src/tests/e2e/auth.spec.ts", 12, "login", "unexpected", "x")]));
+    expect(s.failing).toEqual(["tests/e2e/auth.spec.ts:12 › login [desktop]"]);
+  });
   it("is ok only with at least one pass, no failure and no top-level error", () => {
     expect(summarizeReport(green).ok).toBe(true);
     expect(summarizeReport(report([spec("a.spec.ts", 1, "s", "skipped")])).ok).toBe(false);
