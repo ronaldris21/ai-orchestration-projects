@@ -1,6 +1,7 @@
 import { parseArgs as parseFlags } from "node:util";
 import type { Page } from "@playwright/test";
 import { readableFieldsHelp } from "./fields";
+import { SMOKE_LOGIN_EMAIL } from "../../src/db/seed/customers";
 import { isLocalHost, isMutating, isSafePath } from "./policy";
 
 export type Role = Parameters<Page["getByRole"]>[0];
@@ -158,6 +159,12 @@ function onePositional(positionals: string[], command: string, max: number) {
   if (positionals.length > max) throw new UsageError(`${command}: unexpected argument "${positionals[max]}"`);
 }
 
+/** The deploy smoke's login is not for client agents: its secret sits in the same .env.personas they source. */
+function serviceLoginFree(email: string): string {
+  if (email.trim().toLowerCase() === SMOKE_LOGIN_EMAIL) throw new UsageError("login refused: that is a service login, not for client agents");
+  return email;
+}
+
 function toCommand(name: string, positionals: string[], values: Values): Command {
   switch (name) {
     case "doctor":
@@ -167,9 +174,9 @@ function toCommand(name: string, positionals: string[], values: Values): Command
       onePositional(positionals, name, 1);
       const [who] = positionals;
       if (values.email !== undefined && who !== undefined) throw new UsageError("login takes a persona or --email, not both");
-      if (values.email !== undefined) return { name, who: { email: need(values, "email", name) } };
+      if (values.email !== undefined) return { name, who: { email: serviceLoginFree(need(values, "email", name)) } };
       if (who === undefined) throw new UsageError("login needs a persona (e.g. freelancer) or an email");
-      return { name, who: who.includes("@") ? { email: who } : { persona: who } };
+      return { name, who: who.includes("@") ? { email: serviceLoginFree(who) } : { persona: who } };
     }
     case "click": {
       onePositional(positionals, name, 0);
