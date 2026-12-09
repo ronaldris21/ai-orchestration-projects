@@ -1,8 +1,7 @@
 // Undo records for deleted time entries (owner: CLK-128). deleteEntry writes one row per delete event; its id is the undo
 // token that restoreEntry consumes. The columns mirror time_entries (a unit test fails when they drift), so a restore
 // re-inserts what the server stored and never anything the client sent. A row can be redeemed for
-// UNDO_WINDOW_SECONDS, once. deleteEntry purges the workspace's expired rows, so one can linger until that workspace
-// deletes again (a scheduled purge is a follow-up).
+// UNDO_WINDOW_SECONDS, once. src/server/tombstone-purge.ts deletes expired rows within RETENTION_BOUND_MS while the app runs.
 import { boolean, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth";
 import { workspaces } from "./workspaces";
