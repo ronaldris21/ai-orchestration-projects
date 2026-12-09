@@ -17,7 +17,7 @@ Severity scale for this report (TEAM.md, applied to security):
 
 | # | sev | finding | fix ticket |
 |---|---|---|---|
-| S1 | 2 | Login limiter counts successes and lets anyone lock a user out | [CLK-47](https://ronaldris.atlassian.net/browse/CLOCK-50) |
+| S1 | 2 | Login limiter counts successes and lets anyone lock a user out | [CLK-47](https://ronaldris.atlassian.net/browse/CLOCK-50), PR #84 |
 | S2 | 3 | Invite tokens are stored in plaintext and shown again on the team page | [CLK-48](https://ronaldris.atlassian.net/browse/CLOCK-51) |
 | S3 | 3 | Sign-up reveals whether an email is registered | [CLK-48](https://ronaldris.atlassian.net/browse/CLOCK-51) |
 | S4 | 2 | Login keeps an attacker-sized email (up to about 1 MB) in memory for 15 minutes per request | pending: `20261206-153400-architect-login-limiter-unbounded-key.md` (proposed: fold into CLK-47) |
@@ -34,8 +34,8 @@ Severity scale for this report (TEAM.md, applied to security):
 - **Evidence:** `checkLogin` runs before `signInEmail` and counts every attempt. With no trusted IP (S5), the only key
   is `*|<email>` with a limit of 10 per 15 minutes (`rate-limit.ts:66`). Ten wrong passwords from anywhere lock the
   victim out, and ten correct logins lock out the account's own owner. QA hit this (see the CLK-47 log).
-- **Fix:** CLK-47 as written: count only failures, add a progressive delay instead of a lockout, and add a per-IP cap.
-  The per-IP cap needs S5 first. Without a trusted IP, no per-IP key exists.
+- **Status:** CLK-47, PR #84.
+- **Fix:** failure-only counting (a success writes nothing to the limiter, in memory or in Postgres), at most 32 logins in flight per process, a progressive delay in memory, and a per-account ceiling of 100 per 24 h then 1 per 15 min in Postgres (at most 196 guesses a day, survives restarts); input validated with better-auth's z.email check before any state. The per-IP cap moved to CLK-83, and the lockout residual to CLK-99 and CLK-88.
 
 ### S2. Invite tokens are stored in plaintext and shown again on the team page (sev 3, CLK-48)
 - **Where:** `src/db/schema/workspaces.ts:42` (`token text unique`), `src/server/members.ts:57-62` (stored as is),

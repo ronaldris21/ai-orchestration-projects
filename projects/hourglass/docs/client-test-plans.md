@@ -76,7 +76,7 @@ What each client persona does against **production, http://localhost:3200**, onc
 
 ## security: `security-a@…` (Sandbox Alpha) and `security-b@…` (Sandbox Beta)
 1. **IDOR:** with B's session, read, update and archive A's clients, projects, tags and time entries by ID through server actions and API routes.
-2. **Authn:** logout invalidates the session cookie (replay it). Check the login rate limit (11 bad attempts) and session fixation.
+2. **Authn:** logout invalidates the session cookie (replay it). Check the login limits: after 6 bad attempts the delay message appears in seconds; a malformed email such as `x!1@y.test` gets the generic error; the 100-a-day ceiling is covered by tests, so don't drive it by hand. Check session fixation.
 3. **Cookies and headers:** HttpOnly, SameSite and Secure flags; CSP; no stack traces in errors; `/api/health` leaks nothing secret.
 4. **Injection:** stored XSS in every name and description field that renders elsewhere, and SQL metacharacters in search boxes.
 5. **Business logic:** a member granting themselves admin with a crafted role-change call, and accepting the same invite link twice.
