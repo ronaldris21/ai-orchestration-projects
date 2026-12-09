@@ -1,5 +1,6 @@
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { SIGNED_OUT } from "./fixtures/account";
+import { expect, test } from "./fixtures/csp";
 import { logIn, PASSWORD, signUp, uniqueEmail } from "./helpers";
 
 const NEW_PASSWORD = "brand-new-passphrase-77";
