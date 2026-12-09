@@ -2,6 +2,7 @@ import "server-only";
 // Input validation for src/server/time-entries.ts (owner: CLK-4). Pure: no database, no request context, so the rules
 // are unit-tested on their own. Every timestamp is cut to the whole second, which keeps duration_seconds exact.
 import { z } from "zod";
+import { stripBidiControls } from "@/lib/text";
 
 export const MAX_DESCRIPTION_LENGTH = 3000;
 export const MAX_ENTRY_SECONDS = 999 * 60 * 60;
@@ -43,8 +44,8 @@ const isDate = (v: unknown): v is Date => v instanceof Date;
 
 const description = z
   .string()
-  .trim()
-  .max(MAX_DESCRIPTION_LENGTH, `Description can be at most ${MAX_DESCRIPTION_LENGTH} characters.`);
+  .transform(stripBidiControls)
+  .pipe(z.string().trim().max(MAX_DESCRIPTION_LENGTH, `Description can be at most ${MAX_DESCRIPTION_LENGTH} characters.`));
 
 /**
  * An instant: an ISO 8601 string that carries its offset ("Z" or "+02:00"), or a Date (server actions pass Dates
