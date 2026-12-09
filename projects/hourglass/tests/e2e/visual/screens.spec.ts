@@ -93,6 +93,40 @@ async function snap(page: Page, name: string, theme: string, mask: Locator[] = [
   await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true, mask, maskColor: "#7c898a" });
 }
 
+// Route-level loading skeletons (CLK-116): the page's own request is held after the router has prefetched the loading
+// boundary, so the skeleton stays on screen for the shot. Each starts from another screen and follows a nav link.
+const LOADING_SCREENS = [
+  { name: "tracker", path: "/tracker", from: "/profile", link: "Time tracker" },
+  { name: "clients", path: "/clients", from: "/profile", link: "Clients" },
+  { name: "projects", path: "/projects", from: "/profile", link: "Projects" },
+  { name: "tags", path: "/tags", from: "/profile", link: "Tags" },
+  { name: "team", path: "/team", from: "/profile", link: "Team" },
+  { name: "settings", path: "/settings", from: "/profile", link: "Settings" },
+  { name: "profile", path: "/profile", from: "/settings", link: "Profile" },
+] as const;
+
+async function snapLoading(page: Page, screen: (typeof LOADING_SCREENS)[number], theme: string) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.goto(screen.from);
+  await settle(page);
+  await page.route(
+    (url) => url.pathname === screen.path,
+    async (route) => {
+      const headers = route.request().headers();
+      if (headers["rsc"] !== "1" || headers["next-router-prefetch"]) return route.continue();
+      await gate;
+      await route.continue().catch(() => {});
+    },
+  );
+  await page.getByRole("navigation").getByRole("link", { name: screen.link, exact: true }).first().click();
+  await expect(page.getByTestId("loading-skeleton")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page).toHaveScreenshot(`loading-${screen.name}-${theme}.png`, { fullPage: true });
+  release();
+  await expect(page.getByTestId("loading-skeleton")).toBeHidden();
+}
+
 for (const theme of THEMES) {
   test.describe(`${theme} theme`, () => {
     test.use({ colorScheme: theme, workspaceName: "Visual Studio" });
@@ -183,6 +217,14 @@ for (const theme of THEMES) {
       await page.goto("/profile");
       await snap(page, "profile", theme);
     });
+
+    for (const screen of LOADING_SCREENS) {
+      test(`loading skeleton: ${screen.name} (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await seedTeam(db, workspace);
+        await snapLoading(page, screen, theme);
+      });
+    }
 
     test.describe("signed out", () => {
       test.use({ storageState: SIGNED_OUT.storageState });
