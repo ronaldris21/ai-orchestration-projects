@@ -43,3 +43,4 @@ settle-wait-from-own-config	deploy-settle-from-run-options	tests/unit/no-real-de
 ambient-env-skips-gate	env-interpolated-into-gate,gate-fails-open-on-unset-env	projects/hourglass/tests/unit/reserved-email-env.test.ts (compose literals), projects/hourglass/tests/integration/reserved-email.test.ts (unset APP_ENV refuses)
 pipeline-silent-noop	pnpm-pipeline-nothing-to-run	projects/hourglass/tests/unit/pipeline-entry.test.ts
 client-supplied-insert	undo-trusts-client-snapshot,restore-forged-row	projects/hourglass/tests/integration/entry-undo.test.ts (token-only restore, one test per guard), projects/hourglass/src/db/schema/time-entry-tombstones.test.ts (tombstone mirrors time_entries)
+count-only-integrity-proof	-	projects/hourglass/scripts/lib/row-digest.ts; tests/integration/seed-customers.test.ts

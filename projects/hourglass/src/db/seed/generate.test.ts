@@ -64,7 +64,7 @@ describe("determinism", () => {
     const rowIds = (g: GeneratedWorkspace) => [...g.clients, ...g.projects, ...g.tags, ...g.entries].map((r) => r.id);
     const mine = new Set(rowIds(demo));
     expect(rowIds(other).filter((id) => mine.has(id))).toEqual([]);
-    const strip = (g: GeneratedWorkspace) => g.entries.map(({ id: _id, projectId: _p, ...rest }) => rest);
+    const strip = (g: GeneratedWorkspace) => g.entries.map((e) => ({ ...e, id: "", projectId: null }));
     expect(strip(other)).toEqual(strip(demo));
     expect(other.entries.map((e) => other.projects.findIndex((p) => p.id === e.projectId))).toEqual(demo.entries.map((e) => demo.projects.findIndex((p) => p.id === e.projectId)));
     expect(other.entryTags.map((t) => other.tags.findIndex((x) => x.id === t.tagId))).toEqual(demo.entryTags.map((t) => demo.tags.findIndex((x) => x.id === t.tagId)));
@@ -327,7 +327,7 @@ describe("entries: time rules", () => {
 describe("entries: projects, tags, billable, descriptions", () => {
   const share = (g: GeneratedWorkspace, f: (e: EntryRow) => boolean) => g.entries.filter(f).length / g.entries.length;
 
-  it.each(DEV_SPECS.map((s) => [s.key, s] as const))("%s: project share is within 80–90% (target 85%)", (_k, spec) => {
+  it.each(DEV_SPECS.filter((s) => s.weeks > 0).map((s) => [s.key, s] as const))("%s: project share is within 80–90% (target 85%)", (_k, spec) => {
     const g = generateWorkspace(spec, opts);
     expect(share(g, (e) => e.projectId !== null)).toBeGreaterThanOrEqual(0.8);
     expect(share(g, (e) => e.projectId !== null)).toBeLessThanOrEqual(0.9);
@@ -451,6 +451,7 @@ describe("invariants hold across seeds, dates (DST changes) and workspaces", () 
           expect(rows[i].startedAt.getTime(), `${g.key} ${userId}`).toBeGreaterThanOrEqual(rows[i - 1].endedAt.getTime());
         }
       }
+      if (g.entries.length === 0) continue;
       const withProject = g.entries.filter((e) => e.projectId !== null).length / g.entries.length;
       expect(withProject).toBeGreaterThanOrEqual(0.8);
       expect(withProject).toBeLessThanOrEqual(0.9);

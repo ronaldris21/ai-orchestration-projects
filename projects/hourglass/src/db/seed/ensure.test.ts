@@ -8,14 +8,14 @@ const none = { workspaceExists: false, takenEmails: new Set<string>(), takenUser
 
 describe("decideWorkspace", () => {
   it("creates when nothing exists", () => {
-    expect(decideWorkspace(gen, none)).toEqual({ kind: "create" });
+    expect(decideWorkspace(none)).toEqual({ kind: "create" });
   });
   it("skips a workspace whose id exists, even when its emails are taken too", () => {
-    expect(decideWorkspace(gen, { ...none, workspaceExists: true, takenEmails: new Set(["x@y.test"]) })).toEqual({ kind: "skip" });
+    expect(decideWorkspace({ ...none, workspaceExists: true, takenEmails: new Set(["x@y.test"]) })).toEqual({ kind: "skip" });
   });
   it("blocks on a taken email or a taken user id, with a reason that names counts only", () => {
-    const a = decideWorkspace(gen, { ...none, takenEmails: new Set(["owner@brightline.test"]) });
-    const b = decideWorkspace(gen, { ...none, takenUserIds: new Set([gen.users[0]?.id ?? ""]) });
+    const a = decideWorkspace({ ...none, takenEmails: new Set(["owner@brightline.test"]) });
+    const b = decideWorkspace({ ...none, takenUserIds: new Set([gen.users[0]?.id ?? ""]) });
     for (const r of [a, b]) {
       expect(r.kind).toBe("blocked");
       expect(JSON.stringify(r)).not.toMatch(/brightline\.test|[0-9a-f]{32}/);

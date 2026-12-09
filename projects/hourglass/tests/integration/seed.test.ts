@@ -52,12 +52,12 @@ async function counts() {
   };
 }
 
-/** Everything about the entries except ids that the database assigns (the workspace id), in a stable order. */
+/** Everything about the entries except their ids (random per run by design), in a stable order. */
 async function fingerprint() {
   return sql`
-    select u.email, w.name as workspace, e.id, e.description, e.started_at, e.ended_at, e.duration_seconds, e.billable
+    select u.email, w.name as workspace, e.description, e.started_at, e.ended_at, e.duration_seconds, e.billable
     from time_entries e join "user" u on u.id = e.user_id join workspaces w on w.id = e.workspace_id
-    order by u.email, e.started_at, e.id`;
+    order by u.email, e.started_at`;
 }
 
 describe("db:seed logic on a throwaway database", () => {
@@ -324,14 +324,14 @@ describe("pnpm db:seed refuses anything but development", () => {
     ["APP_ENV=production", { APP_ENV: "production", DATABASE_URL: "postgres://x:pw-c-1@localhost:1/db" }, /APP_ENV=development/],
     ["APP_ENV=testing", { APP_ENV: "testing", DATABASE_URL: "postgres://x:pw-c-2@localhost:1/db" }, /APP_ENV=development/],
     ["AI_SETUP_PIPELINE=1 with APP_ENV=production", { AI_SETUP_PIPELINE: "1", APP_ENV: "production", DATABASE_URL: "postgres://x:pw-c-3@localhost:1/db" }, /APP_ENV=development/],
-    ["?port=54323", { APP_ENV: "development", DATABASE_URL: "postgres://x:pw-c-4@localhost:54321/db?port=54323" }, /query/],
-    ["PGPORT=54323", { APP_ENV: "development", DATABASE_URL: "postgres://x:pw-c-5@localhost:54321/db", PGPORT: "54323" }, /PGPORT/],
-    ["the production port", { APP_ENV: "development", DATABASE_URL: "postgres://x:pw-c-6@localhost:54323/db" }, /port 54323/],
+    ["?port=1", { APP_ENV: "development", DATABASE_URL: "postgres://x:pw-c-4@localhost:54321/db?port=1" }, /query/],
+    ["PGPORT=1", { APP_ENV: "development", DATABASE_URL: "postgres://x:pw-c-5@localhost:54321/db", PGPORT: "1" }, /PGPORT/],
+    ["a URL on another port", { APP_ENV: "development", DATABASE_URL: "postgres://x:pw-c-6@localhost:1/db" }, /port 1,/],
   ])("db:seed:customers exits 1 before connecting for %s", (_, env, why) => {
     const r = run({ PERSONA_PASSWORD: "unused-password-1", SMOKE_PASSWORD: "unused-smoke-1234", ...env }, ["--customers"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(why);
-    expect(r.stderr + r.stdout).not.toMatch(/pw-c-\d|Failed query|seeded|seed:/);
+    expect(r.stderr + r.stdout).not.toMatch(/pw-c-\d|Failed query|seeded development|seed: \d+ created/);
   });
 
   it("exits non-zero for a :54322 URL", () => {

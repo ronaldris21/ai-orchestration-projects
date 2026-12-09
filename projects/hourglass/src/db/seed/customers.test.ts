@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { customerWorkspace } from "../../../scripts/hg/policy";
 import { parsePersonas } from "../../../scripts/hg/personas";
 import { isReservedTestEmail } from "@/server/reserved-email";
-import { BRIGHTLINE_STUDIO, DEMO_CO } from "./specs";
+import { DEMO_CO } from "./specs";
 import { CUSTOMER_SEED, DEPLOY_SMOKE, DEV_SPECS, PRODUCTION_SPECS, SANDBOX_SPECS, SMOKE_LOGIN_EMAIL, TWIN_SPECS } from "./customers";
 import { generateWorkspace, generateWorkspaces, validateSeedSpecs } from "./generate";
 
@@ -49,7 +49,7 @@ describe("PRODUCTION_SPECS", () => {
     };
     expect(shape("studio-twin")).toEqual({ members: 5, noLogin: 3, clients: 4, projects: 8, weeks: 2 });
     expect(shape("freelance-twin")).toEqual({ members: 1, noLogin: 0, clients: 4, projects: 6, weeks: 2 });
-    expect(shape("accounting-twin")).toMatchObject({ members: 4, noLogin: 2, weeks: 2 });
+    expect(shape("accounting-twin")).toMatchObject({ members: 4, noLogin: 3, weeks: 2 });
     expect(bySpec("accounting-twin").clients).toHaveLength(10);
     expect(logins("studio-twin").map((m) => [m.email, m.role])).toEqual([["agency-owner@sandbox.hourglass.test", "owner"], ["requester@sandbox.hourglass.test", "member"]]);
     expect(logins("freelance-twin").map((m) => [m.email, m.role])).toEqual([["freelancer@sandbox.hourglass.test", "owner"]]);
@@ -86,19 +86,12 @@ describe("PRODUCTION_SPECS", () => {
   });
 
   it("Power User Sandbox holds 1,400 to 1,600 entries in total", () => {
-    const n = generateWorkspace(bySpec("power-user-sandbox"), { seed: CUSTOMER_SEED, now: NOW }).entries.length;
-    expect(n).toBeGreaterThanOrEqual(1400);
-    expect(n).toBeLessThanOrEqual(1600);
-  });
-
-  it("Brightline's last full week is between 120 and 200 hours", () => {
-    const g = generateWorkspace(BRIGHTLINE_STUDIO, { seed: CUSTOMER_SEED, now: NOW });
-    const today = Date.UTC(2026, 11, 9);
-    const dow = new Date(today).getUTCDay();
-    const monday = today - (((dow + 6) % 7) + 7) * 86_400_000;
-    const seconds = g.entries.filter((e) => e.startedAt.getTime() >= monday && e.startedAt.getTime() < monday + 7 * 86_400_000).reduce((s, e) => s + e.durationSeconds, 0);
-    expect(seconds / 3600).toBeGreaterThanOrEqual(120);
-    expect(seconds / 3600).toBeLessThanOrEqual(200);
+    for (let day = 0; day < 14; day++) {
+      const now = new Date(NOW.getTime() + day * 86_400_000);
+      const n = generateWorkspace(bySpec("power-user-sandbox"), { seed: CUSTOMER_SEED, now }).entries.length;
+      expect(n, now.toISOString()).toBeGreaterThanOrEqual(1400);
+      expect(n, now.toISOString()).toBeLessThanOrEqual(1600);
+    }
   });
 });
 

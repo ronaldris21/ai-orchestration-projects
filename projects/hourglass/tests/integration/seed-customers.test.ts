@@ -144,7 +144,7 @@ describe("row ids", () => {
       const one = async (t: string) => new Set((await f.sql.unsafe<{ id: string }[]>(`select id from ${t}`)).map((r) => r.id));
       return {
         ownership: await f.sql`select id from workspaces where name in ('Sandbox Alpha', 'Studio Twin') order by id`.then((r) => r.map((x) => x.id)),
-        users: await f.sql`select id from "user" where email like '%@sandbox.hourglass.test' order by id`.then((r) => r.map((x) => x.id)),
+        users: await f.sql`select m.user_id as id from workspace_members m join workspaces w on w.id = m.workspace_id where w.name in ('Sandbox Alpha', 'Studio Twin') order by 1`.then((r) => r.map((x) => x.id)),
         rows: [await one("clients"), await one("projects"), await one("tags"), await one("time_entries")],
       };
     };
