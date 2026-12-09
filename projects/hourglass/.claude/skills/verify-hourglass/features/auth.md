@@ -1,6 +1,6 @@
 # Authentication
 
-A visitor signs up with email and password, which creates a workspace they own. Users log in and out, and signed-out visits to app pages bounce to the login page and return afterwards. Signed-in users edit their profile (name, time zone) and switch between the workspaces they belong to.
+A visitor signs up with email and password, which creates a workspace they own. Users log in and out, and signed-out visits to app pages bounce to the login page and return afterwards. Signed-in users edit their profile (name, time zone), change their password, log out their other devices and switch between the workspaces they belong to.
 
 ## Sub-features
 
@@ -10,6 +10,8 @@ A visitor signs up with email and password, which creates a workspace they own. 
 - `auth-logout` ends the session from the Account menu and lands on `/login`. Read-only.
 - `auth-gate` sends signed-out visits to `/login?next=<path>`. `/login`, `/signup`, `/invite/<token>` and `/api/health` stay public. Read-only.
 - `auth-profile` saves the name and time zone at `/profile`. **Mutating.**
+- `auth-password` changes the password at `/profile` (current password required, rate limited with logins) and ends every other session. **Mutating.** Needs a throwaway user: it signs the other devices out.
+- `auth-other-devices` ends every session but this one with `Log out other devices` at `/profile`. **Mutating.**
 - `auth-switch` switches the active workspace from the top bar. Read-only, because it changes only the session.
 
 ## How to get to it (user POV)
