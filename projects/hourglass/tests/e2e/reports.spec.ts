@@ -60,6 +60,12 @@ test("reports: /reports redirects to /reports/summary", async ({ page }) => {
   await expect(page).toHaveURL(/\/reports\/summary$/);
 });
 
+test("reports: GET /reports answers a real 307 to /reports/summary, before any page streams", async ({ request }) => {
+  const res = await request.get("/reports", { maxRedirects: 0 });
+  expect(res.status()).toBe(307);
+  expect(new URL(res.headers().location ?? "", "http://x").pathname).toBe("/reports/summary");
+});
+
 test("reports: this week by project adds up to the tracker's week total, to the second", async ({ page, db, workspace }) => {
   const projects = await seedProjects(db, workspace);
   const today = localDate(new Date(), timeZone);
@@ -101,6 +107,7 @@ test("reports: group by client then user shows nested rows, and the URL state su
   ]);
 
   await page.goto("/reports/summary");
+  await page.waitForLoadState("networkidle"); // the controls only work once the page has hydrated
   await expect(page.getByTestId("summary-total")).toHaveText("3:00:11");
   await expect(page.getByTestId("summary-billable")).toHaveText("2:30:08");
   await page.getByLabel("Group by").selectOption("client");
@@ -135,6 +142,7 @@ test("reports: a custom range from the URL and from the pickers shows the same r
   await expect(page.getByLabel("Date range")).toHaveValue("custom");
 
   await page.goto("/reports/summary");
+  await page.waitForLoadState("networkidle"); // the controls only work once the page has hydrated
   await page.getByLabel("From").fill("2026-03-09");
   await page.getByLabel("To").fill("2026-03-13");
   await expect(page).toHaveURL(/from=2026-03-09&to=2026-03-13&group=project/);
@@ -144,11 +152,11 @@ test("reports: a custom range from the URL and from the pickers shows the same r
   await expect(page).toHaveURL(/from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}&group=project/);
 });
 
-test("reports: signed out, /reports goes to the login page and keeps the way back", async ({ browser }) => {
+test("reports: signed out, /reports goes via /reports/summary to the login page and keeps the way back", async ({ browser }) => {
   const signedOut = await browser.newContext(SIGNED_OUT);
   const page = await signedOut.newPage();
   await page.goto("/reports");
-  await expect(page).toHaveURL(/\/login\?next=%2Freports$/);
+  await expect(page).toHaveURL(/\/login\?next=%2Freports%2Fsummary$/);
   await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Reports" })).toHaveCount(0);
   await signedOut.close();
