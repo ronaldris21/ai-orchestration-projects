@@ -120,6 +120,72 @@ One Docker VM serves every environment. A VM-wide OOM kills the process with the
 - Values: 2 x the measured peak, with floors (`pnpm mem sample --seconds N`). `pnpm mem check`: every running service
   matches compose (exit 1 on a mismatch; db-dev/db-test recreate-only fields are a note). `pnpm mem probe <container>`: `victim=B` (exit 0) means it is protected.
 
+## CI slots (CLK-92)
+`pnpm pipeline ci` takes one of N machine-wide slots before it starts, so a third parallel run waits instead of starving
+the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted db-test's connections).
+- **What a slot is**: a Postgres session advisory lock `ci-slot-<k>` (k = 0..N-1) on the testing server, taken through
+  `acquireLock` and held for the whole run (`scripts/lib/ci-slots.ts`). Postgres frees it when the holder's session ends, so a
+  crash leaves nothing stale. The slot is taken before the run's clock starts, so waiting is not counted as run time.
+- **Waiting**: a run with no free slot logs `waiting for a CI slot (all N busy; held by pid@host since <time>)`, again every
+  60 s, and polls with a jittered backoff (2 s, x1.5, up to 10 s). A waiter holds no db-test connection between polls.
+  There is no maximum wait: a hung holder is named in the log. Holders:
+  `select pid, application_name, backend_start from pg_stat_activity where application_name like 'hglock ci-slot-%'`.
+- **Ending**: a slot ends when its process ends, or when its db-test connection closes (a network drop, `pg_terminate_backend`): the run then continues without a slot and a waiting run can start, so two runs overlap until the first finishes. Losing a slot never fails or stops a run. A run stopped by a signal writes no CI record, so it cannot overwrite an earlier green record for the same commit. SIGINT/SIGTERM/SIGHUP first kill every stage's process group (SIGTERM,
+  SIGKILL after 30 s), then release the slot. A SIGKILLed pipeline frees its slot at once, but its stage group runs to the end of
+  its stage (N + 1 runs for a few minutes). Slots never take or wait on the `deploy` lock, and a running deploy does not pause CI.
+- **N** is, in order: the valve file `<main checkout>/projects/hourglass/.ai-setup/.state/ci-slots` (one integer 1..16,
+  gitignored, so it never dirties a tracked file and a manual deploy from the main checkout is not refused); else the running
+  worktree's committed `.ai-setup/config.json` `ciSlots` (no branch sets it); else **1**. Raise it for a day with
+  `echo 2 > <main checkout>/projects/hourglass/.ai-setup/.state/ci-slots`, undo it by deleting the file. A value that is not an
+  integer 1..16, or an unreadable file, throws and names the file. `vitest.config.ts` reads N for its worker cap, so **a bad
+  valve file breaks every vitest run in every worktree** (fail closed). Fix or delete the file.
+- **Workers**: vitest runs `ciWorkers()` = `max(2, min(cores - 1, floor(cores / N)))` workers, which at N = 1 is vitest's own
+  default (9 on a 10-core host).
+- **Not gated**: direct `pnpm test:integration` / `test:e2e` / `pnpm pipeline preview` runs (CLK-111), QA's CI on the `testing`
+  branch until a release carries this code, and branches that predate it until they merge `dev`.
+
+### Connection budget at `max_connections` 100
+Every db-test session is the one superuser, so nothing is reserved: 100 is the whole pool.
+`ciSlots` must satisfy `ciSlots <= max(1, floor((100 - fixedOthers) / runPeak))` (`scripts/lib/ci-slots.test.ts`, name carries the margin).
+`fixedOthers` = app-test pool 10 + cd loop 1 + idle MCP sessions 9 + the slot lock 1 = 21.
+
+**Measured (Step 0, CLK-92, 2026-12-07, origin/dev bc5ac8a/16b8478, one full `pnpm pipeline ci` per run, every stage including the
+stand-in deploy files and e2e).** Sampler: one read-only connection polling `pg_stat_activity` (client backends) at 132 Hz
+(runs 2-3; 4 Hz in run 1), baseline taken just before the run (5 sessions, quiet). Per stage, the peak of
+(a) total backends minus that baseline, which counts the run's own admin connections, and (b) the run's own connections,
+attributed by the owner pid in each database's comment or in the `hglock` name (plus the unattributed excess over baseline):
+
+| stage | (a) total - baseline | (b) own, attributed |
+|---|---|---|
+| sweep, migrations, typecheck, lint, quality, test:unit | 0-1 | 0-1 |
+| test:integration | **44** | **22** |
+| build | 11 | 5 |
+| test:e2e | 18 | 12 |
+| test:visual | 16 | 8 |
+
+The box was quiet when each run started, but other builders' runs overlapped it (a foreign run held up to 39 connections at the
+same time as run 3's integration stage), so (a) is an upper bound for the run itself and (b) a close estimate. Runs 1 and 2
+gave (a) 28 and 39 and (b) 18 and 19 for integration. The architect's first measurement (origin/dev 9055c55, 0.8 Hz, stand-in deploy files failing)
+saw 62 own and 77 total - baseline; this method has not reproduced it, so **`MEASURED.runPeak` is 44**, the largest (a) of the
+builder's runs, and CLK-127 re-measures on a truly quiet box. **Steady-state margin = 100 - 21 - 44 = 35** (with the earlier 77 it would be 2).
+
+Sources against the 100 (peaks, not sums of everything at once):
+- the slotted CI run: 44 measured (a); one slot lock 1 (included in `fixedOthers`)
+- app-test 10, cd loop 1, idle MCP db-test sessions 9 (`fixedOthers` with the slot lock: 21)
+- one deploy or rollback (`deploy` lock exclusive) up to about 25, not measured
+- ungated and not counted by slots: a second CI-shaped run (an old branch, QA's CI on `testing`, a direct `pnpm test:integration`) up to
+  about 44 each, `pnpm pipeline preview` up to 11 each, `pnpm prove:error-log` up to 12
+
+So one slotted run, app-test, cd and idle MCP fit with a margin of 35. A deploy at the same moment still fits (35 - 25 = 10), and a deploy plus one
+ungated CI-shaped run does not. N = 2 is outside the test's limit at 44 (2 x 44 + 21 = 109). The attributed peak alone (22) would
+allow it, and the valve file can set 2 for a day; the code keeps 1 until CLK-127's measurement says otherwise.
+
+### When db-test refuses a connection (`53300 too many clients`)
+- A CI stage that is refused fails; rerun it.
+- A CD deploy that is refused records `failed`, and CD holds that commit until a new commit lands or `pnpm run pipeline cd --once --retry`.
+- A manual deploy refused before production changed nothing in production: every new db-test connection comes before the `prod` step.
+- A rollback can be refused at its lock connection during a peak, with nothing changed: rerun it.
+
 ## Restore (a human decision, never automatic)
 Only for data loss or corruption. Stop writes first (`docker compose -f infra/docker-compose.yml stop app-prod`), then:
 
