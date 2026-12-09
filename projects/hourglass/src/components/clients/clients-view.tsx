@@ -2,15 +2,18 @@
 
 import { Check, MoreVertical, Pencil, Search, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   addClientAction,
   archiveClientAction,
   deleteClientAction,
   renameClientAction,
   restoreClientAction,
+  undoArchiveClientAction,
   type ActionResult,
 } from "@/app/(app)/clients/actions";
+import { ArchiveClientDialog, type ArchiveTarget } from "@/components/clients/archive-client-dialog";
+import { ClientToast, type ClientToastData } from "@/components/clients/client-toast";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -22,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ArchiveStatus } from "@/server/catalog-common";
 
-export type ClientRowData = { id: string; name: string; archived: boolean };
+export type ClientRowData = { id: string; name: string; archived: boolean; activeProjects: number };
 
 type Props = { clients: ClientRowData[]; status: ArchiveStatus; search: string; canManage: boolean };
 
@@ -37,6 +40,10 @@ export function ClientsView({ clients, status, search, canManage }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const [query, setQuery] = useState(search);
+  const [confirming, setConfirming] = useState<ArchiveTarget | null>(null);
+  const [toast, setToast] = useState<ClientToastData | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
+  const notify = (t: Omit<ClientToastData, "key">) => setToast({ ...t, key: Date.now() });
 
   // Each update changes only the key it names and reads the rest from the live URL, so a debounced search firing
   // after a status change can't put the old status back.
@@ -61,6 +68,44 @@ export function ClientsView({ clients, status, search, canManage }: Props) {
     setQuery(value);
     clearTimeout(searchTimer.current);
     searchTimer.current = setTimeout(() => navigate({ q: value }), 250);
+  }
+
+  const plural = (n: number) => `${n} project${n === 1 ? "" : "s"}`;
+
+  async function undoArchive(client: ArchiveTarget, projectIds: string[]) {
+    const r = await undoArchiveClientAction(client.id, projectIds);
+    if (!r.ok) return notify({ kind: "error", text: r.message });
+    const text = projectIds.length > 0 ? `Restored ${client.name} and its ${plural(projectIds.length)}.` : `Restored ${client.name}.`;
+    notify({ kind: "info", text });
+  }
+
+  /** Archives the client with its active projects. Resolves to a refusal message, or null once it is done. */
+  async function archive(client: ArchiveTarget): Promise<string | null> {
+    const r = await archiveClientAction(client.id);
+    if (!r.ok) return r.message;
+    const n = r.projectIds.length;
+    notify({
+      kind: "info",
+      text: n > 0 ? `Archived ${client.name} and ${plural(n)}.` : `Archived ${client.name}.`,
+      undo: () => void undoArchive(client, r.projectIds),
+    });
+    return null;
+  }
+
+  async function archiveFromMenu(client: ArchiveTarget) {
+    if (client.activeProjects > 0) return setConfirming(client);
+    const refusal = await archive(client);
+    if (refusal) notify({ kind: "error", text: refusal });
+  }
+
+  async function restore(client: ClientRowData) {
+    const r = await restoreClientAction(client.id);
+    if (!r.ok) return notify({ kind: "error", text: r.message });
+    notify({
+      kind: "info",
+      text: `${client.name} restored. Its archived projects stay archived.`,
+      link: { href: "/projects?status=archived", label: "View archived projects" },
+    });
   }
 
   return (
@@ -119,12 +164,21 @@ export function ClientsView({ clients, status, search, canManage }: Props) {
             </TableHeader>
             <TableBody>
               {clients.map((c) => (
-                <ClientRow key={c.id} client={c} canManage={canManage} showArchivedTag={status === "all"} />
+                <ClientRow
+                  key={c.id}
+                  client={c}
+                  canManage={canManage}
+                  showArchivedTag={status === "all"}
+                  onArchive={archiveFromMenu}
+                  onRestore={restore}
+                />
               ))}
             </TableBody>
           </Table>
         )}
       </div>
+      <ArchiveClientDialog client={confirming} onConfirm={archive} onClose={() => setConfirming(null)} />
+      {toast && <ClientToast toast={toast} onDismiss={dismissToast} />}
     </div>
   );
 }
@@ -177,7 +231,15 @@ function AddClientForm() {
   );
 }
 
-function ClientRow({ client, canManage, showArchivedTag }: { client: ClientRowData; canManage: boolean; showArchivedTag: boolean }) {
+type RowProps = {
+  client: ClientRowData;
+  canManage: boolean;
+  showArchivedTag: boolean;
+  onArchive: (client: ClientRowData) => void;
+  onRestore: (client: ClientRowData) => void;
+};
+
+function ClientRow({ client, canManage, showArchivedTag, onArchive, onRestore }: RowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(client.name);
   const [error, setError] = useState<string | null>(null);
@@ -271,7 +333,7 @@ function ClientRow({ client, canManage, showArchivedTag }: { client: ClientRowDa
               <DropdownMenuContent align="end">
                 {client.archived ? (
                   <>
-                    <DropdownMenuItem onClick={() => run(() => restoreClientAction(client.id))}>Restore</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => onRestore(client)}>Restore</DropdownMenuItem>
                     <DropdownMenuItem
                       variant="destructive"
                       onClick={() => {
@@ -284,7 +346,7 @@ function ClientRow({ client, canManage, showArchivedTag }: { client: ClientRowDa
                     </DropdownMenuItem>
                   </>
                 ) : (
-                  <DropdownMenuItem onClick={() => run(() => archiveClientAction(client.id))}>Archive</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => onArchive(client)}>Archive</DropdownMenuItem>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>

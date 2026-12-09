@@ -192,7 +192,7 @@ export type LoginOutcome =
 export const MAX_IN_FLIGHT = 32;
 
 /**
- * Login attempts. Only failures are recorded, and a success writes nothing to the limiter's state, so once it returns
+ * Sign-in and password-change attempts (one shared budget per account). Only failures are recorded, and a success writes nothing to the limiter's state, so once it returns
  * nothing shows that the login happened. Three limits apply, in this order. The delay (memory): the first 5 failures on
  * an email (and IP, once a trusted proxy exists) are free, then each attempt waits 1, 2, 4 ... up to 30 s. The in-flight cap (memory):
  * at most MAX_IN_FLIGHT logins run at once in a process; the rest are told to retry in 1 second. The ceiling
@@ -263,6 +263,8 @@ export function createLoginGuard({
     inFlight: () => inFlight,
   };
 }
+
+export type LoginGuard = ReturnType<typeof createLoginGuard>;
 
 export type SignupLimits = Readonly<{ perEmail: Rate; perDomain: Rate; global: Rate }>;
 

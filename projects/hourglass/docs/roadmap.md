@@ -126,6 +126,17 @@ Assumes S1 lands its core scope (CLK-1 through CLK-13 plus CLK-7, with CLK-17 an
   - **CLK-2 smoke scope (01:20, PM):** S1-R2 QA asked whether the signed-in persona smoke check belongs in CLK-2. Decision (a): CLK-2 keeps only the signed-out smoke checks (deployed SHA on `/api/health`, and `/` redirecting to `/login` with its assets loading), and the signed-in check moves to CLK-18, which creates the sandbox personas. QA re-verified CLK-2 from the S1-R2 evidence. The non-blocking findings (detached deploy recorded as "HEAD", and the CI stand-ins sharing the real `deploy` lock) became CLK-51 (CLOCK-54), sev 3, in the S2 backlog.
   - Outcome: to be filled in at sprint review.
 
+- **S3** "Sprint 3: Security and architecture" (Jira id 3): closed 2026-12-09 07:23 UTC, overdue (planned end Dec 7 02:00). Outcome from the local ticket files:
+  - Done (14): CLK-34, 59, 60, 61, 62, 70, 71, 77, 78, 79, 80, 81, 82, 84.
+  - Testing, in release S4-R1 (PR #120) (4): CLK-47, 68, 69, 90. Not on production yet.
+  - Carried: CLK-102 in-progress (to S4); CLK-48, 49, 56, 72, 83, 85 ready and CLK-98, 99, 101 blocked (back to the backlog).
+  - Why: the sprint ran 3 days because production deploys waited on the Docker and deploy-lock hardening (CLK-109, 110, 120) and on S4-R1; the goal "S3-R1 to production" shipped, the audit fixes beyond CLK-47/68/90 did not.
+- **S4** "Sprint 4: Redesign and core features" (Jira id 4): started 2026-12-09 07:30 UTC, ends Dec 10 07:30 UTC. Holds the Jira tickets already in it (CLK-9, 10, 13, 14, 15, 16, 54, 63, 64, 65) plus the in-flight and testing work.
+  - Goal: land in-flight work and release S4-R1 to production, then CLK-9, 54, 89, 132.
+  - In progress / review: CLK-14, 15, 18, 102, 131, 140, 144. Testing (S4-R1, PR #120): CLK-13, 17, 47, 63, 68, 69, 90, 92, 109, 110, 112, 120, 125, 128.
+  - Next by value: CLK-9 (after CLK-14), CLK-54, CLK-89, CLK-132, plus CLK-150 (riskPaths, tiny). CLK-16, 64, 65 stay in the sprint as stretch: first to leave if it slips.
+  - Burn: owner allows the weekly budget to 100% (Dec 9); scope stays at the 5-builder cap.
+
 ## Level-3 bets (M3)
 
 | Bet | Why | Success signal |
@@ -216,3 +227,9 @@ Outcomes: nothing new reached production in this pass (triage and tickets only).
 - Decision: future-dated entries and entries over 24 h stay allowed (Clockify allows both).
 - Overlap: CLK-107, 109, 110 all touch `scripts/pipeline.ts`: one at a time, with the rest of the pipeline chain.
 - Top 3 for the next pass: (1) CLK-109 then CLK-110 (deploy safety), (2) CLK-107 before CLK-83, (3) keep S4 order CLK-63 then 64/65, CLK-13 then 14, 9, 15 then 16, 54.
+
+### 2026-12-09 (PM pass: sprint 3 closed, sprint 4 started, 4 complaints triaged)
+Outcomes: nothing new on production in this pass (triage and bookkeeping). Complaints resolved for clients: none.
+- Complaints: 4 in (reviewer 4: security sev 3 x3, process sev 3 x1), 4 accepted, 0 rejected.
+- Tickets (Jira): CLK-147 (CLOCK-151, ai-guard GH_REPO prefix), CLK-148 (152, more prefix forms, depends on 147), CLK-149 (153, ai-risk trailing slash), CLK-150 (154, riskPaths migration tooling, S4), CLK-151 (155, login vs password-change race, risk high, depends on CLK-89). ai-setup ones (147, 148, 149) are product-agnostic, base `main`.
+- Top 3 next: (1) land S4-R1 (PR #120) on testing then production, (2) CLK-14 then CLK-9, (3) CLK-139 server-side ready gate, then CLK-147/148 as speed-bump fixes.

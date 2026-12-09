@@ -57,6 +57,79 @@ test.describe("Clients page", () => {
     await expect(rows.first()).toContainText("Acme Industries");
   });
 
+  test("archiving a client with active projects asks first, archives both, and Undo brings both back (CLK-154)", async ({ page, db, workspace }) => {
+    const [globex] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, 'Globex') returning id`;
+    await db`
+      insert into projects (workspace_id, client_id, name, color) values
+        (${workspace.id}, ${globex!.id}, 'Quarterly report', '#16a34a'),
+        (${workspace.id}, ${globex!.id}, 'Website', '#2563eb')`;
+    const state = async () => {
+      const [c] = await db<{ archived: boolean }[]>`select archived_at is not null as archived from clients where id = ${globex!.id}`;
+      const p = await db<{ archived: boolean }[]>`select archived_at is not null as archived from projects where client_id = ${globex!.id}`;
+      return { client: c!.archived, projects: p.map((x) => x.archived) };
+    };
+
+    await page.goto("/clients");
+    await page.getByRole("button", { name: "More actions for Globex" }).click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+
+    const dialog = page.getByRole("dialog", { name: 'Archive "Globex"?' });
+    await expect(dialog).toContainText("Globex has 2 active projects");
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+
+    // Cancel changes nothing
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("client-row")).toHaveCount(1);
+    expect(await state()).toEqual({ client: false, projects: [false, false] });
+
+    // Confirm archives the client and both projects
+    await page.getByRole("button", { name: "More actions for Globex" }).click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+    await dialog.getByRole("button", { name: "Archive client and projects" }).click();
+    await expect(page.getByTestId("clients-empty")).toBeVisible();
+    const toast = page.getByTestId("client-toast");
+    await expect(toast).toContainText("Archived Globex and 2 projects.");
+    expect(await state()).toEqual({ client: true, projects: [true, true] });
+
+    // Undo restores exactly what that action archived
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId("client-row")).toContainText("Globex");
+    await expect(toast).toContainText("Restored Globex and its 2 projects.");
+    expect(await state()).toEqual({ client: false, projects: [false, false] });
+  });
+
+  test("restoring an archived client leaves its projects archived and links to them (CLK-154)", async ({ page, db, workspace }) => {
+    const [globex] = await db<{ id: string }[]>`
+      insert into clients (workspace_id, name, archived_at) values (${workspace.id}, 'Globex', now()) returning id`;
+    await db`
+      insert into projects (workspace_id, client_id, name, color, archived_at)
+      values (${workspace.id}, ${globex!.id}, 'Quarterly report', '#16a34a', now())`;
+
+    await page.goto("/clients?status=archived");
+    await page.getByRole("button", { name: "More actions for Globex" }).click();
+    await page.getByRole("menuitem", { name: "Restore" }).click();
+    const toast = page.getByTestId("client-toast");
+    await expect(toast).toContainText("Globex restored. Its archived projects stay archived.");
+    await toast.getByRole("link", { name: "View archived projects" }).click();
+    await expect(page).toHaveURL(/\/projects\?status=archived/);
+    await expect(page.getByTestId("project-row")).toContainText("Quarterly report");
+    const [p] = await db<{ archived: boolean }[]>`select archived_at is not null as archived from projects where client_id = ${globex!.id}`;
+    expect(p!.archived).toBe(true);
+  });
+
+  test("a client with no active projects archives straight away, with Undo (CLK-154)", async ({ page, db, workspace }) => {
+    await db`insert into clients (workspace_id, name) values (${workspace.id}, 'Solo')`;
+    await page.goto("/clients");
+    await page.getByRole("button", { name: "More actions for Solo" }).click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const toast = page.getByTestId("client-toast");
+    await expect(toast).toContainText("Archived Solo.");
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId("client-row")).toContainText("Solo");
+  });
+
   test("changing the status filter right after typing a search keeps both (CLK-37)", async ({ page }) => {
     await page.goto("/tracker");
     await page.goto("/clients");

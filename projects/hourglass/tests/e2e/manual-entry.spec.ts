@@ -48,7 +48,10 @@ test("add yesterday 09:00-10:30, see it under Yesterday, and manual mode survive
   await expect(timerMode(page)).toHaveAttribute("aria-pressed", "true");
 });
 
-test("an end earlier than the start is the next day: 22:00-01:00 is 3h, shown with +1", async ({ page }) => {
+const confirm = (page: Page) => bar(page).getByTestId("overnight-confirm");
+const confirmYes = (page: Page) => confirm(page).getByRole("button", { name: "Yes, it ends the next day" });
+
+test("an end earlier than the start asks first; yes saves 22:00-01:00 as 3h, shown with +1", async ({ page }) => {
   await page.goto("/tracker");
   await manualMode(page).click();
   await fillTimes(page, "22:00", "01:00");
@@ -56,8 +59,77 @@ test("an end earlier than the start is the next day: 22:00-01:00 is 3h, shown wi
   await expect(bar(page).getByTestId("end-day-offset")).toHaveText("+1");
   await add(page).click();
 
+  await expect(confirm(page)).toContainText("End time is before start time");
+  await expect(confirm(page)).toContainText("3:00 long");
+  await expect(page.getByTestId("entry-row")).toHaveCount(0);
+  await confirmYes(page).click();
+
   await expect(page.getByTestId("entry-row")).toHaveCount(1);
   await expect(page.getByTestId("entry-row")).toContainText("3:00:00");
+  await expect(confirm(page)).toHaveCount(0);
+});
+
+test("15:00-14:00 shows the 23:00 length, saves nothing, and never reaches the server until confirmed", async ({ page }) => {
+  const posts: string[] = [];
+  page.on("request", (r) => r.method() === "POST" && r.headers()["next-action"] && posts.push(r.url()));
+  await page.goto("/tracker");
+  await manualMode(page).click();
+  await fillTimes(page, "09:00", "10:00");
+  await add(page).click();
+  await expect(page.getByTestId("entry-row")).toHaveCount(1);
+  await expect(page.getByTestId("week-total")).toHaveText("1:00:00");
+  const before = posts.length;
+
+  await fillTimes(page, "15:00", "14:00");
+  await add(page).click();
+  await expect(confirm(page)).toContainText("End time is before start time");
+  await expect(confirm(page)).toContainText("23:00 long");
+  await expect(page.getByTestId("entry-row")).toHaveCount(1);
+  await expect(page.getByTestId("week-total")).toHaveText("1:00:00");
+  expect(posts.length).toBe(before);
+});
+
+test("Fix the times closes the question and keeps the fields; a corrected pair saves without asking", async ({ page }) => {
+  await page.goto("/tracker");
+  await manualMode(page).click();
+  await fillTimes(page, "15:00", "14:00");
+  await add(page).click();
+  await confirm(page).getByRole("button", { name: "Fix the times" }).click();
+
+  await expect(confirm(page)).toHaveCount(0);
+  await expect(field(page, "End time")).toBeFocused();
+  await expect(field(page, "Start time")).toHaveValue("15:00");
+  await expect(field(page, "End time")).toHaveValue("14:00");
+  await expect(page.getByTestId("entry-row")).toHaveCount(0);
+
+  await field(page, "End time").fill("16:00");
+  await add(page).click();
+  await expect(page.getByTestId("entry-row")).toContainText("1:00:00");
+  await expect(confirm(page)).toHaveCount(0);
+});
+
+test("editing a time after the question withdraws it, so an old yes can't save a new pair", async ({ page }) => {
+  await page.goto("/tracker");
+  await manualMode(page).click();
+  await fillTimes(page, "15:00", "14:00");
+  await add(page).click();
+  await expect(confirm(page)).toBeVisible();
+  await field(page, "End time").fill("13:00");
+  await expect(confirm(page)).toHaveCount(0);
+  await add(page).click();
+  await expect(confirm(page)).toContainText("22:00 long");
+  await expect(page.getByTestId("entry-row")).toHaveCount(0);
+});
+
+test("a duration typed on purpose that crosses midnight saves without asking", async ({ page }) => {
+  await page.goto("/tracker");
+  await manualMode(page).click();
+  await field(page, "Start time").fill("22:00");
+  await field(page, "Duration").fill("3h");
+  await expect(field(page, "End time")).toHaveValue("01:00");
+  await add(page).click();
+  await expect(page.getByTestId("entry-row")).toContainText("3:00:00");
+  await expect(confirm(page)).toHaveCount(0);
 });
 
 test("typing a duration moves the end time", async ({ page }) => {

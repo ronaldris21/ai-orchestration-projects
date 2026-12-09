@@ -4,6 +4,7 @@ import "server-only";
 import { and, asc, eq, ilike, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { tags, type Tag, type WorkspaceRole } from "@/db/schema";
+import { stripBidiControls } from "@/lib/text";
 import { UUID } from "./workspaces";
 
 export type { Tag };
@@ -25,7 +26,7 @@ export type TagNameCheck = { ok: true; name: string } | { ok: false; message: st
 /** Trims (and collapses inner whitespace in) a tag name and checks it is 1–100 characters. */
 export function normalizeTagName(raw: unknown): TagNameCheck {
   if (typeof raw !== "string") return { ok: false, message: "Tag name is required" };
-  const name = raw.normalize("NFC").trim().replace(/\s+/g, " ");
+  const name = stripBidiControls(raw.normalize("NFC")).trim().replace(/\s+/g, " ");
   if (name.length === 0) return { ok: false, message: "Tag name is required" };
   if (name.length > TAG_NAME_MAX) return { ok: false, message: `Tag name must be ${TAG_NAME_MAX} characters or fewer` };
   return { ok: true, name };
