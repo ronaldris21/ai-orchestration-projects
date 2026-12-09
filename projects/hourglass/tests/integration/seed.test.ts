@@ -168,6 +168,22 @@ describe("db:seed logic on a throwaway database", () => {
     }
   });
 
+  it("an invalid spec set is refused before anything is truncated", async () => {
+    await seedDatabase(db, { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS });
+    const before = await counts();
+    await expect(seedDatabase(db, { specs: [DEMO_CO, DEMO_CO], password: PASSWORD, reset: true, ...OPTS })).rejects.toThrow(/invalid spec/);
+    expect(await counts()).toEqual(before);
+  });
+
+  it("without reset, a login email that another account holds is an error, not a silent skip", async () => {
+    await seedDatabase(db, { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS });
+    const [first] = DEMO_CO.members;
+    const clash = { ...DEMO_CO, key: "clash-co", name: "Clash Co", members: [{ ...DEMO_CO.members[0], email: first?.email ?? "" }] };
+    const before = await counts();
+    await expect(seedDatabase(db, { specs: [clash], password: PASSWORD, reset: false, ...OPTS })).rejects.toThrow(/seed blocked.*clash-co/);
+    expect(await counts()).toEqual(before);
+  });
+
   it("without reset it adds a workspace and leaves everything else alone", async () => {
     await seedDatabase(db, { specs: [DEMO_CO], password: PASSWORD, reset: true, ...OPTS });
     const before = await counts();

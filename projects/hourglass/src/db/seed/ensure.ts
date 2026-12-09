@@ -2,7 +2,7 @@
 // its login emails or user ids is already taken, and created in one transaction otherwise. Nothing here updates,
 // deletes or truncates, and nothing it throws carries driver text, parameters, hashes or emails.
 import { randomBytes } from "node:crypto";
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { user, workspaces } from "@/db/schema";
 import type { Db } from "@/server/workspaces";
 import { hashPassword, unusablePasswordHash } from "./accounts";
@@ -10,8 +10,6 @@ import { generateWorkspace, validateSeedSpecs } from "./generate";
 import { withSeedLock } from "./lock";
 import type { GeneratedWorkspace, WorkspaceSpec } from "./types";
 import { writeWorkspace, type Inserted } from "./write";
-
-export type { SeedTable } from "./write";
 
 export type Decision = { kind: "skip" } | { kind: "blocked"; reason: string } | { kind: "create" };
 export type Found = { workspaceExists: boolean; takenEmails: ReadonlySet<string>; takenUserIds: ReadonlySet<string> };
@@ -72,7 +70,7 @@ async function lookup(db: Db, gen: GeneratedWorkspace): Promise<Found> {
   const emails = gen.users.map((u) => u.email);
   const ids = gen.users.map((u) => u.id);
   const [ws, byEmail, byId] = await Promise.all([
-    db.select({ id: workspaces.id }).from(workspaces).where(inArray(workspaces.id, [gen.workspace.id])),
+    db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, gen.workspace.id)),
     db.select({ email: user.email }).from(user).where(inArray(user.email, emails)),
     db.select({ id: user.id }).from(user).where(inArray(user.id, ids)),
   ]);
@@ -138,13 +136,17 @@ async function seedOne(s: Seeder, spec: WorkspaceSpec): Promise<WorkspaceOutcome
   return outcome;
 }
 
+/** Throws a SeedError when the specs are invalid, before anything is written (or truncated). */
+export function assertValidSpecs(specs: readonly WorkspaceSpec[], log?: (line: string) => void): void {
+  const problems = validateSeedSpecs(specs);
+  if (problems.length === 0) return;
+  for (const p of problems) log?.(p);
+  throw new SeedError(`seed failed: ${problems.length} invalid spec problem(s)`);
+}
+
 /** Everything `ensureWorkspaces` does, without the lock: for a caller that already holds `withSeedLock`. */
 export async function writeAll(db: Db, o: EnsureOptions): Promise<EnsureResult> {
-  const problems = validateSeedSpecs(o.specs);
-  if (problems.length > 0) {
-    for (const p of problems) o.log?.(p);
-    throw new SeedError(`seed failed: ${problems.length} invalid spec problem(s)`);
-  }
+  assertValidSpecs(o.specs, o.log);
   const seeder: Seeder = { db, o, hashesFor: hasher(o.passwords) };
   const outcomes: WorkspaceOutcome[] = [];
   for (const spec of o.specs) outcomes.push(await seedOne(seeder, spec));

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Db } from "@/server/workspaces";
 import { assertDevOrThrowawayClient, assertLocalDevClient } from "../target-guard";
-import { ensureWorkspaces, type EnsureResult, writeAll } from "./ensure";
+import { assertValidSpecs, ensureWorkspaces, type EnsureResult, SeedError, writeAll } from "./ensure";
 import { withSeedLock } from "./lock";
 import { truncateAppTables } from "./reset";
 import type { WorkspaceSpec } from "./types";
@@ -31,10 +31,12 @@ const passwordsOf = (o: Pick<SeedOptions, "password" | "smokePassword">) => ({ p
 export async function seedDatabase(db: Db, opts: SeedOptions): Promise<DbSummary> {
   if (opts.reset) assertLocalDevClient(db.$client);
   else assertDevOrThrowawayClient(db.$client);
+  assertValidSpecs(opts.specs);
   const ensure = { specs: opts.specs, seed: opts.seed, now: opts.now, passwords: passwordsOf(opts) };
   return withSeedLock(db, async () => {
     if (opts.reset) await truncateAppTables(db);
-    await writeAll(db, ensure);
+    const blocked = (await writeAll(db, ensure)).outcomes.filter((o) => o.result === "blocked").map((o) => o.key);
+    if (blocked.length > 0) throw new SeedError(`seed blocked: a login email is already taken in ${blocked.join(", ")}`);
     return readSummary(db);
   });
 }

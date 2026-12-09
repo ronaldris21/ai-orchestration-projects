@@ -5,7 +5,7 @@ import { customerWorkspace } from "../../../scripts/hg/policy";
 import { parsePersonas } from "../../../scripts/hg/personas";
 import { isReservedTestEmail } from "@/server/reserved-email";
 import { DEMO_CO } from "./specs";
-import { CUSTOMER_SEED, DEPLOY_SMOKE, DEV_SPECS, PRODUCTION_SPECS, SANDBOX_SPECS, SMOKE_LOGIN_EMAIL, TWIN_SPECS } from "./customers";
+import { CUSTOMER_SEED, DEPLOY_SMOKE, DEV_SPECS, personaLogins, PRODUCTION_SPECS, SANDBOX_SPECS, SMOKE_LOGIN_EMAIL, TWIN_SPECS } from "./customers";
 import { generateWorkspace, generateWorkspaces, validateSeedSpecs } from "./generate";
 
 const NOW = new Date("2026-12-09T15:00:00Z");
@@ -119,7 +119,7 @@ describe("docs/personas.md", () => {
     });
 
   it("lists every persona login of PRODUCTION_SPECS with its workspace and role, and nothing else", () => {
-    const expected = PRODUCTION_SPECS.flatMap((s) => s.members.filter((m) => m.hasLogin !== false && m.passwordKey === undefined).map((m) => ({ email: m.email, workspace: s.name, role: m.role })));
+    const expected = personaLogins(PRODUCTION_SPECS);
     const sort = <T extends { email: string }>(xs: T[]) => [...xs].sort((a, b) => a.email.localeCompare(b.email));
     expect(sort(rows(main))).toEqual(sort(expected));
   });

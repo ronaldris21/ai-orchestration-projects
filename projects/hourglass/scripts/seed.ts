@@ -31,16 +31,19 @@ try {
 }
 
 const { getDb } = await import("@/db/client");
-const { CUSTOMER_SEED, DEMO_CO, DEMO_LOGIN_EMAIL, DEV_SPECS, PRODUCTION_SPECS } = await import("@/db/seed");
+const { CUSTOMER_SEED, DEMO_CO, DEMO_LOGIN_EMAIL, DEV_SPECS, PRODUCTION_SPECS, personaLogins } = await import("@/db/seed");
 const { seedSummary } = await import("@/db/seed/ensure");
 const { addWorkspaces, seedDatabase } = await import("@/db/seed/run");
 
 const started = Date.now();
+let seeded = PRODUCTION_SPECS;
 const common = { password, smokePassword, seed: CUSTOMER_SEED, now: new Date() };
 try {
   if (customersOnly) {
     const result = await addWorkspaces(getDb(), { ...common, specs: PRODUCTION_SPECS }, (line) => console.log(line));
     console.log(`${seedSummary(result)} in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    const created = new Set(result.outcomes.filter((o) => o.result === "created").map((o) => o.key));
+    seeded = PRODUCTION_SPECS.filter((s) => created.has(s.key));
   } else {
     const summary = await seedDatabase(getDb(), { ...common, specs: DEV_SPECS, reset: true });
     const rows = Object.entries(summary)
@@ -51,8 +54,8 @@ try {
     console.log(`rows: ${rows}; ${summary.totalHours} h tracked`);
     console.log(`demo login: ${DEMO_LOGIN_EMAIL} (${DEMO_CO.name}); password: PERSONA_PASSWORD from .env.personas`);
   }
-  const logins = PRODUCTION_SPECS.flatMap((s) => s.members.filter((m) => m.hasLogin !== false && m.passwordKey === undefined).map((m) => `${m.email} (${s.name}, ${m.role})`));
-  console.log(`persona logins, same password: ${logins.join("; ")}`);
+  const logins = personaLogins(seeded).map((l) => `${l.email} (${l.workspace}, ${l.role})`);
+  if (logins.length > 0) console.log(`persona logins created by this run, same password: ${logins.join("; ")}`);
 } catch (err) {
   fail(`seed failed: ${err instanceof Error ? err.message : String(err)}`);
 }

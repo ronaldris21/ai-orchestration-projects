@@ -128,3 +128,8 @@ export const PRODUCTION_SPECS: readonly WorkspaceSpec[] = [BRIGHTLINE_STUDIO, NO
 
 /** What `pnpm db:seed` loads into development: Demo Co plus everything production gets, so production bugs reproduce locally. */
 export const DEV_SPECS: readonly WorkspaceSpec[] = [DEMO_CO, ...PRODUCTION_SPECS];
+
+/** Every login that signs in with the shared persona password: what `docs/personas.md` lists. */
+export function personaLogins(specs: readonly WorkspaceSpec[]): { email: string; workspace: string; role: MemberSpec["role"] }[] {
+  return specs.flatMap((s) => s.members.filter((m) => m.hasLogin !== false && m.passwordKey === undefined).map((m) => ({ email: m.email, workspace: s.name, role: m.role })));
+}
