@@ -27,7 +27,7 @@ old-tree-path-moved	prev-commit-subdir-missing	none
 unawaited-write-reports-ok	settle-race-false-ok	scripts/hg/settle.test.ts
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
-prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/integration/compose-memory.test.ts + pnpm mem check
+prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/unit/compose-memory.test.ts + pnpm mem check
 compose-recreates-prod	plain-compose-up,compose-down-prod	tests/unit/compose-db-prod-pin.test.ts (db-prod's whole effective block, parsed in-process), tests/unit/deploy-compose-path.test.ts (the real swap/runningImage/swapBack/applyLiveMemory against a recording docker stub that refuses down/stop/restart/kill/rm, up without --no-deps, a foreign compose file and unissued container IDs), tests/integration/compose-memory.test.ts (memory fields); agent isolation: capability boundary, human-required/done/20261206-1835-agent-docker-sandbox.md
 visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
 risk-unflagged	riskpath-without-plan	bin/ai-risk --diff (reviewer step 2)
@@ -43,3 +43,4 @@ settle-wait-from-own-config	deploy-settle-from-run-options	tests/unit/no-real-de
 ambient-env-skips-gate	env-interpolated-into-gate,gate-fails-open-on-unset-env	projects/hourglass/tests/unit/reserved-email-env.test.ts (compose literals), projects/hourglass/tests/integration/reserved-email.test.ts (unset APP_ENV refuses)
 pipeline-silent-noop	pnpm-pipeline-nothing-to-run	projects/hourglass/tests/unit/pipeline-entry.test.ts
 client-supplied-insert	undo-trusts-client-snapshot,restore-forged-row	projects/hourglass/tests/integration/entry-undo.test.ts (token-only restore, one test per guard), projects/hourglass/src/db/schema/time-entry-tombstones.test.ts (tombstone mirrors time_entries)
+compose-config-in-ci	agent-runs-compose-config,env-interpolated-by-ci	tests/unit/no-compose-config.test.ts, tests/unit/helpers/compose-yaml.ts
