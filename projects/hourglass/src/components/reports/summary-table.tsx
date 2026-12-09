@@ -27,13 +27,16 @@ export function SummaryTable({ report, groupLabel, subLabel }: Props) {
         </TableHeader>
         <TableBody>
           {report.groups.map((group) => (
-            <GroupRows key={group.key ?? "none"} group={group} totalSeconds={report.totalSeconds} />
+            <GroupRows key={rowKey(group)} group={group} totalSeconds={report.totalSeconds} />
           ))}
         </TableBody>
       </Table>
     </div>
   );
 }
+
+/** A description can be any text, so a real key never collides with the "no value" row. */
+const rowKey = (row: SummaryChild) => (row.key === null ? "none" : `key:${row.key}`);
 
 function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds: number }) {
   const [open, setOpen] = useState(false);
@@ -62,7 +65,7 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
       </TableRow>
       {open &&
         group.children.map((child) => (
-          <TableRow key={child.key ?? "none"} data-testid="summary-child-row" className="bg-muted/30">
+          <TableRow key={rowKey(child)} data-testid="summary-child-row" className="bg-muted/30">
             <TableCell className="py-2 pr-4 pl-11">
               <span className="flex items-center gap-2 text-muted-foreground">
                 <Name child={child} />
