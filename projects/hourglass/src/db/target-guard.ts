@@ -71,7 +71,7 @@ function throwawayProblem(target: ClientTarget): string | null {
  * not say); the always-refused ports and names; then the allow rules; and last the client library's own reading of the
  * URL, which must agree. Reasons never contain the URL, a password or an env value.
  */
-export function dbTargetProblem(url: string | undefined, spec: DbTargetSpec, env: NodeJS.ProcessEnv = process.env): string | null {
+export function dbTargetProblem(url: string | undefined, spec: DbTargetSpec, env: Readonly<Record<string, string | undefined>> = process.env): string | null {
   let parsed: URL;
   try {
     parsed = new URL(url ?? "");
@@ -109,7 +109,7 @@ export function dbTargetProblem(url: string | undefined, spec: DbTargetSpec, env
 }
 
 /** Throws `refusing: <reason>` unless `url` is within `spec`. */
-export function assertDbTarget(url: string | undefined, spec: DbTargetSpec, env: NodeJS.ProcessEnv = process.env): void {
+export function assertDbTarget(url: string | undefined, spec: DbTargetSpec, env: Readonly<Record<string, string | undefined>> = process.env): void {
   const problem = dbTargetProblem(url, spec, env);
   if (problem) throw new Error(`refusing: ${problem}`);
 }

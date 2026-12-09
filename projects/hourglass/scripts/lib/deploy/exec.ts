@@ -57,9 +57,9 @@ export type RunOptions = {
   signal?: AbortSignal | null;
 };
 
-function childEnv(opts: RunOptions): Record<string, string> {
-  const own = Object.entries({ ...(opts.inheritEnv === false ? {} : process.env), ...opts.env }).filter((e): e is [string, string] => e[1] !== undefined);
-  return Object.fromEntries(own);
+function childEnv(opts: RunOptions): NodeJS.ProcessEnv {
+  const merged: Record<string, string | undefined> = { ...(opts.inheritEnv === false ? {} : process.env), ...opts.env };
+  return Object.fromEntries(Object.entries(merged).filter((e) => e[1] !== undefined)) as NodeJS.ProcessEnv;
 }
 
 export type RunResult = { code: number; out: string; err: string };

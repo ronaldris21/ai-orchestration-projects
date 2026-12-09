@@ -52,7 +52,7 @@ import {
   runningImage,
   shaOfImage,
   smokeTest,
-  startOldApp,
+  startThrowawayApp,
   swapApp,
   sweepRehearsalContainers,
   waitHealthy,
@@ -417,7 +417,7 @@ async function rehearseOldApp(prevSha: string, dbName: string, work: string, ech
   await must("git", ["archive", "--format=tar", `--output=${join(work, "old-src.tar")}`, subdir ? `${prevSha}:${subdir}` : prevSha], { cwd: top });
   await must("tar", ["-xf", join(work, "old-src.tar"), "-C", oldSrc]);
   symlinkSync(join(PROJECT_ROOT, "node_modules"), join(oldSrc, "node_modules"), "dir");
-  const app = await startOldApp(prevSha, dbName, testingDbUrlInNetwork(dbName));
+  const app = await startThrowawayApp(prevSha, dbName, testingDbUrlInNetwork(dbName), "rehearsal");
   try {
     await waitHealthy(app.url, prevSha);
     log(`old app ${imageRef(prevSha)} up on the migrated copy at ${app.url}; running its smoke`);
