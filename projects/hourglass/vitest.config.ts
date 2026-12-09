@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { ciWorkers } from "./scripts/lib/ci-slots-config.js";
 
 const alias = {
   "@": fileURLToPath(new URL("./src", import.meta.url)),
@@ -10,6 +11,7 @@ const alias = {
 export default defineConfig({
   resolve: { alias },
   test: {
+    maxWorkers: ciWorkers(),
     projects: [
       {
         resolve: { alias },
