@@ -42,16 +42,16 @@ export function ToolbarSkeleton() {
   );
 }
 
-/** A bordered list: a header strip, a column header row and `rows` 41px rows. */
+/** A bordered list: a header strip, a column header row and `rows` 49px rows. */
 export function ListCardSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div className="overflow-hidden rounded-lg border bg-background">
       <div className="border-b bg-muted/60 px-4 py-2">
         <Skeleton className="h-4 w-16" />
       </div>
-      <div className="h-10 border-b bg-muted/50" />
+      <div className="h-[45px] border-b bg-muted/50" />
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-[41px] items-center justify-between gap-4 border-b px-4 last:border-0">
+        <div key={i} className="flex h-[49px] items-center justify-between gap-4 border-b px-4 last:border-0">
           <Skeleton className="h-4 w-40" />
           <Skeleton className="h-4 w-12" />
         </div>
