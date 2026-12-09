@@ -144,20 +144,27 @@ export type PurgeLineInput = {
   app: AppInfo;
 };
 
+const NO_COUNTS = { deleted: null, batches: null, more: null, skipped: null };
+
+function countsOf(o: PurgeLineInput["outcome"]) {
+  return o ? { deleted: o.deleted, batches: o.batches, more: o.more, skipped: o.skipped } : NO_COUNTS;
+}
+
+function purgeLevel(i: PurgeLineInput): "info" | "warn" | "error" {
+  if (i.outcome) return "info";
+  return firstMatch(chain(i.err), "code", SQLSTATE) === "55P03" ? "warn" : "error";
+}
+
 /** One scheduled tombstone purge tick (CLK-144): counts and a sanitized error. `warn` is a lock timeout (SQLSTATE 55P03). */
 export function purgeLine(i: PurgeLineInput): string {
-  const failed = i.outcome === null;
-  const lockTimeout = failed && firstMatch(chain(i.err), "code", SQLSTATE) === "55P03";
+  const { outcome } = i;
   return fit({
-    level: !failed ? "info" : lockTimeout ? "warn" : "error",
+    level: purgeLevel(i),
     evt: "tombstone_purge",
     time: i.now.toISOString(),
-    deleted: i.outcome?.deleted ?? null,
-    batches: i.outcome?.batches ?? null,
-    more: i.outcome?.more ?? null,
-    skipped: i.outcome?.skipped ?? null,
+    ...countsOf(outcome),
     ms: Math.max(0, Math.round(i.ms)),
-    error: failed ? sanitizeError(i.err) : null,
+    error: outcome ? null : sanitizeError(i.err),
     app: i.app,
   });
 }
