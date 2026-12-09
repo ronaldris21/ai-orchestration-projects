@@ -82,7 +82,7 @@ export async function changePasswordAction(_prev: ActionState, form: FormData): 
   }
 }
 
-export async function logOutOtherDevicesAction(_prev: ActionState, _form: FormData): Promise<ActionState> {
+export async function logOutOtherDevicesAction(): Promise<ActionState> {
   const s = await getSession();
   if (!s) redirect("/login");
   try {

@@ -3,7 +3,8 @@
 import { useActionState, useEffect, useRef } from "react";
 import { changePasswordAction } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
-import { FormError, Input, Label } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
+import { FormStatus } from "./form-status";
 
 export function PasswordForm() {
   const [state, action, pending] = useActionState(changePasswordAction, undefined);
@@ -14,12 +15,7 @@ export function PasswordForm() {
   return (
     <form ref={formRef} action={action} className="flex flex-col gap-4 rounded-lg border bg-background p-6">
       <h2 className="text-lg font-semibold">Password</h2>
-      <FormError message={state?.error} />
-      {state?.ok && (
-        <p role="status" className="rounded-md bg-primary/10 px-3 py-2 text-sm">
-          {state.ok}
-        </p>
-      )}
+      <FormStatus state={state} />
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="currentPassword">Current password</Label>
         <Input id="currentPassword" name="currentPassword" type="password" autoComplete="current-password" required maxLength={128} />
