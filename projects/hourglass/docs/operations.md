@@ -183,6 +183,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"error","evt":"request_error","time":"<ISO>","digest":"<string|null>","method":"POST","route":"/(app)/clients","routeType":"action","renderSource":null,"userId":"<id|null>","workspaceId":"<id|null>","idsError":null,"error":{"name":"…","pgCode":"42P01","pgConstraint":null,"pgTable":null,"frames":["at …"]},"app":{"version":"<GIT_SHA>","env":"<APP_ENV>"}}
 {"level":"warn","evt":"console","time":"…","msg":"<redacted text|null>","error":{…}|null,"app":{…}}
 {"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
+{"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
 ```
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
@@ -192,8 +193,33 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 - `console`: everything libraries and Next print through `console.*`, redacted (first line, emails, URLs, tokens and
   secret environment values replaced). An error that has a `request_error` line is not repeated here.
 - `uncaught`: a crash. Node may still print its own raw trace before it exits (follow-up).
+- `tombstone_purge` (CLK-144): one line per tick of the scheduled purge of expired undo tombstones, counts only (`deleted`,
+  `batches`, `more`, `skipped`, `ms`) plus a sanitized `error`. It is written at boot (one line per process), when a tick
+  deleted rows or left more behind, and on every failure (`warn` for a lock timeout, `error` otherwise). Ticks that find
+  nothing are silent. See "Tombstone purge" below.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
   `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
+
+## Tombstone purge (CLK-144)
+
+Deleting a time entry keeps its row in `time_entry_tombstones` for the 60 s undo window, description included. The app
+process purges expired rows in every workspace: `src/instrumentation.ts` starts `src/server/tombstone-purge.ts` once per
+process (about 1 s after boot, then every 60 s). It runs as the app role, which has SELECT, INSERT and DELETE on the table
+and no UPDATE, so it takes no row locks (`FOR UPDATE` and `SKIP LOCKED` need UPDATE). Each tick deletes up to 10 batches of
+500 rows, oldest first. A batch is its own short transaction with `lock_timeout` 500 ms and an advisory lock, so two app
+processes on one database take turns and a locked row is retried on the next tick instead of waited for.
+
+- **Bound**: an expired tombstone is gone within `RETENTION_BOUND_MS` (5 min) of `expires_at` while the app runs. The worst
+  case is 3 failed ticks plus one more interval (240 s), the 20 s tick budget and the 15 s statement timeout: 275 s. While the
+  app is down nothing is purged, and the boot tick clears what expired meanwhile. A backlog above 5,000 rows per tick drains at
+  5,000 rows per minute and can outlive the bound; the health field below shows it.
+- **Observe**: `GET /api/health` carries `tombstonePurge.lastDrainedAt`, the end of the last tick that left no expired row
+  behind (a tick that hit its cap, or skipped because another process held the lock, does not count). `pnpm pipeline status`
+  prints it as `purge=<n>s ago`, `purge=STALE <n>s` past the bound, `purge=never` before the first drained tick, or `purge=?`
+  for an image that predates the field. It never changes the HTTP status, so a stale purge can't fail a deploy health wait.
+  The log line is `tombstone_purge` (see "Logs").
+- **Not covered**: nothing alerts on `purge=STALE` yet, and a future row-level-security policy (CLK-105) must let this DELETE
+  see every workspace's rows.
 
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that

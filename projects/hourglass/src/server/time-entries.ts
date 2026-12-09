@@ -15,6 +15,7 @@ import "server-only";
 //   didn't have takes the project's billable default unless the caller sent `billable`.
 // - Undo (CLK-128): deleteEntry keeps the deleted row in time_entry_tombstones and returns that row's id as the undo
 //   token. restoreEntry takes only the token and re-inserts what the server kept, never anything the client sends.
+//   Expired tombstones are purged by src/server/tombstone-purge.ts, never in a user's transaction.
 import { and, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
@@ -404,10 +405,6 @@ export const UNDO_WINDOW_SECONDS = 60;
 export type DeletedEntry = { id: string; undoToken: string; undoExpiresAt: Date };
 const UNDO_GONE = "This delete can no longer be undone.";
 
-async function purgeExpiredTombstones(tx: Tx, workspaceId: string): Promise<void> {
-  await tx.delete(timeEntryTombstones).where(and(eq(timeEntryTombstones.workspaceId, workspaceId), lt(timeEntryTombstones.expiresAt, sql`now()`)));
-}
-
 async function writeTombstone(tx: Tx, me: Caller, row: TimeEntry, tagIds: string[]): Promise<{ id: string; expiresAt: Date }> {
   const [t] = await tx
     .insert(timeEntryTombstones)
@@ -442,7 +439,6 @@ export async function deleteEntry(id: string): Promise<EntryResult<DeletedEntry>
     const row = await findForUpdate(tx, me, id);
     if (!row) return fail("not_found", NOT_FOUND);
     const tagIds = await currentTagIds(tx, me.workspace.id, row.id);
-    await purgeExpiredTombstones(tx, me.workspace.id);
     await tx.delete(timeEntries).where(eq(timeEntries.id, row.id));
     const tombstone = await writeTombstone(tx, me, row, tagIds);
     return ok({ id: row.id, undoToken: tombstone.id, undoExpiresAt: tombstone.expiresAt });

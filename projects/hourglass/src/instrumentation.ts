@@ -15,6 +15,7 @@ export async function register() {
     if (nodeRuntime()) (await import("./instrumentation-node")).exitBoot();
     throw err;
   }
+  if (nodeRuntime()) await (await import("./instrumentation-node")).startPurger();
 }
 
 // One line per server error: route pattern (never the concrete path, which has query strings and invite tokens),
