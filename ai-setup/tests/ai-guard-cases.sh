@@ -253,6 +253,10 @@ gh pr edit 84 -F pr-CLK-84-body.md
 @allow
 gh pr edit 84 --body-file=/tmp/clk-84.md
 @allow
+gh pr edit 84 --body-file /tmp/CLK-84/pr-body.md
+@deny
+gh pr edit 84 --body-file /tmp/CLK-85/pr-body.md
+@allow
 gh pr edit 84 --body-file -
 @allow
 gh pr edit 84 --body "text" --title "t"

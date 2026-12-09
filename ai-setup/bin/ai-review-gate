@@ -13,6 +13,18 @@ min=${AI_REVIEW_MIN_LINES:-50}
 exempt_re='(^|/)(docs?|tests?|__tests__|e2e|spec|fixtures?)/|\.(md|mdx|rst)$|\.(test|spec)\.[A-Za-z0-9]+$|(^|/)test_[^/]*\.py$|_test\.(go|py)$|(^|/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$'
 allow() { echo "ai-review-gate: $*"; exit 0; }
 deny() { echo "ai-review-gate: $*"; exit 1; }
+# git fetch that cannot hang the hook (10 s timeout): no prompts, a stalled-transfer limit and a hard cap.
+bounded_fetch() {
+  local p w
+  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes -o ConnectTimeout=4" \
+    git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=4 fetch -q origin "$@" >/dev/null 2>&1 &
+  p=$!
+  { sleep "${AI_GATE_FETCH_SECS:-6}"; kill "$p"; } >/dev/null 2>&1 &
+  w=$!
+  wait "$p"; local rc=$?
+  kill "$w" >/dev/null 2>&1; wait "$w" >/dev/null 2>&1
+  return $rc
+}
 
 sel="" skip=""
 for a in "$@"; do
@@ -27,12 +39,11 @@ branch=$(jq -r .headRefName <<<"$pr"); head=$(jq -r .headRefOid <<<"$pr"); base=
 id=${BASH_REMATCH[1]}
 
 git rev-parse --git-dir >/dev/null 2>&1 || deny "run gh pr ready from inside the repository."
-git cat-file -e "$head^{commit}" 2>/dev/null || git fetch -q origin "$branch" 2>/dev/null
+bounded_fetch "$base" "$branch" 2>/dev/null || deny "cannot refresh origin/$base and $branch (remote unreachable or too slow): the base-freshness check would run on stale refs, so ready is denied. Check the network and retry."
 git cat-file -e "$head^{commit}" 2>/dev/null || deny "PR head $head is not in this repo; git fetch origin $branch."
-git rev-parse -q --verify "origin/$base^{commit}" >/dev/null || git fetch -q origin "$base" 2>/dev/null
 mb=$(git merge-base "origin/$base" "$head" 2>/dev/null) || deny "no merge base between origin/$base and $head."
 
-fb=$("$here/ai-fresh-base" "$branch" "origin/$base" 2>&1); rc=$?
+fb=$(AI_FRESH_BASE_NO_FETCH=1 "$here/ai-fresh-base" "$branch" "origin/$base" 2>&1); rc=$?
 case $rc in
   0) ;;
   1) deny "$branch is behind origin/$base with code changes (ai-fresh-base exit 1): git merge origin/$base, re-run CI, then gh pr ready. ${fb##*$'\n'}" ;;

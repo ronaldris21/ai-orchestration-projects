@@ -23,7 +23,7 @@ lines() { mkdir -p "$(dirname "$repo/$1")"; seq "$2" | sed 's/^/line /' > "$repo
 # pr <n> <branch> <file:lines>...: commit the files on a new branch from dev, register PR n.
 pr() { local n=$1 b=$2 f; shift 2; G switch -q -c "$b" dev
   for f in "$@"; do lines "${f%%:*}" "${f##*:}"; done
-  G add -A; G commit -qm "$b"; echo "$b" > "$tmp/prs/$n"; G switch -q dev; }
+  G add -A; G commit -qm "$b"; G push -q origin "$b"; echo "$b" > "$tmp/prs/$n"; G switch -q dev; }
 ticket() { printf -- '---\nid: %s\nstatus: in-progress\n%s---\n\n## Log\n%s' "$1" "${2:-}" "${3:-}" > "$tickets/$1-x.md"; }
 APPROVED=$'- 2026-12-06 10:00 · reviewer · PLAN APPROVED @ 2026-12-06\n'
 logline() { echo "- 2026-12-06 12:00 · builder · review-and-simplify: $2" >> "$tickets/$1-x.md"; }
@@ -51,7 +51,7 @@ logline T-1 "$(sha12 t/T-1-code) approve"
 check deny  "malformed line (no fixed/total)"                        "gh pr ready 1"
 logline T-1 "$(sha12 t/T-1-code) comment 2/3"
 check allow "line for the PR head"                                   "gh pr ready 1"
-G switch -q t/T-1-code; lines src/a.ts 70; G commit -qam more; G switch -q dev
+G switch -q t/T-1-code; lines src/a.ts 70; G commit -qam more; G push -q origin t/T-1-code; G switch -q dev
 check deny  "stale-sha line (code changed after the line)"           "gh pr ready 1"
 logline T-1 "$(sha12 t/T-1-code) approve 0/0"
 check allow "new line for the new head"                              "gh pr ready 1"
@@ -78,10 +78,23 @@ check deny  "stale head even with a review line for it"              "gh pr read
 check allow "docs-only diff, behind dev (docs/tooling exemption)"    "gh pr ready 2"
 check allow "non-ticket branch, behind dev"                          "gh pr ready 7"
 check allow "--undo, behind dev"                                     "gh pr ready 4 --undo"
-G switch -q t/T-4-tiny; G merge -q --no-edit dev; G switch -q dev
+G switch -q t/T-4-tiny; G merge -q --no-edit dev; G push -q origin t/T-4-tiny; G switch -q dev
 check allow "tiny diff after merging dev in"                         "gh pr ready 4"
-G switch -q t/T-1-code; G merge -q --no-edit dev; G switch -q dev
+G switch -q t/T-1-code; G merge -q --no-edit dev; G push -q origin t/T-1-code; G switch -q dev
 check allow "base merged in after the line (patch-equivalent)"       "gh pr ready 1"
-G switch -q t/T-9-conflict; G merge -q -X ours --no-edit dev; G switch -q dev
+G switch -q t/T-9-conflict; G merge -q -X ours --no-edit dev; G push -q origin t/T-9-conflict; G switch -q dev
 check allow "conflict resolved by merging dev in"                    "gh pr ready 9"
+
+# The freshness check must not fail open: an unreachable or stalled origin denies.
+good=$(G remote get-url origin)
+G remote set-url origin "$tmp/missing.git"
+check deny  "origin unreachable (a PR that would otherwise pass)"    "gh pr ready 4"
+check allow "--undo does not need the network"                       "gh pr ready 4 --undo"
+printf '#!/bin/sh\nexec sleep 8\n' > "$tmp/slowssh"; chmod +x "$tmp/slowssh"
+G remote set-url origin ssh://example.invalid/repo.git
+start=$SECONDS
+GIT_SSH_COMMAND="$tmp/slowssh" AI_GATE_FETCH_SECS=1 check deny "origin stalls (fetch is cut off)" "gh pr ready 4"
+[ $((SECONDS - start)) -lt 6 ] && echo "ok    cut off after $((SECONDS - start))s" || { echo "FAIL  stalled fetch took $((SECONDS - start))s"; fail=1; }
+G remote set-url origin "$good"
+check allow "origin back"                                            "gh pr ready 4"
 exit $fail

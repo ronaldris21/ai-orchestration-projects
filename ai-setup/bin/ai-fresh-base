@@ -13,12 +13,13 @@
 #          `ai-risk <ticket> --diff <base>...<head>` prints high or the ticket says `risk: high`; an
 #          approval is a log line `- <date> · <reviewer|orchestrator…> · PLAN APPROVED…` that no later
 #          reviewer `PLAN CHANGES` line supersedes (prose that merely mentions the phrase doesn't count). Checked first, so 3 wins over 1 and 2.
+# AI_FRESH_BASE_NO_FETCH=1 skips the fetch (ai-review-gate fetched with a time limit and treats a failure as deny).
 # Any nonzero exit means "not ready": callers that only test for zero stay correct.
 # Silent breaks (clean merge, broken behaviour) are why exit 1 needs a CI re-run.
 set -euo pipefail
 . "$(dirname "$0")/_ai-lib.sh"
 head=${1:?branch or sha}; base=${2:-origin/dev}; base=origin/${base#origin/}
-git fetch -q origin 2>/dev/null || true
+[ -n "${AI_FRESH_BASE_NO_FETCH:-}" ] || git fetch -q origin 2>/dev/null || true
 # Prefer the remote tip: a local branch copy may be stale.
 git rev-parse -q --verify "origin/$head^{commit}" >/dev/null && head="origin/$head"
 name=${1#origin/}

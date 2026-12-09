@@ -6,7 +6,7 @@
 # Also gates `gh pr ready` on review-and-simplify evidence and a fresh base (bin/ai-review-gate), and
 # keeps parallel builders from overwriting each other's PR text: `gh pr edit` must name its PR by
 # number, and a `--body-file` on `gh pr create|edit` for a ticket branch (t/<ID>-...) must have the
-# ticket id in its file name (`--body` and stdin are exempt).
+# ticket id in its path (`--body` and stdin are exempt).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 input=$(cat)
@@ -53,11 +53,11 @@ pr_text_gate() {
     [ -n "$branch" ] || { cwd=$(jq -r '.cwd // empty' <<<"$input"); branch=$(git -C "${cwd:-.}" symbolic-ref -q --short HEAD 2>/dev/null); }
   fi
   [[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]] || return 0
-  id=${BASH_REMATCH[1]}; b=${file##*/}
+  id=${BASH_REMATCH[1]}
   shopt -s nocasematch
-  [[ "$b" =~ (^|[^A-Za-z0-9])"$id"([^0-9]|$) ]]; n=$?
+  [[ "$file" =~ (^|[^A-Za-z0-9])"$id"([^0-9]|$) ]]; n=$?
   shopt -u nocasematch
-  [ "$n" -eq 0 ] || deny "ai-guard: --body-file $file is not named for $id. Parallel builders share scratch folders and overwrite each other's file (PR #84's body was replaced this way). Use a name with the ticket id, e.g. pr-body-$id.md, or pass --body / stdin."
+  [ "$n" -eq 0 ] || deny "ai-guard: --body-file $file has no $id in its path. Parallel builders share scratch folders and overwrite each other's files (one PR's body replaced another's this way). Put the ticket id in the name or folder, e.g. pr-body-$id.md, or pass --body / stdin."
 }
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
