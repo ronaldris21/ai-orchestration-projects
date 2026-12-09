@@ -141,7 +141,7 @@ describe("classifySql", () => {
 
 describe("concurrentIndex", () => {
   it("names the index of a lone CREATE INDEX CONCURRENTLY, and nothing else", async () => {
-    expect(await concurrentIndex("-- concurrently: CLK-70\nCREATE INDEX CONCURRENTLY IF NOT EXISTS i ON t (a);")).toMatchObject({ name: "i", table: "t" });
+    expect(await concurrentIndex("-- concurrently: CLK-70\nCREATE INDEX CONCURRENTLY IF NOT EXISTS i ON t (a);")).toEqual({ name: "i", schema: "public", table: "t", unique: false, ifNotExists: true, plainKeys: ["a"], partial: false });
     expect(await concurrentIndex("CREATE INDEX i ON t (a)")).toBeNull();
     expect(await concurrentIndex("CREATE INDEX CONCURRENTLY a ON t (a); CREATE INDEX CONCURRENTLY b ON t (b)")).toBeNull();
     expect(await concurrentIndex("ALTER TABLE t ADD COLUMN c int")).toBeNull();

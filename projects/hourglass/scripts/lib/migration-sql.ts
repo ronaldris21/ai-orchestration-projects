@@ -187,10 +187,9 @@ export async function classifySql(sql: string): Promise<Statement[]> {
 type IndexElem = { name?: string; expr?: unknown; collation?: unknown[]; opclass?: unknown[] };
 
 function plainKeyColumns(params: unknown): string[] {
-  return ((params as { IndexElem: IndexElem }[] | undefined) ?? [])
-    .map((p) => p.IndexElem)
-    .filter((e) => e.name && !e.expr && !e.collation?.length && !e.opclass?.length)
-    .map((e) => e.name!);
+  return ((params as { IndexElem: IndexElem }[] | undefined) ?? []).flatMap(({ IndexElem: e }) =>
+    e.name && !e.expr && !e.collation?.length && !e.opclass?.length ? [e.name] : [],
+  );
 }
 
 /** The index a migration file builds, when it holds exactly one CREATE INDEX CONCURRENTLY and nothing else. */
@@ -209,7 +208,7 @@ export function uniqueIndexProblem(index: IndexInfo, primaryKey: readonly string
   if (!index.unique) return null;
   const { name, table } = index;
   if (index.schema !== "public") return `UNIQUE index ${name}: only the public schema is supported (the index is on ${index.schema}.${table})`;
-  if (!primaryKey?.length) return `UNIQUE index ${name}: ${table} has no primary key, so the index could reject existing rows or the old app's writes`;
+  if (!primaryKey?.length) return `UNIQUE index ${name}: ${table} has no primary key (or its primary key is deferrable), so the index could reject existing rows or the old app's writes`;
   if (index.partial) return `UNIQUE index ${name}: a partial (WHERE) unique index is not supported`;
   const missing = primaryKey.filter((c) => !index.plainKeys.includes(c));
   return missing.length

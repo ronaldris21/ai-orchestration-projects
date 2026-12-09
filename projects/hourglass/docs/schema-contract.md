@@ -40,7 +40,7 @@ and judges every statement:
 
 How to add an index to an existing table (CLK-70): declare it in `src/db/schema/index.ts` with `.concurrently()`, run
 `pnpm db:generate --name <slug>`, then edit the generated file by hand: put `-- concurrently: CLK-NN` first, make the
-statement `CREATE INDEX CONCURRENTLY IF NOT EXISTS "<name>" ON …` (add `INCLUDE` there if needed), and leave nothing else
+statement `CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS "<name>" ON …` (add `INCLUDE` there if needed), and leave nothing else
 in the file. The migrator runs it outside a transaction, with a 60 s `lock_timeout` (writers are never blocked while it
 waits), drops an INVALID index left by an earlier failed build, rebuilds, checks the index is valid and on the right
 table (and unique, when asked to be), then records the migration. `IF NOT EXISTS` is required so a retry after a crash finds the finished build. An index
