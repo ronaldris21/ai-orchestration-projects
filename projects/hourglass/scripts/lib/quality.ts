@@ -74,3 +74,33 @@ export function baselineRises(base: Baseline, branch: Baseline): string[] {
   }
   return out;
 }
+
+export type SourceFile = { path: string; text: string };
+
+const PAGE = /(^|\/)page\.(?:tsx|jsx|ts|js)$/;
+const LOADING = /(^|\/)loading\.(?:tsx|jsx|js)$/;
+const REDIRECT_CALL = /\b(?:permanentRedirect|redirect)\s*\(/;
+const OPT_OUT = /allow-page-redirect:[ \t]*\S/;
+
+/** Replaces comment text with spaces, so offsets and line numbers stay the same. */
+function blankComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, " "));
+}
+
+/**
+ * A page.tsx under a loading.tsx (same segment or any ancestor) that calls redirect( streams a 200 with a client-side
+ * redirect instead of answering a 307 (CLK-15, CLK-171). Each problem names file:line and the fix. A page opts out with
+ * `// allow-page-redirect: <reason>`. Files are paths relative to the project root, using `/`.
+ */
+export function pageRedirectProblems(files: SourceFile[]): string[] {
+  const loadingDirs = files.filter((f) => LOADING.test(f.path)).map((f) => ({ file: f.path, dir: f.path.replace(/loading\.\w+$/, "") }));
+  const problems: string[] = [];
+  for (const { path, text } of files.filter((f) => PAGE.test(f.path))) {
+    const covering = loadingDirs.find((l) => path.startsWith(l.dir));
+    const hit = REDIRECT_CALL.exec(blankComments(text));
+    if (!covering || !hit || OPT_OUT.test(text)) continue;
+    const line = text.slice(0, hit.index).split("\n").length;
+    problems.push(`${path}:${line} calls redirect( at page level under ${covering.file}: it streams a 200 with a client-side redirect. Use redirects() in next.config.ts, or add "// allow-page-redirect: <reason>" for a redirect config can't express.`);
+  }
+  return problems;
+}
