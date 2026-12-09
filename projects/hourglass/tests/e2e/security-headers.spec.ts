@@ -1,11 +1,11 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { parseCsp } from "../../src/lib/csp";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
 
 // CLK-84: every response refuses framing and sniffing, pins the Referrer-Policy and doesn't name the framework.
-// No script-src here: the script CSP is CLK-97.
+// CLK-97: the proxy's script CSP replaces CLK-84's header under enforce, so framing stays refused through it.
 const SECURITY_HEADERS = {
-  "content-security-policy": "frame-ancestors 'none'",
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
@@ -13,6 +13,10 @@ const SECURITY_HEADERS = {
 
 function expectSecurityHeaders(headers: Record<string, string>) {
   expect(headers).toMatchObject(SECURITY_HEADERS);
+  const csp = parseCsp(headers["content-security-policy"] ?? "");
+  expect(headers["content-security-policy"], "exactly one CSP value").not.toContain(", ");
+  expect(csp.get("frame-ancestors")).toEqual(["'none'"]);
+  expect(csp.get("script-src")?.some((source) => source.startsWith("'nonce-"))).toBe(true);
   expect(headers["x-powered-by"]).toBeUndefined();
 }
 
