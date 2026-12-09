@@ -457,6 +457,8 @@ async function mayActFor(tx: Tx, me: Caller, ownerId: string): Promise<boolean> 
   return !!member;
 }
 
+const RUNNING_CONFLICT = "Another timer is running. Stop it before restoring this one.";
+
 /** Thrown out of the restore transaction for every non-ok outcome, so the tombstone's DELETE rolls back with it. */
 class RestoreAborted extends Error {
   constructor(readonly result: EntryResult<never>) {
@@ -464,31 +466,23 @@ class RestoreAborted extends Error {
   }
 }
 
-const abort = (code: EntryErrorCode, error: string): never => {
-  throw new RestoreAborted(fail(code, error));
-};
-
-/** Throws RestoreAborted unless the restored entry would not start a running timer that is too old or clashes with another. */
-async function assertRunningRestorable(tx: Tx, t: TimeEntryTombstone): Promise<void> {
-  if (t.endedAt) return;
-  const problem = runningProblem(t.startedAt, await dbNow(tx));
-  if (problem) throw new RestoreAborted({ ok: false, code: "invalid", error: problem, fieldErrors: { startedAt: [problem] } });
-  const [running] = await tx
-    .select({ id: timeEntries.id })
-    .from(timeEntries)
-    .where(and(eq(timeEntries.userId, t.userId), isNull(timeEntries.endedAt)))
-    .limit(1);
-  if (running) abort("conflict", "Another timer is running. Stop it before restoring this one.");
-}
-
-/** Re-inserts the entry a consumed tombstone held, using only the tombstone's values. Every refusal throws RestoreAborted. */
-async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): Promise<TimeEntry> {
-  if (!(await mayActFor(tx, me, t.userId))) abort("not_found", UNDO_GONE);
+/** Re-inserts the entry a consumed tombstone held, using only the tombstone's values. */
+async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): Promise<EntryResult<TimeEntry>> {
+  if (!(await mayActFor(tx, me, t.userId))) return fail("not_found", UNDO_GONE);
   await lockUserTimer(tx, t.userId);
-  await assertRunningRestorable(tx, t);
+  if (!t.endedAt) {
+    const problem = runningProblem(t.startedAt, await dbNow(tx));
+    if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startedAt: [problem] } };
+    const [running] = await tx
+      .select({ id: timeEntries.id })
+      .from(timeEntries)
+      .where(and(eq(timeEntries.userId, t.userId), isNull(timeEntries.endedAt)))
+      .limit(1);
+    if (running) return fail("conflict", RUNNING_CONFLICT);
+  }
   const refs = { projectId: t.projectId, tagIds: t.tagIds };
   const checked = await checkRefs(tx, t.workspaceId, refs, refs);
-  if (!checked.ok) throw new RestoreAborted(checked.result);
+  if (!checked.ok) return checked.result;
   const [entry] = await tx
     .insert(timeEntries)
     .values({
@@ -506,9 +500,9 @@ async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): 
     })
     .onConflictDoNothing({ target: timeEntries.id })
     .returning();
-  if (!entry) return abort("conflict", "This entry already exists.");
+  if (!entry) return fail("conflict", "This entry already exists.");
   if (t.tagIds.length) await replaceTags(tx, t.workspaceId, entry.id, t.tagIds);
-  return entry;
+  return ok(entry);
 }
 
 /**
@@ -535,11 +529,14 @@ export async function restoreEntry(undoToken: unknown): Promise<EntryResult<Time
           ),
         )
         .returning();
-      return t ? ok(await restoreFromTombstone(tx, me, t)) : fail("not_found", UNDO_GONE);
+      if (!t) return fail("not_found", UNDO_GONE);
+      const restored = await restoreFromTombstone(tx, me, t);
+      if (!restored.ok) throw new RestoreAborted(restored);
+      return restored;
     });
   } catch (err) {
     if (err instanceof RestoreAborted) return err.result;
-    if (isRunningConflict(err)) return fail("conflict", "Another timer is running. Stop it before restoring this one.");
+    if (isRunningConflict(err)) return fail("conflict", RUNNING_CONFLICT);
     throw err;
   }
 }

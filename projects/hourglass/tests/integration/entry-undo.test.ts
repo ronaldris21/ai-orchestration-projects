@@ -17,14 +17,9 @@ vi.mock("@/server/context", () => ({
 }));
 
 const dbOverride = vi.hoisted(() => ({ db: undefined as unknown }));
-vi.mock("@/db/client", async () => {
-  const { drizzle: make } = await import("drizzle-orm/postgres-js");
-  const pg = (await import("postgres")).default;
-  const all = await import("@/db/schema");
-  let real: ReturnType<typeof make<typeof all>> | undefined;
-  return {
-    getDb: () => dbOverride.db ?? (real ??= make(pg(process.env.DATABASE_URL!, { max: 6, onnotice: () => {} }), { schema: all })),
-  };
+vi.mock("@/db/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/db/client")>();
+  return { ...actual, getDb: () => (dbOverride.db ?? actual.getDb()) as ReturnType<typeof actual.getDb> };
 });
 
 const te = await import("@/server/time-entries");
