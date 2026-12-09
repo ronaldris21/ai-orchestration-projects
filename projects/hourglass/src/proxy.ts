@@ -21,8 +21,9 @@ function withNonce(request: NextRequest): NextResponse {
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  if (PUBLIC.some((re) => re.test(pathname))) return withNonce(request);
-  if (getSessionCookie(request, { cookiePrefix: "hourglass" })) return withNonce(request);
+  if (PUBLIC.some((re) => re.test(pathname)) || getSessionCookie(request, { cookiePrefix: "hourglass" })) {
+    return withNonce(request);
+  }
   const login = new URL("/login", request.url);
   if (pathname !== "/") login.searchParams.set("next", pathname + search);
   return NextResponse.redirect(login);

@@ -8,7 +8,7 @@ describe("newNonce", () => {
     expect(nonces.size).toBe(1000);
     for (const n of nonces) {
       expect(n).toMatch(/^[A-Za-z0-9+/]{22}==$/);
-      expect(`'nonce-${n}'`).toMatch(/^'nonce-([A-Za-z0-9+/_-]+={0,2})'$/);
+      expect(getScriptNonceFromHeader(scriptCsp(n, { dev: false, mode: "enforce" }))).toBe(n);
     }
   });
 });
