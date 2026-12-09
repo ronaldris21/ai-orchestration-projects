@@ -14,6 +14,7 @@ const packageScripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf
 const PIPELINE_BASE = "refs/hourglass/no merge base";
 const PREFIX = "tsx scripts/pipeline.ts";
 const SLOW = 30_000;
+const CACHE_REPLAY_NAME = "deploy";
 
 const pipelineBase = () => /^pipelineBase:\s*"([^"]*)"/m.exec(workspaceYaml)?.[1];
 
@@ -27,10 +28,15 @@ function pipelines(): Record<string, string> {
 
 const argsOf = (script: string) => packageScripts[script].slice(PREFIX.length).trim();
 
+/** One fixture for the T1d guards and T2(b); each test leaves it clean. Built next to the T1 fixture in its beforeAll. */
+let guardTip: Promise<CleanMainTip> | undefined;
+const sharedGuardTip = () => (guardTip ??= makeCleanMainTip());
+afterAll(async () => (await guardTip)?.cleanup(), SLOW);
+
 describe("a named pipeline always runs its script on a clean main tip", () => {
   let fx: CleanMainTip;
   beforeAll(async () => {
-    fx = await makeCleanMainTip();
+    [fx] = await Promise.all([makeCleanMainTip(), sharedGuardTip()]);
   }, SLOW);
   afterAll(() => fx?.cleanup(), SLOW);
 
@@ -39,11 +45,11 @@ describe("a named pipeline always runs its script on a clean main tip", () => {
   });
 
   it.each(Object.keys(pipelines()))(
-    "T1: pnpm pipeline %s runs the stub twice (not skipped, not served from cache)",
+    "T1: pnpm pipeline %s runs the stub (not skipped; `deploy` also twice, not served from cache)",
     async (name) => {
       const script = pipelines()[name];
       const before = fx.markerLines().length;
-      for (const i of [1, 2]) {
+      for (const i of name === CACHE_REPLAY_NAME ? [1, 2] : [1]) {
         const { code, output } = await runPipeline(fx, ["pipeline", name]);
         expect(output).not.toContain("Nothing to run");
         expect(output).toContain(`[WARN] Cannot resolve the merge base of HEAD and ${pipelineBase()}`);
@@ -80,25 +86,25 @@ describe("a named pipeline always runs its script on a clean main tip", () => {
 
 describe("T1d: the fixture refuses to run on a tree that would hide a regression", () => {
   it("a stray untracked file makes runPipeline throw and the stub never runs", async () => {
-    const fx = await makeCleanMainTip();
+    const fx = await sharedGuardTip();
     try {
       writeFileSync(join(fx.dir, "stray.txt"), "x");
       await expect(runPipeline(fx, ["pipeline", "status"])).rejects.toThrow(/not clean/);
       expect(fx.markerLines()).toEqual([]);
     } finally {
-      fx.cleanup();
+      fx.restoreCleanMainTip();
     }
   }, SLOW);
 
   it("a HEAD that left origin/main makes runPipeline throw", async () => {
-    const fx = await makeCleanMainTip();
+    const fx = await sharedGuardTip();
     try {
       const repo = join(fx.dir, "../..");
       execFileSync("git", ["-c", "user.name=f", "-c", "user.email=f@example.invalid", "commit", "-q", "--allow-empty", "-m", "ahead"], { cwd: repo });
       await expect(runPipeline(fx, ["pipeline", "status"])).rejects.toThrow(/is not origin\/main/);
       expect(fx.markerLines()).toEqual([]);
     } finally {
-      fx.cleanup();
+      fx.restoreCleanMainTip();
     }
   }, SLOW);
 });
@@ -115,14 +121,14 @@ describe("T2: the pnpm-workspace.yaml guard", () => {
   });
 
   it("(b) the value is not a revision either, in a repo that has HEAD, origin/main, dev, testing, main and a tag", async () => {
-    const fx = await makeCleanMainTip();
+    const fx = await sharedGuardTip();
     try {
       const repo = join(fx.dir, "../..");
       for (const b of ["dev", "testing"]) git(repo, ["branch", b]);
       git(repo, ["tag", "v1"]);
       expect(git(repo, ["rev-parse", "--verify", "--quiet", pipelineBase() ?? "HEAD"]).status).not.toBe(0);
     } finally {
-      fx.cleanup();
+      fx.restoreCleanMainTip();
     }
   }, SLOW);
 

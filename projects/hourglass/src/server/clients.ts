@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, eq, ilike, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { clients, type Client } from "@/db/schema";
+import { clients, projects, type Client } from "@/db/schema";
 import { escapeLike, normalizeName } from "@/lib/names";
 import {
   canManageCatalog,
@@ -75,23 +75,64 @@ export async function renameClient(ctx: WorkspaceContext, id: string, input: { n
   }
 }
 
-async function setArchived(ctx: WorkspaceContext, id: string, archived: boolean): Promise<Result<Client>> {
+/** Most projects one Undo can restore: bounds the id list a caller can send. */
+const MAX_UNDO_PROJECTS = 1000;
+
+export type ArchivedClient = { client: Client; projectIds: string[] };
+
+/** Active projects per client of the caller's workspace (clients with none are absent). Every role may read. */
+export async function activeProjectCounts(ctx: WorkspaceContext): Promise<Record<string, number>> {
+  const rows = await getDb()
+    .select({ clientId: projects.clientId, n: sql<number>`count(*)::int` })
+    .from(projects)
+    .where(and(eq(projects.workspaceId, ctx.workspace.id), isNull(projects.archivedAt), isNotNull(projects.clientId)))
+    .groupBy(projects.clientId);
+  return Object.fromEntries(rows.map((r) => [r.clientId!, r.n]));
+}
+
+/** Archives the client and, in the same transaction, its active projects. Reports which projects it archived, so Undo can restore exactly those. */
+export async function archiveClient(ctx: WorkspaceContext, id: string): Promise<Result<ArchivedClient>> {
   if (!canManageCatalog(ctx.role)) return forbidden();
   if (!isUuid(id)) return fail("not_found", NOT_FOUND);
-  const [row] = await getDb()
-    .update(clients)
-    .set({ archivedAt: archived ? new Date() : null })
-    .where(scoped(ctx, id))
-    .returning();
+  return getDb().transaction(async (tx) => {
+    const now = new Date();
+    const [client] = await tx.update(clients).set({ archivedAt: now }).where(scoped(ctx, id)).returning();
+    if (!client) return fail("not_found", NOT_FOUND);
+    const archived = await tx
+      .update(projects)
+      .set({ archivedAt: now })
+      .where(and(eq(projects.workspaceId, ctx.workspace.id), eq(projects.clientId, id), isNull(projects.archivedAt)))
+      .returning({ id: projects.id });
+    return { ok: true as const, value: { client, projectIds: archived.map((p) => p.id) } };
+  });
+}
+
+/** Restores a client alone. Its projects stay archived: restoring them is a separate choice. */
+export async function restoreClient(ctx: WorkspaceContext, id: string): Promise<Result<Client>> {
+  if (!canManageCatalog(ctx.role)) return forbidden();
+  if (!isUuid(id)) return fail("not_found", NOT_FOUND);
+  const [row] = await getDb().update(clients).set({ archivedAt: null }).where(scoped(ctx, id)).returning();
   return row ? { ok: true, value: row } : fail("not_found", NOT_FOUND);
 }
 
-export function archiveClient(ctx: WorkspaceContext, id: string) {
-  return setArchived(ctx, id, true);
-}
-
-export function restoreClient(ctx: WorkspaceContext, id: string) {
-  return setArchived(ctx, id, false);
+/** Undo of `archiveClient`: restores the client and the named projects, but only ones that belong to it in this workspace. */
+export async function undoArchiveClient(ctx: WorkspaceContext, id: string, projectIds: unknown): Promise<Result<Client>> {
+  if (!canManageCatalog(ctx.role)) return forbidden();
+  if (!isUuid(id)) return fail("not_found", NOT_FOUND);
+  if (!Array.isArray(projectIds) || projectIds.length > MAX_UNDO_PROJECTS || !projectIds.every(isUuid)) {
+    return fail("invalid", "Those projects can't be restored");
+  }
+  return getDb().transaction(async (tx) => {
+    const [client] = await tx.update(clients).set({ archivedAt: null }).where(scoped(ctx, id)).returning();
+    if (!client) return fail("not_found", NOT_FOUND);
+    if (projectIds.length > 0) {
+      await tx
+        .update(projects)
+        .set({ archivedAt: null })
+        .where(and(eq(projects.workspaceId, ctx.workspace.id), eq(projects.clientId, id), inArray(projects.id, projectIds)));
+    }
+    return { ok: true as const, value: client };
+  });
 }
 
 /** Hard delete. Refused while any project still points at the client (the FK raises and we report "in use"). */

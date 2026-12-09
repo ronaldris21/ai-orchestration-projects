@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { ciWorkers } from "./scripts/lib/ci-slots-config.js";
+import { TEST_POOL_MAX } from "./scripts/lib/test-pools.js";
 
 const alias = {
   "@": fileURLToPath(new URL("./src", import.meta.url)),
@@ -27,6 +28,7 @@ export default defineConfig({
           name: "integration",
           environment: "node",
           include: ["tests/integration/**/*.test.ts"],
+          env: { DB_POOL_MAX: String(TEST_POOL_MAX.integration) },
           // Creates a throwaway database on the testing server, migrates it, and drops it afterwards.
           globalSetup: ["tests/integration/global-setup.ts"],
           testTimeout: 20_000,

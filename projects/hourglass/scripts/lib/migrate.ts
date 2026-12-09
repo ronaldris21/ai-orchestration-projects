@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import type postgres from "postgres";
-import { concurrentIndex, parseHeader } from "./migration-sql";
+import { concurrentIndex, parseHeader, uniqueIndexProblem } from "./migration-sql";
 
 export type MigrationKind = "transactional" | "concurrently";
 export type MigrationTimeouts = { lockTimeoutMs: number; concurrentLockTimeoutMs: number; attempts: number; backoffMs: readonly number[] };
@@ -58,11 +58,29 @@ async function applyTransactional(sql: postgres.Sql, m: Pending, lockTimeoutMs: 
   });
 }
 
+/** Key columns (not INCLUDE) of an index row `i`, in key order; expression columns (attnum 0) drop out. */
+const keyColumns = (sql: postgres.Sql) => sql`array(
+  select a.attname::text from generate_subscripts(i.indkey, 1) s
+  join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[s]
+  where s < i.indnkeyatts order by s)`;
+
+/** PK columns of public.<table>, in key order; null when there is none or it is deferrable (a transaction may hold duplicates). */
+async function primaryKeyColumns(sql: postgres.Sql, table: string): Promise<string[] | null> {
+  const [pk] = await sql<{ keys: string[] }[]>`
+    select ${keyColumns(sql)} as keys from pg_index i
+    where i.indrelid = to_regclass(format('public.%I', ${table}::text)) and i.indisprimary and i.indimmediate`;
+  return pk?.keys ?? null;
+}
+
 async function applyConcurrently(sql: postgres.Sql, m: Pending, lockTimeoutMs: number): Promise<void> {
-  const index = m.sql.length === 1 && /\bcreate\s+index\s+concurrently\b/i.test(m.sql[0]!) ? await concurrentIndex(m.sql[0]!) : null;
+  const index = m.sql.length === 1 ? await concurrentIndex(m.sql[0]!) : null;
   if (!index) throw new Error(`${m.tag}: a \`-- concurrently:\` migration holds exactly one CREATE INDEX CONCURRENTLY and nothing else`);
-  const oid = (name: string) => sql<{ valid: boolean; table_oid: string }[]>`
-    select i.indisvalid as valid, i.indrelid::text as table_oid from pg_index i where i.indexrelid = to_regclass(format('public.%I', ${name}::text))`;
+  const primaryKey = index.unique && index.schema === "public" ? await primaryKeyColumns(sql, index.table) : null;
+  const refused = uniqueIndexProblem(index, primaryKey);
+  if (refused) throw new Error(`${m.tag}: ${refused}`);
+  const oid = (name: string) => sql<{ valid: boolean; unique: boolean; partial: boolean; keys: string[]; table_oid: string }[]>`
+    select i.indisvalid as valid, i.indisunique as unique, i.indpred is not null as partial, ${keyColumns(sql)} as keys, i.indrelid::text as table_oid
+    from pg_index i where i.indexrelid = to_regclass(format('public.%I', ${name}::text))`;
   try {
     await sql.unsafe(`set lock_timeout = ${milliseconds(lockTimeoutMs)}`);
     // A failed or killed earlier build leaves an INVALID index that IF NOT EXISTS would skip; the planner never reads it.
@@ -73,6 +91,10 @@ async function applyConcurrently(sql: postgres.Sql, m: Pending, lockTimeoutMs: n
     if (!built?.valid) throw new Error(`${m.tag}: index ${index.name} is missing or invalid after the build`);
     const [table] = await sql<{ oid: string }[]>`select to_regclass(format('public.%I', ${index.table}::text))::oid::text as oid`;
     if (built.table_oid !== table?.oid) throw new Error(`${m.tag}: index ${index.name} already exists on another table than ${index.table}`);
+    // IF NOT EXISTS skips the build when a same-named index is already there: what we found must be what we asked for.
+    if (built.unique !== index.unique) throw new Error(`${m.tag}: index ${index.name} exists but is ${built.unique ? "" : "not "}unique; drop it or rename the migration's index`);
+    const found = uniqueIndexProblem({ ...index, plainKeys: built.keys, partial: built.partial }, primaryKey);
+    if (found) throw new Error(`${m.tag}: ${found}`);
     await record(sql, m);
   } finally {
     await sql.unsafe("reset lock_timeout");

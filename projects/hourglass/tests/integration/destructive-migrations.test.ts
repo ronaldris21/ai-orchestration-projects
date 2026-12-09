@@ -1,5 +1,5 @@
 // CLK-52: pending migrations (not on the deployed ref) follow expand → migrate → contract. Real git repo, real SQL.
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { destructiveProblems, JOURNAL_PATH, readJournal } from "../../scripts/lib/migrations";
@@ -125,11 +125,29 @@ describe("indexes on an existing table (CLK-70)", () => {
     plant(`-- concurrently: CLK-70\n${CIC}`);
     expect(await check()).toEqual([]);
   });
+  const UNIQUE = (on: string) => `-- concurrently: CLK-132\nCREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "keeper_uid" ON "keeper" (${on});`;
+  it("a UNIQUE index over the primary key (read from the migration's snapshot) passes", async () => {
+    plant(UNIQUE('"id"'));
+    expect(await check()).toEqual([]);
+  });
+  it.each([
+    ["a UNIQUE index without the primary key", UNIQUE('"note"'), /must include primary key column\(s\) id/],
+    ["a UNIQUE index over an expression of the primary key", UNIQUE('lower("id")'), /must include primary key column\(s\) id as bare columns/],
+    ["a partial UNIQUE index", `${UNIQUE('"id"').slice(0, -1)} WHERE "id" IS NOT NULL;`, /partial \(WHERE\)/],
+    ["a UNIQUE index on a table the snapshot lacks", UNIQUE('"id"').replace('"keeper"', '"ghost"'), /ghost has no primary key/],
+  ])("refuses %s", async (_name, sql, msg) => {
+    plant(sql);
+    expect((await check()).join()).toMatch(msg);
+  });
+  it("refuses a UNIQUE index when the migration has no snapshot", async () => {
+    plant(UNIQUE('"id"'));
+    rmSync(join(r.root, "drizzle/meta/0001_snapshot.json"));
+    expect((await check()).join()).toMatch(/keeper has no primary key/);
+  });
   it.each([
     ["CONCURRENTLY without the header", CIC, /needs the `-- concurrently: CLK-NN` header/],
     ["the header with two statements", `-- concurrently: CLK-70\n${CIC}--> statement-breakpoint\nCREATE INDEX CONCURRENTLY IF NOT EXISTS "k2" ON "keeper" ("id");`, /exactly one statement/],
     ["the header without IF NOT EXISTS", `-- concurrently: CLK-70\nCREATE INDEX CONCURRENTLY "keeper_id_idx" ON "keeper" ("id");`, /IF NOT EXISTS/],
-    ["the header with UNIQUE", `-- concurrently: CLK-70\nCREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "keeper_id_idx" ON "keeper" ("id");`, /UNIQUE/],
     ["the header over other SQL", `-- concurrently: CLK-70\nALTER TABLE "keeper" ADD COLUMN "n" int;`, /exactly one statement|CREATE INDEX CONCURRENTLY/],
     ["a malformed header", `-- concurrently CLK-70\n${CIC}`, /malformed header `-- concurrently CLK-70`/],
   ])("refuses %s", async (_name, sql, msg) => {
