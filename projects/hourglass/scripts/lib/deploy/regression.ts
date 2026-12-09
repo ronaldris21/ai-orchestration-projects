@@ -102,6 +102,8 @@ export function regressionCommand(o: CommandInput, parentEnv: Readonly<Record<st
     E2E_DATABASE_URL: o.dbUrl,
     E2E_APP_ENV: o.broken ? "0-broken-on-purpose" : "e2e",
     E2E_TARGET: "release",
+    // seeded-login.spec.ts runs `pnpm exec`, which would otherwise install into the export's node_modules: a symlink to the shared checkout's.
+    pnpm_config_verify_deps_before_run: "false",
     PLAYWRIGHT_JSON_OUTPUT_FILE: join(o.dir, "report.json"),
   });
   const spec = o.only ? [o.only] : o.broken ? ["tests/e2e/health.spec.ts"] : [];

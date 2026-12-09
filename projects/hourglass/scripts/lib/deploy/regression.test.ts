@@ -112,8 +112,8 @@ describe("regressionCommand", () => {
   it("passes exactly the allow-listed parent variables and the gate's own, never a secret or an ambient DB setting", () => {
     const parent = { DOCKER_HOST: "x", DATABASE_URL: "y", NODE_OPTIONS: "z", SSH_AUTH_SOCK: "s", GH_TOKEN: "t", PGPORT: "1", HOURGLASS_DEPLOY_BREAK_REGRESSION: "1", PATH: "/bin", HOME: "/h" };
     const c = regressionCommand(o, parent);
-    expect(Object.keys(c.env).sort()).toEqual(["E2E_APP_ENV", "E2E_BASE_URL", "E2E_DATABASE_URL", "E2E_TARGET", "HOME", "PATH", "PLAYWRIGHT_JSON_OUTPUT_FILE"]);
-    expect(c.env).toMatchObject({ E2E_TARGET: "release", E2E_APP_ENV: "e2e", E2E_BASE_URL: o.baseUrl, E2E_DATABASE_URL: DB_URL });
+    expect(Object.keys(c.env).sort()).toEqual(["E2E_APP_ENV", "E2E_BASE_URL", "E2E_DATABASE_URL", "E2E_TARGET", "HOME", "PATH", "PLAYWRIGHT_JSON_OUTPUT_FILE", "pnpm_config_verify_deps_before_run"]);
+    expect(c.env).toMatchObject({ pnpm_config_verify_deps_before_run: "false", E2E_TARGET: "release", E2E_APP_ENV: "e2e", E2E_BASE_URL: o.baseUrl, E2E_DATABASE_URL: DB_URL });
   });
   it("the allow-list and the forbidden list are disjoint", () => {
     for (const name of REGRESSION_ENV_ALLOW) expect(FORBIDDEN_ENV.some((f) => (typeof f === "string" ? f === name : f.test(name)))).toBe(false);
