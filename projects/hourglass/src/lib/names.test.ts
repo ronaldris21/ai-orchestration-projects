@@ -24,6 +24,18 @@ describe("normalizeName", () => {
   });
 });
 
+describe("normalizeName bidi controls", () => {
+  it("strips override and isolate controls and keeps marks and RTL text", () => {
+    expect(normalizeName("Acme \u202Eevil\u202C")).toEqual({ ok: true, name: "Acme evil" });
+    expect(normalizeName("\u2066Acme\u2069")).toEqual({ ok: true, name: "Acme" });
+    expect(normalizeName("שלום\u200F Acme")).toEqual({ ok: true, name: "שלום\u200F Acme" });
+  });
+
+  it("treats a name made only of controls as empty", () => {
+    expect(normalizeName("\u202E\u202C", "Client name")).toEqual({ ok: false, message: "Client name is required" });
+  });
+});
+
 describe("case-insensitive uniqueness", () => {
   it("treats names differing only by case as duplicates", () => {
     expect(nameKey("ACME")).toBe(nameKey("acme"));

@@ -183,7 +183,7 @@ Severity scale for this report (TEAM.md, applied to security):
 | A05 Security misconfiguration | Headers: S6. Superuser DB role: S7. `/api/health` shows env name and build SHA (accepted, below). |
 | A06 Vulnerable components | `pnpm audit --prod`: no known vulnerabilities (Next 16.5.0, better-auth 1.7.29, drizzle-orm 0.45). The routine sprint check is CLK-59. |
 | A07 Identification and authentication failures | Lockout: S1. Enumeration: S3. Memory DoS: S4. Sessions: S11. Login timing is equalized by better-auth. The `?next=` redirect is hardened against open redirects (`request.ts:36-63`, unit tested). |
-| A08 Software and data integrity | `restoreEntry` accepts a client-sent `createdAt` (`time-entries.ts:358`). No action calls it yet, so the builder who wires undo (CLK-9) should drop that field. Deploys pin a SHA, and the image runs as a non-root user (`Dockerfile:24-26`). |
+| A08 Software and data integrity | `restoreEntry` takes only the server-issued undo token and re-inserts the tombstone's row, `createdAt` included (`time-entries.ts:499`), so no client-sent field reaches the insert (`entry-undo.test.ts`: forged id, other user, replay, expiry). Deploys pin a SHA, and the image runs as a non-root user (`Dockerfile:24-26`). |
 | A09 Logging and monitoring failures | Production writes no error or auth-event logs. Covered by CLK-71 (architecture audit A4). That ticket should log failed logins and limiter trips without the email in clear text. |
 | A10 SSRF | No server code fetches a user-supplied URL. |
 

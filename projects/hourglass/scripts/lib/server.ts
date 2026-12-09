@@ -77,6 +77,7 @@ export async function startStandalone(opts: {
       BETTER_AUTH_URL: url,
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
       DATABASE_URL: opts.databaseUrl,
+      HOURGLASS_CSP: "enforce",
       ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
     };
     const server = launch(port, env, opts.quiet ?? false);
