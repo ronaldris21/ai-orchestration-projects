@@ -1,0 +1,247 @@
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import * as schema from "@/db/schema";
+import { startOfLocalDay } from "@/lib/time";
+import type { Context } from "@/server/context";
+
+const current = vi.hoisted(() => ({ ctx: null as Context | null }));
+vi.mock("@/server/context", () => ({
+  getContext: async () => {
+    if (!current.ctx) throw new Error("test forgot to set a caller");
+    return current.ctx;
+  },
+}));
+
+const { getSummaryReport } = await import("@/server/reports");
+
+const sql = postgres(inject("databaseUrl"), { max: 4, onnotice: () => {} });
+const db = drizzle(sql, { schema });
+const TZ = "America/New_York";
+const RUN = crypto.randomUUID().slice(0, 8);
+
+beforeAll(() => {
+  process.env.DATABASE_URL = inject("databaseUrl");
+});
+afterAll(async () => {
+  await sql.end();
+});
+
+type Person = { id: string; name: string };
+type World = {
+  wsA: string;
+  wsB: string;
+  owner: Person;
+  admin: Person;
+  ann: Person;
+  bob: Person;
+  outsider: Person;
+  projects: { web: string; brand: string; internal: string };
+};
+
+async function addUser(name: string): Promise<Person> {
+  const id = crypto.randomUUID();
+  await db.insert(schema.user).values({ id, name, email: `rpt-${id.slice(0, 8)}@example.test`, timezone: TZ });
+  return { id, name };
+}
+
+async function makeWorld(): Promise<World> {
+  const [owner, admin, ann, bob, outsider] = await Promise.all(["Olive Owner", "Adam Admin", "Ann", "Bob", "Out Sider"].map(addUser));
+  const [a, b] = await db.insert(schema.workspaces).values([{ name: `A-${RUN}` }, { name: `B-${RUN}` }]).returning({ id: schema.workspaces.id });
+  const wsA = a!.id;
+  const wsB = b!.id;
+  await db.insert(schema.workspaceMembers).values([
+    { workspaceId: wsA, userId: owner!.id, role: "owner" },
+    { workspaceId: wsA, userId: admin!.id, role: "admin" },
+    { workspaceId: wsA, userId: ann!.id, role: "member" },
+    { workspaceId: wsA, userId: bob!.id, role: "member" },
+    { workspaceId: wsB, userId: outsider!.id, role: "owner" },
+  ]);
+  const [acme] = await db.insert(schema.clients).values({ workspaceId: wsA, name: "Acme" }).returning({ id: schema.clients.id });
+  const [web, brand, internal] = await db
+    .insert(schema.projects)
+    .values([
+      { workspaceId: wsA, clientId: acme!.id, name: "Website", color: "#2563eb" },
+      { workspaceId: wsA, clientId: acme!.id, name: "Brand", color: "#db2777" },
+      { workspaceId: wsA, clientId: null, name: "Internal", color: "#ea580c" },
+    ])
+    .returning({ id: schema.projects.id });
+  return { wsA, wsB, owner: owner!, admin: admin!, ann: ann!, bob: bob!, outsider: outsider!, projects: { web: web!.id, brand: brand!.id, internal: internal!.id } };
+}
+
+type Seed = { ws: string; user: string; at: string; seconds: number; project?: string | null; billable?: boolean; description?: string };
+async function seed(rows: Seed[]) {
+  await db.insert(schema.timeEntries).values(
+    rows.map((r) => {
+      const startedAt = new Date(r.at);
+      return {
+        workspaceId: r.ws,
+        userId: r.user,
+        projectId: r.project ?? null,
+        billable: r.billable ?? false,
+        description: r.description ?? "",
+        startedAt,
+        endedAt: new Date(startedAt.getTime() + r.seconds * 1000),
+        durationSeconds: r.seconds,
+      };
+    }),
+  );
+}
+
+function as(person: Person, workspaceId: string, role: Context["role"]) {
+  current.ctx = { user: { id: person.id, name: person.name, email: "x@example.test", timezone: TZ }, workspace: { id: workspaceId, name: "W" }, role, sessionId: "s" };
+}
+
+async function report(input: Partial<Parameters<typeof getSummaryReport>[0]> = {}) {
+  const r = await getSummaryReport({ from: "2026-11-02", to: "2026-11-08", group: "project", sub: null, ...input });
+  if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
+  return r.value;
+}
+
+const sumOf = (xs: { seconds: number }[]) => xs.reduce((n, x) => n + x.seconds, 0);
+
+describe("getSummaryReport", () => {
+  let w: World;
+  beforeAll(async () => {
+    w = await makeWorld();
+    await seed([
+      { ws: w.wsA, user: w.ann.id, at: "2026-11-02T15:00:00Z", seconds: 3600 + 7, project: w.projects.web, billable: true, description: "Wireframes" },
+      { ws: w.wsA, user: w.ann.id, at: "2026-11-03T15:00:00Z", seconds: 1800 + 3, project: w.projects.web, billable: false, description: "Wireframes" },
+      { ws: w.wsA, user: w.bob.id, at: "2026-11-04T15:00:00Z", seconds: 5400 + 1, project: w.projects.brand, billable: true, description: "Logo" },
+      { ws: w.wsA, user: w.bob.id, at: "2026-11-05T15:00:00Z", seconds: 600 + 9, project: w.projects.internal, billable: false, description: "Planning" },
+      { ws: w.wsA, user: w.ann.id, at: "2026-11-06T15:00:00Z", seconds: 900 + 2, project: null, billable: false, description: "" },
+      { ws: w.wsA, user: w.owner.id, at: "2026-11-06T16:00:00Z", seconds: 1200 + 5, project: w.projects.brand, billable: true, description: "Logo" },
+      { ws: w.wsB, user: w.outsider.id, at: "2026-11-04T15:00:00Z", seconds: 99_999, project: null, billable: true, description: "Other workspace" },
+    ]);
+    await db.insert(schema.timeEntries).values({ workspaceId: w.wsA, userId: w.admin.id, startedAt: new Date("2026-11-04T12:00:00Z") });
+  });
+
+  it("groups by project; every group is in whole seconds and the groups add up exactly to the total", async () => {
+    as(w.owner, w.wsA, "owner");
+    const r = await report();
+    expect(Object.fromEntries(r.groups.map((g) => [g.label, g.seconds]))).toEqual({
+      Website: 3600 + 7 + 1800 + 3,
+      Brand: 5400 + 1 + 1200 + 5,
+      Internal: 609,
+      "(No project)": 902,
+    });
+    expect(sumOf(r.groups)).toBe(r.totalSeconds);
+    expect(r.totalSeconds).toBe(5410 + 6606 + 609 + 902);
+    expect(r.billableSeconds).toBe(3607 + 5401 + 1205);
+    expect(r.groups.map((g) => g.seconds)).toEqual([...r.groups.map((g) => g.seconds)].sort((a, b) => b - a));
+  });
+
+  it("leaves the running timer out", async () => {
+    as(w.owner, w.wsA, "owner");
+    const r = await report();
+    expect(r.totalSeconds).toBe(5410 + 6606 + 609 + 902);
+  });
+
+  it("groups by client, putting projectless entries and projects without a client under (No client)", async () => {
+    as(w.owner, w.wsA, "owner");
+    const r = await report({ group: "client" });
+    expect(Object.fromEntries(r.groups.map((g) => [g.label, g.seconds]))).toEqual({ Acme: 5410 + 6606, "(No client)": 609 + 902 });
+    expect(r.groups.find((g) => g.label === "(No client)")?.key).toBeNull();
+  });
+
+  it("groups by user and nests a second level whose seconds add up to each group", async () => {
+    as(w.owner, w.wsA, "owner");
+    const r = await report({ group: "user", sub: "project" });
+    expect(r.groups.map((g) => g.label).sort()).toEqual(["Ann", "Bob", "Olive Owner"]);
+    for (const g of r.groups) expect(sumOf(g.children)).toBe(g.seconds);
+    const ann = r.groups.find((g) => g.label === "Ann")!;
+    expect(Object.fromEntries(ann.children.map((c) => [c.label, c.seconds]))).toEqual({ Website: 5410, "(No project)": 902 });
+    expect(sumOf(r.groups)).toBe(r.totalSeconds);
+  });
+
+  it("groups by client with a user sub-group", async () => {
+    as(w.owner, w.wsA, "owner");
+    const r = await report({ group: "client", sub: "user" });
+    const acme = r.groups.find((g) => g.label === "Acme")!;
+    expect(Object.fromEntries(acme.children.map((c) => [c.label, c.seconds]))).toEqual({ Ann: 5410, Bob: 5401, "Olive Owner": 1205 });
+  });
+
+  it("groups a second level by description, naming an empty one (No description)", async () => {
+    as(w.owner, w.wsA, "owner");
+    const r = await report({ group: "project", sub: "description" });
+    const none = r.groups.find((g) => g.label === "(No project)")!;
+    expect(none.children.map((c) => c.label)).toEqual(["(No description)"]);
+    const web = r.groups.find((g) => g.label === "Website")!;
+    expect(web.children).toMatchObject([{ label: "Wireframes", seconds: 5410 }]);
+  });
+
+  it("shows a member only their own entries, and only themselves under User", async () => {
+    as(w.ann, w.wsA, "member");
+    const mine = await report({ group: "user" });
+    expect(mine.groups).toMatchObject([{ label: "Ann", seconds: 5410 + 902 }]);
+    expect(mine.totalSeconds).toBe(5410 + 902);
+    const byProject = await report();
+    expect(byProject.groups.map((g) => g.label).sort()).toEqual(["(No project)", "Website"]);
+  });
+
+  it("shows an admin the whole workspace", async () => {
+    as(w.admin, w.wsA, "admin");
+    expect((await report({ group: "user" })).groups).toHaveLength(3);
+  });
+
+  it("never includes another workspace's entries", async () => {
+    as(w.outsider, w.wsB, "owner");
+    const r = await report();
+    expect(r.totalSeconds).toBe(99_999);
+    as(w.owner, w.wsA, "owner");
+    expect((await report()).totalSeconds).toBe(5410 + 6606 + 609 + 902);
+  });
+
+  it("is empty when nothing was tracked in the range", async () => {
+    as(w.owner, w.wsA, "owner");
+    expect(await report({ from: "2026-01-05", to: "2026-01-11" })).toEqual({ totalSeconds: 0, billableSeconds: 0, groups: [] });
+  });
+
+  it("rejects a bad range or group", async () => {
+    as(w.owner, w.wsA, "owner");
+    expect((await getSummaryReport({ from: "2026-11-08", to: "2026-11-02", group: "project", sub: null })).ok).toBe(false);
+    expect((await getSummaryReport({ from: "nope", to: "2026-11-02", group: "project", sub: null })).ok).toBe(false);
+    expect((await getSummaryReport({ from: "2026-11-02", to: "2026-11-08", group: "tag" as never, sub: null })).ok).toBe(false);
+  });
+});
+
+describe("the range follows the viewer's time zone", () => {
+  it("includes an entry starting 23:30 local on the last day and leaves out one at 00:10 the next day", async () => {
+    const w = await makeWorld();
+    const last = "2026-11-08";
+    await seed([
+      { ws: w.wsA, user: w.ann.id, at: new Date(startOfLocalDay("2026-11-09", TZ).getTime() - 30 * 60_000).toISOString(), seconds: 600, description: "late" },
+      { ws: w.wsA, user: w.ann.id, at: new Date(startOfLocalDay("2026-11-09", TZ).getTime() + 10 * 60_000).toISOString(), seconds: 300, description: "next day" },
+      { ws: w.wsA, user: w.ann.id, at: new Date(startOfLocalDay("2026-11-02", TZ).getTime() + 5 * 60_000).toISOString(), seconds: 60, description: "first day" },
+      { ws: w.wsA, user: w.ann.id, at: new Date(startOfLocalDay("2026-11-02", TZ).getTime() - 5 * 60_000).toISOString(), seconds: 30, description: "day before" },
+    ]);
+    as(w.owner, w.wsA, "owner");
+    const r = await report({ from: "2026-11-02", to: last, group: "project", sub: "description" });
+    expect(r.groups[0]!.children.map((c) => c.label).sort()).toEqual(["first day", "late"]);
+    expect(r.totalSeconds).toBe(660);
+  });
+});
+
+describe("speed", () => {
+  it("summarises about 1,500 entries in under 300 ms", async () => {
+    const w = await makeWorld();
+    const rows: Seed[] = Array.from({ length: 1500 }, (_, i) => ({
+      ws: w.wsA,
+      user: [w.ann.id, w.bob.id, w.owner.id][i % 3]!,
+      at: new Date(Date.UTC(2026, 10, 1, 10) + i * 20 * 60_000).toISOString(),
+      seconds: 900 + (i % 17),
+      project: [w.projects.web, w.projects.brand, w.projects.internal, null][i % 4],
+      billable: i % 2 === 0,
+      description: `task ${i % 40}`,
+    }));
+    for (let i = 0; i < rows.length; i += 500) await seed(rows.slice(i, i + 500));
+    as(w.owner, w.wsA, "owner");
+    const input = { from: "2026-10-30", to: "2026-12-31", group: "client" as const, sub: "description" as const };
+    await report(input);
+    const t0 = performance.now();
+    const r = await report(input);
+    const elapsed = performance.now() - t0;
+    expect(r.totalSeconds).toBeGreaterThan(1500 * 900);
+    expect(elapsed).toBeLessThan(300);
+  });
+});
