@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { REFUSED_URLS } from "../../../tests/unit/helpers/db-target-urls";
-import { FORBIDDEN_ENV } from "../release-env";
+import { forbiddenEnvNames } from "../release-env";
 import type { RunResult } from "./exec";
 import {
   PROD_RUNNER_USER,
@@ -67,6 +67,14 @@ describe("summarizeReport", () => {
     expect(s.failed).toBe(8);
     expect(s.failing).toHaveLength(5);
   });
+  it("a run cut short says so and does not claim that no test passed", () => {
+    const s = summarizeReport({ ...report([spec("a.spec.ts", 1, "x", "expected")]), errors: [{ message: "Timed out waiting 600s for the tests to run" }] });
+    expect(s.ok).toBe(false);
+    const text = failureText(s, 601, "/tmp/art");
+    expect(text).toContain("cut short");
+    expect(text).toContain("1 passed");
+    expect(text).not.toContain("no test passed");
+  });
   it("returns not-ok for something that is not a report", () => {
     expect(summarizeReport(null).ok).toBe(false);
     expect(summarizeReport("nope").ok).toBe(false);
@@ -116,7 +124,7 @@ describe("regressionCommand", () => {
     expect(c.env).toMatchObject({ pnpm_config_verify_deps_before_run: "false", E2E_TARGET: "release", E2E_APP_ENV: "e2e", E2E_BASE_URL: o.baseUrl, E2E_DATABASE_URL: DB_URL });
   });
   it("the allow-list and the forbidden list are disjoint", () => {
-    for (const name of REGRESSION_ENV_ALLOW) expect(FORBIDDEN_ENV.some((f) => (typeof f === "string" ? f === name : f.test(name)))).toBe(false);
+    expect(forbiddenEnvNames(Object.fromEntries(REGRESSION_ENV_ALLOW.map((n) => [n, "1"])))).toEqual([]);
   });
   it("broken runs health.spec.ts against an app env it cannot match; only runs that spec alone", () => {
     expect(regressionCommand({ ...o, broken: true }, {}).args.at(-1)).toBe("tests/e2e/health.spec.ts");

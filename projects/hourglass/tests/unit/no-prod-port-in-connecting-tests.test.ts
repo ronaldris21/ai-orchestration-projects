@@ -10,11 +10,8 @@ const TOKEN = /54323|PROD_DB_PORT/;
 const SOURCE = /\.(ts|mts|tsx)$/;
 
 function* files(dir: string): Generator<string> {
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === "node_modules" || e.name === "__screenshots__") continue;
-    const p = join(dir, e.name);
-    if (e.isDirectory()) yield* files(p);
-    else if (SOURCE.test(e.name)) yield p;
+  for (const rel of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+    if (SOURCE.test(rel) && !/(^|\/)(node_modules|__screenshots__)\//.test(rel)) yield join(dir, rel);
   }
 }
 

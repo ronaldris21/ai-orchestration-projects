@@ -63,7 +63,7 @@ import {
 import { must } from "./exec";
 import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, swapBack } from "./guard";
 import { projectDirAt } from "./project-dir";
-import { RegressionFailedError, RegressionRefusedError, regressionLine, regressionTest } from "./regression";
+import { RegressionError, regressionLine, regressionTest } from "./regression";
 import {
   DEPLOYS_HEADER,
   type DeployAction,
@@ -419,7 +419,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       else await swapBack(prod.app, prevProd, log, prefix);
       if (prod && migrated) printRestoreHint(backupFile, log, prod.restoreHint);
     });
-    finish("failed", stopped ? `${stopped} during ${current}` : err instanceof RegressionFailedError || err instanceof RegressionRefusedError ? err.message : "");
+    finish("failed", stopped ? `${stopped} during ${current}` : err instanceof RegressionError ? err.message : "");
     return 1;
   } finally {
     guard.end();

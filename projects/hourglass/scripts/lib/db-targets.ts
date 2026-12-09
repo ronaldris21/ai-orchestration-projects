@@ -16,10 +16,4 @@ export const TESTING_SERVER_DB: DbTargetSpec = {
   refuseNames: [REHEARSAL_PREFIX],
 };
 
-export const CI_DB: DbTargetSpec = {
-  label: "a throwaway ci_*",
-  ports: [TESTING_DB_PORT],
-  names: [CI_DB_NAME],
-  refusePorts: [PROD_DB_PORT],
-  refuseNames: [REHEARSAL_PREFIX],
-};
+export const CI_DB: DbTargetSpec = { ...TESTING_SERVER_DB, label: "a throwaway ci_*", names: [CI_DB_NAME] };

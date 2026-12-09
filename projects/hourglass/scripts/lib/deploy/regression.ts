@@ -20,10 +20,11 @@ const ONLY_SPEC = /^tests\/e2e\/[\w/-]+\.spec\.ts$/;
 
 export const REGRESSION_ENV_ALLOW: readonly string[] = ["PATH", "HOME", "TMPDIR", "USER", "LANG", "LC_ALL", "TZ", "PW_EXECUTABLE_PATH", "PLAYWRIGHT_BROWSERS_PATH", "CI", "NO_COLOR", "FORCE_COLOR"];
 
-export type RegressionSummary = { ok: boolean; passed: number; failed: number; skipped: number; failing: string[]; outOfConnections: number };
+export type RegressionSummary = { ok: boolean; passed: number; failed: number; skipped: number; failing: string[]; outOfConnections: number; cut: boolean };
 
-export class RegressionFailedError extends Error {}
-export class RegressionRefusedError extends Error {}
+export class RegressionError extends Error {}
+export class RegressionFailedError extends RegressionError {}
+export class RegressionRefusedError extends RegressionError {}
 
 const EXHAUSTED = /\b53300\b|too many clients already|remaining connection slots are reserved/i;
 export const connectionExhausted = (text: string): boolean => EXHAUSTED.test(text);
@@ -48,7 +49,7 @@ const errorText = (result: Json): string => [obj(result.error).message, ...list(
 
 export function summarizeReport(report: unknown): RegressionSummary {
   const root = obj(report);
-  const s: RegressionSummary = { ok: false, passed: 0, failed: 0, skipped: 0, failing: [], outOfConnections: 0 };
+  const s: RegressionSummary = { ok: false, passed: 0, failed: 0, skipped: 0, failing: [], outOfConnections: 0, cut: false };
   let cut = list(root.errors).length > 0;
   for (const suite of list(root.suites)) {
     for (const spec of specsOf(obj(suite))) {
@@ -66,12 +67,17 @@ export function summarizeReport(report: unknown): RegressionSummary {
       }
     }
   }
+  s.cut = cut;
   s.ok = s.passed >= 1 && s.failed === 0 && !cut;
   return s;
 }
 
 export function failureText(s: RegressionSummary, seconds: number, dir: string): string {
-  const first = s.failing[0] ?? "no test passed";
+  if (s.failed === 0) {
+    const why = s.cut ? "the run was cut short (global timeout or an interrupted test)" : "no test ran";
+    return `regression ended early: ${why} (${s.passed} passed, ${s.skipped} skipped, ${seconds}s); artifacts ${dir}`.slice(0, 500);
+  }
+  const first = s.failing[0] ?? "a test";
   const counts = `(+${Math.max(s.failed - 1, 0)} more; ${s.failed} failed, ${s.passed} passed, ${seconds}s); artifacts ${dir}`;
   const lead = s.outOfConnections > 0 ? `db-test out of connections (53300), not a product failure (${s.outOfConnections} of ${s.failed} failing tests): ` : "";
   const other = s.outOfConnections > 0 && s.outOfConnections < s.failed ? `; ${s.failed - s.outOfConnections} other failures are separate` : "";
