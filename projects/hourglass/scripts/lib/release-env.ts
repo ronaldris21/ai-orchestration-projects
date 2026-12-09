@@ -15,6 +15,5 @@ export const FORBIDDEN_ENV: readonly (string | RegExp)[] = [
   /^HOURGLASS_/,
 ];
 
-/** The names in `env` that are forbidden and set. */
 export const forbiddenEnvNames = (env: Readonly<Record<string, string | undefined>>): string[] =>
   Object.keys(env).filter((k) => env[k] !== undefined && FORBIDDEN_ENV.some((f) => (typeof f === "string" ? f === k : f.test(k))));

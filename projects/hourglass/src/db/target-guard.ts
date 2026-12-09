@@ -11,14 +11,10 @@ const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1"];
 const PG_OVERRIDES = ["PGHOST", "PGHOSTADDR", "PGPORT", "PGSERVICE", "PGDATABASE", "PGUSER"] as const;
 const unbracket = (host: string) => host.replace(/^\[(.*)\]$/, "$1");
 
-/** What one caller may connect to. `refusePorts` and `refuseNames` are checked first, whatever the allow rules say. */
 export type DbTargetSpec = {
-  /** In reasons: "the development", "the testing server's". */
   label: string;
   ports: readonly number[];
-  /** Default: localhost, 127.0.0.1 and ::1 (brackets are ignored on both sides). */
   hosts?: readonly string[];
-  /** Allowed database names; omitted means any. */
   names?: readonly (string | RegExp)[];
   refusePorts?: readonly number[];
   refuseNames?: readonly RegExp[];
@@ -47,7 +43,6 @@ function networkProblem(target: ClientTarget, spec: DbTargetSpec): string | null
   return null;
 }
 
-/** Why a resolved client (its `.options`) is not within `spec`, or null. Judges what the client will connect to, not the URL it was given. */
 export function dbClientProblem(client: { options: ClientTarget }, spec: DbTargetSpec): string | null {
   const o = client.options;
   const network = networkProblem(o, spec);
@@ -108,21 +103,17 @@ export function dbTargetProblem(url: string | undefined, spec: DbTargetSpec, env
   return dbClientProblem({ options: o }, spec);
 }
 
-/** Throws `refusing: <reason>` unless `url` is within `spec`. */
 export function assertDbTarget(url: string | undefined, spec: DbTargetSpec, env: Readonly<Record<string, string | undefined>> = process.env): void {
   const problem = dbTargetProblem(url, spec, env);
   if (problem) throw new Error(`refusing: ${problem}`);
 }
 
-/** Why `url` is not the local development database, or null when it is. */
 export const localDevTargetProblem = (url: string | undefined): string | null => dbTargetProblem(url, DEV_SPEC);
 
-/** Throws unless `url` is the local development database. */
 export function assertLocalDevTarget(url: string | undefined): void {
   assertDbTarget(url, DEV_SPEC);
 }
 
-/** Throws unless the client is set to connect to the local development database. Reads the client's resolved options. */
 export function assertLocalDevClient(client: { options: ClientTarget }): void {
   const problem = devProblem(client.options);
   if (problem) throw new Error(`refusing: ${problem}`);

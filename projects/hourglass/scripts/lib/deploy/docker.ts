@@ -194,19 +194,14 @@ const KINDS = {
     appEnv: "e2e",
     prefix: "hourglass-regression",
     labels: () => ["hourglass.role=regression", `hourglass.owner-pid=${process.pid}`],
-    // It runs next to db-prod in the same VM on every production deploy: CLK-68's app floor.
     limits: ["--memory", "768m", "--memory-swap", "768m"],
   },
 } as const;
 
 /**
- * Starts the image `sha` against a throwaway database on the compose network, published on a 33xx port of 127.0.0.1.
- * "rehearsal": the image production runs now on the migrated rehearsal copy, so the old app's smoke can run on the new
- * schema. "regression": the release image on a throwaway `ci_*` database, for the full e2e suite. Explicit env only (no
- * env file, no compose service): the in-network URL, a fresh auth secret, its own URL for better-auth's origin checks.
- * The port is claimed first (scripts/lib/ports.ts) and docker's bind has the last word: a clash with a process outside
- * the claim registry claims another port. Labelled for the sweeps. A failed or stopped `docker run` removes its own
- * container inside inRecovery, because after a stop `run` refuses every command outside it.
+ * Starts image `sha` on a throwaway database over the compose network, on a claimed 33xx port. "rehearsal": the image
+ * production runs now, on the migrated copy. "regression": the release image on a `ci_*` database. A failed or stopped
+ * `docker run` removes its own container inside inRecovery, because `run` refuses every command after a stop.
  */
 export async function startThrowawayApp(
   sha: string,
@@ -272,7 +267,6 @@ export async function startThrowawayApp(
 
 type Lister = { run?: typeof run };
 
-/** Regression containers, optionally only this pid's; `owners` also returns each one's recorded owner pid. */
 async function listRegression(exec: typeof run, o: { pid?: number; owners?: boolean } = {}): Promise<{ id: string; pid: number }[]> {
   const filters = ["--filter", "label=hourglass.role=regression", ...(o.pid === undefined ? [] : ["--filter", `label=hourglass.owner-pid=${o.pid}`])];
   const ls = await exec("docker", o.owners ? ["ps", "-a", ...filters, "--format", '{{.ID}} {{.Label "hourglass.owner-pid"}}'] : ["ps", "-aq", ...filters]);
@@ -288,17 +282,11 @@ async function removeIds(exec: typeof run, ids: readonly string[]): Promise<numb
   return ids.length;
 }
 
-/**
- * Removes every regression container owned by `ownerPid` (the deploy's own), whether or not startThrowawayApp returned:
- * a stop during `docker run` can leave a container its caller never saw. Label-scoped, so it never touches another
- * deploy's container, a stand-in, or anything named db-prod, app-prod or clockify-*.
- */
 export async function removeRegressionContainers(ownerPid: number, deps: Lister = {}): Promise<number> {
   const exec = deps.run ?? run;
   return removeIds(exec, (await listRegression(exec, { pid: ownerPid })).map((c) => c.id));
 }
 
-/** Removes regression containers whose owner process is gone (a deploy that was killed). A live owner's container stays. */
 export async function sweepRegressionContainers(deps: Lister = {}): Promise<number> {
   const exec = deps.run ?? run;
   return removeIds(exec, (await listRegression(exec, { owners: true })).filter((c) => !pidAlive(c.pid)).map((c) => c.id));

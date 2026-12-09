@@ -1,6 +1,5 @@
-// The deploy's regression gate: the full e2e suite against the release image `hourglass:<sha12>` in a throwaway container
-// on the testing server, backed by a throwaway migrated `ci_*` database, before anything shared is touched. Nothing
-// here writes to hourglass_test, app-test or production; a red, refused or stopped run throws before the `test` step.
+// The deploy's regression gate: the full e2e suite against the release image in a throwaway container on a throwaway
+// `ci_*` database, before anything shared is touched. A red, refused or stopped run throws before the `test` step.
 import { mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
@@ -21,7 +20,6 @@ export const PROD_RUNNER_USER = "hourglass-prod";
 const KEEP_RED_RUNS = 10;
 const ONLY_SPEC = /^tests\/e2e\/[\w/-]+\.spec\.ts$/;
 
-/** The parent variables the Playwright child may inherit. PATH also lets seeded-login.spec.ts find `pnpm`. */
 export const REGRESSION_ENV_ALLOW: readonly string[] = ["PATH", "HOME", "TMPDIR", "USER", "LANG", "LC_ALL", "TZ", "PW_EXECUTABLE_PATH", "PLAYWRIGHT_BROWSERS_PATH", "CI", "NO_COLOR", "FORCE_COLOR"];
 
 export type RegressionSummary = { ok: boolean; passed: number; failed: number; skipped: number; failing: string[]; outOfConnections: number };
@@ -30,7 +28,6 @@ export class RegressionFailedError extends Error {}
 export class RegressionRefusedError extends Error {}
 
 const EXHAUSTED = /\b53300\b|too many clients already|remaining connection slots are reserved/i;
-/** Whether Postgres said it is out of connections (db-test's max_connections), which is not a product failure. */
 export const connectionExhausted = (text: string): boolean => EXHAUSTED.test(text);
 
 type Json = Record<string, unknown>;
@@ -43,7 +40,6 @@ function* specsOf(suite: Json): Generator<Json> {
   for (const child of list(suite.suites)) yield* specsOf(obj(child));
 }
 
-/** Playwright reports a spec relative to where it was started, which for the export is a long `../../..` path: keep it from `tests/e2e/`. */
 const specFile = (file: unknown): string => {
   const f = String(file);
   const i = f.indexOf("tests/e2e/");
@@ -52,10 +48,6 @@ const specFile = (file: unknown): string => {
 
 const errorText = (result: Json): string => [obj(result.error).message, ...list(result.errors).map((e) => obj(e).message)].filter((m): m is string => typeof m === "string").join("\n");
 
-/**
- * Reads Playwright's JSON report. `ok` needs at least one pass, no failure, no top-level error, and no result that was
- * interrupted or timed out. Each failing test's error text is read (masked) to count the ones Postgres refused for lack of connections.
- */
 export function summarizeReport(report: unknown): RegressionSummary {
   const root = obj(report);
   const s: RegressionSummary = { ok: false, passed: 0, failed: 0, skipped: 0, failing: [], outOfConnections: 0 };
@@ -80,7 +72,6 @@ export function summarizeReport(report: unknown): RegressionSummary {
   return s;
 }
 
-/** What a red run says: the first failing file:line leads (within 150 characters, so `lastLines` and CD's note keep it). */
 export function failureText(s: RegressionSummary, seconds: number, dir: string): string {
   const first = s.failing[0] ?? "no test passed";
   const counts = `(+${Math.max(s.failed - 1, 0)} more; ${s.failed} failed, ${s.passed} passed, ${seconds}s); artifacts ${dir}`;
@@ -93,7 +84,6 @@ const EXHAUSTED_TEXT = "db-test out of connections (53300), not a product failur
 
 type CommandInput = { root: string; dir: string; baseUrl: string; dbUrl: string; broken: boolean; only?: string };
 
-/** The Playwright invocation: the project's binary, the pinned export's config, and an env of the allow-list plus the gate's own. */
 export function regressionCommand(o: CommandInput, parentEnv: Readonly<Record<string, string | undefined>> = process.env): { bin: string; args: string[]; env: Record<string, string> } {
   const env: Record<string, string> = {};
   for (const k of REGRESSION_ENV_ALLOW) if (parentEnv[k] !== undefined) env[k] = parentEnv[k];
@@ -102,7 +92,6 @@ export function regressionCommand(o: CommandInput, parentEnv: Readonly<Record<st
     E2E_DATABASE_URL: o.dbUrl,
     E2E_APP_ENV: o.broken ? "0-broken-on-purpose" : "e2e",
     E2E_TARGET: "release",
-    // seeded-login.spec.ts runs `pnpm exec`, which would otherwise install into the export's node_modules: a symlink to the shared checkout's.
     pnpm_config_verify_deps_before_run: "false",
     PLAYWRIGHT_JSON_OUTPUT_FILE: join(o.dir, "report.json"),
   });
@@ -116,7 +105,6 @@ export function regressionCommand(o: CommandInput, parentEnv: Readonly<Record<st
 
 export type RegressionResult = { summary: RegressionSummary; seconds: number; db: string; only?: string };
 
-/** The `✔ regression` detail: counts, seconds, image and database; flags a run over the target and a shortened one. */
 export const regressionLine = (r: RegressionResult, image: string): string =>
   `${r.summary.passed} passed, ${r.summary.skipped} skipped in ${r.seconds}s on ${image} + ${r.db}${r.seconds > REGRESSION_TARGET_S ? ` (over the ${REGRESSION_TARGET_S}s target)` : ""}${r.only ? ` (only ${r.only})` : ""}`;
 
@@ -127,40 +115,25 @@ const inNetworkUrl = (dbUrl: string): string => {
   return u.toString();
 };
 
-const refused = (err: unknown) => new RegressionRefusedError(err instanceof Error ? err.message : String(err));
-const exhaustedBy = (err: unknown) => (err as { code?: string } | null)?.code === "53300" || (err instanceof Error && connectionExhausted(err.message));
+type Env = Readonly<Record<string, string | undefined>>;
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const refused = (e: unknown) => new RegressionRefusedError(message(e));
+const exhaustedBy = (e: unknown) => (e as { code?: string } | null)?.code === "53300" || connectionExhausted(message(e));
+const stamp = (sha: string) => `${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}-${sha.slice(0, 12)}`;
 
-export type RegressionDeps = {
-  run?: typeof run;
-  inRecovery?: typeof inRecovery;
-  createDb?: typeof createThrowawayDb;
-  migrate?: typeof runMigrations;
-  startApp?: typeof startThrowawayApp;
-  waitHealthy?: typeof waitHealthy;
-  testingUrl?: () => string;
-  user?: () => { uid: number; username: string };
-  env?: Readonly<Record<string, string | undefined>>;
-  sleep?: (ms: number) => Promise<void>;
+const DEFAULT_DEPS = {
+  run, inRecovery, createDb: createThrowawayDb, migrate: runMigrations, startApp: startThrowawayApp, waitHealthy,
+  testingUrl: () => envUrl("testing"), user: (): { uid: number; username: string } => userInfo(), env: process.env as Env,
+  sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
 };
 
-/**
- * Runs the pinned commit's full e2e suite (`root` is its `git archive` export) against `hourglass:<sha12>` on a throwaway
- * migrated `ci_*` database. Always removes this process's regression containers and drops the database, inside
- * inRecovery so that a stopped deploy still cleans up. Throws RegressionRefusedError before anything is created when a
- * target or the user is refused, and RegressionFailedError for a red, hung or unreadable run.
- */
 export async function regressionTest(
   sha: string,
   root: string,
   o: { migrations: string; echo: string; signal: AbortSignal; artifactsRoot: string; broken?: boolean; only?: string },
-  deps: RegressionDeps = {},
+  deps: Partial<typeof DEFAULT_DEPS> = {},
 ): Promise<RegressionResult> {
-  const d = {
-    run, inRecovery, createDb: createThrowawayDb, migrate: runMigrations, startApp: startThrowawayApp, waitHealthy,
-    testingUrl: () => envUrl("testing"), user: () => userInfo(), env: process.env as Readonly<Record<string, string | undefined>>,
-    sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
-    ...deps,
-  };
+  const d = { ...DEFAULT_DEPS, ...deps };
   const user = d.user();
   if (user.uid === 0 || user.username === PROD_RUNNER_USER) throw new RegressionRefusedError(`refusing to run the regression as ${user.username}: it runs as the unprivileged deploying user`);
   if (o.only !== undefined && !ONLY_SPEC.test(o.only)) throw new RegressionRefusedError(`refusing HOURGLASS_DEPLOY_REGRESSION_SPEC "${o.only}": it must match ${ONLY_SPEC.source}`);
@@ -170,43 +143,38 @@ export async function regressionTest(
     throw refused(err);
   }
   const t0 = Date.now();
-  const warn = (msg: string) => process.stdout.write(maskSecrets(`${o.echo}warning: ${msg}\n`));
+  const warn = (what: string) => (e: unknown) => void process.stdout.write(maskSecrets(`${o.echo}warning: could not ${what}: ${message(e)}\n`));
+  const sweep = () => removeRegressionContainers(process.pid, { run: d.run }).catch(warn("remove regression containers (the next deploy's sweep will)"));
   let db: Awaited<ReturnType<typeof createThrowawayDb>> | undefined;
-  let starting = false;
   let app: Awaited<ReturnType<typeof startThrowawayApp>> | undefined;
-  const sweep = async () => {
-    await removeRegressionContainers(process.pid, { run: d.run }).catch((e: unknown) => warn(`could not remove regression containers (the next deploy's sweep will): ${e instanceof Error ? e.message : e}`));
-  };
+  let starting = false;
   try {
     try {
       db = await d.createDb("ci");
       assertDbTarget(db.url, CI_DB, d.env);
       await d.migrate(db.url, { migrationsFolder: o.migrations });
     } catch (err) {
-      if (err instanceof Error && err.name === "Error" && err.message.startsWith("refusing:")) throw refused(err);
-      if (exhaustedBy(err)) throw new RegressionFailedError(EXHAUSTED_TEXT);
-      throw err;
+      if (message(err).startsWith("refusing:")) throw refused(err);
+      throw exhaustedBy(err) ? new RegressionFailedError(EXHAUSTED_TEXT) : err;
     }
     starting = true;
     app = await d.startApp(sha, db.name, inNetworkUrl(db.url), "regression");
     starting = false;
     await d.waitHealthy(app.url, sha);
-    const dir = join(o.artifactsRoot, `${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}-${sha.slice(0, 12)}`);
+    const dir = join(o.artifactsRoot, stamp(sha));
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const cmd = regressionCommand({ root, dir, baseUrl: app.url, dbUrl: db.url, broken: o.broken === true, only: o.only }, d.env);
     const signal = AbortSignal.any([o.signal, AbortSignal.timeout(REGRESSION_WATCHDOG_MS)]);
     const result = await d.run(cmd.bin, cmd.args, { cwd: root, env: cmd.env, inheritEnv: false, echo: o.echo, signal }).catch((err: unknown) => {
       if (o.signal.aborted) throw o.signal.reason;
-      if (signal.aborted) throw new RegressionFailedError(`regression hung past ${REGRESSION_WATCHDOG_MS / 1000}s; killed`);
-      throw err;
+      throw signal.aborted ? new RegressionFailedError(`regression hung past ${REGRESSION_WATCHDOG_MS / 1000}s; killed`) : err;
     });
     const seconds = Math.round((Date.now() - t0) / 1000);
     let summary: RegressionSummary;
     try {
       summary = summarizeReport(JSON.parse(readFileSync(join(dir, "report.json"), "utf8")));
     } catch {
-      const last = result.err.trim().split("\n").at(-1) ?? "";
-      throw new RegressionFailedError(maskSecrets(`regression exited ${result.code} with no report: ${last}`).slice(0, 500));
+      throw new RegressionFailedError(maskSecrets(`regression exited ${result.code} with no report: ${result.err.trim().split("\n").at(-1) ?? ""}`).slice(0, 500));
     }
     if (!summary.ok) {
       for (const old of readdirSync(o.artifactsRoot).sort().slice(0, -KEEP_RED_RUNS)) rmSync(join(o.artifactsRoot, old), { recursive: true, force: true });
@@ -221,8 +189,8 @@ export async function regressionTest(
         await d.sleep(2_000);
         await sweep();
       }
-      await app?.stop().catch((e: unknown) => warn(`could not release the regression port claim: ${e instanceof Error ? e.message : e}`));
-      await db?.drop().catch((e: unknown) => warn(`could not drop ${db?.name}: ${e instanceof Error ? e.message : e}`));
+      await app?.stop().catch(warn("release the regression port claim"));
+      await db?.drop().catch(warn(`drop ${db.name}`));
     });
   }
 }
