@@ -198,6 +198,43 @@ describe("a UNIQUE index over the primary key (CLK-132)", () => {
     expect(await journalRows()).toBe(baseRows);
   });
 
+  describe("a leftover that only looks like the bare key columns", () => {
+    beforeEach(async () => {
+      await admin`create collation ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false)`;
+      await admin`create table tt (id text primary key, ws int)`;
+      await admin`insert into tt (id, ws) select 'k' || i, i % 5 from generate_series(1, 20) i`;
+      baseRows = await journalRows();
+    });
+    const migrate = () => {
+      fixture = fixtureFolder([{ name: "tt_ws_id_key", sql: UNIQUE_CIC("tt_ws_id_key", "tt (ws, id)") }]);
+      return runMigrations(db.url, { migrationsFolder: fixture.dir });
+    };
+
+    it("refuses a leftover whose key column has another collation, and records nothing", async () => {
+      await admin.unsafe('CREATE UNIQUE INDEX CONCURRENTLY tt_ws_id_key ON tt (ws, id COLLATE ci)').simple();
+      await expect(migrate()).rejects.toThrow(/already exists and does not match: .*must include primary key column\(s\) id/);
+      expect(await journalRows()).toBe(baseRows);
+    });
+
+    it("refuses a leftover whose key column has a non-default operator class, and records nothing", async () => {
+      await admin.unsafe("CREATE UNIQUE INDEX CONCURRENTLY tt_ws_id_key ON tt (ws, id text_pattern_ops)").simple();
+      await expect(migrate()).rejects.toThrow(/already exists and does not match: .*must include primary key column\(s\) id/);
+      expect(await journalRows()).toBe(baseRows);
+    });
+
+    it("accepts a leftover with the column's own collation and the default operator class", async () => {
+      await admin.unsafe("CREATE UNIQUE INDEX CONCURRENTLY tt_ws_id_key ON tt (ws, id)").simple();
+      expect((await migrate()).applied).toBe(1);
+      expect(await journalRows()).toBe(baseRows + 1);
+    });
+
+    it("premise: Postgres will not make a primary key out of an index with another collation", async () => {
+      await admin`create table tp (id text not null)`;
+      await admin`create unique index tp_ci_only on tp (id collate ci)`;
+      await expect(admin`alter table tp add primary key using index tp_ci_only`).rejects.toThrow(/default sorting behavior/);
+    });
+  });
+
   it("records a migration whose unique build finished before a crash", async () => {
     await admin.unsafe("CREATE UNIQUE INDEX CONCURRENTLY t_ws_id_key ON t (ws, id)").simple();
     fixture = fixtureFolder([{ name: "t_ws_id_key", sql: UNIQUE_CIC("t_ws_id_key", "t (ws, id)") }]);
