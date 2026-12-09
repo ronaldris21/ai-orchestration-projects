@@ -8,10 +8,12 @@ const NO_LOGIN_EMAIL = "priya@demo.hourglass.test";
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(() => {
-  execFileSync("pnpm", ["exec", "tsx", "--conditions=react-server", "tests/e2e/fixtures/seed-demo.ts"], {
-    env: { ...process.env, DATABASE_URL: process.env.E2E_DATABASE_URL, SEED_PASSWORD: PASSWORD },
-    stdio: "inherit",
-  });
+  for (const fixture of ["seed-demo", "seed-customers"]) {
+    execFileSync("pnpm", ["exec", "tsx", `tests/e2e/fixtures/${fixture}.ts`], {
+      env: { ...process.env, DATABASE_URL: process.env.E2E_DATABASE_URL, SEED_PASSWORD: PASSWORD },
+      stdio: "inherit",
+    });
+  }
 });
 
 test("a seeded user logs in through the real login form and sees entries under Yesterday", async ({ page }) => {
@@ -28,4 +30,23 @@ test("a seeded user without a login cannot sign in with any password", async ({ 
   await page.goto("/login");
   await logIn(page, NO_LOGIN_EMAIL);
   await expect(page).toHaveURL(/\/login$/);
+});
+
+test("the freelancer persona logs in and sees recent entries with a project and a total", async ({ page }) => {
+  await page.goto("/login");
+  await logIn(page, "dev@nomad.test");
+  await expect(page).toHaveURL(/\/tracker$/);
+  await expect(page.getByTestId("workspace-name")).toHaveText("Nomad Dev");
+  const day = page.getByTestId("entry-day").first();
+  await expect(day.getByTestId("entry-row").first()).toBeVisible();
+  await expect(day.getByTestId("day-total")).not.toHaveText("0:00:00");
+});
+
+test("the admin persona's Team page lists the 4 Kestrel members", async ({ page }) => {
+  await page.goto("/login");
+  await logIn(page, "admin@kestrel.test");
+  await expect(page).toHaveURL(/\/tracker$/);
+  await page.goto("/team");
+  await expect(page.getByTestId("workspace-name")).toHaveText("Kestrel Accounting");
+  await expect(page.getByTestId("member-row")).toHaveCount(4);
 });
