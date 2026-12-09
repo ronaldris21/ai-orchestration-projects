@@ -10,7 +10,6 @@ import { join } from "node:path";
 import { registerCleanup } from "./cleanup";
 import { PROJECT_ROOT, maskSecrets } from "./env";
 import { candidatePorts, claimPort } from "./ports";
-import { TEST_POOL_MAX } from "./test-pools";
 
 export const STANDALONE_SERVER = join(PROJECT_ROOT, ".next", "standalone", "server.js");
 /** `output()` is everything the child has printed so far (unmasked: tests that inspect it must not echo it). */
@@ -51,21 +50,6 @@ function launch(port: number, env: Record<string, string>, quiet: boolean) {
   return { child, outcome, stop, output: () => output };
 }
 
-/** Only what the app needs. Nothing is inherited from the caller's shell or any .env file. */
-export function standaloneEnv(opts: { databaseUrl: string; appEnv: string; rateLimitProfile?: "e2e" }, url: string): Record<string, string> {
-  return {
-    PATH: process.env.PATH ?? "",
-    NODE_ENV: "production",
-    APP_ENV: opts.appEnv,
-    APP_URL: url,
-    BETTER_AUTH_URL: url,
-    BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
-    DATABASE_URL: opts.databaseUrl,
-    DB_POOL_MAX: String(TEST_POOL_MAX.server),
-    ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
-  };
-}
-
 /**
  * `rateLimitProfile: "e2e"` raises the sign-up limit for a throwaway e2e or preview server (see
  * src/lib/rate-limit-profile.ts). The app refuses to boot with it under any other APP_ENV.
@@ -84,7 +68,17 @@ export async function startStandalone(opts: {
     const claim = await claimPort({ ports: candidates.filter((p) => !taken.has(p)) });
     const port = claim.port;
     const url = `http://127.0.0.1:${port}`;
-    const env = standaloneEnv(opts, url);
+    // Only what the app needs. Nothing is inherited from the caller's shell or any .env file.
+    const env = {
+      PATH: process.env.PATH ?? "",
+      NODE_ENV: "production",
+      APP_ENV: opts.appEnv,
+      APP_URL: url,
+      BETTER_AUTH_URL: url,
+      BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+      DATABASE_URL: opts.databaseUrl,
+      ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
+    };
     const server = launch(port, env, opts.quiet ?? false);
     const stop = async () => {
       await server.stop();
