@@ -9,6 +9,7 @@ process.env.DATABASE_URL = url;
 const clientsMod = await import("@/server/clients");
 const projectsMod = await import("@/server/projects");
 const {
+  activeProjectCounts,
   archiveClient,
   createClient,
   deleteClient,
@@ -16,6 +17,7 @@ const {
   listClients,
   renameClient,
   restoreClient,
+  undoArchiveClient,
 } = clientsMod;
 const { archiveProject, createProject, deleteProject, getProject, listProjects, restoreProject, updateProject } =
   projectsMod;
@@ -247,5 +249,116 @@ describe("workspace isolation (IDOR)", () => {
   it("malformed ids are not found, not a 500", async () => {
     expect(await getClient(ctx(wsA), "not-a-uuid")).toBeNull();
     expect(await renameClient(ctx(wsA), "1 or 1=1", { name: "x" })).toMatchObject({ ok: false, error: "not_found" });
+  });
+});
+
+describe("archiving a client cascades to its active projects (CLK-154)", () => {
+  async function seed(workspaceId: string, label: string) {
+    const owner = ctx(workspaceId, "owner");
+    const client = unwrap(await createClient(owner, { name: `${label} Globex` }));
+    const other = unwrap(await createClient(owner, { name: `${label} Other` }));
+    const one = unwrap(await createProject(owner, { name: `${label} One`, clientId: client.id }));
+    const two = unwrap(await createProject(owner, { name: `${label} Two`, clientId: client.id }));
+    const old = unwrap(await createProject(owner, { name: `${label} Old`, clientId: client.id }));
+    unwrap(await archiveProject(owner, old.id));
+    const elsewhere = unwrap(await createProject(owner, { name: `${label} Elsewhere`, clientId: other.id }));
+    const loose = unwrap(await createProject(owner, { name: `${label} Loose` }));
+    return { owner, client, other, one, two, old, elsewhere, loose };
+  }
+
+  async function archivedAt(table: "clients" | "projects", id: string): Promise<Date | null> {
+    const [row] = await sql<{ archived_at: Date | null }[]>`select archived_at from ${sql(table)} where id = ${id}`;
+    return row!.archived_at;
+  }
+
+  it("archives the client and only its active projects, and says which", async () => {
+    const { owner, client, one, two, old, elsewhere, loose } = await seed(wsA, "cascade");
+    const oldBefore = await archivedAt("projects", old.id);
+
+    const result = unwrap(await archiveClient(owner, client.id));
+    expect(result.client).toMatchObject({ id: client.id });
+    expect(result.projectIds.toSorted()).toEqual([one.id, two.id].toSorted());
+
+    expect(await archivedAt("clients", client.id)).not.toBeNull();
+    expect(await archivedAt("projects", one.id)).not.toBeNull();
+    expect(await archivedAt("projects", two.id)).not.toBeNull();
+    expect(await archivedAt("projects", old.id)).toEqual(oldBefore);
+    expect(await archivedAt("projects", elsewhere.id)).toBeNull();
+    expect(await archivedAt("projects", loose.id)).toBeNull();
+  });
+
+  it("a client with no active projects archives alone", async () => {
+    const owner = ctx(wsA, "owner");
+    const client = unwrap(await createClient(owner, { name: "Cascade Empty" }));
+    expect(unwrap(await archiveClient(owner, client.id)).projectIds).toEqual([]);
+    expect(await archivedAt("clients", client.id)).not.toBeNull();
+  });
+
+  it("undo restores the client and exactly the projects that action archived", async () => {
+    const { owner, client, one, two, old } = await seed(wsA, "undo");
+    const { projectIds } = unwrap(await archiveClient(owner, client.id));
+
+    unwrap(await undoArchiveClient(owner, client.id, projectIds));
+    expect(await archivedAt("clients", client.id)).toBeNull();
+    expect(await archivedAt("projects", one.id)).toBeNull();
+    expect(await archivedAt("projects", two.id)).toBeNull();
+    expect(await archivedAt("projects", old.id)).not.toBeNull();
+  });
+
+  it("undo can't restore a project that belongs to another client or workspace", async () => {
+    const { owner, client, elsewhere } = await seed(wsA, "undo-scope");
+    const b = await seed(wsB, "undo-scope-b");
+    unwrap(await archiveClient(owner, client.id));
+    unwrap(await archiveProject(owner, elsewhere.id));
+    unwrap(await archiveClient(b.owner, b.client.id));
+
+    unwrap(await undoArchiveClient(owner, client.id, [elsewhere.id, b.one.id]));
+    expect(await archivedAt("projects", elsewhere.id)).not.toBeNull();
+    expect(await archivedAt("projects", b.one.id)).not.toBeNull();
+    expect(await undoArchiveClient(owner, client.id, ["not-a-uuid"])).toMatchObject({ ok: false, error: "invalid" });
+  });
+
+  it("a member can't archive or undo, and workspace B can't touch A's client or projects", async () => {
+    const { owner, client, one } = await seed(wsA, "guard");
+    const forbidden = { ok: false, error: "forbidden" };
+    expect(await archiveClient(ctx(wsA, "member"), client.id)).toMatchObject(forbidden);
+
+    const b = ctx(wsB, "owner");
+    expect(await archiveClient(b, client.id)).toMatchObject({ ok: false, error: "not_found" });
+    expect(await archivedAt("clients", client.id)).toBeNull();
+    expect(await archivedAt("projects", one.id)).toBeNull();
+
+    const { projectIds } = unwrap(await archiveClient(owner, client.id));
+    expect(await undoArchiveClient(ctx(wsA, "member"), client.id, projectIds)).toMatchObject(forbidden);
+    expect(await undoArchiveClient(b, client.id, projectIds)).toMatchObject({ ok: false, error: "not_found" });
+    expect(await archivedAt("clients", client.id)).not.toBeNull();
+    expect(await archivedAt("projects", one.id)).not.toBeNull();
+  });
+
+  it("is all-or-nothing: a failing project update leaves the client and every project active", async () => {
+    const { owner, client, one, two } = await seed(wsA, "atomic");
+    await sql.unsafe(`
+      create or replace function reject_poison() returns trigger language plpgsql as $$
+        begin raise exception 'poisoned project'; end $$;
+      create trigger poison_projects before update on projects for each row
+        when (new.name = 'atomic Two' and new.archived_at is not null) execute function reject_poison();
+    `);
+    try {
+      await expect(archiveClient(owner, client.id)).rejects.toThrow();
+    } finally {
+      await sql.unsafe("drop trigger poison_projects on projects; drop function reject_poison();");
+    }
+    expect(await archivedAt("clients", client.id)).toBeNull();
+    expect(await archivedAt("projects", one.id)).toBeNull();
+    expect(await archivedAt("projects", two.id)).toBeNull();
+  });
+
+  it("counts each client's active projects inside the caller's workspace only", async () => {
+    const { owner, client, other } = await seed(wsA, "counts");
+    const counts = await activeProjectCounts(owner);
+    expect(counts[client.id]).toBe(2);
+    expect(counts[other.id]).toBe(1);
+    expect(Object.values(counts).every((n) => n > 0)).toBe(true);
+    expect(await activeProjectCounts(ctx(wsB, "member"))).not.toHaveProperty(client.id);
   });
 });
