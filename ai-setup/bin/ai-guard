@@ -59,6 +59,18 @@ pr_text_gate() {
   shopt -u nocasematch
   [ "$n" -eq 0 ] || deny "ai-guard: --body-file $file has no $id in its path. Parallel builders share scratch folders and overwrite each other's files (one PR's body replaced another's this way). Put the ticket id in the name or folder, e.g. pr-body-$id.md, or pass --body / stdin."
 }
+# Where a `gh pr ready|create|edit` command can start. After ; & | ( ) { or a backtick: any keyword or
+# wrapper that runs the next word as a command (`then gh ...`, `time gh ...`, `FOO=1 gh ...`,
+# `bash -c "gh ..."`). At a line start only the wrappers, not the keywords: a heredoc body line that
+# reads `then gh pr ready` is prose. `gh` itself may be a bare word, a path, or `\gh`. Prose that merely
+# contains the words (`echo "then gh pr ready"`, `grep "gh pr ready"`) has no such start and stays allowed.
+gh_wrap='(env|sudo|nohup|xargs|time|command|exec|builtin|!|[A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*|-[^[:space:];&|]+)'
+gh_kw='then|do|else|elif|if|while|until'
+gh_sh="(bash|sh|zsh|eval)([[:space:]]+-[A-Za-z]+)*[[:space:]]+[\"']"
+gh_pre_line="((${gh_wrap}[[:space:]]+)|${gh_sh})*"
+gh_pre_sep="(((${gh_kw}|${gh_wrap})[[:space:]]+)|${gh_sh})*"
+gh_tail='\\?([^[:space:];&|]*/)?gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+(ready|create|edit)([[:space:]][^;&|]*)?'
+gh_cmd_re="(^[[:space:]]*${gh_pre_line}|[;&|(){\`][[:space:]]*${gh_pre_sep})${gh_tail}"
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
     p=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
@@ -93,6 +105,6 @@ case "$tool" in
       if [ "$verb" != ready ]; then pr_text_gate "$verb" ${av[@]+"${av[@]}"}; continue; fi
       args=(${repo[@]+"${repo[@]}"}); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] || args+=("$a"); done
       why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
-    done < <(grep -oE '(^[[:space:]]*|[;&|(][[:space:]]*)gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+(ready|create|edit)([[:space:]][^;&|]*)?' <<<"$c") ;;
+    done < <(grep -oE "$gh_cmd_re" <<<"$c") ;;
 esac
 exit 0
