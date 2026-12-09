@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/csp";
 import { logIn, PASSWORD } from "./helpers";
 
 const SEEDED_EMAIL = "demo@hourglass.test";

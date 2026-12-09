@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/csp";
 
 test("GET /api/health reports the env, the build's git sha and a reachable database", async ({ request }) => {
   const res = await request.get("/api/health");

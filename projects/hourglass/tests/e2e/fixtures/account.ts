@@ -5,9 +5,10 @@
 //
 // Use `test` from here for anything that only needs "a signed-in owner". Keep `signUp()` for tests about signing up
 // and for second users (invited members), and log out only from your own account, never this one.
-import { type BrowserContextOptions, test as base } from "@playwright/test";
+import type { BrowserContextOptions } from "@playwright/test";
 import postgres from "postgres";
 import { signUp, uniqueEmail } from "../helpers";
+import { test as base } from "./csp";
 
 export { expect } from "@playwright/test";
 
