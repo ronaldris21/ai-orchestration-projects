@@ -1,15 +1,15 @@
 /**
- * Workspace specs for the dev and customer seeds. Plain data in the generator's spec format, so CLK-18 can use them
- * as they are (or extend them). Emails match docs/personas.md. Customer names come from docs/vision.md.
+ * Workspace specs for the dev and customer seeds. Plain data in the generator's spec format, so `customers.ts` builds
+ * the twins from them. Emails match docs/personas.md. Customer names come from docs/vision.md.
  *
  * Time zones are spread on purpose: totals, "Today" and week boundaries are the first things to go wrong across zones.
  */
 import type { ClientSpec, ProjectSpec, TagSpec, WorkspaceSpec } from "./types";
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16", "#06b6d4", "#a855f7"];
-const color = (i: number): string => COLORS[i % COLORS.length];
+export const color = (i: number): string => COLORS[i % COLORS.length];
 
-const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+export const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const client = (name: string): ClientSpec => ({ key: slug(name), name });
 const tag = (name: string, weight = 1): TagSpec => ({ key: slug(name), name, weight });
 
@@ -51,7 +51,7 @@ export const DEMO_CO: WorkspaceSpec = {
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The three customers (docs/vision.md). CLK-18 seeds these into production; `pnpm db:seed` also loads them locally.
+// The three customers (docs/vision.md). `customers.ts` seeds them into production with their twins and sandboxes.
 // ---------------------------------------------------------------------------------------------------------------------
 
 const brightlineClients = ["Harbor Coffee", "Linden Hotel Group", "Quill Books", "Verde Outdoor"].map(client);
@@ -172,8 +172,5 @@ export const KESTREL_ACCOUNTING: WorkspaceSpec = {
 
 /** The three production customers. */
 export const CUSTOMER_SPECS: readonly WorkspaceSpec[] = [BRIGHTLINE_STUDIO, NOMAD_DEV, KESTREL_ACCOUNTING];
-
-/** What `pnpm db:seed` loads into development: Demo Co plus the customers, so production bugs reproduce locally. */
-export const DEV_SPECS: readonly WorkspaceSpec[] = [DEMO_CO, ...CUSTOMER_SPECS];
 
 export const DEMO_LOGIN_EMAIL = "demo@hourglass.test";

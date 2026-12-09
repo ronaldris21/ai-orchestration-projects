@@ -3,6 +3,9 @@
  *
  *   generateWorkspace(spec, { seed, now })  →  plain rows for users, members, clients, projects, tags, entries, entry tags
  *
+ * Ownership ids (the workspace and its users) come from `${seed}|${spec.key}`, so they never depend on `now` or on
+ * `rowIdSeed`. Every other id comes from `rowIdSeed`'s own stream: nobody can pre-plant a row that collides with it.
+ *
  * Realism rules (CLK-17): entries sit on workdays around 9:00–18:00 in each member's own time zone, 3–8 a day with a
  * lunch gap, and never overlap for one user; ~85% have a project, ~60% have one or two tags, billable follows the
  * project default with ~10% exceptions; descriptions come from a per-project list; a few entries cross midnight and a
@@ -157,7 +160,7 @@ type Structure = {
   projectRow: ReadonlyMap<string, ProjectRow>;
 };
 
-function buildStructure(spec: WorkspaceSpec, ids: Rng, now: Date): Structure {
+function buildStructure(spec: WorkspaceSpec, ids: Rng, rows: Rng, now: Date): Structure {
   const history = historyDates(now, spec.weeks, "UTC");
   const createdAt = new Date(zonedInstant(addDays(history.first, -14), 9 * 60, "UTC"));
 
@@ -171,10 +174,10 @@ function buildStructure(spec: WorkspaceSpec, ids: Rng, now: Date): Structure {
     hasLogin: m.hasLogin ?? true,
   }));
   const members: MemberRow[] = spec.members.map((m, i) => ({ workspaceId, userId: users[i].id, role: m.role, createdAt }));
-  const clients: ClientRow[] = spec.clients.map((c) => ({ id: ids.uuid(), workspaceId, name: c.name, createdAt }));
+  const clients: ClientRow[] = spec.clients.map((c) => ({ id: rows.uuid(), workspaceId, name: c.name, createdAt }));
   const clientId = new Map(spec.clients.map((c, i) => [c.key, clients[i].id]));
   const projects: ProjectRow[] = spec.projects.map((p) => ({
-    id: ids.uuid(),
+    id: rows.uuid(),
     workspaceId,
     clientId: p.clientKey === null ? null : (clientId.get(p.clientKey) ?? null),
     name: p.name,
@@ -183,7 +186,7 @@ function buildStructure(spec: WorkspaceSpec, ids: Rng, now: Date): Structure {
     createdAt,
   }));
   const projectRow = new Map(spec.projects.map((p, i) => [p.key, projects[i]]));
-  const tags: TagRow[] = spec.tags.map((t) => ({ id: ids.uuid(), workspaceId, name: t.name, createdAt }));
+  const tags: TagRow[] = spec.tags.map((t) => ({ id: rows.uuid(), workspaceId, name: t.name, createdAt }));
   return { workspaceId, createdAt, users, members, clients, projects, tags, projectRow };
 }
 
@@ -229,7 +232,7 @@ function entryRow(d: Draft, parts: EntryParts): EntryRow {
   };
 }
 
-type BuildContext = { spec: WorkspaceSpec; structure: Structure; assignment: Assignment; pick: Rng; ids: Rng };
+type BuildContext = { spec: WorkspaceSpec; structure: Structure; assignment: Assignment; pick: Rng; rows: Rng };
 
 function buildEntries(drafts: readonly Draft[], c: BuildContext): { entries: EntryRow[]; entryTags: EntryTagRow[] } {
   const { spec, structure, assignment, pick } = c;
@@ -242,7 +245,7 @@ function buildEntries(drafts: readonly Draft[], c: BuildContext): { entries: Ent
     const project = assignment.projectOf.get(i);
     const description = entryDescription(pick, project ? project.descriptions : generic, lastDescription.get(d.userId));
     lastDescription.set(d.userId, description);
-    const id = c.ids.uuid();
+    const id = c.rows.uuid();
     entries.push(
       entryRow(d, {
         id,
@@ -272,7 +275,8 @@ export function generateWorkspace(spec: WorkspaceSpec, opts: GenerateOptions): G
 
   const rng = createRng(`${opts.seed}|${spec.key}`);
   const ids = rng.fork("ids");
-  const structure = buildStructure(spec, ids, opts.now);
+  const rows = createRng(`${opts.seed}|${spec.key}|${opts.rowIdSeed ?? ""}`).fork("rows");
+  const structure = buildStructure(spec, ids, rows, opts.now);
 
   const drafts = spec.members
     .flatMap((m, i) => draftsForMember(m, structure.users[i].id, { spec, opts, rng }))
@@ -280,7 +284,7 @@ export function generateWorkspace(spec: WorkspaceSpec, opts: GenerateOptions): G
 
   const pick = rng.fork("assign");
   const assignment = assign(drafts, spec, pick);
-  const { entries, entryTags } = buildEntries(drafts, { spec, structure, assignment, pick, ids });
+  const { entries, entryTags } = buildEntries(drafts, { spec, structure, assignment, pick, rows });
 
   const { workspaceId, createdAt, users, members, clients, projects, tags } = structure;
   return {

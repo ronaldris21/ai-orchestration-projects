@@ -1,0 +1,66 @@
+{
+  "brightline-studio": [
+    "8b939fbf-0421-4604-8732-1c5ff577c27c",
+    "362a2bd091373d925fb7516a02137c60",
+    "178ac89ed12095396477b9aaf76a96e4",
+    "75dbc6bc9f95dff5563b2a078ecfd8bf",
+    "93e7e3e1c7acc1c643a7cc65fba87429",
+    "7542935e40095f13b0778304504d5c85"
+  ],
+  "nomad-dev": [
+    "69d6ffc6-2ca5-4c9b-a4ea-c2cb5e49c4d0",
+    "d261e3c303ff557415a7cb39b4eaeddf"
+  ],
+  "kestrel-accounting": [
+    "e93949ca-c6e5-4538-970b-a656801cbf09",
+    "907309f20f25000f7ee0af7d823364aa",
+    "ebfed9797c46a6add8c20dd7a2608e82",
+    "4cb272df95ce96a1adc96a8ee2b5a256",
+    "2f125ca22952b962b0485b9358c48beb"
+  ],
+  "studio-twin": [
+    "ad657efb-4daa-465e-b9aa-ba7ac21ddb09",
+    "218246d5da101182267cfc96fb17334f",
+    "b0cb381e3c203a612da76dad0eb213be",
+    "bf07172c57eb1265884a097134f0321e",
+    "b9c5fe387ab3155a7b049d38fe89f9fb",
+    "c4ba8577a0db06672f16e0e12a534abd"
+  ],
+  "freelance-twin": [
+    "95ab83fa-649a-423f-ae34-30272d8c1e15",
+    "e101c7f11e5ee4f706cc25c469d26c8b"
+  ],
+  "accounting-twin": [
+    "6d08f9cf-e3e1-4fb2-b716-e86f020a59de",
+    "8a59083c684efb26b522f3ef649f20b3",
+    "7550582534762080c72163a37a69b499",
+    "b0a7f96271d0c59d038676c81d19b88f",
+    "9941775ac33987f6e8c61c75e299f4e1"
+  ],
+  "power-user-sandbox": [
+    "1625f042-5a2b-43a2-9ade-55eda20cadd0",
+    "b099d27a6d356511a2983bd4204852d2",
+    "80c8767f2209885c7ae0e47ebe5d5cde",
+    "71dcc270e6baee4372703f086f5f0f33"
+  ],
+  "breaker-sandbox": [
+    "14ad5b9d-d861-4d89-9f59-d25452851cd0",
+    "4c721ea4b75f47761ada34704e016e35"
+  ],
+  "newcomer": [
+    "2b931168-c2af-40b2-afdb-d6b2cac24bc0",
+    "ba95f043df4243d5e54504857ba9d35e"
+  ],
+  "sandbox-alpha": [
+    "8333f672-a4d4-417b-adec-70332cf8c7b2",
+    "5dd232161ee08f4828291d79c14120ea"
+  ],
+  "sandbox-beta": [
+    "b8446320-579a-4bef-bc25-97fbc0588b17",
+    "7b2769d517933b447f5dd2810155de92"
+  ],
+  "deploy-smoke": [
+    "a4c7b6f9-917b-4d99-bbd2-a1da54be3881",
+    "1ef346693612c7e722626abc686a7c8e"
+  ]
+}
