@@ -1,0 +1,97 @@
+# Screen spec: app shell and tracker
+
+Group 1 of `direction.md` section 10. Ticket CLK-63 (Jira CLOCK-66). Written after the fact from the implementation approved at PR #95, so CLK-64, CLK-65 and CLK-100 inherit what was learned. Where this file and `direction.md` disagree, this file wins for layout; tokens stay in the direction.
+
+Before: [`before/tracker-empty-*.png`](before/), [`before/tracker-*.png`](before/). After (light and dark at 1440, 1024, 768, 375): `docs/pr-shots/CLK-63/design-review-2/<state>-<theme>-<width>.png`, plus the committed 1440 baselines in `tests/e2e/visual/__screenshots__/darwin/`.
+
+## 1. The rule that came out of this review
+
+**The content column is not the viewport.** At 768 the 224px sidebar leaves about 500px; at 1024 about 750px; the page padding takes 32 to 48 more. A `sm:` (640px) or `md:` breakpoint measures the window, so it fires when the column is still far too narrow. The first CLK-63 build did exactly that and the Description input shrank to 90px at 768.
+
+- **Multi-column rows, bars and filter bars switch on `lg:` (1024) or on an `@container`, never on `sm:` or `md:`.** Prefer `@container`: the component then behaves in a sidebar, in a sheet and in a dialog without knowing which one it is in.
+- Put `@container` on the element whose width the layout depends on (the bar, the list card), not on the page.
+- Container thresholds are the width the single-row layout needs, not a device size: timer bar `@[640px]`, manual bar `@[980px]`, entry row `@[560px]`. Add up the minimum widths of the controls plus gaps, add 24px, round up.
+- Every input that carries free text has `min-w-60` (240px) and wraps to its own full-width row before it shrinks below that.
+- Only viewport-level chrome (the sidebar becoming a sheet at `md:`, page padding 16/24px, the top bar) uses viewport breakpoints.
+- Check at 1440, 1024, 768 and 375, light and dark. Done means: no horizontal page scroll, nothing clipped, Description at least 240px wide, no truncated text where the full text fits on a second line.
+
+## 2. Shell
+
+| Part | Spec |
+|---|---|
+| Top bar | 56px (`h-14`), `bg-card`, bottom border. Left: menu button (sheet below `md`, sidebar collapse from `md`), logo, workspace name (from `sm`, separated by a divider). Right: Help, Notifications, theme, account. |
+| Sidebar | 224px (64px collapsed), `bg-sidebar`, from `md`. Sections Analyze and Manage as 12px uppercase labels. Active item `accent`-tinted with a primary icon. Below `md` the same list is a `Sheet` opened by the menu button. |
+| Page frame | `PageContainer` (`components/layout/page.tsx`): `max-w-6xl`, centered, 16px padding below `md`, 24px from `md`, 24px gap between blocks. `PageHeader`: the page's only `h1` (24px/600), primary action on the right, `min-h-10`. |
+| Neutral folder | `components/layout/` is for frames any route may use, including `(marketing)` pages. `components/shell/` is only for the signed-in chrome. |
+
+Known gaps, tracked as tickets, not blockers: no skip-to-content link; the account and workspace menus lack arrow-key handling and Esc; below `sm` the workspace name is hidden and the sheet has no switcher; Help and Notifications do nothing yet; loading skeleton and Start/Stop pending spinner (direction section 8).
+
+## 3. Tracker
+
+Order, top to bottom: `PageHeader` "Time tracker", timer bar, list.
+
+### 3.1 Timer bar (`section[aria-label=Timer]`, `data-testid=timer-bar`)
+
+One card (`rounded-lg border bg-card shadow-xs`), `@container`, contents wrap.
+
+| Container width | Timer mode layout | Manual mode layout |
+|---|---|---|
+| >= 980px | one 64px row: Description (flex-1) · billable · divider · elapsed · Start/Stop (96px) · mode switch | one 64px row: Description · billable · divider · start–end · date · duration · Add (96px) · mode switch |
+| 640 to 979px | same single row as above | wraps: Description full width; row 2 billable, times, date; row 3 duration, Add (flex-1), mode switch |
+| < 640px | wraps: Description full width; row 2 billable, elapsed, Start/Stop (flex-1), mode switch | same wrap as above |
+
+- Description: `h-10`, `min-w-60`, placeholder "What are you working on?" (timer) or "What did you work on?" (manual).
+- Elapsed: `text-xl font-semibold tabular-nums`. Idle it is `muted-foreground` and not interactive. Running it is a 40px button (opens the start-time editor), `accent` fill on hover and while open.
+- Start is `Button size=lg` in the primary style. Running: "Stop" with a static 8px dot (`bg-primary-foreground`), same width, no layout change. No pulsing.
+- Mode switch: segmented control, two 32px icon buttons (`size=icon`), `aria-pressed`, `aria-label` "Timer mode" / "Manual mode". Stays on the Start/Add row at every width.
+- Billable: 40px ghost icon button, `aria-pressed`; on state is an `accent` fill with the icon in `accent-foreground`.
+- Manual mode with a running timer shows one muted line under the bar: "A timer is running (0:00:07). Switch to timer mode to stop it."
+
+### 3.2 Start-time editor
+
+A popover form anchored to the bar (not to the elapsed button): `absolute top-full right-0 mt-2`, `w-[min(18rem,100%)]`, `bg-popover`, `shadow-md`, `z-40`. Label "Start time", a `datetime-local` input with seconds, error text under it (`text-xs text-destructive`, `role=alert`), Cancel (ghost) and Save. Esc closes, autofocus on the input. Must lie fully inside the viewport at 375 and 320.
+
+### 3.3 Toast
+
+Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`success` check or `destructive` alert) plus one sentence. `role=alert` for errors, `status` for confirmations ("Saved 0:45:00.", "Added 0:45:00.", "Under a second: nothing was saved.").
+
+### 3.4 List
+
+- Week heading row: `h2` "This week" (16px/600) left, "Week total 5:00:04" right (value 14px/600 `tabular-nums`). No horizontal inset: it aligns with the card edges.
+- Day card: `rounded-lg border bg-card shadow-xs`, header 40px on `muted/50` with the day label and "Total" value, rows in a `divide-y` `ul` that is its own `@container`.
+- Entry row, 44px minimum:
+  - `@[560px]` and up: grid `description (1fr) · billable marker (1.5rem) · time range (11rem, right) · duration (5.5rem, right, 600)`.
+  - Below 560px: description on its own line (truncate), then marker, range and duration on a second line.
+  - Project and tag columns are not shown until CLK-14. When it lands, the project goes between description and marker at `@[720px]` and above, and below it as a line under the description. Do not reserve an empty column in the meantime.
+- Hover: `accent/50` fill. Durations are always `h:mm:ss` with `tabular-nums`.
+- "Load more" is an outline button, centered; the end of the list reads "No older entries."
+
+## 4. States
+
+| State | Look | Copy |
+|---|---|---|
+| Empty list | `EmptyState bordered`: title (16px/500, foreground), one muted sentence, no action because Start sits directly above (recorded exception to direction section 8) | "No time tracked yet" / "Start the timer above, or switch to manual mode to add a past entry." |
+| Running | Stop button, static dot, live elapsed time; tab title `▶ 0:00:07 · description` | none |
+| Pending start/stop | Not yet designed: spinner in the button, same width, `aria-busy` on the section (the section already sets `aria-busy`). Ticket to follow. | none |
+| Loading route | Not yet built: skeleton of the final heights (bar 64px, week heading, day cards). Blocked on the spec's frozen clock (`timer.spec.ts` stale tab). Ticket to follow. | none |
+| Error | Toast for server and network errors; field error inside the start-time editor; manual form errors arrive as toasts | "Couldn't reach the server. Try again." |
+| Disabled | Start/Stop disabled while a request is in flight or the timer has no server id yet; 50% opacity, no pointer events | none |
+| Focus | Solid 2px `--ring`, 2px offset, on every control. Menu items use an inset ring (`data-highlighted:ring-2 ring-inset`), enforced by `components/focus-ring.test.ts` | none |
+| Placeholder pages | `PlaceholderPage`: `PageHeader` plus `EmptyState bordered` | Calendar: "Calendar is on the way" / "Your time entries will appear here by day and week."; Reports: "Reports are on the way" |
+
+## 5. Acceptance criteria (copy into the ticket of any screen group that adds a bar, table or filter row)
+
+- [ ] At 1440, 1024, 768 and 375, light and dark: no horizontal page scroll, nothing clipped.
+- [ ] Every multi-column layout switches on `lg:` or an `@container`; no `sm:` or `md:` on a layout that sits inside the page frame.
+- [ ] Free-text inputs are at least 240px wide or on their own full-width row.
+- [ ] Popovers are fully inside the viewport at 375 and 320.
+- [ ] Controls named in `direction.md` section 4 use the specified sizes (icon buttons 32px, primary actions 40px).
+- [ ] Every state in section 4 exists for the screen: empty, loading, error, disabled, focus.
+- [ ] After screenshots at the four widths are in `docs/pr-shots/<ticket>/`, named `<state>-<theme>-<width>.png`.
+
+## 6. Alternatives rejected
+
+- **`sm:` breakpoints for the bar**: simplest, but it measures the window, not the column, and broke at 768. Rejected for container queries.
+- **Hiding the sidebar until `lg`**: gives the content 768px at tablet width, but costs the one-click navigation that Brightline and Kestrel use all day. Kept at `md`.
+- **Reserving the project column now**: keeps the grid stable for CLK-14 but leaves a dead 1fr gap beside every description. Dropped until the data exists.
+- **A floating action button for Start on mobile**: hides the elapsed time and conflicts with the toast. Kept Start in the bar.
