@@ -99,6 +99,45 @@ function total(outcomes: readonly WorkspaceOutcome[]): Record<string, number> {
   return out;
 }
 
+type Seeder = { db: Db; o: EnsureOptions; hashesFor: ReturnType<typeof hasher> };
+
+async function createOne({ db, o, hashesFor }: Seeder, spec: WorkspaceSpec, gen: GeneratedWorkspace): Promise<WorkspaceOutcome> {
+  const hashes = await hashesFor(spec, gen);
+  try {
+    const inserted = await db.transaction(async (tx) => {
+      await tx.execute(sql`set local lock_timeout = '5s'`);
+      return writeWorkspace(tx, gen, hashes);
+    });
+    return { key: spec.key, result: "created", inserted };
+  } catch (err) {
+    if (classifySeedFailure(err) !== "blocked") throw failure(spec.key, err);
+    const reason = "a login email was taken while it was being written";
+    o.log?.(`WARN ${spec.key} blocked: ${reason}`);
+    return { key: spec.key, result: "blocked", reason, inserted: {} };
+  }
+}
+
+async function seedOne(s: Seeder, spec: WorkspaceSpec): Promise<WorkspaceOutcome> {
+  const { db, o } = s;
+  if (o.signal?.aborted) throw new SeedError(`seed stopped before ${spec.key}`);
+  const gen = generateWorkspace(spec, { seed: o.seed, now: o.now, rowIdSeed: randomBytes(16).toString("hex") });
+  const decision = decideWorkspace(await lookup(db, gen));
+  if (decision.kind === "skip") return { key: spec.key, result: "skipped", inserted: {} };
+  if (decision.kind === "blocked") {
+    o.log?.(`WARN ${spec.key} blocked: ${decision.reason}`);
+    return { key: spec.key, result: "blocked", reason: decision.reason, inserted: {} };
+  }
+  const outcome = await createOne(s, spec, gen);
+  if (outcome.result === "created") {
+    try {
+      await o.onCommitted?.(spec.key);
+    } catch {
+      throw new SeedError(`seed failed in ${spec.key}: after-commit step failed`);
+    }
+  }
+  return outcome;
+}
+
 /** Everything `ensureWorkspaces` does, without the lock: for a caller that already holds `withSeedLock`. */
 export async function writeAll(db: Db, o: EnsureOptions): Promise<EnsureResult> {
   const problems = validateSeedSpecs(o.specs);
@@ -106,37 +145,9 @@ export async function writeAll(db: Db, o: EnsureOptions): Promise<EnsureResult> 
     for (const p of problems) o.log?.(p);
     throw new SeedError(`seed failed: ${problems.length} invalid spec problem(s)`);
   }
-  const hashesFor = hasher(o.passwords);
+  const seeder: Seeder = { db, o, hashesFor: hasher(o.passwords) };
   const outcomes: WorkspaceOutcome[] = [];
-  for (const spec of o.specs) {
-    if (o.signal?.aborted) throw new SeedError(`seed stopped before ${spec.key}`);
-    const gen = generateWorkspace(spec, { seed: o.seed, now: o.now, rowIdSeed: randomBytes(16).toString("hex") });
-    const decision = decideWorkspace(await lookup(db, gen));
-    if (decision.kind !== "create") {
-      const result = decision.kind === "skip" ? "skipped" : "blocked";
-      if (decision.kind === "blocked") o.log?.(`WARN ${spec.key} blocked: ${decision.reason}`);
-      outcomes.push({ key: spec.key, result, ...(decision.kind === "blocked" ? { reason: decision.reason } : {}), inserted: {} });
-      continue;
-    }
-    const hashes = await hashesFor(spec, gen);
-    try {
-      const inserted = await db.transaction(async (tx) => {
-        await tx.execute(sql`set local lock_timeout = '5s'`);
-        return writeWorkspace(tx, gen, hashes);
-      });
-      outcomes.push({ key: spec.key, result: "created", inserted });
-    } catch (err) {
-      if (classifySeedFailure(err) !== "blocked") throw failure(spec.key, err);
-      o.log?.(`WARN ${spec.key} blocked: a login email was taken while it was being written`);
-      outcomes.push({ key: spec.key, result: "blocked", reason: "a login email was taken while it was being written", inserted: {} });
-      continue;
-    }
-    try {
-      await o.onCommitted?.(spec.key);
-    } catch {
-      throw new SeedError(`seed failed in ${spec.key}: after-commit step failed`);
-    }
-  }
+  for (const spec of o.specs) outcomes.push(await seedOne(seeder, spec));
   return { outcomes, inserted: total(outcomes) };
 }
 

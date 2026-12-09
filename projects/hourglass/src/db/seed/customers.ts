@@ -52,25 +52,17 @@ function shape(s: Shape): Pick<WorkspaceSpec, "clients" | "projects" | "tags"> {
   return { clients, projects, tags };
 }
 
-const owner = (key: string, name: string, email: string, timeZone: string, more: Partial<MemberSpec> = {}): MemberSpec => ({ key, name, email, role: "owner", timeZone, ...more });
-const nobody = (key: string, name: string, timeZone: string, pattern: MemberSpec["pattern"]): MemberSpec => ({
-  key,
-  name,
-  email: `${key}@power-user.${SANDBOX_DOMAIN}`,
-  role: "member",
-  timeZone,
-  hasLogin: false,
-  pattern,
-});
+const owner = (m: Omit<MemberSpec, "role">): MemberSpec => ({ ...m, role: "owner" });
+const nobody = (m: Pick<MemberSpec, "key" | "name" | "timeZone" | "pattern">): MemberSpec => ({ ...m, email: `${m.key}@power-user.${SANDBOX_DOMAIN}`, role: "member", hasLogin: false });
 
 const POWER_USER: WorkspaceSpec = {
   key: "power-user-sandbox",
   name: "Power User Sandbox",
   weeks: 12,
   members: [
-    owner("power", "Pat Power", `power@${SANDBOX_DOMAIN}`, "America/Los_Angeles", { pattern: { workdays: [0, 1, 2, 3, 4, 5, 6], entriesPerDay: [6, 8], fill: [0.85, 0.97], vacationBlocks: 1 } }),
-    nobody("quinn", "Quinn Batch", "Europe/Berlin", { entriesPerDay: [7, 8], fill: [0.85, 0.97], vacationBlocks: 1 }),
-    nobody("riley", "Riley Bulk", "Asia/Kolkata", { entriesPerDay: [7, 8], fill: [0.85, 0.97], vacationBlocks: 1, startHour: 10, endHour: 19, lunchHour: 13.25 }),
+    owner({ key: "power", name: "Pat Power", email: `power@${SANDBOX_DOMAIN}`, timeZone: "America/Los_Angeles", pattern: { workdays: [0, 1, 2, 3, 4, 5, 6], entriesPerDay: [6, 8], fill: [0.85, 0.97], vacationBlocks: 1 } }),
+    nobody({ key: "quinn", name: "Quinn Batch", timeZone: "Europe/Berlin", pattern: { entriesPerDay: [7, 8], fill: [0.85, 0.97], vacationBlocks: 1 } }),
+    nobody({ key: "riley", name: "Riley Bulk", timeZone: "Asia/Kolkata", pattern: { entriesPerDay: [7, 8], fill: [0.85, 0.97], vacationBlocks: 1, startHour: 10, endHour: 19, lunchHour: 13.25 } }),
   ],
   ...shape({
     clients: ["Orbit Logistics", "Prism Media", "Quartz Energy", "Raven Retail"],
@@ -86,7 +78,7 @@ const BREAKER: WorkspaceSpec = {
   key: "breaker-sandbox",
   name: "Breaker Sandbox",
   weeks: 2,
-  members: [owner("breaker", "Brea Ker", `breaker@${SANDBOX_DOMAIN}`, "UTC")],
+  members: [owner({ key: "breaker", name: "Brea Ker", email: `breaker@${SANDBOX_DOMAIN}`, timeZone: "UTC" })],
   ...shape({ clients: ["Fragile Goods", "Glass Works"], projects: [["Fragile Goods", "Stress test"], ["Fragile Goods", "Edge cases"], ["Glass Works", "Break me"]], tags: ["chaos", "retest"] }),
 };
 
@@ -94,7 +86,7 @@ const NEWCOMER: WorkspaceSpec = {
   key: "newcomer",
   name: "Newcomer",
   weeks: 0,
-  members: [owner("newcomer", "Nia Newcomer", `newcomer@${SANDBOX_DOMAIN}`, "America/New_York")],
+  members: [owner({ key: "newcomer", name: "Nia Newcomer", email: `newcomer@${SANDBOX_DOMAIN}`, timeZone: "America/New_York" })],
   clients: [],
   projects: [],
   tags: [],
@@ -104,7 +96,7 @@ const alphaBeta = (letter: "Alpha" | "Beta", email: string, zone: string): Works
   key: `sandbox-${letter.toLowerCase()}`,
   name: `Sandbox ${letter}`,
   weeks: 1,
-  members: [owner("owner", `${letter} Owner`, email, zone)],
+  members: [owner({ key: "owner", name: `${letter} Owner`, email, timeZone: zone })],
   ...shape({
     clients: [`${letter} Client One`, `${letter} Client Two`],
     projects: [[`${letter} Client One`, `${letter} Project A`], [`${letter} Client One`, `${letter} Project B`], [`${letter} Client Two`, `${letter} Project C`]],
@@ -125,7 +117,7 @@ export const DEPLOY_SMOKE: WorkspaceSpec = {
   key: "deploy-smoke",
   name: "Deploy Smoke",
   weeks: 0,
-  members: [owner("smoke", "Deploy Smoke", SMOKE_LOGIN_EMAIL, "UTC", { passwordKey: "smoke" })],
+  members: [owner({ key: "smoke", name: "Deploy Smoke", email: SMOKE_LOGIN_EMAIL, timeZone: "UTC", passwordKey: "smoke" })],
   clients: [],
   projects: [],
   tags: [],
