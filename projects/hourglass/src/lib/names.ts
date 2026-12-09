@@ -1,11 +1,13 @@
+import { stripBidiControls } from "./text";
+
 export const NAME_MAX_LENGTH = 100;
 
 export type NameCheck = { ok: true; name: string } | { ok: false; message: string };
 
-/** Trims, collapses inner whitespace and checks the length of a client, project or tag name. */
+/** Strips bidi controls, trims, collapses inner whitespace and checks the length of a client, project or tag name. */
 export function normalizeName(raw: unknown, label = "Name"): NameCheck {
   if (typeof raw !== "string") return { ok: false, message: `${label} is required` };
-  const name = raw.normalize("NFC").trim().replace(/\s+/g, " ");
+  const name = stripBidiControls(raw.normalize("NFC")).trim().replace(/\s+/g, " ");
   if (name.length === 0) return { ok: false, message: `${label} is required` };
   if (name.length > NAME_MAX_LENGTH) return { ok: false, message: `${label} must be ${NAME_MAX_LENGTH} characters or fewer` };
   return { ok: true, name };

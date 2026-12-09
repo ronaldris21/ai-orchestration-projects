@@ -19,6 +19,10 @@
     "scripts/lib/deploy",
     "scripts/lib/lock.ts",
     "scripts/lib/cd",
+    "scripts/lib/migrate.ts",
+    "scripts/lib/migrations.ts",
+    "scripts/lib/migration-sql.ts",
+    "scripts/lib/db.ts",
     "scripts/hg",
     "infra/"
   ],

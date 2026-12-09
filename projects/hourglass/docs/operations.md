@@ -214,6 +214,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"error","evt":"request_error","time":"<ISO>","digest":"<string|null>","method":"POST","route":"/(app)/clients","routeType":"action","renderSource":null,"userId":"<id|null>","workspaceId":"<id|null>","idsError":null,"error":{"name":"…","pgCode":"42P01","pgConstraint":null,"pgTable":null,"frames":["at …"]},"app":{"version":"<GIT_SHA>","env":"<APP_ENV>"}}
 {"level":"warn","evt":"console","time":"…","msg":"<redacted text|null>","error":{…}|null,"app":{…}}
 {"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
+{"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
 ```
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
@@ -223,8 +224,75 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 - `console`: everything libraries and Next print through `console.*`, redacted (first line, emails, URLs, tokens and
   secret environment values replaced). An error that has a `request_error` line is not repeated here.
 - `uncaught`: a crash. Node may still print its own raw trace before it exits (follow-up).
+- `tombstone_purge` (CLK-144): one line per tick of the scheduled purge of expired undo tombstones, counts only (`deleted`,
+  `batches`, `more`, `skipped`, `ms`) plus a sanitized `error`. It is written at boot (one line per process), when a tick
+  deleted rows or left more behind, and on every failure (`warn` for a lock timeout, `error` otherwise). Ticks that find
+  nothing are silent. See "Tombstone purge" below.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
   `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
+
+## Tombstone purge (CLK-144)
+
+Deleting a time entry keeps its row in `time_entry_tombstones` for the 60 s undo window, description included. The app
+process purges expired rows in every workspace: `src/instrumentation.ts` starts `src/server/tombstone-purge.ts` once per
+process (about 1 s after boot, then every 60 s). It runs as the app role, which has SELECT, INSERT and DELETE on the table
+and no UPDATE, so it takes no row locks (`FOR UPDATE` and `SKIP LOCKED` need UPDATE). Each tick deletes up to 10 batches of
+500 rows, oldest first. A batch is its own short transaction with `lock_timeout` 500 ms and an advisory lock, so two app
+processes on one database take turns and a locked row is retried on the next tick instead of waited for.
+
+- **Bound**: an expired tombstone is gone within `RETENTION_BOUND_MS` (5 min) of `expires_at` while the app runs. The worst
+  case is 3 failed ticks plus one more interval (240 s), the 20 s tick budget and the 15 s statement timeout: 275 s. While the
+  app is down nothing is purged, and the boot tick clears what expired meanwhile. A backlog above 5,000 rows per tick drains at
+  5,000 rows per minute and can outlive the bound; the health field below shows it.
+- **Observe**: `GET /api/health` carries `tombstonePurge.lastDrainedAt`, the end of the last tick that left no expired row
+  behind (a tick that hit its cap, or skipped because another process held the lock, does not count). `pnpm pipeline status`
+  prints it as `purge=<n>s ago`, `purge=STALE <n>s` past the bound, `purge=never` before the first drained tick, or `purge=?`
+  for an image that predates the field. It never changes the HTTP status, so a stale purge can't fail a deploy health wait.
+  The log line is `tombstone_purge` (see "Logs").
+- **Not covered**: nothing alerts on `purge=STALE` yet, and a future row-level-security policy (CLK-105) must let this DELETE
+  see every workspace's rows.
+
+## Bidi control cleanup (CLK-155)
+
+The input boundary strips bidirectional embedding, override and isolate controls (U+202A-U+202E, U+2066-U+2069) from
+descriptions and from client, project and tag names (`stripBidiControls`, `src/lib/text.ts`); LRM/RLM, ZWJ and RTL text stay.
+Rows stored before that are cleaned once by `scripts/sql/strip-bidi-controls.sql`, which only touches rows that still contain
+one, so running it twice changes nothing. A name whose stripped form would collide with another is left alone. Run it per
+environment in one transaction (production only by the owner, after a backup):
+`psql -1 -f scripts/sql/strip-bidi-controls.sql`. Still dirty afterwards (names that collided):
+`select id, name from clients where name ~ '[\u202A-\u202E\u2066-\u2069]'` (same for `projects` and `tags`).
+
+## Rate limits (CLK-83)
+
+- **No client IP.** Docker Desktop delivers every connection, local or remote, from the network gateway, `TRUSTED_PROXY_HOPS`
+  is unset and `clientIp()` returns null in every environment. No sign-up limit reads an IP or any request header, so none
+  can be spoofed.
+- **Sign-up** (`createSignupGuard`, in memory, per process): per normalized email 5 per 15 minutes, per email domain 20 per
+  15 minutes, and a global cap of 250 per 15 minutes. The domain tier is skipped for the shared-mailbox providers in
+  `CONSUMER_DOMAINS` (gmail.com and so on), so no client can lock out every new user of one provider. An attempt refused by
+  any limit records nothing in any limit, so a client draining its own email or domain can't use up the global cap. A deploy
+  or restart resets the counts.
+- **Login** is unchanged (CLK-47): a per-email delay lane in memory plus a per-account ceiling in Postgres (`login_attempts`).
+- **Residual risk**: a client that rotates the email on every request can use up the global cap, at one consumer provider
+  (rotating local parts) or across domains, and sign-ups are then refused for everyone for as long as the flood lasts. Holding
+  it costs 250 attempts per 15-minute window (about 1,000 an hour), against 300 per hour with the old shared bucket. It can't
+  be closed without a client identity or email verification.
+- **Targeted lockout**: 20 attempts per window at one domain refuse every later sign-up and invite sign-up at that domain,
+  including a company's own domain and any shared-mailbox host missing from `CONSUMER_DOMAINS` (add it there: one line, and
+  extend the S3b test table). The cost to the attacker is 20 requests per 15 minutes; 5 requests do the same to one address.
+- **Testing**: personas and QA share one domain's 20 sign-ups per 15 minutes, so use distinct domains, or a consumer one,
+  for heavy sign-up testing. Throwaway servers (`e2e`, `preview`) run the higher `e2e` profile.
+- Per-IP limits wait for CLK-114, which needs a real edge in front of the app.
+
+## Script CSP (CLK-97)
+
+- `src/proxy.ts` makes a 128-bit nonce per request and sets `script-src 'self' 'nonce-<n>' 'strict-dynamic'; object-src 'none'; base-uri 'none'` (policy in `src/lib/csp.ts`). Next reads the nonce from the forwarded request header and puts it on its scripts; the root layout reads `x-nonce` for the theme script. There is no `'unsafe-inline'`, and only development adds `'unsafe-eval'`. Every page renders per request, so none is prerendered or cached.
+- **Mode.** The throwaway servers (`startStandalone`: e2e, visual, preview) set `HOURGLASS_CSP=enforce` and send `Content-Security-Policy` with `frame-ancestors 'none'` added (it replaces CLK-84's header of the same name). Development, testing and production run report-only (`Content-Security-Policy-Report-Only`, no `frame-ancestors`, because browsers ignore it there; CLK-84's header still covers framing). CLK-97b deletes the switch and always enforces.
+- **Seeing violations.** In a real browser's DevTools console, only `[Report Only] Refused to ...` lines count as violations. Under enforce they are `Refused to ...` errors. Every e2e and visual test fails on one through the collector (`tests/e2e/fixtures/csp.ts`, which logs `[csp-violation]` lines), including pages in contexts a test makes with `browser.newContext()` or `browser.newPage()` and the shared account's sign-up. The lint rule keeps specs on it.
+- **A page broken under enforce:** `pnpm pipeline rollback`, or revert the change. No data is involved.
+- **No report endpoint:** it would be an unauthenticated public POST, and reports carry the page URL, which includes invite tokens (`/invite/<token>`).
+- **Skipped paths:** the proxy matcher skips `_next/static`, `_next/image`, icons, and any path whose last segment ends in `.png .jpg .jpeg .svg .webp .ico .txt` (including a dynamic route such as `/invite/x.png`). They get only CLK-84's header, no script CSP, and render without a nonce.
+- **New inline scripts:** adopting Base UI's `Tabs.Indicator` or `Slider.Thumb` renders an inline script before hydration, so wrap the app in Base UI's `<CSPProvider nonce>`. Without it the collector fails CI. `next/script` needs the nonce the same way.
 
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that

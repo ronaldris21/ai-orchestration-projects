@@ -1,6 +1,6 @@
 # Authentication
 
-A visitor signs up with email and password, which creates a workspace they own. Users log in and out, and signed-out visits to app pages bounce to the login page and return afterwards. Signed-in users edit their profile (name, time zone) and switch between the workspaces they belong to.
+A visitor signs up with email and password, which creates a workspace they own. Users log in and out, and signed-out visits to app pages bounce to the login page and return afterwards. Signed-in users edit their profile (name, time zone), change their password, log out their other devices and switch between the workspaces they belong to.
 
 ## Sub-features
 
@@ -10,6 +10,8 @@ A visitor signs up with email and password, which creates a workspace they own. 
 - `auth-logout` ends the session from the Account menu and lands on `/login`. Read-only.
 - `auth-gate` sends signed-out visits to `/login?next=<path>`. `/login`, `/signup`, `/invite/<token>` and `/api/health` stay public. Read-only.
 - `auth-profile` saves the name and time zone at `/profile`. **Mutating.**
+- `auth-password` changes the password at `/profile` (current password required, rate limited with logins) and ends every other session. **Mutating.** Needs a throwaway user: it signs the other devices out.
+- `auth-other-devices` ends every session but this one with `Log out other devices` at `/profile`. **Mutating.**
 - `auth-switch` switches the active workspace from the top bar. Read-only, because it changes only the session.
 
 ## How to get to it (user POV)
@@ -52,13 +54,13 @@ Every command below ran on a preview of CLK-34 `7c21884` merged with CLK-11, wit
 - Per account, 100 attempts per 24 h, then one per 15 minutes (`Too many failed attempts. Try again in N minutes.`).
 - A successful login writes nothing to the limiter, in memory or in Postgres. It doesn't clear failures made before it: delay failures expire 15 minutes after the last one, and daily-ceiling failures stay for their 24 h window.
 - 7 or more logins of one email at the same moment (parallel test workers on one persona) get `Try again in 1 second.` for the extra ones. Give each worker its own account.
-- While an owner's own attempt is in flight, a stranger can see a block the owner caused: the lane's next delay step when the lane's committed failures plus all attempts in flight on it reach 6, or the ceiling's 15-minute block when the account's counted attempts plus all attempts in flight on it reach 100. A prober that catches the owner's in-flight attempt can then learn whether that attempt succeeded, which shows the account exists and its owner just logged in: on the ceiling by probing again before the 15-minute block it was shown ends, and on the lane from the delays its next failures get, for as long as the lane lives (15 minutes after its last failure) and its delay is under 30 s, because a failure adds a step and a success doesn't. Catching it needs a probe inside that attempt (about 0.1 s, about 1 s with the hash pool loaded). Removing it needs per-requester state, a trusted IP (CLK-83). With a trusted IP the lane half goes away, but the ceiling half (the account reaching 100 while the owner's attempt is in flight) stays, because the ceiling is per account.
+- While an owner's own attempt is in flight, a stranger can see a block the owner caused: the lane's next delay step when the lane's committed failures plus all attempts in flight on it reach 6, or the ceiling's 15-minute block when the account's counted attempts plus all attempts in flight on it reach 100. A prober that catches the owner's in-flight attempt can then learn whether that attempt succeeded, which shows the account exists and its owner just logged in: on the ceiling by probing again before the 15-minute block it was shown ends, and on the lane from the delays its next failures get, for as long as the lane lives (15 minutes after its last failure) and its delay is under 30 s, because a failure adds a step and a success doesn't. Catching it needs a probe inside that attempt (about 0.1 s, about 1 s with the hash pool loaded). Removing it needs per-requester state, a trusted IP (CLK-114). With a trusted IP the lane half goes away, but the ceiling half (the account reaching 100 while the owner's attempt is in flight) stays, because the ceiling is per account.
 - While the daily ceiling is active, the message alternates between "N seconds" (the delay) and "15 minutes" (the ceiling).
 - Beyond 32 logins at once in one process, the rest get `Try again in 1 second.`
 - The daily count is in Postgres (`login_attempts`) and survives restarts and deploys. The delay is in memory and a restart clears it.
 - A stranger who keeps polling an email locks its owner out while the polling lasts.
 - Don't loop wrong passwords against a persona you still need. Use a fresh sign-up instead, or on development only, delete that row.
-- Sign-ups: 20 per IP per hour, in memory.
+- Sign-ups: 5 per email and 20 per email domain per 15 minutes (the domain tier is skipped for consumer providers such as gmail.com), 250 in total per 15 minutes, in memory, no IP. The e2e and preview servers run the higher `e2e` profile.
 - A duplicate sign-up email shows `We couldn't create an account with those details. If you already have one, log in instead.` That is deliberate: the app doesn't reveal which emails exist.
 - Visiting `/login` while signed in redirects straight to `?next=` or `/tracker`. Log out first.
 - A user removed from their only workspace lands on `/welcome` (`Create a workspace`) instead of `/tracker`.
