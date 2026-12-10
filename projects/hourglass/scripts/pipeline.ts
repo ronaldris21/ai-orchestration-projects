@@ -10,14 +10,14 @@ import { isShuttingDown, killGroupOnCleanup } from "./lib/cleanup";
 import { git, sharedProjectDir } from "./lib/cd/exec";
 import { cdInstall, cdUninstall } from "./lib/cd/launchd";
 import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
-import { createMigratedThrowawayDb, sweepOrphanDbs } from "./lib/db";
+import { sweepOrphanDbs } from "./lib/db";
 import { APP, classifyPortOwner, portOwnerFacts } from "./lib/deploy/docker";
 import { familyMismatch } from "./lib/deploy/families";
 import { deployCommand, deployedVersions } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 import { purgeLabel } from "./lib/health-status";
 import { LockBusyError, withLock } from "./lib/lock";
-import { startStandalone } from "./lib/server";
+import { previewCommand } from "./lib/preview";
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
@@ -130,20 +130,6 @@ function summarize(stage: string, output: string): string {
   return "ok";
 }
 
-async function preview(): Promise<number> {
-  const build = spawnSync("pnpm", ["run", "build"], { cwd: PROJECT_ROOT, stdio: "inherit" });
-  if (build.status !== 0) return build.status ?? 1;
-  const db = await createMigratedThrowawayDb("preview");
-  try {
-    const server = await startStandalone({ databaseUrl: db.url, appEnv: "preview", rateLimitProfile: "e2e" });
-    console.log(`\npreview ready: ${server.url}  (database ${db.name}; Ctrl-C stops the server and drops the database)`);
-    await new Promise<void>((resolve) => server.child.once("exit", () => resolve()));
-    return 1; // the server exited on its own
-  } finally {
-    await db.drop();
-  }
-}
-
 type ComposeRow = { Service: string; Name: string; Image: string; State: string; Health: string; Publishers?: { PublishedPort: number }[] };
 
 const ENVS = [
@@ -219,7 +205,7 @@ const handlers: Record<string, () => Promise<number>> = {
   "cd:uninstall": () => cdUninstall(process.argv.slice(3)),
   "deploy-dev": () => deployDevCommand(process.argv.slice(3)),
   ci,
-  preview,
+  preview: () => previewCommand(process.argv.slice(3)),
   status,
   // CLK-2: scripts/lib/deploy/pipeline.ts (docs/operations.md). Both hold the exclusive deploy lock.
   deploy: () => deployCommand("deploy", process.argv.slice(3)),
