@@ -144,7 +144,7 @@ export function usePickerSearch<T>(create: (name: string) => Promise<CreateResul
       const r = await create(name);
       busy.current = false;
       if (!r.ok) return setError(r.error);
-      setQuery("");
+      setQuery((typed) => (typed === name ? "" : typed));
       onCreated(r.value);
     },
   };
