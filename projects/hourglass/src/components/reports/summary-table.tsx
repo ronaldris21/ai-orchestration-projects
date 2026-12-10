@@ -1,7 +1,9 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
+import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatPercent } from "@/lib/reports/percent";
@@ -13,16 +15,28 @@ type Props = { report: SummaryReport; groupLabel: string; subLabel: string | nul
 
 export function SummaryTable({ report, groupLabel, subLabel }: Props) {
   if (report.groups.length === 0) {
-    return <EmptyState bordered data-testid="summary-empty" title="No time tracked in this range" description="Pick another date range, or track some time first." />;
+    return (
+      <EmptyState
+        bordered
+        data-testid="summary-empty"
+        title="No time tracked in this range"
+        description="Pick another date range, or track time in the Time tracker."
+        action={
+          <Link href="/tracker" className={buttonVariants({ variant: "outline" })}>
+            Open Time tracker
+          </Link>
+        }
+      />
+    );
   }
   return (
-    <div className="overflow-hidden rounded-lg border bg-card shadow-xs">
+    <div data-testid="summary-table" className="overflow-hidden rounded-lg border bg-card shadow-xs">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="px-4">{subLabel ? `${groupLabel} / ${subLabel}` : groupLabel}</TableHead>
-            <TableHead className="w-36 px-4 text-right">Duration</TableHead>
-            <TableHead className="w-28 px-4 text-right">% of total</TableHead>
+            <TableHead className="px-3 sm:px-4">{subLabel ? `${groupLabel} / ${subLabel}` : groupLabel}</TableHead>
+            <TableHead className="px-3 text-right whitespace-nowrap sm:w-36 sm:min-w-36 sm:px-4">Duration</TableHead>
+            <TableHead className="px-3 text-right whitespace-nowrap sm:w-28 sm:min-w-28 sm:px-4">% of total</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -44,19 +58,19 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
   return (
     <>
       <TableRow data-testid="summary-group-row">
-        <TableCell className="px-4">
+        <TableCell className="w-full max-w-0 px-3 sm:px-4">
           {expandable ? (
             <button
               type="button"
               aria-expanded={open}
               onClick={() => setOpen((v) => !v)}
-              className="-ml-1 flex items-center gap-2 rounded-sm p-1 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="-ml-1 flex max-w-full min-w-0 items-start gap-2 rounded-sm p-1 sm:items-center text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
-              <ChevronRight aria-hidden className={cn("size-4 text-muted-foreground transition-transform duration-(--duration-fast)", open && "rotate-90")} />
+              <ChevronRight aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground sm:mt-0 transition-transform duration-(--duration-fast)", open && "rotate-90")} />
               <Name child={group} />
             </button>
           ) : (
-            <span className="flex items-center gap-2 font-medium">
+            <span className="flex min-w-0 items-center gap-2 font-medium">
               <Name child={group} />
             </span>
           )}
@@ -66,8 +80,8 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
       {open &&
         group.children.map((child) => (
           <TableRow key={rowKey(child)} data-testid="summary-child-row" className="bg-muted/30">
-            <TableCell className="py-2 pr-4 pl-11">
-              <span className="flex items-center gap-2 text-muted-foreground">
+            <TableCell className="w-full max-w-0 py-2 pr-3 pl-9 sm:pr-4 sm:pl-11">
+              <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
                 <Name child={child} />
               </span>
             </TableCell>
@@ -80,30 +94,36 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
 
 function Name({ child }: { child: SummaryChild }) {
   return (
-    <>
-      {child.color && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: child.color }} />}
-      <span className={cn("max-w-md truncate", child.key === null && "italic")} title={child.label}>
-        {child.label}
+    <span className="flex min-w-0 flex-col items-start sm:flex-row sm:items-center sm:gap-2">
+      <span className="flex max-w-full min-w-0 items-center gap-2">
+        {child.color && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: child.color }} />}
+        <span className={cn("min-w-0 max-w-md truncate", child.key === null && "italic")} title={child.label}>
+          {child.label}
+        </span>
       </span>
       {child.secondary !== null && (
         <>
           <span className="sr-only">, </span>
-          <span data-testid="summary-client" className="max-w-xs truncate text-xs font-normal text-muted-foreground" title={child.secondary}>
+          <span
+            data-testid="summary-client"
+            className="max-w-full min-w-0 truncate pl-[18px] text-xs font-normal text-muted-foreground sm:max-w-xs sm:shrink-[2] sm:pl-0"
+            title={child.secondary}
+          >
             {child.secondary}
           </span>
         </>
       )}
-    </>
+    </span>
   );
 }
 
 function Numbers({ child, totalSeconds, className }: { child: SummaryChild; totalSeconds: number; className?: string }) {
   return (
     <>
-      <TableCell className={cn("px-4 text-right tabular-nums", className)} data-testid="summary-duration">
+      <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)} data-testid="summary-duration">
         {formatDuration(child.seconds, "full")}
       </TableCell>
-      <TableCell className={cn("px-4 text-right tabular-nums", className)}>{formatPercent(child.seconds, totalSeconds)}</TableCell>
+      <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)}>{formatPercent(child.seconds, totalSeconds)}</TableCell>
     </>
   );
 }

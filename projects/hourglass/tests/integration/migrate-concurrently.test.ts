@@ -250,3 +250,171 @@ describe("a UNIQUE index over the primary key (CLK-132)", () => {
     expect(await journalRows()).toBe(baseRows + 1);
   });
 });
+
+describe("a same-named leftover must be exactly the requested index (CLK-175)", () => {
+  const leftover = (ddl: string) => admin.unsafe(ddl).simple();
+  type Extra = { name: string; sql: string };
+  const migrate = (...extras: Extra[]) => {
+    fixture = fixtureFolder(extras);
+    return runMigrations(db.url, { migrationsFolder: fixture.dir });
+  };
+  const refused = async (name: string, sql: string, message: RegExp) => {
+    await expect(migrate({ name, sql })).rejects.toThrow(message);
+    expect(await journalRows()).toBe(baseRows);
+  };
+  const accepted = async (...extras: Extra[]) => {
+    expect((await migrate(...extras)).applied).toBe(extras.length);
+    expect(await journalRows()).toBe(baseRows + extras.length);
+  };
+
+  it.each([
+    ["extra key columns", "t (ws, id, v)", /already exists and does not match: .*key columns/],
+    ["the same columns in another order", "t (id, ws)", /already exists and does not match: .*key columns/],
+    ["an INCLUDE column", "t (ws, id) include (v)", /already exists and does not match: .*INCLUDE columns/],
+    ["NULLS NOT DISTINCT", "t (ws, id) nulls not distinct", /already exists and does not match: .*NULLS NOT DISTINCT/],
+    ["a descending key", "t (ws desc, id)", /already exists and does not match: .*sort order/],
+  ])("refuses a unique leftover with %s for a unique (ws, id) request, and records nothing", async (_what, keys, message) => {
+    await leftover(`CREATE UNIQUE INDEX CONCURRENTLY t_ws_id_key ON ${keys}`);
+    await refused("t_ws_id_key", UNIQUE_CIC("t_ws_id_key", "t (ws, id)"), message);
+  });
+
+  it("refuses a non-unique leftover for a unique request, whatever its columns", async () => {
+    await leftover("CREATE INDEX CONCURRENTLY t_ws_id_key ON t (v)");
+    await refused("t_ws_id_key", UNIQUE_CIC("t_ws_id_key", "t (ws, id)"), /not unique/);
+  });
+
+  it.each([
+    ["other key columns", "t (v)", /already exists and does not match: .*key columns/],
+    ["the key columns reversed", "t (v, ws)", /already exists and does not match: .*key columns/],
+    ["an extra key column", "t (ws, v, id)", /already exists and does not match: .*key columns/],
+    ["a WHERE predicate", "t (ws, v) where v > 0", /already exists and does not match: .*WHERE predicate/],
+    ["an INCLUDE column", "t (ws, v) include (id)", /already exists and does not match: .*INCLUDE columns/],
+    ["a descending key", "t (ws desc, v)", /already exists and does not match: .*sort order/],
+    ["another access method", "t using hash (ws)", /already exists and does not match: .*access method/],
+  ])("refuses a non-unique leftover with %s for a non-unique (ws, v) request, and records nothing", async (_what, ddl, message) => {
+    await leftover(`CREATE INDEX CONCURRENTLY t_ws_idx ON ${ddl}`);
+    await refused("t_ws_idx", CIC("t_ws_idx"), message);
+  });
+
+  it("refuses a unique leftover for a non-unique request", async () => {
+    await leftover("CREATE UNIQUE INDEX CONCURRENTLY t_ws_idx ON t (ws, v)");
+    await refused("t_ws_idx", CIC("t_ws_idx"), /is unique/);
+  });
+
+  describe("no false refusal", () => {
+    const MIX = "t (ws, (v + 1)) INCLUDE (id) WHERE v > 0";
+
+    it("accepts a fresh build with expression, INCLUDE and WHERE", async () => {
+      await accepted({ name: "t_mix_idx", sql: CIC("t_mix_idx", MIX) });
+      expect((await indexState("t_mix_idx"))?.valid).toBe(true);
+    });
+
+    it("accepts the same index spelled differently by the leftover", async () => {
+      await leftover("create index concurrently t_mix_idx on public.t using btree (ws asc, ((v+1))) include (id) where (v > 0)");
+      await accepted({ name: "t_mix_idx", sql: CIC("t_mix_idx", MIX) });
+    });
+
+    it("accepts a statement qualified with public., fresh and as a leftover", async () => {
+      await leftover("CREATE INDEX CONCURRENTLY t_q2_idx ON t (ws, v)");
+      await accepted({ name: "t_q_idx", sql: CIC("t_q_idx", "public.t (ws, v)") }, { name: "t_q2_idx", sql: CIC("t_q2_idx", "public.t (ws, v)") });
+    });
+
+    it("accepts a hash leftover and a unique (ws, id) leftover spelled with USING btree", async () => {
+      await leftover("CREATE INDEX CONCURRENTLY t_h_idx ON t USING hash (ws)");
+      await leftover("CREATE UNIQUE INDEX CONCURRENTLY t_ws_id_key ON public.t USING btree (ws, id)");
+      await accepted({ name: "t_h_idx", sql: CIC("t_h_idx", "t USING hash (ws)") }, { name: "t_ws_id_key", sql: UNIQUE_CIC("t_ws_id_key", "t (ws, id)") });
+    });
+
+    it("builds on a quoted non-ASCII table name (the splice works on UTF-8 byte offsets)", async () => {
+      await admin`create table "Tëst" (id serial primary key, ws int)`;
+      baseRows = await journalRows();
+      await accepted({ name: "test_key", sql: UNIQUE_CIC('"tëst_key"', '"Tëst" (ws, id)') });
+      expect(await indexState('"tëst_key"')).toMatchObject({ valid: true, unique: true });
+    });
+
+    it.each([
+      ["fresh", null],
+      ["as an exact leftover", "CREATE INDEX CONCURRENTLY session_user_idx ON session (user_id)"],
+    ])("accepts an index on a table named like a keyword (session), %s", async (_what, ddl) => {
+      await admin`create table session (id serial primary key, user_id int)`;
+      if (ddl) await leftover(ddl);
+      baseRows = await journalRows();
+      await accepted({ name: "session_user_idx", sql: CIC("session_user_idx", "session (user_id)") });
+    });
+
+    it("accepts an exact leftover on a column with its own collation", async () => {
+      await admin`create collation ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false)`;
+      await admin`create table tc (id text primary key, ws int, n text collate ci)`;
+      await leftover("CREATE INDEX CONCURRENTLY tc_n_idx ON tc (ws, n)");
+      baseRows = await journalRows();
+      await accepted({ name: "tc_n_idx", sql: CIC("tc_n_idx", "tc (ws, n)") });
+    });
+
+    it("refuses a leftover with another collation on that column", async () => {
+      await admin`create collation ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false)`;
+      await admin`create table tc (id text primary key, ws int, n text collate ci)`;
+      await leftover('CREATE INDEX CONCURRENTLY tc_n_idx ON tc (ws, n COLLATE "C")');
+      baseRows = await journalRows();
+      await refused("tc_n_idx", CIC("tc_n_idx", "tc (ws, n)"), /already exists and does not match: .*collations/);
+    });
+  });
+
+  it("refuses a non-unique index outside the public schema before building anything", async () => {
+    await admin`create schema other`;
+    await admin`create table other.t (id int primary key, ws int)`;
+    baseRows = await journalRows();
+    await refused("other_idx", CIC("other_idx", "other.t (ws)"), /public schema/);
+    expect((await admin`select 1 from pg_indexes where indexname = 'other_idx'`).length).toBe(0);
+  });
+
+  it("leaves no temporary table and no lock_timeout on the session after the probe", async () => {
+    fixture = fixtureFolder([{ name: "t_ws_idx", sql: CIC("t_ws_idx") }]);
+    await applyPending(writer, fixture.dir);
+    expect((await writer`select count(*)::int as n from pg_class where relnamespace = pg_my_temp_schema()`)[0]!.n).toBe(0);
+    expect((await writer`show lock_timeout`)[0]!.lock_timeout).toBe("0");
+  });
+
+  it("waits for the table at most the lock timeout, then stops before any build", async () => {
+    fixture = fixtureFolder([{ name: "t_ws_idx", sql: CIC("t_ws_idx") }]);
+    await other`begin`;
+    await other`lock table t in access exclusive mode`;
+    await expect(runMigrations(db.url, { migrationsFolder: fixture.dir, timeouts: { concurrentLockTimeoutMs: 200, attempts: 1 } })).rejects.toMatchObject({ code: "55P03" });
+    await other`rollback`;
+    expect(await indexState("t_ws_idx")).toBeUndefined();
+    expect(await journalRows()).toBe(baseRows);
+  });
+
+  describe("a migrator role that may not create temporary tables", () => {
+    const role = `migrator_no_temp_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    let limited: postgres.Sql | undefined;
+    beforeEach(async () => {
+      const [{ name }] = await admin<{ name: string }[]>`select current_database() as name`;
+      await admin.unsafe(`revoke temp on database "${name}" from public`);
+      await admin.unsafe(`create role ${role}`);
+      await admin.unsafe(`grant create, connect on database "${name}" to ${role}`);
+      await admin.unsafe(`grant all on schema public, drizzle to ${role}`);
+      await admin.unsafe(`grant all on all tables in schema drizzle to ${role}`);
+      await admin.unsafe(`grant all on all sequences in schema drizzle to ${role}`);
+      await admin.unsafe(`alter table t owner to ${role}`);
+      limited = postgres(db.url, quiet);
+      await limited.unsafe(`set role ${role}`);
+    });
+    afterEach(async () => {
+      await limited?.end();
+      limited = undefined;
+      if ((await admin`select 1 from pg_roles where rolname = ${role}`).length) {
+        await admin.unsafe(`reassign owned by ${role} to current_user`);
+        await admin.unsafe(`drop owned by ${role}`);
+      }
+      await admin.unsafe(`drop role if exists ${role}`);
+    });
+
+    it("fails with the migration's tag and the TEMP privilege to grant, builds nothing, and resets lock_timeout", async () => {
+      fixture = fixtureFolder([{ name: "t_ws_idx", sql: CIC("t_ws_idx") }]);
+      await expect(applyPending(limited!, fixture.dir)).rejects.toThrow(new RegExp(`^${fixture.tag("t_ws_idx")}: .*TEMP privilege on the database`));
+      expect(await indexState("t_ws_idx")).toBeUndefined();
+      expect(await journalRows()).toBe(baseRows);
+      expect((await limited!`show lock_timeout`)[0]!.lock_timeout).toBe("0");
+    });
+  });
+});

@@ -101,6 +101,7 @@ describe("the release gate's container and CI's e2e server", () => {
       "tests/e2e/hg.spec.ts",
       "tests/e2e/session-isolation.spec.ts",
       "tests/e2e/session-isolation.spec.ts",
+      "tests/e2e/system-pages.spec.ts",
     ]);
     for (const c of e2e) {
       expect(c.args, c.file).toContain("...CI_E2E_SERVER");

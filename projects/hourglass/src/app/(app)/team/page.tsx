@@ -1,17 +1,33 @@
 import type { Metadata } from "next";
+import { PageContainer, PageHeader } from "@/components/layout/page";
+import { Badge } from "@/components/ui/badge";
 import { getContext } from "@/server/context";
-import { getTeam } from "@/server/team";
 import { canManageTeam } from "@/server/roles";
+import { getTeam } from "@/server/team";
 import { InviteForm, MemberActions, RevokeInvite } from "./team-forms";
 
 export const metadata: Metadata = { title: "Team" };
 
 const roleLabel = { owner: "Owner", admin: "Admin", member: "Member" } as const;
-const roleBadge = {
-  owner: "bg-primary text-primary-foreground",
-  admin: "bg-primary/15 text-primary",
-  member: "bg-muted text-muted-foreground",
-} as const;
+const roleBadge = { owner: "primary", admin: "accent", member: "neutral" } as const;
+
+const MEMBER_GRID = "grid-cols-[minmax(0,1fr)_auto] @[880px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_6rem_18rem]";
+
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+function ListSection({ id, title, total, children }: { id: string; title: string; total: string; children: React.ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-4">
+        <h2 id={id} className="text-base font-semibold">
+          {title}
+        </h2>
+        <span className="text-sm text-muted-foreground">{total}</span>
+      </div>
+      <div className="@container overflow-hidden rounded-lg border bg-card shadow-xs">{children}</div>
+    </section>
+  );
+}
 
 export default async function TeamPage() {
   const ctx = await getContext();
@@ -19,65 +35,62 @@ export default async function TeamPage() {
   const { members, invites } = await getTeam(ctx);
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 sm:p-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Team</h1>
-
+    <PageContainer>
+      <PageHeader title="Team" />
+      {!manage && <p className="-mt-3 text-sm text-muted-foreground">Only workspace owners and admins can invite or change members.</p>}
       {manage && <InviteForm />}
 
-      <section className="overflow-hidden rounded-lg border bg-background">
-        <div className="border-b bg-muted/50 px-4 py-2 text-sm font-medium text-muted-foreground">Members</div>
-        <div className="relative overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs tracking-wide text-muted-foreground uppercase">
-              <tr className="border-b">
-                <th className="px-4 py-2 font-medium">Name</th>
-                <th className="px-4 py-2 font-medium">Email</th>
-                <th className="px-4 py-2 font-medium">Role</th>
-                {manage && (
-                  <th className="px-4 py-2 font-medium">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {members.map((m) => (
-                <tr key={m.userId} className="border-b last:border-0" data-testid="member-row">
-                  <td className="px-4 py-3">
-                    {m.name}
-                    {m.userId === ctx.user.id && <span className="text-muted-foreground"> (you)</span>}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">{m.email}</td>
-                  <td className="px-4 py-3">
-                    <span data-testid="role-badge" className={`rounded px-2 py-0.5 text-xs font-medium ${roleBadge[m.role]}`}>{roleLabel[m.role]}</span>
-                  </td>
-                  {manage && (
-                    <td className="px-4 py-3 text-right">
-                      {m.role !== "owner" && m.userId !== ctx.user.id && <MemberActions userId={m.userId} name={m.name} role={m.role} />}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <ListSection id="members-heading" title="Members" total={count(members.length, "member")}>
+        <div aria-hidden className={`hidden gap-x-4 border-b bg-muted/50 px-4 py-2 text-xs font-medium text-muted-foreground @[880px]:grid ${MEMBER_GRID}`}>
+          <span>Name</span>
+          <span>Email</span>
+          <span>Role</span>
+          <span />
         </div>
-      </section>
+        <ul className="divide-y">
+          {members.map((m) => (
+            <li key={m.userId} data-testid="member-row" className={`grid items-center gap-x-4 gap-y-1 px-4 py-3 text-sm ${MEMBER_GRID}`}>
+              <span className="min-w-0 truncate font-medium" title={m.name}>
+                {m.name}
+                {m.userId === ctx.user.id && <span className="font-normal text-muted-foreground"> (you)</span>}
+              </span>
+              <span className="col-span-2 row-start-2 min-w-0 truncate text-muted-foreground @[880px]:col-span-1 @[880px]:col-start-2 @[880px]:row-start-1" title={m.email}>
+                {m.email}
+              </span>
+              <Badge variant={roleBadge[m.role]} data-testid="role-badge" className="col-start-2 row-start-1 justify-self-start @[880px]:col-start-3">
+                {roleLabel[m.role]}
+              </Badge>
+              {manage && m.role !== "owner" && m.userId !== ctx.user.id && (
+                <div className="col-span-2 row-start-3 pt-1 @[880px]:col-span-1 @[880px]:col-start-4 @[880px]:row-start-1 @[880px]:pt-0">
+                  <MemberActions userId={m.userId} name={m.name} role={m.role} workspaceName={ctx.workspace.name} />
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </ListSection>
 
       {manage && invites.length > 0 && (
-        <section className="overflow-hidden rounded-lg border bg-background">
-          <div className="border-b bg-muted/50 px-4 py-2 text-sm font-medium text-muted-foreground">Pending invites</div>
-          <ul>
+        <ListSection id="invites-heading" title="Pending invites" total={count(invites.length, "invite")}>
+          <ul className="divide-y">
             {invites.map((i) => (
-              <li key={i.id} className="flex flex-wrap items-center gap-3 border-b px-4 py-3 text-sm last:border-0" data-testid="invite-row">
-                <span className="font-medium">{i.email}</span>
-                <span className={`rounded px-2 py-0.5 text-xs font-medium ${roleBadge[i.role]}`}>{roleLabel[i.role]}</span>
-                <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 text-xs">/invite/{i.token}</code>
+              <li key={i.id} data-testid="invite-row" className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-sm">
+                <span className="min-w-0 flex-1 truncate font-medium @[640px]:w-56 @[640px]:flex-none" title={i.email}>
+                  {i.email}
+                </span>
+                <Badge variant={roleBadge[i.role]}>{roleLabel[i.role]}</Badge>
+                <code
+                  className="order-last w-full truncate rounded-md bg-muted px-2 py-1 text-xs select-all @[640px]:order-none @[640px]:w-auto @[640px]:min-w-0 @[640px]:flex-1"
+                  title={`/invite/${i.token}`}
+                >
+                  /invite/{i.token}
+                </code>
                 <RevokeInvite inviteId={i.id} />
               </li>
             ))}
           </ul>
-        </section>
+        </ListSection>
       )}
-    </div>
+    </PageContainer>
   );
 }
