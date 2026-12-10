@@ -9,8 +9,9 @@ mkdir -p "$tmp/bin" "$tmp/prs" "$tickets"
 echo '{"riskPaths":["db/"]}' > "$tmp/p/.ai-setup/config.json"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-[ "$1 $2" = "pr view" ] && [ -f "$FAKE_PRS/$3" ] || { echo "no pull requests found" >&2; exit 1; }
-b=$(cat "$FAKE_PRS/$3")
+d=$FAKE_PRS; r=$(basename "$(git rev-parse --show-toplevel 2>/dev/null)"); [ -d "$FAKE_PRS/$r" ] && d=$FAKE_PRS/$r
+[ "$1 $2" = "pr view" ] && [ -f "$d/$3" ] || { echo "no pull requests found" >&2; exit 1; }
+b=$(cat "$d/$3")
 jq -n --arg b "$b" --arg o "$(git rev-parse "refs/heads/$b")" --argjson n "$3" '{number:$n,headRefName:$b,headRefOid:$o,baseRefName:"dev"}'
 EOF
 chmod +x "$tmp/bin/gh"
@@ -118,6 +119,52 @@ rec "$h4" true true
 check allow "ok and clean CI record for the head"                    "gh pr ready 4"
 check allow "--undo needs no CI record"                              "gh pr ready 2 --undo"
 check allow "non-ticket branch needs no CI record"                   "gh pr ready 7"
+
+# Command shapes: every form that runs `gh pr ready` is judged at hook time on the same two conditions
+# (a fresh base, an ok CI record for the head), whatever surrounds it: a chain whose own freshness check
+# fails, a subshell, env prefixes, a leading cd into another worktree or another repository.
+reason() { jq -n --arg c "$1" --arg d "$repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$g" | jq -r '.hookSpecificOutput.permissionDecisionReason // "allowed"' 2>/dev/null; }
+checkr() { local want=$1 label=$2 cmd=$3 pat=$4 why
+  why=$(reason "$cmd"); [ -n "$why" ] || why=allowed
+  if [ "$want" = allow ]; then if [ "$why" = allowed ]; then printf 'ok    allow %s\n' "$label"; else printf 'FAIL  deny  %s (want allow): %s\n' "$label" "$why"; fail=1; fi
+  elif [[ "$why" =~ $pat ]]; then printf 'ok    deny  %s\n' "$label"
+  else printf 'FAIL  %s (want deny matching %s): %s\n' "$label" "$pat" "$why"; fail=1; fi; }
+mkdir -p "$ci"
+G switch -q -c t/T-11-stale dev~1; lines src/s.ts 10; G add -A; G commit -qm stale; G push -q origin t/T-11-stale
+G switch -q dev; echo t/T-11-stale > "$tmp/prs/11"; ticket T-11
+G switch -q -c t/T-12-nociref dev; lines src/n.ts 10; G add -A; G commit -qm n; G push -q origin t/T-12-nociref
+G switch -q dev; echo t/T-12-nociref > "$tmp/prs/12"; ticket T-12
+G switch -q -c t/T-13-good dev; lines src/g.ts 10; G add -A; G commit -qm g; G push -q origin t/T-13-good
+G switch -q dev; echo t/T-13-good > "$tmp/prs/13"; ticket T-13
+rec "$(G rev-parse refs/heads/t/T-11-stale)" true true
+rec "$(G rev-parse refs/heads/t/T-13-good)" true true
+wt=$tmp/wt; G worktree add -q "$wt" t/T-13-good
+fb='ai-fresh-base t/T-11-stale dev'
+for shape in 'gh pr ready @@' "$fb; gh pr ready @@" "$fb && gh pr ready @@" "$fb || gh pr ready @@" \
+  "false || gh pr ready @@" "($fb; gh pr ready @@)" "{ $fb; gh pr ready @@; }" "$fb; echo fresh=\$?; gh pr ready @@" \
+  "if $fb; then gh pr ready @@; fi" "FOO=1 gh pr ready @@" "env GH_TOKEN=x gh pr ready @@" "GH_TOKEN=x FOO=1 gh pr ready @@ 2>&1 | tail -1" \
+  "cd $repo && gh pr ready @@" "cd $wt && gh pr ready @@" "cd /tmp && cd $wt; gh pr ready @@" "(cd $wt && gh pr ready @@)" \
+  "cd $wt && $fb; gh pr ready @@" "pushd $wt >/dev/null && gh pr ready @@"; do
+  checkr deny "stale base, $shape" "${shape//@@/11}" 'behind origin/dev.*ai-fresh-base exit 1'
+  checkr deny "no CI record, $shape" "${shape//@@/12}" 'no CI record for'
+  checkr allow "fresh and recorded, $shape" "${shape//@@/13}" ''
+done
+
+# A leading cd into another repository: the PR number means that repository's PR, so the gate judges it there too.
+other=$tmp/other; mkdir -p "$tmp/prs/other"
+git init -q --bare "$tmp/origin2.git"; git init -q -b dev "$other"; git -C "$other" config user.email t@t; git -C "$other" config user.name t
+git -C "$other" remote add origin "$tmp/origin2.git"; echo base > "$other/README.md"; git -C "$other" add -A; git -C "$other" commit -qm base; git -C "$other" push -q origin dev
+git -C "$other" switch -q -c t/T-21-other; seq 10 > "$other/a.ts"; git -C "$other" add -A; git -C "$other" commit -qm x; git -C "$other" push -q origin t/T-21-other
+git -C "$other" switch -q dev; mkdir -p "$other/src"; seq 3 > "$other/src/d.ts"; git -C "$other" add -A; git -C "$other" commit -qm "dev moves"; git -C "$other" push -q origin dev
+echo t/T-21-other > "$tmp/prs/other/21"; ticket T-21; echo t/tooling-other > "$tmp/prs/21"; G branch t/tooling-other dev
+checkr deny  "same PR number in another repo, stale there: cd <other> && ready 21" "cd $other && gh pr ready 21" 'behind origin/dev.*ai-fresh-base exit 1'
+checkr deny  "same, in a subshell"                                  "(cd $other; gh pr ready 21)" 'behind origin/dev.*ai-fresh-base exit 1'
+checkr deny  "same, after a freshness check that fails there"       "cd $other && ai-fresh-base t/T-21-other dev; gh pr ready 21" 'behind origin/dev.*ai-fresh-base exit 1'
+checkr allow "no cd: PR 21 in this repo is not a ticket branch"     "gh pr ready 21" ''
+checkr allow "cd with a non-literal target judges the hook cwd"      'cd "$SLOT" && gh pr ready 13' ''
+checkr deny  "cd with a non-literal target still gates"              'cd "$SLOT" && gh pr ready 11' 'behind origin/dev'
+checkr allow "cd after the ready command does not widen the gate"    "gh pr ready 13; cd /tmp" ''
+G worktree remove --force "$wt"
 rm -rf "$ci"
 check allow "project without a CI record folder (not recorded)"      "gh pr ready 4"
 exit $fail

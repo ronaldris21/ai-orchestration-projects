@@ -416,6 +416,54 @@ FOO=1 gh pr view 84
 time gh pr list
 @allow
 bash -c "gh pr view 84"
+@deny
+"gh" pr ready 5
+@deny
+'gh' pr 'ready' 5
+@deny
+gh "pr" ready 5
+@deny
+gh pr "ready" 5
+@deny
+cd x && "gh" pr "ready" 5
+@deny
+$GH pr ready 5
+@deny
+${GH:-gh} pr ready 5
+@deny
+g=gh; $g pr ready 5
+@deny
+cd x && "$GH" pr ready 5
+@deny
+timeout 10 gh pr ready 5
+@deny
+nice -n 5 gh pr ready 5
+@deny
+env -C /tmp gh pr ready 5
+@deny
+env -u FOO gh pr ready 5
+@deny
+env --chdir=/tmp gh pr ready 5
+@deny
+stdbuf -o0 gh pr ready 5
+@deny
+ai-fresh-base t/CLK-84-x dev || timeout 30 gh pr ready 5
+@deny
+gh api graphql -f query='mutation { markPullRequestReadyForReview(input: {pullRequestId: "x"}) { clientMutationId } }'
+@deny
+ai-fresh-base t/CLK-84-x dev; gh api graphql -f query="mutation{markPullRequestReadyForReview(input:{pullRequestId:\"x\"}){clientMutationId}}"
+@allow
+gh api graphql -f query='query { viewer { login } }'
+@allow
+echo "gh api graphql markPullRequestReadyForReview"
+@allow
+echo gh "pr" ready
+@allow
+echo $GH pr ready 5
+@allow
+timeout 10 gh pr view 5
+@allow
+env -C /tmp gh pr view 5
 CASES
 flush
 
@@ -444,4 +492,15 @@ printf '%-5s %-6s %s\n' "$m" "repo" "gh -R o/r pr ready 5 reaches the gate as -R
 t 'gh --repo=o/r pr ready 5' >/dev/null
 grep -q -- 'o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
 printf '%-5s %-6s %s\n' "$m" "repo" "gh --repo=o/r pr ready 5 reaches the gate as o/r"
+# GH_REPO=o/r in front of the command changes the repository gh acts on, so it reaches the gate as -R o/r too.
+for pfx in 'GH_REPO=o/r gh' 'env GH_REPO=o/r gh' 'FOO=1 GH_REPO="o/r" gh' 'cd x && GH_REPO=o/r gh'; do
+  : > "$stub/log"
+  t "$pfx pr ready 5" >/dev/null
+  grep -q -- '-R o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "repo" "$pfx pr ready 5 reaches the gate as -R o/r"
+done
+: > "$stub/log"
+t 'GH_REPO=o/r gh -R p/q pr ready 5' >/dev/null
+grep -q -- '-R p/q' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+printf '%-5s %-6s %s\n' "$m" "repo" "an explicit -R wins over GH_REPO, as in gh"
 exit $fail
