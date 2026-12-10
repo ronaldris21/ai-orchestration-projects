@@ -85,6 +85,14 @@ function Name({ child }: { child: SummaryChild }) {
       <span className={cn("max-w-md truncate", child.key === null && "italic")} title={child.label}>
         {child.label}
       </span>
+      {child.secondary !== null && (
+        <>
+          <span className="sr-only">, </span>
+          <span data-testid="summary-client" className="max-w-xs truncate text-sm font-normal text-muted-foreground" title={child.secondary}>
+            {child.secondary}
+          </span>
+        </>
+      )}
     </>
   );
 }
