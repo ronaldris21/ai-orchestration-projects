@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PageContainer, PageHeader } from "@/components/layout/page";
 import { Badge } from "@/components/ui/badge";
 import { getContext } from "@/server/context";
-import { canManageTeam } from "@/server/roles";
+import { canManageTeam, MEMBER_CHANGE_MESSAGES, memberActionsFor } from "@/server/roles";
 import { getTeam } from "@/server/team";
 import { InviteForm, MemberActions, RevokeInvite } from "./team-forms";
 
@@ -38,6 +38,7 @@ export default async function TeamPage() {
     <PageContainer>
       <PageHeader title="Team" />
       {!manage && <p className="-mt-3 text-sm text-muted-foreground">Only workspace owners and admins can invite or change members.</p>}
+      {ctx.role === "admin" && <p className="-mt-3 text-sm text-muted-foreground">{MEMBER_CHANGE_MESSAGES.admin_peer}</p>}
       {manage && <InviteForm />}
 
       <ListSection id="members-heading" title="Members" total={count(members.length, "member")}>
@@ -48,7 +49,9 @@ export default async function TeamPage() {
           <span />
         </div>
         <ul className="divide-y">
-          {members.map((m) => (
+          {members.map((m) => {
+            const can = memberActionsFor({ id: ctx.user.id, role: ctx.role }, m);
+            return (
             <li key={m.userId} data-testid="member-row" className={`grid items-center gap-x-4 gap-y-1 px-4 py-3 text-sm ${MEMBER_GRID}`}>
               <span className="min-w-0 truncate font-medium" title={m.name}>
                 {m.name}
@@ -60,13 +63,14 @@ export default async function TeamPage() {
               <Badge variant={roleBadge[m.role]} data-testid="role-badge" className="col-start-2 row-start-1 justify-self-start @[880px]:col-start-3">
                 {roleLabel[m.role]}
               </Badge>
-              {manage && m.role !== "owner" && m.userId !== ctx.user.id && (
+              {(can.changeRole || can.remove) && m.role !== "owner" && (
                 <div className="col-span-2 row-start-3 pt-1 @[880px]:col-span-1 @[880px]:col-start-4 @[880px]:row-start-1 @[880px]:pt-0">
-                  <MemberActions userId={m.userId} name={m.name} role={m.role} workspaceName={ctx.workspace.name} />
+                  <MemberActions userId={m.userId} name={m.name} role={m.role} self={can.self} workspaceName={ctx.workspace.name} />
                 </div>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       </ListSection>
 
