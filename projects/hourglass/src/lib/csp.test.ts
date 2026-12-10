@@ -60,8 +60,8 @@ describe("scriptCsp", () => {
 });
 
 describe("the mode per env", () => {
-  it("enforces on development, testing, e2e and preview; production and rehearsal stay report-only", () => {
-    for (const APP_ENV of ["testing", "development", "e2e", "preview"]) expect(cspMode({ APP_ENV, NODE_ENV: "production" })).toBe("enforce");
+  it("enforces on development, testing, e2e, preview and the deploy tests' ci-standin; production and rehearsal stay report-only", () => {
+    for (const APP_ENV of ["testing", "development", "e2e", "preview", "ci-standin"]) expect(cspMode({ APP_ENV, NODE_ENV: "production" })).toBe("enforce");
     for (const APP_ENV of ["production", "rehearsal"]) expect(cspMode({ APP_ENV, NODE_ENV: "production" })).toBe("report-only");
   });
 

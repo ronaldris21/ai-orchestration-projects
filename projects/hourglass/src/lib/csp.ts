@@ -17,6 +17,7 @@ export const CSP_MODE_BY_ENV: Readonly<Record<string, CspMode>> = {
   testing: "enforce",
   e2e: "enforce",
   preview: "enforce",
+  "ci-standin": "enforce",
   production: PRODUCTION_CSP,
   rehearsal: PRODUCTION_CSP,
 };
