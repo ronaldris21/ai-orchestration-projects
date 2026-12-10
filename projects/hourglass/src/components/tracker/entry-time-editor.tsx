@@ -1,17 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { editEntryRange, editedEndOffset, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
+import { type Concerns, editEntryRange, editedEndOffset, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
+import { EntryConfirm } from "./entry-confirm";
 import type { EntryView } from "./entry-row";
 
 type Props = {
   entry: Pick<EntryView, "startedAt" | "endedAt">;
   timeZone: string;
-  /** Saves the new range. */
-  onSave: (range: Extract<TimeEdit, { ok: true }>) => void;
+  /** Saves the new range. Answers the overlap question when the server wants a yes first (nothing was saved), else null. */
+  onSave: (range: Extract<TimeEdit, { ok: true }>, confirmed: boolean) => Promise<Concerns | null>;
   children: React.ReactNode;
 };
 
@@ -32,9 +33,10 @@ export function EntryTimeEditor({ entry, timeZone, onSave, children }: Props) {
             entry={entry}
             timeZone={timeZone}
             onCancel={() => setOpen(false)}
-            onSave={(range) => {
-              setOpen(false);
-              onSave(range);
+            onSave={async (range, confirmed) => {
+              const asked = await onSave(range, confirmed);
+              if (!asked) setOpen(false);
+              return asked;
             }}
           />
         )}
@@ -48,21 +50,33 @@ const clockInput = "text-center tabular-nums";
 function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | "timeZone" | "onSave"> & { onCancel: () => void }) {
   const [fields, setFields] = useState<RangeFields>(() => rangeFields(entry, timeZone));
   const [error, setError] = useState<string | null>(null);
+  const [asked, setAsked] = useState<{ range: Extract<TimeEdit, { ok: true }>; concerns: Concerns } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const endRef = useRef<HTMLInputElement>(null);
   const days = editedEndOffset(fields, entry, timeZone);
   const set = (key: keyof RangeFields) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null);
+    setAsked(null);
     setFields((prev) => ({ ...prev, [key]: e.target.value }));
+  };
+
+  const save = async (range: Extract<TimeEdit, { ok: true }>, confirmed: boolean) => {
+    if (saving) return;
+    setSaving(true);
+    const concerns = await onSave(range, confirmed);
+    setSaving(false);
+    setAsked(concerns && { range, concerns });
   };
 
   return (
     <form
       noValidate
       className="flex flex-col gap-3"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         const range = editEntryRange(fields, entry, timeZone);
-        if (range.ok) onSave(range);
-        else setError(range.error);
+        if (!range.ok) return setError(range.error);
+        await save(range, false);
       }}
     >
       <div className="flex flex-col gap-1">
@@ -78,7 +92,7 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
           <Label htmlFor="entry-edit-end">
             End time{days > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{days}</sup>}
           </Label>
-          <Input id="entry-edit-end" autoComplete="off" value={fields.end} onChange={set("end")} aria-invalid={!!error} className={clockInput} />
+          <Input id="entry-edit-end" ref={endRef} autoComplete="off" value={fields.end} onChange={set("end")} aria-invalid={!!error} className={clockInput} />
         </div>
       </div>
       {error && (
@@ -86,14 +100,28 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
           {error}
         </p>
       )}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" size="sm">
-          Save
-        </Button>
-      </div>
+      {asked ? (
+        <EntryConfirm
+          concerns={asked.concerns}
+          timeZone={timeZone}
+          disabled={saving}
+          confirmLabel="Save anyway"
+          onFix={() => {
+            setAsked(null);
+            endRef.current?.focus();
+          }}
+          onConfirm={() => void save(asked.range, true)}
+        />
+      ) : (
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="submit" size="sm" disabled={saving}>
+            Save
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

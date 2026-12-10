@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useReducer } from "react";
+import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import { continueEntryAction, deleteEntryAction, duplicateEntryAction, restoreEntryAction, updateEntryAction, type EntryEdit } from "@/app/(app)/tracker/entry-actions";
+import type { Concerns } from "@/lib/time";
 import { announceTimerChange, call } from "./call-action";
 import { editsReducer, NO_EDITS } from "./entry-edits";
 import { useEntryToasts } from "./entry-toasts";
@@ -10,10 +12,14 @@ import type { EntryView } from "./entry-row";
 /** One edit of a row: what the row shows at once, and what the server is asked to save. */
 export type RowChange = { view: Partial<EntryView>; server: EntryEdit };
 
+/**
+ * `change` and `duplicate` answer the overlap question (CLK-219): the concerns when the server wants a yes first (nothing
+ * was saved; call again with `confirmed`), null when the write was saved or refused with a toast.
+ */
 export type RowActions = {
-  change: (entry: EntryView, change: RowChange) => void;
+  change: (entry: EntryView, change: RowChange, confirmed?: boolean) => Promise<Concerns | null>;
   remove: (entry: EntryView) => void;
-  duplicate: (entry: EntryView) => void;
+  duplicate: (entry: EntryView, confirmed?: boolean) => Promise<Concerns | null>;
   resume: (entry: EntryView) => void;
 };
 
@@ -22,10 +28,12 @@ const UNDO_FAILED = "Couldn't undo the delete.";
 /** The values `view` replaces, so a refused save can put them back. */
 const before = (entry: EntryView, view: Partial<EntryView>): Partial<EntryView> => Object.fromEntries(Object.keys(view).map((k) => [k, entry[k as keyof EntryView]]));
 
+const changesTimes = ({ startAt, endAt }: EntryEdit) => startAt !== undefined || endAt !== undefined;
+
 /**
  * The entry list's edits and the row actions that make them. Every action shows its result before the server answers
- * and takes it back with a toast when the server refuses. Day and week totals follow because they are computed from the
- * edited entries.
+ * and takes it back with a toast when the server refuses; a change of start or end waits for the answer instead, because
+ * the server may ask first. Day and week totals follow because they are computed from the edited entries.
  */
 export function useEntryActions() {
   const [edits, dispatch] = useReducer(editsReducer, NO_EDITS);
@@ -34,14 +42,19 @@ export function useEntryActions() {
   const actions = useMemo<RowActions>(() => {
     const fail = (text: string) => push({ kind: "error", text });
     return {
-      change: async (entry, { view, server }) => {
-        dispatch({ type: "patch", id: entry.id, patch: view, entry });
-        const r = await call(() => updateEntryAction(entry.id, server));
+      change: async (entry, { view, server }, confirmed = false) => {
+        const timed = changesTimes(server);
+        if (!timed) dispatch({ type: "patch", id: entry.id, patch: view, entry });
+        const r = await call(() => updateEntryAction(entry.id, timed ? { ...server, confirmed } : server));
         if (!r.ok) {
-          dispatch({ type: "patch", id: entry.id, patch: before(entry, view) });
-          return fail(r.error);
+          if (r.code === "confirm") return fromConcernsWire(r.concerns);
+          if (!timed) dispatch({ type: "patch", id: entry.id, patch: before(entry, view) });
+          fail(r.error);
+          return null;
         }
+        if (timed) dispatch({ type: "patch", id: entry.id, patch: view, entry });
         if (r.value.billable !== (view.billable ?? entry.billable)) dispatch({ type: "patch", id: entry.id, patch: { billable: r.value.billable } });
+        return null;
       },
 
       remove: (entry) => {
@@ -66,10 +79,12 @@ export function useEntryActions() {
         });
       },
 
-      duplicate: async (entry) => {
-        const r = await call(() => duplicateEntryAction(entry.id));
+      duplicate: async (entry, confirmed = false) => {
+        const r = await call(() => duplicateEntryAction(entry.id, confirmed));
         if (r.ok) dispatch({ type: "add", entry: r.value.entry, after: entry.id });
+        else if (r.code === "confirm") return fromConcernsWire(r.concerns);
         else fail(r.error);
+        return null;
       },
 
       resume: async (entry) => {

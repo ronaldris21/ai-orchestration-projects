@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { displayRefs } from "@/server/entry-refs";
 import { createEntry, getRunning, startTimer, stopTimer, updateRunningTimer, type EntryResult, type EntryView } from "@/server/time-entries";
-import type { CreateEntryResult } from "./create-entry-types";
+import { toConcernsWire, type Confirmable } from "./concerns-wire";
 import { failure, type RunningTimer, type TimerActionResult, type TimerSnapshot } from "./timer-types";
 
 const toRunning = (e: EntryView): RunningTimer => ({
@@ -69,12 +69,9 @@ export async function createEntryAction(input: {
   projectId?: string | null;
   tagIds?: string[];
   confirmed?: boolean;
-}): Promise<CreateEntryResult> {
+}): Promise<Confirmable<{ durationSeconds: number }>> {
   const r = await createEntry(input);
-  if (!r.ok && r.code === "confirm") {
-    const { future, overlap } = r.concerns;
-    return { ok: false, code: "confirm", error: r.error, concerns: { future, overlap: overlap && { count: overlap.count, from: overlap.from.toISOString(), to: overlap.to.toISOString() } } };
-  }
+  if (!r.ok && r.code === "confirm") return { ok: false, code: "confirm", error: r.error, concerns: toConcernsWire(r.concerns) };
   if (r.ok) revalidatePath("/tracker");
   return shape(r, (entry) => ({ durationSeconds: entry.durationSeconds ?? 0 }));
 }
