@@ -57,14 +57,10 @@ function BillableMark({ billable, onToggle }: { billable: boolean; onToggle: () 
 /** The question a row asks when the server wants a yes before saving an overlap: what the yes button says, and how to resend the write with the yes. */
 type Ask = { concerns: Concerns; label: string; retry: () => Promise<void> };
 
-type Props = { entry: EntryView; timeZone: string; actions: RowActions };
-
-export const EntryRow = memo(function EntryRow({ entry, timeZone, actions }: Props) {
-  const [error, setError] = useState<string | null>(null);
+/** The row's question state: `askAbout(label, run)(false)` runs a write; when the server asks, the question shows until it is answered or dropped. */
+function useAsk() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [asking, setAsking] = useState(false);
-  const range = timeRange(entry.startedAt, entry.endedAt, timeZone);
-  const change = (c: RowChange) => void actions.change(entry, c);
   const askAbout = (label: string, run: (confirmed: boolean) => Promise<Concerns | null>) => {
     const attempt = async (confirmed: boolean) => {
       setAsking(true);
@@ -74,6 +70,16 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions }: Pro
     };
     return attempt;
   };
+  return { ask, setAsk, asking, askAbout };
+}
+
+type Props = { entry: EntryView; timeZone: string; actions: RowActions };
+
+export const EntryRow = memo(function EntryRow({ entry, timeZone, actions }: Props) {
+  const [error, setError] = useState<string | null>(null);
+  const { ask, setAsk, asking, askAbout } = useAsk();
+  const range = timeRange(entry.startedAt, entry.endedAt, timeZone);
+  const change = (c: RowChange) => void actions.change(entry, c);
   const pick = (c: PickChange) => {
     const picked = applyPick(entry, c, false);
     if (picked) change({ view: picked.state, server: picked.patch });

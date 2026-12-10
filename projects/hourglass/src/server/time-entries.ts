@@ -424,7 +424,7 @@ async function overlapAfterMove(tx: Tx, row: TimeEntry, times: TimePlanTimes): P
   const moved = startedAt.getTime() !== row.startedAt.getTime() || endedAt?.getTime() !== row.endedAt?.getTime();
   if (!moved) return null;
   const now = await dbNow(tx);
-  const { overlap } = await findConcerns(tx, { userId: row.userId, workspaceId: row.workspaceId }, { startedAt, endedAt: endedAt ?? now }, now, row.id);
+  const { overlap } = await findConcerns(tx, { userId: row.userId, workspaceId: row.workspaceId, excludeId: row.id }, { startedAt, endedAt: endedAt ?? now }, now);
   return overlap;
 }
 

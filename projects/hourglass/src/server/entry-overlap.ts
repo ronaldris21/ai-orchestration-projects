@@ -14,7 +14,7 @@ import type { Executor } from "./entry-refs";
  * MAX_ENTRY_SECONDS, so started_at > range start - MAX_ENTRY_SECONDS closes the scan from below. A running timer counts
  * as ending at `now`. `excludeId` is the entry being moved, so it never overlaps itself.
  */
-export async function findConcerns(ex: Executor, me: { userId: string; workspaceId: string }, range: Span, now: Date, excludeId?: string): Promise<Concerns> {
+export async function findConcerns(ex: Executor, me: { userId: string; workspaceId: string; excludeId?: string }, range: Span, now: Date): Promise<Concerns> {
   const until = sql`coalesce(${timeEntries.endedAt}, ${now.toISOString()}::timestamptz)`;
   const rows = await ex
     .select({ description: timeEntries.description, startedAt: timeEntries.startedAt, endedAt: until.mapWith(timeEntries.endedAt) })
@@ -23,7 +23,7 @@ export async function findConcerns(ex: Executor, me: { userId: string; workspace
       and(
         eq(timeEntries.workspaceId, me.workspaceId),
         eq(timeEntries.userId, me.userId),
-        excludeId ? ne(timeEntries.id, excludeId) : undefined,
+        me.excludeId ? ne(timeEntries.id, me.excludeId) : undefined,
         lt(timeEntries.startedAt, range.endedAt),
         gt(timeEntries.startedAt, new Date(range.startedAt.getTime() - MAX_ENTRY_SECONDS * 1000)),
         sql`${until} > ${range.startedAt.toISOString()}::timestamptz`,
