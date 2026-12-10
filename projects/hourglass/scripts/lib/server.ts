@@ -6,7 +6,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { registerCleanup } from "./cleanup";
 import { PROJECT_ROOT, maskSecrets } from "./env";
 import { candidatePorts, claimPort } from "./ports";
@@ -16,9 +16,9 @@ export const STANDALONE_SERVER = join(PROJECT_ROOT, ".next", "standalone", "serv
 export type RunningServer = { url: string; port: number; child: ChildProcess; stop: () => Promise<void>; output: () => string };
 type Outcome = { kind: "ready" } | { kind: "port-in-use" } | { kind: "failed"; reason: string };
 
-function launch(port: number, env: Record<string, string>, quiet: boolean) {
-  const child: ChildProcess = spawn(process.execPath, [STANDALONE_SERVER], {
-    cwd: join(PROJECT_ROOT, ".next", "standalone"),
+function launch(port: number, env: Record<string, string>, quiet: boolean, script: string) {
+  const child: ChildProcess = spawn(process.execPath, [script], {
+    cwd: dirname(script),
     env: { ...env, NODE_ENV: "production", PORT: String(port), HOSTNAME: "127.0.0.1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -60,8 +60,11 @@ export async function startStandalone(opts: {
   rateLimitProfile?: "e2e";
   quiet?: boolean;
   ports?: number[];
+  /** A test seam (a stand-in for the Next server). Nothing in production passes it. */
+  script?: string;
 }): Promise<RunningServer> {
-  if (!existsSync(STANDALONE_SERVER)) throw new Error("no production build: run `pnpm build` first");
+  const script = opts.script ?? STANDALONE_SERVER;
+  if (!existsSync(script)) throw new Error("no production build: run `pnpm build` first");
   const taken = new Set<number>();
   const candidates = opts.ports ?? candidatePorts();
   for (;;) {
@@ -80,7 +83,7 @@ export async function startStandalone(opts: {
       HOURGLASS_CSP: "enforce",
       ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
     };
-    const server = launch(port, env, opts.quiet ?? false);
+    const server = launch(port, env, opts.quiet ?? false, script);
     const stop = async () => {
       await server.stop();
       await claim.release();
