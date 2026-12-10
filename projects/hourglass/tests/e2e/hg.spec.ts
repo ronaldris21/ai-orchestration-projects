@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "./fixtures/csp";
+import { CI_E2E_SERVER } from "../../scripts/lib/e2e-server";
 import { startStandalone } from "../../scripts/lib/server";
 import { PASSWORD, signUp } from "./helpers";
 
@@ -56,7 +57,7 @@ test.describe("desktop: pnpm hg", () => {
   });
 
   test("T6: reaches a server configured under a *.localhost name: doctor, a page through the proxy, and a login", async ({ page }) => {
-    const server = await startStandalone({ databaseUrl: process.env.E2E_DATABASE_URL ?? "", appEnv: "e2e", rateLimitProfile: "e2e", host: "hourglass.localhost", quiet: true });
+    const server = await startStandalone({ databaseUrl: process.env.E2E_DATABASE_URL ?? "", ...CI_E2E_SERVER, host: "hourglass.localhost", quiet: true });
     try {
       const run = runId("named");
       runs.push(run);

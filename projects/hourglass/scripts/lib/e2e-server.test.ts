@@ -95,7 +95,13 @@ describe("the release gate's container and CI's e2e server", () => {
     const launches = texts.filter(({ file, text }) => file !== "scripts/lib/server.ts" && /launchStandalone\(/.test(text)).map(({ file }) => file);
     expect(launches, "only startStandalone, which claims the port, calls launchStandalone").toEqual([]);
     const e2e = calls.filter((c) => !/appEnv:\s*"preview"/.test(c.args));
-    expect(e2e.map((c) => c.file).sort()).toEqual(["scripts/e2e.ts", "tests/e2e/error-logging.spec.ts"]);
+    expect(e2e.map((c) => c.file).sort()).toEqual([
+      "scripts/e2e.ts",
+      "tests/e2e/error-logging.spec.ts",
+      "tests/e2e/hg.spec.ts",
+      "tests/e2e/session-isolation.spec.ts",
+      "tests/e2e/session-isolation.spec.ts",
+    ]);
     for (const c of e2e) {
       expect(c.args, c.file).toContain("...CI_E2E_SERVER");
       expect(c.args, c.file).not.toMatch(/appEnv|rateLimitProfile/);
