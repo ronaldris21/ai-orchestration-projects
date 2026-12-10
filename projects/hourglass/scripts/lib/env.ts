@@ -13,13 +13,23 @@ export function isAppEnv(value: string): value is AppEnv {
   return (APP_ENVS as readonly string[]).includes(value);
 }
 
-/** Reads `.env.<env>` without touching process.env. */
+/**
+ * `localhost` resolves to ::1 first, but compose publishes the database ports on 127.0.0.1 only, and 54321-54323 are in
+ * the OS's ephemeral source-port range. A dial to [::1]:54322 that is given source port 54322 has no listener to refuse
+ * it and connects to itself, so the client reads its own startup message back as a PROTOCOL_ERROR (CLK-167). The literal
+ * address has a listener, and the kernel never hands out a source port a listener holds.
+ */
+export function loopbackDatabaseUrl(url: string): string {
+  return url.replace(/^(postgres(?:ql)?:\/\/(?:[^/?#]*@)?)localhost(?=[:/?#]|$)/i, "$1127.0.0.1");
+}
+
+/** Reads `.env.<env>` without touching process.env. DATABASE_URL comes back with a literal loopback host. */
 export function readEnvFile(env: AppEnv): Record<string, string> {
   const file = join(PROJECT_ROOT, `.env.${env}`);
   if (!existsSync(file)) throw new Error(`missing ${file} (copy it from the main checkout)`);
   const parsed = parseEnv(readFileSync(file, "utf8"));
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(parsed)) if (v !== undefined) out[k] = v;
+  for (const [k, v] of Object.entries(parsed)) if (v !== undefined) out[k] = k === "DATABASE_URL" ? loopbackDatabaseUrl(v) : v;
   return out;
 }
 
