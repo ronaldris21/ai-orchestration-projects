@@ -1,6 +1,6 @@
 # Operations: deploys, backups, restores, rollbacks
 
-Production (:3200, `db-prod`) holds customer data. It changes only through `pnpm pipeline deploy` and
+Production (`http://hourglass.localhost:3200`, `db-prod`) holds customer data. It changes only through `pnpm pipeline deploy` and
 `pnpm pipeline rollback`. Code: `scripts/lib/deploy/`. Containers: `infra/docker-compose.yml` (`app-test`, `app-prod`
 sit behind the `app` profile, so a plain `docker compose up -d` never recreates them). **Never run a plain
 `docker compose up -d`: compose recreates every database whose settings differ from that checkout's file. That is
@@ -53,7 +53,7 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 4. **rehearsal**: restore *that backup file* into `rehearsal_<sha12>_<ms>_<hex>` on the testing server, and require
    its row counts to equal production's (so every backup is proven restorable) → migrate the copy (a second run must
    be a no-op) → no table or row lost → boot the new image on the copy → drop it. Production is untouched so far.
-5. **prod**: migrate production (`pnpm db:migrate` refuses it), swap `app-prod`, wait for health, smoke-test :3200.
+5. **prod**: refuse unless `[::1]:3200` is free or app-prod's own binding, migrate production (`pnpm db:migrate` refuses it), swap `app-prod` (`up --no-deps --force-recreate`), wait for health on `127.0.0.1` and `[::1]`, smoke-test `http://hourglass.localhost:3200` (CLK-181, "Production URL and sessions").
 6. **on failure or stop in step 5**: swap `app-prod` back to the previous image and print the restore command. The
    database is **never** restored automatically: expand → migrate → contract keeps the old version working.
 7. Every run appends a line to `.ai-setup/deploys.tsv` (time, action, sha, result, duration, previous sha, failed step).
@@ -112,7 +112,150 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
 skipping commits rolled back away from; after a failed deploy, the image it replaced), checks health and smoke.
 It never touches the database. Running it again goes one more deploy back. It keeps the current compose settings: undo
-one through dev → testing → main.
+one through dev → testing → main. Rolling back across CLK-181 has consequences: see "Rolling back across CLK-181".
+
+## Production URL and sessions (CLK-181)
+Browsers scope cookies by host name and never by port (RFC 6265 section 8.5). Every environment used to answer on
+`localhost` and `127.0.0.1`, so production's session cookie went to every other local server (dev, `pnpm dev`, testing,
+previews, other projects) and any of them could overwrite it. Production now has a host name of its own.
+
+- **Production is `http://hourglass.localhost:3200`.** Chrome, Edge and Playwright's browsers resolve `*.localhost` to
+  loopback themselves. Node and the macOS system resolver do not, so every script (`waitHealthy`, CD, `pipeline status`,
+  `pnpm hg doctor`) dials `127.0.0.1` and only a browser opens the name (`AppTarget.publicUrl` against `url`). Development
+  (`localhost:3000`), `pnpm dev` (`localhost:3001`), testing (`localhost:3100`) and previews (`127.0.0.1:33xx`) stay as they were.
+- **Where the URL comes from.** `APP_URL` and `BETTER_AUTH_URL` are constants in each app's compose `environment`, which
+  outranks `env_file`, so no one edits a production env file to change the host. `scripts/lib/app-urls.ts` (`APP_URLS`) holds the same
+  values; `tests/integration/compose-app-urls.test.ts` keeps the two equal. No environment is ever configured under
+  `*.hourglass.localhost` (Firefox treats `hourglass.localhost` as a registrable domain, so a sibling name could set
+  `Domain=hourglass.localhost` cookies).
+- **The host gate** (`src/lib/host-gate.ts`, first thing in `src/proxy.ts`). An environment answers only under its
+  configured host, plus that host's loopback twins (`localhost`, `127.0.0.1`, `[::1]`, same port) when it is itself a loopback
+  literal. Anything else gets **421 Misdirected Request** with no cookie, which also closes DNS rebinding. On production, a
+  `GET` or `HEAD` that arrives on a loopback literal gets a **307** to the name (path and query kept) that also expires the
+  legacy cookies on that host; the 307 is temporary on purpose, so a rolled-back image can serve `127.0.0.1:3200` again.
+  `GET`/`HEAD /api/health` passes under any `Host`: it is cookie-less and read-only, and container health checks and
+  probes reach the app as `127.0.0.1:3000` or `<container>:3000`. A reverse proxy in front must pass the browser's `Host`
+  (`proxy_set_header Host $http_host;`) and the app URL must stay the name.
+- **Cookie names.** Each environment's session cookie is `hourglass-<APP_ENV>.session_token` (`sessionCookiePrefix` in
+  `src/lib/app-origin.ts`, shared by the proxy and better-auth), so a login on dev or testing never replaces another
+  environment's cookie.
+- **Re-login and stale tabs.** Every customer logs in once on the new URL (the cookie name and host changed). A tab left open
+  on `127.0.0.1:3200` at the cutover gets a plain-text 421 ("Misdirected Request") on its next action, because a POST can't
+  be redirected: reload the page and it moves to the name.
+- **Safari and other apps that use the system resolver can't open `hourglass.localhost`** until the owner adds two lines to
+  `/etc/hosts` (`sudo nano /etc/hosts`): `127.0.0.1 hourglass.localhost` and `::1 hourglass.localhost`. Firefox resolves
+  `.localhost` natively per Mozilla but is not verified here.
+- **Both loopback families.** Chromium dials `[::1]` first for `*.localhost`. app-prod publishes container port 3000 on
+  `127.0.0.1:3200` and `[::1]:3200`, and a published port can't be shared, so no other process can take `[::1]:3200` while
+  app-prod runs. Before every production deploy and rollback, `assertPortOwned` refuses to go on when anything other than
+  Docker's own binding for app-prod holds `[::1]:3200` (ownership comes from `docker inspect`, not the health body, because
+  the version in `/api/health` is public and a squatter can echo it). After every swap, rollback and swap-back,
+  `waitHealthyAll` requires the new version on both families. `pnpm pipeline status` prints both and flags a foreign
+  holder or a version mismatch. `free` is accepted once: the first deploy of CLK-181, while the old container publishes
+  IPv4 only.
+- **`up` always recreates (`--force-recreate`).** Every app swap runs `docker compose up --detach --no-deps --force-recreate
+  <app>`. The tag changes on every deploy anyway; the flag makes the same-commit recovery below recreate app-prod when only
+  its env file changed. It still names one service and never a database. So `up` here is not a no-op: expect a new container
+  every time, even for the commit that already runs.
+- **A holder appears while a swap runs.** The seconds between the old container's stop and the new one's bind are a window in
+  which another process can take `127.0.0.1:3200` or `[::1]:3200`. Docker then refuses to start our container and the run ends
+  `DEPLOY FAILED <tag> at prod: [::1]:3200 is held by another process (lsof -nP -iTCP:3200 -sTCP:LISTEN)`. The swap-back
+  meets the same error, so production stays **down** and the holder answers on that family until it is stopped. Recover:
+  `lsof -nP -iTCP:3200 -sTCP:LISTEN`, stop that process, then `pnpm pipeline rollback` or run the deploy again. CLK-101
+  closes the window with Lima's long-lived listeners.
+- **Use production in a browser profile of its own.** A malicious local server (an unreviewed preview branch, another
+  project's server) can still send a browser to `http://hourglass.localhost:<its port>/`, receive production's cookie there
+  and overwrite it: cookies ignore ports and any loopback listener answers any `.localhost` name. Nothing on a shared
+  loopback closes that. A dedicated profile that only ever visits production means no one lures it. `pnpm hg` confines its
+  browser to one origin.
+
+### Cutover (the owner's, once)
+The code merges and deploys to development and testing like any change. Production gets it only when all three hold, and the
+orchestrator does not merge a `testing` to `main` release that carries CLK-181 until they do (CD deploys `main` within 60 s of
+a merge, so **the merge is the gate**):
+
+- **P-A (CLK-101).** One of: CLK-101 is not cut over and the amendment proposed in its log (2026-12-10) is accepted into its
+  plan by a reviewer; or CLK-101 is cut over with that amendment built (`init-env` writes `http://hourglass.localhost:3200`
+  and its hostcheck covers both families). Otherwise the release waits: a later CLK-101 cutover without it would lock every
+  customer out with a 421.
+- **P-B (notice).** The customer notice went out at least one business day before the cutover, with the hosts lines in it.
+- **P-C (rotation).** The owner rotated `BETTER_AUTH_SECRET` for production and wrote `ROTATED <before12> -> <after12>` into the
+  cutover file, in the same sitting as the merge.
+
+For months the production token was sent to every local port and stays valid server-side for up to 30 days under whatever
+name the cookie is presented (the signature covers only the value). Rotating the secret ends every old session; it signs
+nothing else, so it loses nothing but sessions. The 307 also expires the legacy cookies on `127.0.0.1` and `localhost` when a
+browser returns there.
+
+The release PR body that carries CLK-181 quotes the `ROTATED` line and links P-A's evidence.
+
+**Rotate the secret** in the main checkout's `projects/hourglass` (CD copies env files from there), after the orchestrator
+says the release PR is ready and P-A holds:
+
+```
+before=$(grep '^BETTER_AUTH_SECRET=' .env.production | shasum -a 256 | cut -c1-12)
+perl -pi -e 'BEGIN{chomp($s=qx(openssl rand -hex 32))} s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$s/' .env.production
+after=$(grep '^BETTER_AUTH_SECRET=' .env.production | shasum -a 256 | cut -c1-12)
+[ "$before" != "$after" ] && [ "$(grep -c '^BETTER_AUTH_SECRET=' .env.production)" = 1 ] && echo "ROTATED $before -> $after"
+```
+
+The new value never appears in argv or on screen; only the two 12-hex hash prefixes print. **`.env.production` is also
+db-prod's `env_file`**: the edit changes db-prod's resolved compose config, so a plain `docker compose up -d` would now
+recreate production's database. Never run it. The deploy's `up --no-deps --force-recreate app-prod` touches only app-prod.
+To see it for yourself, compare `docker compose -f infra/docker-compose.yml config --hash db-prod` before and after: it prints a
+hash only. After CLK-101's cutover the secret lives in the runner's env; rotate it there with CLK-101's documented command.
+
+Paste the `ROTATED ...` line into the cutover file and tell the orchestrator. Only then does it merge `testing` to `main`. CD
+deploys within 60 s, or run `pnpm run pipeline deploy`. Then check:
+- `http://127.0.0.1:3200` lands on `http://hourglass.localhost:3200/login`;
+- logging in works;
+- an old session no longer works (your own browser was logged out);
+- `pnpm pipeline status` shows app-prod healthy on `127.0.0.1` and `[::1]` with the same version;
+- `pnpm hg doctor --url http://127.0.0.1:3200` reports origin `http://hourglass.localhost:3200`, healthy.
+
+**Don't rotate early.** The new secret takes effect at whichever deploy next recreates app-prod. If a sev-1 hotfix from `main`
+deploys between an early rotation and the cutover, users log in again on the old host and mint tokens that are valid after
+the cutover and were exposed to every port. Rotate in the same sitting as the merge. If it happened early anyway, rotate
+again at the cutover.
+
+**Recovery: rotation missed or late** (the cutover deployed without it, or a hotfix applied it early):
+1. Run the rotation now.
+2. Recreate app-prod on the same commit: `pnpm run pipeline deploy` from the clean `main` tip. CD makes one attempt per
+   commit, so it won't redo it. The image is reused; backup and rehearsal run again, which is harmless. `--force-recreate`
+   recreates app-prod although only the env file changed.
+3. Check that `docker inspect -f '{{.State.StartedAt}}' clockify-app-prod-1` is later than the rotation, and that an old
+   session is refused.
+4. Log it in the cutover file.
+
+Until then, tokens issued before the cutover stay valid, and everyone logs in once more.
+
+**Customer notice (sent at least one business day before the cutover):**
+> Hourglass moves to **http://hourglass.localhost:3200** on <date, time>. You'll be signed out once and asked to log in again
+> there. Old links to 127.0.0.1:3200 or localhost:3200 forward automatically. Your data doesn't change. Chrome and Edge open
+> the new address directly. Firefox should work too, but we haven't checked it yet. **Safari:** before that time, add these
+> two lines to `/etc/hosts` (`sudo nano /etc/hosts`): `127.0.0.1 hourglass.localhost` and `::1 hourglass.localhost`. If you
+> have Hourglass open at the switch, reload the page once. An action in a tab left open from before shows "Misdirected
+> Request" until you reload.
+
+**Irreversible:** the forced re-login, and the secret rotation (the old secret is discarded on purpose; nobody keeps a backup).
+
+### Rolling back across CLK-181
+`pnpm pipeline rollback` uses the compose file of the checkout that runs it (the new one) with the old image, so the old
+image runs with `APP_URL` = `hourglass.localhost:3200`, the new secret and both port bindings. It has no gate and no 307: it
+serves under any `Host`.
+- **Users on the name stay isolated.** Their cookie is `hourglass.session_token`, host-only on `hourglass.localhost`. They log in
+  once more, because the cookie name differs.
+- **Users who open `127.0.0.1:3200` or `localhost:3200` leak again.** The old image serves them directly, and their login sets
+  `hourglass.session_token` on `127.0.0.1`/`localhost`, which every local port receives, until the roll-forward.
+- **Logins under any `Host` are accepted again, DNS-rebinding names included.** Our actions call `auth.api.signInEmail({ headers })`
+  with no `request`, and better-auth skips its origin check then.
+- So a rollback across CLK-181 brings back the cross-port leak for literal-host users and DNS rebinding for its whole duration.
+  Keep using the name meanwhile. `assertPortOwned` and `waitHealthyAll` run on both families, and the rollback smoke (the new
+  spec, opened at `publicUrl`) passes on an old image.
+- **Rolling forward after such a rollback is a cutover again**: the same preconditions apply, with the rotation (P-C) in the
+  same sitting, because tokens minted on literal hosts during the rollback were exposed to every port.
+- **Never roll back from a checkout older than this change** (the old compose file): full old behavior, the leak returns. The
+  same goes for reverting CLK-181 with a revert PR after it deployed. Sessions are still invalid until re-login (rotated secret).
 
 ## Memory guards (CLK-68)
 One Docker VM serves every environment. A VM-wide OOM kills the process with the highest `oom_badness` (memory used +

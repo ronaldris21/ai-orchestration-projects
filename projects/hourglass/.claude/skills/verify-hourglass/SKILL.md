@@ -27,7 +27,7 @@ Production (:3200) holds paying customers' data. Each journey in `features/` is 
 
 `pnpm hg` enforces the rule. It checks the target first, then the workspace. Both checks go by the step's form, not by what the step actually does:
 
-- **Target.** Only `localhost`, `127.0.0.1` and `[::1]` are accepted. Any other host exits 2 with `--url host must be localhost, 127.0.0.1 or [::1], got <host>`. Ports 3000, 3100 and 3300–3399 allow writes. Port 3200 allows reads only: every mutating step fails there with `production (:3200) is read-only for hg` and exit code 1. Any other port is refused outright.
+- **Target.** Only `localhost`, `127.0.0.1`, `[::1]` and `hourglass.localhost` (production's name, CLK-181) are accepted. Any other host exits 2 with `--url host must be localhost, 127.0.0.1, [::1] or hourglass.localhost, got <host>`. A `localhost` or `127.0.0.1` URL on port 3200 is opened as `http://hourglass.localhost:3200`: production answers only under that name. Ports 3000, 3100 and 3300–3399 allow writes. Port 3200 allows reads only: every mutating step fails there with `production (:3200) is read-only for hg` and exit code 1. Any other port is refused outright.
 - **Customer workspace**: the workspace name in the page header contains the word `Brightline`, `Nomad` or `Kestrel`, in any case. On a page without a header, such as an invite, the check reads the page's heading instead (`Join Brightline Studio`). In a customer workspace, every mutating step fails with `{"ok":false,"error":"customer workspace",…}` and exit code 1. This also covers a customer-named workspace on a preview or :3100.
 - **Read-only steps**, which always run: `doctor`, `login`, `goto`, `reload`, `snapshot`, `screenshot`, `timer state`, `confirm` and `dismiss`. Also these:
   - `click --role link` and `click --role tab`.
@@ -78,9 +78,9 @@ echo "$HG_URL pid=$PREVIEW_PID"
 
 **Attach to testing**: `export HG_URL=http://127.0.0.1:3100`. This is the staging copy of `main`, run by the pipeline in Docker (`app-test`). If it is down, use a preview. Don't start or restart it yourself.
 
-**Attach to production**: `export HG_URL=http://127.0.0.1:3200`. This is Docker `app-prod`, changed only by `pnpm pipeline deploy`. `hg` only reads here. Read the production rule above before your first command.
+**Attach to production**: `export HG_URL=http://hourglass.localhost:3200`. This is Docker `app-prod`, changed only by `pnpm pipeline deploy`. `hg` only reads here. Read the production rule above before your first command.
 
-`hg` picks its target in this order: `--url <url>` or `--target <url>` on the command, then `HG_URL`, then `HG_TARGET`, then `http://localhost:3100`. An `HG_URL` left over in your shell beats `HG_TARGET`, so always set `HG_URL`. The host must be `localhost`, `127.0.0.1` or `[::1]`. Run `pnpm -s hg doctor` to see which target won and what it allows.
+`hg` picks its target in this order: `--url <url>` or `--target <url>` on the command, then `HG_URL`, then `HG_TARGET`, then `http://localhost:3100`. An `HG_URL` left over in your shell beats `HG_TARGET`, so always set `HG_URL`. The host must be `localhost`, `127.0.0.1`, `[::1]` or `hourglass.localhost`. Run `pnpm -s hg doctor` to see which target won and what it allows.
 
 `pnpm pipeline status` lists every environment's container and app health at once.
 
@@ -99,7 +99,7 @@ Real output from a preview (`257c5e2`):
 ```
 
 - `access` is `write` on 3000, 3100 and 3300–3399, and `read` on 3200.
-- Any other port exits 1 with `port N is not allowed: use localhost on 3000, 3100 or 3300-3399 (read and write) or 3200 (read only)`, and `access` is `none`.
+- Any other port exits 1 with `port N is not allowed: use localhost on 3000, 3100 or 3300-3399 (read and write) or hourglass.localhost:3200 (production, read only)`, and `access` is `none`.
 - If health doesn't answer 200, it exits 1 with `health check failed`.
 - It never prints the password. `personaPassword.source` is `env` (your shell) or `.env.personas`.
 - `doctor` runs alone, never inside a `--then` chain. It needs no run name.

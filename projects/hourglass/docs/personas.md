@@ -1,6 +1,6 @@
 # Persona logins
 
-Client agents log in to the app (production :3200, testing :3100) as these users. Every login in the table shares one password: `PERSONA_PASSWORD` in the gitignored `projects/hourglass/.env.personas`. `pnpm personas:init` creates the file if it's missing, keeps what is there and adds the keys that are not. Never write a value in a doc, ticket, complaint or chat.
+Client agents log in to the app (production http://hourglass.localhost:3200, testing :3100) as these users. Every login in the table shares one password: `PERSONA_PASSWORD` in the gitignored `projects/hourglass/.env.personas`. `pnpm personas:init` creates the file if it's missing, keeps what is there and adds the keys that are not. Never write a value in a doc, ticket, complaint or chat.
 
 **Status:** development has every row below after `pnpm db:seed` or `pnpm db:seed:customers` (CLK-18a). Production and testing get them when the deploy pipeline seeds them (CLK-18b); until then `pnpm hg` and the client plans can only use what a deployed environment already holds. CLK-18 keeps this table true: `src/db/seed/customers.test.ts` compares it with `PRODUCTION_SPECS`.
 

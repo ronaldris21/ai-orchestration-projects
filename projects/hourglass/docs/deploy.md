@@ -6,7 +6,7 @@ Each environment runs the tip of its branch. A merge into a branch redeploys tha
 |---|---|---|---|
 | `dev` | development | `app-dev` → :3000 | `db-dev` |
 | `testing` | testing | `app-test` → :3100 | `db-test` |
-| `main` | production | `app-prod` → :3200 | `db-prod` |
+| `main` | production | `app-prod` → :3200, opened as http://hourglass.localhost:3200 (CLK-181) | `db-prod` |
 
 This map is fixed in `scripts/lib/cd/plan.ts` (`PAIRS`). CD never takes a branch or environment name from input.
 
