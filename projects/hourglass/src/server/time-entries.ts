@@ -16,6 +16,8 @@ import "server-only";
 // - Undo (CLK-128): deleteEntry keeps the deleted row in time_entry_tombstones and returns that row's id as the undo
 //   token. restoreEntry takes only the token and re-inserts what the server kept, never anything the client sends.
 //   Expired tombstones are purged by src/server/tombstone-purge.ts, never in a user's transaction.
+// - Manual add (CLK-184): createEntry asks first (code "confirm", nothing saved) when the new range overlaps the caller's own
+//   entries in the workspace or starts after now. The same input with `confirmed: true` saves it; overlaps are allowed once confirmed.
 import { and, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
