@@ -195,6 +195,8 @@ describe("test hooks gate (checked before the deploy lock)", () => {
     HOURGLASS_DEPLOY_SLOW_PHASE: "swap",
     HOURGLASS_DEPLOY_SLOW_S: "5",
     HOURGLASS_DEPLOY_BREAK_SMOKE: "1",
+    HOURGLASS_DEPLOY_BREAK_REGRESSION: "1",
+    HOURGLASS_DEPLOY_REGRESSION_SPEC: "tests/e2e/health.spec.ts",
   };
   for (const hook of DEPLOY_TEST_HOOKS) {
     const hooks = testHooksSet({ [hook]: sample[hook] });
