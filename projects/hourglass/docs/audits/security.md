@@ -231,7 +231,7 @@ cross-site POST. No finding.
   deploy smoke read the SHA, and a commit hash of a private repo gives an attacker little. Revisit if the repo goes
   public.
 - **Admins hold every team power except over the owner** (`roles.ts:25-31`): they can mint, demote and remove other
-  admins. This is a product choice. Revisit with audit logging.
+  admins. This is a product choice. Revisit with audit logging. Changed by CLK-190: only the owner now demotes or removes admins (`docs/security.md`).
 - **Invites outlive the admin who sent them.** Removing or demoting an admin leaves their open invites valid. Owners
   see every open invite and can revoke it.
 

@@ -14,6 +14,7 @@ import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
 import { call, TIMER_CHANGED } from "./call-action";
 import { ManualEntryForm } from "./manual-entry-form";
+import { ManualRunningStrip } from "./manual-running-strip";
 import { ModeSwitch } from "./mode-switch";
 import { applyPick, type PickChange } from "./picker-options";
 import type { ProjectRef, TagRef } from "./picker-types";
@@ -405,11 +406,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
           />
         )}
       </div>
-      {manual && running && (
-        <p data-testid="timer-running-note" className="mt-2 px-1 text-sm text-muted-foreground">
-          A timer is running ({formatDuration(elapsed)}). Switch to timer mode to stop it.
-        </p>
-      )}
+      {manual && running && <ManualRunningStrip elapsed={elapsed} pending={pending !== null} canStop={!!running.id} onStop={() => void stop()} />}
       {toast && (
         <div
           key={toast.key}
