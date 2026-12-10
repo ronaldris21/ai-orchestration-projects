@@ -11,6 +11,8 @@ import { git, sharedProjectDir } from "./lib/cd/exec";
 import { cdInstall, cdUninstall } from "./lib/cd/launchd";
 import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
 import { createMigratedThrowawayDb, sweepOrphanDbs } from "./lib/db";
+import { APP, classifyPortOwner, portOwnerFacts } from "./lib/deploy/docker";
+import { familyMismatch } from "./lib/deploy/families";
 import { deployCommand, deployedVersions } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 import { purgeLabel } from "./lib/health-status";
@@ -150,14 +152,22 @@ const ENVS = [
   { env: "production", db: "db-prod", app: "app-prod", appPort: 3200 },
 ] as const;
 
-async function appHealth(port: number): Promise<string> {
+async function appHealth(port: number, host = "127.0.0.1"): Promise<string> {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
+    const res = await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
     const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null } };
     return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())}`;
   } catch {
     return "down";
   }
+}
+
+/** CLK-181: app-prod is published on [::1] as well (browsers dial it first for hourglass.localhost). Who holds it, and does it serve the same version? */
+async function printSecondFamily(port: number, ipv4Line: string): Promise<void> {
+  const line = await appHealth(port, "[::1]");
+  const owner = classifyPortOwner(await portOwnerFacts(APP["app-prod"], `http://[::1]:${port}`));
+  const warning = owner === "foreign" ? "FOREIGN: held by something other than app-prod, see docs/operations.md (CLK-181)" : familyMismatch([ipv4Line, line]);
+  console.log(`  ${"".padEnd(12)} ${"".padEnd(28)} app [::1]:${port} ${line} (${owner})${warning ? ` !! ${warning}` : ""}`);
 }
 
 async function status(): Promise<number> {
@@ -192,6 +202,7 @@ async function status(): Promise<number> {
     const dbState = db ? `${db.State}${db.Health ? `/${db.Health}` : ""}` : "missing";
     const app = await appHealth(e.appPort);
     console.log(`  ${e.env.padEnd(12)} db ${e.db.padEnd(8)} ${dbState.padEnd(16)} app :${e.appPort} ${app}`);
+    if (e.env === "production") await printSecondFamily(e.appPort, app);
   }
   // CLK-2: which branch and commit each deployed environment runs.
   console.log("deployed");

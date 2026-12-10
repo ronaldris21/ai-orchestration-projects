@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "./fixtures/csp";
+import { startStandalone } from "../../scripts/lib/server";
 import { PASSWORD, signUp } from "./helpers";
 
 const exec = promisify(execFile);
@@ -11,9 +12,9 @@ const PROJECT_ROOT = join(import.meta.dirname, "..", "..");
 type HgResult = { code: number; stdout: string; json: Record<string, unknown> & { ok: boolean; error?: string } };
 
 /** Runs `pnpm hg` the way an agent does: a fresh process per command, the session carried in the run's state file. */
-function hgRunner(run: string, session = "default") {
+function hgRunner(run: string, session = "default", url = process.env.E2E_BASE_URL) {
   return async (...args: string[]): Promise<HgResult> => {
-    const env = { ...process.env, HG_URL: process.env.E2E_BASE_URL, HG_RUN: run, HG_SESSION: session, PERSONA_PASSWORD: PASSWORD };
+    const env = { ...process.env, HG_URL: url, HG_RUN: run, HG_SESSION: session, PERSONA_PASSWORD: PASSWORD };
     const out = await exec(process.execPath, ["--import", "tsx", "scripts/hg.ts", ...args], { cwd: PROJECT_ROOT, env }).then(
       ({ stdout }) => ({ code: 0, stdout }),
       (err: { code: number; stdout: string }) => ({ code: err.code, stdout: err.stdout }),
@@ -52,6 +53,26 @@ test.describe("desktop: pnpm hg", () => {
     expect(json.port).toBeLessThanOrEqual(3399);
     expect(typeof (json.health as { version: unknown }).version).toBe("string");
     expect(json.access).toBe("write");
+  });
+
+  test("T6: reaches a server configured under a *.localhost name: doctor, a page through the proxy, and a login", async ({ page }) => {
+    const server = await startStandalone({ databaseUrl: process.env.E2E_DATABASE_URL ?? "", appEnv: "e2e", rateLimitProfile: "e2e", host: "hourglass.localhost", quiet: true });
+    try {
+      const run = runId("named");
+      runs.push(run);
+      const hg = hgRunner(run, "default", server.url);
+      const doctor = await hg("doctor");
+      expect(doctor.json).toMatchObject({ ok: true, url: server.url, portAllowed: true, health: { httpStatus: 200, status: "ok" } });
+      const shown = await hg("goto", "/login", "--then", "snapshot", "--aria");
+      expect(shown.json.ok).toBe(true);
+      expect((shown.json.steps as { aria?: string }[])[1].aria).toContain('heading "Log in"');
+      const { email } = await signUp(page, { workspace: "Named Sandbox" });
+      const login = await hg("login", "--email", email);
+      expect(login.json).toMatchObject({ ok: true, command: "login", email, workspace: "Named Sandbox" });
+      expect(login.json.url).toBe(`${server.url}/tracker`);
+    } finally {
+      await server.stop();
+    }
   });
 
   test("refuses off-machine targets and paths that escape the target", async () => {
