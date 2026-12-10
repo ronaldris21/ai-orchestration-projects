@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { registerCleanup } from "./cleanup";
+import { E2E_SERVER_SETTINGS } from "./e2e-server";
 import { PROJECT_ROOT, maskSecrets } from "./env";
 import { candidatePorts, claimPort } from "./ports";
 
@@ -50,17 +51,27 @@ function launch(port: number, env: Record<string, string>, quiet: boolean) {
   return { child, outcome, stop, output: () => output };
 }
 
+type StandaloneOpts = { databaseUrl: string; appEnv: string; rateLimitProfile?: "e2e"; quiet?: boolean; ports?: number[] };
+
+/** Only what the app needs. Nothing is inherited from the caller's shell or any .env file. */
+export function standaloneEnv(opts: StandaloneOpts, url: string, secret: string): Record<string, string> {
+  return {
+    PATH: process.env.PATH ?? "",
+    ...E2E_SERVER_SETTINGS,
+    APP_ENV: opts.appEnv,
+    APP_URL: url,
+    BETTER_AUTH_URL: url,
+    BETTER_AUTH_SECRET: secret,
+    DATABASE_URL: opts.databaseUrl,
+    ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
+  };
+}
+
 /**
  * `rateLimitProfile: "e2e"` raises the sign-up limit for a throwaway e2e or preview server (see
  * src/lib/rate-limit-profile.ts). The app refuses to boot with it under any other APP_ENV.
  */
-export async function startStandalone(opts: {
-  databaseUrl: string;
-  appEnv: string;
-  rateLimitProfile?: "e2e";
-  quiet?: boolean;
-  ports?: number[];
-}): Promise<RunningServer> {
+export async function startStandalone(opts: StandaloneOpts): Promise<RunningServer> {
   if (!existsSync(STANDALONE_SERVER)) throw new Error("no production build: run `pnpm build` first");
   const taken = new Set<number>();
   const candidates = opts.ports ?? candidatePorts();
@@ -68,19 +79,7 @@ export async function startStandalone(opts: {
     const claim = await claimPort({ ports: candidates.filter((p) => !taken.has(p)) });
     const port = claim.port;
     const url = `http://127.0.0.1:${port}`;
-    // Only what the app needs. Nothing is inherited from the caller's shell or any .env file.
-    const env = {
-      PATH: process.env.PATH ?? "",
-      NODE_ENV: "production",
-      APP_ENV: opts.appEnv,
-      APP_URL: url,
-      BETTER_AUTH_URL: url,
-      BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
-      DATABASE_URL: opts.databaseUrl,
-      HOURGLASS_CSP: "enforce",
-      ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
-    };
-    const server = launch(port, env, opts.quiet ?? false);
+    const server = launch(port, standaloneEnv(opts, url, randomBytes(32).toString("hex")), opts.quiet ?? false);
     const stop = async () => {
       await server.stop();
       await claim.release();
