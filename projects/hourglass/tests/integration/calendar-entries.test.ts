@@ -121,6 +121,19 @@ describe("listCalendarEntries", () => {
     expect((await listed()).map((r) => r.description)).toEqual(["mine"]);
   });
 
+  it("never returns the caller's own entries from another workspace they belong to, finished or running", async () => {
+    const other = await makeCaller();
+    const me = await makeCaller();
+    await db.insert(schema.workspaceMembers).values({ workspaceId: other.workspaceId, userId: me.userId, role: "member" });
+    await db
+      .insert(schema.timeEntries)
+      .values(finished({ workspaceId: other.workspaceId, userId: me.userId }, "2026-03-10T09:00:00Z", "2026-03-10T10:00:00Z", "mine, other workspace"));
+    await db.insert(schema.timeEntries).values({ workspaceId: other.workspaceId, userId: me.userId, description: "my running timer, other workspace", startedAt: T("2026-03-10T08:00:00Z") });
+    await db.insert(schema.timeEntries).values({ ...other, description: "their running timer", startedAt: T("2026-03-10T09:00:00Z") });
+    await db.insert(schema.timeEntries).values(finished(me, "2026-03-10T11:00:00Z", "2026-03-10T12:00:00Z", "mine"));
+    expect((await listed()).map((r) => r.description)).toEqual(["mine"]);
+  });
+
   it.each([
     ["an empty range", FROM, FROM],
     ["a backwards range", TO, FROM],
