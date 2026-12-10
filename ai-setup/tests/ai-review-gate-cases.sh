@@ -160,6 +160,17 @@ echo t/T-21-other > "$tmp/prs/other/21"; ticket T-21; echo t/tooling-other > "$t
 checkr deny  "same PR number in another repo, stale there: cd <other> && ready 21" "cd $other && gh pr ready 21" 'behind origin/dev.*ai-fresh-base exit 1'
 checkr deny  "same, in a subshell"                                  "(cd $other; gh pr ready 21)" 'behind origin/dev.*ai-fresh-base exit 1'
 checkr deny  "same, after a freshness check that fails there"       "cd $other && ai-fresh-base t/T-21-other dev; gh pr ready 21" 'behind origin/dev.*ai-fresh-base exit 1'
+for shape in "bash -c 'cd $other && gh pr ready 21'" "sh -c \"cd $other; gh pr ready 21\"" "bash -lc 'cd \"$other\" && gh pr ready 21'" \
+  "if cd $other; then gh pr ready 21; fi" "if cd $other && ai-fresh-base t/T-21-other dev; then gh pr ready 21; fi" "eval cd $other; gh pr ready 21" \
+  "env -C $other gh pr ready 21" "env --chdir=$other gh pr ready 21" "env --chdir $other gh pr ready 21" "env -i -C $other gh pr ready 21" \
+  "env FOO=1 -C \"$other\" gh pr ready 21" "timeout 30 env -C $other gh pr ready 21" \
+  "cd $other || exit 1; gh pr ready 21" "pushd \"$other\" >/dev/null && gh pr ready 21" "cd .. && cd other && gh pr ready 21" \
+  "while cd $other; do gh pr ready 21; break; done" "time cd $other; gh pr ready 21" "{ cd $other; gh pr ready 21; }"; do
+  checkr deny "other repo through a directory change: $shape" "$shape" 'behind origin/dev.*ai-fresh-base exit 1'
+done
+checkr allow "env -C into this repo is judged here"                 "env -C $repo gh pr ready 13" ''
+checkr allow "env -C with a non-literal target judges the hook cwd" 'env -C "$SLOT" gh pr ready 13' ''
+checkr allow "bash -c cd into this repo"                            "bash -c 'cd $repo && gh pr ready 13'" ''
 checkr allow "no cd: PR 21 in this repo is not a ticket branch"     "gh pr ready 21" ''
 checkr allow "cd with a non-literal target judges the hook cwd"      'cd "$SLOT" && gh pr ready 13' ''
 checkr deny  "cd with a non-literal target still gates"              'cd "$SLOT" && gh pr ready 11' 'behind origin/dev'

@@ -503,4 +503,32 @@ done
 t 'GH_REPO=o/r gh -R p/q pr ready 5' >/dev/null
 grep -q -- '-R p/q' "$stub/log" && m=ok || { m=FAIL; fail=1; }
 printf '%-5s %-6s %s\n' "$m" "repo" "an explicit -R wins over GH_REPO, as in gh"
+# Whatever form the command word, `pr` or the repo flag takes, the repo reaches the gate as `-R <repo>` (the repo named by -R, never GH_REPO's when both appear).
+while IFS='|' read -r want cmd; do
+  : > "$stub/log"
+  t "$cmd" >/dev/null
+  if [ "$want" = none ]; then ! grep -q -- ' -R \|^-R ' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+  else grep -q -- "-R $want" "$stub/log" && ! { [ "$want" != a/b ] && grep -q -- '-R a/b' "$stub/log"; } && m=ok || { m=FAIL; fail=1; }; fi
+  printf '%-5s %-6s %s\n' "$m" "repo" "$cmd reaches the gate with -R $want"
+done <<'EOF'
+o/r|"gh" -R o/r pr ready 5
+o/r|'gh' --repo o/r pr ready 5
+o/r|$GH -R o/r pr ready 5
+o/r|${GH:-gh} --repo o/r pr ready 5
+o/r|"$GH" --repo=o/r pr ready 5
+o/r|gh -R o/r "pr" ready 5
+o/r|gh -R o/r pr "ready" 5
+o/r|gh -R "o/r" pr ready 5
+o/r|"gh" -R o/r "pr" "ready" 5
+o/r|timeout 10 gh -R o/r pr ready 5
+o/r|env FOO=1 "gh" --repo o/r pr ready 5
+o/r|cd x && $GH -R o/r pr ready 5
+o/r|GH_REPO=a/b "gh" -R o/r pr ready 5
+o/r|GH_REPO=a/b $GH --repo o/r pr ready 5
+o/r|GH_REPO=a/b gh --repo=o/r pr ready 5
+o/r|env GH_REPO=a/b gh -R o/r pr ready 5
+a/b|GH_REPO=a/b "gh" pr ready 5
+a/b|GH_REPO=a/b $GH pr "ready" 5
+none|gh pr ready 5 # GH_REPO=cli/cli
+EOF
 exit $fail
