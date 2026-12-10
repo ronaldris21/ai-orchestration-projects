@@ -18,6 +18,7 @@ import { ModeSwitch } from "./mode-switch";
 import { applyPick, type PickChange } from "./picker-options";
 import type { ProjectRef, TagRef } from "./picker-types";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
+import { useTimerRunning } from "./timer-running";
 import { useTrackerMode } from "./use-tracker-mode";
 
 const POLL_MS = 5_000;
@@ -251,6 +252,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
       return stopTimerAction(id);
     });
     setPending(null);
+    if (!r.ok || r.value.discarded) releaseList();
     // A network failure may just be this page unloading mid-request: keep the marker so the next load waits for the server.
     if (r.ok || r.code === "not_found") stoppingMarker.clear();
     if (r.ok) {
@@ -320,6 +322,9 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
 
   const running = bar.phase === "running" ? bar.timer : null;
   const elapsed = useElapsedSeconds(running ? running.startedAt - serverMinusClientMs : null, clock);
+  const { setRunning, release: releaseList } = useTimerRunning();
+  const isRunning = running !== null;
+  useEffect(() => setRunning(isRunning), [isRunning, setRunning]);
   const { description, billable, project, tags } = bar.phase === "running" ? bar.timer : bar.draft;
 
   useTabTitle(running ? `▶ ${formatDuration(elapsed)} · ${running.description || "(no description)"}` : null);
