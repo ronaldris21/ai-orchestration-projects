@@ -51,7 +51,8 @@ describe("EntryListView", () => {
     expect(html).toContain("This week");
     expect(html).toContain("Write report");
     expect(html).toContain("(no description)");
-    expect(html.match(/aria-label="Billable"/g)).toHaveLength(1);
+    expect(html.match(/aria-label="Billable"/g)).toHaveLength(3);
+    expect(html.match(/aria-label="Billable"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Billable"/g)).toHaveLength(1);
     expect(html).toContain("9:00 AM – 10:00 AM");
   });
 
