@@ -1,6 +1,6 @@
 # Client test plans: first production deploy (Sprint 1)
 
-What each client persona does against **production, http://localhost:3200**, once Sprint 1 ships. By then production should have the shell (CLK-1), auth with workspaces and roles (CLK-3), clients and projects (CLK-5), tags (CLK-12), the time-entry core (CLK-4) with the timer bar (CLK-7), and the customer seed (CLK-18). Logins are in [`personas.md`](personas.md), and the password is `PERSONA_PASSWORD` from `.env.personas`.
+What each client persona does against **production, http://hourglass.localhost:3200**, once Sprint 1 ships. By then production should have the shell (CLK-1), auth with workspaces and roles (CLK-3), clients and projects (CLK-5), tags (CLK-12), the time-entry core (CLK-4) with the timer bar (CLK-7), and the customer seed (CLK-18). Logins are in [`personas.md`](personas.md), and the password is `PERSONA_PASSWORD` from `.env.personas`.
 
 **Rules for every client:**
 - Before the customer seed (CLK-18) is deployed, the persona logins don't exist. Until then, every persona signs up a fresh account named `<persona>+s1@example.com`, in its own new workspace. Production refuses `.test` addresses at sign-up and invite (CLK-125), so never use one for a fresh account.

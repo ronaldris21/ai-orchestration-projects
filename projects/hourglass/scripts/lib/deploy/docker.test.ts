@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { removeRegressionContainers, startThrowawayApp, sweepRegressionContainers } from "./docker";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { standIn } from "../../../tests/unit/fixtures/bad-targets";
+import { classifyPortOwner, portBound, removeRegressionContainers, startThrowawayApp, swapFailureHint, sweepRegressionContainers, waitHealthyAll } from "./docker";
 import type { RunResult } from "./exec";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -101,5 +105,94 @@ describe("removeRegressionContainers and sweepRegressionContainers", () => {
     expect(await sweepRegressionContainers({ run: f.run })).toBe(2);
     expect(f.calls[1]).toEqual(["rm", "--force", "dead", "nolabel"]);
     expect(f.calls.flat().join(" ")).not.toMatch(/db-prod|app-prod|clockify/);
+  });
+});
+
+describe("classifyPortOwner", () => {
+  it("is ours when Docker's own binding for the app holds the port, whatever a connect says", () => {
+    expect(classifyPortOwner({ bound: true, connect: "accepted" })).toBe("ours");
+    expect(classifyPortOwner({ bound: true, connect: "refused" })).toBe("ours");
+  });
+
+  it("is free when nothing is bound and the connect is refused", () => {
+    expect(classifyPortOwner({ bound: false, connect: "refused" })).toBe("free");
+  });
+
+  it("is foreign when something we did not bind accepts the connect, whatever health it would report", () => {
+    expect(classifyPortOwner({ bound: false, connect: "accepted" })).toBe("foreign");
+  });
+
+  it("is foreign when the connect fails any other way, so an unknown state never passes", () => {
+    expect(classifyPortOwner({ bound: false, connect: "error" })).toBe("foreign");
+  });
+});
+
+describe("portBound", () => {
+  const ports = (entries: { HostIp: string; HostPort: string }[]) => JSON.stringify({ "3000/tcp": entries });
+
+  it("sees the binding of the wanted family and port on a running container", () => {
+    const both = ports([{ HostIp: "127.0.0.1", HostPort: "3200" }, { HostIp: "::1", HostPort: "3200" }]);
+    expect(portBound(both, true, "::1", 3200)).toBe(true);
+    expect(portBound(both, true, "127.0.0.1", 3200)).toBe(true);
+  });
+
+  it("does not see an IPv4-only container as holding ::1", () => {
+    expect(portBound(ports([{ HostIp: "127.0.0.1", HostPort: "3200" }]), true, "::1", 3200)).toBe(false);
+  });
+
+  it("ignores another port, a stopped container, and output that is not the expected JSON", () => {
+    expect(portBound(ports([{ HostIp: "::1", HostPort: "3201" }]), true, "::1", 3200)).toBe(false);
+    expect(portBound(ports([{ HostIp: "::1", HostPort: "3200" }]), false, "::1", 3200)).toBe(false);
+    expect(portBound("null", true, "::1", 3200)).toBe(false);
+    expect(portBound("not json", true, "::1", 3200)).toBe(false);
+  });
+});
+
+describe("swapFailureHint", () => {
+  it("names the lsof command when Docker could not bind the port", () => {
+    const err = new Error("`docker compose up` exited with 1: Error response from daemon: ports are not available: exposing port TCP [::1]:3200 -> [::]:0: listen tcp6 [::1]:3200: bind: address already in use");
+    expect(swapFailureHint(err, 3200)).toBe("[::1]:3200 is held by another process (lsof -nP -iTCP:3200 -sTCP:LISTEN)");
+  });
+
+  it("also covers the IPv4 address", () => {
+    expect(swapFailureHint(new Error("ports are not available: listen tcp4 127.0.0.1:3200: bind: address already in use"), 3200)).toBe(
+      "127.0.0.1:3200 is held by another process (lsof -nP -iTCP:3200 -sTCP:LISTEN)",
+    );
+  });
+
+  it("says nothing about other failures", () => {
+    expect(swapFailureHint(new Error("no such image"), 3200)).toBeNull();
+  });
+});
+
+describe("waitHealthyAll", () => {
+  const servers: Server[] = [];
+  afterEach(() => {
+    for (const s of servers.splice(0)) s.close();
+  });
+
+  async function health(version: string): Promise<string> {
+    const server = createServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ status: "ok", version }));
+    });
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  }
+
+  const sha = "abcdef012345".padEnd(40, "0");
+  const target = (probeUrls: string[]) => ({ ...standIn(join(tmpdir(), "hgci-waitall")), probeUrls });
+
+  it("passes when every family reports the new version", async () => {
+    const a = await health("abcdef012345");
+    const b = await health("abcdef012345");
+    await expect(waitHealthyAll(target([a, b]), sha, 3000)).resolves.toBeUndefined();
+  });
+
+  it("fails when one family still reports the old version", async () => {
+    const a = await health("abcdef012345");
+    const old = await health("111111111111");
+    await expect(waitHealthyAll(target([a, old]), sha, 1500)).rejects.toThrow(/not healthy on abcdef012345/);
   });
 });

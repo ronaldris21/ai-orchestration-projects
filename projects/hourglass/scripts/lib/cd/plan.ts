@@ -17,6 +17,15 @@ export const PAIRS: readonly Pair[] = [
   { branch: "dev", env: "development", port: 3000 },
 ];
 
+/** The live CD run that `pnpm pipeline status` shows (CLK-168). `targets` are the environments it may deploy. */
+export type CdLiveRun = { pid: number; host: string; mode: "loop" | "once"; targets: CdEnv[]; startedAt: string };
+
+/** "cd: none live" | "cd: loop pid 123 since <t> → development". A missing run or a dead pid reads as none live. */
+export function cdLiveLine(run: CdLiveRun | null, alive: boolean): string {
+  if (!run || !alive) return "cd: none live";
+  return `cd: ${run.mode} pid ${run.pid} since ${run.startedAt} → ${run.targets.join(", ")}`;
+}
+
 export const pairFor = (env: CdEnv): Pair => PAIRS.find((p) => p.env === env)!;
 export const isCdEnv = (s: string): s is CdEnv => PAIRS.some((p) => p.env === s);
 

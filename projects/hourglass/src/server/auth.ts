@@ -6,18 +6,9 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { getDb } from "@/db/client";
+import { appBaseUrl, sessionCookiePrefix, trustedOrigins } from "@/lib/app-origin";
 import * as schema from "@/db/schema";
 import { refuseReservedEmail } from "./reserved-email";
-
-/** The app URL plus its localhost/127.0.0.1 twin, so either spelling of a local URL passes the origin check. */
-export function trustedOrigins(baseURL: string | undefined): string[] {
-  if (!baseURL) return [];
-  const u = new URL(baseURL);
-  const out = new Set([u.origin]);
-  if (u.hostname === "localhost") out.add(u.origin.replace("//localhost", "//127.0.0.1"));
-  if (u.hostname === "127.0.0.1") out.add(u.origin.replace("//127.0.0.1", "//localhost"));
-  return [...out];
-}
 
 type UrlEnv = Readonly<Record<string, string | undefined>>;
 
@@ -32,11 +23,11 @@ export function usesSecureCookies(env: UrlEnv = process.env): boolean {
 }
 
 function createAuth() {
-  const baseURL = authBaseUrl();
+  const base = appBaseUrl(process.env);
   return betterAuth({
     appName: "Hourglass",
-    baseURL,
-    trustedOrigins: trustedOrigins(baseURL),
+    baseURL: base?.origin,
+    trustedOrigins: trustedOrigins(base),
     secret: process.env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(getDb(), { provider: "pg", schema }),
     emailAndPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 128, autoSignIn: true },
@@ -51,7 +42,8 @@ function createAuth() {
       additionalFields: { activeWorkspaceId: { type: "string", required: false, input: false } },
     },
     advanced: {
-      cookiePrefix: "hourglass",
+      // One cookie name per environment (src/lib/app-origin.ts), shared with src/proxy.ts.
+      cookiePrefix: sessionCookiePrefix(process.env.APP_ENV),
       // Local http environments can't use Secure cookies.
       useSecureCookies: usesSecureCookies(),
       database: { generateId: () => crypto.randomUUID() },

@@ -12,3 +12,5 @@ A repo where an autonomous agent team (the `ai-setup` plugin) builds real produc
 | project | dev app | `pnpm dev` | dev db | test app | test db | prod app | prod db | previews |
 |---|---|---|---|---|---|---|---|---|
 | hourglass | 3000 (`app-dev`) | 3001 | 54321 | 3100 | 54322 | 3200 | 54323 | 3300–3399 |
+
+Host names: `hourglass.localhost` is reserved for Hourglass production (`http://hourglass.localhost:3200`, CLK-181). Browsers scope cookies by host name, not port, so no other app on this machine may answer on it, and no environment is ever configured under `*.hourglass.localhost`.

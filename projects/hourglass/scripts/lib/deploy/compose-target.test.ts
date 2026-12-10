@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { badTargets, standIn } from "../../../tests/unit/fixtures/bad-targets";
+import { APP_URLS } from "../app-urls";
 import { APP, COMPOSE_FILE, REAL_COMPOSE, appUpArgv, assertComposeTarget, composeArgs } from "./docker";
 
 const dir = join(tmpdir(), "hgci-compose-target-test");
@@ -34,8 +35,24 @@ describe("composeArgs and appUpArgv build argv only", () => {
     expect(composeArgs(standIn(dir))).toEqual(["-f", join(dir, "compose.yml"), "-p", "hgci-0123abcd"]);
   });
 
-  it("recreates exactly one real service, never its dependencies (byte-identical to what ran before the seam)", () => {
-    expect(appUpArgv(APP["app-prod"])).toEqual(["compose", "-f", COMPOSE_FILE, "--profile", "app", "up", "--detach", "--no-deps", "app-prod"]);
-    expect(appUpArgv(APP["app-test"])).toEqual(["compose", "-f", COMPOSE_FILE, "--profile", "app", "up", "--detach", "--no-deps", "app-test"]);
+  it("recreates exactly one real service, never its dependencies, even when only its env file changed (CLK-181)", () => {
+    expect(appUpArgv(APP["app-prod"])).toEqual(["compose", "-f", COMPOSE_FILE, "--profile", "app", "up", "--detach", "--no-deps", "--force-recreate", "app-prod"]);
+    expect(appUpArgv(APP["app-test"])).toEqual(["compose", "-f", COMPOSE_FILE, "--profile", "app", "up", "--detach", "--no-deps", "--force-recreate", "app-test"]);
+    expect(appUpArgv(APP["app-prod"]).join(" ")).toContain("--no-deps --force-recreate app-prod");
+    expect(appUpArgv(APP["app-prod"]).filter((a) => /^(db-|app-)/.test(a))).toEqual(["app-prod"]);
+  });
+});
+
+describe("the real targets' URLs (CLK-181)", () => {
+  it("app-prod opens under its name and is probed on both loopback families", () => {
+    expect(APP["app-prod"].publicUrl).toBe(APP_URLS.production);
+    expect(APP["app-prod"].url).toBe("http://127.0.0.1:3200");
+    expect(APP["app-prod"].probeUrls).toEqual(["http://127.0.0.1:3200", "http://[::1]:3200"]);
+  });
+
+  it("app-test opens at its configured URL and is probed on IPv4 only", () => {
+    expect(APP["app-test"].publicUrl).toBe(APP_URLS.testing);
+    expect(APP["app-test"].url).toBe("http://127.0.0.1:3100");
+    expect(APP["app-test"].probeUrls).toEqual(["http://127.0.0.1:3100"]);
   });
 });

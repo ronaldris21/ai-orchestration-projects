@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+import { getAuth } from "@/server/auth";
 import { createWorkspace } from "@/server/workspaces";
 
 const request = vi.hoisted(() => ({ cookie: "" }));
@@ -64,13 +65,15 @@ const CASES: [string, (a: Actions) => Promise<unknown>][] = [
 ];
 
 describe("tracker actions without a valid session", () => {
+  // The cookie's name follows the environment (CLK-181), so the forged one takes the name the app really reads.
+  const forged = async () => `${(await getAuth().$context).authCookies.sessionToken.name}=forged.token`;
   for (const [label, cookie] of [
-    ["no cookie", ""],
-    ["a forged session cookie", "hourglass.session_token=forged.token"],
+    ["no cookie", async () => ""],
+    ["a forged session cookie", forged],
   ] as const) {
     for (const [name, run] of CASES) {
       it(`${name} redirects to /login and writes nothing, with ${label}`, async () => {
-        request.cookie = cookie;
+        request.cookie = await cookie();
         const actions = await import("@/app/(app)/tracker/actions");
         expect(await redirectTarget(run(actions))).toBe("/login");
         await expectNothingWritten();
