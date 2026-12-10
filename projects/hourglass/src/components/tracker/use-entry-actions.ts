@@ -35,7 +35,7 @@ export function useEntryActions() {
     const fail = (text: string) => push({ kind: "error", text });
     return {
       change: async (entry, { view, server }) => {
-        dispatch({ type: "patch", id: entry.id, patch: view });
+        dispatch({ type: "patch", id: entry.id, patch: view, entry });
         const r = await call(() => updateEntryAction(entry.id, server));
         if (!r.ok) {
           dispatch({ type: "patch", id: entry.id, patch: before(entry, view) });
