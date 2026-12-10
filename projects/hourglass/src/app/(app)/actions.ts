@@ -129,9 +129,11 @@ export async function changeMemberRole(_prev: ActionState, form: FormData): Prom
 
 export async function removeMemberAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const ctx = await getContext();
-  const res = await removeFromWorkspace(ctx, field(form, "userId"));
+  const targetId = field(form, "userId");
+  const res = await removeFromWorkspace(ctx, targetId);
   if (!res.ok) return { error: res.error };
   revalidatePath("/team");
+  if (targetId === ctx.user.id) redirect("/tracker");
   return { ok: "Member removed." };
 }
 

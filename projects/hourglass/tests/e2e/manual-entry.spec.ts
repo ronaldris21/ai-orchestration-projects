@@ -123,7 +123,34 @@ test("editing a time after the question withdraws it, so an old yes can't save a
   await expect(page.getByTestId("entry-row")).toHaveCount(0);
 });
 
-test("a duration typed on purpose that crosses midnight saves without asking", async ({ page }) => {
+test("the overnight question stops a double Enter: it opens on Fix the times, and the second Enter goes back to the times", async ({ page }) => {
+  const posts: string[] = [];
+  page.on("request", (r) => r.method() === "POST" && r.headers()["next-action"] && posts.push(r.url()));
+  await page.goto("/tracker");
+  await manualMode(page).click();
+  await fillTimes(page, "15:00", "14:00");
+  const before = posts.length;
+
+  await field(page, "End time").press("Enter");
+  await expect(confirm(page)).toContainText("End time is before start time");
+  await expect(confirm(page).getByRole("button", { name: "Fix the times" })).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(confirm(page)).toHaveCount(0);
+  await expect(field(page, "End time")).toBeFocused();
+  await expect(field(page, "End time")).toHaveValue("14:00");
+  await expect(page.getByTestId("entry-row")).toHaveCount(0);
+  expect(posts.length).toBe(before);
+
+  await field(page, "End time").press("Enter");
+  await expect(confirmYes(page)).not.toBeFocused();
+  await confirmYes(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("entry-row")).toHaveCount(1);
+  await expect(page.getByTestId("entry-row")).toContainText("23:00:00");
+});
+
+test("a duration typed on purpose that crosses midnight saves without asking",async ({ page }) => {
   await page.goto("/tracker");
   await manualMode(page).click();
   await field(page, "Date").fill(yesterday());
