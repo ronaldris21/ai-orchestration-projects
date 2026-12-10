@@ -1,7 +1,9 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
+import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatPercent } from "@/lib/reports/percent";
@@ -13,10 +15,22 @@ type Props = { report: SummaryReport; groupLabel: string; subLabel: string | nul
 
 export function SummaryTable({ report, groupLabel, subLabel }: Props) {
   if (report.groups.length === 0) {
-    return <EmptyState bordered data-testid="summary-empty" title="No time tracked in this range" description="Pick another date range, or track some time first." />;
+    return (
+      <EmptyState
+        bordered
+        data-testid="summary-empty"
+        title="No time tracked in this range"
+        description="Pick another date range, or track time in the Time tracker."
+        action={
+          <Link href="/tracker" className={buttonVariants({ variant: "outline" })}>
+            Open Time tracker
+          </Link>
+        }
+      />
+    );
   }
   return (
-    <div className="overflow-hidden rounded-lg border bg-card shadow-xs">
+    <div data-testid="summary-table" className="overflow-hidden rounded-lg border bg-card shadow-xs">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">

@@ -73,9 +73,9 @@ for (const size of SIZES) {
   test(`reports: the route skeleton is the Reports page's shape and nothing moves on reveal at ${size.name}`, async ({ page, db, workspace }) => {
     await seedReport(db, workspace);
     await page.setViewportSize(size);
+    const prefetched = page.waitForResponse((r) => r.request().headers()["next-router-prefetch"] !== undefined && r.url().includes("/reports"));
     await page.goto("/tracker");
     await page.waitForLoadState("networkidle");
-    const prefetched = page.waitForResponse((r) => r.request().headers()["next-router-prefetch"] !== undefined && r.url().includes("/reports"));
     await page.evaluate(() => (window as unknown as { next: { router: { prefetch(href: string): void } } }).next.router.prefetch("/reports"));
     await prefetched;
     await page.waitForTimeout(300);
