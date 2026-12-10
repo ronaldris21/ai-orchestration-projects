@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/csp";
 
 // CLK-181: the server answers only under its configured host (src/lib/host-gate.ts). Raw node:http, because fetch (undici)
 // ignores a Host header override and a browser can't send a Host that differs from the URL.
