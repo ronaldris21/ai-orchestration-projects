@@ -4,7 +4,9 @@ import "server-only";
 // - An entry belongs to a range when it has time in it: it starts before the range ends and ends after the range starts
 //   (a running timer has no end yet). That is wider than the tracker's "starts in the range", so an entry that began the
 //   night before is still drawn on its second day.
-import { and, asc, desc, eq, gt, isNull, lt, or } from "drizzle-orm";
+// - No entry is longer than 999 hours, so the start is bounded below too and the index range stays small however much
+//   history the user has.
+import { and, asc, desc, eq, gt, gte, isNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import type { CalendarEntry } from "@/components/calendar/types";
 import { getDb } from "@/db/client";
@@ -12,6 +14,7 @@ import { timeEntries } from "@/db/schema";
 import { getContext } from "./context";
 import { displayRefs, loadEntryViews } from "./entry-refs";
 import type { EntryResult } from "./time-entries";
+import { MAX_ENTRY_SECONDS } from "./time-entry-input";
 
 const MAX_RANGE_MS = 8 * 86_400_000;
 
@@ -25,6 +28,7 @@ export async function listCalendarEntries(input: { from: Date; to: Date }): Prom
   const parsed = rangeInput.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid", error: parsed.error.issues[0]?.message ?? "Invalid range." };
   const { from, to } = parsed.data;
+  const earliestStart = new Date(from.getTime() - MAX_ENTRY_SECONDS * 1000);
   const ctx = await getContext();
   const rows = await loadEntryViews(
     getDb(),
@@ -32,7 +36,7 @@ export async function listCalendarEntries(input: { from: Date; to: Date }): Prom
       eq(timeEntries.workspaceId, ctx.workspace.id),
       eq(timeEntries.userId, ctx.user.id),
       lt(timeEntries.startedAt, to),
-      or(isNull(timeEntries.endedAt), gt(timeEntries.endedAt, from)),
+      or(isNull(timeEntries.endedAt), and(gte(timeEntries.startedAt, earliestStart), gt(timeEntries.endedAt, from))),
     ),
     [asc(timeEntries.startedAt), asc(timeEntries.createdAt), desc(timeEntries.id)],
   );

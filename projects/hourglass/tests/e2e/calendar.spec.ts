@@ -163,7 +163,8 @@ test("day headers show the date and the day total, and the total equals the trac
 });
 
 test("the running timer is drawn up to now with a pulsing edge, and a now line marks the time", async ({ page, db, workspace }) => {
-  await seed(db, workspace, [{ description: "Running right now", start: new Date(Date.now() - 20 * 60_000), seconds: null }]);
+  const midnight = startOfLocalDay(localDate(new Date(), timeZone), timeZone).getTime();
+  await seed(db, workspace, [{ description: "Running right now", start: new Date(Math.max(Date.now() - 20 * 60_000, midnight)), seconds: null }]);
   await page.goto("/calendar");
   const running = page.locator('[data-testid="calendar-block"][data-running="true"]');
   await expect(running).toHaveCount(1);
