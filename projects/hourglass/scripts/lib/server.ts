@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { registerCleanup } from "./cleanup";
+import { E2E_SERVER_SETTINGS } from "./e2e-server";
 import { PROJECT_ROOT, maskSecrets } from "./env";
 import { candidatePorts, claimPort } from "./ports";
 
@@ -16,10 +17,34 @@ export const STANDALONE_SERVER = join(PROJECT_ROOT, ".next", "standalone", "serv
 export type RunningServer = { url: string; port: number; child: ChildProcess; stop: () => Promise<void>; output: () => string };
 type Outcome = { kind: "ready" } | { kind: "port-in-use" } | { kind: "failed"; reason: string };
 
-function launch(port: number, env: Record<string, string>, quiet: boolean) {
-  const child: ChildProcess = spawn(process.execPath, [STANDALONE_SERVER], {
+type StandaloneOpts = { databaseUrl: string; appEnv: string; rateLimitProfile?: "e2e"; quiet?: boolean; ports?: number[] };
+
+/** Only what the app needs. Nothing is inherited from the caller's shell or any .env file. */
+function standaloneEnv(opts: StandaloneOpts, port: number, url: string): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH ?? "",
+    ...E2E_SERVER_SETTINGS,
+    APP_ENV: opts.appEnv,
+    PORT: String(port),
+    HOSTNAME: "127.0.0.1",
+    APP_URL: url,
+    BETTER_AUTH_URL: url,
+    BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+    DATABASE_URL: opts.databaseUrl,
+    ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
+  };
+}
+
+/**
+ * Spawns the build with exactly standaloneEnv on a port the caller already claimed. Only startStandalone (which claims
+ * it) and `e2e-server.test.ts` (which reads the env through `spawnChild`) call it; that test fails on any other caller.
+ */
+export function launchStandalone(opts: StandaloneOpts, port: number, spawnChild: typeof spawn = spawn) {
+  const quiet = opts.quiet ?? false;
+  const url = `http://127.0.0.1:${port}`;
+  const child: ChildProcess = spawnChild(process.execPath, [STANDALONE_SERVER], {
     cwd: join(PROJECT_ROOT, ".next", "standalone"),
-    env: { ...env, NODE_ENV: "production", PORT: String(port), HOSTNAME: "127.0.0.1" },
+    env: standaloneEnv(opts, port, url),
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -47,40 +72,22 @@ function launch(port: number, env: Record<string, string>, quiet: boolean) {
       setTimeout(() => child.kill("SIGKILL"), 5000).unref();
     });
   const unregister = registerCleanup(stop);
-  return { child, outcome, stop, output: () => output };
+  return { url, child, outcome, stop, output: () => output };
 }
 
 /**
  * `rateLimitProfile: "e2e"` raises the sign-up limit for a throwaway e2e or preview server (see
  * src/lib/rate-limit-profile.ts). The app refuses to boot with it under any other APP_ENV.
  */
-export async function startStandalone(opts: {
-  databaseUrl: string;
-  appEnv: string;
-  rateLimitProfile?: "e2e";
-  quiet?: boolean;
-  ports?: number[];
-}): Promise<RunningServer> {
+export async function startStandalone(opts: StandaloneOpts): Promise<RunningServer> {
   if (!existsSync(STANDALONE_SERVER)) throw new Error("no production build: run `pnpm build` first");
   const taken = new Set<number>();
   const candidates = opts.ports ?? candidatePorts();
   for (;;) {
     const claim = await claimPort({ ports: candidates.filter((p) => !taken.has(p)) });
     const port = claim.port;
-    const url = `http://127.0.0.1:${port}`;
-    // Only what the app needs. Nothing is inherited from the caller's shell or any .env file.
-    const env = {
-      PATH: process.env.PATH ?? "",
-      NODE_ENV: "production",
-      APP_ENV: opts.appEnv,
-      APP_URL: url,
-      BETTER_AUTH_URL: url,
-      BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
-      DATABASE_URL: opts.databaseUrl,
-      HOURGLASS_CSP: "enforce",
-      ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
-    };
-    const server = launch(port, env, opts.quiet ?? false);
+    const server = launchStandalone(opts, port);
+    const url = server.url;
     const stop = async () => {
       await server.stop();
       await claim.release();
