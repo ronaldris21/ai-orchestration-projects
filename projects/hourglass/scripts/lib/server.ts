@@ -20,8 +20,7 @@ type Outcome = { kind: "ready" } | { kind: "port-in-use" } | { kind: "failed"; r
 type StandaloneOpts = { databaseUrl: string; appEnv: string; rateLimitProfile?: "e2e"; quiet?: boolean; ports?: number[] };
 
 /** Only what the app needs. Nothing is inherited from the caller's shell or any .env file. */
-function standaloneEnv(opts: StandaloneOpts, port: number): NodeJS.ProcessEnv {
-  const url = `http://127.0.0.1:${port}`;
+function standaloneEnv(opts: StandaloneOpts, port: number, url: string): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH ?? "",
     ...E2E_SERVER_SETTINGS,
@@ -36,12 +35,16 @@ function standaloneEnv(opts: StandaloneOpts, port: number): NodeJS.ProcessEnv {
   };
 }
 
-/** Spawns the build with exactly standaloneEnv; `e2e-server.test.ts` reads that env through `spawnChild`. */
+/**
+ * Spawns the build with exactly standaloneEnv on a port the caller already claimed. Only startStandalone (which claims
+ * it) and `e2e-server.test.ts` (which reads the env through `spawnChild`) call it; that test fails on any other caller.
+ */
 export function launchStandalone(opts: StandaloneOpts, port: number, spawnChild: typeof spawn = spawn) {
   const quiet = opts.quiet ?? false;
+  const url = `http://127.0.0.1:${port}`;
   const child: ChildProcess = spawnChild(process.execPath, [STANDALONE_SERVER], {
     cwd: join(PROJECT_ROOT, ".next", "standalone"),
-    env: standaloneEnv(opts, port),
+    env: standaloneEnv(opts, port, url),
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -69,7 +72,7 @@ export function launchStandalone(opts: StandaloneOpts, port: number, spawnChild:
       setTimeout(() => child.kill("SIGKILL"), 5000).unref();
     });
   const unregister = registerCleanup(stop);
-  return { child, outcome, stop, output: () => output };
+  return { url, child, outcome, stop, output: () => output };
 }
 
 /**
@@ -83,8 +86,8 @@ export async function startStandalone(opts: StandaloneOpts): Promise<RunningServ
   for (;;) {
     const claim = await claimPort({ ports: candidates.filter((p) => !taken.has(p)) });
     const port = claim.port;
-    const url = `http://127.0.0.1:${port}`;
     const server = launchStandalone(opts, port);
+    const url = server.url;
     const stop = async () => {
       await server.stop();
       await claim.release();

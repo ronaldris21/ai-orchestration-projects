@@ -2,7 +2,7 @@
 // settings as CI's e2e server. S4-R2's gate failed every CSP spec because only CI's server had HOURGLASS_CSP=enforce.
 // CI's side is the env the standalone server is really spawned with; the gate's side is the real `docker run` argv.
 import { EventEmitter } from "node:events";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { startThrowawayApp } from "./deploy/docker";
@@ -62,12 +62,9 @@ async function releaseGateSettings(): Promise<Record<string, string>> {
 }
 
 const sourceFiles = (dir: string): string[] =>
-  readdirSync(join(PROJECT_ROOT, dir)).flatMap((name) => {
-    const path = join(dir, name);
-    if (name === "node_modules") return [];
-    if (statSync(join(PROJECT_ROOT, path)).isDirectory()) return sourceFiles(path);
-    return /\.tsx?$/.test(name) && !name.endsWith(".test.ts") ? [path] : [];
-  });
+  readdirSync(join(PROJECT_ROOT, dir), { recursive: true, encoding: "utf8" })
+    .filter((rel) => /\.tsx?$/.test(rel) && !rel.endsWith(".test.ts") && !rel.includes("node_modules"))
+    .map((rel) => join(dir, rel));
 
 describe("the release gate's container and CI's e2e server", () => {
   it("get the same app settings, both ways, apart from per-instance values and the listed CI-only ones", async () => {
@@ -95,6 +92,8 @@ describe("the release gate's container and CI's e2e server", () => {
     const calls = texts.flatMap(({ file, text }) => [...text.matchAll(/startStandalone\(\{([^}]*)\}\)/g)].map((m) => ({ file, args: m[1] ?? "" })));
     const allCalls = texts.flatMap(({ text }) => [...text.matchAll(/(?<!function )startStandalone\(/g)]);
     expect(calls, "every startStandalone call passes its options inline").toHaveLength(allCalls.length);
+    const launches = texts.filter(({ file, text }) => file !== "scripts/lib/server.ts" && /launchStandalone\(/.test(text)).map(({ file }) => file);
+    expect(launches, "only startStandalone, which claims the port, calls launchStandalone").toEqual([]);
     const e2e = calls.filter((c) => !/appEnv:\s*"preview"/.test(c.args));
     expect(e2e.map((c) => c.file).sort()).toEqual(["scripts/e2e.ts", "tests/e2e/error-logging.spec.ts"]);
     for (const c of e2e) {
