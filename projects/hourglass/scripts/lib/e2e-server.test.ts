@@ -16,10 +16,9 @@ const CI_ONLY: Record<string, string> = {
 
 const CI = "ci_1733500000000_abc123";
 
-function ciE2eSettings(): Record<string, string> {
-  const env = standaloneEnv({ databaseUrl: "postgres://u:p@127.0.0.1:54322/x", appEnv: "e2e", rateLimitProfile: "e2e" }, "http://127.0.0.1:3333", "s");
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !PER_INSTANCE.has(name) && !(name in CI_ONLY)));
-}
+// The options scripts/e2e.ts starts CI's e2e server with. startStandalone's launch adds only PORT and HOSTNAME.
+const CI_ENV = standaloneEnv({ databaseUrl: "postgres://u:p@127.0.0.1:54322/x", appEnv: "e2e", rateLimitProfile: "e2e" }, "http://127.0.0.1:3333", "s");
+const ciE2eSettings = (): Record<string, string> => Object.fromEntries(Object.entries(CI_ENV).filter(([name]) => !PER_INSTANCE.has(name) && !(name in CI_ONLY)));
 
 async function releaseGateSettings(): Promise<Record<string, string>> {
   const argv: string[][] = [];
@@ -47,15 +46,13 @@ describe("the release gate's container and CI's e2e server", () => {
     expect(await releaseGateSettings()).toEqual(ciE2eSettings());
   });
 
-  it("both enforce the script CSP, the mode the CSP specs assert", async () => {
+  it("both enforce the script CSP, the mode the CSP specs assert", () => {
     expect(E2E_SERVER_SETTINGS.HOURGLASS_CSP).toBe("enforce");
-    expect((await releaseGateSettings()).HOURGLASS_CSP).toBe("enforce");
   });
 
   it("each CI-only setting is one CI's server really has, with a reason", () => {
-    const env = standaloneEnv({ databaseUrl: "x", appEnv: "e2e", rateLimitProfile: "e2e" }, "u", "s");
     for (const [name, why] of Object.entries(CI_ONLY)) {
-      expect(env).toHaveProperty(name);
+      expect(CI_ENV).toHaveProperty(name);
       expect(why.length).toBeGreaterThan(20);
     }
   });

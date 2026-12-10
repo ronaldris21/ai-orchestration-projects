@@ -17,10 +17,10 @@ export const STANDALONE_SERVER = join(PROJECT_ROOT, ".next", "standalone", "serv
 export type RunningServer = { url: string; port: number; child: ChildProcess; stop: () => Promise<void>; output: () => string };
 type Outcome = { kind: "ready" } | { kind: "port-in-use" } | { kind: "failed"; reason: string };
 
-function launch(port: number, env: Record<string, string>, quiet: boolean) {
+function launch(port: number, env: NodeJS.ProcessEnv, quiet: boolean) {
   const child: ChildProcess = spawn(process.execPath, [STANDALONE_SERVER], {
     cwd: join(PROJECT_ROOT, ".next", "standalone"),
-    env: { ...env, NODE_ENV: "production", PORT: String(port), HOSTNAME: "127.0.0.1" },
+    env: { ...env, PORT: String(port), HOSTNAME: "127.0.0.1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -54,7 +54,7 @@ function launch(port: number, env: Record<string, string>, quiet: boolean) {
 type StandaloneOpts = { databaseUrl: string; appEnv: string; rateLimitProfile?: "e2e"; quiet?: boolean; ports?: number[] };
 
 /** Only what the app needs. Nothing is inherited from the caller's shell or any .env file. */
-export function standaloneEnv(opts: StandaloneOpts, url: string, secret: string): Record<string, string> {
+export function standaloneEnv(opts: StandaloneOpts, url: string, secret: string) {
   return {
     PATH: process.env.PATH ?? "",
     ...E2E_SERVER_SETTINGS,
