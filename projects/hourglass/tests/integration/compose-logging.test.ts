@@ -7,7 +7,7 @@ import { PROJECT_ROOT } from "../../scripts/lib/env";
 const infra = join(PROJECT_ROOT, "infra");
 const ready = spawnSync("docker", ["compose", "version"]).status === 0;
 
-type Service = { logging?: { driver?: string; options?: Record<string, string> } };
+type Service = { logging?: { driver?: string; options?: Record<string, string> }; environment?: Record<string, string | null> | string[] };
 
 function services(): Record<string, Service> {
   const r = spawnSync(
@@ -32,5 +32,14 @@ describe.skipIf(!ready)("compose logging", () => {
   it.each(["db-dev", "db-test", "db-prod"])("%s has no logging key (db rotation rides with CLK-68)", (name) => {
     expect(all[name]).toBeDefined();
     expect(all[name]).not.toHaveProperty("logging");
+  });
+
+  // CLK-168: the CSP mode comes from the image's per-APP_ENV table (src/lib/csp.ts). A compose setting would not roll back with the image.
+  it.each(["app-test", "app-prod", "app-dev"])("%s does not set HOURGLASS_CSP", (name) => {
+    expect(all[name]).toBeDefined();
+    const env = all[name]?.environment ?? {};
+    const keys = Array.isArray(env) ? env.map((entry) => entry.split("=")[0]) : Object.keys(env);
+    expect(keys).not.toContain("HOURGLASS_CSP");
+    expect(keys).toContain("APP_ENV");
   });
 });
