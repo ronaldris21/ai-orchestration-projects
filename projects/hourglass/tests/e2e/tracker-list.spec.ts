@@ -110,10 +110,52 @@ test("a brand-new workspace swaps the empty copy while the timer runs, on reload
   await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
   await expect(card).toContainText("Your timer is running");
   await expect(page.getByText("No time tracked yet")).toHaveCount(0);
+  // A timer stopped under a second is discarded, so let it run past one second to get an entry.
   await page.waitForTimeout(1_200);
+  await page.evaluate(() => {
+    const w = window as unknown as { __emptyCopySeen: boolean };
+    w.__emptyCopySeen = false;
+    new MutationObserver(() => {
+      if (document.body.innerText.includes("No time tracked yet")) w.__emptyCopySeen = true;
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByTestId("entry-row")).toHaveCount(1);
   await expect(card).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __emptyCopySeen: boolean }).__emptyCopySeen), "the idle empty copy never shows between Stop and the new entry").toBe(false);
+});
+
+test("a timer under a second is discarded: the card goes back to the idle empty copy", async ({ page }) => {
+  await page.goto("/tracker");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByTestId("entry-list-empty")).toContainText("No time tracked yet");
+  await expect(page.getByTestId("entry-row")).toHaveCount(0);
+});
+
+test("a timer stopped in another tab: the card never shows the idle copy before the entry", async ({ page, context }) => {
+  await page.goto("/tracker");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+  const other = await context.newPage();
+  await other.goto("/tracker");
+  await expect(other.getByRole("button", { name: "Stop" })).toBeEnabled();
+  await page.evaluate(() => {
+    const w = window as unknown as { __emptyCopySeen: boolean };
+    w.__emptyCopySeen = false;
+    new MutationObserver(() => {
+      if (document.body.innerText.includes("No time tracked yet")) w.__emptyCopySeen = true;
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  // The timer must run past one second before the other tab stops it, or the stop discards it.
+  await page.waitForTimeout(1_200);
+  await other.getByRole("button", { name: "Stop" }).click();
+  await expect(other.getByTestId("entry-row")).toHaveCount(1);
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByTestId("entry-row")).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { __emptyCopySeen: boolean }).__emptyCopySeen)).toBe(false);
 });
 
 test("500 entries in one week render, with the week total equal to the sum of the rows", async ({ page, db, workspace }) => {

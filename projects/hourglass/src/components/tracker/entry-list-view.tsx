@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { addDays, dayLabel, formatDuration, groupEntriesByWeekAndDay, type DayGroup, type WeekStart } from "@/lib/time";
@@ -20,7 +20,14 @@ type Props = {
 export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsOn }: Props) {
   const [older, setOlder] = useState<Page & { emptyRange?: string }>({ entries: [], from: firstPage.from, hasOlder: firstPage.hasOlder });
   const [loading, startLoading] = useTransition();
-  const { running: timerRunning } = useTimerRunning();
+  const { showRunning, running, release } = useTimerRunning();
+  const runningRef = useRef(running);
+  useEffect(() => {
+    runningRef.current = running;
+  }, [running]);
+  useEffect(() => {
+    if (!runningRef.current) release();
+  }, [firstPage, release]);
   const weeks = useMemo(
     () => groupEntriesByWeekAndDay([...firstPage.entries, ...older.entries], { timeZone, weekStartsOn, now }),
     [firstPage.entries, older.entries, timeZone, weekStartsOn, now],
@@ -42,7 +49,7 @@ export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsO
   }
 
   if (weeks.length === 0 && !older.hasOlder) {
-    return timerRunning ? (
+    return showRunning ? (
       <EmptyState bordered data-testid="entry-list-empty" title="Your timer is running" description="The entry appears here when you stop it." />
     ) : (
       <EmptyState

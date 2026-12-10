@@ -258,6 +258,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
       return stopTimerAction(id);
     });
     setPending(null);
+    if (!r.ok || r.value.discarded) releaseList();
     // A network failure may just be this page unloading mid-request: keep the marker so the next load waits for the server.
     if (r.ok || r.code === "not_found") stoppingMarker.clear();
     if (r.ok) {
@@ -327,9 +328,9 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
 
   const running = bar.phase === "running" ? bar.timer : null;
   const elapsed = useElapsedSeconds(running ? running.startedAt - serverMinusClientMs : null, clock);
-  const listShowsRunning = running !== null || pending === "stop";
-  const { setRunning } = useTimerRunning();
-  useEffect(() => setRunning(listShowsRunning), [listShowsRunning, setRunning]);
+  const { setRunning, release: releaseList } = useTimerRunning();
+  const isRunning = running !== null;
+  useEffect(() => setRunning(isRunning), [isRunning, setRunning]);
   const { description, billable, project, tags } = bar.phase === "running" ? bar.timer : bar.draft;
 
   useTabTitle(running ? `▶ ${formatDuration(elapsed)} · ${running.description || "(no description)"}` : null);
