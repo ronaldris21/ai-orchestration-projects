@@ -126,7 +126,7 @@ case "$tool" in
       args=(${repo[@]+"${repo[@]}"}); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] && continue; a=${a%%[)\}]*}; [ -z "$a" ] || args+=("$a"); done
       # The gate judges the repository the command runs in, and a `cd`/`pushd` before it can change that: judge each distinct
       # repository among the hook cwd and the cd targets, deny if any denies. One gate run per repository (each fetches origin).
-      cwd=$(jq -r '.cwd // empty' <<<"$input"); dirs=("$cwd"); seen=""
+      cwd=$(jq -r '.cwd // empty' <<<"$input"); dirs=("$cwd")
       while IFS= read -r d; do [ -z "$d" ] || dirs+=("$d"); done < <(cd_targets "${c%%"$ready"*}" "$cwd")
       # A directory outside any repository is skipped when another candidate is one (`cd /tmp && cd "$wt" && ...`); alone, it goes to the gate, which denies it.
       judge=(); seen=""
