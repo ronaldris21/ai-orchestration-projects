@@ -43,7 +43,7 @@ export function TagPicker({ value, onChange, variant = "bar", disabled }: Props)
 }
 
 /**
- * The chips of an entry's tags; beyond the first few they collapse into "+N". In a row narrower than 560px only the
+ * The chips of an entry's tags; beyond the first few they collapse into "+N". In a row narrower than 900px only the
  * first chip stays, so it keeps its own words instead of every chip squeezing down to a letter.
  */
 export function TagChips({ tags }: { tags: readonly TagRef[] }) {
@@ -53,12 +53,12 @@ export function TagChips({ tags }: { tags: readonly TagRef[] }) {
   return (
     <span data-testid="tag-chips" className="flex min-w-0 items-center gap-1">
       {tags.slice(0, VISIBLE_CHIPS).map((t, i) => (
-        <span key={t.id} data-testid="tag-chip" className={cn("max-w-28 truncate rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground", i > 0 && "hidden @[560px]:block")}>
+        <span key={t.id} data-testid="tag-chip" className={cn("max-w-28 truncate rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground", i > 0 && "hidden @[900px]:block")}>
           {t.name}
         </span>
       ))}
-      {hiddenNarrow > 0 && <span className="text-xs text-muted-foreground @[560px]:hidden">+{hiddenNarrow}</span>}
-      {hiddenWide > 0 && <span className="hidden text-xs text-muted-foreground @[560px]:inline">+{hiddenWide}</span>}
+      {hiddenNarrow > 0 && <span className="text-xs text-muted-foreground @[900px]:hidden">+{hiddenNarrow}</span>}
+      {hiddenWide > 0 && <span className="hidden text-xs text-muted-foreground @[900px]:inline">+{hiddenWide}</span>}
     </span>
   );
 }

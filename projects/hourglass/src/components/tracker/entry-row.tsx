@@ -90,7 +90,7 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions }: Pro
         >
           {entry.description || <span className="text-muted-foreground">(no description)</span>}
         </InlineEdit>
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-1 @[560px]:w-auto @[560px]:flex-nowrap">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-1 @[900px]:w-auto @[900px]:flex-nowrap">
           <div className="max-w-full min-w-0 @[900px]:w-60 @[1080px]:w-66">
             <ProjectPicker variant="row" value={entry.project} onChange={(project: ProjectOption | null) => pick({ project })} />
           </div>

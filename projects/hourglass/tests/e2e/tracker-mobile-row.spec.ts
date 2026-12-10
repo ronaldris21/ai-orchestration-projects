@@ -2,8 +2,9 @@ import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test } from "./fixtures/account";
 
-// CLK-160: on a phone the entry row keeps its project and tags legible. A long project name truncates, and a tag chip
-// is never squeezed below its first word (a one-word name stays whole). The tracker never scrolls sideways at 320.
+// CLK-160: below the desktop layout (1024 with the sidebar, 768, 375, 320) the entry row keeps its project and tags
+// legible. A long project name truncates on a phone, and a tag chip is never squeezed below its first word (a one-word
+// name stays whole). The tracker never scrolls sideways.
 const ROWS = [
   { description: "Homepage hero and navigation, first review round", project: "Marketing website redesign phase two", client: "Rowan Hospitality Group", tags: ["billing", "consulting"] },
   { description: "Booth layout", project: "Trade show kit", client: "Verde Outdoor", tags: ["Quarterly reconciliation", "design", "urgent"] },
@@ -44,7 +45,7 @@ async function openTracker(page: Page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-for (const width of [375, 320]) {
+for (const width of [1024, 768, 375, 320]) {
   test.describe(`${width}px wide`, () => {
     test.use({ viewport: { width, height: 812 }, timezoneId: "UTC" });
 
@@ -53,10 +54,10 @@ for (const width of [375, 320]) {
       await openTracker(page);
     });
 
-    test("a long project name truncates and keeps room to read", async ({ page }) => {
+    test("a long project name truncates only when the row is a phone's width, and keeps room to read", async ({ page }) => {
       const name = page.getByTestId("entry-row").first().getByTestId("project-name");
       await expect(name).toHaveText(ROWS[0].project);
-      await expect.poll(() => isClipped(name), { message: "the long name truncates" }).toBe(true);
+      await expect.poll(() => isClipped(name), { message: "the long name truncates on a phone" }).toBe(width <= 375);
       await expect.poll(() => widthOf(name), { message: "the visible part of the name" }).toBeGreaterThanOrEqual(120);
     });
 
