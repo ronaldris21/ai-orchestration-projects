@@ -82,9 +82,9 @@ const LOADING = /(^|\/)loading\.(?:tsx|jsx|js)$/;
 const REDIRECT_CALL = /\b(?:permanentRedirect|redirect)\s*\(/;
 const OPT_OUT = /allow-page-redirect:[ \t]*\S/;
 
-/** Replaces comment text with spaces, so offsets and line numbers stay the same. */
+/** Replaces comment text with spaces, so offsets and line numbers stay the same. A `//` right after `:` is a URL, not a comment. */
 function blankComments(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, " "));
+  return text.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, " "));
 }
 
 /**

@@ -82,6 +82,10 @@ describe("page-level redirect() under loading.tsx", () => {
     expect(run(loading, page('// redirect("/x") moved to next.config.ts\n/* redirect(\n"/y") */\nexport default () => null;'))).toEqual([]);
   });
 
+  it("still sees a redirect( that follows a URL on the same line", () => {
+    expect(run(loading, page('const u = "https://x.example/a"; redirect(u);'))).toHaveLength(1);
+  });
+
   it("passes a page with an opt-out that gives a reason, and fails one without a reason", () => {
     expect(run(loading, page('// allow-page-redirect: per-user landing page\nredirect(dest)'))).toEqual([]);
     expect(run(loading, page('// allow-page-redirect:\nredirect(dest)'))).toHaveLength(1);
