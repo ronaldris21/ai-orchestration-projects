@@ -41,8 +41,8 @@ test.describe("in Olga Agency", () => {
     await maxRow.getByLabel("Role for Max Member").selectOption("admin");
     await maxRow.getByRole("button", { name: "Save" }).click();
     await expect(maxRow).toContainText("Admin");
-    page.once("dialog", (d) => d.accept());
     await maxRow.getByRole("button", { name: "Remove Max Member" }).click();
+    await page.getByRole("dialog", { name: "Remove Max Member?" }).getByRole("button", { name: "Remove member" }).click();
     await expect(page.getByTestId("member-row")).toHaveCount(1);
 
     await maxContext.close();

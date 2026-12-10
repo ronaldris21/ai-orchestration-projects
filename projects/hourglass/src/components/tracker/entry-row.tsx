@@ -85,16 +85,16 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions }: Pro
             change({ view: { description: text.trim() }, server: { description: text } });
             return null;
           }}
-          className="min-w-32 flex-1 truncate text-left"
+          className="min-w-32 flex-1 truncate text-left @[1080px]:min-w-48"
           inputClassName="min-w-32 flex-1"
         >
           {entry.description || <span className="text-muted-foreground">(no description)</span>}
         </InlineEdit>
         <div className="flex min-w-0 items-center gap-1">
-          <div className="min-w-0 @[900px]:w-60">
+          <div className="min-w-0 @[900px]:w-60 @[1080px]:w-66">
             <ProjectPicker variant="row" value={entry.project} onChange={(project: ProjectOption | null) => pick({ project })} />
           </div>
-          <div className="min-w-0 @[900px]:w-52">
+          <div className="min-w-0 @[900px]:w-40">
             <TagPicker variant="row" value={entry.tags} onChange={(tags) => pick({ tags })} />
           </div>
         </div>
