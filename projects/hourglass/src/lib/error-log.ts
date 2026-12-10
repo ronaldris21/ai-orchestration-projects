@@ -169,6 +169,43 @@ export function purgeLine(i: PurgeLineInput): string {
   });
 }
 
+export type BlockedClass = "inline" | "eval" | "self" | "other-origin" | "extension" | "data" | "blob" | "none" | "other";
+export type CspViolation = {
+  directive: string;
+  disposition: "enforce" | "report" | "unknown";
+  blocked: BlockedClass;
+  host: string | null;
+  path: string;
+  source: BlockedClass;
+};
+
+/** The limiter key: every logged field of the tuple, joined with "|". */
+export function cspViolationKey(v: CspViolation): string {
+  return [v.directive, v.disposition, v.blocked, v.source, v.host ?? "", v.path].join("|");
+}
+
+/**
+ * One CSP violation report (CLK-168) as a log line. `dropped` is the repeats of this exact tuple since its last line,
+ * `droppedGlobal` the cumulative count of reports the overall cap refused since boot. Every field is an enum, a
+ * validated host or a path template, so no report text reaches the line.
+ */
+export function cspViolationLine(v: CspViolation & { dropped: number; droppedGlobal: number; now: Date; app: AppInfo }): string {
+  return fit({
+    level: "warn",
+    evt: "csp_violation",
+    time: v.now.toISOString(),
+    directive: v.directive,
+    disposition: v.disposition,
+    blocked: v.blocked,
+    host: v.host,
+    path: v.path,
+    source: v.source,
+    dropped: v.dropped,
+    droppedGlobal: v.droppedGlobal,
+    app: v.app,
+  });
+}
+
 const SECRET_NAME = /SECRET|PASSWORD|TOKEN|KEY|DATABASE_URL/;
 const MIN_SECRET = 6;
 

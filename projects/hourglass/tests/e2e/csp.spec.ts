@@ -21,9 +21,12 @@ function scriptTags(html: string): string[] {
 
 async function render(res: { headers(): Record<string, string>; text(): Promise<string> }) {
   const nonce = headerNonce(res.headers());
-  const tags = scriptTags(await res.text());
+  const html = await res.text();
+  const tags = scriptTags(html);
   expect(tags.length, "script tags in the HTML").toBeGreaterThanOrEqual(2);
   for (const tag of tags) expect(tag, "every script carries the response nonce").toContain(`nonce="${nonce}"`);
+  // Base UI's CSPProvider puts the nonce on the <style> tags it renders. Vacuous until a Base UI component renders one.
+  for (const tag of html.match(/<style\b[^>]*>/g) ?? []) expect(tag, "every style tag carries the response nonce").toContain(`nonce="${nonce}"`);
   return nonce;
 }
 
