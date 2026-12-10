@@ -50,8 +50,8 @@ describe("only the throwaway servers ever set the profile", () => {
     expect(mentions(/AUTH_RATE_LIMIT_PROFILE/)).toEqual(["scripts/lib/server.ts"]);
   });
 
-  it("the launcher is asked for it only by the e2e runner and the preview command", () => {
-    expect(mentions(/rateLimitProfile/).sort()).toEqual(["scripts/e2e.ts", "scripts/lib/server.ts", "scripts/pipeline.ts"]);
+  it("the launcher is asked for it only by the e2e runners' CI_E2E_SERVER and the preview command", () => {
+    expect(mentions(/rateLimitProfile/).sort()).toEqual(["scripts/lib/e2e-server.ts", "scripts/lib/server.ts", "scripts/pipeline.ts"]);
     const pipeline = readFileSync(join(root, "scripts/pipeline.ts"), "utf8");
     const calls = pipeline.split("\n").filter((line) => line.includes("rateLimitProfile"));
     expect(calls).toHaveLength(1);
