@@ -26,17 +26,13 @@ export const rangeFields = (span: EntrySpan, timeZone: string): RangeFields => (
 const savedOffset = (span: EntrySpan, timeZone: string): number =>
   Math.round((Date.parse(localDate(span.endedAt, timeZone)) - Date.parse(localDate(span.startedAt, timeZone))) / 86_400_000);
 
-/** `:ss` of the local clock when `text` still reads as the minute `original` is in, else `:00`: an untouched field keeps its seconds. */
-function seconds(text: string, original: Date, timeZone: string): string {
-  const minutes = parseClock(text);
-  const kept = formatInTimeZone(original, timeZone, "HH:mm");
-  return minutes !== null && formatClock(minutes) === kept ? formatInTimeZone(original, timeZone, "ss") : "00";
-}
-
 const sameClock = (text: string, original: Date, timeZone: string): boolean => {
   const minutes = parseClock(text);
   return minutes !== null && formatClock(minutes) === formatInTimeZone(original, timeZone, "HH:mm");
 };
+
+/** `:ss` of the local clock when `text` still reads as the minute `original` is in, else `:00`: an untouched field keeps its seconds. */
+const seconds = (text: string, original: Date, timeZone: string): string => (sameClock(text, original, timeZone) ? formatInTimeZone(original, timeZone, "ss") : "00");
 
 function instantOf(date: string, text: string, original: Date, timeZone: string): Date | null {
   const minutes = parseClock(text);
