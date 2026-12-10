@@ -354,6 +354,34 @@ for (const theme of THEMES) {
       await snap(page, "profile", theme);
     });
 
+    // System pages (CLK-207). The unknown URL is the root not-found, with no shell around it.
+    test(`not found, root, 1440 (${theme})`, async ({ page }) => {
+      await page.goto("/this-page-does-not-exist");
+      await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+      await snap(page, "not-found-root", theme);
+    });
+
+    test(`not found, root, 375 (${theme})`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/this-page-does-not-exist");
+      await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+      await snap(page, "not-found-root-375", theme);
+    });
+
+    test(`app page error inside the shell (${theme})`, async ({ page, db }) => {
+      // A real server error: the tracker's query fails while the shell's own queries still work. The table is put back before the next test.
+      await db.unsafe('alter table "time_entries" rename to "time_entries_gone"');
+      try {
+        await page.goto("/tracker");
+        await expect(page.getByTestId("error-digest")).toBeVisible();
+        // The digest differs on every run and so does its width: pin it to a fixed string for the shot.
+        await page.getByTestId("error-digest").evaluate((el) => (el.textContent = "1234567890"));
+        await snap(page, "app-error", theme);
+      } finally {
+        await db.unsafe('alter table "time_entries_gone" rename to "time_entries"');
+      }
+    });
+
     for (const screen of LOADING_SCREENS) {
       test(`loading skeleton: ${screen.name} (${theme})`, async ({ page, db, workspace }) => {
         await seedCatalog(db, workspace);
