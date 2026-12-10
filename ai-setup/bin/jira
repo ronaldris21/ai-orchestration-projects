@@ -29,13 +29,13 @@ case "$cmd" in
     while :; do
       page=$(api POST /rest/api/3/search/jql -d "$(jq -n --arg j "$jql" --arg t "$tok" \
         '{jql:$j,maxResults:100,fields:["summary","status","issuetype","labels","priority","assignee"]} + (if $t == "" then {} else {nextPageToken:$t} end)')")
-      jq -r '.issues[] | "\(.key)\t\(.fields.status.name)\t\(.fields.issuetype.name)\t\(.fields.summary)\t[\(.fields.labels|join(","))]"' <<<"$page"
+      jq -r '.issues[] | "\(.key)\t\(.fields.status.name // "")\t\(.fields.issuetype.name)\t\(.fields.summary)\t[\(.fields.labels|join(","))]"' <<<"$page"
       tok=$(jq -r 'if .isLast == true then "" else (.nextPageToken // "") end' <<<"$page")
       pages=$((pages + 1)); [ -n "$tok" ] || break
       [ "$pages" -lt 500 ] || { echo "jira: list stopped after 500 pages" >&2; exit 5; }
     done ;;
   get) api GET "/rest/api/3/issue/$1?fields=summary,status,issuetype,labels,priority,description,comment" | jq -r '
-      "\(.key) [\(.fields.issuetype.name)] \(.fields.status.name)  \(.fields.summary)\nstatus: \(.fields.status.name)\nlabels: \(.fields.labels|join(","))\n---",
+      "\(.key) [\(.fields.issuetype.name)] \(.fields.status.name // "")  \(.fields.summary)\nstatus: \(.fields.status.name // "")\nlabels: \(.fields.labels|join(","))\n---",
       ([.fields.description // {} | .. | .text? // empty] | join(" ")),
       "--- comments:", (.fields.comment.comments[-5:][]? | "· \(.author.displayName): \([.body | .. | .text? // empty] | join(" "))")' ;;
   create) type=$1 summary=$2 desc_src="${3:-}" labels="${4:-}"

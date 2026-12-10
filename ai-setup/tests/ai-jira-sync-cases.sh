@@ -78,10 +78,11 @@ case "$method ${url#*://*/}" in
     case $(jq -r '.nextPageToken // ""' <<<"$body") in
       "") page 1 100 p2 "In Progress" ;;
       p2) page 101 200 p3 "In Progress" ;;
-      p3) page 201 230 "" "Done" ;;
+      p3) page 201 230 "" "Done" | jq '.issues += [{key:"CLOCK-231",fields:{summary:"s",issuetype:{name:"Task"},labels:[]}}]' ;;
       *) echo '{"errorMessages":["bad token"]}'; exit 22 ;;
     esac ;;
   "GET rest/api/3/issue/CLOCK-7"*) issue 7 "In Review" ;;
+  "GET rest/api/3/issue/CLOCK-231"*) echo '{"key":"CLOCK-231","fields":{"summary":"s","issuetype":{"name":"Task"},"labels":[]}}' ;;
   "POST rest/api/3/issue/"*"/transitions") echo '{}' ;;
   "GET rest/api/3/issue/"*"/transitions") echo '{"transitions":[{"id":"21","name":"In Progress","to":{"name":"In Progress"}},{"id":"31","name":"In Review","to":{"name":"In Review"}}]}' ;;
   *) echo '{}' ; exit 22 ;;
@@ -93,21 +94,25 @@ J() { PATH="$cb:$PATH" JIRA_ENV_FILE="$tmp/jira-test.env" "$bin/jira" "$@"; }
 
 J list > "$tmp/list.out"; rc=$?
 check "jira list: exit 0" 0 $rc
-check "jira list: all 230 issues across three pages" 230 "$(wc -l < "$tmp/list.out" | tr -d ' ')"
-check "jira list: last issue is on page 3" "CLOCK-230	Done" "$(tail -1 "$tmp/list.out" | cut -f1,2)"
+check "jira list: all 231 issues across three pages" 231 "$(wc -l < "$tmp/list.out" | tr -d ' ')"
+check "jira list: last page is read to the end" "CLOCK-230	Done" "$(grep "^CLOCK-230" "$tmp/list.out" | cut -f1,2)"
+check "jira list: an issue with no status field gets an empty status, not null" "CLOCK-231	" "$(grep "^CLOCK-231" "$tmp/list.out" | cut -f1,2)"
 check "jira list: three search calls" 3 "$(grep -c 'POST rest/api/3/search/jql' "$cb/curl.log")"
 check "jira list: first call has no token, later calls send the returned one" ",p2,p3" "$(jq -r '.nextPageToken // ""' "$cb/bodies" | tr '\n' ',' | sed 's/,$//')"
 check "jira list: JQL is sent on every page" 3 "$(jq -r '.jql' "$cb/bodies" | grep -c .)"
 check "jira get: prints a status line" "status: In Review" "$(J get CLOCK-7 | grep '^status:')"
+check "jira get: no status field gives an empty status line, not null" "status: " "$(J get CLOCK-231 | grep '^status:')"
 
 # ai-jira-sync on the real bin/jira: statuses of issues on pages 2 and 3 come from the list, with no per-issue get.
 rm -f "$tickets"/*.md "$cb/curl.log"
 ticket P CLOCK-150 in-progress   # page 2, equal
 ticket Q CLOCK-220 done          # page 3, equal
 ticket R CLOCK-5 in-review       # page 1, differs
+ticket S CLOCK-231 in-review     # a 200 with no status field: unreadable, never the string null
 out=$(PATH="$cb:$PATH" JIRA_ENV_FILE="$tmp/jira-test.env" "$bin/ai-jira-sync" "$tickets" 2>"$tmp/err")
 check "sync via bin/jira: one move, on the issue that differs" "CLOCK-5 In Progress -> In Review (R-x)" "$out"
-check "sync via bin/jira: no per-issue get when the list covers it" 0 "$(grep -c 'GET rest/api/3/issue/CLOCK-[0-9]*?' "$cb/curl.log")"
+check "sync via bin/jira: only the status-less issue is fetched one by one" 1 "$(grep -c 'GET rest/api/3/issue/CLOCK-[0-9]*?' "$cb/curl.log")"
+grep -q 'CLOCK-231 status unreadable' "$tmp/err" && ok "sync via bin/jira: status-less issue is not moved" || bad "CLOCK-231 was not reported unreadable"
 check "sync via bin/jira: exactly one transition sent" 1 "$(grep -c 'POST rest/api/3/issue/.*/transitions' "$cb/curl.log")"
 grep -q 'fake-test-token' "$tmp/err" "$tmp/list.out" 2>/dev/null && bad "token leaked into output" || ok "token never printed"
 
