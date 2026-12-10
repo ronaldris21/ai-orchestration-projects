@@ -1,3 +1,4 @@
+import type { Browser, Page } from "@playwright/test";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
 import { signUp, uniqueEmail } from "./helpers";
 
@@ -85,4 +86,71 @@ test("CLK-43: after a role change the role select and the badge agree, with and 
   await page.reload();
   await expect(badge).toHaveText("Admin");
   await expect(select).toHaveValue("admin");
+});
+
+/** The owner (on `owner`) invites a new person as an admin; they sign up, accept in their own browser and open the Team page. */
+async function joinAsAdmin(browser: Browser, owner: Page, name: string) {
+  const email = uniqueEmail("adm");
+  await owner.goto("/team");
+  await owner.getByLabel("Add new member").fill(email);
+  await owner.getByLabel("Role", { exact: true }).selectOption("admin");
+  await owner.getByRole("button", { name: "Invite" }).click();
+  const link = (await owner.getByTestId("invite-link").textContent())?.trim() ?? "";
+  const context = await browser.newContext(SIGNED_OUT);
+  const page = await context.newPage();
+  await signUp(page, { name, email, workspace: `${name} Solo` });
+  await page.goto(link);
+  await page.getByRole("button", { name: "Accept invite" }).click();
+  await expect(page).toHaveURL(/\/tracker$/);
+  await page.goto("/team");
+  return { page, context };
+}
+
+const RULE_NOTE = "Only the owner can change or remove admins.";
+
+test("CLK-190: an admin has no controls on a peer admin, keeps them on members, and the owner keeps all of them", async ({ page, browser, addMember }) => {
+  await addMember("Peer Admin", "admin");
+  await addMember("Plain Member");
+  const { page: admin, context } = await joinAsAdmin(browser, page, "Ada Admin");
+
+  const peer = admin.getByTestId("member-row").filter({ hasText: "Peer Admin" });
+  const member = admin.getByTestId("member-row").filter({ hasText: "Plain Member" });
+  await expect(admin.getByText(RULE_NOTE)).toBeVisible();
+  await expect(peer).toBeVisible();
+  await expect(peer.getByLabel("Role for Peer Admin")).toHaveCount(0);
+  await expect(peer.getByRole("button", { name: /Remove/ })).toHaveCount(0);
+  await expect(member.getByLabel("Role for Plain Member")).toBeVisible();
+  await expect(member.getByRole("button", { name: "Remove Plain Member" })).toBeVisible();
+
+  await page.goto("/team");
+  await expect(page.getByText(RULE_NOTE)).toHaveCount(0);
+  const ownerPeer = page.getByTestId("member-row").filter({ hasText: "Peer Admin" });
+  await expect(ownerPeer.getByLabel("Role for Peer Admin")).toBeVisible();
+  await expect(ownerPeer.getByRole("button", { name: "Remove Peer Admin" })).toBeVisible();
+  await context.close();
+});
+
+test("CLK-190: an admin can step down to member and, promoted again, leave the workspace", async ({ page, browser }) => {
+  const { page: admin, context } = await joinAsAdmin(browser, page, "Stella Step");
+  const row = admin.getByTestId("member-row").filter({ hasText: "Stella Step" });
+  await row.getByRole("button", { name: "Step down to member" }).click();
+  await admin.getByRole("dialog", { name: "Step down to member?" }).getByRole("button", { name: "Step down" }).click();
+  await expect(row.getByTestId("role-badge")).toHaveText("Member");
+  await expect(admin.getByLabel("Add new member")).toHaveCount(0);
+
+  await page.reload();
+  const ownerRow = page.getByTestId("member-row").filter({ hasText: "Stella Step" });
+  await ownerRow.getByLabel("Role for Stella Step").selectOption("admin");
+  await ownerRow.getByRole("button", { name: "Save" }).click();
+  await expect(ownerRow.getByTestId("role-badge")).toHaveText("Admin");
+
+  await admin.reload();
+  await admin.getByRole("button", { name: "Leave workspace" }).click();
+  await admin.getByRole("dialog", { name: /^Leave / }).getByRole("button", { name: "Leave workspace" }).click();
+  await expect(admin).toHaveURL(/\/tracker$/);
+  await expect(admin.getByTestId("workspace-name")).toHaveText("Stella Step Solo");
+
+  await page.reload();
+  await expect(page.getByTestId("member-row").filter({ hasText: "Stella Step" })).toHaveCount(0);
+  await context.close();
 });

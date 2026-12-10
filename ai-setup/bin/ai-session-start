@@ -3,6 +3,13 @@
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"; . "$here/_ai-lib.sh"
 input=$(cat)
+# The host-load gate is a NODE_OPTIONS preload that every Bash command of the session inherits (class host-overload-test-run).
+write_load_gate_env() {
+  local line
+  [ -n "${CLAUDE_ENV_FILE:-}" ] || { echo "ai-load-gate: not installed (CLAUDE_ENV_FILE is unset)" >&2; return 0; }
+  line=$("$here/ai-load-gate" --env-line 2>&1) || { echo "ai-load-gate: not installed ($line)" >&2; return 0; }
+  printf '%s\n' "$line" >> "$CLAUDE_ENV_FILE"
+}
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null); [ -n "$cwd" ] || cwd=$PWD
 if ! ai_locate "$cwd"; then
   root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
@@ -10,6 +17,7 @@ if ! ai_locate "$cwd"; then
   [ -n "$many" ] || exit 0
   echo "This repo runs an ai-setup agent team with several projects: $many. Work on one from inside its folder (or set AI_SETUP_PROJECT)."
   echo "Team rules (read before acting; pass this path in every brief): ${CLAUDE_PLUGIN_ROOT:-$(cd "$here/.." && pwd)}/rules/TEAM.md"
+  write_load_gate_env
   exit 0
 fi
 plugin_root="${CLAUDE_PLUGIN_ROOT:-$(cd "$here/.." && pwd)}"
@@ -17,6 +25,7 @@ if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   { echo "export AI_SETUP_ROOT=\"$plugin_root\""; echo "export AI_SETUP_TICKETS=\"$AI_TICKETS\"";
     echo "export AI_SETUP_COMPLAINTS=\"$AI_COMPLAINTS\""; echo "export AI_SETUP_HUMAN=\"$AI_HUMAN\""; } >> "$CLAUDE_ENV_FILE"
 fi
+write_load_gate_env
 count() { ls "$1" 2>/dev/null | grep -c . ; }
 branch=$(git -C "$cwd" branch --show-current 2>/dev/null)
 echo "This repo runs an ai-setup agent team. Project: $AI_PROJECT_REL (tracker: $(ai_cfg .tracker | sed 's/^$/local/'))."
