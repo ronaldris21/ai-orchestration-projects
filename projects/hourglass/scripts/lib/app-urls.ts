@@ -1,5 +1,5 @@
 // The URL each long-lived environment is configured under (CLK-181). infra/docker-compose*.yml carries the same values as
-// constants (tests/integration/compose-app-urls.test.ts keeps the two equal). Production lives under a name of its own:
+// constants (tests/unit/compose-app-urls.test.ts keeps the two equal). Production lives under a name of its own:
 // browsers scope cookies by host name and not by port, so a name that no other app answers keeps its session cookie
 // from every other port on this machine. Never configure an environment under `*.hourglass.localhost` (a sibling name
 // could set `Domain=hourglass.localhost` cookies on some browsers).

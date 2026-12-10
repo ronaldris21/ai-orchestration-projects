@@ -144,7 +144,7 @@ previews, other projects) and any of them could overwrite it. Production now has
   (`localhost:3000`), `pnpm dev` (`localhost:3001`), testing (`localhost:3100`) and previews (`127.0.0.1:33xx`) stay as they were.
 - **Where the URL comes from.** `APP_URL` and `BETTER_AUTH_URL` are constants in each app's compose `environment`, which
   outranks `env_file`, so no one edits a production env file to change the host. `scripts/lib/app-urls.ts` (`APP_URLS`) holds the same
-  values; `tests/integration/compose-app-urls.test.ts` keeps the two equal. No environment is ever configured under
+  values; `tests/unit/compose-app-urls.test.ts` keeps the two equal. No environment is ever configured under
   `*.hourglass.localhost` (Firefox treats `hourglass.localhost` as a registrable domain, so a sibling name could set
   `Domain=hourglass.localhost` cookies).
 - **The host gate** (`src/lib/host-gate.ts`, first thing in `src/proxy.ts`). An environment answers only under its
