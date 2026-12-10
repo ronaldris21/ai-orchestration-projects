@@ -58,17 +58,26 @@ async function applyTransactional(sql: postgres.Sql, m: Pending, lockTimeoutMs: 
   });
 }
 
-/** Key columns (not INCLUDE) of an index row `i`, in key order; expression columns (attnum 0) drop out. */
-const keyColumns = (sql: postgres.Sql) => sql`array(
+/** Key columns (not INCLUDE) of an index row `i`, in key order, that are bare: a real column, with the collation and operator
+ *  class the table's primary key uses for that column (a PK always has the column's own collation and default class, so a leftover
+ *  with `COLLATE`, `text_pattern_ops` or another type's default such as `bpchar_ops` cannot stand in for it). Expressions drop out. */
+const plainKeyColumns = (sql: postgres.Sql) => sql`array(
   select a.attname::text from generate_subscripts(i.indkey, 1) s
   join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[s]
-  where s < i.indnkeyatts order by s)`;
+  where s < i.indnkeyatts and i.indcollation[s] = a.attcollation
+    and not exists (
+      select from pg_index p, generate_subscripts(p.indkey, 1) ps
+      where p.indrelid = i.indrelid and p.indisprimary and p.indkey[ps] = i.indkey[s]
+        and (p.indclass[ps] <> i.indclass[s] or p.indcollation[ps] <> i.indcollation[s]))
+  order by s)`;
 
-/** PK columns of public.<table>, in key order; null when there is none or it is deferrable (a transaction may hold duplicates). */
+/** Bare PK columns of public.<table>, in key order; null when there is none or it is deferrable (a transaction may hold duplicates).
+ *  Throws when a PK column is not bare, because a list shorter than the PK would weaken the coverage check. */
 async function primaryKeyColumns(sql: postgres.Sql, table: string): Promise<string[] | null> {
-  const [pk] = await sql<{ keys: string[] }[]>`
-    select ${keyColumns(sql)} as keys from pg_index i
+  const [pk] = await sql<{ keys: string[]; total: number }[]>`
+    select ${plainKeyColumns(sql)} as keys, i.indnkeyatts::int as total from pg_index i
     where i.indrelid = to_regclass(format('public.%I', ${table}::text)) and i.indisprimary and i.indimmediate`;
+  if (pk && pk.keys.length < pk.total) throw new Error(`the primary key of ${table} has a column that is not a bare column with its own collation and default operator class`);
   return pk?.keys ?? null;
 }
 
@@ -79,7 +88,7 @@ async function applyConcurrently(sql: postgres.Sql, m: Pending, lockTimeoutMs: n
   const refused = uniqueIndexProblem(index, primaryKey);
   if (refused) throw new Error(`${m.tag}: ${refused}`);
   const oid = (name: string) => sql<{ valid: boolean; unique: boolean; partial: boolean; keys: string[]; table_oid: string }[]>`
-    select i.indisvalid as valid, i.indisunique as unique, i.indpred is not null as partial, ${keyColumns(sql)} as keys, i.indrelid::text as table_oid
+    select i.indisvalid as valid, i.indisunique as unique, i.indpred is not null as partial, ${plainKeyColumns(sql)} as keys, i.indrelid::text as table_oid
     from pg_index i where i.indexrelid = to_regclass(format('public.%I', ${name}::text))`;
   try {
     await sql.unsafe(`set lock_timeout = ${milliseconds(lockTimeoutMs)}`);
@@ -94,7 +103,7 @@ async function applyConcurrently(sql: postgres.Sql, m: Pending, lockTimeoutMs: n
     // IF NOT EXISTS skips the build when a same-named index is already there: what we found must be what we asked for.
     if (built.unique !== index.unique) throw new Error(`${m.tag}: index ${index.name} exists but is ${built.unique ? "" : "not "}unique; drop it or rename the migration's index`);
     const found = uniqueIndexProblem({ ...index, plainKeys: built.keys, partial: built.partial }, primaryKey);
-    if (found) throw new Error(`${m.tag}: ${found}`);
+    if (found) throw new Error(`${m.tag}: a same-named index already exists and does not match: ${found}`);
     await record(sql, m);
   } finally {
     await sql.unsafe("reset lock_timeout");
