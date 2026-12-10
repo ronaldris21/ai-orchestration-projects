@@ -53,9 +53,15 @@ function BillableMark({ billable, onToggle }: { billable: boolean; onToggle: () 
   );
 }
 
-type Props = { entry: EntryView; timeZone: string; actions: RowActions };
+type Props = {
+  entry: EntryView;
+  timeZone: string;
+  actions: RowActions;
+  /** Continue and the ⋮ menu. A surface that has its own Delete (the calendar dialog) turns them off. */
+  showActions?: boolean;
+};
 
-export const EntryRow = memo(function EntryRow({ entry, timeZone, actions }: Props) {
+export const EntryRow = memo(function EntryRow({ entry, timeZone, actions, showActions = true }: Props) {
   const [error, setError] = useState<string | null>(null);
   const range = timeRange(entry.startedAt, entry.endedAt, timeZone);
   const change = (c: RowChange) => actions.change(entry, c);
@@ -73,7 +79,10 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions }: Pro
   return (
     <li
       data-testid="entry-row"
-      className="grid min-h-11 grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-4 py-2 text-sm transition-colors duration-(--duration-fast) hover:bg-accent/50 @[560px]:grid-cols-[minmax(0,1fr)_2rem_11rem_5.5rem_4rem] @[560px]:gap-x-3"
+      className={cn(
+        "grid min-h-11 grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-4 py-2 text-sm transition-colors duration-(--duration-fast) hover:bg-accent/50 @[560px]:gap-x-3",
+        showActions ? "@[560px]:grid-cols-[minmax(0,1fr)_2rem_11rem_5.5rem_4rem]" : "@[560px]:grid-cols-[minmax(0,1fr)_2rem_11rem_5.5rem]",
+      )}
     >
       <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[560px]:col-span-1">
         <InlineEdit
@@ -116,12 +125,14 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions }: Pro
       >
         <span data-testid="entry-duration">{formatDuration(entry.durationSeconds, "full")}</span>
       </InlineEdit>
-      <div className="col-start-3 row-start-1 flex justify-end @[560px]:col-start-auto @[560px]:row-start-auto">
-        <Button type="button" variant="ghost" size="icon" aria-label="Continue" title="Continue this entry" onClick={() => actions.resume(entry)} className="text-muted-foreground">
-          <Play />
-        </Button>
-        <EntryMenu onDuplicate={() => actions.duplicate(entry)} onDelete={() => actions.remove(entry)} />
-      </div>
+      {showActions && (
+        <div className="col-start-3 row-start-1 flex justify-end @[560px]:col-start-auto @[560px]:row-start-auto">
+          <Button type="button" variant="ghost" size="icon" aria-label="Continue" title="Continue this entry" onClick={() => actions.resume(entry)} className="text-muted-foreground">
+            <Play />
+          </Button>
+          <EntryMenu onDuplicate={() => actions.duplicate(entry)} onDelete={() => actions.remove(entry)} />
+        </div>
+      )}
       {error && (
         <p role="alert" className="col-span-full text-xs text-destructive">
           {error}
