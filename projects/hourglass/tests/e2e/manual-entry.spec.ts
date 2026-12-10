@@ -239,7 +239,7 @@ test("the complaint's case: 06:00-23:30 over 8 h tracked asks first, and nothing
   await expect(page.getByTestId("week-total")).toHaveText("8:00:00");
 
   await addEntry(page, "06:00", "23:30");
-  await expect(entryConfirm(page)).toContainText("Overlaps 2 entries, 8:00 AM – 5:00 PM");
+  await expect(entryConfirm(page)).toContainText("Overlaps 2 entries");
   await expect(page.getByTestId("entry-row")).toHaveCount(2);
   await expect(page.getByTestId("week-total")).toHaveText("8:00:00");
   await expect(field(page, "Start time")).toHaveValue("06:00");
@@ -257,7 +257,7 @@ test("the overlap question stops a double Enter, goes back to the times, and is 
   await expect(page.getByTestId("entry-row")).toHaveCount(1);
 
   await addEntry(page, "09:30", "10:30");
-  await expect(entryConfirm(page)).toContainText("Overlaps 1 entry, 9:00 AM – 10:00 AM");
+  await expect(entryConfirm(page)).toContainText("Overlaps 1 entry");
   await expect(entryConfirm(page).getByRole("button", { name: "Back to the times" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(entryConfirm(page)).toHaveCount(0);
@@ -312,7 +312,7 @@ test("an overnight entry that also overlaps asks twice, and nothing is saved bef
 
   await addEntry(page, "21:00", "01:00");
   await confirmYes(page).click();
-  await expect(entryConfirm(page)).toContainText("Overlaps 1 entry, 10:00 PM – 11:00 PM");
+  await expect(entryConfirm(page)).toContainText("Overlaps 1 entry");
   expect(await saved()).toBe(1);
   await addAnyway(page).click();
   await expect(page.getByTestId("entry-row")).toHaveCount(2);

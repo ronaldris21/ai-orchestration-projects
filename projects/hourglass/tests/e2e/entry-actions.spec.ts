@@ -186,7 +186,7 @@ test("Continue starts a timer with the same description and billable flag and st
   expect(rows.find((e) => e.description === "Other work")?.ended_at).not.toBeNull();
 });
 
-test("Duplicate adds a copy right after the original and the totals double", async ({ page, db, workspace }) => {
+test("Duplicate adds a copy that starts where the original ends and the totals double", async ({ page, db, workspace }) => {
   await seed(db, workspace, [
     { description: "Workshop", start: at(9), seconds: 3600, billable: true },
     { description: "Later thing", start: at(7), seconds: 600 },
@@ -204,7 +204,7 @@ test("Duplicate adds a copy right after the original and the totals double", asy
   await expect(page.getByTestId("entry-row").nth(1).getByRole("button", { name: "Billable" })).toHaveAttribute("aria-pressed", "true");
   const copies = (await entriesOf(db, workspace)).filter((e) => e.description === "Workshop");
   expect(copies).toHaveLength(2);
-  expect(copies[1]?.started_at.toISOString()).toBe(copies[0]?.started_at.toISOString());
+  expect(copies[1]?.started_at.toISOString()).toBe(copies[0]?.ended_at?.toISOString());
 
   await page.reload();
   await expect(page.getByTestId("entry-row").nth(1)).toContainText("Workshop");
@@ -253,7 +253,7 @@ test("after Load more, moving an older entry to today shows it once and counts i
   const thisWeek = startOfWeekDate(today(), 1);
   await seed(db, workspace, [
     { description: "Current work", start: at(9), seconds: 1800 },
-    { description: "Old invoice", start: onDay(addDays(thisWeek, -8), 9), seconds: 3600 },
+    { description: "Old invoice", start: onDay(addDays(thisWeek, -8), 13), seconds: 3600 },
   ]);
   await page.goto("/tracker");
   await page.getByRole("button", { name: "Load more" }).click();
@@ -264,7 +264,7 @@ test("after Load more, moving an older entry to today shows it once and counts i
   await expect(row(page, "Old invoice")).toHaveCount(1);
   await expect(page.getByTestId("entry-row")).toHaveCount(2);
   await expect(dayTotal(page)).toHaveText("1:30:00");
-  await expect.poll(async () => (await entriesOf(db, workspace)).filter((e) => e.started_at.getTime() === at(9).getTime()).length).toBe(2);
+  await expect.poll(async () => (await entriesOf(db, workspace)).filter((e) => e.started_at.getTime() === at(13).getTime()).length).toBe(1);
   await page.waitForLoadState("networkidle");
   await expect(row(page, "Old invoice")).toHaveCount(1);
   await expect(page.getByTestId("entry-row")).toHaveCount(2);
@@ -277,7 +277,7 @@ test("after Load more, moving a current entry into a loaded older week keeps it 
   const olderDay = addDays(thisWeek, -8);
   await seed(db, workspace, [
     { description: "Current work", start: at(9), seconds: 1800 },
-    { description: "Old invoice", start: onDay(olderDay, 9), seconds: 3600 },
+    { description: "Old invoice", start: onDay(olderDay, 13), seconds: 3600 },
   ]);
   await page.goto("/tracker");
   await page.getByRole("button", { name: "Load more" }).click();
@@ -303,4 +303,108 @@ test("a save the server refuses puts the old value back and says so", async ({ p
   await expect(page.getByTestId("entry-toast")).toContainText("Time entry not found.");
   await expect(r.getByTestId("entry-duration")).toHaveText("1:00:00");
   await expect(dayTotal(page)).toHaveText("1:00:00");
+});
+
+const confirm = (page: Page) => page.getByTestId("entry-confirm");
+
+test("the complaint's case: 7:00-8:30 edited to 3:00-4:00 over two entries names them and changes nothing until Save anyway", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "Standup", start: at(3), seconds: 1800 },
+    { description: "Review", start: at(3, 45), seconds: 2700 },
+    { description: "Deep work", start: at(7), seconds: 5400 },
+  ]);
+  await page.goto("/tracker");
+  await expect(dayTotal(page)).toHaveText("2:45:00");
+
+  const r = row(page, "Deep work");
+  const editor = page.getByLabel("Edit time");
+  await r.getByTitle("Edit start, end and date").click();
+  await editor.getByLabel("Start time").fill("3:00");
+  await editor.getByLabel("End time").fill("4:00");
+  await editor.getByLabel("End time").press("Enter");
+
+  await expect(confirm(page)).toContainText("Overlaps 2 entries");
+  await expect(confirm(page).getByTestId("entry-confirm-overlap")).toHaveText(["Standup3:00 AM – 3:30 AM", "Review3:45 AM – 4:30 AM"]);
+  await expect(confirm(page).getByRole("button", { name: "Back to the times" })).toBeFocused();
+  await expect(r).toContainText("7:00 AM – 8:30 AM");
+  await expect(dayTotal(page)).toHaveText("2:45:00");
+  expect((await entriesOf(db, workspace)).find((e) => e.description === "Deep work")?.started_at.toISOString()).toBe(at(7).toISOString());
+
+  await page.keyboard.press("Enter");
+  await expect(confirm(page)).toHaveCount(0);
+  await expect(editor.getByLabel("End time")).toBeFocused();
+  await expect(editor.getByLabel("End time")).toHaveValue("4:00");
+  await editor.getByLabel("End time").press("Enter");
+  await confirm(page).getByRole("button", { name: "Save anyway" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(r).toContainText("3:00 AM – 4:00 AM");
+  await expect(dayTotal(page)).toHaveText("2:15:00");
+  await expect.poll(async () => (await entriesOf(db, workspace)).find((e) => e.description === "Deep work")?.started_at.toISOString()).toBe(at(3).toISOString());
+});
+
+test("an edit into free time, and an edit of only the description, never ask", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "Standup", start: at(9), seconds: 3600 },
+    { description: "Overlapping already", start: at(9, 30), seconds: 3600 },
+  ]);
+  await page.goto("/tracker");
+  const r = row(page, "Overlapping already");
+  await r.getByTitle("Edit description").click();
+  await page.getByLabel("Edit description").fill("Renamed");
+  await page.keyboard.press("Enter");
+  await expect(row(page, "Renamed")).toBeVisible();
+  await expect(confirm(page)).toHaveCount(0);
+
+  await row(page, "Renamed").getByTitle("Edit start, end and date").click();
+  const editor = page.getByLabel("Edit time");
+  await editor.getByLabel("Start time").fill("14:00");
+  await editor.getByLabel("End time").fill("15:00");
+  await editor.getByLabel("End time").press("Enter");
+  await expect(editor).toHaveCount(0);
+  await expect(row(page, "Renamed")).toContainText("2:00 PM – 3:00 PM");
+});
+
+test("a typed duration that runs into the next entry asks, and Cancel leaves the length alone", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "First", start: at(9), seconds: 3600 },
+    { description: "Second", start: at(10, 30), seconds: 3600 },
+  ]);
+  await page.goto("/tracker");
+  const r = row(page, "First");
+  await r.getByTitle("Edit duration").click();
+  await page.getByLabel("Edit duration").fill("2h");
+  await page.keyboard.press("Enter");
+  await expect(r.getByTestId("entry-confirm")).toContainText("Overlaps 1 entry");
+  await expect(r.getByTestId("entry-confirm-overlap")).toHaveText(["Second10:30 AM – 11:30 AM"]);
+  await expect(r.getByTestId("entry-duration")).toHaveText("1:00:00");
+  await r.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm(page)).toHaveCount(0);
+  await expect(r.getByTestId("entry-duration")).toHaveText("1:00:00");
+
+  await r.getByTitle("Edit duration").click();
+  await page.getByLabel("Edit duration").fill("2h");
+  await page.keyboard.press("Enter");
+  await r.getByRole("button", { name: "Save anyway" }).click();
+  await expect(r.getByTestId("entry-duration")).toHaveText("2:00:00");
+  await expect(confirm(page)).toHaveCount(0);
+});
+
+test("Duplicate into a taken slot asks first, and Duplicate anyway adds the copy", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "Workshop", start: at(9), seconds: 3600 },
+    { description: "Client call", start: at(10, 15), seconds: 1800 },
+  ]);
+  await page.goto("/tracker");
+  await row(page, "Workshop").getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Duplicate" }).click();
+
+  await expect(confirm(page)).toContainText("Overlaps 1 entry");
+  await expect(confirm(page).getByTestId("entry-confirm-overlap")).toHaveText(["Client call10:15 AM – 10:45 AM"]);
+  await expect(page.getByTestId("entry-row")).toHaveCount(2);
+  expect(await entriesOf(db, workspace)).toHaveLength(2);
+
+  await confirm(page).getByRole("button", { name: "Duplicate anyway" }).click();
+  await expect(page.getByTestId("entry-row")).toHaveCount(3);
+  await expect(confirm(page)).toHaveCount(0);
+  expect(await entriesOf(db, workspace)).toHaveLength(3);
 });

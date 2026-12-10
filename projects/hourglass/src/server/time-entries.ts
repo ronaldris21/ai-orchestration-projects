@@ -16,12 +16,13 @@ import "server-only";
 // - Undo (CLK-128): deleteEntry keeps the deleted row in time_entry_tombstones and returns that row's id as the undo
 //   token. restoreEntry takes only the token and re-inserts what the server kept, never anything the client sends.
 //   Expired tombstones are purged by src/server/tombstone-purge.ts, never in a user's transaction.
-// - Manual add (CLK-184): createEntry asks first (code "confirm", nothing saved) when the new range overlaps the caller's own
-//   entries in the workspace or starts after now. The same input with `confirmed: true` saves it; overlaps are allowed once confirmed.
+// - Every write of an entry's start or end (CLK-184, CLK-219: createEntry, updateEntry, and Duplicate through createEntry)
+//   asks first (code "confirm", nothing saved) when the new range overlaps the entry owner's own entries in the workspace
+//   (createEntry also when it starts after now). The same input with `confirmed: true` saves it; overlaps are allowed once confirmed.
 import { and, asc, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
-import type { Concerns } from "@/lib/time";
+import type { Concerns, Overlap } from "@/lib/time";
 import { timeEntries, timeEntryTombstones, workspaceMembers, type TimeEntry, type TimeEntryTombstone, type WorkspaceRole } from "@/db/schema";
 import { getContext } from "./context";
 import {
@@ -381,18 +382,25 @@ export async function createEntry(input: CreateEntryInput): Promise<EntryResult<
 /**
  * Changes description, billable, start, end, project or tags of an entry the caller may act on. Setting an end on a
  * running timer stops it. A running timer's start can't move into the future or more than 999 hours back. A project
- * or tags left out stay as they are; `projectId: null` and `tagIds: []` clear them.
+ * or tags left out stay as they are; `projectId: null` and `tagIds: []` clear them. A start or end change that makes the
+ * entry overlap another of its owner's is not saved until the patch carries `confirmed: true` (`NeedsConfirmation`).
  */
-export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<EntryResult<TimeEntry>> {
+export async function updateEntry(id: string, patch: UpdateEntryPatch & { confirmed: true }): Promise<EntryResult<TimeEntry>>;
+export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<EntryResult<TimeEntry> | NeedsConfirmation>;
+export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
   const parsed = updateEntryPatch.safeParse(patch);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
-  const { startAt, endAt, projectId, tagIds, billable, ...rest } = parsed.data;
+  const { startAt, endAt, projectId, tagIds, billable, confirmed, ...rest } = parsed.data;
   return refTransaction(db, async (tx) => {
     const row = await findForUpdate(tx, me, id);
     if (!row) return fail("not_found", NOT_FOUND);
     const timing = await planTimes(tx, row, startAt, endAt);
     if (!timing.ok) return timing.result;
+    if (!confirmed) {
+      const overlap = await overlapAfterMove(tx, row, timing.times);
+      if (overlap) return needsConfirmation({ future: false, overlap });
+    }
     const plan = await planRefs(tx, me.workspace.id, row, { projectId, tagIds, billable });
     if (!plan.ok) return plan.result;
     const [updated] = await tx
@@ -406,7 +414,22 @@ export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<
   });
 }
 
-type TimePlan = { ok: true; times: Partial<Pick<TimeEntry, "startedAt" | "endedAt" | "durationSeconds">> } | { ok: false; result: EntryResult<never> };
+/**
+ * The owner's other entries a changed range of `row` would overlap, or null when the range is not changed. A running entry
+ * counts as ending at the database's now, as findConcerns counts other running entries.
+ */
+async function overlapAfterMove(tx: Tx, row: TimeEntry, times: TimePlanTimes): Promise<Overlap | null> {
+  const startedAt = times.startedAt ?? row.startedAt;
+  const endedAt = times.endedAt ?? row.endedAt;
+  const moved = startedAt.getTime() !== row.startedAt.getTime() || endedAt?.getTime() !== row.endedAt?.getTime();
+  if (!moved) return null;
+  const now = await dbNow(tx);
+  const { overlap } = await findConcerns(tx, { userId: row.userId, workspaceId: row.workspaceId, excludeId: row.id }, { startedAt, endedAt: endedAt ?? now }, now);
+  return overlap;
+}
+
+type TimePlanTimes = Partial<Pick<TimeEntry, "startedAt" | "endedAt" | "durationSeconds">>;
+type TimePlan = { ok: true; times: TimePlanTimes } | { ok: false; result: EntryResult<never> };
 
 /** The time columns an update changes (none when it sends no start or end), or why the new range is not valid. */
 async function planTimes(tx: Tx, row: TimeEntry, startAt: Date | undefined, endAt: Date | undefined): Promise<TimePlan> {

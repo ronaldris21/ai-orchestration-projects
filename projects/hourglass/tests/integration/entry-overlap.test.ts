@@ -40,10 +40,19 @@ async function actAs(userId: string, workspaceId: string) {
   current.ctx = { user: { id: userId, name: "t", email: "t@example.test", timezone: "UTC" }, workspace: m.workspace, role: m.role, sessionId: "s" };
 }
 
-async function seed(workspaceId: string, userId: string, startedAt: string, endedAt: string | null) {
+async function seed(workspaceId: string, userId: string, startedAt: string, endedAt: string | null, description = "") {
   const s = new Date(startedAt);
   const e = endedAt ? new Date(endedAt) : null;
-  await db.insert(timeEntries).values({ workspaceId, userId, startedAt: s, endedAt: e, durationSeconds: e ? (e.getTime() - s.getTime()) / 1000 : null });
+  const [row] = await db
+    .insert(timeEntries)
+    .values({ workspaceId, userId, description, startedAt: s, endedAt: e, durationSeconds: e ? (e.getTime() - s.getTime()) / 1000 : null })
+    .returning({ id: timeEntries.id });
+  return row!.id;
+}
+
+async function stored(id: string) {
+  const [row] = await db.select().from(timeEntries).where(eq(timeEntries.id, id));
+  return row!;
 }
 
 async function count(workspaceId: string, userId: string) {
@@ -65,7 +74,16 @@ describe("createEntry asks before saving an overlap", () => {
     expect(r).toMatchObject({
       ok: false,
       code: "confirm",
-      concerns: { future: false, overlap: { count: 2, from: new Date("2026-12-01T08:00:00Z"), to: new Date("2026-12-01T17:55:00Z") } },
+      concerns: {
+        future: false,
+        overlap: {
+          count: 2,
+          entries: [
+            { startedAt: new Date("2026-12-01T08:00:00Z"), endedAt: new Date("2026-12-01T12:00:00Z") },
+            { startedAt: new Date("2026-12-01T13:00:00Z"), endedAt: new Date("2026-12-01T17:55:00Z") },
+          ],
+        },
+      },
     });
     expect(await count(ws, u)).toBe(3);
 
@@ -173,19 +191,191 @@ describe("createEntry validation still comes first", () => {
   });
 });
 
-describe("Duplicate is explicit intent", () => {
-  it("saves a copy over its own source range without the question, while a plain add of that range asks", async () => {
-    const u = await makeUser("dup");
+const edit = (id: string, patch: Record<string, unknown>) => te.updateEntry(id, patch as never);
+
+describe("updateEntry asks before saving a time change that overlaps", () => {
+  it("an edit into another entry asks and saves nothing; the same edit confirmed saves", async () => {
+    const u = await makeUser("edit");
     const ws = await createWorkspace(db, u, "W");
     await actAs(u, ws);
-    const source = await add("2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z");
-    if (!source.ok) throw new Error(source.error);
-    expect(await add("2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z")).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { count: 1 } } });
+    await seed(ws, u, "2026-12-01T15:00:00Z", "2026-12-01T15:30:00Z", "Standup");
+    await seed(ws, u, "2026-12-01T15:45:00Z", "2026-12-01T16:30:00Z", "Review");
+    const id = await seed(ws, u, "2026-12-01T07:00:00Z", "2026-12-01T08:30:00Z", "Deep work");
+    const move = { startAt: "2026-12-01T15:00:00Z", endAt: "2026-12-01T16:00:00Z" };
 
-    const copied = await copy.duplicateEntry(source.value.id);
-    expect(copied).toMatchObject({ ok: true });
+    const asked = await edit(id, move);
+    expect(asked).toMatchObject({
+      ok: false,
+      code: "confirm",
+      concerns: { future: false, overlap: { count: 2, entries: [{ description: "Standup" }, { description: "Review" }] } },
+    });
+    expect((await stored(id)).startedAt).toEqual(new Date("2026-12-01T07:00:00Z"));
+
+    expect(await edit(id, { ...move, confirmed: true })).toMatchObject({ ok: true });
+    expect(await stored(id)).toMatchObject({ startedAt: new Date("2026-12-01T15:00:00Z"), endedAt: new Date("2026-12-01T16:00:00Z"), durationSeconds: 3600 });
+  });
+
+  it("a confirmed flag cannot skip validation, and does not count as a change by itself", async () => {
+    const u = await makeUser("editval");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    const id = await seed(ws, u, "2026-12-01T07:00:00Z", "2026-12-01T08:00:00Z");
+    expect(await edit(id, { startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T08:00:00Z", confirmed: true })).toMatchObject({ ok: false, code: "invalid" });
+    expect(await edit(id, { confirmed: true })).toMatchObject({ ok: false, code: "invalid", error: "Nothing to update." });
+  });
+
+  it("an edit that only moves within its own old range does not count itself", async () => {
+    const u = await makeUser("self");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    const id = await seed(ws, u, "2026-12-01T09:00:00Z", "2026-12-01T12:00:00Z");
+    expect(await edit(id, { startAt: "2026-12-01T10:00:00Z", endAt: "2026-12-01T11:00:00Z" })).toMatchObject({ ok: true });
+    expect(await edit(id, { endAt: "2026-12-01T13:00:00Z" })).toMatchObject({ ok: true });
+  });
+
+  it("an edit that touches a neighbour or lands in free time saves silently", async () => {
+    const u = await makeUser("free");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    await seed(ws, u, "2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z");
+    const id = await seed(ws, u, "2026-12-01T07:00:00Z", "2026-12-01T08:00:00Z");
+    expect(await edit(id, { startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T10:00:00Z" })).toMatchObject({ ok: true });
+    expect(await edit(id, { startAt: "2026-12-01T14:00:00Z", endAt: "2026-12-01T15:00:00Z" })).toMatchObject({ ok: true });
+  });
+
+  it("editing only the description, project, tags or billable never asks, even on an entry that already overlaps", async () => {
+    const u = await makeUser("fields");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    await seed(ws, u, "2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z");
+    const id = await seed(ws, u, "2026-12-01T09:30:00Z", "2026-12-01T10:30:00Z");
+    expect(await edit(id, { description: "renamed", billable: true })).toMatchObject({ ok: true });
+    expect(await edit(id, { startAt: "2026-12-01T09:30:00Z", endAt: "2026-12-01T10:30:00Z", description: "same times" })).toMatchObject({ ok: true });
+  });
+
+  it("ignores other users' entries and the same user's entries in another workspace", async () => {
+    const me = await makeUser("editme");
+    const other = await makeUser("editother");
+    const ws = await createWorkspace(db, me, "Mine");
+    const elsewhere = await createWorkspace(db, me, "Elsewhere");
+    await db.insert(schema.workspaceMembers).values({ workspaceId: ws, userId: other, role: "member" });
+    await seed(ws, other, "2026-12-01T09:00:00Z", "2026-12-01T17:00:00Z");
+    await seed(elsewhere, me, "2026-12-01T09:00:00Z", "2026-12-01T17:00:00Z");
+    await actAs(me, ws);
+    const id = await seed(ws, me, "2026-12-01T07:00:00Z", "2026-12-01T08:00:00Z");
+    expect(await edit(id, { startAt: "2026-12-01T10:00:00Z", endAt: "2026-12-01T11:00:00Z" })).toMatchObject({ ok: true });
+  });
+
+  it("an admin editing a member's entry is asked about that member's entries", async () => {
+    const owner = await makeUser("admin");
+    const member = await makeUser("mem");
+    const ws = await createWorkspace(db, owner, "W");
+    await db.insert(schema.workspaceMembers).values({ workspaceId: ws, userId: member, role: "member" });
+    await seed(ws, member, "2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z", "theirs");
+    const id = await seed(ws, member, "2026-12-01T12:00:00Z", "2026-12-01T13:00:00Z");
+    await seed(ws, owner, "2026-12-01T15:00:00Z", "2026-12-01T16:00:00Z", "the admin's own");
+    await actAs(owner, ws);
+    expect(await edit(id, { startAt: "2026-12-01T15:00:00Z", endAt: "2026-12-01T16:00:00Z" })).toMatchObject({ ok: true });
+    expect(await edit(id, { startAt: "2026-12-01T09:30:00Z", endAt: "2026-12-01T10:30:00Z" })).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { entries: [{ description: "theirs" }] } } });
+  });
+
+  it("stopping a running timer by giving it an end asks when that range overlaps", async () => {
+    const u = await makeUser("stop");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    await seed(ws, u, "2026-12-01T09:00:00Z", "2026-12-01T11:00:00Z");
+    const running = await seed(ws, u, "2026-12-01T10:00:00Z", null);
+    expect(await edit(running, { endAt: "2026-12-01T10:30:00Z" })).toMatchObject({ ok: false, code: "confirm" });
+    expect((await stored(running)).endedAt).toBeNull();
+    expect(await edit(running, { endAt: "2026-12-01T10:30:00Z", confirmed: true })).toMatchObject({ ok: true });
+  });
+});
+
+describe("updateEntry on a running entry's start", () => {
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
+  it("moving the start back over finished entries asks, saves nothing, and saves with confirmed", async () => {
+    const u = await makeUser("runstart");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    await seed(ws, u, hoursAgo(5), hoursAgo(4), "Earlier work");
+    const running = await seed(ws, u, hoursAgo(1), null);
+    const asked = await edit(running, { startAt: hoursAgo(4.5) });
+    expect(asked).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { count: 1, entries: [{ description: "Earlier work" }] } } });
+    expect((await stored(running)).startedAt.getTime()).toBeGreaterThan(Date.now() - 2 * 3_600_000);
+    expect(await edit(running, { startAt: hoursAgo(4.5), confirmed: true })).toMatchObject({ ok: true });
+    expect((await stored(running)).endedAt).toBeNull();
+  });
+
+  it("moving the start back into free time saves silently, and other users and workspaces are ignored", async () => {
+    const me = await makeUser("runfree");
+    const other = await makeUser("runother");
+    const ws = await createWorkspace(db, me, "Mine");
+    const elsewhere = await createWorkspace(db, me, "Elsewhere");
+    await db.insert(schema.workspaceMembers).values({ workspaceId: ws, userId: other, role: "member" });
+    await seed(ws, other, hoursAgo(4), hoursAgo(3));
+    await seed(elsewhere, me, hoursAgo(4), hoursAgo(3));
+    await actAs(me, ws);
+    const running = await seed(ws, me, hoursAgo(1), null);
+    expect(await edit(running, { startAt: hoursAgo(3.5) })).toMatchObject({ ok: true });
+  });
+
+  it("a description-only edit of a running entry never asks", async () => {
+    const u = await makeUser("rundesc");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    await seed(ws, u, hoursAgo(3), hoursAgo(2));
+    const running = await seed(ws, u, hoursAgo(2.5), null);
+    expect(await edit(running, { description: "renamed" })).toMatchObject({ ok: true });
+  });
+});
+
+describe("the overlap message names the entries", () => {
+  it("lists the first three by start with their descriptions, and counts all", async () => {
+    const u = await makeUser("names");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    for (const [i, hour] of ["13", "09", "11", "10", "12"].entries()) await seed(ws, u, `2026-12-01T${hour}:00:00Z`, `2026-12-01T${hour}:30:00Z`, `Entry ${i}`);
+    const r = await add("2026-12-01T08:00:00Z", "2026-12-01T14:00:00Z");
+    expect(r).toMatchObject({ ok: false, code: "confirm" });
+    if (r.ok || r.code !== "confirm") throw new Error("expected a question");
+    expect(r.concerns.overlap?.count).toBe(5);
+    expect(r.concerns.overlap?.entries.map((e) => e.startedAt.toISOString().slice(11, 13))).toEqual(["09", "10", "11"]);
+    expect(r.concerns.overlap?.entries.map((e) => e.description)).toEqual(["Entry 1", "Entry 3", "Entry 2"]);
+  });
+});
+
+describe("Duplicate runs the same check", () => {
+  it("places the copy right after its source with the same length, and saves silently when that slot is free", async () => {
+    const u = await makeUser("dupfree");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    const id = await seed(ws, u, "2026-12-01T09:00:00Z", "2026-12-01T10:30:00Z", "Design");
+    const copied = await copy.duplicateEntry(id);
+    if (!copied.ok) throw new Error(copied.error);
+    expect(copied.value).toMatchObject({ description: "Design", startedAt: new Date("2026-12-01T10:30:00Z"), endedAt: new Date("2026-12-01T12:00:00Z"), durationSeconds: 5400 });
     expect(await count(ws, u)).toBe(2);
-    expect(await copy.duplicateEntry(source.value.id)).toMatchObject({ ok: true });
+  });
+
+  it("asks when the slot after the source is taken, saves nothing, and saves with confirmed", async () => {
+    const u = await makeUser("duptaken");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    const id = await seed(ws, u, "2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z");
+    await seed(ws, u, "2026-12-01T10:30:00Z", "2026-12-01T11:30:00Z", "Standup");
+    const asked = await copy.duplicateEntry(id);
+    expect(asked).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { count: 1, entries: [{ description: "Standup" }] } } });
+    expect(await count(ws, u)).toBe(2);
+    expect(await copy.duplicateEntry(id, { confirmed: true })).toMatchObject({ ok: true });
     expect(await count(ws, u)).toBe(3);
+  });
+
+  it("never reports its own source as the overlap, and still refuses a missing or foreign id", async () => {
+    const u = await makeUser("dupself");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    const id = await seed(ws, u, "2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z");
+    expect(await copy.duplicateEntry(id)).toMatchObject({ ok: true });
+    expect(await copy.duplicateEntry(crypto.randomUUID())).toMatchObject({ ok: false, code: "not_found" });
   });
 });

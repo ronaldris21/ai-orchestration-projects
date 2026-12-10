@@ -8,7 +8,7 @@ import { getDb } from "@/db/client";
 import { timeEntries, type TimeEntry } from "@/db/schema";
 import { getContext } from "./context";
 import { loadEntryViews, type EntryView } from "./entry-refs";
-import { createEntry, startTimer, type EntryResult, type StoppedTimer } from "./time-entries";
+import { createEntry, startTimer, type EntryResult, type NeedsConfirmation, type StoppedTimer } from "./time-entries";
 import { UUID } from "./workspaces";
 
 const NOT_FOUND = "Time entry not found.";
@@ -28,14 +28,15 @@ async function ownFinished(id: unknown): Promise<EntryView | null> {
 const refsOf = (e: EntryView) => ({ projectId: e.project?.id ?? null, tagIds: e.tags.map((t) => t.id) });
 
 /**
- * A new finished entry with `id`'s description, billable flag, project, tags, start and end. It sorts right after the
- * original (same start, created later), and is saved without the overlap question: duplicating is explicit intent (CLK-184).
- * An archived project or tag is refused like for any new entry.
+ * A new finished entry with `id`'s description, billable flag, project, tags and length, placed to start when the original
+ * ends. It goes through createEntry, so it asks like any manual add (CLK-219) when that slot is taken or in the future:
+ * nothing is saved until `confirmed` is true. An archived project or tag is refused like for any new entry.
  */
-export async function duplicateEntry(id: unknown): Promise<EntryResult<EntryView>> {
+export async function duplicateEntry(id: unknown, { confirmed }: { confirmed?: boolean } = {}): Promise<EntryResult<EntryView> | NeedsConfirmation> {
   const source = await ownFinished(id);
   if (!source?.endedAt) return notFound();
-  const created = await createEntry({ description: source.description, billable: source.billable, startAt: source.startedAt, endAt: source.endedAt, ...refsOf(source), confirmed: true });
+  const endAt = new Date(source.endedAt.getTime() + (source.endedAt.getTime() - source.startedAt.getTime()));
+  const created = await createEntry({ description: source.description, billable: source.billable, startAt: source.endedAt, endAt, ...refsOf(source), confirmed });
   if (!created.ok) return created;
   const { user, workspace } = await getContext();
   const [view] = await loadEntryViews(getDb(), and(eq(timeEntries.id, created.value.id), eq(timeEntries.workspaceId, workspace.id), eq(timeEntries.userId, user.id)), []);

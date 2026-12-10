@@ -108,7 +108,7 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
         Add
       </Button>
       {pending?.kind === "overnight" && <OvernightConfirm seconds={pending.seconds} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true)} />}
-      {pending?.kind === "concerns" && <EntryConfirm concerns={pending.concerns} timeZone={timeZone} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true, true)} />}
+      {pending?.kind === "concerns" && <EntryConfirm floating confirmLabel="Add anyway" concerns={pending.concerns} timeZone={timeZone} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true, true)} />}
     </form>
   );
 }
