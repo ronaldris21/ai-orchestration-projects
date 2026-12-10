@@ -35,11 +35,21 @@ mkdir -p "$tmp/bare/tickets"
 
 # A dead holder's lock is cleared instead of blocking forever.
 t=$(project stale CLK); mkdir "$t/.next-id.lock"; touch -t 202001010000 "$t/.next-id.lock"
-check "a lock older than 30s (killed holder) is taken over" CLK-1 "$("$bin/ai-next-id" "$t")"
+check "an old lock with no holder (killed process) is taken over" CLK-1 "$("$bin/ai-next-id" "$t")"
 [ ! -e "$t/.next-id.lock" ] && ok "lock is released afterwards" || bad "lock left behind"
+# mins_ago <n>: a touch -t stamp n minutes back (BSD and GNU date differ, touch -t does not).
+mins_ago() { local e=$(( $(date +%s) - $1 * 60 )); date -d "@$e" +%Y%m%d%H%M 2>/dev/null || date -r "$e" +%Y%m%d%H%M; }
+mkdir "$t/.next-id.lock"; echo 99999999 > "$t/.next-id.lock/pid"; touch -t "$(mins_ago 3)" "$t/.next-id.lock"
+check "a 3-minute-old lock whose pid is dead is taken over" CLK-2 "$("$bin/ai-next-id" "$t")"
+sleep 300 & live=$!
+mkdir "$t/.next-id.lock"; echo $live > "$t/.next-id.lock/pid"; touch -t "$(mins_ago 3)" "$t/.next-id.lock"
+( "$bin/ai-next-id" "$t" > "$tmp/live.out" 2>&1 ) & lp=$!; sleep 2
+kill -0 $lp 2>/dev/null && [ ! -s "$tmp/live.out" ] && ok "a 3-minute-old lock whose holder is alive (stalled) is kept" || bad "stalled holder lost its lock"
+kill $live; wait $live 2>/dev/null; wait $lp; check "waiter takes it once the holder is gone" CLK-3 "$(cat "$tmp/live.out")"
+touch -t "$(mins_ago 20)" "$t/.next-id.lock" 2>/dev/null; rm -rf "$t/.next-id.lock"
 mkdir "$t/.next-id.lock"; ( "$bin/ai-next-id" "$t" > "$tmp/held.out" ) & hp=$!; sleep 1
 kill -0 $hp 2>/dev/null && [ ! -s "$tmp/held.out" ] && ok "a fresh lock is waited for, not broken" || bad "fresh lock was ignored"
-rmdir "$t/.next-id.lock"; wait $hp; check "waiter proceeds once the lock is released" CLK-2 "$(cat "$tmp/held.out")"
+rmdir "$t/.next-id.lock"; wait $hp; check "waiter proceeds once the lock is released" CLK-4 "$(cat "$tmp/held.out")"
 
 # The collision the tool exists for: 10 callers at once get 10 distinct IDs, and each ID has its file.
 t=$(project par CLK); touch "$t/CLK-50-a.md"
@@ -69,6 +79,7 @@ rm "$t/CLK-6-new.md"; "$bin/ai-ticket-check" "$t" >/dev/null; check "clean direc
 "$bin/ai-ticket-check" --new "$tmp/CLK-5-b.md" >/dev/null; check "--new: a file outside a tickets dir is ignored" 0 $?
 msg=$("$bin/ai-ticket-check" --new "$t/CLK-5-b.md"); grep -q 'ai-next-id' <<<"$msg" && ok "--new: refusal points at ai-next-id" || bad "refusal lacks the fix"
 
+if command -v jq >/dev/null; then
 # ai-ticket-guard: the hook payloads the harness sends.
 g() { jq -n --arg t "$1" --arg p "$2" '{tool_name:$t,tool_input:{file_path:$p}}' | "$bin/ai-ticket-guard" | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null | sed 's/^$/allow/' | grep . || echo allow; }
 check "hook: Write of a taken ID is denied" deny "$(g Write "$t/CLK-5-b.md")"
@@ -78,5 +89,41 @@ check "hook: Edit is never judged" allow "$(g Edit "$t/CLK-5-b.md")"
 check "hook: ordinary file is allowed" allow "$(g Write "$tmp/README.md")"
 r=$("$bin/ai-next-id" "$t" mine); check "hook: reserve then Write the same path is allowed" allow "$(g Write "$t/$r-mine.md")"
 check "hook: a different slug for a reserved ID is denied" deny "$(g Write "$t/$r-other.md")"
+fi
+
+# Portability: no stat, xargs or jq needed. Shims behave like GNU where it differs (stat -f prints junk and fails,
+# xargs without -r runs the command on empty input and exits 123); the scripts must not call them.
+shim=$tmp/shim; mkdir -p "$shim"
+printf '#!/bin/sh\necho "File: junk"; exit 1\n' > "$shim/stat"; printf '#!/bin/sh\nexit 123\n' > "$shim/xargs"; chmod +x "$shim/stat" "$shim/xargs"
+t=$(project gnu CLK); touch "$t/CLK-5-a.md"; mkdir "$t/.next-id.lock"; touch -t "$(mins_ago 3)" "$t/.next-id.lock"
+check "GNU-like stat and xargs: stale takeover works" CLK-6 "$(PATH="$shim:$PATH" "$bin/ai-next-id" "$t")"
+for i in 1 2 3 4 5 6 7 8; do PATH="$shim:$PATH" "$bin/ai-next-id" "$t" > "$tmp/gnu.$i" & done; wait
+check "GNU-like stat and xargs: 8 parallel allocations are distinct" 8 "$(cat "$tmp"/gnu.* | sort -u | wc -l | tr -d ' ')"
+PATH="$shim:$PATH" "$bin/ai-ticket-check" --new "$t/CLK-99-fresh.md" >/dev/null; check "GNU-like xargs: --new of an unused ID exits 0" 0 $?
+PATH="$shim:$PATH" "$bin/ai-ticket-check" --new "$t/CLK-5-b.md" >/dev/null; check "GNU-like xargs: --new of a taken ID exits 1" 1 $?
+
+# The archive rule: a superseded plan kept under archive/ does not hold its live ticket's ID.
+t=$(project sup CLK); touch "$t/CLK-85-live.md" "$t/archive/CLK-85-plan-v1-superseded-2026-12-09.md"
+"$bin/ai-ticket-check" "$t" >/dev/null; check "archived -superseded- file is not a duplicate" 0 $?
+touch "$t/archive/CLK-85-other.md"; "$bin/ai-ticket-check" "$t" >/dev/null; check "other archived files with the ID still are" 1 $?
+check "ai-next-id still counts the superseded file's number" CLK-86 "$("$bin/ai-next-id" "$t")"
+"$bin/ai-next-id" "$tmp/does-not-exist" >/dev/null 2>&1; check "a mistyped tickets dir is an error, not created" 2 $?
+[ ! -e "$tmp/does-not-exist" ] && ok "mistyped dir not created" || bad "mistyped dir was created"
+
+if command -v jq >/dev/null; then
+# The hook fails open: only exit 1 with a reason denies.
+t=$(project fo CLK); touch "$t/CLK-5-a.md"
+hook=$tmp/hookbin; mkdir -p "$hook"; cp "$bin/ai-ticket-guard" "$hook/"
+fo() { jq -n --arg p "$1" '{tool_name:"Write",tool_input:{file_path:$p}}' | "$hook/ai-ticket-guard" | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null | grep . || echo allow; }
+check "hook: check missing -> allow" allow "$(fo "$t/CLK-5-b.md")"
+cp "$bin/ai-ticket-check" "$hook/"; chmod -x "$hook/ai-ticket-check"
+check "hook: check not executable -> allow" allow "$(fo "$t/CLK-5-b.md")"
+printf '#!/bin/sh\nexit 123\n' > "$hook/ai-ticket-check"; chmod +x "$hook/ai-ticket-check"
+check "hook: check exits 123 -> allow" allow "$(fo "$t/CLK-5-b.md")"
+printf '#!/bin/sh\nexit 1\n' > "$hook/ai-ticket-check"
+check "hook: exit 1 with no reason -> allow" allow "$(fo "$t/CLK-5-b.md")"
+cp "$bin/ai-ticket-check" "$hook/"
+check "hook: real check says taken -> deny" deny "$(fo "$t/CLK-5-b.md")"
+else echo "skip  hook cases (jq not installed)"; fi
 
 exit $fail
