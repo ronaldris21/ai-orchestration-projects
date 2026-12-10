@@ -4,6 +4,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { PROJECT_ROOT } from "../env";
 import { candidatePorts, claimPort } from "../ports";
 import { CI_DB_NAME } from "../db-targets";
+import { E2E_SERVER_SETTINGS } from "../e2e-server";
 import { pidAlive } from "../proc";
 import { inRecovery, must, run, type RunResult, throwIfStopped } from "./exec";
 import { REHEARSAL_NAME, tagOf } from "./history";
@@ -184,14 +185,14 @@ export type ThrowawayKind = "rehearsal" | "regression";
 const KINDS = {
   rehearsal: {
     dbName: REHEARSAL_NAME,
-    appEnv: "rehearsal",
+    settings: { NODE_ENV: "production", APP_ENV: "rehearsal" } as Readonly<Record<string, string>>,
     prefix: "hourglass-rehearsal-old",
     labels: (dbName: string) => ["hourglass.role=rehearsal", `hourglass.rehearsal-db=${dbName}`],
     limits: [] as string[],
   },
   regression: {
     dbName: CI_DB_NAME,
-    appEnv: "e2e",
+    settings: { ...E2E_SERVER_SETTINGS, APP_ENV: "e2e" },
     prefix: "hourglass-regression",
     labels: () => ["hourglass.role=regression", `hourglass.owner-pid=${process.pid}`],
     limits: ["--memory", "768m", "--memory-swap", "768m"],
@@ -200,7 +201,8 @@ const KINDS = {
 
 /**
  * Starts image `sha` on a throwaway database over the compose network, on a claimed 33xx port. "rehearsal": the image
- * production runs now, on the migrated copy. "regression": the release image on a `ci_*` database. A failed or stopped
+ * production runs now, on the migrated copy. "regression": the release image on a `ci_*` database, with the settings of
+ * CI's e2e server (E2E_SERVER_SETTINGS), because it runs the same suite. A failed or stopped
  * `docker run` removes its own container inside inRecovery, because `run` refuses every command after a stop.
  */
 export async function startThrowawayApp(
@@ -237,7 +239,8 @@ export async function startThrowawayApp(
           ...k.limits,
           ...k.labels(dbName).flatMap((l) => ["--label", l]),
           "-e", "DATABASE_URL", "-e", "BETTER_AUTH_SECRET",
-          "-e", "NODE_ENV=production", "-e", "PORT=3000", "-e", "HOSTNAME=0.0.0.0", "-e", `APP_ENV=${k.appEnv}`,
+          "-e", "PORT=3000", "-e", "HOSTNAME=0.0.0.0",
+          ...Object.entries(k.settings).flatMap(([name, value]) => ["-e", `${name}=${value}`]),
           "-e", `APP_URL=${url}`, "-e", `BETTER_AUTH_URL=${url}`,
           imageRef(sha),
         ],
