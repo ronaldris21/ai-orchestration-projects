@@ -58,20 +58,26 @@ async function applyTransactional(sql: postgres.Sql, m: Pending, lockTimeoutMs: 
   });
 }
 
-/** Key columns (not INCLUDE) of an index row `i`, in key order, that are bare: a real column with its own collation and a default
- *  operator class. Expressions and COLLATE/opclass keys drop out, so they never count as covering a PK column. */
+/** Key columns (not INCLUDE) of an index row `i`, in key order, that are bare: a real column, with the collation and operator
+ *  class the table's primary key uses for that column (a PK always has the column's own collation and default class, so a leftover
+ *  with `COLLATE`, `text_pattern_ops` or another type's default such as `bpchar_ops` cannot stand in for it). Expressions drop out. */
 const plainKeyColumns = (sql: postgres.Sql) => sql`array(
   select a.attname::text from generate_subscripts(i.indkey, 1) s
   join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[s]
-  join pg_opclass oc on oc.oid = i.indclass[s]
-  where s < i.indnkeyatts and i.indcollation[s] = a.attcollation and oc.opcdefault
+  where s < i.indnkeyatts and i.indcollation[s] = a.attcollation
+    and not exists (
+      select from pg_index p, generate_subscripts(p.indkey, 1) ps
+      where p.indrelid = i.indrelid and p.indisprimary and p.indkey[ps] = i.indkey[s]
+        and (p.indclass[ps] <> i.indclass[s] or p.indcollation[ps] <> i.indcollation[s]))
   order by s)`;
 
-/** Bare PK columns of public.<table>, in key order; null when there is none or it is deferrable (a transaction may hold duplicates). */
+/** Bare PK columns of public.<table>, in key order; null when there is none or it is deferrable (a transaction may hold duplicates).
+ *  Throws when a PK column is not bare, because a list shorter than the PK would weaken the coverage check. */
 async function primaryKeyColumns(sql: postgres.Sql, table: string): Promise<string[] | null> {
-  const [pk] = await sql<{ keys: string[] }[]>`
-    select ${plainKeyColumns(sql)} as keys from pg_index i
+  const [pk] = await sql<{ keys: string[]; total: number }[]>`
+    select ${plainKeyColumns(sql)} as keys, i.indnkeyatts::int as total from pg_index i
     where i.indrelid = to_regclass(format('public.%I', ${table}::text)) and i.indisprimary and i.indimmediate`;
+  if (pk && pk.keys.length < pk.total) throw new Error(`the primary key of ${table} has a column that is not a bare column with its own collation and default operator class`);
   return pk?.keys ?? null;
 }
 
