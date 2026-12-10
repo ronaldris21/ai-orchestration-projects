@@ -327,7 +327,7 @@ describe("listEntries", () => {
     const u = await makeUser("list");
     const ws = await createWorkspace(db, u, "W");
     await actAs(u, ws);
-    const make = (start: string, end: string) => te.createEntry({ description: start, startAt: start, endAt: end }).then(unwrap);
+    const make = (start: string, end: string) => te.createEntry({ description: start, startAt: start, endAt: end, confirmed: true }).then(unwrap);
     await make("2026-11-30T23:00:00Z", "2026-12-01T01:00:00Z"); // starts before the range (crosses into it)
     const a = await make("2026-12-01T00:00:00Z", "2026-12-01T00:30:00Z"); // exactly at from: included
     const b = await make("2026-12-01T15:00:00Z", "2026-12-01T16:00:00Z");
