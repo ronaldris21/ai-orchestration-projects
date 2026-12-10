@@ -46,19 +46,23 @@ import { TESTING_SERVER_DB } from "../db-targets";
 import {
   APP,
   type AppTarget,
+  assertPortOwned,
   bootCheck,
   buildImage,
   composeArgs,
   imageExists,
   imageRef,
+  publicUrlOf,
   runningImage,
   shaOfImage,
   smokeTest,
   startThrowawayApp,
   swapApp,
+  swapFailureHint,
   sweepRegressionContainers,
   sweepRehearsalContainers,
   waitHealthy,
+  waitHealthyAll,
 } from "./docker";
 import { must } from "./exec";
 import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, swapBack } from "./guard";
@@ -338,9 +342,9 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
         await guard.checkpoint();
         testSwapStarted = true; // from here a failure (e.g. the smoke) swaps the testing app back, like production
         await swapApp(testApp, sha, prefix);
-        await waitHealthy(testApp.url, sha);
-        await smokeTest(testApp.url, testApp.env, smokeSha, prefix, src);
-        return `testing migrated (+${applied}), ${testApp.name} on ${imageRef(sha)}, smoke passed on ${testApp.url}`;
+        await waitHealthyAll(testApp, sha);
+        await smokeTest(publicUrlOf(testApp), testApp.env, smokeSha, prefix, src);
+        return `testing migrated (+${applied}), ${testApp.name} on ${imageRef(sha)}, smoke passed on ${publicUrlOf(testApp)}`;
       });
     }
 
@@ -388,6 +392,8 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       });
 
       await step("prod", async () => {
+        // Before production is touched: another process on the address a browser dials for the name would get every request.
+        await assertPortOwned(prod.app);
         log(`migrating ${prod.label}`);
         migrated = true; // from here a stop reports that the database may have been migrated
         // A migration can't be killed, and a stop doesn't interrupt the runner's lock-timeout retries: it waits for the
@@ -400,11 +406,11 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
         swapStarted = true;
         await swapApp(prod.app, sha, prefix);
         await slow("swap");
-        await waitHealthy(prod.app.url, sha);
+        await waitHealthyAll(prod.app, sha);
         log("smoke-testing");
         await slow("smoke");
-        await smokeTest(prod.app.url, prod.app.env, smokeSha, prefix, src);
-        return `${prod.label} migrated (+${applied}), ${prod.app.name} on ${imageRef(sha)}, smoke passed on ${prod.app.url}`;
+        await smokeTest(publicUrlOf(prod.app), prod.app.env, smokeSha, prefix, src);
+        return `${prod.label} migrated (+${applied}), ${prod.app.name} on ${imageRef(sha)}, smoke passed on ${publicUrlOf(prod.app)}`;
       });
     }
   } catch (err) {
@@ -419,7 +425,9 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       else await swapBack(prod.app, prevProd, log, prefix);
       if (prod && migrated) printRestoreHint(backupFile, log, prod.restoreHint);
     });
-    finish("failed", stopped ? `${stopped} during ${current}` : err instanceof RegressionError ? err.message : "");
+    const appInStep = current === "test" ? plan.testing?.app : current === "prod" ? prod?.app : undefined;
+    const hint = appInStep ? swapFailureHint(err, Number(new URL(appInStep.url).port)) : null;
+    finish("failed", stopped ? `${stopped} during ${current}` : err instanceof RegressionError ? err.message : (hint ?? ""));
     return 1;
   } finally {
     guard.end();
@@ -430,6 +438,21 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   return 0;
 }
 
+/** git archive <sha>:<project dir at sha> into work/<name>, symlink this checkout's node_modules; returns the dir. */
+export async function prepareSmokeTree(sha: string, work: string, name: string): Promise<string> {
+  const dir = join(work, name);
+  mkdirSync(dir);
+  const top = git("rev-parse", "--show-toplevel");
+  const { name: pkg } = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { name: string };
+  // The project may have lived in another folder at `sha` (CLK-53 renamed projects/clockify).
+  const subdir = projectDirAt(top, sha, git("rev-parse", "--show-prefix").replace(/\/$/, ""), pkg);
+  const tar = join(work, `${name}.tar`);
+  await must("git", ["archive", "--format=tar", `--output=${tar}`, subdir ? `${sha}:${subdir}` : sha], { cwd: top });
+  await must("tar", ["-xf", tar, "-C", dir]);
+  symlinkSync(join(PROJECT_ROOT, "node_modules"), join(dir, "node_modules"), "dir");
+  return dir;
+}
+
 /** The database is never restored automatically: expand/contract migrations keep the previous version working. */
 /**
  * Expand → migrate → contract, proven: the image production runs now serves the migrated copy and passes its own
@@ -437,15 +460,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
  */
 async function rehearseOldApp(prevSha: string, dbName: string, work: string, echo: string, log: (m: string) => void): Promise<string> {
   if (!prevSha) return "no image in production yet, so no old app to rehearse";
-  const oldSrc = join(work, "old-src");
-  mkdirSync(oldSrc);
-  const top = git("rev-parse", "--show-toplevel");
-  const { name } = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { name: string };
-  // The project may have lived in another folder at prevSha (CLK-53 renamed projects/clockify).
-  const subdir = projectDirAt(top, prevSha, git("rev-parse", "--show-prefix").replace(/\/$/, ""), name);
-  await must("git", ["archive", "--format=tar", `--output=${join(work, "old-src.tar")}`, subdir ? `${prevSha}:${subdir}` : prevSha], { cwd: top });
-  await must("tar", ["-xf", join(work, "old-src.tar"), "-C", oldSrc]);
-  symlinkSync(join(PROJECT_ROOT, "node_modules"), join(oldSrc, "node_modules"), "dir");
+  const oldSrc = await prepareSmokeTree(prevSha, work, "old-src");
   const app = await startThrowawayApp(prevSha, dbName, testingDbUrlInNetwork(dbName), "rehearsal");
   try {
     await waitHealthy(app.url, prevSha);
@@ -467,6 +482,35 @@ function printRestoreHint(backupFile: string, log: (m: string) => void, forProdu
     log("Only if production data must be restored, a human runs:");
     log(`  docker compose -f ${paths().compose} exec -T db-prod sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < ${backupFile}`);
   }
+}
+
+export type RollbackDeps = {
+  prepareSmokeTree: (sha: string) => Promise<string>;
+  checkpoint: () => Promise<void>;
+  assertPortOwned: () => Promise<void>;
+  onSwap: () => void;
+  swap: (sha: string) => Promise<void>;
+  waitHealthy: (sha: string) => Promise<unknown>;
+  smoke: (sha: string, root: string) => Promise<void>;
+  step: (name: "export" | "swap" | "smoke") => void;
+};
+
+/**
+ * prepare(target) → checkpoint → assertPortOwned → onSwap → swap → waitHealthy → smoke(target, tree). The target's own tree is
+ * exported before anything changes, so a failed export leaves production alone, and its smoke suite is the one that knows
+ * which CSP mode (and everything else) the target image should serve.
+ */
+export async function rollbackSteps(target: string, deps: RollbackDeps): Promise<void> {
+  deps.step("export");
+  const tree = await deps.prepareSmokeTree(target);
+  deps.step("swap");
+  await deps.checkpoint();
+  await deps.assertPortOwned();
+  deps.onSwap();
+  await deps.swap(target);
+  await deps.waitHealthy(target);
+  deps.step("smoke");
+  await deps.smoke(target, tree);
 }
 
 export async function rollback(): Promise<number> {
@@ -496,27 +540,36 @@ async function rollbackLocked(lock: Lock): Promise<number> {
   // before, and a second `pnpm pipeline rollback` picks the same target.
   const guard = guardRun(lock, log, { settleMs: DEPLOY_SETTLE_MS });
   let swapStarted = false;
+  const work = mkdtempSync(join(tmpdir(), "hourglass-rollback-"));
+  const unregisterWork = registerCleanup(() => rmSync(work, { recursive: true, force: true }));
   try {
     log(`app-prod ${imageRef(current)} → ${imageRef(target)}`);
     if (!(await imageExists(imageRef(target)))) throw new Error(`image ${imageRef(target)} no longer exists locally`);
-    failedStep = "swap";
-    await guard.checkpoint();
-    swapStarted = true;
-    await swapApp(APP["app-prod"], target, prefix);
-    await waitHealthy(APP["app-prod"].url, target);
-    failedStep = "smoke";
-    await smokeTest(APP["app-prod"].url, APP["app-prod"].env, target, prefix);
+    const app = APP["app-prod"];
+    await rollbackSteps(target, {
+      prepareSmokeTree: (sha) => prepareSmokeTree(sha, work, "target-src"),
+      checkpoint: () => guard.checkpoint(),
+      onSwap: () => void (swapStarted = true),
+      assertPortOwned: () => assertPortOwned(app),
+      swap: (sha) => swapApp(app, sha, prefix),
+      waitHealthy: (sha) => waitHealthyAll(app, sha),
+      smoke: (sha, root) => smokeTest(publicUrlOf(app), app.env, sha, prefix, root),
+      step: (name) => void (failedStep = name),
+    });
     failedStep = "";
     result = "ok";
-    log(`ROLLED BACK app-prod to ${imageRef(target)}; smoke passed on :3200. The database was not changed.`);
+    log(`ROLLED BACK app-prod to ${imageRef(target)}; smoke passed on ${APP["app-prod"].publicUrl}. The database was not changed.`);
     return 0;
   } catch (err) {
     note = guard.stopReason();
     log(`✘ rollback ${note ? `stopped (${note})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
+    if (failedStep === "export") log("production was NOT touched and still serves the current image; docs/operations.md, \"A rollback that stops at export\", says what to do.");
     if (note && swapStarted) await guard.recover(async () => void (await swapBack(APP["app-prod"], current, log, prefix)));
     return 1;
   } finally {
     guard.end();
+    unregisterWork();
+    rmSync(work, { recursive: true, force: true });
     const durationS = Math.round((Date.now() - t0) / 1000);
     appendHistory({ time: new Date(t0).toISOString(), action: "rollback", sha: target, result, durationS, prevSha: current, failedStep, note, branch: RELEASE_BRANCH.production });
   }

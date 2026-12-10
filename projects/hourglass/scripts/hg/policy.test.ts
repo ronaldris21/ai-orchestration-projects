@@ -10,17 +10,28 @@ import {
   isSafePath,
   onTarget,
   portOf,
+  canonicalTarget,
   refusal,
   requestAllowed,
   sameOrigin,
   targetAccess,
 } from "./policy";
 
+describe("canonicalTarget (CLK-181)", () => {
+  it.each(["http://127.0.0.1:3200", "http://localhost:3200", "http://[::1]:3200/tracker", "http://hourglass.localhost:3200"])("%s is production, opened under its name", (url) => {
+    expect(canonicalTarget(new URL(url)).origin).toBe("http://hourglass.localhost:3200");
+  });
+
+  it.each(["http://127.0.0.1:3100", "http://localhost:3000", "http://127.0.0.1:3342"])("%s is unchanged", (url) => {
+    expect(canonicalTarget(new URL(url)).origin).toBe(new URL(url).origin);
+  });
+});
+
 describe("target rule", () => {
   it.each(["http://localhost:3000", "http://localhost:3100", "http://127.0.0.1:3300", "http://127.0.0.1:3342", "http://[::1]:3399"])("%s is read and write", (url) =>
     expect(targetAccess(new URL(url))).toBe("write"),
   );
-  it.each(["http://localhost:3200", "http://127.0.0.1:3200"])("%s (production) is read only", (url) => expect(targetAccess(new URL(url))).toBe("read"));
+  it.each(["http://localhost:3200", "http://127.0.0.1:3200", "http://hourglass.localhost:3200"])("%s (production) is read only", (url) => expect(targetAccess(new URL(url))).toBe("read"));
   it.each([
     "http://localhost:3099",
     "http://localhost:3101",
@@ -32,6 +43,9 @@ describe("target rule", () => {
     "http://10.0.0.5:3100",
     "http://localhost.attacker.test:3100",
     "http://127.0.0.2:3100",
+    "http://evil.localhost:3000",
+    "http://evil.hourglass.localhost:3200",
+    "http://hourglass.localhost.evil.test:3200",
   ])("%s is refused", (url) => expect(targetAccess(new URL(url))).toBe("none"));
 
   it("reads the port from a URL, with protocol defaults", () => {

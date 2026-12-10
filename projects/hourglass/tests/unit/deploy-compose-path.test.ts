@@ -57,7 +57,7 @@ function problems(calls: readonly StubCall[], s: Pick<Scenario, "file" | "projec
     if (c.argv[0] === "compose" && !(c.argv.join(" ").includes(`-f ${s.file} -p ${s.project} `))) out.push(`compose without -f/-p: ${c.argv.join(" ")}`);
   }
   const ups = calls.filter((c) => isCompose(c, "up"));
-  const wantUp = (tag: string) => ["compose", "-f", s.file, "-p", s.project, "--profile", "app", "up", "--detach", "--no-deps", s.app].join(" ") + ` #${tag}`;
+  const wantUp = (tag: string) => ["compose", "-f", s.file, "-p", s.project, "--profile", "app", "up", "--detach", "--no-deps", "--force-recreate", s.app].join(" ") + ` #${tag}`;
   const gotUp = ups.map((c) => `${c.argv.join(" ")} #${c.env.HGCI_TAG}`);
   if (JSON.stringify(gotUp) !== JSON.stringify([TAG_A, TAG_B, TAG_A].map(wantUp))) out.push(`up calls: ${gotUp.join(" | ")}`);
   const updates = calls.filter((c) => c.argv[0] === "update");

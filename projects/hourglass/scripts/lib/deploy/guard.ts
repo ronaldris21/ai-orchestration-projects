@@ -13,7 +13,7 @@
 // A second signal only logs (cleanup.ts). SIGKILL is the only way to skip the wind-down.
 import { registerCleanup } from "../cleanup";
 import { DETECT_BOUND_MS, type Lock } from "../lock";
-import { type AppTarget, imageRef, swapApp, waitHealthy } from "./docker";
+import { type AppTarget, imageRef, swapApp, swapFailureHint, waitHealthyAll } from "./docker";
 import { KILL_GRACE_MS, bindStopSignal, inRecovery, waitForChildren } from "./exec";
 
 /** Every `deploy` lock holder uses the default lock options (tests/unit/no-real-deploy-lock.test.ts, N3), so this bound fits every pair of holders. */
@@ -100,11 +100,13 @@ export async function swapBack(target: AppTarget, prev: string, log: (m: string)
   }
   try {
     await swapApp(target, prev, prefix);
-    await waitHealthy(target.url, prev);
+    await waitHealthyAll(target, prev);
     log(`swapped ${target.name} back to ${imageRef(prev)} (healthy)`);
     return true;
   } catch (err) {
-    log(`!! swapping ${target.name} back to ${imageRef(prev)} FAILED: ${err instanceof Error ? err.message : String(err)}`);
+    const hint = swapFailureHint(err, Number(new URL(target.url).port));
+    const down = hint ? `${hint}: ${target.name} stays down until the port is freed, then re-run the deploy or \`pnpm pipeline rollback\`. ` : "";
+    log(`!! swapping ${target.name} back to ${imageRef(prev)} FAILED: ${down}${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
 }
