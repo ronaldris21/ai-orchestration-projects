@@ -274,6 +274,7 @@ describe("preview --stop refusals (AC 4)", () => {
     const r2 = newRoot();
     const live = await startPreview(r1, "a");
     const victim = await orphanDb(r1, "f");
+    const sameWorktreeOtherBranch = await orphanDb(r2, "other");
     const gone = { pid: deadPid(), start: UNIX_EPOCH_START, command: "node server.js" };
     mkdirSync(dirname(previewStatePath(r2, "f")), { recursive: true });
     writeFileSync(
@@ -285,6 +286,7 @@ describe("preview --stop refusals (AC 4)", () => {
 
     expect(code, text).toBe(0);
     expect(await exists(victim)).toBe(true);
+    expect(await exists(sameWorktreeOtherBranch)).toBe(true);
     expect(await exists(live.rec.db ?? "")).toBe(true);
     expect(liveness(live.rec.supervisor)).toBe("ours");
     await stop(r1, "a");

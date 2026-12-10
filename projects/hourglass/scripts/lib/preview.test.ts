@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HOST, type Liveness } from "./proc";
-import { type Caller, PreviewRecord, decideStop, parsePreviewArgs, previewStatePath, validBranchName } from "./preview";
+import { type Caller, PreviewRecord, decideStop, parsePreviewArgs, previewStatePath, sweepLockFromEnv, validBranchName } from "./preview";
 
 const ident = (pid: number) => ({ pid, start: "Thu Dec 10 00:33:38 2026", command: "node server.js" });
 const rec = (over: Partial<PreviewRecord> = {}): PreviewRecord => ({
@@ -93,6 +93,15 @@ describe("preview arguments", () => {
     for (const bad of ["", "-x", "a b", "../etc", "a..b", "@{-1}", "x".repeat(251), "a;rm -rf"]) {
       expect(validBranchName(bad), bad).toBe(false);
     }
+  });
+});
+
+describe("sweepLockFromEnv", () => {
+  it("honours HOURGLASS_SWEEP_LOCK only under the test runner", () => {
+    expect(sweepLockFromEnv({ VITEST: "true", HOURGLASS_SWEEP_LOCK: "preview-stop-test-1" })).toBe("preview-stop-test-1");
+    expect(sweepLockFromEnv({ HOURGLASS_SWEEP_LOCK: "preview-stop-test-1" })).toBeUndefined();
+    expect(sweepLockFromEnv({ VITEST: "true" })).toBeUndefined();
+    expect(sweepLockFromEnv({ VITEST: "true", HOURGLASS_SWEEP_LOCK: "" })).toBeUndefined();
   });
 });
 

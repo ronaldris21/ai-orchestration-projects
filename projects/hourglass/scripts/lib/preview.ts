@@ -329,6 +329,8 @@ export async function stopPreview(opts: StopPreviewOptions = {}): Promise<number
   return serverLeft || kept.length > 0 ? 1 : 0;
 }
 
+export const sweepLockFromEnv = (env: Record<string, string | undefined>): string | undefined => (env.VITEST ? env.HOURGLASS_SWEEP_LOCK || undefined : undefined);
+
 const USAGE = "usage: pnpm run pipeline preview [--stop [branch]]";
 
 export function parsePreviewArgs(argv: string[]): { stop: boolean; branch?: string } | null {
@@ -352,5 +354,5 @@ export async function previewCommand(argv: string[]): Promise<number> {
     console.error(`not a branch name: ${JSON.stringify(args.branch.slice(0, 80))}\n${USAGE}`);
     return 2;
   }
-  return args.stop ? stopPreview({ branch: args.branch, sweepLock: process.env.VITEST ? process.env.HOURGLASS_SWEEP_LOCK || undefined : undefined }) : runPreview();
+  return args.stop ? stopPreview({ branch: args.branch, sweepLock: sweepLockFromEnv(process.env) }) : runPreview();
 }
