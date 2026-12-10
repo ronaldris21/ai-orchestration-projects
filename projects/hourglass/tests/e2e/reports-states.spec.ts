@@ -75,8 +75,10 @@ for (const size of SIZES) {
     await page.setViewportSize(size);
     await page.goto("/tracker");
     await page.waitForLoadState("networkidle");
+    const prefetched = page.waitForResponse((r) => r.request().headers()["next-router-prefetch"] !== undefined && r.url().includes("/reports"));
     await page.evaluate(() => (window as unknown as { next: { router: { prefetch(href: string): void } } }).next.router.prefetch("/reports"));
-    await page.waitForLoadState("networkidle");
+    await prefetched;
+    await page.waitForTimeout(300);
     const release = await holdRsc(page, (pathname) => pathname === "/reports" || pathname === "/reports/summary");
     await page.evaluate(() => (window as unknown as { next: { router: { push(href: string): void } } }).next.router.push("/reports"));
 
