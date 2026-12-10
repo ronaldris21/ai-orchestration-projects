@@ -184,13 +184,14 @@ describe("dayTotals", () => {
     entry("2026-03-09T14:00:00Z", "2026-03-09T15:30:00Z"),
     entry("2026-03-09T20:00:00Z", "2026-03-09T20:20:05Z"),
     entry("2026-03-10T03:00:00Z", "2026-03-10T07:00:00Z"),
+    entry("2026-03-10T15:00:00Z", "2026-03-10T16:00:00Z"),
     entry("2026-03-11T15:00:00Z", null),
   ];
 
   it("counts a whole entry on the day it started and leaves the running timer out", () => {
     const totals = dayTotals(entries, { timeZone, now: NOW });
-    expect(totals.get("2026-03-09")).toBe(5400 + 1205);
-    expect(totals.get("2026-03-10")).toBe(14400);
+    expect(totals.get("2026-03-09")).toBe(5400 + 1205 + 14400);
+    expect(totals.get("2026-03-10")).toBe(3600);
     expect(totals.has("2026-03-11")).toBe(false);
   });
 
