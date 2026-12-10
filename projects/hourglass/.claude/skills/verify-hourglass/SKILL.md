@@ -65,7 +65,7 @@ mkdir -p .ai-setup/runs                 # gitignored
 LOG=.ai-setup/runs/preview-$$.log
 pnpm pipeline preview > "$LOG" 2>&1 &
 # Ready when the log has the "preview ready" line. The build alone takes 1–3 minutes. Stops waiting after 6 minutes.
-for _ in $(seq 72); do grep -qE "preview (ready|stopped):|pipeline preview failed" "$LOG" && break; sleep 5; done
+for _ in $(seq 72); do grep -qE "preview (ready|stopped):|already running|could not claim|pipeline preview failed" "$LOG" && break; sleep 5; done
 grep -q "preview ready:" "$LOG" || tail -40 "$LOG"
 export HG_URL=$(grep -o "preview ready: http://127.0.0.1:[0-9]*" "$LOG" | awk '{print $3}')
 echo "$HG_URL"
@@ -76,7 +76,7 @@ You can also start `pnpm pipeline preview > "$LOG" 2>&1` with the Bash tool's `r
 - The ready line reads `preview ready: http://127.0.0.1:33NN  (database preview_<ms>_<hex>; Ctrl-C stops the server and drops the database)`. pnpm prefixes it with `. pipeline:preview: `, and the `grep -o` above allows for that.
 - Usable means `GET $HG_URL/api/health` returns `200` with `"db":"ok"`. Doctor checks this.
 - The preview database has the schema and **no data**: no personas, no clients, no tags. Sign up a fresh sandbox user first (`features/auth.md` → `auth-signup`).
-- The preview records its processes in `.ai-setup/.state/preview/<branch>.json` in your worktree, one preview per worktree and branch. Cleanup (`pnpm run pipeline preview --stop`) reads that file.
+- The preview records its processes in `.ai-setup/.state/preview/<branch>.json` in your worktree (the branch is URI-encoded: `t/x` is stored as `t%2Fx.json`), one preview per worktree and branch. Cleanup (`pnpm run pipeline preview --stop`) reads that file.
 
 **Attach to testing**: `export HG_URL=http://127.0.0.1:3100`. This is the staging copy of `main`, run by the pipeline in Docker (`app-test`). If it is down, use a preview. Don't start or restart it yourself.
 

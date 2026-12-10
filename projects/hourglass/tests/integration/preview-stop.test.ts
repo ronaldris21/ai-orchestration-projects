@@ -17,10 +17,11 @@ const children: ChildProcess[] = [];
 const dbs: { drop: () => Promise<void> }[] = [];
 const hex = () => Math.random().toString(16).slice(2, 8);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const SWEEP_LOCK = `preview-stop-test-${process.pid}-${Math.random().toString(16).slice(2, 8)}`;
 const UNIX_EPOCH_START = "Thu Jan  1 00:00:00 1970";
 
 afterAll(async () => {
-  for (const root of roots) await stopPreview({ root, branch: "a", isAgent: false, log: () => {} }).catch(() => {});
+  for (const root of roots) await stopPreview({ root, branch: "a", isAgent: false, log: () => {}, sweepLock: SWEEP_LOCK }).catch(() => {});
   for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
   for (const db of dbs) await db.drop();
   for (const root of roots) rmSync(root, { recursive: true, force: true });
@@ -63,7 +64,7 @@ async function startPreview(root: string, branch: string, startedBy: "agent" | "
 
 const stop = (root: string, branch: string, isAgent = true) => {
   const lines: string[] = [];
-  return stopPreview({ root, branch, isAgent, log: (l) => lines.push(l) }).then((code) => ({ code, text: lines.join("\n") }));
+  return stopPreview({ root, branch, isAgent, log: (l) => lines.push(l), sweepLock: SWEEP_LOCK }).then((code) => ({ code, text: lines.join("\n") }));
 };
 
 async function orphanDb(root: string, branch: string): Promise<string> {
@@ -117,7 +118,7 @@ describe("preview --stop (AC 2, 3, 5)", () => {
     const branch = `clk173-test-${hex()}`;
     const p = await startPreview(PROJECT_ROOT, branch);
     const { rec } = p;
-    const cli = spawnSync(process.execPath, ["--import", "tsx", "scripts/pipeline.ts", "preview", "--stop", branch], { cwd: PROJECT_ROOT, encoding: "utf8", timeout: 90_000 });
+    const cli = spawnSync(process.execPath, ["--import", "tsx", "scripts/pipeline.ts", "preview", "--stop", branch], { cwd: PROJECT_ROOT, encoding: "utf8", timeout: 90_000, env: { ...process.env, HOURGLASS_SWEEP_LOCK: SWEEP_LOCK } });
     expect(cli.status, cli.stdout + cli.stderr).toBe(0);
     expect(liveness(rec.supervisor)).not.toBe("ours");
     expect(rec.server && liveness(rec.server)).not.toBe("ours");
@@ -152,6 +153,19 @@ describe("preview --stop (AC 2, 3, 5)", () => {
     expect(result.kept[0]?.reason).toMatch(/alive|in use/);
     await stop(root, "a");
   }, 60_000);
+
+  it("a new preview is refused while a SIGKILLed supervisor's server still runs, so its record is not lost", async () => {
+    const root = newRoot();
+    const p = await startPreview(root, "a");
+    p.child.kill("SIGKILL");
+    await p.exited;
+    const again = spawnSync(process.execPath, ["--import", "tsx", FIXTURE, root, "a"], { encoding: "utf8", env: process.env, timeout: 30_000 });
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain("already running");
+    expect(readPidfile(root, "a").server?.pid).toBe(p.rec.server?.pid);
+    expect((await stop(root, "a")).code).toBe(0);
+    expect(await exists(p.rec.db ?? "")).toBe(false);
+  }, 90_000);
 
   it("after its supervisor was SIGKILLed, stops the orphaned server and drops the database", async () => {
     const root = newRoot();

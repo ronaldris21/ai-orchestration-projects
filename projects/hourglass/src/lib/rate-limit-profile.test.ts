@@ -51,9 +51,9 @@ describe("only the throwaway servers ever set the profile", () => {
   });
 
   it("the launcher is asked for it only by the e2e runner and the preview command", () => {
-    expect(mentions(/rateLimitProfile/).sort()).toEqual(["scripts/e2e.ts", "scripts/lib/server.ts", "scripts/pipeline.ts"]);
-    const pipeline = readFileSync(join(root, "scripts/pipeline.ts"), "utf8");
-    const calls = pipeline.split("\n").filter((line) => line.includes("rateLimitProfile"));
+    expect(mentions(/rateLimitProfile/).sort()).toEqual(["scripts/e2e.ts", "scripts/lib/preview.ts", "scripts/lib/server.ts"]);
+    const preview = readFileSync(join(root, "scripts/lib/preview.ts"), "utf8");
+    const calls = preview.split("\n").filter((line) => line.includes("rateLimitProfile"));
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain('appEnv: "preview"');
   });

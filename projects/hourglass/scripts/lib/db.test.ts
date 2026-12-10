@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type DbOwner, type SweepPolicy, ownerAlive, parseOwner, sweepDecision } from "./db";
-import type { Ident } from "./proc";
-import { HOST } from "./proc";
+import { HOST, type Ident } from "./proc";
 
 const now = Date.parse("2026-12-05T22:00:00Z");
 const hoursAgo = (h: number) => now - h * 3600_000;

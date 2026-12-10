@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 import { isShuttingDown, killGroupOnCleanup, registerCleanup } from "./cleanup";
 import { createMigratedThrowawayDb, sweepOrphanDbs, THROWAWAY_NAME } from "./db";
-import { PROJECT_ROOT } from "./env";
+import { PROJECT_ROOT, maskSecrets } from "./env";
 import { LockBusyError, withLock } from "./lock";
 import { PREVIEW_PORTS, somethingListens } from "./ports";
 import { HOST, type Ident, type Liveness, liveness, readIdent } from "./proc";
@@ -133,8 +133,8 @@ function claimPidfile(path: string, rec: PreviewRecord): Claim {
     if (createRecord(path, rec)) return { ok: true };
     const existing = readRecord(path);
     if (existing && existing !== "corrupt") {
-      const state = liveness(existing.supervisor);
-      if (state === "ours" || state === "unknown") return { ok: false, existing };
+      const states = [liveness(existing.supervisor), existing.server ? liveness(existing.server) : "gone"];
+      if (states.some((s) => s === "ours" || s === "unknown")) return { ok: false, existing };
     }
     unlinkQuiet(path);
   }
@@ -266,7 +266,9 @@ function otherPreviews(root: string, branch: string): string[] {
   }
 }
 
-export type StopPreviewOptions = { root?: string; branch?: string; isAgent?: boolean; log?: (line: string) => void };
+const SWEEP_LOCK = "testing-db-sweep";
+
+export type StopPreviewOptions = { root?: string; branch?: string; isAgent?: boolean; log?: (line: string) => void; sweepLock?: string };
 
 export async function stopPreview(opts: StopPreviewOptions = {}): Promise<number> {
   const root = realpathSync(opts.root ?? PROJECT_ROOT);
@@ -304,15 +306,15 @@ export async function stopPreview(opts: StopPreviewOptions = {}): Promise<number
   let kept: { name: string; reason: string }[] = [];
   let dropped: string[] = [];
   try {
-    ({ dropped, kept } = await withLockRetry("testing-db-sweep", 60_000, () =>
+    ({ dropped, kept } = await withLockRetry(opts.sweepLock ?? SWEEP_LOCK, 60_000, () =>
       sweepOrphanDbs({ maxAgeMs: -1, match: (o) => o?.host === HOST && o.worktree === root && o.branch === branch }),
     ));
   } catch (err) {
-    log(`preview --stop ${branch}: could not drop the database: ${err instanceof Error ? err.message : String(err)}`);
-    if (rec && !serverLeft) removeIfMine(path, rec.supervisor);
+    log(maskSecrets(`preview --stop ${branch}: could not drop the database: ${err instanceof Error ? err.message : String(err)}`));
     return 1;
+  } finally {
+    if (rec && !serverLeft) removeIfMine(path, rec.supervisor);
   }
-  if (rec && !serverLeft) removeIfMine(path, rec.supervisor);
   const portNote = rec?.port && !serverLeft && (await somethingListens(rec.port)) ? [`port ${rec.port} now answers, not our server`] : [];
   log(
     [
@@ -350,5 +352,5 @@ export async function previewCommand(argv: string[]): Promise<number> {
     console.error(`not a branch name: ${JSON.stringify(args.branch.slice(0, 80))}\n${USAGE}`);
     return 2;
   }
-  return args.stop ? stopPreview({ branch: args.branch }) : runPreview();
+  return args.stop ? stopPreview({ branch: args.branch, sweepLock: process.env.HOURGLASS_SWEEP_LOCK || undefined }) : runPreview();
 }
