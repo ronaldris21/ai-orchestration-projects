@@ -27,8 +27,9 @@ old-tree-path-moved	prev-commit-subdir-missing	none
 unawaited-write-reports-ok	settle-race-false-ok	scripts/hg/settle.test.ts
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
-prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/integration/compose-memory.test.ts + pnpm mem check
-compose-recreates-prod	plain-compose-up,compose-down-prod	tests/unit/compose-db-prod-pin.test.ts (db-prod's whole effective block, parsed in-process), tests/unit/deploy-compose-path.test.ts (the real swap/runningImage/swapBack/applyLiveMemory against a recording docker stub that refuses down/stop/restart/kill/rm, up without --no-deps, a foreign compose file and unissued container IDs), tests/integration/compose-memory.test.ts (memory fields); agent isolation: capability boundary, human-required/done/20261206-1835-agent-docker-sandbox.md
+prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/unit/compose-memory.test.ts + pnpm mem check
+compose-recreates-prod	plain-compose-up,compose-down-prod	tests/unit/compose-db-prod-pin.test.ts (db-prod's whole effective block, parsed in-process), tests/unit/deploy-compose-path.test.ts (the real swap/runningImage/swapBack/applyLiveMemory against a recording docker stub that refuses down/stop/restart/kill/rm, up without --no-deps, a foreign compose file and unissued container IDs), tests/unit/compose-memory.test.ts (memory fields); agent isolation: capability boundary, human-required/done/20261206-1835-agent-docker-sandbox.md
+compose-config-in-ci	agent-runs-compose-config,env-interpolated-by-ci	tests/unit/no-compose-config.test.ts, tests/unit/helpers/compose-yaml.ts
 visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
 risk-unflagged	riskpath-without-plan	bin/ai-risk --diff (reviewer step 2)
 guessed-port	port-bind-race,check-then-use-port	tests/unit/no-guessed-ports.test.ts
@@ -54,5 +55,5 @@ page-redirect-under-loading	streamed-200-redirect,loading-tsx-redirect	projects/
 loopback-self-connect	pg-protocol-error-invalid-length,localhost-dual-stack-dial,tcp-self-connect	projects/hourglass/scripts/lib/env.ts (loopbackDatabaseUrl), projects/hourglass/tests/integration/db-url-loopback.test.ts, projects/hourglass/tests/unit/loopback-self-connect.test.ts
 release-gate-env-drift	ci-vs-release-config,regression-env-mismatch	projects/hourglass/scripts/lib/e2e-server.test.ts (pnpm test:unit: CI e2e server vs release-gate container settings)
 csp-mode-drift	csp-mode-mismatch,csp-flip-both-envs,rollback-smoke-wrong-tree	projects/hourglass/tests/smoke/csp.spec.ts, projects/hourglass/scripts/lib/csp-smoke.test.ts (cspModeProblems), projects/hourglass/scripts/lib/deploy/rollback.test.ts
-image-env-drift	dockerfile-env-app-setting,compose-csp-setting	projects/hourglass/scripts/lib/dockerfile-env.test.ts, projects/hourglass/tests/integration/compose-logging.test.ts
+image-env-drift	dockerfile-env-app-setting,compose-csp-setting	projects/hourglass/scripts/lib/dockerfile-env.test.ts, projects/hourglass/tests/unit/compose-logging.test.ts
 entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross-workspace	projects/hourglass/tests/integration/entry-actions.test.ts, projects/hourglass/src/server/entry-copy.ts
