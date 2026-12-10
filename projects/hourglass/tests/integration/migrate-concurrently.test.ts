@@ -385,32 +385,36 @@ describe("a same-named leftover must be exactly the requested index (CLK-175)", 
   });
 
   describe("a migrator role that may not create temporary tables", () => {
-    let limited: postgres.Sql;
+    const role = `migrator_no_temp_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    let limited: postgres.Sql | undefined;
     beforeEach(async () => {
       const [{ name }] = await admin<{ name: string }[]>`select current_database() as name`;
       await admin.unsafe(`revoke temp on database "${name}" from public`);
-      await admin.unsafe(`create role migrator_no_temp`);
-      await admin.unsafe(`grant create, connect on database "${name}" to migrator_no_temp`);
-      await admin.unsafe(`grant all on schema public, drizzle to migrator_no_temp`);
-      await admin.unsafe(`grant all on all tables in schema drizzle to migrator_no_temp`);
-      await admin.unsafe(`grant all on all sequences in schema drizzle to migrator_no_temp`);
-      await admin.unsafe(`alter table t owner to migrator_no_temp`);
+      await admin.unsafe(`create role ${role}`);
+      await admin.unsafe(`grant create, connect on database "${name}" to ${role}`);
+      await admin.unsafe(`grant all on schema public, drizzle to ${role}`);
+      await admin.unsafe(`grant all on all tables in schema drizzle to ${role}`);
+      await admin.unsafe(`grant all on all sequences in schema drizzle to ${role}`);
+      await admin.unsafe(`alter table t owner to ${role}`);
       limited = postgres(db.url, quiet);
-      await limited.unsafe("set role migrator_no_temp");
+      await limited.unsafe(`set role ${role}`);
     });
     afterEach(async () => {
-      await limited.end();
-      await admin.unsafe("reassign owned by migrator_no_temp to current_user");
-      await admin.unsafe("drop owned by migrator_no_temp");
-      await admin.unsafe("drop role migrator_no_temp");
+      await limited?.end();
+      limited = undefined;
+      if ((await admin`select 1 from pg_roles where rolname = ${role}`).length) {
+        await admin.unsafe(`reassign owned by ${role} to current_user`);
+        await admin.unsafe(`drop owned by ${role}`);
+      }
+      await admin.unsafe(`drop role if exists ${role}`);
     });
 
     it("fails with the migration's tag and the TEMP privilege to grant, builds nothing, and resets lock_timeout", async () => {
       fixture = fixtureFolder([{ name: "t_ws_idx", sql: CIC("t_ws_idx") }]);
-      await expect(applyPending(limited, fixture.dir)).rejects.toThrow(new RegExp(`^${fixture.tag("t_ws_idx")}: .*TEMP privilege on the database`));
+      await expect(applyPending(limited!, fixture.dir)).rejects.toThrow(new RegExp(`^${fixture.tag("t_ws_idx")}: .*TEMP privilege on the database`));
       expect(await indexState("t_ws_idx")).toBeUndefined();
       expect(await journalRows()).toBe(baseRows);
-      expect((await limited`show lock_timeout`)[0]!.lock_timeout).toBe("0");
+      expect((await limited!`show lock_timeout`)[0]!.lock_timeout).toBe("0");
     });
   });
 });
