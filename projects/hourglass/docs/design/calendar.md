@@ -12,7 +12,7 @@ Route `/calendar?view=week|day&date=YYYY-MM-DD`. The URL is the only state: Prev
 | Grid card | `rounded-lg border bg-card shadow-xs`, height `clamp(24rem, 100dvh - 14rem, 60rem)`, scrolls inside the card (both axes). Opens scrolled to 07:00 |
 | Day header | 56px, sticky. Weekday, date number (primary pill for today), then "Total h:mm:ss". A day with nothing is `0:00:00` in muted text |
 | Hour rows | 60px per hour, so one pixel is one minute. Labels "12 AM" to "12 AM" (25) sit just under their line; they are sticky on the left (56px) |
-| Week columns | `minmax(6.5rem, 1fr)`: seven columns fit from 1000px of content; below that the card scrolls sideways and the gutter and headers stay put. The page itself never scrolls sideways |
+| Week columns | `minmax(6.5rem, 1fr)`: seven columns fit from about 960px of content; below that the card scrolls sideways and the gutter and headers stay put. The page itself never scrolls sideways |
 | Day column | `minmax(0, 1fr)` |
 
 ## Blocks
