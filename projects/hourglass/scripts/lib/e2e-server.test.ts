@@ -2,11 +2,13 @@
 // settings as CI's e2e server. S4-R2's gate failed every CSP spec because only CI's server had HOURGLASS_CSP=enforce.
 // CI's side is the env the standalone server is really spawned with; the gate's side is the real `docker run` argv.
 import { EventEmitter } from "node:events";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { startThrowawayApp } from "./deploy/docker";
 import type { RunResult } from "./deploy/exec";
+import { e2eServerCallers, e2eServerProblems, readSources } from "./e2e-callers";
 import { CI_E2E_SERVER, E2E_SERVER_SETTINGS } from "./e2e-server";
 import { PROJECT_ROOT } from "./env";
 import { launchStandalone } from "./server";
@@ -61,11 +63,6 @@ async function releaseGateSettings(): Promise<Record<string, string>> {
   return settings;
 }
 
-const sourceFiles = (dir: string): string[] =>
-  readdirSync(join(PROJECT_ROOT, dir), { recursive: true, encoding: "utf8" })
-    .filter((rel) => /\.tsx?$/.test(rel) && !rel.endsWith(".test.ts") && !rel.includes("node_modules"))
-    .map((rel) => join(dir, rel));
-
 describe("the release gate's container and CI's e2e server", () => {
   it("get the same app settings, both ways, apart from per-instance values and the listed CI-only ones", async () => {
     expect(await releaseGateSettings()).toEqual(await ciE2eSettings());
@@ -88,25 +85,54 @@ describe("the release gate's container and CI's e2e server", () => {
   });
 
   it("every e2e server is started with CI_E2E_SERVER, not its own options", () => {
-    const texts = ["scripts", "tests"].flatMap(sourceFiles).map((file) => ({ file, text: readFileSync(join(PROJECT_ROOT, file), "utf8") }));
-    const calls = texts.flatMap(({ file, text }) => [...text.matchAll(/startStandalone\(\{([^}]*)\}\)/g)].map((m) => ({ file, args: m[1] ?? "" })));
-    const allCalls = texts.flatMap(({ text }) => [...text.matchAll(/(?<!function )startStandalone\(/g)]);
-    expect(calls, "every startStandalone call passes its options inline").toHaveLength(allCalls.length);
-    const launches = texts.filter(({ file, text }) => file !== "scripts/lib/server.ts" && /launchStandalone\(/.test(text)).map(({ file }) => file);
-    expect(launches, "only startStandalone, which claims the port, calls launchStandalone").toEqual([]);
-    const e2e = calls.filter((c) => !/appEnv:\s*"preview"/.test(c.args));
-    expect(e2e.map((c) => c.file).sort()).toEqual([
-      "scripts/e2e.ts",
-      "tests/e2e/csp-report.spec.ts",
-      "tests/e2e/error-logging.spec.ts",
-      "tests/e2e/hg.spec.ts",
-      "tests/e2e/session-isolation.spec.ts",
-      "tests/e2e/session-isolation.spec.ts",
-      "tests/e2e/system-pages.spec.ts",
-    ]);
-    for (const c of e2e) {
-      expect(c.args, c.file).toContain("...CI_E2E_SERVER");
-      expect(c.args, c.file).not.toMatch(/appEnv|rateLimitProfile/);
+    const sources = readSources(PROJECT_ROOT, ["scripts", "tests"]);
+    expect(e2eServerCallers(sources), "the scan finds the callers that import ./e2e-server").not.toEqual([]);
+    expect(e2eServerProblems(sources)).toEqual([]);
+  });
+});
+
+describe("e2eServerProblems", () => {
+  const compliant = `import { CI_E2E_SERVER } from "../../scripts/lib/e2e-server";
+const server = await startStandalone({ databaseUrl, ...CI_E2E_SERVER, quiet: true });
+`;
+  const preview = 'const server = await startStandalone({ databaseUrl, appEnv: "preview", rateLimitProfile: "e2e", quiet: true });\n';
+
+  it("needs no edit here for a new caller: a fixture caller file on disk is found and passes", () => {
+    const root = mkdtempSync(join(tmpdir(), "e2e-callers-"));
+    try {
+      mkdirSync(join(root, "tests", "e2e"), { recursive: true });
+      mkdirSync(join(root, "scripts"));
+      writeFileSync(join(root, "tests", "e2e", "brand-new.spec.ts"), compliant);
+      writeFileSync(join(root, "tests", "e2e", "ignored.test.ts"), "startStandalone({ appEnv: 'x' })");
+      const sources = readSources(root, ["tests", "scripts"]);
+      expect(e2eServerCallers(sources)).toEqual(["tests/e2e/brand-new.spec.ts"]);
+      expect(e2eServerProblems(sources)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("lets a preview server pick its own options", () => {
+    expect(e2eServerProblems([{ file: "scripts/lib/preview.ts", text: preview }])).toEqual([]);
+  });
+
+  it.each([
+    ["its own options instead of CI_E2E_SERVER", "tests/e2e/own.spec.ts", 'await startStandalone({ databaseUrl, appEnv: "e2e", quiet: true });', /own\.spec\.ts.*CI_E2E_SERVER/],
+    ["CI_E2E_SERVER plus its own appEnv", "tests/e2e/mixed.spec.ts", compliant.replace("quiet", 'appEnv: "x", quiet'), /mixed\.spec\.ts.*appEnv/],
+    ["options built outside the call", "scripts/lib/indirect.ts", "const o = { databaseUrl };\nawait startStandalone(o);", /indirect\.ts.*inline/],
+    ["no import of ./e2e-server", "tests/e2e/noimport.spec.ts", "await startStandalone({ databaseUrl, ...CI_E2E_SERVER });", /noimport\.spec\.ts.*import/],
+    ["launchStandalone, which skips the port claim", "scripts/lib/launcher.ts", "launchStandalone({ databaseUrl }, 3300);", /launcher\.ts.*launchStandalone/],
+    ["the standalone script spawned directly", "tests/e2e/raw.spec.ts", 'spawn("node", [STANDALONE_SERVER]);', /raw\.spec\.ts.*without startStandalone/],
+    ["the standalone path spawned directly", "tests/e2e/path.spec.ts", 'spawn("node", [join(root, ".next", "standalone", "server.js")]);', /path\.spec\.ts.*without startStandalone/],
+    ["the standalone path in a shell command", "tests/e2e/shell.spec.ts", 'execSync("node .next/standalone/server.js");', /shell\.spec\.ts.*without startStandalone/],
+  ])("fails a caller with %s, naming the file", (_name, file, text, message) => {
+    const problems = e2eServerProblems([{ file, text }]);
+    expect(problems.filter((p) => message.test(p))).not.toEqual([]);
+    expect(problems.every((p) => p.startsWith(`${file}:`))).toBe(true);
+  });
+
+  it("does not scan the module that defines startStandalone", () => {
+    const own = "export async function startStandalone(opts) {\n  launchStandalone(opts, port);\n}\nexport const STANDALONE_SERVER = join(a, 'standalone');";
+    expect(e2eServerProblems([{ file: "scripts/lib/server.ts", text: own }])).toEqual([]);
   });
 });
