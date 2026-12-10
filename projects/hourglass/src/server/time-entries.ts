@@ -414,13 +414,17 @@ export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<
   });
 }
 
-/** The owner's other entries a changed range of `row` would overlap, or null when the range is not changed or the entry is still running. */
+/**
+ * The owner's other entries a changed range of `row` would overlap, or null when the range is not changed. A running entry
+ * counts as ending at the database's now, as findConcerns counts other running entries.
+ */
 async function overlapAfterMove(tx: Tx, row: TimeEntry, times: TimePlanTimes): Promise<Overlap | null> {
   const startedAt = times.startedAt ?? row.startedAt;
   const endedAt = times.endedAt ?? row.endedAt;
   const moved = startedAt.getTime() !== row.startedAt.getTime() || endedAt?.getTime() !== row.endedAt?.getTime();
-  if (!endedAt || !moved) return null;
-  const { overlap } = await findConcerns(tx, { userId: row.userId, workspaceId: row.workspaceId }, { startedAt, endedAt }, await dbNow(tx), row.id);
+  if (!moved) return null;
+  const now = await dbNow(tx);
+  const { overlap } = await findConcerns(tx, { userId: row.userId, workspaceId: row.workspaceId }, { startedAt, endedAt: endedAt ?? now }, now, row.id);
   return overlap;
 }
 
