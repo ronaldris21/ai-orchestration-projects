@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, X } from "lucide-react";
+import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldError, Input } from "@/components/ui/input";
 import type { CatalogRow } from "./use-catalog-row";
@@ -9,7 +10,7 @@ type Props = { row: CatalogRow; label: string; maxLength?: number };
 
 /** The rename form that replaces a row's name: Enter saves, Esc cancels, the error shows under the field. */
 export function InlineNameForm({ row, label, maxLength }: Props) {
-  const errorId = `${label.toLowerCase().replace(/\W+/g, "-")}-error`;
+  const errorId = useId();
   return (
     <div className="flex flex-col gap-1">
       <form
