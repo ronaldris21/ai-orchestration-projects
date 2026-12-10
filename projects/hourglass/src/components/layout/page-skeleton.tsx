@@ -29,29 +29,28 @@ export function PageSkeleton({ label, frame = "screen", className, children }: P
   );
 }
 
-/** A filter, a search box and an add form: the toolbar above a list screen. */
-export function ToolbarSkeleton() {
+/** A filter, a search box and (optionally) an add form: the toolbar above a list screen. It re-flows on its own width, like the real one. */
+export function ToolbarSkeleton({ withAdd = true }: { withAdd?: boolean }) {
   return (
-    <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <Skeleton className="h-9 w-36" />
-        <Skeleton className="h-9 sm:w-64" />
+    <div className="@container">
+      <div className="flex flex-wrap items-start gap-3 @[740px]:flex-nowrap">
+        <div className="flex min-w-0 flex-wrap gap-3 @[740px]:flex-1">
+          <Skeleton className="h-9 w-full @[480px]:w-36" />
+          <Skeleton className="h-9 min-w-60 flex-1 basis-60 @[740px]:max-w-72" />
+        </div>
+        {withAdd && <Skeleton className="h-9 w-full @[740px]:w-80" />}
       </div>
-      <Skeleton className="h-9 md:w-72" />
     </div>
   );
 }
 
-/** A bordered list: a header strip, a column header row and `rows` 49px rows. */
+/** A bordered list: a 40px column header row and `rows` 44px rows. */
 export function ListCardSkeleton({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="overflow-hidden rounded-lg border bg-background">
-      <div className="border-b bg-muted/60 px-4 py-2">
-        <Skeleton className="h-4 w-16" />
-      </div>
-      <div className="h-[45px] border-b bg-muted/50" />
+    <div className="overflow-hidden rounded-lg border bg-card shadow-xs">
+      <div className="h-10 border-b bg-muted/50" />
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-[49px] items-center justify-between gap-4 border-b px-4 last:border-0">
+        <div key={i} className="flex h-11 items-center justify-between gap-4 border-b px-4 last:border-0">
           <Skeleton className="h-4 w-40" />
           <Skeleton className="h-4 w-12" />
         </div>

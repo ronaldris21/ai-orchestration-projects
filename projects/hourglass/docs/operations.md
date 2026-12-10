@@ -95,10 +95,29 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 - A `-- concurrently:` migration waits up to 60 s per attempt for older transactions, blocking no writer. An interrupted
   build leaves an INVALID index; the next run drops it and rebuilds. `pg_dump` omits invalid indexes, so the rehearsal never
   reproduces one left in production; only `tests/integration/migrate-concurrently.test.ts` covers the repair.
-- A UNIQUE `-- concurrently:` migration that fails with `index <name> exists but is not unique` (or `must include primary key
-  column(s)`) met a same-named index that an earlier crash or a hand-made `CREATE INDEX` left behind, and recorded
-  nothing. Drop that index (`DROP INDEX CONCURRENTLY`) or rename the migration's index, then re-run. `has no primary key (or
-  its primary key is deferrable)` means the table can't take a UNIQUE concurrent index at all.
+- A `-- concurrently:` migration (UNIQUE or not) that fails has one of these messages. Each one recorded nothing:
+  - `<tag>: UNIQUE index <name> on <table> must include primary key column(s) …` with no "already exists" prefix: the
+    migration's own SQL leaves a primary-key column out (or wraps it in an expression, `COLLATE` or an operator class), or
+    the database's primary key differs from the Drizzle snapshot that `pnpm migrations` judged (drift). Nothing was built.
+    Fix or regenerate the migration; for drift, find out why the database differs before anything else.
+  - `<tag>: a same-named index already exists and does not match: index <name> differs from the migration's statement in
+    <fields>; found <definition>` (or `… must include primary key column(s) …`, or `index <name> exists but is (not)
+    unique`): an earlier crash or a hand-made `CREATE INDEX` left an index with that name that is not the one the migration
+    asks for. The rule is exact match (CLK-175): the found index must equal what the migration's statement builds on an
+    empty temporary copy of the table, so `<fields>` names what differs, from: access method, uniqueness, NULLS NOT
+    DISTINCT, constraint, key columns (an extra, missing or reordered one included), INCLUDE columns, collations, operator
+    classes, sort order, expressions, WHERE predicate. The message ends with the found definition. A leftover spelled
+    differently but built the same (`public.`, `USING btree`, `ASC`, extra parentheses) is accepted. Drop the leftover with
+    `DROP INDEX CONCURRENTLY`, or rename the migration's index, then re-run.
+  - `<tag>: cannot create the temporary probe table … (42501): the migrator role needs the TEMP privilege on the database`:
+    the exact-match check builds the statement on a `CREATE TEMP TABLE` copy of the table, so the role that runs migrations
+    needs `TEMP` on the database (PUBLIC has it by default; the bootstrap superuser always does). Run
+    `GRANT TEMP ON DATABASE <db> TO <migrator role>`, then re-run. Nothing was built, and `lock_timeout` is reset.
+  - `55P03` (`canceling statement due to lock timeout`) on a concurrently migration can also come from that probe: the copy
+    takes a brief ACCESS SHARE lock on the table, so it waits only behind an ACCESS EXCLUSIVE lock. It is retried like any
+    other 55P03.
+  - `only the public schema is supported`: the migration targets another schema. Move the index to `public`.
+  - `has no primary key (or its primary key is deferrable)`: the table can't take a UNIQUE concurrent index at all.
 - App connections (`src/db/client.ts`) carry `statement_timeout` 15 s and `idle_in_transaction_session_timeout` 30 s as
   startup parameters, and `application_name = hourglass-app`: `select application_name, count(*) from pg_stat_activity group by 1`
   shows whether a running container has them.
@@ -250,7 +269,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
   `failed` when the session lookup could not name the user (the IDs are then null). The same `digest` is what the error
-  boundary (`src/app/error.tsx`, `global-error.tsx`) shows the user as the reference. An error Next reports twice with
+  boundary (`src/app/(app)/error.tsx`, `src/app/error.tsx`, `global-error.tsx`, all through `ErrorBoundaryView`) shows the user as the reference. An error Next reports twice with
   one digest within 60 s is written once, so identical failures in a burst are one line.
 - `console`: everything libraries and Next print through `console.*`, redacted (first line, emails, URLs, tokens and
   secret environment values replaced). An error that has a `request_error` line is not repeated here.

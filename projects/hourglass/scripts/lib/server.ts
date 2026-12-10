@@ -6,7 +6,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { registerCleanup } from "./cleanup";
 import { E2E_SERVER_SETTINGS } from "./e2e-server";
 import { PROJECT_ROOT, maskSecrets } from "./env";
@@ -17,7 +17,15 @@ export const STANDALONE_SERVER = join(PROJECT_ROOT, ".next", "standalone", "serv
 export type RunningServer = { url: string; port: number; child: ChildProcess; stop: () => Promise<void>; output: () => string };
 type Outcome = { kind: "ready" } | { kind: "port-in-use" } | { kind: "failed"; reason: string };
 
-type StandaloneOpts = { databaseUrl: string; appEnv: string; rateLimitProfile?: "e2e"; quiet?: boolean; ports?: number[] };
+type StandaloneOpts = {
+  databaseUrl: string;
+  appEnv: string;
+  rateLimitProfile?: "e2e";
+  quiet?: boolean;
+  ports?: number[];
+  /** A test seam (a stand-in for the Next server). Nothing in production passes it. */
+  script?: string;
+};
 
 /** Only what the app needs. Nothing is inherited from the caller's shell or any .env file. */
 function standaloneEnv(opts: StandaloneOpts, port: number, url: string): NodeJS.ProcessEnv {
@@ -42,8 +50,9 @@ function standaloneEnv(opts: StandaloneOpts, port: number, url: string): NodeJS.
 export function launchStandalone(opts: StandaloneOpts, port: number, spawnChild: typeof spawn = spawn) {
   const quiet = opts.quiet ?? false;
   const url = `http://127.0.0.1:${port}`;
-  const child: ChildProcess = spawnChild(process.execPath, [STANDALONE_SERVER], {
-    cwd: join(PROJECT_ROOT, ".next", "standalone"),
+  const script = opts.script ?? STANDALONE_SERVER;
+  const child: ChildProcess = spawnChild(process.execPath, [script], {
+    cwd: dirname(script),
     env: standaloneEnv(opts, port, url),
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -80,7 +89,7 @@ export function launchStandalone(opts: StandaloneOpts, port: number, spawnChild:
  * src/lib/rate-limit-profile.ts). The app refuses to boot with it under any other APP_ENV.
  */
 export async function startStandalone(opts: StandaloneOpts): Promise<RunningServer> {
-  if (!existsSync(STANDALONE_SERVER)) throw new Error("no production build: run `pnpm build` first");
+  if (!existsSync(opts.script ?? STANDALONE_SERVER)) throw new Error("no production build: run `pnpm build` first");
   const taken = new Set<number>();
   const candidates = opts.ports ?? candidatePorts();
   for (;;) {

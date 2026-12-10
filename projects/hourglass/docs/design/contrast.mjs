@@ -67,6 +67,7 @@ const PAIRS = [
   ["accent-foreground", "accent", 4.5, "text on selected or hovered row"],
   ["primary", "background", 4.5, "link / primary-colored text on page"], ["primary", "card", 4.5, "link / primary-colored text on card"],
   ["destructive", "background", 4.5, "error text on page"], ["destructive", "card", 4.5, "error text on card"],
+  ["destructive", "muted", 3, "error icon on its muted circle (status pages, CLK-207)"], ["muted-foreground", "muted", 3, "not-found icon on its muted circle (status pages, CLK-207)"],
   ["success", "card", 4.5, "success text on card"], ["warning", "card", 4.5, "warning text on card"], ["info", "card", 4.5, "info text on card"],
   ["sidebar-foreground", "sidebar", 4.5, "sidebar item"], ["sidebar-accent-foreground", "sidebar-accent", 4.5, "active sidebar item"],
   ["input", "background", 3, "control border on page"], ["input", "card", 3, "control border on card"],

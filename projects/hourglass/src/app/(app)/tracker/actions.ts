@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { displayRefs } from "@/server/entry-refs";
 import { createEntry, getRunning, startTimer, stopTimer, updateRunningTimer, type EntryResult, type EntryView } from "@/server/time-entries";
-import type { RunningTimer, TimerActionResult, TimerSnapshot } from "./timer-types";
+import type { CreateEntryResult } from "./create-entry-types";
+import { failure, type RunningTimer, type TimerActionResult, type TimerSnapshot } from "./timer-types";
 
 const toRunning = (e: EntryView): RunningTimer => ({
   id: e.id,
@@ -12,10 +13,6 @@ const toRunning = (e: EntryView): RunningTimer => ({
   startedAt: e.startedAt.toISOString(),
   ...displayRefs(e),
 });
-
-type Failed = Extract<EntryResult<unknown>, { ok: false }>;
-
-const failure = (r: Failed): TimerActionResult<never> => ({ ok: false, error: r.error, code: r.code, field: r.fieldErrors ? Object.keys(r.fieldErrors)[0] : undefined });
 
 function shape<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U> {
   return r.ok ? { ok: true, value: map(r.value) } : failure(r);
@@ -60,7 +57,10 @@ export async function updateTimerAction(
   return r.ok ? runningAfter(r.value.id) : failure(r);
 }
 
-/** Manual mode: adds a finished entry for the caller. Times are ISO strings with an offset; the server checks every field. */
+/**
+ * Manual mode: adds a finished entry for the caller. Times are ISO strings with an offset; the server checks every field.
+ * An overlap with the caller's entries or a start in the future comes back as `code: "confirm"` until `confirmed` is true.
+ */
 export async function createEntryAction(input: {
   description: string;
   billable: boolean;
@@ -68,8 +68,13 @@ export async function createEntryAction(input: {
   endAt: string;
   projectId?: string | null;
   tagIds?: string[];
-}): Promise<TimerActionResult<{ durationSeconds: number }>> {
+  confirmed?: boolean;
+}): Promise<CreateEntryResult> {
   const r = await createEntry(input);
+  if (!r.ok && r.code === "confirm") {
+    const { future, overlap } = r.concerns;
+    return { ok: false, code: "confirm", error: r.error, concerns: { future, overlap: overlap && { count: overlap.count, from: overlap.from.toISOString(), to: overlap.to.toISOString() } } };
+  }
   if (r.ok) revalidatePath("/tracker");
   return shape(r, (entry) => ({ durationSeconds: entry.durationSeconds ?? 0 }));
 }

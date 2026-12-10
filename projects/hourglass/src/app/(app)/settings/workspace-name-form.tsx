@@ -1,17 +1,24 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { renameWorkspaceAction } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { FieldError, Input, Label } from "@/components/ui/input";
 
 export function WorkspaceNameForm({ name, canEdit }: { name: string; canEdit: boolean }) {
   const [editing, setEditing] = useState(false);
+  const editRef = useRef<HTMLButtonElement>(null);
   const [state, action, pending] = useActionState(async (prev: Awaited<ReturnType<typeof renameWorkspaceAction>>, form: FormData) => {
     const res = await renameWorkspaceAction(prev, form);
-    if (res?.ok) setEditing(false);
+    if (res?.ok) close();
     return res;
   }, undefined);
+
+  // The Edit button is not rendered while editing, so focus goes back to it once the form closes.
+  function close() {
+    setEditing(false);
+    requestAnimationFrame(() => editRef.current?.focus());
+  }
 
   if (!editing) {
     return (
@@ -23,7 +30,7 @@ export function WorkspaceNameForm({ name, canEdit }: { name: string; canEdit: bo
           </p>
         </div>
         {canEdit && (
-          <Button variant="outline" onClick={() => setEditing(true)}>
+          <Button ref={editRef} variant="outline" onClick={() => setEditing(true)}>
             Edit
           </Button>
         )}
@@ -31,17 +38,33 @@ export function WorkspaceNameForm({ name, canEdit }: { name: string; canEdit: bo
     );
   }
   return (
-    <form action={action} className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-      <Input name="name" defaultValue={name} aria-label="Workspace name" required maxLength={80} autoFocus className="sm:max-w-sm" />
+    <form action={action} aria-busy={pending || undefined} className="flex min-w-0 flex-1 flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="workspace-name">Workspace name</Label>
+        <Input
+          id="workspace-name"
+          name="name"
+          defaultValue={name}
+          required
+          maxLength={80}
+          autoFocus
+          aria-invalid={state?.error ? true : undefined}
+          aria-describedby={state?.error ? "workspace-name-error" : undefined}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") close();
+          }}
+          className="min-w-60 max-w-sm"
+        />
+        <FieldError id="workspace-name-error" message={state?.error} />
+      </div>
       <div className="flex gap-2">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" pending={pending}>
           Save
         </Button>
-        <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+        <Button type="button" variant="ghost" onClick={close}>
           Cancel
         </Button>
       </div>
-      {state?.error && <p className="text-sm text-destructive">{state.error}</p>}
     </form>
   );
 }

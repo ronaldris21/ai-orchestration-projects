@@ -2,19 +2,19 @@
 
 import { formatInTimeZone } from "date-fns-tz";
 import { useRef, useState } from "react";
-import { createEntryAction } from "@/app/(app)/tracker/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { editManualField, endDayOffset, formatClock, formatDuration, localDate, parseClock, parseDuration, planManualSubmit, type ManualField, type ManualFields } from "@/lib/time";
+import { editManualField, endDayOffset, formatClock, formatDuration, localDate, parseClock, parseDuration, planManualSubmit, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
+import { createManualEntry } from "./create-manual-entry";
+import { EntryConfirm } from "./entry-confirm";
 import { OvernightConfirm } from "./overnight-confirm";
 import { usePickState } from "./use-pick-state";
 
 type Notify = (kind: "error" | "info", text: string) => void;
 
-const NETWORK_ERROR = "Couldn't reach the server. Try again.";
 const inputClass = "h-10 px-2 text-center tabular-nums";
 
 function nowFields(timeZone: string): ManualFields {
@@ -22,23 +22,8 @@ function nowFields(timeZone: string): ManualFields {
   return { start: now, end: now, duration: formatDuration(0) };
 }
 
-type NewManualEntry = { description: string; billable: boolean; startAt: Date; endAt: Date; project: { id: string } | null; tags: { id: string }[] };
-
-async function createManualEntry(entry: NewManualEntry): Promise<{ ok: true; seconds: number } | { ok: false; error: string }> {
-  try {
-    const r = await createEntryAction({
-      description: entry.description,
-      billable: entry.billable,
-      startAt: entry.startAt.toISOString(),
-      endAt: entry.endAt.toISOString(),
-      projectId: entry.project?.id ?? null,
-      tagIds: entry.tags.map((t) => t.id),
-    });
-    return r?.ok ? { ok: true, seconds: r.value.durationSeconds } : { ok: false, error: r?.error ?? NETWORK_ERROR };
-  } catch {
-    return { ok: false, error: NETWORK_ERROR };
-  }
-}
+/** What Add is waiting on: the overnight question (CLK-152) or the overlap and future question (CLK-184). */
+type Pending = { kind: "overnight"; seconds: number } | { kind: "concerns"; concerns: Concerns };
 
 /** The manual-mode row of the timer bar: description, billable, start, end, date, duration and Add. */
 export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify: Notify }) {
@@ -48,12 +33,12 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
   const [date, setDate] = useState(() => localDate(new Date(), timeZone));
   const [saving, setSaving] = useState(false);
   const [edited, setEdited] = useState<ManualField>("start");
-  const [overnightSeconds, setOvernightSeconds] = useState<number | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
   const endRef = useRef<HTMLInputElement>(null);
   const offset = endDayOffset(fields);
 
   const edit = (field: ManualField) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    setOvernightSeconds(null);
+    setPending(null);
     setEdited(field);
     setFields((prev) => editManualField(prev, field, e.target.value));
   };
@@ -63,10 +48,11 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
       return minutes === null ? prev : { ...prev, [field]: formatClock(minutes) };
     });
 
-  const save = async (startAt: Date, endAt: Date) => {
+  const save = async (startAt: Date, endAt: Date, confirmed: boolean) => {
     setSaving(true);
-    const r = await createManualEntry({ description: description.trim(), billable: picked.billable, startAt, endAt, project: picked.project, tags: picked.tags });
+    const r = await createManualEntry({ description: description.trim(), billable: picked.billable, startAt, endAt, project: picked.project, tags: picked.tags, confirmed });
     setSaving(false);
+    if ("concerns" in r) return setPending({ kind: "concerns", concerns: r.concerns });
     if (!r.ok) return notify("error", r.error);
     setDescription("");
     reset();
@@ -76,22 +62,22 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
   };
 
   const editDate = (value: string) => {
-    setOvernightSeconds(null);
+    setPending(null);
     setDate(value);
   };
 
   const fixTimes = () => {
-    setOvernightSeconds(null);
+    setPending(null);
     endRef.current?.focus();
   };
 
-  const submit = async (overnightConfirmed: boolean) => {
+  const submit = async (overnightConfirmed: boolean, confirmed = false) => {
     if (saving) return;
     const plan = planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed });
     if (plan.kind === "error") return notify("error", plan.error);
-    if (plan.kind === "confirm-overnight") return setOvernightSeconds(plan.seconds);
-    setOvernightSeconds(null);
-    await save(plan.startAt, plan.endAt);
+    if (plan.kind === "confirm-overnight") return setPending({ kind: "overnight", seconds: plan.seconds });
+    setPending(null);
+    await save(plan.startAt, plan.endAt, confirmed);
   };
 
   return (
@@ -120,9 +106,8 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
       <Button type="submit" size="lg" disabled={saving} className="flex-1 @[980px]:w-24 @[980px]:flex-none">
         Add
       </Button>
-      {overnightSeconds !== null && (
-        <OvernightConfirm seconds={overnightSeconds} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true)} />
-      )}
+      {pending?.kind === "overnight" && <OvernightConfirm seconds={pending.seconds} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true)} />}
+      {pending?.kind === "concerns" && <EntryConfirm concerns={pending.concerns} timeZone={timeZone} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true, true)} />}
     </form>
   );
 }

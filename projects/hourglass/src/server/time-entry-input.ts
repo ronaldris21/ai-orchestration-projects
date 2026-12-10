@@ -2,9 +2,9 @@ import "server-only";
 // Input validation for src/server/time-entries.ts (owner: CLK-4). Pure: no database, no request context, so the rules
 // are unit-tested on their own. Every timestamp is cut to the whole second, which keeps duration_seconds exact.
 import { z } from "zod";
-import { stripBidiControls } from "@/lib/text";
+import { MAX_DESCRIPTION_LENGTH, stripBidiControls } from "@/lib/text";
 
-export const MAX_DESCRIPTION_LENGTH = 3000;
+export { MAX_DESCRIPTION_LENGTH };
 export const MAX_ENTRY_SECONDS = 999 * 60 * 60;
 /** Entry times must fall in [EARLIEST_ENTRY_TIME, LATEST_ENTRY_TIME). The database checks the floor too. */
 export const EARLIEST_ENTRY_TIME = new Date("2000-01-01T00:00:00Z");
@@ -93,6 +93,8 @@ export const createEntryInput = z
     billable: z.boolean().optional(),
     projectId: projectId.default(null),
     tagIds: tagIds.default([]),
+    /** The caller has seen the overlap or future-start question (CLK-184) and wants the entry saved as it is. */
+    confirmed: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if (!isDate(v.startAt) || !isDate(v.endAt)) return; // a field already failed; zod still runs the refinement
