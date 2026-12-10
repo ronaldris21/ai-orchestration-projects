@@ -95,3 +95,40 @@ Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`succ
 - **Hiding the sidebar until `lg`**: gives the content 768px at tablet width, but costs the one-click navigation that Brightline and Kestrel use all day. Kept at `md`.
 - **Reserving the project column now**: keeps the grid stable for CLK-14 but leaves a dead 1fr gap beside every description. Dropped until the data exists.
 - **A floating action button for Start on mobile**: hides the elapsed time and conflicts with the toast. Kept Start in the bar.
+
+## 7. Entry row at desktop width: the project stays readable (CLK-205, audit 2026-12-10)
+
+**Problem** (`docs/screenshots/audit-2026-12-10/tracker-light-desktop.png`): at 1440 the list is about 1100px wide, but the project slot is fixed at 15rem (`@[900px]:w-60`) and the trigger is capped at `max-w-56`. "Menu and signage · Harbor Coffee" renders as "Menu and sign… · Harbor Cof…" while a short description like "Team sync" leaves 250px of empty space beside it. Name and client shrink at the same rate, so the project name, the part that matters, is the one that gets cut.
+
+**Rules** (`entry-row.tsx`, the `row` variant of `project-picker.tsx` and `ProjectLabel`; the `bar` variant and the timer bar don't change):
+1. **Columns stay aligned.** Project and tag slots keep a fixed width per container size, so the eye scans down one column (direction §1.3). Rejected below: content-width slots.
+2. **Widths by list container** (the `ul` is already the `@container`):
+
+   | container | description | project slot | tag slot |
+   |---|---|---|---|
+   | `< 900px` | as today (wrapping line; CLK-160 owns 375 and 320) | as today | as today |
+   | `@[900px]` to `@[1080px]` | `flex-1`, at least 8rem (as today) | 15rem (as today) | 13rem (as today) |
+   | `@[1080px]` and up | `flex-1`, at least 12rem | **18rem** | 13rem |
+
+   Why 1080: the first grid column is the container minus 32px padding, the 1.5+11+5.5rem columns and three 16px gaps (368px in all). 12rem + 18rem + 13rem + the 12px and 4px gaps need 704px, so `@[1080px]` is the smallest container where the pickers don't wrap. The list is about 1104px at a 1440 window (max-w-6xl less padding) and about 1010px at 1280.
+
+   The `max-w-56` cap on the row trigger goes; the trigger fills its slot (`max-w-full`).
+3. **The client gives way first.** Inside `ProjectLabel` (row variant), the project name is `shrink-0 max-w-full truncate` and the client is `min-w-0 truncate`. The client shrinks to "· Harb…" and then to "·…" before the name loses a character. Only a name longer than the whole slot truncates. The trigger's `aria-label` and a `title` keep the full "Project, Client" text for both.
+4. Dot, gaps, font weights and colors don't change. Name stays 14/500 foreground, client 14/400 `muted-foreground`.
+5. No new breakpoints on the viewport (`sm:`/`md:`/`lg:`); container queries only (section 1).
+
+**States:** no project: the `FolderPlus` affordance as today, left-aligned in the slot. Archived project: same label. Long description and long project: the description truncates first down to its 12rem minimum, then the client, then the name.
+
+**Acceptance criteria (CLK-205)**
+- [ ] At 1440x800 (list container ≥ 1080px), light and dark, with the Brightline-style seed: "Menu and signage · Harbor Coffee", "Website redesign · Linden Hotel Group" and "Trade show kit · Verde Outdoor" show the **project name in full** in every row. The client may truncate.
+- [ ] At 1280x800 (list container 900–1080px), every project name of 16 characters or fewer shows in full. Only the client truncates, and the pickers stay on the description's line.
+- [ ] Project and tag columns start at the same x in every row of a day card (screenshot check; ±1px).
+- [ ] The description is never narrower than 12rem at a list container of 1080px or more, and the pickers never wrap under it there.
+- [ ] Hovering or focusing a truncated label shows the full "Project · Client" (`title`), and the accessible name is unchanged ("Project: X, Client. Change").
+- [ ] 375, 768 and 1024 (list container below 900px) render as today (visual baseline diff limited to the desktop shots, or CLK-160's when both land).
+- [ ] Visual baselines updated (`pnpm test:visual:update`), with after shots at 1440 and 1280, light and dark, in `docs/pr-shots/CLK-205/`.
+
+**Alternatives rejected**
+- *Content-width project slot (`w-auto`)*: it would never truncate, but the project column would start at a different x in every row and the list would stop scanning as a table. Rejected.
+- *Client on a second line under the project*: it shows everything, but rows grow past 44px and the day cards double in height. Rejected; the client is secondary and stays in the `title`.
+- *Hiding the client at desktop*: wastes the space we just made. Rejected.
