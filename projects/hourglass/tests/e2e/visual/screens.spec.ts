@@ -238,6 +238,21 @@ for (const theme of THEMES) {
       await snap(page, "tracker-manual-overnight", theme);
     });
 
+    test(`tracker manual mode asking about an overlapping entry (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByRole("button", { name: "Manual mode" }).click();
+      const bar = page.getByTestId("timer-bar");
+      await bar.getByLabel("Description").fill("Client call");
+      await bar.getByLabel("Start time").fill("00:00");
+      await bar.getByLabel("End time").fill("23:30");
+      await bar.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(bar.getByTestId("entry-confirm")).toContainText("Overlaps 3 entries, 9:00 AM – 5:00 PM");
+      // The Date input shows today, so it is masked: the shot must not change with the day it is taken.
+      await snap(page, "tracker-manual-overlap", theme, [bar.getByLabel("Date", { exact: true })]);
+    });
+
     test(`clients (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await page.goto("/clients");
