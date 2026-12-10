@@ -88,7 +88,7 @@ function Name({ child }: { child: SummaryChild }) {
       {child.secondary !== null && (
         <>
           <span className="sr-only">, </span>
-          <span data-testid="summary-client" className="max-w-xs truncate text-sm font-normal text-muted-foreground" title={child.secondary}>
+          <span data-testid="summary-client" className="max-w-xs truncate text-xs font-normal text-muted-foreground" title={child.secondary}>
             {child.secondary}
           </span>
         </>

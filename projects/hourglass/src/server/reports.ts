@@ -84,7 +84,10 @@ function assemble(rows: Row[], group: Group, sub: SubGroup | null): SummaryRepor
     groups.set(id, grp);
     grp.seconds += seconds;
     grp.billableSeconds += billableSeconds;
-    if (sub) grp.children.push(toChild(r.s, sub, seconds, billableSeconds));
+    if (sub) {
+      const child = toChild(r.s, sub, seconds, billableSeconds);
+      grp.children.push(group === "client" ? { ...child, secondary: null } : child);
+    }
   }
   const sorted = [...groups.values()].sort(byDuration);
   for (const grp of sorted) grp.children.sort(byDuration);

@@ -227,6 +227,8 @@ describe("project rows carry their client", () => {
       ["(No project)", null],
     ]);
     expect((await report({ group: "client" })).groups.every((g) => g.secondary === null)).toBe(true);
+    const underClient = await report({ group: "client", sub: "project" });
+    expect(underClient.groups.flatMap((g) => g.children).map((c) => c.secondary)).toEqual([null, null, null]);
   });
 
   it("keeps same-named projects of different clients as separate rows, sorted by project then client on equal time", async () => {
