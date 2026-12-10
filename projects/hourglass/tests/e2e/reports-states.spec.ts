@@ -208,26 +208,56 @@ async function seedLongNames(db: postgres.Sql, workspace: Workspace) {
     values (${workspace.id}, ${workspace.userId}, ${project!.id}, '', false, ${started}, ${new Date(started.getTime() + 36_000_000)}, 36000)`;
 }
 
-test("reports: at 375 every column of a table with long project and client names sits inside the card", async ({ page, db, workspace }) => {
-  await seedLongNames(db, workspace);
+/** How much of an element's text shows: its length scaled by visible width over full width (close enough for a proportional font). */
+const visibleChars = (locator: ReturnType<Page["locator"]>) =>
+  locator.evaluate((el) => Math.floor(((el.textContent ?? "").length * el.clientWidth) / Math.max(el.scrollWidth, el.clientWidth)));
+
+for (const width of [375, 320]) {
+  test(`reports: at ${width} long names truncate inside the card, keep 8 characters and put the client on its own line`, async ({ page, db, workspace }) => {
+    await seedLongNames(db, workspace);
+    await page.setViewportSize({ width, height: 812 });
+    await page.goto("/reports/summary");
+    const card = (await page.getByTestId("summary-table").boundingBox())!;
+    const inside = async (locator: ReturnType<Page["locator"]>) => {
+      const b = (await locator.boundingBox())!;
+      expect(b.x, "left edge").toBeGreaterThanOrEqual(card.x - 0.5);
+      expect(b.x + b.width, "right edge").toBeLessThanOrEqual(card.x + card.width + 0.5);
+    };
+    await inside(page.getByRole("columnheader", { name: "% of total" }));
+    await inside(page.getByRole("columnheader", { name: "Duration" }));
+    const row = page.getByTestId("summary-group-row").first();
+    await inside(row.getByTestId("summary-duration"));
+    await inside(row.getByRole("cell").last());
+    await expect(row.getByText("100.0%")).toBeVisible();
+    const scrolls = await page.getByTestId("summary-table").locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(scrolls).toBe(false);
+
+    const project = row.getByText("Website redesign and brand refresh programme");
+    const client = row.getByTestId("summary-client");
+    await expect(project).toHaveAttribute("title", "Website redesign and brand refresh programme");
+    await expect(client).toHaveAttribute("title", "Acme Consulting International Holdings");
+    const [p, c] = [(await project.boundingBox())!, (await client.boundingBox())!];
+    expect(c.y, "the client is under the project name").toBeGreaterThanOrEqual(p.y + p.height - 1);
+    const indent = await client.evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
+    expect(Math.abs(c.x + indent - p.x), "aligned with the name text").toBeLessThanOrEqual(1);
+    expect(await visibleChars(project)).toBeGreaterThanOrEqual(8);
+    expect(await visibleChars(client)).toBeGreaterThanOrEqual(8);
+  });
+}
+
+test("reports: at 375 a project and its client that fit show in full, the client under the name", async ({ page, db, workspace }) => {
+  await seedReport(db, workspace);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/reports/summary");
-  const card = (await page.getByTestId("summary-table").boundingBox())!;
-  const inside = async (locator: ReturnType<Page["locator"]>) => {
-    const b = (await locator.boundingBox())!;
-    expect(b.x, "left edge").toBeGreaterThanOrEqual(card.x - 0.5);
-    expect(b.x + b.width, "right edge").toBeLessThanOrEqual(card.x + card.width + 0.5);
-  };
-  await inside(page.getByRole("columnheader", { name: "% of total" }));
-  await inside(page.getByRole("columnheader", { name: "Duration" }));
   const row = page.getByTestId("summary-group-row").first();
-  await inside(row.getByTestId("summary-duration"));
-  await inside(row.getByRole("cell").last());
-  await expect(row.getByText("100.0%")).toBeVisible();
-  const scrolls = await page.getByTestId("summary-table").locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth > el.clientWidth);
-  expect(scrolls).toBe(false);
-  await expect(row.getByText("Website redesign and brand refresh programme")).toHaveAttribute("title", "Website redesign and brand refresh programme");
-  await expect(row.getByTestId("summary-client")).toHaveAttribute("title", "Acme Consulting International Holdings");
+  const project = row.getByText("Website redesign");
+  const client = row.getByTestId("summary-client");
+  await expect(client).toHaveText("Acme Co");
+  for (const text of [project, client]) {
+    expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth), "not truncated").toBe(true);
+  }
+  const [p, c] = [(await project.boundingBox())!, (await client.boundingBox())!];
+  expect(c.y).toBeGreaterThanOrEqual(p.y + p.height - 1);
 });
 
 test("reports: at 1440 the Duration and % columns keep their widths", async ({ page, db, workspace }) => {
