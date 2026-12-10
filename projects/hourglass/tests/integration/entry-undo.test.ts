@@ -72,7 +72,8 @@ async function makeTag(workspaceId: string, archived = false) {
   return t!;
 }
 
-const span = { startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T10:00:00Z" };
+// confirmed: these tests add the same range repeatedly, which createEntry would otherwise ask about (CLK-184).
+const span = { startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T10:00:00Z", confirmed: true };
 const entriesOf = (id: string) => db.select().from(timeEntries).where(eq(timeEntries.id, id));
 const tombstonesOf = (workspaceId: string) => db.select().from(timeEntryTombstones).where(eq(timeEntryTombstones.workspaceId, workspaceId));
 const linksOf = async (entryId: string) => (await db.select().from(timeEntryTags).where(eq(timeEntryTags.timeEntryId, entryId))).map((l) => l.tagId).sort();
