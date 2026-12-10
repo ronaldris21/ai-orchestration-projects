@@ -76,6 +76,24 @@ async function catalogIds(db: Sql, workspace: Workspace, table: "projects" | "ta
   return Object.fromEntries(rows.map((r) => [r.name, r.id]));
 }
 
+/** CLK-205: long project and client names, the case the entry row's project slot exists for. */
+async function seedLongProjectEntries(db: Sql, workspace: Workspace) {
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = [
+    ["Team sync", "Menu and signage", "Harbor Coffee", "#2563eb"],
+    ["Homepage hero and navigation, first review round", "Website redesign", "Linden Hotel Group", "#db2777"],
+    ["Booth layout", "Trade show kit", "Verde Outdoor", "#16a34a"],
+    ["Annual report", "Menu and signage", "Harbor Coffee Roasters and Provisions Limited", "#ea580c"],
+  ] as const;
+  for (const [i, [description, project, client, color]] of rows.entries()) {
+    const [c] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, ${client}) returning id`;
+    const [p] = await db<{ id: string }[]>`insert into projects (workspace_id, client_id, name, color) values (${workspace.id}, ${c!.id}, ${project}, ${color}) returning id`;
+    const start = new Date(`${today}T0${rows.length - i}:00:00Z`);
+    await db`insert into time_entries (workspace_id, user_id, description, project_id, started_at, ended_at, duration_seconds)
+      values (${workspace.id}, ${workspace.userId}, ${description}, ${p!.id}, ${start}, ${new Date(start.getTime() + 1_800_000)}, 1800)`;
+  }
+}
+
 async function seedReportEntries(db: Sql, workspace: Workspace) {
   const today = new Date().toISOString().slice(0, 10);
   const members = await db<{ id: string; name: string }[]>`
@@ -179,6 +197,12 @@ for (const theme of THEMES) {
       await seedEntries(db, workspace);
       await page.goto("/tracker");
       await snap(page, "tracker-entries", theme);
+    });
+
+    test(`tracker with long project and client names (${theme})`, async ({ page, db, workspace }) => {
+      await seedLongProjectEntries(db, workspace);
+      await page.goto("/tracker");
+      await snap(page, "tracker-long-projects", theme);
     });
 
     test(`tracker with a running timer (${theme})`, async ({ page, db, workspace }) => {
