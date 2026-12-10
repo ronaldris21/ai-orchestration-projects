@@ -269,7 +269,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
   `failed` when the session lookup could not name the user (the IDs are then null). The same `digest` is what the error
-  boundary (`src/app/error.tsx`, `global-error.tsx`) shows the user as the reference. An error Next reports twice with
+  boundary (`src/app/(app)/error.tsx`, `src/app/error.tsx`, `global-error.tsx`, all through `ErrorBoundaryView`) shows the user as the reference. An error Next reports twice with
   one digest within 60 s is written once, so identical failures in a burst are one line.
 - `console`: everything libraries and Next print through `console.*`, redacted (first line, emails, URLs, tokens and
   secret environment values replaced). An error that has a `request_error` line is not repeated here.

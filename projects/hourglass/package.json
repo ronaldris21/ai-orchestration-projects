@@ -36,6 +36,7 @@
     "pipeline:cd:uninstall": "tsx scripts/pipeline.ts cd:uninstall",
     "pipeline:ci": "tsx scripts/pipeline.ts ci",
     "pipeline:preview": "tsx scripts/pipeline.ts preview",
+    "pipeline:preview-stop": "tsx scripts/pipeline.ts preview --stop",
     "pipeline:status": "tsx scripts/pipeline.ts status",
     "pipeline:deploy": "tsx scripts/pipeline.ts deploy",
     "pipeline:deploy-testing": "tsx scripts/pipeline.ts deploy --env testing",
