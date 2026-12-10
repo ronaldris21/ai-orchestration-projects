@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# ai-ticket-check <tickets-dir>        -> one "DUPLICATE <ID>: <files>" line per ID used by two or more files
+#                                         (the directory and its archive/); exit 1 if any.
+# ai-ticket-check --new <file-path>    -> exit 1 with a reason when <file-path> would create a second file for
+#                                         an ID another file already holds. Overwriting an existing file is fine.
+# IDs come from ai-next-id, which reserves <ID>-<slug>.md; write the ticket over that path.
+set -euo pipefail
+id_of() { basename "$1" | sed -nE 's/^([A-Z][A-Z0-9]*-[0-9]+)-.*\.md$/\1/p'; }
+others() { # <dir> <id> <except-path>: files of that ID in dir and dir/archive
+  local d=$1 id=$2 f
+  for f in "$d/$id"-*.md "$d/archive/$id"-*.md; do [ -e "$f" ] && [ "$f" != "$3" ] && echo "$f"; done
+  return 0
+}
+if [ "${1:-}" = "--new" ]; then
+  path="${2:?usage: ai-ticket-check --new <file-path>}"
+  case "$(basename "$(dirname "$path")")" in tickets|archive) ;; *) exit 0 ;; esac
+  id=$(id_of "$path"); [ -n "$id" ] || exit 0
+  [ -e "$path" ] && exit 0
+  d=$(dirname "$path"); [ "$(basename "$d")" = archive ] && d=$(dirname "$d")
+  held=$(others "$d" "$id" "$path" | head -3 | xargs -n1 basename 2>/dev/null | tr '\n' ' ')
+  [ -z "$held" ] && exit 0
+  echo "ai-ticket-check: $id is already used by ${held% }. Take an ID with: \"\${AI_SETUP_ROOT}/bin/ai-next-id\" \"\$AI_SETUP_TICKETS\" <slug> and write the ticket to the path it prints."
+  exit 1
+fi
+dir="${1:?usage: ai-ticket-check <tickets-dir>}"
+dups=$(for f in "$dir"/*.md "$dir"/archive/*.md; do [ -e "$f" ] && echo "$(id_of "$f") $(basename "$f")"; done \
+  | awk '{ids[$1]=ids[$1] " " $2; n[$1]++} END{for(i in ids) if(n[i]>1) print "DUPLICATE " i ":" ids[i]}' | sort -V || true)
+[ -z "$dups" ] || { echo "$dups"; exit 1; }

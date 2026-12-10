@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# ai-next-id <tickets-dir> [slug]  -> prints the next free ticket ID and reserves it.
+# Every agent that creates a ticket takes its ID from here, never from "highest + 1" (CLK-181, 182 and 203
+# were each taken twice by agents that read the directory at the same moment).
+# Under a mkdir lock it picks max(highest ID in <dir> and <dir>/archive, <dir>/.last-id) + 1, then creates
+# <dir>/<ID>-<slug>.md as a stub (slug defaults to "reserved"). Write the real ticket over that path.
+# The prefix is ticketPrefix in <dir>/../config.json; without one, the prefix the existing tickets share.
+# Exit 0 with the ID on stdout; 2 on usage or no prefix; 3 when the lock cannot be taken.
+set -euo pipefail
+dir="${1:?usage: ai-next-id <tickets-dir> [slug]}"; slug="${2:-reserved}"
+mkdir -p "$dir"; dir=$(cd "$dir" && pwd)
+slug=$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+slug="${slug:-reserved}"
+
+prefix=$(jq -r '.ticketPrefix // empty' "$(dirname "$dir")/config.json" 2>/dev/null || true)
+if [ -z "$prefix" ]; then
+  prefix=$(ls "$dir" "$dir/archive" 2>/dev/null | sed -nE 's/^([A-Z][A-Z0-9]*)-[0-9]+[-.].*/\1/p' | sort | uniq -c | sort -rn | awk 'NR==1{print $2}' || true)
+fi
+[ -n "$prefix" ] || { echo "ai-next-id: no ticketPrefix in $(dirname "$dir")/config.json and no tickets to copy it from" >&2; exit 2; }
+
+lock="$dir/.next-id.lock"; stale_after=30
+mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+aged() { [ -d "$1" ] && [ $(( $(date +%s) - $(mtime "$1") )) -gt "$stale_after" ]; }
+# A lock older than stale_after belongs to a killed process (holders keep it for milliseconds). Breakers take
+# turns under $lock.break and re-check the age there, so one cannot remove the lock another just took.
+break_stale() {
+  aged "$lock.break" && rm -rf "$lock.break"
+  mkdir "$lock.break" 2>/dev/null || return 0
+  aged "$lock" && rm -rf "$lock"
+  rmdir "$lock.break" 2>/dev/null || true
+}
+take_lock() {
+  local tries=0
+  until mkdir "$lock" 2>/dev/null; do
+    aged "$lock" && break_stale
+    tries=$((tries + 1)); [ "$tries" -le 2400 ] || { echo "ai-next-id: lock $lock is held; gave up after 120s" >&2; exit 3; }
+    sleep 0.05
+  done
+  echo $$ > "$lock/pid"
+}
+take_lock
+trap 'rm -rf "$lock"' EXIT
+
+max=0
+last=$(cat "$dir/.last-id" 2>/dev/null || echo 0); case $last in ''|*[!0-9]*) last=0;; esac
+[ "$last" -gt "$max" ] && max=$last
+for f in "$dir/$prefix"-* "$dir/archive/$prefix"-*; do
+  [ -e "$f" ] || continue
+  n=$(basename "$f" | sed -nE "s/^$prefix-([0-9]+)[-.].*/\1/p")
+  [ -n "$n" ] && [ "$n" -gt "$max" ] && max=$n
+done
+
+n=$((max + 1))
+while :; do
+  id="$prefix-$n"
+  if ! compgen -G "$dir/$id-*" >/dev/null && ! compgen -G "$dir/archive/$id-*" >/dev/null; then
+    if ( set -o noclobber; printf -- '---\nid: %s\nstatus: reserved\n---\n' "$id" > "$dir/$id-$slug.md" ) 2>/dev/null; then break; fi
+  fi
+  n=$((n + 1))
+done
+echo "$n" > "$dir/.last-id"
+echo "$id"

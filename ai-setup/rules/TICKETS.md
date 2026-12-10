@@ -1,8 +1,8 @@
 # Local ticket format
 
 One file per ticket: `AI_SETUP_TICKETS/<ID>-<slug>.md`. IDs are `<PREFIX>-<n>`, using `ticketPrefix` from the
-project config (for example `CLK-12`). Only the PM creates files, and it takes the next number after the highest
-existing one.
+project config (for example `CLK-12`). Only the PM creates files. It takes the number from `bin/ai-next-id <tickets-dir> [slug]`, which allocates
+under a lock and creates the stub `<ID>-<slug>.md`; write the ticket over that file. Never use "highest + 1".
 
 ```markdown
 ---
