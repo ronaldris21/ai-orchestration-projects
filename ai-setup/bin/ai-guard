@@ -65,7 +65,9 @@ pr_text_gate() {
 # mentions the words after other text (`echo "then gh pr ready"`, `grep "gh pr ready"`) has no such start and
 # stays allowed; a heredoc body line that starts with them is read as a real call (TEAM.md: use the Write tool).
 gh_val='("[^"]*"|'"'"'[^'"'"']*'"'"'|\$\([^)]*\)|[^[:space:];&|"'"'"']*)'
-gh_wrap='(env|sudo|nohup|xargs|time|command|exec|builtin|timeout|nice|ionice|stdbuf|watch|setsid|caffeinate|unbuffer|!|[A-Za-z_][A-Za-z0-9_]*='"$gh_val"'|-[A-Za-z][[:space:]]+[A-Za-z0-9_./~-]+|--(chdir|unset)[[:space:]]+[^[:space:];&|]+|-[^[:space:];&|]+|[0-9][0-9A-Za-z.]*)'
+gh_arg='("[^"]*"|'"'"'[^'"'"']*'"'"'|\$\{[^}]*\}|\$\([^)]*\)|[^[:space:];&|"'"'"'-][^[:space:];&|"'"'"']*)'
+gh_dyn='("[^"]*"|'"'"'[^'"'"']*'"'"'|\$\{[^}]*\}|\$\([^)]*\))'
+gh_wrap='(env|sudo|nohup|xargs|time|command|exec|builtin|timeout|nice|ionice|stdbuf|watch|setsid|caffeinate|unbuffer|!|[A-Za-z_][A-Za-z0-9_]*='"$gh_val"'|-[A-Za-z][[:space:]]+'"$gh_arg"'|--(chdir|unset)[[:space:]]+'"$gh_arg"'|-[^[:space:];&|]+|[0-9][0-9A-Za-z.]*|'"$gh_dyn"')'
 gh_kw='then|do|else|elif|if|while|until'
 gh_sh="(bash|sh|zsh|eval)([[:space:]]+-[A-Za-z]+)*[[:space:]]+[\"']"
 gh_pre="(((${gh_kw}|${gh_wrap})[[:space:]]+)|${gh_sh})*"
@@ -92,9 +94,9 @@ resolve_dir() {
 cd_targets() {
   local cur=${2:-$PWD} w t r
   while IFS= read -r w; do
-    t=$(sed -E 's/^.*(cd|pushd)[[:space:]]+(--[[:space:]]+)?//' <<<"$w")
+    t=$(sed -E 's/^.*(cd|pushd)[[:space:]]+(-[A-Za-z@]+[[:space:]]+)*(--[[:space:]]+)?//' <<<"$w")
     r=$(resolve_dir "$t" "$cur"); [ -z "$r" ] || { cur=$r; printf '%s\n' "$cur"; }
-  done < <(grep -oE "(^|[;&|(){\`])[[:space:]]*(eval[[:space:]]+)?${gh_pre}(cd|pushd)[[:space:]]+(--[[:space:]]+)?(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)" <<<"$1")
+  done < <(grep -oE "(^|[;&|(){\`])[[:space:]]*(eval[[:space:]]+)?${gh_pre}(cd|pushd)[[:space:]]+(-[A-Za-z@]+[[:space:]]+)*(--[[:space:]]+)?(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)" <<<"$1")
 }
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
