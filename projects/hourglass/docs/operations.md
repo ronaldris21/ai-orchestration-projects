@@ -95,10 +95,17 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 - A `-- concurrently:` migration waits up to 60 s per attempt for older transactions, blocking no writer. An interrupted
   build leaves an INVALID index; the next run drops it and rebuilds. `pg_dump` omits invalid indexes, so the rehearsal never
   reproduces one left in production; only `tests/integration/migrate-concurrently.test.ts` covers the repair.
-- A UNIQUE `-- concurrently:` migration that fails with `index <name> exists but is not unique` (or `must include primary key
-  column(s)`) met a same-named index that an earlier crash or a hand-made `CREATE INDEX` left behind, and recorded
-  nothing. Drop that index (`DROP INDEX CONCURRENTLY`) or rename the migration's index, then re-run. `has no primary key (or
-  its primary key is deferrable)` means the table can't take a UNIQUE concurrent index at all.
+- A UNIQUE `-- concurrently:` migration that fails has one of these messages. Each one recorded nothing:
+  - `<tag>: UNIQUE index <name> on <table> must include primary key column(s) …` with no "already exists" prefix: the
+    migration's own SQL leaves a primary-key column out (or wraps it in an expression, `COLLATE` or an operator class), or
+    the database's primary key differs from the Drizzle snapshot that `pnpm migrations` judged (drift). Nothing was built.
+    Fix or regenerate the migration; for drift, find out why the database differs before anything else.
+  - `<tag>: a same-named index already exists and does not match: …` or `index <name> exists but is not unique`: an earlier
+    crash or a hand-made `CREATE INDEX` left an index with that name that is not the one the migration asks for (it lacks a
+    primary-key column, or keys it with another collation or operator class, or is partial). Drop it with
+    `DROP INDEX CONCURRENTLY`, or rename the migration's index, then re-run.
+  - `only the public schema is supported`: the migration targets another schema. Move the index to `public`.
+  - `has no primary key (or its primary key is deferrable)`: the table can't take a UNIQUE concurrent index at all.
 - App connections (`src/db/client.ts`) carry `statement_timeout` 15 s and `idle_in_transaction_session_timeout` 30 s as
   startup parameters, and `application_name = hourglass-app`: `select application_name, count(*) from pg_stat_activity group by 1`
   shows whether a running container has them.
@@ -300,17 +307,23 @@ environment in one transaction (production only by the owner, after a backup):
   can be spoofed.
 - **Sign-up** (`createSignupGuard`, in memory, per process): per normalized email 5 per 15 minutes, per email domain 20 per
   15 minutes, and a global cap of 250 per 15 minutes. The domain tier is skipped for the shared-mailbox providers in
-  `CONSUMER_DOMAINS` (gmail.com and so on), so no client can lock out every new user of one provider. An attempt refused by
+  `CONSUMER_DOMAINS` (gmail.com and so on), so no client can lock out every new user of one provider. A sign-up through a
+  still-valid invite bound to that exact address (CLK-169) skips the domain tier as well: it neither checks nor uses it. An attempt refused by
   any limit records nothing in any limit, so a client draining its own email or domain can't use up the global cap. A deploy
   or restart resets the counts.
 - **Login** is unchanged (CLK-47): a per-email delay lane in memory plus a per-account ceiling in Postgres (`login_attempts`).
 - **Residual risk**: a client that rotates the email on every request can use up the global cap, at one consumer provider
   (rotating local parts) or across domains, and sign-ups are then refused for everyone for as long as the flood lasts. Holding
   it costs 250 attempts per 15-minute window (about 1,000 an hour), against 300 per hour with the old shared bucket. It can't
-  be closed without a client identity or email verification.
-- **Targeted lockout**: 20 attempts per window at one domain refuse every later sign-up and invite sign-up at that domain,
-  including a company's own domain and any shared-mailbox host missing from `CONSUMER_DOMAINS` (add it there: one line, and
-  extend the S3b test table). The cost to the attacker is 20 requests per 15 minutes; 5 requests do the same to one address.
+  be closed without a client identity or email verification. An attacker can also make their own workspace, invite many
+  addresses at a victim domain and sign each one up through its invite: those skip the domain tier but still hit the
+  per-email and global tiers, the same ceiling as rotating domains. Invites are not capped per workspace, so one account can
+  make as many as it likes: the bound is those two tiers, not the 20 per domain. Capping pending invites would close it.
+- **Targeted lockout**: 20 attempts per window at one domain refuse every later sign-up at that domain, including a
+  company's own domain and any shared-mailbox host missing from `CONSUMER_DOMAINS` (add it there: one line, and extend the
+  `it.each` "consumer providers skip the domain tier" in `src/server/rate-limit.test.ts`), except sign-ups through an invite
+  bound to that exact address (CLK-169), which check only the per-email and global tiers. The cost to the attacker is 20
+  requests per 15 minutes; 5 requests do the same to one address (and to an invited address).
 - **Testing**: personas and QA share one domain's 20 sign-ups per 15 minutes, so use distinct domains, or a consumer one,
   for heavy sign-up testing. Throwaway servers (`e2e`, `preview`) run the higher `e2e` profile.
 - Per-IP limits wait for CLK-114, which needs a real edge in front of the app.
@@ -318,7 +331,7 @@ environment in one transaction (production only by the owner, after a backup):
 ## Script CSP (CLK-97)
 
 - `src/proxy.ts` makes a 128-bit nonce per request and sets `script-src 'self' 'nonce-<n>' 'strict-dynamic'; object-src 'none'; base-uri 'none'` (policy in `src/lib/csp.ts`). Next reads the nonce from the forwarded request header and puts it on its scripts; the root layout reads `x-nonce` for the theme script. There is no `'unsafe-inline'`, and only development adds `'unsafe-eval'`. Every page renders per request, so none is prerendered or cached.
-- **Mode.** The throwaway servers (`startStandalone`: e2e, visual, preview) set `HOURGLASS_CSP=enforce` and send `Content-Security-Policy` with `frame-ancestors 'none'` added (it replaces CLK-84's header of the same name). Development, testing and production run report-only (`Content-Security-Policy-Report-Only`, no `frame-ancestors`, because browsers ignore it there; CLK-84's header still covers framing). CLK-97b deletes the switch and always enforces.
+- **Mode.** The throwaway servers (`startStandalone`: e2e, visual, preview) and the deploy's release gate (the release image in its regression container, CLK-102) set `HOURGLASS_CSP=enforce` and send `Content-Security-Policy` with `frame-ancestors 'none'` added (it replaces CLK-84's header of the same name). Development, testing and production run report-only (`Content-Security-Policy-Report-Only`, no `frame-ancestors`, because browsers ignore it there; CLK-84's header still covers framing). CLK-97b deletes the switch and always enforces. Both e2e targets take their settings from `scripts/lib/e2e-server.ts`, and `scripts/lib/e2e-server.test.ts` fails if one gets a setting the other lacks (CLK-180: S4-R2's gate ran the image report-only and every CSP spec failed there while CI passed).
 - **Seeing violations.** In a real browser's DevTools console, only `[Report Only] Refused to ...` lines count as violations. Under enforce they are `Refused to ...` errors. Every e2e and visual test fails on one through the collector (`tests/e2e/fixtures/csp.ts`, which logs `[csp-violation]` lines), including pages in contexts a test makes with `browser.newContext()` or `browser.newPage()` and the shared account's sign-up. The lint rule keeps specs on it.
 - **A page broken under enforce:** `pnpm pipeline rollback`, or revert the change. No data is involved.
 - **No report endpoint:** it would be an unauthenticated public POST, and reports carry the page URL, which includes invite tokens (`/invite/<token>`).
