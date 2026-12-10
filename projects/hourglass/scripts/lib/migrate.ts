@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import type postgres from "postgres";
-import { type IndexInfo, type IndexShape, concurrentIndex, parseHeader, probeStatement, shapeDifferences, uniqueIndexProblem } from "./migration-sql";
+import { type IndexInfo, type IndexShape, concurrentIndex, ident, parseHeader, probeStatement, shapeDifferences, uniqueIndexProblem } from "./migration-sql";
 
 export type MigrationKind = "transactional" | "concurrently";
 export type MigrationTimeouts = { lockTimeoutMs: number; concurrentLockTimeoutMs: number; attempts: number; backoffMs: readonly number[] };
@@ -28,7 +28,6 @@ const LOCK_NOT_AVAILABLE = "55P03";
 export const isLockTimeout = (err: unknown): boolean => (err as { code?: string } | null)?.code === LOCK_NOT_AVAILABLE;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 function milliseconds(ms: number): string {
   if (!Number.isInteger(ms) || ms < 0) throw new Error(`timeout must be a non-negative integer of milliseconds, got ${ms}`);

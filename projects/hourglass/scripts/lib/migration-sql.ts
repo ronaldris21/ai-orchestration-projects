@@ -252,7 +252,8 @@ export const shapeDifferences = (found: IndexShape, requested: IndexShape): stri
 
 type Token = { tokenName: string; keywordKind: number; start: number; end: number };
 const COMMENTS = new Set(["C_COMMENT", "SQL_COMMENT"]);
-const quoted = (name: string) => `"${name.replace(/"/g, '""')}"`;
+/** An identifier, quoted for SQL text. */
+export const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** The one IndexStmt of `sql`; throws when `sql` holds anything else or more than one statement. */
 async function onlyIndexStmt(sql: string): Promise<{ body: Node; relation: { schemaname?: string; relname: string; location: number } }> {
@@ -301,7 +302,7 @@ export async function probeStatement(sql: string): Promise<string> {
   if (afterIndex < 0 || cic < 0) throw new Error("cannot find the CONCURRENTLY keyword of the statement");
 
   const next = tokens[tokens.indexOf(significant[cic]!) + 1]!;
-  const relation = Buffer.from(`pg_temp.${quoted(original.relation.relname)}`, "utf8");
+  const relation = Buffer.from(`pg_temp.${ident(original.relation.relname)}`, "utf8");
   const probe = Buffer.concat([
     bytes.subarray(0, significant[cic]!.start),
     bytes.subarray(next.start, significant[first]!.start),

@@ -46,7 +46,8 @@ waits), drops an INVALID index left by an earlier failed build, rebuilds, checks
 table, and exactly the index the statement builds (CLK-175: a same-named leftover that differs is refused), then records the
 migration. "Exactly" is judged by building the migration's own statement on an empty temporary copy of the table
 (`CREATE TEMP TABLE … (LIKE …)`, dropped at commit) and comparing `pg_index`: key columns and order, INCLUDE, sort order,
-collation, operator class, access method, expressions, WHERE and uniqueness. The migrator role needs the `TEMP` privilege
+collation, operator class, access method, expressions, WHERE, uniqueness, NULLS NOT DISTINCT and the constraint kind (primary
+key, exclusion, deferrable). The migrator role needs the `TEMP` privilege
 on the database (PUBLIC has it unless revoked). `IF NOT EXISTS` is required so a retry after a crash finds the finished build. An index
 on a table created by an earlier pending migration is flagged `blocking` (the check looks at one file at a time): write
 it as the concurrently kind too, which is safe on an empty table. `DROP INDEX CONCURRENTLY` is not supported yet.
