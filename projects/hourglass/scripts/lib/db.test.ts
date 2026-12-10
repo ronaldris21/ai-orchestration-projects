@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type DbOwner, type SweepPolicy, parseOwner, sweepDecision } from "./db";
-import { HOST } from "./proc";
+import { type DbOwner, type SweepPolicy, ownerAlive, parseOwner, sweepDecision } from "./db";
+import { HOST, type Ident } from "./proc";
 
 const now = Date.parse("2026-12-05T22:00:00Z");
 const hoursAgo = (h: number) => now - h * 3600_000;
@@ -44,5 +44,36 @@ describe("parseOwner", () => {
     expect(parseOwner(null)).toBeNull();
     expect(parseOwner("some other comment")).toBeNull();
     expect(parseOwner(JSON.stringify({ pid: 5, host: "h" }))).toBeNull();
+  });
+});
+
+describe("parseOwner (CLK-173 fields)", () => {
+  it("keeps pidStart, worktree and branch, and drops any of them that is not a string", () => {
+    const tagged = { ...owner(5), pidStart: "Thu Dec 10 00:33:38 2026", worktree: "/w", branch: "b" };
+    expect(parseOwner(JSON.stringify(tagged))).toEqual(tagged);
+    expect(parseOwner(JSON.stringify({ ...owner(5), pidStart: 7, worktree: ["/w"], branch: null }))).toEqual(owner(5));
+  });
+});
+
+describe("ownerAlive", () => {
+  const start = "Thu Dec 10 00:33:38 2026";
+  const read = (s: string | null | "unknown") => (pid: number): Ident | null | "unknown" =>
+    s === null || s === "unknown" ? s : { pid, start: s, command: "node" };
+
+  it("is alive when the pid exists and its start time matches", () => {
+    expect(ownerAlive({ ...owner(process.pid), pidStart: start }, read(start))).toBe(true);
+  });
+  it("is dead when the pid exists but started at another time (a reused pid)", () => {
+    expect(ownerAlive({ ...owner(process.pid), pidStart: start }, read("Wed Dec  9 00:00:00 2026"))).toBe(false);
+  });
+  it("is alive when ps cannot say", () => {
+    expect(ownerAlive({ ...owner(process.pid), pidStart: start }, read("unknown"))).toBe(true);
+  });
+  it("is alive when the pid exists but ps then reports no such process (a ps that cannot be trusted)", () => {
+    expect(ownerAlive({ ...owner(process.pid), pidStart: start }, read(null))).toBe(true);
+  });
+  it("falls back to the pid check for a record with no start time", () => {
+    expect(ownerAlive(owner(process.pid), read("Wed Dec  9 00:00:00 2026"))).toBe(true);
+    expect(ownerAlive(owner(2 ** 22 + 12345))).toBe(false);
   });
 });
