@@ -1,16 +1,44 @@
 "use server";
 
-import { updateEntry } from "@/server/time-entries";
+import { revalidatePath } from "next/cache";
+import type { EntryView } from "@/components/tracker/entry-row";
+import { continueEntry, duplicateEntry } from "@/server/entry-copy";
+import { finishedRow } from "@/server/entry-row";
+import { deleteEntry, restoreEntry, updateEntry, type EntryResult } from "@/server/time-entries";
+import { failure, type TimerActionResult } from "./timer-types";
 
-export type EntryRefsResult = { ok: true; value: { billable: boolean } } | { ok: false; error: string };
+/** Every action here is a public endpoint: the server functions behind it check the id, the fields and the caller's access. */
+function settle<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U> {
+  if (!r.ok) return failure(r);
+  revalidatePath("/tracker");
+  return { ok: true, value: map(r.value) };
+}
 
 /**
- * Sets the project and/or tags of one of the caller's entries from an entry row. A field left out stays as it is.
- * `billable` is sent only when the user has already toggled it on this entry; otherwise a newly set project decides.
- * A server action is a public endpoint: updateEntry checks the id, the fields and the caller's access.
+ * What a row edit may send: times are ISO strings with an offset. `billable` goes only when the user toggled it;
+ * otherwise a newly set project decides. Anything else the client adds is dropped, and a field left out stays as it is.
  */
-export async function updateEntryRefsAction(id: unknown, patch: { projectId?: string | null; tagIds?: string[]; billable?: boolean }): Promise<EntryRefsResult> {
+export type EntryEdit = { description?: string; billable?: boolean; startAt?: string; endAt?: string; projectId?: string | null; tagIds?: string[] };
+
+export async function updateEntryAction(id: unknown, patch: EntryEdit): Promise<TimerActionResult<{ billable: boolean }>> {
   const input = patch && typeof patch === "object" ? patch : {};
-  const r = await updateEntry(String(id), { projectId: input.projectId, tagIds: input.tagIds, billable: input.billable });
-  return r.ok ? { ok: true, value: { billable: r.value.billable } } : { ok: false, error: r.error };
+  const { description, billable, startAt, endAt, projectId, tagIds } = input;
+  return settle(await updateEntry(String(id), { description, billable, startAt, endAt, projectId, tagIds }), (e) => ({ billable: e.billable }));
+}
+
+export async function deleteEntryAction(id: unknown): Promise<TimerActionResult<{ undoToken: string }>> {
+  return settle(await deleteEntry(String(id)), (d) => ({ undoToken: d.undoToken }));
+}
+
+/** `undoToken` is the only input: the server restores what it kept. */
+export async function restoreEntryAction(undoToken: unknown): Promise<TimerActionResult<{ id: string }>> {
+  return settle(await restoreEntry(undoToken), (e) => ({ id: e.id }));
+}
+
+export async function duplicateEntryAction(id: unknown): Promise<TimerActionResult<{ entry: EntryView }>> {
+  return settle(await duplicateEntry(id), (view) => ({ entry: finishedRow(view)! }));
+}
+
+export async function continueEntryAction(id: unknown): Promise<TimerActionResult<{ id: string }>> {
+  return settle(await continueEntry(id), (started) => ({ id: started.entry.id }));
 }
