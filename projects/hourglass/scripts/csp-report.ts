@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { CSP_PROBE_PREFIX, CSP_REPORT_PATH } from "../src/lib/csp";
 import { APP, type AppService, composeArgs } from "./lib/deploy/docker";
 import { run } from "./lib/deploy/exec";
 import { sharedProjectDir } from "./lib/deploy/pipeline";
@@ -13,7 +14,6 @@ import { coverage, type SoakSnapshot, summarize } from "./lib/csp-soak";
 import { maskSecrets } from "./lib/env";
 
 const SERVICE: Record<SoakSnapshot["env"], AppService> = { testing: "app-test", production: "app-prod" };
-const REPORT_PATH = "/api/csp-report";
 const PROBE_WAIT_MS = 5_000;
 
 export type Target = { env: SoakSnapshot["env"]; container: string; url: string };
@@ -40,15 +40,15 @@ async function logLines(container: string, since: string): Promise<string[]> {
 
 async function postProbe(url: string, probePath: string): Promise<void> {
   const body = { "csp-report": { "document-uri": `${url}${probePath}`, "effective-directive": "script-src-elem", "blocked-uri": "inline", disposition: "report" } };
-  const res = await fetch(`${url}${REPORT_PATH}`, { method: "POST", headers: { "content-type": "application/csp-report" }, body: JSON.stringify(body) });
-  if (res.status !== 204) throw new Error(`the probe POST to ${REPORT_PATH} answered ${res.status}, not 204`);
+  const res = await fetch(`${url}${CSP_REPORT_PATH}`, { method: "POST", headers: { "content-type": "application/csp-report" }, body: JSON.stringify(body) });
+  if (res.status !== 204) throw new Error(`the probe POST to ${CSP_REPORT_PATH} answered ${res.status}, not 204`);
 }
 
 /** One container's snapshot. With `probe`, waits up to 5 s for this run's own probe line before summarizing. */
 export async function collect(target: Target, probe: boolean): Promise<SoakSnapshot> {
   const [startedAt, image] = (await docker(["inspect", "--format", "{{.State.StartedAt}}|{{.Config.Image}}", target.container])).trim().split("|");
   if (!startedAt || !image) throw new Error("docker inspect returned no StartedAt or image");
-  const probePath = probe ? `/__csp_probe-${randomBytes(4).toString("hex")}` : null;
+  const probePath = probe ? `${CSP_PROBE_PREFIX}${randomBytes(4).toString("hex")}` : null;
   if (probePath) await postProbe(target.url, probePath);
   const meta = { env: target.env, container: target.container.slice(0, 12), image, startedAt };
   const deadline = Date.now() + PROBE_WAIT_MS;
@@ -71,8 +71,8 @@ function saveAndLoad(snapshot: SoakSnapshot): SoakSnapshot[] {
 }
 
 function printGroups(title: string, groups: SoakSnapshot["firstParty"]) {
-  console.log(`  ${title}: ${groups.reduce((n, g) => n + g.lines, 0)} line(s) in ${groups.length} group(s)`);
-  for (const g of groups) console.log(`    ${g.lines}x (+${g.dropped} dropped) ${g.directive} ${g.disposition} blocked=${g.blocked} source=${g.source} host=${g.host ?? "-"} path=${g.path}`);
+  console.log(maskSecrets(`  ${title}: ${groups.reduce((n, g) => n + g.lines, 0)} line(s) in ${groups.length} group(s)`));
+  for (const g of groups) console.log(maskSecrets(`    ${g.lines}x (+${g.dropped} dropped) ${g.directive} ${g.disposition} blocked=${g.blocked} source=${g.source} host=${g.host ?? "-"} path=${g.path}`));
 }
 
 function parseArgs(argv: readonly string[]): { env: SoakSnapshot["env"]; probe: boolean } {

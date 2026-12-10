@@ -31,8 +31,12 @@ function scriptProblems(policy: Map<string, string[]>, header: string): { nonce:
   return { nonce, problems };
 }
 
-function onePolicy(value: string, header: string): string | null {
-  return value.includes(", ") ? `${header}: one value holds more than one policy (", " join)` : null;
+/** Parses one header value and checks what both modes share: one policy, the script-src shape, no 'unsafe-inline', report-uri. */
+function checkPolicy(value: string, header: string): { policy: Map<string, string[]>; nonce: string | null; problems: string[] } {
+  const policy = parseCsp(value);
+  const checked = scriptProblems(policy, header);
+  const joined = value.includes(", ") ? [`${header}: one value holds more than one policy (", " join)`] : [];
+  return { policy, nonce: checked.nonce, problems: [...joined, ...checked.problems] };
 }
 
 function htmlProblems(html: string, nonce: string | null): string[] {
@@ -48,11 +52,8 @@ function enforceProblems(r: CspResponse): { nonce: string | null; problems: stri
   if (valuesOf(r, REPORT_ONLY).length > 0) problems.push(`enforce expected, but a ${REPORT_ONLY} header is present`);
   const value = single(r, ENFORCED, problems);
   if (value === null) return { nonce: null, problems };
-  const policy = parseCsp(value);
-  const checked = scriptProblems(policy, ENFORCED);
-  const joined = onePolicy(value, ENFORCED);
-  if (joined) problems.push(joined);
-  if (policy.get("frame-ancestors")?.join(" ") !== "'none'") problems.push(`${ENFORCED}: frame-ancestors 'none' is missing`);
+  const checked = checkPolicy(value, ENFORCED);
+  if (checked.policy.get("frame-ancestors")?.join(" ") !== "'none'") problems.push(`${ENFORCED}: frame-ancestors 'none' is missing`);
   return { nonce: checked.nonce, problems: [...problems, ...checked.problems] };
 }
 
@@ -62,11 +63,8 @@ function reportOnlyProblems(r: CspResponse): { nonce: string | null; problems: s
   if (baseline !== null && baseline !== CLK84_POLICY) problems.push(`report-only expected: ${ENFORCED} must be CLK-84's "${CLK84_POLICY}", got "${baseline}"`);
   const value = single(r, REPORT_ONLY, problems);
   if (value === null) return { nonce: null, problems };
-  const policy = parseCsp(value);
-  const checked = scriptProblems(policy, REPORT_ONLY);
-  const joined = onePolicy(value, REPORT_ONLY);
-  if (joined) problems.push(joined);
-  if (policy.has("frame-ancestors")) problems.push(`${REPORT_ONLY}: frame-ancestors must be left out (browsers ignore it there)`);
+  const checked = checkPolicy(value, REPORT_ONLY);
+  if (checked.policy.has("frame-ancestors")) problems.push(`${REPORT_ONLY}: frame-ancestors must be left out (browsers ignore it there)`);
   return { nonce: checked.nonce, problems: [...problems, ...checked.problems] };
 }
 

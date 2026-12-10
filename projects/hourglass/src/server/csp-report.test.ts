@@ -1,24 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { createLimiter } from "./rate-limit";
-import { isProbe, MAX_REPORT_BYTES, parseCspReport, pathTemplate, readBounded, receiveCspReport, type ReportDeps, type ReportState } from "./csp-report";
+import { createReportState, isProbe, MAX_REPORT_BYTES, parseCspReport, pathTemplate, readBounded, receiveCspReport, type ReportDeps } from "./csp-report";
 
 const APP = { version: "abc123", env: "test" };
 const T0 = Date.parse("2026-12-10T10:00:00.000Z");
 
-function freshState(): ReportState {
-  return {
-    perKey: createLimiter({ max: 1, windowMs: 60_000 }),
-    global: createLimiter({ max: 20, windowMs: 60_000 }),
-    probes: createLimiter({ max: 2, windowMs: 60_000 }),
-    dropped: new Map(),
-    droppedGlobal: { n: 0 },
-  };
-}
-
 function rig(startAt = T0) {
   const lines: Record<string, unknown>[] = [];
   let at = startAt;
-  const deps: ReportDeps = { write: (line) => lines.push(JSON.parse(line)), now: () => new Date(at), app: APP, state: freshState() };
+  const deps: ReportDeps = { write: (line) => lines.push(JSON.parse(line)), now: () => new Date(at), app: APP, state: createReportState() };
   return { lines, deps, advance: (ms: number) => void (at += ms) };
 }
 
@@ -129,6 +118,12 @@ describe("parseCspReport: classification", () => {
     expect(parse({ "blocked-uri": "https://cdn.example.com/x.js" })).toMatchObject({ blocked: "other-origin", host: "cdn.example.com" });
     expect(parse({ "blocked-uri": "https://cdn.example.com:8443/x.js" })).toMatchObject({ host: "cdn.example.com:8443" });
     expect(parse({ "blocked-uri": "ftp://x/y" })?.blocked).toBe("other");
+  });
+
+  it("an inherited Object property name is not a class", () => {
+    for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"]) {
+      expect(parse({ "blocked-uri": name, "source-file": name })).toMatchObject({ blocked: "other", source: "other" });
+    }
   });
 
   it("classifies source-file the same way and never keeps the URL", () => {

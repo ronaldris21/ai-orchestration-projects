@@ -1,12 +1,12 @@
 import "server-only";
 import { z } from "zod";
+import { CSP_PROBE_PREFIX } from "@/lib/csp";
 import { type AppInfo, type BlockedClass, type CspViolation, cspViolationKey, cspViolationLine } from "@/lib/error-log";
 import { createLimiter, type Limiter, MAX_ENTRIES } from "./rate-limit";
 // The collector behind `report-uri /api/csp-report` (CLK-168). It logs one allow-listed JSON line per violation tuple
 // and stores nothing. See docs/operations.md, "Script CSP".
 
 export const MAX_REPORT_BYTES = 8192;
-const PROBE_PREFIX = "/__csp_probe-";
 const SEGMENT = /^[a-z_][a-z0-9_-]{0,31}$/;
 const DIRECTIVE = /^[a-z-]{1,40}$/;
 const HOST = /^[a-z0-9.-]{1,253}(:\d{1,5})?$/;
@@ -39,17 +39,21 @@ function parseUrl(value: string): URL | null {
   }
 }
 
-function classify(raw: string | undefined, origin: string): { cls: BlockedClass; host: string | null } {
-  const value = (raw ?? "").trim().toLowerCase();
-  const keyword = KEYWORD_CLASS[value];
-  if (keyword) return { cls: keyword, host: null };
-  const url = parseUrl(value);
-  if (!url) return { cls: "other", host: null };
+function urlClass(url: URL, origin: string): { cls: BlockedClass; host: string | null } {
   if (EXTENSION_SCHEMES.has(url.protocol)) return { cls: "extension", host: null };
-  if (url.protocol === "data:" || url.protocol === "blob:") return { cls: url.protocol === "data:" ? "data" : "blob", host: null };
+  if (url.protocol === "data:") return { cls: "data", host: null };
+  if (url.protocol === "blob:") return { cls: "blob", host: null };
   if (url.protocol !== "http:" && url.protocol !== "https:") return { cls: "other", host: null };
   if (url.origin === origin) return { cls: "self", host: null };
   return { cls: "other-origin", host: HOST.test(url.host) ? url.host : null };
+}
+
+function classify(raw: string | undefined, origin: string): { cls: BlockedClass; host: string | null } {
+  const value = (raw ?? "").trim().toLowerCase();
+  const keyword = Object.hasOwn(KEYWORD_CLASS, value) ? KEYWORD_CLASS[value] : undefined;
+  if (keyword) return { cls: keyword, host: null };
+  const url = parseUrl(value);
+  return url ? urlClass(url, origin) : { cls: "other", host: null };
 }
 
 function directiveOf(r: z.infer<typeof reportSchema>["csp-report"]): string {
@@ -103,7 +107,7 @@ export async function readBounded(body: ReadableStream<Uint8Array> | null, max: 
 
 /** First path segment starts with "__csp_probe-" (`pnpm csp:report --probe`'s positive control). */
 export function isProbe(v: CspViolation): boolean {
-  return v.path.startsWith(PROBE_PREFIX);
+  return v.path.startsWith(CSP_PROBE_PREFIX);
 }
 
 export type ReportState = { perKey: Limiter; global: Limiter; probes: Limiter; dropped: Map<string, number>; droppedGlobal: { n: number } };
@@ -111,13 +115,15 @@ export type ReportDeps = { write: (line: string) => void; now: () => Date; app: 
 
 const WINDOW_MS = 60_000;
 const ONE_KEY = "all";
-const moduleState: ReportState = {
+
+export const createReportState = (): ReportState => ({
   perKey: createLimiter({ max: 1, windowMs: WINDOW_MS }),
   global: createLimiter({ max: 20, windowMs: WINDOW_MS }),
   probes: createLimiter({ max: 2, windowMs: WINDOW_MS }),
   dropped: new Map(),
   droppedGlobal: { n: 0 },
-};
+});
+const moduleState = createReportState();
 
 const defaults = (): ReportDeps => ({
   write: (line) => void process.stderr.write(`${line}\n`),

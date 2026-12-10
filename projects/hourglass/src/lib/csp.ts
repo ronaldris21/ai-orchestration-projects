@@ -6,6 +6,8 @@ export const CSP_HEADER: Readonly<Record<CspMode, string>> = {
 };
 
 export const CSP_REPORT_PATH = "/api/csp-report";
+/** First path segment of `pnpm csp:report --probe`'s synthetic report: the sender, the collector and the soak reader must agree on it. */
+export const CSP_PROBE_PREFIX = "/__csp_probe-";
 
 /** CLK-168b flips this one line to "enforce". The rehearsal follows it: it runs production's image on a production copy. */
 const PRODUCTION_CSP: CspMode = "report-only";

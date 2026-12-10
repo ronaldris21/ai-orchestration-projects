@@ -1,5 +1,6 @@
 // The CSP soak evidence (CLK-168, docs/operations.md "Script CSP"): `pnpm csp:report` summarizes one container's
 // `csp_violation` log lines into a snapshot, and `coverage` adds snapshots up. Pure, so it is unit tested.
+import { CSP_PROBE_PREFIX } from "../../src/lib/csp";
 
 export type SoakGroup = { directive: string; disposition: string; blocked: string; host: string | null; path: string; source: string; lines: number; dropped: number };
 export type SoakSnapshot = {
@@ -18,7 +19,6 @@ export type SoakSnapshot = {
   probe: "ok" | "missing" | "not-run";
 };
 
-const PROBE_PREFIX = "/__csp_probe-";
 const HOUR_MS = 3_600_000;
 
 type Parsed = { at: string; body: Record<string, unknown> | null };
@@ -74,7 +74,7 @@ export function summarize(lines: readonly string[], meta: Pick<SoakSnapshot, "en
     if (!body || body.evt !== "csp_violation") continue;
     droppedGlobal = Math.max(droppedGlobal, num(body.droppedGlobal));
     const path = str(body.path);
-    if (path.startsWith(PROBE_PREFIX)) {
+    if (path.startsWith(CSP_PROBE_PREFIX)) {
       probeSeen ||= probePath !== null && path === probePath;
       continue;
     }
