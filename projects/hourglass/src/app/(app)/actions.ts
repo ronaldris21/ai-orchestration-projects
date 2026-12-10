@@ -4,9 +4,9 @@
 // the session, and the only client input used is the thing being changed (a name, an email, a target member id).
 import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { PASSWORD_CHANGED_URL } from "@/lib/password-changed";
+import { PASSWORD_CHANGED_COOKIE, PASSWORD_CHANGED_PATH } from "@/lib/password-changed";
 import { tooMany } from "@/lib/too-many-attempts";
 import {
   acceptInviteForSession,
@@ -70,6 +70,18 @@ function endedSession(err: unknown): never {
   throw err;
 }
 
+/** Not exported: sets the one-shot flash that /profile shows once. */
+async function setPasswordChangedFlash(): Promise<void> {
+  // Same rule as useSecureCookies in src/server/auth.ts.
+  const secure = (process.env.BETTER_AUTH_URL ?? "").startsWith("https://");
+  (await cookies()).set(PASSWORD_CHANGED_COOKIE, "1", { httpOnly: true, sameSite: "lax", path: PASSWORD_CHANGED_PATH, maxAge: 60, secure });
+}
+
+/** Deletes the flash; PasswordForm calls it once it has shown the message. Needs no session: it only clears a display cookie. */
+export async function clearPasswordChangedFlash(): Promise<void> {
+  (await cookies()).delete({ name: PASSWORD_CHANGED_COOKIE, path: PASSWORD_CHANGED_PATH });
+}
+
 export async function changePasswordAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const s = await getSession();
   if (!s) redirect("/login");
@@ -81,7 +93,10 @@ export async function changePasswordAction(_prev: ActionState, form: FormData): 
     return endedSession(err);
   }
   // The cookie was rotated: the re-render that follows an action still carries the old one, so start a new request.
-  if (res.ok) redirect(PASSWORD_CHANGED_URL);
+  if (res.ok) {
+    await setPasswordChangedFlash();
+    redirect(PASSWORD_CHANGED_PATH);
+  }
   return { error: "retryAfter" in res ? tooMany("failed attempts", res.retryAfter) : PASSWORD_ERRORS[res.error] };
 }
 
