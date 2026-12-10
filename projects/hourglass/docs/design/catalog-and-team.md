@@ -57,11 +57,11 @@ Rules for cells:
 | Part | Spec |
 |---|---|
 | Status filter | Native `<select>` through `NativeSelect` (`border-input`, 36px, new ring). `aria-label` "Filter clients by status" / "Filter projects by status" / "Filter tags by status" stay. Options read **Active, Archived, All** on all three pages (values unchanged: `active`, `archived`, `all`). `w-full @[480px]:w-36`. The "FILTER" caption and the bordered bar go. |
-| Search | `type=search`, magnifier 16px inside the field (`pl-9`), placeholder **"Search by name"** on all three (Projects says "Find by name" today), `aria-label` "Search clients" etc. unchanged. `min-w-60 flex-1 basis-60`, `@[760px]:max-w-72`. |
-| Add form (Clients, Tags) | `flex gap-2`, `w-full @[760px]:w-auto`. Input `min-w-60 flex-1 @[760px]:w-64`, placeholder "Add new client" / "Add new tag", label "New client name" / "New tag name" stay. Button "Add" (`Button`, 36px; while pending it is `disabled`, shows the CLK-116 spinner, keeps its width and the form gets `aria-busy`). Validation message under the form: `text-xs text-destructive`, `role=alert`, `aria-describedby` and `aria-invalid` on the input (today the text is 14px). |
+| Search | `type=search`, magnifier 16px inside the field (`pl-9`), placeholder **"Search by name"** on all three (Projects says "Find by name" today), `aria-label` "Search clients" etc. unchanged. `min-w-60 flex-1 basis-60`, `@[740px]:max-w-72`. |
+| Add form (Clients, Tags) | `flex gap-2`, `w-full @[740px]:w-auto`. Input `min-w-60 flex-1 @[740px]:w-64`, placeholder "Add new client" / "Add new tag", label "New client name" / "New tag name" stay. Button "Add" (`Button`, 36px; while pending it is `disabled`, shows the CLK-116 spinner, keeps its width and the form gets `aria-busy`). Validation message under the form: `text-xs text-destructive`, `role=alert`, `aria-describedby` and `aria-invalid` on the input (today the text is 14px). |
 | Visible for | Add form: every role that can add (Clients: owners and admins; Tags: everyone, as today). |
 
-At 375 the toolbar is three full-width rows (select, search, add). At 768 (card about 496px) the select and search share a row and the add form takes the next. From a card width of 760px it is one row, add form on the right.
+At 375 the toolbar is three full-width rows (select, search, add). At 768 (card about 496px) the select and search share a row and the add form takes the next. From a card width of 740px it is one row, add form on the right (the first draft said 760px, which left 1024, a 752px card, on two rows).
 
 ### 3.3 Read-only note
 

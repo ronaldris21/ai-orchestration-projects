@@ -16,9 +16,12 @@ import "server-only";
 // - Undo (CLK-128): deleteEntry keeps the deleted row in time_entry_tombstones and returns that row's id as the undo
 //   token. restoreEntry takes only the token and re-inserts what the server kept, never anything the client sends.
 //   Expired tombstones are purged by src/server/tombstone-purge.ts, never in a user's transaction.
-import { and, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
+// - Manual add (CLK-184): createEntry asks first (code "confirm", nothing saved) when the new range overlaps the caller's own
+//   entries in the workspace or starts after now. The same input with `confirmed: true` saves it; overlaps are allowed once confirmed.
+import { and, asc, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
+import type { Concerns } from "@/lib/time";
 import { timeEntries, timeEntryTombstones, workspaceMembers, type TimeEntry, type TimeEntryTombstone, type WorkspaceRole } from "@/db/schema";
 import { getContext } from "./context";
 import {
@@ -33,6 +36,7 @@ import {
   type RefProblem,
   type Tx,
 } from "./entry-refs";
+import { findConcerns } from "./entry-overlap";
 import { canManageTeam } from "./roles";
 import {
   createEntryInput,
@@ -119,7 +123,7 @@ async function planRefs(
 }
 
 /** A transaction whose project or tag foreign-key failures come back as results (see refGuarded). */
-function refTransaction<T>(db: Db, fn: (tx: Tx) => Promise<EntryResult<T>>): Promise<EntryResult<T>> {
+function refTransaction<R>(db: Db, fn: (tx: Tx) => Promise<R>): Promise<R | EntryResult<never>> {
   return refGuarded(() => db.transaction(fn));
 }
 
@@ -132,7 +136,7 @@ async function insertEntry(tx: Tx, values: typeof timeEntries.$inferInsert, tagI
 }
 
 /** A project or tag deleted after its check fails the foreign key; that is answered like any unknown id. */
-async function refGuarded<T>(fn: () => Promise<EntryResult<T>>): Promise<EntryResult<T>> {
+async function refGuarded<R>(fn: () => Promise<R>): Promise<R | EntryResult<never>> {
   try {
     return await fn();
   } catch (err) {
@@ -159,7 +163,7 @@ async function lockUserTimer(tx: Tx, userId: string): Promise<void> {
 }
 
 /** The database clock, cut to the whole second. Read after taking the lock, so it never runs behind a queued start. */
-async function dbNow(tx: Tx): Promise<Date> {
+async function dbNow(tx: Executor): Promise<Date> {
   const rows = await tx.execute<{ now: string | Date }>(sql`select date_trunc('second', clock_timestamp()) as now`);
   const v = rows[0]?.now;
   if (v === undefined) throw new Error("clock query returned nothing");
@@ -333,15 +337,28 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
   );
 }
 
-/** Adds a finished entry for the caller (manual mode). */
-export async function createEntry(input: CreateEntryInput): Promise<EntryResult<TimeEntry>> {
+/** A manual add that needs a yes first (CLK-184): nothing was saved. Resend the same input with `confirmed: true`. */
+export type NeedsConfirmation = { ok: false; code: "confirm"; error: string; concerns: Concerns };
+const needsConfirmation = (concerns: Concerns): NeedsConfirmation => ({ ok: false, code: "confirm", error: "Confirm this entry first.", concerns });
+
+/**
+ * Adds a finished entry for the caller (manual mode). An entry that overlaps the caller's own entries or starts after
+ * now is not saved until the input carries `confirmed: true`; the answer says which (`NeedsConfirmation`).
+ */
+export async function createEntry(input: CreateEntryInput & { confirmed: true }): Promise<EntryResult<TimeEntry>>;
+export async function createEntry(input: CreateEntryInput): Promise<EntryResult<TimeEntry> | NeedsConfirmation>;
+export async function createEntry(input: CreateEntryInput): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
   const parsed = createEntryInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
-  const { projectId, tagIds, billable, startAt, endAt, ...rest } = parsed.data;
+  const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = parsed.data;
   return refTransaction(db, async (tx) => {
     const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
     if (!refs.ok) return refs.result;
+    if (!confirmed) {
+      const concerns = await findConcerns(tx, { userId: me.user.id, workspaceId: me.workspace.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(tx));
+      if (concerns.future || concerns.overlap) return needsConfirmation(concerns);
+    }
     const entry = await insertEntry(
       tx,
       {
@@ -542,7 +559,8 @@ export async function restoreEntry(undoToken: unknown): Promise<EntryResult<Time
 }
 
 /**
- * Entries (with their project and tags) that start in [from, to), newest first. Defaults to the caller's own; owners and admins may pass the
+ * Entries (with their project and tags) that start in [from, to), newest first; entries that start together, oldest
+ * created first (a duplicate sorts right after its original). Defaults to the caller's own; owners and admins may pass the
  * `userId` of anyone in their workspace. A member asking for someone else gets an empty list.
  */
 export async function listEntries(input: ListEntriesInput): Promise<EntryResult<EntryView[]>> {
@@ -559,7 +577,7 @@ export async function listEntries(input: ListEntriesInput): Promise<EntryResult<
       gte(timeEntries.startedAt, parsed.data.from),
       lt(timeEntries.startedAt, parsed.data.to),
     ),
-    [desc(timeEntries.startedAt), desc(timeEntries.id)],
+    [desc(timeEntries.startedAt), asc(timeEntries.createdAt), desc(timeEntries.id)],
   );
   return ok(rows);
 }

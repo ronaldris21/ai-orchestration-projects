@@ -9,3 +9,6 @@ const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/g;
 export function stripBidiControls(text: string): string {
   return text.replace(BIDI_CONTROLS, "");
 }
+
+/** The longest entry description, in characters: the editor's `maxLength` and the server's check. */
+export const MAX_DESCRIPTION_LENGTH = 3000;

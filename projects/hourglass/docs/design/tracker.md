@@ -60,8 +60,10 @@ Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`succ
 - Week heading row: `h2` "This week" (16px/600) left, "Week total 5:00:04" right (value 14px/600 `tabular-nums`). No horizontal inset: it aligns with the card edges.
 - Day card: `rounded-lg border bg-card shadow-xs`, header 40px on `muted/50` with the day label and "Total" value, rows in a `divide-y` `ul` that is its own `@container`.
 - Entry row, 44px minimum:
-  - `@[560px]` and up: grid `description (1fr) · billable marker (1.5rem) · time range (11rem, right) · duration (5.5rem, right, 600)`.
-  - Below 560px: description on its own line (truncate), then marker, range and duration on a second line.
+  - `@[560px]` and up: grid `description (1fr) · $ toggle (2rem) · time range (11rem, right) · duration (5.5rem, right, 600) · actions (4rem)`. Actions are two 32px ghost icon buttons: Continue (play) and `⋮` (Duplicate, Delete).
+  - Below 560px: description on its own line (truncate) with the actions at its right, then the `$` toggle, range and duration on a second line.
+  - Every part of the row is editable in place (CLK-9): the description and the duration turn into an input on click (Enter or leaving saves, Esc cancels; a refused value stays open with an inline `role=alert` message); the time range opens a 18rem popover with Date, Start time and End time (an End the user types is read on the start's day, so one not after the start is refused with a pointer to the duration field, never read as the next day; an End left alone keeps the entry's saved `+N` days); the `$` toggle is `aria-pressed` (accent fill when on). A change shows at once and a refusal puts it back with an error toast.
+  - Delete removes the row at once and raises a toast "Entry deleted." with Undo for 6 seconds (`aria-live=polite`, bottom right like the timer toast).
   - Project and tag columns are not shown until CLK-14. When it lands, the project goes between description and marker at `@[720px]` and above, and below it as a line under the description. Do not reserve an empty column in the meantime.
 - Hover: `accent/50` fill. Durations are always `h:mm:ss` with `tabular-nums`.
 - "Load more" is an outline button, centered; the end of the list reads "No older entries."
@@ -71,6 +73,7 @@ Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`succ
 | State | Look | Copy |
 |---|---|---|
 | Empty list | `EmptyState bordered`: title (16px/500, foreground), one muted sentence, no action because Start sits directly above (recorded exception to direction section 8) | "No time tracked yet" / "Start the timer above, or switch to manual mode to add a past entry." |
+| Empty list, timer running (CLK-187) | Same `EmptyState bordered`, so the card does not jump on Start or Stop | "Your timer is running" / "The entry appears here when you stop it." |
 | Running | Stop button, static dot, live elapsed time; tab title `▶ 0:00:07 · description` | none |
 | Pending start/stop | Not yet designed: spinner in the button, same width, `aria-busy` on the section (the section already sets `aria-busy`). Ticket to follow. | none |
 | Loading route | Not yet built: skeleton of the final heights (bar 64px, week heading, day cards). Blocked on the spec's frozen clock (`timer.spec.ts` stale tab). Ticket to follow. | none |
