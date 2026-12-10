@@ -29,7 +29,6 @@ export const MISSING_LABELS = {
 const NO_COLOR = sql<string | null>`null::text`;
 type DimensionSql = { key: SQL<string | null>; label: SQL<string | null>; color: SQL<string | null>; secondary: SQL<string | null> };
 const NO_DIMENSION: DimensionSql = { key: NO_COLOR, label: NO_COLOR, color: NO_COLOR, secondary: NO_COLOR };
-// A project row also carries its client's name (secondary); the other dimensions have no second line.
 const DIMENSIONS = {
   project: {
     key: sql<string | null>`${timeEntries.projectId}::text`,
