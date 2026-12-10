@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { addDays, dayLabel, formatDuration, groupEntriesByWeekAndDay, type DayGroup, type WeekStart } from "@/lib/time";
 import { dateRangeLabel, weekLabel } from "./entry-labels";
 import { EntryRow, type EntryView } from "./entry-row";
+import { useTimerRunning } from "./timer-running";
 
 type Page = { entries: EntryView[]; from: string; hasOlder: boolean };
 
@@ -19,6 +20,7 @@ type Props = {
 export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsOn }: Props) {
   const [older, setOlder] = useState<Page & { emptyRange?: string }>({ entries: [], from: firstPage.from, hasOlder: firstPage.hasOlder });
   const [loading, startLoading] = useTransition();
+  const { running: timerRunning } = useTimerRunning();
   const weeks = useMemo(
     () => groupEntriesByWeekAndDay([...firstPage.entries, ...older.entries], { timeZone, weekStartsOn, now }),
     [firstPage.entries, older.entries, timeZone, weekStartsOn, now],
@@ -40,7 +42,9 @@ export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsO
   }
 
   if (weeks.length === 0 && !older.hasOlder) {
-    return (
+    return timerRunning ? (
+      <EmptyState bordered data-testid="entry-list-empty" title="Your timer is running" description="The entry appears here when you stop it." />
+    ) : (
       <EmptyState
         bordered
         data-testid="entry-list-empty"

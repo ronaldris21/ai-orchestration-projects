@@ -97,6 +97,25 @@ test("a brand-new workspace shows the empty state", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
 });
 
+test("a brand-new workspace swaps the empty copy while the timer runs, on reload, and after Stop", async ({ page }) => {
+  await page.goto("/tracker");
+  const card = page.getByTestId("entry-list-empty");
+  await expect(card).toContainText("No time tracked yet");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+  await expect(card).toContainText("Your timer is running");
+  await expect(card).toContainText("The entry appears here when you stop it.");
+  await expect(page.getByText("No time tracked yet")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+  await expect(card).toContainText("Your timer is running");
+  await expect(page.getByText("No time tracked yet")).toHaveCount(0);
+  await page.waitForTimeout(1_200);
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByTestId("entry-row")).toHaveCount(1);
+  await expect(card).toHaveCount(0);
+});
+
 test("500 entries in one week render, with the week total equal to the sum of the rows", async ({ page, db, workspace }) => {
   const thisWeek = startOfWeekDate(localDate(new Date(), timeZone), 1);
   await seed(

@@ -17,6 +17,7 @@ import { ModeSwitch } from "./mode-switch";
 import { applyPick, type PickChange } from "./picker-options";
 import type { ProjectRef, TagRef } from "./picker-types";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
+import { useTimerRunning } from "./timer-running";
 import { useTrackerMode } from "./use-tracker-mode";
 
 const POLL_MS = 5_000;
@@ -326,6 +327,9 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
 
   const running = bar.phase === "running" ? bar.timer : null;
   const elapsed = useElapsedSeconds(running ? running.startedAt - serverMinusClientMs : null, clock);
+  const listShowsRunning = running !== null || pending === "stop";
+  const { setRunning } = useTimerRunning();
+  useEffect(() => setRunning(listShowsRunning), [listShowsRunning, setRunning]);
   const { description, billable, project, tags } = bar.phase === "running" ? bar.timer : bar.draft;
 
   useTabTitle(running ? `▶ ${formatDuration(elapsed)} · ${running.description || "(no description)"}` : null);
