@@ -199,3 +199,41 @@ test("reports: percentages always show one decimal", async ({ page, db, workspac
   await expect(rows.first()).toContainText("80.0%");
   await expect(rows.nth(1)).toContainText("20.0%");
 });
+
+async function seedLongNames(db: postgres.Sql, workspace: Workspace) {
+  const [client] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, 'Acme Consulting International Holdings') returning id`;
+  const [project] = await db<{ id: string }[]>`insert into projects (workspace_id, client_id, name, color) values (${workspace.id}, ${client!.id}, 'Website redesign and brand refresh programme', '#2563eb') returning id`;
+  const started = new Date(startOfLocalDay(localDate(new Date(), timeZone), timeZone).getTime() + 9 * 3_600_000);
+  await db`insert into time_entries (workspace_id, user_id, project_id, description, billable, started_at, ended_at, duration_seconds)
+    values (${workspace.id}, ${workspace.userId}, ${project!.id}, '', false, ${started}, ${new Date(started.getTime() + 36_000_000)}, 36000)`;
+}
+
+test("reports: at 375 every column of a table with long project and client names sits inside the card", async ({ page, db, workspace }) => {
+  await seedLongNames(db, workspace);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/reports/summary");
+  const card = (await page.getByTestId("summary-table").boundingBox())!;
+  const inside = async (locator: ReturnType<Page["locator"]>) => {
+    const b = (await locator.boundingBox())!;
+    expect(b.x, "left edge").toBeGreaterThanOrEqual(card.x - 0.5);
+    expect(b.x + b.width, "right edge").toBeLessThanOrEqual(card.x + card.width + 0.5);
+  };
+  await inside(page.getByRole("columnheader", { name: "% of total" }));
+  await inside(page.getByRole("columnheader", { name: "Duration" }));
+  const row = page.getByTestId("summary-group-row").first();
+  await inside(row.getByTestId("summary-duration"));
+  await inside(row.getByRole("cell").last());
+  await expect(row.getByText("100.0%")).toBeVisible();
+  const scrolls = await page.getByTestId("summary-table").locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth > el.clientWidth);
+  expect(scrolls).toBe(false);
+  await expect(row.getByText("Website redesign and brand refresh programme")).toHaveAttribute("title", "Website redesign and brand refresh programme");
+  await expect(row.getByTestId("summary-client")).toHaveAttribute("title", "Acme Consulting International Holdings");
+});
+
+test("reports: at 1440 the Duration and % columns keep their widths", async ({ page, db, workspace }) => {
+  await seedLongNames(db, workspace);
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto("/reports/summary");
+  expect((await page.getByRole("columnheader", { name: "Duration" }).boundingBox())!.width).toBeCloseTo(144, 0);
+  expect((await page.getByRole("columnheader", { name: "% of total" }).boundingBox())!.width).toBeCloseTo(112, 0);
+});
