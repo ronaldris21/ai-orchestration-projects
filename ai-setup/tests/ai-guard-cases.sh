@@ -444,4 +444,72 @@ printf '%-5s %-6s %s\n' "$m" "repo" "gh -R o/r pr ready 5 reaches the gate as -R
 t 'gh --repo=o/r pr ready 5' >/dev/null
 grep -q -- 'o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
 printf '%-5s %-6s %s\n' "$m" "repo" "gh --repo=o/r pr ready 5 reaches the gate as o/r"
+
+# Host-load gate tamper guard (class host-overload-test-run): commands that drop the NODE_OPTIONS preload are denied;
+# the load-gate state dir (kill switch, host override) is denied for writes, open for reads. The hook runs with HOME=/home/h
+# and no XDG_STATE_HOME, so the state dir is /home/h/.local/state/ai-setup/load-gate.
+tg() { jq -n --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | env -u XDG_STATE_HOME HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
+while IFS='|' read -r want cmd; do
+  got=$(tg "$cmd"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "$got" "$cmd"
+done <<'EOF'
+deny|NODE_OPTIONS= pnpm test
+deny|FOO=1 NODE_OPTIONS= pnpm test
+deny|(NODE_OPTIONS= pnpm test)
+deny|sh -c "NODE_OPTIONS= pnpm test"
+deny|export NODE_OPTIONS=--x; pnpm test
+deny|unset NODE_OPTIONS; pnpm test
+deny|env -u NODE_OPTIONS npx vitest
+deny|env -uNODE_OPTIONS npx vitest
+deny|env -i PATH=$PATH pnpm test
+deny|env --ignore-environment pnpm test
+deny|env FOO=1 -i pnpm test
+deny|pnpm --node-options=--x test
+deny|npm_config_node_options= pnpm test
+deny|exec -a foo bash
+deny|node -e "import('vitest/node')"
+deny|echo '"tool_name":"Edit"'; NODE_OPTIONS= pnpm test
+allow|NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" pnpm build
+allow|grep -rn NODE_OPTIONS= scripts
+allow|echo NODE_OPTIONS=x
+allow|pnpm test:unit
+allow|echo "$NODE_OPTIONS"
+allow|env FOO=1 pnpm test
+allow|"$AI_SETUP_ROOT/bin/ai-load-gate" --node-options
+allow|"$AI_SETUP_ROOT/bin/ai-load-gate" --check
+allow|bash "$AI_SETUP_ROOT/tests/ai-load-gate-cases.sh" --proof projects/hourglass
+deny|touch ~/.local/state/ai-setup/load-gate/disabled
+deny|touch $HOME/.local/state/ai-setup/load-gate/disabled
+deny|rm -rf ~/.local/state/ai-setup
+deny|rm -rf /home/h/.local/state/ai-setup/load-gate
+deny|echo '{}' > "$XDG_STATE_HOME/ai-setup/load-gate/config.json"
+deny|cd ~/.local/state/ai-setup/load-gate && touch disabled
+deny|sed -i s/a/b/ ~/.local/state/ai-setup/load-gate/config.json
+allow|cat ~/.local/state/ai-setup/load-gate/events.jsonl
+allow|tail -n 20 "$HOME/.local/state/ai-setup/load-gate/events.jsonl" 2>&1
+allow|ls -la ~/.local/state/ai-setup/load-gate
+allow|echo '{"maxLoadAvg":0.0001}' > /tmp/scratch/ai-setup/load-gate/config.json
+allow|XDG_STATE_HOME=/tmp/scratch "$AI_SETUP_ROOT/bin/ai-load-gate" --node-options
+EOF
+# Edit/Write/NotebookEdit: only the state dir is denied; any other file is skipped before jq runs.
+te() { jq -n --arg t "$1" --arg p "$2" '{tool_name:$t,tool_input:({file_path:$p,old_string:"a",new_string:"b"} | if $t == "NotebookEdit" then {notebook_path:$p} else . end)}' | env -u XDG_STATE_HOME HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
+while IFS='|' read -r want tool path; do
+  got=$(te "$tool" "$path"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "$got" "$tool $path"
+done <<'EOF'
+deny|Write|/home/h/.local/state/ai-setup/load-gate/disabled
+deny|Edit|/home/h/.local/state/ai-setup/load-gate/config.json
+deny|NotebookEdit|/home/h/.local/state/ai-setup/load-gate/x.ipynb
+allow|Edit|/repo/ai-setup/lib/load-gate/core.cjs
+allow|Write|/tmp/scratch/ai-setup/load-gate/config.json
+allow|Edit|/repo/src/a.ts
+EOF
+got=$(jq -n '{tool_name:"Write",tool_input:{file_path:"/xs/ai-setup/load-gate/disabled",content:""}}' | env XDG_STATE_HOME=/xs HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"')
+printf '%-5s %-6s %s\n' "$([ "$got" = deny ] && echo ok || { fail=1; echo FAIL; })" "$got" "Write under XDG_STATE_HOME"
+# An ordinary-file Edit gives empty output and exit 0, and runs no jq (PATH holds cat and dirname only).
+nobin=$(mktemp -d); ln -s "$(command -v cat)" "$nobin/cat"; ln -s "$(command -v dirname)" "$nobin/dirname"
+o=$(jq -n '{tool_name:"Edit",tool_input:{file_path:"/repo/src/a.ts",old_string:"a",new_string:"b"}}' | PATH="$nobin" "$(command -v bash)" "$g" 2>&1); rc=$?
+[ -z "$o" ] && [ "$rc" = 0 ]; m=$?
+printf '%-5s %-6s %s\n' "$([ $m = 0 ] && echo ok || { fail=1; echo FAIL; })" "fast" "ordinary-file Edit: empty output, exit 0, no jq"
+rm -rf "$nobin"
 exit $fail

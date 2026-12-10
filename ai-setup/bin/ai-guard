@@ -3,6 +3,8 @@
 # transcript (Read/Grep of .env*, or a shell command that prints one). .env.example
 # and sourcing a file into the environment (`. .env.dev`, `set -a`) stay allowed.
 # Enforcer for class secret-in-output. Not a sandbox: it stops the common leaks.
+# Also the tamper guard of class host-overload-test-run (bin/ai-load-gate): it denies commands that drop or override the
+# NODE_OPTIONS preload, and agent writes to the load-gate state dir (the human's kill switch and host override).
 # Also gates `gh pr ready` on review-and-simplify evidence and a fresh base (bin/ai-review-gate), and
 # keeps parallel builders from overwriting each other's PR text: `gh pr edit` must name its PR by
 # number, and a `--body-file` on `gh pr create|edit` for a ticket branch (t/<ID>-...) must have the
@@ -10,9 +12,55 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 input=$(cat)
+# Edit/Write/NotebookEdit only matter here when they name the load-gate state dir: skip jq for every other file.
+pre=${input%%'"tool_input"'*}
+if [[ "$pre" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"(Edit|Write|NotebookEdit)\" ]]; then [[ "$input" == *load-gate* ]] || exit 0; fi
 tool=$(jq -r '.tool_name // empty' <<<"$input")
 deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
 secret_re='(^|[/[:space:]"'"'"'=])\.env(\.[A-Za-z0-9_-]+)?($|[[:space:]"'"'"';|&)])'
+lg_state=${XDG_STATE_HOME:-$HOME/.local/state}/ai-setup
+lg_msg_bypass='ai-guard: this command would drop or bypass the host-load gate (NODE_OPTIONS preload). Keep the inherited value, e.g. NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096", and run tests through their CLI or `pnpm pipeline ci`.'
+lg_msg_state="ai-guard: the load-gate state dir (kill switch, host override, preload copies) is the human's lever. Don't change it; if the gate blocks work wrongly, file a human-required ask with the load and the refused command."
+lg_assign_re='^[[:space:]({]*((export|env)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]]*)[[:space:]]+)*NODE_OPTIONS='
+lg_write_re='(^|[^A-Za-z0-9_./-])(touch|rm|rmdir|mv|cp|ln|tee|mkdir|chmod|chown|truncate|dd|install|rsync|cd|pushd|node|nodejs|python[0-9.]*|ruby|perl|sh|bash|zsh|eval|source)([[:space:]]|$)|(^|[^0-9&])>|-delete|(sed|perl)[[:space:]]+-[A-Za-z]*i'
+lg_in_state_dir() { [[ "$1" == "$lg_state/load-gate"* || "$1" == */.local/state/ai-setup/load-gate* ]]; }
+# env [-i | -u NODE_OPTIONS | ...] in the words that follow an `env`: true when it drops NODE_OPTIONS.
+lg_env_strips() {
+  local w prev=""
+  set -f
+  for w in $1; do
+    if [[ "$prev" == -u || "$prev" == --unset ]]; then [[ "$w" == NODE_OPTIONS* ]] && { set +f; return 0; }; prev=""; continue; fi
+    case $w in
+      -i|-|--ignore-environment|-uNODE_OPTIONS*|--unset=NODE_OPTIONS*) set +f; return 0 ;;
+      -u|--unset) prev=$w ;;
+      -*|*=*) ;;
+      *) break ;;
+    esac
+  done
+  set +f; return 1
+}
+# lg_tamper <command segment>: denies a segment that drops the NODE_OPTIONS preload or touches the load-gate state dir.
+lg_tamper() {
+  local seg=$1 rest w
+  if [[ "$seg" == *"$lg_state"* || "$seg" == *.local/state/ai-setup* || "$seg" =~ XDG_STATE_HOME\}?/ai-setup ]] && [[ "$seg" =~ $lg_write_re ]]; then deny "$lg_msg_state"; fi
+  [[ "$seg" == *NODE_OPTIONS* || "$seg" == *[Nn][Oo][Dd][Ee][-_][Oo][Pp][Tt][Ii][Oo][Nn][Ss]* || "$seg" == *env* || "$seg" == *exec* || "$seg" == *vitest* || "$seg" == *Vitest* ]] || return 0
+  [[ "$seg" =~ (^|[[:space:];\&|\(\{])unset[[:space:]]([^|]*[[:space:]])?NODE_OPTIONS([[:space:]]|$) ]] && deny "$lg_msg_bypass"
+  rest=$seg
+  while [[ "$rest" =~ (^|[^A-Za-z0-9_./-])env[[:space:]]+(.*)$ ]]; do rest=${BASH_REMATCH[2]}; lg_env_strips "$rest" && deny "$lg_msg_bypass"; done
+  if [[ "$seg" != *'$NODE_OPTIONS'* && "$seg" != *'${NODE_OPTIONS'* ]]; then
+    [[ "$seg" =~ $lg_assign_re ]] && deny "$lg_msg_bypass"
+    rest=$seg
+    while [[ "$rest" =~ -c[[:space:]]*[\"\'](.*)$ ]]; do rest=${BASH_REMATCH[1]}; [[ "$rest" =~ $lg_assign_re ]] && deny "$lg_msg_bypass"; done
+  fi
+  if ! [[ "$seg" =~ (^|[[:space:]\"\'/])ai-load-gate[\"\']?[[:space:]]+--(node-options|env-line|check) ]]; then
+    shopt -s nocasematch
+    [[ "$seg" == *--node-options* || "$seg" == *npm_config_node_options* ]] && { shopt -u nocasematch; deny "$lg_msg_bypass"; }
+    shopt -u nocasematch
+  fi
+  [[ "$seg" =~ (^|[^A-Za-z0-9_./-])exec[[:space:]]+-a([[:space:]]|$) ]] && deny "$lg_msg_bypass"
+  [[ "$seg" == *vitest/node* || "$seg" == *startVitest* || "$seg" == *createVitest* ]] && deny "$lg_msg_bypass"
+  return 0
+}
 is_secret_path() { local b; b=$(basename -- "$1"); [[ "$b" =~ ^\.env(\.[A-Za-z0-9_-]+)?$ && "$b" != .env.example && "$b" != .env.sample ]]; }
 # pr_text_gate <create|edit> <words after the verb...>; reads $repo (a -R pair for gh), may deny.
 pr_text_gate() {
@@ -74,12 +122,15 @@ gh_cmd_re="(^|[;&|(){\`])[[:space:]]*${gh_pre}${gh_tail}"
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
     p=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
-    [ -n "$p" ] && is_secret_path "$p" && [ "$tool" = Read ] && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]." ;;
+    [ -n "$p" ] && is_secret_path "$p" && [ "$tool" = Read ] && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]."
+    [ "$tool" != Read ] && [ -n "$p" ] && lg_in_state_dir "$p" && deny "$lg_msg_state" ;;
   Grep)
     p=$(jq -r '.tool_input.path // empty' <<<"$input"); g=$(jq -r '.tool_input.glob // empty' <<<"$input")
     { [ -n "$p" ] && is_secret_path "$p"; } || [[ "$g" == .env* && "$g" != .env.example ]] && deny "ai-guard: do not search secret files." ;;
   Bash)
     c=$(jq -r '.tool_input.command // empty' <<<"$input")
+    lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}
+    while IFS= read -r lg_seg; do lg_tamper "$lg_seg"; done <<<"$lg_segs"
     # Writing a file (redirect target) is not a leak: drop `> file` / `>> file` before matching.
     c2=$(sed -E -e 's/\.env\.(example|sample)//g' -e 's/>>?[[:space:]]*[^[:space:];|&]+//g' <<<"$c")
     # Judge each command of a list on its own (split on ; && || and newlines; a pipeline stays
