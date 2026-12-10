@@ -28,6 +28,12 @@ test("the root opens the time tracker inside the app shell", async ({ page }) =>
   await expect(page).toHaveTitle("Time tracker · Hourglass");
 });
 
+test("GET / answers a real 307 to /tracker, before any page streams", async ({ request }) => {
+  const res = await request.get("/", { maxRedirects: 0 });
+  expect(res.status()).toBe(307);
+  expect(new URL(res.headers().location ?? "", "http://x").pathname).toBe("/tracker");
+});
+
 test("desktop: the sidebar navigates to every section", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "desktop layout");
   await page.goto("/tracker");
