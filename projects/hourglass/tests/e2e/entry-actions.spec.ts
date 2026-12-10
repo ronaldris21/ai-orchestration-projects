@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
-import { localDate, startOfLocalDay } from "../../src/lib/time";
+import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
 
 // CLK-9: edit, continue, duplicate, delete with undo and the billable toggle on the entry rows. The user lives in New
@@ -94,7 +94,7 @@ test("the time editor saves local times, refuses an end before the start, and a 
   await r.getByTitle("Edit start, end and date").click();
   await editor.getByLabel("End time").fill("8:00");
   await editor.getByRole("button", { name: "Save" }).click();
-  await expect(editor.getByRole("alert")).toHaveText("End time must be after start time.");
+  await expect(editor.getByRole("alert")).toContainText("End time must be after start time.");
   expect((await entriesOf(db, workspace))[0]?.duration_seconds).toBe(1800);
 
   await editor.getByLabel("Start time").fill("13:30");
@@ -115,6 +115,23 @@ test("the time editor saves local times, refuses an end before the start, and a 
   const day = startOfLocalDay(localDate(lastWeek, timeZone), timeZone).getTime();
   await expect.poll(async () => (await entriesOf(db, workspace))[0]?.started_at.toISOString()).toBe(new Date(day + (13 * 60 + 30) * 60_000).toISOString());
   expect((await entriesOf(db, workspace))[0]?.duration_seconds).toBe(5400);
+});
+
+test("fixing the end of a 23 hour overnight entry saves 8 hours, never a 32 hour entry", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ description: "Mistyped entry", start: at(9), seconds: 23 * 3600 }]);
+  await page.goto("/tracker");
+  const r = row(page, "Mistyped entry");
+  const editor = page.getByLabel("Edit time");
+
+  await r.getByTitle("Edit start, end and date").click();
+  await expect(editor.getByText("+1")).toBeVisible();
+  await editor.getByLabel("End time").fill("17:00");
+  await expect(editor.getByText("+1")).toHaveCount(0);
+  await editor.getByLabel("End time").press("Enter");
+  await expect(editor).toHaveCount(0);
+  await expect(r.getByTestId("entry-duration")).toHaveText("8:00:00");
+  await expect.poll(async () => (await entriesOf(db, workspace))[0]?.duration_seconds).toBe(8 * 3600);
+  expect((await entriesOf(db, workspace))[0]?.ended_at?.toISOString()).toBe(at(17).toISOString());
 });
 
 test("the $ toggle flips billable and survives a reload", async ({ page, db, workspace }) => {
@@ -197,11 +214,61 @@ test("Delete removes the row at once, Undo brings it back with the totals, and a
   await row(page, "Mistyped entry").getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await expect(toast).toBeVisible();
-  await expect(toast).toHaveCount(0, { timeout: 9_000 });
+  await expect.poll(async () => (await entriesOf(db, workspace)).map((e) => e.description)).toEqual(["Keep me"]);
   await page.reload();
   await expect(row(page, "Mistyped entry")).toHaveCount(0);
   await expect(dayTotal(page)).toHaveText("1:00:00");
   expect((await entriesOf(db, workspace)).map((e) => e.description)).toEqual(["Keep me"]);
+});
+
+async function moveDate(page: Page, r: Locator, date: string) {
+  await r.getByTitle("Edit start, end and date").click();
+  await page.getByLabel("Edit time").getByLabel("Date").fill(date);
+  await page.getByLabel("Edit time").getByRole("button", { name: "Save" }).click();
+}
+
+const onDay = (date: string, hour: number) => new Date(startOfLocalDay(date, timeZone).getTime() + hour * 3_600_000);
+
+test("after Load more, moving an older entry to today shows it once and counts it once", async ({ page, db, workspace }) => {
+  const thisWeek = startOfWeekDate(today(), 1);
+  await seed(db, workspace, [
+    { description: "Current work", start: at(9), seconds: 1800 },
+    { description: "Old invoice", start: onDay(addDays(thisWeek, -8), 9), seconds: 3600 },
+  ]);
+  await page.goto("/tracker");
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(row(page, "Old invoice")).toHaveCount(1);
+  await expect(page.getByTestId("week-total")).toHaveText(["0:30:00", "1:00:00"]);
+
+  await moveDate(page, row(page, "Old invoice"), today());
+  await expect(row(page, "Old invoice")).toHaveCount(1);
+  await expect(page.getByTestId("entry-row")).toHaveCount(2);
+  await expect(dayTotal(page)).toHaveText("1:30:00");
+  await expect.poll(async () => (await entriesOf(db, workspace)).filter((e) => e.started_at.getTime() === at(9).getTime()).length).toBe(2);
+  await page.waitForLoadState("networkidle");
+  await expect(row(page, "Old invoice")).toHaveCount(1);
+  await expect(page.getByTestId("entry-row")).toHaveCount(2);
+  await expect(dayTotal(page)).toHaveText("1:30:00");
+  await expect(weekTotal(page)).toHaveText("1:30:00");
+});
+
+test("after Load more, moving a current entry into a loaded older week keeps it visible and counted there", async ({ page, db, workspace }) => {
+  const thisWeek = startOfWeekDate(today(), 1);
+  const olderDay = addDays(thisWeek, -8);
+  await seed(db, workspace, [
+    { description: "Current work", start: at(9), seconds: 1800 },
+    { description: "Old invoice", start: onDay(olderDay, 9), seconds: 3600 },
+  ]);
+  await page.goto("/tracker");
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(row(page, "Old invoice")).toHaveCount(1);
+
+  await moveDate(page, row(page, "Current work"), olderDay);
+  await expect.poll(async () => (await entriesOf(db, workspace)).every((e) => e.started_at.getTime() < Date.now() - 6 * 86_400_000)).toBe(true);
+  await expect(row(page, "Current work")).toHaveCount(1);
+  await expect(page.getByTestId("entry-week")).toHaveCount(1);
+  await expect(page.getByTestId("week-total")).toHaveText("1:30:00");
+  await expect(page.getByTestId("entry-row")).toHaveCount(2);
 });
 
 test("a save the server refuses puts the old value back and says so", async ({ page, db, workspace }) => {

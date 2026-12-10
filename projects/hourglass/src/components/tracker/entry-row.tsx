@@ -4,6 +4,7 @@ import { Play } from "lucide-react";
 import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { editEntryDuration, formatDuration, type TimeEdit } from "@/lib/time";
+import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { timeRange } from "./entry-labels";
 import { EntryMenu } from "./entry-menu";
@@ -26,7 +27,6 @@ export type EntryView = {
   tags: TagRef[];
 };
 
-const MAX_DESCRIPTION_LENGTH = 3000;
 
 /** The change that saves a new start and end: the row shows them and the length follows at once. */
 function timesChange({ startAt, endAt }: Extract<TimeEdit, { ok: true }>): RowChange {

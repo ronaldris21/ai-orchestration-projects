@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editEntryDuration, editEntryRange, rangeFields } from "./entry-edit";
+import { editEntryDuration, editEntryRange, editedEndOffset, rangeFields } from "./entry-edit";
 
 const NY = "America/New_York";
 const at = (iso: string) => new Date(iso);
@@ -7,12 +7,12 @@ const at = (iso: string) => new Date(iso);
 describe("rangeFields", () => {
   it("shows the start's local date and both local clocks", () => {
     const f = rangeFields({ startedAt: at("2026-12-09T14:00:00Z"), endedAt: at("2026-12-09T15:30:00Z") }, NY);
-    expect(f).toEqual({ date: "2026-12-09", start: "09:00", end: "10:30", endDayOffset: 0 });
+    expect(f).toEqual({ date: "2026-12-09", start: "09:00", end: "10:30" });
   });
 
-  it("counts the days an overnight entry's end falls after its date", () => {
+  it("reads an overnight entry's clocks on the start's date", () => {
     const f = rangeFields({ startedAt: at("2026-12-10T03:00:00Z"), endedAt: at("2026-12-10T06:00:00Z") }, NY);
-    expect(f).toEqual({ date: "2026-12-09", start: "22:00", end: "01:00", endDayOffset: 1 });
+    expect(f).toEqual({ date: "2026-12-09", start: "22:00", end: "01:00" });
   });
 });
 
@@ -77,9 +77,9 @@ describe("editEntryRange", () => {
   });
 
   it.each([
-    [{ end: "08:00" }, "End time must be after start time."],
-    [{ end: "09:00" }, "End time must be after start time."],
-    [{ start: "11:00" }, "End time must be after start time."],
+    [{ end: "08:00" }, "End time must be after start time. For an entry that runs past midnight, type its duration instead."],
+    [{ end: "09:00" }, "End time must be after start time. For an entry that runs past midnight, type its duration instead."],
+    [{ start: "11:00" }, "End time must be after start time. For an entry that runs past midnight, type its duration instead."],
     [{ start: "25:00" }, "Enter a start time like 09:00."],
     [{ end: "soon" }, "Enter an end time like 17:00."],
     [{ date: "2026-02-30" }, "Pick a date."],
@@ -87,5 +87,43 @@ describe("editEntryRange", () => {
     [{ date: "1999-12-31" }, "Times must be between the years 2000 and 2099."],
   ])("rejects %j", (change, error) => {
     expect(edit(change)).toEqual({ ok: false, error });
+  });
+});
+
+describe("editEntryRange re-derives the end's day on every edit (never assumes +1)", () => {
+  const OVERNIGHT = { startedAt: at("2026-12-09T14:00:00Z"), endedAt: at("2026-12-10T13:00:00Z") };
+  const overnight = rangeFields(OVERNIGHT, NY);
+
+  it("a 09:00 to 08:00 (+1) entry with the end set to 17:00 is 8 hours, not 32", () => {
+    expect(overnight).toEqual({ date: "2026-12-09", start: "09:00", end: "08:00" });
+    expect(editEntryRange({ ...overnight, end: "17:00" }, OVERNIGHT, NY)).toEqual({ ok: true, startAt: at("2026-12-09T14:00:00Z"), endAt: at("2026-12-09T22:00:00Z") });
+  });
+
+  it("a 22:00 to 01:00 (+1) entry with the end set to 23:00 is 1 hour, not 25", () => {
+    const night = { startedAt: at("2026-12-10T03:00:00Z"), endedAt: at("2026-12-10T06:00:00Z") };
+    expect(editEntryRange({ ...rangeFields(night, NY), end: "23:00" }, night, NY)).toEqual({ ok: true, startAt: night.startedAt, endAt: at("2026-12-10T04:00:00Z") });
+  });
+
+  it("an end typed before the start is an error even on an entry that was overnight", () => {
+    expect(editEntryRange({ ...overnight, end: "07:00" }, OVERNIGHT, NY)).toEqual({
+      ok: false,
+      error: "End time must be after start time. For an entry that runs past midnight, type its duration instead.",
+    });
+  });
+
+  it("an untouched overnight end keeps its day while the start moves and stays overnight", () => {
+    expect(editEntryRange({ ...overnight, start: "10:00" }, OVERNIGHT, NY)).toEqual({ ok: true, startAt: at("2026-12-09T15:00:00Z"), endAt: OVERNIGHT.endedAt });
+  });
+
+  it("an untouched overnight end never becomes a 24 hour or longer entry: moving the start before it re-reads it on the same day", () => {
+    const night = { startedAt: at("2026-12-10T03:00:00Z"), endedAt: at("2026-12-10T06:00:00Z") };
+    const r = editEntryRange({ ...rangeFields(night, NY), start: "00:30" }, night, NY);
+    expect(r).toEqual({ ok: true, startAt: at("2026-12-09T05:30:00Z"), endAt: at("2026-12-09T06:00:00Z") });
+  });
+
+  it("editedEndOffset says how many days after the date the saved end falls, for the editor's +1 hint", () => {
+    expect(editedEndOffset(overnight, OVERNIGHT, NY)).toBe(1);
+    expect(editedEndOffset({ ...overnight, end: "17:00" }, OVERNIGHT, NY)).toBe(0);
+    expect(editedEndOffset({ ...overnight, end: "07:00" }, OVERNIGHT, NY)).toBe(0);
   });
 });

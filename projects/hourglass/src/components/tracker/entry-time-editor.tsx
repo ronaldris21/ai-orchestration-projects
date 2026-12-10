@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { editEntryRange, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
+import { editEntryRange, editedEndOffset, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
 import type { EntryView } from "./entry-row";
 
 type Props = {
@@ -48,6 +48,7 @@ const clockInput = "text-center tabular-nums";
 function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | "timeZone" | "onSave"> & { onCancel: () => void }) {
   const [fields, setFields] = useState<RangeFields>(() => rangeFields(entry, timeZone));
   const [error, setError] = useState<string | null>(null);
+  const days = editedEndOffset(fields, entry, timeZone);
   const set = (key: keyof RangeFields) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null);
     setFields((prev) => ({ ...prev, [key]: e.target.value }));
@@ -75,7 +76,7 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="entry-edit-end">
-            End time{fields.endDayOffset > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{fields.endDayOffset}</sup>}
+            End time{days > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{days}</sup>}
           </Label>
           <Input id="entry-edit-end" autoComplete="off" value={fields.end} onChange={set("end")} aria-invalid={!!error} className={clockInput} />
         </div>
