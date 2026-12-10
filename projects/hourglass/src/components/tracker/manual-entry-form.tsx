@@ -10,6 +10,7 @@ import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
 import { createManualEntry } from "./create-manual-entry";
 import { EntryConfirm } from "./entry-confirm";
+import { addedMessage } from "./entry-labels";
 import { OvernightConfirm } from "./overnight-confirm";
 import { usePickState } from "./use-pick-state";
 
@@ -58,7 +59,7 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
     reset();
     setFields(nowFields(timeZone));
     setEdited("start");
-    notify("info", `Added ${formatDuration(r.seconds)}.`);
+    notify("info", addedMessage(r.seconds, startAt, new Date(), timeZone));
   };
 
   const editDate = (value: string) => {
