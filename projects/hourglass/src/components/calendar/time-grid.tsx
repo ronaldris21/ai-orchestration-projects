@@ -82,7 +82,7 @@ function HourGutter() {
         <span
           key={h}
           data-testid="calendar-hour-label"
-          className={cn("absolute right-2 text-xs text-muted-foreground tabular-nums", h === 0 ? "translate-y-0.5" : h === HOURS - 1 ? "-translate-y-full" : "-translate-y-1/2")}
+          className={cn("absolute right-2 text-xs text-muted-foreground tabular-nums", h === HOURS - 1 ? "-translate-y-full" : "translate-y-0.5")}
           style={{ top: h * 60 * MINUTE_PX }}
         >
           {label}

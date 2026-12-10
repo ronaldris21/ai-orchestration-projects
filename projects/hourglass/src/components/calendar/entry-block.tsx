@@ -28,7 +28,7 @@ export function EntryBlock({ block, seconds, timeZone, onOpen }: Props) {
   const color = entry.project?.color;
   const label = describe(entry, seconds, timeZone);
   const className = cn(
-    "relative block size-full overflow-hidden rounded-md px-1.5 py-0.5 text-left text-xs leading-4 shadow-xs ring-1 ring-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+    "relative flex size-full flex-col items-stretch justify-start overflow-hidden rounded-md px-1.5 py-0.5 text-left text-xs leading-4 shadow-xs ring-1 ring-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
     color ? undefined : "border border-input bg-muted text-foreground",
     continuesFromPrevious && "rounded-t-none",
     continuesToNext && "rounded-b-none",
