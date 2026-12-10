@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { canManageTags, normalizeTagName, parseTagStatus, TAG_NAME_MAX } from "./tags";
 
 describe("normalizeTagName", () => {
+  it("strips bidi override controls and keeps RTL text", () => {
+    expect(normalizeTagName("bug\u202Efix")).toEqual({ ok: true, name: "bugfix" });
+    expect(normalizeTagName("\u202E")).toMatchObject({ ok: false });
+    expect(normalizeTagName("مرحبا")).toEqual({ ok: true, name: "مرحبا" });
+  });
+
   it("trims and collapses inner whitespace", () => {
     expect(normalizeTagName("  bug   fix \n")).toEqual({ ok: true, name: "bug fix" });
   });

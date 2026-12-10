@@ -15,6 +15,7 @@ import "server-only";
 //   didn't have takes the project's billable default unless the caller sent `billable`.
 // - Undo (CLK-128): deleteEntry keeps the deleted row in time_entry_tombstones and returns that row's id as the undo
 //   token. restoreEntry takes only the token and re-inserts what the server kept, never anything the client sends.
+//   Expired tombstones are purged by src/server/tombstone-purge.ts, never in a user's transaction.
 import { and, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
@@ -404,10 +405,6 @@ export const UNDO_WINDOW_SECONDS = 60;
 export type DeletedEntry = { id: string; undoToken: string; undoExpiresAt: Date };
 const UNDO_GONE = "This delete can no longer be undone.";
 
-async function purgeExpiredTombstones(tx: Tx, workspaceId: string): Promise<void> {
-  await tx.delete(timeEntryTombstones).where(and(eq(timeEntryTombstones.workspaceId, workspaceId), lt(timeEntryTombstones.expiresAt, sql`now()`)));
-}
-
 async function writeTombstone(tx: Tx, me: Caller, row: TimeEntry, tagIds: string[]): Promise<{ id: string; expiresAt: Date }> {
   const [t] = await tx
     .insert(timeEntryTombstones)
@@ -442,7 +439,6 @@ export async function deleteEntry(id: string): Promise<EntryResult<DeletedEntry>
     const row = await findForUpdate(tx, me, id);
     if (!row) return fail("not_found", NOT_FOUND);
     const tagIds = await currentTagIds(tx, me.workspace.id, row.id);
-    await purgeExpiredTombstones(tx, me.workspace.id);
     await tx.delete(timeEntries).where(eq(timeEntries.id, row.id));
     const tombstone = await writeTombstone(tx, me, row, tagIds);
     return ok({ id: row.id, undoToken: tombstone.id, undoExpiresAt: tombstone.expiresAt });
@@ -461,7 +457,16 @@ async function mayActFor(tx: Tx, me: Caller, ownerId: string): Promise<boolean> 
   return !!member;
 }
 
-/** Re-inserts the entry a locked tombstone holds, using only the tombstone's values, and consumes the tombstone. */
+const RUNNING_CONFLICT = "Another timer is running. Stop it before restoring this one.";
+
+/** Thrown out of the restore transaction for every non-ok outcome, so the tombstone's DELETE rolls back with it. */
+class RestoreAborted extends Error {
+  constructor(readonly result: EntryResult<never>) {
+    super("restore aborted");
+  }
+}
+
+/** Re-inserts the entry a consumed tombstone held, using only the tombstone's values. */
 async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): Promise<EntryResult<TimeEntry>> {
   if (!(await mayActFor(tx, me, t.userId))) return fail("not_found", UNDO_GONE);
   await lockUserTimer(tx, t.userId);
@@ -473,7 +478,7 @@ async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): 
       .from(timeEntries)
       .where(and(eq(timeEntries.userId, t.userId), isNull(timeEntries.endedAt)))
       .limit(1);
-    if (running) return fail("conflict", "Another timer is running. Stop it before restoring this one.");
+    if (running) return fail("conflict", RUNNING_CONFLICT);
   }
   const refs = { projectId: t.projectId, tagIds: t.tagIds };
   const checked = await checkRefs(tx, t.workspaceId, refs, refs);
@@ -497,16 +502,16 @@ async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): 
     .returning();
   if (!entry) return fail("conflict", "This entry already exists.");
   if (t.tagIds.length) await replaceTags(tx, t.workspaceId, entry.id, t.tagIds);
-  await tx.delete(timeEntryTombstones).where(eq(timeEntryTombstones.id, t.id));
   return ok(entry);
 }
 
 /**
  * Undo for deleteEntry. `undoToken` comes from the client and is only a lookup key: it selects the tombstone this caller
- * wrote in this workspace that has not expired, and nothing else the client sends is read. The entry comes back exactly
- * as it was deleted, with its id, owner, project and tags, and the token is used up. A failed restore (another timer
- * running, a deleted project) writes nothing and leaves the token usable until it expires. Every miss, whatever the
- * reason, answers the same not_found.
+ * wrote in this workspace that has not expired, and nothing else the client sends is read. The tombstone is taken with
+ * DELETE ... RETURNING, which locks the row like FOR UPDATE does but needs no UPDATE privilege. The entry comes back
+ * exactly as it was deleted, with its id, owner, project and tags, and the token is used up. A failed restore (another
+ * timer running, a deleted project) throws out of the transaction, which puts the tombstone back: it writes nothing and
+ * leaves the token usable until it expires. Every miss, whatever the reason, answers the same not_found.
  */
 export async function restoreEntry(undoToken: unknown): Promise<EntryResult<TimeEntry>> {
   if (typeof undoToken !== "string" || !UUID.test(undoToken)) return fail("not_found", UNDO_GONE);
@@ -514,8 +519,7 @@ export async function restoreEntry(undoToken: unknown): Promise<EntryResult<Time
   try {
     return await refTransaction(db, async (tx) => {
       const [t] = await tx
-        .select()
-        .from(timeEntryTombstones)
+        .delete(timeEntryTombstones)
         .where(
           and(
             eq(timeEntryTombstones.id, undoToken),
@@ -524,12 +528,15 @@ export async function restoreEntry(undoToken: unknown): Promise<EntryResult<Time
             gt(timeEntryTombstones.expiresAt, sql`now()`),
           ),
         )
-        .for("update")
-        .limit(1);
-      return t ? restoreFromTombstone(tx, me, t) : fail("not_found", UNDO_GONE);
+        .returning();
+      if (!t) return fail("not_found", UNDO_GONE);
+      const restored = await restoreFromTombstone(tx, me, t);
+      if (!restored.ok) throw new RestoreAborted(restored);
+      return restored;
     });
   } catch (err) {
-    if (isRunningConflict(err)) return fail("conflict", "Another timer is running. Stop it before restoring this one.");
+    if (err instanceof RestoreAborted) return err.result;
+    if (isRunningConflict(err)) return fail("conflict", RUNNING_CONFLICT);
     throw err;
   }
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ClientsView } from "@/components/clients/clients-view";
 import { canManageCatalog, type ArchiveStatus } from "@/server/catalog-common";
-import { listClients } from "@/server/clients";
+import { activeProjectCounts, listClients } from "@/server/clients";
 import { getContext } from "@/server/context";
 
 export const metadata: Metadata = { title: "Clients" };
@@ -17,10 +17,10 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
   const params = await searchParams;
   const status = parseStatus(params.status);
   const search = typeof params.q === "string" ? params.q : "";
-  const rows = await listClients(ctx, { status, search });
+  const [rows, counts] = await Promise.all([listClients(ctx, { status, search }), activeProjectCounts(ctx)]);
   return (
     <ClientsView
-      clients={rows.map((c) => ({ id: c.id, name: c.name, archived: c.archivedAt !== null }))}
+      clients={rows.map((c) => ({ id: c.id, name: c.name, archived: c.archivedAt !== null, activeProjects: counts[c.id] ?? 0 }))}
       status={status}
       search={search}
       canManage={canManageCatalog(ctx.role)}

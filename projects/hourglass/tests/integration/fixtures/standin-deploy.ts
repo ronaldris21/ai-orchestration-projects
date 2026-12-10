@@ -3,7 +3,10 @@
 // throwaway database argv[2] on the testing server. It never touches app-test, app-prod, db-test's main database or
 // db-prod. Prints "READY" once the lock is held, or exits 75 if that private lock is somehow held (a leak).
 // argv[3]: backups dir, argv[4]: file the run record is appended to, argv[7]: "production" (default: steps 1, 3–5 on
-// the stand-in) or "testing" (steps 1–2 on the stand-in), argv[8]: the lock name, which must match ^deploy-test-.
+// the stand-in), "testing" (steps 1–2 on the stand-in) or "full" (all of them on the stand-in, for the cases that fail before
+// the backup), argv[8]: the lock name, which must match ^deploy-test-. The regression step runs the single spec
+// tests/e2e/health.spec.ts unless the case sets HOURGLASS_DEPLOY_REGRESSION_SPEC itself. HOURGLASS_STANDIN_TESTING_DB_QUERY
+// is appended to the testing step's database URL (the test step's guard case; use ?port=1, never the production port).
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { testingDbUrl, testingDbUrlInNetwork } from "../../../scripts/lib/deploy/database";
@@ -37,6 +40,8 @@ try {
 }
 console.log(`READY pid=${process.pid}`);
 const asTesting = mode === "testing";
+const withTesting = asTesting || mode === "full";
+process.env.HOURGLASS_DEPLOY_REGRESSION_SPEC ||= "tests/e2e/health.spec.ts";
 const db = { url: testingDbUrl(dbName), container: "db-test" as const, dbName };
 const code = await runDeploy(lock, {
   sha,
@@ -44,7 +49,7 @@ const code = await runDeploy(lock, {
   action: asTesting ? "test-deploy" : "deploy",
   banner: ` · STAND-IN ${asTesting ? "testing" : "production"}: ${name} on :${port} + ${dbName}`,
   note: "stand-in",
-  testing: asTesting ? { app, dbUrl: db.url } : null,
+  testing: withTesting ? { app, dbUrl: `${db.url}${process.env.HOURGLASS_STANDIN_TESTING_DB_QUERY ?? ""}` } : null,
   production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false },
   record: (r) => appendFileSync(recordFile, `${formatRecord(r)}\n`),
   settleMs: 0, // the private deploy-test-* lock has no earlier holder to wait for (guard.test.ts proves the wait itself)

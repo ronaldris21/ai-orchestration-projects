@@ -9,7 +9,7 @@ import { chromium } from "@playwright/test";
 import { browserLaunch } from "./lib/browser";
 import { runMigrations } from "./lib/db";
 import { createRehearsalDb, testingDbUrlInNetwork } from "./lib/deploy/database";
-import { buildImage, imageExists, imageRef, startOldApp, waitHealthy } from "./lib/deploy/docker";
+import { buildImage, imageExists, imageRef, startThrowawayApp, waitHealthy } from "./lib/deploy/docker";
 import { must, run } from "./lib/deploy/exec";
 import { rehearsalDbName } from "./lib/deploy/history";
 import { PROJECT_ROOT } from "./lib/env";
@@ -39,11 +39,11 @@ async function ensureImage(sha: string) {
 const sha = git("rev-parse", "HEAD");
 await ensureImage(sha);
 const db = await createRehearsalDb(rehearsalDbName(sha));
-let app: Awaited<ReturnType<typeof startOldApp>> | undefined;
+let app: Awaited<ReturnType<typeof startThrowawayApp>> | undefined;
 let code = 1;
 try {
   await runMigrations(db.url);
-  app = await startOldApp(sha, db.name, testingDbUrlInNetwork(db.name));
+  app = await startThrowawayApp(sha, db.name, testingDbUrlInNetwork(db.name), "rehearsal");
   await waitHealthy(app.url, sha);
 
   const canaries = makeCanaries();

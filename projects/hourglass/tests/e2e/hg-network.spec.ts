@@ -4,7 +4,7 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/csp";
 import { secretForms } from "../../scripts/hg/output";
 import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 

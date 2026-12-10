@@ -7,6 +7,7 @@ import { FROZEN_MIGRATIONS, type FixtureFolder, fixtureFolder } from "./helpers/
 
 const quiet = { max: 1, onnotice: () => {} } as const;
 const CIC = (name: string, on = "t (ws, v)") => `-- concurrently: CLK-70\nCREATE INDEX CONCURRENTLY IF NOT EXISTS ${name} ON ${on};`;
+const UNIQUE_CIC = (name: string, on: string) => `-- concurrently: CLK-132\nCREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS ${name} ON ${on};`;
 
 let db: ThrowawayDb;
 let admin: postgres.Sql;
@@ -17,7 +18,8 @@ let baseRows: number;
 
 const journalRows = async () => (await admin<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations`)[0]!.n;
 const indexState = async (name: string) =>
-  (await admin<{ valid: boolean; def: string }[]>`select i.indisvalid as valid, pg_get_indexdef(i.indexrelid) as def from pg_index i where i.indexrelid = to_regclass(${name})`)[0];
+  (await admin<{ valid: boolean; unique: boolean; def: string }[]>`
+    select i.indisvalid as valid, i.indisunique as unique, pg_get_indexdef(i.indexrelid) as def from pg_index i where i.indexrelid = to_regclass(${name})`)[0];
 
 beforeEach(async () => {
   db = await createThrowawayDb("ci");
@@ -132,5 +134,74 @@ describe("the concurrently kind", () => {
     fixture = fixtureFolder([{ name: "t_ws_idx", sql: CIC("t_ws_idx") }]);
     await expect(applyPending(writer, fixture.dir)).rejects.toThrow(/another table than t/);
     expect((await writer`show lock_timeout`)[0]!.lock_timeout).toBe("0");
+  });
+});
+
+describe("a UNIQUE index over the primary key (CLK-132)", () => {
+  it("builds while writers keep writing, is unique and valid, and the old app's duplicate writes still succeed", async () => {
+    fixture = fixtureFolder([{ name: "t_ws_id_key", sql: UNIQUE_CIC("t_ws_id_key", "t (ws, id)") }]);
+    await writer`begin`;
+    await writer`insert into t (ws, v) values (1, 1)`;
+    const migration = runMigrations(db.url, { migrationsFolder: fixture.dir, timeouts: { concurrentLockTimeoutMs: 20_000, attempts: 1 } });
+    await buildStarted();
+    await other.unsafe("set lock_timeout = '500ms'");
+    for (let i = 0; i < 20; i++) await other`insert into t (ws, v) values (2, ${i})`;
+    await writer`commit`;
+    const result = await migration;
+    expect(result.migrations).toMatchObject([{ tag: fixture.tag("t_ws_id_key"), kind: "concurrently", attempts: 1 }]);
+    expect(await indexState("t_ws_id_key")).toMatchObject({ valid: true, unique: true });
+    expect(await journalRows()).toBe(baseRows + 1);
+    await expect(admin`insert into t (ws, v) values (7, 7), (7, 7)`).resolves.toBeDefined();
+  });
+
+  it("is refused at run time when its keys leave out the primary key, before anything is built", async () => {
+    fixture = fixtureFolder([{ name: "t_v_key", sql: UNIQUE_CIC("t_v_key", "t (v)") }]);
+    await expect(runMigrations(db.url, { migrationsFolder: fixture.dir })).rejects.toThrow(/primary key/);
+    expect(await indexState("t_v_key")).toBeUndefined();
+    expect(await journalRows()).toBe(baseRows);
+  });
+
+  it("is refused on a table without a primary key", async () => {
+    await admin`create table nopk (ws int, v int)`;
+    fixture = fixtureFolder([{ name: "nopk_key", sql: UNIQUE_CIC("nopk_key", "nopk (ws, v)") }]);
+    await expect(runMigrations(db.url, { migrationsFolder: fixture.dir })).rejects.toThrow(/has no primary key/);
+    expect(await indexState("nopk_key")).toBeUndefined();
+    expect(await journalRows()).toBe(baseRows);
+  });
+
+  it("is refused on a table whose primary key is deferrable: a transaction may hold duplicate keys until commit", async () => {
+    await admin`create table dpk (id int, ws int, constraint dpk_pk primary key (id) deferrable initially immediate)`;
+    fixture = fixtureFolder([{ name: "dpk_key", sql: UNIQUE_CIC("dpk_key", "dpk (ws, id)") }]);
+    await expect(runMigrations(db.url, { migrationsFolder: fixture.dir })).rejects.toThrow(/has no primary key/);
+    expect(await indexState("dpk_key")).toBeUndefined();
+  });
+
+  it("is refused outside the public schema", async () => {
+    await admin`create schema other`;
+    await admin`create table other.t (id int primary key, ws int)`;
+    fixture = fixtureFolder([{ name: "other_key", sql: UNIQUE_CIC("other_key", "other.t (ws, id)") }]);
+    await expect(runMigrations(db.url, { migrationsFolder: fixture.dir })).rejects.toThrow(/public schema/);
+    expect(await journalRows()).toBe(baseRows);
+  });
+
+  it("refuses a same-named leftover that is valid but not unique, and records nothing", async () => {
+    await admin.unsafe("CREATE INDEX CONCURRENTLY t_ws_id_key ON t (ws, id)").simple();
+    fixture = fixtureFolder([{ name: "t_ws_id_key", sql: UNIQUE_CIC("t_ws_id_key", "t (ws, id)") }]);
+    await expect(runMigrations(db.url, { migrationsFolder: fixture.dir })).rejects.toThrow(/not unique/);
+    expect(await journalRows()).toBe(baseRows);
+  });
+
+  it("refuses a same-named unique leftover that does not cover the primary key, and records nothing", async () => {
+    await admin.unsafe("CREATE UNIQUE INDEX CONCURRENTLY t_ws_id_key ON t (v)").simple();
+    fixture = fixtureFolder([{ name: "t_ws_id_key", sql: UNIQUE_CIC("t_ws_id_key", "t (ws, id)") }]);
+    await expect(runMigrations(db.url, { migrationsFolder: fixture.dir })).rejects.toThrow(/must include primary key column\(s\) id/);
+    expect(await journalRows()).toBe(baseRows);
+  });
+
+  it("records a migration whose unique build finished before a crash", async () => {
+    await admin.unsafe("CREATE UNIQUE INDEX CONCURRENTLY t_ws_id_key ON t (ws, id)").simple();
+    fixture = fixtureFolder([{ name: "t_ws_id_key", sql: UNIQUE_CIC("t_ws_id_key", "t (ws, id)") }]);
+    expect((await runMigrations(db.url, { migrationsFolder: fixture.dir })).applied).toBe(1);
+    expect(await journalRows()).toBe(baseRows + 1);
   });
 });

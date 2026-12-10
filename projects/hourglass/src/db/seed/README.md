@@ -1,7 +1,7 @@
 # `src/db/seed`
 
 Deterministic generator of realistic workspace data (CLK-17). **Pure**: no DB, no clock, no host time zone.
-The DB writer (`write.ts`, `run.ts`, used by `pnpm db:seed` and later CLK-18's `db:seed:customers`) sits on top of it.
+The DB writers (`write.ts`, `ensure.ts`, `run.ts`; used by `pnpm db:seed` and `pnpm db:seed:customers`) sit on top of it.
 
 ```ts
 import { DEMO_CO, DEV_SPECS, generateWorkspace, generateWorkspaces, summarize } from "@/db/seed";
@@ -10,7 +10,8 @@ const rows = generateWorkspace(DEMO_CO, { seed: "dev", now: new Date() });
 // → { key, workspace, users, members, clients, projects, tags, entries, entryTags }
 ```
 
-Same `seed` + `now` + spec → identical rows (ids included). Each workspace and each member draws from its own random
+Same `seed` + `now` + `rowIdSeed` + spec → identical rows (ids included). Only the workspace and user ids ignore `rowIdSeed` (and `now`):
+they are the ownership key. The DB writer passes a fresh random `rowIdSeed` per workspace, so client, project, tag and entry ids are random per run. Each workspace and each member draws from its own random
 stream, so adding a workspace or a member never reshuffles the others. Pass `now` in; never read the clock here.
 
 ## Rows
@@ -34,26 +35,29 @@ running (`endedAt` is always set).
 - `travel` moves a member to another zone for a stretch (Nomad Dev works from Lisbon for a week).
 - History is the `weeks * 7` local days ending yesterday in the member's home zone, and nothing ends after `now`.
 
-## Specs (`specs.ts`)
+## Specs
 
-`DEMO_CO` (6 members, 4 clients, 10 projects, 6 tags, 8 weeks; login `demo@hourglass.test`), and the three customers from
-`docs/vision.md`: `BRIGHTLINE_STUDIO`, `NOMAD_DEV`, `KESTREL_ACCOUNTING` (emails match `docs/personas.md`).
-`DEV_SPECS` is what `db:seed` loads into development; `CUSTOMER_SPECS` is the set CLK-18 seeds into production.
+`specs.ts`: `DEMO_CO` (6 members, 4 clients, 10 projects, 6 tags, 8 weeks; login `demo@hourglass.test`) and the three customers from
+`docs/vision.md` (`BRIGHTLINE_STUDIO`, `NOMAD_DEV`, `KESTREL_ACCOUNTING`). `customers.ts`: the twins (`twinOf`), the sandboxes, `DEPLOY_SMOKE`,
+`PRODUCTION_SPECS` (12 specs, every email `.test`, matching `docs/personas.md`), `CUSTOMER_SEED` and `DEV_SPECS` (what `db:seed` loads).
+A member's `passwordKey: "smoke"` makes their password the smoke secret instead of the persona one.
 
 `validateWorkspaceSpec` / `validateSeedSpecs` return every problem with a spec (unique emails across workspaces, one
 owner, known clients/projects/time zones, lowercase `#rrggbb` colors, 1–8 entries per day, …); `generateWorkspace`
 throws on an invalid spec. `summarize(rows)` gives row counts per table and total hours for the `db:seed` printout.
 
-## Writer
+## Writers
 
-`seedDatabase(db, { specs, password, reset, seed, now })` (`run.ts`) generates, optionally empties every application table
-(`reset.ts`), then writes each workspace (`write.ts`): accounts as better-auth stores them (`user` plus a `credential`
-`account` hashed with `better-auth/crypto`), the workspace through `createWorkspace`, other members, then the product rows.
-With `reset: true` it first calls `assertLocalDevClient` (`src/db/target-guard.ts`), which refuses any client that does not resolve to the local development database (without `reset` it also accepts a throwaway `ci_*`/`preview_*` database on the testing server via `assertDevOrThrowawayClient`), and it holds an advisory lock so two seeds never interleave; `scripts/seed.ts` also runs `guard.ts` before opening a connection. Tests that reset use a throwaway database on the development server.
+`ensureWorkspaces(db, { specs, seed, now, passwords })` (`ensure.ts`) is insert-only and takes the seed lock (`lock.ts`). Per workspace: **skip** when its
+generated id exists, **blocked** when one of its login emails or user ids is taken (never adopted), otherwise **create** in one transaction (`write.ts`:
+accounts as better-auth stores them, the workspace, members, clients, projects, tags, entries with `projectId`, entry tags). It never updates, deletes or
+truncates. Every error it throws is a `SeedError` naming only SQLSTATE, constraint and table. `scripts/lib/row-digest.ts` proves a run changed nothing it
+shouldn't (md5 multisets per table).
 
-Generic helpers (`../target-guard.ts`, `guard.ts`, `accounts.ts`, `reset.ts`, `scripts/lib/personas.ts`) must not name time-tracking concepts
-(`helpers-generic.test.ts`), so a project template can keep them. The generator, specs, types and `write.ts` are
-Hourglass's own.
+`seedDatabase(db, { specs, password, reset, seed, now })` (`run.ts`) is what `pnpm db:seed` calls: with `reset: true` it first calls `assertLocalDevClient`
+(`src/db/target-guard.ts`), which refuses any client that does not resolve to the local development database, then truncates (`reset.ts`) and writes with the
+same writer under the same lock. `addWorkspaces` is `pnpm db:seed:customers`: `assertDevOrThrowawayClient` (the development database or a throwaway
+`ci_*`/`preview_*` one on the testing server), then `ensureWorkspaces`. `scripts/seed.ts` also runs `guard.ts` before opening a connection.
 
-Not written yet: `entries.projectId` and `entryTags` (CLK-13 adds the column and table). Workspace ids are assigned by the
-database, so two runs agree on everything except those ids.
+Generic helpers (`../target-guard.ts`, `guard.ts`, `accounts.ts`, `lock.ts`, `reset.ts`, `scripts/lib/personas.ts`) must not name time-tracking concepts
+(`helpers-generic.test.ts`), so a project template can keep them. The generator, specs, types, `ensure.ts` and `write.ts` are Hourglass's own.
