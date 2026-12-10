@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   type CdBranch,
+  type CdLiveRun,
   type CdRecord,
   type CycleDeps,
   DEPLOYS_HEADER,
   type DeployOutcome,
   PAIRS,
   type Pair,
+  cdLiveLine,
   decide,
   formatCdRecord,
   pairFor,
@@ -386,6 +388,22 @@ describe("statusLine", () => {
     const rollback = rec({ action: "cd-production", branch: "main", sha: B.slice(0, 12), prevSha: A.slice(0, 12), result: "rolledback", time: "2026-12-06T08:00:00.000Z" });
     expect(statusLine({ pair: pairFor("production"), tip: B, served: A.slice(0, 12), behind: 1, pin: { rollback, reason: "", noticed: true } })).toMatch(
       /BEHIND by 1 commit · PINNED after rollback bbbbbbbbbbbb → aaaaaaaaaaaa \(2026-12-06 08:00Z\); --unpin production to release$/,
+    );
+  });
+});
+
+describe("cdLiveLine", () => {
+  const run: CdLiveRun = { pid: 123, host: "h", mode: "loop", targets: ["development"], startedAt: "2026-12-10T03:00:00.000Z" };
+
+  it("says none live for no run, and for a run whose pid is dead", () => {
+    expect(cdLiveLine(null, true)).toBe("cd: none live");
+    expect(cdLiveLine(run, false)).toBe("cd: none live");
+  });
+
+  it("names the mode, pid, start and targets of a live run", () => {
+    expect(cdLiveLine(run, true)).toBe("cd: loop pid 123 since 2026-12-10T03:00:00.000Z → development");
+    expect(cdLiveLine({ ...run, mode: "once", targets: ["production", "testing", "development"] }, true)).toBe(
+      "cd: once pid 123 since 2026-12-10T03:00:00.000Z → production, testing, development",
     );
   });
 });

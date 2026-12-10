@@ -30,6 +30,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except Next internals and static files.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|.*\\.(?:png|jpg|jpeg|svg|webp|ico|txt)$).*)"],
+  // Everything except Next internals, the two file routes and the CSP report collector (it needs neither the nonce nor the auth gate).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|api/csp-report).*)"],
 };
