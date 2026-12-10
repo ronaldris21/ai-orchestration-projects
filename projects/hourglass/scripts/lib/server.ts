@@ -17,10 +17,31 @@ export const STANDALONE_SERVER = join(PROJECT_ROOT, ".next", "standalone", "serv
 export type RunningServer = { url: string; port: number; child: ChildProcess; stop: () => Promise<void>; output: () => string };
 type Outcome = { kind: "ready" } | { kind: "port-in-use" } | { kind: "failed"; reason: string };
 
-function launch(port: number, env: NodeJS.ProcessEnv, quiet: boolean) {
-  const child: ChildProcess = spawn(process.execPath, [STANDALONE_SERVER], {
+type StandaloneOpts = { databaseUrl: string; appEnv: string; rateLimitProfile?: "e2e"; quiet?: boolean; ports?: number[] };
+
+/** Only what the app needs. Nothing is inherited from the caller's shell or any .env file. */
+function standaloneEnv(opts: StandaloneOpts, port: number): NodeJS.ProcessEnv {
+  const url = `http://127.0.0.1:${port}`;
+  return {
+    PATH: process.env.PATH ?? "",
+    ...E2E_SERVER_SETTINGS,
+    APP_ENV: opts.appEnv,
+    PORT: String(port),
+    HOSTNAME: "127.0.0.1",
+    APP_URL: url,
+    BETTER_AUTH_URL: url,
+    BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+    DATABASE_URL: opts.databaseUrl,
+    ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
+  };
+}
+
+/** Spawns the build with exactly standaloneEnv; `e2e-server.test.ts` reads that env through `spawnChild`. */
+export function launchStandalone(opts: StandaloneOpts, port: number, spawnChild: typeof spawn = spawn) {
+  const quiet = opts.quiet ?? false;
+  const child: ChildProcess = spawnChild(process.execPath, [STANDALONE_SERVER], {
     cwd: join(PROJECT_ROOT, ".next", "standalone"),
-    env: { ...env, PORT: String(port), HOSTNAME: "127.0.0.1" },
+    env: standaloneEnv(opts, port),
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -51,22 +72,6 @@ function launch(port: number, env: NodeJS.ProcessEnv, quiet: boolean) {
   return { child, outcome, stop, output: () => output };
 }
 
-type StandaloneOpts = { databaseUrl: string; appEnv: string; rateLimitProfile?: "e2e"; quiet?: boolean; ports?: number[] };
-
-/** Only what the app needs. Nothing is inherited from the caller's shell or any .env file. */
-export function standaloneEnv(opts: StandaloneOpts, url: string, secret: string) {
-  return {
-    PATH: process.env.PATH ?? "",
-    ...E2E_SERVER_SETTINGS,
-    APP_ENV: opts.appEnv,
-    APP_URL: url,
-    BETTER_AUTH_URL: url,
-    BETTER_AUTH_SECRET: secret,
-    DATABASE_URL: opts.databaseUrl,
-    ...(opts.rateLimitProfile ? { AUTH_RATE_LIMIT_PROFILE: opts.rateLimitProfile } : {}),
-  };
-}
-
 /**
  * `rateLimitProfile: "e2e"` raises the sign-up limit for a throwaway e2e or preview server (see
  * src/lib/rate-limit-profile.ts). The app refuses to boot with it under any other APP_ENV.
@@ -79,7 +84,7 @@ export async function startStandalone(opts: StandaloneOpts): Promise<RunningServ
     const claim = await claimPort({ ports: candidates.filter((p) => !taken.has(p)) });
     const port = claim.port;
     const url = `http://127.0.0.1:${port}`;
-    const server = launch(port, standaloneEnv(opts, url, randomBytes(32).toString("hex")), opts.quiet ?? false);
+    const server = launchStandalone(opts, port);
     const stop = async () => {
       await server.stop();
       await claim.release();

@@ -6,3 +6,6 @@ export const E2E_SERVER_SETTINGS = {
   NODE_ENV: "production",
   HOURGLASS_CSP: "enforce",
 } as const;
+
+/** How CI's e2e runs start their server (scripts/e2e.ts, tests/e2e/error-logging.spec.ts); the release gate takes its APP_ENV from here. */
+export const CI_E2E_SERVER = { appEnv: "e2e", rateLimitProfile: "e2e" } as const;

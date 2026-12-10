@@ -4,7 +4,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { PROJECT_ROOT } from "../env";
 import { candidatePorts, claimPort } from "../ports";
 import { CI_DB_NAME } from "../db-targets";
-import { E2E_SERVER_SETTINGS } from "../e2e-server";
+import { CI_E2E_SERVER, E2E_SERVER_SETTINGS } from "../e2e-server";
 import { pidAlive } from "../proc";
 import { inRecovery, must, run, type RunResult, throwIfStopped } from "./exec";
 import { REHEARSAL_NAME, tagOf } from "./history";
@@ -185,14 +185,14 @@ export type ThrowawayKind = "rehearsal" | "regression";
 const KINDS = {
   rehearsal: {
     dbName: REHEARSAL_NAME,
-    settings: { NODE_ENV: "production", APP_ENV: "rehearsal" } as Readonly<Record<string, string>>,
+    settings: { NODE_ENV: "production", APP_ENV: "rehearsal" },
     prefix: "hourglass-rehearsal-old",
     labels: (dbName: string) => ["hourglass.role=rehearsal", `hourglass.rehearsal-db=${dbName}`],
     limits: [] as string[],
   },
   regression: {
     dbName: CI_DB_NAME,
-    settings: { ...E2E_SERVER_SETTINGS, APP_ENV: "e2e" },
+    settings: { ...E2E_SERVER_SETTINGS, APP_ENV: CI_E2E_SERVER.appEnv },
     prefix: "hourglass-regression",
     labels: () => ["hourglass.role=regression", `hourglass.owner-pid=${process.pid}`],
     limits: ["--memory", "768m", "--memory-swap", "768m"],
