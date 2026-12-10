@@ -22,10 +22,10 @@ export function OvernightConfirm({ seconds, onFix, onConfirm, disabled }: Props)
         </p>
       </div>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onFix}>
+        <Button type="button" variant="ghost" autoFocus onClick={onFix}>
           Fix the times
         </Button>
-        <Button type="button" autoFocus disabled={disabled} onClick={onConfirm}>
+        <Button type="button" disabled={disabled} onClick={onConfirm}>
           Yes, it ends the next day
         </Button>
       </div>

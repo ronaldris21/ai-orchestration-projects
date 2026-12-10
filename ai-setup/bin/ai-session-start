@@ -11,9 +11,22 @@ write_load_gate_env() {
   printf '%s\n' "$line" >> "$CLAUDE_ENV_FILE"
 }
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null); [ -n "$cwd" ] || cwd=$PWD
+# A session runs the installed plugin's gates, so a checkout whose ai-setup is newer than the installed one is missing
+# the gate fixes it already has (a worktree on an old plugin let `gh pr ready` through on 2026-12-09).
+version_warn() {
+  local installed=$1 repo_root=$2 mine theirs
+  [ -f "$repo_root/ai-setup/.claude-plugin/plugin.json" ] || return 0
+  [ "$(cd "$installed" && pwd -P)" != "$(cd "$repo_root/ai-setup" && pwd -P)" ] || return 0
+  mine=$(jq -r '.version // empty' "$installed/.claude-plugin/plugin.json" 2>/dev/null)
+  theirs=$(jq -r '.version // empty' "$repo_root/ai-setup/.claude-plugin/plugin.json" 2>/dev/null)
+  [ -n "$mine" ] && [ -n "$theirs" ] && [ "$mine" != "$theirs" ] || return 0
+  [ "$(printf '%s\n%s\n' "$mine" "$theirs" | sort -V | head -n1)" = "$mine" ] || return 0
+  echo "WARNING: the installed ai-setup plugin is $mine ($installed) but this checkout's ai-setup is $theirs. Its gates (ai-guard, ai-review-gate) lack fixes the repo already has, so a command they would deny now may pass. Do not push or run gh pr ready from this session. The owner updates the plugin (TEAM.md): file a human-required ask naming both versions."
+}
 if ! ai_locate "$cwd"; then
   root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
   many=$(cd "$root" && ls -d projects/*/.ai-setup 2>/dev/null | sed 's#/.ai-setup##' | tr '\n' ' ')
+  [ -n "$many" ] && version_warn "${CLAUDE_PLUGIN_ROOT:-$(cd "$here/.." && pwd)}" "$root"
   [ -n "$many" ] || exit 0
   echo "This repo runs an ai-setup agent team with several projects: $many. Work on one from inside its folder (or set AI_SETUP_PROJECT)."
   echo "Team rules (read before acting; pass this path in every brief): ${CLAUDE_PLUGIN_ROOT:-$(cd "$here/.." && pwd)}/rules/TEAM.md"
@@ -31,6 +44,7 @@ branch=$(git -C "$cwd" branch --show-current 2>/dev/null)
 echo "This repo runs an ai-setup agent team. Project: $AI_PROJECT_REL (tracker: $(ai_cfg .tracker | sed 's/^$/local/'))."
 echo "Team rules (read before acting; pass this path in every brief): $plugin_root/rules/TEAM.md"
 echo "AI_SETUP_ROOT=$plugin_root"
+version_warn "$plugin_root" "$AI_ROOT"
 echo "AI_SETUP_TICKETS=$AI_TICKETS ($(grep -l '^status: ready' "$AI_TICKETS"/*.md 2>/dev/null | grep -c .) ready)"
 echo "AI_SETUP_COMPLAINTS=$AI_COMPLAINTS ($(count "$AI_COMPLAINTS/inbox") in inbox)"
 echo "AI_SETUP_HUMAN=$AI_HUMAN ($(count "$AI_HUMAN/open") open asks for the user)"
