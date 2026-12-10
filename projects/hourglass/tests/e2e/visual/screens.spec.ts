@@ -270,6 +270,19 @@ for (const theme of THEMES) {
       await snap(page, "tracker-manual", theme);
     });
 
+    test(`tracker manual mode with a running timer (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByLabel("Description").fill("Review the pricing page copy");
+      await page.getByRole("button", { name: "Start" }).click();
+      await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+      await page.getByRole("button", { name: "Manual mode" }).click();
+      const bar = page.getByTestId("timer-bar");
+      await expect(bar.getByTestId("timer-running-strip")).toBeVisible();
+      await snap(page, "tracker-manual-running", theme, [bar.getByTestId("timer-elapsed"), bar.getByLabel("Date", { exact: true }), bar.getByLabel("Start time"), bar.getByLabel("End time")]);
+    });
+
     test(`tracker manual mode asking about an overnight entry (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedEntries(db, workspace);
