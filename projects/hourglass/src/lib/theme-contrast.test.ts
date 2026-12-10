@@ -126,6 +126,7 @@ const textPairs: [string, string][] = [
 const uiPairs: [string, string][] = [
   ["input", "background"],
   ["input", "card"],
+  ["input", "popover"],
   ["ring", "background"],
   ["ring", "card"],
   ["ring", "popover"],
@@ -158,6 +159,7 @@ describe.each(Object.entries(themes))("%s theme: text on the translucent fills c
     ["foreground", "accent", "background", 0.5],
     ["muted-foreground", "muted", "card", 0.5],
     ["foreground", "muted", "card", 0.5],
+    ["muted-foreground", "accent", "card", 0.5],
     ["sidebar-foreground", "sidebar-accent", "sidebar", 0.6],
   ];
   it.each(fills)("%s on %s at %s alpha over %s is at least 4.5:1", (fg, fill, over, alpha) => {

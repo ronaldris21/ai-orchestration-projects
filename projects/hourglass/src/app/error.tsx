@@ -2,6 +2,6 @@
 
 import { ErrorBoundaryView } from "@/components/error-boundary-view";
 
-export default function Error({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  return <ErrorBoundaryView digest={error.digest} reset={reset} />;
+export default function RootError({ error, retry }: { error: unknown; retry: () => void }) {
+  return <ErrorBoundaryView error={error} retry={retry} scope="root" />;
 }
