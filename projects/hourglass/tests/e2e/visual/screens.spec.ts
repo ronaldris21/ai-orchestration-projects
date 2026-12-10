@@ -174,29 +174,50 @@ async function snap(page: Page, name: string, theme: string, mask: Locator[] = [
 
 // Route-level loading skeletons (CLK-116): the page's own request is held after the router has prefetched the loading
 // boundary, so the skeleton stays on screen for the shot. Each starts from another screen and follows a link to this one.
+// `boundary` is the loading.tsx the shot is meant to show and `label` its SkeletonRegion label: the shot only counts when
+// that boundary (not the generic `src/app/(app)/loading.tsx`) is on screen (CLK-213).
 const LOADING_SCREENS = [
-  { name: "tracker", path: "/tracker", from: "/profile" },
-  { name: "clients", path: "/clients", from: "/profile" },
-  { name: "projects", path: "/projects", from: "/profile" },
-  { name: "tags", path: "/tags", from: "/profile" },
-  { name: "team", path: "/team", from: "/profile" },
-  { name: "reports", path: "/reports", from: "/profile" },
-  { name: "calendar", path: "/calendar", from: "/profile" },
-  { name: "settings", path: "/settings", from: "/profile" },
-  { name: "profile", path: "/profile", from: "/settings" },
+  { name: "tracker", path: "/tracker", from: "/profile", boundary: "src/app/(app)/tracker/loading.tsx", label: "Loading the time tracker" },
+  { name: "clients", path: "/clients", from: "/profile", boundary: "src/app/(app)/clients/loading.tsx", label: "Loading clients" },
+  { name: "projects", path: "/projects", from: "/profile", boundary: "src/app/(app)/projects/loading.tsx", label: "Loading projects" },
+  { name: "tags", path: "/tags", from: "/profile", boundary: "src/app/(app)/tags/loading.tsx", label: "Loading tags" },
+  { name: "team", path: "/team", from: "/profile", boundary: "src/app/(app)/team/loading.tsx", label: "Loading the team" },
+  { name: "reports", path: "/reports", from: "/profile", boundary: "src/app/(app)/reports/loading.tsx", label: "Loading report" },
+  { name: "calendar", path: "/calendar", from: "/profile", boundary: "src/app/(app)/calendar/loading.tsx", label: "Loading the calendar" },
+  { name: "settings", path: "/settings", from: "/profile", boundary: "src/app/(app)/settings/loading.tsx", label: "Loading settings" },
+  { name: "profile", path: "/profile", from: "/settings", boundary: "src/app/(app)/profile/loading.tsx", label: "Loading your profile" },
 ] as const;
 
-async function snapLoading(page: Page, screen: (typeof LOADING_SCREENS)[number], theme: string) {
+type LoadingScreen = (typeof LOADING_SCREENS)[number];
+
+/**
+ * Next prefetches a link in two requests: the route tree (`next-router-segment-prefetch`), then the data that carries the
+ * loading boundary. Only after the second has finished does a click show that boundary; before, it shows the nearest one
+ * the router already has. This resolves when the second request for `path` (or a redirect target under it) is done.
+ */
+async function loadingBoundaryPrefetched(page: Page, path: string) {
+  await page.waitForResponse((res) => {
+    const headers = res.request().headers();
+    const pathname = new URL(res.url()).pathname;
+    const own = pathname === path || pathname.startsWith(`${path}/`);
+    return own && headers["rsc"] === "1" && Boolean(headers["next-router-prefetch"]) && !headers["next-router-segment-prefetch"];
+  });
+}
+
+async function snapLoading(page: Page, screen: LoadingScreen, theme: string) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
+  const prefetched = loadingBoundaryPrefetched(page, screen.path);
   await page.goto(screen.from);
   if (screen.path === "/profile") {
-    // The Profile link sits in the closed account menu, which the router only prefetches once it has been shown.
+    // The Profile link sits in the closed account menu, which the router only prefetches while it is shown.
     const menu = page.getByLabel("Account menu");
     await menu.click();
     await expect(page.locator(`a[href="${screen.path}"]`)).toBeVisible();
+    await prefetched;
     await menu.click();
   }
+  await prefetched;
   await settle(page);
   await page.route(
     (url) => url.pathname === screen.path,
@@ -210,6 +231,7 @@ async function snapLoading(page: Page, screen: (typeof LOADING_SCREENS)[number],
   // A link click event, so the account menu (which holds the Profile link) stays closed in the shot.
   await page.locator(`a[href="${screen.path}"]`).first().dispatchEvent("click");
   await expect(page.getByTestId("loading-skeleton")).toBeVisible();
+  await expect(page.getByTestId("loading-skeleton"), `the shot must show ${screen.boundary}`).toContainText(screen.label);
   await page.evaluate(() => document.fonts.ready);
   await expect(page).toHaveScreenshot(`loading-${screen.name}-${theme}.png`, { fullPage: true });
   release();
