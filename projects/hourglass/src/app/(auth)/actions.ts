@@ -78,7 +78,8 @@ async function credentialsAccepted(email: string, password: string): Promise<boo
 }
 
 async function clearSessionCookie(): Promise<void> {
-  (await cookies()).delete({ name: await sessionCookieName(), path: "/" });
+  const name = await sessionCookieName();
+  (await cookies()).delete({ name, path: "/", secure: name.startsWith("__Secure-") });
 }
 
 export async function logOut(): Promise<void> {

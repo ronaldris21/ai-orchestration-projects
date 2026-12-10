@@ -164,7 +164,7 @@ describe("a login that races a password change", () => {
     expect(await tokens(userId)).toEqual(afterChange);
     expect(await attempts(email)).toBe(1);
     const name = (await getAuth().$context).authCookies.sessionToken.name;
-    expect(jar.deleted).toEqual([{ name, path: "/" }]);
+    expect(jar.deleted).toEqual([{ name, path: "/", secure: false }]);
   });
 
   it("L2: with no password change the same stall still logs in and keeps exactly one session", async () => {
@@ -228,6 +228,6 @@ describe("a login that races a password change", () => {
 
     expect(await tokens(userId)).toEqual([]);
     const name = (await getAuth().$context).authCookies.sessionToken.name;
-    expect(jar.deleted).toEqual([{ name, path: "/" }]);
+    expect(jar.deleted).toEqual([{ name, path: "/", secure: false }]);
   });
 });
