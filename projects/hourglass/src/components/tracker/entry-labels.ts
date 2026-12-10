@@ -1,5 +1,5 @@
 import { formatInTimeZone } from "date-fns-tz";
-import { addDays, localDate, startOfLocalDay, startOfWeekDate, type WeekStart } from "@/lib/time";
+import { addDays, formatDuration, localDate, startOfLocalDay, startOfWeekDate, type WeekStart } from "@/lib/time";
 
 const civil = (date: string, timeZone: string, pattern: string) => formatInTimeZone(startOfLocalDay(date, timeZone), timeZone, pattern);
 
@@ -21,4 +21,21 @@ export function timeRange(startedAt: Date, endedAt: Date, timeZone: string): { t
     text: `${formatInTimeZone(startedAt, timeZone, "h:mm a")} – ${formatInTimeZone(endedAt, timeZone, "h:mm a")}`,
     extraDays: Math.round(days),
   };
+}
+
+const DAY_MS = 86_400_000;
+
+function addedDay(startAt: Date, now: Date, timeZone: string): string {
+  const day = localDate(startAt, timeZone);
+  const today = localDate(now, timeZone);
+  const daysAgo = Math.round((Date.parse(today) - Date.parse(day)) / DAY_MS);
+  if (daysAgo === 0) return "today";
+  if (daysAgo === 1) return "yesterday";
+  if (daysAgo >= 2 && daysAgo <= 6) return formatInTimeZone(startAt, timeZone, "EEEE");
+  return formatInTimeZone(startAt, timeZone, day.slice(0, 4) === today.slice(0, 4) ? "EEE, MMM d" : "EEE, MMM d, yyyy");
+}
+
+/** The toast after a manual add: how much was added and the day it landed on, so an entry on another day isn't a mystery. */
+export function addedMessage(seconds: number, startAt: Date, now: Date, timeZone: string): string {
+  return `Added ${formatDuration(seconds)} to ${addedDay(startAt, now, timeZone)}.`;
 }

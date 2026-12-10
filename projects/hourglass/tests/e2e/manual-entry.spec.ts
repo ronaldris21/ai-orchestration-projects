@@ -34,6 +34,7 @@ test("add yesterday 09:00-10:30, see it under Yesterday, and manual mode survive
   await fillTimes(page, "09:00", "10:30");
   await expect(field(page, "Duration")).toHaveValue("1:30:00");
   await add(page).click();
+  await expect(page.getByTestId("timer-toast")).toHaveText("Added 1:30:00 to yesterday.");
 
   const day = page.getByTestId("entry-day").filter({ has: page.getByRole("heading", { name: "Yesterday" }) });
   await expect(day.getByTestId("entry-row")).toContainText("Client call");
@@ -123,7 +124,34 @@ test("editing a time after the question withdraws it, so an old yes can't save a
   await expect(page.getByTestId("entry-row")).toHaveCount(0);
 });
 
-test("a duration typed on purpose that crosses midnight saves without asking", async ({ page }) => {
+test("the overnight question stops a double Enter: it opens on Fix the times, and the second Enter goes back to the times", async ({ page }) => {
+  const posts: string[] = [];
+  page.on("request", (r) => r.method() === "POST" && r.headers()["next-action"] && posts.push(r.url()));
+  await page.goto("/tracker");
+  await manualMode(page).click();
+  await fillTimes(page, "15:00", "14:00");
+  const before = posts.length;
+
+  await field(page, "End time").press("Enter");
+  await expect(confirm(page)).toContainText("End time is before start time");
+  await expect(confirm(page).getByRole("button", { name: "Fix the times" })).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(confirm(page)).toHaveCount(0);
+  await expect(field(page, "End time")).toBeFocused();
+  await expect(field(page, "End time")).toHaveValue("14:00");
+  await expect(page.getByTestId("entry-row")).toHaveCount(0);
+  expect(posts.length).toBe(before);
+
+  await field(page, "End time").press("Enter");
+  await expect(confirmYes(page)).not.toBeFocused();
+  await confirmYes(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("entry-row")).toHaveCount(1);
+  await expect(page.getByTestId("entry-row")).toContainText("23:00:00");
+});
+
+test("a duration typed on purpose that crosses midnight saves without asking",async ({ page }) => {
   await page.goto("/tracker");
   await manualMode(page).click();
   await field(page, "Date").fill(yesterday());
@@ -165,11 +193,32 @@ test("a manual entry doesn't touch a running timer", async ({ page }) => {
   await add(page).click();
   await expect(page.getByTestId("entry-row")).toContainText("0:45:00");
   await expect(bar(page)).toHaveAttribute("data-state", "running");
-  await expect(bar(page).getByTestId("timer-running-note")).toBeVisible();
+  await expect(bar(page).getByTestId("timer-running-strip")).toBeVisible();
+  await expect(bar(page).getByText("Switch to timer mode to stop it")).toHaveCount(0);
 
   await timerMode(page).click();
   await expect(bar(page).getByRole("button", { name: "Stop" })).toBeVisible();
   await expect(bar(page).getByPlaceholder("What are you working on?")).toHaveValue("Live work");
+});
+
+test("manual mode with a running timer shows its elapsed time and a Stop button that stops it", async ({ page }) => {
+  await page.goto("/tracker");
+  await bar(page).getByPlaceholder("What are you working on?").fill("Stop me from manual");
+  await bar(page).getByRole("button", { name: "Start" }).click();
+  await expect(bar(page)).toHaveAttribute("data-state", "running");
+  await expect(bar(page)).toHaveAttribute("aria-busy", "false");
+
+  await manualMode(page).click();
+  await expect(bar(page).getByTestId("timer-elapsed")).toHaveText(/^\d+:\d{2}:\d{2}$/);
+  await expect(bar(page).getByTestId("timer-elapsed")).not.toHaveText("0:00:00");
+  await expect(bar(page).getByText("Switch to timer mode to stop it")).toHaveCount(0);
+  await bar(page).getByRole("button", { name: "Stop" }).click();
+
+  await expect(bar(page)).toHaveAttribute("data-state", "idle");
+  await expect(bar(page).getByRole("button", { name: "Stop" })).toHaveCount(0);
+  await expect(page.getByTestId("entry-row")).toHaveCount(1);
+  await expect(page.getByTestId("entry-row")).toContainText("Stop me from manual");
+  await expect(manualMode(page)).toHaveAttribute("aria-pressed", "true");
 });
 
 const entryConfirm = (page: Page) => bar(page).getByTestId("entry-confirm");
