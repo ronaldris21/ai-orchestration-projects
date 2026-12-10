@@ -45,9 +45,12 @@ describe("ErrorBoundaryView", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("sets the page title", () => {
-    render(createElement(ErrorBoundaryView, { error: serverError(), retry: () => {}, scope: "app" }));
+  it("sets the page title while it shows, and gives the old one back when it goes (a successful Try again)", () => {
+    document.title = "Time tracker · Hourglass";
+    const view = render(createElement(ErrorBoundaryView, { error: serverError(), retry: () => {}, scope: "app" }));
     expect(document.title).toBe("Something went wrong · Hourglass");
+    view.unmount();
+    expect(document.title).toBe("Time tracker · Hourglass");
   });
 
   it("Try again calls retry, and shows the spinner with aria-busy until the retry settles", async () => {

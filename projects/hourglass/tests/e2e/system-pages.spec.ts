@@ -93,6 +93,8 @@ test.describe("errors", () => {
     await expect(page.getByTestId("sidebar")).toBeVisible();
     await expect(page.getByTestId("topbar")).toBeVisible();
     await expect(page.getByTestId("error-digest")).toHaveText(/^\d+$/);
+    const [main, block] = await Promise.all([page.getByRole("main").boundingBox(), page.getByTestId("status-page").boundingBox()]);
+    expect(block!.y - main!.y, "48px of space above the block").toBe(48);
     await expect(page.getByText("This page couldn't load. Try again, or pick another page from the menu.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Go to Time tracker" })).toHaveAttribute("href", "/tracker");
     await expect(page).toHaveTitle("Something went wrong · Hourglass");
@@ -129,6 +131,7 @@ test.describe("errors", () => {
     await tryAgain.click();
     await expect(page.getByRole("heading", { level: 1, name: "Something went wrong" })).toBeHidden();
     await expect(page.getByTestId("sidebar")).toBeVisible();
+    await expect(page).not.toHaveTitle(/Something went wrong/);
     await context.close();
   });
 

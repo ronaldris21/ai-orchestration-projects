@@ -32,7 +32,11 @@ export function ErrorBoundaryView({ error, retry, scope }: { error: unknown; ret
   const digest = digestOf(error);
 
   useEffect(() => {
+    const before = document.title;
     document.title = TITLE;
+    return () => {
+      document.title = before;
+    };
   }, []);
 
   const page = (
@@ -63,5 +67,5 @@ export function ErrorBoundaryView({ error, retry, scope }: { error: unknown; ret
       }
     />
   );
-  return scope === "app" ? <PageContainer className="pt-12">{page}</PageContainer> : <StatusFrame>{page}</StatusFrame>;
+  return scope === "app" ? <PageContainer className="pt-12 md:pt-12">{page}</PageContainer> : <StatusFrame>{page}</StatusFrame>;
 }

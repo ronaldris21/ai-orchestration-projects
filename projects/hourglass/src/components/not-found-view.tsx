@@ -22,6 +22,6 @@ export function NotFoundView({ scope }: { scope: "app" | "root" }) {
   return scope === "root" ? (
     <StatusFrame>{page}</StatusFrame>
   ) : (
-    <PageContainer className="pt-12">{page}</PageContainer>
+    <PageContainer className="pt-12 md:pt-12">{page}</PageContainer>
   );
 }
