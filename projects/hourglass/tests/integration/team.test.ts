@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+import { MEMBER_CHANGE_MESSAGES, type MemberChangeError } from "@/server/roles";
 import { acceptInvite, changeRole, createInvite, listInvites, listMembers, removeMember, renameWorkspace, revokeInvite, type TeamContext } from "@/server/members";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
 
@@ -59,8 +60,8 @@ describe("workspace isolation (IDOR)", () => {
     const visible = await listMembers(db, aliceCtx);
     expect(visible.map((m) => m.email)).toEqual([alice.email]);
 
-    expect(await changeRole(db, aliceCtx, bobsTeammate.id, "admin")).toEqual({ ok: false, error: "Member not found." });
-    expect(await removeMember(db, aliceCtx, bobsTeammate.id)).toEqual({ ok: false, error: "Member not found." });
+    expect(await changeRole(db, aliceCtx, bobsTeammate.id, "admin")).toEqual({ ok: false, code: "not_found", error: "Member not found." });
+    expect(await removeMember(db, aliceCtx, bobsTeammate.id)).toEqual({ ok: false, code: "not_found", error: "Member not found." });
     expect(await roleOf(bobWs, bobsTeammate.id)).toBe("member");
 
     await renameWorkspace(db, aliceCtx, "Renamed");
@@ -125,5 +126,145 @@ describe("invite edge cases", () => {
     expect(await roleOf(ws, late.id)).toBeNull();
     expect(await listInvites(db, ownerCtx)).toEqual([]);
     expect(await revokeInvite(db, ownerCtx, "not-a-uuid")).toEqual({ ok: false, error: "Invite not found." });
+  });
+});
+
+type Who = "owner" | "admin" | "member";
+type Target = "owner" | "other admin" | "member" | "self";
+type Outcome = "ok" | Exclude<MemberChangeError, "not_found">;
+
+async function roleFixture() {
+  const owner = await makeUser("o");
+  const admin1 = await makeUser("a1");
+  const admin2 = await makeUser("a2");
+  const member1 = await makeUser("m1");
+  const member2 = await makeUser("m2");
+  const ws = await createWorkspace(db, owner.id, "Roles Co");
+  await db.insert(schema.workspaceMembers).values([
+    { workspaceId: ws, userId: admin1.id, role: "admin" },
+    { workspaceId: ws, userId: admin2.id, role: "admin" },
+    { workspaceId: ws, userId: member1.id, role: "member" },
+    { workspaceId: ws, userId: member2.id, role: "member" },
+  ]);
+  const actors = { owner, admin: admin1, member: member1 } satisfies Record<Who, { id: string }>;
+  const targets = (actor: Who) =>
+    ({
+      owner: owner.id,
+      "other admin": actor === "admin" ? admin2.id : admin1.id,
+      member: actor === "member" ? member2.id : member1.id,
+      self: actors[actor].id,
+    }) satisfies Record<Target, string>;
+  return { ws, actors, targets, admin2, member2, member1, admin1, owner };
+}
+
+const MATRIX: [Who, Target, Outcome, Outcome][] = [
+  ["owner", "self", "owner_protected", "owner_protected"],
+  ["owner", "other admin", "ok", "ok"],
+  ["owner", "member", "ok", "ok"],
+  ["admin", "owner", "owner_protected", "owner_protected"],
+  ["admin", "other admin", "admin_peer", "admin_peer"],
+  ["admin", "member", "ok", "ok"],
+  ["admin", "self", "ok", "ok"],
+  ["member", "owner", "forbidden", "forbidden"],
+  ["member", "other admin", "forbidden", "forbidden"],
+  ["member", "member", "forbidden", "forbidden"],
+  ["member", "self", "forbidden", "forbidden"],
+];
+
+describe("role rules (CLK-190)", () => {
+  it.each(MATRIX)("%s acting on %s: role change %s, removal %s", async (who, target, roleOutcome, removeOutcome) => {
+    for (const op of ["role", "remove"] as const) {
+      const fx = await roleFixture();
+      const ctx = await contextFor(fx.actors[who].id, fx.ws);
+      const targetId = fx.targets(who)[target];
+      const before = await roleOf(fx.ws, targetId);
+      const expected = op === "role" ? roleOutcome : removeOutcome;
+      const res = op === "role" ? await changeRole(db, ctx, targetId, before === "admin" ? "member" : "admin") : await removeMember(db, ctx, targetId);
+      if (expected === "ok") {
+        expect(res).toEqual({ ok: true, value: undefined });
+        expect(await roleOf(fx.ws, targetId)).toBe(op === "role" ? (before === "admin" ? "member" : "admin") : null);
+      } else {
+        expect(res).toEqual({ ok: false, code: expected, error: MEMBER_CHANGE_MESSAGES[expected] });
+        expect(await roleOf(fx.ws, targetId)).toBe(before);
+      }
+    }
+  });
+
+  it("refuses to grant ownership or an unknown role, and treats an unchanged role as a no-op", async () => {
+    const fx = await roleFixture();
+    const ownerCtx = await contextFor(fx.owner.id, fx.ws);
+    expect(await changeRole(db, ownerCtx, fx.member1.id, "owner")).toMatchObject({ ok: false, code: "invalid_role" });
+    expect(await changeRole(db, ownerCtx, fx.member1.id, "root")).toMatchObject({ ok: false, code: "invalid_role" });
+    expect(await changeRole(db, ownerCtx, fx.member1.id, "member")).toEqual({ ok: true, value: undefined });
+    expect(await roleOf(fx.ws, fx.member1.id)).toBe("member");
+    expect(await changeRole(db, ownerCtx, "", "admin")).toMatchObject({ ok: false, code: "not_found" });
+  });
+
+  it("an admin who steps down loses the controls at once, and the owner is untouched when an admin leaves", async () => {
+    const fx = await roleFixture();
+    const adminCtx = await contextFor(fx.admin1.id, fx.ws);
+    expect(await changeRole(db, adminCtx, fx.admin1.id, "member")).toEqual({ ok: true, value: undefined });
+    expect(await removeMember(db, adminCtx, fx.member2.id)).toMatchObject({ ok: false, code: "forbidden" });
+    const other = await contextFor(fx.admin2.id, fx.ws);
+    expect(await removeMember(db, other, fx.admin2.id)).toEqual({ ok: true, value: undefined });
+    expect(await roleOf(fx.ws, fx.owner.id)).toBe("owner");
+  });
+});
+
+describe("role rules under concurrency (CLK-190)", () => {
+  const holder = postgres(inject("databaseUrl"), { max: 1, onnotice: () => {} });
+  afterAll(async () => {
+    await holder.end();
+  });
+
+  async function waitForLockWait() {
+    for (let i = 0; i < 100; i++) {
+      const [row] = await sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+      if (row && row.n > 0) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error("the change never waited on a row lock");
+  }
+
+  /** Runs `write` in a held transaction, starts `attempt`, waits until it blocks on a lock, then commits `write`. */
+  async function racing<T>(write: (tx: postgres.TransactionSql) => Promise<unknown>, attempt: () => Promise<T>): Promise<T> {
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const hasWritten = new Promise<void>((r) => (started = r));
+    const writer = holder.begin(async (tx) => {
+      await write(tx);
+      started();
+      await released;
+    });
+    await hasWritten;
+    const pending = attempt();
+    await waitForLockWait();
+    release();
+    await writer;
+    return pending;
+  }
+
+  it("an admin removing a member the owner is promoting at that moment is refused", async () => {
+    const fx = await roleFixture();
+    const adminCtx = await contextFor(fx.admin1.id, fx.ws);
+    const res = await racing(
+      (tx) => tx`update workspace_members set role = 'admin' where workspace_id = ${fx.ws} and user_id = ${fx.member1.id}`,
+      () => removeMember(db, adminCtx, fx.member1.id),
+    );
+    expect(res).toMatchObject({ ok: false, code: "admin_peer" });
+    expect(await roleOf(fx.ws, fx.member1.id)).toBe("admin");
+  });
+
+  it("an admin demoted mid-request loses the right to change members", async () => {
+    const fx = await roleFixture();
+    const adminCtx = await contextFor(fx.admin1.id, fx.ws);
+    expect(adminCtx.role).toBe("admin");
+    const res = await racing(
+      (tx) => tx`update workspace_members set role = 'member' where workspace_id = ${fx.ws} and user_id = ${fx.admin1.id}`,
+      () => removeMember(db, adminCtx, fx.member2.id),
+    );
+    expect(res).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await roleOf(fx.ws, fx.member2.id)).toBe("member");
   });
 });
