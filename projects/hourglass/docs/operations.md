@@ -300,17 +300,23 @@ environment in one transaction (production only by the owner, after a backup):
   can be spoofed.
 - **Sign-up** (`createSignupGuard`, in memory, per process): per normalized email 5 per 15 minutes, per email domain 20 per
   15 minutes, and a global cap of 250 per 15 minutes. The domain tier is skipped for the shared-mailbox providers in
-  `CONSUMER_DOMAINS` (gmail.com and so on), so no client can lock out every new user of one provider. An attempt refused by
+  `CONSUMER_DOMAINS` (gmail.com and so on), so no client can lock out every new user of one provider. A sign-up through a
+  still-valid invite bound to that exact address (CLK-169) skips the domain tier as well: it neither checks nor uses it. An attempt refused by
   any limit records nothing in any limit, so a client draining its own email or domain can't use up the global cap. A deploy
   or restart resets the counts.
 - **Login** is unchanged (CLK-47): a per-email delay lane in memory plus a per-account ceiling in Postgres (`login_attempts`).
 - **Residual risk**: a client that rotates the email on every request can use up the global cap, at one consumer provider
   (rotating local parts) or across domains, and sign-ups are then refused for everyone for as long as the flood lasts. Holding
   it costs 250 attempts per 15-minute window (about 1,000 an hour), against 300 per hour with the old shared bucket. It can't
-  be closed without a client identity or email verification.
-- **Targeted lockout**: 20 attempts per window at one domain refuse every later sign-up and invite sign-up at that domain,
-  including a company's own domain and any shared-mailbox host missing from `CONSUMER_DOMAINS` (add it there: one line, and
-  extend the S3b test table). The cost to the attacker is 20 requests per 15 minutes; 5 requests do the same to one address.
+  be closed without a client identity or email verification. An attacker can also make their own workspace, invite many
+  addresses at a victim domain and sign each one up through its invite: those skip the domain tier but still hit the
+  per-email and global tiers, the same ceiling as rotating domains. Invites are not capped per workspace, so one account can
+  make as many as it likes: the bound is those two tiers, not the 20 per domain. Capping pending invites would close it.
+- **Targeted lockout**: 20 attempts per window at one domain refuse every later sign-up at that domain, including a
+  company's own domain and any shared-mailbox host missing from `CONSUMER_DOMAINS` (add it there: one line, and extend the
+  `it.each` "consumer providers skip the domain tier" in `src/server/rate-limit.test.ts`), except sign-ups through an invite
+  bound to that exact address (CLK-169), which check only the per-email and global tiers. The cost to the attacker is 20
+  requests per 15 minutes; 5 requests do the same to one address (and to an invited address).
 - **Testing**: personas and QA share one domain's 20 sign-ups per 15 minutes, so use distinct domains, or a consumer one,
   for heavy sign-up testing. Throwaway servers (`e2e`, `preview`) run the higher `e2e` profile.
 - Per-IP limits wait for CLK-114, which needs a real edge in front of the app.
