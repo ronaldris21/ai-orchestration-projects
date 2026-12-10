@@ -14,6 +14,7 @@ import {
   switchActiveWorkspace,
   updateMyProfile,
 } from "@/server/account";
+import { usesSecureCookies } from "@/server/auth";
 import { getContext, getSession } from "@/server/context";
 import { clientIp, field, isTimeZone } from "@/server/request";
 import { changeMyPassword, logOutOtherDevices, type PasswordChangeError } from "@/server/sessions";
@@ -72,8 +73,7 @@ function endedSession(err: unknown): never {
 
 /** Not exported: sets the one-shot flash that /profile shows once. */
 async function setPasswordChangedFlash(): Promise<void> {
-  // Same rule as useSecureCookies in src/server/auth.ts.
-  const secure = (process.env.BETTER_AUTH_URL ?? "").startsWith("https://");
+  const secure = usesSecureCookies();
   (await cookies()).set(PASSWORD_CHANGED_COOKIE, "1", { httpOnly: true, sameSite: "lax", path: PASSWORD_CHANGED_PATH, maxAge: 60, secure });
 }
 

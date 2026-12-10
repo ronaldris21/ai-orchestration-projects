@@ -1,11 +1,10 @@
 import type { Browser, Page } from "@playwright/test";
 import { SIGNED_OUT } from "./fixtures/account";
 import { expect, test } from "./fixtures/csp";
+import { PASSWORD_CHANGED_COOKIE as FLASH_COOKIE, PASSWORD_CHANGED_MESSAGE as CHANGED_MESSAGE } from "../../src/lib/password-changed";
 import { logIn, PASSWORD, signUp, uniqueEmail } from "./helpers";
 
 const NEW_PASSWORD = "brand-new-passphrase-77";
-const CHANGED_MESSAGE = "Password changed. You're signed out on every other device.";
-const FLASH_COOKIE = "hourglass.password-changed";
 
 // Own users in own contexts: the shared `account` fixture would be revoked and sign out the worker's storageState.
 async function twoDevices(browser: Browser) {
@@ -37,9 +36,11 @@ async function expectSignedOut(page: Page) {
 test("changing the password signs out the other device and keeps this one", async ({ browser }) => {
   const { email, pageA, pageB, contextA, close } = await twoDevices(browser);
   await changePassword(pageA, PASSWORD, NEW_PASSWORD);
+  await expect(pageA.getByRole("status")).toHaveText(CHANGED_MESSAGE);
   await expect(pageA.getByText(CHANGED_MESSAGE)).toHaveCount(1);
   await expect(pageA).toHaveURL(/\/profile$/);
   await expect.poll(async () => (await contextA.cookies()).some((c) => c.name === FLASH_COOKIE)).toBe(false);
+  await expect(pageA.getByText(CHANGED_MESSAGE)).toHaveCount(1);
   await pageA.reload();
   await expect(pageA.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
   await expect(pageA.getByText(CHANGED_MESSAGE)).toHaveCount(0);
