@@ -45,7 +45,7 @@ One card (`rounded-lg border bg-card shadow-xs`), `@container`, contents wrap.
 - Start is `Button size=lg` in the primary style. Running: "Stop" with a static 8px dot (`bg-primary-foreground`), same width, no layout change. No pulsing.
 - Mode switch: segmented control, two 32px icon buttons (`size=icon`), `aria-pressed`, `aria-label` "Timer mode" / "Manual mode". Stays on the Start/Add row at every width.
 - Billable: 40px ghost icon button, `aria-pressed`; on state is an `accent` fill with the icon in `accent-foreground`.
-- Manual mode with a running timer shows one muted line under the bar: "A timer is running (0:00:07). Switch to timer mode to stop it."
+- Manual mode with a running timer shows a strip under the bar (`mt-2`, bordered card like the bar): muted "Timer running" on the left, then the elapsed time (`text-xl font-semibold tabular-nums`, not interactive) and the same 96px "Stop" button as timer mode on the right. Stop works from here without a mode switch; the mode stays manual.
 
 ### 3.2 Start-time editor
 
@@ -53,7 +53,7 @@ A popover form anchored to the bar (not to the elapsed button): `absolute top-fu
 
 ### 3.3 Toast
 
-Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`success` check or `destructive` alert) plus one sentence. `role=alert` for errors, `status` for confirmations ("Saved 0:45:00.", "Added 0:45:00.", "Under a second: nothing was saved.").
+Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`success` check or `destructive` alert) plus one sentence. `role=alert` for errors, `status` for confirmations ("Saved 0:45:00.", "Added 0:45:00 to yesterday." (the day of the entry: today, yesterday, a weekday within the last week, else "Tue, Nov 24"; CLK-108), "Under a second: nothing was saved.").
 
 ### 3.4 List
 
