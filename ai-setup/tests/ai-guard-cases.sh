@@ -452,6 +452,36 @@ ai-fresh-base t/CLK-84-x dev || timeout 30 gh pr ready 5
 gh api graphql -f query='mutation { markPullRequestReadyForReview(input: {pullRequestId: "x"}) { clientMutationId } }'
 @deny
 ai-fresh-base t/CLK-84-x dev; gh api graphql -f query="mutation{markPullRequestReadyForReview(input:{pullRequestId:\"x\"}){clientMutationId}}"
+@deny
+env -C "$SLOT" gh pr ready 5
+@deny
+env -C $SLOT gh pr ready 5
+@deny
+env -C "/tmp" gh pr ready 5
+@deny
+env -C '/tmp' gh pr ready 5
+@deny
+env -u "FOO" gh pr ready 5
+@deny
+env --chdir "$SLOT" gh pr ready 5
+@deny
+env --chdir='/tmp' gh pr ready 5
+@deny
+timeout "10" gh pr ready 5
+@deny
+timeout "$T" gh pr ready 5
+@deny
+timeout ${T:-10} gh pr ready 5
+@deny
+nice -n "5" gh pr ready 5
+@deny
+nice -n "$N" gh pr ready 5
+@deny
+ai-fresh-base t/CLK-84-x dev; env -C "$SLOT" gh pr ready 5
+@allow
+env -C "$SLOT" gh pr view 5
+@allow
+timeout "10" gh pr list
 @allow
 gh api graphql -f query='query { viewer { login } }'
 @allow

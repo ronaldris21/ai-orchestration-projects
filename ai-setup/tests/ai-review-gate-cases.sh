@@ -144,7 +144,9 @@ for shape in 'gh pr ready @@' "$fb; gh pr ready @@" "$fb && gh pr ready @@" "$fb
   "false || gh pr ready @@" "($fb; gh pr ready @@)" "{ $fb; gh pr ready @@; }" "$fb; echo fresh=\$?; gh pr ready @@" \
   "if $fb; then gh pr ready @@; fi" "FOO=1 gh pr ready @@" "env GH_TOKEN=x gh pr ready @@" "GH_TOKEN=x FOO=1 gh pr ready @@ 2>&1 | tail -1" \
   "cd $repo && gh pr ready @@" "cd $wt && gh pr ready @@" "cd /tmp && cd $wt; gh pr ready @@" "(cd $wt && gh pr ready @@)" \
-  "cd $wt && $fb; gh pr ready @@" "pushd $wt >/dev/null && gh pr ready @@"; do
+  "cd $wt && $fb; gh pr ready @@" "pushd $wt >/dev/null && gh pr ready @@" \
+  "$fb; echo \"exit=\$?\"; gh pr ready @@" "$fb 2>&1 | tail -1; gh pr ready @@" "$fb; rc=\$?; gh pr ready @@" "$fb >/dev/null; gh pr ready @@ 2>&1 | tail -1" \
+  'env -C "$SLOT" gh pr ready @@' "env -C '$wt' gh pr ready @@" 'timeout "10" gh pr ready @@' 'nice -n "5" gh pr ready @@' 'env -u "FOO" gh pr ready @@'; do
   checkr deny "stale base, $shape" "${shape//@@/11}" 'behind origin/dev.*ai-fresh-base exit 1'
   checkr deny "no CI record, $shape" "${shape//@@/12}" 'no CI record for'
   checkr allow "fresh and recorded, $shape" "${shape//@@/13}" ''
@@ -165,7 +167,9 @@ for shape in "bash -c 'cd $other && gh pr ready 21'" "sh -c \"cd $other; gh pr r
   "env -C $other gh pr ready 21" "env --chdir=$other gh pr ready 21" "env --chdir $other gh pr ready 21" "env -i -C $other gh pr ready 21" \
   "timeout 30 env -C $other gh pr ready 21" \
   "cd $other || exit 1; gh pr ready 21" "pushd \"$other\" >/dev/null && gh pr ready 21" "cd .. && cd other && gh pr ready 21" \
-  "while cd $other; do gh pr ready 21; break; done" "time cd $other; gh pr ready 21" "{ cd $other; gh pr ready 21; }"; do
+  "while cd $other; do gh pr ready 21; break; done" "time cd $other; gh pr ready 21" "{ cd $other; gh pr ready 21; }" \
+  "cd -P $other && gh pr ready 21" "cd -L -- $other && gh pr ready 21" "cd -P \"$other\" && gh pr ready 21" "cd -e -P $other; gh pr ready 21" \
+  "pushd -- $other >/dev/null && gh pr ready 21" "env -C \"$other\" gh pr ready 21" "env -C '$other' gh pr ready 21" "timeout \"10\" env -C $other gh pr ready 21"; do
   checkr deny "other repo through a directory change: $shape" "$shape" 'behind origin/dev.*ai-fresh-base exit 1'
 done
 checkr allow "env -C into this repo is judged here"                 "env -C $repo gh pr ready 13" ''
