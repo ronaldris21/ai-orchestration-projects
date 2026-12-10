@@ -249,7 +249,8 @@ for (const theme of THEMES) {
       await bar.getByLabel("End time").fill("23:30");
       await bar.getByRole("button", { name: "Add", exact: true }).click();
       await expect(bar.getByTestId("entry-confirm")).toContainText("Overlaps 3 entries, 9:00 AM – 5:00 PM");
-      await snap(page, "tracker-manual-overlap", theme);
+      // The Date input shows today, so it is masked: the shot must not change with the day it is taken.
+      await snap(page, "tracker-manual-overlap", theme, [bar.getByLabel("Date", { exact: true })]);
     });
 
     test(`clients (${theme})`, async ({ page, db, workspace }) => {

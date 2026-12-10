@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { displayRefs } from "@/server/entry-refs";
 import { createEntry, getRunning, startTimer, stopTimer, updateRunningTimer, type EntryResult, type EntryView } from "@/server/time-entries";
 import type { CreateEntryResult } from "./create-entry-types";
-import type { RunningTimer, TimerActionResult, TimerSnapshot } from "./timer-types";
+import { failure, type RunningTimer, type TimerActionResult, type TimerSnapshot } from "./timer-types";
 
 const toRunning = (e: EntryView): RunningTimer => ({
   id: e.id,
@@ -13,10 +13,6 @@ const toRunning = (e: EntryView): RunningTimer => ({
   startedAt: e.startedAt.toISOString(),
   ...displayRefs(e),
 });
-
-type Failed = Extract<EntryResult<unknown>, { ok: false }>;
-
-const failure = (r: Failed): TimerActionResult<never> => ({ ok: false, error: r.error, code: r.code, field: r.fieldErrors ? Object.keys(r.fieldErrors)[0] : undefined });
 
 function shape<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U> {
   return r.ok ? { ok: true, value: map(r.value) } : failure(r);

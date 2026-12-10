@@ -108,7 +108,7 @@ test("changing a project on an entry row saves at once, survives a reload and tu
     values (${workspace.id}, ${workspace.userId}, 'Invoice run', false, now() - interval '2 hours', now() - interval '1 hour', 3600)`;
   await page.goto("/tracker");
   const row = page.getByTestId("entry-row").first();
-  await expect(row.getByLabel("Billable")).toHaveCount(0);
+  await expect(row.getByLabel("Billable")).toHaveAttribute("aria-pressed", "false");
 
   await row.getByTestId("project-picker").click();
   await page.getByRole("option", { name: "Website redesign", exact: true }).click();

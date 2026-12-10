@@ -18,7 +18,7 @@ import "server-only";
 //   Expired tombstones are purged by src/server/tombstone-purge.ts, never in a user's transaction.
 // - Manual add (CLK-184): createEntry asks first (code "confirm", nothing saved) when the new range overlaps the caller's own
 //   entries in the workspace or starts after now. The same input with `confirmed: true` saves it; overlaps are allowed once confirmed.
-import { and, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
 import type { Concerns } from "@/lib/time";
@@ -345,6 +345,8 @@ const needsConfirmation = (concerns: Concerns): NeedsConfirmation => ({ ok: fals
  * Adds a finished entry for the caller (manual mode). An entry that overlaps the caller's own entries or starts after
  * now is not saved until the input carries `confirmed: true`; the answer says which (`NeedsConfirmation`).
  */
+export async function createEntry(input: CreateEntryInput & { confirmed: true }): Promise<EntryResult<TimeEntry>>;
+export async function createEntry(input: CreateEntryInput): Promise<EntryResult<TimeEntry> | NeedsConfirmation>;
 export async function createEntry(input: CreateEntryInput): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
   const parsed = createEntryInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
@@ -557,7 +559,8 @@ export async function restoreEntry(undoToken: unknown): Promise<EntryResult<Time
 }
 
 /**
- * Entries (with their project and tags) that start in [from, to), newest first. Defaults to the caller's own; owners and admins may pass the
+ * Entries (with their project and tags) that start in [from, to), newest first; entries that start together, oldest
+ * created first (a duplicate sorts right after its original). Defaults to the caller's own; owners and admins may pass the
  * `userId` of anyone in their workspace. A member asking for someone else gets an empty list.
  */
 export async function listEntries(input: ListEntriesInput): Promise<EntryResult<EntryView[]>> {
@@ -574,7 +577,7 @@ export async function listEntries(input: ListEntriesInput): Promise<EntryResult<
       gte(timeEntries.startedAt, parsed.data.from),
       lt(timeEntries.startedAt, parsed.data.to),
     ),
-    [desc(timeEntries.startedAt), desc(timeEntries.id)],
+    [desc(timeEntries.startedAt), asc(timeEntries.createdAt), desc(timeEntries.id)],
   );
   return ok(rows);
 }

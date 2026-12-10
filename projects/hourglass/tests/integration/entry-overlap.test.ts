@@ -15,6 +15,7 @@ vi.mock("@/server/context", () => ({
   },
 }));
 const te = await import("@/server/time-entries");
+const copy = await import("@/server/entry-copy");
 
 const sql = postgres(inject("databaseUrl"), { max: 4, onnotice: () => {} });
 const db = drizzle(sql, { schema });
@@ -169,5 +170,22 @@ describe("createEntry validation still comes first", () => {
     await seed(ws, u, "2026-12-01T09:00:00Z", "2026-12-01T17:00:00Z");
     const r = await te.createEntry({ startAt: "2026-12-01T10:00:00Z", endAt: "2026-12-01T11:00:00Z", projectId: crypto.randomUUID() });
     expect(r).toMatchObject({ ok: false, code: "invalid" });
+  });
+});
+
+describe("Duplicate is explicit intent", () => {
+  it("saves a copy over its own source range without the question, while a plain add of that range asks", async () => {
+    const u = await makeUser("dup");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    const source = await add("2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z");
+    if (!source.ok) throw new Error(source.error);
+    expect(await add("2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z")).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { count: 1 } } });
+
+    const copied = await copy.duplicateEntry(source.value.id);
+    expect(copied).toMatchObject({ ok: true });
+    expect(await count(ws, u)).toBe(2);
+    expect(await copy.duplicateEntry(source.value.id)).toMatchObject({ ok: true });
+    expect(await count(ws, u)).toBe(3);
   });
 });
