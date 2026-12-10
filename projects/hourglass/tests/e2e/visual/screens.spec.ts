@@ -145,6 +145,7 @@ const LOADING_SCREENS = [
   { name: "projects", path: "/projects", from: "/profile" },
   { name: "tags", path: "/tags", from: "/profile" },
   { name: "team", path: "/team", from: "/profile" },
+  { name: "reports", path: "/reports", from: "/profile" },
   { name: "settings", path: "/settings", from: "/profile" },
   { name: "profile", path: "/profile", from: "/settings" },
 ] as const;
@@ -320,6 +321,15 @@ for (const theme of THEMES) {
       await seedReportEntries(db, workspace);
       await page.goto("/reports/summary");
       await snap(page, "reports-summary", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+    });
+
+    test(`reports summary at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/reports/summary");
+      await snap(page, "reports-summary-375", theme, [page.getByLabel("From"), page.getByLabel("To")]);
     });
 
     test(`reports summary by client and user, expanded (${theme})`, async ({ page, db, workspace }) => {
