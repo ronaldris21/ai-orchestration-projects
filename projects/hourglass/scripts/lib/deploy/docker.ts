@@ -3,7 +3,9 @@ import { randomBytes } from "node:crypto";
 import { isAbsolute, join, relative } from "node:path";
 import { PROJECT_ROOT } from "../env";
 import { candidatePorts, claimPort } from "../ports";
-import { must, run, throwIfStopped } from "./exec";
+import { CI_DB_NAME } from "../db-targets";
+import { pidAlive } from "../proc";
+import { inRecovery, must, run, type RunResult, throwIfStopped } from "./exec";
 import { REHEARSAL_NAME, tagOf } from "./history";
 
 export const IMAGE = "hourglass";
@@ -153,7 +155,7 @@ export async function waitHealthy(url: string, sha: string, timeoutMs = 90_000):
     throwIfStopped();
     await new Promise((r) => setTimeout(r, 1000));
   }
-  throw new Error(`${url}/api/health not healthy on ${tagOf(sha)} within ${timeoutMs / 1000}s (last: ${last})`);
+  throw new Error(`${url}/api/health not healthy on ${tagOf(sha)} within ${timeoutMs / 1000}s (last: ${last}; if db-test is near max_connections, see docs/operations.md)`);
 }
 
 /**
@@ -177,54 +179,117 @@ export async function smokeTest(url: string, env: string, sha: string, echo: str
   });
 }
 
+export type ThrowawayKind = "rehearsal" | "regression";
+
+const KINDS = {
+  rehearsal: {
+    dbName: REHEARSAL_NAME,
+    appEnv: "rehearsal",
+    prefix: "hourglass-rehearsal-old",
+    labels: (dbName: string) => ["hourglass.role=rehearsal", `hourglass.rehearsal-db=${dbName}`],
+    limits: [] as string[],
+  },
+  regression: {
+    dbName: CI_DB_NAME,
+    appEnv: "e2e",
+    prefix: "hourglass-regression",
+    labels: () => ["hourglass.role=regression", `hourglass.owner-pid=${process.pid}`],
+    limits: ["--memory", "768m", "--memory-swap", "768m"],
+  },
+} as const;
+
 /**
- * Starts the image production runs now (`sha`) against the migrated rehearsal copy, published on a 33xx port of
- * 127.0.0.1, so the old app's smoke can run on the new schema before production is touched. Explicit env only (no
- * env file, no compose service): the copy's in-network URL, a fresh auth secret, its own URL for better-auth's
- * origin checks. The port is claimed first (scripts/lib/ports.ts) and docker's bind has the last word: a clash with a
- * process outside the claim registry claims another port. Labelled for the rehearsal sweep.
+ * Starts image `sha` on a throwaway database over the compose network, on a claimed 33xx port. "rehearsal": the image
+ * production runs now, on the migrated copy. "regression": the release image on a `ci_*` database. A failed or stopped
+ * `docker run` removes its own container inside inRecovery, because `run` refuses every command after a stop.
  */
-export async function startOldApp(sha: string, rehearsalDb: string, databaseUrlInNetwork: string): Promise<{ url: string; name: string; stop: () => Promise<void> }> {
+export async function startThrowawayApp(
+  sha: string,
+  dbName: string,
+  databaseUrlInNetwork: string,
+  kind: ThrowawayKind,
+  deps: { run?: typeof run; inRecovery?: typeof inRecovery; claim?: typeof claimPort } = {},
+): Promise<{ url: string; name: string; stop: () => Promise<void> }> {
+  const { run: exec = run, inRecovery: recover = inRecovery, claim: claimOne = claimPort } = deps;
+  const k = KINDS[kind];
   const host = new URL(databaseUrlInNetwork);
-  if (host.hostname !== "db-test" || host.pathname !== `/${rehearsalDb}` || !REHEARSAL_NAME.test(rehearsalDb))
-    throw new Error(`refusing to start the old app on ${host.hostname}${host.pathname}: only a rehearsal copy on db-test`);
-  const name = `hourglass-rehearsal-old-${tagOf(sha)}-${randomBytes(3).toString("hex")}`;
+  if (host.hostname !== "db-test" || host.pathname !== `/${dbName}` || host.search !== "" || host.hash !== "" || host.pathname.includes("%") || !k.dbName.test(dbName))
+    throw new Error(`refusing to start the ${kind} app on ${host.hostname}${host.pathname}: only a ${kind === "rehearsal" ? "rehearsal copy" : "throwaway ci_* database"} on db-test`);
+  const name = `${k.prefix}-${tagOf(sha)}-${randomBytes(3).toString("hex")}`;
   let last = "";
   const taken = new Set<number>();
   const candidates = candidatePorts();
   for (let attempt = 0; attempt < 20; attempt++) {
-    const claim = await claimPort({ ports: candidates.filter((p) => !taken.has(p)) });
+    const claim = await claimOne({ ports: candidates.filter((p) => !taken.has(p)) });
     const port = claim.port;
     const url = `http://127.0.0.1:${port}`;
-    const r = await run(
-      "docker",
-      [
-        "run", "--detach", "--rm", "--name", name, "--network", NETWORK, "--publish", `127.0.0.1:${port}:3000`,
-        "--label", "hourglass.role=rehearsal", "--label", `hourglass.rehearsal-db=${rehearsalDb}`,
-        "-e", "DATABASE_URL", "-e", "BETTER_AUTH_SECRET",
-        "-e", "NODE_ENV=production", "-e", "PORT=3000", "-e", "HOSTNAME=0.0.0.0", "-e", "APP_ENV=rehearsal",
-        "-e", `APP_URL=${url}`, "-e", `BETTER_AUTH_URL=${url}`,
-        imageRef(sha),
-      ],
-      { env: { DATABASE_URL: databaseUrlInNetwork, BETTER_AUTH_SECRET: randomBytes(32).toString("hex") } },
-    );
+    const abandon = () =>
+      recover(async () => {
+        await exec("docker", ["rm", "--force", name]);
+        await claim.release();
+      });
+    let r: RunResult;
+    try {
+      r = await exec(
+        "docker",
+        [
+          "run", "--detach", "--rm", "--name", name, "--network", NETWORK, "--publish", `127.0.0.1:${port}:3000`,
+          ...k.limits,
+          ...k.labels(dbName).flatMap((l) => ["--label", l]),
+          "-e", "DATABASE_URL", "-e", "BETTER_AUTH_SECRET",
+          "-e", "NODE_ENV=production", "-e", "PORT=3000", "-e", "HOSTNAME=0.0.0.0", "-e", `APP_ENV=${k.appEnv}`,
+          "-e", `APP_URL=${url}`, "-e", `BETTER_AUTH_URL=${url}`,
+          imageRef(sha),
+        ],
+        { env: { DATABASE_URL: databaseUrlInNetwork, BETTER_AUTH_SECRET: randomBytes(32).toString("hex") } },
+      );
+    } catch (err) {
+      await abandon();
+      throw err;
+    }
     if (r.code === 0) {
       return {
         url,
         name,
         stop: async () => {
-          await run("docker", ["rm", "--force", name]);
+          await exec("docker", ["rm", "--force", name]);
           await claim.release();
         },
       };
     }
-    await run("docker", ["rm", "--force", name]);
+    await abandon();
     taken.add(port);
-    await claim.release();
     last = (r.err || r.out).trim();
     if (!/port is already allocated|address already in use/i.test(last)) break;
   }
-  throw new Error(`could not start ${imageRef(sha)} on the rehearsal copy: ${last}`);
+  throw new Error(`could not start ${imageRef(sha)} on the ${kind} database: ${last}`);
+}
+
+type Lister = { run?: typeof run };
+
+async function listRegression(exec: typeof run, o: { pid?: number; owners?: boolean } = {}): Promise<{ id: string; pid: number }[]> {
+  const filters = ["--filter", "label=hourglass.role=regression", ...(o.pid === undefined ? [] : ["--filter", `label=hourglass.owner-pid=${o.pid}`])];
+  const ls = await exec("docker", o.owners ? ["ps", "-a", ...filters, "--format", '{{.ID}} {{.Label "hourglass.owner-pid"}}'] : ["ps", "-aq", ...filters]);
+  return ls.out
+    .split("\n")
+    .map((l) => l.trim().split(" "))
+    .filter(([id]) => id)
+    .map(([id, pid]) => ({ id: id!, pid: Number(pid ?? 0) }));
+}
+
+async function removeIds(exec: typeof run, ids: readonly string[]): Promise<number> {
+  if (ids.length) await exec("docker", ["rm", "--force", ...ids]);
+  return ids.length;
+}
+
+export async function removeRegressionContainers(ownerPid: number, deps: Lister = {}): Promise<number> {
+  const exec = deps.run ?? run;
+  return removeIds(exec, (await listRegression(exec, { pid: ownerPid })).map((c) => c.id));
+}
+
+export async function sweepRegressionContainers(deps: Lister = {}): Promise<number> {
+  const exec = deps.run ?? run;
+  return removeIds(exec, (await listRegression(exec, { owners: true })).filter((c) => !pidAlive(c.pid)).map((c) => c.id));
 }
 
 /**
