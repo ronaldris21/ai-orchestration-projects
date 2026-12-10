@@ -208,7 +208,7 @@ describe("duplicate and continue", () => {
     return { project: project!, tag: tag! };
   }
 
-  it("duplicate copies every field and the length, starts where the original ends, and the copy lists right after it", async () => {
+  it("duplicate copies every field and the length, starts where the original ends, and the copy lists above it (it starts later)", async () => {
     const w = await world();
     const { project, tag } = await withProjectAndTag(w);
     const r = await actions.duplicateEntryAction(w.entryId);
@@ -219,7 +219,7 @@ describe("duplicate and continue", () => {
     expect(r.value.entry.endedAt.toISOString()).toBe("2026-12-01T11:00:00.000Z");
     const page = await import("@/app/(app)/tracker/entry-list-actions").then((m) => m.loadEntryPage("2026-12-02"));
     if (!page.ok) throw new Error(page.error);
-    expect(page.value.entries.map((e) => e.id)).toEqual([w.entryId, r.value.entry.id]);
+    expect(page.value.entries.map((e) => e.id)).toEqual([r.value.entry.id, w.entryId]);
   });
 
   it("duplicate and a time edit answer the overlap question over the wire, and save with the flag", async () => {

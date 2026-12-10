@@ -291,6 +291,45 @@ describe("updateEntry asks before saving a time change that overlaps", () => {
   });
 });
 
+describe("updateEntry on a running entry's start", () => {
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
+  it("moving the start back over finished entries asks, saves nothing, and saves with confirmed", async () => {
+    const u = await makeUser("runstart");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    await seed(ws, u, hoursAgo(5), hoursAgo(4), "Earlier work");
+    const running = await seed(ws, u, hoursAgo(1), null);
+    const asked = await edit(running, { startAt: hoursAgo(4.5) });
+    expect(asked).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { count: 1, entries: [{ description: "Earlier work" }] } } });
+    expect((await stored(running)).startedAt.getTime()).toBeGreaterThan(Date.now() - 2 * 3_600_000);
+    expect(await edit(running, { startAt: hoursAgo(4.5), confirmed: true })).toMatchObject({ ok: true });
+    expect((await stored(running)).endedAt).toBeNull();
+  });
+
+  it("moving the start back into free time saves silently, and other users and workspaces are ignored", async () => {
+    const me = await makeUser("runfree");
+    const other = await makeUser("runother");
+    const ws = await createWorkspace(db, me, "Mine");
+    const elsewhere = await createWorkspace(db, me, "Elsewhere");
+    await db.insert(schema.workspaceMembers).values({ workspaceId: ws, userId: other, role: "member" });
+    await seed(ws, other, hoursAgo(4), hoursAgo(3));
+    await seed(elsewhere, me, hoursAgo(4), hoursAgo(3));
+    await actAs(me, ws);
+    const running = await seed(ws, me, hoursAgo(1), null);
+    expect(await edit(running, { startAt: hoursAgo(3.5) })).toMatchObject({ ok: true });
+  });
+
+  it("a description-only edit of a running entry never asks", async () => {
+    const u = await makeUser("rundesc");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    await seed(ws, u, hoursAgo(3), hoursAgo(2));
+    const running = await seed(ws, u, hoursAgo(2.5), null);
+    expect(await edit(running, { description: "renamed" })).toMatchObject({ ok: true });
+  });
+});
+
 describe("the overlap message names the entries", () => {
   it("lists the first three by start with their descriptions, and counts all", async () => {
     const u = await makeUser("names");
