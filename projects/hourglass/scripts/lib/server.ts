@@ -14,10 +14,11 @@ import { candidatePorts, claimPort } from "./ports";
 
 export const STANDALONE_SERVER = join(PROJECT_ROOT, ".next", "standalone", "server.js");
 /** `output()` is everything the child has printed so far (unmasked: tests that inspect it must not echo it). */
-export type RunningServer = { url: string; port: number; child: ChildProcess; stop: () => Promise<void>; output: () => string };
+export type RunningServer = { url: string; probeUrl: string; port: number; child: ChildProcess; stop: () => Promise<void>; output: () => string };
 type Outcome = { kind: "ready" } | { kind: "port-in-use" } | { kind: "failed"; reason: string };
 
-type StandaloneOpts = { databaseUrl: string; appEnv: string; rateLimitProfile?: "e2e"; quiet?: boolean; ports?: number[] };
+/** `host`: a `*.localhost` name the app is configured under (its `url`, which a browser can open). Node can't resolve such a name, so `probeUrl` stays on 127.0.0.1. */
+type StandaloneOpts = { databaseUrl: string; appEnv: string; rateLimitProfile?: "e2e"; quiet?: boolean; ports?: number[]; host?: string };
 
 /** Only what the app needs. Nothing is inherited from the caller's shell or any .env file. */
 function standaloneEnv(opts: StandaloneOpts, port: number, url: string): NodeJS.ProcessEnv {
@@ -41,7 +42,8 @@ function standaloneEnv(opts: StandaloneOpts, port: number, url: string): NodeJS.
  */
 export function launchStandalone(opts: StandaloneOpts, port: number, spawnChild: typeof spawn = spawn) {
   const quiet = opts.quiet ?? false;
-  const url = `http://127.0.0.1:${port}`;
+  const probeUrl = `http://127.0.0.1:${port}`;
+  const url = opts.host ? `http://${opts.host}:${port}` : probeUrl;
   const child: ChildProcess = spawnChild(process.execPath, [STANDALONE_SERVER], {
     cwd: join(PROJECT_ROOT, ".next", "standalone"),
     env: standaloneEnv(opts, port, url),
@@ -72,7 +74,7 @@ export function launchStandalone(opts: StandaloneOpts, port: number, spawnChild:
       setTimeout(() => child.kill("SIGKILL"), 5000).unref();
     });
   const unregister = registerCleanup(stop);
-  return { url, child, outcome, stop, output: () => output };
+  return { url, probeUrl, child, outcome, stop, output: () => output };
 }
 
 /**
@@ -87,7 +89,7 @@ export async function startStandalone(opts: StandaloneOpts): Promise<RunningServ
     const claim = await claimPort({ ports: candidates.filter((p) => !taken.has(p)) });
     const port = claim.port;
     const server = launchStandalone(opts, port);
-    const url = server.url;
+    const { url, probeUrl } = server;
     const stop = async () => {
       await server.stop();
       await claim.release();
@@ -103,12 +105,12 @@ export async function startStandalone(opts: StandaloneOpts): Promise<RunningServ
       throw new Error(`preview server failed on port ${port}: ${outcome.reason}`);
     }
     try {
-      await waitForHealthy(url, server.child);
+      await waitForHealthy(probeUrl, server.child);
     } catch (err) {
       await stop();
       throw err;
     }
-    return { url, port, child: server.child, stop, output: server.output };
+    return { url, probeUrl, port, child: server.child, stop, output: server.output };
   }
 }
 

@@ -152,7 +152,7 @@ test.describe("authentication", () => {
 
   signedIn("the session cookie is httpOnly and SameSite=Lax", async ({ page, context }) => {
     await page.goto("/tracker");
-    const cookie = (await context.cookies()).find((c) => c.name.endsWith("hourglass.session_token"));
+    const cookie = (await context.cookies()).find((c) => /^hourglass-e2e\.session_token$/.test(c.name));
     expect(cookie?.httpOnly).toBe(true);
     expect(cookie?.sameSite).toBe("Lax");
   });

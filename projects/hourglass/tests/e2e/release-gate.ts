@@ -3,6 +3,7 @@
 export const NOT_IN_RELEASE_GATE: Record<string, string> = {
   "error-logging.spec.ts": "starts .next/standalone, which the release export does not have; `pnpm prove:error-log` covers the image",
   "hg.spec.ts": "tests the `pnpm hg` tool, not the image; CI runs it on every commit",
+  "session-isolation.spec.ts": "starts .next/standalone servers, which the release export does not have; CI runs it on every commit",
   "hg-network.spec.ts": "tests the `pnpm hg` tool, not the image; CI runs it on every commit",
 };
 
