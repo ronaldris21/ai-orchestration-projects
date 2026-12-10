@@ -51,8 +51,8 @@ export function ProjectLabel({ project }: { project: ProjectRef }) {
   return (
     <>
       <ProjectDot color={project.color} />
-      <span className="truncate font-medium">{project.name}</span>
-      {project.clientName && <span className="truncate text-muted-foreground">· {project.clientName}</span>}
+      <span data-testid="project-name" className="truncate font-medium">{project.name}</span>
+      {project.clientName && <span data-testid="project-client" className="truncate text-muted-foreground">· {project.clientName}</span>}
     </>
   );
 }
