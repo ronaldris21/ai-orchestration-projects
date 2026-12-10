@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { addDays, localDate } from "../../src/lib/time";
 import { expect, test } from "./fixtures/csp";
 import { logIn, PASSWORD } from "./helpers";
 
@@ -49,4 +50,26 @@ test("the admin persona's Team page lists the 4 Kestrel members", async ({ page 
   await page.goto("/team");
   await expect(page.getByTestId("workspace-name")).toHaveText("Kestrel Accounting");
   await expect(page.getByTestId("member-row")).toHaveCount(4);
+});
+
+test("the admin's summary by project tells the Bookkeeping rows apart by client, with totals unchanged", async ({ page }) => {
+  await page.goto("/login");
+  await logIn(page, "admin@kestrel.test");
+  await expect(page).toHaveURL(/\/tracker$/);
+  const today = localDate(new Date(), "America/New_York");
+  const range = `from=${addDays(today, -44)}&to=${today}`;
+
+  await page.goto(`/reports/summary?${range}&group=client`);
+  const total = await page.getByTestId("summary-total").innerText();
+  expect(total).not.toBe("0:00:00");
+
+  await page.goto(`/reports/summary?${range}&group=project`);
+  await expect(page.getByTestId("summary-total")).toHaveText(total);
+  const bookkeeping = page.getByTestId("summary-group-row").filter({ hasText: /^Bookkeeping/ });
+  await expect(bookkeeping).toHaveCount(10);
+  const clients = await bookkeeping.getByTestId("summary-client").allInnerTexts();
+  expect(new Set(clients).size).toBe(10);
+  expect(clients).toContain("Alder Dental");
+  expect(clients).toContain("Juniper Cafe");
+  await expect(page.getByRole("row", { name: /Bookkeeping.*Alder Dental/ })).toHaveCount(1);
 });

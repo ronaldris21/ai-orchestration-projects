@@ -1,21 +1,17 @@
 // Enforces class `prod-oom-unprotected` (CLK-68): compose protects app-prod from memory pressure and caps development
 // and testing. db-prod's compose block stays as it was until CLK-101's cutover: a differing block would let a plain
-// `docker compose up -d` recreate it with no backup. Reads `docker compose config`, never a running container.
-import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
-import { composeConfig, desiredSettings, type MemSettings } from "../../scripts/lib/deploy/db-container";
-import { PROJECT_ROOT } from "../../scripts/lib/env";
+// `docker compose up -d` recreate it with no backup. Reads the compose files in-process (CLK-131), never a running
+// container and never `docker compose`.
+import { describe, expect, it } from "vitest";
+import { desiredSettings, type MemSettings } from "../../scripts/lib/deploy/db-container";
+import { loadComposeServices } from "./helpers/compose-yaml";
 
 const GiB = 1024 ** 3;
-const files = ["-f", join(PROJECT_ROOT, "infra", "docker-compose.yml"), "-f", join(PROJECT_ROOT, "infra", "docker-compose.app-dev.yml")];
 const CAPPED = ["db-dev", "db-test", "app-dev", "app-test"] as const;
 const DBS = ["db-dev", "db-test"] as const;
 
-let s: Record<string, MemSettings>;
-beforeAll(async () => {
-  const config = await composeConfig(files);
-  s = Object.fromEntries([...CAPPED, "app-prod", "db-prod"].map((name) => [name, desiredSettings(config, name)]));
-});
+const config = loadComposeServices();
+const s: Record<string, MemSettings> = Object.fromEntries([...CAPPED, "app-prod", "db-prod"].map((name) => [name, desiredSettings(config, name)]));
 
 describe("compose memory guards", () => {
   it("app-prod: oom_score_adj -500 and a reservation, never a hard limit", () => {
