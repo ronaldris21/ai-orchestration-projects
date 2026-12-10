@@ -164,7 +164,7 @@ checkr deny  "same, in a subshell"                                  "(cd $other;
 checkr deny  "same, after a freshness check that fails there"       "cd $other && ai-fresh-base t/T-21-other dev; gh pr ready 21" 'behind origin/dev.*ai-fresh-base exit 1'
 for shape in "bash -c 'cd $other && gh pr ready 21'" "sh -c \"cd $other; gh pr ready 21\"" "bash -lc 'cd \"$other\" && gh pr ready 21'" \
   "if cd $other; then gh pr ready 21; fi" "if cd $other && ai-fresh-base t/T-21-other dev; then gh pr ready 21; fi" "eval cd $other; gh pr ready 21" \
-  "env -C $other gh pr ready 21" "env --chdir=$other gh pr ready 21" "env --chdir $other gh pr ready 21" "env -i -C $other gh pr ready 21" \
+  "env -C $other gh pr ready 21" "env --chdir=$other gh pr ready 21" "env --chdir $other gh pr ready 21" "env -u FOO -C $other gh pr ready 21" \
   "timeout 30 env -C $other gh pr ready 21" \
   "cd $other || exit 1; gh pr ready 21" "pushd \"$other\" >/dev/null && gh pr ready 21" "cd .. && cd other && gh pr ready 21" \
   "while cd $other; do gh pr ready 21; break; done" "time cd $other; gh pr ready 21" "{ cd $other; gh pr ready 21; }" \
