@@ -12,6 +12,7 @@ import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
+import { call, TIMER_CHANGED } from "./call-action";
 import { ManualEntryForm } from "./manual-entry-form";
 import { ModeSwitch } from "./mode-switch";
 import { applyPick, type PickChange } from "./picker-options";
@@ -22,7 +23,6 @@ import { useTrackerMode } from "./use-tracker-mode";
 const POLL_MS = 5_000;
 const SAVE_DEBOUNCE_MS = 800;
 const TOAST_MS = 5_000;
-const NETWORK_ERROR = "Couldn't reach the server. Try again.";
 const STOPPED_ELSEWHERE = "This timer was already stopped, maybe in another tab.";
 
 type Refs = { project: ProjectRef | null; tags: TagRef[] };
@@ -60,14 +60,6 @@ const stoppingMarker = {
 const EMPTY_DRAFT: Draft = { description: "", billable: false, project: null, tags: [] };
 const sameRefs = (a: Refs, b: Refs) => a.project?.id === b.project?.id && a.tags.length === b.tags.length && a.tags.every((t) => b.tags.some((o) => o.id === t.id));
 const fromServer = (r: RunningTimer): Timer => ({ ...r, startedAt: Date.parse(r.startedAt) });
-
-async function call<T>(fn: () => Promise<TimerActionResult<T>>): Promise<TimerActionResult<T>> {
-  try {
-    return (await fn()) ?? { ok: false, error: NETWORK_ERROR, code: "conflict" };
-  } catch {
-    return { ok: false, error: NETWORK_ERROR, code: "conflict" };
-  }
-}
 
 type Props = { initial: TimerSnapshot; timeZone: string; userId: string; clock?: Clock };
 
@@ -172,10 +164,12 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
+    window.addEventListener(TIMER_CHANGED, onVisible);
     const poll = window.setInterval(onVisible, POLL_MS);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
+      window.removeEventListener(TIMER_CHANGED, onVisible);
       window.clearInterval(poll);
     };
   }, [refresh]);
