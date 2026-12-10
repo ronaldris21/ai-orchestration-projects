@@ -150,6 +150,14 @@ test.describe("authentication", () => {
     await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
   });
 
+  test("signed out, / redirects to /tracker (config redirect, before auth) and the gate then sends it to /login", async ({ page, request }) => {
+    const root = await request.get("/", { maxRedirects: 0 });
+    expect(root.status()).toBe(307);
+    expect(new URL(root.headers().location ?? "", "http://x").pathname).toBe("/tracker");
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/login\?next=%2Ftracker$/);
+  });
+
   signedIn("the session cookie is httpOnly and SameSite=Lax", async ({ page, context }) => {
     await page.goto("/tracker");
     const cookie = (await context.cookies()).find((c) => /^hourglass-e2e\.session_token$/.test(c.name));

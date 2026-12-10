@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { addDays, dayLabel, formatDuration, groupEntriesByWeekAndDay, type DayGroup, type WeekStart } from "@/lib/time";
@@ -7,6 +7,7 @@ import { dateRangeLabel, weekLabel } from "./entry-labels";
 import { applyEdits } from "./entry-edits";
 import { EntryRow, type EntryView } from "./entry-row";
 import { EntryToasts } from "./entry-toasts";
+import { useTimerRunning } from "./timer-running";
 import { useEntryActions, type RowActions } from "./use-entry-actions";
 
 type Page = { entries: EntryView[]; from: string; hasOlder: boolean };
@@ -22,6 +23,14 @@ type Props = {
 export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsOn }: Props) {
   const [older, setOlder] = useState<Page & { emptyRange?: string }>({ entries: [], from: firstPage.from, hasOlder: firstPage.hasOlder });
   const [loading, startLoading] = useTransition();
+  const { showRunning, running, release } = useTimerRunning();
+  const runningRef = useRef(running);
+  useEffect(() => {
+    runningRef.current = running;
+  }, [running]);
+  useEffect(() => {
+    if (!runningRef.current) release();
+  }, [firstPage, release]);
   const { edits, actions, toasts, dismiss } = useEntryActions();
   const weeks = useMemo(
     () => groupEntriesByWeekAndDay(applyEdits([...firstPage.entries, ...older.entries], edits), { timeZone, weekStartsOn, now }),
@@ -48,12 +57,16 @@ export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsO
   return (
     <>
       {empty ? (
-        <EmptyState
-          bordered
-          data-testid="entry-list-empty"
-          title="No time tracked yet"
-          description="Start the timer above, or switch to manual mode to add a past entry."
-        />
+        showRunning ? (
+          <EmptyState bordered data-testid="entry-list-empty" title="Your timer is running" description="The entry appears here when you stop it." />
+        ) : (
+          <EmptyState
+            bordered
+            data-testid="entry-list-empty"
+            title="No time tracked yet"
+            description="Start the timer above, or switch to manual mode to add a past entry."
+          />
+        )
       ) : (
         <section aria-label="Time entries" className="flex flex-col gap-6">
           {weeks.length === 0 && <p className="text-sm text-muted-foreground">Nothing tracked in the last two weeks.</p>}
