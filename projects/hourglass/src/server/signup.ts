@@ -36,10 +36,10 @@ export async function previewInviteByToken(token: string): Promise<InvitePreview
   return previewInvite(getDb(), token);
 }
 
-const MAX_INVITE_TOKEN = 128;
+const INVITE_TOKEN = /^[A-Za-z0-9_-]{1,128}$/;
 
-/** The address a still-valid (unexpired, unaccepted) invite is bound to, or null for an empty, oversized or unknown token. */
+/** The address a still-valid (unexpired, unaccepted) invite is bound to, or null for a malformed, oversized or unknown token. */
 export async function invitedEmailFor(token: string): Promise<string | null> {
-  if (!token || token.length > MAX_INVITE_TOKEN) return null;
-  return (await previewInvite(getDb(), token))?.email ?? null;
+  if (!INVITE_TOKEN.test(token)) return null;
+  return (await previewInviteByToken(token))?.email ?? null;
 }

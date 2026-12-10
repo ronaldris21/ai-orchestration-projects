@@ -60,7 +60,7 @@ Every command below ran on a preview of CLK-34 `7c21884` merged with CLK-11, wit
 - The daily count is in Postgres (`login_attempts`) and survives restarts and deploys. The delay is in memory and a restart clears it.
 - A stranger who keeps polling an email locks its owner out while the polling lasts.
 - Don't loop wrong passwords against a persona you still need. Use a fresh sign-up instead, or on development only, delete that row.
-- Sign-ups: 5 per address, 20 per company domain (not for gmail.com and other shared providers, nor for an invited address), 250 overall per 15 minutes (`Too many sign-up attempts. Try again in N minutes.`, or `N seconds` under two minutes), in memory, no IP. The e2e and preview servers run the higher `e2e` profile.
+- Sign-ups: 5 per address, 20 per company domain (not for gmail.com and other shared providers, nor for an address with a still-valid invite to it), 250 overall per 15 minutes (`Too many sign-up attempts. Try again in N minutes.`, or `N seconds` under two minutes), in memory, no IP. The e2e and preview servers run the higher `e2e` profile.
 - A duplicate sign-up email shows `We couldn't create an account with those details. If you already have one, log in instead.` That is deliberate: the app doesn't reveal which emails exist.
 - Visiting `/login` while signed in redirects straight to `?next=` or `/tracker`. Log out first.
 - A user removed from their only workspace lands on `/welcome` (`Create a workspace`) instead of `/tracker`.

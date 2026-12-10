@@ -278,7 +278,8 @@ environment in one transaction (production only by the owner, after a backup):
   it costs 250 attempts per 15-minute window (about 1,000 an hour), against 300 per hour with the old shared bucket. It can't
   be closed without a client identity or email verification. An attacker can also make their own workspace, invite many
   addresses at a victim domain and sign each one up through its invite: those skip the domain tier but still hit the
-  per-email and global tiers, the same ceiling as rotating domains. Inviting needs an account, which is itself limited.
+  per-email and global tiers, the same ceiling as rotating domains. Invites are not capped per workspace, so one account can
+  make as many as it likes: the bound is those two tiers, not the 20 per domain. Capping pending invites would close it.
 - **Targeted lockout**: 20 attempts per window at one domain refuse every later sign-up at that domain, including a
   company's own domain and any shared-mailbox host missing from `CONSUMER_DOMAINS` (add it there: one line, and extend the
   `it.each` "consumer providers skip the domain tier" in `src/server/rate-limit.test.ts`), except sign-ups through an invite

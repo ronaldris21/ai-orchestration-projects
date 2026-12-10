@@ -94,10 +94,11 @@ describe("signUp with an invite, while strangers use up the company domain's sig
     expect(await signUp(undefined, form(email, token))).toEqual({ error: expect.stringMatching(TOO_MANY) });
   });
 
-  it("gives no exemption to a token nobody issued, or one that is oversized", async () => {
+  it("gives no exemption to a token nobody issued, or one that is oversized or malformed", async () => {
     const { domain } = await floodedDomain();
     const email = `guess@${domain}`;
     expect(await signUp(undefined, form(email, randomBytes(24).toString("base64url")))).toEqual({ error: expect.stringMatching(TOO_MANY) });
     expect(await signUp(undefined, form(email, "x".repeat(4096)))).toEqual({ error: expect.stringMatching(TOO_MANY) });
+    expect(await signUp(undefined, form(email, "a\u0000b"))).toEqual({ error: expect.stringMatching(TOO_MANY) });
   });
 });

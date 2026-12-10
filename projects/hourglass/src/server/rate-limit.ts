@@ -294,7 +294,8 @@ export const SIGNUP_LIMITS: Record<RateLimitProfile, SignupLimits> = {
  * Sign-ups, with no client IP: per email, per email domain (skipped for CONSUMER_DOMAINS) and one global backstop. An attempt
  * refused by any limit records nothing in any of them. A client rotating both email and domain can still use up the global cap.
  * A sign-up whose `invitedEmail` (the address a still-valid invite is bound to) is the same address skips the domain tier:
- * it neither checks nor uses that budget, so a flood at a company domain cannot lock out the people it invited.
+ * it neither checks nor uses that budget, so a flood at a company domain cannot refuse the people it invited on that tier;
+ * the per-email and global tiers still apply.
  * `email` must already pass isValidEmail.
  */
 export function createSignupGuard(limits: SignupLimits = SIGNUP_LIMITS.standard) {
