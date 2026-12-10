@@ -71,6 +71,7 @@ Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`succ
 | State | Look | Copy |
 |---|---|---|
 | Empty list | `EmptyState bordered`: title (16px/500, foreground), one muted sentence, no action because Start sits directly above (recorded exception to direction section 8) | "No time tracked yet" / "Start the timer above, or switch to manual mode to add a past entry." |
+| Empty list, timer running (CLK-187) | Same `EmptyState bordered`, so the card does not jump on Start or Stop | "Your timer is running" / "The entry appears here when you stop it." |
 | Running | Stop button, static dot, live elapsed time; tab title `▶ 0:00:07 · description` | none |
 | Pending start/stop | Not yet designed: spinner in the button, same width, `aria-busy` on the section (the section already sets `aria-busy`). Ticket to follow. | none |
 | Loading route | Not yet built: skeleton of the final heights (bar 64px, week heading, day cards). Blocked on the spec's frozen clock (`timer.spec.ts` stale tab). Ticket to follow. | none |
