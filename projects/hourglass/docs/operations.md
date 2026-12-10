@@ -201,12 +201,12 @@ says the release PR is ready and P-A holds:
 
 ```
 before=$(grep '^BETTER_AUTH_SECRET=' .env.production | shasum -a 256 | cut -c1-12)
-perl -pi -e 'BEGIN{chomp($s=qx(openssl rand -hex 32))} s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$s/' .env.production
+perl -pi -e 'BEGIN{chomp($s=qx(openssl rand -hex 32)); die "openssl failed, nothing written\n" unless $s=~/^[0-9a-f]{64}$/} s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$s/' .env.production
 after=$(grep '^BETTER_AUTH_SECRET=' .env.production | shasum -a 256 | cut -c1-12)
 [ "$before" != "$after" ] && [ "$(grep -c '^BETTER_AUTH_SECRET=' .env.production)" = 1 ] && echo "ROTATED $before -> $after"
 ```
 
-The new value never appears in argv or on screen; only the two 12-hex hash prefixes print. **`.env.production` is also
+The new value never appears in argv or on screen; only the two 12-hex hash prefixes print. If `openssl` fails or returns anything but 64 hex characters, the `perl` step dies before it opens the file: the file is untouched, the command exits non-zero and no `ROTATED` line prints. **`.env.production` is also
 db-prod's `env_file`**: the edit changes db-prod's resolved compose config, so a plain `docker compose up -d` would now
 recreate production's database. Never run it. The deploy's `up --no-deps --force-recreate app-prod` touches only app-prod.
 To see it for yourself, compare `docker compose -f infra/docker-compose.yml config --hash db-prod` before and after: it prints a
