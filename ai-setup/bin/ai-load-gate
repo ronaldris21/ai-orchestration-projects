@@ -34,13 +34,12 @@ if (mode === "--node-options") {
   const warnings = [...host.warnings, ...cfg.warnings];
   let code = 0;
   if (!host.disabled) {
-    const cores = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
+    const cores = core.coreCount();
     const load = os.loadavg()[0];
-    const maxLoadAvg = host.maxLoadAvg ?? cfg.maxLoadAvg;
+    const { maxLoadAvg, source } = core.resolveLimit(host, cfg);
     const d = core.decide({ load, cores, maxLoadAvg });
     if (d.warning) warnings.push(d.warning);
     if (d.verdict === "deny") {
-      const source = host.maxLoadAvg !== null ? "host" : cfg.maxLoadAvg !== null ? "project" : "cores";
       process.stdout.write(`${core.denyMessage({ runner: "heavy test", load, threshold: d.threshold, cores, source, stateDir })}\n`);
       code = core.EXIT_REFUSED;
     }

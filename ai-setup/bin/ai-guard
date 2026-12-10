@@ -21,7 +21,7 @@ secret_re='(^|[/[:space:]"'"'"'=])\.env(\.[A-Za-z0-9_-]+)?($|[[:space:]"'"'"';|&
 lg_state=${XDG_STATE_HOME:-$HOME/.local/state}/ai-setup
 lg_msg_bypass='ai-guard: this command would drop or bypass the host-load gate (NODE_OPTIONS preload). Keep the inherited value, e.g. NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096", and run tests through their CLI or `pnpm pipeline ci`.'
 lg_msg_state="ai-guard: the load-gate state dir (kill switch, host override, preload copies) is the human's lever. Don't change it; if the gate blocks work wrongly, file a human-required ask with the load and the refused command."
-lg_assign_re='^[[:space:]({]*((export|env)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]]*)[[:space:]]+)*NODE_OPTIONS='
+lg_assign_re='^[[:space:]({]*((time|nohup|command|exec|then|do|else|!)[[:space:]]+|timeout[[:space:]]+[0-9.]+[smhd]?[[:space:]]+|nice[[:space:]]+(-n[[:space:]]+[0-9]+[[:space:]]+)?)*((export|env)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]]*)[[:space:]]+)*NODE_OPTIONS='
 lg_write_re='(^|[^A-Za-z0-9_./-])(touch|rm|rmdir|mv|cp|ln|tee|mkdir|chmod|chown|truncate|dd|install|rsync|cd|pushd|node|nodejs|python[0-9.]*|ruby|perl|sh|bash|zsh|eval|source)([[:space:]]|$)|(^|[^0-9&])>|-delete|(sed|perl)[[:space:]]+-[A-Za-z]*i'
 lg_in_state_dir() { [[ "$1" == "$lg_state/load-gate"* || "$1" == */.local/state/ai-setup/load-gate* ]]; }
 # env [-i | -u NODE_OPTIONS | ...] in the words that follow an `env`: true when it drops NODE_OPTIONS.
@@ -129,7 +129,7 @@ case "$tool" in
     { [ -n "$p" ] && is_secret_path "$p"; } || [[ "$g" == .env* && "$g" != .env.example ]] && deny "ai-guard: do not search secret files." ;;
   Bash)
     c=$(jq -r '.tool_input.command // empty' <<<"$input")
-    lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}
+    lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}; lg_segs=${lg_segs//|/$'\n'}; lg_segs=${lg_segs//&/$'\n'}
     while IFS= read -r lg_seg; do lg_tamper "$lg_seg"; done <<<"$lg_segs"
     # Writing a file (redirect target) is not a leak: drop `> file` / `>> file` before matching.
     c2=$(sed -E -e 's/\.env\.(example|sample)//g' -e 's/>>?[[:space:]]*[^[:space:];|&]+//g' <<<"$c")

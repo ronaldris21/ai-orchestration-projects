@@ -469,9 +469,15 @@ deny|npm_config_node_options= pnpm test
 deny|exec -a foo bash
 deny|node -e "import('vitest/node')"
 deny|echo '"tool_name":"Edit"'; NODE_OPTIONS= pnpm test
+deny|time NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit
+deny|timeout 600 env NODE_OPTIONS=--max-old-space-size=8192 pnpm test
+deny|echo x | NODE_OPTIONS= pnpm test
+deny|if true; then NODE_OPTIONS=--x pnpm test; fi
+deny|sleep 1 & NODE_OPTIONS=--x pnpm test
 allow|NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" pnpm build
 allow|grep -rn NODE_OPTIONS= scripts
 allow|echo NODE_OPTIONS=x
+allow|time pnpm test:unit 2>&1 | tail -5
 allow|pnpm test:unit
 allow|echo "$NODE_OPTIONS"
 allow|env FOO=1 pnpm test

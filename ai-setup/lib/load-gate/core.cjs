@@ -77,9 +77,8 @@ function readConfig(cwd) {
 
 function readHostConfig(stateDir) {
   const warnings = [];
-  let disabled = false;
+  const disabled = fs.existsSync(path.join(stateDir, "disabled"));
   let maxLoadAvg = null;
-  try { disabled = fs.existsSync(path.join(stateDir, "disabled")); } catch { disabled = false; }
   const file = path.join(stateDir, "config.json");
   let raw = null;
   try { raw = fs.readFileSync(file, "utf8"); } catch { raw = null; }
@@ -98,6 +97,16 @@ function decide({ load, cores, maxLoadAvg }) {
   if (bad(load) || bad(cores)) return { verdict: "allow", threshold: null, warning: "loadavg unreadable" };
   const threshold = positive(maxLoadAvg) ? maxLoadAvg : 2 * cores;
   return { verdict: load > threshold ? "deny" : "allow", threshold };
+}
+
+function coreCount() {
+  return typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
+}
+
+function resolveLimit(host, cfg) {
+  if (host.maxLoadAvg !== null) return { maxLoadAvg: host.maxLoadAvg, source: "host" };
+  if (cfg.maxLoadAvg !== null) return { maxLoadAvg: cfg.maxLoadAvg, source: "project" };
+  return { maxLoadAvg: null, source: "cores" };
 }
 
 function processTable() {
@@ -150,8 +159,7 @@ function gate(io) {
     if (host.disabled) {
       return { action: "allow", runner, warning: join(), note: `disabled by ${path.join(io.stateDir, "disabled")}` };
     }
-    const maxLoadAvg = host.maxLoadAvg ?? cfg.maxLoadAvg;
-    const source = host.maxLoadAvg !== null ? "host" : cfg.maxLoadAvg !== null ? "project" : "cores";
+    const { maxLoadAvg, source } = resolveLimit(host, cfg);
     const load = io.loadavg()[0];
     const cores = io.cores();
     const d = decide({ load, cores, maxLoadAvg });
@@ -221,7 +229,7 @@ function realIo(stateDir) {
     ppid: process.ppid,
     stateDir,
     loadavg: os.loadavg,
-    cores: () => (typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length),
+    cores: coreCount,
     table: processTable,
     realpath: fs.realpathSync,
     readPkg: (file) => {
@@ -255,5 +263,5 @@ function run(stateDir) {
 
 module.exports = {
   RUNNERS, DEFAULT_EXEMPT, NODE_ARGV0, EVAL_FLAGS, EXIT_REFUSED, detectRunner, readConfig, readHostConfig,
-  decide, processTable, isExempt, gate, denyMessage, install, run, defaultStateDir,
+  decide, coreCount, resolveLimit, processTable, isExempt, gate, denyMessage, install, run, defaultStateDir,
 };
