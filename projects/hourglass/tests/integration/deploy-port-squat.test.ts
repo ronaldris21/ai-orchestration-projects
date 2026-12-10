@@ -38,6 +38,7 @@ async function standIn(publish: "both" | "ipv4"): Promise<StandIn> {
       `  app-ci-${suffix}:`,
       "    image: node:24-alpine",
       "    profiles: [app]",
+      `    labels: { hourglass.role: ci-standin, hourglass.owner-pid: "${process.pid}" }`,
       '    environment: { V: "${HGCI_TAG}" }',
       `    command: ["node", "-e", ${JSON.stringify(SERVER)}]`,
       `    ports: [${ports}]`,
