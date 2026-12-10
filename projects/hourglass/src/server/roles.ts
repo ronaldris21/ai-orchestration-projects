@@ -14,18 +14,39 @@ export function canManageTeam(role: WorkspaceRole): boolean {
   return role === "owner" || role === "admin";
 }
 
+export type MemberChangeError = "forbidden" | "owner_protected" | "invalid_role" | "admin_peer" | "not_found";
+
+export const MEMBER_CHANGE_MESSAGES: Record<MemberChangeError, string> = {
+  forbidden: "Only owners and admins can manage the team.",
+  owner_protected: "The workspace owner can't be changed or removed.",
+  invalid_role: "That role can't be assigned.",
+  admin_peer: "Only the owner can change or remove admins.",
+  not_found: "Member not found.",
+};
+
 export type MemberChange =
-  | { kind: "role"; actorId: string; actorRole: WorkspaceRole; targetId: string; targetRole: WorkspaceRole; newRole: WorkspaceRole }
+  | { kind: "role"; actorId: string; actorRole: WorkspaceRole; targetId: string; targetRole: WorkspaceRole; newRole: unknown }
   | { kind: "remove"; actorId: string; actorRole: WorkspaceRole; targetId: string; targetRole: WorkspaceRole };
 
 /**
- * Why a role change or removal is not allowed, or null when it is. The owner is permanent (the only owner can never be
- * demoted or removed), nobody can grant ownership, and managers don't act on themselves so they can't lock themselves out.
+ * The first rule a role change or removal breaks, or null when it is allowed. The owner is permanent and nobody can
+ * grant ownership. Only the owner acts on admins; an admin acts on members and on themselves (step down, leave).
+ * Pure: the server enforces it and the Team page derives its controls from it.
  */
-export function memberChangeDenied(change: MemberChange): string | null {
-  if (!canManageTeam(change.actorRole)) return "Only owners and admins can manage the team.";
-  if (change.targetRole === "owner") return "The workspace owner can't be changed or removed.";
-  if (change.targetId === change.actorId) return "You can't change your own membership.";
-  if (change.kind === "role" && !isAssignableRole(change.newRole)) return "That role can't be assigned.";
+export function memberChangeDenied(change: MemberChange): Exclude<MemberChangeError, "not_found"> | null {
+  if (!canManageTeam(change.actorRole)) return "forbidden";
+  if (change.targetRole === "owner") return "owner_protected";
+  if (change.kind === "role" && !isAssignableRole(change.newRole)) return "invalid_role";
+  if (change.actorRole === "admin" && change.targetRole === "admin" && change.targetId !== change.actorId) return "admin_peer";
   return null;
+}
+
+export type MemberActions = { changeRole: boolean; remove: boolean; self: boolean };
+
+/** Which controls the actor gets on the target's row. changeRole tests the switch to the other assignable role. */
+export function memberActionsFor(actor: { id: string; role: WorkspaceRole }, target: { userId: string; role: WorkspaceRole }): MemberActions {
+  const base = { actorId: actor.id, actorRole: actor.role, targetId: target.userId, targetRole: target.role } as const;
+  const changeRole = memberChangeDenied({ ...base, kind: "role", newRole: target.role === "admin" ? "member" : "admin" }) === null;
+  const remove = memberChangeDenied({ ...base, kind: "remove" }) === null;
+  return { changeRole, remove, self: actor.id === target.userId && (changeRole || remove) };
 }

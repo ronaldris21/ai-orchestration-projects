@@ -1,6 +1,6 @@
 # Team and roles
 
-Each workspace has one owner plus admins and members. Owners and admins invite people by link, change roles between admin and member, remove people, and rename the workspace. Members see the team list and settings read-only. The owner can't be demoted or removed, and nobody can change their own membership.
+Each workspace has one owner plus admins and members. Owners and admins invite people by link, change roles between admin and member, remove people, and rename the workspace. Only the owner changes or removes admins: admins act on members, and may step down or leave themselves. Members see the team list and settings read-only. The owner can't be demoted or removed.
 
 ## Sub-features
 
@@ -10,6 +10,7 @@ Each workspace has one owner plus admins and members. Owners and admins invite p
 - `team-accept` lets someone join through `/invite/<token>`, either signing up or logging in first. **Mutating.**
 - `team-role-change` switches a member between `Member` and `Admin`. **Mutating.**
 - `team-remove` removes a member after a confirmation. Their next request loses access. **Mutating.**
+- `team-admin-self` (as an admin, on their own row) `Step down to member` and `Leave workspace`, each behind a confirmation (`Step down to member?`, `Leave <workspace>?`). An admin sees no Role or Remove control on another admin's row, and the page says `Only the owner can change or remove admins.` **Mutating.**
 - `team-member-view` shows a member the list without invite, role or remove controls. Read-only.
 - `settings-rename` lets an owner or admin rename the workspace at `/settings`. Members see it read-only. **Mutating.**
 
@@ -47,7 +48,7 @@ Every command below ran on a preview of CLK-34 `7c21884` merged with CLK-11. The
 - `Remove …` opens a browser `confirm()`. Without `--then confirm`, `hg` dismisses it and reports `dialog.accepted: false`, and nothing is removed.
 - The invite is bound to its email. Accepting while signed in as anyone else fails with `This invite was sent to a different email address. Log in as that address to accept it.`
 - Used, revoked and expired links (7 days) show `Invite not available`.
-- The owner row and your own row have no controls, so the server's rules about changing the owner or yourself can't be reached from the UI. A crafted server-action call is a security-persona journey, sandboxes only.
+- The owner row has no controls, and a peer admin's row has none for an admin, so the server's rules about changing the owner or a peer admin can't be reached from the UI. An admin's own row has only `Step down to member` and `Leave workspace`. A crafted server-action call is a security-persona journey, sandboxes only.
 - Inviting an existing member fails with `That person is already a member of this workspace.`
 - On :3200, `Invite`, `Revoke`, `Save`, `Remove …`, `Edit`, every `fill` and every `select` are refused with `production (:3200) is read-only for hg`. Only `team-list` and `team-member-view` run there. In a customer-named workspace on a preview or :3100, the same steps fail with `customer workspace`.
 - `/invite/<token>` has no workspace header, so the guard reads its heading, `Join <workspace>`. If the workspace name contains `Brightline`, `Nomad` or `Kestrel`, then `Accept invite` fails with `customer workspace`, on any port. Name test workspaces so they avoid those words.
