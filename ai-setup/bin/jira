@@ -4,8 +4,8 @@
 # Never print the token. Output is compact text or JSON for jq.
 #
 #   jira whoami
-#   jira list [JQL]                       default: project = $JIRA_PROJECT ORDER BY rank
-#   jira get KEY                          summary, status, type, labels, description text, last 5 comments
+#   jira list [JQL]                       default: project = $JIRA_PROJECT ORDER BY rank; follows nextPageToken, so every match is listed
+#   jira get KEY                          summary, a "status: <name>" line, type, labels, description text, last 5 comments
 #   jira create TYPE "Summary" [desc-file|-] [labels,comma,sep]   → prints KEY
 #   jira transitions KEY
 #   jira move KEY "Status name"           e.g. "In Progress", "Done"
@@ -25,11 +25,17 @@ adf() { jq -Rs '{type:"doc",version:1,content:[split("\n\n")[]|select(length>0)|
 cmd="${1:-}"; shift || true
 case "$cmd" in
   whoami) api GET /rest/api/3/myself | jq -r '"\(.displayName) <\(.emailAddress // "hidden")> account=\(.accountId)"' ;;
-  list) jql="${1:-project = $P ORDER BY rank}"
-    api POST /rest/api/3/search/jql -d "$(jq -n --arg j "$jql" '{jql:$j,maxResults:100,fields:["summary","status","issuetype","labels","priority","assignee"]}')" \
-      | jq -r '.issues[] | "\(.key)\t\(.fields.status.name)\t\(.fields.issuetype.name)\t\(.fields.summary)\t[\(.fields.labels|join(","))]"' ;;
+  list) jql="${1:-project = $P ORDER BY rank}"; tok=""; pages=0
+    while :; do
+      page=$(api POST /rest/api/3/search/jql -d "$(jq -n --arg j "$jql" --arg t "$tok" \
+        '{jql:$j,maxResults:100,fields:["summary","status","issuetype","labels","priority","assignee"]} + (if $t == "" then {} else {nextPageToken:$t} end)')")
+      jq -r '.issues[] | "\(.key)\t\(.fields.status.name)\t\(.fields.issuetype.name)\t\(.fields.summary)\t[\(.fields.labels|join(","))]"' <<<"$page"
+      tok=$(jq -r 'if .isLast == true then "" else (.nextPageToken // "") end' <<<"$page")
+      pages=$((pages + 1)); [ -n "$tok" ] || break
+      [ "$pages" -lt 500 ] || { echo "jira: list stopped after 500 pages" >&2; exit 5; }
+    done ;;
   get) api GET "/rest/api/3/issue/$1?fields=summary,status,issuetype,labels,priority,description,comment" | jq -r '
-      "\(.key) [\(.fields.issuetype.name)] \(.fields.status.name)  \(.fields.summary)\nlabels: \(.fields.labels|join(","))\n---",
+      "\(.key) [\(.fields.issuetype.name)] \(.fields.status.name)  \(.fields.summary)\nstatus: \(.fields.status.name)\nlabels: \(.fields.labels|join(","))\n---",
       ([.fields.description // {} | .. | .text? // empty] | join(" ")),
       "--- comments:", (.fields.comment.comments[-5:][]? | "· \(.author.displayName): \([.body | .. | .text? // empty] | join(" "))")' ;;
   create) type=$1 summary=$2 desc_src="${3:-}" labels="${4:-}"
