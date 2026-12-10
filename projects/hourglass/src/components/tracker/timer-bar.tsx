@@ -10,9 +10,12 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
 import { ManualEntryForm } from "./manual-entry-form";
 import { ModeSwitch } from "./mode-switch";
+import { applyPick, type PickChange } from "./picker-options";
+import type { ProjectRef, TagRef } from "./picker-types";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
 import { useTrackerMode } from "./use-tracker-mode";
 
@@ -22,8 +25,9 @@ const TOAST_MS = 5_000;
 const NETWORK_ERROR = "Couldn't reach the server. Try again.";
 const STOPPED_ELSEWHERE = "This timer was already stopped, maybe in another tab.";
 
-type Draft = { description: string; billable: boolean };
-type Timer = { id: string | null; description: string; billable: boolean; startedAt: number };
+type Refs = { project: ProjectRef | null; tags: TagRef[] };
+type Draft = { description: string; billable: boolean } & Refs;
+type Timer = { id: string | null; description: string; billable: boolean; startedAt: number } & Refs;
 type Bar = { phase: "idle"; draft: Draft } | { phase: "running"; timer: Timer };
 type Toast = { kind: "error" | "info"; text: string; key: number };
 
@@ -53,7 +57,8 @@ const stoppingMarker = {
   },
 };
 
-const EMPTY_DRAFT: Draft = { description: "", billable: false };
+const EMPTY_DRAFT: Draft = { description: "", billable: false, project: null, tags: [] };
+const sameRefs = (a: Refs, b: Refs) => a.project?.id === b.project?.id && a.tags.length === b.tags.length && a.tags.every((t) => b.tags.some((o) => o.id === t.id));
 const fromServer = (r: RunningTimer): Timer => ({ ...r, startedAt: Date.parse(r.startedAt) });
 
 async function call<T>(fn: () => Promise<TimerActionResult<T>>): Promise<TimerActionResult<T>> {
@@ -86,6 +91,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
   const inflight = useRef(0);
   const mutationGeneration = useRef(0);
   const descriptionUnsaved = useRef(false);
+  const billableTouched = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const notify = useCallback((kind: Toast["kind"], text: string) => setToast({ kind, text, key: Date.now() }), []);
@@ -106,7 +112,10 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
       setServerMinusClientMs(Date.parse(snap.serverNow) - clock.now());
       if (!snap.running && barRef.current.phase === "running") router.refresh();
       setBar((prev) => {
-        if (!snap.running) return prev.phase === "idle" ? prev : { phase: "idle", draft: EMPTY_DRAFT };
+        if (!snap.running) {
+          billableTouched.current = false;
+          return prev.phase === "idle" ? prev : { phase: "idle", draft: EMPTY_DRAFT };
+        }
         const server = fromServer(snap.running);
         if (prev.phase === "running" && prev.timer.id === server.id && descriptionUnsaved.current) {
           return { phase: "running", timer: { ...server, description: prev.timer.description } };
@@ -194,14 +203,15 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
   const start = async () => {
     const b = barRef.current;
     if (pending || b.phase !== "idle") return;
-    const draft = { description: b.draft.description.trim(), billable: b.draft.billable };
+    const { project, tags } = b.draft;
+    const draft = { description: b.draft.description.trim(), billable: b.draft.billable, project, tags };
     setPending("start");
     setBar({ phase: "running", timer: { id: null, ...draft, startedAt: clock.now() + serverMinusClientMs } });
     descriptionUnsaved.current = false;
-    const r = await mutate(() => startTimerAction(draft, null));
+    const r = await mutate(() => startTimerAction({ description: draft.description, billable: draft.billable, projectId: project?.id ?? null, tagIds: tags.map((t) => t.id) }, null));
     setPending(null);
     if (!r.ok) {
-      setBar((prev) => (prev.phase === "running" && prev.timer.id === null ? { phase: "idle", draft: { description: prev.timer.description, billable: prev.timer.billable } } : prev));
+      setBar((prev) => (prev.phase === "running" && prev.timer.id === null ? { phase: "idle", draft: { description: prev.timer.description, billable: prev.timer.billable, project: prev.timer.project, tags: prev.timer.tags } } : prev));
       notify("error", r.error);
       if (r.code === "conflict") void refresh();
       return;
@@ -210,15 +220,23 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     const server = fromServer(r.value.running!);
     const local = barRef.current.phase === "running" ? barRef.current.timer : null;
     setServerMinusClientMs(Date.parse(r.value.serverNow) - clock.now());
-    const confirmed = { ...server, description: local?.description ?? server.description, billable: local?.billable ?? server.billable };
+    const confirmed = {
+      ...server,
+      description: local?.description ?? server.description,
+      billable: local?.billable ?? server.billable,
+      project: local ? local.project : server.project,
+      tags: local ? local.tags : server.tags,
+    };
     barRef.current = { phase: "running", timer: confirmed };
     setBar(barRef.current);
     if (confirmed.description !== server.description) {
       descriptionUnsaved.current = true;
       void saveDescription();
     }
-    if (confirmed.billable !== server.billable) {
-      void mutate(() => updateTimerAction(serverId, { billable: confirmed.billable })).then((u) => !u.ok && reportAndResync(u));
+    const refsChanged = !sameRefs(confirmed, server);
+    if (refsChanged || confirmed.billable !== server.billable) {
+      const refs = refsChanged ? { projectId: confirmed.project?.id ?? null, tagIds: confirmed.tags.map((t) => t.id) } : {};
+      void mutate(() => updateTimerAction(serverId, { ...refs, billable: confirmed.billable })).then((u) => !u.ok && reportAndResync(u));
     }
   };
 
@@ -232,6 +250,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     setEditingStart(false);
     setPending("stop");
     setBar({ phase: "idle", draft: EMPTY_DRAFT });
+    billableTouched.current = false;
     stoppingMarker.set(id);
     const r = await mutate(async () => {
       if (unsaved !== undefined) await updateTimerAction(id, { description: unsaved });
@@ -262,6 +281,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
   };
 
   const toggleBillable = async () => {
+    billableTouched.current = true;
     const b = barRef.current;
     if (b.phase === "idle") {
       setBar({ phase: "idle", draft: { ...b.draft, billable: !b.draft.billable } });
@@ -273,6 +293,22 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     const id = b.timer.id;
     const r = await mutate(() => updateTimerAction(id, { billable }));
     if (!r.ok) reportAndResync(r);
+  };
+
+  const pickRefs = async (change: PickChange) => {
+    const b = barRef.current;
+    const cur = b.phase === "idle" ? b.draft : b.timer;
+    const picked = applyPick(cur, change, billableTouched.current);
+    if (!picked) return;
+    barRef.current = b.phase === "idle" ? { phase: "idle", draft: { ...b.draft, ...picked.state } } : { phase: "running", timer: { ...b.timer, ...picked.state } };
+    setBar(barRef.current);
+    if (b.phase === "idle" || !b.timer.id) return;
+    const id = b.timer.id;
+    const r = await mutate(() => updateTimerAction(id, picked.patch));
+    if (!r.ok) return reportAndResync(r);
+    if (inflight.current > 0) return;
+    const { project, tags, billable } = r.value;
+    setBar((prev) => (prev.phase === "running" && prev.timer.id === id ? { phase: "running", timer: { ...prev.timer, project, tags, billable } } : prev));
   };
 
   const saveStart = async (startedAt: Date): Promise<string | null> => {
@@ -290,7 +326,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
 
   const running = bar.phase === "running" ? bar.timer : null;
   const elapsed = useElapsedSeconds(running ? running.startedAt - serverMinusClientMs : null, clock);
-  const { description, billable } = bar.phase === "running" ? bar.timer : bar.draft;
+  const { description, billable, project, tags } = bar.phase === "running" ? bar.timer : bar.draft;
 
   useTabTitle(running ? `▶ ${formatDuration(elapsed)} · ${running.description || "(no description)"}` : null);
 
@@ -323,8 +359,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
                 }}
                 className="h-10 min-w-60 flex-1 basis-full @[640px]:w-auto @[640px]:basis-auto"
               />
-              {/* Project and tag pickers (CLK-14) go here. */}
-              <div data-slot="timer-pickers" className="hidden @[640px]:block" />
+              <BarPickers project={project} tags={tags} onProject={(p) => void pickRefs({ project: p })} onTags={(t) => void pickRefs({ tags: t })} />
               <BillableToggle billable={billable} onToggle={() => void toggleBillable()} />
               <div className="mx-1 hidden h-8 w-px bg-border @[640px]:block" />
               <div>
@@ -348,12 +383,12 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
                 )}
               </div>
               {running ? (
-                <Button size="lg" disabled={pending !== null || !running.id} onClick={() => void stop()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
+                <Button size="lg" pending={pending !== null} disabled={!running.id} onClick={() => void stop()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
                   <span aria-hidden className="size-2 rounded-full bg-primary-foreground" />
                   Stop
                 </Button>
               ) : (
-                <Button size="lg" disabled={pending !== null} onClick={() => void start()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
+                <Button size="lg" pending={pending !== null} onClick={() => void start()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
                   Start
                 </Button>
               )}

@@ -42,19 +42,63 @@ async function seedEntries(db: Sql, workspace: Workspace) {
   // The list shows the last two weeks relative to the server's clock, so entries sit on today at fixed UTC hours:
   // "This week" and "Today" never change, only the hours inside are fixed by the seed.
   const today = new Date().toISOString().slice(0, 10);
-  const day = (iso: string, hour: number, minutes: number, description: string, billable: boolean) => ({
+  const ids = await catalogIds(db, workspace);
+  const day = (iso: string, hour: number, minutes: number, description: string, billable: boolean, project: string) => ({
     workspace_id: workspace.id,
     user_id: workspace.userId,
     description,
     billable,
+    project_id: ids[project]!,
     started_at: new Date(`${iso}T${String(hour).padStart(2, "0")}:00:00Z`),
     ended_at: new Date(Date.parse(`${iso}T${String(hour).padStart(2, "0")}:00:00Z`) + minutes * 60_000),
     duration_seconds: minutes * 60,
   });
+  const entries = await db<{ id: string; description: string }[]>`insert into time_entries ${db([
+    day(today, 9, 90, "Wireframes for the pricing page", true, "Website redesign"),
+    day(today, 13, 45, "Client call", true, "Quarterly report"),
+    day(today, 15, 120, "Brand guideline draft", false, "Brand guidelines"),
+  ])} returning id, description`;
+  const tagged: [string, string[]][] = [
+    ["Wireframes for the pricing page", ["design"]],
+    ["Client call", ["meeting"]],
+    ["Brand guideline draft", ["design", "review", "meeting"]],
+  ];
+  const tagIds = await catalogIds(db, workspace, "tags");
+  const links = tagged.flatMap(([description, names]) =>
+    names.map((name) => ({ time_entry_id: entries.find((e) => e.description === description)!.id, tag_id: tagIds[name]!, workspace_id: workspace.id })),
+  );
+  await db`insert into time_entry_tags ${db(links)}`;
+}
+
+/** Name to id for the projects (or tags) seedCatalog made. */
+async function catalogIds(db: Sql, workspace: Workspace, table: "projects" | "tags" = "projects"): Promise<Record<string, string>> {
+  const rows = await db<{ id: string; name: string }[]>`select id, name from ${db(table)} where workspace_id = ${workspace.id}`;
+  return Object.fromEntries(rows.map((r) => [r.name, r.id]));
+}
+
+async function seedReportEntries(db: Sql, workspace: Workspace) {
+  const today = new Date().toISOString().slice(0, 10);
+  const members = await db<{ id: string; name: string }[]>`
+    select u.id, u.name from workspace_members m join "user" u on u.id = m.user_id where m.workspace_id = ${workspace.id}`;
+  const projects = await db<{ id: string; name: string }[]>`select id, name from projects where workspace_id = ${workspace.id}`;
+  const projectId = (name: string) => projects.find((p) => p.name === name)?.id ?? null;
+  const entry = (userId: string, hour: number, seconds: number, project: string | null, description: string, billable: boolean) => ({
+    workspace_id: workspace.id,
+    user_id: userId,
+    project_id: project ? projectId(project) : null,
+    description,
+    billable,
+    started_at: new Date(`${today}T${String(hour).padStart(2, "0")}:00:00Z`),
+    ended_at: new Date(Date.parse(`${today}T${String(hour).padStart(2, "0")}:00:00Z`) + seconds * 1000),
+    duration_seconds: seconds,
+  });
+  const ada = members.find((m) => m.name === "Ada Member")?.id ?? workspace.userId;
   await db`insert into time_entries ${db([
-    day(today, 9, 90, "Wireframes for the pricing page", true),
-    day(today, 13, 45, "Client call", true),
-    day(today, 15, 120, "Brand guideline draft", false),
+    entry(workspace.userId, 8, 5400, "Website redesign", "Wireframes for the pricing page", true),
+    entry(workspace.userId, 13, 2700, "Quarterly report", "Client call", true),
+    entry(workspace.userId, 15, 7200 + 31, "Brand guidelines", "Brand guideline draft", false),
+    entry(ada, 10, 3600 + 12, "Website redesign", "Homepage build", true),
+    entry(ada, 16, 1500, null, "Admin", false),
   ])}`;
 }
 
@@ -73,6 +117,48 @@ async function settle(page: Page) {
 async function snap(page: Page, name: string, theme: string, mask: Locator[] = []) {
   await settle(page);
   await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true, mask, maskColor: "#7c898a" });
+}
+
+// Route-level loading skeletons (CLK-116): the page's own request is held after the router has prefetched the loading
+// boundary, so the skeleton stays on screen for the shot. Each starts from another screen and follows a link to this one.
+const LOADING_SCREENS = [
+  { name: "tracker", path: "/tracker", from: "/profile" },
+  { name: "clients", path: "/clients", from: "/profile" },
+  { name: "projects", path: "/projects", from: "/profile" },
+  { name: "tags", path: "/tags", from: "/profile" },
+  { name: "team", path: "/team", from: "/profile" },
+  { name: "settings", path: "/settings", from: "/profile" },
+  { name: "profile", path: "/profile", from: "/settings" },
+] as const;
+
+async function snapLoading(page: Page, screen: (typeof LOADING_SCREENS)[number], theme: string) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.goto(screen.from);
+  if (screen.path === "/profile") {
+    // The Profile link sits in the closed account menu, which the router only prefetches once it has been shown.
+    const menu = page.getByLabel("Account menu");
+    await menu.click();
+    await expect(page.locator(`a[href="${screen.path}"]`)).toBeVisible();
+    await menu.click();
+  }
+  await settle(page);
+  await page.route(
+    (url) => url.pathname === screen.path,
+    async (route) => {
+      const headers = route.request().headers();
+      if (headers["rsc"] !== "1" || headers["next-router-prefetch"]) return route.continue();
+      await gate;
+      await route.continue().catch(() => {});
+    },
+  );
+  // A link click event, so the account menu (which holds the Profile link) stays closed in the shot.
+  await page.locator(`a[href="${screen.path}"]`).first().dispatchEvent("click");
+  await expect(page.getByTestId("loading-skeleton")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page).toHaveScreenshot(`loading-${screen.name}-${theme}.png`, { fullPage: true });
+  release();
+  await expect(page.getByTestId("loading-skeleton")).toBeHidden();
 }
 
 for (const theme of THEMES) {
@@ -105,6 +191,24 @@ for (const theme of THEMES) {
       await snap(page, "tracker-running", theme, [page.getByTestId("timer-elapsed")]);
     });
 
+    test(`tracker with the project picker open (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByTestId("timer-bar").getByTestId("project-picker").click();
+      await expect(page.getByRole("option", { name: "No project" })).toBeVisible();
+      await snap(page, "tracker-project-picker", theme);
+    });
+
+    test(`tracker with the tag picker open (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByTestId("entry-row").first().getByTestId("tag-picker").click();
+      await expect(page.getByRole("option", { name: "design" })).toBeVisible();
+      await snap(page, "tracker-tag-picker", theme);
+    });
+
     test(`tracker in manual mode (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedEntries(db, workspace);
@@ -119,10 +223,38 @@ for (const theme of THEMES) {
       await snap(page, "tracker-manual", theme);
     });
 
+    test(`tracker manual mode asking about an overnight entry (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByRole("button", { name: "Manual mode" }).click();
+      const bar = page.getByTestId("timer-bar");
+      await bar.getByLabel("Description").fill("Client call");
+      await bar.getByLabel("Start time").fill("15:00");
+      await bar.getByLabel("End time").fill("14:00");
+      await bar.getByLabel("Date").fill("2026-12-01");
+      await bar.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(bar.getByTestId("overnight-confirm")).toBeVisible();
+      await snap(page, "tracker-manual-overnight", theme);
+    });
+
     test(`clients (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await page.goto("/clients");
       await snap(page, "clients", theme);
+    });
+
+    test(`clients, archive confirm and its toast (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await page.goto("/clients");
+      await page.getByRole("button", { name: "More actions for Acme Co" }).click();
+      await page.getByRole("menuitem", { name: "Archive" }).click();
+      const dialog = page.getByRole("dialog", { name: 'Archive "Acme Co"?' });
+      await expect(dialog).toBeVisible();
+      await snap(page, "clients-archive-confirm", theme);
+      await dialog.getByRole("button", { name: "Archive client and projects" }).click();
+      await expect(page.getByTestId("client-toast")).toContainText("Archived Acme Co and 2 projects.");
+      await snap(page, "clients-archive-toast", theme);
     });
 
     test(`projects (${theme})`, async ({ page, db, workspace }) => {
@@ -143,10 +275,43 @@ for (const theme of THEMES) {
       await snap(page, "team", theme);
     });
 
+    test(`reports summary (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.goto("/reports/summary");
+      await snap(page, "reports-summary", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+    });
+
+    test(`reports summary by client and user, expanded (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.goto("/reports/summary");
+      await page.getByLabel("Group by").selectOption("client");
+      await page.getByLabel("Then by").selectOption("user");
+      await page.getByRole("button", { name: "Acme Co" }).click();
+      await expect(page.getByTestId("summary-child-row")).toHaveCount(2);
+      await snap(page, "reports-summary-nested", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+    });
+
+    test(`reports summary, empty (${theme})`, async ({ page }) => {
+      await page.goto("/reports/summary");
+      await snap(page, "reports-summary-empty", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+    });
+
     test(`profile (${theme})`, async ({ page }) => {
       await page.goto("/profile");
       await snap(page, "profile", theme);
     });
+
+    for (const screen of LOADING_SCREENS) {
+      test(`loading skeleton: ${screen.name} (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await seedTeam(db, workspace);
+        await snapLoading(page, screen, theme);
+      });
+    }
 
     test.describe("signed out", () => {
       test.use({ storageState: SIGNED_OUT.storageState });

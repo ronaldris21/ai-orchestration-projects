@@ -299,6 +299,7 @@ Each screen spec lists these explicitly. "No layout shift" applies to all.
 
 ## 9. Responsive and accessibility rules
 
+- **Content width is not viewport width.** With the 224px sidebar the content column is about 500px at 768 and 750px at 1024. Multi-column rows, bars and filter bars therefore switch on `lg:` or on an `@container`, never on `sm:` or `md:`; free-text inputs keep at least 240px or take their own row. Details and thresholds: [`tracker.md`](tracker.md) section 1.
 - Design at **1440×800 first**, then verify 768 and 375 wide. Breakpoints are Tailwind's defaults. Below 768 the sidebar is a sheet; tables scroll horizontally inside their card rather than breaking the layout; the timer bar wraps (already `basis-full` on small screens).
 - **WCAG 2.2 AA**: 4.5:1 text, 3:1 control borders and focus (the measured table above); visible focus; targets ≥ 24px; no information by color alone (project color + name, error icon + text); label every control (`<label>` or `aria-label`); `aria-live="polite"` for toasts and saved confirmations; headings in order, one `h1` per page.
 - **Themes**: the user choice (system, light, dark) stays as it is. Every redesign ticket shows both themes.
@@ -314,6 +315,8 @@ Order, and why. Each group is one ticket with disjoint `touches` so groups can r
 | 2 | **Catalog and team** | CLK-64 (exists) | `/clients`, `/projects`, `/tags`, `/team`, plus `/settings` (see below) | One repeated pattern (page header with action, filter bar, table, inline add or dialog, empty state), designed once. The most-used screens after the tracker (Brightline and Kestrel manage projects, clients and the team). Starts when group 1's token PR is in `dev`. |
 | 3 | **Auth, onboarding and profile** | CLK-65 (exists) | `/login`, `/signup`, `/profile`, plus `/welcome` and `/invite/[token]` (see below) | Small and independent, and seen once per customer, so it goes last. It can run in parallel with group 2 because the `touches` don't overlap. |
 | 4 | **Reports and Calendar** | no redesign ticket | `/reports`, `/calendar` | Both are placeholders today. Redesigning what isn't built wastes effort; the feature tickets (CLK-15, CLK-16, CLK-26) build them directly against this direction, and the first chart ticket measures the chart tokens (section 2). |
+
+Screen specs: group 1 [`tracker.md`](tracker.md), group 2 [`catalog-and-team.md`](catalog-and-team.md), group 3 [`auth-profile.md`](auth-profile.md).
 
 Three things the orchestrator or PM should settle when starting the tickets:
 1. **Dependency.** CLK-63, 64 and 65 all say `depends_on: [CLK-62]`, but groups 2 and 3 can't look right until group 1's tokens are merged. Either add `depends_on: [CLK-63]` to CLK-64 and CLK-65, or have CLK-63 land the `globals.css` and `ui/` change as its first PR.

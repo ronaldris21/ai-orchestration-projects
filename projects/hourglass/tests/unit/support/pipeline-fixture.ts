@@ -16,6 +16,8 @@ export type CleanMainTip = {
   marker: string;
   /** Lines the stub appended; [] when the file does not exist. */
   markerLines(): string[];
+  /** Drops untracked files and any commit made on top of origin/main, so a mutating test can leave the fixture reusable. */
+  restoreCleanMainTip(): void;
   cleanup(): void;
 };
 
@@ -55,6 +57,10 @@ export async function makeCleanMainTip(): Promise<CleanMainTip> {
     dir,
     marker,
     markerLines: () => (existsSync(marker) ? readFileSync(marker, "utf8").split("\n").filter(Boolean) : []),
+    restoreCleanMainTip: () => {
+      sh("git", ["reset", "-q", "--hard", "origin/main"], repo);
+      sh("git", ["clean", "-qfd"], repo);
+    },
     cleanup: () => rmSync(tmp, { recursive: true, force: true }),
   };
   try {

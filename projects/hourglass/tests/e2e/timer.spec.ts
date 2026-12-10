@@ -221,7 +221,7 @@ test("a stale tab's Stop doesn't stop the newer timer another tab started", asyn
   await stale.clock.install();
   await stale.goto("/tracker");
   await expect(description(stale)).toHaveValue("First");
-  await stale.clock.pauseAt(Date.now() + 60_000); // no polling: this tab keeps showing "First"
+  await stale.clock.pauseAt(Date.now() + 60_000); // no polling while the other tab moves on: this tab keeps showing "First"
 
   await page.waitForTimeout(1_100);
   await stopButton(page).click();
@@ -230,6 +230,9 @@ test("a stale tab's Stop doesn't stop the newer timer another tab started", asyn
   await startButton(page).click();
   await confirmedRunning(page);
 
+  // A frozen clock also stalls React's streamed Suspense reveal and transitions (setTimeout, rAF), so the tab runs again
+  // for the click. The next poll is 5 s of its own time away.
+  await stale.clock.resume();
   await stopButton(stale).click();
   await expect(stale.getByTestId("timer-toast")).toHaveText("A different timer is running now.");
   await expect(description(stale)).toHaveValue("Second");
@@ -274,4 +277,37 @@ test("stop response delayed 1 s, reload mid-flight: the bar and list match the s
   await page.waitForTimeout(3_000);
   const idle = (await bar(page).getAttribute("data-state")) === "idle";
   expect(await page.getByText(label).count() > 0).toBe(idle);
+});
+
+test("Start and Stop show a spinner and aria-busy while the action is in flight (CLK-116)", async ({ page }) => {
+  const spinner = (button: ReturnType<typeof startButton>) => button.locator("[data-slot='spinner']");
+  let release!: () => void;
+  let gate = new Promise<void>((resolve) => (release = resolve));
+  const reopen = () => (gate = new Promise<void>((resolve) => (release = resolve)));
+  await page.route("**/tracker", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await gate;
+    await route.continue().catch(() => {});
+  });
+
+  await description(page).fill("Pending spinner");
+  await startButton(page).click();
+  await expect(stopButton(page)).toHaveAttribute("aria-busy", "true");
+  await expect(spinner(stopButton(page))).toBeVisible();
+  await expect(stopButton(page)).toBeDisabled();
+  release();
+  await confirmedRunning(page);
+  await expect(stopButton(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(spinner(stopButton(page))).toHaveCount(0);
+
+  reopen();
+  await stopButton(page).click();
+  await expect(startButton(page)).toHaveAttribute("aria-busy", "true");
+  await expect(spinner(startButton(page))).toBeVisible();
+  await startButton(page).click({ force: true });
+  await startButton(page).click({ force: true });
+  release();
+  await expect(startButton(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(startButton(page)).toBeEnabled();
+  await expect(bar(page)).toHaveAttribute("data-state", "idle");
 });
