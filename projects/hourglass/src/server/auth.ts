@@ -19,8 +19,20 @@ export function trustedOrigins(baseURL: string | undefined): string[] {
   return [...out];
 }
 
+type UrlEnv = Readonly<Record<string, string | undefined>>;
+
+/** The URL the app is served at: BETTER_AUTH_URL, else APP_URL. */
+export function authBaseUrl(env: UrlEnv = process.env): string | undefined {
+  return env.BETTER_AUTH_URL ?? env.APP_URL;
+}
+
+/** One rule for every cookie we set: Secure (HTTPS-only) whenever the app is served over TLS. */
+export function usesSecureCookies(env: UrlEnv = process.env): boolean {
+  return authBaseUrl(env)?.startsWith("https://") ?? false;
+}
+
 function createAuth() {
-  const baseURL = process.env.BETTER_AUTH_URL ?? process.env.APP_URL;
+  const baseURL = authBaseUrl();
   return betterAuth({
     appName: "Hourglass",
     baseURL,
@@ -40,8 +52,8 @@ function createAuth() {
     },
     advanced: {
       cookiePrefix: "hourglass",
-      // Secure (HTTPS-only) cookies whenever the app is served over TLS; local http environments can't use them.
-      useSecureCookies: baseURL?.startsWith("https://") ?? false,
+      // Local http environments can't use Secure cookies.
+      useSecureCookies: usesSecureCookies(),
       database: { generateId: () => crypto.randomUUID() },
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
     },
