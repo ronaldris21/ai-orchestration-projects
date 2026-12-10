@@ -10,6 +10,18 @@ import { appBaseUrl, sessionCookiePrefix, trustedOrigins } from "@/lib/app-origi
 import * as schema from "@/db/schema";
 import { refuseReservedEmail } from "./reserved-email";
 
+type UrlEnv = Readonly<Record<string, string | undefined>>;
+
+/** The URL the app is served at: BETTER_AUTH_URL, else APP_URL. */
+export function authBaseUrl(env: UrlEnv = process.env): string | undefined {
+  return env.BETTER_AUTH_URL ?? env.APP_URL;
+}
+
+/** One rule for every cookie we set: Secure (HTTPS-only) whenever the app is served over TLS. */
+export function usesSecureCookies(env: UrlEnv = process.env): boolean {
+  return authBaseUrl(env)?.startsWith("https://") ?? false;
+}
+
 function createAuth() {
   const base = appBaseUrl(process.env);
   return betterAuth({
@@ -32,8 +44,8 @@ function createAuth() {
     advanced: {
       // One cookie name per environment (src/lib/app-origin.ts), shared with src/proxy.ts.
       cookiePrefix: sessionCookiePrefix(process.env.APP_ENV),
-      // Secure (HTTPS-only) cookies whenever the app is served over TLS; local http environments can't use them.
-      useSecureCookies: base?.protocol === "https:",
+      // Local http environments can't use Secure cookies.
+      useSecureCookies: usesSecureCookies(),
       database: { generateId: () => crypto.randomUUID() },
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
     },
