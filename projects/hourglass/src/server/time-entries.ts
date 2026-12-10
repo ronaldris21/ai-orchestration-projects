@@ -19,6 +19,7 @@ import "server-only";
 import { and, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
+import type { Concerns } from "@/lib/time";
 import { timeEntries, timeEntryTombstones, workspaceMembers, type TimeEntry, type TimeEntryTombstone, type WorkspaceRole } from "@/db/schema";
 import { getContext } from "./context";
 import {
@@ -33,6 +34,7 @@ import {
   type RefProblem,
   type Tx,
 } from "./entry-refs";
+import { findConcerns } from "./entry-overlap";
 import { canManageTeam } from "./roles";
 import {
   createEntryInput,
@@ -159,7 +161,7 @@ async function lockUserTimer(tx: Tx, userId: string): Promise<void> {
 }
 
 /** The database clock, cut to the whole second. Read after taking the lock, so it never runs behind a queued start. */
-async function dbNow(tx: Tx): Promise<Date> {
+async function dbNow(tx: Executor): Promise<Date> {
   const rows = await tx.execute<{ now: string | Date }>(sql`select date_trunc('second', clock_timestamp()) as now`);
   const v = rows[0]?.now;
   if (v === undefined) throw new Error("clock query returned nothing");
@@ -333,12 +335,22 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
   );
 }
 
-/** Adds a finished entry for the caller (manual mode). */
-export async function createEntry(input: CreateEntryInput): Promise<EntryResult<TimeEntry>> {
+/** A manual add that needs a yes first (CLK-184): nothing was saved. Resend the same input with `confirmed: true`. */
+export type NeedsConfirmation = { ok: false; code: "confirm"; error: string; concerns: Concerns };
+
+/**
+ * Adds a finished entry for the caller (manual mode). An entry that overlaps the caller's own entries or starts after
+ * now is not saved until the input carries `confirmed: true`; the answer says which (`NeedsConfirmation`).
+ */
+export async function createEntry(input: CreateEntryInput): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
   const parsed = createEntryInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
-  const { projectId, tagIds, billable, startAt, endAt, ...rest } = parsed.data;
+  const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = parsed.data;
+  if (!confirmed) {
+    const concerns = await findConcerns(db, { userId: me.user.id, workspaceId: me.workspace.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(db));
+    if (concerns.future || concerns.overlap) return { ok: false, code: "confirm", error: "Confirm this entry first.", concerns };
+  }
   return refTransaction(db, async (tx) => {
     const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
     if (!refs.ok) return refs.result;

@@ -93,6 +93,8 @@ export const createEntryInput = z
     billable: z.boolean().optional(),
     projectId: projectId.default(null),
     tagIds: tagIds.default([]),
+    /** The caller has seen the overlap or future-start question (CLK-184) and wants the entry saved as it is. */
+    confirmed: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if (!isDate(v.startAt) || !isDate(v.endAt)) return; // a field already failed; zod still runs the refinement
