@@ -121,7 +121,7 @@ async function planRefs(
 }
 
 /** A transaction whose project or tag foreign-key failures come back as results (see refGuarded). */
-function refTransaction<T>(db: Db, fn: (tx: Tx) => Promise<EntryResult<T>>): Promise<EntryResult<T>> {
+function refTransaction<R>(db: Db, fn: (tx: Tx) => Promise<R>): Promise<R | EntryResult<never>> {
   return refGuarded(() => db.transaction(fn));
 }
 
@@ -134,7 +134,7 @@ async function insertEntry(tx: Tx, values: typeof timeEntries.$inferInsert, tagI
 }
 
 /** A project or tag deleted after its check fails the foreign key; that is answered like any unknown id. */
-async function refGuarded<T>(fn: () => Promise<EntryResult<T>>): Promise<EntryResult<T>> {
+async function refGuarded<R>(fn: () => Promise<R>): Promise<R | EntryResult<never>> {
   try {
     return await fn();
   } catch (err) {
@@ -337,6 +337,7 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
 
 /** A manual add that needs a yes first (CLK-184): nothing was saved. Resend the same input with `confirmed: true`. */
 export type NeedsConfirmation = { ok: false; code: "confirm"; error: string; concerns: Concerns };
+const needsConfirmation = (concerns: Concerns): NeedsConfirmation => ({ ok: false, code: "confirm", error: "Confirm this entry first.", concerns });
 
 /**
  * Adds a finished entry for the caller (manual mode). An entry that overlaps the caller's own entries or starts after
@@ -347,13 +348,13 @@ export async function createEntry(input: CreateEntryInput): Promise<EntryResult<
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
   const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = parsed.data;
-  if (!confirmed) {
-    const concerns = await findConcerns(db, { userId: me.user.id, workspaceId: me.workspace.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(db));
-    if (concerns.future || concerns.overlap) return { ok: false, code: "confirm", error: "Confirm this entry first.", concerns };
-  }
   return refTransaction(db, async (tx) => {
     const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
     if (!refs.ok) return refs.result;
+    if (!confirmed) {
+      const concerns = await findConcerns(tx, { userId: me.user.id, workspaceId: me.workspace.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(tx));
+      if (concerns.future || concerns.overlap) return needsConfirmation(concerns);
+    }
     const entry = await insertEntry(
       tx,
       {

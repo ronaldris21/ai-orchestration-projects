@@ -161,4 +161,13 @@ describe("createEntry validation still comes first", () => {
     await actAs(u, ws);
     expect(await add("2026-12-01T10:00:00Z", "2026-12-01T09:00:00Z")).toMatchObject({ ok: false, code: "invalid" });
   });
+
+  it("a project that doesn't exist is refused before any question is asked", async () => {
+    const u = await makeUser("refs");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    await seed(ws, u, "2026-12-01T09:00:00Z", "2026-12-01T17:00:00Z");
+    const r = await te.createEntry({ startAt: "2026-12-01T10:00:00Z", endAt: "2026-12-01T11:00:00Z", projectId: crypto.randomUUID() });
+    expect(r).toMatchObject({ ok: false, code: "invalid" });
+  });
 });
