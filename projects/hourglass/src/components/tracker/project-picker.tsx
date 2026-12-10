@@ -28,10 +28,10 @@ export function ProjectPicker({ value, onChange, variant = "bar", disabled }: Pr
         disabled={disabled}
         data-testid="project-picker"
         aria-label={value ? `Project: ${value.name}${value.clientName ? `, ${value.clientName}` : ""}. Change` : "Project: none. Choose"}
-        title={value ? undefined : "Choose a project"}
+        title={value ? (variant === "row" ? projectTitle(value) : undefined) : "Choose a project"}
         className={pickerTrigger(variant, !value, "max-w-56")}
       >
-        {value ? <ProjectLabel project={value} /> : <><FolderPlus className="size-4 shrink-0" aria-hidden /><span className={variant === "row" ? "sr-only" : undefined}>Project</span></>}
+        {value ? <ProjectLabel project={value} variant={variant} /> : <><FolderPlus className="size-4 shrink-0" aria-hidden /><span className={variant === "row" ? "sr-only" : undefined}>Project</span></>}
       </PopoverTrigger>
       <PopoverContent className="w-80" aria-label="Choose a project">
         <ProjectChooser
@@ -46,13 +46,16 @@ export function ProjectPicker({ value, onChange, variant = "bar", disabled }: Pr
   );
 }
 
-/** The dot, the name and "· Client" of a project. */
-export function ProjectLabel({ project }: { project: ProjectRef }) {
+const projectTitle = (project: ProjectRef) => (project.clientName ? `${project.name} · ${project.clientName}` : project.name);
+
+/** The dot, the name and "· Client" of a project. In a row the client gives way first: only a name longer than the slot is cut. */
+export function ProjectLabel({ project, variant = "bar" }: { project: ProjectRef; variant?: "bar" | "row" }) {
+  const nameFirst = variant === "row";
   return (
     <>
       <ProjectDot color={project.color} />
-      <span data-testid="project-name" className="truncate font-medium">{project.name}</span>
-      {project.clientName && <span data-testid="project-client" className="truncate text-muted-foreground">· {project.clientName}</span>}
+      <span data-testid="project-name" className={nameFirst ? "max-w-full shrink-0 truncate font-medium" : "truncate font-medium"}>{project.name}</span>
+      {project.clientName && <span data-testid="project-client" className="min-w-0 truncate text-muted-foreground">· {project.clientName}</span>}
     </>
   );
 }

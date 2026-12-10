@@ -19,7 +19,7 @@ async function seedRows(db: postgres.Sql, workspaceId: string, userId: string) {
     const [client] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspaceId}, ${row.client}) returning id`;
     const [project] = await db<{ id: string }[]>`
       insert into projects (workspace_id, client_id, name, color) values (${workspaceId}, ${client!.id}, ${row.project}, '#2563eb') returning id`;
-    const start = new Date(`${today}T0${i + 1}:00:00Z`);
+    const start = new Date(`${today}T0${ROWS.length - i}:00:00Z`);
     await db`insert into time_entries (workspace_id, user_id, description, project_id, started_at, ended_at, duration_seconds)
       values (${workspaceId}, ${userId}, ${row.description}, ${project!.id}, ${start}, ${new Date(start.getTime() + 1_800_000)}, 1800)`;
   }
@@ -27,8 +27,14 @@ async function seedRows(db: postgres.Sql, workspaceId: string, userId: string) {
 
 const isClipped = (el: Locator) => el.evaluate((node) => node.scrollWidth > node.clientWidth);
 
+/** The day card is `content-visibility: auto`, so its boxes appear a frame after the rows do. */
+async function box(el: Locator) {
+  await expect.poll(() => el.boundingBox()).not.toBeNull();
+  return (await el.boundingBox())!;
+}
+
 async function listWidth(page: Page) {
-  return (await page.getByTestId("entry-day").first().locator("ul").boundingBox())!.width;
+  return (await box(page.getByTestId("entry-day").first().locator("ul"))).width;
 }
 
 for (const theme of ["light", "dark"] as const) {
@@ -40,6 +46,7 @@ for (const theme of ["light", "dark"] as const) {
         await seedRows(db, workspace.id, workspace.userId);
         await page.goto("/tracker");
         await expect(page.getByTestId("entry-row")).toHaveCount(ROWS.length);
+        await page.evaluate(() => document.fonts.ready);
       });
 
       test("the list container sits in the band this test is about", async ({ page }) => {
@@ -51,7 +58,7 @@ for (const theme of ["light", "dark"] as const) {
         }
       });
 
-      test("every project name shows in full; only the client truncates", async ({ page }, info) => {
+      test("every project name shows in full; only the client truncates", async ({ page }) => {
         const rows = page.getByTestId("entry-row");
         for (const [i, row] of ROWS.entries()) {
           const name = rows.nth(i).getByTestId("project-name");
@@ -59,14 +66,13 @@ for (const theme of ["light", "dark"] as const) {
           expect(await isClipped(name), `${row.project} is cut off`).toBe(false);
         }
         const longClient = rows.nth(3).getByTestId("project-client");
-        expect(await isClipped(longClient), "a client longer than the slot truncates").toBe(true);
-        await info.attach(`tracker-${theme}-${width}`, { body: await page.screenshot(), contentType: "image/png" });
+        await expect.poll(() => isClipped(longClient), { message: "a client longer than the slot truncates" }).toBe(true);
       });
 
       test("project and tag columns start at the same x in every row", async ({ page }) => {
         const rows = page.getByTestId("entry-row");
         for (const testId of ["project-picker", "tag-picker"]) {
-          const xs = await Promise.all(ROWS.map(async (_, i) => (await rows.nth(i).getByTestId(testId).boundingBox())!.x));
+          const xs = await Promise.all(ROWS.map(async (_, i) => (await box(rows.nth(i).getByTestId(testId))).x));
           for (const x of xs) expect(Math.abs(x - xs[0]!), `${testId} x positions ${xs.join(", ")}`).toBeLessThanOrEqual(1);
         }
       });
@@ -74,8 +80,8 @@ for (const theme of ["light", "dark"] as const) {
       test("the pickers stay on the description's line", async ({ page }) => {
         const rows = page.getByTestId("entry-row");
         for (const [i, row] of ROWS.entries()) {
-          const description = (await rows.nth(i).getByTestId("entry-description").boundingBox())!;
-          const picker = (await rows.nth(i).getByTestId("project-picker").boundingBox())!;
+          const description = (await box(rows.nth(i).getByTestId("entry-description")));
+          const picker = (await box(rows.nth(i).getByTestId("project-picker")));
           expect(Math.abs(picker.y + picker.height / 2 - (description.y + description.height / 2)), row.description).toBeLessThan(8);
           expect(picker.x).toBeGreaterThanOrEqual(description.x + description.width);
         }
@@ -100,7 +106,7 @@ test.describe("1440px wide: the description keeps 12rem", () => {
     expect(await listWidth(page)).toBeGreaterThanOrEqual(1080);
     const rows = page.getByTestId("entry-row");
     for (let i = 0; i < ROWS.length; i++) {
-      const description = (await rows.nth(i).getByTestId("entry-description").boundingBox())!;
+      const description = (await box(rows.nth(i).getByTestId("entry-description")));
       expect(description.width).toBeGreaterThanOrEqual(12 * REM - 1);
     }
   });

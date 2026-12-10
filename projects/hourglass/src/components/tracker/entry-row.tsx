@@ -66,9 +66,9 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone }: { entry: Ent
       className="grid min-h-11 grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-2 text-sm transition-colors duration-(--duration-fast) hover:bg-accent/50 @[560px]:grid-cols-[minmax(0,1fr)_1.5rem_11rem_5.5rem]"
     >
       <div className="col-span-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[560px]:col-span-1">
-        <span data-testid="entry-description" className="min-w-32 flex-1 truncate">{entry.description || <span className="text-muted-foreground">(no description)</span>}</span>
+        <span data-testid="entry-description" className="min-w-32 flex-1 truncate @[1080px]:min-w-48">{entry.description || <span className="text-muted-foreground">(no description)</span>}</span>
         <div className="flex min-w-0 items-center gap-1">
-          <div className="min-w-0 @[900px]:w-60">
+          <div className="min-w-0 @[900px]:w-60 @[1080px]:w-72">
             <ProjectPicker variant="row" value={shown.project} onChange={pickProject} />
           </div>
           <div className="min-w-0 @[900px]:w-52">
