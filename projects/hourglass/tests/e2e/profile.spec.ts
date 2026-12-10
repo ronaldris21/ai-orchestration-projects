@@ -29,3 +29,9 @@ test("a blank name is rejected with an error and nothing is saved", async ({ pag
   const [row] = await db<{ name: string }[]>`select name from "user" where id = ${account.userId}`;
   expect(row?.name).toBe(account.name);
 });
+
+test("a crafted /profile?password=changed link shows no password confirmation", async ({ page }) => {
+  await page.goto("/profile?password=changed");
+  await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
+  await expect(page.getByText("Password changed.")).toHaveCount(0);
+});

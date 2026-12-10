@@ -19,6 +19,7 @@ let getAuth: typeof import("@/server/auth").getAuth;
 let sessions: typeof import("@/server/sessions");
 let createLoginGuard: typeof import("@/server/rate-limit").createLoginGuard;
 let createAttemptCeiling: typeof import("@/server/rate-limit").createAttemptCeiling;
+let checkLogin: typeof import("@/server/rate-limit").checkLogin;
 
 beforeAll(async () => {
   process.env.DATABASE_URL = inject("databaseUrl");
@@ -28,7 +29,7 @@ beforeAll(async () => {
   ({ registerAccount } = await import("@/server/signup"));
   ({ getAuth } = await import("@/server/auth"));
   sessions = await import("@/server/sessions");
-  ({ createLoginGuard, createAttemptCeiling } = await import("@/server/rate-limit"));
+  ({ createLoginGuard, createAttemptCeiling, checkLogin } = await import("@/server/rate-limit"));
 });
 
 afterAll(async () => {
@@ -136,6 +137,18 @@ describe("changeMyPassword", () => {
     for (let i = 0; i < 6; i++) await guard.run(null, email, async () => false, now);
     expect(await change(a, {}, { guard, now })).toMatchObject({ ok: false, retryAfter: expect.any(Number) });
     expect(await canSignIn(email, NEW)).toBe(false);
+  });
+
+  it("I-guard: the password change shares the exported checkLogin budget", async () => {
+    const email = fresh();
+    await account(email);
+    const a = await signIn(email);
+    // Earlier than every other file's clock, so the real guard's sweep deletes no live row from the shared database.
+    const now = Date.UTC(2000, 0, 1);
+    for (let i = 0; i < 6; i++) await checkLogin.run(null, email, async () => false, now);
+    const result = await sessions.changeMyPassword(a.session, { currentPassword: "wrong-pass-123", newPassword: NEW, confirmPassword: NEW }, { headers: a.headers, ip: null, now });
+    expect(result).toEqual({ ok: false, retryAfter: 1 });
+    expect(await canSignIn(email, OLD)).toBe(true);
   });
 
   it.each([
