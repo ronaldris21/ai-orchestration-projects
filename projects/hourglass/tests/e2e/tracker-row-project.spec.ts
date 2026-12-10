@@ -80,7 +80,7 @@ for (const theme of ["light", "dark"] as const) {
       test("the pickers stay on the description's line", async ({ page }) => {
         const rows = page.getByTestId("entry-row");
         for (const [i, row] of ROWS.entries()) {
-          const description = (await box(rows.nth(i).getByTestId("entry-description")));
+          const description = (await box(rows.nth(i).getByTitle("Edit description")));
           const picker = (await box(rows.nth(i).getByTestId("project-picker")));
           expect(Math.abs(picker.y + picker.height / 2 - (description.y + description.height / 2)), row.description).toBeLessThan(8);
           expect(picker.x).toBeGreaterThanOrEqual(description.x + description.width);
@@ -97,17 +97,22 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
-test.describe("1440px wide: the description keeps 12rem", () => {
-  test.use({ viewport: { width: 1440, height: 800 }, timezoneId: "UTC" });
+// 1354 puts the list at 1080px, the narrowest container of the wide tier, where the pickers have the least room.
+for (const width of [1440, 1354]) {
+  test.describe(`${width}px wide: the description keeps 12rem`, () => {
+    test.use({ viewport: { width, height: 800 }, timezoneId: "UTC" });
 
-  test("the description is never narrower than 12rem", async ({ page, db, workspace }) => {
-    await seedRows(db, workspace.id, workspace.userId);
-    await page.goto("/tracker");
-    expect(await listWidth(page)).toBeGreaterThanOrEqual(1080);
-    const rows = page.getByTestId("entry-row");
-    for (let i = 0; i < ROWS.length; i++) {
-      const description = (await box(rows.nth(i).getByTestId("entry-description")));
-      expect(description.width).toBeGreaterThanOrEqual(12 * REM - 1);
-    }
+    test("the description is never narrower than 12rem and the pickers never wrap under it", async ({ page, db, workspace }) => {
+      await seedRows(db, workspace.id, workspace.userId);
+      await page.goto("/tracker");
+      expect(await listWidth(page)).toBeGreaterThanOrEqual(1080);
+      const rows = page.getByTestId("entry-row");
+      for (let i = 0; i < ROWS.length; i++) {
+        const description = await box(rows.nth(i).getByTitle("Edit description"));
+        const picker = await box(rows.nth(i).getByTestId("project-picker"));
+        expect(description.width, ROWS[i]!.description).toBeGreaterThanOrEqual(12 * REM - 1);
+        expect(Math.abs(picker.y + picker.height / 2 - (description.y + description.height / 2)), ROWS[i]!.description).toBeLessThan(8);
+      }
+    });
   });
-});
+}
