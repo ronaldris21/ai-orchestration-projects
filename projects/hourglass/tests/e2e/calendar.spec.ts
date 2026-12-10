@@ -103,6 +103,19 @@ test("entries are blocks in the right day column, placed by their start and end 
   await expect(page.getByTestId("calendar-empty")).toHaveCount(0);
 });
 
+test("a tall block lets a long description wrap over several lines instead of cutting it to one", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "Quarterly planning workshop with the whole design and engineering team", start: at(MON, 9), seconds: 7200 },
+    { description: "Short slot with a long description that cannot fit", start: at("2026-03-10", 9), seconds: 1800 },
+  ]);
+  await page.goto(WEEK);
+  const tall = block(page, "Quarterly planning").locator("span").first();
+  expect((await box(tall)).height).toBeGreaterThan(32);
+  expect((await box(tall)).height).toBeLessThanOrEqual(120 - 4 - 16);
+  const short = block(page, "Short slot").locator("span").first();
+  expect((await box(short)).height).toBeLessThanOrEqual(16);
+});
+
 test("overlapping entries sit side by side and share the column's width", async ({ page, db, workspace }) => {
   await seed(db, workspace, [
     { description: "Alpha", start: at("2026-03-11", 9), seconds: 3600 },
@@ -182,6 +195,9 @@ test("the running timer is drawn up to now with a pulsing edge, and a now line m
 test("Previous, Next, Today and the Day/Week toggle move through time", async ({ page }) => {
   await page.goto(WEEK);
   await expect(page.getByTestId("calendar-range")).toHaveText("Mar 9 – 15, 2026");
+  for (const name of ["Previous week", "Next week", "Today"]) {
+    await expect(page.getByRole("link", { name })).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  }
   await page.getByRole("link", { name: "Next week" }).click();
   await expect(page).toHaveURL(/date=2026-03-18/);
   await expect(page.getByTestId("calendar-range")).toHaveText("Mar 16 – 22, 2026");
@@ -219,6 +235,8 @@ test("clicking a block opens the editor: change the description and the block up
   await block(page, "Before").click();
   const dialog = page.getByRole("dialog", { name: "Edit entry" });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Continue" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "More actions" })).toHaveCount(0);
   await dialog.getByTitle("Edit description").click();
   await page.getByLabel("Edit description").fill("After");
   await page.keyboard.press("Enter");

@@ -15,13 +15,13 @@ export function CalendarToolbar({ view, date, range }: Props) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="calendar-toolbar">
       <div className="flex items-center gap-1">
-        <Link href={calendarHref(view, shiftDate(view, date, -1))} aria-label={`Previous ${unit}`} title={`Previous ${unit}`} className={buttonVariants({ variant: "outline", size: "icon" })}>
+        <Link href={calendarHref(view, shiftDate(view, date, -1))} aria-label={`Previous ${unit}`} title={`Previous ${unit}`} className={cn(buttonVariants({ variant: "outline", size: "icon" }))}>
           <ChevronLeft />
         </Link>
-        <Link href={calendarHref(view, shiftDate(view, date, 1))} aria-label={`Next ${unit}`} title={`Next ${unit}`} className={buttonVariants({ variant: "outline", size: "icon" })}>
+        <Link href={calendarHref(view, shiftDate(view, date, 1))} aria-label={`Next ${unit}`} title={`Next ${unit}`} className={cn(buttonVariants({ variant: "outline", size: "icon" }))}>
           <ChevronRight />
         </Link>
-        <Link href={calendarHref(view)} className={buttonVariants({ variant: "outline" })}>
+        <Link href={calendarHref(view)} className={cn(buttonVariants({ variant: "outline" }))}>
           Today
         </Link>
       </div>

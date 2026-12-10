@@ -30,6 +30,23 @@ function blockClass({ entry, continuesFromPrevious, continuesToNext }: DayBlock<
 /** How many lines of text fit: description, then project, then duration. Less room drops the project, then the duration (kept for screen readers). */
 const linesFor = (height: number) => (height >= 56 ? 3 : height >= 40 ? 2 : 1);
 
+const LINE_PX = 16;
+const BLOCK_PADDING_PX = 4;
+
+/** Lines the description may take in a tall block: what is left after the project line (if any) and the duration line. */
+const descriptionLines = (height: number, hasProject: boolean) => Math.max(1, Math.floor((height - BLOCK_PADDING_PX) / LINE_PX) - (hasProject ? 2 : 1));
+
+/** One line, cut with an ellipsis, in a short block; in a tall one it wraps and is cut after `wrapLines`. */
+function Description({ text, wrapLines }: { text: string; wrapLines: number }) {
+  const label = text || <span className="italic">(no description)</span>;
+  if (wrapLines === 1) return <span className="truncate font-semibold">{label}</span>;
+  return (
+    <span className="font-semibold break-words" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: wrapLines, overflow: "hidden" }}>
+      {label}
+    </span>
+  );
+}
+
 function BlockText({ block, seconds, height }: { block: DayBlock<CalendarEntry>; seconds: number; height: number }) {
   const { entry, running, showsDuration } = block;
   const lines = linesFor(height);
@@ -37,7 +54,7 @@ function BlockText({ block, seconds, height }: { block: DayBlock<CalendarEntry>;
   const projectName = entry.project?.name;
   return (
     <>
-      <span className="truncate font-semibold">{entry.description || <span className="italic">(no description)</span>}</span>
+      <Description text={entry.description} wrapLines={lines === 3 ? descriptionLines(height, !!projectName) : 1} />
       {lines === 3 && projectName && <span className="truncate">{projectName}</span>}
       <span className={cn("truncate tabular-nums", lines === 1 && "sr-only")}>
         {lines === 2 && projectName ? `${projectName} · ` : ""}

@@ -20,7 +20,7 @@ export function EntryDialog({ entry, timeZone, actions, onClose }: Props) {
         {entry && (
           <>
             <ul className="@container rounded-lg border bg-card">
-              <EntryRow entry={entry} timeZone={timeZone} actions={actions} />
+              <EntryRow entry={entry} timeZone={timeZone} actions={actions} showActions={false} />
             </ul>
             <div className="flex items-center justify-between gap-2">
               <Button
