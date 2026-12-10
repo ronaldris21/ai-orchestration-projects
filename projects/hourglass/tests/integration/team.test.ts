@@ -219,15 +219,22 @@ describe("role rules under concurrency (CLK-190)", () => {
 
   async function waitForLockWait() {
     for (let i = 0; i < 100; i++) {
-      const [row] = await sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+      const [row] = await sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like '%"workspace_members"%'`;
       if (row && row.n > 0) return;
       await new Promise((r) => setTimeout(r, 50));
     }
     throw new Error("the change never waited on a row lock");
   }
 
-  /** Runs `write` in a held transaction, starts `attempt`, waits until it blocks on a lock, then commits `write`. */
-  async function racing<T>(write: (tx: postgres.TransactionSql) => Promise<unknown>, attempt: () => Promise<T>): Promise<T> {
+  /**
+   * Runs `write` in a held transaction, starts `attempt`, waits until it blocks on a lock, runs `whileBlocked`, then
+   * commits `write`. The held transaction is released even when a step throws, so one failure can't stall the next test.
+   */
+  async function racing<T>(
+    write: (tx: postgres.TransactionSql) => Promise<unknown>,
+    attempt: () => Promise<T>,
+    whileBlocked?: () => Promise<void>,
+  ): Promise<T> {
     let release!: () => void;
     const released = new Promise<void>((r) => (release = r));
     let started!: () => void;
@@ -237,11 +244,17 @@ describe("role rules under concurrency (CLK-190)", () => {
       started();
       await released;
     });
-    await hasWritten;
-    const pending = attempt();
-    await waitForLockWait();
-    release();
-    await writer;
+    let pending: Promise<T> | undefined;
+    try {
+      await hasWritten;
+      pending = attempt();
+      pending.catch(() => {});
+      await waitForLockWait();
+      await whileBlocked?.();
+    } finally {
+      release();
+      await writer;
+    }
     return pending;
   }
 
@@ -266,5 +279,34 @@ describe("role rules under concurrency (CLK-190)", () => {
     );
     expect(res).toMatchObject({ ok: false, code: "forbidden" });
     expect(await roleOf(fx.ws, fx.member2.id)).toBe("member");
+  });
+
+  it("locks the pair in user_id order, so crossing changes queue instead of deadlocking", async () => {
+    const owner = await makeUser("o3");
+    const tag = crypto.randomUUID().slice(0, 8);
+    const low = { id: `a-${tag}`, email: `low-${tag}@example.test` };
+    const high = { id: `b-${tag}`, email: `high-${tag}@example.test` };
+    await db.insert(schema.user).values([
+      { id: high.id, name: "high", email: high.email },
+      { id: low.id, name: "low", email: low.email },
+    ]);
+    const ws = await createWorkspace(db, owner.id, "Order Co");
+    // The higher id goes in first, so heap order is the opposite of user_id order.
+    await db.insert(schema.workspaceMembers).values({ workspaceId: ws, userId: high.id, role: "admin" });
+    await db.insert(schema.workspaceMembers).values({ workspaceId: ws, userId: low.id, role: "member" });
+    const adminCtx = await contextFor(high.id, ws);
+    // Without an index the planner scans in heap order, so only an explicit ORDER BY yields user_id order.
+    const seqSql = postgres(inject("databaseUrl"), { max: 1, onnotice: () => {}, connection: { enable_indexscan: "off", enable_bitmapscan: "off", enable_indexonlyscan: "off" } });
+    const seqDb = drizzle(seqSql, { schema });
+
+    const probe = async () => {
+      await expect(sql`select 1 from workspace_members where workspace_id = ${ws} and user_id = ${low.id} for update nowait`).rejects.toMatchObject({ code: "55P03" });
+    };
+    const res = await racing(
+      (tx) => tx`select 1 from workspace_members where workspace_id = ${ws} and user_id = ${high.id} for update`,
+      () => removeMember(seqDb, adminCtx, low.id),
+      probe,
+    ).finally(() => seqSql.end());
+    expect(res).toEqual({ ok: true, value: undefined });
   });
 });

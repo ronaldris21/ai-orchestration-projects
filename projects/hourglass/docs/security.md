@@ -15,7 +15,7 @@ Rule (`memberChangeDenied` in `src/server/roles.ts`, one function for the server
 | role change, removal | A member acts on anyone, themselves included | `forbidden` | role matrix |
 | role change, removal | Race: the owner promotes a member to admin while an admin removes that member | The change reads both roles from rows locked `FOR UPDATE` in the same transaction as the write, so the admin's request waits and then sees `admin` | race test in `team.test.ts` |
 | role change, removal | Stale actor: the owner demotes an admin while that admin's request is in flight | The actor's role is re-read from the locked row, not taken from the session | race test in `team.test.ts` |
-| role change, removal | Two crossing changes deadlock | Both rows are locked in one statement ordered by `user_id` | covered by the two race tests running on the same fixture |
+| role change, removal | Two crossing changes deadlock | Both rows are locked in one statement ordered by `user_id` | lock-order test in `team.test.ts` (fails without the `ORDER BY`) |
 | role change, removal | A target in another workspace, or an unknown id | Every statement filters by the caller's workspace id; the answer is `not_found` | IDOR test in `team.test.ts` |
 | Team page | The page shows controls the server refuses, or hides ones it allows | The page derives its controls from `memberActionsFor`, which calls `memberChangeDenied` | `roles.test.ts`; `tests/e2e/team.spec.ts` |
 
