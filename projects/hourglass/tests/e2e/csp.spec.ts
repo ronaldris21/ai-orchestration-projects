@@ -25,8 +25,9 @@ async function render(res: { headers(): Record<string, string>; text(): Promise<
   const tags = scriptTags(html);
   expect(tags.length, "script tags in the HTML").toBeGreaterThanOrEqual(2);
   for (const tag of tags) expect(tag, "every script carries the response nonce").toContain(`nonce="${nonce}"`);
-  // Base UI's CSPProvider puts the nonce on the <style> tags it renders. Vacuous until a Base UI component renders one.
-  for (const tag of html.match(/<style\b[^>]*>/g) ?? []) expect(tag, "every style tag carries the response nonce").toContain(`nonce="${nonce}"`);
+  // Base UI's CSPProvider puts the response nonce on the <style> tags it renders. style-src isn't part of this policy, so a
+  // style tag may have no nonce; one that carries a nonce must carry this response's. Vacuous until a Base UI component renders one.
+  for (const tag of (html.match(/<style\b[^>]*>/g) ?? []).filter((t) => /\bnonce=/.test(t))) expect(tag, "a style tag's nonce is the response nonce").toContain(`nonce="${nonce}"`);
   return nonce;
 }
 
