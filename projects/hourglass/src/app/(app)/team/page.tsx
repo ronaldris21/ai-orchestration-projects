@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PageContainer, PageHeader } from "@/components/layout/page";
 import { Badge } from "@/components/ui/badge";
 import { getContext } from "@/server/context";
-import { canManageTeam, memberActionsFor } from "@/server/roles";
+import { canManageTeam, MEMBER_CHANGE_MESSAGES, memberActionsFor } from "@/server/roles";
 import { getTeam } from "@/server/team";
 import { InviteForm, MemberActions, RevokeInvite } from "./team-forms";
 
@@ -38,7 +38,7 @@ export default async function TeamPage() {
     <PageContainer>
       <PageHeader title="Team" />
       {!manage && <p className="-mt-3 text-sm text-muted-foreground">Only workspace owners and admins can invite or change members.</p>}
-      {ctx.role === "admin" && <p className="-mt-3 text-sm text-muted-foreground">Only the owner can change or remove admins.</p>}
+      {ctx.role === "admin" && <p className="-mt-3 text-sm text-muted-foreground">{MEMBER_CHANGE_MESSAGES.admin_peer}</p>}
       {manage && <InviteForm />}
 
       <ListSection id="members-heading" title="Members" total={count(members.length, "member")}>
