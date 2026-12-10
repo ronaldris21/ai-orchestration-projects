@@ -30,6 +30,17 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | `planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed })` | what Add does (CLK-152): `{ kind: "error" }`, `{ kind: "confirm-overnight", seconds }` for an end earlier than the start on the clock fields (until confirmed; a typed duration is never asked about), or `{ kind: "save", startAt, endAt }` |
 | `manualEntryRange(fields, date, tz)` | `{ ok, startAt, endAt }` (start in `tz`, end = start + duration, exact across DST) or `{ ok: false, error }` |
 
+## Overlap and future start (`overlap.ts`, CLK-184)
+
+| function | notes |
+|---|---|
+| `spansOverlap(a, b)` | half-open: entries that only touch share no time |
+| `summarizeOverlap(range, others)` | `{ count, from, to }` over the entries that overlap `range` (earliest start, latest end), else `null` |
+| `startsInFuture(start, now)` | true only for a start after `now` |
+| `describeConcerns({ future, overlap }, tz)` | the lines the manual-entry question shows: "This entry is in the future", "Overlaps 3 entries, 7:58 AM – 5:55 PM" (dates added when the span crosses a local day) |
+
+The server runs the check (`src/server/entry-overlap.ts`, from `createEntry`); the browser only words the answer.
+
 ## Days, weeks, ranges (`zone.ts`)
 
 | function | returns |
