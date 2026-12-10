@@ -35,3 +35,11 @@ export async function registerAccount(input: NewAccount): Promise<{ ok: true } |
 export async function previewInviteByToken(token: string): Promise<InvitePreview | null> {
   return previewInvite(getDb(), token);
 }
+
+const MAX_INVITE_TOKEN = 128;
+
+/** The address a still-valid (unexpired, unaccepted) invite is bound to, or null for an empty, oversized or unknown token. */
+export async function invitedEmailFor(token: string): Promise<string | null> {
+  if (!token || token.length > MAX_INVITE_TOKEN) return null;
+  return (await previewInvite(getDb(), token))?.email ?? null;
+}
