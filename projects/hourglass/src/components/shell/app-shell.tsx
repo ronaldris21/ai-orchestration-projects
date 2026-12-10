@@ -30,7 +30,7 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
 
   return (
     <div className="flex h-dvh flex-col bg-background">
-      <header data-testid="topbar" className="flex h-14 shrink-0 items-center gap-2 border-b bg-card px-3 sm:px-4">
+      <header data-testid="topbar" className="flex h-14 shrink-0 items-center gap-1 border-b bg-card px-3 min-[360px]:gap-2 sm:px-4">
         <Button
           variant="ghost"
           size="icon"
