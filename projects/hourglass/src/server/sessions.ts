@@ -58,7 +58,8 @@ export async function logOutOtherDevices(h: Headers): Promise<void> {
 
 /**
  * One transaction: carries activeWorkspaceId onto `keepToken`'s row and deletes the user's other sessions. It runs after
- * the password update, so a login that verified the old password and inserted its session late is removed too.
+ * the password update, so it removes a login that verified the old password only when that login's insert landed first;
+ * a later insert is removed by the login's own credential-stamp check (src/server/credential-stamp.ts).
  * Returns how many sessions it deleted.
  */
 export async function finishPasswordChange(args: { userId: string; keepToken: string; activeWorkspaceId: string | null }): Promise<number> {
