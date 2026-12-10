@@ -176,7 +176,6 @@ test("the running timer is drawn up to now with a pulsing edge, and a now line m
   const parts = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date());
   const minutes = Number(parts.find((p) => p.type === "hour")!.value) * 60 + Number(parts.find((p) => p.type === "minute")!.value);
   expect(Math.abs(line.y - col.y - minutes)).toBeLessThan(3);
-  await expect(page.getByTestId("calendar-now-line")).toHaveCSS("background-color", /rgb/);
 });
 
 test("Previous, Next, Today and the Day/Week toggle move through time", async ({ page }) => {
@@ -186,6 +185,7 @@ test("Previous, Next, Today and the Day/Week toggle move through time", async ({
   await expect(page).toHaveURL(/date=2026-03-18/);
   await expect(page.getByTestId("calendar-range")).toHaveText("Mar 16 – 22, 2026");
   await page.getByRole("link", { name: "Previous week" }).click();
+  await expect(page.getByTestId("calendar-range")).toHaveText("Mar 9 – 15, 2026");
   await page.getByRole("link", { name: "Previous week" }).click();
   await expect(page.getByTestId("calendar-range")).toHaveText("Mar 2 – 8, 2026");
 

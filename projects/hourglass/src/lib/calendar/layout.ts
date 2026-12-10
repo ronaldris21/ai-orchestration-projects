@@ -41,10 +41,14 @@ const DAY_MINUTES = 1440;
 
 type Options = { timeZone: string; now: Date };
 
-function wallMinute(instant: Date, dayEnd: Date, timeZone: string): number {
-  if (instant.getTime() >= dayEnd.getTime()) return DAY_MINUTES;
+/** Minutes since local midnight on the wall clock: 0 to 1440, fractions for seconds. */
+export function minuteOfDay(instant: Date, timeZone: string): number {
   const [h, m, s] = formatInTimeZone(instant, timeZone, "HH:mm:ss").split(":").map(Number) as [number, number, number];
   return h * 60 + m + s / 60;
+}
+
+function wallMinute(instant: Date, dayEnd: Date, timeZone: string): number {
+  return instant.getTime() >= dayEnd.getTime() ? DAY_MINUTES : minuteOfDay(instant, timeZone);
 }
 
 type Part<T extends BlockEntry> = Omit<DayBlock<T>, "column" | "columns">;
