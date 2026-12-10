@@ -3,7 +3,7 @@ import { parseCsp } from "../../src/lib/csp";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
 import { test as plain } from "./fixtures/csp";
 
-// CLK-97: the e2e server enforces the script CSP (HOURGLASS_CSP=enforce, set by startStandalone).
+// CLK-97: the e2e server enforces the script CSP (HOURGLASS_CSP=enforce from scripts/lib/e2e-server.ts, in CI and on the release gate).
 
 const NONCE_SOURCE = /'nonce-([A-Za-z0-9+/_-]+={0,2})'/;
 

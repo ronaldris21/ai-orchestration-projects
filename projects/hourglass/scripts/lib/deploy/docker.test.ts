@@ -38,7 +38,7 @@ describe("startThrowawayApp", () => {
     expect(calls).toEqual([]);
   });
 
-  it("starts a regression container with its labels, APP_ENV=e2e and a memory limit; the rehearsal kind has none", async () => {
+  it("starts a regression container with its labels, APP_ENV=e2e and a memory limit; the rehearsal kind has none and runs as production does", async () => {
     const reg = fakeRun();
     await startThrowawayApp(SHA, CI, `postgres://u:p@db-test:5432/${CI}`, "regression", { run: reg.run, claim });
     const argv = reg.calls[0]!.join(" ");
@@ -52,6 +52,8 @@ describe("startThrowawayApp", () => {
     const old = reh.calls[0]!.join(" ");
     expect(old).toContain("--label hourglass.role=rehearsal");
     expect(old).toContain("-e APP_ENV=rehearsal");
+    expect(old).toContain("-e NODE_ENV=production");
+    expect(old).not.toContain("HOURGLASS_CSP");
     expect(old).not.toContain("--memory");
   });
 

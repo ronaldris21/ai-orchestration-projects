@@ -51,3 +51,4 @@ tombstone-purge-bypassed	scheduled-purge-scoped-to-workspace,purge-needs-update-
 script-inline-injection	un-nonced-script,csp-collector-bypassed,unsafe-inline-added	projects/hourglass/tests/e2e/csp.spec.ts, projects/hourglass/tests/e2e/fixtures/csp.ts, projects/hourglass/eslint.config.mjs, projects/hourglass/src/lib/csp.test.ts
 ambient-env-skips-gate	inherited-ci-priority,env-leaks-into-test-waiter	projects/hourglass/scripts/lib/ci-queue.test.ts (stubs CI_PRIORITY=release around every queue test), projects/hourglass/tests/integration/ci-slots.test.ts and fixtures/ci-slot-run.ts (every waiter names its class)
 page-redirect-under-loading	streamed-200-redirect,loading-tsx-redirect	projects/hourglass/scripts/lib/quality.test.ts (pageRedirectProblems, run by pnpm quality)
+release-gate-env-drift	ci-vs-release-config,regression-env-mismatch	projects/hourglass/scripts/lib/e2e-server.test.ts (pnpm test:unit: CI e2e server vs release-gate container settings)
