@@ -474,6 +474,36 @@ deny|timeout 600 env NODE_OPTIONS=--max-old-space-size=8192 pnpm test
 deny|echo x | NODE_OPTIONS= pnpm test
 deny|if true; then NODE_OPTIONS=--x pnpm test; fi
 deny|sleep 1 & NODE_OPTIONS=--x pnpm test
+deny|out=$(NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit 2>&1)
+deny|out=`NODE_OPTIONS=--x pnpm test`
+deny|diff <(NODE_OPTIONS= pnpm test) /dev/null
+deny|if NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit; then echo ok; fi
+deny|if true; then :; elif NODE_OPTIONS= pnpm test; then :; fi
+deny|while NODE_OPTIONS= pnpm test; do :; done
+deny|until NODE_OPTIONS= pnpm test; do :; done
+deny|! NODE_OPTIONS=--x pnpm test
+deny|bash -lc "NODE_OPTIONS= pnpm test"
+deny|bash -ec 'NODE_OPTIONS= pnpm test'
+deny|eval "NODE_OPTIONS= pnpm test"
+deny|declare -x NODE_OPTIONS=--x; pnpm test
+deny|typeset -x NODE_OPTIONS=--x; pnpm test
+deny|readonly NODE_OPTIONS=--x
+deny|env NODE_OPTIONS=--x pnpm test
+deny|FOO=1 env NODE_OPTIONS= pnpm test
+deny|npx cross-env NODE_OPTIONS=--x vitest run
+deny|pnpm exec cross-env NODE_OPTIONS=--x vitest run
+deny|cross-env NODE_OPTIONS=--x vitest run
+deny|bash -c "env -i pnpm test"
+deny|x=$(env -u NODE_OPTIONS pnpm test)
+deny|out=$(unset NODE_OPTIONS; pnpm test)
+allow|git commit -m "docs: env - and unset NODE_OPTIONS note"
+allow|grep -rn "vitest/node" src
+allow|ls node_modules/vitest/node_modules
+allow|grep -rn startVitest scripts
+allow|wc -l ~/.local/state/ai-setup/load-gate/events.jsonl > /tmp/x
+allow|out=$(NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" pnpm build)
+allow|grep -rn cross-env package.json
+allow|echo $(grep NODE_OPTIONS= scripts)
 allow|NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" pnpm build
 allow|grep -rn NODE_OPTIONS= scripts
 allow|echo NODE_OPTIONS=x

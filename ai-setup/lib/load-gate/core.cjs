@@ -125,7 +125,7 @@ function processTable() {
   }
 }
 
-function isExempt(table, startPid, patterns) {
+function isExempt(table, startPid, patterns, nodePaths = []) {
   if (!table) return null;
   const seen = new Set();
   let pid = startPid;
@@ -133,7 +133,8 @@ function isExempt(table, startPid, patterns) {
     seen.add(pid);
     const p = table.get(pid);
     if (!p) break;
-    if (NODE_ARGV0.test(p.command) && patterns.some((re) => re.test(p.command))) return true;
+    const isNode = NODE_ARGV0.test(p.command) || nodePaths.some((n) => p.command.startsWith(`${n} `));
+    if (isNode && patterns.some((re) => re.test(p.command))) return true;
     pid = p.ppid;
   }
   return false;
@@ -165,7 +166,7 @@ function gate(io) {
     const d = decide({ load, cores, maxLoadAvg });
     if (d.warning) warnings.push(d.warning);
     if (d.verdict === "allow") return { action: "allow", runner, load, threshold: d.threshold, warning: join() };
-    const exempt = isExempt(io.table(), io.ppid, cfg.exempt);
+    const exempt = isExempt(io.table(), io.ppid, cfg.exempt, io.nodePaths);
     if (exempt === true) return { action: "allow", runner, load, threshold: d.threshold, warning: join() };
     if (exempt === null) {
       warnings.push("cannot read process table; allowing");
@@ -227,6 +228,7 @@ function realIo(stateDir) {
     isMainThread: require("node:worker_threads").isMainThread,
     cwd: process.cwd(),
     ppid: process.ppid,
+    nodePaths: [process.execPath],
     stateDir,
     loadavg: os.loadavg,
     cores: coreCount,

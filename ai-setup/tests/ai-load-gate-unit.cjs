@@ -49,6 +49,10 @@ t("exempt: rollback", core.isExempt(chain("node scripts/pipeline.mjs rollback"),
 for (const bad of ["node scripts/pipeline.ts preview", "node scripts/other.mjs ci", "node myscripts/pipeline.ts ci", "/bin/zsh -c echo scripts/pipeline.ts ci; npx vitest", "node scripts/pipeline.ts ci-x"]) {
   t(`not exempt: ${bad}`, core.isExempt(chain(bad), 2, re) === false);
 }
+const spaced = "/Users/a b/.nvm/versions/node/v24/bin/node";
+t("exempt: a node path with a space is not a node ancestor by pattern alone", core.isExempt(chain(`${spaced} /x/tsx/cli.mjs scripts/pipeline.ts ci`), 2, re) === false);
+t("exempt: a node path with a space counts when it is the runner's own node", core.isExempt(chain(`${spaced} /x/tsx/cli.mjs scripts/pipeline.ts ci`), 2, re, [spaced]) === true);
+t("exempt: a forged /node word in a shell line does not count", core.isExempt(chain("/bin/zsh -c echo /x/node scripts/pipeline.ts ci; npx vitest"), 2, re, [spaced]) === false);
 t("exempt: unknown table is null", core.isExempt(null, 2, re) === null);
 t("exempt: a cyclic table ends", core.isExempt(new Map([[2, { ppid: 3, command: "a" }], [3, { ppid: 2, command: "b" }]]), 2, re) === false);
 
