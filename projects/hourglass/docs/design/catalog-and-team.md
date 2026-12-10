@@ -210,4 +210,4 @@ Project colours are user data, so the 3:1 rule for the dot against the card does
 2. **Shared toast** extracted from `timer-bar.tsx` (CLK-65's "Profile saved." and this ticket's "Role updated." can then move to it).
 3. **Visual baselines** for Settings, project dialog and the confirm dialogs at 375 (the suite covers only 1440 and only four of these screens).
 4. Project, client and tag **usage counts** in the lists (needs data; no design decision is blocked on it).
-5. `buttonVariants` returns un-merged classes: wrap it in `cn()` at the source (see `auth-and-profile.md` section 1, item 4: the outline link button without a border).
+5. `buttonVariants` returns un-merged classes: wrap it in `cn()` at the source (see `auth-profile.md` section 1, item 5: the outline link button without a border).
