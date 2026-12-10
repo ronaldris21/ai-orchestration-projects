@@ -197,7 +197,7 @@ test.describe("desktop: pnpm hg", () => {
     await expect(bar.getByRole("button", { name: "Stop" })).toBeVisible();
   });
 
-  test("invite a member with select, accept it in a second session, then dismiss and confirm the remove dialog", async ({ page }) => {
+  test("invite a member with select, accept it in a second session, then cancel and confirm the remove dialog", async ({ page }) => {
     const run = runId("dialog");
     runs.push(run);
     const owner = hgRunner(run);
@@ -227,11 +227,27 @@ test.describe("desktop: pnpm hg", () => {
     expect(join.json).toMatchObject({ ok: true });
     expect((join.json.steps as { workspace: string }[]).at(-1)).toMatchObject({ workspace: "Breaker Sandbox", url: expect.stringMatching(/\/tracker$/) });
 
-    const kept = await owner("goto", "/team", "--then", "click", "--label", "Remove Mem", "--then", "dismiss");
-    expect(kept.json).toMatchObject({ ok: true, steps: [{}, { dialog: { type: "confirm", accepted: false } }, { command: "dismiss" }] });
+    const kept = await owner(
+      "goto", "/team",
+      "--then", "click", "--label", "Remove Mem",
+      "--then", "snapshot", "--aria",
+      "--then", "click", "--role", "button", "--name", "Cancel",
+      "--then", "snapshot", "--aria",
+    );
+    const keptSteps = kept.json.steps as { aria?: string }[];
+    expect(kept.json).toMatchObject({ ok: true });
+    expect(keptSteps[2].aria).toContain("Remove Mem?");
+    expect(keptSteps[2].aria).toContain("They will lose access to Breaker Sandbox.");
+    expect(keptSteps[4].aria).toContain("Remove Mem");
+    expect(keptSteps[4].aria).not.toContain("Remove Mem?");
 
-    const removed = await owner("goto", "/team", "--then", "click", "--label", "Remove Mem", "--then", "confirm", "--then", "snapshot", "--aria");
-    expect(removed.json).toMatchObject({ ok: true, steps: [{}, { dialog: { message: "Remove Mem from this workspace?", accepted: true } }, { command: "confirm" }, {}] });
+    const removed = await owner(
+      "goto", "/team",
+      "--then", "click", "--label", "Remove Mem",
+      "--then", "click", "--role", "button", "--name", "Remove member",
+      "--then", "snapshot", "--aria",
+    );
+    expect(removed.json).toMatchObject({ ok: true });
     expect((removed.json.steps as { aria?: string }[])[3].aria).not.toContain("Remove Mem");
 
     const cutOff = await member("reload");

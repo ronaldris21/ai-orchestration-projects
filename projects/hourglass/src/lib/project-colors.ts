@@ -16,6 +16,25 @@ export const PROJECT_COLORS = [
 
 export type ProjectColor = (typeof PROJECT_COLORS)[number];
 
+const WHITE = "#ffffff";
+const NEAR_BLACK = "#0b0f10";
+
+/** The color of the check mark on a selected swatch: whichever of white and near-black reads at 4.5:1 or better on that color. */
+export const PROJECT_COLOR_INK: Record<ProjectColor, typeof WHITE | typeof NEAR_BLACK> = {
+  "#2563eb": WHITE,
+  "#0891b2": NEAR_BLACK,
+  "#0d9488": NEAR_BLACK,
+  "#16a34a": NEAR_BLACK,
+  "#65a30d": NEAR_BLACK,
+  "#ca8a04": NEAR_BLACK,
+  "#ea580c": NEAR_BLACK,
+  "#dc2626": WHITE,
+  "#db2777": WHITE,
+  "#9333ea": WHITE,
+  "#4f46e5": WHITE,
+  "#475569": WHITE,
+};
+
 export const DEFAULT_PROJECT_COLOR: ProjectColor = PROJECT_COLORS[0];
 
 /** Accepts any case (#2563EB) and returns the palette's stored form, or null when the color is not in the palette. */

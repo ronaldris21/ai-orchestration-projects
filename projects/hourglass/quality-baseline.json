@@ -1,22 +1,7 @@
 {
   "eslint": {
-    "src/app/(app)/tags/tags-view.tsx": {
-      "max-lines-per-function": 2,
-      "complexity": 1
-    },
     "src/app/(auth)/actions.ts": {
       "complexity": 1
-    },
-    "src/components/clients/clients-view.tsx": {
-      "max-lines-per-function": 2,
-      "complexity": 1
-    },
-    "src/components/projects/project-dialog.tsx": {
-      "max-lines-per-function": 1,
-      "complexity": 1
-    },
-    "src/components/projects/projects-view.tsx": {
-      "max-lines-per-function": 1
     },
     "src/components/tracker/timer-bar.tsx": {
       "max-lines-per-function": 1,
@@ -33,6 +18,6 @@
     }
   },
   "duplication": {
-    "clones": 16
+    "clones": 8
   }
 }
