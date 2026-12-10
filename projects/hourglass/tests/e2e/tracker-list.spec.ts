@@ -125,10 +125,11 @@ test("a brand-new workspace swaps the empty copy while the timer runs, on reload
   expect(await page.evaluate(() => (window as unknown as { __emptyCopySeen: boolean }).__emptyCopySeen), "the idle empty copy never shows between Stop and the new entry").toBe(false);
 });
 
-test("a timer under a second is discarded: the card goes back to the idle empty copy", async ({ page }) => {
+test("a timer that has not run a second is discarded: the card goes back to the idle empty copy", async ({ page, db, workspace }) => {
+  // The server truncates start and stop to whole seconds and discards when start >= stop. A start in the future makes that certain, whatever the clock does.
+  await db`insert into time_entries (workspace_id, user_id, description, billable, started_at) values (${workspace.id}, ${workspace.userId}, '', false, now() + interval '1 hour')`;
   await page.goto("/tracker");
-  await page.getByRole("button", { name: "Start", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+  await expect(page.getByTestId("entry-list-empty")).toContainText("Your timer is running");
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByTestId("entry-list-empty")).toContainText("No time tracked yet");
   await expect(page.getByTestId("entry-row")).toHaveCount(0);
