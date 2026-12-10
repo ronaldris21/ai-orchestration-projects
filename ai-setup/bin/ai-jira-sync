@@ -2,6 +2,8 @@
 # ai-jira-sync [--dry-run] [tickets-dir]  — zero-token mirror of local ticket status into Jira.
 # Local status → Jira status: ready→To Do, in-progress|changes-requested→In Progress,
 # in-review→In Review, testing|verified→Testing, blocked→Blocked, done→Done. Uses bin/jira (needs .env.jira).
+# Reads every issue's status first (jira list pages through all results; a key it misses is fetched with jira get) and moves only
+# the ones whose status differs; an issue whose status cannot be read is left alone. AI_JIRA_BIN overrides bin/jira (tests).
 # Prints one line per move. Run it every orchestrator pass, or: ai-jira-sync --watch 60
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); dry=0; watch=0
@@ -9,16 +11,19 @@ here=$(cd "$(dirname "$0")" && pwd); dry=0; watch=0
 [ "${1:-}" = "--watch" ] && { watch=${2:-60}; shift 2; }
 dir=${1:-${AI_SETUP_TICKETS:-.ai-setup/tickets}}
 map() { case $1 in ready) echo "To Do";; in-progress|changes-requested) echo "In Progress";; in-review) echo "In Review";; testing|verified) echo "Testing";; blocked) echo "Blocked";; done) echo "Done";; *) echo "";; esac; }
+jira=${AI_JIRA_BIN:-$here/jira}
 once() {
-  local cur proj; proj=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("jiraProjectKey",""))' "$(dirname "$dir")/config.json")
-  cur=$("$here/jira" list "project = $proj AND updated >= -30d" 2>/dev/null | cut -f1,2) || { echo "jira unavailable" >&2; return 3; }
+  local cur proj key st want have f
+  proj=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("jiraProjectKey",""))' "$(dirname "$dir")/config.json")
+  cur=$("$jira" list "project = $proj" 2>/dev/null | cut -f1,2) || { echo "jira unavailable" >&2; return 3; }
   for f in "$dir"/*.md; do
     key=$(sed -n 's/^jira:[[:space:]]*//p' "$f" | head -1); st=$(sed -n 's/^status:[[:space:]]*//p' "$f" | head -1 | awk '{print $1}')
     [ -z "$key" ] && continue; want=$(map "$st"); [ -z "$want" ] && continue
-    have=$(awk -F'\t' -v k="$key" '$1==k{print $2}' <<<"$cur")
-    [ -z "$have" ] && have=$("$here/jira" get "$key" 2>/dev/null | sed -n 's/^status:[[:space:]]*//p' | head -1)
-    [ "$have" = "$want" ] && continue
-    echo "$key ${have:-?} -> $want ($(basename "$f" .md))"
-    [ $dry = 1 ] || "$here/jira" move "$key" "$want" >/dev/null || echo "  move failed: $key" >&2
+    have=$(awk -F'\t' -v k="$key" '$1==k{print $2; exit}' <<<"$cur")
+    [ -z "$have" ] && have=$("$jira" get "$key" 2>/dev/null | sed -n 's/^status:[[:space:]]*//p' | head -1 || true)
+    if [ -z "$have" ]; then echo "$key status unreadable, no move ($(basename "$f" .md))" >&2; continue; fi
+    [ "$(tr '[:upper:]' '[:lower:]' <<<"$have")" = "$(tr '[:upper:]' '[:lower:]' <<<"$want")" ] && continue
+    echo "$key $have -> $want ($(basename "$f" .md))"
+    [ $dry = 1 ] || "$jira" move "$key" "$want" >/dev/null || echo "  move failed: $key" >&2
   done; }
 if [ "$watch" -gt 0 ]; then while true; do once || true; sleep "$watch"; done; else once; fi

@@ -97,6 +97,7 @@ describe("the release gate's container and CI's e2e server", () => {
     const e2e = calls.filter((c) => !/appEnv:\s*"preview"/.test(c.args));
     expect(e2e.map((c) => c.file).sort()).toEqual([
       "scripts/e2e.ts",
+      "tests/e2e/csp-report.spec.ts",
       "tests/e2e/error-logging.spec.ts",
       "tests/e2e/hg.spec.ts",
       "tests/e2e/session-isolation.spec.ts",
