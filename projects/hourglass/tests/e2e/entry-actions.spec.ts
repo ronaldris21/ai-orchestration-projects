@@ -29,6 +29,7 @@ async function seed(db: postgres.Sql, workspace: Workspace, entries: { descripti
 const entriesOf = (db: postgres.Sql, workspace: Workspace) =>
   db<Row[]>`select id, description, started_at, ended_at, duration_seconds, billable from time_entries where workspace_id = ${workspace.id} order by started_at, created_at`;
 
+const onDay = (date: string, hour: number) => new Date(startOfLocalDay(date, timeZone).getTime() + hour * 3_600_000);
 const row = (page: Page, text: string): Locator => page.getByTestId("entry-row").filter({ hasText: text });
 const dayTotal = (page: Page) => page.getByTestId("day-total").first();
 const weekTotal = (page: Page) => page.getByTestId("week-total").first();
@@ -134,6 +135,27 @@ test("fixing the end of a 23 hour overnight entry saves 8 hours, never a 32 hour
   expect((await entriesOf(db, workspace))[0]?.ended_at?.toISOString()).toBe(at(17).toISOString());
 });
 
+test("a 25 hour forgotten timer keeps its length on an unchanged Save and on a date-only change", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ description: "Forgotten timer", start: at(9), seconds: 25 * 3600 }]);
+  await page.goto("/tracker");
+  const r = row(page, "Forgotten timer");
+  const editor = page.getByLabel("Edit time");
+
+  await r.getByTitle("Edit start, end and date").click();
+  await expect(editor.getByText("+1")).toBeVisible();
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(r.getByTestId("entry-duration")).toHaveText("25:00:00");
+  expect((await entriesOf(db, workspace))[0]?.duration_seconds).toBe(25 * 3600);
+
+  const earlier = addDays(today(), -3);
+  await r.getByTitle("Edit start, end and date").click();
+  await editor.getByLabel("Date").fill(earlier);
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await entriesOf(db, workspace))[0]?.started_at.toISOString()).toBe(onDay(earlier, 9).toISOString());
+  expect((await entriesOf(db, workspace))[0]?.duration_seconds).toBe(25 * 3600);
+});
+
 test("the $ toggle flips billable and survives a reload", async ({ page, db, workspace }) => {
   await seed(db, workspace, [{ description: "Hosting", start: at(9), seconds: 600 }]);
   await page.goto("/tracker");
@@ -226,8 +248,6 @@ async function moveDate(page: Page, r: Locator, date: string) {
   await page.getByLabel("Edit time").getByLabel("Date").fill(date);
   await page.getByLabel("Edit time").getByRole("button", { name: "Save" }).click();
 }
-
-const onDay = (date: string, hour: number) => new Date(startOfLocalDay(date, timeZone).getTime() + hour * 3_600_000);
 
 test("after Load more, moving an older entry to today shows it once and counts it once", async ({ page, db, workspace }) => {
   const thisWeek = startOfWeekDate(today(), 1);

@@ -13,6 +13,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const EARLIEST_YEAR = 2000;
 const LATEST_YEAR = 2099;
 
+const STRETCHES = "That would make the entry 24 hours or longer. Type its duration instead.";
 const END_BEFORE_START = "End time must be after start time. For an entry that runs past midnight, type its duration instead.";
 
 export const rangeFields = (span: EntrySpan, timeZone: string): RangeFields => ({
@@ -44,38 +45,45 @@ function instantOf(date: string, text: string, original: Date, timeZone: string)
 }
 
 /**
- * The day the end clock falls on, relative to `fields.date`, re-derived on every edit: the end is read on the start's
- * date first. Only an end the user left alone keeps an overnight entry's saved day offset, and only when reading it on
- * the start's date would put it before the start. A typed end that is not after the start is never moved to the next day.
+ * Where the end falls, relative to `fields.date`. An End the user left alone keeps the entry's saved day offset (so a
+ * 25 or 49 hour entry survives a save or a date change). An End the user typed is re-derived: it is read on the
+ * start's date, so an end that is not after the start is an error and the next day is never assumed.
  */
-function endInstant(fields: RangeFields, startAt: Date, original: EntrySpan, timeZone: string): { endAt: Date | null; days: number } {
-  const sameDay = instantOf(fields.date, fields.end, original.endedAt, timeZone);
-  if (!sameDay || sameDay.getTime() > startAt.getTime()) return { endAt: sameDay, days: 0 };
-  const days = savedOffset(original, timeZone);
-  if (days <= 0 || !sameClock(fields.end, original.endedAt, timeZone)) return { endAt: sameDay, days: 0 };
+function endInstant(fields: RangeFields, original: EntrySpan, timeZone: string): { endAt: Date | null; days: number } {
+  const days = sameClock(fields.end, original.endedAt, timeZone) ? savedOffset(original, timeZone) : 0;
   return { endAt: instantOf(addDays(fields.date, days), fields.end, original.endedAt, timeZone), days };
 }
 
-/** How many days after `fields.date` the saved end falls (the editor's "+1" hint); 0 when the fields do not parse. */
+const clockMinutes = (date: Date, timeZone: string): number => parseClock(formatInTimeZone(date, timeZone, "HH:mm")) ?? 0;
+
+/** True when keeping the saved end's day would stretch an entry shorter than 24 hours to 24 hours or more (by the clocks, so DST does not matter). */
+function stretchesPastADay(fields: RangeFields, days: number, original: EntrySpan, timeZone: string): boolean {
+  if (days === 0) return false;
+  const was = savedOffset(original, timeZone) * 1440 + clockMinutes(original.endedAt, timeZone) - clockMinutes(original.startedAt, timeZone);
+  const now = days * 1440 + (parseClock(fields.end) ?? 0) - (parseClock(fields.start) ?? 0);
+  return was < 1440 && now >= 1440;
+}
+
+/** How many days after `fields.date` the saved end falls (the editor's "+N" hint); 0 for a typed end or fields that do not parse. */
 export function editedEndOffset(fields: RangeFields, original: EntrySpan, timeZone: string): number {
-  const startAt = instantOf(fields.date, fields.start, original.startedAt, timeZone);
-  return startAt && DATE.test(fields.date) ? endInstant(fields, startAt, original, timeZone).days : 0;
+  return DATE.test(fields.date) ? endInstant(fields, original, timeZone).days : 0;
 }
 
 /**
  * The instants for the time editor's fields. A date change keeps both local clocks, so the length follows the clocks,
  * not the number of hours between the old instants. An end that is not after the start is an error: the editor never
- * guesses a next day.
+ * guesses a next day. A start change never turns an entry under 24 hours into one of 24 hours or more.
  */
 export function editEntryRange(fields: RangeFields, original: EntrySpan, timeZone: string): TimeEdit {
   if (!DATE.test(fields.date) || addDays(fields.date, 0) !== fields.date) return fail("Pick a date.");
   const startAt = instantOf(fields.date, fields.start, original.startedAt, timeZone);
   if (!startAt) return fail("Enter a start time like 09:00.");
-  const { endAt } = endInstant(fields, startAt, original, timeZone);
+  const { endAt, days } = endInstant(fields, original, timeZone);
   if (!endAt) return fail("Enter an end time like 17:00.");
   const years = [startAt, endAt].map((d) => d.getUTCFullYear());
   if (Math.min(...years) < EARLIEST_YEAR || Math.max(...years) > LATEST_YEAR) return fail("Times must be between the years 2000 and 2099.");
   if (endAt.getTime() <= startAt.getTime()) return fail(END_BEFORE_START);
+  if (stretchesPastADay(fields, days, original, timeZone)) return fail(STRETCHES);
   return { ok: true, startAt, endAt };
 }
 

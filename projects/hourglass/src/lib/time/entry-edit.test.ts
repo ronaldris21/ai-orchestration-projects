@@ -93,6 +93,23 @@ describe("editEntryRange", () => {
 describe("editEntryRange re-derives the end's day on every edit (never assumes +1)", () => {
   const OVERNIGHT = { startedAt: at("2026-12-09T14:00:00Z"), endedAt: at("2026-12-10T13:00:00Z") };
   const overnight = rangeFields(OVERNIGHT, NY);
+  const LONG = { startedAt: at("2026-12-09T14:00:00Z"), endedAt: at("2026-12-10T15:00:00Z") };
+  const TWO_DAYS = { startedAt: at("2026-12-09T14:00:00Z"), endedAt: at("2026-12-11T15:00:00Z") };
+
+  it.each([
+    ["a 25 hour entry", LONG],
+    ["a 49 hour entry", TWO_DAYS],
+  ])("%s saved unchanged keeps its length", (_name, span) => {
+    expect(editEntryRange(rangeFields(span, NY), span, NY)).toEqual({ ok: true, startAt: span.startedAt, endAt: span.endedAt });
+  });
+
+  it("a 25 hour entry with only its date changed is still 25 hours", () => {
+    expect(editEntryRange({ ...rangeFields(LONG, NY), date: "2026-12-12" }, LONG, NY)).toEqual({
+      ok: true,
+      startAt: at("2026-12-12T14:00:00Z"),
+      endAt: at("2026-12-13T15:00:00Z"),
+    });
+  });
 
   it("a 09:00 to 08:00 (+1) entry with the end set to 17:00 is 8 hours, not 32", () => {
     expect(overnight).toEqual({ date: "2026-12-09", start: "09:00", end: "08:00" });
@@ -115,15 +132,25 @@ describe("editEntryRange re-derives the end's day on every edit (never assumes +
     expect(editEntryRange({ ...overnight, start: "10:00" }, OVERNIGHT, NY)).toEqual({ ok: true, startAt: at("2026-12-09T15:00:00Z"), endAt: OVERNIGHT.endedAt });
   });
 
-  it("an untouched overnight end never becomes a 24 hour or longer entry: moving the start before it re-reads it on the same day", () => {
+  it("an untouched overnight end is refused when moving the start would stretch the entry to 24 hours or more", () => {
     const night = { startedAt: at("2026-12-10T03:00:00Z"), endedAt: at("2026-12-10T06:00:00Z") };
     const r = editEntryRange({ ...rangeFields(night, NY), start: "00:30" }, night, NY);
-    expect(r).toEqual({ ok: true, startAt: at("2026-12-09T05:30:00Z"), endAt: at("2026-12-09T06:00:00Z") });
+    expect(r).toEqual({ ok: false, error: "That would make the entry 24 hours or longer. Type its duration instead." });
+  });
+
+  it("a typed end that is not after the start stays an error whatever the entry's saved day offset", () => {
+    expect(editEntryRange({ ...rangeFields(LONG, NY), end: "08:00" }, LONG, NY).ok).toBe(false);
+  });
+
+  it("a typed end on a 25 hour entry is read on the start's day", () => {
+    expect(editEntryRange({ ...rangeFields(LONG, NY), end: "11:00" }, LONG, NY)).toEqual({ ok: true, startAt: LONG.startedAt, endAt: at("2026-12-09T16:00:00Z") });
   });
 
   it("editedEndOffset says how many days after the date the saved end falls, for the editor's +1 hint", () => {
     expect(editedEndOffset(overnight, OVERNIGHT, NY)).toBe(1);
     expect(editedEndOffset({ ...overnight, end: "17:00" }, OVERNIGHT, NY)).toBe(0);
     expect(editedEndOffset({ ...overnight, end: "07:00" }, OVERNIGHT, NY)).toBe(0);
+    expect(editedEndOffset(rangeFields(LONG, NY), LONG, NY)).toBe(1);
+    expect(editedEndOffset(rangeFields(TWO_DAYS, NY), TWO_DAYS, NY)).toBe(2);
   });
 });
