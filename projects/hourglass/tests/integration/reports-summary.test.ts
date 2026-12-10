@@ -205,6 +205,58 @@ describe("getSummaryReport", () => {
   });
 });
 
+describe("project rows carry their client", () => {
+  it("names each project's client, (No client) for a clientless project, nothing for entries with no project", async () => {
+    const w = await makeWorld();
+    await seed([
+      { ws: w.wsA, user: w.ann.id, at: "2026-11-02T15:00:00Z", seconds: 600, project: w.projects.web },
+      { ws: w.wsA, user: w.ann.id, at: "2026-11-03T15:00:00Z", seconds: 500, project: w.projects.internal },
+      { ws: w.wsA, user: w.ann.id, at: "2026-11-04T15:00:00Z", seconds: 400, project: null },
+    ]);
+    as(w.owner, w.wsA, "owner");
+    const r = await report();
+    expect(r.groups.map((g) => [g.label, g.secondary])).toEqual([
+      ["Website", "Acme"],
+      ["Internal", "(No client)"],
+      ["(No project)", null],
+    ]);
+    const nested = await report({ group: "user", sub: "project" });
+    expect(nested.groups[0]!.children.map((c) => [c.label, c.secondary])).toEqual([
+      ["Website", "Acme"],
+      ["Internal", "(No client)"],
+      ["(No project)", null],
+    ]);
+    expect((await report({ group: "client" })).groups.every((g) => g.secondary === null)).toBe(true);
+    const underClient = await report({ group: "client", sub: "project" });
+    expect(underClient.groups.flatMap((g) => g.children).map((c) => c.secondary)).toEqual([null, null, null]);
+  });
+
+  it("keeps same-named projects of different clients as separate rows, sorted by project then client on equal time", async () => {
+    const w = await makeWorld();
+    const [zed, abe] = await db
+      .insert(schema.clients)
+      .values([{ workspaceId: w.wsA, name: "Zed Ltd" }, { workspaceId: w.wsA, name: "Abe Inc" }])
+      .returning({ id: schema.clients.id });
+    const [pZed, pAbe, pNone] = await db
+      .insert(schema.projects)
+      .values([
+        { workspaceId: w.wsA, clientId: zed!.id, name: "Bookkeeping", color: "#2563eb" },
+        { workspaceId: w.wsA, clientId: abe!.id, name: "Bookkeeping", color: "#2563eb" },
+        { workspaceId: w.wsA, clientId: null, name: "Bookkeeping", color: "#2563eb" },
+      ])
+      .returning({ id: schema.projects.id });
+    await seed([pZed, pAbe, pNone].map((p, i) => ({ ws: w.wsA, user: w.ann.id, at: `2026-11-0${2 + i}T15:00:00Z`, seconds: 1000, project: p!.id })));
+    as(w.owner, w.wsA, "owner");
+    const r = await report();
+    expect(r.groups.map((g) => [g.label, g.secondary, g.seconds])).toEqual([
+      ["Bookkeeping", "(No client)", 1000],
+      ["Bookkeeping", "Abe Inc", 1000],
+      ["Bookkeeping", "Zed Ltd", 1000],
+    ]);
+    expect(r.totalSeconds).toBe(3000);
+  });
+});
+
 describe("the range follows the viewer's time zone", () => {
   it("includes an entry starting 23:30 local on the last day and leaves out one at 00:10 the next day", async () => {
     const w = await makeWorld();

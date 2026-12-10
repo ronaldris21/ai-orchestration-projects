@@ -33,6 +33,22 @@ test.describe("signed out", () => {
     const res = await request.get("/api/health");
     expectSecurityHeaders(res.headers());
   });
+
+  test("a dynamic segment that ends in an extension still goes through the proxy and gets the nonce CSP", async ({ request }) => {
+    const res = await request.get("/invite/x.png", { maxRedirects: 0 });
+    const csp = parseCsp(res.headers()["content-security-policy"] ?? "");
+    expect(csp.get("script-src")?.some((source) => source.startsWith("'nonce-"))).toBe(true);
+  });
+
+  test("the CSP report endpoint takes reports without a redirect, and only CLK-84's header", async ({ request }) => {
+    expect((await request.get("/api/csp-report")).status()).toBe(405);
+    const res = await request.post("/api/csp-report", {
+      headers: { "content-type": "application/csp-report" },
+      data: JSON.stringify({ "csp-report": { "document-uri": "http://localhost/login", "effective-directive": "script-src-elem", "blocked-uri": "inline", disposition: "enforce" } }),
+    });
+    expect(res.status()).toBe(204);
+    expect(parseCsp(res.headers()["content-security-policy"] ?? "").has("script-src")).toBe(false);
+  });
 });
 
 test("an authenticated page sends the security headers and no X-Powered-By", async ({ page }) => {

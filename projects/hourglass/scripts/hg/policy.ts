@@ -1,3 +1,4 @@
+import { APP_URLS, NAMED_APP_HOSTNAMES } from "../lib/app-urls";
 import type { ClickTarget, Command, Role } from "./args";
 
 export function portOf(url: URL): number {
@@ -7,8 +8,20 @@ export function portOf(url: URL): number {
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/** This machine: a loopback literal, or the exact name an environment is configured under (APP_URLS). Any other `*.localhost` is refused. */
 export function isLocalHost(url: URL): boolean {
-  return LOCAL_HOSTS.has(url.hostname);
+  return LOCAL_HOSTS.has(url.hostname) || NAMED_APP_HOSTNAMES.has(url.hostname);
+}
+
+/**
+ * The URL an environment is opened under. A loopback literal on the port of a named environment (production, 3200) is that
+ * environment's name: the server answers only under its configured host, and a browser keeps its cookie by host name.
+ */
+export function canonicalTarget(url: URL): URL {
+  for (const configured of Object.values(APP_URLS).map((u) => new URL(u))) {
+    if (NAMED_APP_HOSTNAMES.has(configured.hostname) && portOf(url) === portOf(configured) && isLocalHost(url)) return new URL(configured.origin);
+  }
+  return new URL(url.origin);
 }
 
 /**

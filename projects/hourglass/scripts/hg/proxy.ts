@@ -1,6 +1,7 @@
 import { type IncomingHttpHeaders, createServer, request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import type { AddressInfo } from "node:net";
+import { NAMED_APP_HOSTNAMES } from "../lib/app-urls";
 import { type Access, onTarget, portOf, requestAllowed } from "./policy";
 
 export type Blocked = { url: string; method: string; reason: string };
@@ -12,6 +13,15 @@ function forwardHeaders(headers: IncomingHttpHeaders): IncomingHttpHeaders {
   const out = { ...headers };
   for (const h of HOP_BY_HOP) delete out[h];
   return out;
+}
+
+/**
+ * Where the proxy connects for a target host. A loopback literal is dialed as itself (unbracketed); a name an environment
+ * is configured under (hourglass.localhost) is dialed at 127.0.0.1, because Node can't resolve `*.localhost`. The browser's
+ * own Host header is forwarded unchanged, so the app sees the name.
+ */
+export function dialHost(hostname: string): string {
+  return NAMED_APP_HOSTNAMES.has(hostname) ? "127.0.0.1" : hostname.replace(/^\[|\]$/g, "");
 }
 
 /** "host:port" of a CONNECT request, compared with the target's host and port. */
@@ -42,7 +52,7 @@ export async function startProxy(target: URL, access: Access, onBlocked: (b: Blo
     }
     const url = new URL(raw);
     const upstream = httpRequest(
-      { hostname: url.hostname.replace(/^\[|\]$/g, ""), port: portOf(url), method, path: `${url.pathname}${url.search}`, headers: forwardHeaders(req.headers) },
+      { hostname: dialHost(url.hostname), port: portOf(url), method, path: `${url.pathname}${url.search}`, headers: forwardHeaders(req.headers) },
       (up) => {
         res.writeHead(up.statusCode ?? 502, up.headers);
         up.pipe(res);
@@ -61,7 +71,7 @@ export async function startProxy(target: URL, access: Access, onBlocked: (b: Blo
       socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }
-    const upstream = connect(portOf(target), target.hostname.replace(/^\[|\]$/g, ""), () => {
+    const upstream = connect(portOf(target), dialHost(target.hostname), () => {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       upstream.write(head);
       upstream.pipe(socket);

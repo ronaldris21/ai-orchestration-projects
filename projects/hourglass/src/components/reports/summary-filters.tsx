@@ -1,10 +1,12 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { UpdatingIndicator, useSummaryUpdating } from "@/components/reports/summary-updating";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
 import { GROUPS, isCivilDate, serializeSummaryParams, SUB_GROUPS, type Group, type SubGroup, type SummaryParams } from "@/lib/reports/summary-url";
 import type { SummaryPreset } from "@/lib/reports/ranges";
+import { cn } from "@/lib/utils";
 
 const CUSTOM = "custom";
 const DIMENSION_LABELS: Record<SubGroup, string> = { project: "Project", client: "Client", user: "User", description: "Description" };
@@ -16,7 +18,7 @@ type Props = { params: SummaryParams; presets: SummaryPreset[]; activePreset: st
 function useSummaryNavigation(served: SummaryParams) {
   const router = useRouter();
   const pathname = usePathname();
-  const [pending, startTransition] = useTransition();
+  const { startTransition } = useSummaryUpdating();
   const servedKey = serializeSummaryParams(served);
   const [seenKey, setSeenKey] = useState(servedKey);
   const [params, setParams] = useState(served);
@@ -28,12 +30,12 @@ function useSummaryNavigation(served: SummaryParams) {
     setParams(next);
     startTransition(() => router.replace(`${pathname}?${serializeSummaryParams(next)}`));
   }
-  return { params, pending, go };
+  return { params, go };
 }
 
 /** The report's controls. Each change writes the new state into the URL, and the server renders the report from it. */
 export function SummaryFilters({ params: served, presets, activePreset }: Props) {
-  const { params, pending, go } = useSummaryNavigation(served);
+  const { params, go } = useSummaryNavigation(served);
   const [rangeError, setRangeError] = useState<string | null>(null);
 
   function changeDate(field: "from" | "to", value: string) {
@@ -52,9 +54,9 @@ export function SummaryFilters({ params: served, presets, activePreset }: Props)
   }
 
   return (
-    <form aria-label="Report options" aria-busy={pending || undefined} onSubmit={(e) => e.preventDefault()} className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-end gap-4">
-        <Field label="Date range" htmlFor="range-preset">
+    <form aria-label="Report options" data-testid="summary-filters" onSubmit={(e) => e.preventDefault()} className="relative flex flex-col gap-2">
+      <div className="grid grid-cols-2 gap-4 lg:flex lg:flex-wrap lg:items-end">
+        <Field label="Date range" className="col-span-2 lg:col-auto" htmlFor="range-preset">
           <NativeSelect
             id="range-preset"
             value={activePreset ?? CUSTOM}
@@ -74,10 +76,10 @@ export function SummaryFilters({ params: served, presets, activePreset }: Props)
           </NativeSelect>
         </Field>
         <Field label="From" htmlFor="range-from">
-          <Input id="range-from" type="date" key={served.from} defaultValue={served.from} min="2000-01-01" max="2100-12-31" onChange={(e) => changeDate("from", e.target.value)} className="w-40" />
+          <Input id="range-from" type="date" key={served.from} defaultValue={served.from} min="2000-01-01" max="2100-12-31" onChange={(e) => changeDate("from", e.target.value)} className="lg:w-40" />
         </Field>
         <Field label="To" htmlFor="range-to">
-          <Input id="range-to" type="date" key={served.to} defaultValue={served.to} min="2000-01-01" max="2100-12-31" onChange={(e) => changeDate("to", e.target.value)} className="w-40" />
+          <Input id="range-to" type="date" key={served.to} defaultValue={served.to} min="2000-01-01" max="2100-12-31" onChange={(e) => changeDate("to", e.target.value)} className="lg:w-40" />
         </Field>
         <Field label="Group by" htmlFor="group-by">
           <NativeSelect id="group-by" value={params.group} onChange={(e) => changeGroup(e.target.value as Group)}>
@@ -99,6 +101,7 @@ export function SummaryFilters({ params: served, presets, activePreset }: Props)
           </NativeSelect>
         </Field>
       </div>
+      <UpdatingIndicator />
       {rangeError && (
         <p role="alert" className="text-xs text-destructive">
           {rangeError}
@@ -108,9 +111,9 @@ export function SummaryFilters({ params: served, presets, activePreset }: Props)
   );
 }
 
-function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
+function Field({ label, htmlFor, className, children }: { label: string; htmlFor: string; className?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={cn("flex min-w-0 flex-col gap-1.5", className)}>
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
     </div>

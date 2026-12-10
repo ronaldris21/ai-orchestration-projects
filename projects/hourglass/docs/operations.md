@@ -1,6 +1,6 @@
 # Operations: deploys, backups, restores, rollbacks
 
-Production (:3200, `db-prod`) holds customer data. It changes only through `pnpm pipeline deploy` and
+Production (`http://hourglass.localhost:3200`, `db-prod`) holds customer data. It changes only through `pnpm pipeline deploy` and
 `pnpm pipeline rollback`. Code: `scripts/lib/deploy/`. Containers: `infra/docker-compose.yml` (`app-test`, `app-prod`
 sit behind the `app` profile, so a plain `docker compose up -d` never recreates them). **Never run a plain
 `docker compose up -d`: compose recreates every database whose settings differ from that checkout's file. That is
@@ -53,7 +53,7 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 4. **rehearsal**: restore *that backup file* into `rehearsal_<sha12>_<ms>_<hex>` on the testing server, and require
    its row counts to equal production's (so every backup is proven restorable) → migrate the copy (a second run must
    be a no-op) → no table or row lost → boot the new image on the copy → drop it. Production is untouched so far.
-5. **prod**: migrate production (`pnpm db:migrate` refuses it), swap `app-prod`, wait for health, smoke-test :3200.
+5. **prod**: refuse unless `[::1]:3200` is free or app-prod's own binding, migrate production (`pnpm db:migrate` refuses it), swap `app-prod` (`up --no-deps --force-recreate`), wait for health on `127.0.0.1` and `[::1]`, smoke-test `http://hourglass.localhost:3200` (CLK-181, "Production URL and sessions").
 6. **on failure or stop in step 5**: swap `app-prod` back to the previous image and print the restore command. The
    database is **never** restored automatically: expand → migrate → contract keeps the old version working.
 7. Every run appends a line to `.ai-setup/deploys.tsv` (time, action, sha, result, duration, previous sha, failed step).
@@ -95,10 +95,29 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 - A `-- concurrently:` migration waits up to 60 s per attempt for older transactions, blocking no writer. An interrupted
   build leaves an INVALID index; the next run drops it and rebuilds. `pg_dump` omits invalid indexes, so the rehearsal never
   reproduces one left in production; only `tests/integration/migrate-concurrently.test.ts` covers the repair.
-- A UNIQUE `-- concurrently:` migration that fails with `index <name> exists but is not unique` (or `must include primary key
-  column(s)`) met a same-named index that an earlier crash or a hand-made `CREATE INDEX` left behind, and recorded
-  nothing. Drop that index (`DROP INDEX CONCURRENTLY`) or rename the migration's index, then re-run. `has no primary key (or
-  its primary key is deferrable)` means the table can't take a UNIQUE concurrent index at all.
+- A `-- concurrently:` migration (UNIQUE or not) that fails has one of these messages. Each one recorded nothing:
+  - `<tag>: UNIQUE index <name> on <table> must include primary key column(s) …` with no "already exists" prefix: the
+    migration's own SQL leaves a primary-key column out (or wraps it in an expression, `COLLATE` or an operator class), or
+    the database's primary key differs from the Drizzle snapshot that `pnpm migrations` judged (drift). Nothing was built.
+    Fix or regenerate the migration; for drift, find out why the database differs before anything else.
+  - `<tag>: a same-named index already exists and does not match: index <name> differs from the migration's statement in
+    <fields>; found <definition>` (or `… must include primary key column(s) …`, or `index <name> exists but is (not)
+    unique`): an earlier crash or a hand-made `CREATE INDEX` left an index with that name that is not the one the migration
+    asks for. The rule is exact match (CLK-175): the found index must equal what the migration's statement builds on an
+    empty temporary copy of the table, so `<fields>` names what differs, from: access method, uniqueness, NULLS NOT
+    DISTINCT, constraint, key columns (an extra, missing or reordered one included), INCLUDE columns, collations, operator
+    classes, sort order, expressions, WHERE predicate. The message ends with the found definition. A leftover spelled
+    differently but built the same (`public.`, `USING btree`, `ASC`, extra parentheses) is accepted. Drop the leftover with
+    `DROP INDEX CONCURRENTLY`, or rename the migration's index, then re-run.
+  - `<tag>: cannot create the temporary probe table … (42501): the migrator role needs the TEMP privilege on the database`:
+    the exact-match check builds the statement on a `CREATE TEMP TABLE` copy of the table, so the role that runs migrations
+    needs `TEMP` on the database (PUBLIC has it by default; the bootstrap superuser always does). Run
+    `GRANT TEMP ON DATABASE <db> TO <migrator role>`, then re-run. Nothing was built, and `lock_timeout` is reset.
+  - `55P03` (`canceling statement due to lock timeout`) on a concurrently migration can also come from that probe: the copy
+    takes a brief ACCESS SHARE lock on the table, so it waits only behind an ACCESS EXCLUSIVE lock. It is retried like any
+    other 55P03.
+  - `only the public schema is supported`: the migration targets another schema. Move the index to `public`.
+  - `has no primary key (or its primary key is deferrable)`: the table can't take a UNIQUE concurrent index at all.
 - App connections (`src/db/client.ts`) carry `statement_timeout` 15 s and `idle_in_transaction_session_timeout` 30 s as
   startup parameters, and `application_name = hourglass-app`: `select application_name, count(*) from pg_stat_activity group by 1`
   shows whether a running container has them.
@@ -112,7 +131,150 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
 skipping commits rolled back away from; after a failed deploy, the image it replaced), checks health and smoke.
 It never touches the database. Running it again goes one more deploy back. It keeps the current compose settings: undo
-one through dev → testing → main.
+one through dev → testing → main. Rolling back across CLK-181 has consequences: see "Rolling back across CLK-181".
+
+## Production URL and sessions (CLK-181)
+Browsers scope cookies by host name and never by port (RFC 6265 section 8.5). Every environment used to answer on
+`localhost` and `127.0.0.1`, so production's session cookie went to every other local server (dev, `pnpm dev`, testing,
+previews, other projects) and any of them could overwrite it. Production now has a host name of its own.
+
+- **Production is `http://hourglass.localhost:3200`.** Chrome, Edge and Playwright's browsers resolve `*.localhost` to
+  loopback themselves. Node and the macOS system resolver do not, so every script (`waitHealthy`, CD, `pipeline status`,
+  `pnpm hg doctor`) dials `127.0.0.1` and only a browser opens the name (`AppTarget.publicUrl` against `url`). Development
+  (`localhost:3000`), `pnpm dev` (`localhost:3001`), testing (`localhost:3100`) and previews (`127.0.0.1:33xx`) stay as they were.
+- **Where the URL comes from.** `APP_URL` and `BETTER_AUTH_URL` are constants in each app's compose `environment`, which
+  outranks `env_file`, so no one edits a production env file to change the host. `scripts/lib/app-urls.ts` (`APP_URLS`) holds the same
+  values; `tests/unit/compose-app-urls.test.ts` keeps the two equal. No environment is ever configured under
+  `*.hourglass.localhost` (Firefox treats `hourglass.localhost` as a registrable domain, so a sibling name could set
+  `Domain=hourglass.localhost` cookies).
+- **The host gate** (`src/lib/host-gate.ts`, first thing in `src/proxy.ts`). An environment answers only under its
+  configured host, plus that host's loopback twins (`localhost`, `127.0.0.1`, `[::1]`, same port) when it is itself a loopback
+  literal. Anything else gets **421 Misdirected Request** with no cookie, which also closes DNS rebinding. On production, a
+  `GET` or `HEAD` that arrives on a loopback literal gets a **307** to the name (path and query kept) that also expires the
+  legacy cookies on that host; the 307 is temporary on purpose, so a rolled-back image can serve `127.0.0.1:3200` again.
+  `GET`/`HEAD /api/health` passes under any `Host`: it is cookie-less and read-only, and container health checks and
+  probes reach the app as `127.0.0.1:3000` or `<container>:3000`. A reverse proxy in front must pass the browser's `Host`
+  (`proxy_set_header Host $http_host;`) and the app URL must stay the name.
+- **Cookie names.** Each environment's session cookie is `hourglass-<APP_ENV>.session_token` (`sessionCookiePrefix` in
+  `src/lib/app-origin.ts`, shared by the proxy and better-auth), so a login on dev or testing never replaces another
+  environment's cookie.
+- **Re-login and stale tabs.** Every customer logs in once on the new URL (the cookie name and host changed). A tab left open
+  on `127.0.0.1:3200` at the cutover gets a plain-text 421 ("Misdirected Request") on its next action, because a POST can't
+  be redirected: reload the page and it moves to the name.
+- **Safari and other apps that use the system resolver can't open `hourglass.localhost`** until the owner adds two lines to
+  `/etc/hosts` (`sudo nano /etc/hosts`): `127.0.0.1 hourglass.localhost` and `::1 hourglass.localhost`. Firefox resolves
+  `.localhost` natively per Mozilla but is not verified here.
+- **Both loopback families.** Chromium dials `[::1]` first for `*.localhost`. app-prod publishes container port 3000 on
+  `127.0.0.1:3200` and `[::1]:3200`, and a published port can't be shared, so no other process can take `[::1]:3200` while
+  app-prod runs. Before every production deploy and rollback, `assertPortOwned` refuses to go on when anything other than
+  Docker's own binding for app-prod holds `[::1]:3200` (ownership comes from `docker inspect`, not the health body, because
+  the version in `/api/health` is public and a squatter can echo it). After every swap, rollback and swap-back,
+  `waitHealthyAll` requires the new version on both families. `pnpm pipeline status` prints both and flags a foreign
+  holder or a version mismatch. `free` is accepted once: the first deploy of CLK-181, while the old container publishes
+  IPv4 only.
+- **`up` always recreates (`--force-recreate`).** Every app swap runs `docker compose up --detach --no-deps --force-recreate
+  <app>`. The tag changes on every deploy anyway; the flag makes the same-commit recovery below recreate app-prod when only
+  its env file changed. It still names one service and never a database. So `up` here is not a no-op: expect a new container
+  every time, even for the commit that already runs.
+- **A holder appears while a swap runs.** The seconds between the old container's stop and the new one's bind are a window in
+  which another process can take `127.0.0.1:3200` or `[::1]:3200`. Docker then refuses to start our container and the run ends
+  `DEPLOY FAILED <tag> at prod: [::1]:3200 is held by another process (lsof -nP -iTCP:3200 -sTCP:LISTEN)`. The swap-back
+  meets the same error, so production stays **down** and the holder answers on that family until it is stopped. Recover:
+  `lsof -nP -iTCP:3200 -sTCP:LISTEN`, stop that process, then `pnpm pipeline rollback` or run the deploy again. CLK-101
+  closes the window with Lima's long-lived listeners.
+- **Use production in a browser profile of its own.** A malicious local server (an unreviewed preview branch, another
+  project's server) can still send a browser to `http://hourglass.localhost:<its port>/`, receive production's cookie there
+  and overwrite it: cookies ignore ports and any loopback listener answers any `.localhost` name. Nothing on a shared
+  loopback closes that. A dedicated profile that only ever visits production means no one lures it. `pnpm hg` confines its
+  browser to one origin.
+
+### Cutover (the owner's, once)
+The code merges and deploys to development and testing like any change. Production gets it only when all three hold, and the
+orchestrator does not merge a `testing` to `main` release that carries CLK-181 until they do (CD deploys `main` within 60 s of
+a merge, so **the merge is the gate**):
+
+- **P-A (CLK-101).** One of: CLK-101 is not cut over and the amendment proposed in its log (2026-12-10) is accepted into its
+  plan by a reviewer; or CLK-101 is cut over with that amendment built (`init-env` writes `http://hourglass.localhost:3200`
+  and its hostcheck covers both families). Otherwise the release waits: a later CLK-101 cutover without it would lock every
+  customer out with a 421.
+- **P-B (notice).** The customer notice went out at least one business day before the cutover, with the hosts lines in it.
+- **P-C (rotation).** The owner rotated `BETTER_AUTH_SECRET` for production and wrote `ROTATED <before12> -> <after12>` into the
+  cutover file, in the same sitting as the merge.
+
+For months the production token was sent to every local port and stays valid server-side for up to 30 days under whatever
+name the cookie is presented (the signature covers only the value). Rotating the secret ends every old session; it signs
+nothing else, so it loses nothing but sessions. The 307 also expires the legacy cookies on `127.0.0.1` and `localhost` when a
+browser returns there.
+
+The release PR body that carries CLK-181 quotes the `ROTATED` line and links P-A's evidence.
+
+**Rotate the secret** in the main checkout's `projects/hourglass` (CD copies env files from there), after the orchestrator
+says the release PR is ready and P-A holds:
+
+```
+before=$(grep '^BETTER_AUTH_SECRET=' .env.production | shasum -a 256 | cut -c1-12)
+perl -pi -e 'BEGIN{chomp($s=qx(openssl rand -hex 32)); die "openssl failed, nothing written\n" unless $s=~/^[0-9a-f]{64}$/} s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$s/' .env.production
+after=$(grep '^BETTER_AUTH_SECRET=' .env.production | shasum -a 256 | cut -c1-12)
+[ "$before" != "$after" ] && [ "$(grep -c '^BETTER_AUTH_SECRET=' .env.production)" = 1 ] && echo "ROTATED $before -> $after"
+```
+
+The new value never appears in argv or on screen; only the two 12-hex hash prefixes print. If `openssl` fails or returns anything but 64 hex characters, the `perl` step dies before it opens the file: the file is untouched, the command exits non-zero and no `ROTATED` line prints. **`.env.production` is also
+db-prod's `env_file`**: the edit changes db-prod's resolved compose config, so a plain `docker compose up -d` would now
+recreate production's database. Never run it. The deploy's `up --no-deps --force-recreate app-prod` touches only app-prod.
+To see it for yourself, compare `docker compose -f infra/docker-compose.yml config --hash db-prod` before and after: it prints a
+hash only. After CLK-101's cutover the secret lives in the runner's env; rotate it there with CLK-101's documented command.
+
+Paste the `ROTATED ...` line into the cutover file and tell the orchestrator. Only then does it merge `testing` to `main`. CD
+deploys within 60 s, or run `pnpm run pipeline deploy`. Then check:
+- `http://127.0.0.1:3200` lands on `http://hourglass.localhost:3200/login`;
+- logging in works;
+- an old session no longer works (your own browser was logged out);
+- `pnpm pipeline status` shows app-prod healthy on `127.0.0.1` and `[::1]` with the same version;
+- `pnpm hg doctor --url http://127.0.0.1:3200` reports origin `http://hourglass.localhost:3200`, healthy.
+
+**Don't rotate early.** The new secret takes effect at whichever deploy next recreates app-prod. If a sev-1 hotfix from `main`
+deploys between an early rotation and the cutover, users log in again on the old host and mint tokens that are valid after
+the cutover and were exposed to every port. Rotate in the same sitting as the merge. If it happened early anyway, rotate
+again at the cutover.
+
+**Recovery: rotation missed or late** (the cutover deployed without it, or a hotfix applied it early):
+1. Run the rotation now.
+2. Recreate app-prod on the same commit: `pnpm run pipeline deploy` from the clean `main` tip. CD makes one attempt per
+   commit, so it won't redo it. The image is reused; backup and rehearsal run again, which is harmless. `--force-recreate`
+   recreates app-prod although only the env file changed.
+3. Check that `docker inspect -f '{{.State.StartedAt}}' clockify-app-prod-1` is later than the rotation, and that an old
+   session is refused.
+4. Log it in the cutover file.
+
+Until then, tokens issued before the cutover stay valid, and everyone logs in once more.
+
+**Customer notice (sent at least one business day before the cutover):**
+> Hourglass moves to **http://hourglass.localhost:3200** on <date, time>. You'll be signed out once and asked to log in again
+> there. Old links to 127.0.0.1:3200 or localhost:3200 forward automatically. Your data doesn't change. Chrome and Edge open
+> the new address directly. Firefox should work too, but we haven't checked it yet. **Safari:** before that time, add these
+> two lines to `/etc/hosts` (`sudo nano /etc/hosts`): `127.0.0.1 hourglass.localhost` and `::1 hourglass.localhost`. If you
+> have Hourglass open at the switch, reload the page once. An action in a tab left open from before shows "Misdirected
+> Request" until you reload.
+
+**Irreversible:** the forced re-login, and the secret rotation (the old secret is discarded on purpose; nobody keeps a backup).
+
+### Rolling back across CLK-181
+`pnpm pipeline rollback` uses the compose file of the checkout that runs it (the new one) with the old image, so the old
+image runs with `APP_URL` = `hourglass.localhost:3200`, the new secret and both port bindings. It has no gate and no 307: it
+serves under any `Host`.
+- **Users on the name stay isolated.** Their cookie is `hourglass.session_token`, host-only on `hourglass.localhost`. They log in
+  once more, because the cookie name differs.
+- **Users who open `127.0.0.1:3200` or `localhost:3200` leak again.** The old image serves them directly, and their login sets
+  `hourglass.session_token` on `127.0.0.1`/`localhost`, which every local port receives, until the roll-forward.
+- **Logins under any `Host` are accepted again, DNS-rebinding names included.** Our actions call `auth.api.signInEmail({ headers })`
+  with no `request`, and better-auth skips its origin check then.
+- So a rollback across CLK-181 brings back the cross-port leak for literal-host users and DNS rebinding for its whole duration.
+  Keep using the name meanwhile. `assertPortOwned` and `waitHealthyAll` run on both families, and the rollback smoke (the new
+  spec, opened at `publicUrl`) passes on an old image.
+- **Rolling forward after such a rollback is a cutover again**: the same preconditions apply, with the rotation (P-C) in the
+  same sitting, because tokens minted on literal hosts during the rollback were exposed to every port.
+- **Never roll back from a checkout older than this change** (the old compose file): full old behavior, the leak returns. The
+  same goes for reverting CLK-181 with a revert PR after it deployed. Sessions are still invalid until re-login (rotated secret).
 
 ## Memory guards (CLK-68)
 One Docker VM serves every environment. A VM-wide OOM kills the process with the highest `oom_badness` (memory used +
@@ -250,7 +412,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
   `failed` when the session lookup could not name the user (the IDs are then null). The same `digest` is what the error
-  boundary (`src/app/error.tsx`, `global-error.tsx`) shows the user as the reference. An error Next reports twice with
+  boundary (`src/app/(app)/error.tsx`, `src/app/error.tsx`, `global-error.tsx`, all through `ErrorBoundaryView`) shows the user as the reference. An error Next reports twice with
   one digest within 60 s is written once, so identical failures in a burst are one line.
 - `console`: everything libraries and Next print through `console.*`, redacted (first line, emails, URLs, tokens and
   secret environment values replaced). An error that has a `request_error` line is not repeated here.
@@ -321,15 +483,25 @@ environment in one transaction (production only by the owner, after a backup):
   for heavy sign-up testing. Throwaway servers (`e2e`, `preview`) run the higher `e2e` profile.
 - Per-IP limits wait for CLK-114, which needs a real edge in front of the app.
 
-## Script CSP (CLK-97)
+## Script CSP (CLK-97, CLK-168)
 
-- `src/proxy.ts` makes a 128-bit nonce per request and sets `script-src 'self' 'nonce-<n>' 'strict-dynamic'; object-src 'none'; base-uri 'none'` (policy in `src/lib/csp.ts`). Next reads the nonce from the forwarded request header and puts it on its scripts; the root layout reads `x-nonce` for the theme script. There is no `'unsafe-inline'`, and only development adds `'unsafe-eval'`. Every page renders per request, so none is prerendered or cached.
-- **Mode.** The throwaway servers (`startStandalone`: e2e, visual, preview) and the deploy's release gate (the release image in its regression container, CLK-102) set `HOURGLASS_CSP=enforce` and send `Content-Security-Policy` with `frame-ancestors 'none'` added (it replaces CLK-84's header of the same name). Development, testing and production run report-only (`Content-Security-Policy-Report-Only`, no `frame-ancestors`, because browsers ignore it there; CLK-84's header still covers framing). CLK-97b deletes the switch and always enforces. Both e2e targets take their settings from `scripts/lib/e2e-server.ts`, and `scripts/lib/e2e-server.test.ts` fails if one gets a setting the other lacks (CLK-180: S4-R2's gate ran the image report-only and every CSP spec failed there while CI passed).
-- **Seeing violations.** In a real browser's DevTools console, only `[Report Only] Refused to ...` lines count as violations. Under enforce they are `Refused to ...` errors. Every e2e and visual test fails on one through the collector (`tests/e2e/fixtures/csp.ts`, which logs `[csp-violation]` lines), including pages in contexts a test makes with `browser.newContext()` or `browser.newPage()` and the shared account's sign-up. The lint rule keeps specs on it.
-- **A page broken under enforce:** `pnpm pipeline rollback`, or revert the change. No data is involved.
-- **No report endpoint:** it would be an unauthenticated public POST, and reports carry the page URL, which includes invite tokens (`/invite/<token>`).
-- **Skipped paths:** the proxy matcher skips `_next/static`, `_next/image`, icons, and any path whose last segment ends in `.png .jpg .jpeg .svg .webp .ico .txt` (including a dynamic route such as `/invite/x.png`). They get only CLK-84's header, no script CSP, and render without a nonce.
-- **New inline scripts:** adopting Base UI's `Tabs.Indicator` or `Slider.Thumb` renders an inline script before hydration, so wrap the app in Base UI's `<CSPProvider nonce>`. Without it the collector fails CI. `next/script` needs the nonce the same way.
+- `src/proxy.ts` makes a 128-bit nonce per request and sets `script-src 'self' 'nonce-<n>' 'strict-dynamic'; object-src 'none'; base-uri 'none'; report-uri /api/csp-report` (policy in `src/lib/csp.ts`). Next reads the nonce from the forwarded request header and puts it on its scripts; the root layout reads `x-nonce` for the theme script and hands it to Base UI's `<CSPProvider nonce>`. There is no `'unsafe-inline'`, and only development adds `'unsafe-eval'`. Every page renders per request, so none is prerendered or cached.
+- **Mode, per environment.** `CSP_MODE_BY_ENV` in `src/lib/csp.ts` maps the container's `APP_ENV` (from committed compose `environment:`) to a mode. It lives in the image, so `pnpm pipeline rollback` restores the previous mode with the previous code. Today `development`, `testing`, `e2e`, `preview` and `ci-standin` (the throwaway stand-ins of the deploy integration tests) enforce; `production` and `rehearsal` (the production image on a production copy) are report-only until CLK-168b flips `PRODUCTION_CSP` to `"enforce"` (one line). An unknown or unset `APP_ENV` enforces. `next dev` (`NODE_ENV=development`, `pnpm dev`) stays report-only, because Next's dev overlay is untested under enforce; app-dev is a production build and enforces.
+  - Enforce sends `Content-Security-Policy` with `frame-ancestors 'none'` (it replaces CLK-84's header of the same name). Report-only sends `Content-Security-Policy-Report-Only` without `frame-ancestors` (browsers ignore it there); CLK-84's `next.config.ts` header still covers framing, and the paths the matcher skips.
+  - `HOURGLASS_CSP=enforce|report-only` is the explicit override (exact values only). Only the throwaway servers set it: `startStandalone` and the release gate's container, both from `E2E_SERVER_SETTINGS` (`scripts/lib/e2e-server.ts`, CLK-180). It is never set in a compose file, a Dockerfile `ENV` or an `.env.*` file. `tests/unit/compose-logging.test.ts` checks compose, `scripts/lib/dockerfile-env.test.ts` pins the image's runtime `ENV` to `IMAGE_RUNTIME_ENV`, and the deploy smoke catches an env file.
+- **The smoke asserts the real mode.** `tests/smoke/csp.spec.ts` compares `GET /login` on the wire (`headersArray()`, so a doubled header shows) with `expectedCspMode(SMOKE_ENV)` from the same commit as the image (`scripts/lib/csp-smoke.ts`): header names and counts, the nonce on every `<script>`, `frame-ancestors`, `report-uri`. A mismatch fails the deploy's smoke and the deploy swaps back. It also checks that `/icon.svg` (matcher-skipped) still has CLK-84's `frame-ancestors 'none'`. Rollback smokes from the target commit's own tree (below), so a rollback across the flip expects the target's mode.
+- **Seeing violations.** In a real browser's DevTools console, `[Report Only] Refused to ...` lines are violations in report-only mode and `Refused to ...` errors are violations under enforce. Every e2e and visual test fails on one through the collector (`tests/e2e/fixtures/csp.ts`, which logs `[csp-violation]` lines), including pages in contexts a test makes with `browser.newContext()` or `browser.newPage()` and the shared account's sign-up. The lint rule keeps specs on it.
+- **The report endpoint, `POST /api/csp-report`** (`src/server/csp-report.ts`; Chrome, Firefox and Safari send `application/csp-report` for `report-uri`). It is outside the proxy matcher, so it needs neither nonce nor login, and Next never buffers its body. It reads at most 8 KiB (413 beyond that, also for a chunked body with no `content-length`), answers 204, and stores nothing. It writes one stderr JSON line per distinct violation, `{"level":"warn","evt":"csp_violation",time,directive,disposition,blocked,host,path,source,dropped,droppedGlobal,app}`, with allow-listed fields only: the page URL becomes a path template (`/invite/<token>` is `/invite/*`), blocked and source URLs become a class (`inline`, `eval`, `self`, `other-origin`, `extension`, `data`, `blob`, `none`, `other`) plus a validated host, and there is no `'report-sample'`, so no script text is sent.
+  - One line per tuple (`directive|disposition|blocked|source|host|path`) per minute. `dropped` counts that tuple's repeats since its last line. A tuple the overall cap (20 lines a minute) refused counts in `droppedGlobal`, which is cumulative since boot and on every line: **any value above 0 means a violation nobody saw**.
+  - `pnpm csp:report --env testing|production [--probe]` summarizes it (below). `--probe` posts one synthetic report on a path unique to the run (own bucket, 2 a minute) and requires that exact line, so "0 violations" can't mean "reporting is broken".
+- **The soak** (`pnpm csp:report`, `scripts/lib/csp-soak.ts`). It reads `docker logs --timestamps` of `app-test` or `app-prod`, groups first-party lines and counts extension noise separately, writes `.ai-setup/runs/csp-soak/<env>-<container12>.json` (overwritten per container) and prints coverage over every snapshot of that env. Coverage starts at the first line still in the log (json-file rotation drops the oldest), summed over containers. Exit 1 unless this snapshot is clean: no first-party line, `droppedGlobal` 0, probe ok when `--probe` was given. Run it with `--probe` right before every production deploy (the container's logs go with it) and once at the end.
+  - **Gate for CLK-168b**, written as `CSP SOAK OK` by QA with the snapshot paths: production coverage of at least 24 h with every snapshot probed; 0 first-party lines, or each group explained in the log as not ours; `droppedGlobal` 0 in every snapshot (otherwise find the flood source and restart the soak); and testing under enforce over the same period (one QA regression pass clean, and `pnpm csp:report --env testing` clean). Zero reports can also mean no traffic: the full e2e under enforce on the release image and QA's regression on testing are the primary evidence for our own pages, and the soak adds real browsers and extensions.
+  - After the flip (CLK-168b): `pnpm csp:report --env production --probe` at +1 h and +24 h, with 0 first-party `enforce` lines.
+- **A page broken under enforce:** `pnpm pipeline rollback` (production) or deploy the previous commit (testing, app-dev), or revert the change. The previous image carries the previous mode. No data is involved. A first-party enforce violation on production that blocks a core flow is `sev: 1`: roll back first, investigate second.
+- **A rollback that stops at `export`.** `pnpm pipeline rollback` first exports the target commit's tree (`prepareSmokeTree`) so it can run that commit's own smoke suite, and only then swaps. If it stops at `export`, production was not touched and still serves the current image. Free disk (old `hourglass:*` images, `.ai-setup/runs/`), or run `git fetch origin` if the target's objects are missing (the target is on origin/main), then run `pnpm pipeline rollback` again. There is no flag that skips the target-tree smoke.
+- **Skipped paths:** the proxy matcher skips only `_next/static`, `_next/image`, `favicon.ico`, `icon.svg` and `api/csp-report`. Any other path, including a dynamic segment that ends in an extension such as `/invite/x.png`, goes through the proxy and gets the nonce CSP (an unauthenticated `/foo.png` redirects to `/login`). The skipped paths get only CLK-84's header.
+- **New inline scripts:** Base UI components such as `Tabs.Indicator` or `Slider.Thumb` render an inline script before hydration, and the root layout's `<CSPProvider nonce>` gives it the nonce. `next/script` needs the nonce the same way. Without it the collector fails CI.
+- **Rollback drill (CLK-168 AC4)** ran once on testing and is logged on the ticket: throwaway branch with `testing: "report-only"`, `pnpm run pipeline deploy --allow-branch`, the smoke passed expecting report-only, the tip's smoke failed against it with a mode mismatch, then `pnpm pipeline deploy-testing` restored the tip. Before it, `pnpm pipeline status` must show `cd: none live` or a run that doesn't target testing: a CD run redeploys the testing tip within 60 s and would void the drill.
 
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that

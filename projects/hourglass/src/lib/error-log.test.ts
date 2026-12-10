@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   consoleLine,
   createReportedSet,
+  cspViolationKey,
+  cspViolationLine,
+  type CspViolation,
   type Ids,
   installConsoleWrapper,
   loggerFailureLine,
@@ -413,5 +416,42 @@ describe("purgeLine", () => {
 
   it("stays one line under the size cap", () => {
     expect(purgeLine({ outcome: null, err: new Error("x"), ms: 1, now: NOW, app: APP }).length).toBeLessThanOrEqual(4096);
+  });
+});
+
+describe("cspViolationLine", () => {
+  const V: CspViolation = { directive: "script-src-elem", disposition: "enforce", blocked: "inline", host: null, path: "/invite/*", source: "self" };
+
+  it("is one JSON line with exactly the allow-listed keys", () => {
+    const line = cspViolationLine({ ...V, dropped: 2, droppedGlobal: 5, now: NOW, app: APP });
+    expect(line).not.toContain("\n");
+    expect(JSON.parse(line)).toEqual({
+      level: "warn",
+      evt: "csp_violation",
+      time: NOW.toISOString(),
+      directive: "script-src-elem",
+      disposition: "enforce",
+      blocked: "inline",
+      host: null,
+      path: "/invite/*",
+      source: "self",
+      dropped: 2,
+      droppedGlobal: 5,
+      app: APP,
+    });
+  });
+
+  it("carries nothing but the allow-listed fields: a canary in every other field never reaches the line", () => {
+    const hostile = { ...V, "script-sample": "CANARY-sample", referrer: "CANARY-referrer", query: "?token=CANARY-query", token: "CANARY-token" };
+    const line = cspViolationLine({ ...hostile, dropped: 0, droppedGlobal: 0, now: NOW, app: APP });
+    for (const canary of ["CANARY-sample", "CANARY-referrer", "CANARY-query", "CANARY-token"]) expect(line).not.toContain(canary);
+  });
+
+  it("keys the limiter on every logged field of the tuple", () => {
+    const base = cspViolationKey(V);
+    expect(cspViolationKey({ ...V })).toBe(base);
+    for (const change of [{ directive: "script-src" }, { disposition: "report" as const }, { blocked: "eval" as const }, { host: "cdn.example.com" }, { path: "/tracker" }, { source: "extension" as const }]) {
+      expect(cspViolationKey({ ...V, ...change })).not.toBe(base);
+    }
   });
 });

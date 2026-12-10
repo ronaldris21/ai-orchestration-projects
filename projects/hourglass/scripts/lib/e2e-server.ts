@@ -9,3 +9,15 @@ export const E2E_SERVER_SETTINGS = {
 
 /** How CI's e2e runs start their server (scripts/e2e.ts, tests/e2e/error-logging.spec.ts); the release gate takes its APP_ENV from here. */
 export const CI_E2E_SERVER = { appEnv: "e2e", rateLimitProfile: "e2e" } as const;
+
+/**
+ * The Dockerfile runtime stage's ENV, each with its reason (CLK-168). No app setting lives in the image: HOURGLASS_CSP
+ * there would flip testing and production together and the release gate's `-e` overrides it, so no test of the gate
+ * could see it. The CSP mode comes from the per-APP_ENV table in src/lib/csp.ts instead.
+ */
+export const IMAGE_RUNTIME_ENV = {
+  NODE_ENV: "production",
+  NEXT_TELEMETRY_DISABLED: "1",
+  PORT: "3000",
+  HOSTNAME: "0.0.0.0",
+} as const;

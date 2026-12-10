@@ -24,6 +24,7 @@ Statuses: `ready` → `in-progress` → `in-review` (PR into `dev`, code review)
 - **Assignment, not claiming.** Only the orchestrator moves a ticket to `in-progress`, and it names the assignee. Agents never pick up work on their own.
 - **Append-only log.** Each status change adds a log entry: time, agent, what changed, evidence, next step. Never edit someone else's entry.
 - **Bugs and security**: `type: bug|security` with `sev: 1` (data loss, security hole, core flow broken), `2` (feature broken) or `3` (cosmetic). `sev: 1` is worked first.
+- **Ticket IDs come from `"${AI_SETUP_ROOT}/bin/ai-next-id" "$AI_SETUP_TICKETS" [slug]`, for every role that creates a ticket.** It allocates under a lock and reserves `<ID>-<slug>.md`, which you then write over. "Highest + 1" races: CLK-181, 182 and 203 were each taken twice. The `ai-ticket-guard` hook denies a Write that would add a second file for an ID, and `bin/ai-ticket-check "$AI_SETUP_TICKETS"` lists duplicates.
 - **Clients never write tickets.** They write to the complaints inbox ([`COMPLAINTS.md`](COMPLAINTS.md)) and the PM decides.
 
 ## Code flow
