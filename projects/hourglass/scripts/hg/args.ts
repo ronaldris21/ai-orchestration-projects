@@ -2,7 +2,7 @@ import { parseArgs as parseFlags } from "node:util";
 import type { Page } from "@playwright/test";
 import { readableFieldsHelp } from "./fields";
 import { SMOKE_LOGIN_EMAIL } from "../../src/db/seed/customers";
-import { isLocalHost, isMutating, isSafePath } from "./policy";
+import { canonicalTarget, isLocalHost, isMutating, isSafePath } from "./policy";
 
 export type Role = Parameters<Page["getByRole"]>[0];
 
@@ -95,7 +95,8 @@ export const USAGE = [
   "  screenshot --path <file> | screenshot <file>",
   "  timer start [--description <d>] | timer stop | timer state",
   "global: --url <url> or --target <url> (default $HG_URL, then $HG_TARGET, then http://localhost:3100). Hosts: localhost,",
-  "        127.0.0.1, [::1]. Ports: 3000, 3100, 3300-3399 read and write; 3200 (production) read only; others refused.",
+  "        127.0.0.1, [::1], hourglass.localhost. Ports: 3000, 3100, 3300-3399 read and write; 3200 (production) read only; others",
+  "        refused. Production is http://hourglass.localhost:3200: a localhost or 127.0.0.1 URL on 3200 is opened under that name.",
   "        On 3200 the browser sends only GET/HEAD/OPTIONS plus the login POST (login does create a session row there).",
   "        Every request, redirect hop and WebSocket off the target is blocked and listed in the step's \"blocked\".",
   "        --run <id> (default $HG_RUN, then default): set it to your agent name. login and writes refuse the shared default",
@@ -273,8 +274,8 @@ function parseUrl(raw: string): URL {
     throw new UsageError(`--url "${raw}" is not a URL`);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new UsageError(`--url must be http(s), got ${url.protocol}`);
-  if (!isLocalHost(url)) throw new UsageError(`--url host must be localhost, 127.0.0.1 or [::1], got ${url.hostname}`);
-  return new URL(url.origin);
+  if (!isLocalHost(url)) throw new UsageError(`--url host must be localhost, 127.0.0.1, [::1] or hourglass.localhost, got ${url.hostname}`);
+  return canonicalTarget(url);
 }
 
 export function parseArgs(argv: string[], env: Record<string, string | undefined>): Parsed {

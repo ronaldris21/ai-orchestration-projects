@@ -46,19 +46,23 @@ import { TESTING_SERVER_DB } from "../db-targets";
 import {
   APP,
   type AppTarget,
+  assertPortOwned,
   bootCheck,
   buildImage,
   composeArgs,
   imageExists,
   imageRef,
+  publicUrlOf,
   runningImage,
   shaOfImage,
   smokeTest,
   startThrowawayApp,
   swapApp,
+  swapFailureHint,
   sweepRegressionContainers,
   sweepRehearsalContainers,
   waitHealthy,
+  waitHealthyAll,
 } from "./docker";
 import { must } from "./exec";
 import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, swapBack } from "./guard";
@@ -338,9 +342,9 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
         await guard.checkpoint();
         testSwapStarted = true; // from here a failure (e.g. the smoke) swaps the testing app back, like production
         await swapApp(testApp, sha, prefix);
-        await waitHealthy(testApp.url, sha);
-        await smokeTest(testApp.url, testApp.env, smokeSha, prefix, src);
-        return `testing migrated (+${applied}), ${testApp.name} on ${imageRef(sha)}, smoke passed on ${testApp.url}`;
+        await waitHealthyAll(testApp, sha);
+        await smokeTest(publicUrlOf(testApp), testApp.env, smokeSha, prefix, src);
+        return `testing migrated (+${applied}), ${testApp.name} on ${imageRef(sha)}, smoke passed on ${publicUrlOf(testApp)}`;
       });
     }
 
@@ -388,6 +392,8 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       });
 
       await step("prod", async () => {
+        // Before production is touched: another process on the address a browser dials for the name would get every request.
+        await assertPortOwned(prod.app);
         log(`migrating ${prod.label}`);
         migrated = true; // from here a stop reports that the database may have been migrated
         // A migration can't be killed, and a stop doesn't interrupt the runner's lock-timeout retries: it waits for the
@@ -400,11 +406,11 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
         swapStarted = true;
         await swapApp(prod.app, sha, prefix);
         await slow("swap");
-        await waitHealthy(prod.app.url, sha);
+        await waitHealthyAll(prod.app, sha);
         log("smoke-testing");
         await slow("smoke");
-        await smokeTest(prod.app.url, prod.app.env, smokeSha, prefix, src);
-        return `${prod.label} migrated (+${applied}), ${prod.app.name} on ${imageRef(sha)}, smoke passed on ${prod.app.url}`;
+        await smokeTest(publicUrlOf(prod.app), prod.app.env, smokeSha, prefix, src);
+        return `${prod.label} migrated (+${applied}), ${prod.app.name} on ${imageRef(sha)}, smoke passed on ${publicUrlOf(prod.app)}`;
       });
     }
   } catch (err) {
@@ -419,7 +425,9 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       else await swapBack(prod.app, prevProd, log, prefix);
       if (prod && migrated) printRestoreHint(backupFile, log, prod.restoreHint);
     });
-    finish("failed", stopped ? `${stopped} during ${current}` : err instanceof RegressionError ? err.message : "");
+    const appInStep = current === "test" ? plan.testing?.app : current === "prod" ? prod?.app : undefined;
+    const hint = appInStep ? swapFailureHint(err, Number(new URL(appInStep.url).port)) : null;
+    finish("failed", stopped ? `${stopped} during ${current}` : err instanceof RegressionError ? err.message : (hint ?? ""));
     return 1;
   } finally {
     guard.end();
@@ -479,6 +487,7 @@ function printRestoreHint(backupFile: string, log: (m: string) => void, forProdu
 export type RollbackDeps = {
   prepareSmokeTree: (sha: string) => Promise<string>;
   checkpoint: () => Promise<void>;
+  assertPortOwned: () => Promise<void>;
   onSwap: () => void;
   swap: (sha: string) => Promise<void>;
   waitHealthy: (sha: string) => Promise<unknown>;
@@ -487,8 +496,8 @@ export type RollbackDeps = {
 };
 
 /**
- * prepare(target) → checkpoint → onSwap → swap → waitHealthy → smoke(target, tree). The target's own tree is exported
- * before anything changes, so a failed export leaves production alone, and its smoke suite is the one that knows
+ * prepare(target) → checkpoint → assertPortOwned → onSwap → swap → waitHealthy → smoke(target, tree). The target's own tree is
+ * exported before anything changes, so a failed export leaves production alone, and its smoke suite is the one that knows
  * which CSP mode (and everything else) the target image should serve.
  */
 export async function rollbackSteps(target: string, deps: RollbackDeps): Promise<void> {
@@ -496,6 +505,7 @@ export async function rollbackSteps(target: string, deps: RollbackDeps): Promise
   const tree = await deps.prepareSmokeTree(target);
   deps.step("swap");
   await deps.checkpoint();
+  await deps.assertPortOwned();
   deps.onSwap();
   await deps.swap(target);
   await deps.waitHealthy(target);
@@ -540,14 +550,15 @@ async function rollbackLocked(lock: Lock): Promise<number> {
       prepareSmokeTree: (sha) => prepareSmokeTree(sha, work, "target-src"),
       checkpoint: () => guard.checkpoint(),
       onSwap: () => void (swapStarted = true),
+      assertPortOwned: () => assertPortOwned(app),
       swap: (sha) => swapApp(app, sha, prefix),
-      waitHealthy: (sha) => waitHealthy(app.url, sha),
-      smoke: (sha, root) => smokeTest(app.url, app.env, sha, prefix, root),
+      waitHealthy: (sha) => waitHealthyAll(app, sha),
+      smoke: (sha, root) => smokeTest(publicUrlOf(app), app.env, sha, prefix, root),
       step: (name) => void (failedStep = name),
     });
     failedStep = "";
     result = "ok";
-    log(`ROLLED BACK app-prod to ${imageRef(target)}; smoke passed on :3200. The database was not changed.`);
+    log(`ROLLED BACK app-prod to ${imageRef(target)}; smoke passed on ${APP["app-prod"].publicUrl}. The database was not changed.`);
     return 0;
   } catch (err) {
     note = guard.stopReason();

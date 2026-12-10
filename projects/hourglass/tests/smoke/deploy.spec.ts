@@ -3,10 +3,12 @@ import { expect, test } from "@playwright/test";
 // Read-only checks that a freshly swapped environment serves the commit we just deployed. Signed out on purpose and
 // never writes data (no sign-ups, no logins): this suite runs against production.
 
-test("health reports this environment, the deployed commit and a reachable database", async ({ request }) => {
-  const res = await request.get("/api/health");
-  expect(res.status()).toBe(200);
-  const body = await res.json();
+// The browser opens the health URL: it resolves *.localhost names (production's is hourglass.localhost, CLK-181), and Node's
+// `request` fixture does not.
+test("health reports this environment, the deployed commit and a reachable database", async ({ page }) => {
+  const res = await page.goto("/api/health");
+  expect(res?.status()).toBe(200);
+  const body = JSON.parse(await res!.text());
   expect(body).toMatchObject({ status: "ok", db: "ok" });
   if (process.env.SMOKE_ENV) expect(body.env).toBe(process.env.SMOKE_ENV);
   if (process.env.SMOKE_VERSION) expect(body.version).toBe(process.env.SMOKE_VERSION);

@@ -4,7 +4,7 @@ import { type RollbackDeps, rollbackSteps } from "./pipeline";
 const TARGET = "0123456789abcdef0123456789abcdef01234567";
 const TREE = "/work/target-src";
 
-function rig(fail?: "prepare" | "checkpoint" | "swap" | "health" | "smoke") {
+function rig(fail?: "prepare" | "checkpoint" | "owned" | "swap" | "health" | "smoke") {
   const calls: string[] = [];
   const stepped: string[] = [];
   const at = (name: string, ...args: string[]) => {
@@ -14,6 +14,7 @@ function rig(fail?: "prepare" | "checkpoint" | "swap" | "health" | "smoke") {
   const deps: RollbackDeps = {
     prepareSmokeTree: async (sha) => (at("prepare", sha), TREE),
     checkpoint: async () => at("checkpoint"),
+    assertPortOwned: async () => at("owned"),
     onSwap: () => void calls.push("onSwap"),
     swap: async (sha) => at("swap", sha),
     waitHealthy: async (sha) => at("health", sha),
@@ -24,10 +25,10 @@ function rig(fail?: "prepare" | "checkpoint" | "swap" | "health" | "smoke") {
 }
 
 describe("rollbackSteps", () => {
-  it("runs prepare(target) -> checkpoint -> onSwap -> swap(target) -> health(target) -> smoke(target, the prepared tree)", async () => {
+  it("runs prepare(target) -> checkpoint -> port ownership -> onSwap -> swap(target) -> health(target) -> smoke(target, the prepared tree)", async () => {
     const { deps, calls, stepped } = rig();
     await rollbackSteps(TARGET, deps);
-    expect(calls).toEqual([`prepare ${TARGET}`, "checkpoint", "onSwap", `swap ${TARGET}`, `health ${TARGET}`, `smoke ${TARGET} ${TREE}`]);
+    expect(calls).toEqual([`prepare ${TARGET}`, "checkpoint", "owned", "onSwap", `swap ${TARGET}`, `health ${TARGET}`, `smoke ${TARGET} ${TREE}`]);
     expect(stepped).toEqual(["export", "swap", "smoke"]);
   });
 
@@ -48,6 +49,13 @@ describe("rollbackSteps", () => {
     const { deps, calls } = rig("checkpoint");
     await expect(rollbackSteps(TARGET, deps)).rejects.toThrow("checkpoint failed");
     expect(calls).toEqual([`prepare ${TARGET}`, "checkpoint"]);
+  });
+
+  it("when the port is held by something else: no onSwap and no swap, so a stop has nothing to swap back (CLK-181)", async () => {
+    const { deps, calls, stepped } = rig("owned");
+    await expect(rollbackSteps(TARGET, deps)).rejects.toThrow("owned failed");
+    expect(calls).toEqual([`prepare ${TARGET}`, "checkpoint", "owned"]);
+    expect(stepped.at(-1)).toBe("swap");
   });
 
   it("when the swap fails, onSwap has already been called so a stop can swap back, and the step is swap", async () => {
