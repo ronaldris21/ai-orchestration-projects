@@ -316,7 +316,7 @@ Order, and why. Each group is one ticket with disjoint `touches` so groups can r
 | 3 | **Auth, onboarding and profile** | CLK-65 (exists) | `/login`, `/signup`, `/profile`, plus `/welcome` and `/invite/[token]` (see below) | Small and independent, and seen once per customer, so it goes last. It can run in parallel with group 2 because the `touches` don't overlap. |
 | 4 | **Reports and Calendar** | no redesign ticket | `/reports`, `/calendar` | Both are placeholders today. Redesigning what isn't built wastes effort; the feature tickets (CLK-15, CLK-16, CLK-26) build them directly against this direction, and the first chart ticket measures the chart tokens (section 2). |
 
-Screen specs: group 1 [`tracker.md`](tracker.md), group 2 [`catalog-and-team.md`](catalog-and-team.md), group 3 [`auth-and-profile.md`](auth-and-profile.md).
+Screen specs: group 1 [`tracker.md`](tracker.md), group 2 [`catalog-and-team.md`](catalog-and-team.md), group 3 [`auth-profile.md`](auth-profile.md).
 
 Three things the orchestrator or PM should settle when starting the tickets:
 1. **Dependency.** CLK-63, 64 and 65 all say `depends_on: [CLK-62]`, but groups 2 and 3 can't look right until group 1's tokens are merged. Either add `depends_on: [CLK-63]` to CLK-64 and CLK-65, or have CLK-63 land the `globals.css` and `ui/` change as its first PR.
