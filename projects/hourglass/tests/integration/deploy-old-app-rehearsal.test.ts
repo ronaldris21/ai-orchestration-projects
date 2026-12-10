@@ -16,7 +16,7 @@ import { registerCleanup } from "../../scripts/lib/cleanup";
 import { type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
 import { createRehearsalDb, runMigrations, testingDbUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
 import { rehearsalDbName } from "../../scripts/lib/deploy/history";
-import { type AppTarget, assertStandalone, buildImage, imageRef, runningImage, shaOfImage, smokeTest, startOldApp, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
+import { type AppTarget, assertStandalone, buildImage, imageRef, runningImage, shaOfImage, smokeTest, startThrowawayApp, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { PROJECT_ROOT } from "../../scripts/lib/env";
 import { type Lock } from "../../scripts/lib/lock";
 import { type PortClaim, claimPort } from "../../scripts/lib/ports";
@@ -111,7 +111,7 @@ it.skipIf(!ready)("control: the same image and write smoke pass on a copy migrat
   const copy = await createRehearsalDb(rehearsalDbName(head));
   try {
     await runMigrations(copy.url);
-    const old = await startOldApp(head, copy.name, testingDbUrlInNetwork(copy.name));
+    const old = await startThrowawayApp(head, copy.name, testingDbUrlInNetwork(copy.name), "rehearsal");
     try {
       await waitHealthy(old.url, head, 60_000);
       await smokeTest(old.url, "rehearsal", head, "  control: ", PROJECT_ROOT, true);

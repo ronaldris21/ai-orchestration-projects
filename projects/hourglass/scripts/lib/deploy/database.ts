@@ -111,12 +111,14 @@ export function testingDbUrl(dbName: string): string {
 }
 
 /** URL of `dbName` on the testing server, as seen from a container on the compose network. */
-export function testingDbUrlInNetwork(dbName: string): string {
-  const u = new URL(testingDbUrl(dbName));
+export function inNetworkUrl(hostUrl: string): string {
+  const u = new URL(hostUrl);
   u.hostname = "db-test";
   u.port = "5432";
   return u.toString();
 }
+
+export const testingDbUrlInNetwork = (dbName: string): string => inNetworkUrl(testingDbUrl(dbName));
 
 // Ownership of a rehearsal database, recorded two ways:
 // 1. its run holds a session advisory lock keyed by the name, on the testing server's own database, for as long as the
