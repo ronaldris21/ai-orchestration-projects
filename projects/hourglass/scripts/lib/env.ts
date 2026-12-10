@@ -23,7 +23,7 @@ export function loopbackDatabaseUrl(url: string): string {
   return url.replace(/^(postgres(?:ql)?:\/\/(?:[^/?#]*@)?)localhost(?=[:/?#]|$)/i, "$1127.0.0.1");
 }
 
-/** Reads `.env.<env>` without touching process.env. DATABASE_URL comes back with a literal loopback host. */
+/** Reads `.env.<env>` without touching process.env. A `localhost` DATABASE_URL comes back with the host 127.0.0.1. */
 export function readEnvFile(env: AppEnv): Record<string, string> {
   const file = join(PROJECT_ROOT, `.env.${env}`);
   if (!existsSync(file)) throw new Error(`missing ${file} (copy it from the main checkout)`);
