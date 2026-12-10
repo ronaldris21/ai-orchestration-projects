@@ -53,25 +53,96 @@ export function InviteForm() {
   );
 }
 
-type MemberProps = { userId: string; name: string; role: "admin" | "member"; workspaceName: string };
+type MemberProps = { userId: string; name: string; role: "admin" | "member"; self: boolean; workspaceName: string };
 
-export function MemberActions({ userId, name, role, workspaceName }: MemberProps) {
+type MemberAct = (form: FormData) => Promise<{ error?: string } | undefined>;
+
+/** A confirm request whose action runs against this member: it gets a form with `userId` set. */
+function confirmFor(userId: string, request: Omit<ConfirmRequest, "run">, act: MemberAct): ConfirmRequest {
+  return {
+    ...request,
+    run: async () => {
+      const form = new FormData();
+      form.set("userId", userId);
+      return (await act(form))?.error ?? null;
+    },
+  };
+}
+
+export function MemberActions(props: MemberProps) {
+  return props.self ? <SelfActions {...props} /> : <OtherMemberActions {...props} />;
+}
+
+function SelfActions({ userId, workspaceName }: MemberProps) {
+  const [asking, setAsking] = useState<ConfirmRequest | null>(null);
+  const stepDown: MemberAct = (form) => {
+    form.set("role", "member");
+    return changeMemberRole(undefined, form);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() =>
+          setAsking(
+            confirmFor(
+              userId,
+              {
+                title: "Step down to member?",
+                description: "You'll no longer be able to manage the team. The owner or an admin can make you an admin again.",
+                confirmLabel: "Step down",
+              },
+              stepDown,
+            ),
+          )
+        }
+      >
+        Step down to member
+      </Button>
+      <Button
+        type="button"
+        variant="destructive"
+        size="sm"
+        onClick={() =>
+          setAsking(
+            confirmFor(
+              userId,
+              {
+                title: `Leave ${workspaceName}?`,
+                description: "You'll lose access to its time entries and reports until someone invites you again.",
+                confirmLabel: "Leave workspace",
+              },
+              (form) => removeMemberAction(undefined, form),
+            ),
+          )
+        }
+      >
+        Leave workspace
+      </Button>
+      <ConfirmDialog request={asking} onClose={() => setAsking(null)} />
+    </div>
+  );
+}
+
+function OtherMemberActions({ userId, name, role, workspaceName }: MemberProps) {
   const [roleState, roleAction, rolePending] = useActionState(changeMemberRole, undefined);
   const [changed, setChanged] = useState(false);
   const [asking, setAsking] = useState<ConfirmRequest | null>(null);
 
-  function askRemove() {
-    setAsking({
-      title: `Remove ${name}?`,
-      description: `They will lose access to ${workspaceName}. You can invite them again later.`,
-      confirmLabel: "Remove member",
-      run: async () => {
-        const form = new FormData();
-        form.set("userId", userId);
-        return (await removeMemberAction(undefined, form))?.error ?? null;
-      },
-    });
-  }
+  const askRemove = () =>
+    setAsking(
+      confirmFor(
+        userId,
+        {
+          title: `Remove ${name}?`,
+          description: `They will lose access to ${workspaceName}. You can invite them again later.`,
+          confirmLabel: "Remove member",
+        },
+        (form) => removeMemberAction(undefined, form),
+      ),
+    );
 
   return (
     <div aria-busy={rolePending || undefined} className="flex flex-col gap-1">

@@ -121,17 +121,20 @@ export async function inviteMember(_prev: ActionState, form: FormData): Promise<
 
 export async function changeMemberRole(_prev: ActionState, form: FormData): Promise<ActionState> {
   const ctx = await getContext();
-  const res = await setMemberRole(ctx, field(form, "userId"), field(form, "role"));
+  const targetId = field(form, "userId");
+  const res = await setMemberRole(ctx, targetId, field(form, "role"));
   if (!res.ok) return { error: res.error };
   revalidatePath("/team");
-  return { ok: "Role updated." };
+  return { ok: targetId === ctx.user.id ? "You're now a member." : "Role updated." };
 }
 
 export async function removeMemberAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const ctx = await getContext();
-  const res = await removeFromWorkspace(ctx, field(form, "userId"));
+  const targetId = field(form, "userId");
+  const res = await removeFromWorkspace(ctx, targetId);
   if (!res.ok) return { error: res.error };
   revalidatePath("/team");
+  if (targetId === ctx.user.id) redirect("/tracker");
   return { ok: "Member removed." };
 }
 
