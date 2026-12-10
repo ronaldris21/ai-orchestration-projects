@@ -33,7 +33,7 @@ export function readIdent(pid: number): Ident | null | "unknown" {
   });
   if (ps.error || ps.status === null) return "unknown";
   const line = ps.stdout.split("\n")[0] ?? "";
-  if (ps.status === 1 && line.trim() === "") return null;
+  if (ps.status === 1 && ps.stdout.trim() === "" && ps.stderr.trim() === "") return null;
   if (ps.status !== 0) return "unknown";
   const start = line.slice(0, LSTART_LENGTH);
   const command = line.slice(LSTART_LENGTH).trim();

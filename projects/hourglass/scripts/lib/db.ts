@@ -146,15 +146,15 @@ export function parseOwner(comment: string | null): DbOwner | null {
 
 /**
  * Is the process that made this database still running? The pid must be alive and, when the record has a start time,
- * the process with that pid must have started then. A reused pid has another start time. When `ps` cannot say, the
- * answer is yes, so an unreadable process never gets its database dropped.
+ * the process with that pid must have started then. A reused pid has another start time. When `ps` cannot say, or
+ * finds no process for a pid that was alive a moment ago, the answer is yes, so an unreadable process never gets its
+ * database dropped.
  */
 export function ownerAlive(o: DbOwner, read: (pid: number) => Ident | null | "unknown" = readIdent): boolean {
   if (!pidAlive(o.pid)) return false;
   if (!o.pidStart) return true;
   const now = read(o.pid);
-  if (now === "unknown") return true;
-  return now !== null && now.start === o.pidStart;
+  return now === "unknown" || now === null || now.start === o.pidStart;
 }
 
 export type SweepCandidate = { name: string; owner: DbOwner | null; connections: number };

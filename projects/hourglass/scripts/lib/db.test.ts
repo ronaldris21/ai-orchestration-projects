@@ -69,6 +69,9 @@ describe("ownerAlive", () => {
   it("is alive when ps cannot say", () => {
     expect(ownerAlive({ ...owner(process.pid), pidStart: start }, read("unknown"))).toBe(true);
   });
+  it("is alive when the pid exists but ps then reports no such process (a ps that cannot be trusted)", () => {
+    expect(ownerAlive({ ...owner(process.pid), pidStart: start }, read(null))).toBe(true);
+  });
   it("falls back to the pid check for a record with no start time", () => {
     expect(ownerAlive(owner(process.pid), read("Wed Dec  9 00:00:00 2026"))).toBe(true);
     expect(ownerAlive(owner(2 ** 22 + 12345))).toBe(false);

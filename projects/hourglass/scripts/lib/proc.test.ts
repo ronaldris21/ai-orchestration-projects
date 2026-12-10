@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type Ident, classify, liveness, readIdent } from "./proc";
 
@@ -19,6 +22,36 @@ describe("classify", () => {
   });
   it("a ps failure is unknown, never ours", () => {
     expect(classify(rec, "unknown")).toBe("unknown");
+  });
+});
+
+function withFakePs(script: string, fn: () => void) {
+  const dir = mkdtempSync(join(tmpdir(), "fake-ps-"));
+  const bin = join(dir, "ps");
+  writeFileSync(bin, `#!/bin/sh\n${script}\n`);
+  chmodSync(bin, 0o755);
+  const saved = process.env.PATH;
+  process.env.PATH = dir;
+  try {
+    fn();
+  } finally {
+    process.env.PATH = saved;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("a ps that fails is never read as a missing process", () => {
+  it("exit 1 with a message on stderr and nothing on stdout is unknown, not gone", () => {
+    withFakePs('echo "ps: sysctl: Operation not permitted" >&2; exit 1', () => {
+      expect(readIdent(process.pid)).toBe("unknown");
+      expect(liveness({ pid: process.pid, start: "x".repeat(24), command: "c" })).toBe("unknown");
+    });
+  });
+  it("exit 1 with no output at all is a missing process", () => {
+    withFakePs("exit 1", () => expect(readIdent(process.pid)).toBeNull());
+  });
+  it("any other exit status is unknown", () => {
+    withFakePs("exit 2", () => expect(readIdent(process.pid)).toBe("unknown"));
   });
 });
 
