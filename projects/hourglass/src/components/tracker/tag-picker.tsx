@@ -2,6 +2,7 @@
 
 import { Tag } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 import { usePickerCatalog } from "./picker-catalog";
 import { createCandidate, filterTags } from "./picker-options";
 import { PickerPanel, usePickerSearch, type PanelRow } from "./picker-panel";
@@ -41,17 +42,23 @@ export function TagPicker({ value, onChange, variant = "bar", disabled }: Props)
   );
 }
 
-/** The chips of an entry's tags; beyond the first few they collapse into "+N". */
+/**
+ * The chips of an entry's tags; beyond the first few they collapse into "+N". In a row narrower than 900px only the
+ * first chip stays, so it keeps its own words instead of every chip squeezing down to a letter.
+ */
 export function TagChips({ tags }: { tags: readonly TagRef[] }) {
   if (tags.length === 0) return <span className="sr-only">Tags</span>;
+  const hiddenNarrow = tags.length - 1;
+  const hiddenWide = tags.length - VISIBLE_CHIPS;
   return (
     <span data-testid="tag-chips" className="flex min-w-0 items-center gap-1">
-      {tags.slice(0, VISIBLE_CHIPS).map((t) => (
-        <span key={t.id} data-testid="tag-chip" className="max-w-28 truncate rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
+      {tags.slice(0, VISIBLE_CHIPS).map((t, i) => (
+        <span key={t.id} data-testid="tag-chip" className={cn("max-w-28 truncate rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground", i > 0 && "hidden @[900px]:block")}>
           {t.name}
         </span>
       ))}
-      {tags.length > VISIBLE_CHIPS && <span className="text-xs text-muted-foreground">+{tags.length - VISIBLE_CHIPS}</span>}
+      {hiddenNarrow > 0 && <span className="text-xs text-muted-foreground @[900px]:hidden">+{hiddenNarrow}</span>}
+      {hiddenWide > 0 && <span className="hidden text-xs text-muted-foreground @[900px]:inline">+{hiddenWide}</span>}
     </span>
   );
 }

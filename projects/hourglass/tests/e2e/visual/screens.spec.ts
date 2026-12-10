@@ -76,6 +76,13 @@ async function catalogIds(db: Sql, workspace: Workspace, table: "projects" | "ta
   return Object.fromEntries(rows.map((r) => [r.name, r.id]));
 }
 
+/** Tags an existing entry with existing tags, by name. */
+async function tagEntry(db: Sql, workspace: Workspace, description: string, tagNames: string[]) {
+  const tagIds = await catalogIds(db, workspace, "tags");
+  const [entry] = await db<{ id: string }[]>`select id from time_entries where workspace_id = ${workspace.id} and description = ${description}`;
+  await db`insert into time_entry_tags ${db(tagNames.map((name) => ({ time_entry_id: entry!.id, tag_id: tagIds[name]!, workspace_id: workspace.id })))}`;
+}
+
 /** CLK-205: long project and client names, the case the entry row's project slot exists for. */
 async function seedLongProjectEntries(db: Sql, workspace: Workspace) {
   const today = new Date().toISOString().slice(0, 10);
@@ -226,6 +233,16 @@ for (const theme of THEMES) {
       await seedLongProjectEntries(db, workspace);
       await page.goto("/tracker");
       await snap(page, "tracker-long-projects", theme);
+    });
+
+    test(`tracker rows at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await seedLongProjectEntries(db, workspace);
+      await tagEntry(db, workspace, "Homepage hero and navigation, first review round", ["design", "meeting"]);
+      await page.setViewportSize({ width: 375, height: 1500 });
+      await page.goto("/tracker");
+      await snap(page, "tracker-rows-375", theme);
     });
 
     test(`tracker with a running timer (${theme})`, async ({ page, db, workspace }) => {
