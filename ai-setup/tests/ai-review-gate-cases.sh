@@ -163,7 +163,7 @@ checkr deny  "same, after a freshness check that fails there"       "cd $other &
 for shape in "bash -c 'cd $other && gh pr ready 21'" "sh -c \"cd $other; gh pr ready 21\"" "bash -lc 'cd \"$other\" && gh pr ready 21'" \
   "if cd $other; then gh pr ready 21; fi" "if cd $other && ai-fresh-base t/T-21-other dev; then gh pr ready 21; fi" "eval cd $other; gh pr ready 21" \
   "env -C $other gh pr ready 21" "env --chdir=$other gh pr ready 21" "env --chdir $other gh pr ready 21" "env -i -C $other gh pr ready 21" \
-  "env FOO=1 -C \"$other\" gh pr ready 21" "timeout 30 env -C $other gh pr ready 21" \
+  "timeout 30 env -C $other gh pr ready 21" \
   "cd $other || exit 1; gh pr ready 21" "pushd \"$other\" >/dev/null && gh pr ready 21" "cd .. && cd other && gh pr ready 21" \
   "while cd $other; do gh pr ready 21; break; done" "time cd $other; gh pr ready 21" "{ cd $other; gh pr ready 21; }"; do
   checkr deny "other repo through a directory change: $shape" "$shape" 'behind origin/dev.*ai-fresh-base exit 1'

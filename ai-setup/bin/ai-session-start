@@ -14,7 +14,7 @@ version_warn() {
   theirs=$(jq -r '.version // empty' "$repo_root/ai-setup/.claude-plugin/plugin.json" 2>/dev/null)
   [ -n "$mine" ] && [ -n "$theirs" ] && [ "$mine" != "$theirs" ] || return 0
   [ "$(printf '%s\n%s\n' "$mine" "$theirs" | sort -V | head -n1)" = "$mine" ] || return 0
-  echo "WARNING: the installed ai-setup plugin is $mine ($installed) but this checkout's ai-setup is $theirs. Its gates (ai-guard, ai-review-gate) lack fixes the repo already has, so a command they would deny now may pass. Update the plugin (/plugin marketplace update, then update ai-setup) and restart the session before you push or run gh pr ready."
+  echo "WARNING: the installed ai-setup plugin is $mine ($installed) but this checkout's ai-setup is $theirs. Its gates (ai-guard, ai-review-gate) lack fixes the repo already has, so a command they would deny now may pass. Do not push or run gh pr ready from this session. The owner updates the plugin (TEAM.md): file a human-required ask naming both versions."
 }
 if ! ai_locate "$cwd"; then
   root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0

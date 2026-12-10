@@ -76,19 +76,25 @@ gh_bin="(\\\\?([^[:space:];&|]*/)?${gh_q}gh${gh_q}|${gh_var})"
 gh_tail="${gh_bin}([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}([[:space:]][^;&|]*)?"
 gh_cmd_re="(^|[;&|(){\`])[[:space:]]*${gh_pre}${gh_tail}"
 gh_api_re="(^|[;&|(){\`])[[:space:]]*${gh_pre}${gh_bin}[[:space:]]+${gh_q}api${gh_q}([[:space:]]|\$)"
+# resolve_dir <target> <base>: prints the directory a cd/env -C target names, or nothing when it cannot be expanded
+# ($VAR, `...`), is empty, `-`, or does not exist.
+resolve_dir() {
+  local t=$1
+  t=${t#[\"\']}; t=${t%[\"\']}
+  [[ -n "$t" && "$t" != - && "$t" != *'$'* && "$t" != *'`'* ]] || return 0
+  t=${t/#\~/$HOME}
+  [[ "$t" == /* ]] || t=${2:-$PWD}/$t
+  [ -d "$t" ] && (cd "$t" && pwd -P)
+}
 # cd_targets <command text before a gh pr ready> <start dir>: the directories its cd/pushd words can leave the command in
-# (each relative to the one before), one per line. A target the hook cannot expand ($VAR, `...`) or that does not exist is skipped.
+# (each relative to the one before), one per line. A `cd` counts wherever a command can start, as for gh itself: after `if`,
+# `while`, `then`, `time`, `eval`, `bash -c '`.
 cd_targets() {
-  local cur=${2:-$PWD} w t
+  local cur=${2:-$PWD} w t r
   while IFS= read -r w; do
     t=$(sed -E 's/^.*(cd|pushd)[[:space:]]+(--[[:space:]]+)?//' <<<"$w")
-    t=${t#[\"\']}; t=${t%[\"\']}
-    [[ -n "$t" && "$t" != - && "$t" != *'$'* && "$t" != *'`'* ]] || continue
-    t=${t/#\~/$HOME}
-    [[ "$t" == /* ]] || t=$cur/$t
-    [ -d "$t" ] || continue
-    cur=$(cd "$t" && pwd -P); printf '%s\n' "$cur"
-  done < <(grep -oE "(^|[;&|(){\`])[[:space:]]*(cd|pushd)[[:space:]]+(--[[:space:]]+)?(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)" <<<"$1")
+    r=$(resolve_dir "$t" "$cur"); [ -z "$r" ] || { cur=$r; printf '%s\n' "$cur"; }
+  done < <(grep -oE "(^|[;&|(){\`])[[:space:]]*(eval[[:space:]]+)?${gh_pre}(cd|pushd)[[:space:]]+(--[[:space:]]+)?(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)" <<<"$1")
 }
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
@@ -116,9 +122,11 @@ case "$tool" in
     # Leaving draft starts code review: the diff must have had review-and-simplify and a fresh base.
     # `gh pr create|edit` text goes through pr_text_gate.
     while IFS= read -r ready; do
-      # A repo flag before `pr` (`gh -R o/r pr ready 5`) or a GH_REPO=o/r prefix goes to the gate too, or it judges the cwd repo.
-      repo=(); if [[ "$ready" =~ gh[[:space:]]+(-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]]+pr ]]; then rf=${BASH_REMATCH[3]}; repo=(-R "${rf//[\"\']/}")
-      elif [[ "$ready" =~ (^|[^A-Za-z0-9_])GH_REPO=(\"[^\"]*\"|\'[^\']*\'|[^[:space:];\&\|\)]+) ]]; then rf=${BASH_REMATCH[2]}; repo=(-R "${rf//[\"\']/}"); fi
+      # The words before `pr` decide the repository: an explicit -R/--repo wins, GH_REPO=o/r only stands in when there is none
+      # (as in gh), and the command word may be quoted or an expansion. Either one reaches the gate as -R.
+      pre=$(sed -E "s/[[:space:]]${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}.*\$//" <<<"$ready")
+      repo=(); if [[ "$pre" =~ (^|[[:space:]])(-R|--repo)([[:space:]]+|=)([^[:space:]]+)$ ]]; then rf=${BASH_REMATCH[4]}; repo=(-R "${rf//[\"\']/}")
+      elif [[ "$pre" =~ (^|[^A-Za-z0-9_])GH_REPO=(\"[^\"]*\"|\'[^\']*\'|[^[:space:];\&\|\)]+) ]]; then rf=${BASH_REMATCH[2]}; repo=(-R "${rf//[\"\']/}"); fi
       [[ "$ready" =~ [[:space:]]${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}(.*)$ ]]
       verb=${BASH_REMATCH[1]} rest=${BASH_REMATCH[2]}; rest=${rest//[\"\']/}
       read -ra av <<<"$rest"
@@ -128,6 +136,9 @@ case "$tool" in
       # repository among the hook cwd and the cd targets, deny if any denies. One gate run per repository (each fetches origin).
       cwd=$(jq -r '.cwd // empty' <<<"$input"); dirs=("$cwd")
       while IFS= read -r d; do [ -z "$d" ] || dirs+=("$d"); done < <(cd_targets "${c%%"$ready"*}" "$cwd")
+      if [[ "$pre" == *env* && "$pre" =~ (^|[[:space:]])(-C|--chdir)([[:space:]]+|=)([^[:space:]]+) ]]; then
+        d=$(resolve_dir "${BASH_REMATCH[4]}" "${dirs[${#dirs[@]}-1]:-$cwd}"); [ -z "$d" ] || dirs+=("$d")
+      fi
       # A directory outside any repository is skipped when another candidate is one (`cd /tmp && cd "$wt" && ...`); alone, it goes to the gate, which denies it.
       judge=(); seen=""
       for d in "${dirs[@]}"; do
@@ -141,7 +152,7 @@ case "$tool" in
       done
     done < <(grep -oE "$gh_cmd_re" <<<"$c")
     # The GraphQL mutation leaves draft without `gh pr ready`, so it would skip the gate: it goes through the CLI.
-    if [[ "$c" == *markPullRequestReadyForReview* ]] && grep -qE "$gh_api_re" <<<"$c"; then
+    if [[ "$c" == *markPullRequestReadyForReview* ]] && grep -oE "${gh_api_re}[^;&|]*" <<<"$c" | grep -q markPullRequestReadyForReview; then
       deny "ai-guard: marking a PR ready through the GraphQL API skips the ready gate (fresh base, CI record, review line). Run gh pr ready <number> so ai-review-gate can judge it."
     fi ;;
 esac

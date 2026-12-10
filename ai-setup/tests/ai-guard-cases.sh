@@ -455,6 +455,8 @@ ai-fresh-base t/CLK-84-x dev; gh api graphql -f query="mutation{markPullRequestR
 @allow
 gh api graphql -f query='query { viewer { login } }'
 @allow
+rg markPullRequestReadyForReview ai-setup && gh api repos/o/r/pulls/5
+@allow
 echo "gh api graphql markPullRequestReadyForReview"
 @allow
 echo gh "pr" ready
