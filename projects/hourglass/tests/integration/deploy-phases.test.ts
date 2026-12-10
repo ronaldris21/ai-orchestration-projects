@@ -5,15 +5,16 @@
 // The container is removed on exit or signal. Needs Docker and an existing hourglass image to start from.
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { registerCleanup } from "../../scripts/lib/cleanup";
 import { type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
-import { envUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
+import { envUrl, testingDbUrl, testingDbUrlInNetwork, withSql } from "../../scripts/lib/deploy/database";
 import { type AppTarget, NETWORK, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
+import { lastLines } from "../../scripts/lib/cd/exec";
 import { type Lock, acquireLock } from "../../scripts/lib/lock";
 import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
@@ -87,7 +88,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function spawnDeploy(mode: "testing" | "production", env: Record<string, string>) {
+  function spawnDeploy(mode: "testing" | "production" | "full", env: Record<string, string>) {
     const child = spawn(
       process.execPath,
       ["--import", "tsx", join(process.cwd(), "tests/integration/fixtures/standin-deploy.ts"), db.name, join(dir, "backups"), join(dir, "deploys.tsv"), app.name, String(app.port), mode, lockName],
@@ -100,8 +101,8 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     return { child, out: () => out, exit };
   }
 
-  async function start(phase: string, seconds: number): Promise<Run> {
-    const run = spawnDeploy("production", { HOURGLASS_DEPLOY_SLOW_PHASE: phase, HOURGLASS_DEPLOY_SLOW_S: String(seconds) });
+  async function start(phase: string, seconds: number, mode: "production" | "full" = "production"): Promise<Run> {
+    const run = spawnDeploy(mode, { HOURGLASS_DEPLOY_SLOW_PHASE: phase, HOURGLASS_DEPLOY_SLOW_S: String(seconds) });
     const end = Date.now() + 540_000; // the first case to need the image may build it (slow under load)
     while (!run.out().includes(`holding ${phase}`)) {
       if (run.child.exitCode !== null) {
@@ -171,6 +172,80 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     await killLockConnection(run.child.pid ?? 0);
     await expectOnPrevious(await run.exit, run.out(), "deploy lock lost during prod");
     expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
+  }, 600_000);
+
+  const backupFiles = () => (existsSync(join(dir, "backups")) ? readdirSync(join(dir, "backups")).sort() : []);
+
+  /** Nothing of a finished regression is left: no container owned by that deploy process, no ci_* database it created. */
+  async function expectNoRegressionLeftovers(pid: number | undefined) {
+    expect(docker("ps", "--all", "--quiet", "--filter", "label=hourglass.role=regression", "--filter", `label=hourglass.owner-pid=${pid}`).stdout.trim()).toBe("");
+    const sql = postgres(envUrl("testing"), { max: 1, onnotice: () => {} });
+    try {
+      const rows = await sql`select datname from pg_database where datname like 'ci\\_%' and shobj_description(oid, 'pg_database') like ${`%"pid":${pid},%`}`;
+      expect(rows.map((r) => r.datname)).toEqual([]);
+    } finally {
+      await sql.end();
+    }
+  }
+
+  it("a failing regression stops the deploy before test and backup: both stay on the old image, the step is named, the failing spec is in the last lines", async () => {
+    const backupsBefore = backupFiles();
+    const run = spawnDeploy("full", { HOURGLASS_DEPLOY_BREAK_REGRESSION: "1", GH_TOKEN: "leak-canary" });
+    const code = await run.exit;
+    const out = run.out();
+    expect(code, `private lock ${lockName} was held (a leak)`).not.toBe(75);
+    await expectOnPrevious(code, out, "regression");
+    expect(out).toContain("▶ regression");
+    expect(out).toContain("regression failed");
+    expect(out).not.toContain("▶ test");
+    expect(out).not.toContain("▶ backup");
+    expect(backupFiles()).toEqual(backupsBefore);
+    expect(readFileSync(join(dir, "deploys.tsv"), "utf8").trim().split("\n").at(-1)).toContain("\tregression\t");
+    expect(lastLines(out, 2)).toContain("health.spec.ts");
+    await expectNoRegressionLeftovers(run.child.pid);
+  }, 900_000);
+
+  it("lock lost during the regression: the run ends, nothing was swapped, no backup, no container or database left", async () => {
+    const backupsBefore = backupFiles();
+    const run = await start("regression", 60, "full");
+    await killLockConnection(run.child.pid ?? 0);
+    await expectOnPrevious(await run.exit, run.out(), "deploy lock lost during regression");
+    expect(run.out()).not.toContain("▶ backup");
+    expect(backupFiles()).toEqual(backupsBefore);
+    await expectNoRegressionLeftovers(run.child.pid);
+  }, 600_000);
+
+  for (const [when, marker] of [
+    ["right after the regression starts (the container may still be starting)", "▶ regression"],
+    ["while the suite is running", "e2e target:"],
+  ] as const) {
+    it(`a SIGTERM ${when} leaves no regression container, drops its database and never reaches the backup`, async () => {
+      const run = spawnDeploy("full", { HOURGLASS_DEPLOY_REGRESSION_SPEC: "tests/e2e/tracker-list.spec.ts" });
+      const end = Date.now() + 540_000;
+      while (!run.out().includes(marker)) {
+        if (run.child.exitCode !== null || Date.now() > end) throw new Error(`never reached ${marker}:\n${run.out()}`);
+        await sleep(50);
+      }
+      run.child.kill("SIGTERM");
+      const code = await run.exit;
+      expect(code).not.toBe(0);
+      await expect.poll(() => expectNoRegressionLeftovers(run.child.pid).then(() => true, () => false), { timeout: 30_000, interval: 250 }).toBe(true);
+      expect(run.out()).not.toContain("▶ backup");
+    }, 600_000);
+  }
+
+  it("the test step refuses a testing database URL with a query string before it migrates or swaps anything (a closed port, never production's)", async () => {
+    const migrationRows = () => withSql(testingDbUrl(db.name), async (sql) => (await sql<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations`)[0]?.n ?? -1);
+    const before = await migrationRows();
+    const run = spawnDeploy("testing", { HOURGLASS_STANDIN_TESTING_DB_QUERY: "?port=1" });
+    const code = await run.exit;
+    const out = run.out();
+    expect(code).not.toBe(0);
+    expect(out).toMatch(/refusing: .*query string/);
+    expect(out).not.toContain(`swapping ${app.name}`);
+    expect(out).not.toContain("▶ backup");
+    expect(shaOfImage(await runningImage(app))).toBe(prev);
+    expect(await migrationRows()).toBe(before);
   }, 600_000);
 
   it("tripwire for the standalone path (it never runs a compose up): no recorded docker call names production or acts on a whole compose project", async () => {

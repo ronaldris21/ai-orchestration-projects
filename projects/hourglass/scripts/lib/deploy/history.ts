@@ -148,6 +148,8 @@ export const DEPLOY_TEST_HOOKS = [
   "HOURGLASS_DEPLOY_SLOW_PHASE",
   "HOURGLASS_DEPLOY_SLOW_S",
   "HOURGLASS_DEPLOY_BREAK_SMOKE",
+  "HOURGLASS_DEPLOY_BREAK_REGRESSION",
+  "HOURGLASS_DEPLOY_REGRESSION_SPEC",
 ] as const;
 
 /** The test hooks set (non-empty) in `env`. `HOURGLASS_DEPLOY` itself (the migrator's production flag) is not one. */

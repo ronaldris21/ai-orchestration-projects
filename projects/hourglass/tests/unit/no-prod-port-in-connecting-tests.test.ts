@@ -1,0 +1,45 @@
+// A test that can really connect (integration, e2e, smoke) never names the production database port: it redirects with
+// `?port=1` (refused at once) or a nonexistent database name instead. The 54323 literal stays in non-connecting unit
+// tables (target-guard, db-targets, policy). The allow-list is empty on purpose (CLK-102 rev 4, F3).
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const TOKEN = /54323|PROD_DB_PORT/;
+const SOURCE = /\.(ts|mts|tsx)$/;
+
+function* files(dir: string): Generator<string> {
+  for (const rel of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+    if (SOURCE.test(rel) && !/(^|\/)(node_modules|__screenshots__)\//.test(rel)) yield join(dir, rel);
+  }
+}
+
+/** Every `file:line` under `root` that names the production port. */
+export function prodPortHits(root: string): string[] {
+  const hits: string[] = [];
+  for (const f of files(root))
+    readFileSync(f, "utf8")
+      .split("\n")
+      .forEach((line, i) => TOKEN.test(line) && hits.push(`${f}:${i + 1}`));
+  return hits;
+}
+
+describe("no connecting test names the production database port", () => {
+  const tests = join(import.meta.dirname, "..");
+  it.each(["integration", "e2e", "smoke"])("tests/%s has no 54323 or PROD_DB_PORT", (dir) => {
+    expect(prodPortHits(join(tests, dir))).toEqual([]);
+  });
+
+  it("sees a planted URL on the production port (self-test)", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "prodport-"));
+    try {
+      mkdirSync(join(tmp, "deep"));
+      writeFileSync(join(tmp, "deep", "x.test.ts"), 'const url = "postgres://u:p@localhost:54323/ci_1";\n');
+      writeFileSync(join(tmp, "ok.ts"), 'const url = "postgres://u:p@localhost:1/ci_1";\n');
+      expect(prodPortHits(tmp)).toEqual([join(tmp, "deep", "x.test.ts") + ":1"]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
