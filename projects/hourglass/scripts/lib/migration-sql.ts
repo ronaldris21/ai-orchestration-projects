@@ -8,7 +8,8 @@
 //   uniqueIndexProblem finds none;
 // - blocking: a plain CREATE INDEX on a table that already exists; it blocks every write while it builds, so it's always refused;
 // - never: TRUNCATE, DELETE, and SQL the parser can't see into (DO, functions, CALL, EXECUTE, SELECT): no header helps.
-import { parse } from "libpg-query";
+import { isDeepStrictEqual } from "node:util";
+import { parse, scan } from "libpg-query";
 
 export type Verdict = "expand" | "contract" | "backfill" | "concurrently" | "blocking" | "never";
 export type IndexInfo = {
@@ -214,4 +215,103 @@ export function uniqueIndexProblem(index: IndexInfo, primaryKey: readonly string
   return missing.length
     ? `UNIQUE index ${name} on ${table} must include primary key column(s) ${missing.join(", ")} as bare columns (no expression, COLLATE or opclass): otherwise it can fail on existing duplicates and reject the old app's writes`
     : null;
+}
+
+/** What `pg_index` says an index is. Two indexes with the same shape do the same job for the planner, for ON CONFLICT inference and for uniqueness. */
+export type IndexShape = {
+  method: string;
+  unique: boolean;
+  nullsNotDistinct: boolean;
+  constraint: [primary: boolean, exclusion: boolean, immediate: boolean];
+  keys: string[];
+  include: string[];
+  collations: string[];
+  opclasses: string[];
+  options: number[];
+  expressions: string | null;
+  predicate: string | null;
+};
+
+const SHAPE_LABELS: readonly [keyof IndexShape, string][] = [
+  ["method", "access method"],
+  ["unique", "uniqueness"],
+  ["nullsNotDistinct", "NULLS NOT DISTINCT"],
+  ["constraint", "constraint (primary key, exclusion or deferrable)"],
+  ["keys", "key columns"],
+  ["include", "INCLUDE columns"],
+  ["collations", "collations"],
+  ["opclasses", "operator classes"],
+  ["options", "sort order (DESC/NULLS FIRST)"],
+  ["expressions", "expressions"],
+  ["predicate", "WHERE predicate"],
+];
+
+/** Human names of the fields in which `found` differs from `requested`, in IndexShape order; [] when they are equal. */
+export const shapeDifferences = (found: IndexShape, requested: IndexShape): string[] =>
+  SHAPE_LABELS.filter(([field]) => !isDeepStrictEqual(found[field], requested[field])).map(([, label]) => label);
+
+type Token = { tokenName: string; keywordKind: number; start: number; end: number };
+const COMMENTS = new Set(["C_COMMENT", "SQL_COMMENT"]);
+const quoted = (name: string) => `"${name.replace(/"/g, '""')}"`;
+
+/** The one IndexStmt of `sql`; throws when `sql` holds anything else or more than one statement. */
+async function onlyIndexStmt(sql: string): Promise<{ body: Node; relation: { schemaname?: string; relname: string; location: number } }> {
+  const { stmts = [] } = (await parse(sql)) as { stmts?: { stmt: Node }[] };
+  const body = stmts.length === 1 ? (stmts[0]!.stmt.IndexStmt as Node | undefined) : undefined;
+  if (!body) throw new Error(`expected exactly one CREATE INDEX statement, found ${stmts.length} statement(s)`);
+  return { body, relation: body.relation as { schemaname?: string; relname: string; location: number } };
+}
+
+/** The statement with everything the probe rewrites taken out, for comparison: no locations, no CONCURRENTLY, no relation name. */
+function withoutRewritten({ body, relation }: Awaited<ReturnType<typeof onlyIndexStmt>>): unknown {
+  const drop = (n: unknown): unknown =>
+    Array.isArray(n) ? n.map(drop) : n && typeof n === "object" ? Object.fromEntries(Object.entries(n).filter(([k]) => k !== "location").map(([k, v]) => [k, drop(v)])) : n;
+  const stmt = structuredClone({ ...body, relation }) as Node & { relation: Node };
+  delete stmt.concurrent;
+  delete stmt.relation.schemaname;
+  delete stmt.relation.relname;
+  return drop(stmt);
+}
+
+/**
+ * The CREATE INDEX CONCURRENTLY of a `-- concurrently:` file, rewritten to build the same index on pg_temp.<table> inside a
+ * transaction: the CONCURRENTLY keyword removed and the relation replaced, by byte offsets from libpg-query's scanner (UTF-8
+ * bytes, so the splice is done on a Buffer). Throws unless both the input and the result are exactly one statement and the
+ * result parses to the same IndexStmt apart from those two edits.
+ */
+export async function probeStatement(sql: string): Promise<string> {
+  const original = await onlyIndexStmt(sql);
+  if (!original.body.concurrent) throw new Error("the statement is not a CREATE INDEX CONCURRENTLY");
+  const bytes = Buffer.from(sql, "utf8");
+  const { tokens } = (await scan(sql)) as { tokens: Token[] };
+  const text = (t: Token) => bytes.subarray(t.start, t.end).toString("utf8");
+  const significant = tokens.filter((t) => !COMMENTS.has(t.tokenName));
+  const isName = (t: Token | undefined): t is Token => !!t && (t.tokenName === "IDENT" || t.tokenName === "UIDENT" || t.keywordKind > 0);
+
+  const first = significant.findIndex((t) => t.start === original.relation.location);
+  if (first < 0 || !isName(significant[first])) throw new Error("cannot find the table name of the statement");
+  let last = first;
+  const isDot = (t: Token | undefined) => !!t && text(t) === ".";
+  while (isDot(significant[last + 1])) {
+    if (!isName(significant[last + 2])) throw new Error("cannot read the qualified table name of the statement");
+    last += 2;
+  }
+  const afterIndex = significant.findIndex((t) => t.keywordKind > 0 && text(t).toUpperCase() === "INDEX");
+  const cic = significant.findIndex((t, i) => i > afterIndex && i < first && t.keywordKind > 0 && text(t).toUpperCase() === "CONCURRENTLY");
+  if (afterIndex < 0 || cic < 0) throw new Error("cannot find the CONCURRENTLY keyword of the statement");
+
+  const next = tokens[tokens.indexOf(significant[cic]!) + 1]!;
+  const relation = Buffer.from(`pg_temp.${quoted(original.relation.relname)}`, "utf8");
+  const probe = Buffer.concat([
+    bytes.subarray(0, significant[cic]!.start),
+    bytes.subarray(next.start, significant[first]!.start),
+    relation,
+    bytes.subarray(significant[last]!.end),
+  ]).toString("utf8");
+
+  const rewritten = await onlyIndexStmt(probe);
+  const { schemaname, relname } = rewritten.relation;
+  if (rewritten.body.concurrent || schemaname !== "pg_temp" || relname !== original.relation.relname || !isDeepStrictEqual(withoutRewritten(rewritten), withoutRewritten(original)))
+    throw new Error("the probe statement differs from the migration's statement in more than CONCURRENTLY and the table");
+  return probe;
 }
