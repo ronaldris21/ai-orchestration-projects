@@ -6,25 +6,28 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { getDb } from "@/db/client";
+import { appBaseUrl, sessionCookiePrefix, trustedOrigins } from "@/lib/app-origin";
 import * as schema from "@/db/schema";
 import { refuseReservedEmail } from "./reserved-email";
 
-/** The app URL plus its localhost/127.0.0.1 twin, so either spelling of a local URL passes the origin check. */
-export function trustedOrigins(baseURL: string | undefined): string[] {
-  if (!baseURL) return [];
-  const u = new URL(baseURL);
-  const out = new Set([u.origin]);
-  if (u.hostname === "localhost") out.add(u.origin.replace("//localhost", "//127.0.0.1"));
-  if (u.hostname === "127.0.0.1") out.add(u.origin.replace("//127.0.0.1", "//localhost"));
-  return [...out];
+type UrlEnv = Readonly<Record<string, string | undefined>>;
+
+/** The URL the app is served at: BETTER_AUTH_URL, else APP_URL. */
+export function authBaseUrl(env: UrlEnv = process.env): string | undefined {
+  return env.BETTER_AUTH_URL ?? env.APP_URL;
+}
+
+/** One rule for every cookie we set: Secure (HTTPS-only) whenever the app is served over TLS. */
+export function usesSecureCookies(env: UrlEnv = process.env): boolean {
+  return authBaseUrl(env)?.startsWith("https://") ?? false;
 }
 
 function createAuth() {
-  const baseURL = process.env.BETTER_AUTH_URL ?? process.env.APP_URL;
+  const base = appBaseUrl(process.env);
   return betterAuth({
     appName: "Hourglass",
-    baseURL,
-    trustedOrigins: trustedOrigins(baseURL),
+    baseURL: base?.origin,
+    trustedOrigins: trustedOrigins(base),
     secret: process.env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(getDb(), { provider: "pg", schema }),
     emailAndPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 128, autoSignIn: true },
@@ -39,9 +42,10 @@ function createAuth() {
       additionalFields: { activeWorkspaceId: { type: "string", required: false, input: false } },
     },
     advanced: {
-      cookiePrefix: "hourglass",
-      // Secure (HTTPS-only) cookies whenever the app is served over TLS; local http environments can't use them.
-      useSecureCookies: baseURL?.startsWith("https://") ?? false,
+      // One cookie name per environment (src/lib/app-origin.ts), shared with src/proxy.ts.
+      cookiePrefix: sessionCookiePrefix(process.env.APP_ENV),
+      // Local http environments can't use Secure cookies.
+      useSecureCookies: usesSecureCookies(),
       database: { generateId: () => crypto.randomUUID() },
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
     },

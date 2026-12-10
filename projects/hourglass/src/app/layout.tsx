@@ -1,3 +1,4 @@
+import { CSPProvider } from "@base-ui/react/csp-provider";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -17,7 +18,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="h-full">
-        <ThemeProvider>{children}</ThemeProvider>
+        <CSPProvider nonce={nonce}>
+          <ThemeProvider>{children}</ThemeProvider>
+        </CSPProvider>
       </body>
     </html>
   );

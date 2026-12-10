@@ -22,6 +22,7 @@ pipelines:
   "cd:install": ["pipeline:cd:install"]
   "cd:uninstall": ["pipeline:cd:uninstall"]
   preview: ["pipeline:preview"]
+  preview-stop: ["pipeline:preview-stop"] # `pnpm pipeline` rejects flags, so `preview --stop` gets a name
   status: ["pipeline:status"]
   deploy: ["pipeline:deploy"]
   deploy-testing: ["pipeline:deploy-testing"] # `pnpm pipeline` rejects flags, so `deploy --env testing` gets a name

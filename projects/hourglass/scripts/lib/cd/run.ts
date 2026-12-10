@@ -4,14 +4,16 @@
 // The trigger stays thin: it decides *whether* to deploy and calls the deploy. Testing and production go through
 // `pnpm run pipeline deploy --env <env>` (CLK-2) with every gate it has; development goes through deployDevelopment.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { PROJECT_ROOT, maskSecrets } from "../env";
 import { type Lock, LockBusyError, acquireLock } from "../lock";
+import { HOST, pidAlive } from "../proc";
 import { deployDevelopment } from "./develop";
 import { cdPaths, childEnv, git, gitOk, lastLines, mainCheckout, runLogged, servedVersion } from "./exec";
 import {
+  type CdLiveRun,
   type CdRecord,
   type CycleDeps,
   type CdEnv,
@@ -20,6 +22,7 @@ import {
   type DeployOutcome,
   PAIRS,
   type Pair,
+  cdLiveLine,
   formatCdRecord,
   isCdEnv,
   lastAttempt,
@@ -145,7 +148,41 @@ function unpin(env: CdEnv): number {
   return 0;
 }
 
-async function underCdLock(fn: (lock: Lock) => Promise<number>): Promise<number> {
+export const LIVE_FILE = "cd-live.json";
+
+/** Temp file, then rename, so a reader never sees half a record. */
+export function writeLiveRun(dir: string, run: CdLiveRun): void {
+  const tmp = join(dir, `${LIVE_FILE}.${process.pid}.tmp`);
+  writeFileSync(tmp, `${JSON.stringify(run)}\n`);
+  renameSync(tmp, join(dir, LIVE_FILE));
+}
+
+/** The record of a live run on `host`; null when absent, unreadable, from another host or from a dead pid. */
+export function readLiveRun(dir: string, who: { host: string; alive: (pid: number) => boolean }): CdLiveRun | null {
+  try {
+    const run = JSON.parse(readFileSync(join(dir, LIVE_FILE), "utf8")) as Partial<CdLiveRun>;
+    const valid = typeof run.pid === "number" && typeof run.host === "string" && typeof run.startedAt === "string" && Array.isArray(run.targets) && (run.mode === "loop" || run.mode === "once");
+    return valid && run.host === who.host && who.alive(run.pid as number) ? (run as CdLiveRun) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Removes the record, but only if `pid` wrote it. */
+export function clearLiveRun(dir: string, pid: number): void {
+  try {
+    const run = JSON.parse(readFileSync(join(dir, LIVE_FILE), "utf8")) as Partial<CdLiveRun>;
+    if (run.pid === pid) rmSync(join(dir, LIVE_FILE), { force: true });
+  } catch {
+    // absent or unreadable: nothing of ours to remove
+  }
+}
+
+/** The CD run that holds the cd lock right now on this host, or null. `pnpm pipeline status` prints it; no lock is taken. */
+export const liveCdRun = (): CdLiveRun | null => readLiveRun(cdPaths().runs, { host: HOST, alive: pidAlive });
+
+/** Holds the cd lock for `fn` and records the run in cd-live.json for as long as it holds it. */
+async function underCdLock(fn: (lock: Lock) => Promise<number>, live: Pick<CdLiveRun, "mode" | "targets">): Promise<number> {
   let lock: Lock;
   try {
     lock = await acquireLock("cd");
@@ -156,9 +193,13 @@ async function underCdLock(fn: (lock: Lock) => Promise<number>): Promise<number>
     }
     throw err;
   }
+  const dir = cdPaths().runs;
   try {
+    mkdirSync(dir, { recursive: true });
+    writeLiveRun(dir, { pid: process.pid, host: HOST, startedAt: new Date().toISOString(), ...live });
     return await fn(lock);
   } finally {
+    clearLiveRun(dir, process.pid);
     await lock.release();
   }
 }
@@ -197,7 +238,7 @@ export async function cdCommand(args: readonly string[]): Promise<number> {
     }
     log("the cd lock was lost; stopping");
     return 1;
-  });
+  }, { mode: parsed.once ? "once" : "loop", targets: [...(parsed.only ?? PAIRS.map((p) => p.env))] });
 }
 
 /**
@@ -239,7 +280,7 @@ export async function deployDevCommand(args: readonly string[]): Promise<number>
     });
     log(`development ${ok ? "DEPLOYED" : "FAILED"} ${short(sha)}${out.note && !ok ? `: ${out.note}` : ""} (log: ${out.log})`);
     return ok ? 0 : 1;
-  });
+  }, { mode: "once", targets: ["development"] });
 }
 
 /** For `pnpm pipeline status`: branch tip vs deployed commit per environment, as of the last fetch. */
@@ -256,5 +297,7 @@ export async function cdStatusLines(): Promise<string[]> {
     }
     lines.push(statusLine({ pair, tip, served, behind, last: lastAttempt(records, pair.env), pin: tip ? pinFor(records, pair, tip) : null }));
   }
+  const live = liveCdRun();
+  lines.push(cdLiveLine(live, live !== null));
   return lines;
 }
