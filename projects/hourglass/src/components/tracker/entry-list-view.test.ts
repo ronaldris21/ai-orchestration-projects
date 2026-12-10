@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { EntryListView } from "./entry-list-view";
+import { TimerRunningProvider } from "./timer-running";
 import type { EntryView } from "./entry-row";
 
 const now = new Date("2026-12-05T18:00:00Z");
@@ -17,15 +18,19 @@ const entry = (id: string, start: string, seconds: number, extra: Partial<EntryV
   ...extra,
 });
 
-function render(entries: EntryView[], hasOlder = false) {
+function render(entries: EntryView[], hasOlder = false, timerRunning = false) {
   const html = renderToStaticMarkup(
-    createElement(EntryListView, {
-      firstPage: { entries, from: "2026-11-23", hasOlder },
-      loadOlder: async () => ({ ok: false as const }),
-      now,
-      timeZone: "UTC",
-      weekStartsOn: 1,
-    }),
+    createElement(
+      TimerRunningProvider,
+      { initial: timerRunning },
+      createElement(EntryListView, {
+        firstPage: { entries, from: "2026-11-23", hasOlder },
+        loadOlder: async () => ({ ok: false as const }),
+        now,
+        timeZone: "UTC",
+        weekStartsOn: 1,
+      }),
+    ),
   );
   const texts = (testId: string) => [...html.matchAll(new RegExp(`data-testid="${testId}"[^>]*>([^<]*)<`, "g"))].map((m) => m[1]);
   return { html, texts };
@@ -87,6 +92,21 @@ describe("EntryListView", () => {
     expect(html).toContain("No time tracked yet");
     expect(html).toContain("Start the timer above, or switch to manual mode to add a past entry.");
     expect(html).not.toContain("Load more");
+  });
+
+  it("says the timer is running, not that nothing is tracked, when there are no entries and a timer runs", () => {
+    const { html } = render([], false, true);
+    expect(html).toContain('data-testid="entry-list-empty"');
+    expect(html).toContain("Your timer is running");
+    expect(html).toContain("The entry appears here when you stop it.");
+    expect(html).not.toContain("No time tracked yet");
+    expect(html).not.toContain("Start the timer above");
+  });
+
+  it("lists saved entries as usual while a timer runs", () => {
+    const { html } = render([entry("a", "2026-12-05T09:00:00Z", 60)], false, true);
+    expect(html).not.toContain("Your timer is running");
+    expect(html.match(/data-testid="entry-row"/g)).toHaveLength(1);
   });
 
   it("offers older weeks when the last two are empty but older entries exist", () => {
