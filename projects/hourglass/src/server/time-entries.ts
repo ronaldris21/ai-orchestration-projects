@@ -16,7 +16,7 @@ import "server-only";
 // - Undo (CLK-128): deleteEntry keeps the deleted row in time_entry_tombstones and returns that row's id as the undo
 //   token. restoreEntry takes only the token and re-inserts what the server kept, never anything the client sends.
 //   Expired tombstones are purged by src/server/tombstone-purge.ts, never in a user's transaction.
-import { and, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
 import { timeEntries, timeEntryTombstones, workspaceMembers, type TimeEntry, type TimeEntryTombstone, type WorkspaceRole } from "@/db/schema";
@@ -542,7 +542,8 @@ export async function restoreEntry(undoToken: unknown): Promise<EntryResult<Time
 }
 
 /**
- * Entries (with their project and tags) that start in [from, to), newest first. Defaults to the caller's own; owners and admins may pass the
+ * Entries (with their project and tags) that start in [from, to), newest first; entries that start together, oldest
+ * created first (a duplicate sorts right after its original). Defaults to the caller's own; owners and admins may pass the
  * `userId` of anyone in their workspace. A member asking for someone else gets an empty list.
  */
 export async function listEntries(input: ListEntriesInput): Promise<EntryResult<EntryView[]>> {
@@ -559,7 +560,7 @@ export async function listEntries(input: ListEntriesInput): Promise<EntryResult<
       gte(timeEntries.startedAt, parsed.data.from),
       lt(timeEntries.startedAt, parsed.data.to),
     ),
-    [desc(timeEntries.startedAt), desc(timeEntries.id)],
+    [desc(timeEntries.startedAt), asc(timeEntries.createdAt), desc(timeEntries.id)],
   );
   return ok(rows);
 }
