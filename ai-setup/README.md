@@ -61,7 +61,7 @@ The complaints format and folder rules are in [`rules/COMPLAINTS.md`](rules/COMP
 
 | Hook | Script | Effect |
 |---|---|---|
-| SessionStart | `bin/ai-session-start` | Injects the TEAM.md path, `AI_SETUP_ROOT`, and the current ticket; adds the host-load gate (`bin/ai-load-gate`) to the session's `NODE_OPTIONS` |
+| SessionStart | `bin/ai-session-start` | Injects the TEAM.md path, `AI_SETUP_ROOT`, and the current ticket; warns when the installed plugin is older than the checkout's `ai-setup`; adds the host-load gate (`bin/ai-load-gate`) to the session's `NODE_OPTIONS` |
 | Stop | `bin/ai-stop-gate` | Runs `stopGate` from `.ai-setup/config.json` when there are changes. Blocks up to 3 times on failure. Skips the run (exit 0, with a message) while `bin/ai-load-gate --check` reports the host over its load threshold |
 | Notification | `bin/ai-notify` | macOS notification, plus a phone push via [ntfy](https://ntfy.sh) if `ntfyTopic` is set |
 
