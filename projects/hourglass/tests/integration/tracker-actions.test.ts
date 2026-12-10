@@ -83,7 +83,7 @@ describe("picker and row actions without a valid session", () => {
   const CASES: [string, () => Promise<unknown>][] = [
     ["createPickerProjectAction", async () => (await import("@/app/(app)/tracker/picker-actions")).createPickerProjectAction("sneaky")],
     ["createPickerTagAction", async () => (await import("@/app/(app)/tracker/picker-actions")).createPickerTagAction("sneaky")],
-    ["updateEntryRefsAction", async () => (await import("@/app/(app)/tracker/entry-actions")).updateEntryRefsAction(victim.entryId, { tagIds: [], billable: true })],
+    ["updateEntryAction", async () => (await import("@/app/(app)/tracker/entry-actions")).updateEntryAction(victim.entryId, { tagIds: [], billable: true })],
   ];
 
   for (const [name, run] of CASES) {
