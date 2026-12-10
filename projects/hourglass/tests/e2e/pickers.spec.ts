@@ -1,5 +1,6 @@
 import type { Locator } from "@playwright/test";
 import type postgres from "postgres";
+import { addDays, localDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
 
 async function seedCatalog(db: postgres.Sql, workspace: Workspace) {
@@ -146,6 +147,8 @@ test("manual mode takes a project and tag too", async ({ page, db, workspace }) 
   await bar.getByTestId("tag-picker").click();
   await page.getByRole("option", { name: "Design", exact: true }).click();
   await page.keyboard.press("Escape");
+  const yesterday = addDays(localDate(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone), -1);
+  await bar.getByLabel("Date").fill(yesterday);
   await bar.getByLabel("Start time").fill("09:00");
   await bar.getByLabel("End time").fill("10:30");
   await bar.getByRole("button", { name: "Add" }).click();

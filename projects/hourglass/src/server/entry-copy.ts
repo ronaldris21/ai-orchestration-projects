@@ -29,12 +29,13 @@ const refsOf = (e: EntryView) => ({ projectId: e.project?.id ?? null, tagIds: e.
 
 /**
  * A new finished entry with `id`'s description, billable flag, project, tags, start and end. It sorts right after the
- * original (same start, created later). An archived project or tag is refused like for any new entry.
+ * original (same start, created later), and is saved without the overlap question: duplicating is explicit intent (CLK-184).
+ * An archived project or tag is refused like for any new entry.
  */
 export async function duplicateEntry(id: unknown): Promise<EntryResult<EntryView>> {
   const source = await ownFinished(id);
   if (!source?.endedAt) return notFound();
-  const created = await createEntry({ description: source.description, billable: source.billable, startAt: source.startedAt, endAt: source.endedAt, ...refsOf(source) });
+  const created = await createEntry({ description: source.description, billable: source.billable, startAt: source.startedAt, endAt: source.endedAt, ...refsOf(source), confirmed: true });
   if (!created.ok) return created;
   const { user, workspace } = await getContext();
   const [view] = await loadEntryViews(getDb(), and(eq(timeEntries.id, created.value.id), eq(timeEntries.workspaceId, workspace.id), eq(timeEntries.userId, user.id)), []);
