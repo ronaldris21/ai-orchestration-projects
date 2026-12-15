@@ -101,6 +101,34 @@ async function seedLongProjectEntries(db: Sql, workspace: Workspace) {
   }
 }
 
+/** CLK-26: one fixed past week (Mon 2026-03-09), so no "today" column or now line moves the shot. Hours are UTC, the owner's zone. */
+async function seedCalendarWeek(db: Sql, workspace: Workspace) {
+  const ids = await catalogIds(db, workspace);
+  const entry = (date: string, hour: number, minute: number, minutes: number, description: string, project: string | null) => {
+    const start = new Date(`${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00Z`);
+    return {
+      workspace_id: workspace.id,
+      user_id: workspace.userId,
+      description,
+      project_id: project ? ids[project]! : null,
+      started_at: start,
+      ended_at: new Date(start.getTime() + minutes * 60_000),
+      duration_seconds: minutes * 60,
+    };
+  };
+  await db`insert into time_entries ${db([
+    entry("2026-03-09", 9, 0, 90, "Wireframes for the pricing page", "Website redesign"),
+    entry("2026-03-09", 13, 0, 45, "Client call", "Quarterly report"),
+    entry("2026-03-09", 15, 0, 120, "Brand guideline draft", "Brand guidelines"),
+    entry("2026-03-10", 8, 30, 15, "Standup", null),
+    entry("2026-03-10", 9, 0, 240, "Homepage build", "Website redesign"),
+    entry("2026-03-10", 9, 30, 60, "Review thread with design", "Brand guidelines"),
+    entry("2026-03-11", 10, 0, 480, "Quarterly report, data pass", "Quarterly report"),
+    entry("2026-03-11", 13, 0, 60, "Lunch and admin", "Internal admin"),
+    entry("2026-03-12", 22, 0, 180, "Late deploy", "Website redesign"),
+  ])}`;
+}
+
 async function seedReportEntries(db: Sql, workspace: Workspace) {
   const today = new Date().toISOString().slice(0, 10);
   const members = await db<{ id: string; name: string }[]>`
@@ -155,6 +183,7 @@ const LOADING_SCREENS = [
   { name: "tags", path: "/tags", from: "/profile", boundary: "src/app/(app)/tags/loading.tsx", label: "Loading tags" },
   { name: "team", path: "/team", from: "/profile", boundary: "src/app/(app)/team/loading.tsx", label: "Loading the team" },
   { name: "reports", path: "/reports", from: "/profile", boundary: "src/app/(app)/reports/loading.tsx", label: "Loading report" },
+  { name: "calendar", path: "/calendar", from: "/profile", boundary: "src/app/(app)/calendar/loading.tsx", label: "Loading the calendar" },
   { name: "settings", path: "/settings", from: "/profile", boundary: "src/app/(app)/settings/loading.tsx", label: "Loading settings" },
   { name: "profile", path: "/profile", from: "/settings", boundary: "src/app/(app)/profile/loading.tsx", label: "Loading your profile" },
 ] as const;
@@ -328,6 +357,47 @@ for (const theme of THEMES) {
       await expect(bar.getByTestId("entry-confirm")).toContainText("Overlaps 3 entries, 9:00 AM – 5:00 PM");
       // The Date input shows today, so it is masked: the shot must not change with the day it is taken.
       await snap(page, "tracker-manual-overlap", theme, [bar.getByLabel("Date", { exact: true })]);
+    });
+
+    test(`calendar week (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.goto("/calendar?view=week&date=2026-03-11");
+      await expect(page.getByTestId("calendar-block")).toHaveCount(10);
+      await snap(page, "calendar-week", theme);
+    });
+
+    test(`calendar week with the editor open (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.goto("/calendar?view=week&date=2026-03-11");
+      await page.getByTestId("calendar-block").filter({ hasText: "Homepage build" }).click();
+      await expect(page.getByRole("dialog", { name: "Edit entry" })).toBeVisible();
+      await snap(page, "calendar-edit", theme);
+    });
+
+    test(`calendar day at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/calendar?view=day&date=2026-03-10");
+      await expect(page.getByTestId("calendar-block")).toHaveCount(3);
+      await snap(page, "calendar-day-375", theme);
+    });
+
+    test(`calendar week at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/calendar?view=week&date=2026-03-11");
+      await expect(page.getByTestId("calendar-block").first()).toBeVisible();
+      await snap(page, "calendar-week-375", theme);
+    });
+
+    test(`calendar, empty week (${theme})`, async ({ page }) => {
+      await page.goto("/calendar?view=week&date=2026-03-11");
+      await expect(page.getByTestId("calendar-empty")).toBeVisible();
+      await snap(page, "calendar-empty", theme);
     });
 
     test(`clients (${theme})`, async ({ page, db, workspace }) => {
