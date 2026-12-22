@@ -187,9 +187,11 @@ test("Continue starts a timer with the same description and billable flag and st
 });
 
 test("Duplicate adds a copy that starts where the original ends and the totals double", async ({ page, db, workspace }) => {
+  // Yesterday, so the copy (10:00-11:00) is never in the future, whatever time the run starts.
+  const yesterdayAt = (hour: number) => new Date(startOfLocalDay(addDays(today(), -1), timeZone).getTime() + hour * 3_600_000);
   await seed(db, workspace, [
-    { description: "Workshop", start: at(9), seconds: 3600, billable: true },
-    { description: "Later thing", start: at(7), seconds: 600 },
+    { description: "Workshop", start: yesterdayAt(9), seconds: 3600, billable: true },
+    { description: "Later thing", start: yesterdayAt(7), seconds: 600 },
   ]);
   await page.goto("/tracker");
   await expect(dayTotal(page)).toHaveText("1:10:00");
