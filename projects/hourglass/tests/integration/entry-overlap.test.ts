@@ -46,7 +46,7 @@ async function seed(workspaceId: string, userId: string, startedAt: string, ende
   const e = endedAt ? new Date(endedAt) : null;
   const [row] = await db
     .insert(timeEntries)
-    .values({ workspaceId, userId, description, startedAt: s, endedAt: e, durationSeconds: e ? (e.getTime() - s.getTime()) / 1000 : null })
+    .values({ workspaceId, userId, description, startedAt: s, endedAt: e, durationSeconds: e ? Math.round((e.getTime() - s.getTime()) / 1000) : null })
     .returning({ id: timeEntries.id });
   return row!.id;
 }
