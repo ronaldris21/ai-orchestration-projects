@@ -208,17 +208,38 @@ describe("duplicate and continue", () => {
     return { project: project!, tag: tag! };
   }
 
-  it("duplicate copies every field and time, and the copy lists right after the original", async () => {
+  it("duplicate copies every field and the length, starts where the original ends, and the copy lists above it (it starts later)", async () => {
     const w = await world();
     const { project, tag } = await withProjectAndTag(w);
     const r = await actions.duplicateEntryAction(w.entryId);
     if (!r.ok) throw new Error(r.error);
     expect(r.value.entry).toMatchObject({ description: "bob's private words", billable: true, durationSeconds: 3600, project: { id: project.id }, tags: [{ id: tag.id }] });
     expect(r.value.entry.id).not.toBe(w.entryId);
-    expect(r.value.entry.startedAt.toISOString()).toBe("2026-12-01T09:00:00.000Z");
+    expect(r.value.entry.startedAt.toISOString()).toBe("2026-12-01T10:00:00.000Z");
+    expect(r.value.entry.endedAt.toISOString()).toBe("2026-12-01T11:00:00.000Z");
     const page = await import("@/app/(app)/tracker/entry-list-actions").then((m) => m.loadEntryPage("2026-12-02"));
     if (!page.ok) throw new Error(page.error);
-    expect(page.value.entries.map((e) => e.id)).toEqual([w.entryId, r.value.entry.id]);
+    expect(page.value.entries.map((e) => e.id)).toEqual([r.value.entry.id, w.entryId]);
+  });
+
+  it("duplicate and a time edit answer the overlap question over the wire, and save with the flag", async () => {
+    const w = await world();
+    await db.insert(timeEntries).values({ workspaceId: w.wsA, userId: w.bob, description: "Standup", startedAt: new Date("2026-12-01T10:30:00Z"), endedAt: new Date("2026-12-01T11:30:00Z"), durationSeconds: 3600 });
+    const asked = await actions.duplicateEntryAction(w.entryId);
+    expect(asked).toEqual({
+      ok: false,
+      code: "confirm",
+      error: "Confirm this entry first.",
+      concerns: { future: false, overlap: { count: 1, entries: [{ description: "Standup", startedAt: "2026-12-01T10:30:00.000Z", endedAt: "2026-12-01T11:30:00.000Z" }] } },
+    });
+    expect(await rowsIn(w.wsA)).toHaveLength(2);
+    expect(await actions.duplicateEntryAction(w.entryId, true)).toMatchObject({ ok: true });
+    expect(await rowsIn(w.wsA)).toHaveLength(3);
+
+    const move = { startAt: "2026-12-01T10:45:00Z", endAt: "2026-12-01T11:00:00Z" };
+    expect(await actions.updateEntryAction(w.entryId, move)).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { count: 2 } } });
+    expect((await db.select().from(timeEntries).where(eq(timeEntries.id, w.entryId)))[0]!.startedAt.toISOString()).toBe("2026-12-01T09:00:00.000Z");
+    expect(await actions.updateEntryAction(w.entryId, { ...move, confirmed: true })).toMatchObject({ ok: true });
   });
 
   it("duplicate of an entry whose project was archived is refused and writes nothing", async () => {
