@@ -9,6 +9,7 @@ import {
   LockLostError,
   acquireLockForTest,
   awaitCheck,
+  lockSessionName,
 } from "./lock";
 import { type FakeFactory, after, fakeLockSession as fake, never } from "./fake-lock-session";
 
@@ -298,5 +299,23 @@ describe("U9: the poll phase runs before a window counts as expired", () => {
     client.destroy();
     server.close();
     expect(verdict).toEqual({ held: true });
+  });
+});
+
+describe("the session name and its tag (CLK-233)", () => {
+  it("T11: names the session after the lock, an optional tag, the pid and the host", () => {
+    expect(lockSessionName("cd", "loop", 123, "h")).toBe("hglock cd loop pid=123@h");
+    expect(lockSessionName("deploy", undefined, 123, "h")).toBe("hglock deploy pid=123@h");
+  });
+
+  it("T11: cuts the name at 63 characters, the Postgres limit", () => {
+    expect(lockSessionName("cd", "loop", 123, "h".repeat(80))).toHaveLength(63);
+  });
+
+  it("T11: rejects a tag outside lowercase letters, digits and dashes", async () => {
+    for (const tag of ["Bad Tag", "1loop", "", "x".repeat(13), "a;b"]) {
+      await expect(acquireLockForTest(name(), { tag }, fake(async () => true).factory)).rejects.toThrow(TypeError);
+    }
+    held.push(await acquireLockForTest(name(), { tag: "loop" }, fake(async () => true).factory));
   });
 });

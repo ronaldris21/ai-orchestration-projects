@@ -14,7 +14,7 @@ export type PlistInput = { label: string; node: string; tsxCli: string; root: st
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** The agent definition. KeepAlive restarts the loop if it exits (lost lock, crash); ThrottleInterval spaces restarts. */
+/** The agent definition. KeepAlive restarts the loop if it exits (a crash, or exit 75 when another cd loop holds the lock); ThrottleInterval spaces restarts. */
 export function launchdPlist(p: PlistInput): string {
   const args = [p.node, p.tsxCli, "scripts/pipeline.ts", "cd"].map((a) => `    <string>${esc(a)}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>

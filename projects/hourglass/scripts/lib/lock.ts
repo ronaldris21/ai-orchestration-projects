@@ -89,7 +89,16 @@ export type LockOptions = {
   heartbeatMs?: number;
   /** Default CHECK_BUDGET_MS; integer 300..120_000. */
   checkBudgetMs?: number;
+  /** Goes into the session's `application_name` after the lock name, so a refused caller can tell holders apart. /^[a-z][a-z0-9-]{0,11}$/. */
+  tag?: string;
 };
+
+const TAG_PATTERN = /^[a-z][a-z0-9-]{0,11}$/;
+
+/** `hglock <name>[ <tag>] pid=<pid>@<host>`, cut to 63 characters (Postgres NAMEDATALEN - 1). */
+export function lockSessionName(name: string, tag?: string, pid = process.pid, host = HOST): string {
+  return `hglock ${name}${tag ? ` ${tag}` : ""} pid=${pid}@${host}`.slice(0, 63);
+}
 
 function lockServerUrl(): string {
   const url = readEnvFile("testing").DATABASE_URL;
@@ -108,14 +117,14 @@ async function describeHolder(sql: postgres.Sql, name: string): Promise<LockHold
   return row ? { backendPid: row.backend_pid, applicationName: row.application_name, since: row.since.toISOString() } : null;
 }
 
-export function pgSession(url: string): SessionFactory {
+export function pgSession(url: string, tag?: string): SessionFactory {
   return (name, onClose) => {
     const sql = postgres(url, {
       max: 1,
       idle_timeout: 0,
       max_lifetime: null, // the lock lives on this one connection: it must never be recycled
       onnotice: () => {},
-      connection: { application_name: `hglock ${name} pid=${process.pid}@${HOST}`.slice(0, 63) },
+      connection: { application_name: lockSessionName(name, tag) },
       onclose: () => onClose(),
     });
     return {
@@ -208,12 +217,13 @@ function validate(opts: LockOptions): { heartbeatMs: number; budgetMs: number } 
   const budgetMs = opts.checkBudgetMs ?? CHECK_BUDGET_MS;
   if (!Number.isInteger(heartbeatMs) || heartbeatMs < 50) throw new TypeError(`heartbeatMs must be an integer >= 50, got ${heartbeatMs}`);
   if (!Number.isInteger(budgetMs) || budgetMs < 300 || budgetMs > 120_000) throw new TypeError(`checkBudgetMs must be an integer from 300 to 120000, got ${budgetMs}`);
+  if (opts.tag !== undefined && !TAG_PATTERN.test(opts.tag)) throw new TypeError(`tag must match ${TAG_PATTERN}, got ${JSON.stringify(opts.tag)}`);
   return { heartbeatMs, budgetMs };
 }
 
 /** Takes the named lock or throws LockBusyError. Never waits. */
 export async function acquireLock(name: string, opts: LockOptions = {}): Promise<Lock> {
-  return acquireLockForTest(name, opts, pgSession(opts.url ?? lockServerUrl()));
+  return acquireLockForTest(name, opts, pgSession(opts.url ?? lockServerUrl(), opts.tag));
 }
 
 /** Test-only: takes the lock on a fake session. Only this file and *.test.ts files may use it. */
