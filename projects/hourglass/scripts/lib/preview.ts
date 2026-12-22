@@ -294,12 +294,12 @@ export async function stopPreview(opts: StopPreviewOptions = {}): Promise<number
   }
   if (decision.kind === "stale") notes.push("stale pidfile, nothing to signal");
   if (rec && decision.kind === "signal-supervisor") {
-    await terminate(rec.supervisor, 30_000, 5_000);
+    await terminate(rec.supervisor, 30_000, 10_000);
     notes.push(`stopped supervisor pid ${rec.supervisor.pid}`);
   }
   let serverLeft = false;
   if (rec?.server && (decision.kind === "signal-supervisor" || decision.kind === "stop-server")) {
-    await terminate(rec.server, 5_000, 2_000);
+    await terminate(rec.server, 5_000, 10_000);
     serverLeft = liveness(rec.server) === "ours";
     notes.push(serverLeft ? `server pid ${rec.server.pid} still running` : `server pid ${rec.server.pid} stopped`);
   }
