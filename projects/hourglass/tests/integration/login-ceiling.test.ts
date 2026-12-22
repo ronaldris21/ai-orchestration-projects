@@ -229,12 +229,16 @@ describe("a success writes nothing (tests 8, 9)", () => {
   });
 });
 
+const BEFORE_ANY_OTHER_WINDOW = Date.UTC(1990, 0, 11);
+
 describe("sweep (test 10)", () => {
   const insert = (email: string, attempts: number, windowEndsAt: number) =>
     sql`insert into login_attempts (key, attempts, window_ends_at) values (${acctKey(email)}, ${attempts}, ${new Date(windowEndsAt)})`;
 
   it("deletes expired rows and keeps live ones, in batches, and never a row that is being reset", async () => {
-    const now = t0 + 10 * DAY;
+    const now = BEFORE_ANY_OTHER_WINDOW;
+    const foreign = fresh("foreign");
+    await insert(foreign, 3, Date.now() + DAY);
     const expired = Array.from({ length: 5 }, () => fresh("expired"));
     const live = Array.from({ length: 3 }, () => fresh("live"));
     for (const e of expired) await insert(e, 7, now - SEC);
@@ -258,6 +262,7 @@ describe("sweep (test 10)", () => {
       await tx`update login_attempts set attempts = 1, window_ends_at = ${new Date(now + DAY)} where key = ${acctKey(resetting)}`;
     });
     expect(await row(resetting)).toMatchObject({ attempts: 1, windowEndsAt: now + DAY });
+    expect(await count([acctKey(foreign)])).toBe(1);
   });
 });
 
