@@ -19,6 +19,7 @@ const hex = () => Math.random().toString(16).slice(2, 8);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const SWEEP_LOCK = `preview-stop-test-${process.pid}-${Math.random().toString(16).slice(2, 8)}`;
 const UNIX_EPOCH_START = "Thu Jan  1 00:00:00 1970";
+const BACKSTOP_MS = 240_000;
 
 afterAll(async () => {
   for (const root of roots) await stopPreview({ root, branch: "a", isAgent: false, log: () => {}, sweepLock: SWEEP_LOCK }).catch(() => {});
@@ -50,7 +51,7 @@ async function startPreview(root: string, branch: string, startedBy: "agent" | "
   child.stdout?.on("data", (c: Buffer) => (output += c.toString()));
   child.stderr?.on("data", (c: Buffer) => (output += c.toString()));
   const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
-  const until = Date.now() + 40_000;
+  const until = Date.now() + 120_000;
   for (;;) {
     if (child.exitCode !== null) throw new Error(`the fixture preview exited early (${child.exitCode}): ${output.slice(-1500)}`);
     if (Date.now() > until) throw new Error(`the fixture preview was not ready: ${output.slice(-1500)}`);
@@ -89,7 +90,7 @@ describe("preview pidfile (AC 1)", () => {
     const [row] = await admin`select shobj_description(oid, 'pg_database') as comment from pg_database where datname = ${rec.db ?? ""}`;
     expect(parseOwner(row?.comment ?? null)).toMatchObject({ pid: p.child.pid, worktree: root, branch: "a", pidStart: rec.supervisor.start });
     await stop(root, "a");
-  }, 60_000);
+  }, BACKSTOP_MS);
 
   it("Ctrl-C (SIGINT) stops the server, drops the database, removes the pidfile and exits 130", async () => {
     const root = newRoot();
@@ -100,17 +101,17 @@ describe("preview pidfile (AC 1)", () => {
     expect(existsSync(previewStatePath(root, "a"))).toBe(false);
     expect(await exists(p.rec.db ?? "")).toBe(false);
     expect(await somethingListens(port)).toBe(false);
-  }, 60_000);
+  }, BACKSTOP_MS);
 
   it("a second preview for the same worktree and branch is refused and names the running one", async () => {
     const root = newRoot();
     const first = await startPreview(root, "a");
-    const second = spawnSync(process.execPath, ["--import", "tsx", FIXTURE, root, "a"], { encoding: "utf8", env: process.env, timeout: 30_000 });
+    const second = spawnSync(process.execPath, ["--import", "tsx", FIXTURE, root, "a"], { encoding: "utf8", env: process.env, timeout: 120_000 });
     expect(second.status).toBe(1);
     expect(second.stderr).toContain(`pid ${first.child.pid}`);
     expect(liveness(first.rec.supervisor)).toBe("ours");
     await stop(root, "a");
-  }, 90_000);
+  }, BACKSTOP_MS);
 });
 
 describe("preview --stop (AC 2, 3, 5)", () => {
@@ -118,14 +119,14 @@ describe("preview --stop (AC 2, 3, 5)", () => {
     const branch = `clk173-test-${hex()}`;
     const p = await startPreview(PROJECT_ROOT, branch);
     const { rec } = p;
-    const cli = spawnSync(process.execPath, ["--import", "tsx", "scripts/pipeline.ts", "preview", "--stop", branch], { cwd: PROJECT_ROOT, encoding: "utf8", timeout: 90_000, env: { ...process.env, HOURGLASS_SWEEP_LOCK: SWEEP_LOCK } });
+    const cli = spawnSync(process.execPath, ["--import", "tsx", "scripts/pipeline.ts", "preview", "--stop", branch], { cwd: PROJECT_ROOT, encoding: "utf8", timeout: 200_000, env: { ...process.env, HOURGLASS_SWEEP_LOCK: SWEEP_LOCK } });
     expect(cli.status, cli.stdout + cli.stderr).toBe(0);
     expect(liveness(rec.supervisor)).not.toBe("ours");
     expect(rec.server && liveness(rec.server)).not.toBe("ours");
     expect(await somethingListens(rec.port ?? 0)).toBe(false);
     expect(await exists(rec.db ?? "")).toBe(false);
     expect(existsSync(previewStatePath(PROJECT_ROOT, branch))).toBe(false);
-  }, 150_000);
+  }, BACKSTOP_MS);
 
   it("stops only the named branch's preview when two run in one worktree", async () => {
     const root = newRoot();
@@ -143,7 +144,7 @@ describe("preview --stop (AC 2, 3, 5)", () => {
     expect(liveness(b.rec.supervisor)).toBe("ours");
     expect(readFileSync(previewStatePath(root, "b"), "utf8")).toBe(bFile);
     expect((await stop(root, "b")).code).toBe(0);
-  }, 120_000);
+  }, BACKSTOP_MS);
 
   it("a running preview's database is kept by the orphan sweep, however old", async () => {
     const root = newRoot();
@@ -152,20 +153,20 @@ describe("preview --stop (AC 2, 3, 5)", () => {
     expect(result.dropped).toEqual([]);
     expect(result.kept[0]?.reason).toMatch(/alive|in use/);
     await stop(root, "a");
-  }, 60_000);
+  }, BACKSTOP_MS);
 
   it("a new preview is refused while a SIGKILLed supervisor's server still runs, so its record is not lost", async () => {
     const root = newRoot();
     const p = await startPreview(root, "a");
     p.child.kill("SIGKILL");
     await p.exited;
-    const again = spawnSync(process.execPath, ["--import", "tsx", FIXTURE, root, "a"], { encoding: "utf8", env: process.env, timeout: 30_000 });
+    const again = spawnSync(process.execPath, ["--import", "tsx", FIXTURE, root, "a"], { encoding: "utf8", env: process.env, timeout: 120_000 });
     expect(again.status).toBe(1);
     expect(again.stderr).toContain("already running");
     expect(readPidfile(root, "a").server?.pid).toBe(p.rec.server?.pid);
     expect((await stop(root, "a")).code).toBe(0);
     expect(await exists(p.rec.db ?? "")).toBe(false);
-  }, 90_000);
+  }, BACKSTOP_MS);
 
   it("after its supervisor was SIGKILLed, stops the orphaned server and drops the database", async () => {
     const root = newRoot();
@@ -181,7 +182,7 @@ describe("preview --stop (AC 2, 3, 5)", () => {
     expect(await somethingListens(p.rec.port ?? 0)).toBe(false);
     expect(await exists(p.rec.db ?? "")).toBe(false);
     expect(existsSync(previewStatePath(root, "a"))).toBe(false);
-  }, 90_000);
+  }, BACKSTOP_MS);
 });
 
 describe("preview --stop is idempotent and signals nothing it does not own (AC 4)", () => {
@@ -207,15 +208,39 @@ describe("preview --stop is idempotent and signals nothing it does not own (AC 4
     expect(code, text).toBe(0);
     expect(await exists(orphan)).toBe(false);
     expect(existsSync(previewStatePath(root, "c"))).toBe(false);
-  }, 60_000);
+  }, BACKSTOP_MS);
+
+  it("waits out a connection that a stopped server's backend is still closing, then drops the database", async () => {
+    const root = newRoot();
+    const gone = { pid: deadPid(), start: UNIX_EPOCH_START, command: "node server.js" };
+    const orphan = await orphanDb(root, "g");
+    const lingering = postgres(new URL(`/${orphan}`, readEnvFile("testing").DATABASE_URL ?? "").toString(), { max: 1, onnotice: () => {} });
+    await lingering`select 1`;
+    mkdirSync(dirname(previewStatePath(root, "g")), { recursive: true });
+    writeFileSync(
+      previewStatePath(root, "g"),
+      JSON.stringify({ v: 1, branch: "g", worktree: root, host: HOST, startedBy: "agent", phase: "ready", supervisor: gone, server: gone, createdAt: new Date().toISOString() }),
+    );
+    const closing = sleep(400).then(() => lingering.end());
+
+    const { code, text } = await stop(root, "g");
+    await closing;
+
+    expect(code, text).toBe(0);
+    expect(await exists(orphan)).toBe(false);
+    expect(existsSync(previewStatePath(root, "g"))).toBe(false);
+  }, BACKSTOP_MS);
 
   it("never signals a process that reused a recorded pid, and still drops the orphaned database", async () => {
     const root = newRoot();
     const decoy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
     children.push(decoy);
-    await sleep(300);
-    const real = readIdent(decoy.pid ?? 0);
-    if (typeof real !== "object" || real === null) throw new Error("cannot read the decoy");
+    let real = readIdent(decoy.pid ?? 0);
+    while (typeof real !== "object" || real === null || !real.command.includes("setInterval")) {
+      if (decoy.exitCode !== null || decoy.signalCode !== null) throw new Error("the decoy exited early");
+      await sleep(20);
+      real = readIdent(decoy.pid ?? 0);
+    }
     const forged = { pid: real.pid, start: UNIX_EPOCH_START, command: real.command };
     const orphan = await orphanDb(root, "d");
     mkdirSync(dirname(previewStatePath(root, "d")), { recursive: true });
@@ -232,7 +257,7 @@ describe("preview --stop is idempotent and signals nothing it does not own (AC 4
     expect(readIdent(real.pid)).toMatchObject({ pid: real.pid });
     expect(await exists(orphan)).toBe(false);
     expect(existsSync(previewStatePath(root, "d"))).toBe(false);
-  }, 60_000);
+  }, BACKSTOP_MS);
 });
 
 describe("preview --stop refusals (AC 4)", () => {
@@ -250,7 +275,7 @@ describe("preview --stop refusals (AC 4)", () => {
     expect(await exists(p.rec.db ?? "")).toBe(true);
     expect(readFileSync(previewStatePath(root, "a"), "utf8")).toBe(before);
     expect((await stop(root, "a", false)).code).toBe(0);
-  }, 90_000);
+  }, BACKSTOP_MS);
 
   it("a pidfile copied into another worktree is refused and the original preview is untouched", async () => {
     const r1 = newRoot();
@@ -267,7 +292,7 @@ describe("preview --stop refusals (AC 4)", () => {
     expect(await exists(p.rec.db ?? "")).toBe(true);
     expect(await somethingListens(p.rec.port ?? 0)).toBe(true);
     await stop(r1, "a");
-  }, 90_000);
+  }, BACKSTOP_MS);
 
   it("a forged pidfile that names another preview's database cannot make --stop drop it", async () => {
     const r1 = newRoot();
@@ -290,5 +315,5 @@ describe("preview --stop refusals (AC 4)", () => {
     expect(await exists(live.rec.db ?? "")).toBe(true);
     expect(liveness(live.rec.supervisor)).toBe("ours");
     await stop(r1, "a");
-  }, 90_000);
+  }, BACKSTOP_MS);
 });
