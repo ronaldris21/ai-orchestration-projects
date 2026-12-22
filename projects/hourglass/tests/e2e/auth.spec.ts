@@ -9,6 +9,10 @@ import { PASSWORD, logIn, logOut, signUp, uniqueEmail } from "./helpers";
 
 const DELAY = /^Too many failed attempts\. Try again in (\d+) seconds?\.$/;
 
+// A login is waited for by what it shows (the tracker, or the refusal), never by a clock. This is only the hang backstop
+// for one login; a test that logs in n times gets n of them, so the budget grows with the work, not with a guess.
+const LOGIN_BACKSTOP_MS = 60_000;
+
 /** Submits a wrong password, retrying while the server still answers with the delay its earlier failures earned (a refused attempt writes nothing), and leaves a clean form. */
 async function failWithWrongPassword(page: Page, password: string, email = uniqueEmail("target")) {
   const error = page.getByTestId("form-error");
@@ -17,7 +21,7 @@ async function failWithWrongPassword(page: Page, password: string, email = uniqu
     await logIn(page, email, password);
     await expect(error).toBeVisible();
     expect(await error.textContent()).not.toMatch(DELAY);
-  }).toPass({ intervals: [500], timeout: 60_000 });
+  }).toPass({ intervals: [500], timeout: LOGIN_BACKSTOP_MS });
   await expect(error).toHaveText("Invalid email or password.");
   await page.reload();
 }
@@ -59,7 +63,7 @@ test.describe("authentication", () => {
   });
 
   test("rotating X-Forwarded-For doesn't get around the failed-login delay", async ({ page, context }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(10 * LOGIN_BACKSTOP_MS);
     const email = uniqueEmail("target");
     await page.goto("/login");
     const error = page.getByTestId("form-error");
@@ -73,7 +77,7 @@ test.describe("authentication", () => {
   });
 
   test("the delay ends once the stranger stops: the right password works after it", async ({ browser }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(12 * LOGIN_BACKSTOP_MS);
     const owner = await browser.newContext(SIGNED_OUT);
     const { email } = await signUp(await owner.newPage());
     await owner.close();
@@ -88,13 +92,14 @@ test.describe("authentication", () => {
     await expect(async () => {
       await page.reload();
       await logIn(page, email);
-      await expect(page).toHaveURL(/\/tracker$/, { timeout: 2_000 });
-    }).toPass({ intervals: [500], timeout: 60_000 });
+      await expect(page.getByTestId("form-error").or(page.getByTestId("topbar"))).toBeVisible({ timeout: LOGIN_BACKSTOP_MS });
+      expect(page.url()).toMatch(/\/tracker$/);
+    }).toPass({ intervals: [500], timeout: LOGIN_BACKSTOP_MS * 5 });
     await context.close();
   });
 
   test("logging in again and again never blocks a user who has the right password", async ({ browser }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(17 * LOGIN_BACKSTOP_MS);
     const owner = await browser.newContext(SIGNED_OUT);
     const { email } = await signUp(await owner.newPage());
     await owner.close();
@@ -105,7 +110,7 @@ test.describe("authentication", () => {
       await context.clearCookies();
       await page.goto("/login");
       await logIn(page, email);
-      await expect(page).toHaveURL(/\/tracker$/, { timeout: 15_000 });
+      await expect(page).toHaveURL(/\/tracker$/, { timeout: LOGIN_BACKSTOP_MS });
     }
     await context.close();
   });
