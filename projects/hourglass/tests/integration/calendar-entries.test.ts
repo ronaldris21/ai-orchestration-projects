@@ -45,7 +45,7 @@ const finished = (who: Row, start: string, end: string, description = "") => ({
   description,
   startedAt: T(start),
   endedAt: T(end),
-  durationSeconds: (T(end).getTime() - T(start).getTime()) / 1000,
+  durationSeconds: Math.round((T(end).getTime() - T(start).getTime()) / 1000),
 });
 
 async function listed(from = FROM, to = TO) {
