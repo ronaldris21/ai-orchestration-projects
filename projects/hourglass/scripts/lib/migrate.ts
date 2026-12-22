@@ -21,7 +21,7 @@ export type AppliedMigration = { tag: string; kind: MigrationKind; ms: number; a
 export type ApplyOptions = {
   timeouts?: Partial<MigrationTimeouts>;
   onApplied?: (m: AppliedMigration) => void;
-  onRetry?: (tag: string, attempt: number, err: Error) => void;
+  onRetry?: (tag: string, attempt: number, err: Error) => void | Promise<void>;
 };
 
 const LOCK_NOT_AVAILABLE = "55P03";
@@ -175,7 +175,7 @@ export async function applyPending(sql: postgres.Sql, folder: string, opts: Appl
           if (err instanceof Error && !err.message.startsWith(m.tag)) err.message = `${m.tag}: ${err.message}`;
           throw err;
         }
-        opts.onRetry?.(m.tag, attempt, err as Error);
+        await opts.onRetry?.(m.tag, attempt, err as Error);
         await sleep(t.backoffMs[attempt - 1] ?? t.backoffMs[t.backoffMs.length - 1] ?? 0);
       }
     }
