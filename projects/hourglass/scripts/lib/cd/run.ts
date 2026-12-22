@@ -3,12 +3,13 @@
 //
 // The trigger stays thin: it decides *whether* to deploy and calls the deploy. Testing and production go through
 // `pnpm run pipeline deploy --env <env>` (CLK-2) with every gate it has; development goes through deployDevelopment.
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { PROJECT_ROOT, maskSecrets } from "../env";
-import { type Lock, LockBusyError, acquireLock } from "../lock";
+import { type Lock, LockBusyError, acquireLock, lockSessionName } from "../lock";
 import { HOST, pidAlive } from "../proc";
 import { deployDevelopment } from "./develop";
 import { cdPaths, childEnv, git, gitOk, lastLines, mainCheckout, runLogged, servedVersion } from "./exec";
@@ -33,6 +34,7 @@ import {
   short,
   statusLine,
 } from "./plan";
+import { LOOP_TAG, ONCE_TAG, retrying, runCdLoop } from "./retake";
 import { prepareWorktree } from "./worktree";
 
 export const EXIT_BUSY = 75; // EX_TEMPFAIL, like CLK-2's deploy: another CD run holds the lock
@@ -53,7 +55,7 @@ export async function runPipelineDeploy(env: "testing" | "production", source: s
   return { result: "failed", failedStep: "pipeline deploy", note: lastLines(r.tail), log: logFile };
 }
 
-async function deployPair(pair: Pair, sha: string): Promise<DeployOutcome> {
+async function deployPair(pair: Pair, sha: string, assertHeld: () => Promise<void>): Promise<DeployOutcome> {
   const logFile = join(cdPaths().runs, `${stamp()}-${pair.env}-${short(sha)}.log`);
   let source: string;
   try {
@@ -62,7 +64,7 @@ async function deployPair(pair: Pair, sha: string): Promise<DeployOutcome> {
     return { result: "failed", failedStep: "worktree", note: err instanceof Error ? err.message : String(err), log: logFile };
   }
   log(`  worktree ${source} at ${short(sha)}`);
-  if (pair.env === "development") return deployDevelopment(sha, source, logFile, log);
+  if (pair.env === "development") return deployDevelopment(sha, source, logFile, log, assertHeld);
   return runPipelineDeploy(pair.env, source, logFile);
 }
 
@@ -87,16 +89,27 @@ function notify(title: string, message: string): void {
   if (tool) spawnSync(tool, [safeTitle, safeMsg], { stdio: "ignore", timeout: 15_000 });
 }
 
-const realDeps = (): CycleDeps => ({
-  fetch: async () => {
-    const r = spawnSync("git", ["fetch", "--quiet", "--prune", "origin"], { cwd: PROJECT_ROOT, encoding: "utf8", timeout: 120_000 });
-    if (r.status !== 0) throw new Error(`git fetch origin failed: ${lastLines(r.stderr ?? "")}`);
-  },
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const execFileAsync = promisify(execFile);
+
+/** Async, so the event loop keeps answering lock heartbeats while git waits on the network (a spawnSync here blocked them). */
+async function asyncGitFetch(): Promise<void> {
+  try {
+    await execFileAsync("git", ["fetch", "--quiet", "--prune", "origin"], { cwd: PROJECT_ROOT, timeout: 120_000 });
+  } catch (err) {
+    throw new Error(`git fetch origin failed: ${lastLines((err as { stderr?: string }).stderr ?? (err instanceof Error ? err.message : String(err)))}`);
+  }
+}
+
+/** `lock` is the cd lock this run holds; a dry run has none, and nothing to guard. */
+const realDeps = (lock?: Lock): CycleDeps => ({
+  fetch: () => retrying("git fetch origin", asyncGitFetch, { attempts: 3, sleep, log }),
+  assertHeld: lock ? lock.assertHeld : async () => {},
   tip: async (branch) => (gitOk(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`]) ? git(["rev-parse", `refs/remotes/origin/${branch}`]) : null),
   served: (pair) => servedVersion(pair.port),
   records: readRecords,
   record: appendRecord,
-  deploy: deployPair,
+  deploy: (pair, sha) => deployPair(pair, sha, lock ? lock.assertHeld : async () => {}),
   notify,
   log,
   now: Date.now,
@@ -185,7 +198,7 @@ export const liveCdRun = (): CdLiveRun | null => readLiveRun(cdPaths().runs, { h
 async function underCdLock(fn: (lock: Lock) => Promise<number>, live: Pick<CdLiveRun, "mode" | "targets">): Promise<number> {
   let lock: Lock;
   try {
-    lock = await acquireLock("cd");
+    lock = await acquireLock("cd", { tag: ONCE_TAG });
   } catch (err) {
     if (err instanceof LockBusyError) {
       console.error(`another continuous-deploy run holds the cd lock (${err.holder?.applicationName ?? "unknown"}); nothing was done`);
@@ -219,26 +232,30 @@ export async function cdCommand(args: readonly string[]): Promise<number> {
     await runCycle(realDeps(), parsed);
     return 0;
   }
-  return underCdLock(async (lock) => {
-    if (parsed.once) {
-      const entries = await runCycle(realDeps(), parsed);
-      return entries.some((e) => e.outcome?.result === "failed") ? 1 : 0;
-    }
-    log(`continuous deploy started (pid ${process.pid}); every ${INTERVAL_MS / 1000}s: ${PAIRS.filter((p) => !parsed.only || parsed.only.includes(p.env)).map((p) => `${p.branch} → ${p.env} :${p.port}`).join(", ")}`);
-    while (!lock.signal.aborted) {
-      try {
-        await runCycle(realDeps(), parsed);
-      } catch (err) {
-        log(`cycle failed, next one in ${INTERVAL_MS / 1000}s: ${err instanceof Error ? err.message : String(err)}`);
-      }
-      await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, INTERVAL_MS);
-        lock.signal.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
-      });
-    }
-    log("the cd lock was lost; stopping");
-    return 1;
-  }, { mode: parsed.once ? "once" : "loop", targets: [...(parsed.only ?? PAIRS.map((p) => p.env))] });
+  const targets = [...(parsed.only ?? PAIRS.map((p) => p.env))];
+  if (parsed.once) {
+    return underCdLock(
+      async (lock) => {
+        const entries = await runCycle(realDeps(lock), parsed);
+        return entries.some((e) => e.outcome?.result === "failed" || e.outcome?.result === "lost") ? 1 : 0;
+      },
+      { mode: "once", targets },
+    );
+  }
+  const dir = cdPaths().runs;
+  const holder = await runCdLoop({
+    tryAcquire: () => acquireLock("cd", { tag: LOOP_TAG }),
+    selfName: lockSessionName("cd", LOOP_TAG),
+    sleep,
+    log,
+    intervalMs: INTERVAL_MS,
+    startedMessage: `continuous deploy started (pid ${process.pid}); every ${INTERVAL_MS / 1000}s: ${PAIRS.filter((p) => !parsed.only || parsed.only.includes(p.env)).map((p) => `${p.branch} → ${p.env} :${p.port}`).join(", ")}`,
+    cycle: async (lock) => void (await runCycle(realDeps(lock), parsed)),
+    onHeld: () => writeLiveRun(dir, { pid: process.pid, host: HOST, startedAt: new Date().toISOString(), mode: "loop", targets }),
+    onLost: () => clearLiveRun(dir, process.pid),
+  });
+  console.error(maskSecrets(`another cd loop holds the cd lock: ${holder.applicationName || "an unnamed session"} (backend ${holder.backendPid}, since ${holder.since}); exiting`));
+  return EXIT_BUSY;
 }
 
 /**
@@ -253,8 +270,8 @@ export async function deployDevCommand(args: readonly string[]): Promise<number>
     return 2;
   }
   mkdirSync(cdPaths().runs, { recursive: true });
-  return underCdLock(async () => {
-    await realDeps().fetch();
+  return underCdLock(async (lock) => {
+    await realDeps(lock).fetch();
     const sha = git(["rev-parse", "--verify", `${want}^{commit}`]);
     if (!gitOk(["merge-base", "--is-ancestor", sha, "refs/remotes/origin/dev"])) {
       console.error(`refusing: ${short(sha)} is not on origin/dev`);
@@ -264,7 +281,7 @@ export async function deployDevCommand(args: readonly string[]): Promise<number>
     const before = await servedVersion(pair.port);
     log(`development DEPLOY ${short(sha)} (manual)`);
     const t0 = Date.now();
-    const out = await deployPair(pair, sha);
+    const out = await deployPair(pair, sha, lock.assertHeld);
     const after = await servedVersion(pair.port);
     const ok = out.result === "ok" && after === short(sha);
     appendRecord({

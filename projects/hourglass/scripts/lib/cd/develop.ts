@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { applyLiveMemory } from "../deploy/db-container";
 import { PROJECT_ROOT } from "../env";
+import { LockLostError } from "../lock";
 import { childEnv, lastLines, runLogged } from "./exec";
 import type { DeployOutcome } from "./plan";
 import { short } from "./plan";
@@ -20,6 +21,15 @@ export const devComposeArgs = (root = PROJECT_ROOT) => [
 ];
 
 class StepError extends Error {
+  constructor(
+    readonly step: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+class LostError extends Error {
   constructor(
     readonly step: string,
     message: string,
@@ -48,8 +58,10 @@ async function waitServes(port: number, sha: string, timeoutMs = 120_000): Promi
 /**
  * Deploys `sha` to development. `source` is a clean checkout of exactly that commit (CD's worktree): the image is
  * built from it and its migrations are applied to db-dev. app-dev itself is defined by this checkout's compose files.
+ * `assertHeld` (the cd lock's strict check) runs before each step that changes something shared; a lost lock returns
+ * `lost`, which is not an attempt.
  */
-export async function deployDevelopment(sha: string, source: string, logFile: string, log: (m: string) => void): Promise<DeployOutcome> {
+export async function deployDevelopment(sha: string, source: string, logFile: string, log: (m: string) => void, assertHeld: () => Promise<void>): Promise<DeployOutcome> {
   const tag = short(sha);
   const image = `hourglass:${tag}`;
   const step = async (name: string, cmd: string, args: string[], opts: { cwd: string; env?: NodeJS.ProcessEnv }) => {
@@ -57,6 +69,14 @@ export async function deployDevelopment(sha: string, source: string, logFile: st
     const r = await runLogged(cmd, args, logFile, opts);
     if (r.code !== 0) throw new StepError(name, lastLines(r.tail) || `${cmd} exited ${r.code}`);
     log(`  ✔ ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  };
+  const guard = async (next: string) => {
+    try {
+      await assertHeld();
+    } catch (err) {
+      if (err instanceof LockLostError) throw new LostError(next, err.message);
+      throw err;
+    }
   };
   try {
     // Same image name and labels as CLK-2's builds, so a commit's image is built once and shared by every env.
@@ -68,11 +88,14 @@ export async function deployDevelopment(sha: string, source: string, logFile: st
       });
     }
     // The commit's own migrator and migrations, against db-dev only (APP_ENV=development reads .env.development).
+    await guard("migrate");
     await step("migrate", "pnpm", ["run", "db:migrate"], { cwd: source, env: childEnv({ APP_ENV: DEV.appEnv }) });
+    await guard("memory");
     const memory = await applyLiveMemory(devComposeArgs().slice(1), "db-dev", log).catch((err: unknown) => {
       throw new StepError("memory", err instanceof Error ? err.message : String(err));
     });
     log(`  ✔ memory: ${memory}`);
+    await guard("swap");
     await step("swap", "docker", [...devComposeArgs(), "--profile", DEV.service, "up", "--detach", "--no-deps", "--wait", "--wait-timeout", "120", DEV.service], {
       cwd: PROJECT_ROOT,
       env: childEnv({ [DEV.tagVar]: tag }),
@@ -81,6 +104,7 @@ export async function deployDevelopment(sha: string, source: string, logFile: st
     log(`  ✔ health: ${health}`);
     return { result: "ok", note: `app-dev on ${image}`, log: logFile };
   } catch (err) {
+    if (err instanceof LostError) return { result: "lost", failedStep: err.step, note: err.message, log: logFile };
     const failedStep = err instanceof StepError ? err.step : "deploy";
     return { result: "failed", failedStep, note: err instanceof Error ? err.message : String(err), log: logFile };
   }

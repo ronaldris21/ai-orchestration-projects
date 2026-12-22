@@ -157,12 +157,12 @@ describe("with the real lock and fake timers", () => {
   });
 
   const INTERVAL = 10_000;
-  function realLoop(isHeld: () => Promise<boolean>, closeOnPass: number) {
+  function realLoop(isHeld: () => Promise<boolean>, closeOnPass: number, intervalMs = INTERVAL) {
     const f = fakeLockSession(isHeld);
     const lockName = `cd-test-${hex()}`;
     const passes: { calls: number; aborted: boolean }[] = [];
     const h = harness([], {
-      intervalMs: INTERVAL,
+      intervalMs,
       cycle: async (lock) => {
         passes.push({ calls: f.factoryCalls(), aborted: lock.signal.aborted });
         if (passes.length === closeOnPass) f.made().close();
@@ -191,7 +191,7 @@ describe("with the real lock and fake timers", () => {
 
   it("T6: a lock check that gets no answer is retried as a loss: the lock is retaken and passes resume", async () => {
     let n = 0;
-    const { f, passes, h } = realLoop(() => (++n === 1 ? never() : Promise.resolve(true)), 2);
+    const { f, passes, h } = realLoop(() => (++n === 1 ? never() : Promise.resolve(true)), 2, 60_000);
     const done = runCdLoop(h.deps);
     await vi.advanceTimersByTimeAsync(20_000);
     await expect(done).resolves.toEqual(OTHER_LOOP);

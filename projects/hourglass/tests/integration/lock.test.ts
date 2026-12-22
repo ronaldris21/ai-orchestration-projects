@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import postgres from "postgres";
 import { readEnvFile } from "../../scripts/lib/env";
-import { LockBusyError, LockLostError, acquireLock, withLock } from "../../scripts/lib/lock";
+import { LockBusyError, LockLostError, acquireLock, lockSessionName, withLock } from "../../scripts/lib/lock";
 
 const uniqueName = () => `test-${randomBytes(4).toString("hex")}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -50,6 +50,15 @@ describe("pipeline lock (Postgres advisory lock on the testing server)", () => {
     expect((err as LockBusyError).holder?.applicationName).toContain(`pid=${process.pid}`);
     await lock.release();
     await (await acquireLock(name)).release();
+  });
+
+  it("a tag goes into the holder's session name, so a refused caller can tell holders apart (CLK-233)", async () => {
+    const name = uniqueName();
+    const lock = await acquireLock(name, { tag: "loop" });
+    const err = await acquireLock(name, { tag: "once" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LockBusyError);
+    expect((err as LockBusyError).holder?.applicationName).toBe(lockSessionName(name, "loop"));
+    await lock.release();
   });
 
   it("a holder that is killed with SIGKILL loses the lock: no stale lock is left behind", async () => {
