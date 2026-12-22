@@ -73,6 +73,18 @@ function useAsk() {
   return { ask, setAsk, asking, askAbout };
 }
 
+/** Continue and the ⋮ menu (Duplicate, Delete). */
+function RowButtons({ onContinue, onDuplicate, onDelete }: { onContinue: () => void; onDuplicate: () => void; onDelete: () => void }) {
+  return (
+    <div className="col-start-3 row-start-1 flex justify-end @[560px]:col-start-auto @[560px]:row-start-auto">
+      <Button type="button" variant="ghost" size="icon" aria-label="Continue" title="Continue this entry" onClick={onContinue} className="text-muted-foreground">
+        <Play />
+      </Button>
+      <EntryMenu onDuplicate={onDuplicate} onDelete={onDelete} />
+    </div>
+  );
+}
+
 type Props = {
   entry: EntryView;
   timeZone: string;
@@ -147,12 +159,7 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions, showA
         <span data-testid="entry-duration">{formatDuration(entry.durationSeconds, "full")}</span>
       </InlineEdit>
       {showActions && (
-        <div className="col-start-3 row-start-1 flex justify-end @[560px]:col-start-auto @[560px]:row-start-auto">
-          <Button type="button" variant="ghost" size="icon" aria-label="Continue" title="Continue this entry" onClick={() => actions.resume(entry)} className="text-muted-foreground">
-            <Play />
-          </Button>
-          <EntryMenu onDuplicate={() => void askAbout("Duplicate anyway", (confirmed) => actions.duplicate(entry, confirmed))(false)} onDelete={() => actions.remove(entry)} />
-        </div>
+        <RowButtons onContinue={() => actions.resume(entry)} onDuplicate={() => void askAbout("Duplicate anyway", (confirmed) => actions.duplicate(entry, confirmed))(false)} onDelete={() => actions.remove(entry)} />
       )}
       {ask && (
         <div className="col-span-full">
