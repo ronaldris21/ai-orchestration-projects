@@ -16,7 +16,7 @@ async function listener(): Promise<number> {
   return address.port;
 }
 
-async function freePort(): Promise<number> {
+async function closedPort(): Promise<number> {
   const port = await listener();
   await new Promise<void>((resolve) => servers.pop()?.close(() => resolve()));
   return port;
@@ -31,7 +31,7 @@ const stall = (ms: number) => {
 describe("somethingListens", () => {
   it("sees a listener and a free port", async () => {
     expect(await somethingListens(await listener())).toBe(true);
-    expect(await somethingListens(await freePort())).toBe(false);
+    expect(await somethingListens(await closedPort())).toBe(false);
   });
 
   it("still sees a listener after the event loop was starved for longer than its probe window", async () => {
@@ -42,7 +42,7 @@ describe("somethingListens", () => {
   });
 
   it("still sees a free port as free after the same starvation", async () => {
-    const port = await freePort();
+    const port = await closedPort();
     const answer = somethingListens(port);
     stall(700);
     expect(await answer).toBe(false);
