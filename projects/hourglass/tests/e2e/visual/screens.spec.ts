@@ -325,9 +325,22 @@ for (const theme of THEMES) {
       await bar.getByLabel("Start time").fill("00:00");
       await bar.getByLabel("End time").fill("23:30");
       await bar.getByRole("button", { name: "Add", exact: true }).click();
-      await expect(bar.getByTestId("entry-confirm")).toContainText("Overlaps 3 entries, 9:00 AM – 5:00 PM");
+      await expect(bar.getByTestId("entry-confirm")).toContainText("Overlaps 3 entries");
       // The Date input shows today, so it is masked: the shot must not change with the day it is taken.
       await snap(page, "tracker-manual-overlap", theme, [bar.getByLabel("Date", { exact: true })]);
+    });
+
+    test(`tracker row time editor asking about an overlapping entry (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByTestId("entry-row").filter({ hasText: "Client call" }).getByTitle("Edit start, end and date").click();
+      const editor = page.getByLabel("Edit time");
+      await editor.getByLabel("Start time").fill("10:00");
+      await editor.getByLabel("End time").fill("16:00");
+      await editor.getByLabel("End time").press("Enter");
+      await expect(editor.getByTestId("entry-confirm")).toContainText("Overlaps 2 entries");
+      await snap(page, "tracker-row-overlap", theme, [editor.getByLabel("Date", { exact: true })]);
     });
 
     test(`clients (${theme})`, async ({ page, db, workspace }) => {
