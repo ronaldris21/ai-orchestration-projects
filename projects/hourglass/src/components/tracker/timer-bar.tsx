@@ -1,13 +1,13 @@
 "use client";
 
-import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getTimerAction, startTimerAction, stopTimerAction, updateTimerAction } from "@/app/(app)/tracker/actions";
+import { getTimerAction, startTimerAction, stopTimerAction, updateTimerAction, updateTimerStartAction } from "@/app/(app)/tracker/actions";
+import { type Confirmable, fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import type { RunningTimer, TimerActionResult, TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
@@ -18,6 +18,7 @@ import { ManualRunningStrip } from "./manual-running-strip";
 import { ModeSwitch } from "./mode-switch";
 import { applyPick, type PickChange } from "./picker-options";
 import type { ProjectRef, TagRef } from "./picker-types";
+import { StartEditor, type StartAnswer } from "./start-editor";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
 import { useTimerRunning } from "./timer-running";
 import { useTrackerMode } from "./use-tracker-mode";
@@ -90,16 +91,18 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
 
   const notify = useCallback((kind: Toast["kind"], text: string) => setToast({ kind, text, key: Date.now() }), []);
 
-  const mutate = useCallback(async <T,>(fn: () => Promise<TimerActionResult<T>>) => {
+  const track = useCallback(async <R,>(fn: () => Promise<R>): Promise<R> => {
     inflight.current++;
     mutationGeneration.current++;
     try {
-      return await call(fn);
+      return await fn();
     } finally {
       inflight.current--;
       mutationGeneration.current++;
     }
   }, []);
+  const mutate = useCallback(<T,>(fn: () => Promise<TimerActionResult<T>>) => track(() => call(fn)), [track]);
+  const mutateAsking = useCallback(<T,>(fn: () => Promise<Confirmable<T>>) => track(() => call(fn)), [track]);
 
   const adopt = useCallback(
     (snap: TimerSnapshot) => {
@@ -308,15 +311,16 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     setBar((prev) => (prev.phase === "running" && prev.timer.id === id ? { phase: "running", timer: { ...prev.timer, project, tags, billable } } : prev));
   };
 
-  const saveStart = async (startedAt: Date): Promise<string | null> => {
+  const saveStart = async (startedAt: Date, confirmed: boolean): Promise<StartAnswer> => {
     const id = confirmedId();
     if (!id) return null;
-    const r = await mutate(() => updateTimerAction(id, { startAt: startedAt.toISOString() }));
+    const r = await mutateAsking(() => updateTimerStartAction(id, startedAt.toISOString(), confirmed));
     if (r.ok) {
       setBar((prev) => (prev.phase === "running" && prev.timer.id === id ? { phase: "running", timer: { ...prev.timer, startedAt: fromServer(r.value).startedAt } } : prev));
       return null;
     }
-    if (r.field === "startAt") return r.error;
+    if (r.code === "confirm") return { concerns: fromConcernsWire(r.concerns) };
+    if (r.field === "startAt") return { error: r.error };
     reportAndResync(r);
     return null;
   };
@@ -443,70 +447,5 @@ function useTabTitle(title: string | null) {
       if (original.current !== null) document.title = original.current;
     },
     [],
-  );
-}
-
-const LOCAL_FORMAT = "yyyy-MM-dd'T'HH:mm:ss";
-
-type StartEditorProps = {
-  startedAt: number;
-  timeZone: string;
-  serverNow: () => number;
-  onSave: (startedAt: Date) => Promise<string | null>;
-  onClose: () => void;
-};
-
-function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }: StartEditorProps) {
-  const [value, setValue] = useState(() => formatInTimeZone(startedAt, timeZone, LOCAL_FORMAT));
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const at = value ? fromZonedTime(value, timeZone) : null;
-    if (!at || Number.isNaN(at.getTime())) return setError("Enter a date and time.");
-    if (at.getTime() > serverNow()) return setError("The start time can't be in the future.");
-    setSaving(true);
-    const problem = await onSave(at);
-    setSaving(false);
-    if (problem) setError(problem);
-    else onClose();
-  };
-
-  return (
-    <form
-      onSubmit={(e) => void submit(e)}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
-      aria-label="Edit start time"
-      className="absolute top-full right-0 z-40 mt-2 flex w-[min(18rem,100%)] flex-col gap-3 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md"
-    >
-      <Label htmlFor="timer-start">Start time</Label>
-      <Input
-        id="timer-start"
-        type="datetime-local"
-        step={1}
-        autoFocus
-        value={value}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? "timer-start-error" : undefined}
-        onChange={(e) => {
-          setValue(e.target.value);
-          setError(null);
-        }}
-      />
-      {error && (
-        <p id="timer-start-error" role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={saving}>
-          Save
-        </Button>
-      </div>
-    </form>
   );
 }

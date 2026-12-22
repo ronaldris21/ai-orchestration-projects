@@ -109,19 +109,16 @@ const patchFields = {
   projectId: projectId.optional(),
   tagIds: tagIds.optional(),
 };
-const hasChange = (v: object) => Object.values(v).some((x) => x !== undefined);
+const hasChange = (v: object) => Object.entries(v).some(([key, value]) => key !== "confirmed" && value !== undefined);
 const NOTHING_TO_UPDATE = { message: "Nothing to update." };
+/** The caller's yes to the overlap question (CLK-219, CLK-223); it changes nothing by itself. */
+const confirmed = z.boolean().optional();
 
-/**
- * Only the fields that change. The start/end pair is checked against the stored row in updateEntry. `confirmed` is the
- * caller's yes to the overlap question (CLK-219); it changes nothing by itself.
- */
-export const updateEntryPatch = z
-  .strictObject({ ...patchFields, endAt: entryInstant.optional(), confirmed: z.boolean().optional() })
-  .refine((v) => Object.entries(v).some(([key, value]) => key !== "confirmed" && value !== undefined), NOTHING_TO_UPDATE);
+/** Only the fields that change. The start/end pair is checked against the stored row in updateEntry. */
+export const updateEntryPatch = z.strictObject({ ...patchFields, endAt: entryInstant.optional(), confirmed }).refine(hasChange, NOTHING_TO_UPDATE);
 
 /** The fields of a running timer its owner may change from the timer bar. No end time: stopping goes through stopTimer. */
-export const runningTimerPatch = z.strictObject(patchFields).refine(hasChange, NOTHING_TO_UPDATE);
+export const runningTimerPatch = z.strictObject({ ...patchFields, confirmed }).refine(hasChange, NOTHING_TO_UPDATE);
 
 export const listEntriesInput = z
   .strictObject({
