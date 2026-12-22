@@ -101,15 +101,17 @@ async function asyncGitFetch(): Promise<void> {
   }
 }
 
+const unguarded = async () => {};
+
 /** `lock` is the cd lock this run holds; a dry run has none, and nothing to guard. */
 const realDeps = (lock?: Lock): CycleDeps => ({
   fetch: () => retrying("git fetch origin", asyncGitFetch, { attempts: 3, sleep, log }),
-  assertHeld: lock ? lock.assertHeld : async () => {},
+  assertHeld: lock ? lock.assertHeld : unguarded,
   tip: async (branch) => (gitOk(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`]) ? git(["rev-parse", `refs/remotes/origin/${branch}`]) : null),
   served: (pair) => servedVersion(pair.port),
   records: readRecords,
   record: appendRecord,
-  deploy: (pair, sha) => deployPair(pair, sha, lock ? lock.assertHeld : async () => {}),
+  deploy: (pair, sha) => deployPair(pair, sha, lock ? lock.assertHeld : unguarded),
   notify,
   log,
   now: Date.now,
@@ -271,7 +273,7 @@ export async function deployDevCommand(args: readonly string[]): Promise<number>
   }
   mkdirSync(cdPaths().runs, { recursive: true });
   return underCdLock(async (lock) => {
-    await realDeps(lock).fetch();
+    await realDeps().fetch();
     const sha = git(["rev-parse", "--verify", `${want}^{commit}`]);
     if (!gitOk(["merge-base", "--is-ancestor", sha, "refs/remotes/origin/dev"])) {
       console.error(`refusing: ${short(sha)} is not on origin/dev`);
@@ -282,6 +284,10 @@ export async function deployDevCommand(args: readonly string[]): Promise<number>
     log(`development DEPLOY ${short(sha)} (manual)`);
     const t0 = Date.now();
     const out = await deployPair(pair, sha, lock.assertHeld);
+    if (out.result === "lost") {
+      log(`development deploy of ${short(sha)} stopped: the cd lock was lost${out.failedStep ? ` before ${out.failedStep}` : ""}; not an attempt, nothing recorded (log: ${out.log})`);
+      return 1;
+    }
     const after = await servedVersion(pair.port);
     const ok = out.result === "ok" && after === short(sha);
     appendRecord({
