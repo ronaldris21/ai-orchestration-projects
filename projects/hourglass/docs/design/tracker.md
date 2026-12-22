@@ -80,7 +80,7 @@ Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`succ
 | Error | Toast for server and network errors; field error inside the start-time editor; manual form errors arrive as toasts | "Couldn't reach the server. Try again." |
 | Disabled | Start/Stop disabled while a request is in flight or the timer has no server id yet; 50% opacity, no pointer events | none |
 | Focus | Solid 2px `--ring`, 2px offset, on every control. Menu items use an inset ring (`data-highlighted:ring-2 ring-inset`), enforced by `components/focus-ring.test.ts` | none |
-| Placeholder pages | `PlaceholderPage`: `PageHeader` plus `EmptyState bordered` | Calendar: "Calendar is on the way" / "Your time entries will appear here by day and week."; Reports: "Reports are on the way" |
+| Placeholder pages | None left: Calendar is built (`calendar.md`) and Reports has its own screens. A section that is not built yet gets `PageHeader` plus `EmptyState bordered` | "<Section> is on the way" |
 
 ## 5. Acceptance criteria (copy into the ticket of any screen group that adds a bar, table or filter row)
 
