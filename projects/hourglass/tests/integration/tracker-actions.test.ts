@@ -61,7 +61,8 @@ const CASES: [string, (a: Actions) => Promise<unknown>][] = [
   ["getTimerAction", (a) => a.getTimerAction()],
   ["startTimerAction", (a) => a.startTimerAction({ description: "sneaky", billable: true }, null)],
   ["stopTimerAction", (a) => a.stopTimerAction(victim.entryId)],
-  ["updateTimerAction", (a) => a.updateTimerAction(victim.entryId, { description: "sneaky", billable: true, startAt: new Date(Date.now() - 3_600_000).toISOString() })],
+  ["updateTimerAction", (a) => a.updateTimerAction(victim.entryId, { description: "sneaky", billable: true })],
+  ["updateTimerStartAction", (a) => a.updateTimerStartAction(victim.entryId, new Date(Date.now() - 3_600_000).toISOString(), true)],
 ];
 
 describe("tracker actions without a valid session", () => {
