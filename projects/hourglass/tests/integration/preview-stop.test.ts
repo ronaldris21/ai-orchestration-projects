@@ -210,6 +210,27 @@ describe("preview --stop is idempotent and signals nothing it does not own (AC 4
     expect(existsSync(previewStatePath(root, "c"))).toBe(false);
   }, BACKSTOP_MS);
 
+  it("waits out a connection that a stopped server's backend is still closing, then drops the database", async () => {
+    const root = newRoot();
+    const gone = { pid: deadPid(), start: UNIX_EPOCH_START, command: "node server.js" };
+    const orphan = await orphanDb(root, "g");
+    const lingering = postgres(new URL(`/${orphan}`, readEnvFile("testing").DATABASE_URL ?? "").toString(), { max: 1, onnotice: () => {} });
+    await lingering`select 1`;
+    mkdirSync(dirname(previewStatePath(root, "g")), { recursive: true });
+    writeFileSync(
+      previewStatePath(root, "g"),
+      JSON.stringify({ v: 1, branch: "g", worktree: root, host: HOST, startedBy: "agent", phase: "ready", supervisor: gone, server: gone, createdAt: new Date().toISOString() }),
+    );
+    const closing = sleep(400).then(() => lingering.end());
+
+    const { code, text } = await stop(root, "g");
+    await closing;
+
+    expect(code, text).toBe(0);
+    expect(await exists(orphan)).toBe(false);
+    expect(existsSync(previewStatePath(root, "g"))).toBe(false);
+  }, BACKSTOP_MS);
+
   it("never signals a process that reused a recorded pid, and still drops the orphaned database", async () => {
     const root = newRoot();
     const decoy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });

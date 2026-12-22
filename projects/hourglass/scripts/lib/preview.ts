@@ -306,9 +306,19 @@ export async function stopPreview(opts: StopPreviewOptions = {}): Promise<number
   let kept: { name: string; reason: string }[] = [];
   let dropped: string[] = [];
   try {
-    ({ dropped, kept } = await withLockRetry(opts.sweepLock ?? SWEEP_LOCK, 60_000, () =>
-      sweepOrphanDbs({ maxAgeMs: -1, match: (o) => o?.host === HOST && o.worktree === root && o.branch === branch }),
-    ));
+    const sweep = () =>
+      withLockRetry(opts.sweepLock ?? SWEEP_LOCK, 60_000, () =>
+        sweepOrphanDbs({ maxAgeMs: -1, match: (o) => o?.host === HOST && o.worktree === root && o.branch === branch }),
+      );
+    ({ dropped, kept } = await sweep());
+    // The server is gone but its Postgres backend learns that only when it next reads the socket: wait for the connection to close.
+    const closeDeadline = Date.now() + 30_000;
+    while (rec && !serverLeft && kept.some((k) => k.reason.startsWith("in use")) && Date.now() < closeDeadline) {
+      await sleep(200);
+      const again = await sweep();
+      dropped = [...dropped, ...again.dropped];
+      kept = again.kept;
+    }
   } catch (err) {
     log(maskSecrets(`preview --stop ${branch}: could not drop the database: ${err instanceof Error ? err.message : String(err)}`));
     return 1;
