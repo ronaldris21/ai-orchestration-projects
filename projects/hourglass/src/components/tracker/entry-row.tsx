@@ -73,9 +73,27 @@ function useAsk() {
   return { ask, setAsk, asking, askAbout };
 }
 
-type Props = { entry: EntryView; timeZone: string; actions: RowActions };
+/** Continue and the ⋮ menu (Duplicate, Delete). */
+function RowButtons({ onContinue, onDuplicate, onDelete }: { onContinue: () => void; onDuplicate: () => void; onDelete: () => void }) {
+  return (
+    <div className="col-start-3 row-start-1 flex justify-end @[560px]:col-start-auto @[560px]:row-start-auto">
+      <Button type="button" variant="ghost" size="icon" aria-label="Continue" title="Continue this entry" onClick={onContinue} className="text-muted-foreground">
+        <Play />
+      </Button>
+      <EntryMenu onDuplicate={onDuplicate} onDelete={onDelete} />
+    </div>
+  );
+}
 
-export const EntryRow = memo(function EntryRow({ entry, timeZone, actions }: Props) {
+type Props = {
+  entry: EntryView;
+  timeZone: string;
+  actions: RowActions;
+  /** Continue and the ⋮ menu. A surface that has its own Delete (the calendar dialog) turns them off. */
+  showActions?: boolean;
+};
+
+export const EntryRow = memo(function EntryRow({ entry, timeZone, actions, showActions = true }: Props) {
   const [error, setError] = useState<string | null>(null);
   const { ask, setAsk, asking, askAbout } = useAsk();
   const range = timeRange(entry.startedAt, entry.endedAt, timeZone);
@@ -94,7 +112,10 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions }: Pro
   return (
     <li
       data-testid="entry-row"
-      className="grid min-h-11 grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-4 py-2 text-sm transition-colors duration-(--duration-fast) hover:bg-accent/50 @[560px]:grid-cols-[minmax(0,1fr)_2rem_11rem_5.5rem_4rem] @[560px]:gap-x-3"
+      className={cn(
+        "grid min-h-11 grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-4 py-2 text-sm transition-colors duration-(--duration-fast) hover:bg-accent/50 @[560px]:gap-x-3",
+        showActions ? "@[560px]:grid-cols-[minmax(0,1fr)_2rem_11rem_5.5rem_4rem]" : "@[560px]:grid-cols-[minmax(0,1fr)_2rem_11rem_5.5rem]",
+      )}
     >
       <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[560px]:col-span-1">
         <InlineEdit
@@ -137,12 +158,9 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions }: Pro
       >
         <span data-testid="entry-duration">{formatDuration(entry.durationSeconds, "full")}</span>
       </InlineEdit>
-      <div className="col-start-3 row-start-1 flex justify-end @[560px]:col-start-auto @[560px]:row-start-auto">
-        <Button type="button" variant="ghost" size="icon" aria-label="Continue" title="Continue this entry" onClick={() => actions.resume(entry)} className="text-muted-foreground">
-          <Play />
-        </Button>
-        <EntryMenu onDuplicate={() => void askAbout("Duplicate anyway", (confirmed) => actions.duplicate(entry, confirmed))(false)} onDelete={() => actions.remove(entry)} />
-      </div>
+      {showActions && (
+        <RowButtons onContinue={() => actions.resume(entry)} onDuplicate={() => void askAbout("Duplicate anyway", (confirmed) => actions.duplicate(entry, confirmed))(false)} onDelete={() => actions.remove(entry)} />
+      )}
       {ask && (
         <div className="col-span-full">
           <EntryConfirm concerns={ask.concerns} timeZone={timeZone} disabled={asking} confirmLabel={ask.label} backLabel="Cancel" onFix={() => setAsk(null)} onConfirm={() => void ask.retry()} />
