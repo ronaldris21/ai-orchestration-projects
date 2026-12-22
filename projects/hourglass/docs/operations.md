@@ -381,6 +381,18 @@ The committed `ciSlots` stays 1; the measurement allows **2**, set for a day thr
 - A manual deploy refused before production changed nothing in production: every new db-test connection comes before the `prod` step.
 - A rollback can be refused at its lock connection during a peak, with nothing changed: rerun it.
 
+## The cd loop keeps its lock (CLK-233)
+`pnpm pipeline cd` retakes the `cd` lock when it loses it (see `docs/deploy.md`), so :3000 keeps converging to the `dev` tip
+without anyone restarting it. **The restart-on-exit wrapper is removed:** the loop no longer exits on a lost lock, a slow lock
+check or a network failure. Exit 75 now means another live cd loop holds the lock, and the message names it. launchd
+`KeepAlive` (`pnpm pipeline cd:install`) stays only as crash cover.
+- **Run it from clean code.** The loop runs the checkout it was started from. After a change to `scripts/lib/cd` or `lock.ts`
+  merges into `dev`, restart the loop from code that contains it; a loop started earlier keeps its old behavior.
+- **Prove it by hand**, with the real lock: `select pg_terminate_backend(pid) from pg_stat_activity where application_name like
+  'hglock cd loop pid=<pid>@%'` on the testing server. The log shows `cd lock lost: ... (connection-closed); retaking with
+  backoff`, then `cd lock retaken after 1 try; running a pass now` within about 1 s.
+- **Who holds it**: `select pid, application_name, backend_start from pg_stat_activity where application_name like 'hglock cd %'`.
+
 ## Restore (a human decision, never automatic)
 Only for data loss or corruption. Stop writes first (`docker compose -f infra/docker-compose.yml stop app-prod`), then:
 
