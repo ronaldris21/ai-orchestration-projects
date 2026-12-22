@@ -182,6 +182,56 @@ test("the start-time editor moves the start back and rejects a future start", as
   await expect(page).toHaveTitle(/^▶ 1:00:\d\d · \(no description\)$/);
 });
 
+// Every instant is an offset from the moment the test runs, so it never depends on the time of day and nothing lies after now.
+test("moving the running start back over finished entries asks first, and the start stays until Save anyway", async ({ page, db, workspace }) => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  const finished = (description: string, from: number, to: number) => ({
+    workspace_id: workspace.id,
+    user_id: workspace.userId,
+    description,
+    started_at: ago(from),
+    ended_at: ago(to),
+    duration_seconds: (from - to) * 60,
+  });
+  await db`insert into time_entries ${db([finished("Standup", 240, 210), finished("Review", 195, 180)])}`;
+  await db`insert into time_entries (workspace_id, user_id, description, started_at) values (${workspace.id}, ${workspace.userId}, 'Running work', ${ago(60)})`;
+  const storedStart = async () => {
+    const [row] = await db<{ started_at: Date }[]>`select started_at from time_entries where user_id = ${workspace.userId} and ended_at is null`;
+    return row!.started_at.getTime();
+  };
+  const originalStart = await storedStart();
+
+  await page.goto("/tracker");
+  await confirmedRunning(page);
+  await elapsed(page).click();
+  const editor = page.getByRole("form", { name: "Edit start time" });
+  const input = editor.getByLabel("Start time", { exact: true });
+  const value = await input.inputValue();
+  await input.fill(new Date(Date.parse(`${value}Z`) - 170 * 60_000).toISOString().slice(0, 19));
+  await input.press("Enter");
+
+  const confirm = page.getByTestId("entry-confirm");
+  await expect(confirm).toContainText("Overlaps 2 entries");
+  await expect(confirm.getByTestId("entry-confirm-overlap")).toHaveCount(2);
+  await expect(confirm.getByTestId("entry-confirm-overlap").first()).toContainText("Standup");
+  await expect(confirm.getByTestId("entry-confirm-overlap").last()).toContainText("Review");
+  await expect(confirm.getByRole("button", { name: "Back to the times" })).toBeFocused();
+  expect(await storedStart()).toBe(originalStart);
+  expect(await elapsedSeconds(page)).toBeLessThan(2 * 3_600);
+
+  await confirm.getByRole("button", { name: "Back to the times" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(input).toBeFocused();
+  expect(await storedStart()).toBe(originalStart);
+
+  await input.press("Enter");
+  await confirm.getByRole("button", { name: "Save anyway" }).click();
+  await expect(editor).toBeHidden();
+  expect(await elapsedSeconds(page)).toBeGreaterThanOrEqual(3 * 3_600);
+  expect(await storedStart()).toBeLessThan(originalStart - 169 * 60_000);
+  await expect(stopButton(page)).toBeVisible();
+});
+
 test("a start the server rejects rolls the bar back and shows a toast", async ({ page }) => {
   await description(page).fill("x".repeat(3001));
   await description(page).press("Enter");

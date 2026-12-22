@@ -16,8 +16,8 @@ import "server-only";
 // - Undo (CLK-128): deleteEntry keeps the deleted row in time_entry_tombstones and returns that row's id as the undo
 //   token. restoreEntry takes only the token and re-inserts what the server kept, never anything the client sends.
 //   Expired tombstones are purged by src/server/tombstone-purge.ts, never in a user's transaction.
-// - Every write of an entry's start or end (CLK-184, CLK-219: createEntry, updateEntry, and Duplicate through createEntry)
-//   asks first (code "confirm", nothing saved) when the new range overlaps the entry owner's own entries in the workspace
+// - Every write of an entry's start or end (CLK-184, CLK-219, CLK-223: createEntry, updateEntry, updateRunningTimer, and
+//   Duplicate through createEntry) asks first (code "confirm", nothing saved) when the new range overlaps the entry owner's own entries in the workspace
 //   (createEntry also when it starts after now). The same input with `confirmed: true` saves it; overlaps are allowed once confirmed.
 import { and, asc, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
@@ -307,15 +307,19 @@ export async function stopTimer(opts: { id?: string } = {}): Promise<EntryResult
 }
 
 /**
- * Changes the description, billable flag or start of the caller's own running timer in the current workspace. The
- * entry is checked to be running and the caller's under the timer lock, before anything is written: a stopped entry,
- * or anyone else's, is not found and stays untouched.
+ * Changes the description, billable flag, project, tags or start of the caller's own running timer in the current
+ * workspace. The entry is checked to be running and the caller's under the timer lock, before anything is written: a
+ * stopped entry, or anyone else's, is not found and stays untouched. A start that moves over the caller's other entries
+ * (up to now) is not saved until the patch carries `confirmed: true` (`NeedsConfirmation`); other edits never ask.
  */
-export async function updateRunningTimer(id: string, patch: RunningTimerPatch): Promise<EntryResult<TimeEntry>> {
+export async function updateRunningTimer(id: string, patch: RunningTimerPatch & { confirmed: true }): Promise<EntryResult<TimeEntry>>;
+export async function updateRunningTimer(id: string, patch: Omit<RunningTimerPatch, "startAt" | "confirmed"> & { startAt?: undefined }): Promise<EntryResult<TimeEntry>>;
+export async function updateRunningTimer(id: string, patch: RunningTimerPatch): Promise<EntryResult<TimeEntry> | NeedsConfirmation>;
+export async function updateRunningTimer(id: string, patch: RunningTimerPatch): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
   const { db, me } = await caller();
   const parsed = runningTimerPatch.safeParse(patch);
   if (!parsed.success) return invalid(parsed.error);
-  const { startAt, projectId, tagIds, billable, ...rest } = parsed.data;
+  const { startAt, projectId, tagIds, billable, confirmed, ...rest } = parsed.data;
   return refGuarded(() =>
     withTimerLock(db, me.user.id, async (tx) => {
       const running = await runningHere(tx, me);
@@ -323,6 +327,8 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
       if (startAt) {
         const problem = runningProblem(startAt, await dbNow(tx));
         if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startAt: [problem] } };
+        const overlap = confirmed ? null : await overlapAfterMove(tx, running, { startedAt: startAt });
+        if (overlap) return needsConfirmation({ future: false, overlap });
       }
       const plan = await planRefs(tx, me.workspace.id, running, { projectId, tagIds, billable });
       if (!plan.ok) return plan.result;

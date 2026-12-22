@@ -51,9 +51,19 @@ export async function stopTimerAction(id: string): Promise<TimerActionResult<{ d
 
 export async function updateTimerAction(
   id: string,
-  patch: { description?: string; billable?: boolean; startAt?: string; projectId?: string | null; tagIds?: string[] },
+  patch: { description?: string; billable?: boolean; projectId?: string | null; tagIds?: string[] },
 ): Promise<TimerActionResult<RunningTimer>> {
   const r = await updateRunningTimer(id, patch);
+  return r.ok ? runningAfter(r.value.id) : failure(r);
+}
+
+/**
+ * Moves the running timer's start. A start that moves over the caller's other entries comes back as `code: "confirm"`
+ * (nothing saved) until `confirmed` is true.
+ */
+export async function updateTimerStartAction(id: string, startAt: string, confirmed: boolean): Promise<Confirmable<RunningTimer>> {
+  const r = await updateRunningTimer(id, { startAt, confirmed });
+  if (!r.ok && r.code === "confirm") return { ok: false, code: "confirm", error: r.error, concerns: toConcernsWire(r.concerns) };
   return r.ok ? runningAfter(r.value.id) : failure(r);
 }
 

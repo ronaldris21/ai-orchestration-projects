@@ -5,6 +5,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 import type { Context } from "@/server/context";
+import type { RunningTimerPatch } from "@/server/time-entry-input";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
 
 const current = vi.hoisted(() => ({ ctx: null as Context | null }));
@@ -327,6 +328,69 @@ describe("updateEntry on a running entry's start", () => {
     await seed(ws, u, hoursAgo(3), hoursAgo(2));
     const running = await seed(ws, u, hoursAgo(2.5), null);
     expect(await edit(running, { description: "renamed" })).toMatchObject({ ok: true });
+  });
+});
+
+describe("updateRunningTimer asks before moving the start over finished entries", () => {
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+  const move = (id: string, patch: RunningTimerPatch) => te.updateRunningTimer(id, patch);
+
+  it("asks and saves nothing; the same move confirmed saves and the timer keeps running", async () => {
+    const u = await makeUser("tbask");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    for (const [i, h] of [6, 5.5, 5, 4.5].entries()) await seed(ws, u, hoursAgo(h), hoursAgo(h - 0.25), `Earlier ${i}`);
+    const running = await seed(ws, u, hoursAgo(1), null);
+    const before = (await stored(running)).startedAt;
+
+    const asked = await move(running, { startAt: hoursAgo(6.5) });
+    expect(asked).toMatchObject({ ok: false, code: "confirm", concerns: { future: false, overlap: { count: 4 } } });
+    if (asked.ok || asked.code !== "confirm") throw new Error("expected a question");
+    expect(asked.concerns.overlap?.entries.map((e) => e.description)).toEqual(["Earlier 0", "Earlier 1", "Earlier 2"]);
+    expect((await stored(running)).startedAt).toEqual(before);
+
+    expect(await move(running, { startAt: hoursAgo(6.5), confirmed: true })).toMatchObject({ ok: true });
+    const saved = await stored(running);
+    expect(saved.startedAt.getTime()).toBeLessThan(before.getTime() - 5 * 3_600_000);
+    expect(saved.endedAt).toBeNull();
+  });
+
+  it("a move into free time saves silently, and other users and workspaces are ignored", async () => {
+    const me = await makeUser("tbfree");
+    const other = await makeUser("tbother");
+    const ws = await createWorkspace(db, me, "Mine");
+    const elsewhere = await createWorkspace(db, me, "Elsewhere");
+    await db.insert(schema.workspaceMembers).values({ workspaceId: ws, userId: other, role: "member" });
+    await seed(ws, other, hoursAgo(4), hoursAgo(3));
+    await seed(elsewhere, me, hoursAgo(4), hoursAgo(3));
+    await seed(ws, me, hoursAgo(6), hoursAgo(5));
+    await actAs(me, ws);
+    const running = await seed(ws, me, hoursAgo(1), null);
+    expect(await move(running, { startAt: hoursAgo(3.5) })).toMatchObject({ ok: true });
+    expect(await move(running, { startAt: hoursAgo(4.9) })).toMatchObject({ ok: true });
+  });
+
+  it("description, project, tags and billable edits never ask, even when the timer already overlaps; neither does the start it already has", async () => {
+    const u = await makeUser("tbother-fields");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    await seed(ws, u, hoursAgo(3), hoursAgo(2));
+    const wholeSecond = new Date(Math.floor((Date.now() - 2.5 * 3_600_000) / 1000) * 1000).toISOString();
+    const running = await seed(ws, u, wholeSecond, null);
+    const startAt = wholeSecond;
+    expect(await move(running, { description: "renamed", billable: true })).toMatchObject({ ok: true });
+    expect(await move(running, { startAt })).toMatchObject({ ok: true });
+    expect(await move(running, { startAt, description: "again" })).toMatchObject({ ok: true });
+  });
+
+  it("validation comes before the question, and confirmed alone is not a change", async () => {
+    const u = await makeUser("tbvalid");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    await seed(ws, u, hoursAgo(3), hoursAgo(2));
+    const running = await seed(ws, u, hoursAgo(1), null);
+    expect(await move(running, { startAt: new Date(Date.now() + 3_600_000).toISOString() })).toMatchObject({ ok: false, code: "invalid" });
+    expect(await move(running, { confirmed: true })).toMatchObject({ ok: false, code: "invalid" });
   });
 });
 
