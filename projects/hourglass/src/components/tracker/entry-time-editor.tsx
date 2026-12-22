@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { type Concerns, editEntryRange, editedEndOffset, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
-import { EntryConfirm } from "./entry-confirm";
+import { SaveOrConfirm } from "./entry-confirm";
 import type { EntryView } from "./entry-row";
 
 type Props = {
@@ -100,29 +100,18 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
           {error}
         </p>
       )}
-      {asked ? (
-        <EntryConfirm
-          plain
-          concerns={asked.concerns}
-          timeZone={timeZone}
-          disabled={saving}
-          confirmLabel="Save anyway"
-          onFix={() => {
-            setAsked(null);
-            endRef.current?.focus();
-          }}
-          onConfirm={() => void save(asked.range, true)}
-        />
-      ) : (
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" disabled={saving}>
-            Save
-          </Button>
-        </div>
-      )}
+      <SaveOrConfirm
+        size="sm"
+        asked={asked?.concerns ?? null}
+        timeZone={timeZone}
+        disabled={saving}
+        onCancel={onCancel}
+        onFix={() => {
+          setAsked(null);
+          endRef.current?.focus();
+        }}
+        onConfirm={() => asked && void save(asked.range, true)}
+      />
     </form>
   );
 }

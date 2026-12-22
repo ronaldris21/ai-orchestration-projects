@@ -325,10 +325,8 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
       const running = await runningHere(tx, me);
       if (!running || typeof id !== "string" || running.id !== id) return fail("not_found", "This timer isn't running anymore.");
       if (startAt) {
-        const problem = runningProblem(startAt, await dbNow(tx));
-        if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startAt: [problem] } };
-        const overlap = confirmed ? null : await overlapAfterMove(tx, running, { startedAt: startAt });
-        if (overlap) return needsConfirmation({ future: false, overlap });
+        const refused = await refuseStartMove(tx, running, startAt, confirmed === true);
+        if (refused) return refused;
       }
       const plan = await planRefs(tx, me.workspace.id, running, { projectId, tagIds, billable });
       if (!plan.ok) return plan.result;
@@ -342,6 +340,14 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
       return ok(updated);
     }),
   );
+}
+
+/** Why a running timer's start can't move to `startAt` yet: the time is not valid, or it overlaps the owner's entries and isn't confirmed. Null when it can. */
+async function refuseStartMove(tx: Tx, running: TimeEntry, startAt: Date, confirmed: boolean): Promise<EntryResult<never> | NeedsConfirmation | null> {
+  const problem = runningProblem(startAt, await dbNow(tx));
+  if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startAt: [problem] } };
+  const overlap = confirmed ? null : await overlapAfterMove(tx, running, { startedAt: startAt });
+  return overlap ? needsConfirmation({ future: false, overlap }) : null;
 }
 
 /** A manual add that needs a yes first (CLK-184): nothing was saved. Resend the same input with `confirmed: true`. */

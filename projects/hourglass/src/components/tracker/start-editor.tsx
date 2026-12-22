@@ -2,10 +2,9 @@
 
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import type { Concerns } from "@/lib/time";
-import { EntryConfirm } from "./entry-confirm";
+import { SaveOrConfirm } from "./entry-confirm";
 
 const LOCAL_FORMAT = "yyyy-MM-dd'T'HH:mm:ss";
 
@@ -75,29 +74,17 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }:
           {error}
         </p>
       )}
-      {asked ? (
-        <EntryConfirm
-          plain
-          concerns={asked.concerns}
-          timeZone={timeZone}
-          disabled={saving}
-          confirmLabel="Save anyway"
-          onFix={() => {
-            setAsked(null);
-            inputRef.current?.focus();
-          }}
-          onConfirm={() => void save(asked.at, true)}
-        />
-      ) : (
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving}>
-            Save
-          </Button>
-        </div>
-      )}
+      <SaveOrConfirm
+        asked={asked?.concerns ?? null}
+        timeZone={timeZone}
+        disabled={saving}
+        onCancel={onClose}
+        onFix={() => {
+          setAsked(null);
+          inputRef.current?.focus();
+        }}
+        onConfirm={() => asked && void save(asked.at, true)}
+      />
     </form>
   );
 }

@@ -65,3 +65,25 @@ export function EntryConfirm({ concerns, timeZone, onFix, onConfirm, disabled, c
     </div>
   );
 }
+
+type SaveOrConfirmProps = Pick<Props, "timeZone" | "disabled" | "onFix" | "onConfirm"> & {
+  /** The question to put to the user, or null while the times are still being typed. */
+  asked: Concerns | null;
+  onCancel: () => void;
+  size?: React.ComponentProps<typeof Button>["size"];
+};
+
+/** The bottom row of a small time editor: Cancel and Save, replaced by the overlap question once the server asks one. */
+export function SaveOrConfirm({ asked, timeZone, disabled, onFix, onConfirm, onCancel, size }: SaveOrConfirmProps) {
+  if (asked) return <EntryConfirm plain concerns={asked} timeZone={timeZone} disabled={disabled} confirmLabel="Save anyway" onFix={onFix} onConfirm={onConfirm} />;
+  return (
+    <div className="flex justify-end gap-2">
+      <Button type="button" variant="ghost" size={size} onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button type="submit" size={size} disabled={disabled}>
+        Save
+      </Button>
+    </div>
+  );
+}
