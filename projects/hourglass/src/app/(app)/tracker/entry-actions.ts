@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import type { EntryView } from "@/components/tracker/entry-row";
 import { continueEntry, duplicateEntry } from "@/server/entry-copy";
 import { finishedRow } from "@/server/entry-row";
-import { deleteEntry, restoreEntry, updateEntry, type EntryResult } from "@/server/time-entries";
+import { deleteEntry, restoreEntry, updateEntry, type EntryResult, type NeedsConfirmation } from "@/server/time-entries";
+import { toConcernsWire, type Confirmable } from "./concerns-wire";
 import { failure, type TimerActionResult } from "./timer-types";
 
 /** Every action here is a public endpoint: the server functions behind it check the id, the fields and the caller's access. */
@@ -14,16 +15,23 @@ function settle<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U>
   return { ok: true, value: map(r.value) };
 }
 
+/** Like `settle`, for a write that asks before it saves an overlap (CLK-219): the question goes back to the browser as it is. */
+function settleAsking<T, U>(r: EntryResult<T> | NeedsConfirmation, map: (v: T) => U): Confirmable<U> {
+  if (!r.ok && r.code === "confirm") return { ok: false, code: "confirm", error: r.error, concerns: toConcernsWire(r.concerns) };
+  return settle(r, map);
+}
+
 /**
  * What a row edit may send: times are ISO strings with an offset. `billable` goes only when the user toggled it;
- * otherwise a newly set project decides. Anything else the client adds is dropped, and a field left out stays as it is.
+ * otherwise a newly set project decides. `confirmed` answers the overlap question of a start or end change. Anything
+ * else the client adds is dropped, and a field left out stays as it is.
  */
-export type EntryEdit = { description?: string; billable?: boolean; startAt?: string; endAt?: string; projectId?: string | null; tagIds?: string[] };
+export type EntryEdit = { description?: string; billable?: boolean; startAt?: string; endAt?: string; projectId?: string | null; tagIds?: string[]; confirmed?: boolean };
 
-export async function updateEntryAction(id: unknown, patch: EntryEdit): Promise<TimerActionResult<{ billable: boolean }>> {
+export async function updateEntryAction(id: unknown, patch: EntryEdit): Promise<Confirmable<{ billable: boolean }>> {
   const input = patch && typeof patch === "object" ? patch : {};
-  const { description, billable, startAt, endAt, projectId, tagIds } = input;
-  return settle(await updateEntry(String(id), { description, billable, startAt, endAt, projectId, tagIds }), (e) => ({ billable: e.billable }));
+  const { description, billable, startAt, endAt, projectId, tagIds, confirmed } = input;
+  return settleAsking(await updateEntry(String(id), { description, billable, startAt, endAt, projectId, tagIds, confirmed }), (e) => ({ billable: e.billable }));
 }
 
 export async function deleteEntryAction(id: unknown): Promise<TimerActionResult<{ undoToken: string }>> {
@@ -35,8 +43,8 @@ export async function restoreEntryAction(undoToken: unknown): Promise<TimerActio
   return settle(await restoreEntry(undoToken), (e) => ({ id: e.id }));
 }
 
-export async function duplicateEntryAction(id: unknown): Promise<TimerActionResult<{ entry: EntryView }>> {
-  return settle(await duplicateEntry(id), (view) => ({ entry: finishedRow(view)! }));
+export async function duplicateEntryAction(id: unknown, confirmed?: boolean): Promise<Confirmable<{ entry: EntryView }>> {
+  return settleAsking(await duplicateEntry(id, { confirmed: confirmed === true }), (view) => ({ entry: finishedRow(view)! }));
 }
 
 export async function continueEntryAction(id: unknown): Promise<TimerActionResult<{ id: string }>> {
