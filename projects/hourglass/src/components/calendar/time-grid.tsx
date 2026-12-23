@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useLayoutEffect, useRef } from "react";
 import { minuteOfDay, type DayBlock } from "@/lib/calendar/layout";
-import type { CalendarView } from "@/lib/calendar/nav";
+import { calendarHref, type CalendarView } from "@/lib/calendar/nav";
 import { useFormat } from "@/lib/format/provider";
 import { entryDurationSeconds, localDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -46,7 +47,7 @@ export function TimeGrid({ view, days, totals, now, timeZone, onOpen }: Props) {
       <div className="grid" style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, ${columns})` }}>
         <div className="sticky top-0 left-0 z-30 border-r border-b bg-card" />
         {days.map(({ date }, i) => (
-          <DayHeader key={date} date={date} today={date === today} last={i === days.length - 1} total={totals.get(date) ?? 0} />
+          <DayHeader key={date} date={date} linked={view === "week"} today={date === today} last={i === days.length - 1} total={totals.get(date) ?? 0} />
         ))}
         <HourGutter />
         {days.map(({ date, blocks }, i) => (
@@ -57,7 +58,7 @@ export function TimeGrid({ view, days, totals, now, timeZone, onOpen }: Props) {
   );
 }
 
-function DayHeader({ date, today, last, total }: { date: string; today: boolean; last: boolean; total: number }) {
+function DayHeader({ date, linked, today, last, total }: { date: string; linked: boolean; today: boolean; last: boolean; total: number }) {
   const fmt = useFormat();
   return (
     <div
@@ -66,14 +67,30 @@ function DayHeader({ date, today, last, total }: { date: string; today: boolean;
       aria-current={today ? "date" : undefined}
       className={cn("sticky top-0 z-20 flex h-14 flex-col justify-center gap-0.5 border-b bg-card px-2", !last && "border-r")}
     >
-      <p className="flex items-baseline gap-1.5 text-sm">
-        <span className="text-muted-foreground">{WEEKDAY.format(noon(date))}</span>
-        <span className={cn("font-semibold tabular-nums", today && "rounded-full bg-primary px-1.5 text-primary-foreground")}>{Number(date.slice(8))}</span>
-      </p>
+      <DayName date={date} linked={linked} today={today} />
       <p className="text-xs text-muted-foreground">
         Total <span data-testid="calendar-day-total" className={cn("ml-0.5 font-semibold tabular-nums", total > 0 && "text-foreground")}>{fmt.duration(total)}</span>
       </p>
     </div>
+  );
+}
+
+function DayName({ date, linked, today }: { date: string; linked: boolean; today: boolean }) {
+  const name = (
+    <>
+      <span className="text-muted-foreground">{WEEKDAY.format(noon(date))}</span>
+      <span className={cn("font-semibold tabular-nums", today && "rounded-full bg-primary px-1.5 text-primary-foreground")}>{Number(date.slice(8))}</span>
+    </>
+  );
+  if (!linked) return <p className="flex items-baseline gap-1.5 text-sm">{name}</p>;
+  return (
+    <Link
+      href={calendarHref("day", date)}
+      aria-label={`Show ${WEEKDAY_LONG.format(noon(date))}`}
+      className="-mx-1 -my-0.5 flex items-baseline gap-1.5 self-start rounded-sm px-1 py-0.5 text-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {name}
+    </Link>
   );
 }
 
