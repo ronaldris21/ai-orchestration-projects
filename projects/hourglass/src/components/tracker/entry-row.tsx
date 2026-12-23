@@ -3,11 +3,11 @@
 import { Play } from "lucide-react";
 import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { type Concerns, editEntryDuration, formatDuration, type TimeEdit } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { type Concerns, editEntryDuration, type TimeEdit } from "@/lib/time";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { EntryConfirm } from "./entry-confirm";
-import { timeRange } from "./entry-labels";
 import { EntryMenu } from "./entry-menu";
 import { EntryTimeEditor } from "./entry-time-editor";
 import { InlineEdit } from "./inline-edit";
@@ -96,7 +96,8 @@ type Props = {
 export const EntryRow = memo(function EntryRow({ entry, timeZone, actions, showActions = true }: Props) {
   const [error, setError] = useState<string | null>(null);
   const { ask, setAsk, asking, askAbout } = useAsk();
-  const range = timeRange(entry.startedAt, entry.endedAt, timeZone);
+  const fmt = useFormat();
+  const range = fmt.timeRange(entry.startedAt, entry.endedAt);
   const change = (c: RowChange) => void actions.change(entry, c);
   const pick = (c: PickChange) => {
     const picked = applyPick(entry, c, false);
@@ -150,20 +151,20 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions, showA
       </EntryTimeEditor>
       <InlineEdit
         label="Edit duration"
-        value={formatDuration(entry.durationSeconds, "full")}
+        value={fmt.durationExact(entry.durationSeconds)}
         commit={saveDuration}
         onError={setError}
         className="justify-self-end text-right font-semibold tabular-nums"
         inputClassName="w-24 text-right tabular-nums"
       >
-        <span data-testid="entry-duration">{formatDuration(entry.durationSeconds, "full")}</span>
+        <span data-testid="entry-duration">{fmt.duration(entry.durationSeconds)}</span>
       </InlineEdit>
       {showActions && (
         <RowButtons onContinue={() => actions.resume(entry)} onDuplicate={() => void askAbout("Duplicate anyway", (confirmed) => actions.duplicate(entry, confirmed))(false)} onDelete={() => actions.remove(entry)} />
       )}
       {ask && (
         <div className="col-span-full">
-          <EntryConfirm concerns={ask.concerns} timeZone={timeZone} disabled={asking} confirmLabel={ask.label} backLabel="Cancel" onFix={() => setAsk(null)} onConfirm={() => void ask.retry()} />
+          <EntryConfirm concerns={ask.concerns} disabled={asking} confirmLabel={ask.label} backLabel="Cancel" onFix={() => setAsk(null)} onConfirm={() => void ask.retry()} />
         </div>
       )}
       {error && (

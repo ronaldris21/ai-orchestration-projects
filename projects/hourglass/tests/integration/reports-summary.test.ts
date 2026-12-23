@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import * as schema from "@/db/schema";
 import { startOfLocalDay } from "@/lib/time";
 import type { Context } from "@/server/context";
@@ -89,7 +90,7 @@ async function seed(rows: Seed[]) {
 }
 
 function as(person: Person, workspaceId: string, role: Context["role"]) {
-  current.ctx = { user: { id: person.id, name: person.name, email: "x@example.test", timezone: TZ }, workspace: { id: workspaceId, name: "W" }, role, sessionId: "s" };
+  current.ctx = { user: { id: person.id, name: person.name, email: "x@example.test", timezone: TZ, prefs: DEFAULT_PREFERENCES }, workspace: { id: workspaceId, name: "W" }, role, sessionId: "s" };
 }
 
 async function report(input: Partial<Parameters<typeof getSummaryReport>[0]> = {}) {

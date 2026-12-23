@@ -7,7 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatPercent } from "@/lib/reports/percent";
-import { formatDuration } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import type { SummaryChild, SummaryGroup, SummaryReport } from "@/server/reports";
 
@@ -118,10 +118,11 @@ function Name({ child }: { child: SummaryChild }) {
 }
 
 function Numbers({ child, totalSeconds, className }: { child: SummaryChild; totalSeconds: number; className?: string }) {
+  const fmt = useFormat();
   return (
     <>
       <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)} data-testid="summary-duration">
-        {formatDuration(child.seconds, "full")}
+        {fmt.duration(child.seconds)}
       </TableCell>
       <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)}>{formatPercent(child.seconds, totalSeconds)}</TableCell>
     </>

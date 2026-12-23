@@ -1,6 +1,3 @@
-import { formatInTimeZone } from "date-fns-tz";
-import { localDate } from "./zone";
-
 /** A stored entry's time range: [startedAt, endedAt). */
 export type Span = { startedAt: Date; endedAt: Date };
 
@@ -31,17 +28,13 @@ export function startsInFuture(start: Date, now: Date): boolean {
   return start.getTime() > now.getTime();
 }
 
-/** The question under an entry write, in the user's zone: notes, then the overlapping entries (up to OVERLAP_NAMED), then how many more. */
+/** The question under an entry write: notes, then the overlapping entries (up to OVERLAP_NAMED), then how many more. */
 export type ConcernText = { notes: string[]; entries: { description: string; range: string }[]; more: string | null };
 
-function rangeText({ startedAt, endedAt }: Span, timeZone: string): string {
-  const pattern = localDate(startedAt, timeZone) === localDate(endedAt, timeZone) ? "h:mm a" : "MMM d, h:mm a";
-  return `${formatInTimeZone(startedAt, timeZone, pattern)} – ${formatInTimeZone(endedAt, timeZone, pattern)}`;
-}
-
-export function describeConcerns({ future, overlap }: Concerns, timeZone: string): ConcernText {
+/** `span` words one entry's range in the user's formats (`Formatter.span`). */
+export function describeConcerns({ future, overlap }: Concerns, span: (start: Date, end: Date) => string): ConcernText {
   const notes = [...(future ? ["This entry is in the future"] : []), ...(overlap ? [`Overlaps ${overlap.count} ${overlap.count === 1 ? "entry" : "entries"}`] : [])];
-  const entries = (overlap?.entries ?? []).map((e) => ({ description: e.description, range: rangeText(e, timeZone) }));
+  const entries = (overlap?.entries ?? []).map((e) => ({ description: e.description, range: span(e.startedAt, e.endedAt) }));
   const rest = overlap ? overlap.count - entries.length : 0;
   return { notes, entries, more: rest > 0 ? `and ${rest} more` : null };
 }

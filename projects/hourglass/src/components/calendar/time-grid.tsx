@@ -3,7 +3,8 @@
 import { useLayoutEffect, useRef } from "react";
 import { minuteOfDay, type DayBlock } from "@/lib/calendar/layout";
 import type { CalendarView } from "@/lib/calendar/nav";
-import { entryDurationSeconds, formatDuration, localDate } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { entryDurationSeconds, localDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { EntryBlock, MINUTE_PX } from "./entry-block";
 import type { CalendarEntry } from "./types";
@@ -57,6 +58,7 @@ export function TimeGrid({ view, days, totals, now, timeZone, onOpen }: Props) {
 }
 
 function DayHeader({ date, today, last, total }: { date: string; today: boolean; last: boolean; total: number }) {
+  const fmt = useFormat();
   return (
     <div
       data-testid="calendar-day-header"
@@ -69,7 +71,7 @@ function DayHeader({ date, today, last, total }: { date: string; today: boolean;
         <span className={cn("font-semibold tabular-nums", today && "rounded-full bg-primary px-1.5 text-primary-foreground")}>{Number(date.slice(8))}</span>
       </p>
       <p className="text-xs text-muted-foreground">
-        Total <span data-testid="calendar-day-total" className={cn("ml-0.5 font-semibold tabular-nums", total > 0 && "text-foreground")}>{formatDuration(total, "full")}</span>
+        Total <span data-testid="calendar-day-total" className={cn("ml-0.5 font-semibold tabular-nums", total > 0 && "text-foreground")}>{fmt.duration(total)}</span>
       </p>
     </div>
   );
@@ -109,7 +111,6 @@ function DayColumn({ date, blocks, today, last, now, timeZone, onOpen }: ColumnP
           key={`${block.entry.id}:${date}`}
           block={block}
           seconds={block.entry.durationSeconds ?? entryDurationSeconds(block.entry, now)}
-          timeZone={timeZone}
           onOpen={onOpen}
         />
       ))}

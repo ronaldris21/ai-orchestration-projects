@@ -8,6 +8,7 @@ import { nextCookies } from "better-auth/next-js";
 import { getDb } from "@/db/client";
 import { appBaseUrl, sessionCookiePrefix, trustedOrigins } from "@/lib/app-origin";
 import * as schema from "@/db/schema";
+import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { refuseReservedEmail } from "./reserved-email";
 
 type UrlEnv = Readonly<Record<string, string | undefined>>;
@@ -22,6 +23,11 @@ export function usesSecureCookies(env: UrlEnv = process.env): boolean {
   return authBaseUrl(env)?.startsWith("https://") ?? false;
 }
 
+/** A preference column better-auth returns with the session's user row. `input: false`: only the profile action writes it. */
+function preferenceField(key: keyof Preferences) {
+  return { type: "string", required: false, input: false, defaultValue: DEFAULT_PREFERENCES[key] } as const;
+}
+
 function createAuth() {
   const base = appBaseUrl(process.env);
   return betterAuth({
@@ -32,7 +38,13 @@ function createAuth() {
     database: drizzleAdapter(getDb(), { provider: "pg", schema }),
     emailAndPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 128, autoSignIn: true },
     user: {
-      additionalFields: { timezone: { type: "string", required: false, defaultValue: "UTC", input: true } },
+      additionalFields: {
+        timezone: { type: "string", required: false, defaultValue: "UTC", input: true },
+        weekStart: preferenceField("weekStart"),
+        dateFormat: preferenceField("dateFormat"),
+        timeFormat: preferenceField("timeFormat"),
+        durationFormat: preferenceField("durationFormat"),
+      },
     },
     // Returning false makes better-auth skip the insert, so a refused address creates no user, account or session.
     databaseHooks: { user: { create: { before: async (u) => (refuseReservedEmail(u.email) ? false : undefined) } } },

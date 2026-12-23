@@ -6,6 +6,7 @@ import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { preferencesSchema } from "@/lib/format";
 import { PASSWORD_CHANGED_COOKIE, PASSWORD_CHANGED_PATH } from "@/lib/password-changed";
 import { tooMany } from "@/lib/too-many-attempts";
 import {
@@ -52,7 +53,14 @@ export async function updateProfile(_prev: ActionState, form: FormData): Promise
   const timezone = field(form, "timezone");
   if (!name || name.length > 80) return { error: "Enter your name (up to 80 characters)." };
   if (!isTimeZone(timezone)) return { error: "Pick a valid time zone." };
-  await updateMyProfile(s, { name, timezone });
+  const prefs = preferencesSchema.safeParse({
+    weekStart: field(form, "week_start"),
+    dateFormat: field(form, "date_format"),
+    timeFormat: field(form, "time_format"),
+    durationFormat: field(form, "duration_format"),
+  });
+  if (!prefs.success) return { error: "Pick a valid option for each preference." };
+  await updateMyProfile(s, { name, timezone, ...prefs.data });
   revalidatePath("/", "layout");
   return { ok: "Profile saved." };
 }
