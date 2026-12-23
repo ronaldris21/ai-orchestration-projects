@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatPercent } from "@/lib/reports/percent";
 import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -44,6 +44,15 @@ export function SummaryTable({ report, groupLabel, subLabel }: Props) {
             <GroupRows key={rowKey(group)} group={group} totalSeconds={report.totalSeconds} />
           ))}
         </TableBody>
+        <TableFooter>
+          <TableRow data-testid="summary-total-row" className="hover:bg-transparent">
+            <TableCell className="px-3 sm:px-4">Total</TableCell>
+            <TableCell className="px-3 text-right whitespace-nowrap tabular-nums sm:px-4" data-testid="summary-total-row-duration">
+              {formatDuration(report.totalSeconds, "full")}
+            </TableCell>
+            <TableCell className="px-3 text-right whitespace-nowrap tabular-nums sm:px-4">{formatPercent(report.totalSeconds, report.totalSeconds)}</TableCell>
+          </TableRow>
+        </TableFooter>
       </Table>
     </div>
   );
