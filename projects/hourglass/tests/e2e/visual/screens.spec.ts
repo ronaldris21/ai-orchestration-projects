@@ -183,6 +183,7 @@ const LOADING_SCREENS = [
   { name: "tags", path: "/tags", from: "/profile", boundary: "src/app/(app)/tags/loading.tsx", label: "Loading tags" },
   { name: "team", path: "/team", from: "/profile", boundary: "src/app/(app)/team/loading.tsx", label: "Loading the team" },
   { name: "reports", path: "/reports", from: "/profile", boundary: "src/app/(app)/reports/loading.tsx", label: "Loading report" },
+  { name: "timesheet", path: "/timesheet", from: "/profile", boundary: "src/app/(app)/timesheet/loading.tsx", label: "Loading the timesheet" },
   { name: "calendar", path: "/calendar", from: "/profile", boundary: "src/app/(app)/calendar/loading.tsx", label: "Loading the calendar" },
   { name: "settings", path: "/settings", from: "/profile", boundary: "src/app/(app)/settings/loading.tsx", label: "Loading settings" },
   { name: "profile", path: "/profile", from: "/settings", boundary: "src/app/(app)/profile/loading.tsx", label: "Loading your profile" },
@@ -398,6 +399,20 @@ for (const theme of THEMES) {
       await page.goto("/calendar?view=week&date=2026-03-11");
       await expect(page.getByTestId("calendar-empty")).toBeVisible();
       await snap(page, "calendar-empty", theme);
+    });
+
+    test(`timesheet week (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.goto("/timesheet?week=2026-03-11");
+      await expect(page.getByTestId("timesheet-row")).toHaveCount(5);
+      await snap(page, "timesheet-week", theme);
+    });
+
+    test(`timesheet, empty week (${theme})`, async ({ page }) => {
+      await page.goto("/timesheet?week=2026-03-11");
+      await expect(page.getByTestId("timesheet-empty")).toBeVisible();
+      await snap(page, "timesheet-empty", theme);
     });
 
     test(`tracker row time editor asking about an overlapping entry (${theme})`, async ({ page, db, workspace }) => {
