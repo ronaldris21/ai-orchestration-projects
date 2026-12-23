@@ -4,6 +4,7 @@ import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { useRef, useState } from "react";
 import { Input, Label } from "@/components/ui/input";
 import type { Concerns } from "@/lib/time";
+import { cn } from "@/lib/utils";
 import { SaveOrConfirm } from "./entry-confirm";
 
 const LOCAL_FORMAT = "yyyy-MM-dd'T'HH:mm:ss";
@@ -17,10 +18,12 @@ type Props = {
   serverNow: () => number;
   onSave: (startedAt: Date, confirmed: boolean) => Promise<StartAnswer>;
   onClose: () => void;
+  /** Overrides where the card sits; by default it hangs under the timer bar. */
+  className?: string;
 };
 
-/** The running timer's start time as a small form under the timer bar. A start that overlaps finished entries asks first. */
-export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }: Props) {
+/** The running timer's start time as a small form (timer bar and calendar dialog). A start that overlaps finished entries asks first. */
+export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose, className }: Props) {
   const [value, setValue] = useState(() => formatInTimeZone(startedAt, timeZone, LOCAL_FORMAT));
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ at: Date; concerns: Concerns } | null>(null);
@@ -51,7 +54,7 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }:
       onSubmit={submit}
       onKeyDown={(e) => e.key === "Escape" && !asked && onClose()}
       aria-label="Edit start time"
-      className="absolute top-full right-0 z-40 mt-2 flex w-[min(18rem,100%)] flex-col gap-3 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md"
+      className={cn("absolute top-full right-0 z-40 mt-2 flex w-[min(18rem,100%)] flex-col gap-3 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md", className)}
     >
       <Label htmlFor="timer-start">Start time</Label>
       <Input

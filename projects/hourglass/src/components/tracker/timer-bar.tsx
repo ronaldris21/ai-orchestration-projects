@@ -12,7 +12,7 @@ import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
-import { call, TIMER_CHANGED } from "./call-action";
+import { call, NOTHING_SAVED, STOPPED_ELSEWHERE, TIMER_CHANGED } from "./call-action";
 import { ManualEntryForm } from "./manual-entry-form";
 import { ManualRunningStrip } from "./manual-running-strip";
 import { ModeSwitch } from "./mode-switch";
@@ -26,7 +26,6 @@ import { useTrackerMode } from "./use-tracker-mode";
 const POLL_MS = 5_000;
 const SAVE_DEBOUNCE_MS = 800;
 const TOAST_MS = 5_000;
-const STOPPED_ELSEWHERE = "This timer was already stopped, maybe in another tab.";
 
 type Refs = { project: ProjectRef | null; tags: TagRef[] };
 type Draft = { description: string; billable: boolean } & Refs;
@@ -260,7 +259,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     // A network failure may just be this page unloading mid-request: keep the marker so the next load waits for the server.
     if (r.ok || r.code === "not_found") stoppingMarker.clear();
     if (r.ok) {
-      notify("info", r.value.discarded ? "Under a second: nothing was saved." : `Saved ${formatDuration(r.value.durationSeconds ?? 0)}.`);
+      notify("info", r.value.discarded ? NOTHING_SAVED : `Saved ${formatDuration(r.value.durationSeconds ?? 0)}.`);
     } else if (r.code === "not_found" || r.code === "conflict") {
       notify("error", r.code === "not_found" ? STOPPED_ELSEWHERE : r.error);
       void refresh();

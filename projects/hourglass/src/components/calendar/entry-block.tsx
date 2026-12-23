@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { timeRange } from "@/components/tracker/entry-labels";
 import { MIN_BLOCK_MINUTES, type DayBlock } from "@/lib/calendar/layout";
 import { DEFAULT_PROJECT_COLOR, PROJECT_COLOR_INK, toPaletteColor } from "@/lib/project-colors";
 import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { runningRange } from "./calendar-edits";
 import type { CalendarEntry } from "./types";
 
 /** One pixel per minute: a block's top and height are its minutes. */
@@ -16,7 +16,8 @@ const inkOn = (color: string) => PROJECT_COLOR_INK[toPaletteColor(color) ?? DEFA
 
 function describe(entry: CalendarEntry, seconds: number, timeZone: string): string {
   const end = entry.endedAt ?? new Date(entry.startedAt.getTime() + seconds * 1000);
-  const parts = [entry.description || "No description", entry.project?.name, formatDuration(seconds, "full"), timeRange(entry.startedAt, end, timeZone).text];
+  const range = entry.endedAt ? timeRange(entry.startedAt, end, timeZone).text : runningRange(entry.startedAt, end, timeZone);
+  const parts = [entry.description || "No description", entry.project?.name, formatDuration(seconds, "full"), range];
   return parts.filter(Boolean).join(", ");
 }
 
@@ -79,11 +80,14 @@ export function EntryBlock({ block, seconds, timeZone, onOpen }: Props) {
   };
   return (
     <div className="absolute px-px" style={{ top: block.startMinute * MINUTE_PX, height, left: `${(block.column / block.columns) * 100}%`, width: `${100 / block.columns}%` }}>
-      {running ? (
-        <Link href="/tracker" data-running="true" aria-label={`Running timer: ${label}. Open the tracker`} title="Running. Stop it in the tracker." {...common} />
-      ) : (
-        <button type="button" aria-label={label} title={label} onClick={() => onOpen(entry)} {...common} />
-      )}
+      <button
+        type="button"
+        data-running={running ? "true" : undefined}
+        aria-label={running ? `Running timer: ${label}. Edit` : label}
+        title={running ? "Running timer. Edit or stop it." : label}
+        onClick={() => onOpen(entry)}
+        {...common}
+      />
     </div>
   );
 }

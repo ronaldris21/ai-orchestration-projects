@@ -1,17 +1,18 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { applyEdits } from "@/components/tracker/entry-edits";
 import { EntryToasts } from "@/components/tracker/entry-toasts";
 import { useEntryActions } from "@/components/tracker/use-entry-actions";
 import { dayTotals, layoutDay } from "@/lib/calendar/layout";
 import { rangeLabel, type CalendarView as View } from "@/lib/calendar/nav";
 import type { WeekStart } from "@/lib/time";
+import { applyCalendarEdits } from "./calendar-edits";
 import { CalendarToolbar } from "./calendar-toolbar";
 import { EntryDialog } from "./entry-dialog";
 import { TimeGrid, type DayBlocks } from "./time-grid";
-import { isFinished, type CalendarEntry } from "./types";
+import type { CalendarEntry } from "./types";
 import { useNow } from "./use-now";
+import { useRunningActions } from "./use-running-actions";
 
 type Props = {
   entries: CalendarEntry[];
@@ -29,9 +30,11 @@ type Props = {
  */
 export function CalendarView({ entries, view, date, dates, now: serverNow, timeZone, weekStartsOn }: Props) {
   const now = useNow(serverNow);
-  const { edits, actions, toasts, dismiss } = useEntryActions();
+  const [skewMs] = useState(() => serverNow.getTime() - Date.now());
+  const { edits, actions, toasts, dismiss, patch, notify } = useEntryActions();
+  const running = useRunningActions({ patch, notify });
   const [openId, setOpenId] = useState<string | null>(null);
-  const shown = useMemo<CalendarEntry[]>(() => [...applyEdits(entries.filter(isFinished), edits), ...entries.filter((e) => !isFinished(e))], [entries, edits]);
+  const shown = useMemo(() => applyCalendarEdits(entries, edits), [entries, edits]);
   const totals = useMemo(() => dayTotals(shown, { timeZone, now }), [shown, timeZone, now]);
   const open = shown.find((e) => e.id === openId);
   const days = useMemo<DayBlocks[]>(() => dates.map((d) => ({ date: d, blocks: layoutDay(shown, d, { timeZone, now }) })), [dates, shown, timeZone, now]);
@@ -46,7 +49,15 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
         </p>
       )}
       <TimeGrid view={view} days={days} totals={totals} now={now} timeZone={timeZone} onOpen={(e) => setOpenId(e.id)} />
-      <EntryDialog entry={open && isFinished(open) ? open : null} timeZone={timeZone} actions={actions} onClose={() => setOpenId(null)} />
+      <EntryDialog
+        entry={open ?? null}
+        timeZone={timeZone}
+        now={now}
+        serverNow={() => Date.now() + skewMs}
+        actions={actions}
+        running={running}
+        onClose={() => setOpenId(null)}
+      />
       <EntryToasts toasts={toasts} onDismiss={dismiss} />
     </>
   );

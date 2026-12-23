@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useReducer } from "react";
+import { useCallback, useMemo, useReducer } from "react";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import { continueEntryAction, deleteEntryAction, duplicateEntryAction, restoreEntryAction, updateEntryAction, type EntryEdit } from "@/app/(app)/tracker/entry-actions";
 import type { Concerns } from "@/lib/time";
@@ -18,7 +18,7 @@ export type RowChange = { view: Partial<EntryView>; server: EntryEdit };
  */
 export type RowActions = {
   change: (entry: EntryView, change: RowChange, confirmed?: boolean) => Promise<Concerns | null>;
-  remove: (entry: EntryView) => void;
+  remove: (entry: Pick<EntryView, "id">) => void;
   duplicate: (entry: EntryView, confirmed?: boolean) => Promise<Concerns | null>;
   resume: (entry: EntryView) => void;
 };
@@ -26,7 +26,7 @@ export type RowActions = {
 const UNDO_FAILED = "Couldn't undo the delete.";
 
 /** The values `view` replaces, so a refused save can put them back. */
-const before = (entry: EntryView, view: Partial<EntryView>): Partial<EntryView> => Object.fromEntries(Object.keys(view).map((k) => [k, entry[k as keyof EntryView]]));
+export const before = (entry: object, view: Partial<EntryView>): Partial<EntryView> => Object.fromEntries(Object.keys(view).map((k) => [k, entry[k as keyof typeof entry]]));
 
 const changesTimes = ({ startAt, endAt }: EntryEdit) => startAt !== undefined || endAt !== undefined;
 
@@ -38,6 +38,8 @@ const changesTimes = ({ startAt, endAt }: EntryEdit) => startAt !== undefined ||
 export function useEntryActions() {
   const [edits, dispatch] = useReducer(editsReducer, NO_EDITS);
   const { toasts, push, dismiss } = useEntryToasts();
+
+  const patch = useCallback((id: string, view: Partial<EntryView>) => dispatch({ type: "patch", id, patch: view }), []);
 
   const actions = useMemo<RowActions>(() => {
     const fail = (text: string) => push({ kind: "error", text });
@@ -95,5 +97,5 @@ export function useEntryActions() {
     };
   }, [push, dismiss]);
 
-  return { edits, actions, toasts, dismiss };
+  return { edits, actions, toasts, dismiss, patch, notify: push };
 }
