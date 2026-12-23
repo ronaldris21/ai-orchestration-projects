@@ -9,6 +9,7 @@ import { Input, NativeSelect } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { isFiltered, NO_FILTERS, NONE, type FilterOption, type IdFilter, type ReportFilterOptions, type ReportFilterState } from "@/lib/reports/filters";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
+import { cn } from "@/lib/utils";
 
 /** A pause in typing this long applies the description filter. */
 const TYPING_PAUSE_MS = 400;
@@ -54,7 +55,7 @@ type MenuProps = { menu: (typeof MENUS)[number]; options: FilterOption[]; chosen
 function FilterMenu({ menu, options, chosen, onChange }: MenuProps) {
   return (
     <Popover>
-      <PopoverTrigger data-testid={`filter-${menu.key}`} aria-label={chosen.length ? `${menu.label}, ${chosen.length} selected` : menu.label} className={buttonVariants({ variant: "outline" })}>
+      <PopoverTrigger data-testid={`filter-${menu.key}`} aria-label={chosen.length ? `${menu.label}, ${chosen.length} selected` : menu.label} className={cn(buttonVariants({ variant: "outline" }))}>
         {menu.label}
         {chosen.length > 0 && <span className="rounded-full bg-primary px-1.5 text-xs leading-5 text-primary-foreground tabular-nums">{chosen.length}</span>}
         <ChevronDown aria-hidden className="size-4 text-muted-foreground" />
