@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 // keyboard focus with a fill alone (accent on popover is about 1.2:1) fails WCAG 2.2 focus contrast (3:1). A control that
 // drops the outline and has no focus variant at all (CLK-64) is the third way to lose the indicator.
 const root = process.cwd();
-const dirs = [...["ui", "shell", "layout", "tracker", "catalog", "clients", "projects"].map((d) => join("src/components", d)), "src/app"];
+const dirs = [...["ui", "shell", "layout", "tracker", "catalog", "clients", "projects", "calendar"].map((d) => join("src/components", d)), "src/app"];
 const files = dirs.flatMap((dir) =>
   (readdirSync(join(root, dir), { recursive: true }) as string[])
     .filter((f) => /\.tsx?$/.test(f) && !f.includes(".test."))
