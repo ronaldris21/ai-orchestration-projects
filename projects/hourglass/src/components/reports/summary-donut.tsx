@@ -1,15 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { donutSlices } from "@/lib/reports/chart";
+import { donutSlices, neutralSliceColors } from "@/lib/reports/chart";
 import { formatPercent } from "@/lib/reports/percent";
 import type { Group } from "@/lib/reports/summary-url";
 import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { SummaryGroup } from "@/server/reports";
 
-/** Shades of the text colour, each at 3:1 or better on a card in both themes, alternating so neighbours differ. */
-const NEUTRALS = [75, 48, 95, 60, 85].map((share) => `color-mix(in oklab, var(--foreground) ${share}%, var(--card))`);
 const GROUP_NAMES: Record<Group, string> = { project: "project", client: "client", user: "user", tag: "tag" };
 /** A circle of this radius has a circumference of 100, so dash lengths are percentages. */
 const RADIUS = 100 / (2 * Math.PI);
@@ -20,11 +18,14 @@ type Props = { groups: SummaryGroup[]; totalSeconds: number; grouping: Group };
 export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
   const [active, setActive] = useState<number | null>(null);
   const slices = donutSlices(groups.map((g) => g.seconds));
+  const neutrals = neutralSliceColors(groups.map((g) => g.key));
+  /** The ring is then shared out by the rows' sum, while each percentage stays a share of the real total. */
+  const overlapping = grouping === "tag" && groups.reduce((n, g) => n + g.seconds, 0) > totalSeconds;
   const items = groups.map((g, i) => ({
     key: g.key === null ? "none" : `key:${g.key}`,
     name: g.label,
     client: g.secondary,
-    color: grouping === "project" ? (g.color ?? "var(--muted-foreground)") : NEUTRALS[i % NEUTRALS.length]!,
+    color: grouping === "project" ? (g.color ?? "var(--muted-foreground)") : neutrals[i]!,
     duration: formatDuration(g.seconds, "full"),
     percent: formatPercent(g.seconds, totalSeconds),
     ...slices[i]!,
@@ -33,7 +34,10 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
 
   return (
     <div data-testid="summary-donut" className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 shadow-xs">
-      <h2 className="text-sm font-medium">By {GROUP_NAMES[grouping]}</h2>
+      <div className="flex flex-col gap-1">
+        <h2 className="text-sm font-medium">By {GROUP_NAMES[grouping]}</h2>
+        {overlapping && <p className="text-xs text-muted-foreground">Tags overlap. Slices compare tags; % is of total time.</p>}
+      </div>
       <div className="relative mx-auto size-48" onPointerLeave={() => setActive(null)}>
         <svg role="img" aria-label={`Share of time by ${GROUP_NAMES[grouping]}`} viewBox="0 0 42 42" className="size-full -rotate-90">
           {items.map((item, i) => (

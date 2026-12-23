@@ -59,3 +59,17 @@ export function donutSlices(seconds: number[]): { offset: number; share: number 
     return slice;
   });
 }
+
+/** Shades of the text colour, each at 3:1 or better on a card in both themes. */
+const shade = (share: number) => `color-mix(in oklab, var(--foreground) ${share}%, var(--card))`;
+/** For "(No tag)", "(No client)" and the like, so missing data is never the loudest slice. */
+const QUIET = shade(48);
+const SHADES = [75, 95, 60, 85].map(shade);
+
+export function neutralSliceColors(keys: (string | null)[]): string[] {
+  let named = 0;
+  const colors = keys.map((key) => (key === null ? QUIET : SHADES[named++ % SHADES.length]!));
+  // The ring closes: a last slice that would touch a first slice of the same shade takes the next one.
+  if (colors.length > 1 && colors.at(-1) === colors[0]) colors[colors.length - 1] = SHADES[1]!;
+  return colors;
+}

@@ -84,11 +84,14 @@ test("reports: group by tag counts an entry in each tag, shows (No tag), keeps t
   await expect(page.getByTestId("summary-total-row-duration")).toHaveText("3:00:00");
   await expect(page.getByTestId("summary-total")).toHaveText("3:00:00");
   await expect(page.getByTestId("summary-tag-note")).toContainText("counts in each tag's row");
+  const caption = page.getByTestId("summary-donut").getByText("Tags overlap. Slices compare tags; % is of total time.");
+  await expect(caption).toBeVisible();
 
   await page.getByLabel("Group by").selectOption("project");
   await page.getByLabel("Then by").selectOption("tag");
   await expect(page).toHaveURL(/sub=tag/);
   await expect(page.getByTestId("summary-tag-note")).toBeVisible();
+  await expect(caption).toHaveCount(0);
 });
 
 test("reports: a range over 31 days shows weekly bars", async ({ page, db, workspace }) => {
@@ -104,6 +107,7 @@ test("reports: at 375 the charts fit the screen", async ({ page, db, workspace }
   await page.goto(`/reports/summary?from=${addDays(monday, -24)}&to=${addDays(monday, 6)}`);
   await expect(page.getByTestId("chart-bar")).toHaveCount(31);
   for (const id of ["summary-chart", "summary-donut"]) {
+    await expect(page.getByTestId(id)).toBeVisible(); // the streamed page is hidden until React swaps it in
     const card = (await page.getByTestId(id).boundingBox())!;
     expect(card.x).toBeGreaterThanOrEqual(0);
     expect(card.x + card.width).toBeLessThanOrEqual(375);

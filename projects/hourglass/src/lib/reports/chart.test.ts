@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { startOfLocalDay } from "@/lib/time";
-import { axisTicks, bucketLabel, chartBuckets, donutSlices } from "./chart";
+import { axisTicks, bucketLabel, chartBuckets, donutSlices, neutralSliceColors } from "./chart";
 
 const HOUR = 3_600_000;
 const hours = (tz: string, from: string, to: string) => (startOfLocalDay(to, tz).getTime() - startOfLocalDay(from, tz).getTime()) / HOUR;
@@ -79,5 +79,23 @@ describe("donutSlices", () => {
     expect(donutSlices([100, 100, 100, 100]).reduce((n, s) => n + s.share, 0)).toBeCloseTo(100);
     expect(donutSlices([])).toEqual([]);
     expect(donutSlices([0])).toEqual([{ offset: 0, share: 0 }]);
+  });
+});
+
+describe("neutralSliceColors", () => {
+  const share = (color: string) => Number(/var\(--foreground\) (\d+)%/.exec(color)![1]);
+
+  it("gives the \"no value\" slice the quietest shade, wherever it sorts, and never that shade to a real group", () => {
+    for (const keys of [[null, "a", "b"], ["a", null, "b"], ["a", "b", "c", "d", "e", null]]) {
+      const shades = neutralSliceColors(keys).map(share);
+      shades.forEach((shade, i) => expect(shade === Math.min(...shades)).toBe(keys[i] === null));
+    }
+  });
+
+  it.each([2, 4, 5, 6, 9, 11])("never gives two touching slices of a ring of %i the same shade", (count) => {
+    for (const nullAt of [-1, 0, 1, count - 1]) {
+      const colors = neutralSliceColors(Array.from({ length: count }, (_, i) => (i === nullAt ? null : `k${i}`)));
+      colors.forEach((color, i) => expect(color).not.toBe(colors[(i + 1) % count]));
+    }
   });
 });
