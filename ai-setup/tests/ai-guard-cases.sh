@@ -537,6 +537,35 @@ mcheck allow "gh pr create --body \"when green: gh pr merge 82\""
 # A quote inside a quoted value cannot start the blanking and hide a later command.
 mcheck deny  "gh pr create -t \"a -b ' \"; gh pr merge 82; echo 'x'"
 mcheck deny  "gh pr merge 81 -t \"a -b ' \" && gh pr merge 82 && echo 'x'"
+# Quoted prose naming the command never hides a real one that follows, for merge or for ready.
+for sep in ';' ' &&' ' ||' ' |' '
+'; do
+  mcheck deny  "echo \"pr merge #\"$sep gh pr ready 99999"
+  mcheck deny  "git commit -m \"docs: gh pr merge #81\"$sep gh pr merge 99999 --merge"
+  mcheck deny  "echo \"pr create -b \"$sep gh pr merge 99999$sep echo \"\""
+  mcheck deny  "echo \"pr edit -b '\"$sep gh pr ready 99999$sep echo \"'\""
+done
+mcheck deny  "echo \"pr merge #\" && (gh pr merge 99999)"
+mcheck deny  "(echo \"pr merge #\"; gh pr ready 99999)"
+mcheck deny  "echo \"pr edit -b '\$(gh pr ready 99999)'\""
+mcheck deny  "echo \"pr edit -b '\$(gh pr merge 99999)'\""
+mcheck deny  "gh pr create --body \"\$(gh pr merge 82)\" --title t"
+mcheck deny  "gh pr merge 81;gh pr merge 82"
+mcheck allow "gh pr merged-list 82"
+mcheck allow "gh pr merge 81 \\
+  --merge --match-head-commit $green"
+mcheck deny  "gh pr merge 81 \\
+  --merge --match-head-commit $red"
+mcheck allow "bash -c 'gh pr merge 81' && echo 'done'"
+mcheck deny  "bash -c \"gh pr merge 82 --subject \\\"x\\\"\""
+# A long command is judged inside the hook's 10 s timeout, and one too long to judge is denied.
+words=$(for i in $(seq 1 2000); do printf ' "word here"'; done)
+start=$SECONDS
+mcheck deny  "gh pr merge 81 --match-head-commit $red $words"
+[ $((SECONDS - start)) -lt 6 ] && m=ok || { m=FAIL; fail=1; }
+printf '%-5s %-6s merge: %s\n' "$m" time "a 24 KB merge command is judged in $((SECONDS - start))s"
+huge=$(head -c 70000 /dev/zero | tr '\0' x)
+mcheck deny  "gh pr merge 81 --merge --body \"$huge\""
 # The record folder follows the project's config from any cwd inside the repo, a worktree of it included.
 mcheck allow "gh pr merge 81" "$mrepo/projects/demo"
 mcheck deny  "gh pr merge 82" "$mrepo/projects/demo"

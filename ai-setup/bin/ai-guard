@@ -62,23 +62,7 @@ pr_text_gate() {
   shopt -u nocasematch
   [ "$n" -eq 0 ] || deny "ai-guard: --body-file $file has no $id in its path. Parallel builders share scratch folders and overwrite each other's files (one PR's body replaced another's this way). Put the ticket id in the name or folder, e.g. pr-body-$id.md, or pass --body / stdin."
 }
-# prose_blanked <command>: the command with the free text after `gh pr <verb>` replaced by `_` and a trailing comment
-# after `gh pr merge` dropped, so neither can pose as the PR number or --match-head-commit, or cut the command short at
-# a `;` or `|`. Quoted strings are consumed whole, left to right. Text that runs code (`"$(...)"`, backticks) is left
-# alone. A `$(...)` head SHA becomes `$_`.
-prose_blanked() {
-  local t=$1 re nl=$'\n'
-  local words="([^;&|\"'$nl]|\"[^\"]*\"|'[^']*')*"
-  local pr='(pr[[:space:]]+["'"'"']?(ready|create|edit|merge)["'"'"']?[[:space:]]('"$words"'[[:space:]])?)'
-  re="$pr"'(--body|--subject|--title|--author-email|-b|-t|-A)([[:space:]]+|=)("([^"$`]|\$[^("`])*"|'"'"'[^'"'"']*'"'"')'
-  while [[ "$t" =~ $re ]]; do t=${t/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}${BASH_REMATCH[5]} _"}; done
-  re="$pr"'--match-head-commit([[:space:]]+|=)"?\$\([^()]*\)"?'
-  while [[ "$t" =~ $re ]]; do t=${t/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}--match-head-commit \$_"}; done
-  re='(pr[[:space:]]+["'"'"']?merge["'"'"']?([[:space:]]'"$words"')?)[[:space:]]#[^'"$nl"']*'
-  while [[ "$t" =~ $re ]]; do t=${t/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}"}; done
-  printf '%s\n' "$t"
-}
-# Where a `gh pr ready|create|edit|merge` command can start: after ; & | ( ) { a backtick or a line start, then any
+# Where a `gh pr ready|create|edit` command can start: after ; & | ( ) { a backtick or a line start, then any
 # keyword or wrapper that runs the next word as a command (`if gh ...`, `then gh ...`, `time gh ...`,
 # `FOO="a b" gh ...`, `bash -c "gh ..."`). `gh` itself may be a bare word, a path, or `\gh`. A line that only
 # mentions the words after other text (`echo "then gh pr ready"`, `grep "gh pr ready"`) has no such start and
@@ -88,8 +72,67 @@ gh_wrap='(env|sudo|nohup|xargs|time|command|exec|builtin|!|[A-Za-z_][A-Za-z0-9_]
 gh_kw='then|do|else|elif|if|while|until'
 gh_sh="(bash|sh|zsh|eval)([[:space:]]+-[A-Za-z]+)*[[:space:]]+[\"']"
 gh_pre="(((${gh_kw}|${gh_wrap})[[:space:]]+)|${gh_sh})*"
-gh_tail='\\?([^[:space:];&|]*/)?gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+(ready|create|edit|merge)([[:space:]][^;&|]*)?'
+gh_tail='\\?([^[:space:];&|]*/)?gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+(ready|create|edit)([[:space:]][^;&|]*)?'
 gh_cmd_re="(^|[;&|(){\`])[[:space:]]*${gh_pre}${gh_tail}"
+# gh_words <byte offset> <closing quote>: the words of the shell command on stdin from that offset to where its simple
+# command ends, one per line. Exits 3 when the offset is in the middle of a word (`merged`, not `merge`).
+gh_words() {
+  LC_ALL=C awk -v at="$1" -v outer="$2" '
+    function emit() { if (has) { if (skip) skip = 0; else { gsub(/\n/, " ", w); print w } } w = ""; has = 0 }
+    # group(i): the index after the parenthesis group that opens at i+1 (i is on the `$`).
+    function group(i,   d, ch) { for (i++; i <= n; i++) { ch = substr(s, i, 1); if (ch == "(") d++; else if (ch == ")" && !--d) return i + 1 } return i }
+    { s = s (NR > 1 ? "\n" : "") $0 }
+    END {
+      n = length(s); i = at + 1
+      if (i <= n && substr(s, i, 1) !~ /[ \t\n;&|()<>`"\047\\]/) exit 3
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == outer) break
+        if (c == "\\") { d = substr(s, i + 1, 1); if (d != "\n") { w = w d; has = 1 } i += 2 }
+        else if (c == "\047") { j = index(substr(s, i + 1), c); if (!j) break; w = w substr(s, i + 1, j - 1); has = 1; i += j + 1 }
+        else if (c == "\"") {
+          for (j = i + 1; j <= n && (d = substr(s, j, 1)) != "\""; ) {
+            if (d == "\\") { w = w substr(s, j + 1, 1); j += 2 }
+            else if (d == "$" && substr(s, j + 1, 1) == "(") { k = group(j); w = w substr(s, j, k - j); j = k }
+            else { w = w d; j++ }
+          }
+          if (j > n) break
+          has = 1; i = j + 1
+        }
+        else if (c == "$" && substr(s, i + 1, 1) == "(") { k = group(i); w = w substr(s, i, k - i); has = 1; i = k }
+        else if (c == " " || c == "\t") { emit(); i++ }
+        else if (c == "#" && !has) break
+        else if (c == "<" || c == ">" || (c == "&" && substr(s, i + 1, 1) == ">")) {
+          if (w ~ /^[0-9]+$/) { w = ""; has = 0 } else emit()
+          while (i <= n && substr(s, i, 1) ~ /[<>&|]/) i++
+          skip = 1
+        }
+        else if (c ~ /[\n;&|()`]/) break
+        else { w = w c; has = 1; i++ }
+      }
+      emit()
+    }'
+}
+# merge_gate <command> <hook cwd>: judges every `gh pr merge` in the command, and may deny. It reads the command as
+# written and never rewrites it, so quoted text cannot hide a later command. Matched where `gh pr ready` is.
+merge_gate() {
+  local c=$1 cwd=$2 re off m q words w rf why
+  local -a args
+  local sh_re='(bash|sh|zsh|eval)([[:space:]]+-[A-Za-z]+)*[[:space:]]+(["'"'"'])'
+  re=${gh_cmd_re/"(ready|create|edit)"/merge}; re=${re%"([[:space:]][^;&|]*)?"}
+  while IFS=: read -r off m; do
+    [ -n "$m" ] || continue
+    q=""; [[ "$m" =~ $sh_re ]] && q=${BASH_REMATCH[3]}
+    words=$(gh_words $((off + $(printf %s "$m" | wc -c))) "$q" <<<"$c") || continue
+    [ ${#c} -le 65536 ] || deny "ai-guard: this command is too long to judge its gh pr merge inside the hook's timeout. Run the merge as its own command."
+    args=()
+    # The repository: -R/--repo before `pr`, else GH_REPO (as in gh). Both reach the gate as -R.
+    if [[ "$m" =~ [[:space:]](-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]] ]]; then rf=${BASH_REMATCH[3]}; args=(-R "${rf//[\"\']/}")
+    elif [[ "$m" =~ GH_REPO=([^[:space:]]+) ]]; then rf=${BASH_REMATCH[1]}; args=(-R "${rf//[\"\']/}"); fi
+    if [ -n "$words" ]; then while IFS= read -r w; do args+=("$w"); done <<<"$words"; fi
+    why=$(cd "$cwd" 2>/dev/null; "$here/ai-review-gate" --merge ${args[@]+"${args[@]}"}) || deny "$why"
+  done < <(LC_ALL=C grep -obE "$re" <<<"$c")
+}
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
     p=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
@@ -99,6 +142,8 @@ case "$tool" in
     { [ -n "$p" ] && is_secret_path "$p"; } || [[ "$g" == .env* && "$g" != .env.example ]] && deny "ai-guard: do not search secret files." ;;
   Bash)
     c=$(jq -r '.tool_input.command // empty' <<<"$input")
+    # Merges are judged first: the checks below are slow on long commands, and a hook that times out does not deny.
+    merge_gate "$c" "$(jq -r '.cwd // empty' <<<"$input")"
     # Writing a file (redirect target) is not a leak: drop `> file` / `>> file` before matching.
     c2=$(sed -E -e 's/\.env\.(example|sample)//g' -e 's/>>?[[:space:]]*[^[:space:];|&]+//g' <<<"$c")
     # Judge each command of a list on its own (split on ; && || and newlines; a pipeline stays
@@ -114,25 +159,16 @@ case "$tool" in
       fi
     done <<<"$segs"
     # Leaving draft starts code review: the diff must have had review-and-simplify and a fresh base.
-    # Merging needs a green CI record for the head.
     # `gh pr create|edit` text goes through pr_text_gate.
-    cb=$(prose_blanked "$c") redirect_re='^[0-9&]*(>>?|<)$'
     while IFS= read -r ready; do
       # A repo flag before `pr` (`gh -R o/r pr ready 5`) goes to the gate too, or it judges the cwd repo.
       repo=(); if [[ "$ready" =~ gh[[:space:]]+(-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]]+pr ]]; then rf=${BASH_REMATCH[3]}; repo=(-R "${rf//[\"\']/}"); fi
-      [[ "$ready" =~ [[:space:]]pr[[:space:]]+(ready|create|edit|merge)(.*)$ ]]
+      [[ "$ready" =~ [[:space:]]pr[[:space:]]+(ready|create|edit)(.*)$ ]]
       verb=${BASH_REMATCH[1]} rest=${BASH_REMATCH[2]}; rest=${rest//[\"\']/}
       read -ra av <<<"$rest"
-      mode=()
-      case $verb in ready) ;; merge) mode=(--merge) ;; *) pr_text_gate "$verb" ${av[@]+"${av[@]}"}; continue ;; esac
-      args=(${repo[@]+"${repo[@]}"}); skip=""
-      for a in ${av[@]+"${av[@]}"}; do
-        [ -n "$skip" ] && { skip=""; continue; }
-        [[ "$a" =~ $redirect_re ]] && { skip=1; continue; }
-        [[ "$a" == *[\<\>]* ]] && continue
-        a=${a%%[)\}]*}; [ -z "$a" ] || args+=("$a")
-      done
-      why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${mode[@]+"${mode[@]}"} ${args[@]+"${args[@]}"}) || deny "$why"
-    done < <(grep -oE "$gh_cmd_re" <<<"$cb") ;;
+      if [ "$verb" != ready ]; then pr_text_gate "$verb" ${av[@]+"${av[@]}"}; continue; fi
+      args=(${repo[@]+"${repo[@]}"}); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] || args+=("$a"); done
+      why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
+    done < <(grep -oE "$gh_cmd_re" <<<"$c") ;;
 esac
 exit 0
