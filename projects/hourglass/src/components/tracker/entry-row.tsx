@@ -85,6 +85,16 @@ function RowButtons({ onContinue, onDuplicate, onDelete }: { onContinue: () => v
   );
 }
 
+function RangeText({ startedAt, endedAt }: Pick<EntryView, "startedAt" | "endedAt">) {
+  const range = useFormat().timeRange(startedAt, endedAt);
+  return (
+    <span className="text-muted-foreground tabular-nums @[560px]:text-right">
+      {range.text}
+      {range.extraDays > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{range.extraDays}</sup>}
+    </span>
+  );
+}
+
 type Props = {
   entry: EntryView;
   timeZone: string;
@@ -97,7 +107,6 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions, showA
   const [error, setError] = useState<string | null>(null);
   const { ask, setAsk, asking, askAbout } = useAsk();
   const fmt = useFormat();
-  const range = fmt.timeRange(entry.startedAt, entry.endedAt);
   const change = (c: RowChange) => void actions.change(entry, c);
   const pick = (c: PickChange) => {
     const picked = applyPick(entry, c, false);
@@ -144,10 +153,7 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions, showA
       </div>
       <BillableMark billable={entry.billable} onToggle={() => change({ view: { billable: !entry.billable }, server: { billable: !entry.billable } })} />
       <EntryTimeEditor entry={entry} timeZone={timeZone} onSave={(edit, confirmed) => actions.change(entry, timesChange(edit), confirmed)}>
-        <span className="text-muted-foreground tabular-nums @[560px]:text-right">
-          {range.text}
-          {range.extraDays > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{range.extraDays}</sup>}
-        </span>
+        <RangeText startedAt={entry.startedAt} endedAt={entry.endedAt} />
       </EntryTimeEditor>
       <InlineEdit
         label="Edit duration"
