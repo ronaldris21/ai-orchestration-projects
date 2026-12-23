@@ -9,7 +9,7 @@ import type { SummaryPreset } from "@/lib/reports/ranges";
 import { cn } from "@/lib/utils";
 
 const CUSTOM = "custom";
-const DIMENSION_LABELS: Record<SubGroup, string> = { project: "Project", client: "Client", user: "User", description: "Description" };
+const DIMENSION_LABELS: Record<SubGroup, string> = { project: "Project", client: "Client", user: "User", tag: "Tag", description: "Description" };
 
 type Props = { params: SummaryParams; presets: SummaryPreset[]; activePreset: string | null };
 

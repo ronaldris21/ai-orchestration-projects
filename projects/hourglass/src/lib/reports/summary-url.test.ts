@@ -38,7 +38,12 @@ describe("parseSummaryParams", () => {
   });
 
   it("falls back to project for an unknown group, and drops an unknown sub-group", () => {
-    expect(parseSummaryParams({ group: "tag", sub: "week" }, DEFAULTS)).toMatchObject({ group: "project", sub: null });
+    expect(parseSummaryParams({ group: "task", sub: "week" }, DEFAULTS)).toMatchObject({ group: "project", sub: null });
+  });
+
+  it("accepts tag as a group and as a sub-group", () => {
+    expect(parseSummaryParams({ group: "tag", sub: "project" }, DEFAULTS)).toMatchObject({ group: "tag", sub: "project" });
+    expect(parseSummaryParams({ group: "user", sub: "tag" }, DEFAULTS)).toMatchObject({ group: "user", sub: "tag" });
   });
 
   it("drops a sub-group equal to the group", () => {
