@@ -5,22 +5,22 @@ import Link from "next/link";
 import { useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatPercent } from "@/lib/reports/percent";
 import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { SummaryChild, SummaryGroup, SummaryReport } from "@/server/reports";
 
-type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null };
+type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null; filtered: boolean };
 
-export function SummaryTable({ report, groupLabel, subLabel }: Props) {
+export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) {
   if (report.groups.length === 0) {
     return (
       <EmptyState
         bordered
         data-testid="summary-empty"
-        title="No time tracked in this range"
-        description="Pick another date range, or track time in the Time tracker."
+        title={filtered ? "No time matches these filters" : "No time tracked in this range"}
+        description={filtered ? "Change or clear the filters, or pick another date range." : "Pick another date range, or track time in the Time tracker."}
         action={
           <Link href="/tracker" className={cn(buttonVariants({ variant: "outline" }))}>
             Open Time tracker
@@ -44,6 +44,15 @@ export function SummaryTable({ report, groupLabel, subLabel }: Props) {
             <GroupRows key={rowKey(group)} group={group} totalSeconds={report.totalSeconds} />
           ))}
         </TableBody>
+        <TableFooter>
+          <TableRow data-testid="summary-total-row" className="hover:bg-transparent">
+            <TableCell className="px-3 sm:px-4">Total</TableCell>
+            <TableCell className="px-3 text-right whitespace-nowrap tabular-nums sm:px-4" data-testid="summary-total-row-duration">
+              {formatDuration(report.totalSeconds, "full")}
+            </TableCell>
+            <TableCell className="px-3 text-right whitespace-nowrap tabular-nums sm:px-4">{formatPercent(report.totalSeconds, report.totalSeconds)}</TableCell>
+          </TableRow>
+        </TableFooter>
       </Table>
     </div>
   );

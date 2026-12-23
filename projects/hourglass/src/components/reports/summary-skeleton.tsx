@@ -9,6 +9,8 @@ const FIELDS = [
   { cell: "", label: "w-16", control: "lg:w-36" },
   { cell: "", label: "w-16", control: "lg:w-36" },
 ];
+/** The filter bar's four menus, its billable select and its description box. */
+const FILTERS = ["w-24", "w-24", "w-24", "w-20", "w-32", "min-w-60 flex-1 lg:max-w-80"];
 const TABLE_ROWS = 6;
 
 /** The Summary report before its data arrives, at the loaded page's heights so the reveal moves nothing. The page's own title and tab row come from the layout. */
@@ -26,6 +28,11 @@ export function SummarySkeleton() {
             </div>
           ))}
         </div>
+        <div className="flex flex-wrap gap-2">
+          {FILTERS.map((width, i) => (
+            <Skeleton key={i} className={cn("h-9", width)} />
+          ))}
+        </div>
         <div className="h-4 lg:hidden" />
       </div>
       <div data-testid="summary-totals" className="flex flex-wrap gap-x-12 gap-y-4 rounded-lg border bg-card p-4 shadow-xs">
@@ -36,14 +43,22 @@ export function SummarySkeleton() {
           </div>
         ))}
       </div>
-      <div data-testid="summary-skeleton-table" className="overflow-hidden rounded-lg border bg-card shadow-xs">
-        <div className="h-11 border-b bg-muted/50" />
-        {Array.from({ length: TABLE_ROWS }, (_, i) => (
-          <div key={i} className="flex h-11 items-center justify-between gap-4 border-b px-4 last:border-0">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-4 w-24" />
-          </div>
-        ))}
+      <div className="h-72 rounded-lg border bg-card p-4 shadow-xs">
+        <Skeleton className="h-full w-full" />
+      </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
+        <div data-testid="summary-skeleton-table" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+          <div className="h-11 border-b bg-muted/50" />
+          {Array.from({ length: TABLE_ROWS }, (_, i) => (
+            <div key={i} className="flex h-11 items-center justify-between gap-4 border-b px-4 last:border-0">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-4 w-24" />
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-center rounded-lg border bg-card p-4 shadow-xs">
+          <Skeleton className="size-48 rounded-full" />
+        </div>
       </div>
     </SkeletonRegion>
   );
