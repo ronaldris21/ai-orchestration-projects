@@ -75,7 +75,7 @@ test("the week grid starts on the user's week start, runs from 00:00 to 24:00 an
   await expect(page.getByTestId("calendar-hour-label").last()).toHaveText("12 AM");
   const scroller = page.getByTestId("calendar-scroll");
   await expect.poll(async () => scroller.evaluate((el) => el.scrollTop)).toBe(420);
-  await expect(page.getByTestId("calendar-empty")).toHaveText("No time tracked this week.");
+  await expect(page.getByTestId("calendar-empty")).toHaveText("No time tracked this week. Track time");
 });
 
 test("entries are blocks in the right day column, placed by their start and end and colored by project", async ({ page, db, workspace }) => {
@@ -219,6 +219,72 @@ test("Previous, Next, Today and the Day/Week toggle move through time", async ({
   await expect(page.getByTestId("calendar-day-column")).toHaveAttribute("data-date", localDate(new Date(), timeZone));
   await page.getByRole("link", { name: "Week", exact: true }).click();
   await expect(page.getByTestId("calendar-day-column")).toHaveCount(7);
+});
+
+test("each week day header links to that day's Day view, and Week returns to the week holding it", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ description: "Admin", start: at("2026-03-10", 14), seconds: 3600 }]);
+  await page.goto(WEEK);
+  await expect(page.getByTestId("calendar-day-header").getByRole("link")).toHaveCount(7);
+  const tuesday = header(page, "2026-03-10").getByRole("link", { name: "Show Tuesday, March 10" });
+  await expect(tuesday).toHaveText("Tue10");
+  await expect(tuesday).toHaveAttribute("href", "/calendar?view=day&date=2026-03-10");
+  await expect(header(page, "2026-03-10").getByTestId("calendar-day-total")).toHaveText("1:00:00");
+
+  await tuesday.click();
+  await expect(page).toHaveURL(/\/calendar\?view=day&date=2026-03-10$/);
+  await expect(page.getByTestId("calendar-day-column")).toHaveCount(1);
+  await expect(page.getByTestId("calendar-day-column")).toHaveAttribute("data-date", "2026-03-10");
+  await expect(page.getByTestId("calendar-day-header").getByRole("link")).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Week", exact: true }).click();
+  await expect(page.getByTestId("calendar-day-column")).toHaveCount(7);
+  await expect(page.getByTestId("calendar-day-column").first()).toHaveAttribute("data-date", MON);
+});
+
+test("a day header link is reached by keyboard, shows a focus ring and is at least 24px tall", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ description: "Admin", start: at(MON, 14), seconds: 3600 }]);
+  await page.goto(WEEK);
+  const monday = header(page, MON).getByRole("link", { name: "Show Monday, March 9" });
+  await expect(monday).toHaveCSS("box-shadow", "none");
+  await page.getByRole("link", { name: "Day", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  await expect(monday).toBeFocused();
+  await expect(monday).not.toHaveCSS("box-shadow", "none");
+  expect((await box(monday)).height).toBeGreaterThanOrEqual(24);
+});
+
+test("an empty week or day offers a Track time link to the tracker, readable at 375px", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const [url, line] of [
+    [WEEK, "No time tracked this week. Track time"],
+    ["/calendar?view=day&date=2026-03-09", "No time tracked this day. Track time"],
+  ] as const) {
+    await page.goto(url);
+    await expect(page.getByTestId("calendar-empty")).toHaveText(line);
+    const link = page.getByTestId("calendar-empty").getByRole("link", { name: "Track time" });
+    await expect(link).toHaveAttribute("href", "/tracker");
+    await expect(link).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await page.getByRole("link", { name: "Track time" }).click();
+  await expect(page).toHaveURL(/\/tracker$/);
+});
+
+test("a range with entries has no Track time link", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ description: "Admin", start: at(MON, 9), seconds: 3600 }]);
+  for (const url of [WEEK, "/calendar?view=day&date=2026-03-09"]) {
+    await page.goto(url);
+    await expect(page.getByTestId("calendar-block")).toHaveCount(1);
+    await expect(page.getByRole("link", { name: "Track time" })).toHaveCount(0);
+  }
+});
+
+test("a range holding only the running timer has no Track time link", async ({ page, db, workspace }) => {
+  const midnight = startOfLocalDay(localDate(new Date(), timeZone), timeZone).getTime();
+  await seed(db, workspace, [{ description: "Only the timer", start: new Date(Math.max(Date.now() - 5 * 60_000, midnight)), seconds: null }]);
+  await page.goto("/calendar?view=day");
+  await expect(page.locator('[data-testid="calendar-block"][data-running="true"]')).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Track time" })).toHaveCount(0);
 });
 
 test("forged view and date parameters fall back to this week instead of failing", async ({ page }) => {
