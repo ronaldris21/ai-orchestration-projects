@@ -76,6 +76,8 @@ test("arrows and Enter move between cells like a spreadsheet, and each cell save
   await page.goto(week());
 
   await cell(page, "Alpha", 0).click();
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(cell(page, "Alpha", 0)).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(cell(page, "Alpha", 1)).toBeFocused();
   await page.keyboard.type("45m");
@@ -156,8 +158,33 @@ test("a change that overlaps another entry asks first: Cancel keeps the old valu
 
   await type(page, "Alpha", 0, "3");
   await question.getByRole("button", { name: "Save anyway" }).click();
+  await expect(cell(page, "Alpha", 0)).toBeFocused();
   await expect(cell(page, "Alpha", 0)).toHaveValue("3:00");
   expect((await stored(db, workspace)).map((e) => e.duration_seconds)).toEqual([10800, 3600]);
+});
+
+test("a question that arrives while the next cell is being typed in leaves the typing alone", async ({ page, db, workspace }) => {
+  const a = await project(db, workspace, "Alpha");
+  const b = await project(db, workspace, "Beta");
+  await seed(db, workspace, a, day(0), 9, 3600);
+  await seed(db, workspace, b, day(0), 10, 3600);
+  await page.goto(week());
+
+  // The save is held until the next cell has half a value in it.
+  let release!: () => void;
+  const typed = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/timesheet?**", async (route) => {
+    if (route.request().method() === "POST") await typed;
+    await route.continue();
+  });
+  await type(page, "Alpha", 0, "3");
+  await expect(cell(page, "Alpha", 1)).toBeFocused();
+  await page.keyboard.type("1:3");
+  release();
+  await expect(page.getByTestId("entry-confirm")).toBeVisible();
+  await expect(cell(page, "Alpha", 1)).toBeFocused();
+  await expect(cell(page, "Alpha", 1)).toHaveValue("1:3");
+  expect(await stored(db, workspace)).toHaveLength(2);
 });
 
 test("the week picker moves between weeks and jumps to a date", async ({ page, db, workspace }) => {
@@ -174,6 +201,8 @@ test("the week picker moves between weeks and jumps to a date", async ({ page, d
 
   await page.getByLabel("Go to the week of").fill(addDays(day(0), -12));
   await expect(page.getByTestId("timesheet-empty")).toBeVisible();
+  // Still the same field, so a date typed digit by digit is not cut off.
+  await expect(page.getByLabel("Go to the week of")).toBeFocused();
   await page.getByRole("link", { name: "This week" }).click();
   await expect(page).toHaveURL(/\/timesheet$/);
 });

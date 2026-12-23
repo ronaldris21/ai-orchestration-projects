@@ -12,8 +12,8 @@ export type CellEdit = { date: string; projectId: string | null; value: string; 
 export async function saveCellAction(edit: CellEdit): Promise<Confirmable<{ undoToken: string | null }>> {
   const r = await saveTimesheetCell(edit);
   if (!r.ok && r.code === "confirm") return { ok: false, code: "confirm", error: r.error, concerns: toConcernsWire(r.concerns) };
-  // A conflict means the grid is out of date, so it is read again like after a save.
-  if (r.ok || r.code === "conflict") {
+  // A conflict or a missing entry means the grid is out of date, so it is read again like after a save.
+  if (r.ok || r.code === "conflict" || r.code === "not_found") {
     revalidatePath("/timesheet");
     revalidatePath("/tracker");
   }

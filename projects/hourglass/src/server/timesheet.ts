@@ -26,15 +26,15 @@ type Cell = z.output<typeof cellInput>;
 /** `undoToken` is set when the edit deleted an entry. */
 export type CellSaved = EntryResult<{ undoToken: string | null }> | NeedsConfirmation;
 
-type DayEntry = { id: string; projectId: string | null; startedAt: Date; endedAt: Date };
+type DayEntry = { id: string; projectId: string | null; startedAt: Date; endedAt: Date; seconds: number };
 
 const STALE = "This day changed somewhere else. Check the new value and type again.";
 const SAVED: CellSaved = { ok: true, value: { undoToken: null } };
 
-/** The caller's finished entries that have time on the day [from, to), oldest first. */
+/** The caller's finished entries that have time on the day [from, to), oldest first, locked until the save ends. */
 async function dayEntries({ tx, userId, workspaceId }: EntryWrites, from: Date, to: Date): Promise<DayEntry[]> {
   const rows = await tx
-    .select({ id: timeEntries.id, projectId: timeEntries.projectId, startedAt: timeEntries.startedAt, endedAt: timeEntries.endedAt })
+    .select({ id: timeEntries.id, projectId: timeEntries.projectId, startedAt: timeEntries.startedAt, endedAt: timeEntries.endedAt, seconds: timeEntries.durationSeconds })
     .from(timeEntries)
     .where(
       and(
@@ -45,8 +45,9 @@ async function dayEntries({ tx, userId, workspaceId }: EntryWrites, from: Date, 
         gt(timeEntries.endedAt, from),
       ),
     )
-    .orderBy(asc(timeEntries.startedAt), asc(timeEntries.id));
-  return rows.flatMap((r) => (r.endedAt ? [{ ...r, endedAt: r.endedAt }] : []));
+    .orderBy(asc(timeEntries.startedAt), asc(timeEntries.id))
+    .for("update");
+  return rows.flatMap((r) => (r.endedAt && r.seconds !== null ? [{ ...r, endedAt: r.endedAt, seconds: r.seconds }] : []));
 }
 
 const sameCell = (cell: readonly CellEntry[], seen: Cell["seen"]): boolean =>
@@ -96,7 +97,7 @@ export async function saveTimesheetCell(input: unknown): Promise<CellSaved> {
     const day = await dayEntries(writes, from, to);
     const mine = day
       .filter((e) => e.projectId === cell.projectId && e.startedAt.getTime() >= from.getTime())
-      .map((e) => ({ id: e.id, seconds: Math.round((e.endedAt.getTime() - e.startedAt.getTime()) / 1000) }));
+      .map(({ id, seconds }) => ({ id, seconds }));
     if (!sameCell(mine, cell.seen)) return { ok: false, code: "conflict", error: STALE } as const;
     return write(writes, planCellEdit(mine, cell.value), { cell, day, timeZone });
   });

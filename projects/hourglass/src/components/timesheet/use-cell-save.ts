@@ -8,17 +8,22 @@ import type { Concerns } from "@/lib/time";
 import { cellSeconds, cellText, planCellEdit, type CellEntry } from "@/lib/timesheet/cells";
 
 /** What a cell has to say under itself: why it did not save, or the question to answer before it does. */
-export type CellNotice = { kind: "error"; message: string } | { kind: "ask"; concerns: Concerns };
+export type CellNotice = { kind: "error"; message: string } | { kind: "ask"; concerns: Concerns; takeFocus: boolean };
 export type CellStatus = "idle" | "saving" | "saved";
 
 export type CellSlot = { date: string; projectId: string | null };
 
 const SAVED_MARK_MS = 2000;
 
-type Args = CellSlot & { entries: CellEntry[]; onDeleted: (undoToken: string) => void };
+type Args = CellSlot & {
+  entries: CellEntry[];
+  onDeleted: (undoToken: string) => void;
+  /** Asked when a question arrives: whether it may take the focus from where the user is now. */
+  mayTakeFocus: () => boolean;
+};
 
 /** One cell's typed value and its save: the value is shown until the cell holds something else, then the cell is. */
-export function useCellSave({ date, projectId, entries, onDeleted }: Args) {
+export function useCellSave({ date, projectId, entries, onDeleted, mayTakeFocus }: Args) {
   const [draft, setDraft] = useState<{ text: string; base: string } | null>(null);
   const [status, setStatus] = useState<CellStatus>("idle");
   const [notice, setNotice] = useState<CellNotice | null>(null);
@@ -47,7 +52,7 @@ export function useCellSave({ date, projectId, entries, onDeleted }: Args) {
     setStatus(r.ok ? "saved" : "idle");
     if (r.ok) {
       if (r.value.undoToken) onDeleted(r.value.undoToken);
-    } else if (r.code === "confirm") setNotice({ kind: "ask", concerns: fromConcernsWire(r.concerns) });
+    } else if (r.code === "confirm") setNotice({ kind: "ask", concerns: fromConcernsWire(r.concerns), takeFocus: mayTakeFocus() });
     else setNotice({ kind: "error", message: r.error });
   };
 
@@ -67,6 +72,7 @@ export function useCellSave({ date, projectId, entries, onDeleted }: Args) {
 
   return {
     text: draft ? draft.text : saved,
+    unsaved: draft !== null,
     type: (text: string) => setDraft({ text, base: version }),
     status,
     notice,

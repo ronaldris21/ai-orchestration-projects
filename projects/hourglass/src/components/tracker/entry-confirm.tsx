@@ -16,13 +16,15 @@ type Props = {
   floating?: boolean;
   /** No card of its own, for a place that already is one. */
   plain?: boolean;
+  /** Off, the question waits without pulling the focus from what the user is typing elsewhere. */
+  takeFocus?: boolean;
 };
 
 /**
  * The question before a time write that overlaps the user's own entries or starts in the future (CLK-184, CLK-219): which
  * entries overlap (up to three, then "and N more"), a way back and a yes. The safe answer holds the focus.
  */
-export function EntryConfirm({ concerns, timeZone, onFix, onConfirm, disabled, confirmLabel, backLabel = "Back to the times", floating = false, plain = false }: Props) {
+export function EntryConfirm({ concerns, timeZone, onFix, onConfirm, disabled, confirmLabel, backLabel = "Back to the times", floating = false, plain = false, takeFocus = true }: Props) {
   const { notes, entries, more } = describeConcerns(concerns, timeZone);
   return (
     <div
@@ -55,7 +57,7 @@ export function EntryConfirm({ concerns, timeZone, onFix, onConfirm, disabled, c
         {more && <p className="text-sm text-muted-foreground">{more}</p>}
       </div>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" autoFocus onClick={onFix}>
+        <Button type="button" variant="ghost" autoFocus={takeFocus} onClick={onFix}>
           {backLabel}
         </Button>
         <Button type="button" disabled={disabled} onClick={onConfirm}>

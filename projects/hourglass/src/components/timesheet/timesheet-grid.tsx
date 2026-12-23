@@ -24,6 +24,8 @@ const rowName = ({ name, clientName }: SheetProject) => (clientName ? `${name} (
 function useCellKeys(size: { rows: number; cols: number }) {
   const grid = useRef<HTMLDivElement>(null);
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>, at: CellPosition): boolean => {
+    // A modified arrow selects text or belongs to the browser.
+    if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false;
     const { selectionStart, selectionEnd, value } = e.currentTarget;
     const all = selectionStart === 0 && selectionEnd === value.length;
     const next = moveCell(e.key, at, size, { atStart: all || selectionEnd === 0, atEnd: all || selectionStart === value.length });

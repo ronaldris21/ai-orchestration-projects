@@ -7,6 +7,12 @@ import { Popover, PopoverContent } from "@/components/ui/popover";
 import { MAX_CELL_TEXT, type CellEntry, type CellPosition } from "@/lib/timesheet/cells";
 import { useCellSave, type CellNotice, type CellSlot, type CellStatus } from "./use-cell-save";
 
+/** False while the user has unsaved typing in another cell: moving the focus would save it half typed. */
+const mayTakeFocusFrom = (own: HTMLInputElement | null): boolean => {
+  const at = document.activeElement;
+  return !(at instanceof HTMLInputElement && at !== own && at.dataset.unsaved !== undefined);
+};
+
 type Props = CellSlot & {
   entries: CellEntry[];
   label: string;
@@ -21,8 +27,8 @@ export const cellId = ({ row, col }: CellPosition) => `${row}-${col}`;
 
 /** One day of one project: a text field that saves when it is left, with the save's state inside it. */
 export function TimesheetCell({ label, position, timeZone, onKey, ...slot }: Props) {
-  const cell = useCellSave(slot);
   const input = useRef<HTMLInputElement>(null);
+  const cell = useCellSave({ ...slot, mayTakeFocus: () => mayTakeFocusFrom(input.current) });
   const messageId = useId();
   const error = cell.notice?.kind === "error";
 
@@ -38,6 +44,7 @@ export function TimesheetCell({ label, position, timeZone, onKey, ...slot }: Pro
       <input
         ref={input}
         data-cell={cellId(position)}
+        data-unsaved={cell.unsaved || undefined}
         aria-label={label}
         aria-invalid={error || undefined}
         aria-describedby={error ? messageId : undefined}
@@ -60,7 +67,7 @@ export function TimesheetCell({ label, position, timeZone, onKey, ...slot }: Pro
       />
       <CellStatusMark status={cell.status} />
       <Popover open={cell.notice !== null} onOpenChange={(open) => !open && (cell.notice?.kind === "ask" ? cell.revert() : cell.dismiss())}>
-        <PopoverContent anchor={input} align="center" className="w-80 p-3 whitespace-normal" initialFocus={cell.notice?.kind === "ask"} finalFocus={false} aria-label={label}>
+        <PopoverContent anchor={input} align="center" className="w-80 p-3 whitespace-normal" initialFocus={cell.notice?.kind === "ask" && cell.notice.takeFocus} finalFocus={false} aria-label={label}>
           {cell.notice && (
             <Notice
               notice={cell.notice}
@@ -70,7 +77,10 @@ export function TimesheetCell({ label, position, timeZone, onKey, ...slot }: Pro
                 cell.revert();
                 input.current?.focus();
               }}
-              onConfirm={() => cell.commit(true)}
+              onConfirm={() => {
+                cell.commit(true);
+                input.current?.focus();
+              }}
             />
           )}
         </PopoverContent>
@@ -93,7 +103,7 @@ type NoticeProps = { notice: CellNotice; id: string; timeZone: string; onBack: (
 
 function Notice({ notice, id, timeZone, onBack, onConfirm }: NoticeProps) {
   if (notice.kind === "ask") {
-    return <EntryConfirm plain concerns={notice.concerns} timeZone={timeZone} disabled={false} confirmLabel="Save anyway" backLabel="Cancel" onFix={onBack} onConfirm={onConfirm} />;
+    return <EntryConfirm plain takeFocus={notice.takeFocus} concerns={notice.concerns} timeZone={timeZone} disabled={false} confirmLabel="Save anyway" backLabel="Cancel" onFix={onBack} onConfirm={onConfirm} />;
   }
   return (
     <p id={id} role="alert" data-testid="timesheet-cell-error" className="text-sm text-destructive">
