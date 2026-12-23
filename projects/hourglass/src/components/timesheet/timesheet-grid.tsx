@@ -20,15 +20,19 @@ const dayHeading = (date: string) => formatInTimeZone(new Date(`${date}T12:00:00
 const hours = (seconds: number) => formatDuration(seconds, "compact");
 const rowName = ({ name, clientName }: SheetProject) => (clientName ? `${name} (${clientName})` : name);
 
+/** Which edge of the text the caret sits at; with all of it selected, both. */
+const caretOf = ({ selectionStart, selectionEnd, value }: HTMLInputElement) => {
+  const all = selectionStart === 0 && selectionEnd === value.length;
+  return { atStart: all || selectionEnd === 0, atEnd: all || selectionStart === value.length };
+};
+
 /** Moves the focus between the cells of `grid` with the arrows and Enter; true when the key was used for that. */
 function useCellKeys(size: { rows: number; cols: number }) {
   const grid = useRef<HTMLDivElement>(null);
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>, at: CellPosition): boolean => {
     // A modified arrow selects text or belongs to the browser.
     if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false;
-    const { selectionStart, selectionEnd, value } = e.currentTarget;
-    const all = selectionStart === 0 && selectionEnd === value.length;
-    const next = moveCell(e.key, at, size, { atStart: all || selectionEnd === 0, atEnd: all || selectionStart === value.length });
+    const next = moveCell(e.key, at, size, caretOf(e.currentTarget));
     if (next) grid.current?.querySelector<HTMLInputElement>(`[data-cell="${cellId(next)}"]`)?.focus();
     return next !== null;
   };
