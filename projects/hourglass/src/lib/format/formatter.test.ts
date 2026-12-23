@@ -40,6 +40,10 @@ describe.each(DATE_FORMATS)("date labels in %s", (dateFormat) => {
     expect(fmt.weekday("2026-12-01")).toBe("Tuesday");
   });
 
+  it("has a short form without the year for chart axes", () => {
+    expect(fmt.axisDate("2026-12-01")).toBe({ "MM/DD/YYYY": "Dec 1", "DD/MM/YYYY": "1 Dec", "YYYY-MM-DD": "12-01" }[dateFormat]);
+  });
+
   it("names Today and Yesterday in words", () => {
     expect(fmt.dayLabel(d("2026-12-05T13:00:00Z"), saturday)).toBe("Today");
     expect(fmt.dayLabel(d("2026-12-04T13:00:00Z"), saturday)).toBe("Yesterday");

@@ -16,15 +16,17 @@ export type Formatter = {
   /** A civil date ("2026-12-05"). The year shows on request, and always in `YYYY-MM-DD`. */
   date(civil: string, opts?: { weekday?: boolean; year?: boolean }): string;
   weekday(civil: string): string;
+  /** Never carries the year, for a chart axis where space is tight. */
+  axisDate(civil: string): string;
   dateRange(first: string, last: string, now: Date): string;
   dayLabel(instant: Date, now: Date): string;
   weekLabel(weekStartDate: string, now: Date): string;
 };
 
-const DATE_PATTERNS: Record<Preferences["dateFormat"], { short: string; long: string }> = {
-  "MM/DD/YYYY": { short: "MMM d", long: "MMM d, yyyy" },
-  "DD/MM/YYYY": { short: "d MMM", long: "d MMM yyyy" },
-  "YYYY-MM-DD": { short: "yyyy-MM-dd", long: "yyyy-MM-dd" },
+const DATE_PATTERNS: Record<Preferences["dateFormat"], { short: string; long: string; axis: string }> = {
+  "MM/DD/YYYY": { short: "MMM d", long: "MMM d, yyyy", axis: "MMM d" },
+  "DD/MM/YYYY": { short: "d MMM", long: "d MMM yyyy", axis: "d MMM" },
+  "YYYY-MM-DD": { short: "yyyy-MM-dd", long: "yyyy-MM-dd", axis: "MM-dd" },
 };
 
 export function createFormatter({ timeZone, weekStart, dateFormat, timeFormat, durationFormat }: DisplayPrefs): Formatter {
@@ -58,6 +60,7 @@ export function createFormatter({ timeZone, weekStart, dateFormat, timeFormat, d
     },
     date,
     weekday: (civil) => civilText(civil, "EEEE"),
+    axisDate: (civil) => civilText(civil, patterns.axis),
     dateRange,
     dayLabel(instant, now) {
       const day = localDate(instant, timeZone);

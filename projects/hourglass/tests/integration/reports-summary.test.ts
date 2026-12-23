@@ -386,6 +386,18 @@ describe("getSummaryChart", () => {
     expect(sumOf((await chart("2026-03-04", "2026-04-07")).buckets)).toBe(300);
   });
 
+  it("starts its weeks on the caller's week start", async () => {
+    const w = await makeWorld();
+    as(w.owner, w.wsA, "owner");
+    current.ctx!.user.prefs = { ...DEFAULT_PREFERENCES, weekStart: "sunday" };
+    // 2026-03-04 is a Wednesday, so the first bucket is clipped and the next starts on Sunday the 8th.
+    const c = await chart("2026-03-04", "2026-04-07");
+    expect(c.buckets.slice(0, 2).map((b) => [b.from, b.to])).toEqual([
+      ["2026-03-04", "2026-03-07"],
+      ["2026-03-08", "2026-03-14"],
+    ]);
+  });
+
   it("rejects a bad range", async () => {
     const w = await makeWorld();
     as(w.owner, w.wsA, "owner");

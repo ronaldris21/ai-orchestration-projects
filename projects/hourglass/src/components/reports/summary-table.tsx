@@ -14,6 +14,7 @@ import type { SummaryChild, SummaryGroup, SummaryReport } from "@/server/reports
 type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null };
 
 export function SummaryTable({ report, groupLabel, subLabel }: Props) {
+  const fmt = useFormat();
   if (report.groups.length === 0) {
     return (
       <EmptyState
@@ -48,7 +49,7 @@ export function SummaryTable({ report, groupLabel, subLabel }: Props) {
           <TableRow data-testid="summary-total-row" className="hover:bg-transparent">
             <TableCell className="px-3 sm:px-4">Total</TableCell>
             <TableCell className="px-3 text-right whitespace-nowrap tabular-nums sm:px-4" data-testid="summary-total-row-duration">
-              {formatDuration(report.totalSeconds, "full")}
+              {fmt.duration(report.totalSeconds)}
             </TableCell>
             <TableCell className="px-3 text-right whitespace-nowrap tabular-nums sm:px-4">{formatPercent(report.totalSeconds, report.totalSeconds)}</TableCell>
           </TableRow>

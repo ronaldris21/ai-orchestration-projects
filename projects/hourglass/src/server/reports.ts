@@ -10,9 +10,10 @@ import { and, eq, gte, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { clients, projects, tags, timeEntries, timeEntryTags, user } from "@/db/schema";
+import { weekStartsOn } from "@/lib/format";
 import { chartBuckets, type ChartBucket, type ChartUnit } from "@/lib/reports/chart";
 import { GROUPS, isCivilDate, SUB_GROUPS, type Group, type SubGroup } from "@/lib/reports/summary-url";
-import { addDays, DEFAULT_WEEK_STARTS_ON, startOfLocalDay } from "@/lib/time";
+import { addDays, startOfLocalDay } from "@/lib/time";
 import { getContext, type Context } from "./context";
 import { canManageTeam } from "./roles";
 
@@ -188,7 +189,7 @@ export async function getSummaryChart(input: { from: string; to: string }): Prom
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
   const { from, to } = parsed.data;
   const me = await getContext();
-  const { unit, buckets } = chartBuckets(from, to, DEFAULT_WEEK_STARTS_ON);
+  const { unit, buckets } = chartBuckets(from, to, weekStartsOn(me.user.prefs.weekStart));
   const starts = buckets.map((b) => startOfLocalDay(b.from, me.user.timezone).toISOString());
 
   const rows = await getDb()
