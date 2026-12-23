@@ -71,10 +71,10 @@ function FilterMenu({ menu, options, chosen, onChange }: MenuProps) {
 function FilterList({ menu, options, chosen, onChange }: MenuProps) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLocaleLowerCase();
-  const offered = menu.none ? [{ id: NONE, name: menu.none, archived: false }, ...options] : options;
+  const offered: FilterOption[] = menu.none ? [{ id: NONE, name: menu.none, archived: false }, ...options] : options;
   const rows: PanelRow[] = offered
-    .filter((o: FilterOption) => `${o.name}\n${o.detail ?? ""}`.toLocaleLowerCase().includes(q))
-    .map((o: FilterOption) => ({
+    .filter((o) => `${o.name}\n${o.detail ?? ""}`.toLocaleLowerCase().includes(q))
+    .map((o) => ({
       key: o.id,
       selected: chosen.includes(o.id),
       onSelect: () => onChange(chosen.includes(o.id) ? chosen.filter((id) => id !== o.id) : [...chosen, o.id]),
