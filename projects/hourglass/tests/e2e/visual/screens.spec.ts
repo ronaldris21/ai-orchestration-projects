@@ -140,14 +140,14 @@ async function seedReportEntries(db: Sql, workspace: Workspace) {
   const entry = (userId: string, day: number, hour: number, seconds: number, project: string | null, description: string, billable: boolean) => {
     const start = Date.parse(`2026-03-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:00:00Z`);
     return {
-    workspace_id: workspace.id,
-    user_id: userId,
-    project_id: project ? projectId(project) : null,
-    description,
-    billable,
-    started_at: new Date(start),
-    ended_at: new Date(start + seconds * 1000),
-    duration_seconds: seconds,
+      workspace_id: workspace.id,
+      user_id: userId,
+      project_id: project ? projectId(project) : null,
+      description,
+      billable,
+      started_at: new Date(start),
+      ended_at: new Date(start + seconds * 1000),
+      duration_seconds: seconds,
     };
   };
   const ada = members.find((m) => m.name === "Ada Member")?.id ?? workspace.userId;

@@ -137,7 +137,7 @@ function Segment({ seconds, top, fill }: { seconds: number; top: number; fill: R
   return <span aria-hidden className="block min-h-0.5 w-3/4 max-w-10 shrink-0" style={{ ...fill, height: `${(seconds / top) * 100}%` }} />;
 }
 
-/** Every label that fits: each `narrow`th on a phone, each `wide`th from `sm` up. */
+/** Every label that fits: each `narrow`th on a phone, each `wide`th from `lg` up. */
 function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket[] }) {
   const narrow = Math.ceil(buckets.length / LABELS_NARROW);
   const wide = Math.ceil(buckets.length / LABELS_WIDE);
@@ -147,7 +147,7 @@ function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket
         i % narrow === 0 || i % wide === 0 ? (
           <span
             key={b.from}
-            className={cn("absolute top-0 -translate-x-1/2 pt-1 whitespace-nowrap", i % narrow !== 0 && "max-sm:hidden", i % wide !== 0 && "sm:hidden")}
+            className={cn("absolute top-0 -translate-x-1/2 pt-1 whitespace-nowrap", i % narrow !== 0 && "max-lg:hidden", i % wide !== 0 && "lg:hidden")}
             style={{ left: `${((i + 0.5) / buckets.length) * 100}%` }}
           >
             {unit === "day" && buckets.length <= 7 && <span className="block leading-3">{weekdayName(b.from)}</span>}
