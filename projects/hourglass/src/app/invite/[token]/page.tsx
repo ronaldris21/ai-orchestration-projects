@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
 import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { getSession } from "@/server/context";
 import { previewInviteByToken } from "@/server/signup";
 import { AcceptInviteForm } from "./accept-form";
@@ -32,10 +33,10 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
               <AcceptInviteForm token={token} signedInAs={session.user.email} />
             ) : (
               <div className="flex flex-col gap-2">
-                <Link className={buttonVariants({ size: "lg" })} href={`/signup?invite=${encodeURIComponent(token)}`}>
+                <Link className={cn(buttonVariants({ size: "lg" }))} href={`/signup?invite=${encodeURIComponent(token)}`}>
                   Create an account to join
                 </Link>
-                <Link className={buttonVariants({ variant: "outline", size: "lg" })} href={`/login?next=${encodeURIComponent(here)}`}>
+                <Link className={cn(buttonVariants({ variant: "outline", size: "lg" }))} href={`/login?next=${encodeURIComponent(here)}`}>
                   I already have an account
                 </Link>
               </div>

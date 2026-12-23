@@ -22,7 +22,7 @@ export function SummaryTable({ report, groupLabel, subLabel }: Props) {
         title="No time tracked in this range"
         description="Pick another date range, or track time in the Time tracker."
         action={
-          <Link href="/tracker" className={buttonVariants({ variant: "outline" })}>
+          <Link href="/tracker" className={cn(buttonVariants({ variant: "outline" }))}>
             Open Time tracker
           </Link>
         }
