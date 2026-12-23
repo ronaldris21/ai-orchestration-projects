@@ -551,6 +551,12 @@ mcheck deny  "echo \"pr edit -b '\$(gh pr ready 99999)'\""
 mcheck deny  "echo \"pr edit -b '\$(gh pr merge 99999)'\""
 mcheck deny  "gh pr create --body \"\$(gh pr merge 82)\" --title t"
 mcheck deny  "gh pr merge 81;gh pr merge 82"
+# A backtick selector is a word the hook cannot expand, not the end of the command (the current branch's PR is green here).
+echo "$green" > "$mprs/current"
+mcheck deny  "gh pr merge \`echo 82\` --merge"
+mcheck deny  "gh pr merge \$(echo 82) --merge"
+mcheck allow "echo \`gh pr merge 81\` && echo \`date\`"
+echo "$red" > "$mprs/current"
 mcheck allow "gh pr merged-list 82"
 mcheck allow "gh pr merge 81 \\
   --merge --match-head-commit $green"
