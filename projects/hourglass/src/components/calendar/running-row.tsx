@@ -39,14 +39,15 @@ export function RunningRow({ entry, timeZone, now, serverNow, actions }: Props) 
         </Button>
         {editing && (
           // Escape here closes the start editor or its question, not the dialog around them.
-          <div className="col-span-full" onKeyDown={(e) => e.key === "Escape" && e.stopPropagation()}>
+          // The dialog is narrower than the tracker's popover on a phone, so the question's buttons may wrap here.
+          <div className="col-span-full [&_[role=group]>div]:flex-wrap" onKeyDown={(e) => e.key === "Escape" && e.stopPropagation()}>
             <StartEditor
               startedAt={entry.startedAt.getTime()}
               timeZone={timeZone}
               serverNow={serverNow}
               onSave={(startedAt, confirmed) => actions.saveStart(entry.id, startedAt, confirmed)}
               onClose={close}
-              className="static mt-0 ml-auto w-full max-w-72 shadow-none"
+              className="static mt-0 ml-auto w-full max-w-80 shadow-none"
             />
           </div>
         )}

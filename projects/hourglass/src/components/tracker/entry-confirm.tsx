@@ -54,7 +54,7 @@ export function EntryConfirm({ concerns, timeZone, onFix, onConfirm, disabled, c
         )}
         {more && <p className="text-sm text-muted-foreground">{more}</p>}
       </div>
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" autoFocus onClick={onFix}>
           {backLabel}
         </Button>
