@@ -555,6 +555,10 @@ mcheck deny  "gh pr merge 81;gh pr merge 82"
 echo "$green" > "$mprs/current"
 mcheck deny  "gh pr merge \`echo 82\` --merge"
 mcheck deny  "gh pr merge \$(echo 82) --merge"
+mcheck deny  "gh pr merge --body \"\$(cat <<'EOF'
+:( sad
+EOF
+)\" 82"
 mcheck allow "echo \`gh pr merge 81\` && echo \`date\`"
 echo "$red" > "$mprs/current"
 mcheck allow "gh pr merged-list 82"
@@ -564,6 +568,9 @@ mcheck deny  "gh pr merge 81 \\
   --merge --match-head-commit $red"
 mcheck allow "bash -c 'gh pr merge 81' && echo 'done'"
 mcheck deny  "bash -c \"gh pr merge 82 --subject \\\"x\\\"\""
+# Each merge costs a gh lookup, so a command with many of them would outlast the hook's timeout.
+mcheck allow "gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81"
+mcheck deny  "gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81"
 # A long command is judged inside the hook's 10 s timeout, and one too long to judge is denied.
 words=$(for i in $(seq 1 2000); do printf ' "word here"'; done)
 start=$SECONDS

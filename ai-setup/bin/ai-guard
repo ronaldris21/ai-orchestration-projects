@@ -75,12 +75,13 @@ gh_pre="(((${gh_kw}|${gh_wrap})[[:space:]]+)|${gh_sh})*"
 gh_tail='\\?([^[:space:];&|]*/)?gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+(ready|create|edit)([[:space:]][^;&|]*)?'
 gh_cmd_re="(^|[;&|(){\`])[[:space:]]*${gh_pre}${gh_tail}"
 # gh_words <byte offset> <closing quote>: the words of the shell command on stdin from that offset to where its simple
-# command ends, one per line. Exits 3 when the offset is in the middle of a word (`merged`, not `merge`).
+# command ends, one per line. Exits 3 when the offset is in the middle of a word (`merged`, not `merge`), and 4 on a
+# `$(` that never closes (a lone paren in a heredoc), which would swallow the words after it.
 gh_words() {
   LC_ALL=C awk -v at="$1" -v outer="$2" '
     function emit() { if (has) { if (skip) skip = 0; else { gsub(/\n/, " ", w); print w } } w = ""; has = 0 }
     # group(i): the index after the parenthesis group that opens at i+1 (i is on the `$`).
-    function group(i,   d, ch) { for (i++; i <= n; i++) { ch = substr(s, i, 1); if (ch == "(") d++; else if (ch == ")" && !--d) return i + 1 } return i }
+    function group(i,   d, ch) { for (i++; i <= n; i++) { ch = substr(s, i, 1); if (ch == "(") d++; else if (ch == ")" && !--d) return i + 1 } exit 4 }
     { s = s (NR > 1 ? "\n" : "") $0 }
     END {
       n = length(s); i = at + 1
@@ -118,6 +119,7 @@ gh_words() {
 # written and never rewrites it, so quoted text cannot hide a later command. Matched where `gh pr ready` is.
 merge_gate() {
   local c=$1 cwd=$2 re off m q words w rf why
+  local n=0
   local -a args
   local sh_re='(bash|sh|zsh|eval)([[:space:]]+-[A-Za-z]+)*[[:space:]]+(["'"'"'])'
   re=${gh_cmd_re/"(ready|create|edit)"/merge}; re=${re%"([[:space:]][^;&|]*)?"}
@@ -126,8 +128,10 @@ merge_gate() {
     # A merge inside quotes (`bash -c "..."`) or backticks ends at the closing one.
     q=""; [[ "$m" == '`'* ]] && q='`'; [[ "$m" =~ $sh_re ]] && q=${BASH_REMATCH[3]}
     words=$(gh_words $((off + $(printf %s "$m" | wc -c))) "$q" <<<"$c") ||
-      { [ $? -eq 3 ] && continue; deny "ai-guard: cannot read the words after gh pr merge, so the merge is denied."; }
+      { [ $? -eq 3 ] && continue; deny "ai-guard: cannot read the words after gh pr merge (an unclosed \$( ), so the merge is denied. Pass the body with --body-file."; }
     [ ${#c} -le 65536 ] || deny "ai-guard: this command is too long to judge its gh pr merge inside the hook's timeout. Run the merge as its own command."
+    # Each merge costs a gh lookup.
+    n=$((n + 1)); [ "$n" -le 4 ] || deny "ai-guard: more than 4 gh pr merge in one command would outlast the hook's timeout. Run them in separate commands."
     args=()
     # The repository: -R/--repo before `pr`, else GH_REPO (as in gh). Both reach the gate as -R.
     if [[ "$m" =~ [[:space:]](-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]] ]]; then rf=${BASH_REMATCH[3]}; args=(-R "${rf//[\"\']/}")
