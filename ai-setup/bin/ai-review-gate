@@ -55,6 +55,9 @@ has_project() {
   main=$(dirname "$main")
   [ -f "$main/.ai-setup/config.json" ] || ls "$main"/projects/*/.ai-setup/config.json >/dev/null 2>&1
 }
+# Read gh's stdout only: in agent sessions it writes hints to stderr, which would break the JSON. A second call, made
+# only when the first fails, fetches the error text.
+gh_why() { gh pr view "$@" --json number 2>&1 >/dev/null; }
 merge_gate() {
   local a want="" match="" head="" out dir
   local -a repo=() sels=()
@@ -82,7 +85,8 @@ merge_gate() {
     local how="cannot resolve the PR head from --match-head-commit or gh pr view --json headRefOid, so the merge is denied. Pass --match-head-commit <full sha>."
     [ ${#sels[@]} -le 1 ] || deny "$how More than one PR selector: ${sels[*]}."
     case ${sels[0]:-} in *'$'*|*'`'*) deny "$how This hook cannot expand ${sels[0]}: write the PR number literally." ;; esac
-    out=$(gh pr view ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"} --json headRefOid 2>&1) || deny "$how gh said: $out"
+    out=$(gh pr view ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"} --json headRefOid 2>/dev/null) ||
+      deny "$how gh said: $(gh_why ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"})"
     head=$(jq -r '.headRefOid // empty' <<<"$out" 2>/dev/null)
     [[ "$head" =~ ^[0-9a-f]{40}$ ]] || deny "$how gh returned no head SHA."
   fi
@@ -103,8 +107,9 @@ for a in "$@"; do
 done
 [ -n "$sel" ] || deny "name the PR: gh pr ready <number>."
 case $sel in *'$'*|*'`'*) deny "write the PR number literally (gh pr ready 12): this hook cannot expand $sel." ;; esac
-pr=$(gh pr view "$@" --json number,headRefName,headRefOid,baseRefName 2>&1) || deny "cannot resolve PR $sel: $pr"
-branch=$(jq -r .headRefName <<<"$pr"); head=$(jq -r .headRefOid <<<"$pr"); base=$(jq -r .baseRefName <<<"$pr")
+pr=$(gh pr view "$@" --json number,headRefName,headRefOid,baseRefName 2>/dev/null) || deny "cannot resolve PR $sel: $(gh_why "$@")"
+branch=$(jq -r '.headRefName // empty' <<<"$pr" 2>/dev/null); head=$(jq -r '.headRefOid // empty' <<<"$pr" 2>/dev/null); base=$(jq -r '.baseRefName // empty' <<<"$pr" 2>/dev/null)
+[ -n "$branch" ] && [ -n "$head" ] && [ -n "$base" ] || deny "gh returned no branch, head and base for PR $sel, so ready is denied."
 [[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]] || allow "$branch is not a ticket branch"
 id=${BASH_REMATCH[1]}
 

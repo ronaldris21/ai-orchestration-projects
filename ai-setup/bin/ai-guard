@@ -48,7 +48,9 @@ pr_text_gate() {
   if [ "$verb" = edit ]; then
     case $num in *'$'*|*'`'*) deny "ai-guard: write the PR number literally (gh pr edit 12 --body-file ...): this hook cannot expand $num." ;; esac
     cwd=$(jq -r '.cwd // empty' <<<"$input")
-    branch=$(cd "$cwd" 2>/dev/null; gh pr view "$num" ${rflag[@]+"${rflag[@]}"} --json headRefName --jq .headRefName 2>&1) || deny "ai-guard: cannot resolve PR $num to check its --body-file name: $branch"
+    # stdout only: gh writes hints to stderr in agent sessions. An empty answer denies.
+    branch=$(cd "$cwd" 2>/dev/null; gh pr view "$num" ${rflag[@]+"${rflag[@]}"} --json headRefName --jq .headRefName 2>/dev/null) && [ -n "$branch" ] ||
+      deny "ai-guard: cannot resolve PR $num to check its --body-file name: $(cd "$cwd" 2>/dev/null; gh pr view "$num" ${rflag[@]+"${rflag[@]}"} --json headRefName 2>&1 >/dev/null)"
   else
     branch=${head#*:}
     [ -n "$branch" ] || { cwd=$(jq -r '.cwd // empty' <<<"$input"); branch=$(git -C "${cwd:-.}" symbolic-ref -q --short HEAD 2>/dev/null); }

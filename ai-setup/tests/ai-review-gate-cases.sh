@@ -9,6 +9,9 @@ mkdir -p "$tmp/bin" "$tmp/prs" "$tickets"
 echo '{"riskPaths":["db/"]}' > "$tmp/p/.ai-setup/config.json"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+# The real gh writes hints to stderr in agent sessions, before its JSON.
+echo "hint: if you need to wait for this pull request, run gh event listen" >&2
+[ ! -f "$FAKE_PRS/garbage" ] || { echo "not json"; exit 0; }
 [ "$1 $2" = "pr view" ] && [ -f "$FAKE_PRS/$3" ] || { echo "no pull requests found" >&2; exit 1; }
 b=$(cat "$FAKE_PRS/$3")
 jq -n --arg b "$b" --arg o "$(git rev-parse "refs/heads/$b")" --argjson n "$3" '{number:$n,headRefName:$b,headRefOid:$o,baseRefName:"dev"}'
@@ -65,6 +68,9 @@ check allow "lockfile churn plus 5 code lines"                       "gh pr read
 check allow "--undo (back to draft)"                                 "gh pr ready 5 --undo"
 check deny  "no PR number"                                           "gh pr ready"
 check deny  "PR number in a shell variable"                          'gh pr ready "$PR"'
+touch "$tmp/prs/garbage"
+check deny  "gh answers without PR data: deny, not allow"          "gh pr ready 1"
+rm "$tmp/prs/garbage"
 check allow "gh pr ready inside a commit message"                    "git commit -m 'run gh pr ready 5 later'"
 check allow "other gh pr commands"                                   "gh pr view 5"
 

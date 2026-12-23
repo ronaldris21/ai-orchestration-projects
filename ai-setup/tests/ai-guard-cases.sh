@@ -43,6 +43,8 @@ stub=$(mktemp -d); trap 'rm -rf "$stub"' EXIT
 cat > "$stub/gh" <<STUB
 #!/usr/bin/env bash
 echo "\$*" >> "$stub/log"
+# The real gh writes hints to stderr in agent sessions, before its output.
+echo "hint: if you need to wait for this pull request, run gh event listen" >&2
 if [ "\$1 \$2" = "pr view" ]; then
   case \$3 in 84) echo t/CLK-84-x; exit 0 ;; 85) echo t/CLK-85-y; exit 0 ;; 90) echo t/tooling-thing; exit 0 ;; esac
 fi
@@ -451,6 +453,7 @@ mkdir -p "$mbin" "$mprs" "$ci"; git init -q -b main "$mrepo"
 echo '{}' > "$mrepo/projects/demo/.ai-setup/config.json"
 cat > "$mbin/gh" <<STUB
 #!/usr/bin/env bash
+echo "hint: if you need to wait for this pull request, run gh event listen" >&2
 [ "\$1 \$2" = "pr view" ] || exit 1
 n=\$3; n=\${n#\\#}; case \$n in -*) n=current ;; esac
 [ -f "$mprs/\$n" ] || { echo "no pull requests found" >&2; exit 1; }
