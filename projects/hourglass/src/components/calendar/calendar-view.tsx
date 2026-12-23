@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { EntryToasts } from "@/components/tracker/entry-toasts";
 import { useEntryActions } from "@/components/tracker/use-entry-actions";
@@ -45,7 +46,10 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
       <CalendarToolbar view={view} date={date} range={rangeLabel(view, date, weekStartsOn)} />
       {empty && (
         <p data-testid="calendar-empty" role="status" className="text-sm text-muted-foreground">
-          No time tracked this {view}.
+          No time tracked this {view}.{" "}
+          <Link href="/tracker" className="rounded-sm font-medium text-primary underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Track time
+          </Link>
         </p>
       )}
       <TimeGrid view={view} days={days} totals={totals} now={now} timeZone={timeZone} onOpen={(e) => setOpenId(e.id)} />
