@@ -61,7 +61,10 @@ test("reports: the donut's legend and tooltip show each project's duration and s
   await expect(legend.nth(0)).toContainText("2:00:00");
   await expect(legend.nth(0)).toContainText("66.7%");
   await legend.nth(1).hover();
-  await expect(page.getByTestId("donut-tooltip")).toContainText("1:00:00 · 33.3%");
+  const tooltip = page.getByTestId("donut-tooltip");
+  await expect(tooltip).toContainText("(No project)");
+  await expect(tooltip).toContainText("1:00:00");
+  await expect(tooltip).toContainText("33.3%");
   await expect(page.getByTestId("donut-slice")).toHaveCount(2);
 });
 

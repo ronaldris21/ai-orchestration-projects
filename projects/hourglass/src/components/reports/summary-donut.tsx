@@ -22,7 +22,8 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
   const slices = donutSlices(groups.map((g) => g.seconds));
   const items = groups.map((g, i) => ({
     key: g.key === null ? "none" : `key:${g.key}`,
-    name: g.secondary === null ? g.label : `${g.label} · ${g.secondary}`,
+    name: g.label,
+    client: g.secondary,
     color: grouping === "project" ? (g.color ?? "var(--muted-foreground)") : NEUTRALS[i % NEUTRALS.length]!,
     duration: formatDuration(g.seconds, "full"),
     percent: formatPercent(g.seconds, totalSeconds),
@@ -52,21 +53,7 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
             />
           ))}
         </svg>
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm font-semibold tabular-nums">
-          {formatDuration(totalSeconds, "full")}
-        </div>
-        {shown && (
-          <div
-            role="tooltip"
-            data-testid="donut-tooltip"
-            className="pointer-events-none absolute top-full left-1/2 z-10 max-w-64 -translate-x-1/2 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md"
-          >
-            <div className="truncate font-medium">{shown.name}</div>
-            <div className="whitespace-nowrap tabular-nums">
-              {shown.duration} · {shown.percent}
-            </div>
-          </div>
-        )}
+        <Center item={shown} total={formatDuration(totalSeconds, "full")} />
       </div>
       <ul aria-label="Chart legend" tabIndex={0} className="max-h-60 overflow-y-auto rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {items.map((item, i) => (
@@ -78,14 +65,38 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
             onPointerLeave={() => setActive(null)}
           >
             <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
-            <span className="min-w-0 flex-1 truncate" title={item.name}>
-              {item.name}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate" title={item.name}>
+                {item.name}
+              </span>
+              {item.client !== null && (
+                <span className="block truncate text-muted-foreground" title={item.client}>
+                  {item.client}
+                </span>
+              )}
             </span>
             <span className="shrink-0 tabular-nums">{item.duration}</span>
             <span className="w-12 shrink-0 text-right text-muted-foreground tabular-nums">{item.percent}</span>
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** The hole of the ring: the report's total, or the tooltip of the slice under the pointer, so it covers nothing. */
+function Center({ item, total }: { item: { name: string; duration: string; percent: string } | undefined; total: string }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center tabular-nums">
+      {item ? (
+        <div role="tooltip" data-testid="donut-tooltip" className="w-28 text-xs">
+          <div className="truncate font-medium">{item.name}</div>
+          <div className="text-sm font-semibold">{item.duration}</div>
+          <div className="text-muted-foreground">{item.percent}</div>
+        </div>
+      ) : (
+        <span className="text-sm font-semibold">{total}</span>
+      )}
     </div>
   );
 }

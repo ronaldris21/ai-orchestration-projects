@@ -51,7 +51,7 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
           <Legend label="Non-billable" fill={NON_BILLABLE_FILL} />
         </ul>
       </div>
-      <div className="flex min-h-0 flex-1 gap-2 pr-2">
+      <div className="flex min-h-0 flex-1 gap-4 pr-2">
         <div aria-hidden className="relative mb-8 w-8 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
           {ticks.map((t) => (
             <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>
