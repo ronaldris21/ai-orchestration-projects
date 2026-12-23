@@ -60,3 +60,4 @@ session-cookie-cross-port	cookie-shared-across-localhost-ports,env-serves-foreig
 csp-mode-drift	csp-mode-mismatch,csp-flip-both-envs,rollback-smoke-wrong-tree	projects/hourglass/tests/smoke/csp.spec.ts, projects/hourglass/scripts/lib/csp-smoke.test.ts (cspModeProblems), projects/hourglass/scripts/lib/deploy/rollback.test.ts
 image-env-drift	dockerfile-env-app-setting,compose-csp-setting	projects/hourglass/scripts/lib/dockerfile-env.test.ts, projects/hourglass/tests/unit/compose-logging.test.ts
 entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross-workspace	projects/hourglass/tests/integration/entry-actions.test.ts, projects/hourglass/src/server/entry-copy.ts
+release-gate-only-failure	spec-not-excluded-from-release-gate,release-export-missing-env	projects/hourglass/tests/unit/e2e-target-setup.test.ts (every spec with its own server or database is in NOT_IN_RELEASE_GATE)
