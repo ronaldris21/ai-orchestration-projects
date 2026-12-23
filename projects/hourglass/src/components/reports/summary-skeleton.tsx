@@ -36,14 +36,22 @@ export function SummarySkeleton() {
           </div>
         ))}
       </div>
-      <div data-testid="summary-skeleton-table" className="overflow-hidden rounded-lg border bg-card shadow-xs">
-        <div className="h-11 border-b bg-muted/50" />
-        {Array.from({ length: TABLE_ROWS }, (_, i) => (
-          <div key={i} className="flex h-11 items-center justify-between gap-4 border-b px-4 last:border-0">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-4 w-24" />
-          </div>
-        ))}
+      <div className="h-72 rounded-lg border bg-card p-4 shadow-xs">
+        <Skeleton className="h-full w-full" />
+      </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
+        <div data-testid="summary-skeleton-table" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+          <div className="h-11 border-b bg-muted/50" />
+          {Array.from({ length: TABLE_ROWS }, (_, i) => (
+            <div key={i} className="flex h-11 items-center justify-between gap-4 border-b px-4 last:border-0">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-4 w-24" />
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-center rounded-lg border bg-card p-4 shadow-xs">
+          <Skeleton className="size-48 rounded-full" />
+        </div>
       </div>
     </SkeletonRegion>
   );
