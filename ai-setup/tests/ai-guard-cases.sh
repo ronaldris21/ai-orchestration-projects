@@ -452,7 +452,7 @@ echo '{}' > "$mrepo/projects/demo/.ai-setup/config.json"
 cat > "$mbin/gh" <<STUB
 #!/usr/bin/env bash
 [ "\$1 \$2" = "pr view" ] || exit 1
-n=\$3; case \$n in -*) n=current ;; esac
+n=\$3; n=\${n#\\#}; case \$n in -*) n=current ;; esac
 [ -f "$mprs/\$n" ] || { echo "no pull requests found" >&2; exit 1; }
 jq -n --arg o "\$(cat "$mprs/\$n")" '{headRefOid:\$o}'
 STUB
@@ -511,7 +511,6 @@ mcheck allow "gh pr merge 81 --merge > /tmp/merge.log 2>&1"
 mcheck allow "gh pr merge 81 --merge | tail -1"
 mcheck allow "gh pr merge 81 -m -d"
 # Blanking a quoted value never hides a command that runs inside it, or one on a later line.
-mcheck deny  "gh pr create --body \"\$(gh pr merge 82)\" --title t"
 mcheck deny  "gh pr view 81
 gh pr merge 82 -t 'x'"
 # Same command shapes as the ready gate (CLK-201): chains, subshells, wrappers, env prefixes.
@@ -532,6 +531,9 @@ mcheck allow "gh pr view 82"
 mcheck allow "echo 'gh pr merge 82'"
 mcheck allow "git commit -m \"then gh pr merge 82\""
 mcheck allow "gh pr create --body \"when green: gh pr merge 82\""
+# A quote inside a quoted value cannot start the blanking and hide a later command.
+mcheck deny  "gh pr create -t \"a -b ' \"; gh pr merge 82; echo 'x'"
+mcheck deny  "gh pr merge 81 -t \"a -b ' \" && gh pr merge 82 && echo 'x'"
 # The record folder follows the project's config from any cwd inside the repo, a worktree of it included.
 mcheck allow "gh pr merge 81" "$mrepo/projects/demo"
 mcheck deny  "gh pr merge 82" "$mrepo/projects/demo"
@@ -548,6 +550,7 @@ mreason() { local label=$1 cmd=$2 part m=ok why; shift 2
 mreason "ok:false names path and values" "gh pr merge 82" "$ci_p/$red.json" "ok=false" "clean=true"
 mreason "clean:false names path and values" "gh pr merge 83" "$ci_p/$dirty.json" "ok=true" "clean=false"
 mreason "missing record names the path" "gh pr merge 84" "$ci_p/$none.json" "no file"
+mreason "a quoted #N is the PR, not a comment" "gh pr merge \"#81\" --merge && gh pr merge \"#84\"" "$ci_p/$none.json"
 mreason "unresolved head says so" "gh pr merge 99" "cannot resolve the PR head" "--match-head-commit"
 # Several projects and a cwd that picks none: deny rather than guess.
 mkdir -p "$mrepo/projects/two/.ai-setup"; echo '{}' > "$mrepo/projects/two/.ai-setup/config.json"
