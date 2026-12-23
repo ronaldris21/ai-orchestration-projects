@@ -31,6 +31,21 @@ async function appliedRows(url: string): Promise<number> {
 
 const ADD_COLUMN = "ALTER TABLE app_meta ADD COLUMN x integer;";
 
+/** Polls Postgres for a state instead of sleeping for a guessed time: slow hosts only make the poll longer. */
+async function until(check: () => Promise<boolean>, what: string): Promise<void> {
+  for (let i = 0; i < 6_000; i++) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error(`gave up waiting until ${what}`);
+}
+
+const holdsAppMeta = async (holder: postgres.Sql) =>
+  ((await holder<{ n: number }[]>`select count(*)::int as n from pg_locks where relation = 'app_meta'::regclass and pid = pg_backend_pid() and granted`)[0]?.n ?? 0) > 0;
+
+const ddlQueued = async (admin: postgres.Sql) =>
+  ((await admin<{ n: number }[]>`select count(*)::int as n from pg_locks where relation = 'app_meta'::regclass and not granted and mode = 'AccessExclusiveLock'`)[0]?.n ?? 0) > 0;
+
 describe("lock_timeout", () => {
   it("fails fast when a transaction holds a lock the migration needs, and changes nothing", async () => {
     db = await createThrowawayDb("ci");
@@ -41,18 +56,14 @@ describe("lock_timeout", () => {
       await holder`begin`;
       await holder`select 1 from app_meta`;
       const started = Date.now();
-      const outcome = await Promise.race([
-        runMigrations(db.url, { migrationsFolder: fixture.dir, timeouts: { lockTimeoutMs: 500, attempts: 1 } }).then(
-          () => ({ error: null as unknown }),
-          (error: unknown) => ({ error }),
-        ),
-        new Promise<{ error: "still waiting" }>((r) => setTimeout(() => r({ error: "still waiting" }), 5_000)),
-      ]);
-      const ms = Date.now() - started;
-      console.log(`migration behind a held ACCESS SHARE lock: ${typeof outcome.error === "string" ? outcome.error : (outcome.error as { code?: string } | null)?.code} after ${ms} ms`);
+      const outcome = await runMigrations(db.url, { migrationsFolder: fixture.dir, timeouts: { lockTimeoutMs: 500, attempts: 1 } }).then(
+        () => ({ error: null as unknown }),
+        (error: unknown) => ({ error }),
+      );
+      console.log(`migration behind a held ACCESS SHARE lock: ${(outcome.error as { code?: string } | null)?.code} after ${Date.now() - started} ms`);
+      expect(await holdsAppMeta(holder), "the migration gave up on its own, while the holder still held its lock").toBe(true);
       await holder`rollback`;
       expect((outcome.error as { code?: string } | null)?.code).toBe("55P03");
-      expect(ms).toBeLessThan(2_000);
     } finally {
       await holder.end();
       fixture.remove();
@@ -77,13 +88,12 @@ describe("lock_timeout", () => {
       await holder`begin`;
       await holder`select 1 from app_meta`;
       const migration = runMigrations(db.url, { migrationsFolder: fixture.dir, timeouts: { lockTimeoutMs: 500, attempts: 1 } }).catch((e: unknown) => e);
-      await new Promise((r) => setTimeout(r, 150));
+      await until(() => ddlQueued(writer), "the migration's DDL is queued behind the holder");
       const started = Date.now();
       await writer.unsafe("set lock_timeout = '3s'");
       await writer`insert into app_meta (key, value) values ('queued', 'writer')`;
-      const waited = Date.now() - started;
-      console.log(`writer behind the queued DDL waited ${waited} ms (migration lock_timeout 500 ms)`);
-      expect(waited).toBeLessThan(2_000);
+      console.log(`writer behind the queued DDL waited ${Date.now() - started} ms (migration lock_timeout 500 ms)`);
+      expect(await holdsAppMeta(holder), "the writer got through while the holder still held its lock").toBe(true);
       expect(((await migration) as { code?: string }).code).toBe("55P03");
       await holder`rollback`;
     } finally {
@@ -100,15 +110,17 @@ describe("lock_timeout", () => {
     try {
       await holder`begin`;
       await holder`select 1 from app_meta`;
-      setTimeout(() => void holder`commit`.execute(), 700);
       const retries: number[] = [];
       const result = await runMigrations(db.url, {
         migrationsFolder: fixture.dir,
-        timeouts: { lockTimeoutMs: 500, attempts: 3, backoffMs: [300, 300] },
-        onRetry: (_tag, attempt) => retries.push(attempt),
+        timeouts: { lockTimeoutMs: 500, attempts: 3, backoffMs: [10, 10] },
+        onRetry: async (_tag, attempt) => {
+          retries.push(attempt);
+          await holder`commit`;
+        },
       });
-      expect(retries.length).toBeGreaterThanOrEqual(1);
-      expect(result.migrations[0]?.attempts).toBeGreaterThanOrEqual(2);
+      expect(retries).toEqual([1]);
+      expect(result.migrations[0]?.attempts).toBe(2);
       expect(await appliedRows(db.url)).toBe(frozen + 1);
     } finally {
       await holder.end();
@@ -181,14 +193,16 @@ describe("migrations under the advisory lock", () => {
     const holder = postgres(db.url, { max: 1, onnotice: () => {} });
     try {
       await holder`select pg_advisory_lock(${MIGRATION_LOCK_KEY}::bigint)`;
-      let waited = false;
+      const lockTimeoutMs = 100;
       let done = false;
-      const run = runMigrations(db.url, { onLockWait: () => (waited = true) }).then((r) => {
+      let waiting!: () => void;
+      const waited = new Promise<void>((r) => (waiting = r));
+      const run = runMigrations(db.url, { onLockWait: waiting, timeouts: { lockTimeoutMs } }).then((r) => {
         done = true;
         return r;
       });
-      await new Promise((r) => setTimeout(r, 6_000));
-      expect(waited).toBe(true);
+      await expect(waited).resolves.toBeUndefined();
+      await new Promise((r) => setTimeout(r, 6 * lockTimeoutMs));
       expect(done).toBe(false);
       await holder`select pg_advisory_unlock(${MIGRATION_LOCK_KEY}::bigint)`;
       expect((await run).applied).toBe(committed);

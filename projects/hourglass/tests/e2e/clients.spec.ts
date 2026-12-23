@@ -99,6 +99,30 @@ test.describe("Clients page", () => {
     expect(await state()).toEqual({ client: false, projects: [false, false] });
   });
 
+  test("deleting an archived client asks first; Cancel keeps it and Delete removes it for good", async ({ page, db, workspace }) => {
+    await db`insert into clients (workspace_id, name, archived_at) values (${workspace.id}, 'Old Harbor', now())`;
+    const count = async () => (await db<{ n: number }[]>`select count(*)::int as n from clients where workspace_id = ${workspace.id}`)[0]!.n;
+
+    await page.goto("/clients?status=archived");
+    const more = page.getByRole("button", { name: "More actions for Old Harbor" });
+    await more.click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    const dialog = page.getByRole("dialog", { name: 'Delete "Old Harbor" permanently?' });
+    await expect(dialog).toContainText("This can't be undone.");
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(more).toBeFocused();
+    expect(await count()).toBe(1);
+
+    await more.click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await dialog.getByRole("button", { name: "Delete client" }).click();
+    await expect(page.getByTestId("clients-empty")).toContainText("No archived clients");
+    expect(await count()).toBe(0);
+  });
+
   test("restoring an archived client leaves its projects archived and links to them (CLK-154)", async ({ page, db, workspace }) => {
     const [globex] = await db<{ id: string }[]>`
       insert into clients (workspace_id, name, archived_at) values (${workspace.id}, 'Globex', now()) returning id`;

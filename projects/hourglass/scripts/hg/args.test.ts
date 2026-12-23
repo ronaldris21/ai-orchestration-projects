@@ -82,6 +82,17 @@ describe("parseArgs: commands", () => {
   });
 });
 
+describe("parseArgs: the production target (CLK-181)", () => {
+  it.each(["http://127.0.0.1:3200", "http://localhost:3200", "http://hourglass.localhost:3200"])("--url %s becomes the production name", (url) => {
+    expect(ok(["doctor", "--url", url]).url.origin).toBe("http://hourglass.localhost:3200");
+  });
+
+  it("leaves another port alone, and refuses another .localhost name", () => {
+    expect(ok(["doctor", "--url", "http://127.0.0.1:3100"]).url.origin).toBe("http://127.0.0.1:3100");
+    expect(error(["doctor", "--url", "http://evil.localhost:3000"])).toMatch(/host must be/);
+  });
+});
+
 describe("parseArgs: errors", () => {
   it.each([
     [[], /no command/],

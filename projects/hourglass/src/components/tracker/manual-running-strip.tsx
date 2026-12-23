@@ -1,0 +1,22 @@
+import { Button } from "@/components/ui/button";
+import { formatDuration } from "@/lib/time";
+
+type Props = { elapsed: number; pending: boolean; canStop: boolean; onStop: () => void };
+
+/** Under the manual-mode row while a timer runs: its elapsed time and a Stop button, so stopping doesn't need a mode switch. */
+export function ManualRunningStrip({ elapsed, pending, canStop, onStop }: Props) {
+  return (
+    <div data-testid="timer-running-strip" className="mt-2 flex items-center justify-between gap-3 rounded-lg border bg-card p-2 pl-3 shadow-xs">
+      <p className="text-sm text-muted-foreground">Timer running</p>
+      <div className="flex items-center gap-2">
+        <span data-testid="timer-elapsed" aria-label={`Elapsed ${formatDuration(elapsed)}`} className="min-w-20 px-2 text-right text-xl font-semibold tabular-nums" suppressHydrationWarning>
+          {formatDuration(elapsed)}
+        </span>
+        <Button size="lg" pending={pending} disabled={!canStop} onClick={onStop} className="w-24">
+          <span aria-hidden className="size-2 rounded-full bg-primary-foreground" />
+          Stop
+        </Button>
+      </div>
+    </div>
+  );
+}

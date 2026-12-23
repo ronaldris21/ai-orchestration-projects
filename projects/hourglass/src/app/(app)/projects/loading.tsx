@@ -2,8 +2,8 @@ import { ListCardSkeleton, PageSkeleton, ToolbarSkeleton } from "@/components/la
 
 export default function Loading() {
   return (
-    <PageSkeleton label="Loading projects">
-      <ToolbarSkeleton />
+    <PageSkeleton label="Loading projects" frame="container">
+      <ToolbarSkeleton withAdd={false} />
       <ListCardSkeleton />
     </PageSkeleton>
   );

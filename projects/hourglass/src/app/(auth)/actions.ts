@@ -8,7 +8,7 @@ import { tooMany } from "@/lib/too-many-attempts";
 import { getAuth } from "@/server/auth";
 import { checkLogin, checkSignup } from "@/server/rate-limit";
 import { clientIp, field, isTimeZone, safeNext } from "@/server/request";
-import { registerAccount } from "@/server/signup";
+import { invitedEmailFor, registerAccount } from "@/server/signup";
 
 export type FormState = { error?: string } | undefined;
 
@@ -28,7 +28,7 @@ export async function signUp(_prev: FormState, form: FormData): Promise<FormStat
   if (!isValidEmail(email)) return { error: "Enter a valid email address." };
   if (password.length < 8 || password.length > PASSWORD_MAX) return { error: "Use a password of 8 to 128 characters." };
   if (!invite && (!workspaceName || workspaceName.length > 80)) return { error: "Name your workspace (up to 80 characters)." };
-  const verdict = checkSignup(email);
+  const verdict = checkSignup(email, Date.now(), await invitedEmailFor(invite));
   if (!verdict.ok) return { error: tooMany("sign-up attempts", verdict.retryAfter) };
 
   const created = await registerAccount({ name, email, password, timezone, workspaceName: invite ? null : workspaceName });

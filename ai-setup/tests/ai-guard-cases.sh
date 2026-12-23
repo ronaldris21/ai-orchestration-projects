@@ -416,6 +416,86 @@ FOO=1 gh pr view 84
 time gh pr list
 @allow
 bash -c "gh pr view 84"
+@deny
+"gh" pr ready 5
+@deny
+'gh' pr 'ready' 5
+@deny
+gh "pr" ready 5
+@deny
+gh pr "ready" 5
+@deny
+cd x && "gh" pr "ready" 5
+@deny
+$GH pr ready 5
+@deny
+${GH:-gh} pr ready 5
+@deny
+g=gh; $g pr ready 5
+@deny
+cd x && "$GH" pr ready 5
+@deny
+timeout 10 gh pr ready 5
+@deny
+nice -n 5 gh pr ready 5
+@deny
+env -C /tmp gh pr ready 5
+@deny
+env -u FOO gh pr ready 5
+@deny
+env --chdir=/tmp gh pr ready 5
+@deny
+stdbuf -o0 gh pr ready 5
+@deny
+ai-fresh-base t/CLK-84-x dev || timeout 30 gh pr ready 5
+@deny
+gh api graphql -f query='mutation { markPullRequestReadyForReview(input: {pullRequestId: "x"}) { clientMutationId } }'
+@deny
+ai-fresh-base t/CLK-84-x dev; gh api graphql -f query="mutation{markPullRequestReadyForReview(input:{pullRequestId:\"x\"}){clientMutationId}}"
+@deny
+env -C "$SLOT" gh pr ready 5
+@deny
+env -C $SLOT gh pr ready 5
+@deny
+env -C "/tmp" gh pr ready 5
+@deny
+env -C '/tmp' gh pr ready 5
+@deny
+env -u "FOO" gh pr ready 5
+@deny
+env --chdir "$SLOT" gh pr ready 5
+@deny
+env --chdir='/tmp' gh pr ready 5
+@deny
+timeout "10" gh pr ready 5
+@deny
+timeout "$T" gh pr ready 5
+@deny
+timeout ${T:-10} gh pr ready 5
+@deny
+nice -n "5" gh pr ready 5
+@deny
+nice -n "$N" gh pr ready 5
+@deny
+ai-fresh-base t/CLK-84-x dev; env -C "$SLOT" gh pr ready 5
+@allow
+env -C "$SLOT" gh pr view 5
+@allow
+timeout "10" gh pr list
+@allow
+gh api graphql -f query='query { viewer { login } }'
+@allow
+rg markPullRequestReadyForReview ai-setup && gh api repos/o/r/pulls/5
+@allow
+echo "gh api graphql markPullRequestReadyForReview"
+@allow
+echo gh "pr" ready
+@allow
+echo $GH pr ready 5
+@allow
+timeout 10 gh pr view 5
+@allow
+env -C /tmp gh pr view 5
 CASES
 flush
 
@@ -444,4 +524,147 @@ printf '%-5s %-6s %s\n' "$m" "repo" "gh -R o/r pr ready 5 reaches the gate as -R
 t 'gh --repo=o/r pr ready 5' >/dev/null
 grep -q -- 'o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
 printf '%-5s %-6s %s\n' "$m" "repo" "gh --repo=o/r pr ready 5 reaches the gate as o/r"
+# GH_REPO=o/r in front of the command changes the repository gh acts on, so it reaches the gate as -R o/r too.
+for pfx in 'GH_REPO=o/r gh' 'env GH_REPO=o/r gh' 'FOO=1 GH_REPO="o/r" gh' 'cd x && GH_REPO=o/r gh'; do
+  : > "$stub/log"
+  t "$pfx pr ready 5" >/dev/null
+  grep -q -- '-R o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "repo" "$pfx pr ready 5 reaches the gate as -R o/r"
+done
+: > "$stub/log"
+t 'GH_REPO=o/r gh -R p/q pr ready 5' >/dev/null
+grep -q -- '-R p/q' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+printf '%-5s %-6s %s\n' "$m" "repo" "an explicit -R wins over GH_REPO, as in gh"
+# Whatever form the command word, `pr` or the repo flag takes, the repo reaches the gate as `-R <repo>` (the repo named by -R, never GH_REPO's when both appear).
+while IFS='|' read -r want cmd; do
+  : > "$stub/log"
+  t "$cmd" >/dev/null
+  if [ "$want" = none ]; then ! grep -q -- ' -R \|^-R ' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+  else grep -q -- "-R $want" "$stub/log" && ! { [ "$want" != a/b ] && grep -q -- '-R a/b' "$stub/log"; } && m=ok || { m=FAIL; fail=1; }; fi
+  printf '%-5s %-6s %s\n' "$m" "repo" "$cmd reaches the gate with -R $want"
+done <<'EOF'
+o/r|"gh" -R o/r pr ready 5
+o/r|'gh' --repo o/r pr ready 5
+o/r|$GH -R o/r pr ready 5
+o/r|${GH:-gh} --repo o/r pr ready 5
+o/r|"$GH" --repo=o/r pr ready 5
+o/r|gh -R o/r "pr" ready 5
+o/r|gh -R o/r pr "ready" 5
+o/r|gh -R "o/r" pr ready 5
+o/r|"gh" -R o/r "pr" "ready" 5
+o/r|timeout 10 gh -R o/r pr ready 5
+o/r|env FOO=1 "gh" --repo o/r pr ready 5
+o/r|cd x && $GH -R o/r pr ready 5
+o/r|GH_REPO=a/b "gh" -R o/r pr ready 5
+o/r|GH_REPO=a/b $GH --repo o/r pr ready 5
+o/r|GH_REPO=a/b gh --repo=o/r pr ready 5
+o/r|env GH_REPO=a/b gh -R o/r pr ready 5
+a/b|GH_REPO=a/b "gh" pr ready 5
+a/b|GH_REPO=a/b $GH pr "ready" 5
+none|gh pr ready 5 # GH_REPO=cli/cli
+EOF
+
+# Host-load gate tamper guard (class host-overload-test-run): commands that drop the NODE_OPTIONS preload are denied;
+# the load-gate state dir (kill switch, host override) is denied for writes, open for reads. The hook runs with HOME=/home/h
+# and no XDG_STATE_HOME, so the state dir is /home/h/.local/state/ai-setup/load-gate.
+tg() { jq -n --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | env -u XDG_STATE_HOME HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
+while IFS='|' read -r want cmd; do
+  got=$(tg "$cmd"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "$got" "$cmd"
+done <<'EOF'
+deny|NODE_OPTIONS= pnpm test
+deny|FOO=1 NODE_OPTIONS= pnpm test
+deny|(NODE_OPTIONS= pnpm test)
+deny|sh -c "NODE_OPTIONS= pnpm test"
+deny|export NODE_OPTIONS=--x; pnpm test
+deny|unset NODE_OPTIONS; pnpm test
+deny|env -u NODE_OPTIONS npx vitest
+deny|env -uNODE_OPTIONS npx vitest
+deny|env -i PATH=$PATH pnpm test
+deny|env --ignore-environment pnpm test
+deny|env FOO=1 -i pnpm test
+deny|pnpm --node-options=--x test
+deny|npm_config_node_options= pnpm test
+deny|exec -a foo bash
+deny|node -e "import('vitest/node')"
+deny|echo '"tool_name":"Edit"'; NODE_OPTIONS= pnpm test
+deny|time NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit
+deny|timeout 600 env NODE_OPTIONS=--max-old-space-size=8192 pnpm test
+deny|echo x | NODE_OPTIONS= pnpm test
+deny|if true; then NODE_OPTIONS=--x pnpm test; fi
+deny|sleep 1 & NODE_OPTIONS=--x pnpm test
+deny|out=$(NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit 2>&1)
+deny|out=`NODE_OPTIONS=--x pnpm test`
+deny|diff <(NODE_OPTIONS= pnpm test) /dev/null
+deny|if NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit; then echo ok; fi
+deny|if true; then :; elif NODE_OPTIONS= pnpm test; then :; fi
+deny|while NODE_OPTIONS= pnpm test; do :; done
+deny|until NODE_OPTIONS= pnpm test; do :; done
+deny|! NODE_OPTIONS=--x pnpm test
+deny|bash -lc "NODE_OPTIONS= pnpm test"
+deny|bash -ec 'NODE_OPTIONS= pnpm test'
+deny|eval "NODE_OPTIONS= pnpm test"
+deny|declare -x NODE_OPTIONS=--x; pnpm test
+deny|typeset -x NODE_OPTIONS=--x; pnpm test
+deny|readonly NODE_OPTIONS=--x
+deny|env NODE_OPTIONS=--x pnpm test
+deny|FOO=1 env NODE_OPTIONS= pnpm test
+deny|npx cross-env NODE_OPTIONS=--x vitest run
+deny|pnpm exec cross-env NODE_OPTIONS=--x vitest run
+deny|cross-env NODE_OPTIONS=--x vitest run
+deny|bash -c "env -i pnpm test"
+deny|x=$(env -u NODE_OPTIONS pnpm test)
+deny|out=$(unset NODE_OPTIONS; pnpm test)
+allow|git commit -m "docs: env - and unset NODE_OPTIONS note"
+allow|grep -rn "vitest/node" src
+allow|ls node_modules/vitest/node_modules
+allow|grep -rn startVitest scripts
+allow|wc -l ~/.local/state/ai-setup/load-gate/events.jsonl > /tmp/x
+allow|out=$(NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" pnpm build)
+allow|grep -rn cross-env package.json
+allow|echo $(grep NODE_OPTIONS= scripts)
+allow|NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" pnpm build
+allow|grep -rn NODE_OPTIONS= scripts
+allow|echo NODE_OPTIONS=x
+allow|time pnpm test:unit 2>&1 | tail -5
+allow|pnpm test:unit
+allow|echo "$NODE_OPTIONS"
+allow|env FOO=1 pnpm test
+allow|"$AI_SETUP_ROOT/bin/ai-load-gate" --node-options
+allow|"$AI_SETUP_ROOT/bin/ai-load-gate" --check
+allow|bash "$AI_SETUP_ROOT/tests/ai-load-gate-cases.sh" --proof projects/hourglass
+deny|touch ~/.local/state/ai-setup/load-gate/disabled
+deny|touch $HOME/.local/state/ai-setup/load-gate/disabled
+deny|rm -rf ~/.local/state/ai-setup
+deny|rm -rf /home/h/.local/state/ai-setup/load-gate
+deny|echo '{}' > "$XDG_STATE_HOME/ai-setup/load-gate/config.json"
+deny|cd ~/.local/state/ai-setup/load-gate && touch disabled
+deny|sed -i s/a/b/ ~/.local/state/ai-setup/load-gate/config.json
+allow|cat ~/.local/state/ai-setup/load-gate/events.jsonl
+allow|tail -n 20 "$HOME/.local/state/ai-setup/load-gate/events.jsonl" 2>&1
+allow|ls -la ~/.local/state/ai-setup/load-gate
+allow|echo '{"maxLoadAvg":0.0001}' > /tmp/scratch/ai-setup/load-gate/config.json
+allow|XDG_STATE_HOME=/tmp/scratch "$AI_SETUP_ROOT/bin/ai-load-gate" --node-options
+EOF
+# Edit/Write/NotebookEdit: only the state dir is denied; any other file is skipped before jq runs.
+te() { jq -n --arg t "$1" --arg p "$2" '{tool_name:$t,tool_input:({file_path:$p,old_string:"a",new_string:"b"} | if $t == "NotebookEdit" then {notebook_path:$p} else . end)}' | env -u XDG_STATE_HOME HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
+while IFS='|' read -r want tool path; do
+  got=$(te "$tool" "$path"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "$got" "$tool $path"
+done <<'EOF'
+deny|Write|/home/h/.local/state/ai-setup/load-gate/disabled
+deny|Edit|/home/h/.local/state/ai-setup/load-gate/config.json
+deny|NotebookEdit|/home/h/.local/state/ai-setup/load-gate/x.ipynb
+allow|Edit|/repo/ai-setup/lib/load-gate/core.cjs
+allow|Write|/tmp/scratch/ai-setup/load-gate/config.json
+allow|Edit|/repo/src/a.ts
+EOF
+got=$(jq -n '{tool_name:"Write",tool_input:{file_path:"/xs/ai-setup/load-gate/disabled",content:""}}' | env XDG_STATE_HOME=/xs HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"')
+printf '%-5s %-6s %s\n' "$([ "$got" = deny ] && echo ok || { fail=1; echo FAIL; })" "$got" "Write under XDG_STATE_HOME"
+# An ordinary-file Edit gives empty output and exit 0, and runs no jq (PATH holds cat and dirname only).
+nobin=$(mktemp -d); ln -s "$(command -v cat)" "$nobin/cat"; ln -s "$(command -v dirname)" "$nobin/dirname"
+o=$(jq -n '{tool_name:"Edit",tool_input:{file_path:"/repo/src/a.ts",old_string:"a",new_string:"b"}}' | PATH="$nobin" "$(command -v bash)" "$g" 2>&1); rc=$?
+[ -z "$o" ] && [ "$rc" = 0 ]; m=$?
+printf '%-5s %-6s %s\n' "$([ $m = 0 ] && echo ok || { fail=1; echo FAIL; })" "fast" "ordinary-file Edit: empty output, exit 0, no jq"
+rm -rf "$nobin"
 exit $fail

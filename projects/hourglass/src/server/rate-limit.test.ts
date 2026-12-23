@@ -499,6 +499,55 @@ describe("createSignupGuard", () => {
     expect(pass(check, `same@${host}`)).toBe(false);
   });
 
+  describe("a sign-up through an invite bound to the same address", () => {
+    const flood = (check: ReturnType<typeof createSignupGuard>, n: number) => {
+      for (let i = 0; i < n; i++) expect(pass(check, `u${i}@corp.test`)).toBe(true);
+    };
+
+    it("skips the domain tier, while junk sign-ups at the domain are still refused", () => {
+      const check = createSignupGuard();
+      flood(check, 20);
+      expect(check("x99@corp.test", t0).ok).toBe(false);
+      expect(check("new@corp.test", t0, "new@corp.test").ok).toBe(true);
+      expect(check("x99@corp.test", t0).ok).toBe(false);
+    });
+
+    it("gets no exemption from an invite for another address", () => {
+      const check = createSignupGuard();
+      flood(check, 20);
+      expect(check("new@corp.test", t0, "other@corp.test").ok).toBe(false);
+      expect(check("new@corp.test", t0, null).ok).toBe(false);
+      expect(check("new@corp.test", t0, "").ok).toBe(false);
+    });
+
+    it("matches the addresses ignoring case and surrounding spaces", () => {
+      const check = createSignupGuard();
+      flood(check, 20);
+      expect(check(" New@Corp.TEST ", t0, "new@corp.test").ok).toBe(true);
+      expect(check("new2@corp.test", t0, " NEW2@corp.test ").ok).toBe(true);
+    });
+
+    it("records nothing in the domain tier", () => {
+      const check = createSignupGuard();
+      flood(check, 19);
+      for (let i = 0; i < 5; i++) expect(check("new@corp.test", t0, "new@corp.test").ok).toBe(true);
+      expect(pass(check, "u19@corp.test")).toBe(true);
+      expect(pass(check, "u20@corp.test")).toBe(false);
+    });
+
+    it("is still limited per email", () => {
+      const check = createSignupGuard();
+      for (let i = 0; i < 5; i++) expect(check("new@corp.test", t0, "new@corp.test").ok).toBe(true);
+      expect(check("new@corp.test", t0, "new@corp.test").ok).toBe(false);
+    });
+
+    it("is still limited by the global tier", () => {
+      const check = createSignupGuard({ perEmail: { max: 5, windowMs: WINDOW }, perDomain: { max: 20, windowMs: WINDOW }, global: { max: 3, windowMs: WINDOW } });
+      for (let i = 0; i < 3; i++) expect(check(`n${i}@corp.test`, t0, `n${i}@corp.test`).ok).toBe(true);
+      expect(check("n3@corp.test", t0, "n3@corp.test").ok).toBe(false);
+    });
+  });
+
   it("one client draining its own email and domain leaves a different email at a different domain able to sign up", () => {
     const check = createSignupGuard();
     let passes = 0;

@@ -5,7 +5,7 @@ import postgres from "postgres";
 import { registerCleanup } from "./cleanup";
 import { PROJECT_ROOT, readEnvFile } from "./env";
 import { type AppliedMigration, type ApplyOptions, applyPending } from "./migrate";
-import { HOST, pidAlive } from "./proc";
+import { HOST, type Ident, pidAlive, readIdent } from "./proc";
 
 export const MIGRATIONS_DIR = join(PROJECT_ROOT, "drizzle");
 
@@ -82,9 +82,17 @@ async function withAdmin<T>(fn: (sql: postgres.Sql) => Promise<T>): Promise<T> {
  * Creates a fresh, empty database on the testing server (54322) with a unique name, so parallel runs never share one.
  * It is dropped by `drop()`, or on SIGINT/SIGTERM; anything left behind by a crash is removed by `sweepOrphanDbs`.
  */
-export async function createThrowawayDb(kind: ThrowawayKind): Promise<ThrowawayDb> {
+export async function createThrowawayDb(kind: ThrowawayKind, tag?: OwnerTag): Promise<ThrowawayDb> {
   const name = `${kind}_${Date.now()}_${randomBytes(3).toString("hex")}`;
-  const owner: DbOwner = { owner: "hourglass-throwaway", pid: process.pid, host: HOST, createdAt: new Date().toISOString() };
+  const self = readIdent(process.pid);
+  const owner: DbOwner = {
+    owner: "hourglass-throwaway",
+    pid: process.pid,
+    host: HOST,
+    createdAt: new Date().toISOString(),
+    ...(typeof self === "object" && self ? { pidStart: self.start } : {}),
+    ...tag,
+  };
   await withAdmin(async (sql) => {
     await sql.unsafe(`create database "${name}"`);
     // The sweeper keeps a DB while this process is alive, however old it gets (long-running previews).
@@ -104,8 +112,8 @@ export async function createThrowawayDb(kind: ThrowawayKind): Promise<ThrowawayD
 }
 
 /** A throwaway database with all migrations applied. */
-export async function createMigratedThrowawayDb(kind: ThrowawayKind): Promise<ThrowawayDb> {
-  const db = await createThrowawayDb(kind);
+export async function createMigratedThrowawayDb(kind: ThrowawayKind, tag?: OwnerTag): Promise<ThrowawayDb> {
+  const db = await createThrowawayDb(kind, tag);
   try {
     await runMigrations(db.url);
   } catch (err) {
@@ -115,17 +123,38 @@ export async function createMigratedThrowawayDb(kind: ThrowawayKind): Promise<Th
   return db;
 }
 
-/** Who created a throwaway database. Stored as JSON in `COMMENT ON DATABASE`, read back by the sweeper. */
-export type DbOwner = { owner: "hourglass-throwaway"; pid: number; host: string; createdAt: string };
+/** Which worktree and branch a preview belongs to, so `preview --stop` can find its own databases and no others. */
+export type OwnerTag = { worktree: string; branch: string };
+
+/**
+ * Who created a throwaway database. Stored as JSON in `COMMENT ON DATABASE`, read back by the sweeper. `pidStart` is the
+ * owner's `ps` start time: a reused pid has another one. Records written before CLK-173 have none of the optional fields.
+ */
+export type DbOwner = { owner: "hourglass-throwaway"; pid: number; host: string; createdAt: string; pidStart?: string; worktree?: string; branch?: string };
 
 export function parseOwner(comment: string | null): DbOwner | null {
   if (!comment) return null;
   try {
-    const o = JSON.parse(comment) as Partial<DbOwner>;
-    return o.owner === "hourglass-throwaway" && typeof o.pid === "number" && typeof o.host === "string" ? (o as DbOwner) : null;
+    const o = JSON.parse(comment) as Record<string, unknown>;
+    if (o.owner !== "hourglass-throwaway" || typeof o.pid !== "number" || typeof o.host !== "string") return null;
+    const text = (k: string) => (typeof o[k] === "string" ? { [k]: o[k] } : {});
+    return { owner: o.owner, pid: o.pid, host: o.host, createdAt: typeof o.createdAt === "string" ? o.createdAt : "", ...text("pidStart"), ...text("worktree"), ...text("branch") };
   } catch {
     return null;
   }
+}
+
+/**
+ * Is the process that made this database still running? The pid must be alive and, when the record has a start time,
+ * the process with that pid must have started then. A reused pid has another start time. When `ps` cannot say, or
+ * finds no process for a pid that was alive a moment ago, the answer is yes, so an unreadable process never gets its
+ * database dropped.
+ */
+export function ownerAlive(o: DbOwner, read: (pid: number) => Ident | null | "unknown" = readIdent): boolean {
+  if (!pidAlive(o.pid)) return false;
+  if (!o.pidStart) return true;
+  const now = read(o.pid);
+  return now === "unknown" || now === null || now.start === o.pidStart;
 }
 
 export type SweepCandidate = { name: string; owner: DbOwner | null; connections: number };
@@ -158,12 +187,14 @@ export type SweepResult = { dropped: string[]; kept: { name: string; reason: str
  * new connections, re-checked for connections, and only then dropped. Without FORCE, a session that slipped in makes
  * the DROP fail instead of being killed.
  */
-export async function sweepOrphanDbs(opts: Partial<SweepPolicy> & { only?: readonly string[] } = {}): Promise<SweepResult> {
+export async function sweepOrphanDbs(
+  opts: Partial<SweepPolicy> & { only?: readonly string[]; match?: (owner: DbOwner | null, name: string) => boolean } = {},
+): Promise<SweepResult> {
   const policy: SweepPolicy = {
     now: opts.now ?? Date.now(),
     maxAgeMs: opts.maxAgeMs ?? 2 * 60 * 60 * 1000,
     unownedMaxAgeMs: opts.unownedMaxAgeMs ?? 24 * 60 * 60 * 1000,
-    isOwnerAlive: opts.isOwnerAlive ?? ((o) => pidAlive(o.pid)),
+    isOwnerAlive: opts.isOwnerAlive ?? ((o) => ownerAlive(o)),
   };
   return withAdmin(async (sql) => {
     const rows = await sql<{ datname: string; comment: string | null; connections: number }[]>`
@@ -173,7 +204,9 @@ export async function sweepOrphanDbs(opts: Partial<SweepPolicy> & { only?: reado
     const result: SweepResult = { dropped: [], kept: [] };
     for (const r of rows) {
       if (opts.only && !opts.only.includes(r.datname)) continue;
-      const decision = sweepDecision({ name: r.datname, owner: parseOwner(r.comment), connections: r.connections }, policy);
+      const owner = parseOwner(r.comment);
+      if (opts.match && !opts.match(owner, r.datname)) continue;
+      const decision = sweepDecision({ name: r.datname, owner, connections: r.connections }, policy);
       if (decision !== "drop") {
         result.kept.push({ name: r.datname, reason: decision });
         continue;

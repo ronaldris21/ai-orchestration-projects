@@ -1,7 +1,7 @@
 import { addDays } from "@/lib/time";
 
-export const GROUPS = ["project", "client", "user"] as const;
-export const SUB_GROUPS = ["project", "client", "user", "description"] as const;
+export const GROUPS = ["project", "client", "user", "tag"] as const;
+export const SUB_GROUPS = ["project", "client", "user", "tag", "description"] as const;
 export type Group = (typeof GROUPS)[number];
 export type SubGroup = (typeof SUB_GROUPS)[number];
 

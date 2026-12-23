@@ -17,6 +17,15 @@ export const PAIRS: readonly Pair[] = [
   { branch: "dev", env: "development", port: 3000 },
 ];
 
+/** The live CD run that `pnpm pipeline status` shows (CLK-168). `targets` are the environments it may deploy. */
+export type CdLiveRun = { pid: number; host: string; mode: "loop" | "once"; targets: CdEnv[]; startedAt: string };
+
+/** "cd: none live" | "cd: loop pid 123 since <t> → development". A missing run or a dead pid reads as none live. */
+export function cdLiveLine(run: CdLiveRun | null, alive: boolean): string {
+  if (!run || !alive) return "cd: none live";
+  return `cd: ${run.mode} pid ${run.pid} since ${run.startedAt} → ${run.targets.join(", ")}`;
+}
+
 export const pairFor = (env: CdEnv): Pair => PAIRS.find((p) => p.env === env)!;
 export const isCdEnv = (s: string): s is CdEnv => PAIRS.some((p) => p.env === s);
 
@@ -183,8 +192,11 @@ export function decide({ pair, tip, served, records, retry = false }: DecideInpu
   return { deploy: true, reason: `${now}, origin/${pair.branch} is at ${short(tip)}` };
 }
 
-/** What a deploy reported. `busy`: another deploy held the lock, so this was not an attempt and the next cycle retries. */
-export type DeployOutcome = { result: "ok" | "failed" | "busy"; failedStep?: string; note?: string; log?: string };
+/**
+ * What a deploy reported. `busy`: another deploy held the lock, so this was not an attempt and the next cycle retries.
+ * `lost`: the cd lock was lost before or during the deploy; also not an attempt, and never recorded.
+ */
+export type DeployOutcome = { result: "ok" | "failed" | "busy" | "lost"; failedStep?: string; note?: string; log?: string };
 
 export type CycleDeps = {
   fetch: () => Promise<void>;
@@ -193,6 +205,8 @@ export type CycleDeps = {
   records: () => CdRecord[];
   record: (r: CdRecord) => void;
   deploy: (pair: Pair, sha: string) => Promise<DeployOutcome>;
+  /** Rejects unless this run still holds the cd lock (the strict `lock.assertHeld`). */
+  assertHeld: () => Promise<void>;
   notify: (title: string, message: string) => void;
   log: (msg: string) => void;
   now: () => number;
@@ -236,6 +250,13 @@ export async function runCycle(deps: CycleDeps, opts: CycleOptions = {}): Promis
       continue;
     }
     deps.log(`${pair.env.padEnd(11)} DEPLOY ${short(tip)}: ${decision.reason}`);
+    try {
+      await deps.assertHeld();
+    } catch (err) {
+      entry.outcome = { result: "lost", note: err instanceof Error ? err.message : String(err) };
+      deps.log(`${pair.env.padEnd(11)} cd lock lost before deploy; not an attempt`);
+      return entries;
+    }
     const t0 = deps.now();
     let outcome: DeployOutcome;
     try {
@@ -250,6 +271,10 @@ export async function runCycle(deps: CycleDeps, opts: CycleOptions = {}): Promis
       }
     }
     entry.outcome = outcome;
+    if (outcome.result === "lost") {
+      deps.log(`${pair.env.padEnd(11)} cd lock lost during deploy${outcome.failedStep ? ` at ${outcome.failedStep}` : ""}; not an attempt, next pass retries`);
+      return entries;
+    }
     if (outcome.result === "busy") {
       deps.log(`${pair.env.padEnd(11)} another deploy holds the lock; not an attempt, next cycle tries again`);
       continue;
