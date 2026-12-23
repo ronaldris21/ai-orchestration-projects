@@ -4,11 +4,12 @@ import { SummaryDonut } from "@/components/reports/summary-donut";
 import { SummaryFilters } from "@/components/reports/summary-filters";
 import { SummaryTable } from "@/components/reports/summary-table";
 import { SummaryResults, SummaryUpdatingProvider } from "@/components/reports/summary-updating";
+import { isFiltered, knownFilters, parseReportFilters } from "@/lib/reports/filters";
 import { defaultRange, matchPreset, summaryPresets } from "@/lib/reports/ranges";
 import { parseSummaryParams } from "@/lib/reports/summary-url";
 import { DEFAULT_WEEK_STARTS_ON, formatDuration } from "@/lib/time";
 import { getContext } from "@/server/context";
-import { getSummaryChart, getSummaryReport } from "@/server/reports";
+import { getReportFilterOptions, getSummaryChart, getSummaryReport } from "@/server/reports";
 
 export const metadata: Metadata = { title: "Summary report" };
 
@@ -18,18 +19,22 @@ const LABELS = { project: "Project", client: "Client", user: "User", tag: "Tag",
 export default async function Page({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await getContext();
   const zone = { now: new Date(), timeZone: ctx.user.timezone, weekStartsOn: DEFAULT_WEEK_STARTS_ON };
-  const params = parseSummaryParams(await searchParams, defaultRange(zone));
-  const [result, chart] = await Promise.all([getSummaryReport(params), getSummaryChart({ from: params.from, to: params.to })]);
+  const raw = await searchParams;
+  const asked = { ...parseSummaryParams(raw, defaultRange(zone)), filters: parseReportFilters(raw) };
+  const [options, result, chart] = await Promise.all([getReportFilterOptions(), getSummaryReport(asked), getSummaryChart(asked)]);
+  // The controls show what the report applied, so ids the server dropped are left out of them.
+  const params = { ...asked, filters: knownFilters(asked.filters, options) };
   if (!result.ok) throw new Error(`summary report: ${result.error}`);
   if (!chart.ok) throw new Error(`summary chart: ${chart.error}`);
   const report = result.value;
   const tagged = params.group === "tag" || params.sub === "tag";
-  const table = <SummaryTable report={report} groupLabel={LABELS[params.group]} subLabel={params.sub ? LABELS[params.sub] : null} />;
+  const subLabel = params.sub ? LABELS[params.sub] : null;
+  const table = <SummaryTable report={report} groupLabel={LABELS[params.group]} subLabel={subLabel} filtered={isFiltered(params.filters)} />;
 
   return (
     <SummaryUpdatingProvider>
       <div className="flex flex-col gap-6">
-        <SummaryFilters params={params} presets={summaryPresets(zone)} activePreset={matchPreset(params, zone)} />
+        <SummaryFilters params={params} options={options} presets={summaryPresets(zone)} activePreset={matchPreset(params, zone)} />
         <SummaryResults>
           <dl data-testid="summary-totals" className="flex flex-wrap gap-x-12 gap-y-4 rounded-lg border bg-card p-4 shadow-xs">
             <div>

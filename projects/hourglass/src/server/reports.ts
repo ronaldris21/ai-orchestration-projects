@@ -2,19 +2,35 @@ import "server-only";
 // Reports (owner: CLK-15; every report query lives here). The caller comes from getContext(), never from the input:
 // - A member's report holds only their own entries; owners and admins see the whole workspace.
 // - Every query is filtered by workspace_id, and the sums run in SQL (group by) over time_entries_workspace_started_idx.
+// - Every report selects its entries with buildEntryFilter, the one place the filter bar's choices become SQL.
 // - An entry is in the range by its start, in the caller's time zone (the rule the tracker uses). A running timer has no
 //   duration yet and is left out.
 // - Durations are integer seconds, so groups add up to the total exactly. Tag rows are the exception: an entry counts in
 //   each of its tags, so totals and the groups above a tag level are summed without the tag join.
-import { and, eq, gte, isNotNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, eq, exists, gte, inArray, isNotNull, isNull, lt, notExists, or, sql, type SQL } from "drizzle-orm";
+import { cache } from "react";
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import { clients, projects, tags, timeEntries, timeEntryTags, user } from "@/db/schema";
+import { clients, projects, tags, timeEntries, timeEntryTags, user, workspaceMembers } from "@/db/schema";
 import { chartBuckets, type ChartBucket, type ChartUnit } from "@/lib/reports/chart";
+import {
+  ID_FILTERS,
+  knownFilters,
+  MAX_FILTER_ID_LENGTH,
+  MAX_FILTER_IDS,
+  NO_FILTERS,
+  NONE,
+  type ReportFilterOptions,
+  type ReportFilterState,
+} from "@/lib/reports/filters";
 import { GROUPS, isCivilDate, SUB_GROUPS, type Group, type SubGroup } from "@/lib/reports/summary-url";
+import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { addDays, DEFAULT_WEEK_STARTS_ON, startOfLocalDay } from "@/lib/time";
+import { listClients } from "./clients";
 import { getContext, type Context } from "./context";
+import { listProjects } from "./projects";
 import { canManageTeam } from "./roles";
+import { listTags } from "./tags";
 
 export type SummaryChild = { key: string | null; label: string; color: string | null; secondary: string | null; seconds: number; billableSeconds: number };
 export type SummaryGroup = SummaryChild & { children: SummaryChild[] };
@@ -51,9 +67,19 @@ const DIMENSIONS = {
   },
 } satisfies Record<SubGroup, DimensionSql>;
 
+const filterIds = z.array(z.string().max(MAX_FILTER_ID_LENGTH)).max(MAX_FILTER_IDS, "Too many filter values.");
+const filtersInput = z.object({
+  team: filterIds,
+  client: filterIds,
+  project: filterIds,
+  tag: filterIds,
+  billable: z.boolean().nullable(),
+  description: z.string().max(MAX_DESCRIPTION_LENGTH, "The description filter is too long."),
+});
 const rangeInput = z.object({
   from: z.string().refine(isCivilDate, "Start date is not a valid date."),
   to: z.string().refine(isCivilDate, "End date is not a valid date."),
+  filters: filtersInput.default(NO_FILTERS),
 });
 const inOrder = (v: { from: string; to: string }) => v.from <= v.to;
 const OUT_OF_ORDER = "The start date must not be after the end date.";
@@ -64,7 +90,8 @@ const summaryInput = rangeInput
   .refine(inOrder, OUT_OF_ORDER)
   .refine((v) => v.sub !== v.group, "The second level must differ from the first.");
 
-export type SummaryInput = { from: string; to: string; group: Group; sub: SubGroup | null };
+type EntryQuery = { from: string; to: string; filters?: ReportFilterState };
+export type SummaryInput = EntryQuery & { group: Group; sub: SubGroup | null };
 
 type Level = { key: string | null; label: string | null; color: string | null; secondary: string | null };
 type Row = { g: Level; s: Level; seconds: string; billable: string };
@@ -111,14 +138,93 @@ function assemble(rows: Row[], exact: Row[], group: Group, sub: SubGroup | null)
   };
 }
 
-/** The finished entries the caller may see that start in the range, in the caller's time zone. */
-function entriesInRange(me: Context, from: string, to: string) {
+/** Everyone with a membership or with time in the workspace, so a former member's time can still be picked out. */
+async function workspacePeople(workspaceId: string) {
+  const db = getDb();
+  const members = db.select({ id: workspaceMembers.userId }).from(workspaceMembers).where(eq(workspaceMembers.workspaceId, workspaceId));
+  const tracked = db.selectDistinct({ id: timeEntries.userId }).from(timeEntries).where(eq(timeEntries.workspaceId, workspaceId));
+  return db
+    .select({ id: user.id, name: user.name })
+    .from(user)
+    .where(inArray(user.id, members.union(tracked)))
+    .orderBy(sql`lower(${user.name})`, user.id);
+}
+
+/** Everything the caller may filter by, archived items included since old time still points at them. */
+const filterOptions = cache(async (me: Context): Promise<ReportFilterOptions> => {
+  const [people, clientRows, projectRows, tagRows] = await Promise.all([
+    canManageTeam(me.role) ? workspacePeople(me.workspace.id) : null,
+    listClients(me, { status: "all" }),
+    listProjects(me, { status: "all" }),
+    listTags(me, { status: "all" }),
+  ]);
+  const archived = (row: { archivedAt: Date | null }) => row.archivedAt !== null;
+  return {
+    team: people && people.map((p) => ({ id: p.id, name: p.name, archived: false })),
+    client: clientRows.map((c) => ({ id: c.id, name: c.name, archived: archived(c) })),
+    project: projectRows.map((p) => ({ id: p.id, name: p.name, archived: archived(p), detail: p.clientName, color: p.color })),
+    tag: tagRows.map((t) => ({ id: t.id, name: t.name, archived: archived(t) })),
+  };
+});
+
+export async function getReportFilterOptions(): Promise<ReportFilterOptions> {
+  return filterOptions(await getContext());
+}
+
+/** The chosen ids, and whether "(none)" is chosen too. */
+const split = (chosen: string[]) => ({ ids: chosen.filter((id) => id !== NONE), none: chosen.includes(NONE) });
+
+function onProjects(chosen: string[]): SQL | undefined {
+  const { ids, none } = split(chosen);
+  return or(ids.length ? inArray(timeEntries.projectId, ids) : undefined, none ? isNull(timeEntries.projectId) : undefined);
+}
+
+/** "(none)" is the report's "(No client)": no project, or a project without a client. */
+function onClients(chosen: string[]): SQL | undefined {
+  const { ids, none } = split(chosen);
+  const entryProject = (condition: SQL) =>
+    getDb()
+      .select({ one: sql`1` })
+      .from(projects)
+      .where(and(eq(projects.workspaceId, timeEntries.workspaceId), eq(projects.id, timeEntries.projectId), condition));
+  return or(
+    ids.length ? exists(entryProject(inArray(projects.clientId, ids))) : undefined,
+    none ? notExists(entryProject(isNotNull(projects.clientId))) : undefined,
+  );
+}
+
+/** An entry matches when it has any of the chosen tags. A subquery, so an entry with two of them still counts once. */
+function onTags(chosen: string[]): SQL | undefined {
+  const { ids, none } = split(chosen);
+  const links = (condition?: SQL) =>
+    getDb()
+      .select({ one: sql`1` })
+      .from(timeEntryTags)
+      .where(and(eq(timeEntryTags.workspaceId, timeEntries.workspaceId), eq(timeEntryTags.timeEntryId, timeEntries.id), condition));
+  return or(ids.length ? exists(links(inArray(timeEntryTags.tagId, ids))) : undefined, none ? notExists(links()) : undefined);
+}
+
+/**
+ * The finished entries the caller may see that start in the range (in the caller's time zone) and match the filters.
+ * Ids that aren't the workspace's are dropped first, and so is a member's team filter. The conditions read time_entries
+ * only (the rest are subqueries), so a report can join whatever it likes.
+ */
+async function buildEntryFilter(me: Context, { from, to, filters = NO_FILTERS }: EntryQuery): Promise<SQL | undefined> {
+  const picksIds = ID_FILTERS.some((key) => filters[key].length > 0);
+  const f = picksIds ? knownFilters(filters, await filterOptions(me)) : filters;
   return and(
     eq(timeEntries.workspaceId, me.workspace.id),
     canManageTeam(me.role) ? undefined : eq(timeEntries.userId, me.user.id),
     gte(timeEntries.startedAt, startOfLocalDay(from, me.user.timezone)),
     lt(timeEntries.startedAt, startOfLocalDay(addDays(to, 1), me.user.timezone)),
     isNotNull(timeEntries.endedAt),
+    f.team.length ? inArray(timeEntries.userId, f.team) : undefined,
+    onClients(f.client),
+    onProjects(f.project),
+    onTags(f.tag),
+    f.billable === null ? undefined : eq(timeEntries.billable, f.billable),
+    // strpos, not LIKE: "%" and "_" in the search are ordinary characters.
+    f.description ? sql`strpos(lower(${timeEntries.description}), lower(${f.description})) > 0` : undefined,
   );
 }
 
@@ -165,8 +271,8 @@ async function sumRows(db: Reader, where: SQL | undefined, group: SubGroup | nul
 export async function getSummaryReport(input: SummaryInput): Promise<ReportResult<SummaryReport>> {
   const parsed = summaryInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
-  const { from, to, group, sub } = parsed.data;
-  const where = entriesInRange(await getContext(), from, to);
+  const { group, sub } = parsed.data;
+  const where = await buildEntryFilter(await getContext(), parsed.data);
 
   // One snapshot, so an entry saved between the two reads can't make the rows disagree with the total.
   const report = await getDb().transaction(
@@ -183,7 +289,7 @@ export async function getSummaryReport(input: SummaryInput): Promise<ReportResul
 }
 
 /** Time per local day of the range, or per week over 31 days, with empty buckets kept. */
-export async function getSummaryChart(input: { from: string; to: string }): Promise<ReportResult<SummaryChart>> {
+export async function getSummaryChart(input: EntryQuery): Promise<ReportResult<SummaryChart>> {
   const parsed = chartInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
   const { from, to } = parsed.data;
@@ -198,7 +304,7 @@ export async function getSummaryChart(input: { from: string; to: string }): Prom
       billable: BILLABLE,
     })
     .from(timeEntries)
-    .where(entriesInRange(me, from, to))
+    .where(await buildEntryFilter(me, parsed.data))
     .groupBy(sql.raw("1"));
 
   const sums = new Map(rows.map((r) => [Number(r.bucket), r]));
