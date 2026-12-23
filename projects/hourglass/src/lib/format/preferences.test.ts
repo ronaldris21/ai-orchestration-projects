@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { prefDateFormat, prefDurationFormat, prefTimeFormat, prefWeekStart } from "@/db/schema/auth";
-import { DATE_FORMATS, DEFAULT_PREFERENCES, DURATION_FORMATS, displayPrefs, parsePreferences, preferencesSchema, TIME_FORMATS, WEEK_STARTS, weekStartsOn } from "./preferences";
+import { DATE_FORMATS, DEFAULT_PREFERENCES, DURATION_FORMATS, displayPrefs, parsePreferences, TIME_FORMATS, WEEK_STARTS, weekStartsOn } from "./preferences";
+import { preferencesSchema } from "./preferences-schema";
 
 const chosen = { weekStart: "saturday", dateFormat: "DD/MM/YYYY", timeFormat: "24h", durationFormat: "decimal" } as const;
 

@@ -6,7 +6,7 @@ import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { preferencesSchema } from "@/lib/format";
+import { preferencesSchema } from "@/lib/format/preferences-schema";
 import { PASSWORD_CHANGED_COOKIE, PASSWORD_CHANGED_PATH } from "@/lib/password-changed";
 import { tooMany } from "@/lib/too-many-attempts";
 import {

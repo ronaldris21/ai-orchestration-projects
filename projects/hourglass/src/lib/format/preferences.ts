@@ -1,5 +1,5 @@
-// How a user wants dates, times and durations shown (CLK-19). Pure: no DB, no React.
-import { z } from "zod";
+// How a user wants dates, times and durations shown (CLK-19). Pure: no DB, no React, and no zod, which client bundles
+// must not load from here: its `new Function` probe violates the CSP.
 import type { DurationFormat, WeekStart } from "@/lib/time";
 
 export const WEEK_STARTS = ["monday", "sunday", "saturday"] as const;
@@ -16,25 +16,16 @@ export type Preferences = {
 
 export const DEFAULT_PREFERENCES: Preferences = { weekStart: "monday", dateFormat: "MM/DD/YYYY", timeFormat: "12h", durationFormat: "full" };
 
-const fields = {
-  weekStart: z.enum(WEEK_STARTS),
-  dateFormat: z.enum(DATE_FORMATS),
-  timeFormat: z.enum(TIME_FORMATS),
-  durationFormat: z.enum(DURATION_FORMATS),
-};
-
-export const preferencesSchema: z.ZodType<Preferences> = z.object(fields);
-
-const storedSchema = z.object({
-  weekStart: fields.weekStart.catch(DEFAULT_PREFERENCES.weekStart),
-  dateFormat: fields.dateFormat.catch(DEFAULT_PREFERENCES.dateFormat),
-  timeFormat: fields.timeFormat.catch(DEFAULT_PREFERENCES.timeFormat),
-  durationFormat: fields.durationFormat.catch(DEFAULT_PREFERENCES.durationFormat),
-});
+const known = <T extends string>(values: readonly T[], value: unknown, fallback: T): T => values.find((v) => v === value) ?? fallback;
 
 /** Reads stored values, taking the default for any field this build doesn't know (e.g. after a rollback). Never throws. */
 export function parsePreferences(raw: Partial<Record<keyof Preferences, unknown>>): Preferences {
-  return storedSchema.parse(raw);
+  return {
+    weekStart: known(WEEK_STARTS, raw.weekStart, DEFAULT_PREFERENCES.weekStart),
+    dateFormat: known(DATE_FORMATS, raw.dateFormat, DEFAULT_PREFERENCES.dateFormat),
+    timeFormat: known(TIME_FORMATS, raw.timeFormat, DEFAULT_PREFERENCES.timeFormat),
+    durationFormat: known(DURATION_FORMATS, raw.durationFormat, DEFAULT_PREFERENCES.durationFormat),
+  };
 }
 
 const WEEKDAY_NUMBERS: Record<Preferences["weekStart"], WeekStart> = { monday: 1, sunday: 0, saturday: 6 };

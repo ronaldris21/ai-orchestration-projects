@@ -36,9 +36,10 @@ export function ProfileForm({ name, email, timezone, zones, prefs }: Props) {
         <Label htmlFor="email">Email</Label>
         <Input id="email" value={email} readOnly disabled />
       </div>
+      {/* React resets the form after the action, and a select resets to what it mounted with: the key remounts it on the saved value. */}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="timezone">Time zone</Label>
-        <NativeSelect id="timezone" name="timezone" defaultValue={timezone}>
+        <NativeSelect key={timezone} id="timezone" name="timezone" defaultValue={timezone}>
           {zones.map((z) => (
             <option key={z} value={z}>
               {z.replaceAll("_", " ")}
@@ -49,7 +50,7 @@ export function ProfileForm({ name, email, timezone, zones, prefs }: Props) {
       {preferenceSelects(prefs).map((select) => (
         <div key={select.name} className="flex flex-col gap-1.5">
           <Label htmlFor={select.name}>{select.label}</Label>
-          <NativeSelect id={select.name} name={select.name} defaultValue={select.value}>
+          <NativeSelect key={select.value} id={select.name} name={select.name} defaultValue={select.value}>
             {select.options.map(([value, text]) => (
               <option key={value} value={value}>
                 {text}

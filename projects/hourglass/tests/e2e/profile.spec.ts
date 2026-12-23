@@ -11,6 +11,7 @@ test("saving a new name and time zone confirms, persists after a reload and show
   await page.getByLabel("Time zone").selectOption("Asia/Tokyo");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("status")).toHaveText("Profile saved.");
+  await expect(page.getByLabel("Time zone"), "the select shows what was saved, so a second Save keeps it").toHaveValue("Asia/Tokyo");
 
   await page.reload();
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Ada Lovelace");
