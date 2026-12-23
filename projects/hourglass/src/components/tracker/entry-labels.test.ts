@@ -25,7 +25,7 @@ describe("addedMessage", () => {
 
   it("gives the date of an older entry, where a weekday name would be ambiguous", () => {
     expect(addedMessage(3600, at("2026-11-24T14:00:00Z"), now, fmt)).toBe("Added 1:00:00 to Tue, Nov 24.");
-    expect(addedMessage(5400, at("2025-12-02T14:00:00Z"), now, fmt)).toBe("Added 1:30:00 to Tue, Dec 2, 2025.");
+    expect(addedMessage(3600, at("2025-12-02T14:00:00Z"), now, fmt)).toBe("Added 1:00:00 to Tue, Dec 2, 2025.");
   });
 
   it("gives the date of a future entry", () => {

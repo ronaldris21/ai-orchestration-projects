@@ -6,8 +6,8 @@ import { DATE_FORMATS, DEFAULT_PREFERENCES, DURATION_FORMATS, TIME_FORMATS, type
 const NY = "America/New_York";
 const d = (iso: string) => new Date(iso);
 const make = (prefs: Partial<DisplayPrefs> = {}) => createFormatter({ ...DEFAULT_PREFERENCES, timeZone: NY, ...prefs });
-const now = d("2026-12-05T15:00:00Z"); // Saturday 10:00 in New York
-const instant = d("2026-12-01T18:00:00Z"); // Tuesday 13:00 in New York
+const saturday = d("2026-12-05T15:00:00Z");
+const tuesdayOnePm = d("2026-12-01T18:00:00Z");
 
 const DATES = {
   "MM/DD/YYYY": { day: "Tue, Dec 1", week: "Nov 16 – Nov 22", oldWeek: "Dec 22 – Dec 28, 2025", plain: "Dec 1", withYear: "Dec 1, 2026" },
@@ -22,8 +22,8 @@ const combinations = DATE_FORMATS.flatMap((dateFormat) => TIME_FORMATS.flatMap((
 describe("createFormatter, every combination of date, time and duration format", () => {
   it.each(combinations)("$dateFormat $timeFormat $durationFormat", (prefs) => {
     const fmt = make(prefs);
-    expect(fmt.dayLabel(instant, now)).toBe(DATES[prefs.dateFormat].day);
-    expect(fmt.time(instant)).toBe(TIMES[prefs.timeFormat]);
+    expect(fmt.dayLabel(tuesdayOnePm, saturday)).toBe(DATES[prefs.dateFormat].day);
+    expect(fmt.time(tuesdayOnePm)).toBe(TIMES[prefs.timeFormat]);
     expect(fmt.duration(5405)).toBe(DURATIONS[prefs.durationFormat]);
     expect(fmt.durationExact(5405)).toBe("1:30:05");
   });
@@ -41,17 +41,17 @@ describe.each(DATE_FORMATS)("date labels in %s", (dateFormat) => {
   });
 
   it("names Today and Yesterday in words", () => {
-    expect(fmt.dayLabel(d("2026-12-05T13:00:00Z"), now)).toBe("Today");
-    expect(fmt.dayLabel(d("2026-12-04T13:00:00Z"), now)).toBe("Yesterday");
+    expect(fmt.dayLabel(d("2026-12-05T13:00:00Z"), saturday)).toBe("Today");
+    expect(fmt.dayLabel(d("2026-12-04T13:00:00Z"), saturday)).toBe("Yesterday");
   });
 
   it("dates a range, adding the year when it isn't this year", () => {
-    expect(fmt.dateRange("2026-11-16", "2026-11-22", now)).toBe(want.week);
-    expect(fmt.dateRange("2025-12-22", "2025-12-28", now)).toBe(want.oldWeek);
+    expect(fmt.dateRange("2026-11-16", "2026-11-22", saturday)).toBe(want.week);
+    expect(fmt.dateRange("2025-12-22", "2025-12-28", saturday)).toBe(want.oldWeek);
   });
 
   it("labels an older week with its range", () => {
-    expect(fmt.weekLabel("2026-11-16", now)).toBe(want.week);
+    expect(fmt.weekLabel("2026-11-16", saturday)).toBe(want.week);
   });
 });
 
@@ -60,8 +60,8 @@ describe("the defaults read as they did before preferences existed", () => {
 
   it.each([
     ["time range", () => fmt.timeRange(d("2026-12-05T18:00:00Z"), d("2026-12-05T19:30:00Z")).text, "1:00 PM – 2:30 PM"],
-    ["day heading", () => fmt.dayLabel(d("2025-12-05T18:00:00Z"), now), "Fri, Dec 5"],
-    ["old range", () => fmt.dateRange("2025-12-01", "2025-12-07", now), "Dec 1 – Dec 7, 2025"],
+    ["day heading", () => fmt.dayLabel(d("2025-12-05T18:00:00Z"), saturday), "Fri, Dec 5"],
+    ["old range", () => fmt.dateRange("2025-12-01", "2025-12-07", saturday), "Dec 1 – Dec 7, 2025"],
     ["span over two days", () => fmt.span(d("2026-12-05T18:00:00Z"), d("2026-12-06T07:00:00Z")), "Dec 5, 1:00 PM – Dec 6, 2:00 AM"],
     ["span in one day", () => fmt.span(d("2026-12-05T18:00:00Z"), d("2026-12-05T19:00:00Z")), "1:00 PM – 2:00 PM"],
     ["duration", () => fmt.duration(5405), "1:30:05"],
@@ -75,7 +75,7 @@ describe("the defaults read as they did before preferences existed", () => {
   });
 
   it("formats civil dates the same whatever the zone's offset", () => {
-    for (const timeZone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) expect(make({ timeZone }).dateRange("2026-11-09", "2026-11-22", now)).toBe("Nov 9 – Nov 22");
+    for (const timeZone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) expect(make({ timeZone }).dateRange("2026-11-09", "2026-11-22", saturday)).toBe("Nov 9 – Nov 22");
   });
 });
 
@@ -119,7 +119,7 @@ describe("dayLabel judges both days in the user's zone", () => {
     ["local day differs from UTC day", "2026-12-05T03:00:00Z", NY, "Yesterday"],
     ["Kolkata: 19:00Z is already tomorrow's date", "2026-12-05T19:00:00Z", "Asia/Kolkata", "Sun, Dec 6"],
   ])("%s", (_name, iso, timeZone, expected) => {
-    expect(make({ timeZone }).dayLabel(d(iso), now)).toBe(expected);
+    expect(make({ timeZone }).dayLabel(d(iso), saturday)).toBe(expected);
   });
 
   it("'now' is judged in the zone as well", () => {

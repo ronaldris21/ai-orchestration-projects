@@ -87,12 +87,10 @@ export function localDate(instant: Date, timeZone: string): string {
   return formatInTimeZone(instant, timeZone, "yyyy-MM-dd");
 }
 
-/** The `HH:mm` value of a clock input. */
 export function localClock(instant: Date, timeZone: string): string {
   return formatInTimeZone(instant, timeZone, "HH:mm");
 }
 
-/** The value of a `datetime-local` input. */
 export function localDateTime(instant: Date, timeZone: string): string {
   return formatInTimeZone(instant, timeZone, "yyyy-MM-dd'T'HH:mm:ss");
 }

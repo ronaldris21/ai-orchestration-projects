@@ -23,7 +23,6 @@ export function usesSecureCookies(env: UrlEnv = process.env): boolean {
   return authBaseUrl(env)?.startsWith("https://") ?? false;
 }
 
-/** A preference column better-auth returns with the session's user row. `input: false`: only the profile action writes it. */
 function preferenceField(key: keyof Preferences) {
   return { type: "string", required: false, input: false, defaultValue: DEFAULT_PREFERENCES[key] } as const;
 }

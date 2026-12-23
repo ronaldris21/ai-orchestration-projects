@@ -1,4 +1,3 @@
-// The one place that turns instants, civil dates and durations into text for the screen (CLK-19).
 import { formatInTimeZone } from "date-fns-tz";
 import { addDays, formatDuration, localDate, startOfWeekDate, type WeekStart } from "@/lib/time";
 import { type DisplayPrefs, type Preferences, weekStartsOn } from "./preferences";
@@ -32,7 +31,6 @@ export function createFormatter({ timeZone, weekStart, dateFormat, timeFormat, d
   const startsOn = weekStartsOn(weekStart);
   const clock = timeFormat === "24h" ? "HH:mm" : "h:mm a";
   const patterns = DATE_PATTERNS[dateFormat];
-  // Noon UTC names the same civil date whatever the user's zone or its DST does.
   const civilText = (civil: string, pattern: string) => formatInTimeZone(new Date(`${civil}T12:00:00Z`), "UTC", pattern);
 
   const time = (instant: Date) => formatInTimeZone(instant, timeZone, clock);

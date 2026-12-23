@@ -31,7 +31,6 @@ export function startsInFuture(start: Date, now: Date): boolean {
 /** The question under an entry write: notes, then the overlapping entries (up to OVERLAP_NAMED), then how many more. */
 export type ConcernText = { notes: string[]; entries: { description: string; range: string }[]; more: string | null };
 
-/** `span` words one entry's range in the user's formats (`Formatter.span`). */
 export function describeConcerns({ future, overlap }: Concerns, span: (start: Date, end: Date) => string): ConcernText {
   const notes = [...(future ? ["This entry is in the future"] : []), ...(overlap ? [`Overlaps ${overlap.count} ${overlap.count === 1 ? "entry" : "entries"}`] : [])];
   const entries = (overlap?.entries ?? []).map((e) => ({ description: e.description, range: span(e.startedAt, e.endedAt) }));

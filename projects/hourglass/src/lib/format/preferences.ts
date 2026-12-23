@@ -1,5 +1,4 @@
-// How a user wants dates, times and durations shown (CLK-19). Pure: no DB, no React, and no zod, which client bundles
-// must not load from here: its `new Function` probe violates the CSP.
+// No zod here: client bundles load this file, and zod's `new Function` probe violates the CSP.
 import type { DurationFormat, WeekStart } from "@/lib/time";
 
 export const WEEK_STARTS = ["monday", "sunday", "saturday"] as const;
@@ -34,7 +33,6 @@ export function weekStartsOn(weekStart: Preferences["weekStart"]): WeekStart {
   return WEEKDAY_NUMBERS[weekStart];
 }
 
-/** Everything a formatter needs: the preferences and the user's time zone. */
 export type DisplayPrefs = Preferences & { timeZone: string };
 
 export function displayPrefs(user: { timezone: string; prefs: Preferences }): DisplayPrefs {

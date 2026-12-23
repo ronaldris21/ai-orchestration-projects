@@ -10,7 +10,6 @@ const updatedAt = () =>
     .defaultNow()
     .$onUpdate(() => new Date());
 
-/** Display preferences (CLK-19). The value lists match `@/lib/format`; a new value is an `ALTER TYPE … ADD VALUE` expand. */
 export const prefWeekStart = pgEnum("pref_week_start", ["monday", "sunday", "saturday"]);
 export const prefDateFormat = pgEnum("pref_date_format", ["MM/DD/YYYY", "DD/MM/YYYY", "YYYY-MM-DD"]);
 export const prefTimeFormat = pgEnum("pref_time_format", ["12h", "24h"]);

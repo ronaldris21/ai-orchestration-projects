@@ -39,7 +39,6 @@ async function storedPrefs(userId: string) {
   return row;
 }
 
-/** A real sign-up and sign-in, so `getSession()` reads the user row through better-auth. */
 async function signedIn() {
   const { registerAccount } = await import("@/server/signup");
   const { getAuth } = await import("@/server/auth");

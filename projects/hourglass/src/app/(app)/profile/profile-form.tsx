@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
 import { DATE_FORMATS, type Preferences } from "@/lib/format";
 
-/** The four preference selects. Their names are the `user` column names, which the action reads. */
 function preferenceSelects(prefs: Preferences) {
   return [
     { name: "week_start", label: "Week starts on", value: prefs.weekStart, options: [["monday", "Monday"], ["sunday", "Sunday"], ["saturday", "Saturday"]] },
