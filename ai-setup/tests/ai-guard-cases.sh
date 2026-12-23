@@ -444,4 +444,113 @@ printf '%-5s %-6s %s\n' "$m" "repo" "gh -R o/r pr ready 5 reaches the gate as -R
 t 'gh --repo=o/r pr ready 5' >/dev/null
 grep -q -- 'o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
 printf '%-5s %-6s %s\n' "$m" "repo" "gh --repo=o/r pr ready 5 reaches the gate as o/r"
+# `gh pr merge` needs an ok and clean CI record for the PR head, found through the project's own .ai-setup
+# (a throwaway repo with a project the guard has never heard of).
+mrepo=$(mktemp -d); mbin=$mrepo/.bin; mprs=$mrepo/.prs; ci=$mrepo/projects/demo/.ai-setup/runs/ci-sha
+mkdir -p "$mbin" "$mprs" "$ci"; git init -q -b main "$mrepo"
+echo '{}' > "$mrepo/projects/demo/.ai-setup/config.json"
+cat > "$mbin/gh" <<STUB
+#!/usr/bin/env bash
+[ "\$1 \$2" = "pr view" ] || exit 1
+n=\$3; case \$n in -*) n=current ;; esac
+[ -f "$mprs/\$n" ] || { echo "no pull requests found" >&2; exit 1; }
+jq -n --arg o "\$(cat "$mprs/\$n")" '{headRefOid:\$o}'
+STUB
+chmod +x "$mbin/gh"
+sha() { printf '%040d' 0 | tr 0 "$1"; }
+green=$(sha a) red=$(sha b) dirty=$(sha c) none=$(sha d) noclean=$(sha e) moved=$(sha f)
+mrec() { jq -n --arg s "$1" --arg e "${4:-$1}" --argjson ok "$2" --argjson clean "$3" \
+  '{sha:$s,endSha:$e,clean:$clean,ok:$ok,stages:[{name:"unit",ok:$ok}]}' > "$ci/$1.json"; }
+mrec "$green" true true; mrec "$red" false true; mrec "$dirty" true false; mrec "$noclean" true null; mrec "$moved" true true "$green"
+echo "$green" > "$mprs/81"; echo "$red" > "$mprs/82"; echo "$dirty" > "$mprs/83"; echo "$none" > "$mprs/84"
+echo "$noclean" > "$mprs/85"; echo "$moved" > "$mprs/86"; echo "$red" > "$mprs/current"
+tm() { jq -n --arg c "$1" --arg d "${2:-$mrepo}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | PATH="$mbin:$PATH" "$g"; }
+mcheck() { local want=$1 cmd=$2 got m=ok
+  got=$(tm "$cmd" "${3:-}" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null); [ -n "$got" ] || got=allow
+  [ "$got" = "$want" ] || { m=FAIL; fail=1; }
+  printf '%-5s %-6s merge: %s\n' "$m" "$got" "${cmd//$'\n'/ ⏎ }"; }
+mcheck allow "gh pr merge 81 --merge"
+mcheck deny  "gh pr merge 82 --merge"
+mcheck deny  "gh pr merge 83 --merge"
+mcheck deny  "gh pr merge 84 --merge"
+mcheck deny  "gh pr merge 85 --merge"
+mcheck deny  "gh pr merge 86 --merge"
+mcheck deny  "gh pr merge --merge"
+mcheck allow "gh pr merge 81 --merge --match-head-commit $green"
+mcheck allow "gh pr merge 81 --merge --match-head-commit=$green"
+mcheck allow "gh pr merge 81 --merge --match-head-commit \"$green\""
+mcheck deny  "gh pr merge 81 --merge --match-head-commit $none"
+mcheck deny  "gh pr merge 81 --merge --match-head-commit $red"
+mcheck deny  "gh pr merge 81 --merge --match-head-commit=$dirty"
+# The last --match-head-commit wins, as in gh.
+mcheck deny  "gh pr merge 81 --match-head-commit $green --match-head-commit $red"
+# A literal SHA needs no lookup; a value the hook cannot expand falls back to the PR's head.
+mcheck allow "gh pr merge 99 --merge --match-head-commit $green"
+mcheck allow "gh pr merge \"\$PR\" --merge --match-head-commit $green"
+mcheck allow "gh pr merge 81 --match-head-commit \"\$SHA\""
+mcheck deny  "gh pr merge 82 --match-head-commit \"\$SHA\""
+mcheck allow "gh pr merge --match-head-commit \$(git rev-parse HEAD) 81"
+mcheck deny  "gh pr merge --match-head-commit \"\$(git rev-parse HEAD)\" 82"
+# Neither --match-head-commit nor gh pr view resolves the head.
+mcheck deny  "gh pr merge 99 --merge"
+mcheck deny  "gh pr merge \"\$PR\" --merge"
+mcheck deny  "gh pr merge 81 82 --merge"
+# Text is not an argument: titles, bodies and comments cannot supply a PR number or a SHA, or cut the command short.
+mcheck allow "gh pr merge 81 --merge --subject \"release 82; fixes | more\" --body 'see 83 & 84'"
+mcheck deny  "gh pr merge 82 --merge --subject \"ship 81\""
+mcheck deny  "gh pr merge --subject \"a; b\" 82 --merge"
+mcheck deny  "gh pr merge 82 --body \"--match-head-commit $green\""
+mcheck deny  "gh pr merge 82 --merge # --match-head-commit $green"
+mcheck deny  "gh pr merge 82 --body \"line one
+line two\" --merge"
+mcheck allow "gh pr merge 81 --merge --body \"line one
+line two; 82\""
+mcheck allow "gh pr merge 81 --merge > /tmp/merge.log 2>&1"
+mcheck allow "gh pr merge 81 --merge | tail -1"
+mcheck allow "gh pr merge 81 -m -d"
+# Same command shapes as the ready gate (CLK-201): chains, subshells, wrappers, env prefixes.
+for shape in 'cd . && X' 'ls; X' 'ls && X' 'false || X' 'echo x | X' '(X)' 'echo $(X)' 'bash -c "X"' \
+  'FOO=1 X' 'env GH_TOKEN=x X' 'FOO="a b" X' 'time X' '{ X; }' 'if true; then X; fi' 'echo a
+X'; do
+  mcheck deny  "${shape/X/gh pr merge 82 --merge}"
+  mcheck allow "${shape/X/gh pr merge 81 --merge}"
+done
+mcheck deny  "/usr/local/bin/gh pr merge 82"
+mcheck deny  "gh -R o/r pr merge 82"
+mcheck deny  "gh pr merge -R o/r 82"
+mcheck allow "gh pr merge 81 --repo=o/r"
+mcheck deny  "jq -e '.ok' x.json && gh pr merge 82 --merge"
+mcheck allow "gh pr merge --disable-auto 82"
+mcheck allow "gh pr merge --help"
+mcheck allow "gh pr view 82"
+mcheck allow "echo 'gh pr merge 82'"
+mcheck allow "git commit -m \"then gh pr merge 82\""
+mcheck allow "gh pr create --body \"when green: gh pr merge 82\""
+# The record folder follows the project's config from any cwd inside the repo, a worktree of it included.
+mcheck allow "gh pr merge 81" "$mrepo/projects/demo"
+mcheck deny  "gh pr merge 82" "$mrepo/projects/demo"
+git -C "$mrepo" add -A projects >/dev/null; git -C "$mrepo" -c user.email=t@t -c user.name=t commit -qm x
+git -C "$mrepo" worktree add -q "$mrepo/wt" -b t/T-1-x
+mcheck allow "gh pr merge 81" "$mrepo/wt"
+mcheck deny  "gh pr merge 82" "$mrepo/wt"
+# The denial names the record path and what it found.
+ci_p=$(cd "$ci" && pwd -P)
+mreason() { local label=$1 cmd=$2 part m=ok why; shift 2
+  why=$(tm "$cmd" | jq -r '.hookSpecificOutput.permissionDecisionReason // ""' 2>/dev/null)
+  for part in "$@"; do [[ "$why" == *"$part"* ]] || { m=FAIL; fail=1; }; done
+  printf '%-5s %-6s merge: %s\n' "$m" reason "$label"; }
+mreason "ok:false names path and values" "gh pr merge 82" "$ci_p/$red.json" "ok=false" "clean=true"
+mreason "clean:false names path and values" "gh pr merge 83" "$ci_p/$dirty.json" "ok=true" "clean=false"
+mreason "missing record names the path" "gh pr merge 84" "$ci_p/$none.json" "no file"
+mreason "unresolved head says so" "gh pr merge 99" "cannot resolve the PR head" "--match-head-commit"
+# Several projects and a cwd that picks none: deny rather than guess.
+mkdir -p "$mrepo/projects/two/.ai-setup"; echo '{}' > "$mrepo/projects/two/.ai-setup/config.json"
+mcheck deny  "gh pr merge 81"
+mcheck allow "gh pr merge 81" "$mrepo/projects/demo"
+rm -rf "$mrepo/projects/two" "$ci"
+# A project that records no CI, and a repository without ai-setup, are not gated.
+mcheck allow "gh pr merge 82"
+plain=$(mktemp -d); git init -q "$plain"
+mcheck allow "gh pr merge 82" "$plain"
+rm -rf "$mrepo" "$plain"
 exit $fail
