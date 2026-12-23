@@ -56,7 +56,8 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
         serverNow={() => Date.now() + skewMs}
         actions={actions}
         running={running}
-        onClose={() => setOpenId(null)}
+        // A Stop that answers late must not close another entry's dialog.
+        onClose={() => setOpenId((id) => (id === open?.id ? null : id))}
       />
       <EntryToasts toasts={toasts} onDismiss={dismiss} />
     </>

@@ -26,7 +26,7 @@ export type RowActions = {
 const UNDO_FAILED = "Couldn't undo the delete.";
 
 /** The values `view` replaces, so a refused save can put them back. */
-export const before = (entry: object, view: Partial<EntryView>): Partial<EntryView> => Object.fromEntries(Object.keys(view).map((k) => [k, entry[k as keyof typeof entry]]));
+export const before = (entry: Partial<Record<keyof EntryView, unknown>>, view: Partial<EntryView>): Partial<EntryView> => Object.fromEntries(Object.keys(view).map((k) => [k, entry[k as keyof EntryView]]));
 
 const changesTimes = ({ startAt, endAt }: EntryEdit) => startAt !== undefined || endAt !== undefined;
 
