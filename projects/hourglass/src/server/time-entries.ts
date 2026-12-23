@@ -19,6 +19,7 @@ import "server-only";
 // - Every write of an entry's start or end (CLK-184, CLK-219, CLK-223: createEntry, updateEntry, updateRunningTimer, and
 //   Duplicate through createEntry) asks first (code "confirm", nothing saved) when the new range overlaps the entry owner's own entries in the workspace
 //   (createEntry also when it starts after now). The same input with `confirmed: true` saves it; overlaps are allowed once confirmed.
+// - A write made of reads and entry writes runs in entryTransaction, whose writes are these same ones.
 import { and, asc, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
@@ -364,31 +365,34 @@ export async function createEntry(input: CreateEntryInput): Promise<EntryResult<
   const parsed = createEntryInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
-  const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = parsed.data;
-  return refTransaction(db, async (tx) => {
-    const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
-    if (!refs.ok) return refs.result;
-    if (!confirmed) {
-      const concerns = await findConcerns(tx, { userId: me.user.id, workspaceId: me.workspace.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(tx));
-      if (concerns.future || concerns.overlap) return needsConfirmation(concerns);
-    }
-    const entry = await insertEntry(
-      tx,
-      {
-        workspaceId: me.workspace.id,
-        userId: me.user.id,
-        createdBy: me.user.id,
-        startedAt: startAt,
-        endedAt: endAt,
-        durationSeconds: secondsBetween(startAt, endAt),
-        projectId,
-        billable: resolveBillable({ explicit: billable, current: false, newProject: refs.project }),
-        ...rest,
-      },
-      tagIds,
-    );
-    return ok(entry);
-  });
+  return refTransaction(db, (tx) => createIn(tx, me, parsed.data));
+}
+
+/** createEntry inside the caller's transaction. */
+async function createIn(tx: Tx, me: Caller, data: z.output<typeof createEntryInput>): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
+  const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = data;
+  const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
+  if (!refs.ok) return refs.result;
+  if (!confirmed) {
+    const concerns = await findConcerns(tx, { userId: me.user.id, workspaceId: me.workspace.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(tx));
+    if (concerns.future || concerns.overlap) return needsConfirmation(concerns);
+  }
+  const entry = await insertEntry(
+    tx,
+    {
+      workspaceId: me.workspace.id,
+      userId: me.user.id,
+      createdBy: me.user.id,
+      startedAt: startAt,
+      endedAt: endAt,
+      durationSeconds: secondsBetween(startAt, endAt),
+      projectId,
+      billable: resolveBillable({ explicit: billable, current: false, newProject: refs.project }),
+      ...rest,
+    },
+    tagIds,
+  );
+  return ok(entry);
 }
 
 /**
@@ -403,27 +407,30 @@ export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<
   const parsed = updateEntryPatch.safeParse(patch);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
-  const { startAt, endAt, projectId, tagIds, billable, confirmed, ...rest } = parsed.data;
-  return refTransaction(db, async (tx) => {
-    const row = await findForUpdate(tx, me, id);
-    if (!row) return fail("not_found", NOT_FOUND);
-    const timing = await planTimes(tx, row, startAt, endAt);
-    if (!timing.ok) return timing.result;
-    if (!confirmed) {
-      const overlap = await overlapAfterMove(tx, row, timing.times);
-      if (overlap) return needsConfirmation({ future: false, overlap });
-    }
-    const plan = await planRefs(tx, me.workspace.id, row, { projectId, tagIds, billable });
-    if (!plan.ok) return plan.result;
-    const [updated] = await tx
-      .update(timeEntries)
-      .set({ ...rest, ...timing.times, ...plan.set })
-      .where(and(eq(timeEntries.id, row.id), eq(timeEntries.workspaceId, me.workspace.id)))
-      .returning();
-    if (!updated) return fail("not_found", NOT_FOUND);
-    if (tagIds) await replaceTags(tx, me.workspace.id, row.id, tagIds);
-    return ok(updated);
-  });
+  return refTransaction(db, (tx) => updateIn(tx, me, id, parsed.data));
+}
+
+/** updateEntry inside the caller's transaction. */
+async function updateIn(tx: Tx, me: Caller, id: string, data: z.output<typeof updateEntryPatch>): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
+  const { startAt, endAt, projectId, tagIds, billable, confirmed, ...rest } = data;
+  const row = await findForUpdate(tx, me, id);
+  if (!row) return fail("not_found", NOT_FOUND);
+  const timing = await planTimes(tx, row, startAt, endAt);
+  if (!timing.ok) return timing.result;
+  if (!confirmed) {
+    const overlap = await overlapAfterMove(tx, row, timing.times);
+    if (overlap) return needsConfirmation({ future: false, overlap });
+  }
+  const plan = await planRefs(tx, me.workspace.id, row, { projectId, tagIds, billable });
+  if (!plan.ok) return plan.result;
+  const [updated] = await tx
+    .update(timeEntries)
+    .set({ ...rest, ...timing.times, ...plan.set })
+    .where(and(eq(timeEntries.id, row.id), eq(timeEntries.workspaceId, me.workspace.id)))
+    .returning();
+  if (!updated) return fail("not_found", NOT_FOUND);
+  if (tagIds) await replaceTags(tx, me.workspace.id, row.id, tagIds);
+  return ok(updated);
 }
 
 /**
@@ -487,14 +494,48 @@ async function writeTombstone(tx: Tx, me: Caller, row: TimeEntry, tagIds: string
 export async function deleteEntry(id: string): Promise<EntryResult<DeletedEntry>> {
   if (!UUID.test(id)) return fail("not_found", NOT_FOUND);
   const { db, me } = await caller();
-  return db.transaction(async (tx) => {
-    const row = await findForUpdate(tx, me, id);
-    if (!row) return fail("not_found", NOT_FOUND);
-    const tagIds = await currentTagIds(tx, me.workspace.id, row.id);
-    await tx.delete(timeEntries).where(eq(timeEntries.id, row.id));
-    const tombstone = await writeTombstone(tx, me, row, tagIds);
-    return ok({ id: row.id, undoToken: tombstone.id, undoExpiresAt: tombstone.expiresAt });
-  });
+  return db.transaction((tx) => removeIn(tx, me, id));
+}
+
+/** deleteEntry inside the caller's transaction. */
+async function removeIn(tx: Tx, me: Caller, id: string): Promise<EntryResult<DeletedEntry>> {
+  const row = await findForUpdate(tx, me, id);
+  if (!row) return fail("not_found", NOT_FOUND);
+  const tagIds = await currentTagIds(tx, me.workspace.id, row.id);
+  await tx.delete(timeEntries).where(eq(timeEntries.id, row.id));
+  const tombstone = await writeTombstone(tx, me, row, tagIds);
+  return ok({ id: row.id, undoToken: tombstone.id, undoExpiresAt: tombstone.expiresAt });
+}
+
+/** The session caller's entry writes, all in one open transaction. Each asks and checks what its stand-alone form does. */
+export type EntryWrites = {
+  tx: Tx;
+  userId: string;
+  workspaceId: string;
+  create: (input: CreateEntryInput) => Promise<EntryResult<TimeEntry> | NeedsConfirmation>;
+  update: (id: string, patch: UpdateEntryPatch) => Promise<EntryResult<TimeEntry> | NeedsConfirmation>;
+  remove: (id: string) => Promise<EntryResult<DeletedEntry>>;
+};
+
+/** One transaction for a write that reads before it writes (the timesheet cell, CLK-28). The caller is the session's. */
+export async function entryTransaction<R>(fn: (writes: EntryWrites) => Promise<R>): Promise<R | EntryResult<never>> {
+  const { db, me } = await caller();
+  return refTransaction(db, (tx) =>
+    fn({
+      tx,
+      userId: me.user.id,
+      workspaceId: me.workspace.id,
+      create: async (input) => {
+        const parsed = createEntryInput.safeParse(input);
+        return parsed.success ? createIn(tx, me, parsed.data) : invalid(parsed.error);
+      },
+      update: async (id, patch) => {
+        const parsed = updateEntryPatch.safeParse(patch);
+        return parsed.success ? updateIn(tx, me, id, parsed.data) : invalid(parsed.error);
+      },
+      remove: (id) => removeIn(tx, me, id),
+    }),
+  );
 }
 
 /** Whether the caller may restore an entry that belongs to `ownerId`: an owner or admin, for someone still in the workspace. */
