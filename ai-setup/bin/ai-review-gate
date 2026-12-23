@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# ai-review-gate <gh pr ready args>   (ai-guard calls it on every `gh pr ready`)
+# ai-review-gate <gh pr ready args>           (ai-guard calls it on every `gh pr ready`)
+# ai-review-gate --merge <gh pr merge args>   (ai-guard calls it on every `gh pr merge`)
+# Merge, any PR: the head (a literal --match-head-commit, else `gh pr view --json headRefOid`) needs an ok, clean
+# CI record where the project records CI (below); a head that cannot be resolved is denied.
 # A ticket PR (branch t/<ID>-...) whose diff qualifies may leave draft only when the ticket
 # log has `review-and-simplify: <PR head sha12> <approve|comment|request_changes> <fixed>/<total>`.
 # Qualifies: the ticket says `risk: high`, ai-risk on the diff prints high, or more than
@@ -27,6 +30,71 @@ bounded_fetch() {
   kill "$w" >/dev/null 2>&1; wait "$w" >/dev/null 2>&1
   return $rc
 }
+
+# ci_records_dir [tickets dir]: where the project at $PWD records CI (found through its .ai-setup/config.json).
+ci_records_dir() {
+  if [ -n "${AI_SETUP_CI_RECORDS:-}" ]; then echo "$AI_SETUP_CI_RECORDS"
+  elif ai_locate "$PWD"; then echo "$AI_MAIN/$AI_PROJECT_REL/.ai-setup/runs/ci-sha"
+  elif [ -n "${1:-}" ]; then echo "$(dirname "$1")/runs/ci-sha"
+  fi
+}
+# require_ci_record <records dir> <head sha> <next command>: the record lookup shared by ready and merge.
+# A project without the folder records no CI, so there is nothing to require.
+require_ci_record() {
+  local rec=$1/$2.json short=${2:0:12} found
+  [ -d "$1" ] || return 0
+  [ -f "$rec" ] || deny "no CI record for $short (looked for $rec, found no file): run pnpm pipeline ci on the pushed head, then $3. A later commit, a base merge included, needs its own run."
+  jq -e '.ok == true and .clean == true and ((.endSha // .sha) == .sha)' "$rec" >/dev/null 2>&1 && return 0
+  found=$(jq -r '"ok=\(.ok) clean=\(.clean) sha=\(.sha) endSha=\(.endSha) failed stages: \([.stages[]? | select(.ok != true) | .name] | join(", "))"' "$rec" 2>/dev/null) || found="unreadable JSON"
+  deny "the CI record for $short is not ok and clean ($rec has $found): fix, push, re-run pnpm pipeline ci, then $3."
+}
+# has_project <dir>: the repository holding <dir> has at least one ai-setup project.
+has_project() {
+  local main
+  main=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  main=$(dirname "$main")
+  [ -f "$main/.ai-setup/config.json" ] || ls "$main"/projects/*/.ai-setup/config.json >/dev/null 2>&1
+}
+merge_gate() {
+  local a want="" match="" head="" out dir
+  local -a repo=() sels=()
+  for a in "$@"; do
+    if [ -n "$want" ]; then
+      case $want in match) match=$a ;; repo) repo=(-R "$a") ;; esac
+      want=""; continue
+    fi
+    case $a in
+      --disable-auto|--help|-h) allow "$a merges nothing" ;;
+      --match-head-commit) want=match ;;
+      --match-head-commit=*) match=${a#*=} ;;
+      -R|--repo) want=repo ;;
+      --repo=*) repo=(-R "${a#*=}") ;;
+      -R?*) repo=(-R "${a#-R}") ;;
+      -b|--body|-F|--body-file|-t|--subject|-A|--author-email) want=skip ;;
+      -*) ;;
+      *) sels+=("$a") ;;
+    esac
+  done
+  # gh refuses the merge unless --match-head-commit is the head, so a literal SHA is the head without a lookup.
+  if [[ "$match" =~ ^[0-9a-fA-F]+$ ]]; then
+    head=$match
+  else
+    local how="cannot resolve the PR head from --match-head-commit or gh pr view --json headRefOid, so the merge is denied. Pass --match-head-commit <full sha>."
+    [ ${#sels[@]} -le 1 ] || deny "$how More than one PR selector: ${sels[*]}."
+    case ${sels[0]:-} in *'$'*|*'`'*) deny "$how This hook cannot expand ${sels[0]}: write the PR number literally." ;; esac
+    out=$(gh pr view ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"} --json headRefOid 2>&1) || deny "$how gh said: $out"
+    head=$(jq -r '.headRefOid // empty' <<<"$out" 2>/dev/null)
+    [[ "$head" =~ ^[0-9a-f]{40}$ ]] || deny "$how gh returned no head SHA."
+  fi
+  dir=$(ci_records_dir "${AI_SETUP_TICKETS:-}")
+  if [ -z "$dir" ]; then
+    has_project "$PWD" || allow "no ai-setup project here"
+    deny "cannot tell which project's CI record to read for ${head:0:12}: run gh pr merge from inside the project folder, or set AI_SETUP_PROJECT."
+  fi
+  require_ci_record "$dir" "$head" "gh pr merge"
+  allow "CI record for ${head:0:12} is ok and clean, or the project records no CI"
+}
+[ "${1:-}" != --merge ] || { shift; merge_gate "$@"; }
 
 sel="" skip=""
 for a in "$@"; do
@@ -59,16 +127,7 @@ tdir=${AI_SETUP_TICKETS:-}
 ticket=$(ls "$tdir/$id"-*.md "$tdir/$id.md" 2>/dev/null | head -1)
 [ -n "$ticket" ] || deny "no ticket $id in $tdir."
 
-ci_dir=${AI_SETUP_CI_RECORDS:-}
-if [ -z "$ci_dir" ]; then
-  if ai_locate "$PWD"; then ci_dir=$AI_MAIN/$AI_PROJECT_REL/.ai-setup/runs/ci-sha; else ci_dir=$(dirname "$tdir")/runs/ci-sha; fi
-fi
-if [ -d "$ci_dir" ]; then
-  rec=$ci_dir/$head.json
-  [ -f "$rec" ] || deny "no CI record for ${head:0:12} in $ci_dir: run pnpm pipeline ci on the pushed head ($branch), then gh pr ready. A later commit, a base merge included, needs its own run."
-  jq -e '.ok == true and (.clean != false) and ((.endSha // .sha) == .sha)' "$rec" >/dev/null 2>&1 ||
-    deny "the CI record for ${head:0:12} is not ok and clean (failed stages: $(jq -r '[.stages[]? | select(.ok != true) | .name] | join(", ")' "$rec" 2>/dev/null)): fix, push, re-run pnpm pipeline ci, then gh pr ready."
-fi
+require_ci_record "$(ci_records_dir "$tdir")" "$head" "gh pr ready"
 
 changed=$(git diff --numstat -M "$mb" "$head" | RE="$exempt_re" awk -F'\t' '
   { p=$3; gsub(/[{][^}]* => /,"",p); gsub(/[}]/,"",p); sub(/^.* => /,"",p)

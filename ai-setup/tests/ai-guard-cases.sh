@@ -464,7 +464,9 @@ mrec() { jq -n --arg s "$1" --arg e "${4:-$1}" --argjson ok "$2" --argjson clean
 mrec "$green" true true; mrec "$red" false true; mrec "$dirty" true false; mrec "$noclean" true null; mrec "$moved" true true "$green"
 echo "$green" > "$mprs/81"; echo "$red" > "$mprs/82"; echo "$dirty" > "$mprs/83"; echo "$none" > "$mprs/84"
 echo "$noclean" > "$mprs/85"; echo "$moved" > "$mprs/86"; echo "$red" > "$mprs/current"
-tm() { jq -n --arg c "$1" --arg d "${2:-$mrepo}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | PATH="$mbin:$PATH" "$g"; }
+# The session's own AI_SETUP_* must not choose the project.
+tm() { jq -n --arg c "$1" --arg d "${2:-$mrepo}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' |
+  env -u AI_SETUP_TICKETS -u AI_SETUP_CI_RECORDS -u AI_SETUP_PROJECT ${TM_ENV:+"$TM_ENV"} PATH="$mbin:$PATH" "$g"; }
 mcheck() { local want=$1 cmd=$2 got m=ok
   got=$(tm "$cmd" "${3:-}" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null); [ -n "$got" ] || got=allow
   [ "$got" = "$want" ] || { m=FAIL; fail=1; }
@@ -508,6 +510,10 @@ line two; 82\""
 mcheck allow "gh pr merge 81 --merge > /tmp/merge.log 2>&1"
 mcheck allow "gh pr merge 81 --merge | tail -1"
 mcheck allow "gh pr merge 81 -m -d"
+# Blanking a quoted value never hides a command that runs inside it, or one on a later line.
+mcheck deny  "gh pr create --body \"\$(gh pr merge 82)\" --title t"
+mcheck deny  "gh pr view 81
+gh pr merge 82 -t 'x'"
 # Same command shapes as the ready gate (CLK-201): chains, subshells, wrappers, env prefixes.
 for shape in 'cd . && X' 'ls; X' 'ls && X' 'false || X' 'echo x | X' '(X)' 'echo $(X)' 'bash -c "X"' \
   'FOO=1 X' 'env GH_TOKEN=x X' 'FOO="a b" X' 'time X' '{ X; }' 'if true; then X; fi' 'echo a
@@ -547,6 +553,8 @@ mreason "unresolved head says so" "gh pr merge 99" "cannot resolve the PR head" 
 mkdir -p "$mrepo/projects/two/.ai-setup"; echo '{}' > "$mrepo/projects/two/.ai-setup/config.json"
 mcheck deny  "gh pr merge 81"
 mcheck allow "gh pr merge 81" "$mrepo/projects/demo"
+TM_ENV=AI_SETUP_PROJECT=projects/demo mcheck allow "gh pr merge 81"
+TM_ENV=AI_SETUP_PROJECT=projects/demo mcheck deny  "gh pr merge 82"
 rm -rf "$mrepo/projects/two" "$ci"
 # A project that records no CI, and a repository without ai-setup, are not gated.
 mcheck allow "gh pr merge 82"

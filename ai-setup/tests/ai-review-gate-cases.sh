@@ -110,6 +110,8 @@ rec "$h4" false true
 check deny  "CI record not ok"                                       "gh pr ready 4"
 rec "$h4" true false
 check deny  "CI record ok but the tree was dirty"                    "gh pr ready 4"
+rec "$h4" true null
+check deny  "CI record that does not say the tree was clean"         "gh pr ready 4"
 rec "$h4" true true "$h1"
 check deny  "CI record whose HEAD moved during the run"              "gh pr ready 4"
 printf 'not json' > "$ci/$h4.json"

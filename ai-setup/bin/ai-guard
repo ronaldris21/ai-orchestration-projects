@@ -3,7 +3,8 @@
 # transcript (Read/Grep of .env*, or a shell command that prints one). .env.example
 # and sourcing a file into the environment (`. .env.dev`, `set -a`) stay allowed.
 # Enforcer for class secret-in-output. Not a sandbox: it stops the common leaks.
-# Also gates `gh pr ready` on review-and-simplify evidence and a fresh base (bin/ai-review-gate), and
+# Also gates `gh pr ready` on review-and-simplify evidence and a fresh base, and `gh pr merge` on a green CI
+# record for the PR head (both bin/ai-review-gate), and
 # keeps parallel builders from overwriting each other's PR text: `gh pr edit` must name its PR by
 # number, and a `--body-file` on `gh pr create|edit` for a ticket branch (t/<ID>-...) must have the
 # ticket id in its path (`--body` and stdin are exempt).
@@ -59,7 +60,19 @@ pr_text_gate() {
   shopt -u nocasematch
   [ "$n" -eq 0 ] || deny "ai-guard: --body-file $file has no $id in its path. Parallel builders share scratch folders and overwrite each other's files (one PR's body replaced another's this way). Put the ticket id in the name or folder, e.g. pr-body-$id.md, or pass --body / stdin."
 }
-# Where a `gh pr ready|create|edit` command can start: after ; & | ( ) { a backtick or a line start, then any
+# prose_blanked <command>: the command with the free text after `gh pr <verb>` replaced by `_`, so a quoted title or
+# body cannot pose as the PR number or --match-head-commit, or cut the command short at a `;` or `|` inside it. Text
+# that runs code (`"$(...)"`, backticks) is left alone. An unquoted or quoted `$(...)` head SHA becomes `$_`.
+prose_blanked() {
+  local t=$1 re
+  local pr='(pr[[:space:]]+["'"'"']?(ready|create|edit|merge)["'"'"']?[[:space:]]([^;&|'$'\n'']*[[:space:]])?)'
+  re="$pr"'(--body|--subject|--title|--author-email|-b|-t|-A)([[:space:]]+|=)("([^"$`]|\$[^("`])*"|'"'"'[^'"'"']*'"'"')'
+  while [[ "$t" =~ $re ]]; do t=${t/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}${BASH_REMATCH[4]} _"}; done
+  re="$pr"'--match-head-commit([[:space:]]+|=)"?\$\([^()]*\)"?'
+  while [[ "$t" =~ $re ]]; do t=${t/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}--match-head-commit \$_"}; done
+  printf '%s\n' "$t"
+}
+# Where a `gh pr ready|create|edit|merge` command can start: after ; & | ( ) { a backtick or a line start, then any
 # keyword or wrapper that runs the next word as a command (`if gh ...`, `then gh ...`, `time gh ...`,
 # `FOO="a b" gh ...`, `bash -c "gh ..."`). `gh` itself may be a bare word, a path, or `\gh`. A line that only
 # mentions the words after other text (`echo "then gh pr ready"`, `grep "gh pr ready"`) has no such start and
@@ -69,7 +82,7 @@ gh_wrap='(env|sudo|nohup|xargs|time|command|exec|builtin|!|[A-Za-z_][A-Za-z0-9_]
 gh_kw='then|do|else|elif|if|while|until'
 gh_sh="(bash|sh|zsh|eval)([[:space:]]+-[A-Za-z]+)*[[:space:]]+[\"']"
 gh_pre="(((${gh_kw}|${gh_wrap})[[:space:]]+)|${gh_sh})*"
-gh_tail='\\?([^[:space:];&|]*/)?gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+(ready|create|edit)([[:space:]][^;&|]*)?'
+gh_tail='\\?([^[:space:];&|]*/)?gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+(ready|create|edit|merge)([[:space:]][^;&|]*)?'
 gh_cmd_re="(^|[;&|(){\`])[[:space:]]*${gh_pre}${gh_tail}"
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
@@ -95,16 +108,26 @@ case "$tool" in
       fi
     done <<<"$segs"
     # Leaving draft starts code review: the diff must have had review-and-simplify and a fresh base.
+    # Merging needs a green CI record for the head.
     # `gh pr create|edit` text goes through pr_text_gate.
+    cb=$(prose_blanked "$c") redirect_re='^[0-9&]*(>>?|<)$'
     while IFS= read -r ready; do
       # A repo flag before `pr` (`gh -R o/r pr ready 5`) goes to the gate too, or it judges the cwd repo.
       repo=(); if [[ "$ready" =~ gh[[:space:]]+(-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]]+pr ]]; then rf=${BASH_REMATCH[3]}; repo=(-R "${rf//[\"\']/}"); fi
-      [[ "$ready" =~ [[:space:]]pr[[:space:]]+(ready|create|edit)(.*)$ ]]
+      [[ "$ready" =~ [[:space:]]pr[[:space:]]+(ready|create|edit|merge)(.*)$ ]]
       verb=${BASH_REMATCH[1]} rest=${BASH_REMATCH[2]}; rest=${rest//[\"\']/}
       read -ra av <<<"$rest"
-      if [ "$verb" != ready ]; then pr_text_gate "$verb" ${av[@]+"${av[@]}"}; continue; fi
-      args=(${repo[@]+"${repo[@]}"}); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] || args+=("$a"); done
-      why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
-    done < <(grep -oE "$gh_cmd_re" <<<"$c") ;;
+      mode=()
+      case $verb in ready) ;; merge) mode=(--merge) ;; *) pr_text_gate "$verb" ${av[@]+"${av[@]}"}; continue ;; esac
+      args=(${repo[@]+"${repo[@]}"}); skip=""
+      for a in ${av[@]+"${av[@]}"}; do
+        [ -n "$skip" ] && { skip=""; continue; }
+        [[ "$a" == \#* ]] && break
+        [[ "$a" =~ $redirect_re ]] && { skip=1; continue; }
+        [[ "$a" == *[\<\>]* ]] && continue
+        a=${a%%[)\}]*}; [ -z "$a" ] || args+=("$a")
+      done
+      why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${mode[@]+"${mode[@]}"} ${args[@]+"${args[@]}"}) || deny "$why"
+    done < <(grep -oE "$gh_cmd_re" <<<"$cb") ;;
 esac
 exit 0
