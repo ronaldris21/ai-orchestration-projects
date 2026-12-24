@@ -3,7 +3,7 @@ import { parseCsp } from "../../src/lib/csp";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
 import { test as plain } from "./fixtures/csp";
 
-// CLK-97: the e2e server enforces the script CSP (HOURGLASS_CSP=enforce, set by startStandalone).
+// CLK-97: the e2e server enforces the script CSP (HOURGLASS_CSP=enforce from scripts/lib/e2e-server.ts, in CI and on the release gate).
 
 const NONCE_SOURCE = /'nonce-([A-Za-z0-9+/_-]+={0,2})'/;
 
@@ -21,9 +21,13 @@ function scriptTags(html: string): string[] {
 
 async function render(res: { headers(): Record<string, string>; text(): Promise<string> }) {
   const nonce = headerNonce(res.headers());
-  const tags = scriptTags(await res.text());
+  const html = await res.text();
+  const tags = scriptTags(html);
   expect(tags.length, "script tags in the HTML").toBeGreaterThanOrEqual(2);
   for (const tag of tags) expect(tag, "every script carries the response nonce").toContain(`nonce="${nonce}"`);
+  // Base UI's CSPProvider puts the response nonce on the <style> tags it renders. style-src isn't part of this policy, so a
+  // style tag may have no nonce; one that carries a nonce must carry this response's. Vacuous until a Base UI component renders one.
+  for (const tag of (html.match(/<style\b[^>]*>/g) ?? []).filter((t) => /\bnonce=/.test(t))) expect(tag, "a style tag's nonce is the response nonce").toContain(`nonce="${nonce}"`);
   return nonce;
 }
 

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { EntryView } from "@/components/tracker/entry-row";
 import { addDays, startOfLocalDay } from "@/lib/time";
 import { getContext } from "@/server/context";
-import { displayRefs } from "@/server/entry-refs";
+import { finishedRow } from "@/server/entry-row";
 import { hasFinishedEntriesBefore } from "@/server/entry-history";
 import { listEntries, type EntryResult } from "@/server/time-entries";
 
@@ -31,16 +31,8 @@ export async function loadEntryPage(before: unknown): Promise<EntryResult<EntryP
   if (!result.ok) return { ok: false, code: "invalid", error: "Invalid week." };
   const entries: EntryView[] = [];
   for (const e of result.value) {
-    if (e.endedAt === null || e.durationSeconds === null) continue;
-    entries.push({
-      id: e.id,
-      description: e.description,
-      billable: e.billable,
-      startedAt: e.startedAt,
-      endedAt: e.endedAt,
-      durationSeconds: e.durationSeconds,
-      ...displayRefs(e),
-    });
+    const row = finishedRow(e);
+    if (row) entries.push(row);
   }
   return { ok: true, value: { entries, from, hasOlder: await hasFinishedEntriesBefore(start) } };
 }

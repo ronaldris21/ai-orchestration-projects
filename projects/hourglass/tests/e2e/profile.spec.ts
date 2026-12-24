@@ -1,3 +1,4 @@
+import { localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, test } from "./fixtures/account";
 
 test("saving a new name and time zone confirms, persists after a reload and shows in the account menu", async ({ page, account }) => {
@@ -10,6 +11,7 @@ test("saving a new name and time zone confirms, persists after a reload and show
   await page.getByLabel("Time zone").selectOption("Asia/Tokyo");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("status")).toHaveText("Profile saved.");
+  await expect(page.getByLabel("Time zone"), "the select shows what was saved, so a second Save keeps it").toHaveValue("Asia/Tokyo");
 
   await page.reload();
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Ada Lovelace");
@@ -28,4 +30,40 @@ test("a blank name is rejected with an error and nothing is saved", async ({ pag
 
   const [row] = await db<{ name: string }[]>`select name from "user" where id = ${account.userId}`;
   expect(row?.name).toBe(account.name);
+});
+
+test("a crafted /profile?password=changed link shows no password confirmation", async ({ page }) => {
+  await page.goto("/profile?password=changed");
+  await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
+  await expect(page.getByText("Password changed.")).toHaveCount(0);
+});
+
+test.describe("display preferences", () => {
+  test.use({ timezoneId: "UTC" });
+
+  test("24-hour and decimal apply to the tracker as soon as they are saved, with no reload", async ({ page, db, workspace }) => {
+    const start = new Date(startOfLocalDay(localDate(new Date(), "UTC"), "UTC").getTime() + 13 * 3_600_000);
+    const end = new Date(start.getTime() + 5_400_000);
+    await db`insert into time_entries (workspace_id, user_id, description, billable, started_at, ended_at, duration_seconds) values (${workspace.id}, ${workspace.userId}, 'Deep work', false, ${start}, ${end}, 5400)`;
+    await page.goto("/tracker");
+    const row = page.getByTestId("entry-row");
+    await expect(row).toContainText("1:00 PM – 2:30 PM");
+    await expect(row.getByTestId("entry-duration")).toHaveText("1:30:00");
+    await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+
+    await page.getByLabel("Account menu").click();
+    await page.locator('a[href="/profile"]').click();
+    await page.getByLabel("Time format").selectOption("24h");
+    await page.getByLabel("Duration format").selectOption("decimal");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("status")).toHaveText("Profile saved.");
+    await expect(page.getByLabel("Time format")).toHaveValue("24h");
+
+    await page.getByRole("link", { name: "Time tracker" }).click();
+    await expect(row).toContainText("13:00 – 14:30");
+    await expect(row.getByTestId("entry-duration")).toHaveText("1.50");
+    await expect(page.getByTestId("day-total")).toHaveText("1.50");
+    await expect(page.getByTestId("week-total")).toHaveText("1.50");
+    expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
+  });
 });

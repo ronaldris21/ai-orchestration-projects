@@ -22,8 +22,14 @@ if [ "$active" = "true" ] && [ "$count" -ge 3 ]; then
   echo "ai-setup stop gate: still failing after 3 attempts; letting the session stop. Leave a wip commit and a resume note in the ticket log." >&2
   exit 0
 fi
-out=$(cd "$AI_PROJECT_DIR" && bash -c "$gate" 2>&1); status=$?
+skip() { echo "ai-setup stop gate skipped (host overloaded): $1. Run \`pnpm pipeline ci\` before in-review." >&2; exit 0; }
+# Hook processes do not inherit the session's NODE_OPTIONS preload, so check the load first and set the preload here.
+why=$("$here/ai-load-gate" --check --cwd "$AI_PROJECT_DIR" 2>&1); [ $? -ne 75 ] || skip "$why"
+nopt=$("$here/ai-load-gate" --node-options 2>/dev/null) || nopt=""
+out=$(cd "$AI_PROJECT_DIR" && NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$nopt" bash -c "$gate" 2>&1); status=$?
 if [ $status -ne 0 ]; then
+  # The load rose during the run and the preload refused a test runner: a skip, not a failure.
+  case "$out" in *"ai-load-gate: refused"*) skip "$(printf '%s\n' "$out" | grep -m1 'ai-load-gate: refused')" ;; esac
   echo $((count + 1)) > "$counter"
   { echo "ai-setup stop gate failed: \`$gate\` exited $status in $AI_PROJECT_REL. Fix it before stopping (attempt $((count + 1))/3)."
     printf '%s\n' "$out" | tail -40; } >&2

@@ -3,6 +3,7 @@ import { count, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import * as schema from "@/db/schema";
 import type { Session } from "@/server/context";
 
@@ -19,6 +20,7 @@ let getAuth: typeof import("@/server/auth").getAuth;
 let sessions: typeof import("@/server/sessions");
 let createLoginGuard: typeof import("@/server/rate-limit").createLoginGuard;
 let createAttemptCeiling: typeof import("@/server/rate-limit").createAttemptCeiling;
+let checkLogin: typeof import("@/server/rate-limit").checkLogin;
 
 beforeAll(async () => {
   process.env.DATABASE_URL = inject("databaseUrl");
@@ -28,7 +30,7 @@ beforeAll(async () => {
   ({ registerAccount } = await import("@/server/signup"));
   ({ getAuth } = await import("@/server/auth"));
   sessions = await import("@/server/sessions");
-  ({ createLoginGuard, createAttemptCeiling } = await import("@/server/rate-limit"));
+  ({ createLoginGuard, createAttemptCeiling, checkLogin } = await import("@/server/rate-limit"));
 });
 
 afterAll(async () => {
@@ -67,7 +69,7 @@ async function signIn(email: string, password = OLD): Promise<Device> {
   const got = await getAuth().api.getSession({ headers });
   if (!got) throw new Error("no session");
   const s = got.session as typeof got.session & { activeWorkspaceId?: string | null };
-  return { headers, session: { user: { id: got.user.id, name: got.user.name, email: got.user.email, timezone: "UTC" }, sessionId: s.id, activeWorkspaceId: s.activeWorkspaceId ?? null } };
+  return { headers, session: { user: { id: got.user.id, name: got.user.name, email: got.user.email, timezone: "UTC", prefs: DEFAULT_PREFERENCES }, sessionId: s.id, activeWorkspaceId: s.activeWorkspaceId ?? null } };
 }
 
 const tokens = async (userId: string) => (await db.select({ token: schema.session.token }).from(schema.session).where(eq(schema.session.userId, userId))).map((r) => r.token);
@@ -136,6 +138,18 @@ describe("changeMyPassword", () => {
     for (let i = 0; i < 6; i++) await guard.run(null, email, async () => false, now);
     expect(await change(a, {}, { guard, now })).toMatchObject({ ok: false, retryAfter: expect.any(Number) });
     expect(await canSignIn(email, NEW)).toBe(false);
+  });
+
+  it("I-guard: the password change shares the exported checkLogin budget", async () => {
+    const email = fresh();
+    await account(email);
+    const a = await signIn(email);
+    // Earlier than every other file's clock, so the real guard's sweep deletes no live row from the shared database.
+    const now = Date.UTC(2000, 0, 1);
+    for (let i = 0; i < 6; i++) await checkLogin.run(null, email, async () => false, now);
+    const result = await sessions.changeMyPassword(a.session, { currentPassword: "wrong-pass-123", newPassword: NEW, confirmPassword: NEW }, { headers: a.headers, ip: null, now });
+    expect(result).toEqual({ ok: false, retryAfter: 1 });
+    expect(await canSignIn(email, OLD)).toBe(true);
   });
 
   it.each([

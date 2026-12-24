@@ -70,3 +70,19 @@ describe("orphan sweep on the real testing server", () => {
     // CLK-90: each DROP DATABASE waits for a server-wide checkpoint; 8 s alone, worst 148 s with 8 parallel full suites (133 to 148 s over 8 runs), x1.5 headroom.
   }, 225_000);
 });
+
+describe("orphan sweep and a reused owner pid (CLK-173)", () => {
+  it("drops a database whose owner pid is alive but started at another time, and keeps one whose start time matches", async () => {
+    const stranger: DbOwner = { owner: "hourglass-throwaway", pid: process.pid, host: HOST, createdAt: new Date().toISOString(), pidStart: "Thu Jan  1 00:00:00 1970" };
+    const reused = await fresh();
+    await setOwner(reused.name, stranger);
+    const genuine = await fresh(); // created by this process: its owner record carries this process's real start time
+
+    const result = await sweepOrphanDbs({ now: THREE_HOURS_LATER, only: [reused.name, genuine.name] });
+
+    expect(result.dropped).toEqual([reused.name]);
+    expect(result.kept).toEqual([{ name: genuine.name, reason: `owner pid ${process.pid} alive` }]);
+    expect(await exists(reused.name)).toBe(false);
+    expect(await exists(genuine.name)).toBe(true);
+  }, 225_000);
+});

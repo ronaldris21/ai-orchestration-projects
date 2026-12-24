@@ -1,5 +1,6 @@
 import type { Locator } from "@playwright/test";
 import type postgres from "postgres";
+import { addDays, localDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
 
 async function seedCatalog(db: postgres.Sql, workspace: Workspace) {
@@ -107,7 +108,7 @@ test("changing a project on an entry row saves at once, survives a reload and tu
     values (${workspace.id}, ${workspace.userId}, 'Invoice run', false, now() - interval '2 hours', now() - interval '1 hour', 3600)`;
   await page.goto("/tracker");
   const row = page.getByTestId("entry-row").first();
-  await expect(row.getByLabel("Billable")).toHaveCount(0);
+  await expect(row.getByLabel("Billable")).toHaveAttribute("aria-pressed", "false");
 
   await row.getByTestId("project-picker").click();
   await page.getByRole("option", { name: "Website redesign", exact: true }).click();
@@ -146,6 +147,8 @@ test("manual mode takes a project and tag too", async ({ page, db, workspace }) 
   await bar.getByTestId("tag-picker").click();
   await page.getByRole("option", { name: "Design", exact: true }).click();
   await page.keyboard.press("Escape");
+  const yesterday = addDays(localDate(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone), -1);
+  await bar.getByLabel("Date").fill(yesterday);
   await bar.getByLabel("Start time").fill("09:00");
   await bar.getByLabel("End time").fill("10:30");
   await bar.getByRole("button", { name: "Add" }).click();

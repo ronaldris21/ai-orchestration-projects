@@ -35,3 +35,8 @@ export async function registerAccount(input: NewAccount): Promise<{ ok: true } |
 export async function previewInviteByToken(token: string): Promise<InvitePreview | null> {
   return previewInvite(getDb(), token);
 }
+
+/** The address a still-valid (unexpired, unaccepted) invite is bound to, or null. */
+export async function invitedEmailFor(token: string): Promise<string | null> {
+  return (await previewInviteByToken(token))?.email ?? null;
+}

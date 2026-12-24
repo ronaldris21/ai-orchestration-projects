@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { PageContainer, PageHeader } from "@/components/layout/page";
 import { EntryList } from "@/components/tracker/entry-list";
 import { PickerCatalogProvider } from "@/components/tracker/picker-catalog";
+import { TimerRunningProvider } from "@/components/tracker/timer-running";
 import { TimerBar } from "@/components/tracker/timer-bar";
 import { getContext } from "@/server/context";
 import { loadPickerCatalog } from "@/server/picker-catalog";
@@ -16,8 +17,10 @@ export default async function Page() {
     <PageContainer>
       <PageHeader title="Time tracker" />
       <PickerCatalogProvider {...catalog}>
-        <TimerBar initial={snapshot} timeZone={ctx.user.timezone} userId={ctx.user.id} />
-        <EntryList />
+        <TimerRunningProvider initial={snapshot.running !== null}>
+          <TimerBar initial={snapshot} timeZone={ctx.user.timezone} userId={ctx.user.id} />
+          <EntryList />
+        </TimerRunningProvider>
       </PickerCatalogProvider>
     </PageContainer>
   );

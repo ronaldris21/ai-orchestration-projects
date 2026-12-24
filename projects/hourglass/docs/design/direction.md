@@ -62,7 +62,7 @@ Ratios below come from `docs/design/contrast.mjs` (dependency-free, run `node do
 Rules that keep the tokens honest:
 - **Hover states are computed, not faded.** `bg-primary/80` changes the label contrast with whatever is behind it. Use `color-mix(in oklch, var(--primary), var(--foreground) 14%)` (measured as `primary-hover` in the script: label contrast 6.65 light, 11.56 dark).
 - **Never put text on a tinted or alpha fill without measuring.** `bg-destructive/10 text-destructive` (the destructive button) must be run through the script with the actual composite before CLK-63 ships it.
-- **Chart series are categorical, not a lightness ramp.** The chart tokens above are provisional starting hues; they are *not* contrast-measured because no chart exists yet. The first chart ticket (CLK-16 and later) must measure them, give each series a pattern or direct label (never color alone) and keep the 12 project colors in `src/lib/project-colors.ts` as the project palette. A project dot is always next to its name.
+- **Chart series are categorical, not a lightness ramp.** The chart tokens above are provisional starting hues; they are *not* contrast-measured because no chart exists yet. The first chart ticket (CLK-16 and later) must measure them, give each series a pattern or direct label (never color alone) and keep the 12 project colors in `src/lib/project-colors.ts` as the project palette. A project dot is always next to its name. CLK-16 measured the first two on `--card` (light / dark): `--chart-1` 4.28 / 8.82, `--chart-2` 3.20 / 10.01; non-billable bars are also striped. Its non-project donut slices are `--foreground` mixed into `--card` at 48-95%, all at least 3:1.
 - **No raw hex or Tailwind palette classes (`bg-blue-500`) in components**, except project colors, which are user data.
 
 ### Contrast, measured
@@ -316,7 +316,7 @@ Order, and why. Each group is one ticket with disjoint `touches` so groups can r
 | 3 | **Auth, onboarding and profile** | CLK-65 (exists) | `/login`, `/signup`, `/profile`, plus `/welcome` and `/invite/[token]` (see below) | Small and independent, and seen once per customer, so it goes last. It can run in parallel with group 2 because the `touches` don't overlap. |
 | 4 | **Reports and Calendar** | no redesign ticket | `/reports`, `/calendar` | Both are placeholders today. Redesigning what isn't built wastes effort; the feature tickets (CLK-15, CLK-16, CLK-26) build them directly against this direction, and the first chart ticket measures the chart tokens (section 2). |
 
-Screen specs: group 1 [`tracker.md`](tracker.md), group 2 [`catalog-and-team.md`](catalog-and-team.md), group 3 [`auth-and-profile.md`](auth-and-profile.md).
+Screen specs: group 1 [`tracker.md`](tracker.md), group 2 [`catalog-and-team.md`](catalog-and-team.md), group 3 [`auth-profile.md`](auth-profile.md).
 
 Three things the orchestrator or PM should settle when starting the tickets:
 1. **Dependency.** CLK-63, 64 and 65 all say `depends_on: [CLK-62]`, but groups 2 and 3 can't look right until group 1's tokens are merged. Either add `depends_on: [CLK-63]` to CLK-64 and CLK-65, or have CLK-63 land the `globals.css` and `ui/` change as its first PR.

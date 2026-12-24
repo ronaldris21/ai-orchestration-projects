@@ -1,16 +1,60 @@
 "use server";
 
-import { updateEntry } from "@/server/time-entries";
+import { revalidatePath } from "next/cache";
+import type { EntryView } from "@/components/tracker/entry-row";
+import { isUuid } from "@/server/catalog-common";
+import { continueEntry, duplicateEntry } from "@/server/entry-copy";
+import { finishedRow } from "@/server/entry-row";
+import { deleteEntry, restoreEntry, updateEntry, type EntryResult, type NeedsConfirmation } from "@/server/time-entries";
+import { toConcernsWire, type Confirmable } from "./concerns-wire";
+import { failure, type TimerActionResult } from "./timer-types";
 
-export type EntryRefsResult = { ok: true; value: { billable: boolean } } | { ok: false; error: string };
+/** Every action here is a public endpoint: the server functions behind it check the id, the fields and the caller's access. */
+function settle<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U> {
+  if (!r.ok) return failure(r);
+  revalidatePath("/tracker");
+  return { ok: true, value: map(r.value) };
+}
+
+/** Like `settle`, for a write that asks before it saves an overlap (CLK-219): the question goes back to the browser as it is. */
+function settleAsking<T, U>(r: EntryResult<T> | NeedsConfirmation, map: (v: T) => U): Confirmable<U> {
+  if (!r.ok && r.code === "confirm") return { ok: false, code: "confirm", error: r.error, concerns: toConcernsWire(r.concerns) };
+  return settle(r, map);
+}
+
+/** What an id that can't name an entry, or an undo token, answers: the same as one that is gone. */
+const NO_ENTRY = { ok: false, code: "not_found", error: "Time entry not found." } as const;
+const NO_UNDO = { ok: false, code: "not_found", error: "This delete can no longer be undone." } as const;
 
 /**
- * Sets the project and/or tags of one of the caller's entries from an entry row. A field left out stays as it is.
- * `billable` is sent only when the user has already toggled it on this entry; otherwise a newly set project decides.
- * A server action is a public endpoint: updateEntry checks the id, the fields and the caller's access.
+ * What a row edit may send: times are ISO strings with an offset. `billable` goes only when the user toggled it;
+ * otherwise a newly set project decides. `confirmed` answers the overlap question of a start or end change. Anything
+ * else the client adds is dropped, and a field left out stays as it is.
  */
-export async function updateEntryRefsAction(id: unknown, patch: { projectId?: string | null; tagIds?: string[]; billable?: boolean }): Promise<EntryRefsResult> {
+export type EntryEdit = { description?: string; billable?: boolean; startAt?: string; endAt?: string; projectId?: string | null; tagIds?: string[]; confirmed?: boolean };
+
+export async function updateEntryAction(id: unknown, patch: EntryEdit): Promise<Confirmable<{ billable: boolean }>> {
+  if (!isUuid(id)) return NO_ENTRY;
   const input = patch && typeof patch === "object" ? patch : {};
-  const r = await updateEntry(String(id), { projectId: input.projectId, tagIds: input.tagIds, billable: input.billable });
-  return r.ok ? { ok: true, value: { billable: r.value.billable } } : { ok: false, error: r.error };
+  const { description, billable, startAt, endAt, projectId, tagIds, confirmed } = input;
+  return settleAsking(await updateEntry(id, { description, billable, startAt, endAt, projectId, tagIds, confirmed }), (e) => ({ billable: e.billable }));
+}
+
+export async function deleteEntryAction(id: unknown): Promise<TimerActionResult<{ undoToken: string }>> {
+  if (!isUuid(id)) return NO_ENTRY;
+  return settle(await deleteEntry(id), (d) => ({ undoToken: d.undoToken }));
+}
+
+/** `undoToken` is the only input: the server restores what it kept. */
+export async function restoreEntryAction(undoToken: unknown): Promise<TimerActionResult<{ id: string }>> {
+  if (!isUuid(undoToken)) return NO_UNDO;
+  return settle(await restoreEntry(undoToken), (e) => ({ id: e.id }));
+}
+
+export async function duplicateEntryAction(id: unknown, confirmed?: boolean): Promise<Confirmable<{ entry: EntryView }>> {
+  return settleAsking(await duplicateEntry(id, { confirmed: confirmed === true }), (view) => ({ entry: finishedRow(view)! }));
+}
+
+export async function continueEntryAction(id: unknown): Promise<TimerActionResult<{ id: string }>> {
+  return settle(await continueEntry(id), (started) => ({ id: started.entry.id }));
 }

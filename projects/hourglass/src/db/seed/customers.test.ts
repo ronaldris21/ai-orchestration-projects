@@ -85,13 +85,11 @@ describe("PRODUCTION_SPECS", () => {
     expect(keyed).toEqual(["deploy-smoke/smoke"]);
   });
 
-  it("Power User Sandbox holds 1,400 to 1,600 entries in total", () => {
-    for (let day = 0; day < 14; day++) {
-      const now = new Date(NOW.getTime() + day * 86_400_000);
-      const n = generateWorkspace(bySpec("power-user-sandbox"), { seed: CUSTOMER_SEED, now }).entries.length;
-      expect(n, now.toISOString()).toBeGreaterThanOrEqual(1400);
-      expect(n, now.toISOString()).toBeLessThanOrEqual(1600);
-    }
+  it.each(Array.from({ length: 14 }, (_, day) => day))("Power User Sandbox holds 1,400 to 1,600 entries in total (day +%i)", (day) => {
+    const now = new Date(NOW.getTime() + day * 86_400_000);
+    const n = generateWorkspace(bySpec("power-user-sandbox"), { seed: CUSTOMER_SEED, now }).entries.length;
+    expect(n, now.toISOString()).toBeGreaterThanOrEqual(1400);
+    expect(n, now.toISOString()).toBeLessThanOrEqual(1600);
   });
 });
 

@@ -57,11 +57,11 @@ Rules for cells:
 | Part | Spec |
 |---|---|
 | Status filter | Native `<select>` through `NativeSelect` (`border-input`, 36px, new ring). `aria-label` "Filter clients by status" / "Filter projects by status" / "Filter tags by status" stay. Options read **Active, Archived, All** on all three pages (values unchanged: `active`, `archived`, `all`). `w-full @[480px]:w-36`. The "FILTER" caption and the bordered bar go. |
-| Search | `type=search`, magnifier 16px inside the field (`pl-9`), placeholder **"Search by name"** on all three (Projects says "Find by name" today), `aria-label` "Search clients" etc. unchanged. `min-w-60 flex-1 basis-60`, `@[760px]:max-w-72`. |
-| Add form (Clients, Tags) | `flex gap-2`, `w-full @[760px]:w-auto`. Input `min-w-60 flex-1 @[760px]:w-64`, placeholder "Add new client" / "Add new tag", label "New client name" / "New tag name" stay. Button "Add" (`Button`, 36px; while pending it is `disabled`, shows the CLK-116 spinner, keeps its width and the form gets `aria-busy`). Validation message under the form: `text-xs text-destructive`, `role=alert`, `aria-describedby` and `aria-invalid` on the input (today the text is 14px). |
+| Search | `type=search`, magnifier 16px inside the field (`pl-9`), placeholder **"Search by name"** on all three (Projects says "Find by name" today), `aria-label` "Search clients" etc. unchanged. `min-w-60 flex-1 basis-60`, `@[740px]:max-w-72`. |
+| Add form (Clients, Tags) | `flex gap-2`, `w-full @[740px]:w-auto`. Input `min-w-60 flex-1 @[740px]:w-64`, placeholder "Add new client" / "Add new tag", label "New client name" / "New tag name" stay. Button "Add" (`Button`, 36px; while pending it is `disabled`, shows the CLK-116 spinner, keeps its width and the form gets `aria-busy`). Validation message under the form: `text-xs text-destructive`, `role=alert`, `aria-describedby` and `aria-invalid` on the input (today the text is 14px). |
 | Visible for | Add form: every role that can add (Clients: owners and admins; Tags: everyone, as today). |
 
-At 375 the toolbar is three full-width rows (select, search, add). At 768 (card about 496px) the select and search share a row and the add form takes the next. From a card width of 760px it is one row, add form on the right.
+At 375 the toolbar is three full-width rows (select, search, add). At 768 (card about 496px) the select and search share a row and the add form takes the next. From a card width of 740px it is one row, add form on the right (the first draft said 760px, which left 1024, a 752px card, on two rows).
 
 ### 3.3 Read-only note
 
@@ -210,4 +210,4 @@ Project colours are user data, so the 3:1 rule for the dot against the card does
 2. **Shared toast** extracted from `timer-bar.tsx` (CLK-65's "Profile saved." and this ticket's "Role updated." can then move to it).
 3. **Visual baselines** for Settings, project dialog and the confirm dialogs at 375 (the suite covers only 1440 and only four of these screens).
 4. Project, client and tag **usage counts** in the lists (needs data; no design decision is blocked on it).
-5. `buttonVariants` returns un-merged classes: wrap it in `cn()` at the source (see `auth-and-profile.md` section 1, item 4: the outline link button without a border).
+5. `buttonVariants` returns un-merged classes: wrap it in `cn()` at the source (see `auth-profile.md` section 1, item 5: the outline link button without a border).

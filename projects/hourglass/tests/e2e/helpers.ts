@@ -6,6 +6,18 @@ export function uniqueEmail(label: string): string {
   return `${label}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}@example.test`;
 }
 
+/**
+ * Runs `submit`, a click that posts a server action, and returns once the server has answered. What follows then doesn't
+ * time the action itself, which on a loaded machine can alone take longer than an assertion's 5 s. A click before
+ * hydration posts the form as a navigation, so that counts too. A call without arguments (body `[]`) is not a submit:
+ * it is a read such as the tracker's timer poll, which can be in flight when `submit` clicks and answers first.
+ */
+export async function submitted(page: Page, submit: () => Promise<unknown>) {
+  const answer = page.waitForResponse((r) => r.request().method() === "POST" && r.request().postData() !== "[]" && ("next-action" in r.request().headers() || r.request().isNavigationRequest()));
+  await submit();
+  await answer;
+}
+
 /** Signs up a brand-new user with their own workspace and waits for the tracker. */
 export async function signUp(page: Page, opts: { name?: string; email?: string; workspace?: string } = {}) {
   const email = opts.email ?? uniqueEmail("user");
@@ -16,7 +28,7 @@ export async function signUp(page: Page, opts: { name?: string; email?: string; 
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByLabel("Workspace name").fill(workspace);
-  await page.getByRole("button", { name: "Create account" }).click();
+  await submitted(page, () => page.getByRole("button", { name: "Create account" }).click());
   await expect(page).toHaveURL(/\/tracker$/);
   return { email, name, workspace };
 }
@@ -24,7 +36,7 @@ export async function signUp(page: Page, opts: { name?: string; email?: string; 
 export async function logIn(page: Page, email: string, password = PASSWORD) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Log in" }).click();
+  await submitted(page, () => page.getByRole("button", { name: "Log in" }).click());
 }
 
 export async function logOut(page: Page) {

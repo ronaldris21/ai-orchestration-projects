@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { parseCsp } from "../../src/lib/csp";
+import { PERMISSIONS_POLICY } from "../permissions-policy";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
 
 // CLK-84: every response refuses framing and sniffing, pins the Referrer-Policy and doesn't name the framework.
@@ -9,6 +10,7 @@ const SECURITY_HEADERS = {
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
+  "permissions-policy": PERMISSIONS_POLICY,
 };
 
 function expectSecurityHeaders(headers: Record<string, string>) {
@@ -33,11 +35,52 @@ test.describe("signed out", () => {
     const res = await request.get("/api/health");
     expectSecurityHeaders(res.headers());
   });
+
+  test("the proxy's redirects, 404s, static files and the paths it skips send the Permissions-Policy (CLK-204)", async ({ request }) => {
+    const login = await (await request.get("/login")).text();
+    const chunk = /\/_next\/static\/[^"\\]+\.js/.exec(login)?.[0];
+    expect(chunk, "the login page links a static chunk").toBeDefined();
+    const responses = [
+      // Next drops headers() on the next.config redirects() (/, /reports), so only the proxy's redirect is here.
+      { path: "/tracker", status: 307 },
+      { path: chunk!, status: 200 },
+      { path: "/_next/static/missing.js", status: 404 },
+      { path: "/icon.svg", status: 200 },
+      { path: "/api/csp-report", status: 405 },
+    ];
+    for (const { path, status } of responses) {
+      const res = await request.get(path, { maxRedirects: 0 });
+      expect(res.status(), path).toBe(status);
+      expect(res.headers()["permissions-policy"], path).toBe(PERMISSIONS_POLICY);
+    }
+  });
+
+  test("a dynamic segment that ends in an extension still goes through the proxy and gets the nonce CSP", async ({ request }) => {
+    const res = await request.get("/invite/x.png", { maxRedirects: 0 });
+    const csp = parseCsp(res.headers()["content-security-policy"] ?? "");
+    expect(csp.get("script-src")?.some((source) => source.startsWith("'nonce-"))).toBe(true);
+  });
+
+  test("the CSP report endpoint takes reports without a redirect, and only CLK-84's header", async ({ request }) => {
+    expect((await request.get("/api/csp-report")).status()).toBe(405);
+    const res = await request.post("/api/csp-report", {
+      headers: { "content-type": "application/csp-report" },
+      data: JSON.stringify({ "csp-report": { "document-uri": "http://localhost/login", "effective-directive": "script-src-elem", "blocked-uri": "inline", disposition: "enforce" } }),
+    });
+    expect(res.status()).toBe(204);
+    expect(parseCsp(res.headers()["content-security-policy"] ?? "").has("script-src")).toBe(false);
+  });
 });
 
 test("an authenticated page sends the security headers and no X-Powered-By", async ({ page }) => {
   const res = await page.goto("/team");
   expect(res?.status()).toBe(200);
+  expectSecurityHeaders(await res!.allHeaders());
+});
+
+test("the app's own 404 page sends the security headers", async ({ page }) => {
+  const res = await page.goto("/clk-204-missing");
+  expect(res?.status()).toBe(404);
   expectSecurityHeaders(await res!.allHeaders());
 });
 

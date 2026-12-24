@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSummaryParams, serializeSummaryParams, type SummaryParams } from "./summary-url";
+import { parseSummaryParams, serializeSummaryParams, type SummaryParams, parsePage } from "./summary-url";
 
 const DEFAULTS = { from: "2026-12-07", to: "2026-12-13" };
 
@@ -38,7 +38,12 @@ describe("parseSummaryParams", () => {
   });
 
   it("falls back to project for an unknown group, and drops an unknown sub-group", () => {
-    expect(parseSummaryParams({ group: "tag", sub: "week" }, DEFAULTS)).toMatchObject({ group: "project", sub: null });
+    expect(parseSummaryParams({ group: "task", sub: "week" }, DEFAULTS)).toMatchObject({ group: "project", sub: null });
+  });
+
+  it("accepts tag as a group and as a sub-group", () => {
+    expect(parseSummaryParams({ group: "tag", sub: "project" }, DEFAULTS)).toMatchObject({ group: "tag", sub: "project" });
+    expect(parseSummaryParams({ group: "user", sub: "tag" }, DEFAULTS)).toMatchObject({ group: "user", sub: "tag" });
   });
 
   it("drops a sub-group equal to the group", () => {
@@ -61,5 +66,17 @@ describe("serializeSummaryParams", () => {
     const p: SummaryParams = { from: "2026-01-01", to: "2026-12-31", group: "user", sub: "description" };
     const raw = Object.fromEntries(new URLSearchParams(serializeSummaryParams(p)));
     expect(parseSummaryParams(raw, DEFAULTS)).toEqual(p);
+  });
+});
+
+describe("parsePage", () => {
+  it("reads a whole page number", () => {
+    expect(parsePage("1")).toBe(1);
+    expect(parsePage("37")).toBe(37);
+    expect(parsePage(["4", "9"])).toBe(4);
+  });
+
+  it.each([undefined, "", "0", "-2", "1.5", "2e3", " 3", "abc", "1000000000000"])("falls back to page 1 for %j", (value) => {
+    expect(parsePage(value)).toBe(1);
   });
 });

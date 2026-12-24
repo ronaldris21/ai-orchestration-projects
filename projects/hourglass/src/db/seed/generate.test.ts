@@ -31,6 +31,9 @@ const tzOf = (g: GeneratedWorkspace, userId: string): string => {
 describe("determinism", () => {
   it("the same seed and now give identical rows", () => {
     expect(generateWorkspace(DEMO_CO, opts)).toEqual(demo);
+  });
+
+  it("the same seed and now give identical rows for every dev spec in one run", () => {
     expect(generateWorkspaces(DEV_SPECS, opts)).toEqual(generateWorkspaces(DEV_SPECS, opts));
   });
 
@@ -294,33 +297,29 @@ describe("entries: time rules", () => {
     }
   });
 
-  it("the last workdays are never vacation, so the latest history is always populated", () => {
-    for (const seed of ["a", "b", "c", "d", "e", "f"]) {
-      const g = generateWorkspace(DEMO_CO, { seed, now: NOW });
-      for (const u of g.users) {
-        const days = new Set(entriesOf(g, u.id).map((e) => localDate(e.startedAt.getTime(), u.timezone)));
-        const { last } = historyDates(NOW, 8, u.timezone);
-        let seen = 0;
-        for (let d = last, n = 0; n < 7 && seen < 3; d = addDays(d, -1), n++) {
-          const wd = weekdayOf(d);
-          const works = u.email === "sam@demo.hourglass.test" ? wd >= 1 && wd <= 4 : wd >= 1 && wd <= 5;
-          if (!works) continue;
-          seen++;
-          expect(days.has(d), `${seed} ${u.email} ${d}`).toBe(true);
-        }
+  it.each(["a", "b", "c", "d", "e", "f"])("the last workdays are never vacation, so the latest history is always populated (seed %s)", (seed) => {
+    const g = generateWorkspace(DEMO_CO, { seed, now: NOW });
+    for (const u of g.users) {
+      const days = new Set(entriesOf(g, u.id).map((e) => localDate(e.startedAt.getTime(), u.timezone)));
+      const { last } = historyDates(NOW, 8, u.timezone);
+      let seen = 0;
+      for (let d = last, n = 0; n < 7 && seen < 3; d = addDays(d, -1), n++) {
+        const wd = weekdayOf(d);
+        const works = u.email === "sam@demo.hourglass.test" ? wd >= 1 && wd <= 4 : wd >= 1 && wd <= 5;
+        if (!works) continue;
+        seen++;
+        expect(days.has(d), `${seed} ${u.email} ${d}`).toBe(true);
       }
     }
   });
 
-  it("the demo login always has entries 'Yesterday', whatever weekday today is", () => {
-    for (let i = 0; i < 14; i++) {
-      const now = new Date(NOW.getTime() + i * 86_400_000);
-      const g = generateWorkspace(DEMO_CO, { seed: "dev", now });
-      const demoId = userIdOf(g, "demo@hourglass.test");
-      const yesterday = historyDates(now, 8, "America/New_York").last;
-      const n = entriesOf(g, demoId).filter((e) => localDate(e.startedAt.getTime(), "America/New_York") === yesterday).length;
-      expect(n, `now=${now.toISOString()} yesterday=${yesterday}`).toBeGreaterThanOrEqual(3);
-    }
+  it.each(Array.from({ length: 14 }, (_, i) => i))("the demo login has entries 'Yesterday', whatever weekday today is (day +%i)", (i) => {
+    const now = new Date(NOW.getTime() + i * 86_400_000);
+    const g = generateWorkspace(DEMO_CO, { seed: "dev", now });
+    const demoId = userIdOf(g, "demo@hourglass.test");
+    const yesterday = historyDates(now, 8, "America/New_York").last;
+    const n = entriesOf(g, demoId).filter((e) => localDate(e.startedAt.getTime(), "America/New_York") === yesterday).length;
+    expect(n, `now=${now.toISOString()} yesterday=${yesterday}`).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -472,20 +471,18 @@ describe("customer workspaces", () => {
     expect(brightline.tags.map((t) => t.name).sort()).toEqual(["admin", "design", "meeting", "revisions"]);
   });
 
-  it("Brightline's last full week is between 120h and 200h, for any seed", () => {
+  it.each(["test", "a", "b", "c", "d", "e", "f", "g", "h", "dev", "prod"])("Brightline's last full week is between 120h and 200h (seed %s)", (seed) => {
     // Monday 2026-11-23 – Sunday 2026-11-29 is complete in every member's zone at NOW.
-    for (const seed of ["test", "a", "b", "c", "d", "e", "f", "g", "h", "dev", "prod"]) {
-      const g = generateWorkspace(BRIGHTLINE_STUDIO, { seed, now: NOW });
-      const hours =
-        g.entries
-          .filter((e) => {
-            const day = localDate(e.startedAt.getTime(), tzOf(g, e.userId));
-            return day >= "2026-11-23" && day <= "2026-11-29";
-          })
-          .reduce((s, e) => s + e.durationSeconds, 0) / 3600;
-      expect(hours, `seed ${seed}`).toBeGreaterThan(120);
-      expect(hours, `seed ${seed}`).toBeLessThan(200);
-    }
+    const g = generateWorkspace(BRIGHTLINE_STUDIO, { seed, now: NOW });
+    const hours =
+      g.entries
+        .filter((e) => {
+          const day = localDate(e.startedAt.getTime(), tzOf(g, e.userId));
+          return day >= "2026-11-23" && day <= "2026-11-29";
+        })
+        .reduce((s, e) => s + e.durationSeconds, 0) / 3600;
+    expect(hours, `seed ${seed}`).toBeGreaterThan(120);
+    expect(hours, `seed ${seed}`).toBeLessThan(200);
   });
 
   it("Nomad: a solo owner, 4 clients with 1–2 projects each, long timer days", () => {

@@ -2,11 +2,11 @@
 // params warnings (QUALITY=1 switches them on in eslint.config.mjs) and jscpd clones in src/, and fails when any count is
 // above quality-baseline.json. `--init` creates the baseline once; `--update` lowers it (refuses a rise); `--record` appends a row to docs/quality-metrics.tsv.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { PROJECT_ROOT } from "./lib/env";
-import { baselineRises, compare, countFindings, improvements, lowered, QUALITY_RULES, type Baseline, type Clone, type Finding, type QualityRule } from "./lib/quality";
+import { baselineRises, compare, countFindings, improvements, lowered, pageRedirectProblems, QUALITY_RULES, type Baseline, type Clone, type Finding, type QualityRule, type SourceFile } from "./lib/quality";
 
 const BASELINE = join(PROJECT_ROOT, "quality-baseline.json");
 const METRICS = join(PROJECT_ROOT, "docs", "quality-metrics.tsv");
@@ -50,6 +50,16 @@ function readClones(): Clone[] {
     rmSync(out, { recursive: true, force: true });
   }
 }
+
+function readAppFiles(): SourceFile[] {
+  const app = join(PROJECT_ROOT, "src", "app");
+  return (readdirSync(app, { recursive: true }) as string[])
+    .filter((f) => /(^|[\\/])(?:page|loading)\.\w+$/.test(f))
+    .map((f) => ({ path: `src/app/${f.split("\\").join("/")}`, text: readFileSync(join(app, f), "utf8") }));
+}
+
+const redirectProblems = pageRedirectProblems(readAppFiles());
+if (redirectProblems.length) fail(`page-level redirect under loading.tsx:\n${redirectProblems.join("\n")}`);
 
 const args = new Set(process.argv.slice(2));
 const current = { findings: readFindings(), clones: readClones() };

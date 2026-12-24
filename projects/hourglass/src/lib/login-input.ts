@@ -5,7 +5,7 @@ import { z } from "zod";
 export const EMAIL_MAX = 254;
 export const PASSWORD_MAX = 128;
 
-const EMAIL = z.email();
+const EMAIL = z.email().max(EMAIL_MAX);
 
 /**
  * `email` must already be trimmed. It is the check better-auth runs before it hashes (same zod, so what we count is

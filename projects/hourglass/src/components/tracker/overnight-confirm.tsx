@@ -1,10 +1,11 @@
 import { Button } from "@/components/ui/button";
-import { formatDuration } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
 
 type Props = { seconds: number; onFix: () => void; onConfirm: () => void; disabled: boolean };
 
 /** The question under the manual-entry bar when the end is earlier than the start: fix the times, or save it as ending the next day. */
 export function OvernightConfirm({ seconds, onFix, onConfirm, disabled }: Props) {
+  const fmt = useFormat();
   return (
     <div
       role="group"
@@ -18,14 +19,14 @@ export function OvernightConfirm({ seconds, onFix, onConfirm, disabled }: Props)
           End time is before start time
         </p>
         <p className="text-sm text-muted-foreground">
-          Saved as it is, this entry runs {formatDuration(seconds, "compact")} long and ends the next day.
+          Saved as it is, this entry runs {fmt.duration(seconds)} long and ends the next day.
         </p>
       </div>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onFix}>
+        <Button type="button" variant="ghost" autoFocus onClick={onFix}>
           Fix the times
         </Button>
-        <Button type="button" autoFocus disabled={disabled} onClick={onConfirm}>
+        <Button type="button" disabled={disabled} onClick={onConfirm}>
           Yes, it ends the next day
         </Button>
       </div>

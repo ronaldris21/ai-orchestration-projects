@@ -1,9 +1,12 @@
 // Docker side of the deploy: idempotent image builds, swapping the app containers' tag, health waits, smoke tests.
 import { randomBytes } from "node:crypto";
+import { connect } from "node:net";
 import { isAbsolute, join, relative } from "node:path";
+import { APP_URLS } from "../app-urls";
 import { PROJECT_ROOT } from "../env";
 import { candidatePorts, claimPort } from "../ports";
 import { CI_DB_NAME } from "../db-targets";
+import { CI_E2E_SERVER, E2E_SERVER_SETTINGS } from "../e2e-server";
 import { pidAlive } from "../proc";
 import { inRecovery, must, run, type RunResult, throwIfStopped } from "./exec";
 import { REHEARSAL_NAME, tagOf } from "./history";
@@ -23,14 +26,20 @@ export const REAL_COMPOSE: ComposeRef = Object.freeze({ file: COMPOSE_FILE });
  * tests alone: a standalone throwaway `app-ci-*` container on its own 33xx port and throwaway database, and a compose
  * stand-in with its own file and an `hgci-<8 hex>` project (`assertComposeTarget`), so CI never swaps the shared
  * app-test (:3100) or app-prod (:3200).
+ *
+ * `url` is where Node dials the app (127.0.0.1: the macOS resolver can't resolve `*.localhost`). `publicUrl` is what a
+ * browser opens (the smoke suite), and `probeUrls` is every loopback family the target publishes: each must serve health.
  */
 export type AppTarget =
-  | { kind: "compose"; name: string; tagVar: string; url: string; env: string; compose: ComposeRef }
+  | { kind: "compose"; name: string; tagVar: string; url: string; publicUrl: string; probeUrls: readonly string[]; env: string; compose: ComposeRef }
   | { kind: "standalone"; name: string; port: number; url: string; env: string; databaseUrlInNetwork: string; authSecret: string };
 
 export const APP = {
-  "app-test": { kind: "compose", name: "app-test", tagVar: "HOURGLASS_TEST_TAG", url: "http://127.0.0.1:3100", env: "testing", compose: REAL_COMPOSE },
-  "app-prod": { kind: "compose", name: "app-prod", tagVar: "HOURGLASS_PROD_TAG", url: "http://127.0.0.1:3200", env: "production", compose: REAL_COMPOSE },
+  "app-test": { kind: "compose", name: "app-test", tagVar: "HOURGLASS_TEST_TAG", url: "http://127.0.0.1:3100", publicUrl: APP_URLS.testing, probeUrls: ["http://127.0.0.1:3100"], env: "testing", compose: REAL_COMPOSE },
+  "app-prod": {
+    kind: "compose", name: "app-prod", tagVar: "HOURGLASS_PROD_TAG", url: "http://127.0.0.1:3200", publicUrl: APP_URLS.production,
+    probeUrls: ["http://127.0.0.1:3200", "http://[::1]:3200"], env: "production", compose: REAL_COMPOSE,
+  },
 } as const satisfies Record<AppService, AppTarget>;
 
 export const STANDALONE_NAME = /^app-ci-[0-9a-z]+(-[0-9a-z]+)*$/;
@@ -44,13 +53,20 @@ export function assertStandalone(t: AppTarget): void {
   if (t.port < 3300 || t.port > 3399) throw new Error(`refusing standalone app target on port ${t.port}: previews and CI use 3300–3399`);
 }
 
+/** What a browser opens for the target (the smoke suite). A standalone container is opened at its own URL. */
+export const publicUrlOf = (t: AppTarget): string => (t.kind === "compose" ? t.publicUrl : t.url);
+
 export type ComposeTarget = Extract<AppTarget, { kind: "compose" }>;
 
 /** `-f <file>`, plus `-p <project>` for a stand-in (`-p` outranks COMPOSE_PROJECT_NAME and the file's `name:`). The real targets name only the file. */
 export const composeArgs = (t: ComposeTarget): string[] => (t.compose.project === undefined ? ["-f", t.compose.file] : ["-f", t.compose.file, "-p", t.compose.project]);
 
-/** The one command that recreates a compose app: one service, never its dependencies (the databases). */
-export const appUpArgv = (t: ComposeTarget): string[] => ["compose", ...composeArgs(t), "--profile", "app", "up", "--detach", "--no-deps", t.name];
+/**
+ * The one command that recreates a compose app: one service, never its dependencies (the databases). `--force-recreate`
+ * makes `up` recreate the container even when only its env file changed, so a rotated secret takes effect on a redeploy
+ * of the commit that already runs. Every swap changes the tag anyway.
+ */
+export const appUpArgv = (t: ComposeTarget): string[] => ["compose", ...composeArgs(t), "--profile", "app", "up", "--detach", "--no-deps", "--force-recreate", t.name];
 
 const STANDIN_PROJECT = /^hgci-[0-9a-f]{8}$/;
 
@@ -114,6 +130,83 @@ export function shaOfImage(ref: string | null): string {
   return m?.[1] ?? "";
 }
 
+export type PortFacts = { bound: boolean; connect: "refused" | "accepted" | "error" };
+
+/**
+ * Who holds a loopback address the target publishes. Ownership comes from Docker, never from the health body: the
+ * version is public, so a process squatting the address can echo it. `bound` means the target's running container
+ * lists that binding in `docker inspect`; Docker started it with that binding, and a bind can't be shared. Otherwise
+ * a refused connect means the address is free, and anything else is foreign (an unknown state never passes).
+ */
+export function classifyPortOwner(facts: PortFacts): "ours" | "free" | "foreign" {
+  if (facts.bound) return "ours";
+  return facts.connect === "refused" ? "free" : "foreign";
+}
+
+/** True when `docker inspect` output (`NetworkSettings.Ports` as JSON) of a running container lists `hostIp:port` for any container port. */
+export function portBound(portsJson: string, running: boolean, hostIp: string, port: number): boolean {
+  if (!running) return false;
+  try {
+    const ports = JSON.parse(portsJson) as Record<string, { HostIp?: string; HostPort?: string }[] | null> | null;
+    return Object.values(ports ?? {}).some((list) => (list ?? []).some((b) => b.HostIp === hostIp && b.HostPort === String(port)));
+  } catch {
+    return false;
+  }
+}
+
+function tcpConnect(host: string, port: number, timeoutMs = 2000): Promise<PortFacts["connect"]> {
+  return new Promise((resolve) => {
+    const socket = connect({ host, port });
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => (socket.destroy(), resolve("accepted")));
+    socket.once("timeout", () => (socket.destroy(), resolve("error")));
+    socket.once("error", (err: NodeJS.ErrnoException) => resolve(err.code === "ECONNREFUSED" ? "refused" : "error"));
+  });
+}
+
+type OwnerDeps = { run?: typeof run; connect?: typeof tcpConnect };
+
+/** What `docker inspect` and a raw TCP connect say about one address (`probe`: `http://127.0.0.1:3200` or `http://[::1]:3200`). */
+export async function portOwnerFacts(target: ComposeTarget, probe: string, deps: OwnerDeps = {}): Promise<PortFacts> {
+  const { run: exec = run, connect: dial = tcpConnect } = deps;
+  const url = new URL(probe);
+  const hostIp = url.hostname.replace(/^\[|\]$/g, "");
+  const port = Number(url.port);
+  const ps = await exec("docker", ["compose", ...composeArgs(target), "--profile", "app", "ps", "--quiet", target.name]);
+  const id = ps.code === 0 ? ps.out.trim().split("\n")[0] : undefined;
+  let bound = false;
+  if (id) {
+    const inspected = await exec("docker", ["inspect", "--format", "{{.State.Running}} {{json .NetworkSettings.Ports}}", id]);
+    const [running = "", ...rest] = inspected.out.trim().split(" ");
+    bound = inspected.code === 0 && portBound(rest.join(" "), running === "true", hostIp, port);
+  }
+  return { bound, connect: await dial(hostIp, port) };
+}
+
+/**
+ * Throws when a non-IPv4 address the target publishes (app-prod: `[::1]:3200`) is held by something other than the
+ * target's own Docker binding. `free` passes: that is the first deploy of CLK-181, while the old container publishes
+ * IPv4 only. From then on Docker holds the address for as long as the container runs.
+ */
+export async function assertPortOwned(target: AppTarget, deps: OwnerDeps = {}): Promise<void> {
+  assertComposeTarget(target);
+  if (target.kind !== "compose") return;
+  for (const probe of target.probeUrls) {
+    const { hostname, port } = new URL(probe);
+    if (hostname === "127.0.0.1") continue;
+    const owner = classifyPortOwner(await portOwnerFacts(target, probe, deps));
+    if (owner === "foreign") throw new Error(`${hostname}:${port} is held by something other than ${target.name}: see docs/operations.md (CLK-181)`);
+  }
+}
+
+const BIND_ERROR = /ports are not available:.*?listen tcp[46] (\[::1\]|127\.0\.0\.1):\d+: bind: address already in use/s;
+
+/** The line for a swap that failed because another process holds the address Docker was to bind, else null. */
+export function swapFailureHint(err: unknown, port: number): string | null {
+  const m = BIND_ERROR.exec(err instanceof Error ? err.message : String(err));
+  return m ? `${m[1]}:${port} is held by another process (lsof -nP -iTCP:${port} -sTCP:LISTEN)` : null;
+}
+
 /** Recreates one app container on `hourglass:<sha12>`. The other app containers and the databases are not touched. */
 export async function swapApp(target: AppTarget, sha: string, echo: string): Promise<void> {
   assertComposeTarget(target);
@@ -158,6 +251,12 @@ export async function waitHealthy(url: string, sha: string, timeoutMs = 90_000):
   throw new Error(`${url}/api/health not healthy on ${tagOf(sha)} within ${timeoutMs / 1000}s (last: ${last}; if db-test is near max_connections, see docs/operations.md)`);
 }
 
+/** `waitHealthy` on every family the target publishes: each must report the new version, so one family can't pass for both. */
+export async function waitHealthyAll(target: AppTarget, sha: string, timeoutMs = 90_000): Promise<void> {
+  const urls = target.kind === "compose" ? target.probeUrls : [target.url];
+  await Promise.all(urls.map((url) => waitHealthy(url, sha, timeoutMs)));
+}
+
 /**
  * The env the smoke suite runs with. `SMOKE_ALLOW_WRITES` is "1" only for the rehearsal on a throwaway copy, and "0"
  * otherwise, so a value exported in the deployer's shell can never turn on sign-ups against testing or production.
@@ -184,14 +283,14 @@ export type ThrowawayKind = "rehearsal" | "regression";
 const KINDS = {
   rehearsal: {
     dbName: REHEARSAL_NAME,
-    appEnv: "rehearsal",
+    settings: { NODE_ENV: "production", APP_ENV: "rehearsal" },
     prefix: "hourglass-rehearsal-old",
     labels: (dbName: string) => ["hourglass.role=rehearsal", `hourglass.rehearsal-db=${dbName}`],
     limits: [] as string[],
   },
   regression: {
     dbName: CI_DB_NAME,
-    appEnv: "e2e",
+    settings: { ...E2E_SERVER_SETTINGS, APP_ENV: CI_E2E_SERVER.appEnv },
     prefix: "hourglass-regression",
     labels: () => ["hourglass.role=regression", `hourglass.owner-pid=${process.pid}`],
     limits: ["--memory", "768m", "--memory-swap", "768m"],
@@ -200,7 +299,8 @@ const KINDS = {
 
 /**
  * Starts image `sha` on a throwaway database over the compose network, on a claimed 33xx port. "rehearsal": the image
- * production runs now, on the migrated copy. "regression": the release image on a `ci_*` database. A failed or stopped
+ * production runs now, on the migrated copy. "regression": the release image on a `ci_*` database, with the settings of
+ * CI's e2e server (E2E_SERVER_SETTINGS), because it runs the same suite. A failed or stopped
  * `docker run` removes its own container inside inRecovery, because `run` refuses every command after a stop.
  */
 export async function startThrowawayApp(
@@ -237,7 +337,8 @@ export async function startThrowawayApp(
           ...k.limits,
           ...k.labels(dbName).flatMap((l) => ["--label", l]),
           "-e", "DATABASE_URL", "-e", "BETTER_AUTH_SECRET",
-          "-e", "NODE_ENV=production", "-e", "PORT=3000", "-e", "HOSTNAME=0.0.0.0", "-e", `APP_ENV=${k.appEnv}`,
+          "-e", "PORT=3000", "-e", "HOSTNAME=0.0.0.0",
+          ...Object.entries(k.settings).flatMap(([name, value]) => ["-e", `${name}=${value}`]),
           "-e", `APP_URL=${url}`, "-e", `BETTER_AUTH_URL=${url}`,
           imageRef(sha),
         ],

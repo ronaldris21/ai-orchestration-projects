@@ -30,6 +30,17 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | `planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed })` | what Add does (CLK-152): `{ kind: "error" }`, `{ kind: "confirm-overnight", seconds }` for an end earlier than the start on the clock fields (until confirmed; a typed duration is never asked about), or `{ kind: "save", startAt, endAt }` |
 | `manualEntryRange(fields, date, tz)` | `{ ok, startAt, endAt }` (start in `tz`, end = start + duration, exact across DST) or `{ ok: false, error }` |
 
+## Overlap and future start (`overlap.ts`, CLK-184)
+
+| function | notes |
+|---|---|
+| `spansOverlap(a, b)` | half-open: entries that only touch share no time |
+| `summarizeOverlap(range, others)` | `{ count, from, to }` over the entries that overlap `range` (earliest start, latest end), else `null` |
+| `startsInFuture(start, now)` | true only for a start after `now` |
+| `describeConcerns({ future, overlap }, span)` | the lines the manual-entry question shows: "This entry is in the future", "Overlaps 3 entries" and each entry's range, worded by `span` (`Formatter.span` from `@/lib/format`) |
+
+The server runs the check (`src/server/entry-overlap.ts`, from `createEntry`); the browser only words the answer.
+
 ## Days, weeks, ranges (`zone.ts`)
 
 | function | returns |
@@ -39,9 +50,9 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | `dayRange(instant, tz)` | `{ start, end }` of the local day. 23h / 25h on DST days |
 | `weekRange(instant, { timeZone, weekStartsOn })` | `{ start, end }` of the local week |
 | `rangePreset(name, { now, timeZone, weekStartsOn })` | `today`, `yesterday`, `thisWeek`, `lastWeek`, `thisMonth`, `lastMonth`, `thisYear`, `last30Days` (30 local days, today included) |
-| `dayLabel(instant, now, tz)` | `"Today"`, `"Yesterday"`, else `"Fri, Dec 5"` |
+| `localClock(instant, tz)`, `localDateTime(instant, tz)` | the values of time and `datetime-local` inputs. Text for the screen comes from `@/lib/format` |
 | `addDays(date, n)`, `startOfWeekDate(date, weekStartsOn)` | civil-date arithmetic |
-| `DEFAULT_WEEK_STARTS_ON` | `1` (Monday), the week start the tracker and the reports share |
+| `DEFAULT_WEEK_STARTS_ON` | `1` (Monday), the calendar's week start until CLK-230. Everywhere else reads the user's |
 
 ## Grouping (`group.ts`)
 

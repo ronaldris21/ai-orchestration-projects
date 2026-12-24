@@ -4,6 +4,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { session as sessionTable, user } from "@/db/schema";
+import type { Preferences } from "@/lib/format";
 import type { Session } from "./context";
 import { acceptInvite, type Result } from "./members";
 import { createWorkspace, listMemberships } from "./workspaces";
@@ -35,8 +36,8 @@ export async function createWorkspaceForSession(s: Session, name: string): Promi
   return id;
 }
 
-/** Updates the signed-in user's own name and time zone (validated by the caller). */
-export async function updateMyProfile(s: Session, fields: { name: string; timezone: string }): Promise<void> {
+/** Updates the signed-in user's own name, time zone and display preferences (validated by the caller). */
+export async function updateMyProfile(s: Session, fields: { name: string; timezone: string } & Preferences): Promise<void> {
   await getDb().update(user).set(fields).where(eq(user.id, s.user.id));
 }
 

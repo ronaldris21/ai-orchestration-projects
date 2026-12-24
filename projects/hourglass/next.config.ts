@@ -18,13 +18,17 @@ const SECURITY_HEADERS = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "no-referrer" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()" },
 ];
 
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
-  redirects: async () => [{ source: "/reports", destination: "/reports/summary", permanent: false }],
+  redirects: async () => [
+    { source: "/", destination: "/tracker", permanent: false },
+    { source: "/reports", destination: "/reports/summary", permanent: false },
+  ],
   outputFileTracingRoot: root,
   env: { APP_VERSION: gitSha() },
   turbopack: {

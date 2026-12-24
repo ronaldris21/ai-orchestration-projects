@@ -7,6 +7,7 @@ import { CREDENTIAL_ID_SUFFIX } from "../src/db/seed/ids";
 import { createMigratedThrowawayDb } from "./lib/db";
 import { PROJECT_ROOT } from "./lib/env";
 import { STANDALONE_SERVER, startStandalone } from "./lib/server";
+import { CI_E2E_SERVER } from "./lib/e2e-server";
 
 /**
  * Every password account in the throwaway database came from a sign-up in this run (fixtures may seed people; the
@@ -34,7 +35,7 @@ if (!existsSync(STANDALONE_SERVER)) {
 const db = await createMigratedThrowawayDb("ci");
 let code = 1;
 try {
-  const server = await startStandalone({ databaseUrl: db.url, appEnv: "e2e", rateLimitProfile: "e2e", quiet: true });
+  const server = await startStandalone({ databaseUrl: db.url, ...CI_E2E_SERVER, quiet: true });
   try {
     console.log(`e2e: server ${server.url}, database ${db.name}`);
     const run = spawnSync("playwright", ["test", ...process.argv.slice(2)], {

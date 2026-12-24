@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, join, resolve } from "node:path";
 import { type APIResponse, type BrowserContext, type Locator, type Page, chromium, request } from "@playwright/test";
 import { browserLaunch } from "../lib/browser";
+import { loopbackProbe, NAMED_APP_HOSTNAMES } from "../lib/app-urls";
 import { PROJECT_ROOT } from "../lib/env";
 import type { ClickTarget, Command, Invocation } from "./args";
 import { isReadable, maskFieldValues, scanFields, screenshotMasks } from "./fields";
@@ -138,8 +139,11 @@ async function login(page: Page, command: Extract<Command, { name: "login" }>, b
   // read-only rule allows on :3200. They go direct: the browser's proxy would only see an opaque CONNECT.
   const context = page.context();
   await context.clearCookies();
-  const loginUrl = new URL("/login", base).href;
-  const api = await request.newContext({ maxRedirects: 0 });
+  // Node can't resolve a `*.localhost` name: dial 127.0.0.1, send the name as Host, and file the cookie under the name.
+  const named = NAMED_APP_HOSTNAMES.has(base.hostname);
+  const loginUrl = new URL("/login", named ? loopbackProbe(base) : base).href;
+  const asName: Record<string, string> = named ? { host: base.host } : {};
+  const api = await request.newContext({ maxRedirects: 0, extraHTTPHeaders: asName });
   let res: APIResponse;
   try {
     const form = loginForm(await (await api.get(loginUrl)).text());
@@ -149,7 +153,7 @@ async function login(page: Page, command: Extract<Command, { name: "login" }>, b
       const error = /data-testid="form-error"[^>]*>([^<]*)</.exec(await res.text())?.[1];
       return fail(`login failed: ${error ? decodeEntities(error).trim() : `HTTP ${res.status()}`}`, "login", { email });
     }
-    await context.addCookies((await api.storageState()).cookies);
+    await context.addCookies((await api.storageState()).cookies.map((c) => (named ? { ...c, domain: base.hostname } : c)));
   } finally {
     await api.dispose();
   }
@@ -311,7 +315,7 @@ async function step(page: Page, command: Command, { base, access, secrets, dialo
   }
 }
 
-const PORT_RULE = "use localhost on 3000, 3100 or 3300-3399 (read and write) or 3200 (read only)";
+const PORT_RULE = "use localhost on 3000, 3100 or 3300-3399 (read and write) or hourglass.localhost:3200 (production, read only)";
 
 async function doctor(url: URL): Promise<StepResult> {
   const port = portOf(url);
@@ -321,7 +325,7 @@ async function doctor(url: URL): Promise<StepResult> {
   if (access === "none") health = { skipped: "target not allowed" };
   else {
     try {
-      const res = await fetch(new URL("/api/health", url), { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(new URL("/api/health", loopbackProbe(url)), { signal: AbortSignal.timeout(5000) });
       const body = (await res.json()) as { status?: string; env?: string; version?: string; db?: string };
       healthy = res.ok;
       health = { httpStatus: res.status, status: body.status, env: body.env, version: body.version, db: body.db };

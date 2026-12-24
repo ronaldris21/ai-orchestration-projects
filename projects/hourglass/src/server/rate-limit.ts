@@ -293,17 +293,21 @@ export const SIGNUP_LIMITS: Record<RateLimitProfile, SignupLimits> = {
 /**
  * Sign-ups, with no client IP: per email, per email domain (skipped for CONSUMER_DOMAINS) and one global backstop. An attempt
  * refused by any limit records nothing in any of them. A client rotating both email and domain can still use up the global cap.
+ * A sign-up whose `invitedEmail` (the address a still-valid invite is bound to) is the same address skips the domain tier:
+ * it neither checks nor uses that budget, so a flood at a company domain cannot refuse the people it invited on that tier;
+ * the per-email and global tiers still apply.
  * `email` must already pass isValidEmail.
  */
 export function createSignupGuard(limits: SignupLimits = SIGNUP_LIMITS.standard) {
   const perEmail = createLimiter(limits.perEmail);
   const perDomain = createLimiter(limits.perDomain);
   const global = createLimiter(limits.global);
-  return (email: string, now = Date.now()): Verdict => {
+  return (email: string, now = Date.now(), invitedEmail?: string | null): Verdict => {
     const normal = email.trim().toLowerCase();
+    const invited = invitedEmail != null && invitedEmail.trim().toLowerCase() === normal;
     const domain = normal.slice(normal.lastIndexOf("@") + 1);
     const tiers: [Limiter, string][] = [[perEmail, digest("signup-email", normal)], [global, "global"]];
-    if (!CONSUMER_DOMAINS.has(domain)) tiers.push([perDomain, digest("signup-domain", domain)]);
+    if (!CONSUMER_DOMAINS.has(domain) && !invited) tiers.push([perDomain, digest("signup-domain", domain)]);
     const wait = Math.max(...tiers.map(([limiter, key]) => limiter.retryAfter(key, now)));
     if (wait > 0) return { ok: false, retryAfter: wait };
     for (const [limiter, key] of tiers) limiter.hit(key, now);

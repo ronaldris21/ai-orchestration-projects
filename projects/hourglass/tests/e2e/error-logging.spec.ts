@@ -1,6 +1,7 @@
 import { expect, test } from "./fixtures/csp";
 import { createMigratedThrowawayDb, type ThrowawayDb } from "../../scripts/lib/db";
 import { forceServerErrors, logProblems, makeCanaries } from "../../scripts/lib/force-error";
+import { CI_E2E_SERVER } from "../../scripts/lib/e2e-server";
 import { type RunningServer, startStandalone } from "../../scripts/lib/server";
 
 // CLK-71: a server error is one JSON line with no customer data in it, and the user sees the same digest. This spec
@@ -12,7 +13,7 @@ let server: RunningServer;
 
 test.beforeAll(async () => {
   db = await createMigratedThrowawayDb("ci");
-  server = await startStandalone({ databaseUrl: db.url, appEnv: "e2e", rateLimitProfile: "e2e", quiet: true });
+  server = await startStandalone({ databaseUrl: db.url, ...CI_E2E_SERVER, quiet: true });
 });
 
 test.afterAll(async () => {

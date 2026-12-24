@@ -1,22 +1,10 @@
 // Pins db-prod's effective compose block. Until CLK-101 moves production to its own Docker daemon, a plain
 // `docker compose up -d` recreates db-prod whenever this block changes, with no backup. The file is parsed in-process
 // (anchors and merge keys resolved by `yaml`): no `docker compose config`, no daemon, no env file.
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseDocument } from "yaml";
+import { INFRA, MAIN_COMPOSE as MAIN, type Obj, loadInfra as load, parseCompose as parse, servicesOf as services } from "./helpers/compose-yaml";
 
-type Obj = Record<string, unknown>;
-
-const INFRA = new URL("../../infra/", import.meta.url);
-const MAIN = "docker-compose.yml";
-
-function parse(text: string): { js: Obj; problems: string[] } {
-  const doc = parseDocument(text, { merge: true });
-  return { js: doc.toJS() as Obj, problems: [...doc.errors, ...doc.warnings].map((e) => e.message) };
-}
-
-const load = (name: string) => parse(readFileSync(new URL(name, INFRA), "utf8"));
-const services = (js: Obj) => (js.services ?? {}) as Record<string, Obj>;
 const FORBIDDEN_TOP_LEVEL = ["networks", "include", "configs", "secrets"];
 const COMPOSE_FILES = readdirSync(INFRA).filter((f) => /^(docker-)?compose.*\.ya?ml$/.test(f));
 

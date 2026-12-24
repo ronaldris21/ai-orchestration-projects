@@ -45,7 +45,7 @@ One card (`rounded-lg border bg-card shadow-xs`), `@container`, contents wrap.
 - Start is `Button size=lg` in the primary style. Running: "Stop" with a static 8px dot (`bg-primary-foreground`), same width, no layout change. No pulsing.
 - Mode switch: segmented control, two 32px icon buttons (`size=icon`), `aria-pressed`, `aria-label` "Timer mode" / "Manual mode". Stays on the Start/Add row at every width.
 - Billable: 40px ghost icon button, `aria-pressed`; on state is an `accent` fill with the icon in `accent-foreground`.
-- Manual mode with a running timer shows one muted line under the bar: "A timer is running (0:00:07). Switch to timer mode to stop it."
+- Manual mode with a running timer shows a strip under the bar (`mt-2`, bordered card like the bar): muted "Timer running" on the left, then the elapsed time (`text-xl font-semibold tabular-nums`, not interactive) and the same 96px "Stop" button as timer mode on the right. Stop works from here without a mode switch; the mode stays manual.
 
 ### 3.2 Start-time editor
 
@@ -53,15 +53,17 @@ A popover form anchored to the bar (not to the elapsed button): `absolute top-fu
 
 ### 3.3 Toast
 
-Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`success` check or `destructive` alert) plus one sentence. `role=alert` for errors, `status` for confirmations ("Saved 0:45:00.", "Added 0:45:00.", "Under a second: nothing was saved.").
+Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`success` check or `destructive` alert) plus one sentence. `role=alert` for errors, `status` for confirmations ("Saved 0:45:00.", "Added 0:45:00 to yesterday." (the day of the entry: today, yesterday, a weekday within the last week, else "Tue, Nov 24"; CLK-108), "Under a second: nothing was saved.").
 
 ### 3.4 List
 
 - Week heading row: `h2` "This week" (16px/600) left, "Week total 5:00:04" right (value 14px/600 `tabular-nums`). No horizontal inset: it aligns with the card edges.
 - Day card: `rounded-lg border bg-card shadow-xs`, header 40px on `muted/50` with the day label and "Total" value, rows in a `divide-y` `ul` that is its own `@container`.
 - Entry row, 44px minimum:
-  - `@[560px]` and up: grid `description (1fr) · billable marker (1.5rem) · time range (11rem, right) · duration (5.5rem, right, 600)`.
-  - Below 560px: description on its own line (truncate), then marker, range and duration on a second line.
+  - `@[560px]` and up: grid `description (1fr) · $ toggle (2rem) · time range (11rem, right) · duration (5.5rem, right, 600) · actions (4rem)`. Actions are two 32px ghost icon buttons: Continue (play) and `⋮` (Duplicate, Delete).
+  - Below 560px: description on its own line (truncate) with the actions at its right, then the `$` toggle, range and duration on a second line.
+  - Every part of the row is editable in place (CLK-9): the description and the duration turn into an input on click (Enter or leaving saves, Esc cancels; a refused value stays open with an inline `role=alert` message); the time range opens a 18rem popover with Date, Start time and End time (an End the user types is read on the start's day, so one not after the start is refused with a pointer to the duration field, never read as the next day; an End left alone keeps the entry's saved `+N` days); the `$` toggle is `aria-pressed` (accent fill when on). A change shows at once and a refusal puts it back with an error toast.
+  - Delete removes the row at once and raises a toast "Entry deleted." with Undo for 6 seconds (`aria-live=polite`, bottom right like the timer toast).
   - Project and tag columns are not shown until CLK-14. When it lands, the project goes between description and marker at `@[720px]` and above, and below it as a line under the description. Do not reserve an empty column in the meantime.
 - Hover: `accent/50` fill. Durations are always `h:mm:ss` with `tabular-nums`.
 - "Load more" is an outline button, centered; the end of the list reads "No older entries."
@@ -71,13 +73,14 @@ Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`succ
 | State | Look | Copy |
 |---|---|---|
 | Empty list | `EmptyState bordered`: title (16px/500, foreground), one muted sentence, no action because Start sits directly above (recorded exception to direction section 8) | "No time tracked yet" / "Start the timer above, or switch to manual mode to add a past entry." |
+| Empty list, timer running (CLK-187) | Same `EmptyState bordered`, so the card does not jump on Start or Stop | "Your timer is running" / "The entry appears here when you stop it." |
 | Running | Stop button, static dot, live elapsed time; tab title `▶ 0:00:07 · description` | none |
 | Pending start/stop | Not yet designed: spinner in the button, same width, `aria-busy` on the section (the section already sets `aria-busy`). Ticket to follow. | none |
 | Loading route | Not yet built: skeleton of the final heights (bar 64px, week heading, day cards). Blocked on the spec's frozen clock (`timer.spec.ts` stale tab). Ticket to follow. | none |
 | Error | Toast for server and network errors; field error inside the start-time editor; manual form errors arrive as toasts | "Couldn't reach the server. Try again." |
 | Disabled | Start/Stop disabled while a request is in flight or the timer has no server id yet; 50% opacity, no pointer events | none |
 | Focus | Solid 2px `--ring`, 2px offset, on every control. Menu items use an inset ring (`data-highlighted:ring-2 ring-inset`), enforced by `components/focus-ring.test.ts` | none |
-| Placeholder pages | `PlaceholderPage`: `PageHeader` plus `EmptyState bordered` | Calendar: "Calendar is on the way" / "Your time entries will appear here by day and week."; Reports: "Reports are on the way" |
+| Placeholder pages | None left: Calendar is built (`calendar.md`) and Reports has its own screens. A section that is not built yet gets `PageHeader` plus `EmptyState bordered` | "<Section> is on the way" |
 
 ## 5. Acceptance criteria (copy into the ticket of any screen group that adds a bar, table or filter row)
 
@@ -95,3 +98,40 @@ Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`succ
 - **Hiding the sidebar until `lg`**: gives the content 768px at tablet width, but costs the one-click navigation that Brightline and Kestrel use all day. Kept at `md`.
 - **Reserving the project column now**: keeps the grid stable for CLK-14 but leaves a dead 1fr gap beside every description. Dropped until the data exists.
 - **A floating action button for Start on mobile**: hides the elapsed time and conflicts with the toast. Kept Start in the bar.
+
+## 7. Entry row at desktop width: the project stays readable (CLK-205, audit 2026-12-10)
+
+**Problem** (`docs/screenshots/audit-2026-12-10/tracker-light-desktop.png`): at 1440 the list is about 1100px wide, but the project slot is fixed at 15rem (`@[900px]:w-60`) and the trigger is capped at `max-w-56`. "Menu and signage · Harbor Coffee" renders as "Menu and sign… · Harbor Cof…" while a short description like "Team sync" leaves 250px of empty space beside it. Name and client shrink at the same rate, so the project name, the part that matters, is the one that gets cut.
+
+**Rules** (`entry-row.tsx`, the `row` variant of `project-picker.tsx` and `ProjectLabel`; the `bar` variant and the timer bar don't change):
+1. **Columns stay aligned.** Project and tag slots keep a fixed width per container size, so the eye scans down one column (direction §1.3). Rejected below: content-width slots.
+2. **Widths by list container** (the `ul` is already the `@container`):
+
+   | container | description | project slot | tag slot |
+   |---|---|---|---|
+   | `< 900px` | as today (wrapping line; CLK-160 owns 375 and 320) | as today | as today |
+   | `@[900px]` to `@[1080px]` | `flex-1`, at least 8rem (as today) | 15rem (as today) | 13rem (as today) |
+   | `@[1080px]` and up | `flex-1`, at least 12rem | **18rem** | 13rem |
+
+   Why 1080: the first grid column is the container minus 32px padding, the 1.5+11+5.5rem columns and three 16px gaps (368px in all). 12rem + 18rem + 13rem + the 12px and 4px gaps need 704px, so `@[1080px]` is the smallest container where the pickers don't wrap. The list is about 1104px at a 1440 window (max-w-6xl less padding) and about 1010px at 1280.
+
+   The `max-w-56` cap on the row trigger goes; the trigger fills its slot (`max-w-full`).
+3. **The client gives way first.** Inside `ProjectLabel` (row variant), the project name is `shrink-0 max-w-full truncate` and the client is `min-w-0 truncate`. The client shrinks to "· Harb…" and then to "·…" before the name loses a character. Only a name longer than the whole slot truncates. The trigger's `aria-label` and a `title` keep the full "Project, Client" text for both.
+4. Dot, gaps, font weights and colors don't change. Name stays 14/500 foreground, client 14/400 `muted-foreground`.
+5. No new breakpoints on the viewport (`sm:`/`md:`/`lg:`); container queries only (section 1).
+
+**States:** no project: the `FolderPlus` affordance as today, left-aligned in the slot. Archived project: same label. Long description and long project: the description truncates first down to its 12rem minimum, then the client, then the name.
+
+**Acceptance criteria (CLK-205)**
+- [ ] At 1440x800 (list container ≥ 1080px), light and dark, with the Brightline-style seed: "Menu and signage · Harbor Coffee", "Website redesign · Linden Hotel Group" and "Trade show kit · Verde Outdoor" show the **project name in full** in every row. The client may truncate.
+- [ ] At 1280x800 (list container 900–1080px), every project name of 16 characters or fewer shows in full. Only the client truncates, and the pickers stay on the description's line.
+- [ ] Project and tag columns start at the same x in every row of a day card (screenshot check; ±1px).
+- [ ] The description is never narrower than 12rem at a list container of 1080px or more, and the pickers never wrap under it there.
+- [ ] Hovering or focusing a truncated label shows the full "Project · Client" (`title`), and the accessible name is unchanged ("Project: X, Client. Change").
+- [ ] 375, 768 and 1024 (list container below 900px) render as today (visual baseline diff limited to the desktop shots, or CLK-160's when both land).
+- [ ] Visual baselines updated (`pnpm test:visual:update`), with after shots at 1440 and 1280, light and dark, in `docs/pr-shots/CLK-205/`.
+
+**Alternatives rejected**
+- *Content-width project slot (`w-auto`)*: it would never truncate, but the project column would start at a different x in every row and the list would stop scanning as a table. Rejected.
+- *Client on a second line under the project*: it shows everything, but rows grow past 44px and the day cards double in height. Rejected; the client is secondary and stays in the `title`.
+- *Hiding the client at desktop*: wastes the space we just made. Rejected.

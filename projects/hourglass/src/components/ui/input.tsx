@@ -31,14 +31,24 @@ function Label({ className, ...props }: React.ComponentProps<"label">) {
   return <label data-slot="label" className={cn("text-sm font-medium", className)} {...props} />;
 }
 
-function FormError({ message }: { message?: string | null }) {
+function FormError({ message, testId = "form-error", id }: { message?: string | null; testId?: string; id?: string }) {
   if (!message) return null;
   return (
-    <p role="alert" data-testid="form-error" className="flex items-start gap-2 rounded-md border border-destructive/30 bg-card px-3 py-2 text-sm text-destructive">
+    <p id={id} role="alert" data-testid={testId} className="flex items-start gap-2 rounded-md border border-destructive/30 bg-card px-3 py-2 text-sm text-destructive">
       <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
       {message}
     </p>
   );
 }
 
-export { FormError, Input, Label, NativeSelect };
+/** A one-line message under the field it is about. Point the field's aria-describedby at `id`. */
+function FieldError({ id, message, className }: { id?: string; message?: string | null; className?: string }) {
+  if (!message) return null;
+  return (
+    <p id={id} role="alert" className={cn("text-xs text-destructive", className)}>
+      {message}
+    </p>
+  );
+}
+
+export { FieldError, FormError, Input, Label, NativeSelect };

@@ -27,7 +27,7 @@ Production (:3200) holds paying customers' data. Each journey in `features/` is 
 
 `pnpm hg` enforces the rule. It checks the target first, then the workspace. Both checks go by the step's form, not by what the step actually does:
 
-- **Target.** Only `localhost`, `127.0.0.1` and `[::1]` are accepted. Any other host exits 2 with `--url host must be localhost, 127.0.0.1 or [::1], got <host>`. Ports 3000, 3100 and 3300–3399 allow writes. Port 3200 allows reads only: every mutating step fails there with `production (:3200) is read-only for hg` and exit code 1. Any other port is refused outright.
+- **Target.** Only `localhost`, `127.0.0.1`, `[::1]` and `hourglass.localhost` (production's name, CLK-181) are accepted. Any other host exits 2 with `--url host must be localhost, 127.0.0.1, [::1] or hourglass.localhost, got <host>`. A `localhost` or `127.0.0.1` URL on port 3200 is opened as `http://hourglass.localhost:3200`: production answers only under that name. Ports 3000, 3100 and 3300–3399 allow writes. Port 3200 allows reads only: every mutating step fails there with `production (:3200) is read-only for hg` and exit code 1. Any other port is refused outright.
 - **Customer workspace**: the workspace name in the page header contains the word `Brightline`, `Nomad` or `Kestrel`, in any case. On a page without a header, such as an invite, the check reads the page's heading instead (`Join Brightline Studio`). In a customer workspace, every mutating step fails with `{"ok":false,"error":"customer workspace",…}` and exit code 1. This also covers a customer-named workspace on a preview or :3100.
 - **Read-only steps**, which always run: `doctor`, `login`, `goto`, `reload`, `snapshot`, `screenshot`, `timer state`, `confirm` and `dismiss`. Also these:
   - `click --role link` and `click --role tab`.
@@ -64,23 +64,25 @@ pnpm install --frozen-lockfile        # once per worktree
 mkdir -p .ai-setup/runs                 # gitignored
 LOG=.ai-setup/runs/preview-$$.log
 pnpm pipeline preview > "$LOG" 2>&1 &
-PREVIEW_PID=$!
-# Ready when the log has the "preview ready" line. The build alone takes 1–3 minutes.
-until grep -q "preview ready:" "$LOG"; do sleep 5; kill -0 $PREVIEW_PID || { tail -40 "$LOG"; break; }; done
+# Ready when the log has the "preview ready" line. The build alone takes 1–3 minutes. Stops waiting after 6 minutes.
+for _ in $(seq 72); do grep -qE "preview (ready|stopped):|already running|could not claim|pipeline preview failed" "$LOG" && break; sleep 5; done
+grep -q "preview ready:" "$LOG" || tail -40 "$LOG"
 export HG_URL=$(grep -o "preview ready: http://127.0.0.1:[0-9]*" "$LOG" | awk '{print $3}')
-echo "$HG_URL pid=$PREVIEW_PID"
+echo "$HG_URL"
 ```
+
+You can also start `pnpm pipeline preview > "$LOG" 2>&1` with the Bash tool's `run_in_background` and run the poll after it.
 
 - The ready line reads `preview ready: http://127.0.0.1:33NN  (database preview_<ms>_<hex>; Ctrl-C stops the server and drops the database)`. pnpm prefixes it with `. pipeline:preview: `, and the `grep -o` above allows for that.
 - Usable means `GET $HG_URL/api/health` returns `200` with `"db":"ok"`. Doctor checks this.
 - The preview database has the schema and **no data**: no personas, no clients, no tags. Sign up a fresh sandbox user first (`features/auth.md` → `auth-signup`).
-- Keep `PREVIEW_PID`. Cleanup stops exactly that process.
+- The preview records its processes in `.ai-setup/.state/preview/<branch>.json` in your worktree (the branch is URI-encoded: `t/x` is stored as `t%2Fx.json`), one preview per worktree and branch. Cleanup (`pnpm run pipeline preview --stop`) reads that file.
 
 **Attach to testing**: `export HG_URL=http://127.0.0.1:3100`. This is the staging copy of `main`, run by the pipeline in Docker (`app-test`). If it is down, use a preview. Don't start or restart it yourself.
 
-**Attach to production**: `export HG_URL=http://127.0.0.1:3200`. This is Docker `app-prod`, changed only by `pnpm pipeline deploy`. `hg` only reads here. Read the production rule above before your first command.
+**Attach to production**: `export HG_URL=http://hourglass.localhost:3200`. This is Docker `app-prod`, changed only by `pnpm pipeline deploy`. `hg` only reads here. Read the production rule above before your first command.
 
-`hg` picks its target in this order: `--url <url>` or `--target <url>` on the command, then `HG_URL`, then `HG_TARGET`, then `http://localhost:3100`. An `HG_URL` left over in your shell beats `HG_TARGET`, so always set `HG_URL`. The host must be `localhost`, `127.0.0.1` or `[::1]`. Run `pnpm -s hg doctor` to see which target won and what it allows.
+`hg` picks its target in this order: `--url <url>` or `--target <url>` on the command, then `HG_URL`, then `HG_TARGET`, then `http://localhost:3100`. An `HG_URL` left over in your shell beats `HG_TARGET`, so always set `HG_URL`. The host must be `localhost`, `127.0.0.1`, `[::1]` or `hourglass.localhost`. Run `pnpm -s hg doctor` to see which target won and what it allows.
 
 `pnpm pipeline status` lists every environment's container and app health at once.
 
@@ -99,7 +101,7 @@ Real output from a preview (`257c5e2`):
 ```
 
 - `access` is `write` on 3000, 3100 and 3300–3399, and `read` on 3200.
-- Any other port exits 1 with `port N is not allowed: use localhost on 3000, 3100 or 3300-3399 (read and write) or 3200 (read only)`, and `access` is `none`.
+- Any other port exits 1 with `port N is not allowed: use localhost on 3000, 3100 or 3300-3399 (read and write) or hourglass.localhost:3200 (production, read only)`, and `access` is `none`.
 - If health doesn't answer 200, it exits 1 with `health check failed`.
 - It never prints the password. `personaPassword.source` is `env` (your shell) or `.env.personas`.
 - `doctor` runs alone, never inside a `--then` chain. It needs no run name.
@@ -197,15 +199,16 @@ Proof standards:
 Stop only what you started. Never kill by process name or port.
 
 ```bash
-kill -INT "$PREVIEW_PID"     # the pipeline stops the server and drops the throwaway database
-wait "$PREVIEW_PID" 2>/dev/null
+pnpm run pipeline preview --stop     # stops this worktree's preview for the current branch, drops its database, frees the port
 pnpm pipeline status          # your preview's port no longer answers
 rm -f .ai-setup/runs/hg/"$HG_RUN".json .ai-setup/runs/hg/"$HG_RUN".*.json   # your run's hg sessions, in your worktree only
 ls docs/pr-shots/verify/*/    # the evidence is still there
 ```
 
-- After the SIGINT, pnpm prints `× "pnpm pipeline" failed`. That's expected, because the pipeline exits with 130.
-- Use SIGINT, not SIGKILL. SIGKILL skips the cleanup that drops the database. If that happens, the next `pnpm pipeline ci` sweeps throwaway databases older than 2 hours.
+- Run `pnpm run pipeline preview --stop` before you finish or hand off a ticket. Running it twice is safe: with nothing left it says so and exits 0. Pass the branch (`--stop <branch>`) if you switched branches after you started the preview.
+- Never use `kill` or `pkill` on a preview. `--stop` checks each process's start time and command line against `ps` before it signals, so it cannot hit an unrelated process that reused a pid.
+- `--stop` refuses (exit 1) a preview the owner started in their own terminal, and a pidfile recorded for another worktree. Leave those alone; the owner stops theirs with Ctrl-C. It also exits 1 when it cannot verify a pid, or when a database is still in use. Its message says which.
+- `pnpm pipeline preview-stop` is the same command without the flag, for when `pnpm pipeline` rejects arguments.
 - Data you created on :3100 stays. On :3200, `hg` creates only the login's session row. List what you created in `RUN.md`.
 - **Ending a :3200 session.** Menu logout's POST is blocked on :3200, so don't log out there. Delete your run's session files with the `rm` above, which drops the browser's cookie. The server-side session row expires on its own.
 - Delete only your own run's session files (`<run>.json` and `<run>.<session>.json`). Never touch another run's files or another worktree's `.ai-setup/runs/hg/`. Each call removes its own `.lock` file when it ends.
@@ -216,7 +219,7 @@ ls docs/pr-shots/verify/*/    # the evidence is still there
 This skill ships no scripts of its own. It uses the project's commands:
 
 - `pnpm hg <command>` (`scripts/hg.ts`, CLK-34): the driver, described under Drive. `docs/pr-shots/verify/{timer,tags}/RUN-hg-aa5a3b3.md` record the timer and tags journeys with the merged driver. `docs/pr-shots/verify/{auth,team-roles,catalog}/RUN-hg.md` and `docs/pr-shots/verify/{auth,catalog,tags}/RUN-hg-257c5e2.md` record runs with earlier builds of the driver, before it merged. Where they show a `fill` or `select` passing a customer-workspace guard, the merged driver now refuses it. On a build without it, drive with plain Playwright from a short script, following the same recipes, and say so in `RUN.md`. `auth/RUN.md` and `catalog/RUN.md` record a run done that way.
-- `pnpm pipeline preview`: starts a throwaway instance (Launch).
+- `pnpm pipeline preview`: starts a throwaway instance (Launch). `pnpm run pipeline preview --stop [branch]` (or `pnpm pipeline preview-stop`) stops yours and drops its database (Cleanup).
 - `pnpm pipeline status`: shows every environment's containers and health.
 
 Keeping it true: when a route, label, flow or `hg` command changes, update the matching file in `features/` in the same PR. To review the whole map against the app, run pstack's `maintain-verification-skill`.

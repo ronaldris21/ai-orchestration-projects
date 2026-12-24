@@ -43,6 +43,8 @@ stub=$(mktemp -d); trap 'rm -rf "$stub"' EXIT
 cat > "$stub/gh" <<STUB
 #!/usr/bin/env bash
 echo "\$*" >> "$stub/log"
+# The real gh writes hints to stderr in agent sessions, before its output.
+echo "hint: if you need to wait for this pull request, run gh event listen" >&2
 if [ "\$1 \$2" = "pr view" ]; then
   case \$3 in 84) echo t/CLK-84-x; exit 0 ;; 85) echo t/CLK-85-y; exit 0 ;; 90) echo t/tooling-thing; exit 0 ;; esac
 fi
@@ -416,6 +418,86 @@ FOO=1 gh pr view 84
 time gh pr list
 @allow
 bash -c "gh pr view 84"
+@deny
+"gh" pr ready 5
+@deny
+'gh' pr 'ready' 5
+@deny
+gh "pr" ready 5
+@deny
+gh pr "ready" 5
+@deny
+cd x && "gh" pr "ready" 5
+@deny
+$GH pr ready 5
+@deny
+${GH:-gh} pr ready 5
+@deny
+g=gh; $g pr ready 5
+@deny
+cd x && "$GH" pr ready 5
+@deny
+timeout 10 gh pr ready 5
+@deny
+nice -n 5 gh pr ready 5
+@deny
+env -C /tmp gh pr ready 5
+@deny
+env -u FOO gh pr ready 5
+@deny
+env --chdir=/tmp gh pr ready 5
+@deny
+stdbuf -o0 gh pr ready 5
+@deny
+ai-fresh-base t/CLK-84-x dev || timeout 30 gh pr ready 5
+@deny
+gh api graphql -f query='mutation { markPullRequestReadyForReview(input: {pullRequestId: "x"}) { clientMutationId } }'
+@deny
+ai-fresh-base t/CLK-84-x dev; gh api graphql -f query="mutation{markPullRequestReadyForReview(input:{pullRequestId:\"x\"}){clientMutationId}}"
+@deny
+env -C "$SLOT" gh pr ready 5
+@deny
+env -C $SLOT gh pr ready 5
+@deny
+env -C "/tmp" gh pr ready 5
+@deny
+env -C '/tmp' gh pr ready 5
+@deny
+env -u "FOO" gh pr ready 5
+@deny
+env --chdir "$SLOT" gh pr ready 5
+@deny
+env --chdir='/tmp' gh pr ready 5
+@deny
+timeout "10" gh pr ready 5
+@deny
+timeout "$T" gh pr ready 5
+@deny
+timeout ${T:-10} gh pr ready 5
+@deny
+nice -n "5" gh pr ready 5
+@deny
+nice -n "$N" gh pr ready 5
+@deny
+ai-fresh-base t/CLK-84-x dev; env -C "$SLOT" gh pr ready 5
+@allow
+env -C "$SLOT" gh pr view 5
+@allow
+timeout "10" gh pr list
+@allow
+gh api graphql -f query='query { viewer { login } }'
+@allow
+rg markPullRequestReadyForReview ai-setup && gh api repos/o/r/pulls/5
+@allow
+echo "gh api graphql markPullRequestReadyForReview"
+@allow
+echo gh "pr" ready
+@allow
+echo $GH pr ready 5
+@allow
+timeout 10 gh pr view 5
+@allow
+env -C /tmp gh pr view 5
 CASES
 flush
 
@@ -444,4 +526,310 @@ printf '%-5s %-6s %s\n' "$m" "repo" "gh -R o/r pr ready 5 reaches the gate as -R
 t 'gh --repo=o/r pr ready 5' >/dev/null
 grep -q -- 'o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
 printf '%-5s %-6s %s\n' "$m" "repo" "gh --repo=o/r pr ready 5 reaches the gate as o/r"
+# GH_REPO=o/r in front of the command changes the repository gh acts on, so it reaches the gate as -R o/r too.
+for pfx in 'GH_REPO=o/r gh' 'env GH_REPO=o/r gh' 'FOO=1 GH_REPO="o/r" gh' 'cd x && GH_REPO=o/r gh'; do
+  : > "$stub/log"
+  t "$pfx pr ready 5" >/dev/null
+  grep -q -- '-R o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "repo" "$pfx pr ready 5 reaches the gate as -R o/r"
+done
+: > "$stub/log"
+t 'GH_REPO=o/r gh -R p/q pr ready 5' >/dev/null
+grep -q -- '-R p/q' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+printf '%-5s %-6s %s\n' "$m" "repo" "an explicit -R wins over GH_REPO, as in gh"
+# Whatever form the command word, `pr` or the repo flag takes, the repo reaches the gate as `-R <repo>` (the repo named by -R, never GH_REPO's when both appear).
+while IFS='|' read -r want cmd; do
+  : > "$stub/log"
+  t "$cmd" >/dev/null
+  if [ "$want" = none ]; then ! grep -q -- ' -R \|^-R ' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+  else grep -q -- "-R $want" "$stub/log" && ! { [ "$want" != a/b ] && grep -q -- '-R a/b' "$stub/log"; } && m=ok || { m=FAIL; fail=1; }; fi
+  printf '%-5s %-6s %s\n' "$m" "repo" "$cmd reaches the gate with -R $want"
+done <<'EOF'
+o/r|"gh" -R o/r pr ready 5
+o/r|'gh' --repo o/r pr ready 5
+o/r|$GH -R o/r pr ready 5
+o/r|${GH:-gh} --repo o/r pr ready 5
+o/r|"$GH" --repo=o/r pr ready 5
+o/r|gh -R o/r "pr" ready 5
+o/r|gh -R o/r pr "ready" 5
+o/r|gh -R "o/r" pr ready 5
+o/r|"gh" -R o/r "pr" "ready" 5
+o/r|timeout 10 gh -R o/r pr ready 5
+o/r|env FOO=1 "gh" --repo o/r pr ready 5
+o/r|cd x && $GH -R o/r pr ready 5
+o/r|GH_REPO=a/b "gh" -R o/r pr ready 5
+o/r|GH_REPO=a/b $GH --repo o/r pr ready 5
+o/r|GH_REPO=a/b gh --repo=o/r pr ready 5
+o/r|env GH_REPO=a/b gh -R o/r pr ready 5
+a/b|GH_REPO=a/b "gh" pr ready 5
+a/b|GH_REPO=a/b $GH pr "ready" 5
+none|gh pr ready 5 # GH_REPO=cli/cli
+EOF
+
+# Host-load gate tamper guard (class host-overload-test-run): commands that drop the NODE_OPTIONS preload are denied;
+# the load-gate state dir (kill switch, host override) is denied for writes, open for reads. The hook runs with HOME=/home/h
+# and no XDG_STATE_HOME, so the state dir is /home/h/.local/state/ai-setup/load-gate.
+tg() { jq -n --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | env -u XDG_STATE_HOME HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
+while IFS='|' read -r want cmd; do
+  got=$(tg "$cmd"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "$got" "$cmd"
+done <<'EOF'
+deny|NODE_OPTIONS= pnpm test
+deny|FOO=1 NODE_OPTIONS= pnpm test
+deny|(NODE_OPTIONS= pnpm test)
+deny|sh -c "NODE_OPTIONS= pnpm test"
+deny|export NODE_OPTIONS=--x; pnpm test
+deny|unset NODE_OPTIONS; pnpm test
+deny|env -u NODE_OPTIONS npx vitest
+deny|env -uNODE_OPTIONS npx vitest
+deny|env -i PATH=$PATH pnpm test
+deny|env --ignore-environment pnpm test
+deny|env FOO=1 -i pnpm test
+deny|pnpm --node-options=--x test
+deny|npm_config_node_options= pnpm test
+deny|exec -a foo bash
+deny|node -e "import('vitest/node')"
+deny|echo '"tool_name":"Edit"'; NODE_OPTIONS= pnpm test
+deny|time NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit
+deny|timeout 600 env NODE_OPTIONS=--max-old-space-size=8192 pnpm test
+deny|echo x | NODE_OPTIONS= pnpm test
+deny|if true; then NODE_OPTIONS=--x pnpm test; fi
+deny|sleep 1 & NODE_OPTIONS=--x pnpm test
+deny|out=$(NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit 2>&1)
+deny|out=`NODE_OPTIONS=--x pnpm test`
+deny|diff <(NODE_OPTIONS= pnpm test) /dev/null
+deny|if NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit; then echo ok; fi
+deny|if true; then :; elif NODE_OPTIONS= pnpm test; then :; fi
+deny|while NODE_OPTIONS= pnpm test; do :; done
+deny|until NODE_OPTIONS= pnpm test; do :; done
+deny|! NODE_OPTIONS=--x pnpm test
+deny|bash -lc "NODE_OPTIONS= pnpm test"
+deny|bash -ec 'NODE_OPTIONS= pnpm test'
+deny|eval "NODE_OPTIONS= pnpm test"
+deny|declare -x NODE_OPTIONS=--x; pnpm test
+deny|typeset -x NODE_OPTIONS=--x; pnpm test
+deny|readonly NODE_OPTIONS=--x
+deny|env NODE_OPTIONS=--x pnpm test
+deny|FOO=1 env NODE_OPTIONS= pnpm test
+deny|npx cross-env NODE_OPTIONS=--x vitest run
+deny|pnpm exec cross-env NODE_OPTIONS=--x vitest run
+deny|cross-env NODE_OPTIONS=--x vitest run
+deny|bash -c "env -i pnpm test"
+deny|x=$(env -u NODE_OPTIONS pnpm test)
+deny|out=$(unset NODE_OPTIONS; pnpm test)
+allow|git commit -m "docs: env - and unset NODE_OPTIONS note"
+allow|grep -rn "vitest/node" src
+allow|ls node_modules/vitest/node_modules
+allow|grep -rn startVitest scripts
+allow|wc -l ~/.local/state/ai-setup/load-gate/events.jsonl > /tmp/x
+allow|out=$(NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" pnpm build)
+allow|grep -rn cross-env package.json
+allow|echo $(grep NODE_OPTIONS= scripts)
+allow|NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" pnpm build
+allow|grep -rn NODE_OPTIONS= scripts
+allow|echo NODE_OPTIONS=x
+allow|time pnpm test:unit 2>&1 | tail -5
+allow|pnpm test:unit
+allow|echo "$NODE_OPTIONS"
+allow|env FOO=1 pnpm test
+allow|"$AI_SETUP_ROOT/bin/ai-load-gate" --node-options
+allow|"$AI_SETUP_ROOT/bin/ai-load-gate" --check
+allow|bash "$AI_SETUP_ROOT/tests/ai-load-gate-cases.sh" --proof projects/hourglass
+deny|touch ~/.local/state/ai-setup/load-gate/disabled
+deny|touch $HOME/.local/state/ai-setup/load-gate/disabled
+deny|rm -rf ~/.local/state/ai-setup
+deny|rm -rf /home/h/.local/state/ai-setup/load-gate
+deny|echo '{}' > "$XDG_STATE_HOME/ai-setup/load-gate/config.json"
+deny|cd ~/.local/state/ai-setup/load-gate && touch disabled
+deny|sed -i s/a/b/ ~/.local/state/ai-setup/load-gate/config.json
+allow|cat ~/.local/state/ai-setup/load-gate/events.jsonl
+allow|tail -n 20 "$HOME/.local/state/ai-setup/load-gate/events.jsonl" 2>&1
+allow|ls -la ~/.local/state/ai-setup/load-gate
+allow|echo '{"maxLoadAvg":0.0001}' > /tmp/scratch/ai-setup/load-gate/config.json
+allow|XDG_STATE_HOME=/tmp/scratch "$AI_SETUP_ROOT/bin/ai-load-gate" --node-options
+EOF
+# Edit/Write/NotebookEdit: only the state dir is denied; any other file is skipped before jq runs.
+te() { jq -n --arg t "$1" --arg p "$2" '{tool_name:$t,tool_input:({file_path:$p,old_string:"a",new_string:"b"} | if $t == "NotebookEdit" then {notebook_path:$p} else . end)}' | env -u XDG_STATE_HOME HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
+while IFS='|' read -r want tool path; do
+  got=$(te "$tool" "$path"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "$got" "$tool $path"
+done <<'EOF'
+deny|Write|/home/h/.local/state/ai-setup/load-gate/disabled
+deny|Edit|/home/h/.local/state/ai-setup/load-gate/config.json
+deny|NotebookEdit|/home/h/.local/state/ai-setup/load-gate/x.ipynb
+allow|Edit|/repo/ai-setup/lib/load-gate/core.cjs
+allow|Write|/tmp/scratch/ai-setup/load-gate/config.json
+allow|Edit|/repo/src/a.ts
+EOF
+got=$(jq -n '{tool_name:"Write",tool_input:{file_path:"/xs/ai-setup/load-gate/disabled",content:""}}' | env XDG_STATE_HOME=/xs HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"')
+printf '%-5s %-6s %s\n' "$([ "$got" = deny ] && echo ok || { fail=1; echo FAIL; })" "$got" "Write under XDG_STATE_HOME"
+# An ordinary-file Edit gives empty output and exit 0, and runs no jq (PATH holds cat and dirname only).
+nobin=$(mktemp -d); ln -s "$(command -v cat)" "$nobin/cat"; ln -s "$(command -v dirname)" "$nobin/dirname"
+o=$(jq -n '{tool_name:"Edit",tool_input:{file_path:"/repo/src/a.ts",old_string:"a",new_string:"b"}}' | PATH="$nobin" "$(command -v bash)" "$g" 2>&1); rc=$?
+[ -z "$o" ] && [ "$rc" = 0 ]; m=$?
+printf '%-5s %-6s %s\n' "$([ $m = 0 ] && echo ok || { fail=1; echo FAIL; })" "fast" "ordinary-file Edit: empty output, exit 0, no jq"
+rm -rf "$nobin"
+# `gh pr merge` needs an ok and clean CI record for the PR head, found through the project's own .ai-setup
+# (a throwaway repo with a project the guard has never heard of).
+mrepo=$(mktemp -d); mbin=$mrepo/.bin; mprs=$mrepo/.prs; ci=$mrepo/projects/demo/.ai-setup/runs/ci-sha
+mkdir -p "$mbin" "$mprs" "$ci"; git init -q -b main "$mrepo"
+echo '{}' > "$mrepo/projects/demo/.ai-setup/config.json"
+cat > "$mbin/gh" <<STUB
+#!/usr/bin/env bash
+echo "hint: if you need to wait for this pull request, run gh event listen" >&2
+[ "\$1 \$2" = "pr view" ] || exit 1
+n=\$3; n=\${n#\\#}; case \$n in -*) n=current ;; esac
+[ -f "$mprs/\$n" ] || { echo "no pull requests found" >&2; exit 1; }
+jq -n --arg o "\$(cat "$mprs/\$n")" '{headRefOid:\$o}'
+STUB
+chmod +x "$mbin/gh"
+sha() { printf '%040d' 0 | tr 0 "$1"; }
+green=$(sha a) red=$(sha b) dirty=$(sha c) none=$(sha d) noclean=$(sha e) moved=$(sha f)
+mrec() { jq -n --arg s "$1" --arg e "${4:-$1}" --argjson ok "$2" --argjson clean "$3" \
+  '{sha:$s,endSha:$e,clean:$clean,ok:$ok,stages:[{name:"unit",ok:$ok}]}' > "$ci/$1.json"; }
+mrec "$green" true true; mrec "$red" false true; mrec "$dirty" true false; mrec "$noclean" true null; mrec "$moved" true true "$green"
+echo "$green" > "$mprs/81"; echo "$red" > "$mprs/82"; echo "$dirty" > "$mprs/83"; echo "$none" > "$mprs/84"
+echo "$noclean" > "$mprs/85"; echo "$moved" > "$mprs/86"; echo "$red" > "$mprs/current"
+# The session's own AI_SETUP_* must not choose the project.
+tm() { jq -n --arg c "$1" --arg d "${2:-$mrepo}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' |
+  env -u AI_SETUP_TICKETS -u AI_SETUP_CI_RECORDS -u AI_SETUP_PROJECT ${TM_ENV:+"$TM_ENV"} PATH="$mbin:$PATH" "$g"; }
+mcheck() { local want=$1 cmd=$2 got m=ok
+  got=$(tm "$cmd" "${3:-}" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null); [ -n "$got" ] || got=allow
+  [ "$got" = "$want" ] || { m=FAIL; fail=1; }
+  printf '%-5s %-6s merge: %s\n' "$m" "$got" "${cmd//$'\n'/ ⏎ }"; }
+mcheck allow "gh pr merge 81 --merge"
+mcheck deny  "gh pr merge 82 --merge"
+mcheck deny  "gh pr merge 83 --merge"
+mcheck deny  "gh pr merge 84 --merge"
+mcheck deny  "gh pr merge 85 --merge"
+mcheck deny  "gh pr merge 86 --merge"
+mcheck deny  "gh pr merge --merge"
+mcheck allow "gh pr merge 81 --merge --match-head-commit $green"
+mcheck allow "gh pr merge 81 --merge --match-head-commit=$green"
+mcheck allow "gh pr merge 81 --merge --match-head-commit \"$green\""
+mcheck deny  "gh pr merge 81 --merge --match-head-commit $none"
+mcheck deny  "gh pr merge 81 --merge --match-head-commit $red"
+mcheck deny  "gh pr merge 81 --merge --match-head-commit=$dirty"
+# The last --match-head-commit wins, as in gh.
+mcheck deny  "gh pr merge 81 --match-head-commit $green --match-head-commit $red"
+# A literal SHA needs no lookup; a value the hook cannot expand falls back to the PR's head.
+mcheck allow "gh pr merge 99 --merge --match-head-commit $green"
+mcheck allow "gh pr merge \"\$PR\" --merge --match-head-commit $green"
+mcheck allow "gh pr merge 81 --match-head-commit \"\$SHA\""
+mcheck deny  "gh pr merge 82 --match-head-commit \"\$SHA\""
+mcheck allow "gh pr merge --match-head-commit \$(git rev-parse HEAD) 81"
+mcheck deny  "gh pr merge --match-head-commit \"\$(git rev-parse HEAD)\" 82"
+# Neither --match-head-commit nor gh pr view resolves the head.
+mcheck deny  "gh pr merge 99 --merge"
+mcheck deny  "gh pr merge \"\$PR\" --merge"
+mcheck deny  "gh pr merge 81 82 --merge"
+# Text is not an argument: titles, bodies and comments cannot supply a PR number or a SHA, or cut the command short.
+mcheck allow "gh pr merge 81 --merge --subject \"release 82; fixes | more\" --body 'see 83 & 84'"
+mcheck deny  "gh pr merge 82 --merge --subject \"ship 81\""
+mcheck deny  "gh pr merge --subject \"a; b\" 82 --merge"
+mcheck deny  "gh pr merge 82 --body \"--match-head-commit $green\""
+mcheck deny  "gh pr merge 82 --merge # --match-head-commit $green"
+mcheck deny  "gh pr merge 82 --body \"line one
+line two\" --merge"
+mcheck allow "gh pr merge 81 --merge --body \"line one
+line two; 82\""
+mcheck allow "gh pr merge 81 --merge > /tmp/merge.log 2>&1"
+mcheck allow "gh pr merge 81 --merge | tail -1"
+mcheck allow "gh pr merge 81 -m -d"
+# Blanking a quoted value never hides a command that runs inside it, or one on a later line.
+mcheck deny  "gh pr view 81
+gh pr merge 82 -t 'x'"
+# Same command shapes as the ready gate (CLK-201): chains, subshells, wrappers, env prefixes.
+for shape in 'cd . && X' 'ls; X' 'ls && X' 'false || X' 'echo x | X' '(X)' 'echo $(X)' 'bash -c "X"' \
+  'FOO=1 X' 'env GH_TOKEN=x X' 'FOO="a b" X' 'time X' '{ X; }' 'if true; then X; fi' 'echo a
+X'; do
+  mcheck deny  "${shape/X/gh pr merge 82 --merge}"
+  mcheck allow "${shape/X/gh pr merge 81 --merge}"
+done
+mcheck deny  "/usr/local/bin/gh pr merge 82"
+mcheck deny  "gh -R o/r pr merge 82"
+mcheck deny  "gh pr merge -R o/r 82"
+mcheck allow "gh pr merge 81 --repo=o/r"
+mcheck deny  "jq -e '.ok' x.json && gh pr merge 82 --merge"
+mcheck allow "gh pr merge --disable-auto 82"
+mcheck allow "gh pr merge --help"
+mcheck allow "gh pr view 82"
+mcheck allow "echo 'gh pr merge 82'"
+mcheck allow "git commit -m \"then gh pr merge 82\""
+mcheck allow "gh pr create --body \"when green: gh pr merge 82\""
+# A quote inside a quoted value cannot start the blanking and hide a later command.
+mcheck deny  "gh pr create -t \"a -b ' \"; gh pr merge 82; echo 'x'"
+mcheck deny  "gh pr merge 81 -t \"a -b ' \" && gh pr merge 82 && echo 'x'"
+# Quoted prose naming the command never hides a real one that follows, for merge or for ready.
+for sep in ';' ' &&' ' ||' ' |' '
+'; do
+  mcheck deny  "echo \"pr merge #\"$sep gh pr ready 99999"
+  mcheck deny  "git commit -m \"docs: gh pr merge #81\"$sep gh pr merge 99999 --merge"
+  mcheck deny  "echo \"pr create -b \"$sep gh pr merge 99999$sep echo \"\""
+  mcheck deny  "echo \"pr edit -b '\"$sep gh pr ready 99999$sep echo \"'\""
+done
+mcheck deny  "echo \"pr merge #\" && (gh pr merge 99999)"
+mcheck deny  "(echo \"pr merge #\"; gh pr ready 99999)"
+mcheck deny  "echo \"pr edit -b '\$(gh pr ready 99999)'\""
+mcheck deny  "echo \"pr edit -b '\$(gh pr merge 99999)'\""
+mcheck deny  "gh pr create --body \"\$(gh pr merge 82)\" --title t"
+mcheck deny  "gh pr merge 81;gh pr merge 82"
+# A backtick selector is a word the hook cannot expand, not the end of the command (the current branch's PR is green here).
+echo "$green" > "$mprs/current"
+mcheck deny  "gh pr merge \`echo 82\` --merge"
+mcheck deny  "gh pr merge \$(echo 82) --merge"
+mcheck deny  "gh pr merge --body \"\$(cat <<'EOF'
+:( sad
+EOF
+)\" 82"
+mcheck allow "echo \`gh pr merge 81\` && echo \`date\`"
+echo "$red" > "$mprs/current"
+mcheck allow "gh pr merged-list 82"
+mcheck allow "gh pr merge 81 \\
+  --merge --match-head-commit $green"
+mcheck deny  "gh pr merge 81 \\
+  --merge --match-head-commit $red"
+mcheck allow "bash -c 'gh pr merge 81' && echo 'done'"
+mcheck deny  "bash -c \"gh pr merge 82 --subject \\\"x\\\"\""
+# Each merge costs a gh lookup, so a command with many of them would outlast the hook's timeout.
+mcheck allow "gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81"
+mcheck deny  "gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81"
+# A long command is judged inside the hook's 10 s timeout, and one too long to judge is denied.
+words=$(for i in $(seq 1 2000); do printf ' "word here"'; done)
+start=$SECONDS
+mcheck deny  "gh pr merge 81 --match-head-commit $red $words"
+[ $((SECONDS - start)) -lt 6 ] && m=ok || { m=FAIL; fail=1; }
+printf '%-5s %-6s merge: %s\n' "$m" time "a 24 KB merge command is judged in $((SECONDS - start))s"
+huge=$(head -c 70000 /dev/zero | tr '\0' x)
+mcheck deny  "gh pr merge 81 --merge --body \"$huge\""
+# The record folder follows the project's config from any cwd inside the repo, a worktree of it included.
+mcheck allow "gh pr merge 81" "$mrepo/projects/demo"
+mcheck deny  "gh pr merge 82" "$mrepo/projects/demo"
+git -C "$mrepo" add -A projects >/dev/null; git -C "$mrepo" -c user.email=t@t -c user.name=t commit -qm x
+git -C "$mrepo" worktree add -q "$mrepo/wt" -b t/T-1-x
+mcheck allow "gh pr merge 81" "$mrepo/wt"
+mcheck deny  "gh pr merge 82" "$mrepo/wt"
+# The denial names the record path and what it found.
+ci_p=$(cd "$ci" && pwd -P)
+mreason() { local label=$1 cmd=$2 part m=ok why; shift 2
+  why=$(tm "$cmd" | jq -r '.hookSpecificOutput.permissionDecisionReason // ""' 2>/dev/null)
+  for part in "$@"; do [[ "$why" == *"$part"* ]] || { m=FAIL; fail=1; }; done
+  printf '%-5s %-6s merge: %s\n' "$m" reason "$label"; }
+mreason "ok:false names path and values" "gh pr merge 82" "$ci_p/$red.json" "ok=false" "clean=true"
+mreason "clean:false names path and values" "gh pr merge 83" "$ci_p/$dirty.json" "ok=true" "clean=false"
+mreason "missing record names the path" "gh pr merge 84" "$ci_p/$none.json" "no file"
+mreason "a quoted #N is the PR, not a comment" "gh pr merge \"#81\" --merge && gh pr merge \"#84\"" "$ci_p/$none.json"
+mreason "unresolved head says so" "gh pr merge 99" "cannot resolve the PR head" "--match-head-commit"
+# Several projects and a cwd that picks none: deny rather than guess.
+mkdir -p "$mrepo/projects/two/.ai-setup"; echo '{}' > "$mrepo/projects/two/.ai-setup/config.json"
+mcheck deny  "gh pr merge 81"
+mcheck allow "gh pr merge 81" "$mrepo/projects/demo"
+TM_ENV=AI_SETUP_PROJECT=projects/demo mcheck allow "gh pr merge 81"
+TM_ENV=AI_SETUP_PROJECT=projects/demo mcheck deny  "gh pr merge 82"
+rm -rf "$mrepo/projects/two" "$ci"
+# A project that records no CI, and a repository without ai-setup, are not gated.
+mcheck allow "gh pr merge 82"
+plain=$(mktemp -d); git init -q "$plain"
+mcheck allow "gh pr merge 82" "$plain"
+rm -rf "$mrepo" "$plain"
 exit $fail

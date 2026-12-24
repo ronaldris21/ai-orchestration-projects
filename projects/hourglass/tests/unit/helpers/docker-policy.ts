@@ -77,7 +77,7 @@ function checkComposePs(rest: readonly string[], ctx: PolicyCtx): string | null 
 }
 
 function checkComposeUp(rest: readonly string[], ctx: PolicyCtx): string | null {
-  const p = parse("compose up", rest, { "--detach": 0, "--no-deps": 0 });
+  const p = parse("compose up", rest, { "--detach": 0, "--no-deps": 0, "--force-recreate": 0 });
   if (typeof p === "string") return p;
   if (!p.flags.has("--no-deps")) return "compose up needs --no-deps";
   if (!p.flags.has("--detach")) return "compose up needs --detach";

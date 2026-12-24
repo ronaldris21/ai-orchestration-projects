@@ -3,19 +3,23 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildRecord, writeRecord, type StageResult } from "./lib/ci-record";
+import { type CiArgs, parseCiArgs } from "./lib/ci-args";
+import { buildRecord, ciRecordDir, writeRecord, type StageResult } from "./lib/ci-record";
 import { withCiSlot } from "./lib/ci-slots";
-import { CI_STAGES } from "./lib/ci-stages";
+import { stagesFor } from "./lib/ci-stages";
 import { isShuttingDown, killGroupOnCleanup } from "./lib/cleanup";
 import { git, sharedProjectDir } from "./lib/cd/exec";
 import { cdInstall, cdUninstall } from "./lib/cd/launchd";
 import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
-import { createMigratedThrowawayDb, sweepOrphanDbs } from "./lib/db";
+import { sweepOrphanDbs } from "./lib/db";
+import { APP, classifyPortOwner, portOwnerFacts } from "./lib/deploy/docker";
+import { familyMismatch } from "./lib/deploy/families";
+import { type DeployTestsDecision, decideDeployTests, readDeployDiff } from "./lib/deploy-test-paths";
 import { deployCommand, deployedVersions } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 import { purgeLabel } from "./lib/health-status";
 import { LockBusyError, withLock } from "./lib/lock";
-import { startStandalone } from "./lib/server";
+import { previewCommand } from "./lib/preview";
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
@@ -39,33 +43,48 @@ function runCaptured(cmd: string, args: string[], logFile: string): Promise<{ co
 }
 
 /** HEAD and whether the tree is clean (untracked files count). An unreadable repo is "unknown" and dirty, never ok. */
-function treeState(): { sha: string; clean: boolean; branch: string } {
+function treeState(): { sha: string; tree: string; clean: boolean; branch: string } {
   try {
     return {
       sha: git(["rev-parse", "HEAD"]),
+      tree: git(["rev-parse", "HEAD^{tree}"]),
       // Untracked files count, judged by .gitignore files only: a local .git/info/exclude can hide a whole project folder.
       clean: git(["status", "--porcelain"]) === "" && git(["ls-files", "--others", "--exclude-per-directory=.gitignore"]) === "",
       branch: git(["rev-parse", "--abbrev-ref", "HEAD"]),
     };
   } catch {
-    return { sha: "unknown", clean: false, branch: "unknown" };
+    return { sha: "unknown", tree: "unknown", clean: false, branch: "unknown" };
   }
 }
 
 /** Runs the stages, then records the outcome by the SHA the run started on (CLK-55). `ci` below takes a CI slot first. */
 async function ciRun(): Promise<number> {
+  let args: CiArgs;
+  try {
+    args = parseCiArgs(process.argv.slice(3));
+  } catch (err) {
+    console.error((err as Error).message);
+    return 2;
+  }
   const startedAt = new Date();
   const start = treeState();
+  const decision = decideDeployTests({
+    force: args.deployTests === "always",
+    release: process.env.CI_PRIORITY === "release",
+    dirty: !start.clean,
+    ...readDeployDiff(git),
+  });
   const stages: StageResult[] = [];
-  const code = await runCi(stages);
+  const code = await runCi(stages, decision);
   if (isShuttingDown()) return code;
   const end = treeState();
   try {
     const file = writeRecord(
-      join(sharedProjectDir(), ".ai-setup", "runs", "ci-sha"),
+      ciRecordDir(sharedProjectDir()),
       buildRecord({
         sha: start.sha, endSha: end.sha, branch: start.branch, cleanAtStart: start.clean, cleanAtEnd: end.clean,
-        stages, expectedStages: CI_STAGES, startedAt, finishedAt: new Date(),
+        stages, startedAt, finishedAt: new Date(), tree: start.tree,
+        deployTests: decision.run ? "ran" : "skipped", deployTestsReason: decision.reason, deployTestsBase: decision.base,
       }),
     );
     console.log(`record: ${file}`);
@@ -78,7 +97,7 @@ async function ciRun(): Promise<number> {
 
 const ci = () => withCiSlot(ciRun);
 
-async function runCi(results: StageResult[]): Promise<number> {
+async function runCi(results: StageResult[], deploy: DeployTestsDecision): Promise<number> {
   const started = Date.now();
   const runDir = join(PROJECT_ROOT, ".ai-setup", "runs", `ci-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   mkdirSync(runDir, { recursive: true });
@@ -97,9 +116,10 @@ async function runCi(results: StageResult[]): Promise<number> {
     console.log(`- sweep            ${secs(Date.now() - sweepStart).padStart(6)}  skipped: another run is sweeping; .next/types cleared`);
   }
 
-  for (const stage of CI_STAGES) {
+  console.log(deploy.run ? `deploy tests: run (${deploy.reason})` : `deploy tests: skipped (${deploy.reason})`);
+  for (const stage of stagesFor(deploy.run ? "ran" : "skipped")) {
     const t0 = Date.now();
-    const logFile = join(runDir, `${stage.replace(":", "-")}.log`);
+    const logFile = join(runDir, `${stage.replaceAll(":", "-")}.log`);
     const { code, output } = await runCaptured("pnpm", ["run", stage], logFile);
     const took = secs(Date.now() - t0).padStart(6);
     results.push({ name: stage, ok: code === 0, seconds: Math.round((Date.now() - t0) / 100) / 10 });
@@ -128,20 +148,6 @@ function summarize(stage: string, output: string): string {
   return "ok";
 }
 
-async function preview(): Promise<number> {
-  const build = spawnSync("pnpm", ["run", "build"], { cwd: PROJECT_ROOT, stdio: "inherit" });
-  if (build.status !== 0) return build.status ?? 1;
-  const db = await createMigratedThrowawayDb("preview");
-  try {
-    const server = await startStandalone({ databaseUrl: db.url, appEnv: "preview", rateLimitProfile: "e2e" });
-    console.log(`\npreview ready: ${server.url}  (database ${db.name}; Ctrl-C stops the server and drops the database)`);
-    await new Promise<void>((resolve) => server.child.once("exit", () => resolve()));
-    return 1; // the server exited on its own
-  } finally {
-    await db.drop();
-  }
-}
-
 type ComposeRow = { Service: string; Name: string; Image: string; State: string; Health: string; Publishers?: { PublishedPort: number }[] };
 
 const ENVS = [
@@ -150,14 +156,22 @@ const ENVS = [
   { env: "production", db: "db-prod", app: "app-prod", appPort: 3200 },
 ] as const;
 
-async function appHealth(port: number): Promise<string> {
+async function appHealth(port: number, host = "127.0.0.1"): Promise<string> {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
+    const res = await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
     const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null } };
     return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())}`;
   } catch {
     return "down";
   }
+}
+
+/** CLK-181: app-prod is published on [::1] as well (browsers dial it first for hourglass.localhost). Who holds it, and does it serve the same version? */
+async function printSecondFamily(port: number, ipv4Line: string): Promise<void> {
+  const line = await appHealth(port, "[::1]");
+  const owner = classifyPortOwner(await portOwnerFacts(APP["app-prod"], `http://[::1]:${port}`));
+  const warning = owner === "foreign" ? "FOREIGN: held by something other than app-prod, see docs/operations.md (CLK-181)" : familyMismatch([ipv4Line, line]);
+  console.log(`  ${"".padEnd(12)} ${"".padEnd(28)} app [::1]:${port} ${line} (${owner})${warning ? ` !! ${warning}` : ""}`);
 }
 
 async function status(): Promise<number> {
@@ -192,6 +206,7 @@ async function status(): Promise<number> {
     const dbState = db ? `${db.State}${db.Health ? `/${db.Health}` : ""}` : "missing";
     const app = await appHealth(e.appPort);
     console.log(`  ${e.env.padEnd(12)} db ${e.db.padEnd(8)} ${dbState.padEnd(16)} app :${e.appPort} ${app}`);
+    if (e.env === "production") await printSecondFamily(e.appPort, app);
   }
   // CLK-2: which branch and commit each deployed environment runs.
   console.log("deployed");
@@ -208,7 +223,7 @@ const handlers: Record<string, () => Promise<number>> = {
   "cd:uninstall": () => cdUninstall(process.argv.slice(3)),
   "deploy-dev": () => deployDevCommand(process.argv.slice(3)),
   ci,
-  preview,
+  preview: () => previewCommand(process.argv.slice(3)),
   status,
   // CLK-2: scripts/lib/deploy/pipeline.ts (docs/operations.md). Both hold the exclusive deploy lock.
   deploy: () => deployCommand("deploy", process.argv.slice(3)),

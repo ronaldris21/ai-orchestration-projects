@@ -4,9 +4,10 @@
 // the session, and the only client input used is the thing being changed (a name, an email, a target member id).
 import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { PASSWORD_CHANGED_URL } from "@/lib/password-changed";
+import { preferencesSchema } from "@/lib/format/preferences-schema";
+import { PASSWORD_CHANGED_COOKIE, PASSWORD_CHANGED_PATH } from "@/lib/password-changed";
 import { tooMany } from "@/lib/too-many-attempts";
 import {
   acceptInviteForSession,
@@ -14,8 +15,9 @@ import {
   switchActiveWorkspace,
   updateMyProfile,
 } from "@/server/account";
+import { usesSecureCookies } from "@/server/auth";
 import { getContext, getSession } from "@/server/context";
-import { clientIp, field, isTimeZone } from "@/server/request";
+import { clientIp, field, isTimeZone, nameField } from "@/server/request";
 import { changeMyPassword, logOutOtherDevices, type PasswordChangeError } from "@/server/sessions";
 import {
   inviteToWorkspace,
@@ -38,20 +40,27 @@ export async function switchWorkspace(form: FormData): Promise<void> {
 export async function createWorkspaceAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const s = await getSession();
   if (!s) redirect("/login");
-  const name = field(form, "name").trim();
-  if (!name || name.length > 80) return { error: "Name your workspace (up to 80 characters)." };
-  await createWorkspaceForSession(s, name);
+  const name = nameField(form, "name", "Name your workspace (up to 80 characters).");
+  if (!name.ok) return { error: name.error };
+  await createWorkspaceForSession(s, name.value);
   redirect("/tracker");
 }
 
 export async function updateProfile(_prev: ActionState, form: FormData): Promise<ActionState> {
   const s = await getSession();
   if (!s) redirect("/login");
-  const name = field(form, "name").trim();
+  const name = nameField(form, "name", "Enter your name (up to 80 characters).");
   const timezone = field(form, "timezone");
-  if (!name || name.length > 80) return { error: "Enter your name (up to 80 characters)." };
+  if (!name.ok) return { error: name.error };
   if (!isTimeZone(timezone)) return { error: "Pick a valid time zone." };
-  await updateMyProfile(s, { name, timezone });
+  const prefs = preferencesSchema.safeParse({
+    weekStart: field(form, "week_start"),
+    dateFormat: field(form, "date_format"),
+    timeFormat: field(form, "time_format"),
+    durationFormat: field(form, "duration_format"),
+  });
+  if (!prefs.success) return { error: "Pick a valid option for each preference." };
+  await updateMyProfile(s, { name: name.value, timezone, ...prefs.data });
   revalidatePath("/", "layout");
   return { ok: "Profile saved." };
 }
@@ -70,6 +79,17 @@ function endedSession(err: unknown): never {
   throw err;
 }
 
+/** Not exported: sets the one-shot flash that /profile shows once. */
+async function setPasswordChangedFlash(): Promise<void> {
+  const secure = usesSecureCookies();
+  (await cookies()).set(PASSWORD_CHANGED_COOKIE, "1", { httpOnly: true, sameSite: "lax", path: PASSWORD_CHANGED_PATH, maxAge: 60, secure });
+}
+
+/** Deletes the flash; PasswordForm calls it once it has shown the message. Needs no session: it only clears a display cookie. */
+export async function clearPasswordChangedFlash(): Promise<void> {
+  (await cookies()).delete({ name: PASSWORD_CHANGED_COOKIE, path: PASSWORD_CHANGED_PATH });
+}
+
 export async function changePasswordAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const s = await getSession();
   if (!s) redirect("/login");
@@ -81,7 +101,10 @@ export async function changePasswordAction(_prev: ActionState, form: FormData): 
     return endedSession(err);
   }
   // The cookie was rotated: the re-render that follows an action still carries the old one, so start a new request.
-  if (res.ok) redirect(PASSWORD_CHANGED_URL);
+  if (res.ok) {
+    await setPasswordChangedFlash();
+    redirect(PASSWORD_CHANGED_PATH);
+  }
   return { error: "retryAfter" in res ? tooMany("failed attempts", res.retryAfter) : PASSWORD_ERRORS[res.error] };
 }
 
@@ -114,9 +137,11 @@ export async function changeMemberRole(_prev: ActionState, form: FormData): Prom
 
 export async function removeMemberAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const ctx = await getContext();
-  const res = await removeFromWorkspace(ctx, field(form, "userId"));
+  const targetId = field(form, "userId");
+  const res = await removeFromWorkspace(ctx, targetId);
   if (!res.ok) return { error: res.error };
   revalidatePath("/team");
+  if (targetId === ctx.user.id) redirect("/tracker");
   return { ok: "Member removed." };
 }
 
@@ -128,7 +153,9 @@ export async function revokeInviteAction(form: FormData): Promise<void> {
 
 export async function renameWorkspaceAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const ctx = await getContext();
-  const res = await renameCurrentWorkspace(ctx, field(form, "name"));
+  const name = nameField(form, "name", "Workspace name must be 1–80 characters.");
+  if (!name.ok) return { error: name.error };
+  const res = await renameCurrentWorkspace(ctx, name.value);
   if (!res.ok) return { error: res.error };
   revalidatePath("/", "layout");
   return { ok: "Workspace name saved." };
