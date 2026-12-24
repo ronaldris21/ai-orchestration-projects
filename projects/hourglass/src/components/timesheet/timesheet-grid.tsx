@@ -23,7 +23,6 @@ const dayHeading = (date: string) => formatInTimeZone(new Date(`${date}T12:00:00
 const hours = (seconds: number) => formatDuration(seconds, "compact");
 const rowName = ({ name, clientName }: SheetProject) => (clientName ? `${name} (${clientName})` : name);
 
-/** Which edge of the text the caret sits at; with all of it selected, both. */
 /**
  * The first column stays put while the days scroll (a phone shows two of them). It is opaque so they pass behind it, in
  * the tint its row has, and the scroll padding below is its width, so a focused day is never left under it.
@@ -32,6 +31,7 @@ const STICKY = "sticky left-0 z-10 px-4";
 const TINTED = "bg-[color-mix(in_srgb,var(--muted)_50%,var(--card))]";
 const NARROW_SCROLL = "max-sm:[&_[data-slot=table-container]]:scroll-pl-40";
 
+/** Which edge of the text the caret sits at; with all of it selected, both. */
 const caretOf = ({ selectionStart, selectionEnd, value }: HTMLInputElement) => {
   const all = selectionStart === 0 && selectionEnd === value.length;
   return { atStart: all || selectionEnd === 0, atEnd: all || selectionStart === value.length };
