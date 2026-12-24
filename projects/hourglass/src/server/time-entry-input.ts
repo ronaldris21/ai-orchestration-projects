@@ -77,8 +77,8 @@ const tagIds = z
   .transform((ids) => [...new Set(ids)]);
 
 /**
- * The billable flag of a write. An explicit value wins. Otherwise a project that is newly set on the entry (null when
- * the project didn't change or was cleared) decides with its default, else the current value stays.
+ * The billable flag of a write. An explicit value wins. Otherwise `newProject`, a project picked on a new entry or on one
+ * that had none, decides with its default (null for every other write), else the current value stays.
  */
 export function resolveBillable(a: { explicit: boolean | undefined; current: boolean; newProject: { billableByDefault: boolean } | null }): boolean {
   return a.explicit ?? (a.newProject ? a.newProject.billableByDefault : a.current);

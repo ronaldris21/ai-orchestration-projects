@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { cn } from "@/lib/utils";
+import { markBillableToggled, wasBillableToggled } from "./billable-toggled";
 import { InlineEdit } from "./inline-edit";
 import { applyPick, type PickChange } from "./picker-options";
 import type { ProjectOption, ProjectRef, TagRef } from "./picker-types";
@@ -10,17 +11,20 @@ import { ProjectPicker } from "./project-picker";
 import { TagPicker } from "./tag-picker";
 import type { RowChange } from "./use-entry-actions";
 
-type Fields = { description: string; billable: boolean; project: ProjectRef | null; tags: TagRef[] };
+type Fields = { id: string; description: string; billable: boolean; project: ProjectRef | null; tags: TagRef[] };
 
 /** The edits of the fields a finished and a running entry share, each as one row change. */
 export function fieldEdits(entry: Fields, change: (change: RowChange) => void) {
   return {
     change,
     pick: (c: PickChange) => {
-      const picked = applyPick(entry, c, false);
+      const picked = applyPick(entry, c, wasBillableToggled(entry.id));
       if (picked) change({ view: picked.state, server: picked.patch });
     },
-    toggleBillable: () => change({ view: { billable: !entry.billable }, server: { billable: !entry.billable } }),
+    toggleBillable: () => {
+      markBillableToggled(entry.id);
+      change({ view: { billable: !entry.billable }, server: { billable: !entry.billable } });
+    },
   };
 }
 

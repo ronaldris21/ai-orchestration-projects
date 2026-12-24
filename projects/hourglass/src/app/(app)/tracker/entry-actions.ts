@@ -27,8 +27,9 @@ const NO_ENTRY = { ok: false, code: "not_found", error: "Time entry not found." 
 const NO_UNDO = { ok: false, code: "not_found", error: "This delete can no longer be undone." } as const;
 
 /**
- * What a row edit may send: times are ISO strings with an offset. `billable` goes only when the user toggled it;
- * otherwise a newly set project decides. `confirmed` answers the overlap question of a start or end change. Anything
+ * What a row edit may send: times are ISO strings with an offset. `billable` goes when the user toggles `$`, and with a
+ * project picked on an entry that had none if they had toggled it before; otherwise the server's rule decides (a project's
+ * default only for an entry that had none). `confirmed` answers the overlap question of a start or end change. Anything
  * else the client adds is dropped, and a field left out stays as it is.
  */
 export type EntryEdit = { description?: string; billable?: boolean; startAt?: string; endAt?: string; projectId?: string | null; tagIds?: string[]; confirmed?: boolean };

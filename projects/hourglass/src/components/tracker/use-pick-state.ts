@@ -9,6 +9,8 @@ export function usePickState() {
   const touched = useRef(false);
   return {
     picked,
+    /** Whether `$` was toggled since the last reset. */
+    billableToggled: () => touched.current,
     pick: (change: PickChange) => setPicked((prev) => applyPick(prev, change, touched.current)?.state ?? prev),
     toggleBillable: () => {
       touched.current = true;

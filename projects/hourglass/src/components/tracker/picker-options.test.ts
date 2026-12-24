@@ -100,18 +100,23 @@ describe("billableAfterPick", () => {
   const billable = project("Retainer", "Acme", { billableByDefault: true });
   const unbilled = project("Internal", null, { billableByDefault: false });
 
-  it("takes the project's default when the user hasn't toggled $ for this entry", () => {
-    expect(billableAfterPick({ current: false, touched: false, project: billable })).toBe(true);
-    expect(billableAfterPick({ current: true, touched: false, project: unbilled })).toBe(false);
+  it("takes the project's default on an entry that had none and whose $ the user hasn't toggled", () => {
+    expect(billableAfterPick({ current: false, touched: false, hadProject: false, project: billable })).toBe(true);
+    expect(billableAfterPick({ current: true, touched: false, hadProject: false, project: unbilled })).toBe(false);
+  });
+
+  it("keeps $ when the entry already had a project", () => {
+    expect(billableAfterPick({ current: false, touched: false, hadProject: true, project: billable })).toBe(false);
+    expect(billableAfterPick({ current: true, touched: false, hadProject: true, project: unbilled })).toBe(true);
   });
 
   it("keeps $ as the user left it once they toggled it", () => {
-    expect(billableAfterPick({ current: false, touched: true, project: billable })).toBe(false);
-    expect(billableAfterPick({ current: true, touched: true, project: unbilled })).toBe(true);
+    expect(billableAfterPick({ current: false, touched: true, hadProject: false, project: billable })).toBe(false);
+    expect(billableAfterPick({ current: true, touched: true, hadProject: false, project: unbilled })).toBe(true);
   });
 
   it("keeps $ when the project is cleared", () => {
-    expect(billableAfterPick({ current: true, touched: false, project: null })).toBe(true);
+    expect(billableAfterPick({ current: true, touched: false, hadProject: true, project: null })).toBe(true);
   });
 });
 
@@ -129,6 +134,13 @@ describe("applyPick", () => {
     const r = applyPick(cur, { project: billable }, true);
     expect(r?.state.billable).toBe(false);
     expect(r?.patch).toEqual({ projectId: billable.id, billable: false });
+  });
+
+  it("leaves $ unsent when the entry already had a project: the server keeps it", () => {
+    const had = { ...cur, project: { id: "p0", name: "Audit", color: "#2563eb", clientName: null } };
+    const r = applyPick(had, { project: billable }, true);
+    expect(r?.state.billable).toBe(false);
+    expect(r?.patch).toEqual({ projectId: billable.id });
   });
 
   it("sets tags without touching the project or $", () => {

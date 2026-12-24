@@ -8,6 +8,7 @@ import { editManualDraft, formatClock, manualDraftDate, manualDraftDayOffset, ne
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
+import { markBillableToggled } from "./billable-toggled";
 import { ClockNotes } from "./clock-notes";
 import { createManualEntry } from "./create-manual-entry";
 import { EntryConfirm } from "./entry-confirm";
@@ -25,7 +26,7 @@ type Pending = { kind: "overnight"; seconds: number } | { kind: "concerns"; conc
 /** The manual-mode row of the timer bar: description, billable, start, end, date, duration and Add. */
 export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify: Notify }) {
   const [description, setDescription] = useState("");
-  const { picked, pick, toggleBillable, reset } = usePickState();
+  const { picked, pick, toggleBillable, billableToggled, reset } = usePickState();
   const fmt = useFormat();
   const [draft, setDraft] = useState(() => newManualDraft({ now: new Date(), timeZone }, fmt.durationExact(0)));
   const [saving, setSaving] = useState(false);
@@ -49,6 +50,7 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
     setSaving(false);
     if ("concerns" in r) return setPending({ kind: "concerns", concerns: r.concerns });
     if (!r.ok) return notify("error", r.error);
+    if (billableToggled()) markBillableToggled(r.id);
     setDescription("");
     reset();
     setDraft((prev) => newManualDraft({ now: new Date(), timeZone }, fmt.durationExact(0), prev.own.date ? prev.date : undefined));

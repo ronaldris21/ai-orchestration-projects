@@ -12,6 +12,7 @@ import { type StopIntent, stopIntent } from "@/lib/stop-intent";
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
+import { markBillableToggled, wasBillableToggled } from "./billable-toggled";
 import { call, NOTHING_SAVED, STOPPED_ELSEWHERE, TIMER_CHANGED } from "./call-action";
 import { ManualEntryForm } from "./manual-entry-form";
 import { ManualRunningStrip } from "./manual-running-strip";
@@ -104,7 +105,8 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
       if (!snap.running && barRef.current.phase === "running") router.refresh();
       setBar((prev) => {
         if (!snap.running) {
-          billableTouched.current = false;
+          // Only a timer that ended elsewhere takes its toggle with it: an idle draft keeps its own.
+          if (prev.phase === "running") billableTouched.current = false;
           return prev.phase === "idle" ? prev : { phase: "idle", draft: EMPTY_DRAFT };
         }
         const server = fromServer(snap.running);
@@ -183,6 +185,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     }
     setOldStillRuns(false);
     const serverId = r.value.running!.id;
+    if (billableTouched.current) markBillableToggled(serverId);
     const server = fromServer(r.value.running!);
     const local = barRef.current.phase === "running" ? barRef.current.timer : null;
     setServerMinusClientMs(Date.parse(r.value.serverNow) - clock.now());
@@ -279,6 +282,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     setBar({ phase: "running", timer: { ...b.timer, billable } });
     if (!b.timer.id) return;
     const id = b.timer.id;
+    markBillableToggled(id);
     const r = await mutate(() => updateTimerAction(id, { billable }));
     if (!r.ok) reportAndResync(r);
   };
@@ -286,7 +290,9 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   const pickRefs = async (change: PickChange) => {
     const b = barRef.current;
     const cur = b.phase === "idle" ? b.draft : b.timer;
-    const picked = applyPick(cur, change, billableTouched.current);
+    // A running timer's toggle is remembered by id, across reloads; a draft's lives in the page.
+    const touched = b.phase === "running" && b.timer.id ? wasBillableToggled(b.timer.id) : billableTouched.current;
+    const picked = applyPick(cur, change, touched);
     if (!picked) return;
     barRef.current = b.phase === "idle" ? { phase: "idle", draft: { ...b.draft, ...picked.state } } : { phase: "running", timer: { ...b.timer, ...picked.state } };
     setBar(barRef.current);

@@ -53,11 +53,11 @@ export function filterTags(tags: readonly TagOption[], query: string): TagOption
 }
 
 /**
- * The `$` flag after a project is picked: the project's billable default, unless the user has already toggled `$` for
- * this entry. Clearing the project leaves it alone. The server applies the same rule to a project newly set on an entry.
+ * The `$` flag after a project is picked (CLK-159). The project's billable default applies only to an entry that had no
+ * project and whose `$` the user hasn't toggled; every other change keeps the flag. The server applies the same rule.
  */
-export function billableAfterPick(a: { current: boolean; touched: boolean; project: Pick<ProjectOption, "billableByDefault"> | null }): boolean {
-  return a.touched || !a.project ? a.current : a.project.billableByDefault;
+export function billableAfterPick(a: { current: boolean; touched: boolean; hadProject: boolean; project: Pick<ProjectOption, "billableByDefault"> | null }): boolean {
+  return a.touched || a.hadProject || !a.project ? a.current : a.project.billableByDefault;
 }
 
 export type PickState = { project: ProjectRef | null; tags: TagRef[]; billable: boolean };
@@ -67,20 +67,22 @@ export type PickPatch = { projectId?: string | null; tagIds?: string[]; billable
 const toRef = (p: ProjectOption): ProjectRef => ({ id: p.id, name: p.name, color: p.color, clientName: p.clientName });
 
 function withProject(cur: PickState, project: ProjectOption | null, touched: boolean): { state: PickState; patch: PickPatch } | null {
-  if ((project?.id ?? null) === (cur.project?.id ?? null)) return null;
-  const billable = billableAfterPick({ current: cur.billable, touched, project });
-  return { state: { ...cur, project: project && toRef(project), billable }, patch: { projectId: project?.id ?? null } };
+  const projectId = project?.id ?? null;
+  if (projectId === (cur.project?.id ?? null)) return null;
+  const hadProject = cur.project !== null;
+  const billable = billableAfterPick({ current: cur.billable, touched, hadProject, project });
+  const patch: PickPatch = touched && !hadProject ? { projectId, billable } : { projectId };
+  return { state: { ...cur, project: project && toRef(project), billable }, patch };
 }
 
 /**
  * What an entry (or the timer's draft) becomes when the user picks a project and/or tags, and the patch that saves it.
- * `$` follows the project (see billableAfterPick) and is sent explicitly only once the user has toggled it, so the
- * server's own project default can't undo their choice. Null when the pick changes nothing.
+ * `$` follows billableAfterPick. It is sent only where the server would apply a default (a project picked on an entry
+ * that had none) and the user had toggled it, so their choice stays. Null when the pick changes nothing.
  */
 export function applyPick(cur: PickState, change: PickChange, touched: boolean): { state: PickState; patch: PickPatch } | null {
   const project = change.project === undefined ? null : withProject(cur, change.project, touched);
   const state: PickState = { ...(project?.state ?? cur), ...(change.tags ? { tags: change.tags } : {}) };
   const patch: PickPatch = { ...project?.patch, ...(change.tags ? { tagIds: change.tags.map((t) => t.id) } : {}) };
-  if (Object.keys(patch).length === 0) return null;
-  return { state, patch: touched ? { ...patch, billable: state.billable } : patch };
+  return Object.keys(patch).length === 0 ? null : { state, patch };
 }
