@@ -9,6 +9,10 @@ mkdir -p "$tmp/bin" "$tmp/prs" "$tickets"
 echo '{"riskPaths":["db/"]}' > "$tmp/p/.ai-setup/config.json"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+# The real gh writes hints to stderr in agent sessions, before its JSON.
+echo "hint: if you need to wait for this pull request, run gh event listen" >&2
+[ ! -f "$FAKE_PRS/raw-$3" ] || { cat "$FAKE_PRS/raw-$3"; exit "$(cat "$FAKE_PRS/rc-$3")"; }
+[ ! -f "$FAKE_PRS/garbage" ] || { echo "not json"; exit 0; }
 d=$FAKE_PRS; r=$(basename "$(git rev-parse --show-toplevel 2>/dev/null)"); [ -d "$FAKE_PRS/$r" ] && d=$FAKE_PRS/$r
 [ "$1 $2" = "pr view" ] && [ -f "$d/$3" ] || { echo "no pull requests found" >&2; exit 1; }
 b=$(cat "$d/$3")
@@ -66,8 +70,29 @@ check allow "lockfile churn plus 5 code lines"                       "gh pr read
 check allow "--undo (back to draft)"                                 "gh pr ready 5 --undo"
 check deny  "no PR number"                                           "gh pr ready"
 check deny  "PR number in a shell variable"                          'gh pr ready "$PR"'
+touch "$tmp/prs/garbage"
+check deny  "gh answers without PR data: deny, not allow"          "gh pr ready 1"
+rm "$tmp/prs/garbage"
 check allow "gh pr ready inside a commit message"                    "git commit -m 'run gh pr ready 5 later'"
 check allow "other gh pr commands"                                   "gh pr view 5"
+
+# Binary files (screenshot baselines) count toward the size threshold, 10 lines each, wherever they are.
+png() { mkdir -p "$(dirname "$repo/$1")"; { printf '\x89PNG\r\n\x1a\n\0\0\0'; printf '%s %s' "$1" "$2"; } > "$repo/$1"; }
+# binpr <n> <branch> <count> [code lines]: a PR adding <count> baselines, plus code lines.
+binpr() { local n=$1 b=$2 i; G switch -q -c "$b" dev
+  for i in $(seq "$3"); do png "tests/e2e/__screenshots__/$n-$i.png" one; done
+  [ -z "${4:-}" ] || lines "src/bin$n.ts" "$4"
+  G add -A; G commit -qm "$b"; G push -q origin "$b"; echo "$b" > "$tmp/prs/$n"; G switch -q dev; }
+binpr 31 t/T-31-shots 6;        ticket T-31
+binpr 32 t/T-32-fewshots 5;     ticket T-32
+binpr 33 t/T-33-mixed 2 35;     ticket T-33
+check deny  "6 binary files only (60)"                               "gh pr ready 31"
+check allow "5 binary files only (50, not over the limit)"           "gh pr ready 32"
+check deny  "2 binary files plus 35 code lines (55)"                 "gh pr ready 33"
+logline T-31 "$(sha12 t/T-31-shots) approve 0/0"
+check allow "binary diff with a line for the head"                   "gh pr ready 31"
+G switch -q t/T-31-shots; png tests/e2e/__screenshots__/31-1.png two; G commit -qam reshoot; G push -q origin t/T-31-shots; G switch -q dev
+check deny  "only a baseline changed after the line (not patch-equivalent)" "gh pr ready 31"
 
 # Base freshness: the gate also requires ai-fresh-base <head branch> origin/<base> to exit 0.
 logline T-10 "$(sha12 t/T-10-unplanned) approve 0/0"
@@ -99,6 +124,47 @@ GIT_SSH_COMMAND="$tmp/slowssh" AI_GATE_FETCH_SECS=1 check deny "origin stalls (f
 G remote set-url origin "$good"
 check allow "origin back"                                            "gh pr ready 4"
 
+# CLK-309. The fake gh above prints a hint on stderr before its JSON, as the real one does. Only the JSON on
+# stdout may be read, and an answer the gate can't read denies: "not a ticket branch" must come from a real value.
+reason() { jq -n --arg c "$1" --arg d "$repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$g" | jq -r '.hookSpecificOutput.permissionDecisionReason // "allowed"' 2>/dev/null; }
+checkr() { local label=$1 cmd=$2 pat=$3 why; why=$(reason "$cmd"); [ -n "$why" ] || why=allowed
+  if [[ "$why" =~ $pat ]]; then printf 'ok    %s\n' "$label"; else printf 'FAIL  %s (want %s): %s\n' "$label" "$pat" "${why:0:200}"; fail=1; fi; }
+# raw <n> <stdout of gh pr view n> [exit code]
+raw() { printf '%s' "$2" > "$tmp/prs/raw-$1"; echo "${3:-0}" > "$tmp/prs/rc-$1"; }
+h=$(G rev-parse refs/heads/t/T-4-tiny); unread='without a usable headRefName, headRefOid and baseRefName'
+raw 50 '';                                                     checkr "gh answers nothing"            "gh pr ready 50" "$unread"
+raw 51 'not json';                                             checkr "gh answers non-JSON"           "gh pr ready 51" "$unread"
+raw 52 '{}';                                                   checkr "gh answers without the fields" "gh pr ready 52" "$unread"
+raw 53 "{\"headRefName\":5,\"headRefOid\":\"$h\",\"baseRefName\":\"dev\"}"; checkr "branch is not a string" "gh pr ready 53" "$unread"
+raw 54 "{\"headRefName\":\"t/T-4-tiny\",\"headRefOid\":\"HEAD\",\"baseRefName\":\"dev\"}"; checkr "head is not a commit SHA" "gh pr ready 54" "$unread"
+raw 55 "{\"headRefName\":\"t/T-4-tiny\",\"headRefOid\":\"$h\",\"baseRefName\":\"\"}"; checkr "base is empty" "gh pr ready 55" "$unread"
+raw 56 "{\"headRefName\":\"main\",\"headRefOid\":\"$h\",\"baseRefName\":\"dev\"}
+{\"headRefName\":\"t/T-4-tiny\",\"headRefOid\":\"$h\",\"baseRefName\":\"dev\"}"; checkr "two answers at once" "gh pr ready 56" "$unread"
+raw 57 '' 1;                                                   checkr "gh fails: its stderr is the reason" "gh pr ready 57" 'cannot resolve PR 57: hint:'
+rm "$tmp"/prs/raw-* "$tmp"/prs/rc-*
+
+# A git read or ai-risk that fails is not "0 changed lines" or "risk normal".
+mkdir -p "$tmp/shim"; realgit=$(command -v git)
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != --numstat ] || exit 128; done\nexec %s "$@"\n' "$realgit" > "$tmp/shim/git"; chmod +x "$tmp/shim/git"
+PATH="$tmp/shim:$PATH" checkr "git diff --numstat fails"       "gh pr ready 1" 'cannot count the changed lines'
+cp "$tmp/p/.ai-setup/config.json" "$tmp/config.bak"; echo '{' > "$tmp/p/.ai-setup/config.json"
+checkr "ai-risk cannot answer"                                  "gh pr ready 4" 'ai-risk|cannot tell'
+cp "$tmp/config.bak" "$tmp/p/.ai-setup/config.json"
+AI_REVIEW_MIN_LINES=lots checkr "a limit that is not a number"  "gh pr ready 1" 'AI_REVIEW_MIN_LINES'
+
+# A batch's parts are not checked here: it passes as before, and says so, to the gate's caller and
+# (through ai-guard's additionalContext) to the agent that ran the command.
+G branch batch/1 dev; G push -q origin batch/1; echo batch/1 > "$tmp/prs/60"
+out=$(cd "$repo" && "$(dirname "$g")/ai-review-gate" 60 2>&1); rc=$?
+if [ $rc -eq 0 ] && [[ "$out" == *"batch/1 is a batch: its parts were NOT checked"*"by hand"* ]]; then echo "ok    batch: passes and says its parts were not checked"
+else echo "FAIL  batch: passes and says its parts were not checked (exit $rc: $out)"; fail=1; fi
+check allow "batch: ai-guard lets it through"                      "gh pr ready 60"
+out=$(jq -n --arg d "$repo" '{tool_name:"Bash",tool_input:{command:"gh pr ready 60"},cwd:$d}' | "$g" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
+if [[ "$out" == *"parts were NOT checked"* ]]; then echo "ok    batch: the agent is told through ai-guard"
+else echo "FAIL  batch: the agent is told through ai-guard (got: $out)"; fail=1; fi
+pr 41 t/T-41-big src/p41.ts:60; ticket T-41
+checkr "hint on stderr, unreviewed ticket PR: judged as that ticket"  "gh pr ready 41" 'T-41 needs ravn-core:review-and-simplify'
+
 # CI record: where the project records CI (<project>/.ai-setup/runs/ci-sha exists), the PR head needs an ok, clean record.
 ci=$tmp/p/.ai-setup/runs/ci-sha; mkdir -p "$ci"
 h4=$(G rev-parse refs/heads/t/T-4-tiny); h1=$(G rev-parse refs/heads/t/T-1-code)
@@ -111,6 +177,8 @@ rec "$h4" false true
 check deny  "CI record not ok"                                       "gh pr ready 4"
 rec "$h4" true false
 check deny  "CI record ok but the tree was dirty"                    "gh pr ready 4"
+rec "$h4" true null
+check deny  "CI record that does not say the tree was clean"         "gh pr ready 4"
 rec "$h4" true true "$h1"
 check deny  "CI record whose HEAD moved during the run"              "gh pr ready 4"
 printf 'not json' > "$ci/$h4.json"

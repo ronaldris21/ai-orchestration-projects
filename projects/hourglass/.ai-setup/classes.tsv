@@ -1,6 +1,7 @@
 # class	aliases	enforcer
 stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	bin/ai-fresh-base
 secret-in-output	-	bin/ai-guard (transcript leaks); per-tool scrub tests for artifacts
+merge-without-green-ci	merged-with-red-ci-record	$AI_SETUP_ROOT/bin/ai-review-gate --merge (called by bin/ai-guard on gh pr merge; test: ai-setup/tests/ai-guard-cases.sh)
 lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-shape	projects/clockify/eslint.config.mjs
 migration-journal-drift	deployed-migration-edit	projects/clockify/scripts/check-migrations.ts
 unmet-criterion	unproven-criterion	none
@@ -37,6 +38,8 @@ server-error-leaks-data	log-leak,error-message-in-log	projects/hourglass/tests/e
 shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/components/shell/boundary.test.ts
 menu-focus-no-ring	focus-fill-only,outline-none-without-ring	projects/hourglass/src/components/focus-ring.test.ts
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
+stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_SETUP_ROOT/bin/ai-patch-equiv (test: ai-setup/tests/ai-patch-equiv-cases.sh)
+gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base (tests: ai-setup/tests/ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh)
 ci-flood-db-test	parallel-ci-starves-machine	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/ci-wiring.test.ts
 orphaned-child-load	-	projects/hourglass/scripts/lib/cleanup.test.ts
 unbounded-online-guessing	no-per-account-failure-ceiling,guess-rate-regression,mintable-limiter-key,evictable-ceiling	tests/integration/login-ceiling.test.ts (tests 1-4), tests/e2e/auth.spec.ts (stored ceiling block)
@@ -61,3 +64,9 @@ csp-mode-drift	csp-mode-mismatch,csp-flip-both-envs,rollback-smoke-wrong-tree	pr
 image-env-drift	dockerfile-env-app-setting,compose-csp-setting	projects/hourglass/scripts/lib/dockerfile-env.test.ts, projects/hourglass/tests/unit/compose-logging.test.ts
 entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross-workspace	projects/hourglass/tests/integration/entry-actions.test.ts, projects/hourglass/src/server/entry-copy.ts
 release-gate-only-failure	spec-not-excluded-from-release-gate,release-export-missing-env	projects/hourglass/tests/unit/e2e-target-setup.test.ts (every spec with its own server or database is in NOT_IN_RELEASE_GATE)
+ci-reuse-without-green-record	-	$AI_SETUP_ROOT/bin/ai-ci-record (QA and release PRs; test: ai-setup/tests/ai-ci-record-cases.sh)
+live-worker-undercounted	-	bin/ai-assign (test: ai-setup/tests/ai-assign-cases.sh)
+foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
+credential-writer-unlisted	password-update-outside-one-path,auth-library-upgraded-unreviewed	projects/hourglass/tests/unit/password-writers.test.ts, projects/hourglass/tests/integration/password-change-order.test.ts (T12)
+lenient-deploy-options	ignored-argument-defaults-to-production	projects/hourglass/scripts/lib/command-args.test.ts
+deploy-safety-step-silent-skip	docker-error-read-as-absent,rehearsal-skipped-silently	projects/hourglass/tests/unit/deploy-compose-path.test.ts (every state docker can be in), projects/hourglass/tests/integration/deploy-phases.test.ts (stops at preflight, no backup)

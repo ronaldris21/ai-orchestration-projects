@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { count, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
@@ -185,27 +185,5 @@ describe("logOutOtherDevices", () => {
 
     expect(await tokens(userId)).toEqual([ownBefore!.token]);
     expect(await tokens(otherId)).toEqual(otherBefore);
-  });
-});
-
-describe("finishPasswordChange", () => {
-  it("I7: deletes a session inserted after the change and leaves other users alone", async () => {
-    const email = fresh();
-    const userId = await account(email);
-    const other = fresh();
-    const otherId = await account(other);
-    await signIn(other);
-    const keep = await signIn(email);
-    const [kept] = await db.select({ token: schema.session.token }).from(schema.session).where(eq(schema.session.id, keep.session.sessionId));
-    await signIn(email);
-    const workspace = crypto.randomUUID();
-
-    const deleted = await sessions.finishPasswordChange({ userId, keepToken: kept!.token, activeWorkspaceId: workspace });
-
-    expect(deleted).toBe(1);
-    const rows = await db.select({ token: schema.session.token, ws: schema.session.activeWorkspaceId }).from(schema.session).where(eq(schema.session.userId, userId));
-    expect(rows).toEqual([{ token: kept!.token, ws: workspace }]);
-    const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(schema.session).where(eq(schema.session.userId, otherId));
-    expect(n).toBe(1);
   });
 });

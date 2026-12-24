@@ -86,18 +86,15 @@ export async function changePasswordAction(_prev: ActionState, form: FormData): 
   const s = await getSession();
   if (!s) redirect("/login");
   const input = { currentPassword: field(form, "currentPassword"), newPassword: field(form, "newPassword"), confirmPassword: field(form, "confirmPassword") };
-  let res: Awaited<ReturnType<typeof changeMyPassword>>;
-  try {
-    res = await changeMyPassword(s, input, { headers: await headers(), ip: await clientIp() });
-  } catch (err) {
-    return endedSession(err);
-  }
+  const res = await changeMyPassword(s, input, { headers: await headers(), ip: await clientIp() });
   // The cookie was rotated: the re-render that follows an action still carries the old one, so start a new request.
   if (res.ok) {
     await setPasswordChangedFlash();
     redirect(PASSWORD_CHANGED_PATH);
   }
-  return { error: "retryAfter" in res ? tooMany("failed attempts", res.retryAfter) : PASSWORD_ERRORS[res.error] };
+  if ("retryAfter" in res) return { error: tooMany("failed attempts", res.retryAfter) };
+  if (res.error === "session-ended") redirect("/login");
+  return { error: PASSWORD_ERRORS[res.error] };
 }
 
 export async function logOutOtherDevicesAction(): Promise<ActionState> {

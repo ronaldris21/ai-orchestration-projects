@@ -107,6 +107,18 @@ describe("decide", () => {
       expect(!d.deploy && d.pin?.noticed).toBe(false);
     });
 
+    it("a rollback that couldn't tell what ran pins production whatever the tip, until --unpin (CLK-297)", () => {
+      const unknown = parseCdRecords(["2026-12-29T15:20:00.000Z", "rollback", A, "ok", "40", "-", "-", "operator x named the target", "main"].join("\t"));
+      for (const tip of [B, C]) {
+        const d = decide({ pair: prod, tip, served: A, records: unknown });
+        expect(d).toMatchObject({ deploy: false });
+        expect(d.reason).toMatch(/^pinned: .*to aaaaaaaaaaaa.*whatever the tip until `pnpm run pipeline cd --unpin production`$/);
+        expect(d.reason).not.toContain("did not succeed");
+      }
+      const unpinned = rec({ action: "cd-production", branch: "main", sha: B, result: "unpinned" });
+      expect(decide({ pair: prod, tip: B, served: A, records: [...unknown, unpinned] }).deploy).toBe(true);
+    });
+
     it("--retry does not lift the pin", () => {
       expect(decide({ pair: prod, tip: B, served: A, records: history, retry: true }).deploy).toBe(false);
     });

@@ -1,11 +1,12 @@
 "use server";
 
 import { isAPIError } from "better-auth/api";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { isValidEmail, parseLoginInput, PASSWORD_MAX } from "@/lib/login-input";
 import { tooMany } from "@/lib/too-many-attempts";
 import { getAuth } from "@/server/auth";
+import { credentialStamp, discardSession, revokeIfCredentialChanged, sessionCookieName } from "@/server/credential-stamp";
 import { checkLogin, checkSignup } from "@/server/rate-limit";
 import { clientIp, field, isTimeZone, safeNext } from "@/server/request";
 import { invitedEmailFor, registerAccount } from "@/server/signup";
@@ -51,15 +52,34 @@ export async function logIn(_prev: FormState, form: FormData): Promise<FormState
   return { error: "retryAfter" in outcome ? tooMany("failed attempts", outcome.retryAfter) : BAD_LOGIN };
 }
 
-/** True when better-auth signed the user in, false when it refused the credentials; anything else is a real failure. */
+/**
+ * True when better-auth signed the user in, false when it refused the credentials; anything else is a real failure.
+ * A password change that committed while the login was verifying revokes the new session and counts as a refusal.
+ */
 async function credentialsAccepted(email: string, password: string): Promise<boolean> {
+  const stamp = await credentialStamp(email);
+  let token: string;
   try {
-    await getAuth().api.signInEmail({ body: { email, password }, headers: await headers() });
-    return true;
+    ({ token } = await getAuth().api.signInEmail({ body: { email, password }, headers: await headers() }));
   } catch (err) {
     if (isAPIError(err)) return false;
     throw err;
   }
+  let revoked: boolean;
+  try {
+    revoked = await revokeIfCredentialChanged(token, stamp);
+  } catch (err) {
+    await discardSession(token);
+    await clearSessionCookie().catch(() => undefined);
+    throw err;
+  }
+  if (revoked) await clearSessionCookie();
+  return !revoked;
+}
+
+async function clearSessionCookie(): Promise<void> {
+  const name = await sessionCookieName();
+  (await cookies()).delete({ name, path: "/", secure: name.startsWith("__Secure-") });
 }
 
 export async function logOut(): Promise<void> {

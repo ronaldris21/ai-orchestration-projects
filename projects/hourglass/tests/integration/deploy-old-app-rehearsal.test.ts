@@ -18,6 +18,7 @@ import { createRehearsalDb, runMigrations, testingDbUrl, testingDbUrlInNetwork }
 import { rehearsalDbName } from "../../scripts/lib/deploy/history";
 import { type AppTarget, assertStandalone, buildImage, imageRef, runningImage, shaOfImage, smokeTest, startThrowawayApp, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { PROJECT_ROOT } from "../../scripts/lib/env";
+import { prepareSmokeTree } from "../../scripts/lib/deploy/pipeline";
 import { type Lock } from "../../scripts/lib/lock";
 import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
@@ -107,7 +108,7 @@ it.skipIf(!ready)("the plant is expand-shaped: pnpm migrations' classifier allow
   expect((await classifySql(PLANT)).map((s) => s.verdict)).toEqual(["expand", "expand"]);
 });
 
-it.skipIf(!ready)("control: the same image and write smoke pass on a copy migrated without the plant", async () => {
+it.skipIf(!ready)("control: the same image and write smoke pass on a copy migrated without the plant, and a smoke that skips a test does not count (CLK-297)", async () => {
   const copy = await createRehearsalDb(rehearsalDbName(head));
   try {
     await runMigrations(copy.url);
@@ -115,6 +116,9 @@ it.skipIf(!ready)("control: the same image and write smoke pass on a copy migrat
     try {
       await waitHealthy(old.url, head, 60_000);
       await smokeTest(old.url, "rehearsal", head, "  control: ", PROJECT_ROOT, true);
+      const skipping = await prepareSmokeTree(head, work, "skip-src");
+      writeFileSync(join(skipping, "tests", "smoke", "planted.spec.ts"), 'import { test } from "@playwright/test";\ntest.skip("planted", () => {});\n');
+      await expect(smokeTest(old.url, "rehearsal", head, "  planted skip: ", skipping, true)).rejects.toThrow(/skipped a test/);
     } finally {
       await old.stop();
     }
@@ -138,7 +142,8 @@ it.skipIf(!ready)("a migration the running app can't write under: the rehearsal'
   writeFileSync(join(PROJECT_ROOT, "test-results", "deploy-old-app-rehearsal.log"), out); // evidence for the ticket
   expect(code).not.toBe(0);
   // The copy migrated (migrate succeeded), the new image booted on it, then the old app failed its own smoke.
-  expect(out).toMatch(/old app hourglass:[0-9a-f]{12} up on the migrated copy/);
+  // The image "production" runs, although the planted commit's image, built by this deploy, is newer (CLK-235).
+  expect(out).toContain(`old app ${imageRef(head)} up on the migrated copy`);
   expect(out).toContain("fails its smoke on the migrated schema");
   expect(out).toContain("the running app still signs up, tracks time");
   expect(out).not.toContain("▶ prod");

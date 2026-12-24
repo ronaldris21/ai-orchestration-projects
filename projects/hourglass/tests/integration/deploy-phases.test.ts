@@ -2,16 +2,16 @@
 // still running, and a non-zero exit. The real deploy steps (fixtures/standin-deploy.ts) run against a stand-in this
 // test owns: a throwaway `app-ci-<runid>` container on a free 33xx port with a throwaway ci_* database on the testing
 // server. It never touches app-test (:3100, the shared testing env QA uses), app-prod, db-test's main DB or db-prod.
-// The container is removed on exit or signal. Needs Docker and an existing hourglass image to start from.
+// The container is removed on exit or signal. Needs Docker and an hourglass image of an earlier commit of HEAD to start from.
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { registerCleanup } from "../../scripts/lib/cleanup";
-import { type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
+import { type ThrowawayDb, createMigratedThrowawayDb, createThrowawayDb } from "../../scripts/lib/db";
 import { envUrl, testingDbUrl, testingDbUrlInNetwork, withSql } from "../../scripts/lib/deploy/database";
 import { type AppTarget, NETWORK, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { lastLines } from "../../scripts/lib/cd/exec";
@@ -20,18 +20,19 @@ import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
 import { mutatesWithoutService, namesProd } from "../unit/helpers/docker-policy";
 import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
+import { localPreviousImage } from "./helpers/previous-image";
 
 const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
 const head12 = execFileSync("git", ["rev-parse", "--short=12", "HEAD"]).toString().trim();
-// deploy-old-app-rehearsal builds (and later removes) an image of its planted-migration commit: never start from that one.
-const isPlantedImage = (tag: string) => spawnSync("git", ["log", "-1", "--format=%s", tag], { encoding: "utf8" }).stdout.trim() === "test: planted migration";
-// Start from the newest other image, so the deploy has a "previous" to keep or swap back to.
-const prev =
-  (docker("images", "hourglass", "--format", "{{.Tag}}").stdout ?? "")
-    .split("\n")
-    .find((t) => /^[0-9a-f]{12}$/.test(t) && t !== head12 && !isPlantedImage(t)) ?? "";
+// Production's running image is always an earlier commit of the one being deployed, so start from one of those.
+const { images, prev } = localPreviousImage();
 const ready = docker("info").status === 0 && prev !== "";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// With only other branches' images in the cache the suite below would skip, and CI would stay green without it.
+it.runIf([...images].some((tag) => tag !== head12))("an image of an earlier commit exists for the stand-in deploy to start from", () => {
+  expect(prev, "build one: docker build an earlier commit of HEAD as hourglass:<sha12>").not.toBe("");
+});
 
 type Run = { child: ChildProcess; out: () => string; exit: Promise<number | null> };
 
@@ -88,10 +89,10 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function spawnDeploy(mode: "testing" | "production" | "full", env: Record<string, string>) {
+  function spawnDeploy(mode: "testing" | "production" | "full" | "rollback", env: Record<string, string>, dbName = db.name) {
     const child = spawn(
       process.execPath,
-      ["--import", "tsx", join(process.cwd(), "tests/integration/fixtures/standin-deploy.ts"), db.name, join(dir, "backups"), join(dir, "deploys.tsv"), app.name, String(app.port), mode, lockName],
+      ["--import", "tsx", join(process.cwd(), "tests/integration/fixtures/standin-deploy.ts"), dbName, join(dir, "backups"), join(dir, "deploys.tsv"), app.name, String(app.port), mode, lockName],
       { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_CI_AUTH_SECRET: app.authSecret, ...env } },
     );
     let out = "";
@@ -187,6 +188,157 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
       await sql.end();
     }
   }
+
+  const lastRecord = () => readFileSync(join(dir, "deploys.tsv"), "utf8").trim().split("\n").at(-1) ?? "";
+  const restoreStandIn = async () => {
+    if ((await runningImage(app)) === `hourglass:${prev}`) return;
+    await swapApp(app, prev, "  stand-in: ");
+    await waitHealthy(app.url, prev, 60_000);
+  };
+
+  /** The deploy stopped at preflight for `reason`, which its last line and its record both give, and nothing changed. */
+  async function expectStoppedAtPreflight(run: Run, backupsBefore: string[], reason: string) {
+    const code = await run.exit;
+    const out = run.out();
+    console.log(out);
+    expect(code).toBe(1);
+    expect(out).not.toContain("▶ build");
+    expect(out).not.toContain("▶ backup");
+    expect(lastLines(out, 1)).toContain(`at preflight: `);
+    expect(out.trim().split("\n").at(-1)).toContain(reason);
+    expect(lastRecord()).toMatch(/\tfailed\t\d+\t\S+\tpreflight\t/);
+    expect(lastRecord()).toContain(reason);
+    expect(backupFiles()).toEqual(backupsBefore);
+  }
+
+  /** `docker` for one run: a call whose arguments match `pattern` (a shell glob) fails, any other goes to the real one. */
+  function failingDocker(pattern: string): { path: string; remove: () => void } {
+    const bin = mkdtempSync(join(tmpdir(), "hgci-docker-fail-"));
+    const real = execFileSync("which", ["docker"]).toString().trim();
+    writeFileSync(join(bin, "docker"), `#!/bin/sh\ncase "$*" in ${pattern}) echo 'planted: the daemon went away' >&2; exit 1;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    return { path: `${bin}:${process.env.PATH}`, remove: () => rmSync(bin, { recursive: true, force: true }) };
+  }
+
+  describe("the deploy cannot tell what production runs (CLK-297)", () => {
+    it("AC1: no container and no declared first deploy: stops before the build and the backup, and creates no container", async () => {
+      const before = backupFiles();
+      removeContainer();
+      try {
+        await expectStoppedAtPreflight(spawnDeploy("production", {}), before, "tell the owner, change nothing");
+        expect(await runningImage(app)).toBeNull();
+      } finally {
+        await restoreStandIn();
+      }
+    }, 900_000);
+
+    for (const [what, pattern] of [["inspecting the container", "inspect*"], ["listing the containers", "*'name=^/?app-ci-'*"]] as const) {
+      it(`AC2: docker fails while ${what}: stops with docker's reason, the old image still serves`, async () => {
+        const before = backupFiles();
+        const docker = failingDocker(pattern);
+        try {
+          await expectStoppedAtPreflight(spawnDeploy("production", { PATH: docker.path }), before, "planted: the daemon went away");
+          expect(shaOfImage(await runningImage(app))).toBe(prev);
+        } finally {
+          docker.remove();
+          await restoreStandIn();
+        }
+      }, 900_000);
+    }
+
+    it("AC4: a declared first deploy goes through on an empty database, and says that it was declared", async () => {
+      const empty = await createThrowawayDb("ci");
+      removeContainer();
+      try {
+        const run = spawnDeploy("production", { HOURGLASS_STANDIN_FIRST_DEPLOY: "1" }, empty.name);
+        const code = await run.exit;
+        console.log(run.out());
+        expect(code).toBe(0);
+        expect(run.out()).toContain("first deploy of stand-in production, declared");
+        expect(run.out()).toContain("declared first deploy, so no old app to rehearse");
+        expect(shaOfImage(await runningImage(app))).toBe(head12);
+        expect(lastRecord()).toContain("\tok\t");
+      } finally {
+        removeContainer();
+        await empty.drop();
+        await restoreStandIn();
+      }
+    }, 900_000);
+
+    it("AC4: declared, but the database already has tables: stops", async () => {
+      const before = backupFiles();
+      removeContainer();
+      try {
+        await expectStoppedAtPreflight(spawnDeploy("production", { HOURGLASS_STANDIN_FIRST_DEPLOY: "1" }), before, "tell the owner, change nothing");
+        expect(await runningImage(app)).toBeNull();
+      } finally {
+        await restoreStandIn();
+      }
+    }, 900_000);
+
+    it("AC4: declared, but a container is there: stops, the old image still serves", async () => {
+      const before = backupFiles();
+      await expectStoppedAtPreflight(spawnDeploy("production", { HOURGLASS_STANDIN_FIRST_DEPLOY: "1" }), before, "drop --first-production-deploy");
+      expect(shaOfImage(await runningImage(app))).toBe(prev);
+    }, 900_000);
+
+    it("AC4: an old app whose database records no migrations is the wrong database: stops", async () => {
+      const before = backupFiles();
+      const empty = await createThrowawayDb("ci");
+      try {
+        await expectStoppedAtPreflight(spawnDeploy("production", {}, empty.name), before, "records no migrations");
+        expect(shaOfImage(await runningImage(app))).toBe(prev);
+      } finally {
+        await empty.drop();
+        await restoreStandIn();
+      }
+    }, 900_000);
+  });
+
+  describe("a rollback stays possible when the container is gone (CLK-297)", () => {
+    const prevRow = () => ["2026-12-06T17:56:21.843Z", "deploy", prev, "ok", "60", "-", "-", "-", "main"].join("\t");
+
+    it("AC5: a plain rollback refuses and names --to; --to puts the named image back and records who and why", async () => {
+      appendFileSync(join(dir, "deploys.tsv"), `${prevRow()}\n`);
+      removeContainer();
+      try {
+        const before = lastRecord();
+        const plain = spawnDeploy("rollback", {});
+        expect(await plain.exit).toBe(1);
+        expect(plain.out()).toContain(`pnpm run pipeline rollback --env production --to ${prev}`);
+        expect(lastRecord()).toBe(before);
+        expect(await runningImage(app)).toBeNull();
+
+        const stale = spawnDeploy("rollback", { HOURGLASS_STANDIN_TO: prev, HOURGLASS_STANDIN_SAW: head12 });
+        expect(await stale.exit).toBe(1);
+        expect(stale.out()).toContain("production changed since you confirmed");
+        expect(lastRecord()).toBe(before);
+        expect(await runningImage(app)).toBeNull();
+
+        const named = spawnDeploy("rollback", { HOURGLASS_STANDIN_TO: prev });
+        const code = await named.exit;
+        console.log(named.out());
+        expect(code).toBe(0);
+        expect(shaOfImage(await runningImage(app))).toBe(prev);
+        await waitHealthy(app.url, prev, 5_000);
+        expect(lastRecord()).toMatch(new RegExp(`\\trollback\\t${prev}\\tok\\t\\d+\\t-\\t-\\toperator \\S+ named the target; running image: no ${app.name} container\\t`));
+      } finally {
+        await restoreStandIn();
+      }
+    }, 900_000);
+
+    it("a rollback stopped after its swap puts the old image back, and its record says so", async () => {
+      appendFileSync(join(dir, "deploys.tsv"), `${prevRow().replace(prev, head12)}\n${prevRow()}\n`);
+      const run = spawnDeploy("rollback", { HOURGLASS_STANDIN_TO: head12 });
+      try {
+        await expect.poll(async () => shaOfImage(await runningImage(app)), { timeout: 120_000, interval: 100 }).toBe(head12);
+        run.child.kill("SIGTERM");
+        await expectOnPrevious(await run.exit, run.out(), "interrupted");
+        expect(lastRecord()).toMatch(new RegExp(`\\trollback\\t${head12}\\w*\\tfailed\\t\\d+\\t${prev}\\t(swap|smoke) \\(put back\\)\\t`));
+      } finally {
+        await restoreStandIn();
+      }
+    }, 900_000);
+  });
 
   it("a failing regression stops the deploy before test and backup: both stay on the old image, the step is named, the failing spec is in the last lines", async () => {
     const backupsBefore = backupFiles();

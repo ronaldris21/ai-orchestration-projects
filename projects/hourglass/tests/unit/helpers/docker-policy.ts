@@ -129,6 +129,11 @@ function checkPlain(verb: string, rest: readonly string[], ctx: PolicyCtx): stri
     if (!p.flags.has("--no-stream")) return "stats needs --no-stream";
     return p.positionals.length === 1 ? unissued(p.positionals, ctx) : "stats takes exactly one container";
   }
+  if (verb === "image") {
+    const [sub, flag, format, ref = "", ...more] = rest;
+    const ok = sub === "inspect" && flag === "--format" && format === "{{.Id}}" && /^hourglass:[0-9a-f]{12}$/.test(ref) && more.length === 0;
+    return ok ? null : "docker image is only allowed as: inspect --format {{.Id}} hourglass:<sha12>";
+  }
   return `docker ${verb} is not allowed`;
 }
 
