@@ -24,7 +24,7 @@ import {
   type ReportFilterOptions,
   type ReportFilterState,
 } from "@/lib/reports/filters";
-import { GROUPS, isCivilDate, SUB_GROUPS, type Group, type SubGroup } from "@/lib/reports/summary-url";
+import { GROUPS, isCivilDate, MAX_PAGE, SUB_GROUPS, type Group, type SubGroup } from "@/lib/reports/summary-url";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { addDays, DEFAULT_WEEK_STARTS_ON, startOfLocalDay } from "@/lib/time";
 import { listClients } from "./clients";
@@ -106,7 +106,7 @@ const summaryInput = rangeInput
   .refine(inOrder, OUT_OF_ORDER)
   .refine((v) => v.sub !== v.group, "The second level must differ from the first.");
 
-const detailedInput = rangeInput.extend({ page: z.number().int().min(1).max(999_999) }).refine(inOrder, OUT_OF_ORDER);
+const detailedInput = rangeInput.extend({ page: z.number().int().min(1).max(MAX_PAGE) }).refine(inOrder, OUT_OF_ORDER);
 
 type EntryQuery = { from: string; to: string; filters?: ReportFilterState };
 export type SummaryInput = EntryQuery & { group: Group; sub: SubGroup | null };
