@@ -2,7 +2,7 @@
 // still running, and a non-zero exit. The real deploy steps (fixtures/standin-deploy.ts) run against a stand-in this
 // test owns: a throwaway `app-ci-<runid>` container on a free 33xx port with a throwaway ci_* database on the testing
 // server. It never touches app-test (:3100, the shared testing env QA uses), app-prod, db-test's main DB or db-prod.
-// The container is removed on exit or signal. Needs Docker and an existing hourglass image to start from.
+// The container is removed on exit or signal. Needs Docker and an hourglass image of an earlier commit of HEAD to start from.
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -20,18 +20,19 @@ import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
 import { mutatesWithoutService, namesProd } from "../unit/helpers/docker-policy";
 import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
+import { localPreviousImage } from "./helpers/previous-image";
 
 const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
 const head12 = execFileSync("git", ["rev-parse", "--short=12", "HEAD"]).toString().trim();
-// deploy-old-app-rehearsal builds (and later removes) an image of its planted-migration commit: never start from that one.
-const isPlantedImage = (tag: string) => spawnSync("git", ["log", "-1", "--format=%s", tag], { encoding: "utf8" }).stdout.trim() === "test: planted migration";
-// Start from the newest other image, so the deploy has a "previous" to keep or swap back to.
-const prev =
-  (docker("images", "hourglass", "--format", "{{.Tag}}").stdout ?? "")
-    .split("\n")
-    .find((t) => /^[0-9a-f]{12}$/.test(t) && t !== head12 && !isPlantedImage(t)) ?? "";
+// Production's running image is always an earlier commit of the one being deployed, so start from one of those.
+const { images, prev } = localPreviousImage();
 const ready = docker("info").status === 0 && prev !== "";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// With only other branches' images in the cache the suite below would skip, and CI would stay green without it.
+it.runIf([...images].some((tag) => tag !== head12))("an image of an earlier commit exists for the stand-in deploy to start from", () => {
+  expect(prev, "build one: docker build an earlier commit of HEAD as hourglass:<sha12>").not.toBe("");
+});
 
 type Run = { child: ChildProcess; out: () => string; exit: Promise<number | null> };
 
