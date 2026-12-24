@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 // Below 960px of the table's width an entry is a grid, so nothing needs a sideways scroll: description and menu, then
 // project and duration, then time and billable, then tags and user. Cells keep their DOM (and so their tab) order.
-const NARROW_ROW = "@max-[960px]:grid @max-[960px]:grid-cols-[minmax(0,1fr)_auto_auto_auto] @max-[960px]:items-center @max-[960px]:px-1 @max-[960px]:py-2";
+const NARROW_ROW = "@max-[960px]:grid @max-[960px]:h-auto @max-[960px]:grid-cols-[minmax(0,1fr)_auto_auto_auto] @max-[960px]:items-center @max-[960px]:px-1 @max-[960px]:py-2";
 const CELL = "@max-[960px]:min-w-0 @max-[960px]:px-2 @max-[960px]:py-1";
 
 /** `userName` is null when the table has no User column: a member only ever sees their own time. */

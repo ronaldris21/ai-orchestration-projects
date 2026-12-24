@@ -64,7 +64,7 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
         </svg>
         <Center item={shown} total={fmt.duration(totalSeconds)} />
       </div>
-      <ul aria-label="Chart legend" tabIndex={0} className="max-h-60 overflow-y-auto rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <ul aria-label="Chart legend" className="text-xs">
         {items.map((item, i) => (
           <li
             key={item.key}

@@ -27,13 +27,12 @@ export function EntryGroup({ group, now, height, covered, onOpen }: Props) {
         className={cn(BLOCK_BASE, "border border-input bg-secondary py-1 font-semibold text-secondary-foreground", !short && "items-center px-1")}
         style={{ paddingTop: covered || undefined }}
       >
-        <span className="sticky top-14 truncate">
-          {short ? `${count} entries` : `+${count}`}
-          <span className="sr-only">
-            {short ? "" : " more"}, {group.parts.map((p) => p.entry.description || "No description").join(", ")}. Show the list
-          </span>
-        </span>
+        {/* The name starts with the text on screen: the count and the time first, then what is only read out. */}
+        <span className="sticky top-14 truncate">{short ? `${count} entries` : `+${count}`}</span>{" "}
         {short && height >= 40 && <span className="truncate font-normal tabular-nums">{fmt.duration(group.parts.reduce((n, p) => n + seconds(p), 0))}</span>}
+        <span className="sr-only">
+          {short ? "" : " more"}, {group.parts.map((p) => p.entry.description || "No description").join(", ")}. Show the list
+        </span>
       </PopoverTrigger>
       <PopoverContent aria-label={`${count} entries`} side="right" className="w-72 overflow-y-auto p-1">
         <ul className="flex flex-col">

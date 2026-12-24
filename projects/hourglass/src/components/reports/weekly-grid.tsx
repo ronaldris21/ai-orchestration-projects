@@ -41,10 +41,11 @@ export function WeeklyGrid({ report, group, filtered, fmt, controls }: Props) {
         </div>
         <div className="ml-auto">{controls}</div>
       </div>
-      <Table>
+      {/* Nothing in the grid takes focus, so the box that scrolls the days sideways does (arrow keys). */}
+      <Table containerProps={{ tabIndex: 0, role: "region", "aria-label": "Days of the week" }}>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className={cn(STICKY, BAND_FILL, "min-w-28 px-4 sm:min-w-36 lg:min-w-48")}>{WEEKLY_GROUP_LABELS[group]}</TableHead>
+            <TableHead className={cn(STICKY, BAND_FILL, "min-w-36 px-4 lg:min-w-48")}>{WEEKLY_GROUP_LABELS[group]}</TableHead>
             {report.days.map((day) => (
               <TableHead key={day} className={cn(NUMBER, "w-24")}>
                 {fmt.date(day, { weekday: true })}
@@ -56,7 +57,7 @@ export function WeeklyGrid({ report, group, filtered, fmt, controls }: Props) {
         <TableBody>
           {report.rows.map((row) => (
             <TableRow key={row.key ?? "none"} data-testid="weekly-row" className="group">
-              <th scope="row" className={cn(ROW_HEADER, STICKY, BODY_FILL, "w-full max-w-0 min-w-28 sm:min-w-36 lg:min-w-48")}>
+              <th scope="row" className={cn(ROW_HEADER, STICKY, BODY_FILL, "w-full max-w-0 min-w-36 lg:min-w-48")}>
                 <Name child={row} />
               </th>
               {row.days.map((seconds, i) => (

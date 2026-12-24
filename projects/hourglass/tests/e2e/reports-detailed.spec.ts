@@ -150,6 +150,26 @@ test("detailed: at 375 the overlap question and both its answers are on screen t
   }
 });
 
+test("detailed: at 375 every row holds its own description, project and duration inside the window", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "First", hour: 9 },
+    { description: "Second", hour: 10 },
+  ]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, `/reports/detailed?${lastWeek()}`);
+  const rows = page.getByTestId("detailed-row");
+  await expect(rows).toHaveCount(2);
+  const boxes = await rows.evaluateAll((all) =>
+    all.map((el) => {
+      const own = el.getBoundingClientRect();
+      const parts = [...el.querySelectorAll("button, input")].map((part) => part.getBoundingClientRect());
+      return { top: own.top, bottom: own.bottom, outside: parts.filter((p) => p.top < own.top - 1 || p.bottom > own.bottom + 1 || p.left < 0 || p.right > innerWidth).length };
+    }),
+  );
+  expect(boxes.map((b) => b.outside)).toEqual([0, 0]);
+  expect(boxes[1]!.top).toBeGreaterThanOrEqual(boxes[0]!.bottom - 1);
+});
+
 test("detailed: a delete takes the row and its time away, and Undo brings both back", async ({ page, db, workspace }) => {
   await seed(db, workspace, [{ description: "Only one" }]);
   await open(page, `/reports/detailed?${lastWeek()}`);

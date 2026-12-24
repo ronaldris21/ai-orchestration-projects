@@ -42,7 +42,9 @@ function ReportDateField({ presets, today, weekStartsOn }: Omit<Props, "action">
   const { params, go } = useSummaryParams();
   const fmt = useFormat();
   const active = presets.find((p) => p.from === params.from && p.to === params.to);
-  const dates = params.from === params.to ? fmt.date(params.from, { year: true }) : `${fmt.date(params.from)} – ${fmt.date(params.to, { year: true })}`;
+  // A range that crosses New Year says both years.
+  const first = fmt.date(params.from, { year: params.from.slice(0, 4) !== params.to.slice(0, 4) });
+  const dates = params.from === params.to ? fmt.date(params.from, { year: true }) : `${first} – ${fmt.date(params.to, { year: true })}`;
   const label = active?.label ?? dates;
 
   return (

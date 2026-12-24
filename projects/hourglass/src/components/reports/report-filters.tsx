@@ -194,7 +194,7 @@ function DescriptionFilter({ value, onCommit }: { value: string; onCommit: (valu
         if (e.key === "Enter" && !e.nativeEvent.isComposing) commit(draft);
       }}
       onBlur={() => commit(draft)}
-      className="min-w-40 flex-1 md:max-w-72"
+      className="min-w-40 shrink-0 md:max-w-72 md:flex-1 md:shrink"
     />
   );
 }
