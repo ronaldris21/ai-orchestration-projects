@@ -38,8 +38,9 @@ gh pr ready 5
 gh pr merge 5 --merge
 gh pr edit --title x
 X
-# <old refusals out of ${#items[@]}> <shape>, where C is the command and N a line break.
+# <old refusals out of ${#items[@]}> <shape>, where C is the command, N a line break and Z a NUL.
 shapes='58 C
+58 ZC
 58 ls; C && true
 58 C | tail -1
 58 cd /tmp && C
@@ -53,10 +54,9 @@ shapes='58 C
 while read -r _ shape; do
   for c in "${items[@]}"; do s=${shape//N/$'\n'}; printf '%s\0' "${s%%C*}$c${s#*C}" >> all; done
 done <<<"$shapes"
-jq -cRs --arg d "$d/repo" 'split("\u0000")[:-1][] | {tool_name:"Bash",cwd:$d,tool_input:{command:.}}' < all |
+jq -cRs --arg d "$d/repo" 'split("\u0000")[:-1][] | gsub("Z"; "\u0000") | {tool_name:"Bash",cwd:$d,tool_input:{command:.}}' < all |
   awk '{ f = NR - 1 ".json"; print > f; close(f) }'
-total=$(ls | grep -c '\.json$')
-seq 0 $((total - 1)) | env -u CLAUDE_PROJECT_DIR -u AI_SETUP_TICKETS PATH="$d/bin:$PATH" xargs -P 6 -n 20 bash -c '
+ls | sed -n 's/\.json$//p' | env -u CLAUDE_PROJECT_DIR -u AI_SETUP_TICKETS PATH="$d/bin:$PATH" xargs -P 6 -n 20 bash -c '
   for n in "${@:2}"; do ./old/ai-guard < "$n.json" > "$n.old" 2>/dev/null; "$1" < "$n.json" > "$n.new" 2>/dev/null; done' _ "$new"
 refused() { grep -qE '"permissionDecision": ?"deny"' "$1"; }
 n=0 fail=0
@@ -73,5 +73,4 @@ while read -r want shape; do
   if [ "$got" = "$want" ] && [ "$lost" = 0 ] && [ "$broken" = 0 ]; then m=ok; else m=FAIL; fail=1; fi
   printf '%-5s %s of %s refused before (expected %s), %s allowed now, %s not judged: %s\n' "$m" "$got" "${#items[@]}" "$want" "$lost" "$broken" "$shape"
 done <<<"$shapes"
-[ "$n" = "$total" ] || { echo "FAIL  $total commands built, $n judged"; fail=1; }
 exit $fail

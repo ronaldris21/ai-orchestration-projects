@@ -1058,8 +1058,7 @@ tg allow "no ai-setup/, a head that is not local" "gh pr merge 9 --match-head-co
 rm -rf "${trepo:?}"
 
 # The guard's own limits: a judgment that is slow, hangs or fails refuses the command.
-here=$(cd "$(dirname "$0")" && pwd); lim=$(cd "$(mktemp -d)" && pwd -P); mkdir "$lim/bin" "$lim/repo"; git init -q "$lim/repo"; : > "$lim/repo/treehouse.toml"
-real_sleep=$(command -v sleep)
+here=$(cd "$(dirname "$0")" && pwd); lim=$(cd "$(mktemp -d)" && pwd -P); mkdir "$lim/bin" "$lim/repo"; git init -q "$lim/repo"; : > "$lim/repo/treehouse.toml"; real_sleep=$(command -v sleep)
 cj() { jq -Rs --arg d "$lim/repo" '{tool_name:"Bash",cwd:$d,tool_input:{command:.}}'; }
 # lrow <allow|deny> <label> <hook output> [text the reason holds]
 lrow() { local got m=ok
@@ -1116,6 +1115,10 @@ for b in jq perl; do
 done
 rm "$lim/bin/grep"; printf 'gh pr merge 5 --merge' | cj > "$lim/in"; lrow deny "a gate whose grep is missing" "$(broken)" "could not check"
 for j in 'worktree add {' ''; do lrow deny "input that is not JSON: '$j'" "$(printf %s "$j" | "$g" 2>/dev/null)" "could not check"; done
+# Input that bash can't represent is refused, whichever field holds it. The same characters as plain text are fine.
+for j in 'Bash","tool_input":{"command":"l\u0000s' 'Read","tool_input":{"file_path":"/x/a\u0000' 'Grep","tool_input":{"path":"/x/a\u0000'; do
+  lrow deny "a NUL in ${j%%\"*}" "$(printf %s "{\"tool_name\":\"$j\"}}" | "$g")" "can't represent"; done
+lrow allow "a NUL written as text" "$(printf %s "printf 'a\\u0000b\\0'" | cj | "$g")"
 # A reason too long for one argument still refuses.
 script gh "head -c 1200000 /dev/zero | tr '\\0' x >&2; exit 1"
 out=$(printf 'gh pr merge 5 --merge' | cj | PATH="$lim/bin:$PATH" "$g" 2>/dev/null)
