@@ -919,12 +919,12 @@ calls 2 "git -C $wnot worktree add x"
 calls 2 "git -C $wplain worktree add x; git worktree add y; git worktree add z"
 rm -rf "$gs"
 wnow() { jq -n 'now * 1000 | floor'; }
-# Timing rows never measure speed: the process counts above do that. Their only limit is the hook's 10 s timeout,
-# past which the call is allowed. Only the hook runs inside the timed part.
+# Timing rows never measure speed: the process counts above do that. Their only limit is 10 s, well inside the hook's
+# 30 s timeout, past which the call is allowed. Only the hook runs inside the timed part.
 j=$(jq -n --arg d "$wmain" '{tool_name:"Bash",cwd:$d,tool_input:{command:"pnpm test && git status"}}')
 s0=$(wnow); CLAUDE_PROJECT_DIR="$wmain" "$g" <<<"$j" >/dev/null; took=$(($(wnow) - s0))
 if [ "$took" -lt 10000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "a typical command is answered in ${took}ms"
-# A long command is still judged inside the hook's 10 s timeout.
+# A long command is still judged inside these rows' 10 s.
 long=$(for i in $(seq 1 800); do printf 'say "a quoted word" about the worktree list here\n'; done)
 j=$(jq -n --arg d "$wmain" --arg c "cat > f <<'EOF'"$'\n'"$long"$'\ngit worktree add ../x\nEOF' '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')
 s0=$(wnow); got=$(CLAUDE_PROJECT_DIR="$wmain" "$g" <<<"$j" | jq -r '.hookSpecificOutput.permissionDecision // "allow"'); took=$(($(wnow) - s0))

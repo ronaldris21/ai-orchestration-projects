@@ -2,7 +2,8 @@
 # ai-sync-tooling [base=dev]
 # Merge origin/main into <base> through a tooling-only PR, so new slots carry the
 # ai-setup changes the orchestrator committed on main. Refuses (exit 1) when the
-# merge would bring anything besides team tooling and docs, or does not merge clean.
+# merge would bring anything besides team tooling and docs, or does not merge clean,
+# or ai-setup/tests/run-all.sh is not green on the merged tree. Run it from a project folder.
 set -euo pipefail
 . "$(dirname "$0")/_ai-lib.sh"
 base=${1:-dev}
