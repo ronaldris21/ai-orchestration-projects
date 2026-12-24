@@ -439,7 +439,10 @@ test("3: the date field picks presets and whole weeks, and works from the keyboa
   await page.keyboard.press("Enter");
   await expect(dialog.getByRole("grid", { name: "December 2025" })).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(field).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Wednesday, March 11" })).toBeFocused();
   await page.keyboard.press("PageUp");
   await expect(dialog.getByRole("button", { name: "Wednesday, February 11" })).toBeFocused();
   await page.keyboard.press("Enter");
