@@ -48,7 +48,7 @@ A cloud cell is `stage command / whole job` in seconds; a local cell is the stag
 
 Whole run: cloud p50 271 s against 571 s local for the same seven stages (657 s with migrations and visual). The local figure includes the deploy files (about 290 s), so this is not a like-for-like speedup. Each cloud stage command except integration was slower than the Mac. Install took p50 4-5 s per job with no cache; the browser install p50 22 s.
 
-Counts: in every attempt the unit and integration test counts equal the local log for the same files, e2e passed plus failed equals the local total, nothing was skipped, and the quality line is identical. Local CI stops at the first failing stage, so `2685cf9` has no local record after unit.
+Counts: in every attempt the unit and integration test counts equal the local log for the same files, e2e passed plus failed equals the local total, nothing was skipped, and the quality line is identical. Local CI stops at the first failing stage, so `2685cf9` has no local record after unit. The comparison with the local test counts was not independently checked: the review did not open the slot logs, and column (c) of section 8 rests on it.
 
 Uncertainty. Few runs. 14 agreeing attempts of a fast stage still allow a disagreement rate of about 19% (95% upper bound). Integration failing 6 of 10 puts its failure rate between about 31% and 83% (95%). e2e failing 10 of 10 puts it above 74%. These treat attempts as independent; two attempts of one commit are not, so the real uncertainty is wider.
 
@@ -81,9 +81,13 @@ Ruled out for both classes by the log or the code: viewport (set by the specs, a
 |---|---|---|---|
 | `login-ceiling.test.ts` tests 9, 3, 13b | 4, 2 and 1 of 14 | `blockedUntil` null; a retry value `undefined` instead of 880; a different readout | race in the test's setup: 16 failures sent at once, a committed batch-mate still counted as in flight, so attempts near 100 are refused uncounted. Read from the code; builder-clk239 found the same for 13b |
 | `ports.test.ts` "skips a port that something already answers on" | 2/14 (both `f105d9f`) | `EADDRINUSE` on 54218 and 55948, then a 20 s timeout | the test picks a pid-keyed port from 20000 up, which on Linux can fall in the ephemeral range; `listen` errors and never calls back. Which socket held the port is not in the log |
-| `entry-overlap.test.ts` "moving the start back over finished entries" | 1/14 | `invalid input syntax for type integer: "3600.001"` | `seed()` gets two `hoursAgo()` values from two clock reads; 1 ms apart gives a non-integer duration. Can happen anywhere |
+| `entry-overlap.test.ts` "moving the start back over finished entries" | 1/14 | `invalid input syntax for type integer: "3600.001"` | `seed()` got two `hoursAgo()` values from two clock reads; 1 ms apart gives a non-integer duration. Could happen anywhere; fixed by CLK-237, see below |
 
-CLK-239, now on dev, changes the `login-ceiling` setup; the trial did not run it. `ports.test.ts` and the two clock reads are unchanged on dev.
+CLK-239, now on dev, changes the `login-ceiling` setup; the trial did not run it.
+
+The `entry-overlap` flake was already fixed before the first run: CLK-237 (`bfb5b01`, on dev through PR #201 at 03:26Z; the first run was at 09:02Z) makes `seed()` round both times to whole seconds. The one failure was on the control `2685cf9`, which does not contain that commit.
+
+The `ports.test.ts` and `calendar.spec.ts:106` items are CLK-324, merged into dev at 12:02Z, after the trial commits were measured; the trial did not run it.
 
 None of these is fixed here: each fix edits a test, and no test, timeout, worker count or time zone was changed to suit the runner.
 
@@ -106,10 +110,10 @@ macOS runners do not change this list. GitHub's arm64 macOS runners have no nest
 
 The plan's figures assumed every cloud stage is GO; its baseline came from 34 local runs. The second column starts from the p50 of this trial's 5 green commits (657 s) and moves only typecheck, lint, quality and unit (4, 8, 5 and 18 s).
 
-| local slot time | plan's estimate | only the GO stages moved |
+| local slot time | plan's estimate | only the agreeing stages moved |
 |---|---|---|
 | deploy tests run | 590 s to 375 s (-36%) | 657 s to about 622 s (-5%) |
-| app-only PR once CLK-246 lands (its estimate) | 270 s to 120 s (-55%) | 270 s to about 235 s (-13%) |
+| app-only PR with CLK-246 (its estimate) | 270 s to 120 s (-55%) | 270 s to about 235 s (-13%) |
 
 ## 6. Capacity
 
@@ -131,19 +135,29 @@ A stage is GO when (a) every attempt on the green commits agrees with the local 
 
 | stage | a | b | c | d | result |
 |---|---|---|---|---|---|
-| typecheck, lint, quality, build | yes | yes | n/a, same output | no control makes them fail | GO, with that gap |
+| typecheck, lint, quality, build | yes | yes | n/a, same output | no control makes them fail | agrees, no control |
 | unit | yes | yes | yes | yes: `2685cf9` failed the same test both times | GO |
 | integration (partial) | no | no | yes | no control covers it | **NO-GO** |
 | e2e | no | no | yes | yes: the three `manual-entry` tests failed both times, among 4 and 5 failures | **NO-GO** |
 
-Overall: **NO-GO**. Met: total p50 4.5 min (bar 10), queue p90 3 s per job (bar 60). Failed: two stages are not GO, and local slot time falls about 5%, not 30%.
+Overall: **NO-GO**. Met: total p50 4.5 min (bar 10), queue p90 3 s per job (bar 60). Failed: integration and e2e are NO-GO, and local slot time falls about 5%, not 30%.
 
 Recommendation, in order:
 1. CLK-239 (the `reports-states` and `login-ceiling` races) is on dev now; the repeat will show whether it is enough.
-2. File a ticket for the `calendar.spec.ts:106` wait, the `ports.test.ts` range and the `entry-overlap` clock reads.
+2. CLK-324 (the `calendar.spec.ts:106` wait and the `ports.test.ts` range) is on dev now; the repeat will show whether it is enough.
 3. Settle fonts against browser build on the Mac, then fix the 320 px and 375 px layouts or ship a font.
 4. Make local e2e run the browser Playwright pins.
 5. Repeat this trial on commits that include those fixes, with this workflow and new targets. Only then file the 20-PR ticket.
+
+The workflow, its target list and the env generator with its test are not on dev: nothing there could start them. CLK-278 restores them from `8dff1a84ab0530ad4fc24e79f282d5626a93862a`, from the repo root:
+
+```sh
+git checkout 8dff1a84ab0530ad4fc24e79f282d5626a93862a -- \
+  .github/workflows/hourglass-ci.yml \
+  .github/hourglass-ci-targets.txt \
+  projects/hourglass/scripts/ci/runner-env.ts \
+  projects/hourglass/scripts/ci/runner-env.test.ts
+```
 
 ## 9. 20-PR phase and merge gate (design; nothing built)
 
