@@ -1,6 +1,6 @@
 {
   "label": "control-r2",
-  "capturedAt": "2026-12-24T16:15:37.171Z",
+  "capturedAt": "2026-12-24T16:43:21.154Z",
   "build": {
     "stale": false
   },
@@ -10,31 +10,6 @@
     "gzipKb": 283.3
   },
   "shots": {
-    "calendar-week@mobile-light": {
-      "status": "ok",
-      "file": "screens/calendar-week-mobile-light.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 12,
-        "cut": 3,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 12,
-        "total": 12,
-        "unmatched": 0
-      }
-    },
     "calendar-week@mobile-dark": {
       "status": "ok",
       "file": "screens/calendar-week-mobile-dark.png",
@@ -60,9 +35,34 @@
         "unmatched": 0
       }
     },
-    "calendar-week@desktop-dark": {
+    "calendar-week@mobile-light": {
       "status": "ok",
-      "file": "screens/calendar-week-desktop-dark.png",
+      "file": "screens/calendar-week-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 12,
+        "cut": 3,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 12,
+        "total": 12,
+        "unmatched": 0
+      }
+    },
+    "calendar-week@desktop-light": {
+      "status": "ok",
+      "file": "screens/calendar-week-desktop-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -85,9 +85,9 @@
         "unmatched": 0
       }
     },
-    "calendar-week@desktop-light": {
+    "calendar-week@desktop-dark": {
       "status": "ok",
-      "file": "screens/calendar-week-desktop-light.png",
+      "file": "screens/calendar-week-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -127,31 +127,6 @@
       "hiddenText": {
         "texts": 11,
         "cut": 3,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 4,
-        "total": 4,
-        "unmatched": 0
-      }
-    },
-    "calendar-day@desktop-dark": {
-      "status": "ok",
-      "file": "screens/calendar-day-desktop-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 14,
-        "cut": 0,
         "covered": []
       },
       "blocks": {
@@ -210,9 +185,34 @@
         "unmatched": 0
       }
     },
-    "picker-open@mobile-dark": {
+    "calendar-day@desktop-dark": {
       "status": "ok",
-      "file": "screens/picker-open-mobile-dark.png",
+      "file": "screens/calendar-day-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 14,
+        "cut": 0,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
+    "picker-open@mobile-light": {
+      "status": "ok",
+      "file": "screens/picker-open-mobile-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -225,9 +225,9 @@
       ],
       "smallTargets": 0
     },
-    "picker-open@mobile-light": {
+    "picker-open@mobile-dark": {
       "status": "ok",
-      "file": "screens/picker-open-mobile-light.png",
+      "file": "screens/picker-open-mobile-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -320,31 +320,6 @@
         "unmatched": 0
       }
     },
-    "zoom-max@desktop-dark": {
-      "status": "ok",
-      "file": "screens/zoom-max-desktop-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 18,
-        "cut": 3,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 14,
-        "total": 14,
-        "unmatched": 0
-      }
-    },
     "zoom-max@desktop-light": {
       "status": "ok",
       "file": "screens/zoom-max-desktop-light.png",
@@ -370,9 +345,9 @@
         "unmatched": 0
       }
     },
-    "zoom-min@desktop-dark": {
+    "zoom-max@desktop-dark": {
       "status": "ok",
-      "file": "screens/zoom-min-desktop-dark.png",
+      "file": "screens/zoom-max-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -385,33 +360,8 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 23,
-        "cut": 5,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 14,
-        "total": 14,
-        "unmatched": 0
-      }
-    },
-    "zoom-min@desktop-light": {
-      "status": "ok",
-      "file": "screens/zoom-min-desktop-light.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 23,
-        "cut": 5,
+        "texts": 18,
+        "cut": 3,
         "covered": []
       },
       "blocks": {
@@ -470,9 +420,9 @@
         "unmatched": 0
       }
     },
-    "held-week@desktop-dark": {
+    "zoom-min@desktop-dark": {
       "status": "ok",
-      "file": "screens/held-week-desktop-dark.png",
+      "file": "screens/zoom-min-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -485,19 +435,69 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 41,
-        "cut": 3,
+        "texts": 23,
+        "cut": 5,
         "covered": []
       },
       "blocks": {
-        "passing": 21,
-        "total": 21,
+        "passing": 14,
+        "total": 14,
         "unmatched": 0
       }
     },
-    "held-week@desktop-light": {
+    "zoom-min@desktop-light": {
       "status": "ok",
-      "file": "screens/held-week-desktop-light.png",
+      "file": "screens/zoom-min-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 23,
+        "cut": 5,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "held-week@mobile-light": {
+      "status": "ok",
+      "file": "screens/held-week-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 31,
+        "cut": 10,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 20,
+        "total": 20,
+        "unmatched": 0
+      }
+    },
+    "held-week@desktop-dark": {
+      "status": "ok",
+      "file": "screens/held-week-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -545,9 +545,9 @@
         "unmatched": 0
       }
     },
-    "held-week@mobile-light": {
+    "held-week@desktop-light": {
       "status": "ok",
-      "file": "screens/held-week-mobile-light.png",
+      "file": "screens/held-week-desktop-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -560,13 +560,63 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 31,
-        "cut": 10,
+        "texts": 41,
+        "cut": 3,
         "covered": []
       },
       "blocks": {
-        "passing": 20,
-        "total": 20,
+        "passing": 21,
+        "total": 21,
+        "unmatched": 0
+      }
+    },
+    "held-dense-day@mobile-light": {
+      "status": "ok",
+      "file": "screens/held-dense-day-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 36,
+        "cut": 0,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "held-dense-day@mobile-dark": {
+      "status": "ok",
+      "file": "screens/held-dense-day-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 36,
+        "cut": 0,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 14,
+        "total": 14,
         "unmatched": 0
       }
     },
@@ -620,9 +670,9 @@
         "unmatched": 0
       }
     },
-    "held-dense-day@mobile-dark": {
+    "check-short-week@mobile-light": {
       "status": "ok",
-      "file": "screens/held-dense-day-mobile-dark.png",
+      "file": "screens/check-short-week-mobile-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -635,65 +685,15 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 36,
-        "cut": 0,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 14,
-        "total": 14,
-        "unmatched": 0
-      }
-    },
-    "held-dense-day@mobile-light": {
-      "status": "ok",
-      "file": "screens/held-dense-day-mobile-light.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 36,
-        "cut": 0,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 14,
-        "total": 14,
-        "unmatched": 0
-      }
-    },
-    "check-short-week@desktop-light": {
-      "status": "ok",
-      "file": "screens/check-short-week-desktop-light.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 9,
-        "cut": 1,
+        "texts": 6,
+        "cut": 3,
         "covered": []
       },
       "blocks": null
     },
-    "check-short-week@desktop-dark": {
+    "check-short-week@desktop-light": {
       "status": "ok",
-      "file": "screens/check-short-week-desktop-dark.png",
+      "file": "screens/check-short-week-desktop-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -733,9 +733,9 @@
       },
       "blocks": null
     },
-    "check-short-week@mobile-light": {
+    "check-short-week@desktop-dark": {
       "status": "ok",
-      "file": "screens/check-short-week-mobile-light.png",
+      "file": "screens/check-short-week-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -748,26 +748,11 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 6,
-        "cut": 3,
+        "texts": 9,
+        "cut": 1,
         "covered": []
       },
       "blocks": null
-    },
-    "held-empty-week@desktop-light": {
-      "status": "ok",
-      "file": "screens/held-empty-week-desktop-light.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0
     },
     "held-empty-week@mobile-light": {
       "status": "ok",
@@ -784,9 +769,9 @@
       ],
       "smallTargets": 0
     },
-    "held-empty-week@desktop-dark": {
+    "held-empty-week@mobile-dark": {
       "status": "ok",
-      "file": "screens/held-empty-week-desktop-dark.png",
+      "file": "screens/held-empty-week-mobile-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -799,9 +784,24 @@
       ],
       "smallTargets": 0
     },
-    "held-empty-week@mobile-dark": {
+    "held-empty-week@desktop-light": {
       "status": "ok",
-      "file": "screens/held-empty-week-mobile-dark.png",
+      "file": "screens/held-empty-week-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "held-empty-week@desktop-dark": {
+      "status": "ok",
+      "file": "screens/held-empty-week-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -843,14 +843,14 @@
     "toolbarFound": true
   },
   "styles": {
-    "dark": {
-      "fontSizes": 4,
-      "textColors": 7,
-      "backgroundColors": 13
-    },
     "light": {
       "fontSizes": 4,
       "textColors": 8,
+      "backgroundColors": 13
+    },
+    "dark": {
+      "fontSizes": 4,
+      "textColors": 7,
       "backgroundColors": 13
     }
   },
@@ -864,10 +864,10 @@
     "total": 238
   },
   "cls": {
-    "load": 0,
+    "load": 0.000051371742112482855,
     "f1": 0
   },
-  "pickerVisibleMs": 47.7,
+  "pickerVisibleMs": 47,
   "motionMs": {
     "100": 43,
     "150": 1,
