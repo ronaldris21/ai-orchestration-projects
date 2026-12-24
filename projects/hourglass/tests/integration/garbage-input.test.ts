@@ -34,6 +34,7 @@ const auth = await import("@/app/(auth)/actions");
 const clients = await import("@/app/(app)/clients/actions");
 const projects = await import("@/app/(app)/projects/actions");
 const tags = await import("@/app/(app)/tags/actions");
+const timesheet = await import("@/app/(app)/timesheet/actions");
 const timer = await import("@/app/(app)/tracker/actions");
 const rows = await import("@/app/(app)/tracker/entry-actions");
 const list = await import("@/app/(app)/tracker/entry-list-actions");
@@ -184,6 +185,23 @@ describe("catalog actions", () => {
     await expectNoServerError((g) => tags.restoreTagAction(g), NOT_FOUND);
     await expectNoServerError((g) => picker.createPickerProjectAction(g), TEXT);
     await expectNoServerError((g) => picker.createPickerTagAction(g), TEXT);
+  });
+});
+
+describe("timesheet actions", () => {
+  it("a cell edit", async () => {
+    const seen = { ids: [] as string[], seconds: 0 };
+    const cell = { date: "2026-12-02", projectId: null, value: "1", seen };
+    await expectNoServerError((g) => timesheet.saveCellAction(g));
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, date: g }));
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, projectId: g }));
+    // An empty value on an empty cell changes nothing.
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, value: g }), { except: ["empty"] });
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, seen: g }));
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, seen: { ...seen, ids: [g] } }));
+    // 42 is a fair number of seconds: it names a cell that has since changed.
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, seen: { ...seen, seconds: g } }), { except: ["wrong type (number)"] });
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, confirmed: g }));
   });
 });
 
