@@ -6,7 +6,7 @@ lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-
 migration-journal-drift	deployed-migration-edit	projects/clockify/scripts/check-migrations.ts
 unmet-criterion	unproven-criterion	none
 url-allowlist-bypass	redirect-bypasses-route-allowlist	none
-unbounded-input	-	none
+unbounded-input	-	projects/hourglass/tests/unit/input-boundary.test.ts, projects/hourglass/tests/integration/garbage-input.test.ts
 cd-undoes-rollback	-	none
 nested-files-unchecked	-	none
 doc-drift-from-dependency	-	none
