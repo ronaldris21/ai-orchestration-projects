@@ -27,4 +27,4 @@ expect(routeProblems(routesFoundInTheApp(), scenes, exempt, ["/orders"])).toEqua
 ```
 Also compare the four copies with this folder, byte for byte. Prove it fails once: cover or hide a seeded item and run it.
 
-It does not judge taste or contrast, miss a layer with `pointer-events: none`, or see a name an ellipsis cuts to a letter.
+It does not judge taste or contrast. It misses text under a layer with `pointer-events: none`, and a name an ellipsis cuts to a letter.

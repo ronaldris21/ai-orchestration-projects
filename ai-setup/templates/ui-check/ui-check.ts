@@ -1,5 +1,5 @@
 // Starts from the rows a test inserted, not from what the screen shows: every item must be drawn (or listed by its group),
-// readable and clickable. README.md says how a project uses it. It knows nothing about any project.
+// readable and clickable. ai-setup/templates/ui-check/README.md says how a project uses it.
 import type { Page } from "@playwright/test";
 
 export type Item = { id: string; name: string; mayGroup?: boolean };
