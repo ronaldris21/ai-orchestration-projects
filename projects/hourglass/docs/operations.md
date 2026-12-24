@@ -495,6 +495,24 @@ environment in one transaction (production only by the owner, after a backup):
   for heavy sign-up testing. Throwaway servers (`e2e`, `preview`) run the higher `e2e` profile.
 - Per-IP limits wait for CLK-114, which needs a real edge in front of the app.
 
+## Security headers (CLK-84, CLK-204)
+`next.config.ts` (`SECURITY_HEADERS`) sends these on pages, API routes, 404s, static files, the proxy's redirects and the
+paths the proxy skips. The one exception is the two `redirects()` entries in `next.config.ts` (`/`, `/reports`): Next
+answers them without applying `headers()`. They render no document, and the target page sends the headers. The script CSP below replaces the `Content-Security-Policy` value on the pages the proxy serves under enforce.
+
+| header | value |
+|---|---|
+| `Content-Security-Policy` | `frame-ancestors 'none'` |
+| `X-Frame-Options` | `DENY` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `no-referrer` |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()` |
+
+`Permissions-Policy` turns each listed feature off for our pages and anything they embed, because the app uses none of them
+(`interest-cohort` opts out of ad cohorts). A feature that needs one removes it from the list in the same PR and changes the
+value in `tests/permissions-policy.ts`. The unit test, `tests/e2e/security-headers.spec.ts` and the deploy smoke
+(`tests/smoke/headers.spec.ts`) fail when the header is missing or differs.
+
 ## Script CSP (CLK-97, CLK-168)
 
 - `src/proxy.ts` makes a 128-bit nonce per request and sets `script-src 'self' 'nonce-<n>' 'strict-dynamic'; object-src 'none'; base-uri 'none'; report-uri /api/csp-report` (policy in `src/lib/csp.ts`). Next reads the nonce from the forwarded request header and puts it on its scripts; the root layout reads `x-nonce` for the theme script and hands it to Base UI's `<CSPProvider nonce>`. There is no `'unsafe-inline'`, and only development adds `'unsafe-eval'`. Every page renders per request, so none is prerendered or cached.
