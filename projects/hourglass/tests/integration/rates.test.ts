@@ -136,10 +136,19 @@ describe("a rate applies until the next one starts", () => {
     expect(await rates()).toEqual([`5000 @ ${JAN}`, `6500 @ ${JUN}`]);
   });
 
-  it("runs two admins setting the same start one after the other", async () => {
-    const results = await Promise.all([add("81", "2026-07-01"), add("82", "2026-07-01", as("admin"))]);
-    expect(results).toEqual([ok, ok]);
-    expect(await rates()).toHaveLength(3);
+  it("makes a second admin's change wait for the first, then corrects it", async () => {
+    let second: ReturnType<typeof add> | undefined;
+    await sql.begin(async (first) => {
+      await first`select 1 from workspaces where id = ${workspaceId} for no key update`;
+      await first`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values (${workspaceId}, 'USD', 8100, '2026-07-01Z')`;
+      const [me] = await first<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      second = add("82", "2026-07-01", as("admin"));
+      second.catch(() => {}); // asserted below
+      const waiting = () => sql`select 1 from pg_stat_activity where ${me!.pid} = any(pg_blocking_pids(pid))`;
+      await vi.waitFor(async () => expect(await waiting()).toHaveLength(1), { timeout: 10_000 });
+    });
+    expect(await second).toEqual(ok);
+    expect(await rates()).toEqual([`5000 @ ${JAN}`, `6000 @ ${JUN}`, "8200 @ 2026-07-01T00:00"]);
     expect(await dump()).toHaveLength(4);
   });
 
