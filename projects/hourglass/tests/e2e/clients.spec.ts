@@ -1,9 +1,36 @@
-import { expect, SIGNED_OUT, test } from "./fixtures/account";
+import type { Page } from "@playwright/test";
+import type postgres from "postgres";
+import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
 
 const PASSWORD = "e2e-password-123";
 
 function unique(label: string) {
   return `${label}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+async function seedClient(db: postgres.Sql, workspace: Workspace, name: string, projects = 0): Promise<string> {
+  const [client] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, ${name}) returning id`;
+  for (let i = 0; i < projects; i++) {
+    await db`insert into projects (workspace_id, client_id, name, color) values (${workspace.id}, ${client!.id}, ${`${name} ${i}`}, '#2563eb')`;
+  }
+  return client!.id;
+}
+
+async function isArchived(db: postgres.Sql, clientId: string): Promise<boolean> {
+  const [row] = await db<{ archived: boolean }[]>`select archived_at is not null as archived from clients where id = ${clientId}`;
+  return row!.archived;
+}
+
+async function archiveFromMenu(page: Page, name: string) {
+  await page.getByRole("button", { name: `More actions for ${name}` }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+}
+
+/** Uncaught errors and unhandled rejections of the page, collected from now on. */
+function pageErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  return errors;
 }
 
 test.describe("Clients page", () => {
@@ -193,6 +220,142 @@ test.describe("Clients page", () => {
     await expect(toast).toContainText("Archived Solo.");
     await toast.getByRole("button", { name: "Undo" }).click();
     await expect(page.getByTestId("client-row")).toContainText("Solo");
+  });
+
+  test("an Undo pressed without a connection says so, keeps Undo past 10 s, and works once back online (CLK-170)", async ({ page, db, workspace }) => {
+    const id = await seedClient(db, workspace, "Globex", 1);
+    const errors = pageErrors(page);
+    await page.clock.install();
+    await page.goto("/clients");
+    await archiveFromMenu(page, "Globex");
+    await page.getByRole("dialog").getByRole("button", { name: "Archive client and projects" }).click();
+    const toast = page.getByTestId("client-toast");
+    await expect(toast).toContainText("Archived Globex and 1 project.");
+
+    await page.context().setOffline(true);
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await expect(toast).toContainText("Couldn't undo archiving Globex: no answer from the server.");
+    await page.clock.runFor(60_000);
+    await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
+    await expect(toast.getByRole("button", { name: "Dismiss" })).toBeVisible();
+
+    await page.context().setOffline(false);
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await expect(toast).toContainText("Restored Globex and its 1 project.");
+    await expect(page.getByTestId("client-row")).toContainText("Globex");
+    expect(await isArchived(db, id)).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  test("archiving and restoring without a connection say so instead of failing silently (CLK-170)", async ({ page, db, workspace }) => {
+    const solo = await seedClient(db, workspace, "Solo");
+    await seedClient(db, workspace, "Globex", 1);
+    const errors = pageErrors(page);
+    await page.goto("/clients");
+    await expect(page.getByTestId("client-row")).toHaveCount(2);
+
+    await page.context().setOffline(true);
+    await archiveFromMenu(page, "Solo");
+    const toast = page.getByTestId("client-toast");
+    await expect(toast).toContainText("Couldn't archive Solo: no answer from the server.");
+
+    await archiveFromMenu(page, "Globex");
+    const dialog = page.getByRole("dialog", { name: 'Archive "Globex"?' });
+    await dialog.getByRole("button", { name: "Archive client and projects" }).click();
+    await expect(dialog.getByTestId("archive-client-error")).toContainText("Couldn't archive Globex: no answer from the server.");
+    expect(await isArchived(db, solo)).toBe(false);
+
+    await page.context().setOffline(false);
+    await db`update clients set archived_at = now() where id = ${solo}`;
+    await page.goto("/clients?status=archived");
+    await expect(page.getByTestId("client-row")).toContainText("Solo");
+    await page.context().setOffline(true);
+    await page.getByRole("button", { name: "More actions for Solo" }).click();
+    await page.getByRole("menuitem", { name: "Restore" }).click();
+    await expect(toast).toContainText("Couldn't restore Solo: no answer from the server.");
+    expect(errors).toEqual([]);
+  });
+
+  for (const projects of [1, 0]) {
+    test(`archiving by keyboard with ${projects} projects puts focus on Undo, announces it and holds the toast (CLK-170)`, async ({ page, db, workspace }) => {
+      await seedClient(db, workspace, "Globex", projects);
+      await page.clock.install();
+      await page.goto("/clients");
+      await page.getByRole("button", { name: "More actions for Globex" }).press("Enter");
+      await expect(page.getByRole("menuitem", { name: "Archive" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      if (projects > 0) {
+        await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Enter");
+      }
+
+      const toast = page.locator('[aria-live="polite"]').getByTestId("client-toast");
+      const undo = toast.getByRole("button", { name: "Undo" });
+      await expect(undo).toBeFocused();
+      await expect(undo).toHaveAccessibleDescription(projects > 0 ? "Archived Globex and 1 project." : "Archived Globex.");
+      await page.clock.runFor(60_000);
+      await expect(undo).toBeFocused();
+
+      // Once focus leaves, the rest of the 10 s runs out.
+      await page.getByLabel("Search clients").focus();
+      await page.clock.runFor(10_500);
+      await expect(page.getByTestId("client-toast")).toHaveCount(0);
+    });
+  }
+
+  test("a mouse archive leaves focus alone and the toast waits while the pointer is on it (CLK-170)", async ({ page, db, workspace }) => {
+    await seedClient(db, workspace, "Solo");
+    await page.clock.install();
+    await page.goto("/clients");
+    await archiveFromMenu(page, "Solo");
+    const toast = page.getByTestId("client-toast");
+    await expect(toast).toContainText("Archived Solo.");
+    await expect(toast.getByRole("button", { name: "Undo" })).not.toBeFocused();
+    await toast.hover();
+    await page.clock.runFor(60_000);
+    await expect(toast).toBeVisible();
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(10_500);
+    await expect(toast).toHaveCount(0);
+  });
+
+  test("a refused Undo refreshes the list behind the message (CLK-170)", async ({ page, db, workspace }) => {
+    const id = await seedClient(db, workspace, "Solo");
+    await page.goto("/clients");
+    await archiveFromMenu(page, "Solo");
+    const toast = page.getByTestId("client-toast");
+    await expect(toast).toContainText("Archived Solo.");
+    await expect(page.getByTestId("clients-empty")).toBeVisible();
+    // Restored somewhere else, so this Undo has nothing left to undo.
+    await db`update clients set archived_at = null where id = ${id}`;
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await expect(toast).toContainText("can no longer be undone");
+    await expect(page.getByTestId("client-row")).toContainText("Solo");
+  });
+
+  test("when the live project count has fallen to 0, the question stops offering to archive projects (CLK-170)", async ({ page, db, workspace }) => {
+    const id = await seedClient(db, workspace, "Globex", 1);
+    await page.goto("/clients");
+    await archiveFromMenu(page, "Globex");
+    const dialog = page.getByRole("dialog", { name: 'Archive "Globex"?' });
+    await expect(dialog).toContainText("Globex has 1 active project.");
+    await db`update projects set archived_at = now() where client_id = ${id}`;
+    await dialog.getByRole("button", { name: "Archive client and projects" }).click();
+    await expect(dialog.getByTestId("archive-client-error")).toContainText('"Globex" now has no active projects');
+    await expect(dialog).toContainText("Globex has no active projects.");
+    await expect(dialog).not.toContainText("archives them too");
+    await dialog.getByRole("button", { name: "Archive client", exact: true }).click();
+    await expect(page.getByTestId("client-toast")).toContainText("Archived Globex.");
+  });
+
+  test("restoring a client with no archived projects does not mention any (CLK-170)", async ({ page, db, workspace }) => {
+    await db`insert into clients (workspace_id, name, archived_at) values (${workspace.id}, 'Solo', now())`;
+    await page.goto("/clients?status=archived");
+    await page.getByRole("button", { name: "More actions for Solo" }).click();
+    await page.getByRole("menuitem", { name: "Restore" }).click();
+    const toast = page.getByTestId("client-toast");
+    await expect(toast).toHaveText("Solo restored.");
   });
 
   test("changing the status filter right after typing a search keeps both (CLK-37)", async ({ page }) => {
