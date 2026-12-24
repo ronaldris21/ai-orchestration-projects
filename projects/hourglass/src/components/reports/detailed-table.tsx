@@ -8,6 +8,7 @@ import { useEntryActions } from "@/components/tracker/use-entry-actions";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 import type { DetailedEntry } from "@/server/reports";
 import { DetailedRow } from "./detailed-row";
 
@@ -21,7 +22,7 @@ function NoEntries({ filtered }: { filtered: boolean }) {
       title={filtered ? "No time matches these filters" : "No time tracked in this range"}
       description={filtered ? "Change or clear the filters, or pick another date range." : "Pick another date range, or track time in the Time tracker."}
       action={
-        <Link href="/tracker" className={buttonVariants({ variant: "outline" })}>
+        <Link href="/tracker" className={cn(buttonVariants({ variant: "outline" }))}>
           Open Time tracker
         </Link>
       }

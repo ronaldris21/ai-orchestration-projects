@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 type Props = { page: number; pageCount: number; pageSize: number; count: number; query: string };
 
@@ -12,7 +13,7 @@ function PageLink({ label, page, query, enabled }: { label: string; page: number
     );
   }
   return (
-    <Link href={`/reports/detailed?${query}${page > 1 ? `&page=${page}` : ""}`} className={buttonVariants({ variant: "outline" })}>
+    <Link href={`/reports/detailed?${query}${page > 1 ? `&page=${page}` : ""}`} className={cn(buttonVariants({ variant: "outline" }))}>
       {label}
     </Link>
   );
