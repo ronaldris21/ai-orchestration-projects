@@ -47,10 +47,13 @@ edits nz "a range git cannot read"                       .   weak   nosuch...HEA
 FAIL_GIT=diff edits nz "git diff fails"                  .   weak   dev...HEAD
 
 # --- ai-stop-gate: with a failing gate command, exit 2 means the gate ran; exit 0 means it was skipped.
-project() { git init -q -b "$2" "$1"; mkdir -p "$1/.ai-setup"; echo '{"stopGate":"false","maxLoadAvg":100000}' > "$1/.ai-setup/config.json"
+project() { git init -q -b "$2" "$1"; mkdir -p "$1/.ai-setup"; echo '{"stopGate":"false"}' > "$1/.ai-setup/config.json"
   printf '.ai-setup/.state/\n' > "$1/.gitignore"; git -C "$1" add -A; git -C "$1" commit -qm base; git -C "$1" switch -q -c t/T-1-x; }
+# These rows are about the gate's git reads, so the machine must not decide them: ai-stop-gate skips the gate under load or
+# while a full CI runs. A state folder of its own turns the load gate off (the host's limit would override a project's).
+mkdir -p "$tmp/state/ai-setup/load-gate"; : > "$tmp/state/ai-setup/load-gate/disabled"
 stop() { local want=$1 label=$2 dir=$3 out rc
-  out=$(jq -n --arg d "$dir" '{cwd:$d,session_id:"s"}' | "$bin/ai-stop-gate" 2>&1); rc=$?
+  out=$(jq -n --arg d "$dir" '{cwd:$d,session_id:"s"}' | XDG_STATE_HOME="$tmp/state" "$bin/ai-stop-gate" 2>&1); rc=$?
   ok "$([ $rc -eq "$want" ] && echo 1)" "stop-gate: $label" "rc=$rc $out"; rm -rf "$dir/.ai-setup/.state"; }
 project "$tmp/clean" main; project "$tmp/nomain" dev
 stop 0 "clean, nothing ahead of main: skipped"                        "$tmp/clean"
