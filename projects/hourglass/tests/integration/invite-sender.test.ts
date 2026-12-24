@@ -1,5 +1,5 @@
-// CLK-357: an invite works only while its sender may still give that role, and nothing but a new invite brings someone
-// back. Date is not faked here: `untilBlockedBy` gives up by the clock, so a frozen one would leave a wrong change
+// CLK-357: an invite works only while its sender may still give that role, and there is one pending invite per
+// membership. Date is not faked here: `untilBlockedBy` gives up by the clock, so a frozen one would leave a wrong change
 // unnoticed. Every row read belongs to the test's own workspaces.
 import { randomBytes } from "node:crypto";
 import postgres from "postgres";
@@ -52,7 +52,7 @@ const ownerCtx = (fx: Fixture) => ctx(fx.ws, fx.owner, "owner");
 
 type Invite = { id: string; token: string; email: string };
 
-/** An invite row as the database holds it, the previous release's included: times default to now and a week from now. */
+/** An invite row as the database holds it: times default to now and a week from now. */
 async function invite(
   ws: string,
   email: string,
@@ -248,7 +248,7 @@ describe("an accept and a change at the same moment", () => {
   });
 });
 
-describe("no way back through another invite", () => {
+describe("one pending invite per membership", () => {
   it("joining spends the other pending invites for that address in that workspace, and no others", async () => {
     const fx = await fixture();
     const elsewhere = await fixture();
@@ -268,7 +268,7 @@ describe("no way back through another invite", () => {
 
   const hourAgo = (minutes = 60) => new Date(Date.now() - minutes * 60_000);
 
-  /** The previous release spent only the invite that was used: the older one stays unaccepted in the table. */
+  /** A member whose address has two invite rows, only the later one marked accepted. Returns the older one. */
   async function joinedBefore(fx: Fixture, role: Role, leftover: Role, by: Person) {
     const pending = await invite(fx.ws, fx.invitee.email, by, { role: leftover, created: hourAgo(50) });
     await invite(fx.ws, fx.invitee.email, fx.owner, { created: hourAgo(40), accepted: hourAgo(30) });
@@ -286,14 +286,14 @@ describe("no way back through another invite", () => {
     await expectNotPending(fx, fx.invitee, pending);
   });
 
-  it("someone removed before this release can't come back with an older invite", async () => {
+  it("an older invite is not pending for someone who is no longer a member", async () => {
     const fx = await fixture();
     const pending = await joinedBefore(fx, "member", "admin", fx.owner);
     await sql`delete from workspace_members where workspace_id = ${fx.ws} and user_id = ${fx.invitee.id}`;
     await expectNotPending(fx, fx.invitee, pending);
   });
 
-  it("an admin who leaves can't come back with an older invite", async () => {
+  it("an older invite is not pending for an admin who left", async () => {
     const fx = await fixture();
     const pending = await joinedBefore(fx, "admin", "admin", fx.owner);
     expect(await removeMember(getDb(), ctx(fx.ws, fx.invitee, "admin"), fx.invitee.id)).toEqual(DONE);
@@ -353,7 +353,7 @@ describe("no way back through another invite", () => {
     const one = await invite(fx.ws, fx.invitee.email, fx.owner, { created });
     const two = await invite(fx.ws, fx.invitee.email, fx.owner, { created });
     for (const inv of [one, two]) expect(await previewInvite(getDb(), inv.token)).not.toBeNull();
-    // Accepted as the previous release did it: only this row.
+    // Only one row is marked accepted.
     await sql`update workspace_invites set accepted_at = now() where id = ${one.id}`;
     await expectNotPending(fx, fx.invitee, two);
   });

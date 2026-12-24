@@ -29,7 +29,7 @@ Rule: an invite is valid only while its sender may still give its role (`mayInvi
 |---|---|---|---|
 | accept, preview | The sender was demoted, removed or is unknown | The sender's membership is read when the invite is shown, and `for share` in the accepting transaction | "an invite whose sender …"; "is not valid until an admin keeps it" |
 | accept | A role change or a revoke is not committed yet | The accept waits for the row and reads it again | "an accept and a change at the same moment" |
-| second invite | Another invite for an address outlives its membership | Joining spends the address's pending invites, an earlier one stops being pending, and a removal revokes them | "no way back through another invite" |
+| second invite | One pending invite per membership | Joining spends the address's pending invites, an earlier one stops being pending, and a removal revokes them | "one pending invite per membership" |
 | keep | A used, spent, expired or revoked invite is brought back, or someone else keeps one | Keep takes pending invites only, reads the caller's role under a lock and changes the sender alone | "keep invite" |
 | accept, removal, keep | Crossing changes deadlock | Membership rows first, then invite rows in `id` order | "a removal's locks"; "locks the address's invites in id order" |
 
