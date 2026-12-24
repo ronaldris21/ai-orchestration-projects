@@ -6,7 +6,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); jobs=${1:-4} only=${2:-.}
 work=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "${work:?}"' EXIT
-cp "$here/ai-merge-cases.sh" "$work/cases.sh"; n=0
+cp "$here/ai-merge-cases.sh" "$work/cases.sh"; cp "$here/_par.sh" "$work/"; n=0
 # cut <check> <perl substitution on the whole file> [file]
 cut_check() {
   [[ "$1" =~ $only ]] || return 0
@@ -64,6 +64,11 @@ cut_check "GitHub says MERGED, not just exit 0" 's/^  \[ "\$confirmed" = MERGED 
 cut_check "GitHub answered after the merge" 's/^  \[ -n "\$confirmed" \] \|\|.*\n//m; s/^(  \[ "\$confirmed" = MERGED \])/  [ -z "\$confirmed" ] ||$1/m'
 cut_check "merged branch, head and base are the checked ones" 's/(merged=1\n)  landed_as_checked\n/$1/'
 cut_check "the same on a rerun" 's/(else\n)  landed_as_checked\n/$1/'
+cut_check "pin: removed after a refused merge" 's/^  if \[ -n "\$gh_failed" \].*\n//m'
+cut_check "pin: kept when gh reported success" 's/\[ -n "\$gh_failed" \] && //'
+cut_check "pin: kept unless the PR shows OPEN" 's/\[ "\$confirmed" = OPEN \]; then rm/[ "\$confirmed" != MERGED ]; then rm/'
+cut_check "pin: kept when GitHub did not answer" 's/^(  \[ -n "\$confirmed" \] \|\|)/  [ -n "\$confirmed" ] || rm -f "\$state\/merge.pin-\$pr"\n$1/m'
+cut_check "pin: only this PR's" 's/rm -f "\$state\/merge\.pin-\$pr"/rm -f "\$state"\/merge.pin-*/'
 cut_check "merge commit is on the base" 's/&& git merge-base --is-ancestor "\$merge_sha" "origin\/\$base" //'
 cut_check "approval of a PR that is already merged" 's/^  check_approval "\$merge_sha\^1"\n//m'
 cut_check "ticket status after the merge" 's/^  \[\[ "\$old_status" =~ \^\(in-review\|verified\|testing\)\$ \]\].*\n//m'

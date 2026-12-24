@@ -11,6 +11,7 @@
 # keeps parallel builders from overwriting each other's PR text: `gh pr edit` must name its PR by
 # number, and a `--body-file` on `gh pr create|edit` for a ticket branch (t/<ID>-...) must have the
 # ticket id in its path (`--body` and stdin are exempt).
+# Sprint mode is the owner's: denies Skill args or `ai-sprint on` that arm it and shell or file-tool writes of its state. A script still can.
 set -u
 # The merge time limit, all of it in this block; the Bash branch below calls judge_merges (CLK-216 will replace both). All
 # merges of a command share 45 s counted from here, inside the 60 s hooks.json gives this hook, because a hook that times
@@ -35,8 +36,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 input=$(cat)
 # Edit/Write/NotebookEdit only matter here when they name the load-gate state dir: skip jq for every other file.
 pre=${input%%'"tool_input"'*}
-if [[ "$pre" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"(Edit|Write|NotebookEdit)\" ]]; then [[ "$input" == *load-gate* ]] || exit 0; fi
-tool=$(jq -r '.tool_name // empty' <<<"$input")
+if [[ "$pre" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"(Edit|Write|NotebookEdit)\" ]]; then [[ "$input" == *load-gate* || "$input" == *[Ss][Pp][Rr][Ii][Nn][Tt].[Jj][Ss][Oo][Nn]* ]] || exit 0; fi
+tool=$(jq -r '.tool_name // empty' <<<"$input") || [[ "$input" != *Skill* && "$input" != *[Ss][Pp][Rr][Ii][Nn][Tt]* ]] || { echo "ai-guard: cannot parse this tool call, so it is denied." >&2; exit 2; }
 deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
 secret_re='(^|[/[:space:]"'"'"'=])\.env(\.[A-Za-z0-9_-]+)?($|[[:space:]"'"'"';|&)])'
 lg_state=${XDG_STATE_HOME:-$HOME/.local/state}/ai-setup
@@ -98,6 +99,21 @@ lg_tamper() {
   [[ "$seg" =~ (^|[^A-Za-z0-9_./-])exec[[:space:]]+-a([[:space:]]|$) ]] && deny "$lg_msg_bypass"
   if [[ "$seg" == *vitest/node* || "$seg" == *startVitest* || "$seg" == *createVitest* ]] && [[ "$seg" =~ $lg_vitest_re ]]; then deny "$lg_msg_bypass"; fi
   return 0
+}
+sprint_msg='ai-guard: only the owner arms sprint mode or changes its state. Agents may run ai-sprint status|check|off; the sprint skill takes no args, status or off. (Writing about this? Put the text in a file with the Write tool and use -F or --body-file.)'
+sprint_wrap="($lg_kw|$lg_tm|$lg_nice|$lg_run|$lg_decl|$lg_var|(eval|builtin|([^[:space:]]*/)?(env|node|bash|sh|zsh)|-[^[:space:]]+)[[:space:]]+)*"  # what may precede the command word
+sprint_arm_re='(ai-sprint|[:/]sprint)[[:space:]]+on($|[[:space:];&|()<>`])|(^|[[:space:]])on[[:space:]]+[0-9]+[[:space:]]+--until|(^|[;&|(`'$'\n'']|[{][[:space:]])[[:space:]]*'"$sprint_wrap"'([^[:space:]]*ai-sprint|claude[[:space:]][^;&|]*[:/]sprint)[[:space:]]+[$`]'
+sprint_file_re='sprint\.json|\.ai-setup/+\.state(/+\*?)?($|[[:space:];&|()<>])'
+# sprint_gate: judges a shell command without quotes, backslashes and line continuations; may deny.
+sprint_gate() {
+  local n seg
+  n=$(jq -r '.tool_input.command // "" | gsub("\\\\\n"; " ") | explode - [34,39,92] | implode | gsub(">[|&]"; ">")' <<<"$input") || deny "$sprint_msg"
+  shopt -s nocasematch
+  [[ "$n" =~ $sprint_arm_re ]] && deny "$sprint_msg"
+  while IFS= read -r seg; do
+    [[ "$seg" =~ $sprint_file_re ]] && [[ "$seg" =~ $lg_write_re || "$seg" =~ ">"[[:space:]]*[^[:space:]]*($sprint_file_re) ]] && deny "$sprint_msg"
+  done < <(tr ';&|' '\n\n\n' <<<"$n")
+  shopt -u nocasematch
 }
 is_secret_path() { local b; b=$(basename -- "$1"); [[ "$b" =~ ^\.env(\.[A-Za-z0-9_-]+)?$ && "$b" != .env.example && "$b" != .env.sample ]]; }
 # pr_text_gate <create|edit> <words after the verb...>; reads $repo (a -R pair for gh), may deny.
@@ -288,7 +304,10 @@ case "$tool" in
   Read|Edit|Write|NotebookEdit)
     p=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
     [ -n "$p" ] && is_secret_path "$p" && [ "$tool" = Read ] && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]."
-    [ "$tool" != Read ] && [ -n "$p" ] && lg_in_state_dir "$p" && deny "$lg_msg_state" ;;
+    [ "$tool" != Read ] && [ -n "$p" ] && lg_in_state_dir "$p" && deny "$lg_msg_state"
+    shopt -s nocasematch; [[ "$tool" != Read && "$p" == *.ai-setup/*.state/*sprint.json ]] && deny "$sprint_msg" ;;
+  Skill)
+    jq -e '.tool_input | (.skill | gsub("\\s"; "") | test("(^|[:/])sprint$"; "i") | not) or ((.args // "") | . == "" or . == "status" or . == "off")' >/dev/null 2>&1 <<<"$input" || deny "$sprint_msg" ;;
   Grep)
     p=$(jq -r '.tool_input.path // empty' <<<"$input"); g=$(jq -r '.tool_input.glob // empty' <<<"$input")
     { [ -n "$p" ] && is_secret_path "$p"; } || [[ "$g" == .env* && "$g" != .env.example ]] && deny "ai-guard: do not search secret files." ;;
@@ -299,6 +318,7 @@ case "$tool" in
     meta=$(jq -r "(if $wt_norm | implode | contains(\"worktree\") then \"1\" else \"0\" end) + (.cwd // \"\")" <<<"$input")
     judge_merges "$c" "${meta:1}"
     [[ "$meta" != 1* ]] || wt_gate "${meta:1}"
+    sprint_gate
     lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}; lg_segs=${lg_segs//|/$'\n'}; lg_segs=${lg_segs//&/$'\n'}
     for lg_pat in '$(' '`' '<(' '>('; do lg_segs=${lg_segs//"$lg_pat"/$'\n'}; done
     while IFS= read -r lg_seg; do lg_tamper "$lg_seg"; done <<<"$lg_segs"

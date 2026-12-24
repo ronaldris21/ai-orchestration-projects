@@ -6,6 +6,7 @@
   "stopGate": "pnpm typecheck && pnpm lint && pnpm test:unit",
   "permissionMode": "acceptEdits",
   "ntfyTopic": "",
+  "devHealthUrl": "http://localhost:3000/api/health",
   "testTargets": [
     "http://localhost:3200 (production)",
     "http://localhost:3100 (testing)"

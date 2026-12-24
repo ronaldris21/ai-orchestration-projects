@@ -3,8 +3,14 @@
 # bookkept once. Throwaway origin and checkout per case, with a fake gh that really merges and a fake treehouse;
 # every ai-* script and the lock are the real ones.
 #   ai-merge-cases.sh [bin dir]   (ai-merge-mutations.sh passes copies with one check removed, and STOP_AT_RED=1)
+# The cases are in `while part <n>; do ... done` blocks (_par.sh), which run side by side, each in its own copy of this
+# suite with its own fixtures; with STOP_AT_RED every block runs here, one after another.
+# A new case goes inside a block: outside one it fails the suite.
 # ai-merge drops the caller's PATH and HOME, so the cases run a copy with the stubs added to its two fixed lines.
 set -uo pipefail
+# run-all: first
+fail=0
+. "$(dirname "$0")/_par.sh"; par_parts 3 "$@"
 src_bin=${1:-$(cd "$(dirname "$0")/../bin" && pwd)}
 top=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "${top:?}"' EXIT
 mkdir -p "$top/stubs" "$top/home/.local/bin"
@@ -23,11 +29,18 @@ case "$1 $2" in
     mode view-fails-after-merge && [ -f "$FAKE/merged" ] && exit 1
     mode stale-head && head=$(git -C "$o" rev-parse "refs/heads/$branch~1")
     mode merge-commit-elsewhere && [ -f "$FAKE/merged" ] && echo "$(git -C "$o" rev-parse "$(cat "$FAKE/merged")^2")" > "$FAKE/elsewhere"
+    if [ -f "$FAKE/tried" ]; then
+      mode view-fails-after-try && exit 1
+      mode view-empty-after-try && exit 0
+      mode view-garbage-after-try && { echo "not json"; exit 0; }
+    fi
     state=OPEN m="" at=""; [ ! -f "$FAKE/merged" ] || { state=MERGED; m=$(cat "$FAKE/merged"); at=$(cat "$FAKE/merged-at"); }; mode closed && state=CLOSED
+    mode closed-after-try && [ -f "$FAKE/tried" ] && state=CLOSED
     jq -n --arg s "$state" --arg b "$branch" --arg h "$head" --arg m "$m" --arg at "$at" --arg base "$base" --argjson n "$3" --argjson d "$([ -f "$FAKE/draft" ] && echo true || echo false)" \
       '{number:$n,state:$s,isDraft:$d,headRefName:$b,headRefOid:$h,baseRefName:$base,mergeCommit:(if $m == "" then null else {oid:$m} end),mergedAt:(if $at == "" then null else $at end)}' ;;
   "pr ready") mode ready-fails && exit 1; mv "$FAKE/draft" "$FAKE/was-draft"; mode retarget-on-ready && echo main > "$FAKE/base"; exit 0 ;;
   "pr merge")
+    touch "$FAKE/tried"
     if mode merge-hangs; then touch "$FAKE/hanging"; until [ -f "$FAKE/go" ] || [ ! -d "$FAKE" ]; do /bin/sleep 0.1; done; [ ! -f "$FAKE/abort" ] || exit 1; fi
     mode merge-fails && { echo "GraphQL: Pull Request is not mergeable" >&2; exit 1; }
     mode merge-queued && exit 0
@@ -121,6 +134,7 @@ landed() { if bookkept && [ "$(cat "$FAKE/returned")" = "$slot" ] && ! grep -q /
 kept() { if bookkept && [ ! -s "$FAKE/returned" ] && grep -q "$2" "$FAKE/out"; then ok "$1"; else bad "$1 ($(why); returned=$(cat "$FAKE/returned"); out: $(cat "$FAKE/out"))"; fi; }
 yes_no() { local label=$1; shift; if "$@"; then ok "$label"; else bad "$label"; fi; }
 
+while part 1; do
 fresh; run; landed "approved, green, current PR lands and is bookkept"
 yes_no "the merge is pinned to the checked head" grep -qx "gh pr merge 7 --merge --match-head-commit $A" "$FAKE/calls"
 yes_no "a PR that is not a draft is not marked ready again" [ "$(readies)" = 0 ]
@@ -201,6 +215,8 @@ verdict "any later reviewer line decides" none "- t · reviewer · REVIEW APPROV
 verdict "a later reviewer line in another shape decides" none "- t · reviewer · REVIEW APPROVED @ $X\n* t Reviewer: stop"
 verdict "indented detail under the approval is not a new line" $X "- t · reviewer · REVIEW APPROVED @ $X\n  - nit: reviewer note"
 
+done
+while part 2; do
 # --- The patch after the approval
 fresh; echo more >> "$sp/src/a.ts"; push more; refused "code pushed after the approval" "approval" 0
 fresh; printf 'PNG\0two' > "$sp/src/shot.png"; push image; refused "image changed after the approval" "approval" 0
@@ -265,6 +281,8 @@ fresh; dev_moves projects/p/src/other.ts; merge_dev; mode retarget-on-merge; ref
 mode; refused "running that again does not bookkeep it either" "same PR: .*into main" 1
 fresh; mode merges-newer-head; refused "merged at a head that was not checked: no bookkeeping" "same PR" 1
 
+done
+while part 3; do
 # --- gh, ticket and arguments
 fresh; touch "$FAKE/draft"; mode ready-fails; refused "marking ready fails" "ready:" 0
 fresh; mode merge-fails; refused "the merge fails" "merge:" 1
@@ -300,6 +318,28 @@ fresh; mode ticket-appended; run
 yes_no "an entry appended during the update is not lost" [ "$rc $(grep -c 'late entry' "$ticket") $(grep -c 'status: in-review' "$ticket")" = "1 1 1" ]
 mode; run; landed "the rerun keeps it and finishes"
 
+# --- The pin: gone only when gh failed and GitHub still shows the PR open
+pin() { [ -e "$ai/.state/merge.pin-7" ]; }
+no_pin() { ! pin; }
+fresh; mkdir -p "$ai/.state"; echo other > "$ai/.state/merge.pin-8"; echo other > "$ai/.state/merge.pin-70"
+mode merge-fails; refused "a refused merge with the PR open is reported as before" "merge: .*is still OPEN" 1
+yes_no "that refused merge leaves no pin" no_pin
+yes_no "other PRs' pins stay" [ "$(cat "$ai/.state/merge.pin-8" "$ai/.state/merge.pin-70" | tr '\n' ' ')" = "other other " ]
+for m in fails empty garbage; do
+  fresh; mode merge-fails "view-$m-after-try"; refused "gh view $m after a failed merge: not confirmed" "confirm" 1
+  yes_no "gh view $m: the pin stays" pin
+done
+fresh; mode merge-fails closed-after-try; refused "a failed merge, then the PR shows closed" "merge: .*is still CLOSED" 1
+yes_no "closed is not open: the pin stays" pin
+fresh; mode merge-queued; run; yes_no "gh succeeds and the PR stays open: the merge can still land, the pin stays" pin
+fresh; mode merge-answer-lost view-fails-after-merge; refused "a merge GitHub took, with the reply and the reads lost" "confirm" 1
+yes_no "that merge keeps its pin" pin
+mode; echo main > "$FAKE/base"; refused "and the rerun still compares what landed with what was checked" "same PR: .*into main" 1
+refused_then_pushed() { fresh; mode merge-fails; run; mode; : > "$FAKE/calls"; echo more >> "$sp/src/a.ts"; push more; }
+refused_then_pushed; reapprove; by_hand; run; landed "merge refused, PR landed by hand at a new head: the rerun bookkeeps it"
+refused_then_pushed; reapprove; record "$H" .ok=false; by_hand; refused "the same with a red record on the landed head" "CI record" 1
+refused_then_pushed; by_hand; refused "the same without an approval of the landed head" "approval" 1
+
 # --- Slots
 fresh; slots '.[0].processes=[{"pid":1,"name":"node"}]'; run; kept "a slot with a live process is kept" "process may be running"
 fresh; slots 'del(.[0].processes)'; run; kept "a slot whose processes are unknown is kept" "process may be running"
@@ -331,4 +371,5 @@ yes_no "interrupted: nothing recorded, the PR is not blamed" [ "$rc $(state) $(g
 mode; : > "$FAKE/calls"; run; landed "rerun after an interruption lands"
 fresh; start; kill -9 $pid; wait $pid 2>/dev/null; mode; : > "$FAKE/calls"; run; landed "a killed run leaves no lock behind, even with its gh still alive"
 touch "$FAKE/abort" "$FAKE/go"
+done
 exit $fail
