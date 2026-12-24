@@ -14,7 +14,7 @@ const TEAMMATE_TIME = "CLK-358 moves it to lockMembers";
 
 /**
  * By file and top-level name: what trusts the request's role without calling `lockMembers`, and why that is so. An
- * entry that no longer does fails too, so the list only shrinks.
+ * entry that no longer does fails too. A new entry passes, so it is for review to refuse.
  *
  * What the check cannot see. A listed helper is a check of the role at the start of the request: a write that uses one
  * as its own check (`readCurrency(…) === null`, `accessible(me)`, `mayActFor`) is not caught. Nor is a write with no

@@ -145,6 +145,16 @@ describe("the caller's role and a role change at the same moment", () => {
     expect((await rolesOf(fx.ws)).get(fx.ids.admin)).toBe("member");
   });
 
+  it("a role held in another workspace does not count", async () => {
+    const fx = await fixture();
+    await sql`update workspace_members set role = 'member' where workspace_id = ${fx.ws} and user_id = ${fx.ids.admin}`;
+    const other = await fixture();
+    await sql`insert into workspace_members (workspace_id, user_id, role) values (${other.ws}, ${fx.ids.admin}, 'admin')`;
+    const before = await state(fx.ws);
+    expect(await add(fx, null)).toEqual(byCode);
+    expect(await state(fx.ws)).toEqual(before);
+  });
+
   // Both directions: locking one person's row first, whichever it is, passes one of these two and fails the other.
   it("a rate for the owner locks the owner's and the admin's membership in user_id order, owner first", async () => {
     const fx = await fixture();
