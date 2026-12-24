@@ -113,6 +113,8 @@ test("Stop on the calendar and on the timesheet shows the finished entry without
   await seedRunning(db, workspace);
   await page.goto("/timesheet");
   await expect(chipElapsed(page)).toBeVisible();
+  // The header can be there before the page is shown: a Stop then leaves the total in the DOM twice for a moment.
+  await expect(page.getByRole("table", { name: "Timesheet" })).toBeVisible();
   await expect(page.getByTestId("timesheet-total")).toHaveText("0:00:00");
   await chipStop(page).click();
   await expect(page.getByTestId("timesheet-total")).toHaveText(/^1:00:\d\d$/);
