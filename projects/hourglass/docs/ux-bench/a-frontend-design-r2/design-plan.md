@@ -135,5 +135,6 @@ Questions asked of each part: would I have drawn this for any dashboard? Does it
 | Share bars under "% of total" read as stray dots | each bar was a share of the total, and most rows are under 12% of it | drawn against the largest row, which fills the bar, as in Projects |
 | The year's date range is cut off in the date field | field too narrow for two years | wider field |
 | Weekly at 375: the first day's figure is cut by the Total column | 96px day columns | 64px on phones, so two whole days fit |
+| Then project names cut to five letters | the narrower name column | names take a second line on phones |
 
 Stopped after two rounds, as the arm's process sets.
