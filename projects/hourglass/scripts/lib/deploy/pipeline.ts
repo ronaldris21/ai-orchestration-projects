@@ -71,7 +71,7 @@ import {
 import { must } from "./exec";
 import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, notPutBackAdvice, swapBack } from "./guard";
 import { type OldAppDeps, type OldAppTarget, preflightChecks, readOldApp } from "./old-app";
-import { projectDirAt } from "./project-dir";
+import { projectAtRef } from "./project-dir";
 import { RegressionError, regressionLine, regressionTest } from "./regression";
 import { confirmRollback, rollbackSummary, terminal } from "./rollback-prompt";
 import { settingsRefusal } from "./settings-file";
@@ -537,10 +537,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
 }
 
 /** The project's folder at `sha`: it may have been another one then (CLK-53 renamed projects/clockify). */
-function projectDirOf(sha: string): string {
-  const { name } = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { name: string };
-  return projectDirAt(git("rev-parse", "--show-toplevel"), sha, git("rev-parse", "--show-prefix").replace(/\/$/, ""), name);
-}
+const projectDirOf = (sha: string) => projectAtRef(PROJECT_ROOT, sha).dir;
 
 /** git archive <sha>:<project dir at sha> into work/<name>, symlink this checkout's node_modules; returns the dir. */
 export async function prepareSmokeTree(sha: string, work: string, name: string): Promise<string> {

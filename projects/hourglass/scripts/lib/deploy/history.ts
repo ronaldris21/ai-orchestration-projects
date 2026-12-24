@@ -61,7 +61,7 @@ export function rollbackTarget(
   currentSha: string,
   eligible: (sha: string) => boolean = () => true,
 ): string | null {
-  const deploys = records.filter((r) => r.action === "deploy" && r.result === "ok");
+  const deploys = records.filter(goodDeploy);
   const rejected = new Set(records.filter((r) => r.action === "rollback" && r.result === "ok" && !sameCommit(r.prevSha, r.sha)).map((r) => r.prevSha));
   let i = -1;
   for (let k = deploys.length - 1; k >= 0; k--) {
@@ -172,6 +172,9 @@ export function testHookRefusal(hooks: readonly string[], target: DeployTarget, 
   return null;
 }
 
+/** A deploy that reached production and passed: its commit is a version that ran there. */
+export const goodDeploy = (r: DeployRecord) => r.action === "deploy" && r.result === "ok";
+
 const servesProduction = (r: DeployRecord) => r.action === "deploy" || r.action === "rollback";
 
 /**
@@ -192,7 +195,7 @@ export const namedNote = (user: string, ran: string) => `operator ${user} named 
 
 /** Whether a `--to` moved production since its last good deploy: then only a person knows which version is the right one. */
 const movedByName = (records: readonly DeployRecord[]) =>
-  records.slice(records.findLastIndex((r) => r.action === "deploy" && r.result === "ok") + 1).some((r) => r.action === "rollback" && r.result === "ok" && r.note.startsWith("operator "));
+  records.slice(records.findLastIndex(goodDeploy) + 1).some((r) => r.action === "rollback" && r.result === "ok" && r.note.startsWith("operator "));
 
 /** The step a failed rollback records. It says more when production stayed on the version it was leaving. */
 export const rollbackEndedAt = (step: string, swapStarted: boolean, putBack: boolean) =>
@@ -246,7 +249,7 @@ export function rollbackChoice(records: readonly DeployRecord[], { current, reas
 
 /** The newest good production deploy of each commit, newest first. */
 function goodDeploys(records: readonly DeployRecord[]): DeployRecord[] {
-  const newestOf = new Map(records.filter((r) => r.action === "deploy" && r.result === "ok").map((r) => [tagOf(r.sha), r]));
+  const newestOf = new Map(records.filter(goodDeploy).map((r) => [tagOf(r.sha), r]));
   return [...newestOf.values()].sort((a, b) => b.time.localeCompare(a.time));
 }
 

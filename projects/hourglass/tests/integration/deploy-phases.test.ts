@@ -16,6 +16,7 @@ import { envUrl, testingDbUrl, testingDbUrlInNetwork, withSql } from "../../scri
 import { type AppTarget, NETWORK, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { lastLines } from "../../scripts/lib/cd/exec";
 import { type Lock, acquireLock } from "../../scripts/lib/lock";
+import { readJournal } from "../../scripts/lib/migrations";
 import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
 import { mutatesWithoutService, namesProd } from "../unit/helpers/docker-policy";
@@ -356,7 +357,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   describe("a version the database no longer supports is refused (CLK-361)", () => {
     /** A release with a contract that needs `expandsIn`; `added` migrations come with it. */
     function release(expandsIn: string, added: string[]): string {
-      const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: { tag: string }[] };
+      const journal = readJournal(".");
       const last = journal.entries.at(-1)!;
       const tags = [...added, "9999_planted_contract"];
       journal.entries.push(...tags.map((tag) => ({ ...last, tag })));
@@ -375,16 +376,15 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     }, 900_000);
 
     it("a deploy goes past preflight when the running version has the expand", async () => {
-      const last = (JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: { tag: string }[] }).entries[0]!.tag;
-      const run = spawnDeploy("production", { HOURGLASS_STANDIN_SHA: release(last, []), HOURGLASS_DEPLOY_FAIL_AT: "preflight" });
+      const [first] = readJournal(".").entries;
+      const run = spawnDeploy("production", { HOURGLASS_STANDIN_SHA: release(first!.tag, []), HOURGLASS_DEPLOY_FAIL_AT: "preflight" });
       expect(await run.exit).toBe(1);
       expect(run.out()).toContain('injected failure after step "preflight"');
       expect(run.out()).not.toContain("needs a running version");
     }, 900_000);
 
     it("a rollback to a version without the expand of a recorded contract is refused, and changes nothing", async () => {
-      const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: { tag: string }[] };
-      const recorded = journal.entries.at(-1)!.tag;
+      const recorded = readJournal(".").entries.at(-1)!.tag;
       const ref = plantCommit({ [`drizzle/${recorded}.sql`]: `-- contract: CLK-361 expands-in: 9998_planted_expand\nSELECT 1;\n` });
       appendFileSync(join(dir, "deploys.tsv"), `${["2026-12-06T17:56:21.843Z", "deploy", prev, "ok", "60", "-", "-", "-", "main"].join("\t")}\n`);
       const before = lastRecord();

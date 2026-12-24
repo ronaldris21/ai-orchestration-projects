@@ -160,24 +160,27 @@ A migration headed `-- contract: CLK-NN expands-in: <tag>` changes the database 
 `<tag>` still works on it. Rollback and deploy refuse any other version (`scripts/lib/deploy/contract-floor.ts`). With no
 contract migration, nothing below changes an answer, except that a database that answers without a count stops a rollback.
 - **Rollback**, plain and `--to`, checks the target against the contracts the production database has: the first N entries
-  of `origin/main`'s journal, N being the migrations it records. It reads them before the prompt and again under the lock.
+  of `origin/main`'s journal, N being the migrations it records. A `--to` reads them before its prompt and again under
+  the lock; a plain rollback reads them under the lock.
   The refusal names the migration and the oldest version allowed. When no earlier version fits, it says to fix forward:
   revert or repair through dev → testing → main and deploy. No list or hint offers a version that would be refused.
-- **The database answers, but with no count** (no migrations table, a count of 0, a server error such as a refused
-  password): the rollback refuses and changes nothing. Check that it is the right database and that the role can read
+- **The database answers, but with no count** (no migrations table, a count of 0, or a server error: a refused
+  password, a server still starting up, no free connection): the rollback refuses and changes nothing. Check that it is the right database and that the role can read
   `drizzle.__drizzle_migrations`.
 - **The database does not answer at all** (an outage): every migration on `origin/main` counts, and the rollback says so.
   It can then refuse a version that would have worked, never accept one that would not.
 - **Deploy to production** checks the running version against every migration of the release, in `preflight` (also
   `pnpm run pipeline preflight`), before the build, the backup and the swap. Its refusal ends with the `rollback --to`
-  command that puts a fitting version back first. Only a declared first deploy, with nothing running, skips it.
+  command that puts a fitting version back first, or, when no deployed version fits, says to fix forward. Only a
+  declared first deploy, with nothing running, skips it.
 - Unreadable git, journal or header, or more recorded migrations than `origin/main`'s journal has (`git fetch origin`),
   refuses and changes nothing.
 
 ### When the deploy can't tell what production runs
 The deploy stops at `preflight` with the reason, and production is untouched. By reason:
 - **Container missing, or several and none running:** the owner runs `pnpm run pipeline rollback --env production --to <last served>`
-  (`deploys.tsv` has it), then deploy as usual. CD stays pinned until `pnpm run pipeline cd --unpin production`.
+  (`deploys.tsv` has it), then deploy as usual. CD stays pinned until `pnpm run pipeline cd --unpin production`. When the
+  message names no command, the database no longer supports that version: tell the owner, change nothing.
 - **`No such image`:** `docker tag <ID from docker inspect -f '{{.Image}}' <container>> hourglass:<sha12>` restores the exact image. If
   the ID is gone, export the commit's project folder with `git archive` and build it with the arguments of `buildImage` (`scripts/lib/deploy/docker.ts`).
 - **A docker error or `no answer in 60 s`:** fix docker and deploy again; through CD, add `--retry`.

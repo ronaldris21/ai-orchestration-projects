@@ -28,7 +28,7 @@ function commit(tag: string, sql: string): string {
   return git("rev-parse", "HEAD");
 }
 
-/** A commit on a side branch with `break`'s damage, so the release commits stay whole. */
+/** A commit on a side branch off R2 with `damage` applied, so the release commits stay whole. */
 function broken(name: string, damage: () => void): string {
   git("checkout", "-q", "-b", name, sha.R2);
   damage();
@@ -150,6 +150,12 @@ describe("choiceWithin: a rollback keeps to the versions the database supports",
     const text = refusal(within([deployed(3, sha.R2)], on(sha.R2)));
     expect(text).toMatch(/^nothing to roll back to.*No earlier version works with this database: fix forward\.$/);
     expect(text).not.toContain("<sha12>");
+  });
+
+  it("says to fix forward, not to name the running version, after production was rolled back to the oldest one that fits", () => {
+    const back = [...history(), { ...deployed(4, sha.R1, sha.R2), action: "rollback" as const }];
+    const text = refusal(within(back, on(sha.R1), tag(sha.v0)));
+    expect(text).toMatch(/Nothing was changed\. No earlier version works with this database: fix forward\.$/);
   });
 
   it("lists only fitting versions when a --to moved production", () => {

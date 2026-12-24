@@ -127,7 +127,7 @@ export function git(root: string, args: string[]): string {
   return r.stdout;
 }
 
-function parseJournal(text: string, where: string): Journal {
+export function parseJournal(text: string, where: string): Journal {
   const j = JSON.parse(text) as Journal;
   if (!Array.isArray(j.entries)) throw new Error(`${where}: not a drizzle journal`);
   return j;

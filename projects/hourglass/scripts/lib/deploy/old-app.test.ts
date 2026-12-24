@@ -1,14 +1,15 @@
 // CLK-361: preflight's "no container" hint names the last served version, but never one a rollback would refuse.
 import { describe, expect, it, vi } from "vitest";
+import { standIn } from "../../../tests/unit/fixtures/bad-targets";
 import { type OldAppDeps, proveOldApp } from "./old-app";
 
 vi.mock("./docker", async (original) => ({ ...(await original<typeof import("./docker")>()), runningImage: async () => null }));
 
 const LAST = "0123456789abcdef0123456789abcdef01234567";
-const prod = { app: { kind: "compose" as const, name: "app-none" }, label: "a stand-in", db: { url: "", container: "db-test" as const, dbName: "" }, firstDeploy: false, lastServed: LAST };
+const prod = { app: standIn("/nowhere"), label: "a stand-in", db: { url: "", container: "db-test" as const, dbName: "" }, firstDeploy: false, lastServed: LAST };
 
 const refusal = (fits?: OldAppDeps["fits"]) =>
-  proveOldApp(prod as never, { commitKnown: () => true, facts: async () => ({ tables: 3, recorded: 5 }), fits }).then(
+  proveOldApp(prod, { commitKnown: () => true, facts: async () => ({ tables: 3, recorded: 5 }), fits }).then(
     () => "",
     (err: Error) => err.message,
   );

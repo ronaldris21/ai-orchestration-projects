@@ -1,33 +1,26 @@
 // CLK-361: which versions the database still supports. A version may run only if its journal holds the `expands-in`
 // migration of every contract migration the database has (docs/operations.md, "Which versions the database
 // supports"). Anything unreadable throws, and the callers refuse.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import postgres from "postgres";
 import { PROJECT_ROOT } from "../env";
 import { parseHeader } from "../migration-sql";
-import { JOURNAL_PATH, type Journal, git } from "../migrations";
+import { JOURNAL_PATH, git, parseJournal } from "../migrations";
 import { databaseFacts } from "./database";
-import { type DeployRecord, NAME_ONE, type RollbackChoice, rollbackChoice, rollbackCommand, sameCommit, tagOf, utcMinute } from "./history";
-import { projectDirAt } from "./project-dir";
+import { type DeployRecord, NAME_ONE, type RollbackChoice, goodDeploy, rollbackChoice, rollbackCommand, sameCommit, tagOf, utcMinute } from "./history";
+import { projectAtRef } from "./project-dir";
 
 /** `assumed`: the database didn't answer, so this one is counted without knowing that it ran there. */
 export type Contract = { tag: string; ticket: string; expandsIn: string; assumed?: boolean };
 
 /** Reads the project's files as `ref` had them, wherever its folder was then. */
 function projectAt(root: string, ref: string): (path: string) => string {
-  const top = git(root, ["rev-parse", "--show-toplevel"]).trim();
-  const current = git(root, ["rev-parse", "--show-prefix"]).trim().replace(/\/$/, "");
-  const { name } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { name: string };
-  const dir = projectDirAt(top, ref, current, name);
+  const { top, dir } = projectAtRef(root, ref);
   return (path) => git(top, ["show", `${ref}:${dir ? `${dir}/` : ""}${path}`]);
 }
 
 /** The migration tags of `ref`'s journal. A missing journal throws: it is never an empty one. */
 function journalTags(show: (path: string) => string, ref: string): string[] {
-  const { entries } = JSON.parse(show(JOURNAL_PATH)) as Partial<Journal>;
-  if (!Array.isArray(entries) || entries.some((e) => typeof e?.tag !== "string")) throw new Error(`${ref}: ${JOURNAL_PATH} is not a drizzle journal`);
-  return entries.map((e) => e.tag);
+  return parseJournal(show(JOURNAL_PATH), `${ref}:${JOURNAL_PATH}`).entries.map((e) => e.tag);
 }
 
 /** The contract migrations among the first `recorded` entries of the journal at `ref` (null: all of them). */
@@ -70,8 +63,6 @@ export async function databaseContracts(url: string, ref: string, log: (m: strin
   return contractsAt(ref, null, root).map((c) => ({ ...c, assumed: true }));
 }
 
-const goodDeploy = (r: DeployRecord) => r.action === "deploy" && r.result === "ok";
-
 /**
  * `rollbackChoice`, kept to the versions the database supports: a target that doesn't fit is refused with the oldest
  * version that does, and no refusal offers one that doesn't. With no contract the answer is `rollbackChoice`'s own.
@@ -86,22 +77,29 @@ export function choiceWithin(
 ): RollbackChoice {
   const choice = rollbackChoice(records, running, to, eligible);
   if (contracts.length === 0) return choice;
-  const unmet = (sha: string) => unmetContract(sha, contracts, root);
+  // One git read per version: the same commit is asked about several times.
+  const seen = new Map<string, Contract | null>();
+  const unmet = (sha: string) => {
+    if (!seen.has(sha)) seen.set(sha, unmetContract(sha, contracts, root));
+    return seen.get(sha)!;
+  };
   const allowed = (sha: string) => eligible(sha) && !unmet(sha);
   const fitting = records.filter((r) => goodDeploy(r) && allowed(r.sha));
-  const oldest = fitting.some((r) => !sameCommit(r.sha, running.current)) ? fitting[0] : undefined;
+  const elsewhere = fitting.some((r) => !sameCommit(r.sha, running.current));
   const forward = "No earlier version works with this database: fix forward.";
   if ("target" in choice) {
     const missing = unmet(choice.target);
     if (!missing) return choice;
     const where = missing.assumed ? "may be" : "is";
-    const floor = oldest ? `Oldest version allowed: ${tagOf(oldest.sha)}, deployed ${utcMinute(oldest.time)}.` : forward;
+    // The running version as the oldest one means nothing earlier works, even when a newer one does.
+    const [oldest] = fitting;
+    const floor = oldest && !sameCommit(oldest.sha, running.current) ? `Oldest version allowed: ${tagOf(oldest.sha)}, deployed ${utcMinute(oldest.time)}.` : forward;
     return {
       refuse: `\`${missing.tag}\` (${missing.ticket}) ${where} in the production database and needs a version with \`${missing.expandsIn}\`; ${tagOf(choice.target)} doesn't have it. Nothing was changed. ${floor}`,
     };
   }
   const kept = rollbackChoice(records, running, to, allowed);
-  if (oldest || "target" in kept) return kept;
+  if (elsewhere || "target" in kept) return kept;
   return { refuse: `${kept.refuse.replace(NAME_ONE, "")} ${forward}` };
 }
 
