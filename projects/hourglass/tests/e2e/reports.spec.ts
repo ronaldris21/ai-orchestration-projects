@@ -49,7 +49,7 @@ test("reports: the sidebar link lands on the Summary tab", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Reports" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Summary" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("link", { name: "Detailed" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Weekly" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Weekly" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Reports" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("summary-empty")).toBeVisible();
   await expect(page.getByLabel("Date range")).toHaveValue("thisWeek");
