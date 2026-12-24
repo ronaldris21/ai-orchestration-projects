@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Open the key and turn the judges' verdicts into rankings. Usage: score.mjs <key.json> <out.json> <verdicts.json>...
 // A pair one judge lens decided differently in the two orders counts as a tie. Bradley-Terry (ties = half a win each,
-// a small prior so a clean sweep stays finite), bootstrap over pair-by-judge results, Borda, Krippendorff's alpha (nominal).
+// a small prior so a clean sweep stays finite), bootstrap over pair-by-judge results, Krippendorff's alpha (nominal).
 import { readFileSync, writeFileSync } from "node:fs";
 const [keyFile, out, ...files] = process.argv.slice(2);
 const { key } = JSON.parse(readFileSync(keyFile, "utf8"));

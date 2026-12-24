@@ -16,7 +16,8 @@ What follows from it: CLK-311 to CLK-315. The owner picks the calendar design se
 
 ## Limits
 - One build per approach, one screen, one builder model. Luck and approach can't be separated.
-- Judges are models looking at pictures. Agreement on the overall question was low (alpha 0.29), and 6 of 30 pairs flipped when left and right were swapped.
+- Judges are models looking at pictures. Agreement on the overall question was low (alpha 0.29), and 6 of 30 verdicts (10 pairs, 3 judge lenses) flipped when left and right were swapped.
+- The Borda cross-check planned in `kpis.md` wasn't run. The ranking rests on Bradley–Terry alone.
 - "Blocks at their exact time" started from the drawn blocks, so entries that were never drawn didn't count. Code review found them.
 - Everyone had the detailed brief, so its own effect is unknown.
 
@@ -25,7 +26,7 @@ What follows from it: CLK-311 to CLK-315. The owner picks the calendar design se
 - `kpis.md`: gates, metrics, weights and thresholds, fixed before judging. `methods-kpis.md`: the research behind them and the 12-point rubric. `tools.md`: the tool survey.
 - `metrics.md`, `judging.md`, `ci.md`, `runs.tsv`: the results.
 - `critic-prompt.md`, `review-prompt.md`, `judge-prompt.md`, `decide-prompt.md`: the instructions each kind of agent got.
-- `score.mjs`: turns verdict files and the key into the ranking, and checks the controls first. The intervals move by up to 0.03 between runs, because the resampling has no fixed seed.
+- `score.mjs`: turns verdict files and the key into the ranking. It also lists failed controls, but still writes the ranking, so read that line first. The intervals move by up to 0.03 between runs, because the resampling has no fixed seed.
 
 Raw evidence (every verdict, review and measurement, the key, the capture and kit scripts, the page) isn't shipped with the plugin. It is in [commit 6392ffe78371](https://github.com/ronaldris21/ai-orchestration-projects/tree/6392ffe78371/ai-setup/research/ux-bakeoff) on `x/CLK-242-judging`.
 
