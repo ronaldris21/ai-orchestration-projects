@@ -42,7 +42,8 @@ mkdir -p "$tmp/setup" && cp -R "$root/bin" "$root/lib" "$tmp/setup/"
 cat > "$tmp/fake-ps" <<EOF
 #!/bin/sh
 [ -e "$tmp/ps-broken" ] && exit 1
-/bin/ps "\$@" | /usr/bin/awk -v mine="$tmp" '/scripts\\/pipeline\\.ts/ { next } /scripts\\/pipeline\\.mjs (ci|deploy|cd|preview) (hold|queued)/ && !index(\$0, mine) { next } index(\$0, mine) { sub(/scripts\\/standin\\.mjs as /, "scripts/pipeline.ts ") } { print }'
+gap=0; [ -e "$tmp/ps-gap" ] && gap=1
+/bin/ps "\$@" | /usr/bin/awk -v mine="$tmp" -v gap="\$gap" 'gap && (/scripts\\/standin\\.mjs as/ && !/ hold / || /scripts\\/pipeline\\.mjs ci\$/) { next } /scripts\\/pipeline\\.ts/ { next } /scripts\\/pipeline\\.mjs (ci|deploy|cd|preview) (hold|queued)/ && !index(\$0, mine) { next } index(\$0, mine) { sub(/scripts\\/standin\\.mjs as /, "scripts/pipeline.ts ") } { print }'
 EOF
 chmod +x "$tmp/fake-ps"
 root=$tmp/setup bin=$tmp/setup/bin/ai-load-gate
@@ -303,6 +304,19 @@ x "node scripts/standin.mjs as deploy --env testing '$tmp'"; has "$err" "ai-load
 ran "a failing ps: an outside run is allowed, not guessed" "pnpm test" "VITEST RAN"
 rm -f "$tmp/ps-broken"
 held "ps works again" "pnpm test"
+# A table that lacks a row between the runner and its pipeline: ps exits 0, but that row is dropped.
+touch "$tmp/ps-gap"
+while IFS='|' read -r label cmd marker; do
+  ran "never held, a gap in the table: $label" "$cmd" "$marker"
+  has "$err" "ai-load-gate: warning: cannot read process table; allowing"; row $? "a gap is loud: $label" "$(detail)"
+done <<EOF
+pipeline ci|node scripts/pipeline.mjs ci|VITEST RAN
+a deploy row, the runner's parent|node scripts/standin.mjs as deploy --env testing '$tmp'|PW RAN
+a rollback row, further up|node scripts/standin.mjs as rollback '$tmp'|VITEST RAN
+a cd row, further up|node scripts/standin.mjs as cd '$tmp'|VITEST RAN
+EOF
+held "a run with its whole ancestry, while others have a gap" "pnpm test"
+rm -f "$tmp/ps-gap"
 # --wait: held at first, then the CI ends and two clear polls 20 s apart release it.
 (cd "$proj" && XDG_STATE_HOME="$home" exec "$bin" --wait) >"$tmp/wait.log" 2>&1 &
 waiter=$!; t0=$SECONDS

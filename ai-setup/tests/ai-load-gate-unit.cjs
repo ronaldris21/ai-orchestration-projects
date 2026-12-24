@@ -54,7 +54,7 @@ t("exempt: a node path with a space is not a node ancestor by pattern alone", co
 t("exempt: a node path with a space counts when it is the runner's own node", core.isExempt(chain(`${spaced} /x/tsx/cli.mjs scripts/pipeline.ts ci`), 2, re, [spaced]) === true);
 t("exempt: a forged /node word in a shell line does not count", core.isExempt(chain("/bin/zsh -c echo /x/node scripts/pipeline.ts ci; npx vitest"), 2, re, [spaced]) === false);
 t("exempt: unknown table is null", core.isExempt(null, 2, re) === null);
-t("exempt: a cyclic table ends", core.isExempt(new Map([[2, { ppid: 3, command: "a" }], [3, { ppid: 2, command: "b" }]]), 2, re) === false);
+t("exempt: a cyclic table ends, as unknown", core.isExempt(new Map([[2, { ppid: 3, command: "a" }], [3, { ppid: 2, command: "b" }]]), 2, re) === null);
 
 // detectRunner: silent and non-throwing
 const pkgs = {
@@ -138,7 +138,7 @@ t("host: disabled file", core.readHostConfig(st).disabled === true);
 // gate: the pure flow
 const gio = (o) => ({
   ...base, cwd: "/w", ppid: 9, isFile: () => true, stateDir: "/s", loadavg: () => [25, 0, 0], cores: () => 10,
-  table: () => new Map(), readHost: () => ({ disabled: false, maxLoadAvg: null, warnings: [] }),
+  table: () => new Map([[9, { ppid: 1, command: "/bin/zsh -c vitest run" }]]), readHost: () => ({ disabled: false, maxLoadAvg: null, warnings: [] }),
   readConfig: () => ({ maxLoadAvg: null, exempt: re, warnings: [] }), ...o,
 });
 let g = core.gate(gio({}));
@@ -180,10 +180,30 @@ for (const sub of ["ci", ...deploys, "rollback", "cd", "cd --once --only develop
     t(`never refused: under pipeline ${sub} while another CI runs (loadGateExempt ${exempt.length ? exempt[0] : "[]"})`, g2.action === "allow", g2);
   }
 }
-for (const [label, table] of [["unreadable table", () => null], ["ps throwing", () => { throw new Error("ps boom"); }], ["a malformed row", () => new Map([[1, null]])]]) {
+for (const [label, table] of [["unreadable table", () => null], ["ps throwing", () => { throw new Error("ps boom"); }], ["a malformed row", () => new Map([[9, { ppid: 1, command: "sh" }], [1, null]])]]) {
   const g2 = core.gate(gio({ loadavg: () => [1, 0, 0], table }));
   t(`never refused: ${label} allows with a warning`, g2.action === "allow" && /cannot read process table|internal error/.test(g2.warning || ""), g2);
 }
+// An ancestry with a gap is unknown, never "no pipeline above".
+const gapped = (rows, missing, load) => core.gate(gio({ loadavg: () => [load, 0, 0], table: () => procs(...rows.filter(([pid]) => pid !== missing)) }));
+const unknown = (g2) => g2.action === "allow" && g2.warning === "cannot read process table";
+for (const sub of ["ci", "deploy --env testing", "deploy --env=testing", "rollback", "cd"]) {
+  for (const [gap, missing] of [["the runner's parent row is missing", 9], ["a row further up is missing", 8]]) {
+    for (const [other, rows] of [["another CI running", ciRows()], ["no other CI", []]]) {
+      for (const load of [1, 25]) {
+        const g2 = gapped([...chainUnder(`scripts/pipeline.ts ${sub}`), ...rows], missing, load);
+        t(`never refused: pipeline ${sub}, ${gap}, ${other}, load ${load}`, unknown(g2), g2);
+      }
+    }
+  }
+}
+const chainOf = (n) => new Map(Array.from({ length: n }, (_, i) => [i + 2, { ppid: i === n - 1 ? 1 : i + 3, command: "sh" }]));
+t("exempt: a missing start row is unknown", core.isExempt(procs([5, 1, "0:01", "sh"]), 2, re) === null);
+t("exempt: a gap before the root is unknown", core.isExempt(procs([2, 3, "0:01", "sh"]), 2, re) === null);
+t("exempt: a pipeline found below a gap still counts", core.isExempt(procs([2, 3, "0:01", "node scripts/pipeline.ts ci"]), 2, re) === true);
+t("exempt: a chain longer than the walk is unknown", core.isExempt(chainOf(70), 2, re) === null);
+t("exempt: a complete long chain is a no", core.isExempt(chainOf(40), 2, re) === false);
+
 const both = core.gate(gio({ table: () => null }));
 t("unreadable table over the load limit warns once", (both.warning || "").match(/process table/g)?.length === 1, both);
 

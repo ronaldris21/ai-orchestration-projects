@@ -14,6 +14,7 @@ const UNIT_FILE_FLAGS = new Set(["--maxWorkers", "--reporter", "--testTimeout", 
 const PS = "/bin/ps";
 const CI_RUN = /(^|[\s/])scripts\/pipeline\.[cm]?[jt]s (ci|deploy)(\s|$)/;
 const CI_STAGE = /\srun (\S+)$/;
+const UNKNOWN_ANCESTRY = "cannot read process table";
 const WAIT_BOUND_MS = 540_000;
 const WAIT_POLL_MS = 20_000;
 
@@ -173,7 +174,7 @@ function isExempt(table, startPid, patterns, nodePaths = []) {
     if (isNode(p.command, nodePaths) && patterns.some((re) => re.test(p.command))) return true;
     pid = p.ppid;
   }
-  return false;
+  return pid > 1 ? null : false;
 }
 
 function runningCi(table, nodePaths = []) {
@@ -187,9 +188,14 @@ function runningCi(table, nodePaths = []) {
   return null;
 }
 
-function holdingCi(table, ppid, nodePaths) {
-  if (!table || isExempt(table, ppid, compile(DEFAULT_EXEMPT, []), nodePaths)) return null;
-  return runningCi(table, nodePaths);
+function noteUnknown(warnings) {
+  if (!warnings.includes(UNKNOWN_ANCESTRY)) warnings.push(UNKNOWN_ANCESTRY);
+}
+
+function holdingCi(table, ppid, nodePaths, warnings) {
+  const own = isExempt(table, ppid, compile(DEFAULT_EXEMPT, []), nodePaths);
+  if (own === null) noteUnknown(warnings);
+  return own === false ? runningCi(table, nodePaths) : null;
 }
 
 function ciMessage({ runner, ci }) {
@@ -227,15 +233,9 @@ function gate(io) {
       return { action: "allow", runner, warning: join(), note: `disabled by ${path.join(io.stateDir, "disabled")}` };
     }
     let table;
-    const readTable = () => {
-      if (table === undefined) {
-        table = io.table();
-        if (!table) warnings.push("cannot read process table");
-      }
-      return table;
-    };
+    const readTable = () => (table === undefined ? (table = io.table()) : table);
     const light = runner === "vitest" && isSingleUnitFile(io.argv.slice(2), io.cwd, io.isFile);
-    const ci = light ? null : holdingCi(readTable(), io.ppid, io.nodePaths);
+    const ci = light ? null : holdingCi(readTable(), io.ppid, io.nodePaths, warnings);
     if (ci) {
       return { action: "deny", message: ciMessage({ runner, ci }), event: { event: "deny", runner, cwd: io.cwd, reason: "ci" } };
     }
@@ -245,7 +245,9 @@ function gate(io) {
     if (d.warning) warnings.push(d.warning);
     const allow = () => ({ action: "allow", runner, load, threshold: d.threshold, warning: join() });
     if (!d.message) return allow();
-    if (isExempt(readTable(), io.ppid, cfg.exempt, io.nodePaths) !== false) return allow();
+    const own = isExempt(readTable(), io.ppid, cfg.exempt, io.nodePaths);
+    if (own === null) noteUnknown(warnings);
+    if (own !== false) return allow();
     if (light && runningCi(table, io.nodePaths)) return allow();
     return {
       action: "deny", message: d.message,
@@ -261,10 +263,8 @@ function hostState({ stateDir, cwd }) {
   const cfg = readConfig(cwd);
   const warnings = [...host.warnings, ...cfg.warnings];
   if (host.disabled) return { message: null, warnings };
-  const table = processTable();
-  if (!table) warnings.push("cannot read process table");
   const runner = "heavy test";
-  const ci = holdingCi(table, process.ppid, [process.execPath]);
+  const ci = holdingCi(processTable(), process.ppid, [process.execPath], warnings);
   if (ci) return { message: ciMessage({ runner, ci }), warnings };
   const d = loadCheck({ host, cfg, load: os.loadavg()[0], cores: coreCount(), stateDir, runner });
   if (d.warning) warnings.push(d.warning);
