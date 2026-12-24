@@ -92,7 +92,7 @@ Before the first builder of a sprint, the PM files a `chore` ticket that a build
 Usage limits stop the whole team, so spend tokens where judgment is needed:
 - **Report tersely.** Your final message is ≤8 lines: verdict, SHA, counts, and the path of any longer report you wrote to disk. Write logs and evidence to files and cite the path instead of pasting them.
 - **Read narrowly.** Read the diff and the files it touches, with `grep` and line ranges, before whole files. Pipe long command output through `tail`/`grep`.
-- **Run a check once.** Trust a pass recorded at the same SHA; re-run only what your change or finding touches.
+- **Run a check once.** Trust a pass recorded at the same SHA (`"${AI_SETUP_ROOT}/bin/ai-ci-record" <full sha> <project folder>` exits 0 when that commit already had its green full CI run); re-run only what your change or finding touches.
 - **Script what repeats.** A check you run by hand twice becomes a script in `bin/` or the project's `scripts/`.
 
 ## Rules that enforce themselves (every role)
