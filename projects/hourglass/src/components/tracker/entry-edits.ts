@@ -1,8 +1,8 @@
 import type { EntryView } from "./entry-row";
 
 /**
- * What the user has done to the list in this tab, shown before the server confirms it and kept after, so a page of
- * older entries (which no refresh reloads) shows the same: field changes, entries taken out, and entries added.
+ * What the user has done to the list in this tab, shown before the server confirms it and kept after, until and past the
+ * list's next read: field changes, entries taken out, and entries added.
  */
 export type Edits = {
   patched: Readonly<Record<string, Partial<EntryView>>>;

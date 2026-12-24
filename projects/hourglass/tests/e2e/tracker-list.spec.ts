@@ -435,7 +435,7 @@ test("reading the loaded list again keeps every row once and leaves the scroll w
   await page.goto("/tracker");
   await loadMoreButton(page).click();
   await expect(rows(page)).toHaveCount(40);
-  const lowest = rows(page).filter({ hasText: /Row 20$/ });
+  const lowest = rows(page).filter({ has: page.getByText("Row 20", { exact: true }) });
   await page.getByTestId("entry-list-end").scrollIntoViewIfNeeded();
   const before = await lowest.boundingBox();
 

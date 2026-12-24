@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useFormat } from "@/lib/format/provider";
@@ -11,57 +11,98 @@ import { useTimerRunning } from "./timer-running";
 import { useEntryActions, type RowActions } from "./use-entry-actions";
 
 type Page = { entries: EntryView[]; from: string; hasOlder: boolean };
+type Load = (date: string) => Promise<{ ok: true; value: Page } | { ok: false }>;
 
 type Props = {
   firstPage: Page;
-  loadOlder: (before: string) => Promise<{ ok: true; value: Page } | { ok: false }>;
+  loadOlder: Load;
+  loadSince: Load;
   now: Date;
 };
 
-/** Where paging stands: a page, and the range it was asked for when that came back empty. */
-type Paging = Page & { emptyRange?: string };
-/** Load more's last answer, with the first page that was on screen when it was asked for. */
-type Answer = Paging & { under: Page };
+/** What the list holds: everything from `from` on, and the range "Load more" was last asked for when that came back empty. */
+type List = Page & { emptyRange?: string };
+/** The browser's last read of the list, with the server's page that was on screen when it was asked for. */
+type Read = { list: List; under: Page };
 
 /**
- * The page that says where paging stands: Load more's last answer, else the first page. The first page takes over again
- * once the answer reached the end, nothing is left to show and a refresh has brought a newer first page than the one the
- * answer was asked under: an older entry may have been added since.
+ * The list on screen. The server's page covers the last two weeks and comes again after a write; a read by the browser
+ * replaces it until then. A list that reaches further back than the page stays until it has been read again.
  */
-const pagingAt = (first: Page, last: Answer | undefined, shown: number): Paging => (last && (last.hasOlder || shown > 0 || last.under === first) ? last : first);
+const listOnScreen = (page: Page, read: Read | undefined): List => (read && (read.under === page || read.list.from < page.from) ? read.list : page);
 
-export function EntryListView({ firstPage, loadOlder, now }: Props) {
+/**
+ * The list, and how it moves: "Load more" adds two weeks to it, and it is read again as one range, from its oldest
+ * loaded day on, when the server's page comes again or the tab gets focus. So a write, here or in another tab, shows
+ * wherever its date falls.
+ */
+function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, onPage: () => void) {
+  const fmt = useFormat();
+  const [read, setRead] = useState<Read>();
+  const [loading, startLoading] = useTransition();
+  const list = listOnScreen(firstPage, read);
+  const latest = useRef({ page: firstPage, list });
+  useEffect(() => {
+    latest.current = { page: firstPage, list };
+  });
+
+  const readAgain = useCallback(() => {
+    const ask = async (): Promise<void> => {
+      const { page: under, list: asked } = latest.current;
+      const result = await loadSince(asked.from).catch(() => undefined); // offline: the next focus or write reads it
+      if (!result?.ok) return;
+      // "Load more" landed while this was on its way: the answer is short of what is shown, so ask again.
+      if (latest.current.list.from < asked.from) return ask();
+      setRead({ list: result.value, under });
+    };
+    return ask();
+  }, [loadSince]);
+
+  useEffect(() => {
+    // The server's page is enough for a list that goes no further back than it does.
+    if (latest.current.list.from < firstPage.from) void readAgain().then(onPage);
+    else onPage();
+  }, [firstPage, readAgain, onPage]);
+
+  useEffect(() => {
+    const onFocus = () => void readAgain();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [readAgain]);
+
+  function loadMore(now: Date) {
+    const before = list.from;
+    startLoading(async () => {
+      const result = await loadOlder(before);
+      if (!result.ok) return;
+      const { entries, from, hasOlder } = result.value;
+      const { page: under, list: shown } = latest.current;
+      const emptyRange = entries.length ? undefined : fmt.dateRange(from, addDays(before, -1), now);
+      setRead({ list: { entries: [...shown.entries, ...entries], from, hasOlder, emptyRange }, under });
+    });
+  }
+
+  return { list, loading, loadMore };
+}
+
+export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
   const fmt = useFormat();
   const { timeZone, weekStartsOn } = fmt;
-  const [older, setOlder] = useState<{ entries: EntryView[]; last?: Answer }>({ entries: [] });
-  const [loading, startLoading] = useTransition();
   const { showRunning, running, release } = useTimerRunning();
   const runningRef = useRef(running);
   useEffect(() => {
     runningRef.current = running;
   }, [running]);
-  useEffect(() => {
+  const releaseStopped = useCallback(() => {
     if (!runningRef.current) release();
-  }, [firstPage, release]);
+  }, [release]);
+  const { list, loading, loadMore } = useEntryList({ firstPage, loadOlder, loadSince }, releaseStopped);
   const { edits, actions, toasts, dismiss } = useEntryActions();
   const weeks = useMemo(
-    () => groupEntriesByWeekAndDay(applyEdits([...firstPage.entries, ...older.entries], edits), { timeZone, weekStartsOn, now }),
-    [firstPage.entries, older.entries, edits, timeZone, weekStartsOn, now],
+    () => groupEntriesByWeekAndDay(applyEdits(list.entries, edits), { timeZone, weekStartsOn, now }),
+    [list.entries, edits, timeZone, weekStartsOn, now],
   );
-  const { from, hasOlder, emptyRange } = pagingAt(firstPage, older.last, weeks.length);
-
-  function loadMore() {
-    const before = from;
-    startLoading(async () => {
-      const result = await loadOlder(before);
-      if (!result.ok) return;
-      const page = result.value;
-      setOlder((prev) => ({
-        entries: [...prev.entries, ...page.entries],
-        last: { ...page, under: firstPage, emptyRange: page.entries.length ? undefined : fmt.dateRange(page.from, addDays(before, -1), now) },
-      }));
-    });
-  }
+  const { hasOlder, emptyRange } = list;
 
   const empty = weeks.length === 0 && !hasOlder;
 
@@ -97,7 +138,7 @@ export function EntryListView({ firstPage, loadOlder, now }: Props) {
           {emptyRange && <p className="text-center text-sm text-muted-foreground" role="status">Nothing tracked {emptyRange}.</p>}
           {hasOlder ? (
             <div className="flex justify-center">
-              <Button variant="outline" onClick={loadMore} disabled={loading}>
+              <Button variant="outline" onClick={() => loadMore(now)} disabled={loading}>
                 {loading ? "Loading…" : "Load more"}
               </Button>
             </div>
