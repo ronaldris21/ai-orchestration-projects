@@ -167,6 +167,7 @@ case "$tool" in
     done <<<"$segs"
     # Leaving draft starts code review: the diff must have had review-and-simplify and a fresh base.
     # `gh pr create|edit` text goes through pr_text_gate.
+    note=""
     while IFS= read -r ready; do
       # A repo flag before `pr` (`gh -R o/r pr ready 5`) goes to the gate too, or it judges the cwd repo.
       repo=(); if [[ "$ready" =~ gh[[:space:]]+(-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]]+pr ]]; then rf=${BASH_REMATCH[3]}; repo=(-R "${rf//[\"\']/}"); fi
@@ -176,6 +177,9 @@ case "$tool" in
       if [ "$verb" != ready ]; then pr_text_gate "$verb" ${av[@]+"${av[@]}"}; continue; fi
       args=(${repo[@]+"${repo[@]}"}); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] || args+=("$a"); done
       why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
-    done < <(grep -oE "$gh_cmd_re" <<<"$c") ;;
+      # An allow that left something unchecked still has to reach the agent.
+      [[ "$why" != *"NOT checked"* ]] || note="$note${note:+ }$why"
+    done < <(grep -oE "$gh_cmd_re" <<<"$c")
+    [ -z "$note" ] || jq -n --arg c "$note" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}' ;;
 esac
 exit 0

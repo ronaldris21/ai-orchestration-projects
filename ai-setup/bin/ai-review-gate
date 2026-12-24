@@ -10,6 +10,8 @@
 # lines wherever it is (tests and docs included), so a PR of new screenshot baselines gets looked at.
 # A line for an older head still counts when ai-patch-equiv shows the same patch (base merged in).
 # Every ticket PR, qualifying or not, also needs `ai-fresh-base <branch> origin/<base>` to exit 0.
+# A batch PR (branch batch/...) passes with its parts NOT checked, and the gate says so.
+# Only gh's stdout is read, and an answer or a git read the gate can't use denies.
 # Every ticket PR also needs, where the project records CI (`<project>/.ai-setup/runs/ci-sha/` exists; override
 # with AI_SETUP_CI_RECORDS), a record for the PR head SHA with ok and clean true (`pnpm pipeline ci` writes it).
 # Prints the reason; exit 0 allow, exit 1 deny.
@@ -108,15 +110,21 @@ for a in "$@"; do
   case $a in --undo) allow "--undo is exempt" ;; -R|--repo) skip=1 ;; -*) ;; *) sel=$a ;; esac
 done
 [ -n "$sel" ] || deny "name the PR: gh pr ready <number>."
+[[ "$min" =~ ^[0-9]+$ ]] || deny "AI_REVIEW_MIN_LINES is not a number: $min."
 case $sel in *'$'*|*'`'*) deny "write the PR number literally (gh pr ready 12): this hook cannot expand $sel." ;; esac
 pr=$(gh pr view "$@" --json number,headRefName,headRefOid,baseRefName 2>/dev/null) || deny "cannot resolve PR $sel: $(gh_why "$@")"
-branch=$(jq -r '.headRefName // empty' <<<"$pr" 2>/dev/null); head=$(jq -r '.headRefOid // empty' <<<"$pr" 2>/dev/null); base=$(jq -r '.baseRefName // empty' <<<"$pr" 2>/dev/null)
-[ -n "$branch" ] && [ -n "$head" ] && [ -n "$base" ] || deny "gh returned no branch, head and base for PR $sel, so ready is denied."
+# Exactly one object with three usable strings, else deny: every later "nothing to check" comes from these.
+fields=$(jq -rs 'if length == 1 then .[0] else empty end
+  | select((.headRefName | type == "string" and test("^\\S+$")) and (.headRefOid | type == "string" and test("^[0-9a-f]{40}$")) and (.baseRefName | type == "string" and test("^\\S+$")))
+  | "\(.headRefName) \(.headRefOid) \(.baseRefName)"' <<<"$pr" 2>/dev/null)
+read -r branch head base <<<"$fields"
+[ -n "$base" ] || deny "gh pr view $sel answered without a usable headRefName, headRefOid and baseRefName, so ready is denied."
+[[ "$branch" != batch/* ]] || allow "$branch is a batch: its parts were NOT checked. Check each ticket's review-and-simplify line by hand before it goes on."
 [[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]] || allow "$branch is not a ticket branch"
 id=${BASH_REMATCH[1]}
 
 git rev-parse --git-dir >/dev/null 2>&1 || deny "run gh pr ready from inside the repository."
-bounded_fetch "$base" "$branch" 2>/dev/null || deny "cannot refresh origin/$base and $branch (remote unreachable or too slow): the base-freshness check would run on stale refs, so ready is denied. Check the network and retry."
+bounded_fetch "$base" "$branch" 2>/dev/null || deny "cannot refresh origin/$base and $branch (remote unreachable, too slow, or a ref lock): the base-freshness check would run on stale refs, so ready is denied. Check the network and retry."
 git cat-file -e "$head^{commit}" 2>/dev/null || deny "PR head $head is not in this repo; git fetch origin $branch."
 mb=$(git merge-base "origin/$base" "$head" 2>/dev/null) || deny "no merge base between origin/$base and $head."
 
@@ -136,11 +144,14 @@ ticket=$(ls "$tdir/$id"-*.md "$tdir/$id.md" 2>/dev/null | head -1)
 
 require_ci_record "$(ci_records_dir "$tdir")" "$head" "gh pr ready"
 
-changed=$(git diff --numstat -M "$mb" "$head" | RE="$exempt_re" awk -F'\t' -v bin="$binary_lines" '
+numstat=$(git diff --numstat -M "$mb" "$head") || deny "cannot count the changed lines of $id (git diff $mb $head failed), so ready is denied."
+changed=$(RE="$exempt_re" awk -F'\t' -v bin="$binary_lines" '
   { p=$3; gsub(/[{][^}]* => /,"",p); gsub(/[}]/,"",p); sub(/^.* => /,"",p)
-    if ($1 == "-") n += bin; else if (p !~ ENVIRON["RE"]) n += $1 + $2 } END { print n+0 }')
-risk=normal
-if grep -qE '^risk:[[:space:]]*high' "$ticket" || [ "$("$here/ai-risk" "$ticket" --diff "$mb..$head" 2>/dev/null | head -1)" = high ]; then risk=high; fi
+    if ($1 == "-") n += bin; else if (p !~ ENVIRON["RE"]) n += $1 + $2 } END { print n+0 }' <<<"$numstat") ||
+  deny "cannot count the changed lines of $id, so ready is denied."
+risk=$("$here/ai-risk" "$ticket" --diff "$mb..$head" 2>/dev/null | head -1)
+[ "$risk" = high ] || [ "$risk" = normal ] || deny "ai-risk cannot tell the risk of $id (config.json or git), so ready is denied."
+if grep -qE '^risk:[[:space:]]*high' "$ticket"; then risk=high; fi
 [ "$risk" = high ] || [ "$changed" -gt "$min" ] || allow "not required: $changed changed lines outside tests/docs, binary files at $binary_lines each (limit $min), risk normal"
 
 shas=$(grep -oE 'review-and-simplify:[[:space:]]+[0-9a-f]{12,40}[[:space:]]+(approve|comment|request_changes)[[:space:]]+[0-9]+/[0-9]+' "$ticket" |
