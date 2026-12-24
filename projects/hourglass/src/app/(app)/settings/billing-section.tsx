@@ -20,7 +20,6 @@ function rateRow({ id, minor, from }: Rate, next: Date | undefined, currency: st
   return { id, value, date, label: `${value || "No rate"}, ${period(date, next, fmt)}` };
 }
 
-/** Renders nothing for a member, so their page carries no rate and no currency. */
 export async function BillingSection({ ctx }: { ctx: Context }) {
   const billing = await getBilling(ctx);
   if (!billing) return null;

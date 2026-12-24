@@ -1,5 +1,3 @@
-// Money as integers in the currency's minor unit (docs/schema-contract.md, "Money"). Pure, and no zod: client bundles may load it.
-
 export const MAX_RATE_MINOR = 1_000_000_000;
 
 /**
@@ -13,7 +11,6 @@ export const currencyDigits = (code: string): number => (NO_DECIMALS.includes(co
 
 export type ParsedMoney = { ok: true; minor: number | null } | { ok: false; error: string };
 
-/** Reads what a person typed: null for an empty field. */
 export function parseMoney(text: string, currency: string): ParsedMoney {
   const value = text.trim();
   if (!value) return { ok: true, minor: null };
@@ -29,7 +26,7 @@ export function parseMoney(text: string, currency: string): ParsedMoney {
   return { ok: true, minor };
 }
 
-/** "1234.50": the value of an input or a CSV cell, which `parseMoney` reads back. */
+/** "1234.50", which `parseMoney` reads back. */
 export function minorToDecimal(minor: number, currency: string): string {
   const digits = currencyDigits(currency);
   if (digits === 0) return String(minor);

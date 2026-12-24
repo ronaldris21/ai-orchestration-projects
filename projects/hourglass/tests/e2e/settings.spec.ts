@@ -57,6 +57,8 @@ test("an owner sets an hourly rate, starts a new one later, corrects it and remo
   await page.reload();
   await expect(rates).toContainText(["50.00, from the beginning"]);
 
+  // Filled in, so a stray click can't store an empty rate, which means "no rate".
+  await expect(rate).toHaveValue("50.00");
   await expect(page.getByLabel("Starts")).toHaveValue("date");
   await rate.fill("60");
   await page.getByLabel("Start date").fill("2026-06-01");

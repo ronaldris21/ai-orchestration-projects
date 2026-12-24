@@ -11,7 +11,6 @@ const session = vi.hoisted(() => ({ ctx: null as Context | null }));
 vi.mock("@/server/context", () => ({ getContext: async () => session.ctx }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
-// Imported after DATABASE_URL is set: the modules' pooled client reads it on first use.
 const { getBilling, removeRate, setRate } = await import("@/server/rates");
 const actions = await import("@/app/(app)/settings/actions");
 
@@ -57,7 +56,6 @@ const JAN = "2026-01-01T00:00";
 const JUN = "2026-06-01T00:00";
 const ok = { ok: true };
 
-/** 50 from January and 60 from June. */
 async function janAndJune() {
   expect(await add("50", "2026-01-01")).toEqual(ok);
   expect(await add("60", "2026-06-01")).toEqual(ok);

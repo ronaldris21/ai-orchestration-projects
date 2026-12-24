@@ -1,14 +1,10 @@
-// Hourly rates (owner: CLK-24). Members must never receive one, so only src/server/rates.ts reads this table.
 import { sql } from "drizzle-orm";
 import { bigint, check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth";
 import { projects } from "./clients-projects";
 import { workspaces } from "./workspaces";
 
-/**
- * Applies from `effective_from` until the next rate of the same scope and currency starts. The scope is a project, a
- * person, or the workspace when both are null. A correction, move or removal only sets `replaced_at` and keeps the row.
- */
+/** Applies from `effective_from` until the next rate of the same scope and currency. Rules: docs/schema-contract.md, "Money". */
 export const billableRates = pgTable(
   "billable_rates",
   {
@@ -17,7 +13,7 @@ export const billableRates = pgTable(
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     currency: text("currency").notNull(),
-    /** In the currency's minor unit. Null means no rate at this scope until the next start. */
+    /** Null means no rate at this scope until the next start. */
     rateMinor: integer("rate_minor"),
     effectiveFrom: timestamp("effective_from", { withTimezone: true }).notNull(),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),

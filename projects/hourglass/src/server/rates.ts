@@ -1,5 +1,5 @@
 import "server-only";
-// Hourly rates, for owners and admins only. Rules: docs/schema-contract.md, "Money".
+// Rules: docs/schema-contract.md, "Money".
 import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db/client";
@@ -59,7 +59,7 @@ export async function getBilling(ctx: Context): Promise<Billing | null> {
   return { currency: workspace.currency, rates, hasRates: anyRate.length > 0 };
 }
 
-/** Runs a manager's change with the workspace row locked, so changes to its rates run one at a time. NO KEY UPDATE doesn't block starting a timer. */
+/** Runs a manager's change with the workspace row locked, so changes to its rates run one at a time. NO KEY UPDATE lets a new entry's foreign-key check on the row through. */
 async function change(ctx: Context, run: (tx: Tx, currency: string) => Promise<RateResult>): Promise<RateResult> {
   const forbidden = refuse("forbidden", "Only owners and admins can change workspace settings.");
   if (!canManageTeam(ctx.role)) return forbidden;
