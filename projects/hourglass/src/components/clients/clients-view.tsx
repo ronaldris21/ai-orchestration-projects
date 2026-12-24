@@ -30,33 +30,47 @@ type Props = { clients: ClientRowData[]; status: ArchiveStatus; search: string; 
 
 const plural = (n: number) => `${n} project${n === 1 ? "" : "s"}`;
 
-/** Clients page: filter, search, inline add, rename in place, archive/restore/delete. Members get a read-only list. */
-export function ClientsView({ clients, status, search, canManage }: Props) {
-  const filters = useListFilters(search);
-  const addRef = useRef<HTMLInputElement>(null);
+/** Archive with its question and Undo, and restore: the actions on a client that answer with a notice. */
+function useClientArchiving() {
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [toast, setToast] = useState<ClientToastData | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
   const notify = (t: Omit<ClientToastData, "key">) => setToast({ ...t, key: Date.now() });
 
-  async function undoArchive(client: ClientRowData, projectIds: string[]) {
-    const r = await undoArchiveClientAction(client.id, projectIds);
+  async function undoArchive(client: ClientRowData, claim: { stamp: string; count: number }) {
+    dismissToast(); // takes the button away, so a double click can't send a second Undo
+    const r = await undoArchiveClientAction(client.id, claim);
     if (!r.ok) return notify({ kind: "error", text: r.message });
-    const text = projectIds.length > 0 ? `Restored ${client.name} and its ${plural(projectIds.length)}.` : `Restored ${client.name}.`;
+    const text = r.restored > 0 ? `Restored ${client.name} and its ${plural(r.restored)}.` : `Restored ${client.name}.`;
     notify({ kind: "info", text });
   }
 
   /** Archives the client with its active projects. Resolves to a refusal message, or null once it is done. */
   async function archive(client: ClientRowData): Promise<string | null> {
-    const r = await archiveClientAction(client.id);
-    if (!r.ok) return r.message;
-    const n = r.projectIds.length;
+    const r = await archiveClientAction(client.id, client.activeProjects);
+    if (!r.ok) {
+      // The count moved since the page was drawn: ask again with the live one.
+      if (r.activeProjects !== undefined) setConfirming(archiveQuestion({ ...client, activeProjects: r.activeProjects }));
+      return r.message;
+    }
+    const n = r.projects;
     notify({
       kind: "info",
       text: n > 0 ? `Archived ${client.name} and ${plural(n)}.` : `Archived ${client.name}.`,
-      undo: () => void undoArchive(client, r.projectIds),
+      undo: () => void undoArchive(client, { stamp: r.stamp, count: n }),
     });
     return null;
+  }
+
+  function archiveQuestion(client: ClientRowData): ConfirmRequest {
+    return {
+      title: `Archive "${client.name}"?`,
+      description: `${client.name} has ${client.activeProjects} active project${client.activeProjects === 1 ? "" : "s"}. Archiving the client archives them too. Time entries are not changed, and you can undo this right after.`,
+      confirmLabel: "Archive client and projects",
+      tone: "default",
+      errorTestId: "archive-client-error",
+      run: () => archive(client),
+    };
   }
 
   async function archiveFromMenu(client: ClientRowData) {
@@ -65,14 +79,7 @@ export function ClientsView({ clients, status, search, canManage }: Props) {
       if (refusal) notify({ kind: "error", text: refusal });
       return;
     }
-    setConfirming({
-      title: `Archive "${client.name}"?`,
-      description: `${client.name} has ${client.activeProjects} active project${client.activeProjects === 1 ? "" : "s"}. Archiving the client archives them too. Time entries are not changed, and you can undo this right after.`,
-      confirmLabel: "Archive client and projects",
-      tone: "default",
-      errorTestId: "archive-client-error",
-      run: () => archive(client),
-    });
+    setConfirming(archiveQuestion(client));
   }
 
   async function restore(client: ClientRowData) {
@@ -84,6 +91,15 @@ export function ClientsView({ clients, status, search, canManage }: Props) {
       link: { href: "/projects?status=archived", label: "View archived projects" },
     });
   }
+
+  return { confirming, setConfirming, toast, dismissToast, archiveFromMenu, restore };
+}
+
+/** Clients page: filter, search, inline add, rename in place, archive/restore/delete. Members get a read-only list. */
+export function ClientsView({ clients, status, search, canManage }: Props) {
+  const filters = useListFilters(search);
+  const addRef = useRef<HTMLInputElement>(null);
+  const { confirming, setConfirming, toast, dismissToast, archiveFromMenu, restore } = useClientArchiving();
 
   return (
     <PageContainer>

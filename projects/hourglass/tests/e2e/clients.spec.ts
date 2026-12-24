@@ -99,6 +99,36 @@ test.describe("Clients page", () => {
     expect(await state()).toEqual({ client: false, projects: [false, false] });
   });
 
+  test("a project added after the page was drawn makes the archive ask again with the new count (CLK-156)", async ({ page, db, workspace }) => {
+    const [globex] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, 'Globex') returning id`;
+    const addProject = (name: string) =>
+      db`insert into projects (workspace_id, client_id, name, color) values (${workspace.id}, ${globex!.id}, ${name}, '#2563eb')`;
+    const activeProjects = async () =>
+      (await db<{ n: number }[]>`select count(*)::int as n from projects where client_id = ${globex!.id} and archived_at is null`)[0]!.n;
+
+    // Drawn with no projects, so Archive does not ask; the server refuses and the question opens.
+    await page.goto("/clients");
+    await expect(page.getByTestId("client-row")).toContainText("Globex");
+    await addProject("Website");
+    await page.getByRole("button", { name: "More actions for Globex" }).click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+    const dialog = page.getByRole("dialog", { name: 'Archive "Globex"?' });
+    await expect(dialog).toContainText("Globex has 1 active project.");
+    expect(await activeProjects()).toBe(1);
+
+    // Another one arrives while the question is open: confirming shows the new count and archives nothing.
+    await addProject("Quarterly report");
+    await dialog.getByRole("button", { name: "Archive client and projects" }).click();
+    await expect(dialog.getByTestId("archive-client-error")).toContainText('"Globex" now has 2 active projects');
+    await expect(dialog).toContainText("Globex has 2 active projects");
+    expect(await activeProjects()).toBe(2);
+
+    await dialog.getByRole("button", { name: "Archive client and projects" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("client-toast")).toContainText("Archived Globex and 2 projects.");
+    expect(await activeProjects()).toBe(0);
+  });
+
   test("deleting an archived client asks first; Cancel keeps it and Delete removes it for good", async ({ page, db, workspace }) => {
     await db`insert into clients (workspace_id, name, archived_at) values (${workspace.id}, 'Old Harbor', now())`;
     const count = async () => (await db<{ n: number }[]>`select count(*)::int as n from clients where workspace_id = ${workspace.id}`)[0]!.n;

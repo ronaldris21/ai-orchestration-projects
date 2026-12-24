@@ -266,6 +266,9 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
     return { owner, client, other, one, two, old, elsewhere, loose };
   }
 
+  /** What the Undo button holds once `archiveClient` has answered. */
+  const claimOf = (archived: { stamp: string; projectIds: string[] }) => ({ stamp: archived.stamp, count: archived.projectIds.length });
+
   async function archivedAt(table: "clients" | "projects", id: string): Promise<Date | null> {
     const [row] = await sql<{ archived_at: Date | null }[]>`select archived_at from ${sql(table)} where id = ${id}`;
     return row!.archived_at;
@@ -296,9 +299,9 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
 
   it("undo restores the client and exactly the projects that action archived", async () => {
     const { owner, client, one, two, old } = await seed(wsA, "undo");
-    const { projectIds } = unwrap(await archiveClient(owner, client.id));
+    const archived = unwrap(await archiveClient(owner, client.id));
 
-    unwrap(await undoArchiveClient(owner, client.id, projectIds));
+    unwrap(await undoArchiveClient(owner, client.id, claimOf(archived)));
     expect(await archivedAt("clients", client.id)).toBeNull();
     expect(await archivedAt("projects", one.id)).toBeNull();
     expect(await archivedAt("projects", two.id)).toBeNull();
@@ -308,11 +311,11 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
   it("undo can't restore a project that belongs to another client or workspace", async () => {
     const { owner, client, elsewhere } = await seed(wsA, "undo-scope");
     const b = await seed(wsB, "undo-scope-b");
-    unwrap(await archiveClient(owner, client.id));
+    const archived = unwrap(await archiveClient(owner, client.id));
     unwrap(await archiveProject(owner, elsewhere.id));
     unwrap(await archiveClient(b.owner, b.client.id));
 
-    unwrap(await undoArchiveClient(owner, client.id, [elsewhere.id, b.one.id]));
+    unwrap(await undoArchiveClient(owner, client.id, claimOf(archived)));
     expect(await archivedAt("projects", elsewhere.id)).not.toBeNull();
     expect(await archivedAt("projects", b.one.id)).not.toBeNull();
     expect(await undoArchiveClient(owner, client.id, ["not-a-uuid"])).toMatchObject({ ok: false, error: "invalid" });
@@ -328,9 +331,9 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
     expect(await archivedAt("clients", client.id)).toBeNull();
     expect(await archivedAt("projects", one.id)).toBeNull();
 
-    const { projectIds } = unwrap(await archiveClient(owner, client.id));
-    expect(await undoArchiveClient(ctx(wsA, "member"), client.id, projectIds)).toMatchObject(forbidden);
-    expect(await undoArchiveClient(b, client.id, projectIds)).toMatchObject({ ok: false, error: "not_found" });
+    const archived = unwrap(await archiveClient(owner, client.id));
+    expect(await undoArchiveClient(ctx(wsA, "member"), client.id, claimOf(archived))).toMatchObject(forbidden);
+    expect(await undoArchiveClient(b, client.id, claimOf(archived))).toMatchObject({ ok: false, error: "not_found" });
     expect(await archivedAt("clients", client.id)).not.toBeNull();
     expect(await archivedAt("projects", one.id)).not.toBeNull();
   });
@@ -357,8 +360,6 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
     const refused = { ok: false, error: "invalid", message: expect.stringContaining("Nothing was restored") };
 
     /** What the Undo button holds once `archiveClient` has answered. */
-    const claimOf = (archived: { projectIds: string[]; stamp?: string }) => archived.projectIds;
-
     /** The stamps of one client and its projects at full precision, to show that a call changed no row. */
     async function stamps(clientId: string) {
       return sql`
@@ -455,7 +456,7 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
       const { owner, client, one, two, old } = await seed(wsA, "forged");
       const archived = unwrap(await archiveClient(owner, client.id));
       const [returned] = await sql<{ exact: boolean }[]>`
-        select archived_at = ${archived.stamp ?? null}::text::timestamptz as exact from clients where id = ${client.id}`;
+        select archived_at = ${archived.stamp}::text::timestamptz as exact from clients where id = ${client.id}`;
       expect(returned!.exact).toBe(true);
 
       await sql`update clients set archived_at = '2026-01-02 03:04:05.123456+00' where id = ${client.id}`;
