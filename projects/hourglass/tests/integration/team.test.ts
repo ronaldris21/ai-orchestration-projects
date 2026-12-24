@@ -122,7 +122,7 @@ describe("invite edge cases", () => {
       .set({ expiresAt: new Date(Date.now() - 1000) })
       .where(eq(schema.workspaceInvites.token, invite.value.token));
 
-    expect(await acceptInvite(db, late, invite.value.token)).toEqual({ ok: false, error: "This invite link is invalid or has expired." });
+    expect(await acceptInvite(db, late, invite.value.token)).toEqual({ ok: false, error: "This invite link is invalid or has expired. Ask your workspace admin for a new one." });
     expect(await roleOf(ws, late.id)).toBeNull();
     expect(await listInvites(db, ownerCtx)).toEqual([]);
     expect(await revokeInvite(db, ownerCtx, "not-a-uuid")).toEqual({ ok: false, error: "Invite not found." });

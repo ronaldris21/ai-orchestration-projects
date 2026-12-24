@@ -41,6 +41,7 @@ const LISTED: Record<string, string> = {
   "reports.ts:filterOptions": READ,
   "reports.ts:getDetailedExport": READ,
   "reports.ts:getWeeklyReport": READ,
+  "roles.ts:mayInvite": "judges the role it is given; acceptInvite and keepInvite give it a locked one",
   "roles.ts:memberChangeDenied": "judges the roles it is given; applyMemberChange gives it the locked ones",
   "tags.ts:renameTag": CATALOG,
   "tags.ts:setArchived": CATALOG,
