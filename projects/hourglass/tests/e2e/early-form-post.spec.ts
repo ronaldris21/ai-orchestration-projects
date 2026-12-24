@@ -120,7 +120,7 @@ test("switching workspace and saving the profile work when pressed before the sc
   expect(await postedByTheBrowser(page, page.getByRole("menuitem", { name: other }))).toBe(303);
   await expect(page.getByTestId("workspace-name")).toHaveText(other);
 
-  // Holds whether the profile form passes its action directly (posted at once) or wraps it (kept until the scripts arrive).
+  // Valid whether the profile form passes its action directly (posted at once) or wraps it (kept until the scripts arrive).
   const loadScripts = await openEarly(page, "/profile");
   await page.getByLabel("Name", { exact: true }).fill("Early Bird");
   await submitted(page, async () => {
