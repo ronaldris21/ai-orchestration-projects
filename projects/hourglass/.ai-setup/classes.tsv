@@ -64,6 +64,7 @@ settle-wait-from-own-config	deploy-settle-from-run-options	tests/unit/no-real-de
 shared-default-session	-	none
 shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/components/shell/boundary.test.ts
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
+slot-needs-production-settings	settings-file-linked-into-test-tree,unmasked-value-of-main-checkout	projects/hourglass/scripts/lib/env.test.ts, projects/hourglass/tests/unit/production-settings-dummy.test.ts
 sprint-cap-unguarded	-	bin/ai-sprint through bin/ai-assign (tests: ai-setup/tests/ai-sprint-cases.cjs, ai-assign-cases.sh)
 sql-check-false-negative	destructive-sql-miss,contract-check-head-only	none
 sql-check-false-positive	dml-matches-fk-clause	none

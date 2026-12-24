@@ -6,6 +6,15 @@ sit behind the `app` profile, so a plain `docker compose up -d` never recreates 
 `docker compose up -d`: compose recreates every database whose settings differ from that checkout's file. That is
 db-dev and db-test (it hosts the deploy and cd locks and every CI database), and db-prod too once CLK-101 changes its block.**
 
+## Where production commands run
+**Production is deployed by CD** (`docs/deploy.md`): it runs the deploy below in its own worktree, with its own copy of the
+settings files. A manual deploy, `preflight` or rollback runs in CD's production folder,
+`~/.local/state/hourglass-cd/<repo>-<hash>/worktrees/production/projects/hourglass`. If that folder does not exist,
+`preflight` and a rollback run in CD's testing folder (`.../worktrees/testing/projects/hourglass`), after the `cp` line that
+the refusal prints; a deploy takes only the `origin/main` tip, which that folder is not at. **The owner runs that line, in
+their own terminal**, never an agent. **A rollback is a person's.** A worktree slot needs no `.env.production` for unit or
+integration tests, and `maskSecrets` and `pnpm hg` also read the main checkout's settings files.
+
 ## Deploy: `pnpm run pipeline deploy --env production` / `pnpm pipeline deploy-testing`
 Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only a clean tree whose HEAD (on the branch
 or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `origin/testing` tip (`deploy-testing`, steps
@@ -25,7 +34,7 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
    - **A first production deploy is declared:** `pnpm run pipeline deploy --env production --first-production-deploy`, accepted only with no
      container, no record, an empty database and free addresses. If it stops after its migrations began and before app-prod exists, a retry is refused; the owner recreates that database.
    - **Settings:** a production deploy, any rollback and `preflight` refuse when this checkout's `.env.production` is not the main
-     checkout's (an old copy would bring a rotated secret back). A deploy checks it before the deploy tests and again under the lock. The message has the `cp` line and never a value or a hash.
+     checkout's (an old copy would bring a rotated secret back). A deploy checks it before the deploy tests and again under the lock. The message names CD's production folder first, then the `cp` line, which the owner runs in their own terminal; never a value or a hash.
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
 1b. **regression** (CLK-102; every deploy with a testing step, before `test`): the full e2e suite (`tests/e2e` of the
    pinned commit, minus `NOT_IN_RELEASE_GATE` in `tests/e2e/release-gate.ts`) against the release image
@@ -142,6 +151,7 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
   PR that corrects `scripts/lib/migrate.ts`. `pnpm run pipeline rollback --env production` (app image only) keeps working throughout.
 
 ## Rollback: `pnpm run pipeline rollback --env production`
+A rollback is a person's; it runs in CD's production folder ("Where production commands run").
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
 skipping commits rolled back away from; after a failed deploy, the image it replaced), checks health and smoke.
 It never touches the database. Running it again goes one more deploy back. It keeps the current compose settings: undo
