@@ -167,7 +167,8 @@ sub handed_on {
   return (map { $w[$_] } grep { $w[$_] !~ /\A--env-file(?:=|\z)/ && !($_ && $w[ $_ - 1 ] eq '--env-file') } 0 .. $#w),
     inside($_[0]);
 }
-sub inside { map { handed_on($_) } map { @$_ } map { @$_ } @{ $_[0]{sub} || [] } }
+# Another command's words count only when they say `env`: a `.*` in its search pattern is not a file name.
+sub inside { grep { /env/i } map { handed_on($_) } map { @$_ } map { @$_ } @{ $_[0]{sub} || [] } }
 # assign(command, those before it in the pipeline): `name=`, `for`, `set --`, `read`, and what a `done` is fed.
 sub assign {
   my ($cmd, @before) = @_;
@@ -183,7 +184,7 @@ sub assign {
     } elsif ($w[$k] =~ /\A(?:read|mapfile|readarray)\z/) {
       for (grep { /\A[A-Za-z_]\w*\z/ } @w[ $k + 1 .. $#w ]) {
         next if @read >= 32;
-        push @read, $_; keep($_, words_of(@before), @fed);
+        push @read, $_; keep($_, grep(/env/i, words_of(@before)), @fed);
       }
     }
   }
