@@ -1,14 +1,17 @@
 // The Projects, Team and Reports screens: what each one is, who looks at it and what the seed says it must show.
 // Each is captured at both viewports and themes. A control a screen needs and does not find makes it "unavailable".
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
+import { chromium, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
 import { join } from "node:path";
 import postgres from "postgres";
 import { browserLaunch } from "../../../scripts/lib/browser";
-import { tallyAxe } from "../../../scripts/lib/ux-bench";
-import type { PageShot, PagesMetrics } from "../../../scripts/lib/ux-bench-pages";
+import { cls, tallyAxe } from "../../../scripts/lib/ux-bench";
+import { judgeCoverage, type PageShot, type PagesMetrics } from "../../../scripts/lib/ux-bench-pages";
 import { config } from "./config";
-import { recordShifts, settle, smallTargets, Unavailable } from "./page";
+import { recordShifts, settle, shifts, smallTargets, styleCounts, Unavailable } from "./page";
+import { createProject, needOne, searchProjects } from "./pages-controls";
+import { recordPageFlows } from "./pages-flows";
+import { coverage, layout, type Expected } from "./pages-measures";
 import { RANGES, seedPages, type PagesSeed } from "./pages-seed";
 
 type Viewport = keyof typeof config.viewports;
@@ -19,26 +22,11 @@ export type PageScreen = {
   who: keyof PagesSeed["states"];
   before?: (page: Page) => Promise<void>;
   viewports?: Viewport[];
+  /** What the seed says the page lists. Screens that list no such item (reports by group, empty states) have none. */
+  expect?: (seed: PagesSeed) => Expected[];
 };
 
 const range = ({ from, to }: { from: string; to: string }, rest = "") => `from=${from}&to=${to}${rest}`;
-
-/** The first of these that is visible, tried in order; null when none is. */
-export async function firstVisible(...candidates: Locator[]): Promise<Locator | null> {
-  for (const candidate of candidates) {
-    const visible = candidate.filter({ visible: true }).first();
-    if (await visible.count()) return visible;
-  }
-  return null;
-}
-
-export async function needOne(what: string, ...candidates: Locator[]): Promise<Locator> {
-  const found = await firstVisible(...candidates);
-  if (!found) throw new Unavailable(`no ${what}`);
-  return found;
-}
-
-export const searchProjects = (page: Page) => needOne("project search field", page.getByLabel("Search projects"), page.getByRole("searchbox"));
 
 async function searchForNothing(page: Page) {
   await (await searchProjects(page)).fill("zzz no such project");
@@ -46,7 +34,7 @@ async function searchForNothing(page: Page) {
 }
 
 async function openCreate(page: Page) {
-  await (await needOne("Create project button", page.getByRole("button", { name: /^(create|new|add)( a)? project$/i }), page.getByRole("link", { name: /^(create|new|add)( a)? project$/i }))).click();
+  await (await createProject(page)).click();
   await page.getByRole("dialog").filter({ visible: true }).first().waitFor({ timeout: 3000 }).catch(() => {
     throw new Unavailable("Create project opened no dialog");
   });
@@ -57,20 +45,22 @@ async function openFilters(page: Page) {
   await page.waitForTimeout(500);
 }
 
+const rowsOf = (row: Expected["row"], items: { id: string; label: string }[]): Expected[] => items.map(({ id, label }) => ({ id, label, row }));
+
 export const PAGE_SCREENS: PageScreen[] = [
-  { id: "projects-default", route: "/projects", who: "owner" },
-  { id: "projects-large", route: "/projects", who: "large" },
+  { id: "projects-default", route: "/projects", who: "owner", expect: ({ main }) => rowsOf("project-row", main.projects.filter((p) => !p.archived)) },
+  { id: "projects-large", route: "/projects", who: "large", expect: ({ large }) => rowsOf("project-row", large.projects) },
   { id: "projects-empty", route: "/projects", who: "empty" },
   { id: "projects-nomatch", route: "/projects", who: "owner", before: searchForNothing },
   { id: "projects-create", route: "/projects", who: "owner", before: openCreate },
-  { id: "team-default", route: "/team", who: "owner" },
-  { id: "team-member", route: "/team", who: "member" },
-  { id: "team-alone", route: "/team", who: "empty" },
+  { id: "team-default", route: "/team", who: "owner", expect: ({ main }) => [...rowsOf("member-row", main.members), ...rowsOf("invite-row", main.invites)] },
+  { id: "team-member", route: "/team", who: "member", expect: ({ main }) => rowsOf("member-row", main.members) },
+  { id: "team-alone", route: "/team", who: "empty", expect: ({ empty }) => rowsOf("member-row", empty.members) },
   { id: "summary-week", route: "/reports/summary", query: range(RANGES.week), who: "owner" },
   { id: "summary-year", route: "/reports/summary", query: range(RANGES.year), who: "owner" },
   { id: "summary-client-user", route: "/reports/summary", query: range(RANGES.week, "&group=client&sub=user"), who: "owner" },
   { id: "summary-empty", route: "/reports/summary", query: range(RANGES.empty), who: "owner" },
-  { id: "detailed-week", route: "/reports/detailed", query: range(RANGES.week), who: "owner" },
+  { id: "detailed-week", route: "/reports/detailed", query: range(RANGES.week), who: "owner", expect: ({ main }) => rowsOf("detailed-row", main.weekEntries) },
   { id: "weekly-week", route: "/reports/weekly", query: range(RANGES.week), who: "owner" },
   { id: "summary-filters", route: "/reports/summary", query: range(RANGES.week), who: "owner", before: openFilters, viewports: ["mobile"] },
 ];
@@ -87,8 +77,24 @@ export async function open(page: Page, screen: Pick<PageScreen, "route" | "query
 
 const SHOTS_AT_ONCE = 4;
 
-async function capture(page: Page, screen: PageScreen, key: string, outDir: string): Promise<PageShot> {
+/** The whole of a page whose content scrolls inside the shell, taken by making the window that tall. */
+async function fullShot(page: Page, file: string, outDir: string) {
+  const size = page.viewportSize()!;
+  const hidden = await page.evaluate(() => {
+    const main = document.querySelector("main");
+    return main ? main.scrollHeight - main.clientHeight : 0;
+  });
+  if (hidden <= 8) return undefined;
+  await page.setViewportSize({ width: size.width, height: size.height + hidden });
+  await page.screenshot({ path: join(outDir, file), animations: "disabled", caret: "hide" });
+  await page.setViewportSize(size);
+  return file;
+}
+
+async function capture(page: Page, screen: PageScreen, key: string, seed: PagesSeed, outDir: string): Promise<PageShot> {
   await open(page, screen);
+  await page.waitForTimeout(500);
+  const loadShift = cls(await shifts(page));
   if (screen.before) {
     await screen.before(page);
     await settle(page);
@@ -97,7 +103,15 @@ async function capture(page: Page, screen: PageScreen, key: string, outDir: stri
   await page.screenshot({ path: join(outDir, file), animations: "disabled", caret: "hide" });
   const { violations } = await new AxeBuilder({ page }).analyze();
   const axe = violations.map((v) => ({ id: v.id, impact: v.impact ?? "minor", nodes: v.nodes.length, targets: v.nodes.slice(0, 3).map((n) => n.target.join(" ")) }));
-  return { status: "ok", file, axe, smallTargets: await smallTargets(page) };
+  const { fontSizes, textColors } = await styleCounts(page);
+  const shot: PageShot = { status: "ok", file, axe, smallTargets: await smallTargets(page), measures: { ...(await layout(page)), fontSizes, textColors, cls: loadShift } };
+  if (key.endsWith("-light")) shot.full = await fullShot(page, file.replace(/\.png$/, "-full.png"), outDir);
+  // Last: it scrolls the page to each item.
+  if (!screen.expect) return shot;
+  const { checks, pages } = await coverage(page, screen.expect(seed));
+  shot.coverage = judgeCoverage(checks, pages);
+  if (!shot.coverage.expected || !shot.coverage.found) Object.assign(shot, { status: "failed", reason: `found ${shot.coverage.found} of ${shot.coverage.expected} expected items` });
+  return shot;
 }
 
 async function captureAll(browser: Browser, base: BrowserContextOptions, seed: PagesSeed, outDir: string) {
@@ -107,8 +121,10 @@ async function captureAll(browser: Browser, base: BrowserContextOptions, seed: P
     const key = `${screen.id}@${viewport}-${theme}`;
     const context = await browser.newContext({ ...base, storageState: seed.states[screen.who], viewport: config.viewports[viewport], colorScheme: theme });
     await recordShifts(context);
+    // tsx wraps a named function in a helper, which the functions of pages-measures.ts need in the page too.
+    await context.addInitScript("globalThis.__name = (fn) => fn");
     try {
-      shots[key] = await capture(await context.newPage(), screen, key, outDir);
+      shots[key] = await capture(await context.newPage(), screen, key, seed, outDir);
     } catch (err) {
       shots[key] = { status: err instanceof Unavailable ? "unavailable" : "failed", reason: (err as Error).message.split("\n")[0] };
     } finally {
@@ -132,7 +148,9 @@ export async function runPages(baseURL: string, databaseUrl: string, outDir: str
     const base: BrowserContextOptions = { baseURL, locale: "en-US", timezoneId: config.timezone, deviceScaleFactor: 1, reducedMotion: "reduce" };
     const seed = await seedPages(browser, base, db);
     const shots = await captureAll(browser, base, seed, outDir);
-    return { shots, axe: tallyAxe(Object.values(shots).flatMap((s) => (s.axe ? [s.axe] : []))), flows: {} };
+    // Flows last: they add a project and an invite and change a role.
+    const flows = await recordPageFlows(browser, { ...base, storageState: seed.states.owner, permissions: ["clipboard-read", "clipboard-write"] }, seed, db, outDir);
+    return { shots, axe: tallyAxe(Object.values(shots).flatMap((s) => (s.axe ? [s.axe] : []))), flows };
   } finally {
     await browser.close();
     await db.end();

@@ -91,3 +91,7 @@ Every arm has k = 1 in round 1, so round 1 can only produce trial verdicts. The 
 **Held-out scenes**, unseen by the builders: judged screens use data the brief only describes.
 **Then a critique**: a fresh critic scores every version of every page against the 12-point rubric and names what must be fixed before shipping. This one informs the owner and the final fixes; it isn't part of the ranking.
 **What it can prove:** one build per approach and page. Round 1 (calendar) and round 2 (three pages) by the same five approaches give four pages per approach, but one builder run built three of them, so they aren't independent.
+
+**v2.1, clarified 2026-12-24 after capturing today's pages (`docs/ux-bench/v0-pages/`), before any arm had captured or reported a result:**
+- Targets under 24 px: the bars of a chart don't count, for any version. Today's 12-month chart has 52 of them, and a bar for each week can't be 24 px wide. The same numbers must be reachable another way, such as the table.
+- Detailed at 375 px (brief item 20): a row's description, project and duration must all lie inside the window without scrolling sideways. The capture tool doesn't check the duration yet; the judged run does, on every version alike.

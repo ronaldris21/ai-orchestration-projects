@@ -88,6 +88,11 @@ const HARMLESS: Record<string, string[]> = {
     "src/lib/utils.ts",
   ],
   "A retention number; the DELETE that uses it is in tombstone-purge.ts, which is listed": ["src/lib/tombstone-retention.ts"],
+  "Captures screens for the design comparison, against its own throwaway database and preview server; no gate reads the result": [
+    "scripts/ux-bench.ts",
+    "scripts/lib/ux-bench.ts",
+    "scripts/lib/ux-bench-pages.ts",
+  ],
   "Connection limits: a mistake is a slow or refused query, not lost data": ["src/db/client.ts"],
   "Development data and seeded logins; what keeps them off other databases is listed": [
     "src/db/seed/",
