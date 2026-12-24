@@ -299,6 +299,7 @@ case "$tool" in
     done <<<"$segs"
     # Leaving draft starts code review: the diff must have had review-and-simplify and a fresh base.
     # `gh pr create|edit` text goes through pr_text_gate.
+    note=""
     while IFS= read -r ready; do
       # The words before `pr` decide the repository: an explicit -R/--repo wins, GH_REPO=o/r only stands in when there is none
       # (as in gh), and the command word may be quoted or an expansion. Either one reaches the gate as -R.
@@ -327,11 +328,15 @@ case "$tool" in
       [ ${#judge[@]} -gt 0 ] || judge=("$cwd")
       for d in "${judge[@]}"; do
         why=$(cd "$d" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
+        # An allow that left something unchecked still has to reach the agent.
+        [[ "$why" != *"NOT checked"* ]] || note="$note${note:+ }$why"
       done
     done < <(grep -oE "$gh_cmd_re" <<<"$c")
     # The GraphQL mutation leaves draft without `gh pr ready`, so it would skip the gate: it goes through the CLI.
     if [[ "$c" == *markPullRequestReadyForReview* ]] && grep -oE "${gh_api_re}[^;&|]*" <<<"$c" | grep -q markPullRequestReadyForReview; then
       deny "ai-guard: marking a PR ready through the GraphQL API skips the ready gate (fresh base, CI record, review line). Run gh pr ready <number> so ai-review-gate can judge it."
-    fi ;;
+    fi
+    # Printed last: a deny after it would be a second JSON object on stdout.
+    [ -z "$note" ] || jq -n --arg c "$note" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}' ;;
 esac
 exit 0

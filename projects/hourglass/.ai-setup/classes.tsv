@@ -39,6 +39,7 @@ shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/c
 menu-focus-no-ring	focus-fill-only,outline-none-without-ring	projects/hourglass/src/components/focus-ring.test.ts
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
 stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_SETUP_ROOT/bin/ai-patch-equiv (test: ai-setup/tests/ai-patch-equiv-cases.sh)
+gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base (tests: ai-setup/tests/ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh)
 ci-flood-db-test	parallel-ci-starves-machine	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/ci-wiring.test.ts
 orphaned-child-load	-	projects/hourglass/scripts/lib/cleanup.test.ts
 unbounded-online-guessing	no-per-account-failure-ceiling,guess-rate-regression,mintable-limiter-key,evictable-ceiling	tests/integration/login-ceiling.test.ts (tests 1-4), tests/e2e/auth.spec.ts (stored ceiling block)
