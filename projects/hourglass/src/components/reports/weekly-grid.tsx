@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WeeklyGrouping } from "@/components/reports/weekly-controls";
 import { Name } from "@/components/reports/summary-table";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -15,20 +16,33 @@ const STICKY = "sticky left-0 z-10";
 const BAND_FILL = "bg-[color-mix(in_srgb,var(--muted)_50%,var(--card))]";
 const BODY_FILL = "bg-card transition-colors duration-(--duration-fast) group-hover:bg-[color-mix(in_srgb,var(--accent)_50%,var(--card))]";
 
-type Props = { report: WeeklyReport; group: WeeklyGroup; filtered: boolean; fmt: Formatter };
+// The total column stays at the right edge the same way, so a narrow screen always shows each row's name and total.
+const PINNED = "sticky right-0 z-10 border-l";
 
-export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
-  if (report.rows.length === 0) return <Empty filtered={filtered} />;
+type Props = { report: WeeklyReport; group: WeeklyGroup; filtered: boolean; fmt: Formatter; canListPeople: boolean };
+
+export function WeeklyGrid({ report, group, filtered, fmt, canListPeople }: Props) {
   /** No time is an empty cell, so the days that were worked stand out. */
   const cell = (seconds: number) => (seconds > 0 ? fmt.duration(seconds) : "");
   return (
-    <div data-testid="weekly-grid" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
-      <div className="flex h-14 items-center gap-2 border-b px-4">
-        <span className="text-xs text-muted-foreground">Total</span>
-        <span data-testid="weekly-total" data-ux="total" className="text-xl font-semibold tabular-nums">
-          {fmt.duration(report.totalSeconds)}
-        </span>
+    <div className="overflow-hidden rounded-lg border bg-card shadow-xs">
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2">
+        <p className="flex items-baseline gap-2">
+          <span className="text-xs text-muted-foreground">Total</span>
+          <span data-testid="weekly-total" data-ux="total" className="text-xl font-semibold tabular-nums">
+            {fmt.duration(report.totalSeconds)}
+          </span>
+        </p>
+        <WeeklyGrouping canListPeople={canListPeople} />
       </div>
+      {report.rows.length === 0 ? <Empty filtered={filtered} /> : <Grid report={report} group={group} cell={cell} fmt={fmt} />}
+    </div>
+  );
+}
+
+function Grid({ report, group, cell, fmt }: { report: WeeklyReport; group: WeeklyGroup; cell: (seconds: number) => string; fmt: Formatter }) {
+  return (
+    <div data-testid="weekly-grid" data-ux="data">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -38,7 +52,7 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
                 {fmt.date(day, { weekday: true })}
               </TableHead>
             ))}
-            <TableHead className="px-4 text-right">Total</TableHead>
+            <TableHead className={cn(PINNED, BAND_FILL, "px-4 text-right")}>Total</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -52,7 +66,7 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
                   {cell(seconds)}
                 </TableCell>
               ))}
-              <TableCell className={`${NUMBER} px-4 font-medium`}>{cell(row.totalSeconds)}</TableCell>
+              <TableCell className={cn(NUMBER, PINNED, BODY_FILL, "px-4 font-medium")}>{cell(row.totalSeconds)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -66,7 +80,7 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
                 {cell(seconds)}
               </TableCell>
             ))}
-            <TableCell className={`${NUMBER} px-4`}>{cell(report.totalSeconds)}</TableCell>
+            <TableCell className={cn(NUMBER, PINNED, BAND_FILL, "px-4")}>{cell(report.totalSeconds)}</TableCell>
           </TableRow>
         </TableFooter>
       </Table>
@@ -77,7 +91,6 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
 function Empty({ filtered }: { filtered: boolean }) {
   return (
     <EmptyState
-      bordered
       data-testid="weekly-empty"
       title={filtered ? "No time matches these filters" : "No time tracked in this week"}
       description={filtered ? "Change or clear the filters, or pick another week." : "Pick another week, or track time in the Time tracker."}

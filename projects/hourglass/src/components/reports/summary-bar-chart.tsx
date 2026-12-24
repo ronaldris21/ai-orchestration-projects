@@ -3,7 +3,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Formatter } from "@/lib/format";
 import { useFormat } from "@/lib/format/provider";
-import { axisTicks, bucketLabel, tickLabel, weekdayName, type ChartUnit } from "@/lib/reports/chart";
+import { axisTicks, bucketLabel, monthName, tickLabel, weekdayName, type ChartUnit } from "@/lib/reports/chart";
 import { cn } from "@/lib/utils";
 import type { SummaryBucket } from "@/server/reports";
 
@@ -45,7 +45,7 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
   const shown = active === null ? undefined : buckets[active];
 
   return (
-    <div data-testid="summary-chart" data-unit={unit} className="flex h-72 flex-col gap-4 rounded-lg border bg-card p-4 shadow-xs">
+    <div data-testid="summary-chart" data-unit={unit} className="flex h-[200px] flex-col gap-2 p-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h2 className="text-sm font-medium">{title}</h2>
         <ul className="flex gap-4 text-xs text-muted-foreground">
@@ -54,7 +54,7 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
         </ul>
       </div>
       <div className="flex min-h-0 flex-1 gap-4 pr-2">
-        <div aria-hidden className="relative mb-8 w-8 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
+        <div aria-hidden className="relative mb-8 w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
           {ticks.map((t) => (
             <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>
               {tickLabel(t)}
@@ -78,7 +78,7 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
                     type="button"
                     data-testid="chart-bar"
                     tabIndex={i === stop ? 0 : -1}
-                    aria-label={`${bucketLabel(b, fmt)}: ${d.total} tracked, ${d.billable} billable, ${d.other} non-billable`}
+                    aria-label={`${bucketLabel(b, fmt, unit)}: ${d.total} tracked, ${d.billable} billable, ${d.other} non-billable`}
                     onPointerEnter={() => setActive(i)}
                     onClick={() => setActive(i)}
                     onFocus={() => {
@@ -98,7 +98,7 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
                 );
               })}
             </div>
-            {shown && <BarTooltip bucket={shown} position={(active! + 0.5) / buckets.length} />}
+            {shown && <BarTooltip unit={unit} bucket={shown} position={(active! + 0.5) / buckets.length} />}
           </div>
           <AxisLabels unit={unit} buckets={buckets} />
         </div>
@@ -108,7 +108,7 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
 }
 
 /** Sits over the bar at `position` (0 to 1) and slides within the plot, so it never leaves the card at either end. */
-function BarTooltip({ bucket, position }: { bucket: SummaryBucket; position: number }) {
+function BarTooltip({ unit, bucket, position }: { unit: ChartUnit; bucket: SummaryBucket; position: number }) {
   const fmt = useFormat();
   const d = describe(bucket, fmt);
   return (
@@ -118,7 +118,7 @@ function BarTooltip({ bucket, position }: { bucket: SummaryBucket; position: num
       className="pointer-events-none absolute top-0 z-10 rounded-md border bg-popover px-3 py-2 text-xs whitespace-nowrap text-popover-foreground shadow-md"
       style={{ left: `${position * 100}%`, transform: `translateX(-${position * 100}%)` }}
     >
-      <div className="font-medium">{bucketLabel(bucket, fmt)}</div>
+      <div className="font-medium">{bucketLabel(bucket, fmt, unit)}</div>
       <div className="tabular-nums">Total {d.total}</div>
       <div className="text-muted-foreground tabular-nums">Billable {d.billable}</div>
       <div className="text-muted-foreground tabular-nums">Non-billable {d.other}</div>
@@ -146,7 +146,7 @@ function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket
   const wide = Math.ceil(buckets.length / LABELS_WIDE);
   const fmt = useFormat();
   return (
-    <div aria-hidden className="relative h-8 shrink-0 text-center text-[11px] leading-4 text-muted-foreground">
+    <div aria-hidden className="relative h-8 shrink-0 text-center text-xs leading-4 text-muted-foreground">
       {buckets.map((b, i) =>
         i % narrow === 0 || i % wide === 0 ? (
           <span
@@ -155,7 +155,7 @@ function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket
             style={{ left: `${((i + 0.5) / buckets.length) * 100}%` }}
           >
             {unit === "day" && buckets.length <= 7 && <span className="block leading-3">{weekdayName(b.from)}</span>}
-            <span className="block leading-3">{fmt.axisDate(b.from)}</span>
+            <span className="block leading-3">{unit === "month" ? monthName(b.from) : fmt.axisDate(b.from)}</span>
           </span>
         ) : null,
       )}

@@ -46,7 +46,7 @@ export function SummaryResults({ children }: { children: React.ReactNode }) {
     <div
       data-testid="summary-results"
       aria-busy={pending || undefined}
-      className={cn("flex flex-col gap-6 transition-opacity duration-(--duration-base)", visible && "opacity-60")}
+      className={cn("flex flex-col gap-4 transition-opacity duration-(--duration-base)", visible && "opacity-60")}
     >
       {children}
     </div>
@@ -58,8 +58,9 @@ export function UpdatingIndicator() {
   const { visible } = useSummaryUpdating();
   return (
     <>
-      <div className={cn("flex h-4 items-center gap-2 text-xs text-muted-foreground lg:absolute lg:-top-5 lg:right-0", !visible && "invisible")} aria-hidden>
-        <LoaderCircle data-slot="spinner" className="size-4 animate-spin motion-reduce:animate-none" />
+      {/* In the gap above the toolbar, out of the flow: showing it moves nothing and covers no control. */}
+      <div className={cn("absolute right-0 -top-4 flex h-4 items-center gap-1 text-xs text-muted-foreground", !visible && "invisible")} aria-hidden>
+        <LoaderCircle data-slot="spinner" className="size-3.5 animate-spin motion-reduce:animate-none" />
         Updating…
       </div>
       <p role="status" aria-live="polite" className="sr-only">

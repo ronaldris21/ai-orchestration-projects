@@ -54,7 +54,7 @@ function ExportButton({ href }: { href: string }) {
     <>
       <a href={href} onClick={exportFile} aria-busy={busy || undefined} aria-disabled={busy || undefined} className={cn(buttonVariants({ variant: "outline" }), "ml-auto")}>
         <Icon aria-hidden className={cn(busy && "animate-spin motion-reduce:animate-none")} />
-        Export CSV
+        <span className="max-sm:sr-only">Export CSV</span>
       </a>
       {failure && (
         <p role="alert" className="basis-full text-right text-xs text-destructive">

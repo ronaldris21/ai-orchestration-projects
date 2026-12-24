@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { formatCivil } from "../../src/lib/calendar/nav";
 
 export const PASSWORD = "correct-horse-42";
 
@@ -62,4 +63,25 @@ export async function logOut(page: Page) {
   await page.getByRole("button", { name: "Account menu" }).or(page.getByLabel("Account menu")).first().click();
   await page.getByRole("menuitem", { name: "Log out" }).click();
   await expect(page).toHaveURL(/\/login$/);
+}
+
+/** The reports' date field (CLK-242 item 16): one button that replaces "Date range", "From" and "To". */
+export const dateField = (page: Page) => page.getByRole("button", { name: /^Date range: / });
+
+/** What picking from the old "Date range" select did. */
+export async function pickPreset(page: Page, name: string) {
+  await dateField(page).click();
+  await page.getByRole("dialog", { name: "Select dates" }).getByRole("button", { name, exact: true }).click();
+}
+
+/** What filling "From" and "To" did, for a range that starts in an earlier month than the field opens on. */
+export async function pickRange(page: Page, from: string, to: string) {
+  await dateField(page).click();
+  const dialog = page.getByRole("dialog", { name: "Select dates" });
+  for (const [day, turn] of [[from, "Previous month"], [to, "Next month"]] as const) {
+    const cell = dialog.getByRole("gridcell", { name: formatCivil(day, "EEEE, MMMM d, yyyy") });
+    await expect(dialog.getByRole("grid").first()).toBeVisible();
+    for (let turns = 0; turns < 36 && !(await cell.isVisible()); turns++) await dialog.getByRole("button", { name: turn }).click();
+    await cell.click();
+  }
 }

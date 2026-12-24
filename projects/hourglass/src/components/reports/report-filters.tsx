@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { PickerPanel, type PanelRow } from "@/components/tracker/picker-panel";
 import { ProjectDot } from "@/components/tracker/project-dot";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -21,32 +21,82 @@ const MENUS: { key: IdFilter; label: string; search: string; none?: string }[] =
   { key: "tag", label: "Tag", search: "Search tags", none: "(No tag)" },
 ];
 
-type Props = { filters: ReportFilterState; options: ReportFilterOptions; onChange: (filters: ReportFilterState) => void; action?: React.ReactNode };
+type Props = { filters: ReportFilterState; options: ReportFilterOptions; onChange: (filters: ReportFilterState) => void };
 
-/** The filter bar every report shares. It holds no report state: the page keeps the filters in the URL. */
-export function ReportFilters({ filters, options, onChange, action }: Props) {
+/** One entry of the list of what is on, and how to turn just that one off. */
+type Active = { key: string; text: string; without: ReportFilterState };
+
+function activeFilters(filters: ReportFilterState, options: ReportFilterOptions): Active[] {
+  const picked = MENUS.flatMap((menu) =>
+    filters[menu.key].map((id) => {
+      const name = id === NONE ? menu.none : options[menu.key]?.find((o) => o.id === id)?.name;
+      return { key: `${menu.key}:${id}`, text: `${menu.label}: ${name ?? "unknown"}`, without: { ...filters, [menu.key]: filters[menu.key].filter((other) => other !== id) } };
+    }),
+  );
+  if (filters.billable !== null) picked.push({ key: "billable", text: filters.billable ? "Billable only" : "Non-billable only", without: { ...filters, billable: null } });
+  if (filters.description) picked.push({ key: "description", text: `Description: “${filters.description}”`, without: { ...filters, description: "" } });
+  return picked;
+}
+
+/**
+ * The filters every report shares. It holds no report state: the page keeps the filters in the URL. Under 768px the
+ * controls fold behind one button; what is on stays listed either way.
+ */
+export function ReportFilters({ filters, options, onChange }: Props) {
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  const active = activeFilters(filters, options);
   return (
-    <div role="group" aria-label="Filters" data-testid="report-filters" className="flex flex-wrap items-center gap-2">
-      {MENUS.map((menu) => {
-        const offered = options[menu.key];
-        return offered && <FilterMenu key={menu.key} menu={menu} options={offered} chosen={filters[menu.key]} onChange={(ids) => onChange({ ...filters, [menu.key]: ids })} />;
-      })}
-      <NativeSelect
-        aria-label="Billable"
-        value={filters.billable === null ? "" : filters.billable ? "yes" : "no"}
-        onChange={(e) => onChange({ ...filters, billable: e.target.value === "" ? null : e.target.value === "yes" })}
-      >
-        <option value="">All entries</option>
-        <option value="yes">Billable</option>
-        <option value="no">Non-billable</option>
-      </NativeSelect>
-      <DescriptionFilter value={filters.description} onCommit={(description) => onChange({ ...filters, description })} />
-      {isFiltered(filters) && (
-        <Button variant="ghost" onClick={() => onChange(NO_FILTERS)}>
-          Clear filters
-        </Button>
-      )}
-      {action}
+    <>
+      <Button type="button" variant="outline" data-ux="filters-trigger" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)} className="md:hidden">
+        <SlidersHorizontal aria-hidden />
+        {active.length ? `Filters (${active.length})` : "Filters"}
+      </Button>
+      <div id={panel} className={cn("max-md:order-last max-md:w-full md:contents", !open && "max-md:hidden")}>
+        <div role="group" aria-label="Filters" data-testid="report-filters" className="flex flex-wrap items-center gap-2">
+          {MENUS.map((menu) => {
+            const offered = options[menu.key];
+            return offered && <FilterMenu key={menu.key} menu={menu} options={offered} chosen={filters[menu.key]} onChange={(ids) => onChange({ ...filters, [menu.key]: ids })} />;
+          })}
+          <NativeSelect
+            aria-label="Billable"
+            value={filters.billable === null ? "" : filters.billable ? "yes" : "no"}
+            onChange={(e) => onChange({ ...filters, billable: e.target.value === "" ? null : e.target.value === "yes" })}
+          >
+            <option value="">All entries</option>
+            <option value="yes">Billable</option>
+            <option value="no">Non-billable</option>
+          </NativeSelect>
+          <DescriptionFilter value={filters.description} onCommit={(description) => onChange({ ...filters, description })} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** What is filtering the report right now: each removable, or all at once. Nothing is drawn when nothing is. */
+export function ActiveFilters({ filters, options, onChange }: Props) {
+  if (!isFiltered(filters)) return null;
+  return (
+    <div data-testid="active-filters" className="flex flex-wrap items-center gap-2">
+      <ul aria-label="Active filters" className="contents">
+        {activeFilters(filters, options).map((f) => (
+          <li key={f.key} className="flex min-w-0">
+            <button
+              type="button"
+              aria-label={`Remove filter ${f.text}`}
+              onClick={() => onChange(f.without)}
+              className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border bg-card pr-2 pl-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="truncate">{f.text}</span>
+              <X aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Button variant="ghost" size="sm" onClick={() => onChange(NO_FILTERS)}>
+        Clear filters
+      </Button>
     </div>
   );
 }
@@ -130,7 +180,7 @@ function DescriptionFilter({ value, onCommit }: { value: string; onCommit: (valu
         if (e.key === "Enter" && !e.nativeEvent.isComposing) commit(draft);
       }}
       onBlur={() => commit(draft)}
-      className="min-w-60 flex-1 lg:max-w-80"
+      className="min-w-48 flex-1 lg:max-w-60"
     />
   );
 }

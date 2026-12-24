@@ -6,6 +6,7 @@ import { useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { SummaryGrouping } from "@/components/reports/summary-grouping";
 import { formatPercent } from "@/lib/reports/percent";
 import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
@@ -15,23 +16,32 @@ type Props = { report: SummaryReport; groupLabel: string; subLabel: string | nul
 
 export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) {
   const fmt = useFormat();
+  // The grouping heads the table it changes, and stays when there is nothing to group.
+  const head = (
+    <div className="flex min-h-12 items-center border-b px-3 py-2 sm:px-4">
+      <SummaryGrouping />
+    </div>
+  );
   if (report.groups.length === 0) {
     return (
-      <EmptyState
-        bordered
-        data-testid="summary-empty"
-        title={filtered ? "No time matches these filters" : "No time tracked in this range"}
-        description={filtered ? "Change or clear the filters, or pick another date range." : "Pick another date range, or track time in the Time tracker."}
-        action={
-          <Link href="/tracker" className={cn(buttonVariants({ variant: "outline" }))}>
-            Open Time tracker
-          </Link>
-        }
-      />
+      <div className="overflow-hidden rounded-lg border bg-card shadow-xs">
+        {head}
+        <EmptyState
+          data-testid="summary-empty"
+          title={filtered ? "No time matches these filters" : "No time tracked in this range"}
+          description={filtered ? "Change or clear the filters, or pick another date range." : "Pick another date range, or track time in the Time tracker."}
+          action={
+            <Link href="/tracker" className={cn(buttonVariants({ variant: "outline" }))}>
+              Open Time tracker
+            </Link>
+          }
+        />
+      </div>
     );
   }
   return (
     <div data-testid="summary-table" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+      {head}
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">

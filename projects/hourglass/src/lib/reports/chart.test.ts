@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFormatter, DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { startOfLocalDay } from "@/lib/time";
-import { axisTicks, bucketLabel, chartBuckets, donutSlices, neutralSliceColors } from "./chart";
+import { axisTicks, bucketLabel, chartBuckets, donutSlices, foldSlices, sliceColors } from "./chart";
 
 const HOUR = 3_600_000;
 const hours = (tz: string, from: string, to: string) => (startOfLocalDay(to, tz).getTime() - startOfLocalDay(from, tz).getTime()) / HOUR;
@@ -29,6 +29,16 @@ describe("chartBuckets", () => {
     const month = chartBuckets("2026-03-01", "2026-03-31", 1);
     expect([month.unit, month.buckets.length]).toEqual(["day", 31]);
     expect(chartBuckets("2026-03-01", "2026-04-01", 1).unit).toBe("week");
+  });
+
+  it("switches to months past half a year, clipped to the range", () => {
+    expect(chartBuckets("2026-01-01", "2026-07-01", 1).unit).toBe("week");
+    const year = chartBuckets("2026-01-15", "2026-12-24", 1);
+    expect([year.unit, year.buckets.length]).toEqual(["month", 12]);
+    expect([year.buckets[0], year.buckets.at(-1)]).toEqual([
+      { from: "2026-01-15", to: "2026-01-31" },
+      { from: "2026-12-01", to: "2026-12-24" },
+    ]);
   });
 
   it("cuts weekly buckets at the week start and clips the first and last to the range", () => {
@@ -90,20 +100,22 @@ describe("donutSlices", () => {
   });
 });
 
-describe("neutralSliceColors", () => {
-  const share = (color: string) => Number(/var\(--foreground\) (\d+)%/.exec(color)![1]);
+describe("sliceColors", () => {
+  it("gives each group its own hue, and keeps a missing value muted", () => {
+    const colors = sliceColors(["a", "b", null, "c", "d", "e", "f", "g", "h"]);
+    expect(colors[2]).toBe("var(--muted-foreground)");
+    const hues = colors.filter((_, i) => i !== 2);
+    expect(new Set(hues).size).toBe(8);
+    expect(hues).not.toContain("var(--muted-foreground)");
+  });
+});
 
-  it("gives the \"no value\" slice the quietest shade, wherever it sorts, and never that shade to a real group", () => {
-    for (const keys of [[null, "a", "b"], ["a", null, "b"], ["a", "b", "c", "d", "e", null]]) {
-      const shades = neutralSliceColors(keys).map(share);
-      shades.forEach((shade, i) => expect(shade === Math.min(...shades)).toBe(keys[i] === null));
-    }
+describe("foldSlices", () => {
+  it("keeps the report's order up to eight groups", () => {
+    expect(foldSlices([1, 9, 3, 7, 2, 8, 4, 6])).toEqual({ shown: [0, 1, 2, 3, 4, 5, 6, 7], rest: [] });
   });
 
-  it.each([2, 4, 5, 6, 9, 11])("never gives two touching slices of a ring of %i the same shade", (count) => {
-    for (const nullAt of [-1, 0, 1, count - 1]) {
-      const colors = neutralSliceColors(Array.from({ length: count }, (_, i) => (i === nullAt ? null : `k${i}`)));
-      colors.forEach((color, i) => expect(color).not.toBe(colors[(i + 1) % count]));
-    }
+  it("past eight keeps the seven largest and folds the rest into one", () => {
+    expect(foldSlices([1, 9, 3, 7, 2, 8, 4, 6, 5])).toEqual({ shown: [1, 5, 3, 7, 8, 6, 2], rest: [4, 0] });
   });
 });
