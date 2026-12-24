@@ -96,8 +96,8 @@ export function localDateTime(instant: Date, timeZone: string): string {
 }
 
 /**
- * "YYYY-MM-DD HH:mm" of instants in `timeZone`, for writing many at once: one `Intl` formatter is some 30 times faster
- * than a `localDate` call each.
+ * "YYYY-MM-DD HH:mm" of instants in `timeZone`, for writing many at once: it builds one `Intl` formatter, where calling
+ * `localDate` and `localClock` per instant took most of a 50,000-row export's time.
  */
 export function createStamper(timeZone: string): (instant: Date) => string {
   const format = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
