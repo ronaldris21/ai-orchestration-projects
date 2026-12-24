@@ -308,7 +308,8 @@ fresh; gone "$repo/treehouse.toml"; mode slots-unreadable; run; kept "a reposito
 # --- Lock and interruptions
 # start: ai-merge in the background, stopped inside `gh pr merge`; $pid is ai-merge itself.
 start() { mode merge-hangs; (cd "$repo" && exec "$bin/ai-merge" 7 "$A") > "$FAKE/out1" 2> "$FAKE/err1" & pid=$!; for _ in $(seq 200); do [ -f "$FAKE/hanging" ] && return; /bin/sleep 0.1; done; bad "background run reached the merge"; }
-fresh; start; calls=$(cat "$FAKE/calls"); run
+# Only the first run hangs, so without the lock the second one merges and the case fails instead of waiting for ever.
+fresh; start; calls=$(cat "$FAKE/calls"); mode; run
 yes_no "a second run exits 75 without calling gh" [ "$rc $(cat "$FAKE/calls")" = "75 $calls" ]
 touch "$FAKE/go"; wait $pid; rc=$?; cp "$FAKE/out1" "$FAKE/out"; landed "the first run lands"
 fresh; before=$(state); start; kill -TERM $pid; touch "$FAKE/abort" "$FAKE/go"; wait $pid; rc=$?
