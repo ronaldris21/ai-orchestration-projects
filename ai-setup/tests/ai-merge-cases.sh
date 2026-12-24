@@ -16,6 +16,7 @@ o=$FAKE/origin.git; branch=$(cat "$FAKE/branch"); head=$(git -C "$o" rev-parse "
 case "$1 $2" in
   "pr view")
     mode view-garbage && { echo "not json"; exit 0; }
+    mode view-no-branch && branch=""
     mode view-fails-after-merge && [ -f "$FAKE/merged" ] && exit 1
     mode stale-head && head=$(git -C "$o" rev-parse "refs/heads/$branch~1")
     state=OPEN m=""; [ ! -f "$FAKE/merged" ] || { state=MERGED; m=$(cat "$FAKE/merged"); }; mode closed && state=CLOSED
@@ -45,6 +46,8 @@ esac
 EOS
 # The confirm poll waits 2 s per try; every other sleep (the gate's fetch watchdog) stays real.
 printf '#!/usr/bin/env bash\n[ "$1" = 2 ] || exec /bin/sleep "$@"\n' > "$top/stubs/sleep"
+# ticket-appended: another agent appends to the ticket right after ai-merge copied it.
+printf '#!/usr/bin/env bash\n/bin/cp "$@" || exit 1\nif grep -qx ticket-appended "$FAKE/modes" 2>/dev/null && [[ "$*" == */merge.before ]]; then echo "- late entry" >> "$2"; fi\n' > "$top/stubs/cp"
 chmod +x "$top/stubs/"*
 export PATH="$top/stubs:$PATH" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export TREEHOUSE=$top/stubs/treehouse
@@ -76,11 +79,11 @@ fresh() {
 }
 record() { jq -n --arg s "$1" "{sha:\$s,endSha:\$s,ok:true,clean:true,stages:[]} | ${2:-.}" > "$ai/runs/ci-sha/$1.json"; }
 # push <message>: commit the slot, push it, and record a green CI run for the new head $H.
-push() { S add -A; S commit -qm "$1"; S push -q origin HEAD:t/T-1-x; H=$(S rev-parse HEAD); record "$H"; }
+push() { S add -A; S commit -qm "$1" >/dev/null; S push -q origin HEAD:t/T-1-x; H=$(S rev-parse HEAD); record "$H"; }
 reapprove() { edit "s/REVIEW APPROVED @ [0-9a-f]*/REVIEW APPROVED @ $H/" "$ticket"; A=$H; }
 # dev_moves <file>: someone else's commit lands on dev.
 dev_moves() { mkdir -p "$(dirname "$repo/$1")"; echo "moved $1" >> "$repo/$1"; G add -A; G commit -qm "dev moves"; G push -q origin dev; }
-merge_dev() { S fetch -q origin; S merge -q --no-edit origin/dev; push "merge dev"; H=$(S rev-parse HEAD); record "$H"; S push -q origin HEAD:t/T-1-x; }
+merge_dev() { S fetch -q origin; S merge -q --no-edit origin/dev; push "merge dev"; }
 mode() { printf '%s\n' "$@" > "$FAKE/modes"; }
 own_bin() { bin=$FAKE/bin; cp -R "$real_bin" "$bin"; }
 run() { [ $# -gt 0 ] || set -- 7 "$A"; (cd "${from:-$repo}" && "$bin/ai-merge" "$@") > "$FAKE/out" 2> "$FAKE/err"; rc=$?; }
@@ -119,7 +122,7 @@ export AI_SETUP_CI_RECORDS=$FAKE/forged; refused "AI_SETUP_CI_RECORDS cannot sup
 fresh; export GH_REPO=o/other; run; unset GH_REPO; landed "GH_REPO cannot redirect the PR"
 yes_no "gh never sees GH_REPO" [ "$(grep -c 'GH_REPO=o/other' "$FAKE/calls")" = 0 ]
 
-fresh; mode stale-head; refused "the PR's head is not the remote branch tip" "remote head" 0
+fresh; mode stale-head; record "$(G rev-parse dev)"; refused "the PR's head is not the remote branch tip" "remote head" 0
 fresh; G remote set-url origin "$FAKE/nowhere"; refused "fetch fails" "fetch" 0
 fresh; dev_moves projects/p/src/other.ts; refused "behind the base with code" "fresh base" 0
 fresh; dev_moves docs/a.md; refused "behind the base with docs only" "fresh base" 0
@@ -140,9 +143,36 @@ fresh; dev_moves projects/p/src/other.ts; merge_dev; run; landed "base merged in
 
 for h in ai-fresh-base ai-risk ai-patch-equiv ai-review-gate; do
   fresh; dev_moves docs/a.md; merge_dev; own_bin; gone "$bin/$h"; refused "$h is missing" "refused at" 0; done
-fresh; own_bin; printf '#!/bin/sh\necho no; exit 1\n' > "$bin/ai-review-gate"; refused "the merge gate denies" "merge gate" 0
-fresh; seq 60 > "$sp/src/big.ts"; push big; reapprove; touch "$FAKE/draft"; refused "the ready gate denies" "ready gate" 0
-yes_no "a denied ready is never sent" [ "$(grep -c ' pr ready ' "$FAKE/calls")" = 0 ]
+
+# ai-guard cannot see the gh calls inside ai-merge, so whatever it denies as a typed command, ai-merge refuses too.
+# guard <command>: what ai-guard decides for that command, typed in the fixture's checkout.
+guard() { jq -n --arg c "$1" --arg d "$p" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$real_bin/ai-guard" | jq -rs '.[0].hookSpecificOutput.permissionDecision // "allow"'; }
+readies() { grep -c ' pr ready ' "$FAKE/calls"; }
+typed_merge() { guard "gh pr merge 7 --merge --match-head-commit $H"; }
+typed_ready() { guard "gh pr ready 7"; }
+fresh; touch "$FAKE/draft"; yes_no "guard parity: a good PR is allowed by the guard" [ "$(typed_ready) $(typed_merge)" = "allow allow" ]
+fresh; record "$H" .ok=false; yes_no "guard parity: the guard denies the merge on a red record" [ "$(typed_merge)" = deny ]; refused "guard parity: ai-merge refuses it too" "CI record" 0
+fresh; seq 60 > "$sp/src/big.ts"; push big; reapprove; touch "$FAKE/draft"
+yes_no "guard parity: the guard denies ready without a review-and-simplify line" [ "$(typed_ready)" = deny ]; refused "guard parity: ai-merge refuses it too, at the gate" "ready gate" 0
+export AI_REVIEW_MIN_LINES=9999; refused "AI_REVIEW_MIN_LINES cannot raise the gate's limit" "ready gate" 0; unset AI_REVIEW_MIN_LINES
+yes_no "a denied ready is never sent" [ "$(readies)" = 0 ]
+fresh; touch "$FAKE/draft"; dev_moves projects/p/src/other.ts; yes_no "guard parity: the guard denies ready behind the base" [ "$(typed_ready)" = deny ]; refused "guard parity: ai-merge refuses it too, behind the base" "fresh base" 0
+# gate_says <merge|ready> <shell code>: a gate that answers only that mode with the code; the other mode is the real one.
+gate_says() {
+  own_bin; mv "$bin/ai-review-gate" "$bin/real-gate"
+  local want='[ "$1" != --merge ]'; [ "$1" = ready ] || want='[ "$1" = --merge ]'
+  printf '#!/usr/bin/env bash\nif %s; then %s; fi\nexec "$(dirname "$0")/real-gate" "$@"\n' "$want" "$2" > "$bin/ai-review-gate"; chmod +x "$bin/ai-review-gate"
+}
+for m in merge ready; do
+  fresh; touch "$FAKE/draft"; gate_says $m 'echo "ai-review-gate: no"; exit 1'; refused "the $m gate denies" "$m gate" 0
+  fresh; touch "$FAKE/draft"; gate_says $m 'exit 0'; refused "the $m gate says nothing" "$m gate" 0
+  fresh; touch "$FAKE/draft"; gate_says $m 'echo "hint" >&2; exit 0'; refused "the $m gate answers only on stderr" "$m gate" 0
+  fresh; touch "$FAKE/draft"; gate_says $m 'echo "ai-review-gate:  is not a ticket branch"; exit 0'; refused "the $m gate allows because it read no branch" "$m gate" 0
+  yes_no "no ready or merge was sent" [ "$(readies) $(merges)" = "0 0" ]
+done
+fresh; gate_says merge 'echo "ai-review-gate: CI record for 000000000000 is ok and clean"; exit 0'; refused "the merge gate judged another head" "merge gate" 0
+fresh; gate_says merge 'git -C "$FAKE/repo" commit -q --allow-empty -m race; git -C "$FAKE/repo" push -q origin dev'; refused "the base moves while the checks run" "moved during the checks" 0
+fresh; mode view-no-branch; refused "gh gives no branch name" "read PR" 0
 
 fresh; touch "$FAKE/draft"; mode ready-fails; refused "marking ready fails" "ready" 0
 fresh; mode merge-fails; refused "the merge fails" "merge" 1
@@ -168,6 +198,9 @@ fresh; mode view-fails-after-merge; run; mode; edit 's/in-review/testing/' "$tic
 fresh; mode view-fails-after-merge; run; mode; edit 's/in-review/done/' "$ticket"; refused "merged PR of a ticket that is already done" "ticket status" 1
 fresh; mode view-fails-after-merge; run; mode; record "$H" .ok=false; refused "merged without a green record: no bookkeeping" "CI record" 1
 fresh; echo more >> "$sp/src/a.ts"; push more; (cd "$repo" && gh pr merge 7 --merge --match-head-commit "$H" 2>/dev/null); refused "merged with unapproved code: no bookkeeping" "approval" 1
+fresh; mode ticket-appended; run
+yes_no "an entry appended during the update is not lost" [ "$rc $(grep -c 'late entry' "$ticket") $(grep -c 'status: in-review' "$ticket")" = "1 1 1" ]
+mode; run; landed "the rerun keeps it and finishes"
 fresh; mode return-fails; run
 yes_no "a slot that cannot be returned is named" [ "$rc $(loglines) $(grep -c "is merged.*$slot" "$FAKE/err")" = "1 1 1" ]
 mode; run; landed "rerun returns the slot without a second log line"

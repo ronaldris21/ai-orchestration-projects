@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# ai-merge <pr number> <approvedSha>
+# Land one approved ticket PR (branch t/<ID>-..., base dev or main) and do its bookkeeping: the whole merge gate in one
+# command, run from anywhere in the repository. Nothing is recorded until GitHub reports the PR as MERGED.
+#   1 CI record for the PR head (<project>/.ai-setup/runs/ci-sha/<sha>.json): ok, clean, HEAD did not move
+#   2 PR head == tip of the remote branch; ai-fresh-base exits 0 and the head contains the base tip (a docs-only gap
+#     is refused too, so the tree that lands is the tree CI tested); ai-risk agrees with the ticket's risk
+#   3 ticket in-review or verified, last reviewer verdict in its log is REVIEW APPROVED @ <approvedSha>, and the head
+#     still carries that patch: ai-patch-equiv, plus the modes and binary blobs it does not compare
+#   4 ai-review-gate, then the PR leaves draft if it has to, then the merge, pinned to the checked head
+#   5 MERGED: ticket -> testing with a log entry, one log.tsv line, the branch's worktree slots returned
+# ai-guard judges only the command an agent types, so it cannot see the two gh calls in here. This script therefore runs
+# the guard's own judge (ai-review-gate, both modes) before them, and no flag or variable skips a check.
+# Any failure names its step and changes neither ticket, log nor slot. Running it again is always safe: on a PR that is
+# already merged it re-checks 1 and the patch, then does only the bookkeeping that is missing.
+#   exit 0 landed and bookkept   exit 1 refused, or merged with bookkeeping left (the message says which)
+#   exit 75 another ai-merge is running   exit 130 interrupted, run it again
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+# Each of these can point a check at another repository, folder or limit.
+unset AI_SETUP_CI_RECORDS AI_SETUP_TICKETS AI_FRESH_BASE_NO_FETCH AI_REVIEW_MIN_LINES BASE_REF DEPLOYED_REF GH_REPO GH_HOST GIT_DIR GIT_WORK_TREE
+export GIT_TERMINAL_PROMPT=0
+step=usage merged=""
+refuse() { echo "ai-merge: ${merged:+PR #$pr is merged, bookkeeping is not finished; }refused at $step: $*" >&2; exit 1; }
+trap 'echo "ai-merge: interrupted at $step. Not a verdict on the PR: run the same command again" >&2; exit 130' INT TERM HUP
+# Children run without the lock's descriptor, so one left in the background cannot keep the lock. `env`, because
+# bash 3.2 leaks the descriptor through `command git ... 9>&-`.
+# A call whose stderr goes to a file uses `env` itself: a function's redirection would swallow the trap's message.
+git() { env git "$@" 9>&-; }
+gh() { env gh "$@" 9>&-; }
+
+pr=${1:-} approved_arg=${2:-}
+[ $# -eq 2 ] && [[ "$pr" =~ ^[1-9][0-9]*$ && "$approved_arg" =~ ^[0-9a-f]{7,40}$ ]] || refuse "ai-merge <pr number> <approvedSha>"
+
+step=lock
+. "$here/_ai-lib.sh" && ai_locate "$PWD" || refuse "cannot tell the project: run it inside the repository, or set AI_SETUP_PROJECT"
+# From the repository root, because ai-patch-equiv judges only the current folder.
+cd "${AI_ROOT:?}" || refuse "cannot enter $AI_ROOT"
+export AI_SETUP_PROJECT=$AI_PROJECT_REL
+shared=${AI_MAIN:?}/${AI_PROJECT_REL:?}/.ai-setup
+state=$shared/.state logfile=$shared/log.tsv
+mkdir -p "$state" && exec 9>>"$state/merge.lock" || refuse "cannot open $state/merge.lock"
+if [ -x /usr/bin/lockf ]; then /usr/bin/lockf -s -t 0 9; elif command -v flock >/dev/null; then flock -n -E 75 9; else refuse "neither lockf nor flock is installed"; fi
+case $? in 0) ;; 75) echo "ai-merge: another ai-merge is running" >&2; exit 75 ;; *) refuse "cannot take $state/merge.lock" ;; esac
+
+# read_pr: sets pr_state draft branch head base merge_sha from gh's stdout; fails on any answer it cannot read.
+read_pr() {
+  local out
+  out=$(gh pr view "$pr" --json state,isDraft,headRefName,headRefOid,baseRefName,mergeCommit 2>"$state/merge.err") &&
+    out=$(jq -er '[.state, .isDraft, .headRefName, .headRefOid, .baseRefName, (.mergeCommit.oid // "none")] | map(tostring) | if any(. == "" or . == "null") then error("empty field") else @tsv end' <<<"$out" 2>>"$state/merge.err") || return 1
+  IFS=$'\t' read -r pr_state draft branch head base merge_sha <<<"$out"
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] && { [ "$pr_state" != MERGED ] || [[ "$merge_sha" =~ ^[0-9a-f]{40}$ ]]; }
+}
+fetch_base() { git fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base"; }
+ticket_status() { awk '/^status:/ { print $2; exit }' "$ticket"; }
+# gate <text its answer must have> <ai-review-gate args>: allowed only by exit 0 with that answer.
+gate() {
+  local must=$1 out; shift
+  out=$("$here/ai-review-gate" "$@" 2>"$state/merge.err" 9>&-) || refuse "${out:-ai-review-gate failed: $(cat "$state/merge.err")}"
+  [[ "$out" =~ $must ]] || refuse "ai-review-gate allowed it without judging this PR: '${out:-no output}'"
+}
+# tree_sig <base> <sha>: mode, status and path of every file the PR changes, and the blob of every binary one.
+tree_sig() {
+  local raw num
+  raw=$(git diff --raw --no-abbrev --no-renames "$1...$2") && num=$(git diff --numstat --no-renames "$1...$2") || return 1
+  awk -F'\t' 'NR == FNR { if ($1 == "-") bin[$3]; next } { split($1, a, " "); print a[2], a[5], $2, ($2 in bin ? a[4] : "") }' <(echo "$num") <(echo "$raw")
+}
+# check_ci: the record ai-review-gate also reads, but here a missing records folder is a failure.
+check_ci() {
+  step="CI record"
+  local rec=$shared/runs/ci-sha/$head.json
+  [ -f "$rec" ] || refuse "no record for ${head:0:12} ($rec): run CI on that head"
+  [ "$(jq -r --arg h "$head" '.ok == true and .clean == true and .sha == $h and (.endSha // .sha) == $h' "$rec" 2>&1)" = true ] || refuse "$rec is not ok and clean for ${head:0:12}"
+}
+# check_approval <base commit>: the last verdict approves approvedSha, and the head carries the same patch over that base.
+check_approval() {
+  local verdict old new out
+  step=approval
+  approved=$(git rev-parse -q --verify "$approved_arg^{commit}") || refuse "$approved_arg is not a commit here"
+  verdict=$(awk '/^- ([^·]*· *|[-0-9:TZ ]+)(orchestrator \()?reviewer/ && match($0, /REVIEW (APPROVED|CHANGES) @ `?[0-9a-f]+/) { v = substr($0, RSTART, RLENGTH) } END { print v }' "$ticket")
+  [[ "$verdict" == "REVIEW APPROVED @ "* ]] || refuse "the last verdict in $ticket is '${verdict:-none}'"
+  [ "$(git rev-parse -q --verify "${verdict##*[ \`]}^{commit}")" = "$approved" ] || refuse "$ticket has '$verdict', not ${approved:0:12}"
+  [ "$approved" != "$head" ] || return 0
+  old=$(tree_sig "$1" "$approved") && new=$(tree_sig "$1" "$head") || refuse "cannot compare ${approved:0:12} with ${head:0:12}"
+  [ "$old" = "$new" ] || refuse "files, modes or binaries changed after ${approved:0:12}: $(diff <(echo "$old") <(echo "$new") | grep '^[<>]' | head -5)"
+  out=$("$here/ai-patch-equiv" "$approved" "$head" "$1" 2>&1 9>&-) || refuse "the patch changed after ${approved:0:12}: $out"
+}
+# branch_slots: paths of the leased slots that have the PR's branch checked out.
+branch_slots() {
+  local th=${TREEHOUSE:-$HOME/.local/bin/treehouse} list
+  [ -x "$th" ] || return 0
+  list=$("$th" status --json 9>&-) || return 1
+  jq -rs --arg b "$branch" '.[0] | if type == "array" then .[] else error("no slot list") end | select(.status == "leased" and .branch == $b) | .path' <<<"$list"
+}
+
+step="read PR"
+read_pr || refuse "gh gave no usable answer for #$pr: $(cat "$state/merge.err")"
+case $pr_state in OPEN) ;; MERGED) merged=1 ;; *) refuse "#$pr is $pr_state" ;; esac
+[[ "$base" =~ ^(dev|main)$ ]] || refuse "#$pr targets $base; only ticket PRs into dev or main are merged here"
+step=ticket
+[[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]] || refuse "$branch is not a ticket branch"
+id=${BASH_REMATCH[1]} ticket=""
+for f in "$shared/tickets/$id"-*.md "$shared/tickets/$id.md"; do
+  [ -f "$f" ] || continue
+  [ -z "$ticket" ] || refuse "$ticket and $f both hold $id"
+  ticket=$f
+done
+[ -n "$ticket" ] || refuse "no ticket $id in $shared/tickets"
+check_ci
+
+if [ -z "$merged" ]; then
+  want=$head
+  step=fetch
+  fetch_base && git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" || refuse "cannot fetch $base and $branch"
+  step="remote head"
+  [ "$(git rev-parse "origin/$branch")" = "$want" ] || refuse "origin/$branch is not the PR head ${want:0:12}"
+  step="fresh base"
+  out=$("$here/ai-fresh-base" "$branch" "$base" 2>&1 9>&-) || refuse "$out"
+  git merge-base --is-ancestor "origin/$base" "$want" || refuse "${want:0:12} does not contain the tip of origin/$base: merge it in and run CI again"
+  step=risk
+  out=$("$here/ai-risk" "$ticket" --diff "origin/$base...$want" 2>&1 9>&-) || refuse "$out"
+  step="ticket status"
+  old_status=$(ticket_status)
+  [[ "$old_status" =~ ^(in-review|verified)$ ]] || refuse "$id is '$old_status', not in-review or verified"
+  check_approval "origin/$base"
+  step="merge gate"
+  gate "CI record for ${want:0:12} is ok and clean" --merge "$pr" --merge --match-head-commit "$want"
+  # The bookkeeping must be possible before the merge, not found broken after it.
+  step=bookkeeping
+  [ -w "$ticket" ] && [ ! -d "$logfile" ] && : >>"$logfile" || refuse "cannot write $ticket and $logfile"
+  step="slot list"
+  branch_slots >/dev/null || refuse "cannot read the worktree slots"
+  if [ "$draft" != false ]; then
+    step="ready gate"
+    gate '^ai-review-gate: (not required: |review-and-simplify )' "$pr"
+    read_pr && [ "$pr_state $head" = "OPEN $want" ] || refuse "#$pr changed while it was judged"
+    step=ready
+    env gh pr ready "$pr" >"$state/merge.out" 2>&1 9>&- || refuse "$(cat "$state/merge.out")"
+  fi
+  step="fresh base"
+  fetch_base && git merge-base --is-ancestor "origin/$base" "$want" || refuse "origin/$base moved during the checks, or cannot be fetched"
+  step=merge
+  # gh's exit code decides nothing: a lost answer can hide a merge, and success can mean queued. GitHub's state decides.
+  env gh pr merge "$pr" --merge --match-head-commit "$want" >"$state/merge.out" 2>&1 9>&-
+  for _ in 1 2 3 4 5; do
+    confirmed=""
+    if read_pr; then confirmed=$pr_state; [ "$pr_state" != MERGED ] || break; fi
+    sleep 2 9>&-
+  done
+  [ -n "$confirmed" ] || { step=confirm; refuse "GitHub did not say whether #$pr merged: run the same command again. $(cat "$state/merge.out")"; }
+  [ "$confirmed" = MERGED ] || refuse "#$pr is still $confirmed. $(cat "$state/merge.out")"
+  [ "$head" = "$want" ] || refuse "#$pr was merged at ${head:0:12}, not at the checked ${want:0:12}"
+  merged=1
+else
+  step=fetch
+  fetch_base && git merge-base --is-ancestor "$merge_sha" "origin/$base" || refuse "cannot find the merge commit ${merge_sha:0:12} on origin/$base"
+  check_approval "$merge_sha^1"
+fi
+
+now=$(date -u +%Y-%m-%dT%H:%MZ)
+step="ticket status"
+if ! grep -q "· ai-merge · PR #$pr merged" "$ticket"; then
+  old_status=$(ticket_status)
+  [[ "$old_status" =~ ^(in-review|verified|testing)$ ]] || refuse "$id is '$old_status', not in-review, verified or testing"
+  # Status and entry land in one rename, so an interrupted run leaves both or neither. An entry another agent appends
+  # meanwhile is not overwritten: the ticket must still be the file that was read.
+  cp -p "$ticket" "$state/merge.before" && cp -p "$state/merge.before" "$state/merge.ticket" && awk -v entry="- $now · ai-merge · PR #$pr merged into $base as ${merge_sha:0:12} (head ${head:0:12}, approved ${approved:0:12}, CI ok and clean) · $old_status → testing." \
+    '!done && /^status:/ { print "status: testing"; done = 1; next } { print } END { print entry }' "$state/merge.before" >"$state/merge.ticket" || refuse "cannot write in $state"
+  cmp -s "$ticket" "$state/merge.before" && mv "$state/merge.ticket" "$ticket" || refuse "$ticket changed while it was updated, or cannot be written: run the same command again"
+fi
+step=log.tsv
+# A hand-written line counts too, whichever of the two SHAs it names.
+grep -qE "merged (PR )?#$pr[^0-9].*(${head:0:7}|${merge_sha:0:7})" "$logfile"
+case $? in
+  0) ;;
+  1) printf '%s\tmerge\t%s\tmerged PR #%s into %s at %s (merge %s, approved %s, ci-sha ok+clean) -> testing\n' "$now" "$id" "$pr" "$base" "${head:0:12}" "${merge_sha:0:12}" "${approved:0:12}" >>"$logfile" || refuse "cannot append to $logfile" ;;
+  *) refuse "cannot read $logfile" ;;
+esac
+step=slot
+slots=$(branch_slots) || refuse "cannot read the worktree slots"
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  [ "$path" != "$AI_ROOT" ] || refuse "$path is the slot this runs in: run the same command from the main checkout"
+  git merge-base --is-ancestor "$(git -C "$path" rev-parse HEAD)" "$head" || refuse "$path has commits that are not in the PR"
+  # treehouse asks before it discards uncommitted changes; without an answer it keeps the slot and fails.
+  out=$("$here/ai-slot" --return "$path" 2>&1 </dev/null 9>&-) || refuse "cannot return $path: $out"
+done <<<"$slots"
+echo "ai-merge: PR #$pr merged into $base as ${merge_sha:0:12}; $id bookkept${slots:+, slot returned}"
