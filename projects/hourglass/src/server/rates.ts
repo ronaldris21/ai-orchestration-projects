@@ -25,11 +25,10 @@ const refuse = (code: Refusal["code"], error: string, field?: Refusal["field"]):
 const RATE_CHANGED = "This rate was changed. Reload.";
 
 export const rateIdInput = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
-const civilDate = z.iso
-  .date()
-  .refine((d) => addDays(d, 0) === d && d >= "2000-01-01" && d <= "2100-12-31");
-/** `from`: a civil date in the caller's time zone, or the start of all time tracking. */
+const civilDate = z.iso.date().refine((d) => addDays(d, 0) === d && d >= "2000-01-01" && d <= "2100-12-31");
+/** `workspaceId`: the workspace the form showed, checked against the session's. `from`: a civil date in the caller's time zone, or the start of all time tracking. */
 export const rateInput = z.object({
+  workspaceId: line(36),
   rateId: z.coerce.number().pipe(rateIdInput).optional(),
   rate: line(64),
   currency: line(3),
@@ -76,6 +75,7 @@ function newStart(from: RateInput["from"], zone: string): Date | Refusal {
   if (from === "beginning") return EARLIEST_ENTRY_TIME;
   if (from > localDate(new Date(), zone)) return refuse("invalid", "A rate can't start in the future.", "from");
   const start = startOfLocalDay(from, zone);
+  if (localDate(start, zone) !== from) return refuse("invalid", "Your time zone skipped that date. Pick another one.", "from");
   return start < EARLIEST_ENTRY_TIME ? refuse("invalid", "That date is too early. Choose “From the beginning” instead.", "from") : start;
 }
 
@@ -96,6 +96,7 @@ function place(rates: Rate[], { rateId, from }: RateInput, zone: string): { star
 /** Without `rateId`: adds a rate, or corrects the one with the same start. With it: corrects or moves that rate. */
 export async function setRate(ctx: Context, _scope: RateScope, input: RateInput): Promise<RateResult> {
   return change(ctx, async (tx, currency) => {
+    if (input.workspaceId !== ctx.workspace.id) return refuse("conflict", `You're now in ${ctx.workspace.name}, so this rate wasn't saved. Reload the page to see that workspace's rates.`);
     if (input.currency !== currency) return refuse("conflict", "The currency changed. Reload and check the rate.");
     const rate = parseMoney(input.rate, currency);
     if (!rate.ok) return refuse("invalid", rate.error, "rate");

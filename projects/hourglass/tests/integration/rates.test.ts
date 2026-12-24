@@ -42,7 +42,7 @@ beforeEach(async () => {
 });
 afterAll(() => vi.useRealTimers());
 
-const add = (rate: string, from: string, ctx = as("owner")) => setRate(ctx, null, { rate, from, currency: "USD" });
+const add = (rate: string, from: string, ctx = as("owner")) => setRate(ctx, null, { workspaceId: ctx.workspace.id, rate, from, currency: "USD" });
 
 /** The rates in force, oldest first: "minor units @ start". */
 async function rates(ctx = as("owner")) {
@@ -83,7 +83,7 @@ describe("a rate applies until the next one starts", () => {
   it("correcting January leaves June alone, and setting it back restores the first state", async () => {
     expect(await add("55", "2026-01-01")).toEqual(ok);
     expect(await rates()).toEqual([`5500 @ ${JAN}`, `6000 @ ${JUN}`]);
-    expect(await setRate(as("admin"), null, { rateId: await idOf(5500), rate: "50", from: "2026-01-01", currency: "USD" })).toEqual(ok);
+    expect(await setRate(as("admin"), null, { workspaceId, rateId: await idOf(5500), rate: "50", from: "2026-01-01", currency: "USD" })).toEqual(ok);
     expect(await rates()).toEqual([`5000 @ ${JAN}`, `6000 @ ${JUN}`]);
   });
 
@@ -93,26 +93,26 @@ describe("a rate applies until the next one starts", () => {
   });
 
   it("moving June to August keeps both values", async () => {
-    expect(await setRate(as("owner"), null, { rateId: await idOf(6000), rate: "60", from: "2026-08-01", currency: "USD" })).toEqual(ok);
+    expect(await setRate(as("owner"), null, { workspaceId, rateId: await idOf(6000), rate: "60", from: "2026-08-01", currency: "USD" })).toEqual(ok);
     expect(await rates()).toEqual([`5000 @ ${JAN}`, "6000 @ 2026-08-01T00:00"]);
   });
 
   it("moving a rate past its neighbour keeps the neighbour's value and start", async () => {
     await add("70", "2026-09-01");
-    expect(await setRate(as("owner"), null, { rateId: await idOf(6000), rate: "60", from: "2026-10-01", currency: "USD" })).toEqual(ok);
+    expect(await setRate(as("owner"), null, { workspaceId, rateId: await idOf(6000), rate: "60", from: "2026-10-01", currency: "USD" })).toEqual(ok);
     expect(await rates()).toEqual([`5000 @ ${JAN}`, "7000 @ 2026-09-01T00:00", "6000 @ 2026-10-01T00:00"]);
   });
 
   it("refuses to move a rate onto another rate's start", async () => {
     const before = await dump();
-    const moved = await setRate(as("owner"), null, { rateId: await idOf(6000), rate: "60", from: "2026-01-01", currency: "USD" });
+    const moved = await setRate(as("owner"), null, { workspaceId, rateId: await idOf(6000), rate: "60", from: "2026-01-01", currency: "USD" });
     expect(moved).toMatchObject({ ok: false, code: "invalid", field: "from" });
     expect(await dump()).toEqual(before);
   });
 
   it("keeps the replaced row unedited, with who replaced it and when", async () => {
     const [january] = await dump();
-    await setRate(as("admin"), null, { rateId: Number(january!.id), rate: "55", from: "2026-01-01", currency: "USD" });
+    await setRate(as("admin"), null, { workspaceId, rateId: Number(january!.id), rate: "55", from: "2026-01-01", currency: "USD" });
     const [old, , successor] = await dump();
     expect(old).toEqual({ ...january, replaced_at: successor!.created_at, replaced_by: people.admin });
     expect(successor).toMatchObject({ rate_minor: 5500, created_by: people.admin, replaced_at: null });
@@ -122,14 +122,14 @@ describe("a rate applies until the next one starts", () => {
     const stale = await idOf(5000);
     await add("55", "2026-01-01");
     const before = await dump();
-    expect(await setRate(as("owner"), null, { rateId: stale, rate: "1", from: "2026-01-01", currency: "USD" })).toMatchObject({ code: "conflict" });
+    expect(await setRate(as("owner"), null, { workspaceId, rateId: stale, rate: "1", from: "2026-01-01", currency: "USD" })).toMatchObject({ code: "conflict" });
     expect(await removeRate(as("owner"), null, stale)).toMatchObject({ code: "conflict" });
     expect(await dump()).toEqual(before);
   });
 
   it("keeps the stored instant when an admin in another time zone corrects the value", async () => {
     // Midnight UTC on 1 June is still 31 May in New York, which is the date that admin sees.
-    const correction = { rateId: await idOf(6000), rate: "65", from: "2026-05-31", currency: "USD" };
+    const correction = { workspaceId, rateId: await idOf(6000), rate: "65", from: "2026-05-31", currency: "USD" };
     expect(await setRate(as("admin", { timezone: "America/New_York" }), null, correction)).toEqual(ok);
     expect(await rates()).toEqual([`5000 @ ${JAN}`, `6500 @ ${JUN}`]);
   });
@@ -139,14 +139,14 @@ describe("a rate applies until the next one starts", () => {
     const tokyo = as("admin", { timezone: "Asia/Tokyo" });
     expect(await add("65", "2026-06-01", tokyo)).toEqual(ok);
     expect(await rates()).toEqual([`5000 @ ${JAN}`, `6500 @ ${JUN}`]);
-    const moved = await setRate(tokyo, null, { rateId: await idOf(5000), rate: "50", from: "2026-06-01", currency: "USD" });
+    const moved = await setRate(tokyo, null, { workspaceId, rateId: await idOf(5000), rate: "50", from: "2026-06-01", currency: "USD" });
     expect(moved).toMatchObject({ code: "invalid", field: "from" });
   });
 
   it("corrects either of two rates that start on one day in the caller's zone", async () => {
     await add("61", "2026-06-01", as("admin", { timezone: "America/New_York" }));
     expect(await rates()).toEqual([`5000 @ ${JAN}`, `6000 @ ${JUN}`, "6100 @ 2026-06-01T04:00"]);
-    expect(await setRate(as("owner"), null, { rateId: await idOf(6000), rate: "62", from: "2026-06-01", currency: "USD" })).toEqual(ok);
+    expect(await setRate(as("owner"), null, { workspaceId, rateId: await idOf(6000), rate: "62", from: "2026-06-01", currency: "USD" })).toEqual(ok);
     expect(await rates()).toEqual([`5000 @ ${JAN}`, `6200 @ ${JUN}`, "6100 @ 2026-06-01T04:00"]);
   });
 
@@ -188,6 +188,14 @@ describe("where a rate can start", () => {
   ])("refuses %s with a field error", async (_, from, timezone) => {
     expect(await add("50", from, as("owner", { timezone }))).toMatchObject({ ok: false, code: "invalid", field: "from" });
     expect(await dump()).toEqual([]);
+  });
+
+  // Samoa crossed the date line at the end of 29 December 2011, so its 30 December never happened.
+  it("refuses a date the caller's time zone skipped", async () => {
+    const samoa = as("owner", { timezone: "Pacific/Apia" });
+    expect(await add("50", "2011-12-31", samoa)).toEqual(ok);
+    expect(await add("60", "2011-12-30", samoa)).toMatchObject({ code: "invalid", field: "from" });
+    expect(await rates()).toHaveLength(1);
   });
 
   it("judges today by the caller's own calendar", async () => {
@@ -245,10 +253,10 @@ describe("who can see and change rates", () => {
     session.ctx = member;
     expect(await getBilling(member)).toBeNull();
     const refused = [
-      await setRate(member, null, { rate: "1", from: "2026-01-01", currency: "USD" }),
-      await setRate(member, null, { rateId: id, rate: "1", from: "2026-01-01", currency: "USD" }),
+      await setRate(member, null, { workspaceId, rate: "1", from: "2026-01-01", currency: "USD" }),
+      await setRate(member, null, { workspaceId, rateId: id, rate: "1", from: "2026-01-01", currency: "USD" }),
       await removeRate(member, null, id),
-      await actions.setDefaultRateAction(form({ rate: "1", starts: "beginning", currency: "USD" })),
+      await actions.setDefaultRateAction(form({ workspaceId, rate: "1", starts: "beginning", currency: "USD" })),
       await actions.removeDefaultRateAction(id),
     ];
     for (const answer of refused) {
@@ -260,19 +268,31 @@ describe("who can see and change rates", () => {
 
   it("lets the same calls through for an admin", async () => {
     session.ctx = as("admin");
-    expect(await actions.setDefaultRateAction(form({ rate: "1", starts: "beginning", currency: "USD" }))).toEqual(ok);
-    expect(await actions.setDefaultRateAction(form({ rate: "2", starts: "date", date: "2026-07-01", currency: "USD" }))).toEqual(ok);
+    expect(await actions.setDefaultRateAction(form({ workspaceId, rate: "1", starts: "beginning", currency: "USD" }))).toEqual(ok);
+    expect(await actions.setDefaultRateAction(form({ workspaceId, rate: "2", starts: "date", date: "2026-07-01", currency: "USD" }))).toEqual(ok);
     expect(await actions.removeDefaultRateAction(await idOf(100))).toEqual(ok);
     expect(await rates()).toEqual([`5000 @ ${JAN}`, `6000 @ ${JUN}`, "200 @ 2026-07-01T00:00"]);
+  });
+
+  it("refuses a form filled in for another workspace, though the caller manages both", async () => {
+    const [before, id] = [await state(), await idOf(5000)];
+    const other = as("owner", { workspace: await newWorkspace() });
+    session.ctx = other;
+    const refusal = { ok: false, code: "conflict", error: "You're now in Rates Co, so this rate wasn't saved. Reload the page to see that workspace's rates.", field: undefined };
+    expect(await actions.setDefaultRateAction(form({ workspaceId, rate: "1", starts: "beginning", currency: "USD" }))).toEqual(refusal);
+    expect(await actions.setDefaultRateAction(form({ workspaceId, rateId: `${id}`, rate: "1", starts: "beginning", currency: "USD" }))).toEqual(refusal);
+    expect(await actions.setDefaultRateAction(form({ rate: "1", starts: "beginning", currency: "USD" }))).toMatchObject({ code: "invalid", field: undefined });
+    expect(await rates(other)).toEqual([]);
+    expect(await state()).toEqual(before);
   });
 
   it("hides one workspace's rates from another, and refuses its rate id", async () => {
     const [before, id] = [await state(), await idOf(5000)];
     const other = as("owner", { workspace: await newWorkspace() });
     expect(await getBilling(other)).toEqual({ currency: "USD", rates: [], hasRates: false });
-    expect(await setRate(other, null, { rateId: id, rate: "1", from: "2026-01-01", currency: "USD" })).toMatchObject({ code: "conflict" });
+    expect(await setRate(other, null, { workspaceId: other.workspace.id, rateId: id, rate: "1", from: "2026-01-01", currency: "USD" })).toMatchObject({ code: "conflict" });
     expect(await removeRate(other, null, id)).toMatchObject({ code: "conflict" });
-    expect(await setRate(other, null, { rate: "1", from: "2026-01-01", currency: "USD" })).toEqual(ok);
+    expect(await setRate(other, null, { workspaceId: other.workspace.id, rate: "1", from: "2026-01-01", currency: "USD" })).toEqual(ok);
     expect(await state()).toEqual(before);
   });
 });
