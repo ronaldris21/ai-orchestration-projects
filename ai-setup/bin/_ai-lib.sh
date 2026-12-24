@@ -1,6 +1,18 @@
 # Shared helpers for ai-setup scripts. Source it, then call: ai_locate "<dir>" || exit 0
 # AI_TOOLING_RE: paths that are team tooling or docs, never product code (ai-fresh-base, ai-sync-tooling).
 AI_TOOLING_RE='(\.md$|^ai-setup/|^\.claude/|/\.ai-setup/|^human-required/|^treehouse\.toml$|(^|/)\.gitignore$)'
+# ai_pool_active <dir>: 0 when the main checkout of <dir>'s repo holds treehouse.toml, 1 when not, 2 when git fails.
+ai_pool_active() {
+  local common
+  common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 2
+  [ -f "${common%/.git}/treehouse.toml" ]
+}
+# ai_is_secret_name <basename>: a .env file name. The .env.example and .env.sample templates do not count.
+ai_is_secret_name() {
+  local n=$1
+  while [[ "$n" =~ \.env\.(example|sample)($|[^A-Za-z0-9_.-]) ]]; do n=${n/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[2]}"}; done
+  [[ "$n" =~ (^|[^A-Za-z0-9_.-])\.env($|[^A-Za-z0-9_-]) ]]
+}
 # Sets: AI_ROOT (this checkout or worktree), AI_MAIN (main checkout), AI_PROJECT_REL (e.g. projects/hourglass, or "."),
 #       AI_PROJECT_DIR (project in this checkout), AI_CONFIG, AI_TICKETS, AI_COMPLAINTS, AI_HUMAN (all shared, in main).
 ai_locate() {

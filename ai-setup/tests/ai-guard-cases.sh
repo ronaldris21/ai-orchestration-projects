@@ -919,11 +919,14 @@ calls 2 "git -C $wnot worktree add x"
 calls 2 "git -C $wplain worktree add x; git worktree add y; git worktree add z"
 rm -rf "$gs"
 wnow() { jq -n 'now * 1000 | floor'; }
-s0=$(wnow); for i in $(seq 1 100); do tw "$wmain" "$wmain" 'pnpm test && git status' >/dev/null; done; took=$(($(wnow) - s0))
+# Only the hook runs inside the timed part. The 6 s ceiling is coarse on purpose: a busy machine must still pass.
+j=$(jq -n --arg d "$wmain" '{tool_name:"Bash",cwd:$d,tool_input:{command:"pnpm test && git status"}}')
+s0=$(wnow); for i in $(seq 1 100); do CLAUDE_PROJECT_DIR="$wmain" "$g" <<<"$j" >/dev/null; done; took=$(($(wnow) - s0))
 if [ "$took" -lt 6000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "100 typical commands, mean $((took / 100))ms"
 # A long command is still judged inside the hook's 10 s timeout.
 long=$(for i in $(seq 1 800); do printf 'say "a quoted word" about the worktree list here\n'; done)
-s0=$(wnow); wrow deny "$wmain" "$wmain" "cat > f <<'EOF'"$'\n'"$long"$'\ngit worktree add ../x\nEOF'; took=$(($(wnow) - s0))
-if [ "$took" -lt 6000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "a ${#long}-byte command is judged in ${took}ms"
+j=$(jq -n --arg d "$wmain" --arg c "cat > f <<'EOF'"$'\n'"$long"$'\ngit worktree add ../x\nEOF' '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')
+s0=$(wnow); got=$(CLAUDE_PROJECT_DIR="$wmain" "$g" <<<"$j" | jq -r '.hookSpecificOutput.permissionDecision // "allow"'); took=$(($(wnow) - s0))
+if [ "$got" = deny ] && [ "$took" -lt 6000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "a ${#long}-byte command with an add is denied in ${took}ms"
 rm -rf "$wtd"
 exit $fail

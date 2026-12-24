@@ -3,6 +3,7 @@
 # transcript (Read/Grep of .env*, or a shell command that prints one). .env.example
 # and sourcing a file into the environment (`. .env.dev`, `set -a`) stay allowed.
 # Enforcer for class secret-in-output. Not a sandbox: it stops the common leaks.
+# In a treehouse repo it also denies every typed `git worktree add` (class secret-in-worktree): worktrees come from ai-slot.
 # Also the tamper guard of class host-overload-test-run (bin/ai-load-gate): it denies commands that drop or override the
 # NODE_OPTIONS preload, and agent writes to the load-gate state dir (the human's kill switch and host override).
 # Also gates `gh pr ready` on review-and-simplify evidence and a fresh base, and `gh pr merge` on a green CI
@@ -232,6 +233,37 @@ merge_gate() {
     why=$(cd "$cwd" 2>/dev/null; "$here/ai-review-gate" --merge ${args[@]+"${args[@]}"}) || deny "$why"
   done < <(LC_ALL=C grep -obE "$re" <<<"$c")
 }
+# Only treehouse creates slots, inside its own process, so an add typed by an agent is an improvised worktree wherever it
+# points. A text test on purpose: it also denies prose that names the command.
+wt_hit='(^|[^[:alnum:]_.-])(-C[[:space:]]+[^[:space:]$`;&|()<>]+[[:space:]]+)*worktree[[:space:]]+(add([[:space:]]|$)|\$)'
+wt_one_dir='^[^-]?-C[[:space:]]+([^[:space:]]+)[[:space:]]+worktree'
+wt_msg='ai-guard: this repo uses the treehouse pool, so worktrees come only from ai-slot: SLOT=$(ai-slot <branch> <holder>). An existing branch works for review or deploy; detach with git -C "$SLOT" switch --detach <sha>. When the pool is full, ai-slot waits and prints your queue position; exit 75 means log BLOCKED in the ticket and stop. Never improvise a worktree. (Writing about this command? Put the text in a file with the Write tool and use git commit -F or --body-file.)'
+# wt_gate <hook cwd>: may deny. A literal -C right before `worktree` decides for that add; otherwise the session's project
+# or the cwd does.
+wt_gate() {
+  local cwd=$1 n hits m d rc trust=1 judged=""
+  # Quotes and backslashes dropped, lines joined. jq, because bash 3.2 substitutions take seconds on a few KB.
+  n=$(jq -r '.tool_input.command // "" | explode - [34,39,92] | map(if . == 10 then 32 else . end) | implode' <<<"$input")
+  hits=$(grep -oE "$wt_hit" <<<"$n") || return 0
+  . "$here/_ai-lib.sh"
+  # These point git at another repo while -C names a harmless one.
+  [[ "$n" == *--git-dir* || "$n" == *--work-tree* || "$n" == *GIT_DIR=* ]] && trust=""
+  while IFS= read -r m; do
+    if [ -n "$trust" ] && [[ "$m" =~ $wt_one_dir ]]; then
+      d=$(resolve_dir "${BASH_REMATCH[1]}" "$cwd")
+      if [ -n "$d" ]; then
+        ai_pool_active "$d"; rc=$?
+        [ $rc -ne 0 ] || deny "$wt_msg"
+        [ $rc -ne 1 ] || continue
+      fi
+    fi
+    [ -z "$judged" ] || continue
+    judged=1
+    for d in "${CLAUDE_PROJECT_DIR:-}" "$cwd"; do
+      if [ -n "$d" ] && ai_pool_active "$d"; then deny "$wt_msg"; fi
+    done
+  done <<<"$hits"
+}
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
     p=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
@@ -243,10 +275,13 @@ case "$tool" in
   Bash)
     c=$(jq -r '.tool_input.command // empty' <<<"$input")
     # Merges are judged first: the checks below are slow on long commands, and a hook that times out does not deny.
-    merge_gate "$c" "$(jq -r '.cwd // empty' <<<"$input")"
+    # One jq call: the cwd, after a flag that says the command names "worktree" once quotes and backslashes are dropped.
+    meta=$(jq -r '(if (.tool_input.command // "" | explode - [34,39,92] | implode | contains("worktree")) then "1" else "0" end) + (.cwd // "")' <<<"$input")
+    merge_gate "$c" "${meta:1}"
     lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}; lg_segs=${lg_segs//|/$'\n'}; lg_segs=${lg_segs//&/$'\n'}
     for lg_pat in '$(' '`' '<(' '>('; do lg_segs=${lg_segs//"$lg_pat"/$'\n'}; done
     while IFS= read -r lg_seg; do lg_tamper "$lg_seg"; done <<<"$lg_segs"
+    [[ "$meta" != 1* ]] || wt_gate "${meta:1}"
     # Writing a file (redirect target) is not a leak: drop `> file` / `>> file` before matching.
     c2=$(sed -E -e 's/\.env\.(example|sample)//g' -e 's/>>?[[:space:]]*[^[:space:];|&]+//g' <<<"$c")
     # Judge each command of a list on its own (split on ; && || and newlines; a pipeline stays

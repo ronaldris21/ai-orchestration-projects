@@ -30,7 +30,7 @@ for n in .env .env.production .env.development.local; do
 for n in .env.example .env.sample .envrc foo.env; do
   if declare -F ai_is_secret_name >/dev/null && ! ai_is_secret_name "$n"; then ok "not a secret name: $n"; else bad "not a secret name: $n"; fi; done
 
-boot() { "$root/bin/ai-bootstrap" "$1" > "$tmp/boot" 2>&1; }
+boot() { AI_SETUP_ROOT="$root" "$root/bin/ai-bootstrap" "$1" > "$tmp/boot" 2>&1; }
 b=$tmp/boot-repo; git init -q "$b"
 boot "$b/proj"; rc=$?
 if [ $rc -eq 0 ] && [ "$(cat "$b/.ai-slot-include" 2>/dev/null)" = $'.env\n.env.local' ] && [ -z "$(find "$b" -name .worktreeinclude)" ] && grep -q 'add   .ai-slot-include: .env' "$tmp/boot"; then
