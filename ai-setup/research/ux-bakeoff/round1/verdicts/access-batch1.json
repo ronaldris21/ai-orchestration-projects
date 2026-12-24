@@ -1,0 +1,159 @@
+{
+ "judge": "access/batch1",
+ "results": [
+  {
+   "id": "563",
+   "evidence": {
+    "hierarchy": "Image 1: both surface week total, day totals, today column and colored blocks in the same order; no decisive difference.",
+    "grouping": "Images 1 and 7: LEFT has a consistent segmented toggle and even control sizes; RIGHT phone squeezes all controls into one row and drops the week total into the hour-gutter corner.",
+    "density": "Image 7: RIGHT gets a few more hours on screen, but LEFT spends its extra row on a labelled week total and larger controls; neither clearly wins.",
+    "states": "Images 7 and 8: LEFT picker is one compact month and its dialog fits with a Duration field; RIGHT's End field runs past the dialog edge and its phone picker stacks two months.",
+    "readability": "Images 3 and 4: LEFT adds start-end time and duration, including on short entries; RIGHT breaks words mid-word ('Pairin g', 'Incide nt') and gives short entries no duration, though it keeps project names that LEFT sometimes replaces with times.",
+    "overall": "Images 4 and 8: LEFT reads times better and has an unclipped add dialog."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "left",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT shows when and how long more directly and its dialog is not cut off.",
+   "worst_left": "Day view replaces the project name with the time range on mid-height entries (e.g. 'Logo review'), leaving project to color alone.",
+   "worst_right": "The End time field overflows the add-entry dialog and is cut off."
+  },
+  {
+   "id": "590",
+   "evidence": {
+    "hierarchy": "Image 1: LEFT has a clear page title, a large week total and a labelled current-time pill.",
+    "grouping": "Image 1: LEFT's toolbar groups view, settings, date and arrows together; RIGHT leaves a wide gap between total and controls.",
+    "density": "Images 3 and 4: LEFT puts duration and times on entries and project mix under day totals without crowding the grid.",
+    "states": "Images 3, 4 and 7: LEFT's short entries ('Fix the footer link', 'Check-in') are sliced by the next block, while RIGHT shows them whole; LEFT shows more on short entries elsewhere.",
+    "readability": "Images 1, 3 and 4: LEFT wraps titles instead of 'Hom...' and gives duration and time range even to 10-15 minute entries.",
+    "overall": "Image 4 and 1: LEFT answers what, when and how long far more often, despite the clipping."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "right",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT carries more readable information per entry, though its clipped short entries should be fixed first.",
+   "worst_left": "Text of short entries is cut off by the following block (day view, week view and phone).",
+   "worst_right": "Titles truncate to 'Hom...', 'Pairi...', and short entries show no time range."
+  },
+  {
+   "id": "710",
+   "evidence": {
+    "hierarchy": "Image 1: RIGHT's full-strength blocks and dark text stand out; LEFT is washed out as if disabled.",
+    "grouping": "Images 1 and 7: LEFT's next-week arrow and toolbar are pushed off the right edge, on desktop and phone.",
+    "density": "Images 1 to 5: same layout and information on both.",
+    "states": "Images 6 and 7: LEFT dark mode is a grey haze with a white strip at the top, and the phone clips the next arrow.",
+    "readability": "Images 3 and 4: LEFT's grey text on faded colored blocks has very low contrast.",
+    "overall": "Images 1, 4, 6, 7: RIGHT has proper contrast and nothing cut off."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "right",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "LEFT looks broken: faded, low contrast, clipped arrow and a wrong dark theme.",
+   "worst_left": "Washed-out overlay that destroys text contrast, especially in dark mode.",
+   "worst_right": "Narrow overlapping entries truncate to 'Hom...', 'Revie...', 'Pairi...'."
+  },
+  {
+   "id": "341",
+   "evidence": {
+    "hierarchy": "Image 1: LEFT shows the date range next to 'This week', a current-time pill and a quieter grid; RIGHT's seven large + buttons and dashed lines compete with entries.",
+    "grouping": "Image 1: LEFT aligns toolbar and day headers cleanly; RIGHT adds 'Total' labels, boxed + buttons and an extra earlier/later band.",
+    "density": "Images 1, 3, 4: LEFT shows more hours; RIGHT cuts 'Release notes' off at the bottom.",
+    "states": "Images 3 and 7: RIGHT has bigger targets and labels '3 short entries' with a total, but hides an entry behind '+1' on phone; LEFT has tiny + targets and a half-cut fourth day.",
+    "readability": "Images 1 and 3: LEFT wraps some titles better, RIGHT shows the running duration; net no clear difference.",
+    "overall": "Images 1 and 4: LEFT shows more of the day with less noise."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "left"
+   },
+   "why": "LEFT is calmer and fits more of the day, though its + targets are very small.",
+   "worst_left": "Tiny + add targets in day headers, and a cramped phone toolbar with a clipped fourth day and 'W..'/'B..' project stubs.",
+   "worst_right": "The bottom of the day is cut off and dashed half-hour lines plus large + buttons add clutter."
+  },
+  {
+   "id": "835",
+   "evidence": {
+    "hierarchy": "Image 1: RIGHT has a page title, large week total and labelled current time.",
+    "grouping": "Images 1 and 7: RIGHT groups view, settings, date and arrows consistently; LEFT phone puts the total in the hour gutter.",
+    "density": "Image 7: LEFT uses one toolbar row and shows more hours; RIGHT spends more height on title and header.",
+    "states": "Images 3, 4 and 8: RIGHT slices short entries; LEFT's add dialog cuts off the End field. Each has a real clipping defect.",
+    "readability": "Images 1, 3, 4: RIGHT wraps titles by word or hyphen and shows durations and time ranges on short entries; LEFT breaks 'Pairin g', 'Incide nt' and omits them.",
+    "overall": "Images 1 and 4: RIGHT tells what, when and how long better; LEFT's dialog overflow is also a visible bug."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "right",
+    "density": "left",
+    "states": "tie",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT gives much more readable entry information, despite clipping the shortest entries.",
+   "worst_left": "The End time field overflows the add-entry dialog, and words break mid-word in narrow blocks.",
+   "worst_right": "Short entries have their text sliced by the next block."
+  },
+  {
+   "id": "698",
+   "evidence": {
+    "hierarchy": "Image 1: LEFT's total sits by the title and current time is labelled; RIGHT's + buttons and dashed lines compete with entries.",
+    "grouping": "Image 1: LEFT headers are calm and aligned; RIGHT headers are crowded with 'Total' text and boxed buttons.",
+    "density": "Images 1, 3, 4: LEFT fits the full day; RIGHT cuts off 'Release notes' at the bottom.",
+    "states": "Images 3, 4, 7: LEFT slices short entries; RIGHT keeps them whole and has bigger targets but hides entries behind '+1' and below the fold.",
+    "readability": "Images 1 and 4: LEFT wraps titles and shows durations and time ranges; RIGHT truncates to 'Hom...', 'Revi...' and omits them on short entries.",
+    "overall": "Images 1, 3, 4: LEFT is more informative and less noisy."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "tie",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT reads better and is calmer, though its short-entry clipping needs a fix.",
+   "worst_left": "Short entries ('Fix the footer link', 'Check-in') have text cut in half.",
+   "worst_right": "Bottom of the day cut off and heavy truncation in narrow blocks."
+  },
+  {
+   "id": "463",
+   "evidence": {
+    "hierarchy": "Image 1: the two sides look the same.",
+    "grouping": "Images 1 and 2: identical toolbar and headers.",
+    "density": "Images 3 and 4: identical content and spacing.",
+    "states": "Images 3, 6, 7: identical, including the same clipped short entries.",
+    "readability": "Image 4: identical text, durations and time ranges.",
+    "overall": "No visible difference in any image."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "tie"
+   },
+   "why": "I see no design difference between the sides.",
+   "worst_left": "Short entries ('Fix the footer link', 'Check-in') have text sliced by the next block.",
+   "worst_right": "Short entries ('Fix the footer link', 'Check-in') have text sliced by the next block."
+  }
+ ]
+}

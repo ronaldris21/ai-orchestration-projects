@@ -1,0 +1,144 @@
+{
+ "key": {
+  "102": {
+   "left": "v0-baseline",
+   "right": "b-impeccable"
+  },
+  "142": {
+   "left": "d-critic",
+   "right": "control"
+  },
+  "179": {
+   "left": "a-frontend-design",
+   "right": "c-library"
+  },
+  "317": {
+   "left": "a-frontend-design",
+   "right": "b-impeccable"
+  },
+  "341": {
+   "left": "b-impeccable",
+   "right": "d-critic"
+  },
+  "400": {
+   "left": "c-library",
+   "right": "d-critic"
+  },
+  "411": {
+   "left": "b-impeccable",
+   "right": "a-frontend-design"
+  },
+  "457": {
+   "left": "b-impeccable",
+   "right": "c-library"
+  },
+  "463": {
+   "left": "a-frontend-design",
+   "right": "a-frontend-design"
+  },
+  "523": {
+   "left": "control",
+   "right": "a-frontend-design"
+  },
+  "525": {
+   "left": "d-critic",
+   "right": "a-frontend-design"
+  },
+  "551": {
+   "left": "b-impeccable",
+   "right": "v0-baseline"
+  },
+  "563": {
+   "left": "control",
+   "right": "c-library"
+  },
+  "574": {
+   "left": "c-library",
+   "right": "control"
+  },
+  "590": {
+   "left": "a-frontend-design",
+   "right": "control"
+  },
+  "661": {
+   "left": "d-critic",
+   "right": "c-library"
+  },
+  "671": {
+   "left": "b-impeccable",
+   "right": "control"
+  },
+  "698": {
+   "left": "a-frontend-design",
+   "right": "d-critic"
+  },
+  "710": {
+   "left": "defect",
+   "right": "control"
+  },
+  "777": {
+   "left": "a-frontend-design",
+   "right": "a-frontend-design"
+  },
+  "835": {
+   "left": "c-library",
+   "right": "a-frontend-design"
+  },
+  "852": {
+   "left": "control",
+   "right": "d-critic"
+  },
+  "880": {
+   "left": "control",
+   "right": "defect"
+  },
+  "881": {
+   "left": "control",
+   "right": "b-impeccable"
+  },
+  "901": {
+   "left": "c-library",
+   "right": "b-impeccable"
+  },
+  "987": {
+   "left": "d-critic",
+   "right": "b-impeccable"
+  }
+ },
+ "plan": {
+  "batch1": [
+   "563",
+   "590",
+   "710",
+   "341",
+   "835",
+   "698",
+   "463"
+  ],
+  "batch2": [
+   "661",
+   "457",
+   "102",
+   "852",
+   "411",
+   "881"
+  ],
+  "batch3": [
+   "880",
+   "987",
+   "523",
+   "777",
+   "179",
+   "574",
+   "525"
+  ],
+  "batch4": [
+   "551",
+   "317",
+   "901",
+   "142",
+   "400",
+   "671"
+  ]
+ }
+}

@@ -1,0 +1,159 @@
+{
+ "judge": "access/batch3",
+ "results": [
+  {
+   "id": "880",
+   "evidence": {
+    "hierarchy": "Image 1: LEFT saturated blocks, week total and today stand out; RIGHT is under a pale veil that flattens everything.",
+    "grouping": "Image 1: same toolbar, columns and controls on both sides.",
+    "density": "Images 1 and 3: identical layout and amount of data.",
+    "states": "Image 6: LEFT is a true dark theme; RIGHT grid is mid grey with a white strip left of the toolbar. Image 5: RIGHT empty message is very faint.",
+    "readability": "Images 1, 3, 4: RIGHT entry text and totals are low contrast (grey on pale green, orange, grey); LEFT is crisp.",
+    "overall": "Images 1-7: RIGHT looks washed out; image 8 RIGHT looks normal, so it may be a capture mid-fade."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT is clearly legible in light, dark and phone, while RIGHT as captured fails contrast almost everywhere.",
+   "worst_left": "Short and overlapped entries truncate to 'Hom...' or 'Revie...' with no project (image 1).",
+   "worst_right": "Whole calendar is washed out, leaving grey text hard to read, worst in dark (image 6)."
+  },
+  {
+   "id": "987",
+   "evidence": {
+    "hierarchy": "Image 1: RIGHT has quiet '+' glyphs and a 10:04 now pill; LEFT has seven boxed '+' buttons competing with the dates.",
+    "grouping": "Image 1: both toolbars are aligned and consistent; neither clearly better.",
+    "density": "Image 1: LEFT spends header rows on boxed buttons, 'Total', and Earlier/Next bands; RIGHT gives the grid more room.",
+    "states": "Image 7: RIGHT cuts the next column off ('Thu 9:0', 'Sat 0:0') and has very small '+' targets; LEFT fits three days with large targets. Image 3: LEFT labels '3 short entries 0:20:00'.",
+    "readability": "Image 1: RIGHT breaks words ('check-out', 'Cust-mes-sages' in image 3); LEFT truncates instead but shows durations on narrow blocks. Short entries lack durations on both.",
+    "overall": "Images 3 and 7: LEFT handles small and overlapping items and phone with fewer cut-offs."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "right",
+    "states": "left",
+    "readability": "tie",
+    "overall": "left"
+   },
+   "why": "LEFT gets the nod for large add targets and a phone view with no sliced columns, despite a busier header.",
+   "worst_left": "Heavy boxed '+' buttons and extra bands crowd the header, and the 7 AM label and last entry are clipped under its edges (images 3, 4).",
+   "worst_right": "Phone view slices the next day column mid-text and its '+' and zoom targets are tiny (image 7)."
+  },
+  {
+   "id": "523",
+   "evidence": {
+    "hierarchy": "Image 1: RIGHT has a page title, large week total and a 10:05 now pill.",
+    "grouping": "Images 1 and 3: both align cleanly with consistent controls.",
+    "density": "Image 4: RIGHT adds durations and ranges but throws them to the far right; colour-only bars add little.",
+    "states": "Images 3, 4, 7: RIGHT short entries are covered by the next one ('Fix the footer link', 'Check-in' cut in half); LEFT shows them whole.",
+    "readability": "Image 4: LEFT reads every title and duration intact beside the name; RIGHT clips two rows and breaks 'Homep-age' mid-word.",
+    "overall": "Images 3, 4, 7: cut-off text in RIGHT is a visible defect."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT never slices an entry's text, which matters more than RIGHT's extra title and time details.",
+   "worst_left": "Narrow overlapping blocks show only 'Hom...' 2:00 or 'Revie...' and week view omits durations on short entries (images 1, 3).",
+   "worst_right": "Short entries are half hidden under the following block on desktop and phone (images 3, 4, 7)."
+  },
+  {
+   "id": "777",
+   "evidence": {
+    "hierarchy": "Images 1-6: pixel difference between halves is zero.",
+    "grouping": "Images 1-6: identical; image 7 looks identical.",
+    "density": "Images 1-7: identical.",
+    "states": "Images 3-7: identical, including the same clipped short entries.",
+    "readability": "Image 4: identical ranges and durations on both.",
+    "overall": "No visible difference in any image."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "tie"
+   },
+   "why": "The two sides are the same design as far as the screenshots show.",
+   "worst_left": "Short entries are half covered by the next block ('Fix the footer link', 'Check-in', images 3, 4, 7).",
+   "worst_right": "Short entries are half covered by the next block ('Fix the footer link', 'Check-in', images 3, 4, 7)."
+  },
+  {
+   "id": "179",
+   "evidence": {
+    "hierarchy": "Image 1: LEFT puts title and week total together; RIGHT strands the total at the far right.",
+    "grouping": "Image 1: each toolbar is consistent in itself.",
+    "density": "Images 1 and 3: similar use of space.",
+    "states": "Images 3, 4, 7: LEFT short entries are covered by the next one; RIGHT shows each whole. RIGHT has a solid selected state and bordered zoom buttons; LEFT uses a pale outline and bare tiny icons.",
+    "readability": "Image 4: LEFT gives durations and ranges but clips two rows; RIGHT is unclipped but short entries have no duration at all.",
+    "overall": "Images 3, 4, 7: intact text and clearer controls favour RIGHT, narrowly."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "right",
+    "readability": "tie",
+    "overall": "right"
+   },
+   "why": "RIGHT ships more safely because nothing is sliced and selected states are obvious, though it loses durations on short entries.",
+   "worst_left": "Short entries are half hidden under the following block (images 3, 4, 7).",
+   "worst_right": "Short entries show no duration or time, even in the wide day view (image 4)."
+  },
+  {
+   "id": "574",
+   "evidence": {
+    "hierarchy": "Image 1: RIGHT keeps the week total beside the view toggle with a full segmented control; LEFT strands it far right.",
+    "grouping": "Image 1: LEFT one tidy row, RIGHT also aligned; no clear gap.",
+    "density": "Images 1 and 3: similar amount of data on both.",
+    "states": "Image 7: LEFT phone has a tiny total squeezed under the zoom buttons and a tall two-month picker over the grid; RIGHT shows a labelled total and one month.",
+    "readability": "Image 4: RIGHT gives duration on every entry and time ranges on longer ones; LEFT short entries have neither.",
+    "overall": "Images 4 and 7: RIGHT answers when and how long, and reads better on a phone."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT shows durations and ranges without clipping and its phone view is easier to read.",
+   "worst_left": "Short entries in day view show only a name, no duration (image 4).",
+   "worst_right": "Narrow overlapping blocks show only 'Hom...' or 'Revie...' with no project (image 1)."
+  },
+  {
+   "id": "525",
+   "evidence": {
+    "hierarchy": "Image 1: RIGHT has quieter headers and a now pill; LEFT's seven boxed '+' buttons compete with dates.",
+    "grouping": "Image 1: both aligned with consistent controls.",
+    "density": "Image 1: LEFT spends space on boxed buttons and Earlier/Next bands; RIGHT gives more to the grid.",
+    "states": "Images 3, 4, 7: RIGHT short entries are covered by the next block; LEFT shows them whole and has larger add targets.",
+    "readability": "Image 4: RIGHT gives durations and ranges but clips two rows; LEFT is intact but omits short-entry durations.",
+    "overall": "Images 3, 4, 7: sliced text is the more serious defect."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "right",
+    "states": "left",
+    "readability": "tie",
+    "overall": "left"
+   },
+   "why": "LEFT keeps every entry's text intact and has bigger touch targets, despite less time detail.",
+   "worst_left": "Short entries show no duration in day view, and the header is crowded with boxed buttons (images 1, 4).",
+   "worst_right": "Short entries are half hidden under the following block on desktop and phone (images 3, 4, 7)."
+  }
+ ]
+}

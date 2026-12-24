@@ -1,0 +1,66 @@
+[
+ {
+  "title": "For ai-setup: add checks, not design tools",
+  "text": [
+   "Two Opus agents with no history here read only the evidence and decided separately. They reached the same verdicts. Your pick for the calendar doesn't change them.",
+   "The score is out of 100, with weights fixed before the test: quality gain 35, cost 20, consistency 15, human help needed 10, new dependencies 8, works in other projects 7, upkeep 5. A tool needs 55 for a trial and 70 to be adopted, and one build is never enough to adopt."
+  ],
+  "table": {
+   "arms": true,
+   "head": [
+    "Approach",
+    "Scores",
+    "Verdict",
+    "Why"
+   ],
+   "rows": [
+    [
+     "Plain build",
+     "54 and 58",
+     "Stays the default",
+     "Nothing beat it"
+    ],
+    [
+     "A: frontend-design",
+     "56 and 55",
+     "Trial, only just",
+     "Best first impression, but not better overall. One more build could change this."
+    ],
+    [
+     "B: Impeccable",
+     "44 and 48",
+     "Reject",
+     "No proven gain, and it brings a program, hooks and usage tracking to maintain"
+    ],
+    [
+     "C: ready-made parts",
+     "44 and 48",
+     "Reject as a default",
+     "Lost to the plain build. Each project can still choose its own library."
+    ],
+    [
+     "D: critic loop",
+     "46 and 47",
+     "Reject as built",
+     "Cost 42% more tokens and ranked below the plain build"
+    ]
+   ]
+  }
+ },
+ {
+  "title": "Five checks to add now, for any project",
+  "text": [
+   "Both agents would add these. A script or a gate enforces each one, so nothing depends on an agent remembering."
+  ],
+  "list": [
+   "A check that starts from the test data: every item must be found, readable and clickable, and nothing may be cut off or covered. It would target the bugs all five designs have.",
+   "Awkward test cases written before building starts, such as a tiny item beside a long one, or very long text.",
+   "Every check must prove it can fail. Checking zero items counts as a failure.",
+   "An independent code review of every UI change. It found must-fix bugs in all five designs.",
+   "A keyboard check: focus never gets lost, and Escape never throws away what you typed."
+  ],
+  "after": [
+   "For a new project, both suggest an optional start: build one key screen in three directions and let you pick from the live pages. They expect up to about 475k tokens of AI output. Otherwise the default is one plain build with these checks."
+  ]
+ }
+]

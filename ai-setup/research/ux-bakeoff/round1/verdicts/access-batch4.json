@@ -1,0 +1,137 @@
+{
+ "judge": "access/batch4",
+ "results": [
+  {
+   "id": "551",
+   "evidence": {
+    "hierarchy": "1-week: LEFT puts week total, today and the now-time badge in one toolbar and grid; RIGHT has no week total anywhere.",
+    "grouping": "1-week: LEFT controls share one row on the grid edges; RIGHT scatters heading, arrows and Week/Day over three levels.",
+    "density": "1-week: LEFT grid starts near the top and shows 8 AM to 7 PM; RIGHT spends space on heading and margins and stops at 5 PM.",
+    "states": "3-busy-week Thu 10 and 7-phone: RIGHT breaks titles into vertical letter slivers, LEFT folds them into '+3' and '3 entries'; 2-date-picker and phone screen 2 are blank on RIGHT.",
+    "readability": "3-busy-week: RIGHT Thursday and phone Tue are unreadable ('C u st o me', 'Ho me pa ge'); LEFT narrow tiles truncate but stay legible.",
+    "overall": "LEFT has a working date picker, week total and legible crowded days; RIGHT shows none of these."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT stays legible when crowded, shows the week total and has a date picker that RIGHT's sheets do not show.",
+   "worst_left": "Narrow overlapping tiles drop the duration and cut titles to 'Hom...' and 'Revi...'.",
+   "worst_right": "Overlapping entries collapse into letter-per-line slivers, and no date picker appears in image 2 or on the phone."
+  },
+  {
+   "id": "317",
+   "evidence": {
+    "hierarchy": "1-week: LEFT's larger 'Calendar' and week total lead, while RIGHT's total is small and far right; both show today clearly.",
+    "grouping": "1-week: LEFT moves zoom to two very small icons in the grid corner and settings to another button; RIGHT keeps one consistent toolbar.",
+    "density": "3-busy-week: LEFT adds color bars under each day that have no labels and encode project by color only; durations on short tiles do add data.",
+    "states": "3-busy-week, 4-packed-day, 7-phone: LEFT slices 'Fix the footer link' and 'Check-in' under the next block; RIGHT shows them whole.",
+    "readability": "4-packed-day: LEFT gives start, end and duration for every entry and durations on short tiles; RIGHT omits them on short entries.",
+    "overall": "RIGHT has no cut-off text and larger zoom targets; LEFT's extra times come with visibly clipped entries."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "right",
+    "density": "tie",
+    "states": "right",
+    "readability": "left",
+    "overall": "right"
+   },
+   "why": "RIGHT is the safer one to ship because LEFT cuts entry text in half in the week, day and phone views.",
+   "worst_left": "Short entries are overlapped by the next block, so their title and time are cut through the middle.",
+   "worst_right": "Entries under about 30 minutes show no duration or time, even in the day view where there is ample width."
+  },
+  {
+   "id": "901",
+   "evidence": {
+    "hierarchy": "1-week: RIGHT has a 'Calendar' title, the date range and the total; LEFT has no page title and its date button says only 'This week'.",
+    "grouping": "8-adding and 7-phone: LEFT's End time field runs past the dialog edge, and its phone total sits unlabeled under the zoom buttons.",
+    "density": "1-week: LEFT drops the heading and fits durations into narrow tiles; both use the grid about equally.",
+    "states": "8-adding: LEFT's dialog is clipped; 7-phone LEFT stacks two months into a very tall picker, RIGHT shows one month and a labeled 'Week' total.",
+    "readability": "1-week Tue: LEFT narrow tiles carry project and duration but truncated to 'Web... 2:00...'; RIGHT shows titles only there.",
+    "overall": "RIGHT has an intact entry form with a duration field and labeled totals; LEFT has a visible layout break."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "right",
+    "density": "tie",
+    "states": "right",
+    "readability": "tie",
+    "overall": "right"
+   },
+   "why": "RIGHT ships without the clipped time field and unlabeled phone total that LEFT shows.",
+   "worst_left": "The Add entry dialog cuts off the End time field at its right edge.",
+   "worst_right": "Narrow overlapping tiles lose their duration and project ('Hom... build', 'Revi... thread')."
+  },
+  {
+   "id": "142",
+   "evidence": {
+    "hierarchy": "1-week: RIGHT is calm with weekday and date headers; LEFT repeats seven large '+' buttons that compete with the day totals.",
+    "grouping": "1-week: LEFT keeps a titled toolbar with controls together; RIGHT splits them to both ends with a wide gap and has no title.",
+    "density": "1-week: LEFT spends rows on 'Total' labels, an 'Earlier 12 AM' strip and a 'Next 11 PM' strip; RIGHT shows 8 AM to 7 PM.",
+    "states": "7-phone: LEFT hides Thursday's 'Icon set cleanup' behind an empty '+1' box and clips the 7 AM label; 4-packed-day LEFT also cuts 'Release notes' at the fold.",
+    "readability": "4-packed-day: RIGHT prints duration on every entry and start to end on longer ones, with darker hour labels; LEFT omits duration on short ones.",
+    "overall": "RIGHT shows more of each entry and keeps the phone view complete, at the cost of some project names."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "left",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT gives times and durations where LEFT leaves them out and does not hide or clip entries.",
+   "worst_left": "On the phone a normal 1:15 entry is reduced to a blank '+1' box, and grid content is clipped at the top and bottom.",
+   "worst_right": "Project names are dropped from many tiles, leaving color as the only project cue, and durations switch between '2:00' and '2:00:00'."
+  },
+  {
+   "id": "400",
+   "evidence": {
+    "hierarchy": "1-week: LEFT is quieter; RIGHT's seven large '+' buttons and 'Total' labels compete with the entries.",
+    "grouping": "8-adding: LEFT's End field overflows the dialog; RIGHT's form is aligned with Date, Start, End and Duration intact.",
+    "density": "1-week: LEFT shows more hours and project text in narrow tiles; RIGHT adds 'Earlier 12 AM' and 'Next 11 PM' strips.",
+    "states": "7-phone: RIGHT hides 'Icon set cleanup' behind '+1' and clips the 7 AM label; 8-adding LEFT clips the time field; RIGHT names '3 short entries' with a total.",
+    "readability": "1-week Tue and Thu: LEFT names projects in narrow tiles and keeps Icon set visible on phone; RIGHT shows mostly title fragments and time.",
+    "overall": "RIGHT has the intact entry form, bigger add targets and labeled totals, though its phone view is weaker."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "tie",
+    "density": "left",
+    "states": "tie",
+    "readability": "left",
+    "overall": "right"
+   },
+   "why": "RIGHT by a narrow margin, because adding an entry is core and LEFT's dialog is visibly broken while RIGHT has larger, clearer controls.",
+   "worst_left": "The Add entry dialog cuts off the End time field.",
+   "worst_right": "On the phone a real entry is hidden behind an unlabeled '+1' box."
+  },
+  {
+   "id": "671",
+   "evidence": {
+    "hierarchy": "1-week: RIGHT's solid Week toggle, larger total and dated headers read first; LEFT's controls and '+' marks are faint.",
+    "grouping": "1-week: LEFT keeps title and controls in one compact row; RIGHT splits them across the width with no title; phone RIGHT uses two tidy rows.",
+    "density": "1-week: similar grid space; LEFT shows the now-time badge and more project names, RIGHT more durations.",
+    "states": "7-phone: LEFT cuts the next day column ('Sat', 'Thu', 'Inc che') and truncates to 'W.. \u00b7 0:45:00'; RIGHT fits three whole days.",
+    "readability": "4-packed-day: RIGHT gives duration on every entry and start to end on longer ones, with darker larger hour labels; LEFT's short entries show a title only.",
+    "overall": "RIGHT answers what, when and how long more completely and holds up better on the phone; LEFT's add targets are tiny faint '+' signs."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT is more readable, above all in the day view and on the phone.",
+   "worst_left": "Short entries show no duration, and the phone view cuts off a partial day column.",
+   "worst_right": "Project names are missing from many tiles, leaving color as the only project cue."
+  }
+ ]
+}

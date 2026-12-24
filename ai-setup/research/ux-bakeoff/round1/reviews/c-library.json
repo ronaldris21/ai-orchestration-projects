@@ -1,0 +1,79 @@
+{
+  "id": "c-library",
+  "findings": [
+    {
+      "severity": "blocking",
+      "file": "projects/hourglass/src/components/calendar/entry-block.tsx",
+      "line": 63,
+      "what": "Short blocks no longer expose the project name. BlockText renders it only when height-covered >= 40px (lines 2 or 3), and the old aria-label that always included it was removed. A screen reader hears description, duration and time only; sighted touch users are left with color, and the tooltip is hover/focus only and not wired to the name.",
+      "input": "Zoom 60: a 20-minute entry 'Standup' on project 'Acme' (24px block). Accessible name is 'Standup 0:20:00, 9:00 AM – 9:20 AM', with no 'Acme'. Same for any entry under 40 minutes.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "blocking",
+      "file": "projects/hourglass/src/components/calendar/create-dialog.tsx",
+      "line": 104,
+      "what": "Escape on the overlap question closes the whole Add entry dialog and discards the form. EntryConfirm calls onFix on Escape but does not stop propagation, so the surrounding Base UI Dialog also dismisses.",
+      "input": "Click a slot that overlaps an entry, type a description, pick project and tags, press Save, then press Escape at 'Overlaps 1 entry' (focus is on 'Back to the times'). The dialog closes and the input is lost. Found by code trace, not run.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/lib/calendar/layout.ts",
+      "line": 129,
+      "what": "A running timer folded into a 'short' group loses every running cue: the trigger reads 'N entries', there is no running edge, and its row in the list is an unlabelled link that goes to /tracker.",
+      "input": "Entry 09:00-09:10, timer started at 09:10, now 09:15, zoom 60. The grid shows '2 entries' and nothing says a timer is running (brief state: one running entry).",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/lib/calendar/layout.ts",
+      "line": 129,
+      "what": "The join rule hides entries that are not short: a back-to-back entry that starts under the previous block's 24px minimum and would keep under 24px is merged with it, even when it is longer than 24 minutes.",
+      "input": "Zoom 60: 09:00-09:20 'Design review' and 09:20-09:46 'Client call' (26 min) show as one '2 entries' button with neither title.",
+      "fix_size": "M"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/offscreen-cues.tsx",
+      "line": 53,
+      "what": "Pressing an off-screen cue can unmount the focused button, dropping keyboard focus to the document body.",
+      "input": "One entry at 22:00, grid opened at 05:00: Tab to '1 later', press Enter. Scrolling brings the entry into view, belowStart becomes null and the button is removed.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/time-grid.tsx",
+      "line": 177,
+      "what": "A zoom button is natively disabled when it reaches the end step while it has focus, so keyboard focus is lost.",
+      "input": "At 10 min slots, focus 'Zoom in' and press Enter. The slot becomes 5, the button is disabled and focus falls to body (same for Zoom out at 120).",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/time-grid.tsx",
+      "line": 117,
+      "what": "The scroll container has no top scroll padding for the 56px sticky day headers, so a focused block can sit completely behind them (WCAG 2.4.11).",
+      "input": "scrollTop 300 at zoom 60, Shift+Tab to a 30-minute entry at 05:10 (10px below the scrollport top). It is inside the scrollport so the browser does not scroll, and the header covers it.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/time-grid.tsx",
+      "line": 292,
+      "what": "The click that dismisses an open popover on empty grid also opens 'Add entry'.",
+      "input": "Open '3 entries' (or calendar settings), then click an empty part of a day column to close it. The popover closes and the Add entry dialog appears.",
+      "fix_size": "S"
+    }
+  ],
+  "verdict": "fix first",
+  "test_gaps": [
+    "No test asserts the accessible name of a short block includes its project.",
+    "No test for the overlap question in the Add dialog: confirm, back, Escape, or a failed save.",
+    "No test for a running timer inside a group.",
+    "No test for focus after zooming to an end step or after pressing an off-screen cue.",
+    "No test for the 375px strip opening with today visible, or for snapping.",
+    "No test for + N lane chips in the browser (lane limit from measured width).",
+    "No DST test for click-to-create on a spring-forward or fall-back day."
+  ]
+}

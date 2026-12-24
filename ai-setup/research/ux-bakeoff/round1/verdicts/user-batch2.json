@@ -1,0 +1,137 @@
+{
+ "judge": "user/batch2",
+ "results": [
+  {
+   "id": "661",
+   "evidence": {
+    "hierarchy": "1-week: both put colored entries, day totals and a bold week total first; LEFT's boxed + buttons compete with day totals, RIGHT's header is calmer but has no page title. No clear winner.",
+    "grouping": "1-week toolbar: LEFT joins Week/Day and the arrows into units; RIGHT has loose separate buttons, and 7-phone squeezes 19:40:00 under the zoom buttons.",
+    "density": "3-busy-week and 4-packed-day: RIGHT shows Release notes in full; LEFT cuts it off at the bottom and spends space on + buttons, extra half-hour lines and reserved strips.",
+    "states": "3-busy-week: LEFT says '3 short entries - 0:20:00', RIGHT only '3 entries'; 8-adding: RIGHT's End field runs past the dialog edge. LEFT's phone does hide one entry behind +1.",
+    "readability": "1-week Tuesday overlaps: LEFT shows whole durations (2:00:00, 1:00:00, 1:30:00); RIGHT cuts them to '2:00...' and breaks words ('Pairin/g on').",
+    "overall": "8-adding and 1-week: LEFT has a + on each day, a complete dialog with duration, and uncut durations; RIGHT has a clipped dialog."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "left",
+    "density": "right",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT lets me read how long overlapping work took and add an entry in a dialog that fits, which outweighs its busier header.",
+   "worst_left": "Boxed + buttons in every day header and reserved strips add clutter and push the last evening entry out of view.",
+   "worst_right": "The Add entry dialog clips the End time field and shows no duration."
+  },
+  {
+   "id": "457",
+   "evidence": {
+    "hierarchy": "1-week: LEFT names the page, shows 'This week Dec 21 - 27, 2026' and labels the current time 10:04; RIGHT says only 'This week'.",
+    "grouping": "1-week toolbar: LEFT groups view, zoom and date navigation into clear units; RIGHT has loose buttons and zoom squeezed into the grid corner.",
+    "density": "3-busy-week: both show about the same hours and all of Wednesday; LEFT's + icons are faint and cost nothing. No real difference.",
+    "states": "8-adding: LEFT's dialog fits with a Duration field, RIGHT's End field is clipped; 7-phone: LEFT's picker opens on December, RIGHT puts November first and crams the total under the zoom buttons.",
+    "readability": "3-busy-week: LEFT keeps whole durations on short entries (0:45:00, 1:00:00) and hyphenates names; RIGHT cuts to '0:45...' and breaks 'Incide/nt'. LEFT does drop durations on narrow overlaps.",
+    "overall": "8-adding and 1-week: LEFT has visible per-day +, exact dates and a dialog that fits."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT makes it clearer which week I'm on and lets me add an entry without a clipped form.",
+   "worst_left": "Narrow overlapping entries show no duration at all, and the 1 earlier/1 later pills sit under Sunday, far from the day they concern.",
+   "worst_right": "The Add entry dialog clips the End time field and shows no duration."
+  },
+  {
+   "id": "102",
+   "evidence": {
+    "hierarchy": "1-week: RIGHT shows the week total 19:40:00 and flags 1 earlier/1 later; LEFT has no week total and gives the top to a large title.",
+    "grouping": "1-week: LEFT's toolbar is simple and aligned; RIGHT's is compact with view, zoom and dates in clear groups. Both hold together.",
+    "density": "4-packed-day: RIGHT fits the day through Release notes at 6 PM; LEFT cuts at Photo selection because of margins and two header rows.",
+    "states": "3-busy-week Thursday: LEFT shreds five overlaps into slivers of single letters, RIGHT keeps two readable plus +3; 7-phone: LEFT opens on Monday, not today. 2-date-picker shows no picker for LEFT.",
+    "readability": "3-busy-week: RIGHT keeps names and most durations readable on Wednesday; LEFT cuts '0:...' and Thursday is unreadable. LEFT is better only on Thursday in 1-week, where entries get full width.",
+    "overall": "3-busy-week and 1-week: RIGHT copes with a busy week, totals it and offers + on each day and a date picker."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT gives me the week total, a way to jump to a date and a busy Thursday I can still make sense of.",
+   "worst_left": "Five overlapping entries become unreadable slivers, and there is no week total.",
+   "worst_right": "Narrow overlapping entries show no duration, and three of Thursday's five are hidden behind +3."
+  },
+  {
+   "id": "852",
+   "evidence": {
+    "hierarchy": "1-week: LEFT puts Week total 19:40:00 beside the view switch and has bold full dates ('Mon, Dec 21'); RIGHT's day totals compete with seven boxed + buttons.",
+    "grouping": "1-week: LEFT has even padding inside entries and aligned controls; RIGHT sets text tight to the entry edge and the + buttons float mid-header.",
+    "density": "3-busy-week: LEFT shows Wednesday through 6:40 PM and beyond; RIGHT cuts Release notes at the bottom and adds half-hour lines and empty strips.",
+    "states": "3-busy-week: RIGHT's '3 short entries - 0:20:00' beats '3 entries', but 7-phone RIGHT turns the Icon set entry into '+1' where LEFT names it with 1:15. They offset.",
+    "readability": "4-packed-day: LEFT prints a duration on every entry, even Check-in 0:10:00, and start-end times on longer ones; RIGHT shows no duration on five short entries.",
+    "overall": "4-packed-day: LEFT lets me check a whole day for billing without opening anything."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "tie",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT shows how long every entry in the day took, with times, so I can check and bill faster; RIGHT's + buttons don't make up for that.",
+   "worst_left": "No visible add button on the days, and 45-minute to 1-hour entries drop the project name.",
+   "worst_right": "In the day view short entries have no duration, and the header is crowded with + buttons."
+  },
+  {
+   "id": "411",
+   "evidence": {
+    "hierarchy": "1-week: RIGHT makes Week total 19:40:00 large beside the title and adds project-colored bars under each day total, so where time went shows at once; LEFT's total is small in the toolbar.",
+    "grouping": "1-week: LEFT joins zoom and settings and is evenly padded; RIGHT keeps date and view controls together at right. Both are tidy.",
+    "density": "1-week: LEFT starts the grid higher, but RIGHT uses its header for project bars and fills short entries with durations. No clear winner.",
+    "states": "3-busy-week and 4-packed-day: RIGHT's next entry covers the lower half of Fix the footer link and Check-in, and its now line crosses the Icon set title; LEFT keeps every short entry whole.",
+    "readability": "4-packed-day: RIGHT shows duration and start-end on every entry (Call with Acme 0:25:00, 10:00-10:25 AM); LEFT gives no duration on six short entries. RIGHT's two half-covered titles count against it.",
+    "overall": "4-packed-day and 1-week: RIGHT answers how long and on which project without opening entries, despite the overlap flaw."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "left",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT tells me each entry's length and each day's project split at a glance, which is what I bill from, though the half-covered short entries need fixing.",
+   "worst_left": "Short entries show no duration, even in the wide day view.",
+   "worst_right": "Short entries such as Fix the footer link and Check-in are half covered by the next entry."
+  },
+  {
+   "id": "881",
+   "evidence": {
+    "hierarchy": "1-week: LEFT's bold full dates and larger Week total beside the view switch read first; RIGHT's total is small mid-toolbar, though it adds the date range and a 10:04 label.",
+    "grouping": "1-week: LEFT separates view and total from date controls; RIGHT groups zoom with settings and adds + per day. Both are aligned and consistent.",
+    "density": "7-phone: RIGHT fits the controls in one row and shows about an hour more; on desktop the two are about equal.",
+    "states": "7-phone: LEFT's 1 earlier pill covers part of Quarterly data pass, RIGHT's 1 later covers Photo selection's duration; both handle busy, empty and dark weeks similarly.",
+    "readability": "4-packed-day: LEFT gives every entry a duration and longer ones start-end times; RIGHT shows none on six short entries. 1-week Tuesday: LEFT keeps 2:00/1:00/1:30 where RIGHT shows only names.",
+    "overall": "4-packed-day and 1-week: LEFT shows time spent on nearly everything; RIGHT's + buttons and exact dates help but matter less."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "tie",
+    "density": "right",
+    "states": "tie",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT lets me read how long things took, including overlaps and ten-minute entries, without opening each one.",
+   "worst_left": "No visible add button on the days, and overlapping entries' names are cut to a few letters.",
+   "worst_right": "Short and overlapping entries show no duration, even in the wide day view."
+  }
+ ]
+}

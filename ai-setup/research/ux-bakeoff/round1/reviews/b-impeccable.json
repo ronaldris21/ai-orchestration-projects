@@ -1,0 +1,79 @@
+{
+  "id": "b-impeccable",
+  "findings": [
+    {
+      "severity": "blocking",
+      "file": "projects/hourglass/src/lib/calendar/arrange.ts",
+      "line": 49,
+      "what": "Short back-to-back entries inside a multi-lane cluster stack on top of each other. shortRuns only collapses blocks with columns === 1, while assignColumns now lets touching entries share a lane. EntryBlock then draws each at 24px with z-[1], so each later one paints over the earlier one, leaving a 5px strip that cannot be read or hit (under the 24px target size).",
+      "input": "Zoom 1 h: A 09:00-12:00, B 09:00-09:05, C 09:05-09:10, D 09:10-09:15. B, C and D all land in column 1 at tops 540, 545 and 550px, each 24px tall. Only 5px of B and of C stays visible and clickable.",
+      "fix_size": "M"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/day-column.tsx",
+      "line": 30,
+      "what": "A slot that ends at midnight prefills End as 00:00 (formatClock wraps 1440). planManualSubmit sees end < start with edited='start', so Save raises the 'End time is before start time' question on an untouched, app-filled form.",
+      "input": "Click the 11 PM row (or 23:30 at 30 min zoom) in any day, then press Save.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/add-entry-dialog.tsx",
+      "line": 40,
+      "what": "Escape on the overlap or overnight question also closes the whole Add entry dialog and discards the draft. EntryConfirm/OvernightConfirm call onFix on keydown without stopping propagation, so the enclosing Base UI dialog dismisses too, and reopening remounts an empty form.",
+      "input": "Add an entry that overlaps another, type a description, press Save, then press Escape while 'Back to the times' has focus.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/grid-overlays.tsx",
+      "line": 12,
+      "what": "The off-screen cue button unmounts once nothing is left in that direction, so keyboard focus falls to the body.",
+      "input": "One entry below the fold: Tab to '1 later' and press Enter. The count becomes 0 and the focused button is removed.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/lib/calendar/arrange.ts",
+      "line": 85,
+      "what": "Lanes are not kept at 48px or wider. At least 2 lanes are forced even when the column holds only one, and EntryBlock/EntryChip subtract 4px from each lane after maxLanes was computed from the full width.",
+      "input": "At 375px a day column is about 92px: two overlapping entries get lanes of about 42px. A 146px week column gives maxLanes 3 and blocks of about 45px.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/lib/calendar/arrange.ts",
+      "line": 89,
+      "what": "A 'short' chip is drawn at least 24px tall with z-[1], but chips are left out of coveredMinutes. It paints over the top of the next block and hides part of its description and click area.",
+      "input": "Zoom 1 h: 14:00-14:05, 14:05-14:10, 14:10-14:12, then 14:12-15:00. The chip covers 840-864px and the last block starts at 852px, so its first text line is partly hidden.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/lib/calendar/arrange.ts",
+      "line": 49,
+      "what": "A short run chains without limit, so at 2 h zoom ordinary entries collapse into one very tall 'N entries' button and no block on the day shows its own time or description.",
+      "input": "2 h zoom in a 720px-high window (about 0.4-0.5px per minute, so under roughly 50-60 min counts as short): 12 back-to-back 45-minute entries 08:00-17:00 become one full-height '12 entries' chip.",
+      "fix_size": "M"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/use-grid-scroll.ts",
+      "line": 46,
+      "what": "Every scroll event stores new top/bottom values, which re-renders TimeGrid and all day columns and blocks. Nothing is memoized, so each block reruns arrangeDay's output, describeBlock and its date-fns-tz formatting on every scroll frame.",
+      "input": "Scroll a week with about 80 entries: each scroll event reformats all 80 accessible labels.",
+      "fix_size": "M"
+    }
+  ],
+  "verdict": "fix first",
+  "test_gaps": [
+    "No test for short back-to-back entries inside an overlapping (multi-lane) cluster.",
+    "No test that saves a click-to-add draft for the last slot of the day.",
+    "No Escape test on the Add dialog's overlap or overnight question.",
+    "Lane width is never asserted to be at least 48px, including at 375px.",
+    "No test for a block that directly follows a short-run chip.",
+    "Off-screen cue is not tested for focus after it disappears.",
+    "No DST-day or non-UTC test for click-to-add or block placement."
+  ]
+}

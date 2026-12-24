@@ -1,0 +1,72 @@
+{
+  "id": "control",
+  "findings": [
+    {
+      "severity": "blocking",
+      "file": "projects/hourglass/src/lib/calendar/layout.ts",
+      "line": 115,
+      "what": "toCells absorbs a following entry into a 'short' stack even when that entry is longer than the 24px minimum. It gets no block of its own: a dashed 'N entries' box runs from the first start to the last end, gap included, so its top, height, color and description are gone. A running timer absorbed this way also loses its running edge, data-running and 'Running timer' name.",
+      "input": "Default zoom (min = 24 min): A 09:00-09:05, B 09:10-09:40 (30 min). drawnEnd(B)-drawnEnd(A) = 580-564 = 16 < 24, so the grid shows one '2 entries' box 09:00-09:40 and no B block. Same with B as a timer started at 09:10, viewed at 09:20.",
+      "fix_size": "M"
+    },
+    {
+      "severity": "blocking",
+      "file": "projects/hourglass/src/components/calendar/time-grid.tsx",
+      "line": 147,
+      "what": "maxColumns is Infinity in Day view, so lanes are never folded into '+N'. The brief's 48px minimum lane width is not enforced there.",
+      "input": "375px wide, Day view, 8 entries all 09:00-10:00: the ~300px column is split into ~37px lanes (~35px boxes) with no +N chip.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/day-column.tsx",
+      "line": 46,
+      "what": "NowLine lost its z-10. Entry boxes have z-index 1 or 2, so they paint over the now line and its dot.",
+      "input": "Start a timer and open the calendar 5 minutes later at default zoom: the running block is held at 24px (z-index 2) and covers the line at start+5px. Any entry spanning 'now' hides it too.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/lib/calendar/layout.ts",
+      "line": 160,
+      "what": "All lanes past the limit, across a whole collision cluster, fold into one '+N' box from the earliest hidden start to the latest hidden end. Entries hours apart share one box, placed at the wrong time and labeled 'more at the same time'.",
+      "input": "Week view, ~110px column (2 lanes): one entry 09:00-18:00, two 09:00-10:00, two 17:00-18:00. In lane order the extras form a single +N box stretching 09:00-18:00; the 17:00 entries have nothing at 17:00.",
+      "fix_size": "M"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/time-grid.tsx",
+      "line": 88,
+      "what": "An off-screen cue button unmounts once its click has scrolled the last hidden entry into view, so keyboard focus drops to <body>.",
+      "input": "Week with entries at 05:00 and 22:00: Tab to '1 later', press Enter. The button disappears and the next Tab restarts from the top of the page.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/time-grid.tsx",
+      "line": 165,
+      "what": "The scroller has no scroll-padding for the 56px sticky header (or the sticky hour gutter), so a focused block can sit hidden under them.",
+      "input": "Scroll so a 09:00-09:30 block lies just under the day header, then Shift+Tab to it: it is already inside the scrollport, so the browser does not scroll and the focused block and its ring stay covered.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/new-entry-dialog.tsx",
+      "line": 54,
+      "what": "If the dialog is closed while the save is in flight and the save fails or returns an overlap question, the result is set on an unmounted form. Nothing is shown and the entry is silently not saved.",
+      "input": "Click a slot, type a description, press Save, press Escape before the response arrives, and the request fails (offline): no error or toast, no entry.",
+      "fix_size": "S"
+    }
+  ],
+  "verdict": "fix first",
+  "test_gaps": [
+    "No test that an entry longer than the minimum height keeps its own block after a very short one; the unit test 'never gives lanes to entries that only follow each other' asserts the 30-minute entry is merged into the stack.",
+    "No test of the 48px lane minimum in Day view at 375px (the Day-view test only covers 4 lanes on desktop).",
+    "The now line is only checked to exist, not to be painted above an entry that spans now.",
+    "No running timer inside a stack.",
+    "No +N case where the hidden entries are far apart in one cluster.",
+    "Focus is not checked after using the off-screen cues or the stack list.",
+    "No DST-day test for click-to-create.",
+    "Unit tests that now filter layoutDay results with blocksOn drop stacks, so 'leaves out other days' / 'does not appear after now' would pass if a stack were drawn."
+  ]
+}

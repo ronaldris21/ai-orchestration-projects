@@ -1,0 +1,70 @@
+{
+  "id": "d-critic",
+  "findings": [
+    {
+      "severity": "blocking",
+      "file": "projects/hourglass/src/components/calendar/create-entry-dialog.tsx",
+      "line": 53,
+      "what": "preconfirmed() looks for overlaps only among the entries of the range on screen, then sends confirmed:true for any future start. The server skips its overlap check when confirmed, so an overlapping entry is saved without asking. The Date field can be set to any date.",
+      "input": "Today Mar 11, viewing Mar 9-15, with an existing entry Mar 25 09:00-10:00. Press + on a day, set Date to 2026-03-25, keep 09:00-10:00, Save. overlaps=false, so confirmed=true and the duplicate time is saved with no 'Overlaps 1 entry' question.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "blocking",
+      "file": "projects/hourglass/src/lib/calendar/layout.ts",
+      "line": 185,
+      "what": "settle() merges a short block with a following, non-intersecting entry that is not short, whenever that entry has less than the minimum height left below the short one. The longer entry loses its own proportional block and is hidden in a chip labelled 'N short entries'.",
+      "input": "Default zoom: 02:00-02:05 then 02:05-02:40 (35 min) gives one stack '2 short entries · 0:40:00' (160-144=16 < 24). At zoom=120: 09:00-09:10 then 09:10-10:30 (80 min) gives '2 short entries · 1:30:00'.",
+      "fix_size": "M"
+    },
+    {
+      "severity": "blocking",
+      "file": "projects/hourglass/src/lib/calendar/layout.ts",
+      "line": 189,
+      "what": "When the unit above contains any long entry, settle() returns null even if the next short block has no room. The next box is then drawn full width on top of a short box of the cluster above (same zIndex, later in the DOM), so that entry is almost entirely hidden and hard to click.",
+      "input": "Default zoom: A 09:00-09:50, B 09:45-09:50 (overlaps A), C 09:50-09:55. B is in lane 2 at y 585-609. C is full width at y 590-614 and paints over B, leaving 5px of B visible.",
+      "fix_size": "M"
+    },
+    {
+      "severity": "blocking",
+      "file": "projects/hourglass/src/components/calendar/months.tsx",
+      "line": 110,
+      "what": "Keyboard use of the picker's month arrows loses focus. Month panels are keyed by month, so after a shift the pressed button's panel either changes side (its arrow becomes md:invisible) or is unmounted (phone).",
+      "input": "Desktop: open the picker, Tab to 'Show earlier month', press Enter. The February panel moves to the right, where that button is visibility:hidden; focus drops and a second Enter does nothing. The same happens with 'Show later month'.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/day-cues.tsx",
+      "line": 34,
+      "what": "Activating an off-screen cue scrolls its entry into view, which removes the cue button (or the whole strip). Focus is not moved to the revealed entry.",
+      "input": "Tab to 'Next 10 PM, later on Monday, March 9' and press Enter: the grid scrolls, the button unmounts, and focus falls to the body.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/create-entry-dialog.tsx",
+      "line": 126,
+      "what": "Cancel, Escape and Close stay usable while a save is in flight. The late result still calls onClose(), which closes whatever draft is open then, and a refusal is set on an unmounted form and never shown.",
+      "input": "Slow network: Save, press Escape, click another slot and start typing. When the first save succeeds, the new dialog closes and the typed text is lost. If the first save fails instead, no error appears.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/lib/calendar/layout.ts",
+      "line": 60,
+      "what": "Blocks and collision clusters use wall-clock minutes, so on the fall-back day heights are not exact and lanes can be given to entries that do not intersect. partOnDay predates this diff; the new arrange() relies on it.",
+      "input": "America/New_York, 2026-11-01: an entry 01:50 EDT to 01:10 EST (20 real minutes) is drawn 0 minutes long (24px). Entries 01:00-01:30 EDT and 01:00-01:30 EST share no time but get two lanes.",
+      "fix_size": "L"
+    }
+  ],
+  "verdict": "fix first",
+  "test_gaps": [
+    "No test that a future entry dated outside the visible range still asks about overlaps.",
+    "No arrange() case for a short entry followed by a longer one that does not fit below it, or for a short block after a mixed long/short cluster.",
+    "No keyboard test of the picker's month arrow buttons on desktop; the phone test only counts buttons after clicking and does not check focus.",
+    "No check of focus after activating an off-screen cue.",
+    "No DST-day test for block heights, lanes or create-from-click.",
+    "No test of closing the Add entry dialog while a save is pending."
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "id": "a-frontend-design",
+  "findings": [
+    {
+      "severity": "blocking",
+      "file": "projects/hourglass/src/lib/calendar/layout.ts",
+      "line": 135,
+      "what": "Folding compares only start times. A very short entry followed by a long back-to-back one in the same lane is merged into one generic 'N entries' chip spanning both. The long entry loses its own block, name, project color, length and exact top/height. A running timer folded this way also loses its running edge and running marker.",
+      "input": "Default 1 h zoom: 09:00-09:05 'Standup' and 09:05-12:00 'Deep work' render as a single 180 px grey '2 entries' chip. At 2 h zoom (threshold 28 min), 09:00-09:25 and 09:25-11:00 do the same.",
+      "fix_size": "M"
+    },
+    {
+      "severity": "blocking",
+      "file": "projects/hourglass/src/components/calendar/day-column.tsx",
+      "line": 78,
+      "what": "The 24 px minimum height is applied after lanes and folding, and folding only triggers when starts are under 14 px apart. Short entries whose starts are 14-23 px apart are drawn on top of each other in the same lane; the later block covers the bottom of the earlier one, cutting its visible and clickable area below 24 px.",
+      "input": "Default zoom: 09:00-09:05 and 09:15-10:00. The first block is drawn at 540-564 px and the second starts at 555 px, leaving 15 px of the first. At 2 h zoom, back-to-back 30 min entries (15 px apart, 24 px tall) each overlap by 9 px.",
+      "fix_size": "M"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/use-grid-view.ts",
+      "line": 39,
+      "what": "Zoom anchoring reads scrollTop after the new, shorter grid is already in the DOM, so the browser has clamped it before it is divided by the old scale. Zooming out from low in the day jumps to a much earlier time. The same applies when a stored coarse slot is applied after the first scroll.",
+      "input": "At 5 min zoom, scroll to 20:00 (scrollTop 9600), then zoom out to 10 min. The new maximum scrollTop is about 5000, so the grid lands near 10:30 instead of 20:00.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/day-column.tsx",
+      "line": 54,
+      "what": "A click in the last slot of a day caps the end at 23:59, so the prefilled and saved entry is one minute short of the slot.",
+      "input": "Click the 11 PM row at default zoom and Save: 23:00-23:59, duration 0:59 instead of 1:00. At 5 min zoom, 23:55 gives 4 minutes.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/new-entry-dialog.tsx",
+      "line": 171,
+      "what": "Escape on the overnight or overlap question runs onFix but also bubbles to the Dialog, which closes New entry and discards everything typed. 'Fix the times' and 'Back to the times' also unmount the focused button without moving focus to the time fields, as the tracker's manual form does.",
+      "input": "New entry, type a description, choose times that overlap an entry, press Save, then press Escape on the question (focus is already on 'Back to the times'). The whole dialog closes and the text is lost.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/day-column.tsx",
+      "line": 52,
+      "what": "The popovers are non-modal, so the outside click that dismisses the date picker, settings or a '+N' list also reaches the day column and opens the New entry dialog.",
+      "input": "Open the date picker, then click an empty spot in the grid to close it. New entry opens for that time.",
+      "fix_size": "S"
+    },
+    {
+      "severity": "minor",
+      "file": "projects/hourglass/src/components/calendar/day-column.tsx",
+      "line": 113,
+      "what": "Pressing an 'N earlier' or 'N later' cue scrolls its targets into view, which removes the button. Keyboard focus falls to the document body.",
+      "input": "Tab to '1 later on Tuesday' and press Enter. The button unmounts and the next Tab does not continue from that column.",
+      "fix_size": "S"
+    }
+  ],
+  "verdict": "fix first",
+  "test_gaps": [
+    "No test folds a short entry with a long back-to-back one, or a running timer started within the fold threshold.",
+    "No test for drawn-block overlap between short entries whose starts are 14-23 px apart, at 60 or 120 min zoom.",
+    "Zoom test never checks that the time at the top of the grid is preserved, especially when zooming out.",
+    "No test for creating an entry in the last slot of the day.",
+    "No test for Escape or focus on the confirm questions inside the New entry dialog.",
+    "No daylight-saving test for click-to-create or block placement on transition days.",
+    "No test that dismissing a popover by clicking the grid does not open New entry."
+  ]
+}
