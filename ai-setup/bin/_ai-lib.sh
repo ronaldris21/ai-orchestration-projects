@@ -39,6 +39,45 @@ ai_locate() {
 }
 ai_cfg() { jq -r "$1 // empty" "$AI_CONFIG" 2>/dev/null; }
 
+# The tooling tests (tests/run-all.sh, required by ai-review-gate).
+# ai_has_tooling <commit>: 1 only when this repository was read and neither the commit nor a base here has an ai-setup/
+# folder. A failed read is 0, so it never skips the rule. rev-parse exits 1 for a ref that is not here.
+ai_has_tooling() { local ref c t
+  git rev-parse --git-dir >/dev/null 2>&1 || return 0
+  for ref in "$1" HEAD origin/HEAD origin/dev origin/main; do
+    c=$(git rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || { [ $? -eq 1 ] && continue; return 0; }
+    t=$(git ls-tree --full-tree "$c" ai-setup 2>/dev/null) && [ -z "$t" ] || return 0
+  done
+  return 1
+}
+# ai_tooling_changed <commit>: 1 only when its ai-setup/ is what it was where it left one of the bases.
+ai_tooling_changed() { local ref mb
+  for ref in origin/HEAD origin/dev origin/main; do
+    mb=$(git merge-base "$ref" "$1" 2>/dev/null) || continue
+    git diff-tree --quiet "$mb" "$1" -- ':(top)ai-setup' 2>/dev/null && return 1
+  done
+  return 0
+}
+# ai_tooling_record <sha>: the record's path, always in the main checkout, whatever the environment says.
+ai_tooling_record() (
+  unset AI_SETUP_PROJECT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
+  ai_locate "$PWD" && echo "$AI_MAIN/$AI_PROJECT_REL/.ai-setup/runs/tooling-sha/$1.json"
+)
+# ai_deadline <seconds> <command...>: prints its output; 137 when cut off. It always kills the whole process group, after
+# a normal end too, because a surviving child would keep a caller's $( ) open. A caller's trap kills AI_DEADLINE_GROUPS.
+ai_deadline() { local s=$1 f rc p w; shift
+  f=$(mktemp) || return 125
+  set -m
+  "$@" >"$f" 2>&1 </dev/null & p=$!
+  { sleep "$s"; kill -KILL -- "-$p"; } >/dev/null 2>&1 & w=$!
+  set +m
+  AI_DEADLINE_GROUPS="$p $w"
+  wait "$p" 2>/dev/null; rc=$?
+  kill -KILL -- "-$w" "-$p" 2>/dev/null; wait "$w" 2>/dev/null
+  AI_DEADLINE_GROUPS=""
+  cat "$f"; rm -f "$f"; return $rc
+}
+
 # Who is building (ai-assign's maxBuilders). Every input is an argument, never an environment variable.
 ai_ticket_file() { find "$1" -maxdepth 1 -iname "$2-*.md" 2>/dev/null | head -1; }
 ai_ticket_id() { local n="${1##*/}"; [[ $n =~ ^([A-Za-z]+-[0-9]+[a-z]?)[-.] ]] && echo "${BASH_REMATCH[1]}" || echo "${n%.md}"; }
