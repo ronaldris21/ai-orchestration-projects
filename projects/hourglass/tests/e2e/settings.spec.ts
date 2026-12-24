@@ -100,9 +100,10 @@ test("an owner sets an hourly rate, starts a new one later, corrects it and remo
   await expect(dialog).toContainText("Time in this period will then have no rate.");
 });
 
-test("a settings page left open can't save its rate into the workspace switched to in another tab", async ({ page, db, workspace }) => {
+test("a settings page left open saves and removes nothing after switching workspace in another tab", async ({ page, db, workspace }) => {
   const [other] = await db`insert into workspaces (name) values ('Other Studio') returning id`;
   await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
+  await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values (${workspace.id}, 'USD', 4000, '2026-01-01Z')`;
   await page.goto("/settings");
   await expect(page.getByTestId("settings-workspace-name")).toHaveText(workspace.name);
 
@@ -116,7 +117,13 @@ test("a settings page left open can't save its rate into the workspace switched 
   await page.getByRole("button", { name: "Save rate" }).click();
   await expect(page.getByTestId("form-error")).toHaveText("You're now in Other Studio, so this rate wasn't saved. Reload the page to see that workspace's rates.");
   await expect(page.getByTestId("settings-workspace-name")).toHaveText(workspace.name);
-  expect(await db`select id from billable_rates where workspace_id in (${workspace.id}, ${other!.id})`).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Remove 40.00" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove this rate?" });
+  await dialog.getByRole("button", { name: "Remove rate" }).click();
+  await expect(dialog).toContainText("This rate was changed. Reload.");
+  const rows = await db`select workspace_id, rate_minor, replaced_at from billable_rates where workspace_id in (${workspace.id}, ${other!.id})`;
+  expect([...rows]).toEqual([{ workspace_id: workspace.id, rate_minor: 4000, replaced_at: null }]);
 });
 
 test("a member's settings page carries no rate and no currency", async ({ page, db, workspace }) => {

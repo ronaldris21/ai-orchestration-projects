@@ -26,6 +26,6 @@ export async function removeDefaultRateAction(rateId: number): Promise<RateResul
   const id = rateIdInput.safeParse(rateId);
   if (!id.success) return { ok: false, code: "invalid", error: "Rate not found." };
   const result = await removeRate(ctx, null, id.data);
-  revalidatePath("/settings");
+  if (result.ok) revalidatePath("/settings");
   return result;
 }
