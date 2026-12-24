@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+// ai-load-gate --check [--cwd DIR] | --wait [--cwd DIR] | --node-options | --env-line
+// Host-load gate for heavy local test runs (classes host-overload-test-run, local-run-host-load). The gate itself is
+// the NODE_OPTIONS preload in lib/load-gate; this CLI installs its stable copy and answers "would a heavy run be
+// refused right now?" for hooks. --check exits 75 (and prints why) while a full CI runs or the 1-min loadavg exceeds
+// the threshold. --wait blocks until two polls in a row are clear (exit 0), for at most 9 minutes (then 75).
+"use strict";
+const core = require("../lib/load-gate/core.cjs");
+
+const args = process.argv.slice(2);
+const mode = args[0];
+const stateDir = core.defaultStateDir();
+const at = args.indexOf("--cwd");
+const cwd = at >= 0 && args[at + 1] ? args[at + 1] : process.cwd();
+
+function usage() {
+  process.stderr.write("usage: ai-load-gate --check [--cwd DIR] | --wait [--cwd DIR] | --node-options | --env-line\n");
+  process.exit(2);
+}
+
+if (mode === "--node-options") {
+  process.stdout.write(`--require "${core.install(stateDir)}"\n`);
+} else if (mode === "--env-line") {
+  const file = core.install(stateDir);
+  const missing = `ai-load-gate: preload missing at ${file}; load gate off. Run \\$AI_SETUP_ROOT/bin/ai-load-gate --node-options to reinstall.`;
+  process.stdout.write(
+    `if [ -f "${file}" ]; then case " \${NODE_OPTIONS:-} " in *"${file}"*) ;; `
+    + `*) export NODE_OPTIONS="\${NODE_OPTIONS:+$NODE_OPTIONS }--require \\"${file}\\"" ;; esac; `
+    + `else echo "${missing}" >&2; fi\n`,
+  );
+} else if (mode === "--check") {
+  const { message, warnings } = core.hostState({ stateDir, cwd });
+  if (message) process.stdout.write(`${message}\n`);
+  for (const w of warnings) process.stderr.write(`ai-load-gate: warning: ${w}; allowing\n`);
+  process.exit(message ? core.EXIT_REFUSED : 0);
+} else if (mode === "--wait") {
+  core.waitClear({
+    check: () => core.hostState({ stateDir, cwd }),
+    now: Date.now,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    log: (line) => process.stdout.write(`${line}\n`),
+  }).then((code) => { process.exitCode = code; });
+} else {
+  usage();
+}

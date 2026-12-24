@@ -4,7 +4,7 @@ description: "PM tool: map a reference product into a feature map, reference scr
 disable-model-invocation: true
 ---
 
-Input: a reference product (name + URL) and the clone's own name. Output: `docs/feature-map.md`, `docs/reference/*.png`, and tickets at `status: ready`. The PM runs this skill, since only the PM creates tickets.
+Input: a reference product (name + URL) and the clone's own name. Output: `docs/feature-map.md`, `docs/reference/*.png`, and tickets at `status: ready`. The PM runs this skill, since only the PM creates tickets. Each ticket's ID comes from `"${AI_SETUP_ROOT}/bin/ai-next-id" "$AI_SETUP_TICKETS" <slug>`, never "highest + 1".
 
 The clone copies **functionality, information architecture and layout patterns**. Branding stays ours: name, logo, copy, illustrations and color palette. Never commit the reference product's logos, icons, illustrations or marketing text.
 
