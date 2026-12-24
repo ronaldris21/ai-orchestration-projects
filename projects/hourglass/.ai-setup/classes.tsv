@@ -62,3 +62,4 @@ image-env-drift	dockerfile-env-app-setting,compose-csp-setting	projects/hourglas
 entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross-workspace	projects/hourglass/tests/integration/entry-actions.test.ts, projects/hourglass/src/server/entry-copy.ts
 release-gate-only-failure	spec-not-excluded-from-release-gate,release-export-missing-env	projects/hourglass/tests/unit/e2e-target-setup.test.ts (every spec with its own server or database is in NOT_IN_RELEASE_GATE)
 lenient-deploy-options	ignored-argument-defaults-to-production	projects/hourglass/scripts/lib/command-args.test.ts
+deploy-safety-step-silent-skip	docker-error-read-as-absent,rehearsal-skipped-silently	projects/hourglass/tests/unit/deploy-compose-path.test.ts (every state docker can be in), projects/hourglass/tests/integration/deploy-phases.test.ts (stops at preflight, no backup)

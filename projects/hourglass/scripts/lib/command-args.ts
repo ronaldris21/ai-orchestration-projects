@@ -6,8 +6,9 @@ import type { DeployTarget } from "./deploy/history";
 export type CdArgs = CycleOptions & { once: boolean; unpin?: CdEnv };
 
 export type CommandArgs = {
-  deploy: { env: DeployTarget; allowBranch: boolean };
+  deploy: { env: DeployTarget; allowBranch: boolean; firstDeploy: boolean };
   rollback: { env: "production" };
+  preflight: Record<string, never>;
   "deploy-dev": { sha?: string };
   cd: CdArgs;
   "cd-once": CdArgs;
@@ -31,10 +32,11 @@ const INSTALL: Record<string, Option> = { "--dry-run": FLAG };
 
 export const COMMANDS: Record<GuardedCommand, { usage: string; options: Record<string, Option> }> = {
   deploy: {
-    usage: "deploy --env production | deploy --env testing [--allow-branch]",
-    options: { "--env": env("value", ["testing", "production"]), "--allow-branch": FLAG },
+    usage: "deploy --env production [--first-production-deploy] | deploy --env testing [--allow-branch]",
+    options: { "--env": env("value", ["testing", "production"]), "--allow-branch": FLAG, "--first-production-deploy": FLAG },
   },
   rollback: { usage: "rollback --env production", options: { "--env": env("value", ["production"]) } },
+  preflight: { usage: "preflight", options: {} },
   "deploy-dev": {
     usage: "deploy-dev [--sha <commit on origin/dev>]",
     options: { "--sha": { kind: "value", takes: "a commit on origin/dev", accepts: /^[0-9a-f]{7,40}$|^refs\/remotes\/origin\/dev$/ } },
@@ -97,7 +99,9 @@ function parseDeploy(args: readonly string[]): CommandArgs["deploy"] | string {
     return "--env is missing. `pnpm run pipeline deploy --env production` ships the clean main tip to testing, then to PRODUCTION, which has paying customers. Nothing was done.";
   }
   if (allowBranch && target !== "testing") return "--allow-branch goes with --env testing only";
-  return { env: target, allowBranch };
+  const firstDeploy = options.has("--first-production-deploy");
+  if (firstDeploy && target !== "production") return "--first-production-deploy goes with --env production only";
+  return { env: target, allowBranch, firstDeploy };
 }
 
 function parseRollback(args: readonly string[]): CommandArgs["rollback"] | string {
@@ -124,6 +128,7 @@ const parseInstall = (args: readonly string[]): CommandArgs["cd:install"] | stri
 const PARSERS: { [C in GuardedCommand]: (args: readonly string[]) => CommandArgs[C] | string } = {
   deploy: parseDeploy,
   rollback: parseRollback,
+  preflight: ([extra]) => (extra === undefined ? {} : `unknown argument ${extra}`),
   "deploy-dev": parseDeployDev,
   cd: parseCdArgs,
   "cd-once": (args) => parseCdArgs(args, "cd-once"),

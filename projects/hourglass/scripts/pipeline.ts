@@ -1,4 +1,4 @@
-// pnpm pipeline <ci | preview | status | deploy | rollback | cd> — the project's only CI/CD entry point. No external CI yet
+// pnpm pipeline <ci | preview | status | preflight | deploy | rollback | cd> — the project's only CI/CD entry point. No external CI yet
 // (docs/deploy.md maps each local piece to its external equivalent).
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +14,7 @@ import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
 import { sweepOrphanDbs } from "./lib/db";
 import { APP, classifyPortOwner, portOwnerFacts } from "./lib/deploy/docker";
 import { familyMismatch } from "./lib/deploy/families";
-import { deploy, deployedVersions, rollback } from "./lib/deploy/pipeline";
+import { deploy, deployedVersions, preflightCommand, rollback } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 import { purgeLabel } from "./lib/health-status";
 import { LockBusyError, withLock } from "./lib/lock";
@@ -209,6 +209,8 @@ const guarded: CommandHandlers = {
   // CLK-2: scripts/lib/deploy/pipeline.ts (docs/operations.md). Both hold the exclusive deploy lock.
   deploy,
   rollback,
+  // CLK-297: a production deploy's first checks on their own. Read-only, no lock.
+  preflight: preflightCommand,
 };
 const handlers: Record<string, () => Promise<number>> = {
   ci,
@@ -219,7 +221,7 @@ const handlers: Record<string, () => Promise<number>> = {
 const refuse = (message: string) => console.error(maskSecrets(message));
 const handler = !command ? undefined : isGuardedCommand(command) ? () => runGuarded(command, process.argv.slice(3), guarded, refuse) : handlers[command];
 if (!handler) {
-  console.error("usage: pnpm pipeline <ci | preview | status | deploy | rollback | cd | cd-once | cd:install | cd:uninstall | deploy-dev>");
+  console.error("usage: pnpm pipeline <ci | preview | status | preflight | deploy | rollback | cd | cd-once | cd:install | cd:uninstall | deploy-dev>");
   process.exit(2);
 }
 try {

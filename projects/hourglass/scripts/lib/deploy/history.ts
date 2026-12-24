@@ -179,6 +179,10 @@ export function deployedBy(records: readonly DeployRecord[], env: DeployTarget, 
   return records.findLast((r) => r.result === "ok" && counts(r) && sameCommit(r.sha, runningSha)) ?? null;
 }
 
+/** The deploy or rollback after which production last served a commit for certain, or null. */
+export const lastServed = (records: readonly DeployRecord[]): DeployRecord | null =>
+  records.findLast((r) => r.result === "ok" && (r.action === "deploy" || r.action === "rollback")) ?? null;
+
 export type TableCounts = Record<string, number>;
 
 /** Differences between two row-count snapshots: a restored backup must match production's snapshot exactly. */

@@ -102,7 +102,7 @@ function arrange(c: Pick<ReadImageCase, "containers" | "images" | "fault">, serv
   const s = JSON.parse(readFileSync(stateFile, "utf8"));
   const made = c.containers.map((x, i) => ({ id: (0xc0000000 + i + (service === app ? 0 : 16)).toString(16).padStart(64, "0"), ...x }));
   for (const m of made) s.issued[m.id] = service;
-  s.apps[service] = { id: null, image: null, seq: 0, ...made[0], more: made.slice(1) };
+  s.apps[service] = { ...(made[0] ?? { id: null, image: null }), seq: 0, more: made.slice(1) };
   s.images = c.images ?? c.containers.map((x) => x.image);
   s.fault = c.fault;
   writeFileSync(stateFile, JSON.stringify(s));

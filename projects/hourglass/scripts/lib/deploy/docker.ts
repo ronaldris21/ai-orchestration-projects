@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { connect } from "node:net";
 import { isAbsolute, join, relative } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { APP_URLS } from "../app-urls";
 import { PROJECT_ROOT } from "../env";
 import { candidatePorts, claimPort } from "../ports";
@@ -111,23 +112,43 @@ export async function buildImage(sha: string, contextDir: string, echo: string):
   return true;
 }
 
-/** The image the target currently runs (e.g. `hourglass:0123456789ab`), or null when there is no container. */
-export async function runningImage(target: AppTarget): Promise<string | null> {
-  assertComposeTarget(target);
-  let id: string | undefined = target.name;
-  if (target.kind === "compose") {
-    const ps = await run("docker", ["compose", ...composeArgs(target), "--profile", "app", "ps", "--all", "--quiet", target.name]);
-    id = ps.code === 0 ? ps.out.trim().split("\n")[0] : undefined;
-  }
-  if (!id) return null;
-  const r = await run("docker", ["inspect", "--format", "{{.Config.Image}}", id]);
-  return r.code === 0 ? r.out.trim() || null : null;
+/** What an app target runs could not be established. Never the same as "no container". */
+export class OldAppError extends Error {}
+
+/** How long a docker read may take: a hung docker must not hold the deploy lock. */
+export const DOCKER_READ_MS = 60_000;
+
+/** A docker command that only reads. Docker failing, hanging or missing is an OldAppError; a stopped run keeps its own reason. */
+export async function dockerRead(args: readonly string[], timeoutMs = DOCKER_READ_MS): Promise<string> {
+  const r = await run("docker", args, { timeoutMs }).catch((err: Error) => {
+    throwIfStopped();
+    throw new OldAppError(`docker ${args[0]}: ${err.name === "TimeoutError" ? `no answer in ${timeoutMs / 1000} s` : err.message}`);
+  });
+  if (r.code !== 0) throw new OldAppError(`docker ${args[0]} exited with ${r.code}: ${r.err.trim().split("\n").at(-1)}`);
+  return r.out.trim();
 }
 
-/** The commit (12 hex) a `hourglass:<sha12>` reference points at, or "" for anything else. */
+/** The image the target runs (e.g. `hourglass:0123456789ab`), or null only when docker says there is no container. */
+export async function runningImage(target: AppTarget, timeoutMs?: number): Promise<string | null> {
+  assertComposeTarget(target);
+  const list =
+    target.kind === "compose"
+      ? ["compose", ...composeArgs(target), "--profile", "app", "ps", "--all", "--quiet", target.name]
+      : ["ps", "--all", "--quiet", "--no-trunc", "--filter", `name=^/?${target.name}$`];
+  const ids = (await dockerRead(list, timeoutMs)).split("\n").filter(Boolean);
+  if (!ids.length) return null;
+  const lines = (await dockerRead(["inspect", "--format", "{{.State.Running}} {{.Config.Image}}", ...ids], timeoutMs)).split("\n");
+  const live = lines.length === 1 ? lines : lines.filter((l) => l.startsWith("true "));
+  if (live.length !== 1) throw new OldAppError(`${lines.length} ${target.name} containers, ${live.length} of them running: ${ids.map(tagOf).join(", ")}`);
+  return live[0]!.replace(/^\S+ ?/, "");
+}
+
+/** The commit (12 hex) a `hourglass:<sha12>` reference points at, or "" for no container. Throws on any other reference. */
 export function shaOfImage(ref: string | null): string {
-  const m = ref ? /^hourglass:([0-9a-f]{12})$/.exec(ref) : null;
-  return m?.[1] ?? "";
+  if (ref === null) return "";
+  const sha = /^hourglass:([0-9a-f]{12})$/.exec(ref)?.[1];
+  if (!sha) throw new OldAppError(`it runs the image "${ref}", not hourglass:<sha12>`);
+  return sha;
 }
 
 export type PortFacts = { bound: boolean; connect: "refused" | "accepted" | "error" };
@@ -172,11 +193,11 @@ export async function portOwnerFacts(target: ComposeTarget, probe: string, deps:
   const url = new URL(probe);
   const hostIp = url.hostname.replace(/^\[|\]$/g, "");
   const port = Number(url.port);
-  const ps = await exec("docker", ["compose", ...composeArgs(target), "--profile", "app", "ps", "--quiet", target.name]);
+  const ps = await exec("docker", ["compose", ...composeArgs(target), "--profile", "app", "ps", "--quiet", target.name], { timeoutMs: DOCKER_READ_MS });
   const id = ps.code === 0 ? ps.out.trim().split("\n")[0] : undefined;
   let bound = false;
   if (id) {
-    const inspected = await exec("docker", ["inspect", "--format", "{{.State.Running}} {{json .NetworkSettings.Ports}}", id]);
+    const inspected = await exec("docker", ["inspect", "--format", "{{.State.Running}} {{json .NetworkSettings.Ports}}", id], { timeoutMs: DOCKER_READ_MS });
     const [running = "", ...rest] = inspected.out.trim().split(" ");
     bound = inspected.code === 0 && portBound(rest.join(" "), running === "true", hostIp, port);
   }
@@ -195,7 +216,15 @@ export async function assertPortOwned(target: AppTarget, deps: OwnerDeps = {}): 
     const { hostname, port } = new URL(probe);
     if (hostname === "127.0.0.1") continue;
     const owner = classifyPortOwner(await portOwnerFacts(target, probe, deps));
-    if (owner === "foreign") throw new Error(`${hostname}:${port} is held by something other than ${target.name}: see docs/operations.md (CLK-181)`);
+    if (owner === "foreign") throw new OldAppError(`${hostname}:${port} is held by something other than ${target.name}: see docs/operations.md (CLK-181)`);
+  }
+}
+
+/** Throws when anything answers on an address the target would publish. For a first deploy: no container means nobody may be there. */
+export async function assertPortsFree(target: AppTarget): Promise<void> {
+  for (const probe of target.kind === "compose" ? target.probeUrls : [target.url]) {
+    const { hostname, port, host } = new URL(probe);
+    if ((await tcpConnect(hostname.replace(/^\[|\]$/g, ""), Number(port))) !== "refused") throw new OldAppError(`something answers on ${host}, but ${target.name} has no container`);
   }
 }
 
@@ -268,14 +297,16 @@ export function smokeEnv(url: string, env: string, sha: string, allowWrites = fa
 /**
  * The smoke suite (tests/smoke) against a running environment. Read-only unless `allowWrites`, which only the
  * rehearsal passes. `root` is where the suite comes from: a deploy passes the pinned commit's export (with
- * node_modules linked in), the old-app rehearsal the running commit's.
+ * node_modules linked in), the old-app rehearsal the running commit's. With `allowWrites` a spec that skips itself
+ * (Playwright exits 0) fails the run.
  */
 export async function smokeTest(url: string, env: string, sha: string, echo: string, root = PROJECT_ROOT, allowWrites = false): Promise<void> {
-  await must(join(PROJECT_ROOT, "node_modules", ".bin", "playwright"), ["test", "--config", join(root, "playwright.smoke.config.ts")], {
+  const { out } = await must(join(PROJECT_ROOT, "node_modules", ".bin", "playwright"), ["test", "--config", join(root, "playwright.smoke.config.ts")], {
     cwd: root,
     env: smokeEnv(url, env, sha, allowWrites),
     echo,
   });
+  if (allowWrites && /^\s*\d+ skipped\b/m.test(stripVTControlCharacters(out))) throw new Error("the smoke skipped a test, so it does not prove that the app can write");
 }
 
 export type ThrowawayKind = "rehearsal" | "regression";
