@@ -40,9 +40,9 @@ test.describe("in Olga Agency", () => {
     await page.reload();
     const maxRow = page.getByTestId("member-row").filter({ hasText: "Max Member" });
     await maxRow.getByLabel("Role for Max Member").selectOption("admin");
-    await submitted(page, () => maxRow.getByRole("button", { name: "Save" }).click());
-    // The badge, not the row: the row's role select always holds the text "Admin", saved or not.
-    await expect(maxRow.getByTestId("role-badge")).toHaveText("Admin");
+    await submitted(page, () => page.getByRole("dialog", { name: "Make Max Member an admin?" }).getByRole("button", { name: "Change role" }).click());
+    // The select is controlled by the saved role: it shows Admin only once the server says so.
+    await expect(maxRow.getByLabel("Role for Max Member")).toHaveValue("admin");
     await maxRow.getByRole("button", { name: "Remove Max Member" }).click();
     await submitted(page, () => page.getByRole("dialog", { name: "Remove Max Member?" }).getByRole("button", { name: "Remove member" }).click());
     await expect(page.getByTestId("member-row")).toHaveCount(1);
@@ -64,28 +64,32 @@ test.describe("in Before Name", () => {
   });
 });
 
-test("CLK-43: after a role change the role select and the badge agree, with and without a reload", async ({ page, addMember }) => {
+test("CLK-43: after a role change the role control shows the saved role, with and without a reload", async ({ page, addMember }) => {
   // Sam never logs in here, so he joins without a sign-up.
   await addMember("Sam Member");
   await page.goto("/team");
   const row = page.getByTestId("member-row").filter({ hasText: "Sam Member" });
   const select = row.getByLabel("Role for Sam Member");
-  const badge = row.getByTestId("role-badge");
-  await expect(badge).toHaveText("Member");
+  const confirm = page.getByRole("dialog").getByRole("button", { name: "Change role" });
+  await expect(select).toHaveValue("member");
+
+  // Cancelling changes nothing.
+  await select.selectOption("admin");
+  await page.getByRole("dialog", { name: "Make Sam Member an admin?" }).getByRole("button", { name: "Cancel" }).click();
   await expect(select).toHaveValue("member");
 
   // Twice in a row with no reload, then once more after a reload.
-  for (const [value, label] of [["admin", "Admin"], ["member", "Member"], ["admin", "Admin"], ["member", "Member"]] as const) {
+  for (const value of ["admin", "member", "admin", "member"] as const) {
     await select.selectOption(value);
-    await row.getByRole("button", { name: "Save" }).click();
-    await expect(badge).toHaveText(label);
+    await confirm.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(select).toHaveValue(value);
   }
-  await row.getByLabel("Role for Sam Member").selectOption("admin");
-  await row.getByRole("button", { name: "Save" }).click();
-  await expect(badge).toHaveText("Admin");
+  await select.selectOption("admin");
+  await confirm.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(select).toHaveValue("admin");
   await page.reload();
-  await expect(badge).toHaveText("Admin");
   await expect(select).toHaveValue("admin");
 });
 
@@ -142,8 +146,9 @@ test("CLK-190: an admin can step down to member and, promoted again, leave the w
   await page.reload();
   const ownerRow = page.getByTestId("member-row").filter({ hasText: "Stella Step" });
   await ownerRow.getByLabel("Role for Stella Step").selectOption("admin");
-  await ownerRow.getByRole("button", { name: "Save" }).click();
-  await expect(ownerRow.getByTestId("role-badge")).toHaveText("Admin");
+  await page.getByRole("dialog").getByRole("button", { name: "Change role" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(ownerRow.getByLabel("Role for Stella Step")).toHaveValue("admin");
 
   await admin.reload();
   await admin.getByRole("button", { name: "Leave workspace" }).click();

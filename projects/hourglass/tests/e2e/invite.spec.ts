@@ -36,7 +36,7 @@ test.describe("in Nadia Studio", () => {
     await page.reload();
     await expect(page.getByTestId("member-row")).toHaveCount(2);
     const row = page.getByTestId("member-row").filter({ hasText: "Lena Lead" });
-    await expect(row.getByTestId("role-badge")).toHaveText("Admin");
+    await expect(row.getByLabel("Role for Lena Lead")).toHaveValue("admin");
     await expect(page.getByTestId("invite-row")).toHaveCount(0);
 
     // A link works once.

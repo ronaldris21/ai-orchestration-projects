@@ -2,14 +2,21 @@
 
 import { CircleCheck } from "lucide-react";
 import { useActionState, useState, useSyncExternalStore } from "react";
-import { useFormStatus } from "react-dom";
-import { changeMemberRole, inviteMember, removeMemberAction, revokeInviteAction } from "@/app/(app)/actions";
+import { inviteMember } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
+import { CopyLink } from "./copy-link";
 
+/** One compact row: the address, the role, Invite. A refusal keeps what was typed. */
 export function InviteForm() {
   const [state, action, pending] = useActionState(inviteMember, undefined);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("member");
+  const [answered, setAnswered] = useState({ state, count: 0 });
+  if (answered.state !== state) {
+    setAnswered({ state, count: answered.count + 1 });
+    if (state?.inviteToken) setEmail("");
+  }
   const origin = useSyncExternalStore(
     () => () => {},
     () => window.location.origin,
@@ -17,182 +24,41 @@ export function InviteForm() {
   );
   const link = state?.inviteToken ? `${origin}/invite/${state.inviteToken}` : null;
   return (
-    <section aria-label="Invite a member" data-ux="page-toolbar" className="@container rounded-lg border bg-card p-5 shadow-xs">
-      <form action={action} aria-busy={pending || undefined} className="grid gap-4 @[640px]:grid-cols-[minmax(0,1fr)_8.75rem_auto] @[640px]:items-end">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="invite-email">Add new member</Label>
-          <Input id="invite-email" name="email" type="email" placeholder="name@company.com" required className="min-w-60" />
-        </div>
-        <div className="flex flex-col gap-1.5">
+    <section aria-label="Invite a member" data-ux="page-toolbar" className="@container flex flex-col gap-2">
+      <form action={action} aria-busy={pending || undefined} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 @[640px]:flex @[640px]:items-center">
+        <Label htmlFor="invite-email" className="col-span-2 whitespace-nowrap">
+          Add new member
+        </Label>
+        <Input id="invite-email" name="email" type="email" placeholder="name@company.com" required value={email} onChange={(e) => setEmail(e.target.value)} className="col-span-2 @[640px]:max-w-80" />
+        <div className="flex items-center gap-2">
           <Label htmlFor="invite-role">Role</Label>
-          <NativeSelect id="invite-role" name="role" defaultValue="member" className="w-full">
+          {/* React resets a form after its action, and a select then falls back to its first default: the key remounts it on
+              each answer with the role the person picked. */}
+          <NativeSelect key={answered.count} id="invite-role" name="role" defaultValue={role} onChange={(e) => setRole(e.target.value)} className="min-w-28">
             <option value="member">Member</option>
             <option value="admin">Admin</option>
           </NativeSelect>
         </div>
-        <Button type="submit" size="lg" pending={pending} className="w-full @[640px]:w-24">
+        <Button type="submit" pending={pending} className="min-w-20">
           Invite
         </Button>
       </form>
-      <p className="mt-3 text-xs text-muted-foreground">Admins manage clients, projects, tags and the team. Members track time.</p>
-      <div className="mt-3 flex flex-col gap-2 empty:mt-0">
-        <FormError message={state?.error} />
-        {link && (
-          <div className="flex flex-col gap-2 rounded-md border bg-card p-3 text-sm" role="status">
-            <p className="flex items-center gap-2">
-              <CircleCheck className="size-4 shrink-0 text-success" aria-hidden />
-              {state?.ok}
-            </p>
-            <code data-testid="invite-link" className="rounded-md bg-muted px-2 py-1.5 text-xs break-all select-all">
+      <p className="text-xs text-muted-foreground">Admins manage clients, projects, tags and the team. Members track time.</p>
+      <FormError message={state?.error} />
+      {link && (
+        <div className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm shadow-xs">
+          <p role="status" className="flex items-center gap-2">
+            <CircleCheck className="size-4 shrink-0 text-success" aria-hidden />
+            {state?.ok}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <code data-testid="invite-link" className="min-w-0 flex-1 rounded-md bg-muted px-2 py-1.5 text-xs break-all select-all">
               {link}
             </code>
+            <CopyLink token={state!.inviteToken!} />
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </section>
-  );
-}
-
-type MemberProps = { userId: string; name: string; role: "admin" | "member"; self: boolean; workspaceName: string };
-
-type MemberAct = (form: FormData) => Promise<{ error?: string } | undefined>;
-
-/** A confirm request whose action runs against this member: it gets a form with `userId` set. */
-function confirmFor(userId: string, request: Omit<ConfirmRequest, "run">, act: MemberAct): ConfirmRequest {
-  return {
-    ...request,
-    run: async () => {
-      const form = new FormData();
-      form.set("userId", userId);
-      return (await act(form))?.error ?? null;
-    },
-  };
-}
-
-export function MemberActions(props: MemberProps) {
-  return props.self ? <SelfActions {...props} /> : <OtherMemberActions {...props} />;
-}
-
-function SelfActions({ userId, workspaceName }: MemberProps) {
-  const [asking, setAsking] = useState<ConfirmRequest | null>(null);
-  const stepDown: MemberAct = (form) => {
-    form.set("role", "member");
-    return changeMemberRole(undefined, form);
-  };
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() =>
-          setAsking(
-            confirmFor(
-              userId,
-              {
-                title: "Step down to member?",
-                description: "You'll no longer be able to manage the team. The owner or an admin can make you an admin again.",
-                confirmLabel: "Step down",
-              },
-              stepDown,
-            ),
-          )
-        }
-      >
-        Step down to member
-      </Button>
-      <Button
-        type="button"
-        variant="destructive"
-        size="sm"
-        onClick={() =>
-          setAsking(
-            confirmFor(
-              userId,
-              {
-                title: `Leave ${workspaceName}?`,
-                description: "You'll lose access to its time entries and reports until someone invites you again.",
-                confirmLabel: "Leave workspace",
-              },
-              (form) => removeMemberAction(undefined, form),
-            ),
-          )
-        }
-      >
-        Leave workspace
-      </Button>
-      <ConfirmDialog request={asking} onClose={() => setAsking(null)} />
-    </div>
-  );
-}
-
-function OtherMemberActions({ userId, name, role, workspaceName }: MemberProps) {
-  const [roleState, roleAction, rolePending] = useActionState(changeMemberRole, undefined);
-  const [changed, setChanged] = useState(false);
-  const [asking, setAsking] = useState<ConfirmRequest | null>(null);
-
-  const askRemove = () =>
-    setAsking(
-      confirmFor(
-        userId,
-        {
-          title: `Remove ${name}?`,
-          description: `They will lose access to ${workspaceName}. You can invite them again later.`,
-          confirmLabel: "Remove member",
-        },
-        (form) => removeMemberAction(undefined, form),
-      ),
-    );
-
-  return (
-    <div aria-busy={rolePending || undefined} className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <form action={roleAction} onSubmit={() => setChanged(false)} className="flex items-center gap-2">
-          <input type="hidden" name="userId" value={userId} />
-          {/* Keyed on the saved role: React resets the form after the action, and an uncontrolled select would fall back
-              to the role it was first rendered with. A new key remounts it with the role the server now reports. */}
-          <NativeSelect key={role} name="role" defaultValue={role} aria-label={`Role for ${name}`} onChange={() => setChanged(true)} className="h-8">
-            <option value="member">Member</option>
-            <option value="admin">Admin</option>
-          </NativeSelect>
-          <Button type="submit" variant="outline" size="sm" pending={rolePending}>
-            Save
-          </Button>
-        </form>
-        <Button type="button" variant="destructive" size="sm" aria-label={`Remove ${name}`} onClick={askRemove}>
-          Remove
-        </Button>
-      </div>
-      {roleState?.error && (
-        <p role="alert" className="text-xs text-destructive">
-          {roleState.error}
-        </p>
-      )}
-      {roleState?.ok && !roleState.error && !changed && !rolePending && (
-        <p role="status" className="flex items-center gap-1 text-xs text-success">
-          <CircleCheck className="size-3.5" aria-hidden />
-          {roleState.ok}
-        </p>
-      )}
-      <ConfirmDialog request={asking} onClose={() => setAsking(null)} />
-    </div>
-  );
-}
-
-function RevokeButton() {
-  const { pending } = useFormStatus();
-  return (
-    <Button type="submit" variant="destructive" size="sm" pending={pending}>
-      Revoke
-    </Button>
-  );
-}
-
-export function RevokeInvite({ inviteId }: { inviteId: string }) {
-  return (
-    <form action={revokeInviteAction}>
-      <input type="hidden" name="inviteId" value={inviteId} />
-      <RevokeButton />
-    </form>
   );
 }
