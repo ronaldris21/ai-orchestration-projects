@@ -85,7 +85,7 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
               <SheetTitle>{logo}</SheetTitle>
             </div>
             {/* Below sm the top bar has no room for the workspace: it is here instead. */}
-            <div className="flex shrink-0 border-b px-3 py-2 sm:hidden [&>span]:px-2">
+            <div className="flex shrink-0 border-b px-3 py-2 sm:hidden [&>span]:px-2 [&>span]:wrap-anywhere [&>span]:whitespace-normal">
               <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} onPick={() => setMobileOpen(false)} />
             </div>
             <SidebarNav sections={nav} onNavigate={() => setMobileOpen(false)} />

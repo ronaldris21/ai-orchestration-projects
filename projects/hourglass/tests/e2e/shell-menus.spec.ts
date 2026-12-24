@@ -60,13 +60,18 @@ test.describe("on a phone", () => {
     expect(await pageWidth(page)).toBeLessThanOrEqual(375);
   });
 
-  test("with one workspace the sheet shows its name and no control", async ({ page, db, workspace }) => {
+  test("with one workspace the sheet shows its whole name and no control", async ({ page, db, workspace }) => {
     await onlyWorkspaces(db, workspace);
+    await db`update workspaces set name = ${LONG_NAME} where id = ${workspace.id}`;
     await page.goto("/tracker");
     const sheet = await openSheet(page);
-    await expect(sheet.getByTestId("workspace-name")).toHaveText(workspace.name);
-    await expect(sheet.getByTestId("workspace-name")).toBeVisible();
+    const name = sheet.getByTestId("workspace-name");
+    await expect(name).toHaveText(LONG_NAME);
+    await expect(name).toBeInViewport({ ratio: 1 });
+    // The top bar has no room for it here, so the sheet is the one place it can be read: not cut off.
+    expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect(sheet.getByTestId("workspace-switcher")).toHaveCount(0);
+    expect(await pageWidth(page)).toBeLessThanOrEqual(375);
   });
 });
 
