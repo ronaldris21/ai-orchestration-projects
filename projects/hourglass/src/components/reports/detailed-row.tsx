@@ -1,6 +1,7 @@
 "use client";
 
 import { memo } from "react";
+import { entryDate } from "@/components/tracker/entry-labels";
 import { EntryMenu } from "@/components/tracker/entry-menu";
 import { BillableMark, DescriptionField, DurationField, EntryNotices, TimesField, useEntryEditing, type EntryView } from "@/components/tracker/entry-row";
 import type { ProjectOption } from "@/components/tracker/picker-types";
@@ -8,12 +9,11 @@ import { ProjectPicker } from "@/components/tracker/project-picker";
 import { TagPicker } from "@/components/tracker/tag-picker";
 import type { RowActions } from "@/components/tracker/use-entry-actions";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { localDate } from "@/lib/time";
 
 /** `userName` is null when the table has no User column: a member only ever sees their own time. */
-type Props = { entry: EntryView; userName: string | null; timeZone: string; actions: RowActions };
+type Props = { entry: EntryView; userName: string | null; now: Date; timeZone: string; actions: RowActions };
 
-export const DetailedRow = memo(function DetailedRow({ entry, userName, timeZone, actions }: Props) {
+export const DetailedRow = memo(function DetailedRow({ entry, userName, now, timeZone, actions }: Props) {
   const editing = useEntryEditing(entry, actions);
   return (
     <>
@@ -44,12 +44,16 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, timeZone
           <BillableMark billable={entry.billable} onToggle={editing.toggleBillable} />
         </TableCell>
         <TableCell className="py-1">
-          <div>
-            <TimesField entry={entry} timeZone={timeZone} actions={actions} />
-          </div>
-          <div data-testid="detailed-date" className="px-1 text-xs text-muted-foreground tabular-nums">
-            {localDate(entry.startedAt, timeZone)}
-          </div>
+          <TimesField
+            entry={entry}
+            timeZone={timeZone}
+            actions={actions}
+            below={
+              <span data-testid="detailed-date" className="block text-left text-xs">
+                {entryDate(entry.startedAt, now, timeZone)}
+              </span>
+            }
+          />
         </TableCell>
         <TableCell className="text-right">
           <DurationField entry={entry} editing={editing} />
@@ -60,8 +64,11 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, timeZone
       </TableRow>
       {(editing.ask || editing.error) && (
         <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={userName === null ? 8 : 9} className="px-4 whitespace-normal">
-            <EntryNotices editing={editing} timeZone={timeZone} />
+          <TableCell colSpan={userName === null ? 7 : 8} className="px-4 whitespace-normal">
+            {/* The cell is as wide as the table, which scrolls sideways: the notice stays in view and narrower than the screen. */}
+            <div className="sticky left-4 w-[min(28rem,calc(100vw-4rem))]">
+              <EntryNotices editing={editing} timeZone={timeZone} />
+            </div>
           </TableCell>
         </TableRow>
       )}

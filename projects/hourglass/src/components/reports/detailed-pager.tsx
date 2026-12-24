@@ -1,10 +1,17 @@
+"use client";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useSummaryUpdating } from "@/components/reports/summary-updating";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 type Props = { page: number; pageCount: number; pageSize: number; count: number; query: string };
 
 function PageLink({ label, page, query, enabled }: { label: string; page: number; query: string; enabled: boolean }) {
+  const router = useRouter();
+  const { startTransition } = useSummaryUpdating();
+  const href = `/reports/detailed?${query}${page > 1 ? `&page=${page}` : ""}`;
   if (!enabled) {
     return (
       <Button variant="outline" disabled>
@@ -13,7 +20,15 @@ function PageLink({ label, page, query, enabled }: { label: string; page: number
     );
   }
   return (
-    <Link href={`/reports/detailed?${query}${page > 1 ? `&page=${page}` : ""}`} className={cn(buttonVariants({ variant: "outline" }))}>
+    <Link
+      href={href}
+      className={cn(buttonVariants({ variant: "outline" }))}
+      // A plain click goes through the report's transition, so paging shows the same pending state as a filter change.
+      onNavigate={(event) => {
+        event.preventDefault();
+        startTransition(() => router.push(href));
+      }}
+    >
       {label}
     </Link>
   );

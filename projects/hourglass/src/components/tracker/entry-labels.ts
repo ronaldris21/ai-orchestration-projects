@@ -25,6 +25,12 @@ export function timeRange(startedAt: Date, endedAt: Date, timeZone: string): { t
 
 const DAY_MS = 86_400_000;
 
+/** "Thu, Mar 12" in `timeZone`, with the year when it isn't the current one. */
+export function entryDate(instant: Date, now: Date, timeZone: string): string {
+  const year = (at: Date) => localDate(at, timeZone).slice(0, 4);
+  return formatInTimeZone(instant, timeZone, year(instant) === year(now) ? "EEE, MMM d" : "EEE, MMM d, yyyy");
+}
+
 function addedDay(startAt: Date, now: Date, timeZone: string): string {
   const day = localDate(startAt, timeZone);
   const today = localDate(now, timeZone);
@@ -32,7 +38,7 @@ function addedDay(startAt: Date, now: Date, timeZone: string): string {
   if (daysAgo === 0) return "today";
   if (daysAgo === 1) return "yesterday";
   if (daysAgo >= 2 && daysAgo <= 6) return formatInTimeZone(startAt, timeZone, "EEEE");
-  return formatInTimeZone(startAt, timeZone, day.slice(0, 4) === today.slice(0, 4) ? "EEE, MMM d" : "EEE, MMM d, yyyy");
+  return entryDate(startAt, now, timeZone);
 }
 
 /** The toast after a manual add: how much was added and the day it landed on, so an entry on another day isn't a mystery. */

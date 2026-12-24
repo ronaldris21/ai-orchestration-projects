@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import type { DetailedEntry } from "@/server/reports";
 import { DetailedRow } from "./detailed-row";
 
-type Props = { entries: DetailedEntry[]; timeZone: string; showUser: boolean; filtered: boolean };
+type Props = { entries: DetailedEntry[]; now: Date; timeZone: string; showUser: boolean; filtered: boolean };
 
 function NoEntries({ filtered }: { filtered: boolean }) {
   return (
@@ -31,7 +31,7 @@ function NoEntries({ filtered }: { filtered: boolean }) {
 }
 
 /** One page of the detailed report. Its rows edit, delete and undo like the tracker's, through the same actions. */
-export function DetailedTable({ entries, timeZone, showUser, filtered }: Props) {
+export function DetailedTable({ entries, now, timeZone, showUser, filtered }: Props) {
   const { edits, actions, toasts, dismiss } = useEntryActions();
   const userNames = useMemo(() => new Map(entries.map((e) => [e.id, e.userName])), [entries]);
   // The server's page is the truth after a save, so an entry that left it (moved out of the range or to another page)
@@ -52,7 +52,7 @@ export function DetailedTable({ entries, timeZone, showUser, filtered }: Props) 
                 <TableHead>Tags</TableHead>
                 {showUser && <TableHead>User</TableHead>}
                 <TableHead>Billable</TableHead>
-                <TableHead>Start – end, date</TableHead>
+                <TableHead>Time</TableHead>
                 <TableHead className="text-right">Duration</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
@@ -61,7 +61,7 @@ export function DetailedTable({ entries, timeZone, showUser, filtered }: Props) 
             </TableHeader>
             <TableBody>
               {shown.map((entry) => (
-                <DetailedRow key={entry.id} entry={entry} userName={showUser ? (userNames.get(entry.id) ?? null) : null} timeZone={timeZone} actions={actions} />
+                <DetailedRow key={entry.id} entry={entry} userName={showUser ? (userNames.get(entry.id) ?? null) : null} now={now} timeZone={timeZone} actions={actions} />
               ))}
             </TableBody>
           </Table>

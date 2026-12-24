@@ -23,6 +23,7 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
   if (!result.ok) throw new Error(`detailed report: ${result.error}`);
   const report = result.value;
   const query = serializeSummaryParams(params);
+  const now = new Date();
 
   return (
     <SummaryUpdatingProvider>
@@ -32,7 +33,7 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
           <SummaryResults>
             <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} />
             <div className="flex flex-col gap-3">
-              <DetailedTable entries={report.entries} timeZone={ctx.user.timezone} showUser={options.team !== null} filtered={isFiltered(params.filters)} />
+              <DetailedTable entries={report.entries} now={now} timeZone={ctx.user.timezone} showUser={options.team !== null} filtered={isFiltered(params.filters)} />
               <DetailedPager page={report.page} pageCount={report.pageCount} pageSize={report.pageSize} count={report.count} query={query} />
             </div>
           </SummaryResults>

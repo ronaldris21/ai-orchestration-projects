@@ -125,13 +125,14 @@ export function DescriptionField({ entry, editing, className, inputClassName }: 
   );
 }
 
-export function TimesField({ entry, timeZone, actions }: { entry: EntryView; timeZone: string; actions: RowActions }) {
+export function TimesField({ entry, timeZone, actions, below }: { entry: EntryView; timeZone: string; actions: RowActions; below?: React.ReactNode }) {
   const range = timeRange(entry.startedAt, entry.endedAt, timeZone);
   return (
     <EntryTimeEditor entry={entry} timeZone={timeZone} onSave={(edit, confirmed) => actions.change(entry, timesChange(edit), confirmed)}>
       <span className="text-muted-foreground tabular-nums @[560px]:text-right">
         {range.text}
         {range.extraDays > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{range.extraDays}</sup>}
+        {below}
       </span>
     </EntryTimeEditor>
   );
