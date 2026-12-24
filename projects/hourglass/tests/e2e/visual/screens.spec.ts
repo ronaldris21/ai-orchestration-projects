@@ -477,6 +477,19 @@ for (const theme of THEMES) {
       });
     }
 
+    // CLK-118: below 640px the workspace switcher is in the navigation sheet.
+    test(`navigation sheet with its switcher open at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await db`delete from workspace_members where user_id = ${workspace.userId} and workspace_id <> ${workspace.id}`;
+      const [other] = await db<{ id: string }[]>`insert into workspaces (name) values ('Visual Freelance') returning id`;
+      await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/tags");
+      await page.getByRole("button", { name: "Open menu" }).click();
+      await page.getByRole("dialog").getByTestId("workspace-switcher").locator("summary").click();
+      await expect(page.getByRole("menuitem", { name: "Visual Freelance" })).toBeVisible();
+      await snap(page, "shell-sheet-375", theme);
+    });
+
     test(`timesheet, empty week (${theme})`, async ({ page }) => {
       await page.goto("/timesheet?week=2026-03-11");
       await expect(page.getByTestId("timesheet-empty")).toBeVisible();
