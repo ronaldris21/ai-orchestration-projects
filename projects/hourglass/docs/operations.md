@@ -324,7 +324,7 @@ the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted 
   `echo 2 > <main checkout>/projects/hourglass/.ai-setup/.state/ci-slots`, undo it by deleting the file. A value that is not an
   integer 1..16, or an unreadable file, throws and names the file. `vitest.config.ts` reads N for its worker cap, so **a bad
   valve file breaks every vitest run in every worktree** (fail closed). Fix or delete the file.
-- **Workers**: under `CI=1` (`pnpm pipeline ci`, deploy and CD set it) vitest runs `ciWorkers()` =
+- **Workers**: under `CI=1` (`pnpm pipeline ci` sets it for every stage, CD for its commands) vitest runs `ciWorkers()` =
   `max(2, min(cores - 1, floor(cores / N)))` workers, which at N = 1 is vitest's own default (9 on a 10-core host). Every
   other run, the stop gate and direct `pnpm test:*` included, gets 2 (CLK-243). `CI_WORKERS=<n>`, 1 to the core count,
   overrides both; any other value fails the run.
