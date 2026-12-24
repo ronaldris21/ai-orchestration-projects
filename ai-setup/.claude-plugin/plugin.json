@@ -1,6 +1,6 @@
 {
   "name": "ai-setup",
-  "version": "0.5.37",
+  "version": "0.5.38",
   "description": "Autonomous multi-agent product company on GitHub: orchestrator, PM, builders in worktrees, reviewer, QA, client personas that file complaints, daily retro. Layers on pstack and ravn-core.",
   "author": {
     "name": "Ronald Tejada",
