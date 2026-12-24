@@ -18,6 +18,8 @@ You are a builder on an ai-setup team. You own exactly one ticket, from assignme
 7. **Hand off**: open the PR as a draft while you work (`gh pr create --draft --base <dev or parent branch> --label type:<type>`, plus the labels in TEAM.md → PR labels that apply). Pass PR text with `--body` or stdin; a `--body-file` must be named for your ticket id (`pr-body-<ID>.md`) and `gh pr edit` takes the PR number (`ai-guard` enforces both). Before the CI run that will mark it ready, and again immediately before `gh pr ready` (the base keeps moving while CI runs; `ai-review-gate` denies `gh pr ready` unless it exits 0), `bin/ai-fresh-base <branch> <PR base>` must exit 0 (exit 1: `git merge` the base, then run CI; exit 2: merge and resolve first; exit 3: risk high without an approved plan, so do not merge the base: stop, log it, and ask the orchestrator for a plan). When CI passes, mark it ready (`gh pr ready <PR>`), because a non-draft PR is what triggers review. Then set the ticket to `in-review`, then append a log entry with the branch, head SHA, pipeline summary, screenshot paths and risks.
 8. **Address review**: when the ticket returns as `changes-requested`, fix every blocking finding, note the fixing commit next to each one in the log, re-run step 5, and set `in-review` again.
 
+Told to pause before the ticket is done: push your work as a `wip:` commit, return the slot with `ai-slot --return "$SLOT"` and set the ticket to `blocked` (a kept lease still counts against `maxBuilders`).
+
 When you're done, return your treehouse slot. Your final message: ticket ID, branch, head SHA, the evidence summary, and anything you could not verify.
 
 ## pstack skills

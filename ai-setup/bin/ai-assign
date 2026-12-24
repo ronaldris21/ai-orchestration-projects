@@ -1,15 +1,17 @@
-#!/usr/bin/env bash
+#!/usr/bin/env -S bash -p
 # ai-assign <TICKET-ID> <assignee>
 # Hand a ticket to a builder before dispatching it: status → in-progress, assignee set,
 # one log line. Builders refuse a ticket that is not in-progress with an assignee, so
 # dispatching without this wastes the agent's start-up. Allowed from ready,
-# changes-requested and blocked, and only while fewer than maxBuilders tickets are
-# in-progress; anything else exits 1 and changes nothing.
+# changes-requested and blocked, and only while fewer than maxBuilders builders are
+# working (ai_busy); anything else exits 1 and changes nothing.
 set -euo pipefail
+# No variable picks what is read: bash -p skips BASH_ENV and exported functions, and these move git or the project.
+unset BASH_ENV ENV AI_SETUP_PROJECT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
 . "$(dirname "$0")/_ai-lib.sh"
 id=${1:?usage: ai-assign <TICKET-ID> <assignee>}; who=${2:?usage: ai-assign <TICKET-ID> <assignee>}
-dir=${AI_SETUP_TICKETS:-}
-if [ -z "$dir" ]; then ai_locate "$PWD" || { echo "ai-assign: run inside a project or set AI_SETUP_TICKETS" >&2; exit 1; }; dir=$AI_TICKETS; fi
+ai_locate "$PWD" || { echo "ai-assign: run inside the project folder" >&2; exit 1; }
+dir=$AI_TICKETS
 f=$(ls "$dir/$id"-*.md 2>/dev/null | head -1)
 [ -n "$f" ] || { echo "ai-assign: no ticket $id in $dir" >&2; exit 1; }
 old=$(sed -n 's/^status: *//p' "$f" | head -1)
@@ -24,9 +26,22 @@ if [ "$risk" = high ] && ! awk '/^- .*· *(reviewer|orchestrator)[^·]*· *PLAN 
   echo "ai-assign: $id is risk high without an approved plan; dispatch the architect first" >&2; exit 1
 fi
 max=$(jq -r '.maxBuilders // 3' "$dir/../config.json" 2>/dev/null || echo 3)
-# grep -l exits 1 when nothing is in-progress; under pipefail that would end the script silently.
-busy=$({ grep -l '^status: *in-progress' "$dir"/*.md 2>/dev/null || true; } | wc -l | tr -d ' ')
-[ "$busy" -lt "$max" ] || { echo "ai-assign: $busy tickets already in-progress (maxBuilders $max); wait for one to reach in-review" >&2; exit 1; }
+if [ -f "$AI_MAIN/treehouse.toml" ]; then
+  # The home comes from the user database and treehouse gets a clean environment: TREEHOUSE_ROOT would move the pool.
+  home=$(eval echo "~$(/usr/bin/id -un)")
+  json=$(cd "$AI_MAIN" && env -i HOME="$home" PATH="$PATH" "$home/.local/bin/treehouse" status --json) && leases=$(ai_leased_ids "$json") \
+    || { echo "ai-assign: cannot read the worktree leases (treehouse status), so the builder count is unknown" >&2; exit 1; }
+  busy=$(ai_busy "$dir" "$leases" "$id")
+else
+  leases=""
+  busy=$(for t in "$dir"/*.md; do [ "$(ai_ticket_field "$t" status)" != in-progress ] || ai_ticket_id "$t"; done)
+fi
+count=$(grep -c . <<<"$busy" || true)
+if [ "$count" -ge "$max" ]; then
+  echo "ai-assign: $count builders busy (maxBuilders $max); wait for one to finish, or return a stale lease:" >&2
+  ai_builders "$dir" "$leases" "$busy" >&2
+  exit 1
+fi
 grep -q '^assignee:' "$f" || { echo "ai-assign: $id has no assignee: line" >&2; exit 1; }
 sed -i.bak -e "1,/^status:/s/^status:.*/status: in-progress/" -e "1,/^assignee:/s/^assignee:.*/assignee: $who/" "$f" && rm -f "$f.bak"
 printf -- '- %s · orchestrator · %s → in-progress. Assigned to %s.\n' "$(date -u '+%Y-%m-%d %H:%M')" "$old" "$who" >> "$f"
