@@ -37,8 +37,8 @@ const saidNo = (err: unknown) => err instanceof Error && err.constructor === Err
 export function useWatchedSwitch(onProblem: () => void) {
   const [late, setLate] = useState(false);
   const [failed, action, pending] = useActionState(async (_: "refused" | "unconfirmed" | null, form: FormData) => {
-    // A timer, not a race: nothing this action returns is rendered until the router has its answer.
-    const timer = setTimeout(() => {
+    // Not a race: nothing this action returns is rendered until the router has its answer.
+    const slow = setTimeout(() => {
       setLate(true);
       onProblem();
     }, ANSWER_MS);
@@ -49,7 +49,7 @@ export function useWatchedSwitch(onProblem: () => void) {
       onProblem();
       return saidNo(err) ? "refused" : "unconfirmed";
     } finally {
-      clearTimeout(timer);
+      clearTimeout(slow);
       setLate(false);
     }
     return null;
