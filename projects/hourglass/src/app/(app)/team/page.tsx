@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { getContext } from "@/server/context";
 import { canManageTeam, MEMBER_CHANGE_MESSAGES, memberActionsFor } from "@/server/roles";
 import { getTeam } from "@/server/team";
-import { InviteForm, MemberActions, RevokeInvite } from "./team-forms";
+import { InviteForm, KeepInvite, MemberActions, RevokeInvite } from "./team-forms";
 
 export const metadata: Metadata = { title: "Team" };
 
@@ -65,7 +65,14 @@ export default async function TeamPage() {
               </Badge>
               {(can.changeRole || can.remove) && m.role !== "owner" && (
                 <div className="col-span-2 row-start-3 pt-1 @[880px]:col-span-1 @[880px]:col-start-4 @[880px]:row-start-1 @[880px]:pt-0">
-                  <MemberActions userId={m.userId} name={m.name} role={m.role} self={can.self} workspaceName={ctx.workspace.name} />
+                  <MemberActions
+                    userId={m.userId}
+                    name={m.name}
+                    role={m.role}
+                    self={can.self}
+                    workspaceName={ctx.workspace.name}
+                    sentInvites={invites.filter((i) => i.valid && i.senderId === m.userId).length}
+                  />
                 </div>
               )}
             </li>
@@ -89,7 +96,13 @@ export default async function TeamPage() {
                 >
                   /invite/{i.token}
                 </code>
+                {!i.valid && <KeepInvite inviteId={i.id} />}
                 <RevokeInvite inviteId={i.id} />
+                {!i.valid && (
+                  <p className="order-last w-full text-xs text-destructive">
+                    Not valid. {i.senderName === null ? "We don’t know who sent it." : `Sent by ${i.senderName}, who can no longer invite people.`}
+                  </p>
+                )}
               </li>
             ))}
           </ul>
