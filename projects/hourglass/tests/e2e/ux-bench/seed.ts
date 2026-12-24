@@ -16,7 +16,7 @@ const CATALOG = {
 
 type Project = "Website redesign" | "Brand guidelines" | "Mobile app" | "Quarterly report" | null;
 /** [weeks from this one, day from Monday, start, minutes, description, project] */
-type Row = [0 | -1, number, string, number, string, Project];
+type Row = [0 | -1 | -2, number, string, number, string, Project];
 
 const ENTRIES: Row[] = [
   [0, 0, "09:00", 90, "Wireframes for the pricing page", "Website redesign"],
@@ -41,6 +41,42 @@ const ENTRIES: Row[] = [
   [-1, 4, "09:00", 100, "Usability notes", "Mobile app"],
   [-1, 4, "15:00", 40, "Invoicing", null],
 ];
+
+/**
+ * Held-out scenes for judging: the variants were built without seeing them. Two weeks back has a packed Wednesday and
+ * a cluster of five overlapping entries on Thursday; five weeks back is empty.
+ */
+const HELD_OUT: [day: number, start: string, minutes: number, description: string, project: Project][] = [
+  [0, "09:00", 60, "Weekly planning", null],
+  [0, "10:00", 60, "Sprint review with the client", "Website redesign"],
+  [1, "09:00", 8, "Reply to Globex", "Quarterly report"],
+  [1, "09:08", 7, "File the invoice", null],
+  [1, "09:15", 5, "Reschedule the demo", "Mobile app"],
+  [1, "13:00", 210, "Accessibility pass over the onboarding and account screens", "Mobile app"],
+  [2, "07:30", 30, "Read mail", null],
+  [2, "08:00", 45, "Daily and follow-ups", "Website redesign"],
+  [2, "08:45", 15, "Fix the footer link", "Website redesign"],
+  [2, "09:00", 60, "Logo review", "Brand guidelines"],
+  [2, "10:00", 25, "Call with Acme", "Brand guidelines"],
+  [2, "10:25", 35, "Notes from the call", "Brand guidelines"],
+  [2, "11:00", 60, "Data cleanup", "Quarterly report"],
+  [2, "12:00", 20, "Deploy check", "Mobile app"],
+  [2, "13:00", 90, "Push notification settings", "Mobile app"],
+  [2, "14:30", 10, "Check-in", null],
+  [2, "14:45", 75, "Chart colors", "Quarterly report"],
+  [2, "16:00", 30, "Interview", null],
+  [2, "16:30", 60, "Photo selection", "Brand guidelines"],
+  [2, "18:00", 40, "Release notes", "Website redesign"],
+  [3, "09:00", 180, "Incident: checkout is down", "Mobile app"],
+  [3, "09:15", 120, "Customer messages about the incident", null],
+  [3, "09:30", 90, "Rollback and database check", "Quarterly report"],
+  [3, "10:00", 60, "Status page updates", "Website redesign"],
+  [3, "10:15", 90, "Postmortem outline", "Brand guidelines"],
+  [4, "10:00", 1, "Quick fix", "Website redesign"],
+  [4, "11:00", 300, "Workshop", "Brand guidelines"],
+];
+const HELD_OUT_WEEK = -2 as const;
+const EMPTY_WEEK = -5;
 
 const RUNNING_MINUTES = 35;
 const RUNNING = "Polishing the release notes";
@@ -69,7 +105,8 @@ export async function seed(page: Page, db: postgres.Sql) {
   const projects = await insertCatalog(db, workspace_id);
 
   const monday = startOfWeekDate(localDate(new Date(), "UTC"), 1);
-  const rows = ENTRIES.map(([week, day, time, minutes, description, project]) => {
+  const all: Row[] = [...ENTRIES, ...HELD_OUT.map(([day, ...rest]): Row => [HELD_OUT_WEEK, day, ...rest])];
+  const rows = all.map(([week, day, time, minutes, description, project]) => {
     const start = new Date(`${addDays(monday, week * 7 + day)}T${time}:00Z`);
     const project_id = project ? projects.get(project)! : null;
     return { workspace_id, user_id, description, project_id, started_at: start, ended_at: new Date(start.getTime() + minutes * 60_000), duration_seconds: minutes * 60 };
@@ -81,5 +118,5 @@ export async function seed(page: Page, db: postgres.Sql) {
   const minuteOfDay = (at: Date) => at.getUTCHours() * 60 + at.getUTCMinutes() + at.getUTCSeconds() / 60;
   const entries = rows.map((r) => ({ label: r.description, start: minuteOfDay(r.started_at), minutes: r.duration_seconds / 60 }));
   const running = { label: RUNNING, start: minuteOfDay(started), since: started };
-  return { vars: { monday, busyDay: addDays(monday, 1) } as Record<string, string>, entries, running };
+  return { vars: { monday, busyDay: addDays(monday, 1), heldMonday: addDays(monday, HELD_OUT_WEEK * 7), denseDay: addDays(monday, HELD_OUT_WEEK * 7 + 2), emptyMonday: addDays(monday, EMPTY_WEEK * 7) } as Record<string, string>, entries, running };
 }

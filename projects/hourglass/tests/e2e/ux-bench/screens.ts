@@ -4,7 +4,7 @@ import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import { join } from "node:path";
 import { blockFidelity, type Metrics, type Shot, tallyAxe, type TimedEntry, unionArea } from "../../../scripts/lib/ux-bench";
 import { config, type Screen } from "./config";
-import { drawnBlocks, layoutBoxes, openPicker, settle, smallTargets, spacingOnGrid, styleCounts, Unavailable, zoomToEnd } from "./page";
+import { drawnBlocks, hiddenText, layoutBoxes, openPicker, settle, smallTargets, spacingOnGrid, styleCounts, Unavailable, zoomToEnd } from "./page";
 import type { Seeded } from "./seed";
 
 export type ScreenKpis = Pick<Metrics, "shots" | "axe" | "smallTargets" | "utilizationPct" | "styles" | "blockFidelity" | "spacing4px">;
@@ -14,6 +14,8 @@ const BEFORE = {
   zoomIn: (page: Page) => zoomToEnd(page, "zoomIn"),
   zoomOut: (page: Page) => zoomToEnd(page, "zoomOut"),
 };
+
+const SHOTS_AT_ONCE = 4;
 
 type Viewport = keyof typeof config.viewports;
 
@@ -30,7 +32,7 @@ async function capture(page: Page, screen: Screen, key: string, outDir: string):
   await page.screenshot({ path: join(outDir, file), animations: "disabled", caret: "hide" });
   const { violations } = await new AxeBuilder({ page }).analyze();
   const axe = violations.map((v) => ({ id: v.id, impact: v.impact ?? "minor", nodes: v.nodes.length, targets: v.nodes.slice(0, 3).map((n) => n.target.join(" ")) }));
-  return { status: "ok", file, axe, smallTargets: await smallTargets(page) };
+  return { status: "ok", file, axe, smallTargets: await smallTargets(page), hiddenText: await hiddenText(page) };
 }
 
 /** The KPIs that only make sense on the calendar itself, which every variant has. */
@@ -49,31 +51,33 @@ async function calendarKpis(page: Page, view: "week" | "day", viewport: Viewport
 export async function captureScreens(browser: Browser, context: BrowserContextOptions, seeded: Seeded, outDir: string): Promise<ScreenKpis> {
   const kpis: ScreenKpis = { shots: {}, axe: tallyAxe([]), smallTargets: { desktop: null, mobile: null }, utilizationPct: { week: null, day: null, toolbarFound: true }, styles: {}, blockFidelity: null, spacing4px: null };
   const calendarAxe: NonNullable<Shot["axe"]>[] = [];
-  for (const screen of config.screens) {
-    for (const viewport of Object.keys(config.viewports) as Viewport[]) {
-      for (const theme of config.themes) {
-        const key = `${screen.id}@${viewport}-${theme}`;
-        // A context per shot: a zoom level or theme a variant stores in the browser can't carry into the next one.
-        const ctx = await browser.newContext({ ...context, viewport: config.viewports[viewport], colorScheme: theme });
-        const page = await ctx.newPage();
-        try {
-          await page.goto(screen.path.replace(/\{(\w+)\}/g, (_, name: string) => seeded.vars[name]!));
-          const shot = await capture(page, screen, key, outDir);
-          kpis.shots[key] = shot;
-          if (screen.blocks) shot.blocks = blockFidelity(await drawnBlocks(page), timed(seeded), config.minBlockPx);
-          if (screen.calendar) {
-            calendarAxe.push(shot.axe!);
-            await calendarKpis(page, screen.calendar, viewport, theme, shot, kpis);
-          }
-        } catch (err) {
-          kpis.shots[key] = { status: err instanceof Unavailable ? "unavailable" : "failed", reason: (err as Error).message.split("\n")[0] };
-        } finally {
-          await ctx.close();
-        }
-        console.log(`ux-bench: ${key} ${kpis.shots[key]!.status}`);
+  const jobs = config.screens.flatMap((screen: Screen) => (Object.keys(config.viewports) as Viewport[]).flatMap((viewport) => config.themes.map((theme) => ({ screen, viewport, theme }))));
+  const run = async ({ screen, viewport, theme }: (typeof jobs)[number]) => {
+    const key = `${screen.id}@${viewport}-${theme}`;
+    // A context per shot: a zoom level or theme a variant stores in the browser can't carry into the next one.
+    const ctx = await browser.newContext({ ...context, viewport: config.viewports[viewport], colorScheme: theme });
+    const page = await ctx.newPage();
+    try {
+      await page.goto(screen.path.replace(/\{(\w+)\}/g, (_, name: string) => seeded.vars[name]!));
+      const shot = await capture(page, screen, key, outDir);
+      kpis.shots[key] = shot;
+      if (screen.blocks) shot.blocks = blockFidelity(await drawnBlocks(page), timed(seeded), config.minBlockPx);
+      if (screen.calendar) {
+        calendarAxe.push(shot.axe!);
+        await calendarKpis(page, screen.calendar, viewport, theme, shot, kpis);
       }
+    } catch (err) {
+      kpis.shots[key] = { status: err instanceof Unavailable ? "unavailable" : "failed", reason: (err as Error).message.split("\n")[0] };
+    } finally {
+      await ctx.close();
     }
-  }
+    console.log(`ux-bench: ${key} ${kpis.shots[key]!.status}`);
+  };
+  // Nothing here is timed, so the shots can share the machine; timings and flows run alone, after this.
+  const queue = [...jobs];
+  await Promise.all(Array.from({ length: SHOTS_AT_ONCE }, async () => {
+    for (let job = queue.shift(); job; job = queue.shift()) await run(job);
+  }));
   kpis.axe = tallyAxe(calendarAxe);
   const measured = Object.values(kpis.shots).flatMap((s) => (s.blocks ? [s.blocks] : []));
   if (measured.length) kpis.blockFidelity = measured.reduce((a, b) => ({ passing: a.passing + b.passing, total: a.total + b.total, unmatched: a.unmatched + b.unmatched }));

@@ -32,8 +32,9 @@ export const config = {
     { id: "picker-open", path: WEEK, before: "openPicker" },
     { id: "zoom-max", path: WEEK, before: "zoomIn", blocks: true },
     { id: "zoom-min", path: WEEK, before: "zoomOut", blocks: true },
-    { id: "tracker", path: "/tracker" },
-    { id: "reports-summary", path: "/reports/summary" },
+    { id: "held-week", path: "/calendar?view=week&date={heldMonday}", blocks: true },
+    { id: "held-dense-day", path: "/calendar?view=day&date={denseDay}", blocks: true },
+    { id: "held-empty-week", path: "/calendar?view=week&date={emptyMonday}" },
   ] satisfies Screen[] as Screen[],
   controls: {
     week: { roles: ["radio", "tab", "button", "link"], name: "Week" },
