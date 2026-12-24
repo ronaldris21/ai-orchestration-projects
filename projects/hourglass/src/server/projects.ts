@@ -2,7 +2,6 @@ import "server-only";
 import { and, asc, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { clients, projects, type Project } from "@/db/schema";
-import { normalizeName } from "@/lib/names";
 import { DEFAULT_PROJECT_COLOR, toPaletteColor } from "@/lib/project-colors";
 import {
   canManageCatalog,
@@ -10,6 +9,7 @@ import {
   forbidden,
   isUuid,
   nameContains,
+  parseName,
   pgErrorCode,
   PG_FOREIGN_KEY_VIOLATION,
   PG_RESTRICT_VIOLATION,
@@ -78,7 +78,7 @@ type Fields = { name?: string; clientId?: string | null; color?: string; billabl
 async function parseInput(ctx: WorkspaceContext, input: ProjectInput, partial: boolean): Promise<Fields | Failure> {
   const out: Fields = {};
   if (input.name !== undefined || !partial) {
-    const name = normalizeName(input.name, "Project name");
+    const name = parseName(input.name, "Project name");
     if (!name.ok) return fail("invalid", name.message);
     out.name = name.name;
   }

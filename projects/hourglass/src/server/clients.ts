@@ -3,13 +3,13 @@ import { and, asc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { clients, projects, type Client } from "@/db/schema";
-import { normalizeName } from "@/lib/names";
 import {
   canManageCatalog,
   fail,
   forbidden,
   isUuid,
   nameContains,
+  parseName,
   pgErrorCode,
   PG_FOREIGN_KEY_VIOLATION,
   PG_UNIQUE_VIOLATION,
@@ -52,7 +52,7 @@ export async function getClient(ctx: WorkspaceContext, id: string): Promise<Clie
 
 export async function createClient(ctx: WorkspaceContext, input: { name: unknown }): Promise<Result<Client>> {
   if (!canManageCatalog(ctx.role)) return forbidden();
-  const name = normalizeName(input.name, "Client name");
+  const name = parseName(input.name, "Client name");
   if (!name.ok) return fail("invalid", name.message);
   try {
     const [row] = await getDb().insert(clients).values({ workspaceId: ctx.workspace.id, name: name.name }).returning();
@@ -66,7 +66,7 @@ export async function createClient(ctx: WorkspaceContext, input: { name: unknown
 export async function renameClient(ctx: WorkspaceContext, id: string, input: { name: unknown }): Promise<Result<Client>> {
   if (!canManageCatalog(ctx.role)) return forbidden();
   if (!isUuid(id)) return fail("not_found", NOT_FOUND);
-  const name = normalizeName(input.name, "Client name");
+  const name = parseName(input.name, "Client name");
   if (!name.ok) return fail("invalid", name.message);
   try {
     const [row] = await getDb().update(clients).set({ name: name.name }).where(scoped(ctx, id)).returning();
