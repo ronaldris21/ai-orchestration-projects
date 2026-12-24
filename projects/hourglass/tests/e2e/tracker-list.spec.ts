@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
@@ -157,6 +158,175 @@ test("a timer stopped in another tab: the card never shows the idle copy before 
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByTestId("entry-row")).toHaveCount(1);
   expect(await page.evaluate(() => (window as unknown as { __emptyCopySeen: boolean }).__emptyCopySeen)).toBe(false);
+});
+
+const emptyCard = (page: Page) => page.getByTestId("entry-list-empty");
+const nothingLately = (page: Page) => page.getByText("Nothing tracked in the last two weeks.");
+
+/** Leaves the tracker and comes back through the sidebar links, so the page is not reloaded. */
+async function awayAndBack(page: Page) {
+  const sidebar = page.getByTestId("sidebar");
+  await sidebar.getByRole("link", { name: "Reports" }).click();
+  await expect(page).toHaveURL(/\/reports\/summary/);
+  await sidebar.getByRole("link", { name: "Time tracker" }).click();
+  await expect(page).toHaveURL(/\/tracker$/);
+}
+
+async function addThirtyDaysBack(page: Page) {
+  const bar = page.getByTestId("timer-bar");
+  await bar.getByRole("button", { name: "Manual mode" }).click();
+  await bar.getByLabel("Date", { exact: true }).fill(addDays(localDate(new Date(), timeZone), -30));
+  await bar.getByLabel("Start time", { exact: true }).fill("09:00");
+  await bar.getByLabel("End time", { exact: true }).fill("10:00");
+  await bar.getByRole("button", { name: "Add", exact: true }).click();
+}
+
+test("a refused Start leaves the empty card as it was: it never says a timer runs", async ({ page }) => {
+  await page.goto("/tracker");
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+  await page.getByPlaceholder("What are you working on?").fill("Bad \u0001 text");
+  await page.evaluate(() => {
+    const w = window as unknown as { __runningCopySeen: boolean };
+    w.__runningCopySeen = false;
+    new MutationObserver(() => {
+      if (document.body.innerText.includes("Your timer is running")) w.__runningCopySeen = true;
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByTestId("timer-toast")).toHaveText("Remove the control characters and try again.");
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+  expect(await page.evaluate(() => (window as unknown as { __runningCopySeen: boolean }).__runningCopySeen), "the running copy never shows for a refused Start").toBe(false);
+  await awayAndBack(page);
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+});
+
+test("an entry added more than two weeks back to an empty tracker is not called no history", async ({ page }) => {
+  await page.goto("/tracker");
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+  await addThirtyDaysBack(page);
+
+  await expect(nothingLately(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
+  await expect(emptyCard(page)).toHaveCount(0);
+  await awayAndBack(page);
+  await expect(nothingLately(page)).toBeVisible();
+  await expect(emptyCard(page)).toHaveCount(0);
+});
+
+async function deleteRow(page: Page, text: string) {
+  await page.getByTestId("entry-row").filter({ hasText: text }).getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+}
+
+const undo = (page: Page) => page.getByRole("button", { name: "Undo" }).click();
+
+/** A row leaves the list before the server answers, so wait for the delete itself before navigating. */
+const deleted = (db: postgres.Sql, workspace: Workspace, description: string) =>
+  expect.poll(async () => (await db`select id from time_entries where workspace_id = ${workspace.id} and description = ${description}`).length).toBe(0);
+
+test("deleting the only entry, and undoing that, keeps the empty card true", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ start: at(localDate(new Date(), timeZone), 0), seconds: 600, description: "Only one" }]);
+  await page.goto("/tracker");
+
+  await deleteRow(page, "Only one");
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+  await undo(page);
+  await expect(page.getByTestId("entry-row")).toContainText("Only one");
+  await expect(emptyCard(page)).toHaveCount(0);
+
+  await deleteRow(page, "Only one");
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+  await deleted(db, workspace, "Only one");
+  await awayAndBack(page);
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+});
+
+test("deleting the last recent entry, and undoing that, still offers the older ones", async ({ page, db, workspace }) => {
+  const today = localDate(new Date(), timeZone);
+  await seed(db, workspace, [
+    { start: at(today, 0), seconds: 600, description: "Recent one" },
+    { start: at(addDays(today, -30), 9), seconds: 600, description: "Old one" },
+  ]);
+  await page.goto("/tracker");
+
+  await deleteRow(page, "Recent one");
+  await expect(nothingLately(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
+  await undo(page);
+  await expect(page.getByTestId("entry-row")).toContainText("Recent one");
+  await expect(nothingLately(page)).toHaveCount(0);
+
+  await deleteRow(page, "Recent one");
+  await expect(nothingLately(page)).toBeVisible();
+  await deleted(db, workspace, "Recent one");
+  await awayAndBack(page);
+  await expect(nothingLately(page)).toBeVisible();
+  await expect(emptyCard(page)).toHaveCount(0);
+});
+
+async function moveRow(page: Page, text: string, date: string) {
+  await page.getByTestId("entry-row").filter({ hasText: text }).getByTitle("Edit start, end and date").click();
+  const editor = page.getByRole("dialog", { name: "Edit time" });
+  await editor.getByLabel("Date").fill(date);
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toHaveCount(0);
+}
+
+test("moving the last recent entry far back, and back again, keeps the end of the list true", async ({ page, db, workspace }) => {
+  const today = localDate(new Date(), timeZone);
+  await seed(db, workspace, [{ start: at(today, 0), seconds: 600, description: "Movable" }]);
+  await page.goto("/tracker");
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
+
+  await moveRow(page, "Movable", addDays(today, -30));
+  await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
+  await expect(page.getByTestId("entry-list-end")).toHaveCount(0);
+  await moveRow(page, "Movable", today);
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+
+  await moveRow(page, "Movable", addDays(today, -30));
+  await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
+  await awayAndBack(page);
+  await expect(nothingLately(page)).toBeVisible();
+  await expect(emptyCard(page)).toHaveCount(0);
+});
+
+test("after Load more reached the end and its only entry is deleted, an older entry added then is offered again", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ start: at(addDays(localDate(new Date(), timeZone), -20), 9), seconds: 600, description: "Loaded one" }]);
+  await page.goto("/tracker");
+  const loadMore = page.getByRole("button", { name: "Load more" });
+  await loadMore.click();
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
+  await deleteRow(page, "Loaded one");
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+  await deleted(db, workspace, "Loaded one");
+
+  await addThirtyDaysBack(page);
+  await expect(nothingLately(page)).toBeVisible();
+  await expect(emptyCard(page)).toHaveCount(0);
+  // Paging starts over from the first page: the two weeks before it are empty, the ones before those hold the entry.
+  await loadMore.click();
+  await expect(page.getByRole("status").filter({ hasText: /^Nothing tracked .+\.$/ })).toBeVisible();
+  await loadMore.click();
+  await expect(page.getByTestId("entry-row")).toContainText("9:00 AM – 10:00 AM");
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
+});
+
+test("Load more that finds nothing left ends the list, even when the page was served with older entries", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ start: at(addDays(localDate(new Date(), timeZone), -20), 9), seconds: 600, description: "Gone elsewhere" }]);
+  await page.goto("/tracker");
+  await expect(nothingLately(page)).toBeVisible();
+  await db`delete from time_entries where workspace_id = ${workspace.id}`;
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+  await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+
+  // The range that answer found empty must not be claimed once an entry in it has been added.
+  await addThirtyDaysBack(page);
+  await expect(nothingLately(page)).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^Nothing tracked .+\.$/ })).toHaveCount(0);
 });
 
 test("500 entries in one week render, with the week total equal to the sum of the rows", async ({ page, db, workspace }) => {

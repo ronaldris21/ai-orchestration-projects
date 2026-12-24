@@ -12,8 +12,11 @@ export type Formatter = {
   time(instant: Date): string;
   wallClock(clock: string, bare?: boolean): string;
   timeRange(start: Date, end: Date): { text: string; extraDays: number };
-  /** A range in words: the times, with the date on both ends when the local days differ. */
-  span(start: Date, end: Date): string;
+  /**
+   * A range in words: the times, with the date on both ends when the local days differ. A `running` range ends at the
+   * moment `end`, which is worded "now".
+   */
+  span(start: Date, end: Date, running?: boolean): string;
   /** A civil date ("2026-12-05"). The year shows on request, and always in `YYYY-MM-DD`. */
   date(civil: string, opts?: { weekday?: boolean; year?: boolean }): string;
   weekday(civil: string): string;
@@ -55,10 +58,12 @@ export function createFormatter({ timeZone, weekStart, dateFormat, timeFormat, d
       const days = (Date.parse(localDate(end, timeZone)) - Date.parse(localDate(start, timeZone))) / 86_400_000;
       return { text: `${time(start)} – ${time(end)}`, extraDays: Math.round(days) };
     },
-    span(start, end) {
+    span(start, end, running) {
       const [from, to] = [localDate(start, timeZone), localDate(end, timeZone)];
-      if (from === to) return `${time(start)} – ${time(end)}`;
-      return `${date(from)}, ${time(start)} – ${date(to)}, ${time(end)}`;
+      const sameDay = from === to;
+      const first = sameDay ? time(start) : `${date(from)}, ${time(start)}`;
+      if (running) return `${first} – now`;
+      return `${first} – ${sameDay ? time(end) : `${date(to)}, ${time(end)}`}`;
     },
     date,
     weekday: (civil) => civilText(civil, "EEEE"),
