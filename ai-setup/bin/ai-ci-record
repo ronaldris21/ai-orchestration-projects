@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# ai-ci-record <full commit sha> [project-dir]   (project-dir defaults to $PWD)
+# Exit 0 and print the record path only when the main checkout's `<project>/.ai-setup/runs/ci-sha/<sha>.json` is one
+# readable JSON object with ok and clean true and sha == endSha == <sha>. Then that commit already had its full CI run.
+# Anything else exits 1 with the reason on stderr: run CI. No environment variable can move the records folder.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+die() { echo "ai-ci-record: $*" >&2; exit 1; }
+. "$here/_ai-lib.sh" || die "cannot load $here/_ai-lib.sh"
+# git would take these over -C and name another repository's main checkout.
+unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
+
+{ [ $# -ge 1 ] && [ $# -le 2 ]; } || die "usage: ai-ci-record <full commit sha> [project-dir]"
+sha=$1 dir=${2:-$PWD}
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "'$sha' is not a full 40-character commit SHA (git rev-parse HEAD)."
+ai_locate "$dir" 2>/dev/null || die "no ai-setup project at $dir: pass the project folder."
+main=$(cd "$AI_MAIN" && pwd -P) && project=$(cd "$AI_MAIN/$AI_PROJECT_REL" 2>/dev/null && pwd -P) ||
+  die "no project folder $AI_PROJECT_REL in the main checkout $AI_MAIN."
+case $project/ in "$main"/*) ;; *) die "project $AI_PROJECT_REL is outside the main checkout $main." ;; esac
+
+rec=$project/.ai-setup/runs/ci-sha/$sha.json
+[ -f "$rec" ] || die "no CI record for ${sha:0:12} (looked for $rec)."
+# "green" is the only answer that passes, so a jq that fails or prints nothing cannot.
+verdict=$(jq -rs --arg sha "$sha" '
+  if length != 1 or (.[0] | type) != "object" then "it is not one JSON object"
+  else .[0] | [
+      if .sha != $sha then "sha is \(.sha)" else empty end,
+      if .endSha != $sha then "endSha is \(.endSha)" else empty end,
+      if .ok != true then "ok is \(.ok)" else empty end,
+      if .clean != true then "clean is \(.clean)" else empty end
+    ] | if length == 0 then "green" else join(", ") end
+  end' "$rec" 2>/dev/null) || die "cannot read $rec: broken JSON or unreadable file."
+[ "$verdict" = green ] || die "the CI record for ${sha:0:12} does not count ($rec): ${verdict:-no answer from jq}."
+echo "$rec"
