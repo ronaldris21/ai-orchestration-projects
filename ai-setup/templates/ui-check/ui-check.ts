@@ -95,11 +95,24 @@ async function inspect({ items, attr }: { items: Item[]; attr: string }) {
   return found;
 }
 
-/** The whole text of each visible element (an input's value) under `roots`. With `fit`, not one that is cut short. */
-export const wholeNames = (page: Page, root: string, fit: boolean) =>
-  page.locator(root).filter({ visible: true }).evaluateAll((roots, fit) => roots.flatMap((r) => [...r.querySelectorAll("*")])
+/** Waits for the finite animations of the open `root`: a dialog that is still fading in shows nothing yet. */
+const settled = (page: Page, root: string) => page.locator(root).filter({ visible: true }).evaluateAll(async (roots) => {
+  const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  await frames();
+  await Promise.all(document.getAnimations().filter((a) => {
+    const target = (a.effect as KeyframeEffect | null)?.target;
+    return target && a.effect!.getComputedTiming().endTime !== Infinity && roots.some((r) => r.contains(target) || target.contains(r));
+  }).map((a) => a.finished.catch(() => {})));
+  await frames();
+});
+
+/** The whole text of each visible element (an input's value) under `root`. With `fit`, not one that is cut short. */
+export async function wholeNames(page: Page, root: string, fit: boolean) {
+  await settled(page, root);
+  return page.locator(root).filter({ visible: true }).evaluateAll((roots, fit) => roots.flatMap((r) => [...r.querySelectorAll("*")])
     .filter((e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width > 1 && (!fit || e.scrollWidth <= e.clientWidth + 1))
     .map((e) => (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement ? e.value : e.textContent ?? "").replace(/\s+/g, " ").trim()), fit);
+}
 
 /** Opens each group, checks its panel and returns the names the panels show in full. */
 async function openGroups(page: Page, scene: string, { groups, groupPanel, wait = 5000 }: Options, problems: string[]) {
@@ -142,15 +155,8 @@ export async function checkItems(page: Page, scene: string, options: Options): P
 export async function checkContained(page: Page, scene: string, root: string): Promise<string[]> {
   const open = page.locator(root).filter({ visible: true });
   if (!(await open.count())) throw new Error(`${scene}: nothing to check, no open dialog or popover matches ${root}`);
-  const { controls, out } = await open.evaluateAll(async (roots) => {
-    const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    // A dialog that is still fading in shows no control yet: wait for its finite animations.
-    await frames();
-    await Promise.all(document.getAnimations().filter((a) => {
-      const target = (a.effect as KeyframeEffect | null)?.target;
-      return target && a.effect!.getComputedTiming().endTime !== Infinity && roots.some((r) => r.contains(target) || target.contains(r));
-    }).map((a) => a.finished.catch(() => {})));
-    await frames();
+  await settled(page, root);
+  const { controls, out } = await open.evaluateAll((roots) => {
     const controls = roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>("a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=gridcell]")]
       .filter((c) => c.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && c.getBoundingClientRect().width > 1)
       .map((c) => [r, c] as const));

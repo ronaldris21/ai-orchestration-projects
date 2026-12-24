@@ -43,7 +43,7 @@ const nothing = (name: string, body: string, expected: string): Case => ({
 
 const scene = (html: string, dialogs: Scene["dialogs"] = []): Scene => ({ name: "plain", path: `data:text/html,${encodeURIComponent(page(html))}`, items: [alpha, bravo], dialogs });
 /** Clicking an item fills the dialog with what `opens` says for it; "" opens nothing. */
-const clickable = (opens: Record<string, string>) => `${row("a", "Alpha")}${row("b", "Bravo")}<div role="dialog" hidden><span></span><button>Done</button></div>
+const clickable = (opens: Record<string, string>) => `${row("a", "Alpha")}${row("b", "Bravo")}<style>@keyframes fade{from{opacity:0}}</style><div role="dialog" hidden style="animation:fade 300ms"><span></span><button>Done</button></div>
   <script>const d=document.querySelector("[role=dialog]"),names=${JSON.stringify(opens)};
   addEventListener("click",(e)=>{const n=names[e.target.closest("[data-row]")?.dataset.row];if(n){d.querySelector("span").textContent=n;d.hidden=false}});
   addEventListener("keydown",(e)=>{if(e.key==="Escape")d.hidden=true})</script>`;
@@ -89,7 +89,7 @@ export const cases: Case[] = [
   { name: "no items inserted", html: page(row("a", "Alpha")), run: (p) => thrown(checkItems(p, "case", { itemAttr: "data-row", items: [] })), expected: ["case: nothing to check, the scene lists no items"] },
   items("the ID attribute is gone", row("a", "Alpha") + row("b", "Bravo"), [alpha, bravo], ["case: Alpha: not drawn and in no group", "case: Bravo: not drawn and in no group"], { itemAttr: "data-gone" }),
   items("the page draws nothing", "", [alpha, bravo], ["case: Alpha: not drawn and in no group", "case: Bravo: not drawn and in no group"]),
-  viaScene("the item's own dialog passes", { a: "Alpha", b: "Bravo" }, () => []),
+  viaScene("the item's own dialog passes, read once it has faded in", { a: "Alpha", b: "Bravo" }, () => []),
   viaScene("clicking opens another item", { a: "Alpha", b: "Alpha" }, (d) => [`${d}: clicking "Bravo" opened something else`]),
   viaScene("clicking opens nothing", { a: "", b: "" }, (d) => [`${d}: clicking "Bravo" opened nothing`]),
   {
