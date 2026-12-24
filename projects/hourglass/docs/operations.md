@@ -12,6 +12,7 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 1–2, including 1b). `--allow-branch` ships any other commit to **testing only**. `pnpm pipeline <name>` takes **no arguments**
 (pnpm 12 rejects them), so with flags write `pnpm run pipeline deploy --env testing [--allow-branch]`.
 
+0. **deploy tests** (CLK-246; before the lock): the deploy test chain must have passed on the tree being deployed, see "Deploy tests".
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
 1b. **regression** (CLK-102; every deploy with a testing step, before `test`): the full e2e suite (`tests/e2e` of the
    pinned commit, minus `NOT_IN_RELEASE_GATE` in `tests/e2e/release-gate.ts`) against the release image
@@ -392,6 +393,26 @@ check or a network failure. Exit 75 now means another live cd loop holds the loc
   'hglock cd loop pid=<pid>@%'` on the testing server. The log shows `cd lock lost: ... (connection-closed); retaking with
   backoff`, then `cd lock retaken after 1 try; running a pass now` within about 1 s.
 - **Who holds it**: `select pid, application_name, backend_start from pg_stat_activity where application_name like 'hglock cd %'`.
+
+## Deploy tests (CLK-246)
+The Docker deploy tests are their own vitest project, `integration-deploy` (`pnpm test:integration:deploy`, CI stage
+after `test:integration`). `pnpm test:integration` leaves those files out. The lock that runs the two heavy files one
+after the other (CLK-66) is unchanged.
+- **Per-PR CI** runs them by the first matching rule: `--deploy-tests always`; `CI_PRIORITY=release`; uncommitted
+  changes; no merge base with `origin/dev`; an empty diff (a branch tip or release head); a changed path under
+  `DEPLOY_PATHS` (`scripts/lib/deploy-test-paths.ts`). Otherwise it prints
+  `deploy tests: skipped (no deploy paths changed)`. No flag or variable forces a skip. The CI record holds `tree`,
+  `deployTests` (`ran` or `skipped`), `deployTestsReason` and `deployTestsBase`.
+- **Every deploy** (`deploy`, `deploy-testing`, `--allow-branch`; not `rollback`) reuses a green, clean record with
+  `deployTests: "ran"` and the same git tree as the commit being deployed, so a `--merge` release commit is covered by
+  the CI of the head that was merged. Without one it runs the chain first (about 7 min, in a `release`-class CI slot,
+  log in `.ai-setup/runs/deploy-tests/`) and refuses on red with nothing changed. CD's cycle waits meanwhile, so run
+  the release CI before promoting.
+- **Nightly**: `pnpm run pipeline nightly`, started at 03:17 (or on wake) by the launchd agent
+  `dev.hourglass.nightly`, separate from the cd loop. It runs the full CI with the deploy tests forced on the
+  `origin/dev` tip, appends to `.ai-setup/runs/nightly/nightly.tsv`, and on red notifies and files a `nightly`
+  complaint (one per commit). Install: `pnpm run pipeline nightly:install` from the main checkout. Remove:
+  `pnpm run pipeline nightly:uninstall`.
 
 ## Restore (a human decision, never automatic)
 Only for data loss or corruption. Stop writes first (`docker compose -f infra/docker-compose.yml stop app-prod`), then:
