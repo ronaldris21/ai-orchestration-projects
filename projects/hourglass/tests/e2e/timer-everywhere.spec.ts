@@ -40,7 +40,7 @@ test("a timer started on the tracker shows on Reports, is stopped there, and the
   await expect(chipElapsed(page)).toHaveText(/^1:00:\d\d$/);
   await expect(chip(page)).toContainText(WORK);
   await expect(page).toHaveTitle(new RegExp(`^▶ 1:00:\\d\\d · ${WORK}$`));
-  await expect(page.getByTestId("summary-total")).toHaveCount(0);
+  await expect(page.getByTestId("summary-total")).toHaveText("0:00:00"); // a running timer is not in the report
 
   await chipStop(page).click();
   await expect(chip(page)).toHaveCount(0);
@@ -67,14 +67,14 @@ test("with no timer there is no chip and no gap; the header follows the server w
   await expect(page.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
   await page.waitForLoadState("networkidle");
   await expect(chip(page)).toHaveCount(0);
-  const workspaceBox = async () => (await shownBox(page.getByTestId("topbar"))).height;
-  expect(await workspaceBox()).toBe(56);
+  const headerHeight = async () => (await shownBox(page.getByTestId("topbar"))).height;
+  expect(await headerHeight()).toBe(56);
 
   const id = await seedRunning(db, workspace);
   await comeBack(page);
   await expect(chip(page)).toContainText(WORK);
   await expect(page).toHaveTitle(/^▶ 1:00:\d\d · /);
-  expect(await workspaceBox()).toBe(56);
+  expect(await headerHeight()).toBe(56);
 
   await db`update time_entries set ended_at = started_at + interval '1 hour', duration_seconds = 3600 where id = ${id}`;
   await comeBack(page);
@@ -110,9 +110,9 @@ test("Stop on the calendar and on the timesheet shows the finished entry without
   await seedRunning(db, workspace);
   await page.goto("/timesheet");
   await expect(chipElapsed(page)).toBeVisible();
-  await expect(page.getByTestId("timesheet-total")).toHaveText(/^0(:00)+$|^$|^0h/);
+  await expect(page.getByTestId("timesheet-total")).toHaveText("0:00:00");
   await chipStop(page).click();
-  await expect(page.getByTestId("timesheet-total")).toHaveText(/^1:00(:\d\d)?$/);
+  await expect(page.getByTestId("timesheet-total")).toHaveText(/^1:00:\d\d$/);
 });
 
 /** Every aria-live value on the element, its descendants and its ancestors. */

@@ -1,11 +1,10 @@
 import { CircleAlert, CircleCheck } from "lucide-react";
-import { createPortal } from "react-dom";
 
 type Props = { kind: "error" | "info"; text: string; testId?: string };
 
-/** The timer's message in the corner. On the body, so a stuck or narrow ancestor can't cover or clip it. */
+/** The timer's message in the corner of the screen. */
 export function TimerToast({ kind, text, testId = "timer-toast" }: Props) {
-  return createPortal(
+  return (
     <div
       role={kind === "error" ? "alert" : "status"}
       data-testid={testId}
@@ -13,7 +12,6 @@ export function TimerToast({ kind, text, testId = "timer-toast" }: Props) {
     >
       {kind === "error" ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden /> : <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />}
       {text}
-    </div>,
-    document.body,
+    </div>
   );
 }
