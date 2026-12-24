@@ -43,6 +43,8 @@ stub=$(mktemp -d); trap 'rm -rf "$stub"' EXIT
 cat > "$stub/gh" <<STUB
 #!/usr/bin/env bash
 echo "\$*" >> "$stub/log"
+# The real gh writes hints to stderr in agent sessions, before its output.
+echo "hint: if you need to wait for this pull request, run gh event listen" >&2
 if [ "\$1 \$2" = "pr view" ]; then
   case \$3 in 84) echo t/CLK-84-x; exit 0 ;; 85) echo t/CLK-85-y; exit 0 ;; 90) echo t/tooling-thing; exit 0 ;; esac
 fi
@@ -667,4 +669,167 @@ o=$(jq -n '{tool_name:"Edit",tool_input:{file_path:"/repo/src/a.ts",old_string:"
 [ -z "$o" ] && [ "$rc" = 0 ]; m=$?
 printf '%-5s %-6s %s\n' "$([ $m = 0 ] && echo ok || { fail=1; echo FAIL; })" "fast" "ordinary-file Edit: empty output, exit 0, no jq"
 rm -rf "$nobin"
+# `gh pr merge` needs an ok and clean CI record for the PR head, found through the project's own .ai-setup
+# (a throwaway repo with a project the guard has never heard of).
+mrepo=$(mktemp -d); mbin=$mrepo/.bin; mprs=$mrepo/.prs; ci=$mrepo/projects/demo/.ai-setup/runs/ci-sha
+mkdir -p "$mbin" "$mprs" "$ci"; git init -q -b main "$mrepo"
+echo '{}' > "$mrepo/projects/demo/.ai-setup/config.json"
+cat > "$mbin/gh" <<STUB
+#!/usr/bin/env bash
+echo "hint: if you need to wait for this pull request, run gh event listen" >&2
+[ "\$1 \$2" = "pr view" ] || exit 1
+n=\$3; n=\${n#\\#}; case \$n in -*) n=current ;; esac
+[ -f "$mprs/\$n" ] || { echo "no pull requests found" >&2; exit 1; }
+jq -n --arg o "\$(cat "$mprs/\$n")" '{headRefOid:\$o}'
+STUB
+chmod +x "$mbin/gh"
+sha() { printf '%040d' 0 | tr 0 "$1"; }
+green=$(sha a) red=$(sha b) dirty=$(sha c) none=$(sha d) noclean=$(sha e) moved=$(sha f)
+mrec() { jq -n --arg s "$1" --arg e "${4:-$1}" --argjson ok "$2" --argjson clean "$3" \
+  '{sha:$s,endSha:$e,clean:$clean,ok:$ok,stages:[{name:"unit",ok:$ok}]}' > "$ci/$1.json"; }
+mrec "$green" true true; mrec "$red" false true; mrec "$dirty" true false; mrec "$noclean" true null; mrec "$moved" true true "$green"
+echo "$green" > "$mprs/81"; echo "$red" > "$mprs/82"; echo "$dirty" > "$mprs/83"; echo "$none" > "$mprs/84"
+echo "$noclean" > "$mprs/85"; echo "$moved" > "$mprs/86"; echo "$red" > "$mprs/current"
+# The session's own AI_SETUP_* must not choose the project.
+tm() { jq -n --arg c "$1" --arg d "${2:-$mrepo}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' |
+  env -u AI_SETUP_TICKETS -u AI_SETUP_CI_RECORDS -u AI_SETUP_PROJECT ${TM_ENV:+"$TM_ENV"} PATH="$mbin:$PATH" "$g"; }
+mcheck() { local want=$1 cmd=$2 got m=ok
+  got=$(tm "$cmd" "${3:-}" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null); [ -n "$got" ] || got=allow
+  [ "$got" = "$want" ] || { m=FAIL; fail=1; }
+  printf '%-5s %-6s merge: %s\n' "$m" "$got" "${cmd//$'\n'/ ⏎ }"; }
+mcheck allow "gh pr merge 81 --merge"
+mcheck deny  "gh pr merge 82 --merge"
+mcheck deny  "gh pr merge 83 --merge"
+mcheck deny  "gh pr merge 84 --merge"
+mcheck deny  "gh pr merge 85 --merge"
+mcheck deny  "gh pr merge 86 --merge"
+mcheck deny  "gh pr merge --merge"
+mcheck allow "gh pr merge 81 --merge --match-head-commit $green"
+mcheck allow "gh pr merge 81 --merge --match-head-commit=$green"
+mcheck allow "gh pr merge 81 --merge --match-head-commit \"$green\""
+mcheck deny  "gh pr merge 81 --merge --match-head-commit $none"
+mcheck deny  "gh pr merge 81 --merge --match-head-commit $red"
+mcheck deny  "gh pr merge 81 --merge --match-head-commit=$dirty"
+# The last --match-head-commit wins, as in gh.
+mcheck deny  "gh pr merge 81 --match-head-commit $green --match-head-commit $red"
+# A literal SHA needs no lookup; a value the hook cannot expand falls back to the PR's head.
+mcheck allow "gh pr merge 99 --merge --match-head-commit $green"
+mcheck allow "gh pr merge \"\$PR\" --merge --match-head-commit $green"
+mcheck allow "gh pr merge 81 --match-head-commit \"\$SHA\""
+mcheck deny  "gh pr merge 82 --match-head-commit \"\$SHA\""
+mcheck allow "gh pr merge --match-head-commit \$(git rev-parse HEAD) 81"
+mcheck deny  "gh pr merge --match-head-commit \"\$(git rev-parse HEAD)\" 82"
+# Neither --match-head-commit nor gh pr view resolves the head.
+mcheck deny  "gh pr merge 99 --merge"
+mcheck deny  "gh pr merge \"\$PR\" --merge"
+mcheck deny  "gh pr merge 81 82 --merge"
+# Text is not an argument: titles, bodies and comments cannot supply a PR number or a SHA, or cut the command short.
+mcheck allow "gh pr merge 81 --merge --subject \"release 82; fixes | more\" --body 'see 83 & 84'"
+mcheck deny  "gh pr merge 82 --merge --subject \"ship 81\""
+mcheck deny  "gh pr merge --subject \"a; b\" 82 --merge"
+mcheck deny  "gh pr merge 82 --body \"--match-head-commit $green\""
+mcheck deny  "gh pr merge 82 --merge # --match-head-commit $green"
+mcheck deny  "gh pr merge 82 --body \"line one
+line two\" --merge"
+mcheck allow "gh pr merge 81 --merge --body \"line one
+line two; 82\""
+mcheck allow "gh pr merge 81 --merge > /tmp/merge.log 2>&1"
+mcheck allow "gh pr merge 81 --merge | tail -1"
+mcheck allow "gh pr merge 81 -m -d"
+# Blanking a quoted value never hides a command that runs inside it, or one on a later line.
+mcheck deny  "gh pr view 81
+gh pr merge 82 -t 'x'"
+# Same command shapes as the ready gate (CLK-201): chains, subshells, wrappers, env prefixes.
+for shape in 'cd . && X' 'ls; X' 'ls && X' 'false || X' 'echo x | X' '(X)' 'echo $(X)' 'bash -c "X"' \
+  'FOO=1 X' 'env GH_TOKEN=x X' 'FOO="a b" X' 'time X' '{ X; }' 'if true; then X; fi' 'echo a
+X'; do
+  mcheck deny  "${shape/X/gh pr merge 82 --merge}"
+  mcheck allow "${shape/X/gh pr merge 81 --merge}"
+done
+mcheck deny  "/usr/local/bin/gh pr merge 82"
+mcheck deny  "gh -R o/r pr merge 82"
+mcheck deny  "gh pr merge -R o/r 82"
+mcheck allow "gh pr merge 81 --repo=o/r"
+mcheck deny  "jq -e '.ok' x.json && gh pr merge 82 --merge"
+mcheck allow "gh pr merge --disable-auto 82"
+mcheck allow "gh pr merge --help"
+mcheck allow "gh pr view 82"
+mcheck allow "echo 'gh pr merge 82'"
+mcheck allow "git commit -m \"then gh pr merge 82\""
+mcheck allow "gh pr create --body \"when green: gh pr merge 82\""
+# A quote inside a quoted value cannot start the blanking and hide a later command.
+mcheck deny  "gh pr create -t \"a -b ' \"; gh pr merge 82; echo 'x'"
+mcheck deny  "gh pr merge 81 -t \"a -b ' \" && gh pr merge 82 && echo 'x'"
+# Quoted prose naming the command never hides a real one that follows, for merge or for ready.
+for sep in ';' ' &&' ' ||' ' |' '
+'; do
+  mcheck deny  "echo \"pr merge #\"$sep gh pr ready 99999"
+  mcheck deny  "git commit -m \"docs: gh pr merge #81\"$sep gh pr merge 99999 --merge"
+  mcheck deny  "echo \"pr create -b \"$sep gh pr merge 99999$sep echo \"\""
+  mcheck deny  "echo \"pr edit -b '\"$sep gh pr ready 99999$sep echo \"'\""
+done
+mcheck deny  "echo \"pr merge #\" && (gh pr merge 99999)"
+mcheck deny  "(echo \"pr merge #\"; gh pr ready 99999)"
+mcheck deny  "echo \"pr edit -b '\$(gh pr ready 99999)'\""
+mcheck deny  "echo \"pr edit -b '\$(gh pr merge 99999)'\""
+mcheck deny  "gh pr create --body \"\$(gh pr merge 82)\" --title t"
+mcheck deny  "gh pr merge 81;gh pr merge 82"
+# A backtick selector is a word the hook cannot expand, not the end of the command (the current branch's PR is green here).
+echo "$green" > "$mprs/current"
+mcheck deny  "gh pr merge \`echo 82\` --merge"
+mcheck deny  "gh pr merge \$(echo 82) --merge"
+mcheck deny  "gh pr merge --body \"\$(cat <<'EOF'
+:( sad
+EOF
+)\" 82"
+mcheck allow "echo \`gh pr merge 81\` && echo \`date\`"
+echo "$red" > "$mprs/current"
+mcheck allow "gh pr merged-list 82"
+mcheck allow "gh pr merge 81 \\
+  --merge --match-head-commit $green"
+mcheck deny  "gh pr merge 81 \\
+  --merge --match-head-commit $red"
+mcheck allow "bash -c 'gh pr merge 81' && echo 'done'"
+mcheck deny  "bash -c \"gh pr merge 82 --subject \\\"x\\\"\""
+# Each merge costs a gh lookup, so a command with many of them would outlast the hook's timeout.
+mcheck allow "gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81"
+mcheck deny  "gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81"
+# A long command is judged inside the hook's 10 s timeout, and one too long to judge is denied.
+words=$(for i in $(seq 1 2000); do printf ' "word here"'; done)
+start=$SECONDS
+mcheck deny  "gh pr merge 81 --match-head-commit $red $words"
+[ $((SECONDS - start)) -lt 6 ] && m=ok || { m=FAIL; fail=1; }
+printf '%-5s %-6s merge: %s\n' "$m" time "a 24 KB merge command is judged in $((SECONDS - start))s"
+huge=$(head -c 70000 /dev/zero | tr '\0' x)
+mcheck deny  "gh pr merge 81 --merge --body \"$huge\""
+# The record folder follows the project's config from any cwd inside the repo, a worktree of it included.
+mcheck allow "gh pr merge 81" "$mrepo/projects/demo"
+mcheck deny  "gh pr merge 82" "$mrepo/projects/demo"
+git -C "$mrepo" add -A projects >/dev/null; git -C "$mrepo" -c user.email=t@t -c user.name=t commit -qm x
+git -C "$mrepo" worktree add -q "$mrepo/wt" -b t/T-1-x
+mcheck allow "gh pr merge 81" "$mrepo/wt"
+mcheck deny  "gh pr merge 82" "$mrepo/wt"
+# The denial names the record path and what it found.
+ci_p=$(cd "$ci" && pwd -P)
+mreason() { local label=$1 cmd=$2 part m=ok why; shift 2
+  why=$(tm "$cmd" | jq -r '.hookSpecificOutput.permissionDecisionReason // ""' 2>/dev/null)
+  for part in "$@"; do [[ "$why" == *"$part"* ]] || { m=FAIL; fail=1; }; done
+  printf '%-5s %-6s merge: %s\n' "$m" reason "$label"; }
+mreason "ok:false names path and values" "gh pr merge 82" "$ci_p/$red.json" "ok=false" "clean=true"
+mreason "clean:false names path and values" "gh pr merge 83" "$ci_p/$dirty.json" "ok=true" "clean=false"
+mreason "missing record names the path" "gh pr merge 84" "$ci_p/$none.json" "no file"
+mreason "a quoted #N is the PR, not a comment" "gh pr merge \"#81\" --merge && gh pr merge \"#84\"" "$ci_p/$none.json"
+mreason "unresolved head says so" "gh pr merge 99" "cannot resolve the PR head" "--match-head-commit"
+# Several projects and a cwd that picks none: deny rather than guess.
+mkdir -p "$mrepo/projects/two/.ai-setup"; echo '{}' > "$mrepo/projects/two/.ai-setup/config.json"
+mcheck deny  "gh pr merge 81"
+mcheck allow "gh pr merge 81" "$mrepo/projects/demo"
+TM_ENV=AI_SETUP_PROJECT=projects/demo mcheck allow "gh pr merge 81"
+TM_ENV=AI_SETUP_PROJECT=projects/demo mcheck deny  "gh pr merge 82"
+rm -rf "$mrepo/projects/two" "$ci"
+# A project that records no CI, and a repository without ai-setup, are not gated.
+mcheck allow "gh pr merge 82"
+plain=$(mktemp -d); git init -q "$plain"
+mcheck allow "gh pr merge 82" "$plain"
+rm -rf "$mrepo" "$plain"
 exit $fail
