@@ -43,7 +43,7 @@ export function WeeklyGrid({ report, group, filtered, fmt, canListPeople }: Prop
 function Grid({ report, group, cell, fmt }: { report: WeeklyReport; group: WeeklyGroup; cell: (seconds: number) => string; fmt: Formatter }) {
   return (
     <div data-testid="weekly-grid" data-ux="data">
-      <Table>
+      <Table containerProps={{ role: "region", "aria-label": "Hours by day", tabIndex: 0, className: "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" }}>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead className={cn(STICKY, BAND_FILL, "min-w-36 px-4 lg:min-w-48")}>{WEEKLY_GROUP_LABELS[group]}</TableHead>

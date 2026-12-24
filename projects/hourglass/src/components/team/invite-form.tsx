@@ -42,11 +42,15 @@ export function InviteForm() {
         className="flex flex-wrap items-end gap-2"
       >
         <div className="flex min-w-0 flex-[1_1_100%] flex-col gap-1 @[480px]:flex-[1_1_14rem] @[640px]:max-w-80">
-          <Label htmlFor="invite-email">Add new member</Label>
-          <Input id="invite-email" name="email" type="email" placeholder="name@company.com" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Label htmlFor="invite-email" className="@max-[480px]:sr-only">
+            Add new member
+          </Label>
+          <Input id="invite-email" name="email" type="email" placeholder="Invite by email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
         <div className="flex flex-1 flex-col gap-1 @[480px]:w-32 @[480px]:flex-none">
-          <Label htmlFor="invite-role">Role</Label>
+          <Label htmlFor="invite-role" className="@max-[480px]:sr-only">
+            Role
+          </Label>
           <NativeSelect id="invite-role" name="role" value={role} onChange={(e) => setRole(e.target.value)} className="w-full">
             <option value="member">Member</option>
             <option value="admin">Admin</option>

@@ -7,7 +7,7 @@ export function WeeklySkeleton() {
   return (
     <SkeletonRegion label="Loading the weekly report" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Skeleton className="h-9 w-full md:w-76" />
+        <Skeleton className="h-9 w-full md:w-70" />
         <Skeleton className="h-9 w-24 md:hidden" />
         <Skeleton className="h-9 w-72 max-md:hidden" />
         <Skeleton className="ml-auto h-9 w-11 sm:w-31" />

@@ -12,8 +12,9 @@ const BILLABLE_FILL = { backgroundColor: "var(--chart-1)" };
 const NON_BILLABLE_FILL = {
   backgroundImage: "repeating-linear-gradient(45deg, var(--chart-2) 0 4px, color-mix(in oklab, var(--chart-2) 55%, var(--card)) 4px 6px)",
 };
-/** How many axis labels fit on a phone and on a wide screen. */
-const LABELS_NARROW = 7;
+/** How many axis labels fit on a phone and on a wide screen. A day's "Nov 23" is wider than a month's name. */
+const LABELS_NARROW = 4;
+const LABELS_NARROW_MONTHS = 6;
 const LABELS_WIDE = 16;
 
 const describe = (b: SummaryBucket, fmt: Formatter) => ({
@@ -45,7 +46,7 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
   const shown = active === null ? undefined : buckets[active];
 
   return (
-    <div data-testid="summary-chart" data-unit={unit} className="flex h-[200px] flex-col gap-2 p-3">
+    <div data-testid="summary-chart" data-unit={unit} className="flex h-[200px] flex-col gap-2 p-2 sm:p-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h2 className="text-sm font-medium">{title}</h2>
         <ul className="flex gap-4 text-xs text-muted-foreground">
@@ -53,8 +54,8 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
           <Legend label="Non-billable" fill={NON_BILLABLE_FILL} />
         </ul>
       </div>
-      <div className="flex min-h-0 flex-1 gap-4 pr-2">
-        <div aria-hidden className="relative mb-8 w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+      <div className="flex min-h-0 flex-1 gap-2 sm:gap-4 sm:pr-2">
+        <div aria-hidden className="relative mb-8 w-7 sm:w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
           {ticks.map((t) => (
             <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>
               {tickLabel(t)}
@@ -142,7 +143,7 @@ function Segment({ seconds, top, fill }: { seconds: number; top: number; fill: R
 
 /** Every label that fits: each `narrow`th on a phone, each `wide`th from `lg` up. */
 function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket[] }) {
-  const narrow = Math.ceil(buckets.length / LABELS_NARROW);
+  const narrow = Math.ceil(buckets.length / (unit === "month" ? LABELS_NARROW_MONTHS : LABELS_NARROW));
   const wide = Math.ceil(buckets.length / LABELS_WIDE);
   const fmt = useFormat();
   return (

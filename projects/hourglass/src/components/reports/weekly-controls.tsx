@@ -40,7 +40,7 @@ export function WeeklyGrouping({ canListPeople }: { canListPeople: boolean }) {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       {canListPeople && params.group === "user" && (
         <label className="flex h-8 items-center gap-2 text-sm">
-          <input type="checkbox" checked={params.idle} onChange={(e) => go({ ...params, idle: e.target.checked })} className="size-4 accent-primary" />
+          <input type="checkbox" checked={params.idle} onChange={(e) => go({ ...params, idle: e.target.checked })} className="size-6 accent-primary" />
           Show members without time
         </label>
       )}
@@ -76,7 +76,7 @@ function WeekPicker({ from, to, today, onChange }: { from: string; to: string; t
   const weekOf = (day: string) => startOfWeekDate(day, fmt.weekStartsOn);
   const preset = (name: string, start: string) => ({ label: name, active: start === from, onSelect: () => onChange(start) });
   return (
-    <div role="group" aria-label="Week" className="flex w-full items-center gap-2 md:w-auto">
+    <div role="group" aria-label="Week" className="flex w-full items-center gap-1 md:w-auto">
       <Button type="button" variant="outline" size="icon" className="size-9" aria-label="Previous week" disabled={!isCivilDate(previous)} onClick={() => onChange(previous)}>
         <ChevronLeft />
       </Button>
@@ -91,7 +91,7 @@ function WeekPicker({ from, to, today, onChange }: { from: string; to: string; t
         mode="week"
         presets={[preset("This week", weekOf(today)), preset("Last week", addDays(weekOf(today), -7))]}
         onPick={(day) => onChange(weekOf(day))}
-        className="min-w-0 flex-1 md:min-w-56"
+        className="min-w-0 flex-1 md:w-50 md:flex-none"
       />
       <Button type="button" variant="outline" size="icon" className="size-9" aria-label="Next week" disabled={!isCivilDate(next)} onClick={() => onChange(next)}>
         <ChevronRight />

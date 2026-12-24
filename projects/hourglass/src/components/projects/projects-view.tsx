@@ -176,7 +176,7 @@ function Toolbar({ status, filters, clients, client, order, count, narrowed }: T
       filters={filters}
       extra={
         <>
-          <NativeSelect aria-label="Filter projects by client" value={client} onChange={(e) => filters.setParams({ client: e.target.value })} className="min-w-0 flex-1 @[480px]:w-48 @[480px]:flex-none">
+          <NativeSelect aria-label="Filter projects by client" value={client} onChange={(e) => filters.setParams({ client: e.target.value })} className="min-w-0 flex-1 basis-32 @[480px]:w-48 @[480px]:flex-none">
             <option value="">All clients</option>
             <option value={NO_CLIENT}>No client</option>
             {clients.map((c) => (

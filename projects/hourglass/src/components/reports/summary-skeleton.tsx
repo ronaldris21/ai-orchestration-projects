@@ -2,7 +2,7 @@ import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 /** The toolbar's desktop controls after the date field: the menus, the billable select and the description box. */
-const FILTERS = ["w-22", "w-22", "w-24", "w-18", "w-30", "min-w-48 flex-1 lg:max-w-60"];
+const FILTERS = ["w-22", "w-22", "w-24", "w-18", "w-30", "min-w-40 flex-1 lg:max-w-60"];
 const TABLE_ROWS = 6;
 
 /** The toolbar as one row: the date field, the folded-filters button on a phone or the filters themselves, and export. */

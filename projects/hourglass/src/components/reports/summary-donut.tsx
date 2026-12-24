@@ -99,7 +99,7 @@ export function SummaryDonut(props: Props) {
           )}
           <Center item={shown} total={fmt.duration(totalSeconds)} />
         </div>
-        <ul aria-label="Chart legend" tabIndex={0} className="max-h-36 w-full min-w-0 overflow-y-auto rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <ul aria-label="Chart legend" tabIndex={0} className="max-h-36 @[320px]:max-h-48 w-full min-w-0 overflow-y-auto rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {items.map((item, i) => (
             <li
               key={item.key}

@@ -180,7 +180,7 @@ function DescriptionFilter({ value, onCommit }: { value: string; onCommit: (valu
         if (e.key === "Enter" && !e.nativeEvent.isComposing) commit(draft);
       }}
       onBlur={() => commit(draft)}
-      className="min-w-48 flex-1 lg:max-w-60"
+      className="min-w-40 flex-1 lg:max-w-60"
     />
   );
 }

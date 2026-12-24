@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 type Props = { entry: EntryView; userName: string | null; now: Date; timeZone: string; actions: RowActions };
 
 /** A narrow entry: description and duration first, then project, then when it was, then tags and who. */
-const STACKED = "@max-[960px]:grid @max-[960px]:grid-cols-[minmax(0,1fr)_auto] @max-[960px]:items-center @max-[960px]:gap-x-3 @max-[960px]:px-3 @max-[960px]:py-2";
+const STACKED = "@max-[960px]:grid @max-[960px]:h-auto @max-[960px]:grid-cols-[minmax(0,1fr)_auto] @max-[960px]:items-center @max-[960px]:gap-x-3 @max-[960px]:px-3 @max-[960px]:py-2";
 const CELL = "@max-[960px]:min-w-0 @max-[960px]:p-0";
 
 export const DetailedRow = memo(function DetailedRow({ entry, userName, now, timeZone, actions }: Props) {
