@@ -108,14 +108,15 @@ merges() { grep -c '^gh pr merge ' "$FAKE/calls"; }
 readies() { grep -c '^gh pr ready ' "$FAKE/calls"; }
 loglines() { grep -c 'merged PR #7 ' "$ai/log.tsv"; }
 why() { echo "rc=$rc merges=$(merges) err: $(tr '\n' ' ' < "$FAKE/err" | cut -c1-300)"; }
-# refused <label> <step> <merge calls> [args]: exit 1, names the step, changes no bookkeeping.
+# refused <label> <step> <merge calls> [args]: exit 1 at exactly that step (a later check that catches the same thing does
+# not count), changes no bookkeeping.
 refused() {
   local label=$1 step=$2 want=$3 before; shift 3; before=$(state); run "$@"
-  if [ $rc -eq 1 ] && grep -q "ai-merge: .*$step" "$FAKE/err" && [ "$(state)" = "$before" ] && [ "$(merges)" = "$want" ]; then ok "$label"; else bad "$label ($(why))"; fi
+  if [ $rc -eq 1 ] && grep -q "refused at $step" "$FAKE/err" && [ "$(state)" = "$before" ] && [ "$(merges)" = "$want" ]; then ok "$label"; else bad "$label ($(why))"; fi
 }
 bookkept() { [ $rc -eq 0 ] && [ -f "$FAKE/merged" ] && [ "$(merges)" = 1 ] && grep -qx 'status: testing' "$ticket" && [ "$(loglines)" = 1 ] && [ "$(grep -c '· ai-merge · PR #7 merged' "$ticket")" = 1 ]; }
 # landed <label>: exit 0, merged once, testing, one log line, one ticket entry, only the ticket's slot returned.
-landed() { if bookkept && [ "$(cat "$FAKE/returned")" = "$slot" ]; then ok "$1"; else bad "$1 ($(why); $(grep status: "$ticket"); lines=$(loglines); returned=$(cat "$FAKE/returned"); out: $(cat "$FAKE/out"))"; fi; }
+landed() { if bookkept && [ "$(cat "$FAKE/returned")" = "$slot" ] && ! grep -q /other "$FAKE/out"; then ok "$1"; else bad "$1 ($(why); $(grep status: "$ticket"); lines=$(loglines); returned=$(cat "$FAKE/returned"); out: $(cat "$FAKE/out"))"; fi; }
 # kept <label> <reason>: landed, but the slot stays leased and the output names it and says why.
 kept() { if bookkept && [ ! -s "$FAKE/returned" ] && grep -q "$2" "$FAKE/out"; then ok "$1"; else bad "$1 ($(why); returned=$(cat "$FAKE/returned"); out: $(cat "$FAKE/out"))"; fi; }
 yes_no() { local label=$1; shift; if "$@"; then ok "$label"; else bad "$label"; fi; }
@@ -163,11 +164,11 @@ yes_no "HOME comes from the user database" [ "$(sort -u "$FAKE/gh-home")" = "$to
 
 # --- Head, base, risk
 fresh; mode stale-head; record "$(G rev-parse dev)"; refused "the PR's head is not the remote branch tip" "remote head" 0
-fresh; G remote set-url origin "$FAKE/nowhere"; refused "fetch fails" "fetch" 0
+fresh; G remote set-url origin "$FAKE/nowhere"; refused "fetch fails" "fetch: cannot fetch" 0
 fresh; dev_moves projects/p/src/other.ts; refused "behind the base with code" "fresh base" 0
 fresh; dev_moves docs/a.md; refused "behind the base with docs only" "fresh base: .*does not contain the tip" 0
 fresh; mkdir "$sp/db"; echo x > "$sp/db/s.sql"; push risky; reapprove; refused "high-risk diff without an approved plan" "fresh base" 0
-says "architect · x"; edit 's/^- .* · architect · x$/- 2026-12-24 · orchestrator · PLAN APPROVED/' "$ticket"; refused "high-risk diff, ticket not marked risk: high" "risk" 0
+says "architect · x"; edit 's/^- .* · architect · x$/- 2026-12-24 · orchestrator · PLAN APPROVED/' "$ticket"; refused "high-risk diff, ticket not marked risk: high" "risk:" 0
 
 # --- Verdicts
 fresh; refused "approved SHA is not the one in the log" "approval" 0 7 "$(G rev-parse dev)"
@@ -179,6 +180,7 @@ for c in "a later REVIEW CHANGES:REVIEW CHANGES @ SHA (1 blocking)" "REVIEW CHAN
   "changes that quote the approval:REVIEW CHANGES (1 blocking), replaces REVIEW APPROVED @ SHA" "an approval withdrawn on the same line:REVIEW APPROVED @ SHA is withdrawn"; do
   fresh; says "reviewer-b · $(sed "s/SHA/$A/" <<<"${c#*:}")"; refused "verdict: ${c%%:*}" "approval" 0; done
 fresh; says "reviewer · REVIEW CHANGES @ $A"; says "builder · addressed REVIEW CHANGES @ $A"; says "reviewer (opus) · REVIEW APPROVED @ $A (0 blocking), replaces the REVIEW CHANGES above"; says "builder · done"; run; landed "verdict: a new approval after REVIEW CHANGES lands"
+fresh; touch "$FAKE/draft"; says "reviewer · REVIEW CHANGES @ $A"; refused "verdict: a later REVIEW CHANGES on a draft" "approval" 0; yes_no "that draft is not marked ready" [ "$(readies)" = 0 ]
 # verdict <label> <want> <log lines>: the parser alone; want is the SHA or "none".
 X=1111111111111111111111111111111111111111
 verdict() { local got; printf '## Notes\n- x · reviewer · REVIEW APPROVED @ 2222222222222222222222222222222222222222\n## Log\n%b\n' "$3" > "$top/v.md"
@@ -231,12 +233,14 @@ for m in merge ready; do
   fresh; touch "$FAKE/draft"; gate_says $m 'echo "ai-review-gate:  is not a ticket branch"; exit 0'; refused "the $m gate allows because it read no branch" "$m gate" 0
   yes_no "no ready or merge was sent" [ "$(readies) $(merges)" = "0 0" ]
 done
+fresh; gate_says merge "echo 'ai-review-gate: CI record for ${H:0:12} is ok and clean'; exit 1"; refused "the merge gate fails after printing an allow" "merge gate" 0
+fresh; gate_says ready 'echo "ai-review-gate: not required: small"; exit 1'; refused "the ready gate fails after printing an allow" "ready gate" 0
 fresh; gate_says merge 'echo "ai-review-gate: CI record for 000000000000 is ok and clean"; exit 0'; refused "the merge gate judged another head" "merge gate" 0
-for h in ai-ci-record ai-fresh-base ai-risk ai-patch-equiv ai-review-gate _ai-lib.sh; do
-  fresh; dev_moves docs/a.md; merge_dev; own_bin; gone "$bin/$h"; refused "$h is missing" "refused at" 0; done
+for h in "ai-ci-record:CI record" "ai-fresh-base:fresh base" "ai-risk:fresh base" "ai-patch-equiv:approval" "ai-review-gate:merge gate" "_ai-lib.sh:lock"; do
+  fresh; dev_moves docs/a.md; merge_dev; own_bin; gone "$bin/${h%%:*}"; refused "${h%%:*} is missing" "${h#*:}" 0; done
 
 # --- The PR changes while it is judged
-fresh; gate_says ready 'git -C "$FAKE/repo" commit -q --allow-empty -m race; git -C "$FAKE/repo" push -q origin dev'; refused "the base moves while the checks run" "moved during the checks" 0
+fresh; gate_says ready 'git -C "$FAKE/repo" commit -q --allow-empty -m race; git -C "$FAKE/repo" push -q origin dev'; refused "the base moves while the checks run" "fresh base: .*moved during the checks" 0
 fresh; touch "$FAKE/draft"; gate_says ready 'out=$("$(dirname "$0")/real-gate" "$@"); echo main > "$FAKE/base"; echo "$out"; exit 0'; refused "retargeted before it leaves draft" "ready gate: .*into main" 0
 yes_no "a retargeted draft is not marked ready" [ "$(readies)" = 0 ]
 fresh; gate_says ready 'out=$("$(dirname "$0")/real-gate" "$@"); echo main > "$FAKE/base"; echo "$out"; exit 0'; refused "retargeted during the checks, not a draft" "same PR: .*into main" 0
@@ -249,17 +253,17 @@ mode; refused "running that again does not bookkeep it either" "same PR: .*into 
 fresh; mode merges-newer-head; refused "merged at a head that was not checked: no bookkeeping" "same PR" 1
 
 # --- gh, ticket and arguments
-fresh; touch "$FAKE/draft"; mode ready-fails; refused "marking ready fails" "ready" 0
-fresh; mode merge-fails; refused "the merge fails" "merge" 1
-fresh; mode merge-queued; refused "gh reports success but the PR stays open" "merge" 1
+fresh; touch "$FAKE/draft"; mode ready-fails; refused "marking ready fails" "ready:" 0
+fresh; mode merge-fails; refused "the merge fails" "merge:" 1
+fresh; mode merge-queued; refused "gh reports success but the PR stays open" "merge:" 1
 fresh; mode merge-answer-lost; run; landed "the merge went through although gh failed"
-fresh; mode view-garbage; refused "gh answers garbage" "read PR" 0
-fresh; mode view-no-branch; refused "gh gives no branch name" "read PR" 0
-fresh; mode closed; refused "closed PR" "read PR" 0
-fresh; echo t/T-9-none > "$FAKE/branch"; S push -q origin HEAD:t/T-9-none; refused "no ticket file" "ticket" 0
-fresh; cp "$ticket" "$ai/tickets/T-1-twin.md"; refused "two ticket files share the ID" "both hold" 0
-fresh; echo release > "$FAKE/branch"; S push -q origin HEAD:release; refused "not a ticket branch" "not a ticket branch" 0
-fresh; echo t/T-2-parent > "$FAKE/base"; G push -q origin dev:t/T-2-parent; refused "stacked on an unmerged parent" "read PR" 0
+fresh; mode view-garbage; refused "gh answers garbage" "read PR: gh gave no usable answer" 0
+fresh; mode view-no-branch; refused "gh gives no branch name" "read PR: gh gave no usable answer" 0
+fresh; mode closed; refused "closed PR" "read PR: .*is CLOSED" 0
+fresh; echo t/T-9-none > "$FAKE/branch"; S push -q origin HEAD:t/T-9-none; refused "no ticket file" "ticket: no ticket T-9" 0
+fresh; cp "$ticket" "$ai/tickets/T-1-twin.md"; refused "two ticket files share the ID" "ticket: .*both hold" 0
+fresh; echo release > "$FAKE/branch"; S push -q origin HEAD:release; refused "not a ticket branch" "ticket: release is not a ticket branch" 0
+fresh; echo t/T-2-parent > "$FAKE/base"; G push -q origin dev:t/T-2-parent; refused "stacked on an unmerged parent" "read PR: .*targets" 0
 fresh; refused "PR is not a number" "usage" 0 "7;x" "$A"
 fresh; refused "no approved SHA" "usage" 0 7
 fresh; mode slots-unreadable; refused "the slot list cannot be read before the merge" "slot list" 0
@@ -278,7 +282,7 @@ fresh; by_hand; edit 's/in-review/done/' "$ticket"; refused "merged PR of a tick
 fresh; by_hand; record "$H" .ok=false; refused "merged without a green record: no bookkeeping" "CI record" 1
 fresh; echo more >> "$sp/src/a.ts"; push more; by_hand; refused "merged with unapproved code: no bookkeeping" "approval" 1
 fresh; by_hand; git -C "$FAKE/origin.git" update-ref refs/heads/dev "$(G rev-parse dev)"; git -C "$slot" fetch -q "$FAKE/origin.git" "$(cat "$FAKE/merged")" 2>/dev/null
-refused "the merge commit is not on the base" "fetch" 1
+refused "the merge commit is not on the base" "fetch: cannot find the merge commit" 1
 fresh; mode ticket-appended; run
 yes_no "an entry appended during the update is not lost" [ "$rc $(grep -c 'late entry' "$ticket") $(grep -c 'status: in-review' "$ticket")" = "1 1 1" ]
 mode; run; landed "the rerun keeps it and finishes"

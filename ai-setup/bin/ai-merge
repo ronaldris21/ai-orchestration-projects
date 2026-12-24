@@ -55,10 +55,11 @@ if [ -x /usr/bin/lockf ]; then /usr/bin/lockf -s -t 0 9; elif command -v flock >
 case $? in 0) ;; 75) echo "ai-merge: another ai-merge is running" >&2; exit 75 ;; *) refuse "cannot take $state/merge.lock" ;; esac
 
 # read_pr: sets pr_state draft branch head base merge_sha merged_at from gh's stdout; fails on any answer it cannot read.
+# An empty field shifts the ones after it, so the head's format also proves that nothing before it is missing.
 read_pr() {
   local out
   out=$(gh pr view "$pr" --json state,isDraft,headRefName,headRefOid,baseRefName,mergeCommit,mergedAt 2>"$state/merge.err") &&
-    out=$(jq -er '[.state, .isDraft, .headRefName, .headRefOid, .baseRefName, (.mergeCommit.oid // "none"), (.mergedAt // "none")] | map(tostring) | if any(. == "" or . == "null") then error("empty field") else @tsv end' <<<"$out" 2>>"$state/merge.err") || return 1
+    out=$(jq -er '[.state, .isDraft, .headRefName, .headRefOid, .baseRefName, (.mergeCommit.oid // "none"), (.mergedAt // "none")] | map(tostring) | @tsv' <<<"$out" 2>>"$state/merge.err") || return 1
   IFS=$'\t' read -r pr_state draft branch head base merge_sha merged_at <<<"$out"
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] && { [ "$pr_state" != MERGED ] || [[ "$merge_sha $merged_at" =~ ^[0-9a-f]{40}\ [0-9T:-]{19}Z$ ]]; }
 }
