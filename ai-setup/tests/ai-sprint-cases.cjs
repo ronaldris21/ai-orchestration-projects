@@ -400,6 +400,20 @@ t("the sprint cap refuses new tickets while unapproved reviews exceed 2 x ceil(b
   p.ticket("C-1", { status: "changes-requested", touches: "" });
   assert.equal(exits(p.run(["cap", "C-1"]), 0).out, "8");
 });
+t("a verdict line is read in every form reviewers write it", () => {
+  const forms = [
+    "- 2026-12-24T11:30Z \u00b7 reviewer \u00b7 REVIEW APPROVED @ b.",
+    "- 2026-12-24 11:30Z \u00b7 reviewer-q \u00b7 REVIEW APPROVED @ b.",
+    "- 2026-12-24 11:30Z \u00b7 orchestrator (reviewer) \u00b7 REVIEW APPROVED PR #1 @ b.",
+    "- 2026-12-24 11:30 UTC \u00b7 reviewer \u00b7 in-review. REVIEW APPROVED delta a..b.",
+    "- 2026-12-24 reviewer \u00b7 REVIEW APPROVED @ b.",
+  ];
+  for (const approved of forms) {
+    const p = armed();
+    for (let i = 0; i < 7; i++) p.ticket(`Q-${i}`, { status: "in-review" }, ["- 2026-12-24 11:00 \u00b7 reviewer \u00b7 REVIEW CHANGES @ a.", approved]);
+    assert.equal(exits(p.run(["cap", "R-0"]), 0).out, "8", approved);
+  }
+});
 t("at the normal cap no sprint refusal applies", () => {
   const p = armed({}, { endedAt: iso(NOW) });
   p.ticket("N-1", { touches: "" });

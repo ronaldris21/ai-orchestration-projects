@@ -61,7 +61,7 @@ function tickets() {
     const text = fs.readFileSync(path.join(dir, name), "utf8");
     const head = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? "";
     const field = (key) => new RegExp(`^${key}:[ \\t]*(.*)$`, "m").exec(head)?.[1].trim() ?? "";
-    const reviews = [...text.matchAll(/^- (\S+(?: \d\d:\d\d(?: UTC)?)?)[ ·]+reviewer.*?\bREVIEW (APPROVED|CHANGES) @/gm)]
+    const reviews = [...text.matchAll(/^- (\S+(?: \d\d:\d\d(?:Z| UTC)?)?)[ ·]+(?:orchestrator \()?reviewer.*?\bREVIEW (APPROVED|CHANGES)\b/gm)]
       .map(([, at, verdict]) => ({ at, verdict }));
     return { id: /^([A-Za-z]+-\d+[a-z]?)[-.]/.exec(name)?.[1] ?? name.slice(0, -3), status: field("status").split(/\s/)[0],
       sev: field("sev").split(/\s/)[0], touches: field("touches"), reviews };
