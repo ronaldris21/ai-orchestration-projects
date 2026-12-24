@@ -262,10 +262,13 @@ async function runningHere(tx: Tx, me: Caller): Promise<TimeEntry | null> {
  * `expectRunning` is the id of the timer the client shows as running in this workspace, or null when it shows none.
  * When it is given and the server disagrees (another tab started or stopped a timer), nothing is written and the
  * answer is a conflict, so a stale or repeated click can't stop a timer the user never saw.
+ *
+ * `stopping` is the id of a timer the client told to stop without hearing back. Whether that stop landed or not, this
+ * start goes ahead: finding it still running is not a mismatch, and it is stopped like any running timer.
  */
 export async function startTimer(
   input: StartTimerInput = {},
-  opts: { expectRunning?: string | null } = {},
+  opts: { expectRunning?: string | null; stopping?: string | null } = {},
 ): Promise<EntryResult<{ entry: TimeEntry; previous: StoppedTimer | null }>> {
   const parsed = startTimerInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
@@ -273,8 +276,9 @@ export async function startTimer(
   const { projectId, tagIds, billable, ...rest } = parsed.data;
   return refGuarded(() =>
     withTimerLock(db, me.user.id, async (tx) => {
-      if (opts.expectRunning !== undefined && ((await runningHere(tx, me))?.id ?? null) !== opts.expectRunning) {
-        return fail("conflict", "A timer is already running.");
+      if (opts.expectRunning !== undefined) {
+        const current = (await runningHere(tx, me))?.id ?? null;
+        if (current !== opts.expectRunning && !(opts.stopping && current === opts.stopping)) return fail("conflict", "A timer is already running.");
       }
       const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
       if (!refs.ok) return refs.result;

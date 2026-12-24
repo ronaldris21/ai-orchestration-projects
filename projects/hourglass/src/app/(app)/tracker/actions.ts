@@ -33,14 +33,18 @@ export async function getTimerAction(): Promise<TimerSnapshot> {
   return { running: running ? toRunning(running) : null, serverNow: new Date().toISOString() };
 }
 
-/** `expectRunning`: the id of the timer this tab shows as running, or null. A mismatch is a conflict, not a switch. */
+/**
+ * `expectRunning`: the id of the timer this tab shows as running, or null. A mismatch is a conflict, not a switch.
+ * `stopping`: the id of a timer this tab told to stop and hasn't heard back about (see `startTimer`).
+ */
 export async function startTimerAction(
   input: { description: string; billable: boolean; projectId?: string | null; tagIds?: string[] },
   expectRunning: string | null,
+  stopping?: string | null,
 ): Promise<TimerActionResult<TimerSnapshot>> {
   const expected = expectRunning ?? null;
-  if (expected !== null && !isUuid(expected)) return { ok: false, error: "Reload the page and try again.", code: "invalid" };
-  const r = await startTimer(input, { expectRunning: expected });
+  if ([expected, stopping ?? null].some((id) => id !== null && !isUuid(id))) return { ok: false, error: "Reload the page and try again.", code: "invalid" };
+  const r = await startTimer(input, { expectRunning: expected, stopping });
   if (r.ok && r.value.previous) revalidatePath("/tracker");
   if (!r.ok) return failure(r);
   const running = await runningAfter(r.value.entry.id);

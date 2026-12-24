@@ -69,9 +69,8 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   const billableTouched = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inputRef = useRef<HTMLInputElement>(null);
-  /** The timer whose stop the server hasn't confirmed: the next Start switches from it. */
+  /** The timer whose stop the server hasn't confirmed: the next Start replaces it if it still runs. */
   const unconfirmedStop = useRef<string | null>(null);
-  const resumedStop = useRef<Promise<void>>(undefined);
 
   const notify = useCallback((kind: Toast["kind"], text: string) => setToast({ kind, text, key: Date.now() }), []);
 
@@ -164,11 +163,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     setPending("start");
     setBar({ phase: "running", timer: { id: null, ...draft, startedAt: clock.now() + serverMinusClientMs } });
     descriptionUnsaved.current = false;
-    const input = { description: draft.description, billable: draft.billable, projectId: project?.id ?? null, tagIds: tags.map((t) => t.id) };
-    const r = await mutate(async () => {
-      await resumedStop.current;
-      return startTimerAction(input, unconfirmedStop.current);
-    });
+    const r = await mutate(() => startTimerAction({ description: draft.description, billable: draft.billable, projectId: project?.id ?? null, tagIds: tags.map((t) => t.id) }, null, unconfirmedStop.current));
     setPending(null);
     if (!r.ok) {
       setBar((prev) => (prev.phase === "running" && prev.timer.id === null ? { phase: "idle", draft: { description: prev.timer.description, billable: prev.timer.billable, project: prev.timer.project, tags: prev.timer.tags } } : prev));
@@ -243,7 +238,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   };
 
   useEffect(() => {
-    if (resumeStop) resumedStop.current = Promise.resolve(resumeStop).then(resumeStopOnLoad);
+    if (resumeStop) void Promise.resolve(resumeStop).then(resumeStopOnLoad);
     // Once per page load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -335,6 +330,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
               <Input
                 ref={inputRef}
                 type="text"
+                autoComplete="off" // a value the browser restored would pass for typed text
                 aria-label="Description"
                 placeholder="What are you working on?"
                 value={description}

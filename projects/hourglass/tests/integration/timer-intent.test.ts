@@ -223,3 +223,30 @@ describe("a stop sent again after a reload", () => {
     expect((await runningOf(u)).map((e) => e.id)).toEqual([second.id]);
   });
 });
+
+describe("a Start that names a stop it hasn't heard back about", () => {
+  const start = (ctx: Context, description: string, stopping: string) => as(ctx, () => te.startTimer({ description }, { expectRunning: null, stopping }));
+
+  it("runs whether or not that stop landed", async () => {
+    for (const landed of [true, false]) {
+      const { u, tabA } = await freelancer(`stopping-${landed}`);
+      const first = unwrap(await as(tabA, () => te.startTimer({ description: "first" }, { expectRunning: null }))).entry;
+      await backdate(first.id, 60);
+      if (landed) unwrap(await as(tabA, () => te.stopTimer({ id: first.id })));
+
+      unwrap(await start(tabA, "second", first.id));
+      expect((await runningOf(u)).map((e) => e.description)).toEqual(["second"]);
+      expect(await entriesOf(u)).toHaveLength(2);
+    }
+  });
+
+  it("leaves a timer another tab started in the meantime", async () => {
+    const { u, tabA, tabB } = await freelancer("stopping-other");
+    const first = unwrap(await as(tabA, () => te.startTimer({ description: "first" }, { expectRunning: null }))).entry;
+    await backdate(first.id, 60);
+    const other = unwrap(await as(tabB, () => te.startTimer({ description: "other" }, { expectRunning: first.id }))).entry;
+
+    expect(await start(tabA, "second", first.id)).toMatchObject({ ok: false, code: "conflict" });
+    expect((await runningOf(u)).map((e) => e.id)).toEqual([other.id]);
+  });
+});

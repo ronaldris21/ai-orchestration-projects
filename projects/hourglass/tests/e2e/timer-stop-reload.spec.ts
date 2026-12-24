@@ -27,13 +27,25 @@ const oneRunningAfterTheOld = [
 ];
 const summary = async (db: postgres.Sql, workspace: Workspace) => (await entries(db, workspace)).map(({ description, running }) => ({ description, running }));
 
-/** Starts `OLD` on a fresh tracker and returns its id. */
+/** The old entry ends where the new one starts or before it, and holds the minute it ran, counted once. */
+async function expectOldTimeKept(db: postgres.Sql, workspace: Workspace) {
+  const [row] = await db<{ seconds: number; apart: boolean }[]>`
+    select o.duration_seconds as seconds, o.ended_at <= n.started_at as apart from time_entries o
+    join time_entries n on n.workspace_id = o.workspace_id and n.ended_at is null
+    where o.workspace_id = ${workspace.id} and o.ended_at is not null`;
+  expect(row!.apart).toBe(true);
+  expect(row!.seconds).toBeGreaterThanOrEqual(60);
+  expect(row!.seconds).toBeLessThan(90);
+}
+
+/** Starts `OLD` on a fresh tracker, a minute ago so that stopping it saves it, and returns its id. */
 async function startOld(page: Page, db: postgres.Sql, workspace: Workspace): Promise<string> {
   await page.goto("/tracker");
   await description(page).fill(OLD);
   await startButton(page).click();
   await confirmedRunning(page);
-  const [row] = await entries(db, workspace);
+  const [row] = await db<{ id: string }[]>`
+    update time_entries set started_at = started_at - interval '1 minute' where workspace_id = ${workspace.id} returning id`;
   return row!.id;
 }
 
@@ -77,6 +89,7 @@ for (const arrives of ["never", "late"] as const) {
     await confirmedRunning(page);
     await expect(description(page)).toHaveValue(NEW);
     expect(await summary(db, workspace)).toEqual(oneRunningAfterTheOld);
+    await expectOldTimeKept(db, workspace);
     const served = await response!.text();
     expect(served).toContain('data-testid="timer-bar" data-state="idle"');
     expect(served).not.toContain("Your timer is running");
@@ -87,6 +100,7 @@ for (const arrives of ["never", "late"] as const) {
     await confirmedRunning(page);
     await expect(description(page)).toHaveValue(NEW);
     expect(await summary(db, workspace)).toEqual(oneRunningAfterTheOld);
+    await expectOldTimeKept(db, workspace);
   });
 }
 
@@ -111,21 +125,44 @@ test("what is typed before the page is ready stays in the field, and Start waits
   expect(await summary(db, workspace)).toEqual([{ description: NEW, running: true }]);
 });
 
-test("the reloaded page can't get its stop through: Start still switches to a new timer (CLK-93)", async ({ page, db, workspace }) => {
+for (const lost of ["request", "answer"] as const) {
+  test(`the reloaded page's stop loses its ${lost} after Start is pressed: a new timer still runs (CLK-93)`, async ({ page, db, workspace }) => {
+    const id = await startOld(page, db, workspace);
+    let sent = 0;
+    let resent: Route | undefined;
+    // The first stop dies with the page. The reloaded page's stop is held until Start is pressed, then fails as a network error.
+    await onStop(page, id, (route) => void (++sent === 2 && (resent = route)), 2);
+    await stopButton(page).click();
+    await expect.poll(() => sent).toBe(1);
+
+    await page.reload({ waitUntil: "commit" });
+    await description(page).fill(NEW);
+    await startButton(page).click();
+    await expect.poll(() => sent).toBe(2);
+    if (lost === "answer") await resent!.fetch();
+    await resent!.abort();
+
+    await confirmedRunning(page);
+    await expect(description(page)).toHaveValue(NEW);
+    expect(await summary(db, workspace)).toEqual(oneRunningAfterTheOld);
+    await expectOldTimeKept(db, workspace);
+  });
+}
+
+test("the reloaded page's stop fails with nothing pressed: the bar shows the old timer running again, and stays so (CLK-93)", async ({ page, db, workspace }) => {
   const id = await startOld(page, db, workspace);
   let sent = 0;
-  // The first stop dies with the page; the reloaded page's stop fails as a network error.
   await onStop(page, id, (route) => (++sent === 1 ? undefined : route.abort()), 2);
   await stopButton(page).click();
   await expect.poll(() => sent).toBe(1);
 
-  await page.reload({ waitUntil: "commit" });
-  await description(page).fill(NEW);
-  await startButton(page).click();
-
-  await confirmedRunning(page);
-  await expect(description(page)).toHaveValue(NEW);
-  expect(await summary(db, workspace)).toEqual(oneRunningAfterTheOld);
+  for (let load = 0; load < 2; load++) {
+    await page.reload();
+    await confirmedRunning(page);
+    await expect(description(page)).toHaveValue(OLD);
+  }
+  expect(sent).toBe(2);
+  expect(await summary(db, workspace)).toEqual([{ description: OLD, running: true }]);
 });
 
 test("a Stop that failed while the page stayed open is not sent again by a reload (CLK-93)", async ({ page, db, workspace }) => {
