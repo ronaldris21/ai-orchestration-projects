@@ -8,6 +8,7 @@ import { nextCookies } from "better-auth/next-js";
 import { getDb } from "@/db/client";
 import { appBaseUrl, sessionCookiePrefix, trustedOrigins } from "@/lib/app-origin";
 import * as schema from "@/db/schema";
+import { passwordChange } from "./auth-password";
 import { refuseReservedEmail } from "./reserved-email";
 
 type UrlEnv = Readonly<Record<string, string | undefined>>;
@@ -51,7 +52,7 @@ function createAuth() {
     },
     // Our actions delay repeated failed logins per email + IP (src/server/rate-limit.ts); there is no public HTTP surface to limit here.
     rateLimit: { enabled: false },
-    plugins: [nextCookies()],
+    plugins: [passwordChange(), nextCookies()],
   });
 }
 

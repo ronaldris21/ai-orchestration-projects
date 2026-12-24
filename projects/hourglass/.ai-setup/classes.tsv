@@ -67,3 +67,4 @@ release-gate-only-failure	spec-not-excluded-from-release-gate,release-export-mis
 ci-reuse-without-green-record	-	$AI_SETUP_ROOT/bin/ai-ci-record (QA and release PRs; test: ai-setup/tests/ai-ci-record-cases.sh)
 live-worker-undercounted	-	bin/ai-assign (test: ai-setup/tests/ai-assign-cases.sh)
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
+credential-writer-unlisted	password-update-outside-one-path,auth-library-upgraded-unreviewed	projects/hourglass/tests/unit/password-writers.test.ts, projects/hourglass/tests/integration/password-change-order.test.ts (T12)
