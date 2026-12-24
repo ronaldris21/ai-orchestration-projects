@@ -111,7 +111,7 @@ A code comment is never a rule. Register enforcers (steps 1–2) in `classes.tsv
 Before you stop with work unfinished, commit it as `wip:` on your branch and add a resume entry to the ticket log (`ravn-core:pause-safely`). To resume someone's work, start from the ticket log and the branch (`ravn-core:session-pickup`).
 
 ## pstack skills
-pstack (`pstack@cursor-plugins`, enabled in the repo's `.claude/settings.json`) supplies the playbooks each role names under "pstack skills". Most can't be invoked with the Skill tool (`disable-model-invocation`), so read the skill's `SKILL.md` and follow it: `$(ls -d ~/.claude/plugins/cache/cursor-plugins/pstack/*/ | tail -1)skills/<name>/SKILL.md`. For multi-step work, start from `poteto-mode` and use the playbook it picks; spawn helpers as `pstack:poteto-agent`.
+pstack (`pstack@cursor-plugins`, enabled in the repo's `.claude/settings.json`) supplies the playbooks each role names under "pstack skills". Most can't be invoked with the Skill tool (`disable-model-invocation`), so read the skill's `SKILL.md` and follow it: `$(ls -d ~/.claude/plugins/cache/cursor-plugins/pstack/*/ | tail -1)skills/<name>/SKILL.md`.
 
 ## Worktree slots (every role)
 Get a slot only with `SLOT=$("${AI_SETUP_ROOT:-ai-setup}/bin/ai-slot" <branch> <holder>) || exit 1` and return it with `ai-slot --return "$SLOT"`. `ai-slot` exits non-zero when the pool is full or the lease comes back empty, so a failed lease stops you instead of falling through to the main checkout. Keep `$SLOT` in a shell variable, never in a shared file. Run every git command as `git -C "$SLOT" ...`. Builders, reviewers and QA never run `checkout`, `reset` or `rebase` in the main checkout. (This happened twice on 2026-12-05.)
