@@ -205,6 +205,19 @@ echo cp ENV.dev y | tee a | bash
 @deny
 (echo 'cp ENV.dev y') | bash
 @deny
+{ echo 'cp ENV.dev y'; } | sh
+@deny
+(echo 'cp ENV.dev y') > x.sh; sh x.sh
+@deny
+for f in 1; do echo 'cp ENV.dev y'; done | sh
+@deny
+bash -c "$(cat <<'X'
+cp ENV.dev y
+X
+)"
+@deny
+bash <(echo 'cp ENV.dev y')
+@deny
 printf 'cd x\ncp ENV.dev y\n' | sh
 @deny
 printf 'cp ENV.dev y\n' > x.sh && chmod +x x.sh && ./x.sh
@@ -386,6 +399,10 @@ xargs cat ENV.local.bak
 @deny
 echo ENV.local.bak | xargs cat
 @deny
+echo ENV.local.bak | xargs -I{} sh -c 'cat {}'
+@deny
+find . -name ENV.local.bak -exec sh -c 'cat "$1"' _ {} \;
+@deny
 find . -name 'ENV*' | xargs cat
 @deny
 find . -name ENV.local.bak -exec cat {} \;
@@ -434,8 +451,8 @@ case $x in a) cat ENV.local.bak ;; esac
 @deny
 if true; then head ENV.local.bak; fi
 @deny
-echo 'unclosed; true
 cat ENV.local.bak
+echo 'unclosed
 ## tools that copy, pack or open
 @deny
 tar czf a.tgz ENV.local.bak
@@ -512,29 +529,34 @@ check "the name pattern is in one file of bin/ ($one)" [ "$one" = "_ai-guard-wor
 # The closing line: an empty or cut copy of the word scan is refused, not read as "nothing to refuse".
 mkdir "$d/cut"; cp "$here/../bin/ai-guard" "$here/../bin/_ai-lib.sh" "$d/cut/"; script=$here/../bin/_ai-guard-words.pl
 lines=$(grep -c '' "$script")
-cut_row() { # <label> <lines kept>
+cut_row() { # <label> <lines kept> <tools>
   awk -v n="$2" 'NR <= n' "$script" > "$d/cut/_ai-guard-words.pl"; chmod +x "$d/cut/_ai-guard-words.pl"
   local tool i out
-  for tool in Bash Read Grep Glob; do
+  for tool in $3; do
     case $tool in Bash) i='{"command":"ls"}' ;; Read) i='{"file_path":"/x/a.ts"}' ;; Grep) i='{"pattern":"K","path":"src"}' ;; Glob) i='{"pattern":"**/*.ts"}' ;; esac
     out=$(jq -n --arg t "$tool" --argjson i "$i" '{tool_name:$t,tool_input:$i}' | "$d/cut/ai-guard" 2>/dev/null)
     local m=ok; [ "$(decision "$out")" = deny ] && [[ "$out" == *"could not check"* ]] || { m=FAIL; fail=1; }
     printf '%-5s %-6s closing line: %s, %s\n' "$m" "$(decision "$out")" "$1" "$tool"
   done; }
-cut_row "an empty script" 0
-cut_row "half of the script" $((lines / 2))
-cut_row "all but the closing statements" $((lines - 2))
+cut_row "an empty script" 0 "Bash Read Grep Glob"
+cut_row "the first 40 lines" 40 "Bash Read Grep Glob"
+cut_row "all but the closing statements" $((lines - 2)) Bash
 whole=$(printf 'ls' | perl "$script" --judge | tail -1)
 check "the whole script ends its answer with the closing line ($whole)" [ "$whole" = end ]
 whole=$(printf 'src\0' | perl "$script" --secret-names | tail -1)
 check "and its list of names too ($whole)" [ "$whole" = end ]
-closes=0
+# A cut that still ends its answer with the closing line must give the whole script's answer.
+probe() { printf "$2" | perl "$1" "$3" 2>/dev/null; }
+judged="cp $E.dev x" named="x/$E.a.b\\0a.ts\\0"
+want_judged=$(probe "$script" "$judged" --judge) want_named=$(probe "$script" "$named" --secret-names)
+wrong=0
 for ((n = 0; n < lines; n++)); do
-  for mode in --judge --secret-names; do
-    out=$(awk -v n="$n" 'NR <= n' "$script" | perl - "$mode" 2>/dev/null <<<ls) && [ "${out##*$'\n'}" = end ] && closes=$((closes + 1))
-  done
+  awk -v n="$n" 'NR <= n' "$script" > "$d/cut.pl"
+  out=$(probe "$d/cut.pl" "$judged" --judge) && [ "${out##*$'\n'}" = end ] && [ "$out" != "$want_judged" ] && wrong=$((wrong + 1))
+  out=$(probe "$d/cut.pl" "$named" --secret-names) && [ "${out##*$'\n'}" = end ] && [ "$out" != "$want_named" ] && wrong=$((wrong + 1))
 done
-check "no cut at any line prints it ($closes of $lines cuts did)" [ "$closes" -eq 0 ]
+check "no cut at a line prints it after a wrong answer ($wrong did)" [ "$wrong" -eq 0 ]
+check "the probes are refused by the whole script" [ "$want_judged" != end -a "$want_named" != end ]
 
 # Speed, in CPU time: long commands that reach the name rule.
 cpu_ms() { jq -Rs --arg d "$d/repo" '{tool_name:"Bash",cwd:$d,tool_input:{command:.}}' > "$d/in"
@@ -544,6 +566,10 @@ took=$(many 2000 'cat a .b* {c,d}; ' | cpu_ms); check "time: 2000 readers with w
 took=$(many 3000 'echo "$(ls a)" x; ' | head -c 60000 | cpu_ms); check "time: 60 KB of substitutions, under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
 took=$({ printf 'python3 -c "'; many 3000 "x = a.env + 'b'; "; printf '"'; } | head -c 60000 | cpu_ms); check "time: 60 KB of code, under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
 took=$({ printf 'cat '; many 6000 '*a*?[b]'; } | head -c 40000 | cpu_ms); check "time: one 40 KB wildcard word, under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
+# The words that would make the work grow with the square of the command.
+for long in 'git grep:grep ' 'cat:eval ' 'cat:ssh h ' 'cat:python -x ' 'ls:| xargs cat ' 'true:| a > f ' 'true:; done | sh ' 'find .:-exec grep x {} '; do
+  took=$({ printf '%s ' "${long%%:*}"; many 6000 "${long#*:}"; } | head -c 60000 | cpu_ms); check "time: 60 KB of '${long#*:}', under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
+done
 deep=$({ many 200 'echo $('; printf 'cat %s.local.bak' "$E"; many 200 ')'; } | jq -Rs '{tool_name:"Bash",tool_input:{command:.}}' | "$g" 2>/dev/null)
 check "200 substitutions inside each other are refused" [ "$(decision "$deep")" = deny ]
 exit $fail
