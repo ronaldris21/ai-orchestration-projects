@@ -9,10 +9,10 @@ const KEY = "hourglass:calendar-slot";
 export function useZoom(fromUrl: Slot | null) {
   const [slot, setSlot] = useState<Slot>(fromUrl ?? DEFAULT_SLOT);
   useLayoutEffect(() => {
-    const stored = fromUrl ? null : parseSlot(window.localStorage.getItem(KEY));
+    const next = fromUrl ?? parseSlot(window.localStorage.getItem(KEY));
     // Storage is only readable in the browser; applied before the next paint.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (stored) setSlot(stored);
+    if (next) setSlot(next);
   }, [fromUrl]);
   const zoom = (next: Slot) => {
     setSlot(next);

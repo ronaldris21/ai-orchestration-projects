@@ -430,6 +430,16 @@ test("3: the date field picks presets and whole weeks, and works from the keyboa
   await expect(field).toBeFocused();
 
   await page.keyboard.press("Enter");
+  // The month arrow keeps the focus, so it can be pressed again.
+  const back = dialog.getByRole("button", { name: "Previous month" });
+  await back.focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("grid", { name: "January 2026" })).toBeVisible();
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("grid", { name: "December 2025" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
   await page.keyboard.press("PageUp");
   await expect(dialog.getByRole("button", { name: "Wednesday, February 11" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -508,4 +518,17 @@ test("a new entry that overlaps another asks first", async ({ page, db, workspac
   await dialog.getByRole("button", { name: "Add anyway" }).click();
   await expect(dialog).toBeHidden();
   await expect(column(page, MON).getByTestId("calendar-block")).toHaveCount(2);
+});
+
+test("a future slot says so on the button and saves in one step", async ({ page, db, workspace }) => {
+  const nextWeek = addDays(startOfWeekDate(localDate(new Date(), timeZone), 1), 7);
+  await page.goto(`/calendar?view=week&date=${nextWeek}`);
+  await column(page, nextWeek).click({ position: { x: 20, y: 9 * 60 + 20 } });
+  const dialog = page.getByRole("dialog", { name: "New entry" });
+  await expect(dialog).toContainText("This entry is in the future.");
+  await dialog.getByLabel("Description").fill("Planned");
+  await dialog.getByRole("button", { name: "Save future entry" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(block(page, "Planned")).toBeVisible();
+  expect((await db`select 1 from time_entries where workspace_id = ${workspace.id}`).length).toBe(1);
 });

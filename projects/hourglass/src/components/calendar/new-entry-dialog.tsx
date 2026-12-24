@@ -11,11 +11,12 @@ import { usePickState } from "@/components/tracker/use-pick-state";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { editManualField, formatClock, formatDuration, planManualSubmit, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
+import { editManualField, formatClock, formatDuration, planManualSubmit, startsInFuture, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
 import type { NewSlot } from "./types";
 
 type Props = {
   slot: NewSlot | null;
+  now: Date;
   timeZone: string;
   onClose: () => void;
   /** Saved: the message to announce. */
@@ -39,7 +40,7 @@ type Pending = { kind: "overnight"; seconds: number } | { kind: "concerns"; conc
 const initialFields = ({ start, end }: NewSlot): ManualFields => editManualField({ start: formatClock(start), end: "", duration: "" }, "end", formatClock(end));
 
 /** The fields, their checks and the save. */
-function useNewEntry({ slot, timeZone, onClose, onSaved }: Props & { slot: NewSlot }) {
+function useNewEntry({ slot, now, timeZone, onClose, onSaved }: Props & { slot: NewSlot }) {
   const [description, setDescription] = useState("");
   const picks = usePickState();
   const [fields, setFields] = useState(() => initialFields(slot));
@@ -52,6 +53,9 @@ function useNewEntry({ slot, timeZone, onClose, onSaved }: Props & { slot: NewSl
     setFields((prev) => editManualField(prev, field, e.target.value));
   };
 
+  const draft = planManualSubmit({ fields, edited: "end", date, timeZone, overnightConfirmed: true });
+  const future = draft.kind === "save" && startsInFuture(draft.startAt, now);
+
   const submit = async (overnightConfirmed: boolean, confirmed: boolean) => {
     if (saving) return;
     const plan = planManualSubmit({ fields, edited: "end", date, timeZone, overnightConfirmed });
@@ -60,7 +64,10 @@ function useNewEntry({ slot, timeZone, onClose, onSaved }: Props & { slot: NewSl
     setPending(null);
     setSaving(true);
     const { project, tags, billable } = picks.picked;
-    const r = await createManualEntry({ description: description.trim(), billable, startAt: plan.startAt, endAt: plan.endAt, project, tags, confirmed });
+    const entry = { description: description.trim(), billable, startAt: plan.startAt, endAt: plan.endAt, project, tags };
+    let r = await createManualEntry({ ...entry, confirmed });
+    // The button already said "future", so that alone is not asked a second time (CLK-184); an overlap still is.
+    if ("concerns" in r && future && !r.concerns.overlap) r = await createManualEntry({ ...entry, confirmed: true });
     setSaving(false);
     if ("concerns" in r) return setPending({ kind: "concerns", concerns: r.concerns });
     if (!r.ok) return setPending({ kind: "error", error: r.error });
@@ -80,6 +87,7 @@ function useNewEntry({ slot, timeZone, onClose, onSaved }: Props & { slot: NewSl
       setDate(value);
     },
     saving,
+    future,
     pending,
     dismiss: () => setPending(null),
     submit,
@@ -107,13 +115,14 @@ function NewEntryForm(props: Props & { slot: NewSlot }) {
         <BillableToggle billable={picked.billable} onToggle={toggleBillable} />
       </div>
       <TimeFields date={form.date} onDate={form.setDate} fields={form.fields} edit={form.edit} />
+      {form.future && <p className="text-sm font-medium text-warning">This entry is in the future.</p>}
       <Questions form={form} timeZone={props.timeZone} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={props.onClose}>
           Cancel
         </Button>
         <Button type="submit" pending={form.saving}>
-          Save
+          {form.future ? "Save future entry" : "Save"}
         </Button>
       </div>
     </form>

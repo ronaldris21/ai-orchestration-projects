@@ -76,6 +76,7 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
       <EntryDialog entry={open && isFinished(open) ? open : null} timeZone={timeZone} actions={actions} onClose={() => setOpenId(null)} />
       <NewEntryDialog
         slot={creating}
+        now={now}
         timeZone={timeZone}
         onClose={() => setCreating(null)}
         onSaved={(message) => {

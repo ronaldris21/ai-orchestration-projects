@@ -22,7 +22,7 @@ const BLOCK_PADDING_PX = 4;
 type Text = { name: string; project: string | undefined; duration: string; times: string; running: boolean };
 
 /** Visible from 14rem (a day column); read out everywhere. */
-const Times = ({ text }: { text: string }) => <span className="sr-only shrink-0 @[14rem]:not-sr-only @[14rem]:ml-auto">{text}</span>;
+const Times = ({ text }: { text: string }) => <span className="sr-only shrink-0 tabular-nums @[14rem]:not-sr-only">{text}</span>;
 
 const Length = ({ text }: { text: Text }) => (
   <span className="flex shrink-0 items-center gap-1 tabular-nums">
@@ -37,10 +37,12 @@ function OneRow({ text }: { text: Text }) {
     <span className="flex min-w-0 gap-2">
       <span className="truncate font-semibold">{text.name}</span>
       <span className="sr-only">{text.project}</span>
-      <span className="sr-only shrink-0 @[9rem]:not-sr-only @[9rem]:ml-auto">
-        <Length text={text} />
+      <span className="ml-auto flex shrink-0 gap-3">
+        <span className="sr-only @[9rem]:not-sr-only">
+          <Length text={text} />
+        </span>
+        <Times text={text.times} />
       </span>
-      <Times text={text.times} />
     </span>
   );
 }
@@ -51,23 +53,26 @@ function TwoRows({ text }: { text: Text }) {
       <span className="truncate font-semibold">{text.name}</span>
       <span className="flex min-w-0 justify-between gap-2">
         <span className="truncate @max-[4rem]:sr-only">{text.project}</span>
-        <Length text={text} />
-        <Times text={text.times} />
+        <span className="ml-auto flex shrink-0 gap-3">
+          <Length text={text} />
+          <Times text={text.times} />
+        </span>
       </span>
     </>
   );
 }
 
-/** A tall block gives the name every line the project and length leave; a narrow lane keeps it to one. */
+/** A tall block gives the name every line the project and length leave; a narrow lane shows only the name, down the block. */
 function ThreeRows({ text, height }: { text: Text; height: number }) {
-  const lines = Math.max(1, Math.floor((height - BLOCK_PADDING_PX) / LINE_PX) - (text.project ? 2 : 1));
+  const all = Math.floor((height - BLOCK_PADDING_PX) / LINE_PX);
+  const lines = Math.max(1, all - (text.project ? 2 : 1));
   return (
     <>
-      <span className="truncate font-semibold @[4rem]:line-clamp-(--lines) @[4rem]:break-words @[4rem]:whitespace-normal" style={{ "--lines": lines } as React.CSSProperties}>
+      <span className="line-clamp-(--all) font-semibold break-words hyphens-auto @max-[4rem]:-mx-0.5 @[4rem]:line-clamp-(--lines)" style={{ "--all": all, "--lines": lines } as React.CSSProperties}>
         {text.name}
       </span>
       {text.project && <span className="truncate @max-[4rem]:sr-only">{text.project}</span>}
-      <span className="flex min-w-0 gap-2 @max-[4rem]:sr-only">
+      <span className="flex min-w-0 gap-3 @max-[4rem]:sr-only">
         <Length text={text} />
         <Times text={text.times} />
       </span>

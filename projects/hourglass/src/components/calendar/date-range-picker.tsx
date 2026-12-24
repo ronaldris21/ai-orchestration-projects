@@ -30,7 +30,7 @@ export function DateRangePicker({ className, onPick, ...shown }: Props) {
       <PopoverTrigger data-ux="date-trigger" aria-label={`Date range: ${label}`} render={<Button variant="outline" className={cn("justify-start gap-2", className)} />}>
         <CalendarDays aria-hidden className="max-[400px]:hidden" />
         <span data-testid="calendar-range" aria-live="polite" className="min-w-0 flex-1 truncate text-left tabular-nums">
-          {label}
+          <RangeText label={label} />
         </span>
         <ChevronDown aria-hidden className="text-muted-foreground" />
       </PopoverTrigger>
@@ -48,6 +48,17 @@ export function DateRangePicker({ className, onPick, ...shown }: Props) {
   );
 }
 
+/** The year gives way first on a phone; it is still read out and part of the text. */
+function RangeText({ label }: { label: string }) {
+  const [, range = label, year = ""] = /^(.*?)(, \d{4})?$/.exec(label) ?? [];
+  return (
+    <>
+      {range}
+      <span className="max-[400px]:sr-only">{year}</span>
+    </>
+  );
+}
+
 type PickerProps = Omit<Props, "className"> & { focused: React.RefObject<HTMLButtonElement | null> };
 
 function Picker({ view, date, today, weekStartsOn, onPick, focused }: PickerProps) {
@@ -57,10 +68,11 @@ function Picker({ view, date, today, weekStartsOn, onPick, focused }: PickerProp
   return (
     <div className="flex flex-col sm:flex-row">
       <Presets today={today} current={current} onPick={onPick} />
-      <div className="flex gap-4 p-3" onKeyDown={onKeyDown}>
+      <div className="flex justify-center gap-4 p-3" onKeyDown={onKeyDown}>
         {months.map((month, i) => (
           <Month
-            key={month}
+            // By position, so the arrow that was pressed stays in place and keeps the focus.
+            key={i}
             month={month}
             weekly={view === "week"}
             weekStartsOn={weekStartsOn}
@@ -192,7 +204,7 @@ type DayProps = Pick<MonthProps, "weekly" | "selected" | "today" | "tabbable" | 
 function Day({ day, weekly, selected, today, tabbable, focused, onPick }: DayProps) {
   const chosen = selected.has(day);
   return (
-    <td role="gridcell" aria-selected={chosen} className="p-0 py-px">
+    <td role="gridcell" aria-selected={chosen} className={cn("p-0 py-px", weekly && "first:*:rounded-l-md last:*:rounded-r-md")}>
       <button
         type="button"
         ref={day === tabbable ? focused : undefined}
@@ -203,7 +215,7 @@ function Day({ day, weekly, selected, today, tabbable, focused, onPick }: DayPro
         onClick={() => onPick(day)}
         className={cn(
           "size-8 cursor-pointer text-sm tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-          weekly ? "rounded-none group-hover/week:bg-accent first:in-[td:first-child]:rounded-l-md" : "rounded-md",
+          weekly ? "group-hover/week:bg-accent" : "rounded-md",
           chosen && (weekly ? "bg-accent text-accent-foreground" : "bg-primary text-primary-foreground hover:bg-primary-hover"),
           day === today && "font-bold underline decoration-2 underline-offset-4",
         )}
