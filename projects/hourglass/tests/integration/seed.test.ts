@@ -144,6 +144,23 @@ describe("db:seed logic on a throwaway database", () => {
     });
   });
 
+  it("writes Demo Co's rates and none for the customers", async () => {
+    await seedDatabase(db, { specs: [DEMO_CO, ...CUSTOMER_SPECS], password: PASSWORD, reset: true, ...OPTS });
+    const rows = await sql`
+      select w.name as workspace, p.name as project, u.email, r.currency, r.rate_minor as minor, to_char(r.effective_from at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as "from"
+      from billable_rates r join workspaces w on w.id = r.workspace_id
+        left join projects p on p.id = r.project_id left join "user" u on u.id = r.user_id
+      order by p.name nulls first, u.email nulls first, r.effective_from`;
+    const rate = (project: string | null, email: string | null, minor: number, from = "2000-01-01 00:00") => ({ workspace: "Demo Co", project, email, currency: "USD", minor, from });
+    expect(rows).toEqual([
+      rate(null, null, 7500),
+      rate(null, "priya@demo.hourglass.test", 9500),
+      rate("Support retainer", null, 9000),
+      rate("Website redesign", null, 11_000),
+      rate("Website redesign", null, 12_000, "2026-11-05 05:00"),
+    ]);
+  });
+
   it("loads Demo Co plus the 12 production specs under their generated ids, with entries tied to projects and tags", async () => {
     await seedDatabase(db, { specs: DEV_SPECS, password: PASSWORD, smokePassword: "smoke-test-password-1", reset: true, seed: CUSTOMER_SEED, now: NOW });
     expect((await counts()).workspaces).toBe(13);

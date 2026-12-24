@@ -1,7 +1,8 @@
 import "server-only";
 // Time entries (owner: CLK-4). Every exported function reads the caller from getContext() (the session) and never
 // takes a user or workspace id that decides access. Rules:
-// - A member reads and writes only their own entries; an owner or admin, any entry in their workspace.
+// - A member reads and writes only their own entries; an owner or admin, any entry in their workspace. An owner or admin
+//   adds time for a member only through entryTransaction (CLK-29): the entry is the member's, createdBy the caller.
 // - Nobody reaches another workspace's entries. An id the caller may not touch answers "not found", like a missing one.
 // - Each user has at most one running timer across all their workspaces (partial unique index). Every write that can
 //   create a running entry first takes a per-user transaction advisory lock, so concurrent starts queue up instead of
@@ -40,7 +41,7 @@ import {
   type Tx,
 } from "./entry-refs";
 import { findConcerns } from "./entry-overlap";
-import { canManageTeam } from "./roles";
+import { canManageTeam, MEMBER_CHANGE_MESSAGES } from "./roles";
 import {
   createEntryInput,
   listEntriesInput,
@@ -402,20 +403,20 @@ export async function createEntry(input: CreateEntryInput): Promise<EntryResult<
   return refTransaction(db, (tx) => createIn(tx, me, parsed.data));
 }
 
-/** createEntry inside the caller's transaction. */
-async function createIn(tx: Tx, me: Caller, data: z.output<typeof createEntryInput>): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
+/** createEntry inside the caller's transaction, for `ownerId`, whom the caller has already been allowed to act for. */
+async function createIn(tx: Tx, me: Caller, data: z.output<typeof createEntryInput>, ownerId = me.user.id): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
   const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = data;
   const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
   if (!refs.ok) return refs.result;
   if (!confirmed) {
-    const concerns = await findConcerns(tx, { userId: me.user.id, workspaceId: me.workspace.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(tx));
+    const concerns = await findConcerns(tx, { userId: ownerId, workspaceId: me.workspace.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(tx));
     if (concerns.future || concerns.overlap) return needsConfirmation(concerns);
   }
   const entry = await insertEntry(
     tx,
     {
       workspaceId: me.workspace.id,
-      userId: me.user.id,
+      userId: ownerId,
       createdBy: me.user.id,
       startedAt: startAt,
       endedAt: endAt,
@@ -541,7 +542,10 @@ async function removeIn(tx: Tx, me: Caller, id: string): Promise<EntryResult<Del
   return ok({ id: row.id, undoToken: tombstone.id, undoExpiresAt: tombstone.expiresAt });
 }
 
-/** The session caller's entry writes, all in one open transaction. Each asks and checks what its stand-alone form does. */
+/**
+ * The session caller's entry writes, all in one open transaction. Each asks and checks what its stand-alone form does.
+ * `userId` is whose entries these are: the caller, or a teammate the caller may act for. `create` adds to theirs.
+ */
 export type EntryWrites = {
   tx: Tx;
   userId: string;
@@ -551,28 +555,34 @@ export type EntryWrites = {
   remove: (id: string) => Promise<EntryResult<DeletedEntry>>;
 };
 
-/** One transaction for a write that reads before it writes (the timesheet cell, CLK-28). The caller is the session's. */
-export async function entryTransaction<R>(fn: (writes: EntryWrites) => Promise<R>): Promise<R | EntryResult<never>> {
+/**
+ * One transaction for a write that reads before it writes (the timesheet cell, CLK-28). The caller is the session's.
+ * `ownerId` names whose entries to write (CLK-29), the caller's own when left out. It is a request, not a permission:
+ * someone the caller may not act for is not found, and `fn` never runs.
+ */
+export async function entryTransaction<R>(fn: (writes: EntryWrites) => Promise<R>, ownerId?: string): Promise<R | EntryResult<never>> {
   const { db, me } = await caller();
-  return refTransaction(db, (tx) =>
-    fn({
+  const userId = ownerId ?? me.user.id;
+  return refTransaction(db, async (tx) => {
+    if (!(await mayActFor(tx, me, userId))) return fail("not_found", MEMBER_CHANGE_MESSAGES.not_found);
+    return fn({
       tx,
-      userId: me.user.id,
+      userId,
       workspaceId: me.workspace.id,
       create: async (input) => {
         const parsed = createEntryInput.safeParse(input);
-        return parsed.success ? createIn(tx, me, parsed.data) : invalid(parsed.error);
+        return parsed.success ? createIn(tx, me, parsed.data, userId) : invalid(parsed.error);
       },
       update: async (id, patch) => {
         const parsed = updateEntryPatch.safeParse(patch);
         return parsed.success ? updateIn(tx, me, id, parsed.data) : invalid(parsed.error);
       },
       remove: (id) => removeIn(tx, me, id),
-    }),
-  );
+    });
+  });
 }
 
-/** Whether the caller may restore an entry that belongs to `ownerId`: an owner or admin, for someone still in the workspace. */
+/** Whether the caller may act on `ownerId`'s entries: their own, or as owner or admin those of someone still in the workspace. */
 async function mayActFor(tx: Tx, me: Caller, ownerId: string): Promise<boolean> {
   if (ownerId === me.user.id) return true;
   if (!canManageTeam(me.role)) return false;

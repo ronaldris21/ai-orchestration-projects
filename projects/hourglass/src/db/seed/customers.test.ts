@@ -30,6 +30,13 @@ describe("PRODUCTION_SPECS", () => {
     expect(validateSeedSpecs(DEV_SPECS)).toEqual([]);
   });
 
+  it("no workspace seeded into production has a rate", () => {
+    for (const s of PRODUCTION_SPECS) {
+      expect([s, ...s.members, ...s.projects].flatMap((x) => x.rates ?? []), s.key).toEqual([]);
+    }
+    expect(generateWorkspaces(PRODUCTION_SPECS, { seed: CUSTOMER_SEED, now: NOW }).flatMap((g) => g.rates)).toEqual([]);
+  });
+
   it("every email ends .test, and none of them can be signed up for in production", () => {
     for (const s of PRODUCTION_SPECS) for (const m of s.members) {
       expect(m.email, m.email).toMatch(/\.test$/);
