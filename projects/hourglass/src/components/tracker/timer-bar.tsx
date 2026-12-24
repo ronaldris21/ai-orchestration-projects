@@ -315,7 +315,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
 
   const running = bar.phase === "running" ? bar.timer : null;
   const elapsed = useElapsedSeconds(running ? running.startedAt - serverMinusClientMs : null, clock);
-  const isRunning = running !== null;
+  const isRunning = !!running?.id; // a Start the server may still refuse is not a running timer to the list
   useEffect(() => setRunning(isRunning), [isRunning, setRunning]);
   const { description, billable, project, tags } = bar.phase === "running" ? bar.timer : bar.draft;
 

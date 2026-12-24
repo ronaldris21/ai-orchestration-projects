@@ -21,7 +21,10 @@ type Props = {
 export function EntryListView({ firstPage, loadOlder, now }: Props) {
   const fmt = useFormat();
   const { timeZone, weekStartsOn } = fmt;
-  const [older, setOlder] = useState<Page & { emptyRange?: string }>({ entries: [], from: firstPage.from, hasOlder: firstPage.hasOlder });
+  // `from` and `hasOlder` are Load more's answers. Until it has answered, the first page's apply, as each refresh brings them.
+  const [older, setOlder] = useState<{ entries: EntryView[]; from?: string; hasOlder?: boolean; emptyRange?: string }>({ entries: [] });
+  const from = older.from ?? firstPage.from;
+  const hasOlder = older.hasOlder ?? firstPage.hasOlder;
   const [loading, startLoading] = useTransition();
   const { showRunning, running, release } = useTimerRunning();
   const runningRef = useRef(running);
@@ -38,7 +41,7 @@ export function EntryListView({ firstPage, loadOlder, now }: Props) {
   );
 
   function loadMore() {
-    const before = older.from;
+    const before = from;
     startLoading(async () => {
       const result = await loadOlder(before);
       if (!result.ok) return;
@@ -52,7 +55,7 @@ export function EntryListView({ firstPage, loadOlder, now }: Props) {
     });
   }
 
-  const empty = weeks.length === 0 && !older.hasOlder;
+  const empty = weeks.length === 0 && !hasOlder;
 
   return (
     <>
@@ -84,7 +87,7 @@ export function EntryListView({ firstPage, loadOlder, now }: Props) {
             </div>
           ))}
           {older.emptyRange && <p className="text-center text-sm text-muted-foreground" role="status">Nothing tracked {older.emptyRange}.</p>}
-          {older.hasOlder ? (
+          {hasOlder ? (
             <div className="flex justify-center">
               <Button variant="outline" onClick={loadMore} disabled={loading}>
                 {loading ? "Loading…" : "Load more"}
