@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { OffScreen } from "@/lib/calendar/viewport";
 
 const CUE =
-  "absolute left-1/2 z-30 flex h-6 -translate-x-1/2 items-center gap-1 rounded-full border border-input bg-popover px-3 text-xs font-medium whitespace-nowrap text-popover-foreground shadow-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-safe:animate-in motion-safe:fade-in-0";
+  "absolute right-3 z-30 flex h-6 items-center gap-1 rounded-full border border-input bg-popover px-3 text-xs font-medium whitespace-nowrap text-popover-foreground shadow-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-safe:animate-in motion-safe:fade-in-0";
 
 /** Says there are entries above or below what is on screen, and goes to the nearest. */
 export function OffScreenCues({ off, onGo }: { off: OffScreen; onGo: (minute: number) => void }) {

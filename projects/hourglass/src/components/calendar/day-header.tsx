@@ -13,7 +13,7 @@ function DayName({ date, linked, today }: { date: string; linked: boolean; today
   const day = Number(date.slice(8));
   const name = (
     <>
-      <span className="text-muted-foreground">{weekday}</span>
+      <span className="text-muted-foreground">{weekday}</span>{" "}
       <span className={cn("font-semibold tabular-nums", today && "rounded-full bg-primary px-2 text-primary-foreground")}>{day}</span>
     </>
   );

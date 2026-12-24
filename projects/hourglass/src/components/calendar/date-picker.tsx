@@ -89,7 +89,8 @@ export function DatePicker({ view, date, today, weekStartsOn, onGo }: Props) {
   const grids = useRef<HTMLDivElement>(null);
   const label = fieldLabel(view, date, { today, weekStartsOn });
   const preset = presetFor(view, date, { today, weekStartsOn });
-  const full = preset ? label : rangeLabel(view, date, weekStartsOn);
+  const range = rangeLabel(view, date, weekStartsOn);
+  const full = preset ? label : range;
   const go = (to: CalendarView, at?: string) => {
     setOpen(false);
     onGo(to, at);
@@ -99,7 +100,7 @@ export function DatePicker({ view, date, today, weekStartsOn, onGo }: Props) {
     <Popover open={open} onOpenChange={setOpen} modal="trap-focus">
       <PopoverTrigger
         data-ux="date-trigger"
-        aria-label={`${full}, select dates`}
+        aria-label={`${preset ? `${full}, ${range}` : full}, select dates`}
         className="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-md border border-input bg-card px-2 text-sm font-semibold tabular-nums outline-none transition-colors duration-(--duration-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-expanded:bg-accent sm:flex-none sm:px-3"
       >
         <CalendarDays className="hidden size-4 shrink-0 text-muted-foreground sm:block" aria-hidden />
@@ -107,6 +108,8 @@ export function DatePicker({ view, date, today, weekStartsOn, onGo }: Props) {
           {full}
         </span>
         <span className="truncate sm:hidden">{full.replace(/, \d{4}$/, "")}</span>
+        {/* A preset's name alone gives no month anywhere on the page. */}
+        {preset && <span className="hidden font-normal whitespace-nowrap text-muted-foreground xl:inline">{range}</span>}
       </PopoverTrigger>
       <PopoverContent
         align="end"

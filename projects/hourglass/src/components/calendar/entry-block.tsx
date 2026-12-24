@@ -19,7 +19,7 @@ type Props = {
 };
 
 const BASE =
-  "relative flex size-full flex-col items-stretch justify-start overflow-hidden rounded-md text-left text-xs leading-4 shadow-xs ring-1 ring-card outline-none transition-[filter,box-shadow] duration-(--duration-fast) hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-safe:animate-in motion-safe:fade-in-0";
+  "relative flex size-full flex-col items-stretch justify-start overflow-clip rounded-md text-left text-xs leading-4 shadow-xs ring-1 ring-card outline-none transition-[filter,box-shadow] duration-(--duration-fast) hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-safe:animate-in motion-safe:fade-in-0";
 
 const LINE_PX = 16;
 const PAD_PX = 4;
@@ -38,24 +38,41 @@ function Description({ text, lines }: { text: string; lines: number }) {
   const label = text || <span className="italic">(no description)</span>;
   if (lines === 1) return <span className="truncate font-semibold">{label}</span>;
   return (
-    <span className="line-clamp-(--lines) shrink-0 overflow-hidden font-semibold text-ellipsis" style={{ "--lines": lines } as CSSProperties}>
+    <span className="line-clamp-(--lines) shrink-0 overflow-hidden font-semibold text-ellipsis hyphens-auto wrap-break-word" style={{ "--lines": lines } as CSSProperties}>
       {label}
     </span>
   );
 }
 
+/** The second line: the duration always shows whole, and the project gives way to it. */
+function Detail({ project, duration }: { project: string | undefined; duration: string }) {
+  if (!project) return <span className="truncate tabular-nums">{duration}</span>;
+  return (
+    <span className="flex gap-1 tabular-nums">
+      <span className="truncate">{project}</span> <span className="shrink-0">· {duration}</span>
+    </span>
+  );
+}
+
+/**
+ * The block's words. The spaces between the lines keep them apart in the text the accessible name is checked against
+ * (WCAG 2.5.3). They stick under the day header, so a tall block scrolled past its start still says what it is.
+ */
 function BlockText({ block, height, width, now }: { block: Drawn<CalendarEntry>; height: number; width: number; now: Date }) {
   const { entry, showsDuration } = block;
   const lines = linesFor(height, width);
   const project = entry.project?.name;
   const duration = showsDuration ? formatDuration(secondsOf(entry, now), "full") : "Continued";
-  const room = Math.floor((height - 2 * PAD_PX) / LINE_PX);
+  const room = Math.max(1, Math.floor((height - 2 * PAD_PX) / LINE_PX));
+  // A narrow lane has no room for details, but a tall one can wrap the description instead of cutting it.
+  const narrow = width < NARROW_PX;
+  const titleLines = narrow ? room : lines === 3 ? Math.max(1, room - (project ? 2 : 1)) : 1;
   return (
-    <>
-      <Description text={entry.description} lines={lines === 3 ? Math.max(1, room - (project ? 2 : 1)) : 1} />
-      {lines === 3 && project && <span className="truncate">{project}</span>}
-      {lines > 1 && <span className="truncate tabular-nums">{lines === 2 && project ? `${project} · ${duration}` : duration}</span>}
-    </>
+    <span className="sticky top-15 flex min-w-0 flex-col">
+      <Description text={entry.description} lines={titleLines} />{" "}
+      {lines === 3 && project && <span className="truncate">{project}</span>}{" "}
+      {lines > 1 && <Detail project={lines === 2 ? project : undefined} duration={duration} />}
+    </span>
   );
 }
 
@@ -100,9 +117,9 @@ export function EntryBlock({ block, scale, laneWidth, now, timeZone, onOpen }: P
     ),
   };
   const short = (block.endMinute - block.startMinute) * scale < MIN_BLOCK_PX;
-  const style = { top: block.startMinute * scale, height, left: `${(column / columns) * 100}%`, width: `${100 / columns}%` };
+  const style = { top: block.startMinute * scale, height, left: `${(column / columns) * 100}%`, width: `calc(${100 / columns}% - 4px)` };
   return (
-    <div className={cn("absolute px-px", short && "z-[1]")} style={style}>
+    <div className={cn("absolute", short && "z-[1]")} style={style}>
       {running ? (
         <Link href="/tracker" data-running="true" aria-label={`Running timer: ${label}. Open the tracker`} title="Running. Stop it in the tracker." {...common} />
       ) : (

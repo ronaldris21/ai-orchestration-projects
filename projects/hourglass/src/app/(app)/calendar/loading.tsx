@@ -12,10 +12,10 @@ export default function Loading() {
         <Skeleton className="h-9 w-20 animate-none" />
       </div>
       <div className="min-h-0 flex-1 overflow-hidden rounded-lg border bg-card shadow-xs">
-        <div className="grid h-14 border-b" style={{ gridTemplateColumns: `3.5rem repeat(${DAYS}, minmax(0, 1fr))` }}>
+        <div className="grid h-14 grid-cols-[3.5rem_repeat(3,minmax(0,1fr))] border-b md:grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]">
           <div />
           {Array.from({ length: DAYS }, (_, i) => (
-            <div key={i} className="flex flex-col justify-center gap-1 px-2">
+            <div key={i} className="flex flex-col justify-center gap-1 px-2 max-md:nth-[n+5]:hidden">
               <Skeleton className="h-4 w-12 animate-none bg-muted-foreground/20" />
               <Skeleton className="h-3 w-16 animate-none bg-muted-foreground/20" />
             </div>

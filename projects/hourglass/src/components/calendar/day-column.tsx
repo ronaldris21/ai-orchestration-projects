@@ -4,11 +4,10 @@ import { useState } from "react";
 import { arrangeDay, MIN_LANE_PX } from "@/lib/calendar/arrange";
 import type { DayBlock } from "@/lib/calendar/layout";
 import { MIN_BLOCK_PX, type Slot } from "@/lib/calendar/zoom";
-import { formatClock } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { EntryBlock } from "./entry-block";
 import { EntryChip } from "./entry-chip";
-import { noon, WEEKDAY_LONG } from "./labels";
+import { clockLabel, noon, WEEKDAY_LONG } from "./labels";
 import type { CalendarEntry, Draft } from "./types";
 
 type Props = {
@@ -35,7 +34,7 @@ export function slotAt(date: string, minute: number, slot: Slot): Draft {
 
 function NowLine({ minute, scale }: { minute: number; scale: number }) {
   return (
-    <div data-testid="calendar-now-line" aria-hidden className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-destructive" style={{ top: minute * scale - 1 }}>
+    <div data-testid="calendar-now-line" aria-hidden className="pointer-events-none absolute inset-x-0 h-0.5 bg-destructive" style={{ top: minute * scale }}>
       <span className="absolute -top-[3px] -left-1 size-2 rounded-full bg-destructive" />
     </div>
   );
@@ -50,7 +49,7 @@ function Ghost({ draft, scale }: { draft: Draft; scale: number }) {
       className="pointer-events-none absolute inset-x-1 overflow-hidden rounded-md border border-dashed border-input bg-accent/40 px-1 text-xs leading-4 text-accent-foreground tabular-nums"
       style={{ top: draft.startMinute * scale, height: Math.max((draft.endMinute - draft.startMinute) * scale, MIN_BLOCK_PX) }}
     >
-      + {formatClock(draft.startMinute)}
+      + {clockLabel(draft.startMinute)}
     </div>
   );
 }
@@ -81,13 +80,14 @@ export function DayColumn({ date, column, blocks, slot, scale, width, today, las
       onPointerLeave={() => setHover(null)}
     >
       {hover && <Ghost draft={hover} scale={scale} />}
+      {/* Under the blocks: a running block drawn taller than its minutes is not struck through. */}
+      {nowMinute !== null && <NowLine minute={nowMinute} scale={scale} />}
       {arranged.blocks.map((block) => (
         <EntryBlock key={block.entry.id} block={block} scale={scale} laneWidth={width / block.columns} now={now} timeZone={timeZone} onOpen={onOpen} />
       ))}
       {arranged.chips.map((chip) => (
         <EntryChip key={`${chip.kind}:${chip.blocks[0]!.entry.id}`} chip={chip} scale={scale} now={now} timeZone={timeZone} onOpen={onOpen} />
       ))}
-      {nowMinute !== null && <NowLine minute={nowMinute} scale={scale} />}
     </div>
   );
 }

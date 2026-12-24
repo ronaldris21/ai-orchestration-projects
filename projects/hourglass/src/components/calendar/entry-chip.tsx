@@ -51,10 +51,10 @@ export function EntryChip({ chip, scale, now, timeZone, onOpen }: Props) {
     top: chip.startMinute * scale,
     height: Math.max((chip.endMinute - chip.startMinute) * scale, MIN_BLOCK_PX),
     left: `${(column / columns) * 100}%`,
-    width: `${100 / columns}%`,
+    width: `calc(${100 / columns}% - 4px)`,
   };
   return (
-    <div className="absolute z-[1] px-px" style={style}>
+    <div className="absolute z-[1]" style={style}>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           data-testid="calendar-more"

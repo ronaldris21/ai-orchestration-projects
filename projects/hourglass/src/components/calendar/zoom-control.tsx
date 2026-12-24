@@ -23,20 +23,22 @@ function SlotChoices({ slot, onChange }: Props) {
   );
 }
 
-/** Zoom out, the calendar settings (the slot size by name), zoom in. On a phone only the settings stay. */
+const STEP = "data-disabled:opacity-50 data-disabled:hover:bg-transparent max-sm:size-7";
+
+/** Zoom out, the calendar settings (the slot size by name, on a wide screen), zoom in. */
 export function ZoomControl({ slot, onChange }: Props) {
   const inSlot = zoomedIn(slot);
   const outSlot = zoomedOut(slot);
   return (
     <div role="group" aria-label="Zoom" className="flex shrink-0 items-center rounded-md border border-input bg-card sm:gap-1">
-      <Button type="button" variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label="Zoom out" title="Zoom out" disabled={!outSlot} focusableWhenDisabled onClick={() => outSlot && onChange(outSlot)}>
+      <Button type="button" variant="ghost" size="icon" className={STEP} aria-label="Zoom out" title="Zoom out" disabled={!outSlot} focusableWhenDisabled onClick={() => outSlot && onChange(outSlot)}>
         <Minus />
       </Button>
       <Popover>
         <PopoverTrigger
           aria-label={`${slotLabel(slot)}, calendar settings`}
           title="Calendar settings"
-          className="inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2 text-sm font-medium tabular-nums outline-none transition-colors duration-(--duration-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-accent"
+          className="inline-flex h-8 min-w-7 items-center justify-center gap-1 rounded-md px-1 text-sm font-medium tabular-nums outline-none transition-colors duration-(--duration-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-accent sm:px-2"
         >
           <Settings2 className="size-4" aria-hidden />
           <span className="hidden min-w-12 text-center sm:inline">{slotLabel(slot)}</span>
@@ -45,7 +47,7 @@ export function ZoomControl({ slot, onChange }: Props) {
           <SlotChoices slot={slot} onChange={onChange} />
         </PopoverContent>
       </Popover>
-      <Button type="button" variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label="Zoom in" title="Zoom in" disabled={!inSlot} focusableWhenDisabled onClick={() => inSlot && onChange(inSlot)}>
+      <Button type="button" variant="ghost" size="icon" className={STEP} aria-label="Zoom in" title="Zoom in" disabled={!inSlot} focusableWhenDisabled onClick={() => inSlot && onChange(inSlot)}>
         <Plus />
       </Button>
     </div>

@@ -8,7 +8,8 @@ export const HEADER_PX = 56;
 type Options = {
   /** Changes when the grid shows another range, or when the stored zoom has just been read: the open position applies again. */
   openKey: string;
-  scale: number;
+  /** Pixels per minute the zoom step asks for. A day never draws shorter than the grid, whatever it asks. */
+  rowScale: number;
   openMinute: number;
   /** The column to bring into view on a narrow screen (today), or -1. */
   focusDay: number;
@@ -23,9 +24,11 @@ const headersOf = (el: HTMLElement) => el.querySelectorAll<HTMLElement>('[data-u
  * The grid's scrolling: it opens at `openMinute` (and, on a narrow screen, at today), keeps the middle minute in place when
  * the zoom changes, and reports the minutes on screen and a day column's width.
  */
-export function useGridScroll({ openKey, scale, openMinute, focusDay, days }: Options) {
+export function useGridScroll({ openKey, rowScale, openMinute, focusDay, days }: Options) {
   const ref = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState<Seen>({ top: 0, bottom: 1440, width: 160 });
+  const [height, setHeight] = useState(0);
+  const scale = Math.max(rowScale, (height - HEADER_PX) / 1440);
   const placed = useRef<{ key: string; scale: number; top: number } | null>(null);
 
   const measure = useCallback(() => {
@@ -36,6 +39,7 @@ export function useGridScroll({ openKey, scale, openMinute, focusDay, days }: Op
     const top = el.scrollTop / scaled;
     const bottom = (el.scrollTop + el.clientHeight - HEADER_PX) / scaled;
     const width = headersOf(el)[0]?.offsetWidth ?? 160;
+    setHeight(el.clientHeight);
     setSeen((prev) => (prev.top === top && prev.bottom === bottom && prev.width === width ? prev : { top, bottom, width }));
   }, []);
 
@@ -72,5 +76,5 @@ export function useGridScroll({ openKey, scale, openMinute, focusDay, days }: Op
     ref.current?.scrollTo({ top: minute * scale, behavior: smooth ? "smooth" : "auto" });
   };
 
-  return { ref, seen, onScroll: measure, scrollTo };
+  return { ref, scale, seen, onScroll: measure, scrollTo };
 }

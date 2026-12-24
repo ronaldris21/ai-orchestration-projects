@@ -8,6 +8,12 @@ export const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", time
 export const WEEKDAY_LONG = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
 export const noon = (date: string) => new Date(`${date}T12:00:00Z`);
 
+/** A time of day as the gutter reads it: "6:53 AM". */
+export const clockLabel = (minutes: number): string => {
+  const hour = Math.floor(minutes / 60) % 24;
+  return `${hour % 12 || 12}:${String(Math.floor(minutes) % 60).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+};
+
 export const secondsOf = (entry: CalendarEntry, now: Date): number => entry.durationSeconds ?? entryDurationSeconds(entry, now);
 
 export const rangeText = (entry: CalendarEntry, now: Date, timeZone: string): string =>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useOptimistic, useState, useTransition } from "react";
 import { applyEdits } from "@/components/tracker/entry-edits";
 import { EntryToasts } from "@/components/tracker/entry-toasts";
 import { useEntryActions } from "@/components/tracker/use-entry-actions";
@@ -26,15 +26,20 @@ type Props = {
   weekStartsOn: WeekStart;
 };
 
-/** The URL is the state of view and date: moving is a navigation, and `pending` says the next range is on its way. */
-function useCalendarNavigation() {
+/**
+ * The URL is the state of view and date: moving is a navigation, and `pending` says the next range is on its way. `target`
+ * is where it is heading, so the toolbar answers at once and a second Next steps on from the first.
+ */
+function useCalendarNavigation(view: View, date: string, today: string) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  return {
-    pending,
-    go: (view: View, date?: string) => start(() => router.push(calendarHref(view, date), { scroll: false })),
-    refresh: () => start(() => router.refresh()),
-  };
+  const [target, setTarget] = useOptimistic({ view, date });
+  const go = (to: View, on?: string) =>
+    start(() => {
+      setTarget({ view: to, date: on ?? today });
+      router.push(calendarHref(to, on), { scroll: false });
+    });
+  return { pending, target, go, refresh: () => start(() => router.refresh()) };
 }
 
 /**
@@ -47,7 +52,8 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const zoom = useZoom();
-  const navigation = useCalendarNavigation();
+  const today = localDate(now, timeZone);
+  const navigation = useCalendarNavigation(view, date, today);
   const shown = useMemo<CalendarEntry[]>(() => [...applyEdits(entries.filter(isFinished), edits), ...entries.filter((e) => !isFinished(e))], [entries, edits]);
   const totals = useMemo(() => dayTotals(shown, { timeZone, now }), [shown, timeZone, now]);
   const total = sumDurations(dates.map((d) => totals.get(d) ?? 0));
@@ -63,7 +69,7 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
 
   return (
     <>
-      <CalendarToolbar view={view} date={date} today={localDate(now, timeZone)} weekStartsOn={weekStartsOn} total={total} slot={zoom.slot} onSlot={setSlot} onGo={navigation.go} />
+      <CalendarToolbar {...navigation.target} today={today} weekStartsOn={weekStartsOn} total={total} slot={zoom.slot} onSlot={setSlot} onGo={navigation.go} />
       <TimeGrid
         view={view}
         days={days}

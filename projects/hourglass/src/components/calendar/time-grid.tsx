@@ -30,8 +30,8 @@ type Props = {
   onAdd: (draft: Draft) => void;
 };
 
-/** A 3-day window under 640px of grid; from there on the whole week shares the width. */
-const COLUMNS = "[--col:calc((100cqw-3.5rem)/3)] @min-[40rem]:[--col:minmax(0,1fr)]";
+/** A 3-day window, the next day peeking, under 640px of grid; from there on the whole week shares the width. */
+const COLUMNS = "[--col:calc((100cqw-3.5rem)/3.25)] @min-[40rem]:[--col:minmax(0,1fr)]";
 
 /** The hour in which "Add" from a day header starts: now, or 09:00 on any other day. */
 const headerStart = (date: string, today: string, nowMinute: number) => (date === today ? nowMinute - 60 : 9 * 60);
@@ -41,14 +41,13 @@ const headerStart = (date: string, today: string, nowMinute: number) => (date ==
  * opens where the time is (CLK-242 brief 5) and says what is out of sight.
  */
 export function TimeGrid({ view, days, totals, total, slot, zoomReady, pending, now, timeZone, onOpen, onAdd }: Props) {
-  const scale = pxPerMinute(slot);
   const today = localDate(now, timeZone);
   const nowMinute = minuteOfDay(now, timeZone);
   const focusDay = days.findIndex((d) => d.date === today);
   const blocks = days.map((d) => d.blocks);
-  const { ref, seen, onScroll, scrollTo } = useGridScroll({
+  const { ref, scale, seen, onScroll, scrollTo } = useGridScroll({
     openKey: `${view}:${days[0]!.date}:${zoomReady}`,
-    scale,
+    rowScale: pxPerMinute(slot),
     openMinute: openMinute(blocks, focusDay >= 0 ? nowMinute : null),
     focusDay,
     days: days.length,
@@ -65,7 +64,7 @@ export function TimeGrid({ view, days, totals, total, slot, zoomReady, pending, 
         data-testid="calendar-scroll"
         data-ux="time-grid"
         aria-busy={pending || undefined}
-        className="@container absolute inset-0 snap-x snap-mandatory scroll-pl-14 overflow-auto rounded-lg border bg-card shadow-xs"
+        className="@container absolute inset-0 snap-x snap-mandatory scroll-pt-14 scroll-pl-14 overflow-auto rounded-lg border bg-card shadow-xs"
       >
         <div
           className={cn("grid transition-opacity duration-(--duration-base)", view === "week" ? COLUMNS : "[--col:minmax(0,1fr)]", pending && "opacity-50 delay-100")}

@@ -34,10 +34,10 @@ export function CalendarToolbar({ view, date, today, weekStartsOn, total, slot, 
       </p>
       <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2 max-md:justify-end md:ml-2 md:flex-none">
         <DatePicker view={view} date={date} today={today} weekStartsOn={weekStartsOn} onGo={onGo} />
-        <Button type="button" variant="outline" size="icon-lg" className="size-9 max-sm:w-8" aria-label={`Previous ${view}`} title={`Previous ${view}`} onClick={() => step(-1)}>
+        <Button type="button" variant="outline" size="icon-lg" className="size-9 max-sm:w-7" aria-label={`Previous ${view}`} title={`Previous ${view}`} onClick={() => step(-1)}>
           <ChevronLeft />
         </Button>
-        <Button type="button" variant="outline" size="icon-lg" className="size-9 max-sm:w-8" aria-label={`Next ${view}`} title={`Next ${view}`} onClick={() => step(1)}>
+        <Button type="button" variant="outline" size="icon-lg" className="size-9 max-sm:w-7" aria-label={`Next ${view}`} title={`Next ${view}`} onClick={() => step(1)}>
           <ChevronRight />
         </Button>
       </div>

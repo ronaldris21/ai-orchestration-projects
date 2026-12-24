@@ -1,11 +1,14 @@
 import type { Slot } from "@/lib/calendar/zoom";
 import { formatClock } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { clockLabel } from "./labels";
 
 const HOURS = 25;
 const HOUR_LABELS = Array.from({ length: HOURS }, (_, h) => `${h % 12 === 0 ? 12 : h % 12} ${h % 24 < 12 ? "AM" : "PM"}`);
 /** Sub-hour labels appear once their rows are far enough apart to read. */
 const SUB_LABEL_ROW_PX = 24;
+/** The closing "12 AM" sits above its line, and under this hour height it would print over "11 PM". */
+const CLOSING_LABEL_HOUR_PX = 36;
 
 type Props = { slot: Slot; scale: number; nowMinute: number | null };
 
@@ -16,26 +19,35 @@ function subLabels(slot: Slot, scale: number): number[] {
 
 /** The times down the left edge, sticky while the days scroll sideways. */
 export function HourGutter({ slot, scale, nowMinute }: Props) {
+  // A label under the "now" badge gives way to it.
+  const underNow = (minute: number) => {
+    const gap = nowMinute === null ? Infinity : (nowMinute - minute) * scale;
+    return gap > -4 && gap < 28;
+  };
   return (
     <div className="sticky left-0 z-10 border-r bg-card" style={{ height: 1440 * scale, gridColumn: 1, gridRow: 2 }} aria-hidden>
       {HOUR_LABELS.map((label, h) => (
         <span
           key={h}
           data-testid="calendar-hour-label"
-          className={cn("absolute right-2 text-xs text-muted-foreground tabular-nums", h === HOURS - 1 ? "-translate-y-full" : "translate-y-1")}
+          className={cn(
+            "absolute right-2 text-xs text-muted-foreground tabular-nums",
+            h === HOURS - 1 ? "-translate-y-full" : "translate-y-1",
+            (underNow(h * 60) || (h === HOURS - 1 && 60 * scale < CLOSING_LABEL_HOUR_PX)) && "invisible",
+          )}
           style={{ top: h * 60 * scale }}
         >
           {label}
         </span>
       ))}
       {subLabels(slot, scale).map((m) => (
-        <span key={m} className="absolute right-2 translate-y-1 text-xs text-muted-foreground tabular-nums" style={{ top: m * scale }}>
+        <span key={m} className={cn("absolute right-2 translate-y-1 text-xs text-muted-foreground tabular-nums", underNow(m) && "invisible")} style={{ top: m * scale }}>
           :{formatClock(m).slice(3)}
         </span>
       ))}
       {nowMinute !== null && (
         <span className="absolute right-1 -translate-y-1/2 rounded-sm bg-destructive px-1 text-xs font-semibold text-destructive-foreground tabular-nums" style={{ top: nowMinute * scale }}>
-          {formatClock(Math.floor(nowMinute))}
+          {clockLabel(nowMinute).slice(0, -3)}
         </span>
       )}
     </div>
