@@ -23,6 +23,14 @@ test.describe("in Olga Agency", () => {
     const link = (await page.getByTestId("invite-link").textContent())?.trim() ?? "";
     expect(link).toMatch(/\/invite\/[\w-]+$/);
     await expect(page.getByTestId("invite-row")).toContainText(memberEmail);
+    // On a phone, revoking waits behind the row's menu, as removing a member does.
+    const wide = page.viewportSize()!;
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.getByRole("button", { name: `Revoke the invite for ${memberEmail}` })).toHaveCount(0);
+    await page.getByRole("button", { name: `More actions for ${memberEmail}` }).click();
+    await expect(page.getByRole("menuitem", { name: "Revoke invite" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.setViewportSize(wide);
 
     // Max already has his own workspace, then accepts Olga's invite.
     const maxContext = await browser.newContext(SIGNED_OUT);
