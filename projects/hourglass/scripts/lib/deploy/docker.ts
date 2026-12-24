@@ -4,7 +4,7 @@ import { connect } from "node:net";
 import { isAbsolute, join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { APP_URLS } from "../app-urls";
-import { PROJECT_ROOT } from "../env";
+import { PROJECT_ROOT, maskSecrets } from "../env";
 import { candidatePorts, claimPort } from "../ports";
 import { CI_DB_NAME } from "../db-targets";
 import { CI_E2E_SERVER, E2E_SERVER_SETTINGS } from "../e2e-server";
@@ -116,15 +116,15 @@ export async function buildImage(sha: string, contextDir: string, echo: string):
 export class OldAppError extends Error {}
 
 /** How long a docker read may take: a hung docker must not hold the deploy lock. */
-export const DOCKER_READ_MS = 60_000;
+const DOCKER_READ_MS = 60_000;
 
 /** A docker command that only reads. Docker failing, hanging or missing is an OldAppError; a stopped run keeps its own reason. */
-export async function dockerRead(args: readonly string[], timeoutMs = DOCKER_READ_MS): Promise<string> {
-  const r = await run("docker", args, { timeoutMs }).catch((err: Error) => {
+export async function dockerRead(args: readonly string[], timeoutMs = DOCKER_READ_MS, exec = run): Promise<string> {
+  const r = await exec("docker", args, { timeoutMs }).catch((err: Error) => {
     throwIfStopped();
     throw new OldAppError(`docker ${args[0]}: ${err.name === "TimeoutError" ? `no answer in ${timeoutMs / 1000} s` : err.message}`);
   });
-  if (r.code !== 0) throw new OldAppError(`docker ${args[0]} exited with ${r.code}: ${r.err.trim().split("\n").at(-1)}`);
+  if (r.code !== 0) throw new OldAppError(maskSecrets(`docker ${args[0]} exited with ${r.code}: ${r.err.trim().split("\n").at(-1)}`));
   return r.out.trim();
 }
 
@@ -185,21 +185,19 @@ function tcpConnect(host: string, port: number, timeoutMs = 2000): Promise<PortF
   });
 }
 
-type OwnerDeps = { run?: typeof run; connect?: typeof tcpConnect };
+type OwnerDeps = { run?: typeof run; connect?: typeof tcpConnect; timeoutMs?: number };
 
 /** What `docker inspect` and a raw TCP connect say about one address (`probe`: `http://127.0.0.1:3200` or `http://[::1]:3200`). */
 export async function portOwnerFacts(target: ComposeTarget, probe: string, deps: OwnerDeps = {}): Promise<PortFacts> {
-  const { run: exec = run, connect: dial = tcpConnect } = deps;
+  const { run: exec, connect: dial = tcpConnect, timeoutMs } = deps;
   const url = new URL(probe);
   const hostIp = url.hostname.replace(/^\[|\]$/g, "");
   const port = Number(url.port);
-  const ps = await exec("docker", ["compose", ...composeArgs(target), "--profile", "app", "ps", "--quiet", target.name], { timeoutMs: DOCKER_READ_MS });
-  const id = ps.code === 0 ? ps.out.trim().split("\n")[0] : undefined;
+  const [id] = (await dockerRead(["compose", ...composeArgs(target), "--profile", "app", "ps", "--quiet", target.name], timeoutMs, exec)).split("\n");
   let bound = false;
   if (id) {
-    const inspected = await exec("docker", ["inspect", "--format", "{{.State.Running}} {{json .NetworkSettings.Ports}}", id], { timeoutMs: DOCKER_READ_MS });
-    const [running = "", ...rest] = inspected.out.trim().split(" ");
-    bound = inspected.code === 0 && portBound(rest.join(" "), running === "true", hostIp, port);
+    const [running = "", ...rest] = (await dockerRead(["inspect", "--format", "{{.State.Running}} {{json .NetworkSettings.Ports}}", id], timeoutMs, exec)).split(" ");
+    bound = portBound(rest.join(" "), running === "true", hostIp, port);
   }
   return { bound, connect: await dial(hostIp, port) };
 }
@@ -297,8 +295,8 @@ export function smokeEnv(url: string, env: string, sha: string, allowWrites = fa
 /**
  * The smoke suite (tests/smoke) against a running environment. Read-only unless `allowWrites`, which only the
  * rehearsal passes. `root` is where the suite comes from: a deploy passes the pinned commit's export (with
- * node_modules linked in), the old-app rehearsal the running commit's. With `allowWrites` a spec that skips itself
- * (Playwright exits 0) fails the run.
+ * node_modules linked in), the old-app rehearsal the running commit's.
+ * With `allowWrites` a spec that skips itself (Playwright still exits 0) fails the run.
  */
 export async function smokeTest(url: string, env: string, sha: string, echo: string, root = PROJECT_ROOT, allowWrites = false): Promise<void> {
   const { out } = await must(join(PROJECT_ROOT, "node_modules", ".bin", "playwright"), ["test", "--config", join(root, "playwright.smoke.config.ts")], {

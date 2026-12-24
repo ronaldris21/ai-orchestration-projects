@@ -44,6 +44,8 @@ export const readImageCases: ReadImageCase[] = [
   { name: "the commit is not in this clone", containers: one, commitKnown: false, read: RUNNING, prove: /commit a{12} is not in this clone/ },
   { name: "an old app whose database records no migrations", containers: one, recorded: 0, read: RUNNING, prove: /records no migrations/ },
   { name: "something else holds [::1] of the address", containers: one, squatted: "ipv6", read: RUNNING, prove: /is held by something other than app-ci-/ },
+  { name: "docker fails only when asked who holds the address", containers: one, squatted: "ipv6", fault: { verb: "inspect", asking: "NetworkSettings", message: "Error: No such object: x" }, read: RUNNING, prove: /No such object/ },
+  { name: "docker hangs only when asked who holds the address", containers: one, squatted: "ipv6", fault: { verb: "inspect", asking: "NetworkSettings", hang: true }, timeoutMs: 500, read: RUNNING, prove: /no answer in 0\.5 s/ },
   { name: "declared a first deploy, but a container is there", containers: one, firstDeploy: true, read: RUNNING, prove: /runs hourglass:a{12}: drop --first-production-deploy/ },
   { name: "no container, nothing else either: the message names the flag", containers: [], tables: 0, recorded: 0, read: "", prove: /no app-ci-\S+ container.*--first-production-deploy/ },
   { name: "no container, but the database has tables", containers: [], read: "", prove: TELL_OWNER },

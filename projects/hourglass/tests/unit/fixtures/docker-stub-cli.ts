@@ -10,8 +10,8 @@ type Paths = { statePath: string; logPath: string };
 /** `more`: further containers of the service. A container runs unless `running` is false. */
 export type StubContainer = { id: string | null; image: string | null; running?: boolean };
 type App = StubContainer & { seq: number; more?: StubContainer[] };
-/** Makes every call of one verb fail with a message, or hang until it is killed. */
-export type StubFault = { verb: "ps" | "inspect" | "image"; hang?: boolean; message?: string };
+/** Makes the calls of one verb (only those whose arguments contain `asking`, if given) fail with a message, or hang until killed. */
+export type StubFault = { verb: "ps" | "inspect" | "image"; asking?: string; hang?: boolean; message?: string };
 type Db = { id: string; memory: number; swap: number; reservation: number };
 type State = { apps: Record<string, App>; dbs: Record<string, Db>; issued: Record<string, string>; images?: string[]; fault?: StubFault };
 type Answer = { code: number; out: string; err: string };
@@ -64,15 +64,13 @@ function inspect(state: State, cfg: StubConfig, rest: readonly string[]): Answer
   const format = valueOf(rest, "--format");
   const ref = rest.at(-1)!;
   const service = state.issued[ref]!;
-  if (format === "{{.State.Running}} {{.Config.Image}}") {
+  // An app publishes no address here: what answers on one is the case's own server.
+  if (format === "{{.State.Running}} {{.Config.Image}}" || format === "{{.State.Running}} {{json .NetworkSettings.Ports}}") {
     const all = Object.values(state.apps).flatMap(appContainers);
     const found = positionals(rest, ["--format"]).map((id) => all.find((c) => c.id === id));
-    return found.some((c) => !c) ? missing : ok(found.map((c) => `${c!.running !== false} ${c!.image}\n`).join(""));
+    return found.some((c) => !c) ? missing : ok(found.map((c) => `${c!.running !== false} ${format.includes("Ports") ? "{}" : c!.image}\n`).join(""));
   }
-  if (format !== undefined) {
-    const app = state.apps[service];
-    return app?.id === ref && format === "{{.Config.Image}}" ? ok(`${app.image}\n`) : missing;
-  }
+  if (format !== undefined) return missing;
   const db = state.dbs[service];
   if (!db || db.id !== ref) return missing;
   const body = {
@@ -97,7 +95,7 @@ function update(state: State, rest: readonly string[]): Answer {
 function answer(argv: readonly string[], state: State, cfg: StubConfig, tag: string): Answer {
   const [verb = "", ...rest] = argv;
   const c = verb === "compose" ? composeVerb(rest) : { verb, rest };
-  if (state.fault?.verb === c.verb) return faulty(state.fault);
+  if (state.fault?.verb === c.verb && argv.join(" ").includes(state.fault.asking ?? "")) return faulty(state.fault);
   if (verb === "image") return state.images?.includes(rest.at(-1)!) ? ok("sha256:0\n") : { code: 1, out: "", err: `Error response from daemon: No such image: ${rest.at(-1)}\n` };
   if (verb === "compose") {
     if (c.verb === "up") return up(state, c.rest, tag);

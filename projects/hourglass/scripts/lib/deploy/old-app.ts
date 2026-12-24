@@ -36,17 +36,15 @@ export async function proveOldApp(prod: OldAppTarget, { commitKnown, facts = dat
     if (!firstDeploy) throw new OldAppError(`no ${app.name} container, no record and an empty database: if ${label} was never deployed, declare it with --first-production-deploy`);
     await assertPortsFree(app);
   }
-  await assertPortOwned(app);
+  await assertPortOwned(app, { timeoutMs });
   return { sha, recorded };
 }
-
-export type Preflight = { prevTest: string; prevProd: string; summary: string };
 
 /**
  * The checks of a deploy's first step and of `pipeline preflight`; they only read. An unreadable app-test only warns: nothing
  * is rehearsed against it, and it must not hold up a production fix.
  */
-export async function preflightChecks(testingApp: AppTarget | null, prod: OldAppTarget | null, log: (m: string) => void, deps: OldAppDeps): Promise<Preflight> {
+export async function preflightChecks(testingApp: AppTarget | null, prod: OldAppTarget | null, log: (m: string) => void, deps: OldAppDeps) {
   const test = testingApp ? await readOldApp(testingApp, deps.timeoutMs) : { sha: "" };
   if ("reason" in test) log(`!! ${testingApp?.name} unreadable: ${test.reason}; no swap-back for testing in this run`);
   const prevTest = "sha" in test ? test.sha : "";

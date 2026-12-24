@@ -152,7 +152,7 @@ async function appHealth(port: number, host = "127.0.0.1"): Promise<string> {
 /** CLK-181: app-prod is published on [::1] as well (browsers dial it first for hourglass.localhost). Who holds it, and does it serve the same version? */
 async function printSecondFamily(port: number, ipv4Line: string): Promise<void> {
   const line = await appHealth(port, "[::1]");
-  const owner = classifyPortOwner(await portOwnerFacts(APP["app-prod"], `http://[::1]:${port}`));
+  const owner = await portOwnerFacts(APP["app-prod"], `http://[::1]:${port}`).then(classifyPortOwner, (err: Error) => `unreadable: ${err.message}`);
   const warning = owner === "foreign" ? "FOREIGN: held by something other than app-prod, see docs/operations.md (CLK-181)" : familyMismatch([ipv4Line, line]);
   console.log(`  ${"".padEnd(12)} ${"".padEnd(28)} app [::1]:${port} ${line} (${owner})${warning ? ` !! ${warning}` : ""}`);
 }

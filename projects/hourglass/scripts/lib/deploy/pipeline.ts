@@ -157,12 +157,9 @@ async function underDeployLock(fn: (lock: Lock) => Promise<number>): Promise<num
 const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right after the named step's work
 
 const productionSettingsRefusal = () => settingsRefusal(join(PROJECT_ROOT, ".env.production"), join(sharedProjectDir(), ".env.production"));
-
 const oldAppDeps: OldAppDeps = { commitKnown: (sha) => gitOk("cat-file", "-e", `${sha}^{commit}`) };
-
 const dirtyTree = () => git("status", "--porcelain", "--untracked-files=no", "--", ".") !== "";
 
-/** app-prod and what the records say about it. */
 const productionTarget = (firstDeploy: boolean): ProdTarget => ({
   label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true,
   firstDeploy, lastServed: lastServed(readHistory())?.sha ?? "",

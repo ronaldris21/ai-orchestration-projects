@@ -212,7 +212,7 @@ export const databaseFacts = (url: string): Promise<{ tables: number; recorded: 
       const [t] = await sql<{ n: number; recorded: string | null }[]>`
         select count(*)::int as n, to_regclass('drizzle.__drizzle_migrations')::text as recorded
         from pg_class c join pg_namespace s on s.oid = c.relnamespace
-        where c.relkind in ('r', 'p', 'f') and s.nspname <> 'information_schema' and s.nspname !~ '^pg_'`;
+        where c.relkind in ('r', 'p', 'm', 'f') and s.nspname <> 'information_schema' and s.nspname !~ '^pg_'`;
       const [row] = t?.recorded ? await sql<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations` : [];
       return { tables: t!.n, recorded: row?.n ?? 0 };
     }),

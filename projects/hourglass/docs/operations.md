@@ -21,7 +21,7 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
    commit here, its database holding recorded migrations, and `[::1]:3200` ours or free. An unreadable app-test only warns.
    `pnpm run pipeline preflight` runs the same checks from any clean checkout, read-only and without the lock. Docker reads stop after 60 s.
    - **A first production deploy is declared:** `pnpm run pipeline deploy --env production --first-production-deploy`, accepted only with no
-     container, no record, an empty database and free addresses. If it stops halfway through its migrations, the owner recreates that database.
+     container, no record, an empty database and free addresses. If it stops after its migrations began and before app-prod exists, a retry is refused; the owner recreates that database.
    - **Settings:** a production deploy, any rollback and `preflight` refuse when this checkout's `.env.production` is not the main
      checkout's (an old copy would bring a rotated secret back). The message has the `cp` line and never a value or a hash.
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
