@@ -89,6 +89,8 @@ describe("layoutDay: overlapping entries sit side by side", () => {
       [0, 1],
       [0, 1],
     ]);
+    const empty = entry("2026-03-11T09:00:00Z", "2026-03-11T09:00:00Z");
+    expect(layoutDay([empty], "2026-03-11", opts())).toHaveLength(1);
   });
 });
 
