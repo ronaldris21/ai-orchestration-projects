@@ -18,16 +18,13 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, timeZone
   return (
     <>
       <TableRow data-testid="detailed-row">
-        <TableCell data-testid="detailed-date" className="pl-4 tabular-nums">
-          {localDate(entry.startedAt, timeZone)}
-        </TableCell>
-        <TableCell className="w-full max-w-0">
-          <div className="flex min-w-40">
+        <TableCell className="w-full pl-4">
+          <div className="grid grid-cols-[minmax(10rem,1fr)]">
             <DescriptionField entry={entry} editing={editing} className="w-full truncate text-left" inputClassName="w-full" />
           </div>
         </TableCell>
         <TableCell>
-          <div className="w-44">
+          <div className="w-60">
             <ProjectPicker variant="row" value={entry.project} onChange={(project: ProjectOption | null) => editing.pick({ project })} />
           </div>
         </TableCell>
@@ -46,8 +43,13 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, timeZone
         <TableCell>
           <BillableMark billable={entry.billable} onToggle={editing.toggleBillable} />
         </TableCell>
-        <TableCell>
-          <TimesField entry={entry} timeZone={timeZone} actions={actions} />
+        <TableCell className="py-1">
+          <div>
+            <TimesField entry={entry} timeZone={timeZone} actions={actions} />
+          </div>
+          <div data-testid="detailed-date" className="px-1 text-xs text-muted-foreground tabular-nums">
+            {localDate(entry.startedAt, timeZone)}
+          </div>
         </TableCell>
         <TableCell className="text-right">
           <DurationField entry={entry} editing={editing} />

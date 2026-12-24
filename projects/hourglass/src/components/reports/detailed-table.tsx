@@ -46,13 +46,12 @@ export function DetailedTable({ entries, timeZone, showUser, filtered }: Props) 
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="pl-4">Date</TableHead>
-                <TableHead>Description</TableHead>
+                <TableHead className="pl-4">Description</TableHead>
                 <TableHead>Project · Client</TableHead>
                 <TableHead>Tags</TableHead>
                 {showUser && <TableHead>User</TableHead>}
                 <TableHead>Billable</TableHead>
-                <TableHead>Start – end</TableHead>
+                <TableHead>Start – end, date</TableHead>
                 <TableHead className="text-right">Duration</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
