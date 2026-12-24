@@ -40,7 +40,6 @@ type RateInput = z.infer<typeof rateInput>;
 const inForce = (ctx: Context, currency: string): SQL | undefined =>
   and(eq(billableRates.workspaceId, ctx.workspace.id), eq(billableRates.currency, currency), isNull(billableRates.replacedAt));
 
-/** The two scope columns of a rate's row. */
 type Target = { projectId: string | null; userId: string | null };
 const WORKSPACE: Target = { projectId: null, userId: null };
 
@@ -75,7 +74,7 @@ const ratesInForce = (db: Pick<Tx, "select">, ctx: Context, currency: string, { 
     )
     .orderBy(desc(billableRates.effectiveFrom));
 
-/** Null for a member. Takes the caller's transaction, so a report reads its currency and rows in one snapshot. */
+/** Null for a member. A report passes its repeatable-read transaction, so its currency and rows share one snapshot. */
 export async function readCurrency(db: Pick<Tx, "select">, ctx: Context): Promise<string | null> {
   if (!canManageTeam(ctx.role)) return null;
   const [workspace] = await db.select({ currency: workspaces.currency }).from(workspaces).where(eq(workspaces.id, ctx.workspace.id));
