@@ -49,6 +49,16 @@ describe("a typed start and end are saved as typed, the duration is the elapsed 
     expect(saved(typed(NY, [["start", "01:00"], ["end", "04:00"], ["date", "2026-03-08"]]), NY)).toBe("2026-03-08T06:00Z 2026-03-08T08:00Z");
   });
 
+  it("saves nothing for equal clocks the user did not both type, even in the repeated hour", () => {
+    const repeated = "2026-11-01T06:30:00Z"; // 01:30, the second time
+    for (const steps of [[], [["date", "2026-11-01"]], [["start", "01:30"]]] as Step[][]) {
+      const d = typed(NY, steps, repeated);
+      expect(d.fields.duration).toBe("0:00:00");
+      expect(plan(d, NY)).toEqual({ kind: "error", error: "The entry must be longer than zero." });
+    }
+    expect(typed(NY, [["start", "01:30"], ["end", "01:30"]], repeated).fields.duration).toBe("1:00:00");
+  });
+
   it("asks about an end on the next day, but not about one in the second occurrence", () => {
     expect(plan(typed(NY, [["date", "2026-10-31"], ["start", "23:00"], ["end", "03:00"]]), NY)).toEqual({ kind: "confirm-overnight", seconds: 5 * 3600 });
     expect(plan(typed(NY, [["date", "2026-11-01"], ["start", "01:30"], ["end", "01:10"]]), NY).kind).toBe("save");

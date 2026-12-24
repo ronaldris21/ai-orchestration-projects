@@ -1,5 +1,5 @@
-import { parseDuration } from "./duration";
-import { editManualField, endDayOffset, formatClock, isCivilDate, manualEntryRange, parseClock, planManualSubmit, typedSeconds, type ManualField, type ManualFields, type ManualSubmit } from "./manual-entry";
+import { formatDuration, parseDuration } from "./duration";
+import { editManualField, EMPTY, endDayOffset, formatClock, isCivilDate, manualEntryRange, parseClock, planManualSubmit, typedSeconds, type ManualField, type ManualFields, type ManualSubmit } from "./manual-entry";
 import { type ClockText, missingTime, wallInstants } from "./wall-time";
 import { addDays, localClock, localDate, startOfLocalDay } from "./zone";
 
@@ -43,6 +43,9 @@ export function editManualDraft(draft: ManualDraft, { field, value }: ManualEdit
   return follow({ ...draft, own, edited: field, fields: { ...draft.fields, [field]: value } }, clock);
 }
 
+/** Equal clocks the user did not both type are an empty span: only a typed pair can mean the whole repeated hour. */
+const emptyClocks = ({ fields, own, edited }: ManualDraft): boolean => edited !== "duration" && !(own.start && own.end) && parseClock(fields.start) === parseClock(fields.end);
+
 /** Fills in what follows: the duration from typed clocks, or from a typed duration the end after the user's start, else the start before their end or now. */
 function follow(edit: ManualDraft, clock: ManualClock): ManualDraft {
   const draft = { ...edit, missingOn: undefined };
@@ -53,7 +56,8 @@ function follow(edit: ManualDraft, clock: ManualClock): ManualDraft {
     if (!draft.own.start) return countBack(draft, duration.seconds, clock);
   }
   const day = { date: draft.date, timeZone: clock.timeZone };
-  return { ...draft, fields: editManualField(draft.fields, draft.edited, draft.fields[draft.edited], day), endsAt: null };
+  const fields = editManualField(draft.fields, draft.edited, draft.fields[draft.edited], day);
+  return { ...draft, fields: emptyClocks(draft) ? { ...fields, duration: formatDuration(0) } : fields, endsAt: null };
 }
 
 /** The start, `seconds` before the end. A date the bar works out on the way stops counting as the user's. */
@@ -128,6 +132,7 @@ export function planManualDraft(draft: ManualDraft, options: PlanOptions): Manua
   const { fields, date, own, edited, endsAt } = draft;
   const { timeZone, overnightConfirmed, clockText } = options;
   if (!endsAt) {
+    if (emptyClocks(draft)) return { kind: "error", error: EMPTY };
     const countsFromEnd = edited === "duration" && own.end && !own.start;
     return countsFromEnd ? endError(draft, options) : planManualSubmit({ fields, date, timeZone, edited, overnightConfirmed, clockText });
   }

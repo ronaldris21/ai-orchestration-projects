@@ -10,7 +10,6 @@ export type Formatter = {
   /** Always `h:mm:ss`: the running timer, the tab title and the values of duration inputs, which must parse back. */
   durationExact(seconds: number): string;
   time(instant: Date): string;
-  /** A clock time ("HH:mm") that has no instant to format, such as one a clock change skips. `bare` drops AM and PM. */
   wallClock(clock: string, bare?: boolean): string;
   timeRange(start: Date, end: Date): { text: string; extraDays: number };
   /** A range in words: the times, with the date on both ends when the local days differ. */

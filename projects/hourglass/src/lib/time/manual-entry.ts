@@ -90,7 +90,7 @@ export function isCivilDate(date: string): boolean {
   return probe.getUTCFullYear() === y && probe.getUTCMonth() === mo - 1 && probe.getUTCDate() === d;
 }
 
-const EMPTY = "The entry must be longer than zero.";
+export const EMPTY = "The entry must be longer than zero.";
 
 export function typedSeconds(text: string, date: string): { ok: true; seconds: number } | { ok: false; error: string } {
   const duration = parseDuration(text);
