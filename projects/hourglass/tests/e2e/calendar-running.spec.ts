@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { formatInTimeZone } from "date-fns-tz";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
+import { shownBox } from "./helpers";
 
 // CLK-229: the running block opens the edit dialog, with Stop and "Open in tracker".
 // The server's clock can't be faked, so the user's zone is picked to make it about noon there: a timer started a few
@@ -181,8 +182,8 @@ test("after Back, a start inside the time spent away is saved", async ({ page, d
 test("a running block under 24 minutes is drawn over the now line, with its pulsing edge inside the fill", async ({ page, db, workspace }) => {
   await seedRunning(db, workspace, "Just started", ago(1 / 6));
   await page.goto("/calendar");
-  const block = (await running(page).boundingBox())!;
-  const edge = (await running(page).getByTestId("calendar-running-edge").boundingBox())!;
+  const block = await shownBox(running(page));
+  const edge = await shownBox(running(page).getByTestId("calendar-running-edge"));
   expect(edge.x - block.x).toBeGreaterThanOrEqual(4);
   expect(block.y + block.height - (edge.y + edge.height)).toBeGreaterThanOrEqual(2);
   const zIndex = (el: Element) => Number(getComputedStyle(el).zIndex) || 0;

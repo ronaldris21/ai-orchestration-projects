@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
+import { shownBox as box } from "./helpers";
 
 // CLK-26: the calendar's week and day view. Most tests look at a fixed past week (Mon 2026-03-09 to Sun 2026-03-15,
 // after the spring-forward change) so the picture never moves; the tests that need "now" use the real clock.
@@ -37,12 +38,6 @@ async function project(db: postgres.Sql, workspace: Workspace, name: string, col
 const column = (page: Page, date: string): Locator => page.locator(`[data-testid="calendar-day-column"][data-date="${date}"]`);
 const header = (page: Page, date: string): Locator => page.locator(`[data-testid="calendar-day-header"][data-date="${date}"]`);
 const block = (page: Page, text: string): Locator => page.getByTestId("calendar-block").filter({ hasText: text });
-
-async function box(l: Locator) {
-  const b = await l.boundingBox();
-  if (!b) throw new Error("not visible");
-  return b;
-}
 
 test("a signed-in user reaches the Calendar from the sidebar: a week grid, no placeholder", async ({ page }) => {
   await page.goto("/tracker");

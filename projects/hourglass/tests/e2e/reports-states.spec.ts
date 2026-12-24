@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
+import { shownBox } from "./helpers";
 
 const timeZone = "UTC";
 test.use({ timezoneId: timeZone });
@@ -49,16 +50,6 @@ async function holdRsc(page: Page, matches: (pathname: string) => boolean) {
 }
 
 type Box = { x: number; y: number; width: number; height: number };
-/**
- * `boundingBox()` answers at once, with null for an element that is in the document but not shown yet, such as a streamed
- * part of the page React has not revealed when `goto` returns. So wait until it shows.
- */
-async function shownBox(locator: Locator): Promise<Box> {
-  await expect(locator).toBeVisible();
-  const found = await locator.boundingBox();
-  if (!found) throw new Error(`${locator} has no box`);
-  return found;
-}
 const box = (page: Page, testId: string) => shownBox(page.getByTestId(testId).first());
 async function boxes(page: Page) {
   const title = await shownBox(page.getByRole("heading", { level: 1, name: "Reports" }));
@@ -80,6 +71,8 @@ for (const size of SIZES) {
     const prefetched = page.waitForResponse((r) => r.request().headers()["next-router-prefetch"] !== undefined && r.url().includes("/reports"));
     await page.goto("/tracker");
     await page.waitForLoadState("networkidle");
+    // Leaving before the tracker is revealed leaves its own loading skeleton in the page beside the Reports one.
+    await expect(page.getByTestId("timer-bar")).toBeVisible();
     await page.evaluate(() => (window as unknown as { next: { router: { prefetch(href: string): void } } }).next.router.prefetch("/reports"));
     await prefetched;
     await page.waitForTimeout(300);
