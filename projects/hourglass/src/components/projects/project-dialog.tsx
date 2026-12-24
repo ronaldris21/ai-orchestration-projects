@@ -266,7 +266,7 @@ function BillableField({ checked, onChange }: { checked: boolean; onChange: (on:
   return (
     <div className="flex flex-col gap-1">
       <label className="flex h-9 items-center gap-2 text-sm">
-        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-describedby="project-billable-help" className="size-4 accent-primary" />
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-describedby="project-billable-help" className="size-6 accent-primary" />
         Billable by default
       </label>
       <p id="project-billable-help" className="text-xs text-muted-foreground">

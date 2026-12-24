@@ -12,7 +12,7 @@ export function WeeklyGrouping({ canListIdle }: { canListIdle: boolean }) {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       {canListIdle && params.group === "user" && (
         <label className="flex h-9 items-center gap-2 text-sm">
-          <input type="checkbox" checked={params.idle} onChange={(e) => go({ ...params, idle: e.target.checked } as WeeklyParams)} className="size-4 accent-primary" />
+          <input type="checkbox" checked={params.idle} onChange={(e) => go({ ...params, idle: e.target.checked } as WeeklyParams)} className="size-6 accent-primary" />
           Show members without time
         </label>
       )}
