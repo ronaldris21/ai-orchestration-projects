@@ -65,3 +65,4 @@ component-formats-own-dates	component-formats-own-durations	projects/hourglass/e
 button-variants-without-cn	buttonvariants-without-cn-loses-border	projects/hourglass/eslint.config.mjs, projects/hourglass/tests/unit/button-variants-cn.test.ts
 release-gate-only-failure	spec-not-excluded-from-release-gate,release-export-missing-env	projects/hourglass/tests/unit/e2e-target-setup.test.ts (every spec with its own server or database is in NOT_IN_RELEASE_GATE)
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
+local-run-host-load	stop-gate-full-suite,uncapped-local-test-workers	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/test-changed.test.ts (pnpm test:unit: 2 workers outside CI; test:changed runs only related unit tests)
