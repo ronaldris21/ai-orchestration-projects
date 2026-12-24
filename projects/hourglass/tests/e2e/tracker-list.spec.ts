@@ -322,6 +322,11 @@ test("Load more that finds nothing left ends the list, even when the page was se
   await page.getByRole("button", { name: "Load more" }).click();
   await expect(emptyCard(page)).toContainText("No time tracked yet");
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+
+  // The range that answer found empty must not be claimed once an entry in it has been added.
+  await addThirtyDaysBack(page);
+  await expect(nothingLately(page)).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^Nothing tracked .+\.$/ })).toHaveCount(0);
 });
 
 test("500 entries in one week render, with the week total equal to the sum of the rows", async ({ page, db, workspace }) => {
