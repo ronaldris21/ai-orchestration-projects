@@ -41,3 +41,73 @@ ai_cfg() { jq -r "$1 // empty" "$AI_CONFIG" 2>/dev/null; }
 # ai_plan_approved <ticket file>: a log line `- <date> · <reviewer|orchestrator…> · PLAN APPROVED…` that no later
 # reviewer `PLAN CHANGES` line supersedes. Prose that merely mentions the phrase doesn't count.
 ai_plan_approved() { awk '/^- .*· *(reviewer|orchestrator)[^·]*· *PLAN APPROVED/{ok=1} /^- .*· *reviewer[^·]*· *PLAN CHANGES/{ok=0} END{exit !ok}' "$1"; }
+
+# Who is building (ai-assign's maxBuilders). Every input is an argument, never an environment variable.
+ai_ticket_file() { find "$1" -maxdepth 1 -iname "$2-*.md" 2>/dev/null | head -1; }
+ai_ticket_id() { local n="${1##*/}"; [[ $n =~ ^([A-Za-z]+-[0-9]+[a-z]?)[-.] ]] && echo "${BASH_REMATCH[1]}" || echo "${n%.md}"; }
+ai_ticket_field() { [ -z "$1" ] || sed -n "s/^$2: *//p" "$1" | head -1; }
+# ai_leased_ids <treehouse status JSON> -> "<ID>\t<holder>\t<slot path>" per builder lease; fails on anything but a JSON
+# array. The ID comes from the branch, else from the holder's name, else it is the holder, so no lease is lost.
+ai_leased_ids() {
+  printf '%s' "$1" | jq -rs '
+    if length != 1 or (.[0] | type) != "array" then error("not a lease list") else .[0][] end
+    | select(.status == "leased" and (.lease_id // "") != "" and ((.lease_holder // "") | startswith("builder")))
+    | .lease_holder as $h
+    | ([(.branch // "") | match("[A-Za-z]+-[0-9]+[a-z]?(?=-|$)").string]
+       + [$h | capture("^builder-(?<p>[A-Za-z]+)-?(?<n>[0-9]+)") | "\(.p | ascii_upcase)-\(.n)"]
+       + [$h]) as $ids
+    | [$ids[0], $h, .path] | @tsv'
+}
+# ai_busy <tickets dir> <ai_leased_ids lines> <ID to skip> -> the ticket IDs that count. A lease counts unless its ticket
+# is testing, verified or done. Without one, an in-progress ticket counts for 30 minutes after its assignment; the older
+# ones are named on stderr.
+ai_busy() {
+  local dir="$1" leased cutoff id f at idle=""
+  leased=$(printf '%s\n' "$2" | cut -f1)
+  cutoff=$(jq -rn 'now - 1800 | strftime("%Y-%m-%d %H:%M")') || return 1
+  {
+    while IFS= read -r id; do
+      [ -n "$id" ] || continue
+      case "$(ai_ticket_field "$(ai_ticket_file "$dir" "$id")" status)" in
+        testing|verified|'done') ;;
+        *) printf '%s\n' "$id" ;;
+      esac
+    done <<<"$leased"
+    for f in "$dir"/*.md; do
+      [ "$(ai_ticket_field "$f" status)" = in-progress ] || continue
+      id=$(ai_ticket_id "$f")
+      ! grep -qixF -- "$id" <<<"$leased" || continue
+      at=$(sed -n 's/^- \([0-9-]\{10\} [0-9:]\{5\}\) · .*→ in-progress\. Assigned to.*/\1/p' "$f" | tail -1)
+      if [[ $at > $cutoff ]]; then printf '%s\n' "$id"; else idle="$idle $id"; fi
+    done
+    [ -z "$idle" ] || echo "ai-assign: not counted, in-progress with no builder lease and assigned over 30 minutes ago:$idle" >&2
+  } | awk -v skip="$3" 'tolower($0) != tolower(skip) && !seen[tolower($0)]++'
+}
+# ai_idle <slot path> -> time since the newer of the slot's last HEAD reflog entry and index write, else "unknown".
+ai_idle() {
+  local git_dir t at=0 age
+  [ -n "$1" ] && [ -e "$1/.git" ] && git_dir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || { echo unknown; return 0; }
+  for t in "$(tail -1 "$git_dir/logs/HEAD" 2>/dev/null | awk -F'\t' '{ n = split($1, w, " "); print w[n-1] }')" \
+           "$(stat -c %Y "$git_dir/index" 2>/dev/null || stat -f %m "$git_dir/index" 2>/dev/null)"; do
+    if [[ $t =~ ^[0-9]+$ ]] && (( t > at )); then at=$t; fi
+  done
+  (( at > 0 )) || { echo unknown; return 0; }
+  age=$(( $(date +%s) - at ))
+  printf '%dh%02dm\n' $(( age / 3600 )) $(( age % 3600 / 60 ))
+}
+# ai_builders <tickets dir> <ai_leased_ids lines> <counted IDs> -> one line per counted builder: ID, holder, status, idle.
+ai_builders() {
+  local dir="$1" id f status rows holder path
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    f=$(ai_ticket_file "$dir" "$id"); status=$(ai_ticket_field "$f" status)
+    rows=$(awk -F'\t' -v id="$id" 'tolower($1) == tolower(id)' <<<"$2")
+    if [ -z "$rows" ]; then
+      echo "  $id  $(ai_ticket_field "$f" assignee)  ${status:-no ticket}  idle unknown"
+      continue
+    fi
+    while IFS=$'\t' read -r _ holder path; do
+      echo "  $id  $holder  ${status:-no ticket}  idle $(ai_idle "$path")"
+    done <<<"$rows"
+  done <<<"$3"
+}
