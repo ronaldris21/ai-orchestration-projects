@@ -9,8 +9,6 @@ import { PROJECT_ROOT } from "./env";
 /** Entries with no file yet, each with the ticket that adds it. An `ai-setup/` row may outlive that: the file arrives by tooling sync. */
 const PENDING: Record<string, string> = {
   ".github/": "CLK-251",
-  "src/lib/money": "CLK-24",
-  "src/server/rates.ts": "CLK-24",
   "src/server/entry-amounts.ts": "CLK-24",
   "ai-setup/bin/ai-merge": "CLK-241",
   "ai-setup/bin/ai-ci-record": "CLK-244",
