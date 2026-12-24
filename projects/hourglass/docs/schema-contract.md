@@ -18,6 +18,7 @@ the orchestrator.
 | `tags` | CLK-12 | uuid pk, workspace_id uuid fk not null, unique (workspace_id, lower(name)) | `src/db/schema/tags.ts` |
 | `time_entries` | CLK-4 | uuid pk, workspace_id uuid, user_id text, description, started_at timestamptz, ended_at timestamptz null, duration_seconds int null | running timer = ended_at null; partial unique index on user_id where ended_at is null |
 | `time_entry_tags`, project link | CLK-13 | `time_entries.project_id` uuid null FK → `projects.id` ON DELETE RESTRICT; `time_entry_tags` (`time_entry_id` FK cascade, `tag_id`, `workspace_id` FK cascade), PK (`time_entry_id`, `tag_id`), composite FK (`workspace_id`, `tag_id`) → `tags` (`workspace_id`, `id`) RESTRICT | `src/db/schema/time-entry-tags.ts`; indexes `time_entries_workspace_project_started_idx` (workspace_id, project_id, started_at) INCLUDE (user_id, duration_seconds, billable) and `time_entry_tags_tag_entry_idx` (tag_id, time_entry_id). A RESTRICT refusal is SQLSTATE 23001, not 23503. No DB guard that the project is in the entry's workspace (the server checks it) |
+| `billable_rates`, `workspaces.currency` | CLK-24 | bigint pk, workspace_id uuid fk, project_id or user_id or neither (the workspace), currency, rate_minor int null, effective_from timestamptz, replaced_at null while in force | rules under "Money" below. Only `src/server/rates.ts` reads the table |
 | `src/lib/time/*` | CLK-6 | pure functions, no DB | parse/format durations, group by day in a tz, week ranges, presets |
 
 Migrations: each ticket generates its own migration with `pnpm db:generate`. If two branches generate the same
@@ -77,6 +78,12 @@ Last line of defence, at deploy time: the rehearsal starts the image production 
 that commit's smoke suite, including `tests/smoke/rehearsal-writes.spec.ts` (sign up, run a timer, read it back),
 which writes only on the copy. A migration that is expand-shaped but still breaks old writes (for example a
 `CHECK … NOT VALID` the old inserts violate) fails there, before production is touched.
+
+## Money (CLK-24)
+- **Lookup.** An entry's rate is decided by the entry's own start: the latest `effective_from` not after it, among rows in force (`replaced_at is null`) in the workspace's current currency. The project's rate wins, then the person's, then the workspace's; a null `rate_minor` falls through to the next. Entries are never stamped, and nothing is computed from "the current rate". An entry that crosses a rate change is billed whole at the rate of its start.
+- **History.** A rate's value, start, currency and author are never edited. A correction, move or removal marks the row replaced (`replaced_at`, `replaced_by`) and keeps it, and touches no other rate.
+- **Rounding.** Rates and amounts are integers in the currency's minor unit, with the decimals pinned in `src/lib/money`. An amount is rounded half-up once per entry, in SQL only: `(duration_seconds::bigint * rate_minor + 1800) / 3600`. Totals are sums of those integers.
+- **Visibility.** Only owners and admins read or change rates or see the currency. Never select whole `workspaces` rows for a member.
 
 ## Next wave: columns, modules and UI ownership (added by the PM, 2026-12-05)
 

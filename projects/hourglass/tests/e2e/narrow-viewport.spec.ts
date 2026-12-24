@@ -26,7 +26,10 @@ test("A4: owner pages don't scroll sideways at 375px", async ({ page, db, worksp
   await db`insert into time_entries (workspace_id, user_id, description, started_at, ended_at, duration_seconds)
     values (${workspace.id}, ${workspace.userId}, ${`${long} entry description`}, now() - interval '2 hours', now() - interval '1 hour', 3600)`;
 
-  for (const path of ["/team", "/tracker", "/clients", "/projects", "/tags"]) {
+  await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values
+    (${workspace.id}, 'USD', 1000000000, '2025-01-01Z'), (${workspace.id}, 'USD', 999999999, '2026-06-01Z')`;
+
+  for (const path of ["/team", "/tracker", "/clients", "/projects", "/tags", "/settings"]) {
     await expectNoHorizontalOverflow(page, path);
   }
 });
