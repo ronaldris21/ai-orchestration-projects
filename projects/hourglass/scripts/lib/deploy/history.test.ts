@@ -250,6 +250,12 @@ describe("rollbackChoice (CLK-297)", () => {
       expect(rollbackChoice(log, unknown("docker hung"), undefined, all)).toEqual({ refuse: expect.stringMatching(/--to 4a3e4dfab2b9$/) });
     });
 
+    it("suggests no command that --to would refuse: the running commit's own deploy failed", () => {
+      const stuck = at(rec("deploy", NEW, "failed", NOW), "2026-12-29T15:10:00.000Z", "prod");
+      const log = [...good, stuck, at(rec("deploy", A, "failed", NEW.slice(0, 12)), "2026-12-29T15:20:00.000Z", "prod")];
+      expect(rollbackChoice(log, running(NEW), undefined, all)).toEqual({ refuse: "production is already on, or was being put back to, ffffffffffff." });
+    });
+
     it("a failed redeploy of the running commit doesn't block a rollback away from it", () => {
       const log = [...good, at(rec("deploy", NOW, "failed", NOW.slice(0, 12)), "2026-12-29T15:10:00.000Z", "prod")];
       expect(rollbackChoice(log, running(NOW), undefined, all)).toMatchObject({ target: MID });

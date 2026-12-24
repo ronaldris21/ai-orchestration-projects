@@ -220,7 +220,8 @@ export function rollbackChoice(records: readonly DeployRecord[], { current, reas
   const failedDeploy = swap?.result === "failed" && !sameCommit(swap.sha, current) && sameCommit(swap.prevSha, current);
   const failedRollback = !sameCommit(served, current) && sameCommit(restartTarget(records), current);
   if (failedDeploy || failedRollback) {
-    return { refuse: `production is already on, or was being put back to, ${tagOf(current)}. To restart it: ${rollbackCommand(current)}` };
+    const restart = "target" in namedTarget(records, current, eligible, []) ? ` To restart it: ${rollbackCommand(current)}` : "";
+    return { refuse: `production is already on, or was being put back to, ${tagOf(current)}.${restart}` };
   }
   const target = rollbackTarget(records, current, eligible);
   return target ? { target, deployedAt: "", tested: true } : { refuse: `nothing to roll back to: no successful deploy of an origin/main commit older than the running ${tagOf(current)}. A person can name one: ${rollbackCommand("<sha12>")}` };
