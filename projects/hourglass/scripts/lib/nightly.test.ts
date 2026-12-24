@@ -75,6 +75,11 @@ describe("nightlyCommand", () => {
     expect(complaints()).toHaveLength(1);
   });
 
+  it("notifies when the run cannot even start, or loses its lock", async () => {
+    await expect(nightlyCommand([], { ...deps(), lock: async () => Promise.reject(new Error("connect ECONNREFUSED")) })).rejects.toThrow("ECONNREFUSED");
+    expect(notified).toEqual(["Hourglass nightly could not run"]);
+  });
+
   it("does nothing on --dry-run, a bad argument or a held lock", async () => {
     expect(await nightlyCommand(["--dry-run"], deps())).toBe(0);
     expect(await nightlyCommand(["--now"], deps())).toBe(2);

@@ -18,7 +18,7 @@ export type PlistInput = { label: string; node: string; tsxCli: string; root: st
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** A calendar job has no KeepAlive or RunAtLoad, and no Background type, which would throttle a CI run into timeouts. */
+/** A calendar job is not kept alive or run at load, and has no Background type, which would throttle a CI run into timeouts. */
 function scheduleXml(s: Schedule): string {
   if ("calendar" in s) {
     return `  <key>RunAtLoad</key>

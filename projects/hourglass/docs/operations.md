@@ -396,7 +396,8 @@ check or a network failure. Exit 75 now means another live cd loop holds the loc
 
 ## Deploy tests (CLK-246)
 The Docker deploy tests are their own vitest project, `integration-deploy` (`pnpm test:integration:deploy`, CI stage
-after `test:integration`). `pnpm test:integration` leaves those files out. The lock that runs the two heavy files one
+after `test:integration`). `pnpm test:integration` leaves those files out. The stage fails, rather than letting the
+tests skip, when Docker, `node:24-alpine` or an earlier commit's app image is missing. The lock that runs the two heavy files one
 after the other (CLK-66) is unchanged.
 - **Per-PR CI** runs them by the first matching rule: `--deploy-tests always`; `CI_PRIORITY=release`; uncommitted
   changes; no merge base with `origin/dev`; an empty diff (a branch tip or release head); a changed path under

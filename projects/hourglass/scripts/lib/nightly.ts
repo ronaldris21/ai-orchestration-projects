@@ -5,16 +5,15 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, write
 import { join } from "node:path";
 import { childEnv, git, runLogged, sharedProjectDir } from "./cd/exec";
 import { installAgent, uninstallAgent } from "./cd/launchd";
-import { asyncGitFetch, notify } from "./cd/run";
-import { retrying } from "./cd/retake";
+import { EXIT_BUSY, fetchOrigin, notify } from "./cd/run";
 import { prepareWorktree } from "./cd/worktree";
-import type { CiRecord } from "./ci-record";
+import { type CiRecord, ciRecordDir } from "./ci-record";
 import { maskSecrets } from "./env";
 import { LockBusyError, withLock } from "./lock";
 
 export const NIGHTLY_LABEL = "dev.hourglass.nightly";
 export const NIGHTLY_AT = { Hour: 3, Minute: 17 };
-export const EXIT_BUSY = 75;
+export { EXIT_BUSY };
 const TSV_HEADER = "time\tsha\tresult\trecord\tfailed_stage";
 
 export type NightlyDeps = {
@@ -31,20 +30,22 @@ export type NightlyDeps = {
   inboxDir: string;
 };
 
+const nightlyRunsDir = (shared: string): string => join(shared, ".ai-setup", "runs", "nightly");
+
 function realDeps(): NightlyDeps {
   const shared = sharedProjectDir();
   const log = (m: string) => console.log(maskSecrets(`[nightly ${new Date().toISOString().slice(11, 19)}] ${m}`));
   return {
     lock: (fn) => withLock("nightly", fn),
-    fetch: () => retrying("git fetch origin", asyncGitFetch, { attempts: 3, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), log }),
+    fetch: () => fetchOrigin(log),
     tip: () => git(["rev-parse", "refs/remotes/origin/dev"]),
     prepare: (sha, logFile) => prepareWorktree({ env: "nightly" }, sha, logFile),
-    runCi: async (cwd, logFile) => (await runLogged("pnpm", ["run", "pipeline", "ci", "--deploy-tests", "always"], logFile, { cwd, env: childEnv() })).code,
-    recordFile: (sha) => join(shared, ".ai-setup", "runs", "ci-sha", `${sha}.json`),
+    runCi: async (cwd, logFile) => (await runLogged("pnpm", ["run", "pipeline", "ci", "--deploy-tests", "always"], logFile, { cwd, env: childEnv(), group: true })).code,
+    recordFile: (sha) => join(ciRecordDir(shared), `${sha}.json`),
     notify,
     log,
     now: () => new Date(),
-    runsDir: join(shared, ".ai-setup", "runs", "nightly"),
+    runsDir: nightlyRunsDir(shared),
     inboxDir: join(shared, ".ai-setup", "complaints", "inbox"),
   };
 }
@@ -140,12 +141,16 @@ export async function nightlyCommand(args: readonly string[], deps: NightlyDeps 
   try {
     return await deps.lock(() => underNightlyLock(deps));
   } catch (err) {
-    if (!(err instanceof LockBusyError)) throw err;
+    if (!(err instanceof LockBusyError)) {
+      // db-test down at 03:17, or the lock lost mid-run: a night that never ran must not look like a quiet green one.
+      deps.notify("Hourglass nightly could not run", maskSecrets(err instanceof Error ? err.message : String(err)));
+      throw err;
+    }
     console.error("another nightly run holds the nightly lock; nothing was done");
     return EXIT_BUSY;
   }
 }
 
 export const nightlyInstall = (args: readonly string[]): Promise<number> =>
-  installAgent({ label: NIGHTLY_LABEL, command: "nightly", schedule: { calendar: NIGHTLY_AT }, runsDir: join(sharedProjectDir(), ".ai-setup", "runs", "nightly") }, args);
+  installAgent({ label: NIGHTLY_LABEL, command: "nightly", schedule: { calendar: NIGHTLY_AT }, runsDir: nightlyRunsDir(sharedProjectDir()) }, args);
 export const nightlyUninstall = (args: readonly string[]): Promise<number> => uninstallAgent(NIGHTLY_LABEL, args);

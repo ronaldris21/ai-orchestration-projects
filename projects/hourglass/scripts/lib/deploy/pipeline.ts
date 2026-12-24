@@ -163,7 +163,7 @@ const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right af
 export type DeployOptions = { env?: DeployTarget; allowBranch?: boolean };
 
 /** HEAD with the refusals that need no lock. Prints why and returns null when this commit may not be deployed. */
-function pinRelease(opts: DeployOptions): { sha: string; branch: string; blocked: string | null } | null {
+function pinRelease(opts: DeployOptions): { sha: string; branch: string; blocked: string | null; target: DeployTarget; want: string } | null {
   const sha = git("rev-parse", "HEAD");
   const branch = git("rev-parse", "--abbrev-ref", "HEAD");
   const dirty = git("status", "--porcelain", "--untracked-files=no", "--", ".") !== "";
@@ -188,7 +188,7 @@ function pinRelease(opts: DeployOptions): { sha: string; branch: string; blocked
     console.error(`refusing to deploy ${tagOf(sha)} to ${target}: ${blocked}. ${hint}`);
     return null;
   }
-  return { sha, branch, blocked };
+  return { sha, branch, blocked, target, want };
 }
 
 export async function deploy(opts: DeployOptions = {}): Promise<number> {
@@ -220,9 +220,7 @@ async function deployLocked(lock: Lock, opts: DeployOptions & { pinnedSha: strin
   }
   const release = pinRelease(opts);
   if (!release) return 1;
-  const { sha, branch, blocked } = release;
-  const target: DeployTarget = opts.env ?? "production";
-  const want = RELEASE_BRANCH[target];
+  const { sha, branch, blocked, target, want } = release;
   const testingOnly = target === "testing" || blocked !== null;
   return runDeploy(lock, {
     sha,

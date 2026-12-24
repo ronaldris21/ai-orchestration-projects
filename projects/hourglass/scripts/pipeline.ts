@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CiArgs, parseCiArgs } from "./lib/ci-args";
-import { buildRecord, writeRecord, type StageResult } from "./lib/ci-record";
+import { buildRecord, ciRecordDir, writeRecord, type StageResult } from "./lib/ci-record";
 import { withCiSlot } from "./lib/ci-slots";
 import { stagesFor } from "./lib/ci-stages";
 import { isShuttingDown, killGroupOnCleanup } from "./lib/cleanup";
@@ -81,7 +81,7 @@ async function ciRun(): Promise<number> {
   const end = treeState();
   try {
     const file = writeRecord(
-      join(sharedProjectDir(), ".ai-setup", "runs", "ci-sha"),
+      ciRecordDir(sharedProjectDir()),
       buildRecord({
         sha: start.sha, endSha: end.sha, branch: start.branch, cleanAtStart: start.clean, cleanAtEnd: end.clean,
         stages, startedAt, finishedAt: new Date(), tree: start.tree,

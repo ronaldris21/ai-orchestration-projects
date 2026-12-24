@@ -56,6 +56,9 @@ export function buildRecord(i: Input): CiRecord {
   };
 }
 
+/** Where records live, under the main checkout's project folder, so every worktree and deploy reads the same ones. */
+export const ciRecordDir = (sharedProject: string): string => join(sharedProject, ".ai-setup", "runs", "ci-sha");
+
 /** Writes `<dir>/<sha>.json` atomically (tmp file + rename); the last run of a SHA wins. Returns the path. */
 export function writeRecord(dir: string, record: CiRecord): string {
   mkdirSync(dir, { recursive: true });

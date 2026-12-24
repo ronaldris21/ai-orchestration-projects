@@ -1,6 +1,6 @@
 // CLK-246: the deploy gate. Fake dependencies only: nothing here starts a deploy, a slot or Docker.
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -90,25 +90,77 @@ describe("deploy-tests preflight", () => {
   beforeAll(() => (bin = mkdtempSync(join(tmpdir(), "clk246-docker-"))));
   afterAll(() => rmSync(bin, { recursive: true, force: true }));
 
-  const preflight = (exit: number) => {
-    writeFileSync(join(bin, "docker"), `#!/bin/sh\nexit ${exit}\n`);
+  const git = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const earlier = () => execFileSync("git", ["rev-parse", "--short=12", "HEAD~1"], { cwd: PROJECT_ROOT, encoding: "utf8" }).trim();
+
+  /** Runs the preflight with a fake `docker` whose `info` / `image inspect` fail on request and that lists `images`. */
+  const preflight = (docker: { fail?: string; images?: string }) => {
+    writeFileSync(join(bin, "docker"), `#!/bin/sh\n[ "$1" = "${docker.fail ?? "-"}" ] && exit 1\n[ "$1" = images ] && echo "${docker.images ?? ""}"\nexit 0\n`);
     chmodSync(join(bin, "docker"), 0o755);
+    if (!existsSync(join(bin, "git"))) symlinkSync(git, join(bin, "git"));
     return spawnSync(process.execPath, ["--import", "tsx", "scripts/deploy-tests-preflight.ts"], { cwd: PROJECT_ROOT, encoding: "utf8", env: { ...process.env, PATH: bin } });
   };
 
-  it("fails when Docker does not answer, instead of letting the tests skip as green", () => {
-    const r = preflight(1);
+  it.each([
+    ["Docker does not answer", { fail: "info" }, "Docker is not running"],
+    ["the port test's base image is missing", { fail: "image" }, "node:24-alpine"],
+    ["no earlier commit has an image", { images: "0".repeat(12) }, "image of an earlier commit"],
+  ])("fails when %s, instead of letting the tests skip as green", (_what, docker, why) => {
+    const r = preflight({ images: earlier(), ...docker });
     expect(r.status).toBe(1);
+    expect(r.stderr).toContain(why);
     expect(r.stderr).toContain("nothing would be proven");
   }, 30_000);
 
-  it("passes when it does", () => {
-    expect(preflight(0).status).toBe(0);
+  it("passes when the tests have what they need", () => {
+    expect(preflight({ images: earlier() }).status).toBe(0);
   }, 30_000);
 
   it("runs before vitest in the deploy stage", () => {
     const pkg = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> };
     expect(pkg.scripts[DEPLOY_STAGE]).toMatch(/^tsx scripts\/deploy-tests-preflight\.ts && vitest run --project integration-deploy\b/);
+  });
+});
+
+describe("a signalled run takes its CI child with it", () => {
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const waitFor = async (what: () => boolean) => {
+    for (const end = Date.now() + 20_000; !what(); ) {
+      if (Date.now() > end) throw new Error("timed out");
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
+
+  it("kills the group runLogged started before the parent exits", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "clk246-group-"));
+    const pidFile = join(dir, "pid");
+    const script = join(dir, "parent.mts");
+    writeFileSync(
+      script,
+      `import { runLogged } from ${JSON.stringify(join(PROJECT_ROOT, "scripts/lib/cd/exec.ts"))};
+await runLogged("sh", ["-c", "echo $$ > ${pidFile}; exec sleep 60"], ${JSON.stringify(join(dir, "log"))}, { cwd: ${JSON.stringify(dir)}, env: process.env, group: true });
+`,
+    );
+    const parent = spawn(process.execPath, ["--import", "tsx", script], { cwd: PROJECT_ROOT, stdio: "ignore" });
+    const closed = new Promise((r) => parent.once("close", r));
+    await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"));
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    parent.kill("SIGTERM");
+    await closed;
+    await waitFor(() => !alive(pid));
+    rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
+
+  it("is what the inline deploy tests and the nightly CI use", () => {
+    for (const rel of ["scripts/lib/deploy-tests-gate.ts", "scripts/lib/nightly.ts"])
+      expect(readFileSync(join(PROJECT_ROOT, rel), "utf8"), rel).toMatch(/runLogged\([^;]*group: true/);
   });
 });
 

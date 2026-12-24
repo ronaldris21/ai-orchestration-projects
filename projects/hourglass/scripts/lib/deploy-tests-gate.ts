@@ -1,9 +1,10 @@
-// CLK-246: no tree reaches testing or production unless the deploy test chain passed on exactly that tree. A CI record
-// of the same tree proves it; otherwise the chain runs here, on the checkout being deployed, before the deploy lock.
+// CLK-246: a deploy to testing or production needs the deploy test chain to have passed on exactly that tree. A CI
+// record of the same tree proves it; otherwise the chain runs here, on the checkout being deployed, before the deploy
+// lock. Rollback is not gated: it only ships a commit that was already deployed.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { childEnv, git, runLogged, sharedProjectDir } from "./cd/exec";
-import type { CiRecord } from "./ci-record";
+import { type CiRecord, ciRecordDir } from "./ci-record";
 import { withCiSlot } from "./ci-slots";
 import { DEPLOY_STAGE } from "./deploy-test-paths";
 import { PROJECT_ROOT } from "./env";
@@ -68,13 +69,13 @@ export function readCiRecords(dir: string): CiRecord[] {
 }
 
 export function deployTestsDeps(log: (m: string) => void): DeployTestsGateDeps {
-  const runs = join(sharedProjectDir(), ".ai-setup", "runs");
+  const shared = sharedProjectDir();
   return {
-    records: () => readCiRecords(join(runs, "ci-sha")),
+    records: () => readCiRecords(ciRecordDir(shared)),
     treeOf: (sha) => git(["rev-parse", `${sha}^{tree}`]),
     run: (logFile) =>
-      withCiSlot(async () => (await runLogged("pnpm", ["run", DEPLOY_STAGE], logFile, { cwd: PROJECT_ROOT, env: childEnv() })).code, { priority: "release" }),
+      withCiSlot(async () => (await runLogged("pnpm", ["run", DEPLOY_STAGE], logFile, { cwd: PROJECT_ROOT, env: childEnv(), group: true })).code, { priority: "release" }),
     log,
-    logDir: join(runs, "deploy-tests"),
+    logDir: join(shared, ".ai-setup", "runs", "deploy-tests"),
   };
 }
