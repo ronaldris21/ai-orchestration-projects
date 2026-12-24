@@ -117,7 +117,7 @@ position() {
 give_up() {
   local after="$((wait_max / 1000))s"
   ((wait_max < 60000)) || after="$((wait_max / 60000))m"
-  echo "ai-slot: pool still full after $after${place:+ (was ${place%% of *})}; exit 75. Log BLOCKED (pool full) in the ticket and stop; never improvise a worktree." >&2
+  echo "ai-slot: pool still full after $after${place:+ (was ${place%% of *})}; exit 75. Log BLOCKED (pool full) in the ticket, set it to blocked and stop; never improvise a worktree." >&2
   exit 75
 }
 while :; do
