@@ -172,6 +172,15 @@ async function awayAndBack(page: Page) {
   await expect(page).toHaveURL(/\/tracker$/);
 }
 
+async function addThirtyDaysBack(page: Page) {
+  const bar = page.getByTestId("timer-bar");
+  await bar.getByRole("button", { name: "Manual mode" }).click();
+  await bar.getByLabel("Date", { exact: true }).fill(addDays(localDate(new Date(), timeZone), -30));
+  await bar.getByLabel("Start time", { exact: true }).fill("09:00");
+  await bar.getByLabel("End time", { exact: true }).fill("10:00");
+  await bar.getByRole("button", { name: "Add", exact: true }).click();
+}
+
 test("a refused Start leaves the empty card as it was: it never says a timer runs", async ({ page }) => {
   await page.goto("/tracker");
   await expect(emptyCard(page)).toContainText("No time tracked yet");
@@ -195,12 +204,7 @@ test("a refused Start leaves the empty card as it was: it never says a timer run
 test("an entry added more than two weeks back to an empty tracker is not called no history", async ({ page }) => {
   await page.goto("/tracker");
   await expect(emptyCard(page)).toContainText("No time tracked yet");
-  const bar = page.getByTestId("timer-bar");
-  await bar.getByRole("button", { name: "Manual mode" }).click();
-  await bar.getByLabel("Date", { exact: true }).fill(addDays(localDate(new Date(), timeZone), -30));
-  await bar.getByLabel("Start time", { exact: true }).fill("09:00");
-  await bar.getByLabel("End time", { exact: true }).fill("10:00");
-  await bar.getByRole("button", { name: "Add", exact: true }).click();
+  await addThirtyDaysBack(page);
 
   await expect(nothingLately(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
@@ -287,6 +291,27 @@ test("moving the last recent entry far back, and back again, keeps the end of th
   await awayAndBack(page);
   await expect(nothingLately(page)).toBeVisible();
   await expect(emptyCard(page)).toHaveCount(0);
+});
+
+test("after Load more reached the end and its only entry is deleted, an older entry added then is offered again", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ start: at(addDays(localDate(new Date(), timeZone), -20), 9), seconds: 600, description: "Loaded one" }]);
+  await page.goto("/tracker");
+  const loadMore = page.getByRole("button", { name: "Load more" });
+  await loadMore.click();
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
+  await deleteRow(page, "Loaded one");
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+  await deleted(db, workspace, "Loaded one");
+
+  await addThirtyDaysBack(page);
+  await expect(nothingLately(page)).toBeVisible();
+  await expect(emptyCard(page)).toHaveCount(0);
+  // Paging starts over from the first page: the two weeks before it are empty, the ones before those hold the entry.
+  await loadMore.click();
+  await expect(page.getByRole("status").filter({ hasText: /^Nothing tracked .+\.$/ })).toBeVisible();
+  await loadMore.click();
+  await expect(page.getByTestId("entry-row")).toContainText("9:00 AM – 10:00 AM");
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
 });
 
 test("500 entries in one week render, with the week total equal to the sum of the rows", async ({ page, db, workspace }) => {
