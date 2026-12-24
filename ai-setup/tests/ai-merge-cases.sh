@@ -168,7 +168,11 @@ fresh; G remote set-url origin "$FAKE/nowhere"; refused "fetch fails" "fetch: ca
 fresh; dev_moves projects/p/src/other.ts; refused "behind the base with code" "fresh base" 0
 fresh; dev_moves docs/a.md; refused "behind the base with docs only" "fresh base: .*does not contain the tip" 0
 fresh; mkdir "$sp/db"; echo x > "$sp/db/s.sql"; push risky; reapprove; refused "high-risk diff without an approved plan" "fresh base" 0
-says "architect · x"; edit 's/^- .* · architect · x$/- 2026-12-24 · orchestrator · PLAN APPROVED/' "$ticket"; refused "high-risk diff, ticket not marked risk: high" "risk:" 0
+says "orchestrator · PLAN APPROVED"; says "b1 · review-and-simplify: ${H:0:12} approve 0/0"; run; landed "the same with a plan approved lands, ticket not marked risk: high"
+# ai-merge asks ai-risk itself, whatever ai-fresh-base answered.
+fresh; mkdir "$sp/db"; echo x > "$sp/db/s.sql"; push risky; reapprove; own_bin; printf '#!/bin/bash\necho fresh\n' > "$bin/ai-fresh-base"; refused "high-risk diff without a plan, let by ai-fresh-base" "risk:" 0
+for r in 'exit 0' 'exit 1' 'echo normal; exit 1'; do
+  fresh; own_bin; printf '#!/bin/bash\n%s\n' "$r" > "$bin/ai-risk"; refused "ai-risk gives no usable verdict ($r)" "fresh base: .*cannot tell" 0; done
 
 # --- Verdicts
 fresh; refused "approved SHA is not the one in the log" "approval" 0 7 "$(G rev-parse dev)"

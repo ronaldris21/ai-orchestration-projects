@@ -70,4 +70,17 @@ sync() { local label=$1 out rc; : > "$tmp/gh.log"; out=$(cd "$s" && "$bin/ai-syn
 sync "main carries product code: refused"
 FAIL_GIT=diff sync "git diff fails: nothing is pushed or merged"
 
+# A script or hook that is new in the sync and matches no riskPaths entry is named, on stdout and in the PR body.
+w=$tmp/warn; git init -q --bare "$tmp/warn.git"; git init -q -b main "$w"; git -C "$w" remote add origin "$tmp/warn.git"
+mkdir -p "$w/.ai-setup" "$w/ai-setup/bin" "$w/ai-setup/hooks"
+echo '{"riskPaths":["ai-setup/bin/listed"]}' > "$w/.ai-setup/config.json"; echo old > "$w/ai-setup/bin/edited"
+git -C "$w" add -A; git -C "$w" commit -qm base; git -C "$w" push -q origin main main:dev
+echo new > "$w/ai-setup/bin/edited"; echo x > "$w/ai-setup/bin/listed"; echo x > "$w/ai-setup/bin/fresh"; echo x > "$w/ai-setup/hooks/extra"
+git -C "$w" add -A; git -C "$w" commit -qm tooling; git -C "$w" push -q origin main
+: > "$tmp/gh.log"; out=$(cd "$w" && "$bin/ai-sync-tooling" dev 2>&1); rc=$?
+line=$(grep 'not in riskPaths' <<<"$out")
+ok "$([ $rc -eq 0 ] && [[ "$line" == *ai-setup/bin/fresh* && "$line" == *ai-setup/hooks/extra* ]] && echo 1)" "sync-tooling: names new unlisted scripts and hooks" "rc=$rc $out"
+ok "$([ -n "$line" ] && [[ "$line" != *bin/listed* && "$line" != *bin/edited* ]] && echo 1)" "sync-tooling: not a listed one, nor an edited one" "$line"
+ok "$(grep -q 'ai-setup/bin/fresh' "$tmp/gh.log" && echo 1)" "sync-tooling: the PR body says it too" "$(cat "$tmp/gh.log")"
+
 exit $fail

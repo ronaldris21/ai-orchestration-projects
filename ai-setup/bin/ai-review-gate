@@ -5,7 +5,7 @@
 # CI record where the project records CI (below); a head that cannot be resolved is denied.
 # A ticket PR (branch t/<ID>-...) whose diff qualifies may leave draft only when the ticket
 # log has `review-and-simplify: <PR head sha12> <approve|comment|request_changes> <fixed>/<total>`.
-# Qualifies: the ticket says `risk: high`, ai-risk on the diff prints high, or more than
+# Qualifies: ai-risk prints high (the diff, `touches:` or the ticket's `risk: high`), or more than
 # AI_REVIEW_MIN_LINES (50) lines changed outside tests, docs and lockfiles. Each changed binary file counts as 10
 # lines wherever it is (tests and docs included), so a PR of new screenshot baselines gets looked at.
 # A line for an older head still counts when ai-patch-equiv shows the same patch (base merged in).
@@ -22,19 +22,6 @@ binary_lines=10
 exempt_re='(^|/)(docs?|tests?|__tests__|e2e|spec|fixtures?)/|\.(md|mdx|rst)$|\.(test|spec)\.[A-Za-z0-9]+$|(^|/)test_[^/]*\.py$|_test\.(go|py)$|(^|/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$'
 allow() { echo "ai-review-gate: $*"; exit 0; }
 deny() { echo "ai-review-gate: $*"; exit 1; }
-# git fetch that cannot hang the hook (10 s timeout): no prompts, a stalled-transfer limit and a hard cap.
-bounded_fetch() {
-  local p w
-  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes -o ConnectTimeout=4" \
-    git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=4 fetch -q origin "$@" >/dev/null 2>&1 &
-  p=$!
-  { sleep "${AI_GATE_FETCH_SECS:-6}"; kill "$p"; } >/dev/null 2>&1 &
-  w=$!
-  wait "$p"; local rc=$?
-  kill "$w" >/dev/null 2>&1; wait "$w" >/dev/null 2>&1
-  return $rc
-}
-
 # ci_records_dir [tickets dir]: where the project at $PWD records CI (found through its .ai-setup/config.json).
 ci_records_dir() {
   if [ -n "${AI_SETUP_CI_RECORDS:-}" ]; then echo "$AI_SETUP_CI_RECORDS"
@@ -124,7 +111,8 @@ read -r branch head base <<<"$fields"
 id=${BASH_REMATCH[1]}
 
 git rev-parse --git-dir >/dev/null 2>&1 || deny "run gh pr ready from inside the repository."
-bounded_fetch "$base" "$branch" 2>/dev/null || deny "cannot refresh origin/$base and $branch (remote unreachable, too slow, or a ref lock): the base-freshness check would run on stale refs, so ready is denied. Check the network and retry."
+# dev too, whatever the base: ai-risk reads riskPaths from it.
+bounded_fetch "$base" "$branch" dev 2>/dev/null || deny "cannot refresh origin/$base, $branch and dev (remote unreachable, too slow, or a ref lock): the base-freshness check would run on stale refs, so ready is denied. Check the network and retry."
 git cat-file -e "$head^{commit}" 2>/dev/null || deny "PR head $head is not in this repo; git fetch origin $branch."
 mb=$(git merge-base "origin/$base" "$head" 2>/dev/null) || deny "no merge base between origin/$base and $head."
 
@@ -133,7 +121,7 @@ case $rc in
   0) ;;
   1) deny "$branch is behind origin/$base with code changes (ai-fresh-base exit 1): git merge origin/$base, re-run CI, then gh pr ready. ${fb##*$'\n'}" ;;
   2) deny "$branch conflicts with origin/$base (ai-fresh-base exit 2): merge origin/$base, resolve, re-run CI, then gh pr ready. ${fb//$'\n'/ }" ;;
-  3) deny "$id is risk high without an approved plan (ai-fresh-base exit 3): stop and ask the orchestrator for a plan." ;;
+  3) deny "$id is risk high without an approved plan (ai-fresh-base exit 3): stop and ask the orchestrator for a plan. ${fb##*$'\n'}" ;;
   *) deny "ai-fresh-base $branch origin/$base failed (exit $rc): ${fb//$'\n'/ }" ;;
 esac
 
@@ -150,8 +138,7 @@ changed=$(RE="$exempt_re" awk -F'\t' -v bin="$binary_lines" '
     if ($1 == "-") n += bin; else if (p !~ ENVIRON["RE"]) n += $1 + $2 } END { print n+0 }' <<<"$numstat") ||
   deny "cannot count the changed lines of $id, so ready is denied."
 risk=$("$here/ai-risk" "$ticket" --diff "$mb..$head" 2>/dev/null | head -1)
-[ "$risk" = high ] || [ "$risk" = normal ] || deny "ai-risk cannot tell the risk of $id (config.json or git), so ready is denied."
-if grep -qE '^risk:[[:space:]]*high' "$ticket"; then risk=high; fi
+[ "$risk" = high ] || [ "$risk" = normal ] || deny "ai-risk cannot tell the risk of $id, so ready is denied."
 [ "$risk" = high ] || [ "$changed" -gt "$min" ] || allow "not required: $changed changed lines outside tests/docs, binary files at $binary_lines each (limit $min), risk normal"
 
 shas=$(grep -oE 'review-and-simplify:[[:space:]]+[0-9a-f]{12,40}[[:space:]]+(approve|comment|request_changes)[[:space:]]+[0-9]+/[0-9]+' "$ticket" |
