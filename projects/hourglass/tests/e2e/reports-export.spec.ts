@@ -108,3 +108,70 @@ test("export: a switched workspace or a removed member gets none of the earlier 
   expect(await removed.text()).not.toContain("First workspace work");
   expect((await page.request.get(filtered)).status()).toBe(400);
 });
+
+test("export: a wait shows on the button, and a failure is explained beside it with the report still there", async ({ page, db, workspace }) => {
+  const start = new Date(`${addDays(monday(), 1)}T09:00:00Z`);
+  await db`insert into time_entries (workspace_id, user_id, description, started_at, ended_at, duration_seconds)
+    values (${workspace.id}, ${workspace.userId}, 'Kept on screen', ${start}, ${new Date(start.getTime() + 3_600_000)}, 3600)`;
+  await page.goto(`/reports/detailed?${lastWeek()}`);
+  const link = page.getByRole("link", { name: "Export CSV" });
+  const alert = page.getByRole("alert").filter({ hasText: /\S/ });
+
+  // A slow refusal: one request however often it is clicked, then the server's own words.
+  const refusal = "This report has 50,001 entries and an export holds up to 50,000.";
+  let requests = 0;
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/reports/export?**", async (route) => {
+    requests += 1;
+    await held;
+    await route.fulfill({ status: 400, contentType: "text/plain; charset=utf-8", body: refusal });
+  });
+  await link.click();
+  await expect(link).toHaveAttribute("aria-busy", "true");
+  await expect(link).toHaveAttribute("aria-disabled", "true");
+  await link.click({ force: true });
+  answer();
+  await expect(alert).toHaveText(refusal);
+  await expect(link).not.toHaveAttribute("aria-busy");
+  expect(requests).toBe(1);
+  await expect(page).toHaveURL(/\/reports\/detailed\?/);
+  await expect(page.getByText("Kept on screen")).toBeVisible();
+
+  // Anything the route didn't write for people is not shown to them.
+  await page.unroute("**/reports/export?**");
+  await page.route("**/reports/export?**", (route) => route.fulfill({ status: 500, contentType: "text/html", body: "<h1>Internal</h1>" }));
+  await link.click();
+  await expect(alert).toHaveText("Couldn't export the report. Try again.");
+
+  // The next try clears the message.
+  await page.unroute("**/reports/export?**");
+  expect((await exportCsv(page)).lines).toHaveLength(2);
+  await expect(alert).toHaveCount(0);
+
+  // A session that ended since the page loaded goes to the sign-in page.
+  await page.context().clearCookies();
+  await link.click();
+  await expect(page).toHaveURL(/\/login/);
+});
+
+test("export: the weekly report's updating state is not drawn over the button", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto(`/reports/weekly?${lastWeek()}`);
+  await page.waitForLoadState("networkidle"); // the controls only work once the page has hydrated
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname === "/reports/weekly",
+    async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    },
+  );
+  await page.getByRole("button", { name: "Previous week" }).click();
+  const updating = page.getByText("Updating…");
+  await expect(updating).toBeVisible();
+  const [indicator, button] = await Promise.all([updating.boundingBox(), page.getByRole("link", { name: "Export CSV" }).boundingBox()]);
+  expect(indicator!.y + indicator!.height).toBeLessThanOrEqual(button!.y);
+  release();
+});
