@@ -333,6 +333,11 @@ the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted 
 - **Transition**: a run from a branch that predates CLK-166 polls the locks without joining the line and can still cut in until its branch merges `dev`. Only runs of the new code are ordered.
 - **Not gated**: direct `pnpm test:integration` / `test:e2e` / `pnpm pipeline preview` runs (CLK-111), QA's CI on the `testing`
   branch until a release carries this code, and branches that predate it until they merge `dev`.
+- **Held during a CI** (CLK-275): in agent shells that carry the load-gate preload, vitest beyond one unit file, Playwright and
+  `next build` (so `pnpm pipeline preview` too) exit 75 while a `scripts/pipeline.ts ci` or `deploy` process has a stage
+  running. `"$AI_SETUP_ROOT/bin/ai-load-gate" --wait` waits up to 9 minutes for two clear polls 20 s apart. The process table is
+  the lock, so a queued or killed CI holds nothing. A hung CI holds until you stop it, or create
+  `~/.local/state/ai-setup/load-gate/disabled` (turns the load limit off too).
 
 ### Connection budget at `max_connections` 100
 Every db-test session is the one superuser, so nothing is reserved: 100 is the whole pool.
