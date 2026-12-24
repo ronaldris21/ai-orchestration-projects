@@ -30,6 +30,22 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | `planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed })` | what Add does (CLK-152): `{ kind: "error" }`, `{ kind: "confirm-overnight", seconds }` for an end earlier than the start on the clock fields (until confirmed; a typed duration is never asked about), or `{ kind: "save", startAt, endAt }` |
 | `manualEntryRange(fields, date, tz)` | `{ ok, startAt, endAt }` (start in `tz`, end = start + duration, exact across DST) or `{ ok: false, error }` |
 
+## The manual bar's state (`manual-draft.ts`, CLK-220)
+
+`newManualDraft(clock, zero, keptDate?)`, `editManualDraft(draft, { field, value }, clock)`,
+`manualDraftDayOffset(draft, tz)` and `planManualDraft(draft, { timeZone, overnightConfirmed })`; `clock` is `{ now, timeZone }`.
+
+| the user set | what follows |
+|---|---|
+| duration only | ends now; start (and the date, past midnight) counted back from it |
+| start, duration | end = start + duration |
+| end, duration | start = end - duration |
+| start, end | duration = end - start |
+
+A start or end the user set, and a date other than today, are never overwritten. A picked date is the day the entry
+starts. A range counted back from its end is saved as instants, so DST days keep the exact length, and it is never asked
+about as overnight.
+
 ## Overlap and future start (`overlap.ts`, CLK-184)
 
 | function | notes |
