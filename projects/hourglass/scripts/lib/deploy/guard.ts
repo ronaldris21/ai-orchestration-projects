@@ -14,6 +14,7 @@
 import { registerCleanup } from "../cleanup";
 import { DETECT_BOUND_MS, type Lock } from "../lock";
 import { type AppTarget, imageRef, swapApp, swapFailureHint, waitHealthyAll } from "./docker";
+import { rollbackCommand } from "./history";
 import { KILL_GRACE_MS, bindStopSignal, inRecovery, waitForChildren } from "./exec";
 
 /** Every `deploy` lock holder uses the default lock options (tests/unit/no-real-deploy-lock.test.ts, N3), so this bound fits every pair of holders. */
@@ -89,6 +90,9 @@ export function guardRun(lock: Lock, log: (m: string) => void, opts: { settleMs:
   };
 }
 
+/** A plain rollback would go one version further back than `prev` (CLK-297). */
+export const notPutBackAdvice = (app: string, prev: string) => (app === "app-prod" ? `the owner runs, in a terminal: ${rollbackCommand(prev)}` : "run the deploy again");
+
 /**
  * Puts `service` back on the `prev` image and waits until it is healthy on it. Always re-applies the swap, because a
  * killed `docker compose up` can leave the container recreated, stopped or missing. Never touches a database.
@@ -105,8 +109,9 @@ export async function swapBack(target: AppTarget, prev: string, log: (m: string)
     return true;
   } catch (err) {
     const hint = swapFailureHint(err, Number(new URL(target.url).port));
-    const down = hint ? `${hint}: ${target.name} stays down until the port is freed, then re-run the deploy or \`pnpm run pipeline rollback --env production\`. ` : "";
+    const down = hint ? `${hint}: ${target.name} stays down until the port is freed. ` : "";
     log(`!! swapping ${target.name} back to ${imageRef(prev)} FAILED: ${down}${err instanceof Error ? err.message : String(err)}`);
+    log(`!! next: ${notPutBackAdvice(target.name, prev)}`);
     return false;
   }
 }

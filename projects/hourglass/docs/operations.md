@@ -145,6 +145,22 @@ skipping commits rolled back away from; after a failed deploy, the image it repl
 It never touches the database. Running it again goes one more deploy back. It keeps the current compose settings: undo
 one through dev → testing → main. Rolling back across CLK-181 has consequences: see "Rolling back across CLK-181".
 
+**It refuses when one step back could be wrong (CLK-297):** production can't be read, or its last swap failed, so it is already on
+the previous version. Then a person names the version: `pnpm run pipeline rollback --env production --to <sha12>`.
+- It needs a terminal (exit 2 without one). It shows what runs, the target and its last deploy, and the database's migrations, says
+  `NOT TESTED on this database` when that version never met this schema, and goes on only after you type `production`.
+- It takes any commit with a good production deploy that is on origin/main and still has its image, the running one included (that
+  restarts it). For any other it lists the last three it would take. Same lock, checks, smoke and record as a plain rollback.
+
+### When the deploy can't tell what production runs
+The deploy stops at `preflight` with the reason, and production is untouched. By reason:
+- **Container missing, or several and none running:** the owner runs `pnpm run pipeline rollback --env production --to <last served>`
+  (`deploys.tsv` has it), then deploy as usual. CD stays pinned until `pnpm run pipeline cd --unpin production`.
+- **`No such image`:** `docker tag <ID from docker inspect -f '{{.Image}}' <container>> hourglass:<sha12>` restores the exact image. If
+  the ID is gone, export the commit's project folder with `git archive` and build it with the arguments of `buildImage` (`scripts/lib/deploy/docker.ts`).
+- **A docker error or `no answer in 60 s`:** fix docker and deploy again; through CD, add `--retry`.
+- **Anything else, or `deploys.tsv` is lost:** tell the owner, change nothing. The backup file names carry the deployed commits.
+
 ## Production URL and sessions (CLK-181)
 Browsers scope cookies by host name and never by port (RFC 6265 section 8.5). Every environment used to answer on
 `localhost` and `127.0.0.1`, so production's session cookie went to every other local server (dev, `pnpm dev`, testing,
@@ -192,7 +208,7 @@ previews, other projects) and any of them could overwrite it. Production now has
   which another process can take `127.0.0.1:3200` or `[::1]:3200`. Docker then refuses to start our container and the run ends
   `DEPLOY FAILED <tag> at prod: [::1]:3200 is held by another process (lsof -nP -iTCP:3200 -sTCP:LISTEN)`. The swap-back
   meets the same error, so production stays **down** and the holder answers on that family until it is stopped. Recover:
-  `lsof -nP -iTCP:3200 -sTCP:LISTEN`, stop that process, then `pnpm run pipeline rollback --env production` or run the deploy again. CLK-101
+  `lsof -nP -iTCP:3200 -sTCP:LISTEN`, stop that process, then the owner runs the `--to` command from the log's `!! next:` line, or run the deploy again. CLK-101
   closes the window with Lima's long-lived listeners.
 - **Use production in a browser profile of its own.** A malicious local server (an unreviewed preview branch, another
   project's server) can still send a browser to `http://hourglass.localhost:<its port>/`, receive production's cookie there

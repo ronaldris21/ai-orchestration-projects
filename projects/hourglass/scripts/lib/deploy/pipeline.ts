@@ -17,7 +17,7 @@
 // `pnpm db:migrate` and does not set HOURGLASS_DEPLOY.
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { registerCleanup } from "../cleanup";
 import { PROJECT_ROOT, maskSecrets } from "../env";
@@ -26,6 +26,7 @@ import { DEPLOY_LOCK, type Lock, LockBusyError, acquireLock } from "../lock";
 import {
   backupProduction,
   createRehearsalDb,
+  databaseFacts,
   productionDb,
   withSql,
   envUrl,
@@ -48,6 +49,7 @@ import {
   assertPortOwned,
   bootCheck,
   buildImage,
+  dockerRead,
   composeArgs,
   imageExists,
   imageRef,
@@ -66,6 +68,7 @@ import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, swapBack } from "./gua
 import { type OldAppDeps, type OldAppTarget, preflightChecks, readOldApp } from "./old-app";
 import { projectDirAt } from "./project-dir";
 import { RegressionError, regressionLine, regressionTest } from "./regression";
+import { confirmRollback, rollbackSummary, terminal } from "./rollback-prompt";
 import { settingsRefusal } from "./settings-file";
 import {
   DEPLOYS_HEADER,
@@ -85,7 +88,7 @@ import {
   deployedBy,
   type DeployTarget,
   rehearsalDbName,
-  rollbackTarget,
+  rollbackChoice,
   tagOf,
   testHookRefusal,
   testHooksSet,
@@ -466,14 +469,18 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   return 0;
 }
 
+/** The project's folder at `sha`: it may have been another one then (CLK-53 renamed projects/clockify). */
+function projectDirOf(sha: string): string {
+  const { name } = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { name: string };
+  return projectDirAt(git("rev-parse", "--show-toplevel"), sha, git("rev-parse", "--show-prefix").replace(/\/$/, ""), name);
+}
+
 /** git archive <sha>:<project dir at sha> into work/<name>, symlink this checkout's node_modules; returns the dir. */
 export async function prepareSmokeTree(sha: string, work: string, name: string): Promise<string> {
   const dir = join(work, name);
   mkdirSync(dir);
   const top = git("rev-parse", "--show-toplevel");
-  const { name: pkg } = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { name: string };
-  // The project may have lived in another folder at `sha` (CLK-53 renamed projects/clockify).
-  const subdir = projectDirAt(top, sha, git("rev-parse", "--show-prefix").replace(/\/$/, ""), pkg);
+  const subdir = projectDirOf(sha);
   const tar = join(work, `${name}.tar`);
   await must("git", ["archive", "--format=tar", `--output=${tar}`, subdir ? `${sha}:${subdir}` : sha], { cwd: top });
   await must("tar", ["-xf", tar, "-C", dir]);
@@ -542,44 +549,80 @@ export async function rollbackSteps(target: string, deps: RollbackDeps): Promise
   await deps.smoke(target, tree);
 }
 
-export async function rollback(): Promise<number> {
+/** What a rollback runs on. The real one is app-prod; tests pass a stand-in. `to`: the commit a person named and confirmed. */
+export type RollbackPlan = {
+  app: AppTarget;
+  to?: string;
+  records: () => DeployRecord[];
+  eligible: (sha: string) => boolean;
+  record: (r: DeployRecord) => void;
+  settleMs: number;
+};
+
+async function chooseRollback({ app, to, records, eligible }: RollbackPlan) {
+  const read = await readOldApp(app);
+  const current = "sha" in read ? read.sha : "";
+  const reason = "reason" in read ? read.reason : `no ${app.name} container`;
+  return { current, reason, choice: rollbackChoice(records(), current ? { sha: current } : { reason }, to, eligible) };
+}
+
+/** Shows a person what `--to` would do and waits for a typed yes. Read-only, before the lock. */
+async function namedRollbackApproved(plan: RollbackPlan): Promise<boolean> {
+  const { current, reason, choice } = await chooseRollback(plan);
+  if ("refuse" in choice) {
+    console.error(`refusing to roll back: ${choice.refuse}`);
+    return false;
+  }
+  const recorded = await databaseFacts(productionDb().url).then((f) => f.recorded, () => null);
+  const journal = JSON.parse(git("show", `${choice.target}:${join(projectDirOf(choice.target), "drizzle/meta/_journal.json")}`)) as { entries: unknown[] };
+  if (await confirmRollback(rollbackSummary({ current, reason, ...choice, recorded, builtFor: journal.entries.length }), terminal())) return true;
+  console.error("not confirmed. Nothing was changed.");
+  return false;
+}
+
+export async function rollback({ to }: { to?: string }): Promise<number> {
+  if (to && !terminal().isTTY) {
+    console.error("refusing to roll back: --to needs a person at a terminal. Nothing was changed.");
+    return 2;
+  }
   const refusal = testHookRefusal(testHooksSet(process.env), "production", false) ?? productionSettingsRefusal();
   if (refusal) {
     console.error(`refusing to roll back: ${refusal}. Nothing was changed.`);
     return 1;
   }
-  return underDeployLock(rollbackLocked);
+  // Never roll production onto a commit that isn't on origin/main (e.g. a pre-review branch deploy).
+  const plan: RollbackPlan = { app: APP["app-prod"], to, records: readHistory, eligible: onOriginMain, record: appendHistory, settleMs: DEPLOY_SETTLE_MS };
+  if (to) {
+    const images = (await dockerRead(["images", "hourglass", "--format", "{{.Tag}}"]).catch(() => "")).split("\n");
+    plan.eligible = (sha) => onOriginMain(sha) && images.includes(tagOf(sha));
+    if (!(await namedRollbackApproved(plan))) return 1;
+  }
+  return underDeployLock((lock) => runRollback(lock, plan));
 }
 
-async function rollbackLocked(lock: Lock): Promise<number> {
-  const running = await readOldApp(APP["app-prod"]);
-  if ("reason" in running) {
-    console.error(`refusing to roll back: cannot tell what production runs: ${running.reason}. Nothing was changed.`);
+/** The rollback itself, under the `deploy` lock. Reads production again: it may have changed since the prompt. */
+export async function runRollback(lock: Lock, plan: RollbackPlan): Promise<number> {
+  const { app, to } = plan;
+  const { current, reason, choice } = await chooseRollback(plan);
+  if ("refuse" in choice) {
+    console.error(`refusing to roll back: ${choice.refuse}`);
     return 1;
   }
-  const current = running.sha;
-  // Never roll production onto a commit that isn't on origin/main (e.g. a pre-review branch deploy).
-  const target = rollbackTarget(readHistory(), current, onOriginMain);
+  const { target } = choice;
+  const named = to ? `operator ${userInfo().username} named the target; running image: ${tagOf(current) || reason}` : "";
   const { t0, log, prefix } = makeLogger(`rollback ${current || "none"}`);
-  if (!target) {
-    console.error(
-      `nothing to roll back to: no successful deploy of an origin/main commit older than the running ${current ? imageRef(current) : "(no app-prod)"} in ${paths().deploys}`,
-    );
-    return 1;
-  }
   let result: DeployRecord["result"] = "failed";
   let failedStep = "";
   let note = "";
   // A stop mid-rollback kills the running command; if the swap had started, app-prod goes back to the image it ran
   // before, and a second `pnpm pipeline rollback` picks the same target.
-  const guard = guardRun(lock, log, { settleMs: DEPLOY_SETTLE_MS });
+  const guard = guardRun(lock, log, { settleMs: plan.settleMs });
   let swapStarted = false;
   const work = mkdtempSync(join(tmpdir(), "hourglass-rollback-"));
   const unregisterWork = registerCleanup(() => rmSync(work, { recursive: true, force: true }));
   try {
-    log(`app-prod ${imageRef(current)} → ${imageRef(target)}`);
+    log(`${app.name} ${current ? imageRef(current) : `(${reason})`} → ${imageRef(target)}`);
     if (!(await imageExists(imageRef(target)))) throw new Error(`image ${imageRef(target)} no longer exists locally`);
-    const app = APP["app-prod"];
     await rollbackSteps(target, {
       prepareSmokeTree: (sha) => prepareSmokeTree(sha, work, "target-src"),
       checkpoint: () => guard.checkpoint(),
@@ -592,20 +635,20 @@ async function rollbackLocked(lock: Lock): Promise<number> {
     });
     failedStep = "";
     result = "ok";
-    log(`ROLLED BACK app-prod to ${imageRef(target)}; smoke passed on ${APP["app-prod"].publicUrl}. The database was not changed.`);
+    log(`ROLLED BACK ${app.name} to ${imageRef(target)}; smoke passed on ${publicUrlOf(app)}. The database was not changed.`);
     return 0;
   } catch (err) {
     note = guard.stopReason();
     log(`✘ rollback ${note ? `stopped (${note})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
     if (failedStep === "export") log("production was NOT touched and still serves the current image; docs/operations.md, \"A rollback that stops at export\", says what to do.");
-    if (note && swapStarted) await guard.recover(async () => void (await swapBack(APP["app-prod"], current, log, prefix)));
+    if (note && swapStarted) await guard.recover(async () => void (await swapBack(app, current, log, prefix)));
     return 1;
   } finally {
     guard.end();
     unregisterWork();
     rmSync(work, { recursive: true, force: true });
     const durationS = Math.round((Date.now() - t0) / 1000);
-    appendHistory({ time: new Date(t0).toISOString(), action: "rollback", sha: target, result, durationS, prevSha: current, failedStep, note, branch: RELEASE_BRANCH.production });
+    plan.record({ time: new Date(t0).toISOString(), action: "rollback", sha: target, result, durationS, prevSha: current, failedStep, note: [named, note].filter(Boolean).join("; "), branch: RELEASE_BRANCH.production });
   }
 }
 

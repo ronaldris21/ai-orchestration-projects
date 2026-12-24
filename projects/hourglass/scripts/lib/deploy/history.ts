@@ -61,7 +61,7 @@ export function rollbackTarget(
   eligible: (sha: string) => boolean = () => true,
 ): string | null {
   const deploys = records.filter((r) => r.action === "deploy" && r.result === "ok");
-  const rejected = new Set(records.filter((r) => r.action === "rollback" && r.result === "ok").map((r) => r.prevSha));
+  const rejected = new Set(records.filter((r) => r.action === "rollback" && r.result === "ok" && !sameCommit(r.prevSha, r.sha)).map((r) => r.prevSha));
   let i = -1;
   for (let k = deploys.length - 1; k >= 0; k--) {
     if (sameCommit(deploys[k]!.sha, currentSha)) {
@@ -170,18 +170,57 @@ export function testHookRefusal(hooks: readonly string[], target: DeployTarget, 
   return null;
 }
 
+const servesProduction = (r: DeployRecord) => r.action === "deploy" || r.action === "rollback";
+
 /**
  * Which deploy put `runningSha` on `env`: the newest successful record for that commit (a production deploy also
  * deployed testing; a rollback counts for production). null if the log has none.
  */
 export function deployedBy(records: readonly DeployRecord[], env: DeployTarget, runningSha: string): DeployRecord | null {
-  const counts = (r: DeployRecord) => (env === "production" ? r.action === "deploy" || r.action === "rollback" : r.action === "deploy" || r.action === "test-deploy");
+  const counts = (r: DeployRecord) => (env === "production" ? servesProduction(r) : r.action === "deploy" || r.action === "test-deploy");
   return records.findLast((r) => r.result === "ok" && counts(r) && sameCommit(r.sha, runningSha)) ?? null;
 }
 
 /** The deploy or rollback after which production last served a commit for certain, or null. */
 export const lastServed = (records: readonly DeployRecord[]): DeployRecord | null =>
-  records.findLast((r) => r.result === "ok" && (r.action === "deploy" || r.action === "rollback")) ?? null;
+  records.findLast((r) => r.result === "ok" && servesProduction(r)) ?? null;
+
+export const utcMinute = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+
+export const rollbackCommand = (sha: string) => `pnpm run pipeline rollback --env production --to ${tagOf(sha)}`;
+
+export type RollbackChoice = { target: string; deployedAt: string; tested: boolean } | { refuse: string };
+
+/**
+ * Where a rollback goes, or why it refuses. Plain: `rollbackTarget`, unless nobody can tell what production runs or its
+ * newest swap failed: then one step back is one too many, and a person names the target with `to`. `to` takes any commit
+ * with a good production deploy that is `eligible`; `tested` says whether it ever met today's schema.
+ */
+export function rollbackChoice(records: readonly DeployRecord[], read: { sha: string } | { reason: string }, to: string | undefined, eligible: (sha: string) => boolean): RollbackChoice {
+  const served = lastServed(records)?.sha ?? "";
+  const swap = records.findLast((r) => servesProduction(r) && (r.result === "ok" || (r.action === "deploy" && r.failedStep === "prod")));
+  const current = "sha" in read ? read.sha : "";
+  if (to) return namedTarget(records, to, eligible, [current, served, swap?.prevSha ?? ""]);
+  if ("reason" in read) {
+    const next = served && ` Once docker answers, the owner runs, in a terminal: ${rollbackCommand(served)}`;
+    return { refuse: `cannot tell what production runs: ${read.reason}. Nothing was changed.${next}` };
+  }
+  if (swap?.result === "failed" && sameCommit(swap.prevSha, current)) {
+    return { refuse: `production is already on, or was being put back to, ${tagOf(current)}. To restart it: ${rollbackCommand(current)}` };
+  }
+  const target = rollbackTarget(records, current, eligible);
+  return target ? { target, deployedAt: "", tested: true } : { refuse: `nothing to roll back to: no successful deploy of an origin/main commit older than the running ${tagOf(current)}` };
+}
+
+function namedTarget(records: readonly DeployRecord[], to: string, eligible: (sha: string) => boolean, tested: readonly string[]): RollbackChoice {
+  const newestOf = new Map(records.filter((r) => r.action === "deploy" && r.result === "ok").map((r) => [tagOf(r.sha), r]));
+  const ran = [...newestOf.values()].sort((a, b) => b.time.localeCompare(a.time));
+  const found = ran.find((r) => sameCommit(r.sha, to));
+  if (found && eligible(found.sha)) return { target: found.sha, deployedAt: found.time, tested: tested.some((sha) => sameCommit(sha, found.sha)) };
+  const why = found ? `${tagOf(to)} is not on origin/main, or docker lists no image of it` : `production never ran ${tagOf(to)}`;
+  const list = ran.filter((r) => eligible(r.sha)).slice(0, 3).map((r) => `\n  ${tagOf(r.sha)}  deployed ${utcMinute(r.time)}`);
+  return { refuse: `${why}. Nothing was changed.${list.length ? `\nIt would accept:${list.join("")}` : ""}` };
+}
 
 export type TableCounts = Record<string, number>;
 

@@ -7,7 +7,7 @@ export type CdArgs = CycleOptions & { once: boolean; unpin?: CdEnv };
 
 export type CommandArgs = {
   deploy: { env: DeployTarget; allowBranch: boolean; firstDeploy: boolean };
-  rollback: { env: "production" };
+  rollback: { env: "production"; to?: string };
   preflight: Record<string, never>;
   "deploy-dev": { sha?: string };
   cd: CdArgs;
@@ -35,7 +35,10 @@ export const COMMANDS: Record<GuardedCommand, { usage: string; options: Record<s
     usage: "deploy --env production [--first-production-deploy] | deploy --env testing [--allow-branch]",
     options: { "--env": env("value", ["testing", "production"]), "--allow-branch": FLAG, "--first-production-deploy": FLAG },
   },
-  rollback: { usage: "rollback --env production", options: { "--env": env("value", ["production"]) } },
+  rollback: {
+    usage: "rollback --env production [--to <commit>]",
+    options: { "--env": env("value", ["production"]), "--to": { kind: "value", takes: "a commit, 12 to 40 hex characters", accepts: /^[0-9a-f]{12,40}$/ } },
+  },
   preflight: { usage: "preflight", options: {} },
   "deploy-dev": {
     usage: "deploy-dev [--sha <commit on origin/dev>]",
@@ -110,7 +113,8 @@ function parseRollback(args: readonly string[]): CommandArgs["rollback"] | strin
   if (!options.has("--env")) {
     return "--env is missing. `pnpm run pipeline rollback --env production` puts the previous release back on PRODUCTION, which has paying customers. Nothing was done.";
   }
-  return { env: "production" };
+  const to = options.get("--to")?.[0];
+  return to ? { env: "production", to } : { env: "production" };
 }
 
 function parseDeployDev(args: readonly string[]): CommandArgs["deploy-dev"] | string {

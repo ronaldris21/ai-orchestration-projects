@@ -2,6 +2,7 @@
 import { maskSecrets } from "../env";
 import { type DbTarget, databaseFacts } from "./database";
 import { type AppTarget, OldAppError, assertPortOwned, assertPortsFree, dockerRead, imageRef, runningImage, shaOfImage } from "./docker";
+import { rollbackCommand } from "./history";
 
 /** `firstDeploy`: the operator declared it. `lastServed`: the commit the records say production last served, or "". */
 export type OldAppTarget = { app: AppTarget; label: string; db: DbTarget; firstDeploy: boolean; lastServed: string };
@@ -32,7 +33,8 @@ export async function proveOldApp(prod: OldAppTarget, { commitKnown, facts = dat
     if (!recorded) throw new OldAppError(`${runs}, but its database records no migrations: is it the wrong database?`);
   } else {
     const evidence = [lastServed && `it last served ${imageRef(lastServed)}`, tables && `its database has ${tables} tables`].filter(Boolean).join(" and ");
-    if (evidence) throw new OldAppError(`${label} has no ${app.name} container, but ${evidence}: tell the owner, change nothing`);
+    const next = lastServed ? `. The owner runs, in a terminal: ${rollbackCommand(lastServed)}` : ": tell the owner, change nothing";
+    if (evidence) throw new OldAppError(`${label} has no ${app.name} container, but ${evidence}${next}`);
     if (!firstDeploy) throw new OldAppError(`no ${app.name} container, no record and an empty database: if ${label} was never deployed, declare it with --first-production-deploy`);
     await assertPortsFree(app);
   }
