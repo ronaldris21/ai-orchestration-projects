@@ -25,4 +25,4 @@ Your final message: PASS, FAIL or INCONCLUSIVE, the SHA, and the evidence summar
 Use `create-verification-skill` once per product to write a repeatable verification skill, then `maintain-verification-skill` each run.
 
 ## Finding classes
-Tag each blocking finding with a `class:` from the project's `.ai-setup/classes.tsv`: reuse a class or alias when the root cause matches, otherwise add a row (class, aliases, enforcer `none`) in the same edit. `bin/ai-classes` fails on unregistered tags, and the orchestrator uses it to turn repeats into checks.
+Tag each blocking finding with a `class:` from the project's `.ai-setup/classes.tsv`: reuse a class or alias when the root cause matches, otherwise add a row to `.ai-setup/classes.local.tsv` in the main checkout (gitignored; the tracked `classes.tsv` changes only by PR) (class, aliases, enforcer `none`) in the same edit. `bin/ai-classes` fails on unregistered tags, and the orchestrator uses it to turn repeats into checks.
