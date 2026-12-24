@@ -70,4 +70,24 @@ sync() { local label=$1 out rc; : > "$tmp/gh.log"; out=$(cd "$s" && "$bin/ai-syn
 sync "main carries product code: refused"
 FAIL_GIT=diff sync "git diff fails: nothing is pushed or merged"
 
+# The tooling tests run on the merged tree before anything is pushed.
+s=$tmp/sync2; git init -q --bare "$tmp/origin2.git"; git init -q -b main "$s"; git -C "$s" remote add origin "$tmp/origin2.git"
+mkdir -p "$s/projects/demo/.ai-setup" "$s/ai-setup/tests"; echo '{}' > "$s/projects/demo/.ai-setup/config.json"; echo base > "$s/README.md"
+git -C "$s" add -A; git -C "$s" commit -qm base; git -C "$s" push -q origin main main:dev
+# tooling <exit code|none>: main gets a tooling commit whose run-all.sh exits that way (none: no script).
+tooling() { mkdir -p "$s/ai-setup/tests"; echo "$1" > "$s/ai-setup/t"
+  [ "$1" = none ] || { printf '#!/bin/sh\npwd >> "%s/runall.log"\nexit %s\n' "$tmp" "$1" > "$s/ai-setup/tests/run-all.sh"; chmod +x "$s/ai-setup/tests/run-all.sh"; }
+  git -C "$s" add -A; git -C "$s" commit -qm "tooling $1"; git -C "$s" push -q origin main; }
+synced() { : > "$tmp/gh.log"; : > "$tmp/runall.log"; out=$(cd "$s" && "$bin/ai-sync-tooling" dev 2>&1); rc=$?
+  pushed=$(git -C "$tmp/origin2.git" for-each-ref --format='%(refname:short)' 'refs/heads/t/*')
+  git -C "$s" worktree prune; git -C "$s" for-each-ref --format='%(refname:short)' 'refs/heads/t/*' | xargs -n1 git -C "$s" branch -qD 2>/dev/null; }
+for code in none 1 2; do
+  tooling "$code"; synced
+  ok "$([ $rc -ne 0 ] && [ ! -s "$tmp/gh.log" ] && [ -z "$pushed" ] && [[ "$out" == *"tooling tests did not pass"* ]] && echo 1)" \
+    "sync-tooling: run-all.sh $code: nothing is pushed and gh is not called" "rc=$rc gh=$(cat "$tmp/gh.log") pushed=$pushed $out"
+done
+tooling 0; synced
+ok "$([ $rc = 0 ] && grep -q 'pr merge' "$tmp/gh.log" && [ -n "$pushed" ] && [[ "$(cat "$tmp/runall.log")" == */slot/projects/demo ]] && echo 1)" \
+  "sync-tooling: green tests in the slot's project folder, then pushed and merged" "rc=$rc ran=$(cat "$tmp/runall.log") $out"
+
 exit $fail
