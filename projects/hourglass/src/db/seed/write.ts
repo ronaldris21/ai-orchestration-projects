@@ -2,7 +2,7 @@
 // product's own rows, all through the one writer it is given (a transaction, for the customer seed).
 import { sum } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
-import { clients, projects, tags, timeEntries, timeEntryTags, user, workspaceMembers, workspaces } from "@/db/schema";
+import { billableRates, clients, projects, tags, timeEntries, timeEntryTags, user, workspaceMembers, workspaces } from "@/db/schema";
 import type { Db } from "@/server/workspaces";
 import { createWorkspaceWithMembers, insertAccounts, type SeedAccount, type Writer } from "./accounts";
 import type { SeedSummary } from "./generate";
@@ -10,7 +10,7 @@ import type { GeneratedWorkspace } from "./types";
 
 const CHUNK = 1000;
 
-export type SeedTable = "user" | "account" | "workspaces" | "workspace_members" | "clients" | "projects" | "tags" | "time_entries" | "time_entry_tags";
+export type SeedTable = "user" | "account" | "workspaces" | "workspace_members" | "clients" | "projects" | "tags" | "time_entries" | "time_entry_tags" | "billable_rates";
 export type Inserted = Partial<Record<SeedTable, number>>;
 
 async function insertChunked<T>(rows: readonly T[], insert: (chunk: T[]) => Promise<unknown>): Promise<void> {
@@ -33,6 +33,7 @@ export async function writeWorkspace(db: Writer, gen: GeneratedWorkspace, hashes
   await insertChunked(gen.tags, (rows) => db.insert(tags).values(rows));
   await insertChunked(gen.entries, (rows) => db.insert(timeEntries).values(rows));
   await insertChunked(gen.entryTags, (rows) => db.insert(timeEntryTags).values(rows.map((t) => ({ timeEntryId: t.entryId, tagId: t.tagId, workspaceId }))));
+  await insertChunked(gen.rates, (rows) => db.insert(billableRates).values(rows));
   return {
     user: gen.users.length,
     account: gen.users.length,
@@ -43,6 +44,7 @@ export async function writeWorkspace(db: Writer, gen: GeneratedWorkspace, hashes
     tags: gen.tags.length,
     time_entries: gen.entries.length,
     time_entry_tags: gen.entryTags.length,
+    billable_rates: gen.rates.length,
   };
 }
 
