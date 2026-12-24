@@ -1278,8 +1278,7 @@ rm "$lim"/bin/*
 cpu_ms() { cj > "$lim/in"; perl -e 'open STDIN, "<", $ARGV[1]; open STDOUT, ">", "/dev/null"; system $ARGV[0]; my @t = times; printf STDERR "%d", 1000 * ($t[2] + $t[3])' "$g" "$lim/in" 2>&1; }
 took=$(many 1000 | cpu_ms); ltrue "time: 1000 commands take under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
 text() { { echo 'cat > notes.md <<X'; for ((i = 0; i < 2000; i++)); do echo "- line $i of a PR body, \`code\` & more words; and so on"; done; } | head -c "$1"; }
-took=$(text 60000 | cpu_ms)
-ltrue "time: a 60 KB heredoc takes under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
+took=$(text 60000 | cpu_ms); ltrue "time: a 60 KB heredoc takes under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
 # Size: one cap, 64 KB.
 sized() { { printf 'echo '; head -c $(($1 - 5)) /dev/zero | tr '\0' x; } | cj | "$g"; }
 lrow allow "65,536 bytes of harmless text" "$(sized 65536)"
@@ -1305,21 +1304,21 @@ ltrue "the limit is 45 s for each of them, whatever the environment says (${dead
 ltrue "hooks.json gives the hook at least 10 s more" [ "$(jq .timeout <<<"$hook")" -ge $((${deadline:-999} + 10)) ]
 ltrue "hooks.json blocks on failure" [ "$(jq -r .onFailure <<<"$hook")" = block ]
 # Failures: a tool that is missing or fails, and input that is not JSON.
-for b in bash cat dirname basename mktemp sleep rm jq perl grep sed; do ln -s "$(command -v $b)" "$lim/bin/$b"; done
-printf ls | cj > "$lim/in"
+for b in bash cat dirname basename mktemp sleep rm jq perl grep sed tr; do ln -s "$(command -v $b)" "$lim/bin/$b"; done
+printf 'echo sprint worktree' | cj > "$lim/in" # words that make the gates use each tool
 broken() { PATH="$lim/bin" "$BASH" "$g" < "$lim/in" 2>/dev/null; }
 lrow allow "every tool is there" "$(broken)"
-for b in jq perl; do
+for b in jq perl grep tr; do
   rm "$lim/bin/$b"; lrow deny "$b is missing" "$(broken)" "could not check"
-  script "$b" 'exit 1'; lrow deny "$b exits 1" "$(broken)" "could not check"
+  script "$b" 'exit 2'; lrow deny "$b fails" "$(broken)" "could not check"
   rm "$lim/bin/$b"; ln -s "$(command -v $b)" "$lim/bin/$b"
 done
-rm "$lim/bin/grep"; printf 'gh pr merge 5 --merge' | cj > "$lim/in"; lrow deny "a gate whose grep is missing" "$(broken)" "could not check"
 for j in 'worktree add {' ''; do lrow deny "input that is not JSON: '$j'" "$(printf %s "$j" | "$g" 2>/dev/null)" "could not check"; done
 # Input that bash can't represent is refused, whichever field holds it. The same characters as plain text are fine.
 for j in 'Bash","tool_input":{"command":"l\u0000s' 'Read","tool_input":{"file_path":"/x/a\u0000' 'Grep","tool_input":{"path":"/x/a\u0000'; do
   lrow deny "a NUL in ${j%%\"*}" "$(printf %s "{\"tool_name\":\"$j\"}}" | "$g")" "can't represent"; done
 lrow allow "a NUL written as text" "$(printf %s "printf 'a\\u0000b\\0'" | cj | "$g")"
+lrow deny "a Grep path that ends in a line break" "$(printf '{"tool_name":"Grep","tool_input":{"path":"/x/%s/\\n"}}' "$E" | "$g")" "secret files"
 # A reason too long for one argument still refuses.
 script gh "head -c 1200000 /dev/zero | tr '\\0' x >&2; exit 1"
 out=$(printf 'gh pr merge 5 --merge' | cj | PATH="$lim/bin:$PATH" "$g" 2>/dev/null)
