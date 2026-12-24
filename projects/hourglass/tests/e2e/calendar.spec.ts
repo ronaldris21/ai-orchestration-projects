@@ -376,6 +376,7 @@ test("the date field opens two months and presets; a day picks its whole week, a
   await expect(trigger(page)).toBeFocused();
 
   await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Wednesday, March 18, 2026" })).toBeFocused();
   await page.keyboard.press("PageUp");
   await expect(dialog.getByRole("button", { name: "Wednesday, February 18, 2026" })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -450,6 +451,7 @@ test("back-to-back short entries become one stack that opens each of them; no la
   await page.goto(WEEK);
   const stack = page.getByTestId("calendar-stack");
   await expect(stack).toHaveText("2 short entries · 0:15:00");
+  await expect(stack).toBeVisible();
   expect((await box(stack)).height).toBeGreaterThanOrEqual(24);
   await stack.click();
   await page.getByRole("dialog", { name: "2 short entries · 0:15:00" }).getByRole("button", { name: /Second ping/ }).click();
@@ -470,7 +472,8 @@ test("a week too narrow for every lane keeps them 48px wide and lists the rest b
   await page.goto(WEEK);
   const stack = page.getByTestId("calendar-stack");
   await expect(stack).toHaveText("+2");
-  for (const item of [...(await page.getByTestId("calendar-block").all()), stack]) expect((await box(item)).width).toBeGreaterThanOrEqual(46);
+  for (const item of await page.getByTestId("calendar-block").all()) expect((await box(item)).width).toBeGreaterThanOrEqual(46);
+  expect((await box(stack)).width).toBeGreaterThanOrEqual(24);
 });
 
 test("entries out of sight are counted and one click reaches them; the grid is the only thing that scrolls", async ({ page, db, workspace }) => {
@@ -481,9 +484,9 @@ test("entries out of sight are counted and one click reaches them; the grid is t
   await page.goto(WEEK);
   const scroller = page.getByTestId("calendar-scroll");
   await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(60);
-  await page.getByRole("button", { name: "1 later" }).click();
+  await page.getByRole("button", { name: "10 PM, later entry on Monday, March 9" }).click();
   await expect(block(page, "Night")).toBeInViewport();
-  await page.getByRole("button", { name: "1 earlier" }).click();
+  await page.getByRole("button", { name: "1 AM, earlier entry on Monday, March 9" }).click();
   await expect(block(page, "Early")).toBeInViewport();
   expect(await page.locator("main").evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
 });
@@ -496,4 +499,39 @@ test("at 375px a week is a strip of days that opens with today in view", async (
   const col = await box(column(page, today));
   expect(col.width).toBeGreaterThan(90);
   expect(await page.getByTestId("calendar-scroll").evaluate((el) => el.scrollWidth > el.clientWidth * 2)).toBe(true);
+});
+
+test("at 375px today stays in view while zooming and after a reload at another zoom", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/calendar");
+  const today = localDate(new Date(), timeZone);
+  const left = () => page.getByTestId("calendar-scroll").evaluate((el) => el.scrollLeft);
+  await expect(header(page, today)).toBeInViewport({ ratio: 0.9 });
+  const opened = await left();
+  // Real pointer clicks: they focus the button, and a focused button must not pull the strip back to Monday.
+  for (const [name, slot] of [["Zoom out", "120 min"], ["Zoom in", "60 min"], ["Zoom in", "30 min"]] as const) {
+    await page.getByRole("button", { name }).click();
+    await expect(page.getByRole("status", { name: "Time slot" })).toHaveText(slot);
+    expect(await left()).toBe(opened);
+  }
+  await page.reload();
+  await expect(header(page, today)).toBeInViewport({ ratio: 0.9 });
+});
+
+test("a phone's column keeps one entry beside a +N chip that lists the others", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "Homepage build", start: at(MON, 9), seconds: 7200 },
+    { description: "Review thread", start: at(MON, 9, 30), seconds: 3600 },
+    { description: "Pairing", start: at(MON, 10), seconds: 5400 },
+  ]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(WEEK);
+  await expect(block(page, "Homepage build")).toBeVisible();
+  await expect(page.getByTestId("calendar-block")).toHaveCount(1);
+  const stack = page.getByTestId("calendar-stack");
+  await expect(stack).toHaveText("+2");
+  expect((await box(block(page, "Homepage build"))).width).toBeGreaterThanOrEqual(46);
+  expect((await box(stack)).width).toBeGreaterThanOrEqual(24);
+  await stack.click();
+  await expect(page.getByRole("dialog", { name: "+2 more entries" }).getByRole("button")).toHaveCount(2);
 });

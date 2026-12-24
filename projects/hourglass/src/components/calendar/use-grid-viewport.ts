@@ -11,34 +11,25 @@ type Options = {
   focusDay: number;
 };
 
-export type DaySpan = Span & { day: number; count: number };
+export type DaySpan = Span & { day: number; count: number; minute: number };
 
-const GUTTER_PX = 64;
 const HEADER_PX = 56;
+/**
+ * The height of the blank row above 00:00 (`h-8` in the grid). Because of it, a scroll of `minute * ppm` puts that minute
+ * this far under the header: its hour label shows in full, and a cue fits without covering the block that starts there.
+ */
+const LEAD_PX = 32;
 
-type Window = { scrollTop: number; scrollLeft: number; height: number; width: number; columnWidth: number | null };
-const UNMEASURED: Window = { scrollTop: 0, scrollLeft: 0, height: 0, width: 0, columnWidth: null };
+type Window = { scrollTop: number; height: number; columnWidth: number | null };
+const UNMEASURED: Window = { scrollTop: 0, height: 0, columnWidth: null };
 
 const read = (el: HTMLElement): Window => ({
   scrollTop: el.scrollTop,
-  scrollLeft: el.scrollLeft,
   height: el.clientHeight - HEADER_PX,
-  width: el.clientWidth - GUTTER_PX,
   columnWidth: el.querySelector<HTMLElement>('[data-ux="day-header"]')?.offsetWidth ?? null,
 });
 
 const same = (a: Window, b: Window) => (Object.keys(a) as (keyof Window)[]).every((k) => a[k] === b[k]);
-
-/** The boxes in the columns that are on screen sideways (all of them, unless a phone shows three days of a week). */
-function inView(spans: readonly DaySpan[], { scrollLeft, width, columnWidth }: Window): DaySpan[] {
-  if (!columnWidth) return [];
-  return spans.filter((s) => {
-    const middle = (s.day + 0.5) * columnWidth - scrollLeft;
-    return middle > 0 && middle < width;
-  });
-}
-
-const total = (spans: readonly DaySpan[]) => spans.reduce((n, s) => n + s.count, 0);
 
 /** Puts the grid where it opens, keeps the time at its top while zooming, and tells what is out of sight. */
 export function useGridViewport(ref: RefObject<HTMLDivElement | null>, { rangeKey, ppm, openAt, focusDay }: Options) {
@@ -79,16 +70,13 @@ export function useGridViewport(ref: RefObject<HTMLDivElement | null>, { rangeKe
       topMinute.current = ref.current!.scrollTop / ppm;
       measure();
     },
+    /** One column's boxes wholly above and below the window, nearest first. Nothing before the first measure. */
     hidden(spans: readonly DaySpan[]) {
-      const { above, below } = outOfSight(inView(spans, window_), window_.scrollTop, window_.height);
-      return { above: total(above), below: total(below) };
+      return outOfSight(window_.columnWidth ? spans : [], window_.scrollTop - LEAD_PX, window_.height);
     },
-    /** Scrolls to the nearest box out of sight in that direction. */
-    reveal(spans: readonly DaySpan[], direction: -1 | 1) {
-      const { above, below } = outOfSight(inView(spans, window_), window_.scrollTop, window_.height);
-      const target = direction < 0 ? above[0] : below[0];
+    reveal(target: DaySpan) {
       const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (target) ref.current!.scrollTo({ top: target.top - 8, behavior: smooth ? "smooth" : "auto" });
+      ref.current!.scrollTo({ top: target.top, behavior: smooth ? "smooth" : "auto" });
     },
   };
 }

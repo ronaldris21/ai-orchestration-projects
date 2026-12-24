@@ -38,6 +38,8 @@ export type DayBlock<T extends BlockEntry> = {
 export const MIN_BLOCK_PX = 24;
 /** The narrowest a lane beside another entry may get, in pixels. */
 export const MIN_LANE_PX = 48;
+/** The width of the "+N" chip beside the lanes of a column that cannot hold them all: a chip, not a lane. */
+export const CHIP_PX = 32;
 
 const DAY_MINUTES = 1440;
 
@@ -114,6 +116,8 @@ export type Placed<T extends BlockEntry> = {
   endMinute: number;
   column: number;
   columns: number;
+  /** Pixels kept free of lanes at the right of the column, for the "+N" chip. The chip is the box at `column === columns`. */
+  reservedPx: number;
   /** Minutes at the top of the box that a short neighbour above covers: the text starts below them. */
   insetMinutes: number;
 } & ({ kind: "entry"; block: DayBlock<T> } | { kind: "stack"; reason: "short" | "lanes"; blocks: DayBlock<T>[] });
@@ -121,8 +125,8 @@ export type Placed<T extends BlockEntry> = {
 type ArrangeOptions = {
   /** How many minutes MIN_BLOCK_PX is at the current zoom: a shorter entry is drawn this tall. */
   minMinutes: number;
-  /** How many lanes of MIN_LANE_PX fit in the column. */
-  maxLanes: number;
+  /** The column's width in pixels. */
+  width: number;
 };
 
 /** Where a box ends on screen: a short one is drawn down to the minimum height. */
@@ -140,20 +144,25 @@ const asEntry = <T extends BlockEntry>(block: DayBlock<T>, columns: number): Pla
   endMinute: block.endMinute,
   column: block.column,
   columns,
+  reservedPx: 0,
   insetMinutes: 0,
 });
 
 const blocksOf = <T extends BlockEntry>(item: Placed<T>): DayBlock<T>[] => (item.kind === "entry" ? [item.block] : item.blocks);
 
-/** A cluster wider than the column can show keeps the first lanes and turns the rest into one "+N" stack in the last. */
-function fitLanes<T extends BlockEntry>(cluster: DayBlock<T>[], maxLanes: number): Placed<T>[] {
+/**
+ * A cluster wider than the column can show keeps the lanes that fit beside a narrow "+N" chip, which stands for the rest.
+ * With no room for a lane and the chip, the whole cluster is one stack.
+ */
+function fitLanes<T extends BlockEntry>(cluster: DayBlock<T>[], width: number): Placed<T>[] {
   const lanes = cluster[0]!.columns;
-  if (lanes <= maxLanes) return cluster.map((b) => asEntry(b, lanes));
-  const kept = maxLanes - 1;
+  if (lanes === 1 || lanes <= Math.floor(width / MIN_LANE_PX)) return cluster.map((b) => asEntry(b, lanes));
+  const kept = Math.max(0, Math.floor((width - CHIP_PX) / MIN_LANE_PX));
   const hidden = cluster.filter((b) => b.column >= kept);
+  const reservedPx = kept > 0 ? CHIP_PX : 0;
   return [
-    ...cluster.filter((b) => b.column < kept).map((b) => asEntry(b, maxLanes)),
-    { kind: "stack", reason: "lanes", blocks: hidden, ...span(hidden), column: kept, columns: maxLanes, insetMinutes: 0 },
+    ...cluster.filter((b) => b.column < kept).map((b) => ({ ...asEntry(b, kept), reservedPx })),
+    { kind: "stack", reason: "lanes", blocks: hidden, ...span(hidden), column: kept, columns: Math.max(1, kept), reservedPx, insetMinutes: 0 },
   ];
 }
 
@@ -179,17 +188,17 @@ function settle<T extends BlockEntry>(above: Unit<T>, next: Placed<T>[], minMinu
   }
   if (!above.short) return null;
   const blocks = [...above.items, ...next].flatMap(blocksOf);
-  return unitOf([{ kind: "stack", reason: "short", blocks, ...span(blocks), column: 0, columns: 1, insetMinutes: 0 }], minMinutes);
+  return unitOf([{ kind: "stack", reason: "short", blocks, ...span(blocks), column: 0, columns: 1, reservedPx: 0, insetMinutes: 0 }], minMinutes);
 }
 
 /**
  * What to draw for a day's blocks at one zoom level and column width. Positions and heights stay the entry's own times;
  * only entries with no room (too many lanes, or short ones back to back) are gathered into a stack that opens a list.
  */
-export function arrange<T extends BlockEntry>(blocks: readonly DayBlock<T>[], { minMinutes, maxLanes }: ArrangeOptions): Placed<T>[] {
+export function arrange<T extends BlockEntry>(blocks: readonly DayBlock<T>[], { minMinutes, width }: ArrangeOptions): Placed<T>[] {
   const units: Unit<T>[] = [];
   for (const cluster of clusters(blocks)) {
-    const items = fitLanes(cluster, Math.max(1, maxLanes));
+    const items = fitLanes(cluster, width);
     const above = units[units.length - 1];
     const merged = above && settle(above, items, minMinutes);
     if (merged) units[units.length - 1] = merged;

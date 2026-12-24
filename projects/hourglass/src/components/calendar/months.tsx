@@ -45,7 +45,7 @@ function Day({ date, selected, today, focusable, wholeWeek, buttonRef, onPick }:
         className={cn(
           "flex size-8 items-center justify-center text-sm tabular-nums outline-none focus-visible:relative focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-ring",
           !wholeWeek && "rounded-md",
-          selected ? "bg-primary text-primary-foreground" : "hover:bg-accent hover:text-accent-foreground",
+          selected ? "bg-primary text-primary-foreground focus-visible:ring-primary-foreground focus-visible:ring-inset" : "hover:bg-accent hover:text-accent-foreground",
           today && "font-semibold underline decoration-2 underline-offset-4",
         )}
       >

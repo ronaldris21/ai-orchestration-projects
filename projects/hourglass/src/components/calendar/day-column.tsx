@@ -18,6 +18,8 @@ type Props = {
   /** The current minute, in today's column only. */
   nowMinute: number | null;
   timeZone: string;
+  /** Measured width, or null before the first measure. */
+  columnWidth: number | null;
   onOpen: (entry: CalendarEntry) => void;
   onCreate: (draft: Draft) => void;
 };
@@ -36,17 +38,17 @@ function useSlotPointer(slot: Slot) {
   return { hover, setHover, minuteAt };
 }
 
-/** The line runs behind the blocks, so it never strikes through their text; its dot stays on top. */
+/** Across today's column, over the blocks, edged in the card color so it reads on a project's color too. */
 function NowLine({ top }: { top: number }) {
   return (
-    <div data-testid="calendar-now-line" aria-hidden className="pointer-events-none absolute inset-x-0 h-0.5 bg-destructive" style={{ top: top - 1 }}>
-      <span className="absolute -top-[3px] -left-1 z-10 size-2 rounded-full bg-destructive" />
+    <div data-testid="calendar-now-line" aria-hidden className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-destructive ring-1 ring-card" style={{ top: top - 1 }}>
+      <span className="absolute -top-1 -left-1 size-2.5 rounded-full bg-destructive" />
     </div>
   );
 }
 
 /** One day: its blocks and stacks, the now line, and empty time that a click turns into a new entry. */
-export function DayColumn({ index, date, items, slot, now, nowMinute, timeZone, onOpen, onCreate }: Props) {
+export function DayColumn({ index, date, items, slot, now, nowMinute, timeZone, columnWidth, onOpen, onCreate }: Props) {
   const ppm = pxPerMinute(slot);
   const { hover, setHover, minuteAt } = useSlotPointer(slot);
   return (
@@ -55,7 +57,7 @@ export function DayColumn({ index, date, items, slot, now, nowMinute, timeZone, 
       data-date={date}
       role="group"
       aria-label={LONG_DAY.format(noon(date))}
-      className={cn("invisible relative isolate row-start-2 min-w-0 cursor-pointer border-r last:border-r-0 group-data-ready/grid:visible", nowMinute !== null && "bg-accent/30")}
+      className={cn("invisible relative isolate row-start-3 min-w-0 cursor-pointer border-r last:border-r-0 group-data-ready/grid:visible", nowMinute !== null && "bg-accent/30")}
       style={{ gridColumn: index + 2, height: 1440 * ppm }}
       onClick={(e) => {
         const minute = minuteAt(e);
@@ -77,6 +79,7 @@ export function DayColumn({ index, date, items, slot, now, nowMinute, timeZone, 
             ppm={ppm}
             seconds={item.block.entry.durationSeconds ?? entryDurationSeconds(item.block.entry, now)}
             timeZone={timeZone}
+            columnWidth={columnWidth}
             onOpen={onOpen}
           />
         ) : (

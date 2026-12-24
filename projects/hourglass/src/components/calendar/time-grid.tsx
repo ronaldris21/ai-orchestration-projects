@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { arrange, MIN_BLOCK_PX, MIN_LANE_PX, minuteOfDay, type DayBlock, type Placed } from "@/lib/calendar/layout";
+import { arrange, MIN_BLOCK_PX, minuteOfDay, type DayBlock, type Placed } from "@/lib/calendar/layout";
 import type { CalendarView } from "@/lib/calendar/nav";
 import { openMinute } from "@/lib/calendar/viewport";
 import { clockLabel, lineStep, pxPerMinute, stepSlot, type Slot } from "@/lib/calendar/zoom";
@@ -12,6 +12,7 @@ import { localDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { Draft } from "./create-entry-dialog";
 import { DayColumn } from "./day-column";
+import { DayCues } from "./day-cues";
 import { DayHeader } from "./day-header";
 import type { CalendarEntry } from "./types";
 import { useGridViewport } from "./use-grid-viewport";
@@ -30,8 +31,8 @@ type Props = {
   onCreate: (draft: Draft) => void;
 };
 
-/** Lanes to assume before the columns are measured. */
-const UNMEASURED_LANES: Record<CalendarView, number> = { week: 3, day: 12 };
+/** Column widths to assume before they are measured: three lanes in a week, plenty in a day. */
+const UNMEASURED_WIDTH: Record<CalendarView, number> = { week: 160, day: 600 };
 
 /** A week on a narrow screen shows three days at a time and snaps to them; a wide one shows all seven. */
 const COLUMNS: Record<CalendarView, string> = {
@@ -40,14 +41,14 @@ const COLUMNS: Record<CalendarView, string> = {
 };
 
 /** What is drawn in each day column, and the boxes the off-screen cues count. */
-function usePlaced(days: DayBlocks[], ppm: number, maxLanes: number) {
+function usePlaced(days: DayBlocks[], ppm: number, width: number) {
   return useMemo(() => {
-    const placed: Placed<CalendarEntry>[][] = days.map((d) => arrange(d.blocks, { minMinutes: MIN_BLOCK_PX / ppm, maxLanes }));
+    const placed: Placed<CalendarEntry>[][] = days.map((d) => arrange(d.blocks, { minMinutes: MIN_BLOCK_PX / ppm, width }));
     const spans = placed.flatMap((items, day) =>
-      items.map((i) => ({ day, top: i.startMinute * ppm, bottom: Math.max(i.endMinute * ppm, i.startMinute * ppm + MIN_BLOCK_PX), count: i.kind === "stack" ? i.blocks.length : 1 })),
+      items.map((i) => ({ day, minute: i.startMinute, top: i.startMinute * ppm, bottom: Math.max(i.endMinute * ppm, i.startMinute * ppm + MIN_BLOCK_PX), count: i.kind === "stack" ? i.blocks.length : 1 })),
     );
     return { placed, spans };
-  }, [days, ppm, maxLanes]);
+  }, [days, ppm, width]);
 }
 
 /** The slot lines behind every column: solid on the hour, dashed between hours. */
@@ -55,7 +56,7 @@ function GridLines({ slot }: { slot: Slot }) {
   const ppm = pxPerMinute(slot);
   const step = lineStep(slot);
   return (
-    <div aria-hidden className="pointer-events-none relative col-start-2 -col-end-1 row-start-2" style={{ height: 1440 * ppm }}>
+    <div aria-hidden className="pointer-events-none relative col-start-2 -col-end-1 row-start-3" style={{ height: 1440 * ppm }}>
       {Array.from({ length: 1440 / step }, (_, i) => i * step).map((minute) => (
         <div key={minute} className={cn("absolute inset-x-0 border-t", minute % 60 === 0 ? "border-input/40" : "border-dashed border-input/30")} style={{ top: minute * ppm }} />
       ))}
@@ -63,11 +64,23 @@ function GridLines({ slot }: { slot: Slot }) {
   );
 }
 
+/** The blank row above 00:00, ruled like the columns under it. See `LEAD_PX` in the viewport hook. */
+function LeadRow({ dates, today }: { dates: string[]; today: string }) {
+  return (
+    <>
+      <div aria-hidden className="sticky left-0 z-10 col-start-1 row-start-2 h-8 border-r bg-card" />
+      {dates.map((date, i) => (
+        <div key={date} aria-hidden className={cn("row-start-2 h-8 border-r last:border-r-0", date === today && "bg-accent/30")} style={{ gridColumn: i + 2 }} />
+      ))}
+    </>
+  );
+}
+
 function HourGutter({ slot }: { slot: Slot }) {
   const ppm = pxPerMinute(slot);
   const last = 1440 / slot;
   return (
-    <div className="sticky left-0 z-10 col-start-1 row-start-2 border-r bg-card" style={{ height: 1440 * ppm }} aria-hidden>
+    <div className="sticky left-0 z-10 col-start-1 row-start-3 border-r bg-card" style={{ height: 1440 * ppm }} aria-hidden>
       {Array.from({ length: last + 1 }, (_, i) => i * slot).map((minute) => (
         <span
           key={minute}
@@ -89,22 +102,15 @@ function ZoomControls({ slot, onSlot }: { slot: Slot; onSlot: (slot: Slot) => vo
     </Button>
   );
   return (
-    <div role="group" aria-label="Zoom" className="sticky top-0 left-0 z-30 col-start-1 row-start-1 flex h-14 items-center justify-center border-r border-b bg-card">
-      {zoom("Zoom out", 1, <Minus />)}
-      {zoom("Zoom in", -1, <Plus />)}
+    <div role="group" aria-label="Zoom" className="sticky top-0 left-0 z-30 col-start-1 row-start-1 flex h-14 flex-col items-center justify-center border-r border-b bg-card">
+      <div className="flex">
+        {zoom("Zoom out", 1, <Minus />)}
+        {zoom("Zoom in", -1, <Plus />)}
+      </div>
+      <p role="status" aria-label="Time slot" className="text-xs leading-4 text-muted-foreground tabular-nums">
+        {slot} min
+      </p>
     </div>
-  );
-}
-
-/** How many entries are above or below the window. It is a strip of the hour gutter, so it never covers an entry. */
-function Cue({ count, direction, onClick }: { count: number; direction: -1 | 1; onClick: () => void }) {
-  if (count === 0) return null;
-  const label = `${count} ${direction < 0 ? "earlier" : "later"}`;
-  return (
-    <Button type="button" variant="outline" size="sm" aria-label={label} title={label} onClick={onClick} className={cn("absolute left-0 z-30 w-16 gap-1 rounded-none border-0 border-r border-border px-0 font-semibold text-primary tabular-nums", direction < 0 ? "top-14 border-b" : "bottom-0 border-t")}>
-      {direction < 0 ? <ArrowUp /> : <ArrowDown />}
-      {count}
-    </Button>
   );
 }
 
@@ -140,18 +146,17 @@ export function TimeGrid({ view, days, totals, now, timeZone, slot, onSlot, onOp
     openAt: openMinute(days.flatMap((d) => d.blocks), todayIndex >= 0 ? nowMinute : null),
     focusDay: todayIndex,
   });
-  const maxLanes = viewport.columnWidth ? Math.floor(viewport.columnWidth / MIN_LANE_PX) : UNMEASURED_LANES[view];
-  const { placed, spans } = usePlaced(days, ppm, maxLanes);
-  const hidden = viewport.hidden(spans);
+  const { placed, spans } = usePlaced(days, ppm, viewport.columnWidth ?? UNMEASURED_WIDTH[view]);
 
   return (
     <div className="@container relative flex min-h-64 flex-1 flex-col overflow-hidden rounded-lg border bg-card shadow-xs">
-      <div ref={scroller} onScroll={viewport.onScroll} data-testid="calendar-scroll" data-ux="time-grid" className={cn("group/grid min-h-0 flex-1 overflow-auto", view === "week" && "snap-x snap-mandatory scroll-pl-16 @[44rem]:snap-none")}>
+      <div ref={scroller} onScroll={viewport.onScroll} data-testid="calendar-scroll" data-ux="time-grid" className={cn("group/grid min-h-0 flex-1 overflow-auto", view === "week" && "snap-x snap-mandatory @[44rem]:snap-none")}>
         <div className={cn("grid", COLUMNS[view])}>
           <ZoomControls slot={slot} onSlot={onSlot} />
           {days.map(({ date }, i) => (
             <DayHeader key={date} index={i} date={date} slot={slot} linked={view === "week"} today={date === today} total={totals.get(date) ?? 0} onAdd={() => onCreate({ date, minute: null })} />
           ))}
+          <LeadRow dates={days.map((d) => d.date)} today={today} />
           <HourGutter slot={slot} />
           <GridLines slot={slot} />
           {days.map(({ date }, i) => (
@@ -164,15 +169,17 @@ export function TimeGrid({ view, days, totals, now, timeZone, slot, onSlot, onOp
               now={now}
               nowMinute={date === today ? nowMinute : null}
               timeZone={timeZone}
+              columnWidth={viewport.columnWidth}
               onOpen={onOpen}
               onCreate={onCreate}
             />
           ))}
+          {days.map(({ date }, i) => (
+            <DayCues key={date} index={i} date={date} {...viewport.hidden(spans.filter((s) => s.day === i))} onReveal={viewport.reveal} />
+          ))}
         </div>
       </div>
       {spans.length === 0 && <EmptyOverlay view={view} />}
-      <Cue count={hidden.above} direction={-1} onClick={() => viewport.reveal(spans, -1)} />
-      <Cue count={hidden.below} direction={1} onClick={() => viewport.reveal(spans, 1)} />
     </div>
   );
 }

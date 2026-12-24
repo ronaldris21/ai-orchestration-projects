@@ -31,7 +31,7 @@ function ViewSwitch({ view, date, slot }: Pick<Props, "view" | "date" | "slot">)
           href={calendarHref(v, date, slot)}
           aria-current={v === view ? "page" : undefined}
           className={cn(
-            "inline-flex h-7 items-center rounded-sm px-2 text-sm font-medium outline-none transition-colors duration-(--duration-base) focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-3",
+            "inline-flex h-7 items-center rounded-sm px-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-3",
             v === view ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
           )}
         >

@@ -67,7 +67,7 @@ export function EntryStack({ item, ppm, now, timeZone, onOpen }: Props) {
         data-ux="entry-stack"
         aria-label={`${full}. Show the list`}
         title={full}
-        className="absolute flex items-start justify-center overflow-hidden rounded-md border border-input bg-secondary px-1 py-0.5 text-xs leading-4 font-semibold text-secondary-foreground shadow-xs outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="absolute flex items-start justify-center overflow-hidden rounded-md scroll-mt-14 scroll-ml-16 border border-primary bg-card px-1 py-0.5 text-xs leading-4 font-semibold text-primary shadow-xs outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
         style={boxStyle(item, ppm)}
       >
         <span className="truncate">{short}</span>

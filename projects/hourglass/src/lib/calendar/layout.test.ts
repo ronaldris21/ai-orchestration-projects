@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupEntriesByWeekAndDay } from "../time/group";
-import { arrange, dayTotals, layoutDay, MIN_BLOCK_PX, type BlockEntry } from "./layout";
+import { arrange, dayTotals, layoutDay, CHIP_PX, MIN_BLOCK_PX, MIN_LANE_PX, type BlockEntry } from "./layout";
 
 const NOW = new Date("2026-03-11T12:00:00Z");
 const opts = (timeZone = "UTC", now = NOW) => ({ timeZone, now });
@@ -89,12 +89,13 @@ describe("layoutDay: overlapping entries sit side by side", () => {
 });
 
 /** Entries of 2026-03-11 given as "HH:mm-HH:mm", arranged at one minute per pixel unless said otherwise. */
-function arranged(times: string[], options: { minMinutes?: number; maxLanes?: number } = {}) {
+function arranged(times: string[], options: { minMinutes?: number; width?: number } = {}) {
   const list = times.map((t) => {
     const [from, to] = t.split("-");
     return entry(`2026-03-11T${from}:00Z`, `2026-03-11T${to}:00Z`);
   });
-  return arrange(layoutDay(list, "2026-03-11", opts()), { minMinutes: MIN_BLOCK_PX, maxLanes: 6, ...options });
+  const { minMinutes = MIN_BLOCK_PX, width = 6 * MIN_LANE_PX } = options;
+  return arrange(layoutDay(list, "2026-03-11", opts()), { minMinutes, width });
 }
 
 const shape = (items: ReturnType<typeof arranged>) => items.map((i) => [i.kind, i.startMinute, i.endMinute, i.column, i.columns, i.insetMinutes]);
@@ -126,18 +127,25 @@ describe("arrange: what is drawn", () => {
     expect(arranged(["02:00-02:10", "02:10-02:15", "02:15-02:20"], { minMinutes: 2 }).map((i) => i.kind)).toEqual(["entry", "entry", "entry"]);
   });
 
-  it("turns the lanes a column cannot hold into one +N stack in the last lane", () => {
-    const items = arranged(["09:00-10:00", "09:05-10:05", "09:10-10:10", "09:15-10:30"], { maxLanes: 3 });
+  it("turns the lanes a column cannot hold into a +N chip beside the ones that fit", () => {
+    const items = arranged(["09:00-10:00", "09:05-10:05", "09:10-10:10", "09:15-10:30"], { width: 3 * MIN_LANE_PX });
     expect(shape(items)).toEqual([
-      ["entry", 540, 600, 0, 3, 0],
-      ["entry", 545, 605, 1, 3, 0],
-      ["stack", 550, 630, 2, 3, 0],
+      ["entry", 540, 600, 0, 2, 0],
+      ["entry", 545, 605, 1, 2, 0],
+      ["stack", 550, 630, 2, 2, 0],
     ]);
+    expect(items.map((i) => i.reservedPx)).toEqual([CHIP_PX, CHIP_PX, CHIP_PX]);
     expect(items[2]!.kind === "stack" && items[2]!.blocks).toHaveLength(2);
   });
 
-  it("shows only the stack when not even one lane fits beside it", () => {
-    expect(shape(arranged(["09:00-10:00", "09:30-10:30"], { maxLanes: 1 }))).toEqual([["stack", 540, 630, 0, 1, 0]]);
+  it("keeps one real entry in a phone's column of three overlapping ones", () => {
+    const items = arranged(["09:00-11:00", "09:30-10:30", "10:00-11:30"], { width: 95 });
+    expect(items.map((i) => i.kind)).toEqual(["entry", "stack"]);
+    expect(items[1]!.kind === "stack" && items[1]!.blocks).toHaveLength(2);
+  });
+
+  it("shows only the stack when not even one lane fits beside the chip", () => {
+    expect(shape(arranged(["09:00-10:00", "09:30-10:30"], { width: MIN_LANE_PX }))).toEqual([["stack", 540, 630, 0, 1, 0]]);
   });
 
   it("leaves a cluster of four in four lanes when the column is wide enough", () => {
