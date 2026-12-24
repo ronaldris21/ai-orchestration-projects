@@ -490,6 +490,19 @@ for (const theme of THEMES) {
         // The start date defaults to today.
         await snap(page, name, theme, [page.getByLabel("Start date")]);
       });
+
+      // Changing the older rate, refused because the newer one starts on that date.
+      test(`${name} changing a rate, refused (${theme})`, async ({ page, db, workspace }) => {
+        await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values
+          (${workspace.id}, 'USD', 5000, '2026-01-01Z'), (${workspace.id}, 'USD', 6000, '2026-06-01Z')`;
+        await page.setViewportSize({ width, height: width === 375 ? 1100 : 800 });
+        await page.goto("/settings");
+        await page.getByRole("button", { name: "Change 50.00" }).click();
+        await page.getByLabel("Start date").fill("2026-06-01");
+        await page.getByRole("button", { name: "Save change" }).click();
+        await expect(page.getByText("Another rate already starts then.")).toBeVisible();
+        await snap(page, `${name}-change`, theme);
+      });
     }
 
     test(`team (${theme})`, async ({ page, db, workspace }) => {

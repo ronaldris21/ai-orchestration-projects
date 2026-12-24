@@ -40,22 +40,23 @@ test("a plain member sees the workspace name but has no way to edit it", async (
 test("an owner sets an hourly rate, starts a new one later, corrects it and removes it", async ({ page }) => {
   await page.goto("/settings");
   const rate = page.getByLabel("Default hourly rate");
-  const rates = page.getByRole("list", { name: "Rates" }).getByRole("listitem");
-  const update = page.getByRole("button", { name: "Update rate" });
+  const rates = page.getByRole("list", { name: "Rate history" }).getByRole("listitem");
+  const update = page.getByRole("button", { name: "Save rate" });
+  const saveChange = page.getByRole("button", { name: "Save change" });
   await expect(page.getByText("No rates yet.")).toBeVisible();
 
   // No time has an amount yet, so the first rate covers everything unless the owner picks a date.
   await expect(page.getByLabel("Starts")).toHaveValue("beginning");
   await rate.fill("50.555");
   await update.click();
-  await expect(page.getByText("Use at most 2 decimals for USD.")).toBeVisible();
+  await expect(rate).toHaveAccessibleDescription(/^Use at most 2 decimals for USD\./);
   await expect(rate).toHaveAttribute("aria-invalid", "true");
   await expect(rate).toHaveValue("50.555");
   await rate.fill("50");
   await update.click();
-  await expect(rates).toContainText(["50.00, from the beginning"]);
+  await expect(rates).toContainText(["50.00 USD per hour, from the beginning"]);
   await page.reload();
-  await expect(rates).toContainText(["50.00, from the beginning"]);
+  await expect(rates).toContainText(["50.00 USD per hour, from the beginning"]);
 
   // Filled in, so a stray click can't store an empty rate, which means "no rate".
   await expect(rate).toHaveValue("50.00");
@@ -63,23 +64,59 @@ test("an owner sets an hourly rate, starts a new one later, corrects it and remo
   await rate.fill("60");
   await page.getByLabel("Start date").fill("2026-06-01");
   await update.click();
-  await expect(rates).toContainText(["60.00, from Jun 1, 2026", "50.00, until May 31, 2026"]);
+  await expect(rates).toContainText(["60.00 USD per hour, from Jun 1, 2026", "50.00 USD per hour, until May 31, 2026"]);
 
   await page.getByRole("button", { name: "Change 50.00" }).click();
   await expect(rate).toBeFocused();
+  await expect(page.getByText("You're changing the rate 50.00 USD per hour, until May 31, 2026. Your other rates keep their amounts and start dates.")).toBeVisible();
+  await expect(update).toHaveCount(0);
+  await page.getByLabel("Starts").selectOption("date");
+  await page.getByLabel("Start date").fill("2026-06-01");
+  await saveChange.click();
+  await expect(page.getByLabel("Start date")).toHaveAccessibleDescription(/^Another rate already starts then\./);
+  await expect(rate).not.toHaveAccessibleDescription(/Another rate/);
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("button", { name: "Change 60.00" }).click();
+  await page.getByLabel("Starts").selectOption("beginning");
+  await saveChange.click();
+  await expect(page.getByLabel("Starts")).toHaveAccessibleDescription(/^Another rate already starts then\./);
+
+  await page.getByRole("button", { name: "Change 50.00" }).click();
   await rate.fill("55");
-  await update.click();
-  await expect(rates).toContainText(["60.00, from Jun 1, 2026", "55.00, until May 31, 2026"]);
+  await saveChange.click();
+  await expect(rates).toContainText(["60.00 USD per hour, from Jun 1, 2026", "55.00 USD per hour, until May 31, 2026"]);
 
   await page.getByRole("button", { name: "Remove 60.00" }).click();
   const dialog = page.getByRole("dialog", { name: "Remove this rate?" });
-  await expect(dialog).toContainText("60.00, from Jun 1, 2026");
+  await expect(dialog).toContainText("60.00 USD per hour, from Jun 1, 2026. Time in this period will then use 55.00 USD per hour. Your other rates stay the same.");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(rates).toHaveCount(2);
   await page.getByRole("button", { name: "Remove 60.00" }).click();
   await dialog.getByRole("button", { name: "Remove rate" }).click();
-  await expect(rates).toContainText(["55.00, from the beginning"]);
+  await expect(rates).toContainText(["55.00 USD per hour, from the beginning"]);
   await expect(rates).toHaveCount(1);
+  await page.getByRole("button", { name: "Remove 55.00" }).click();
+  await expect(dialog).toContainText("Time in this period will then have no rate.");
+});
+
+test("a settings page left open can't save its rate into the workspace switched to in another tab", async ({ page, db, workspace }) => {
+  const [other] = await db`insert into workspaces (name) values ('Other Studio') returning id`;
+  await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
+  await page.goto("/settings");
+  await expect(page.getByTestId("settings-workspace-name")).toHaveText(workspace.name);
+
+  const tab = await page.context().newPage();
+  await tab.goto("/tracker");
+  await tab.getByTestId("workspace-switcher").locator("summary").click();
+  await tab.getByRole("menuitem", { name: "Other Studio" }).click();
+  await expect(tab.getByTestId("workspace-name")).toHaveText("Other Studio");
+
+  await page.getByLabel("Default hourly rate").fill("50");
+  await page.getByRole("button", { name: "Save rate" }).click();
+  await expect(page.getByTestId("form-error")).toHaveText("You're now in Other Studio, so this rate wasn't saved. Reload the page to see that workspace's rates.");
+  await expect(page.getByTestId("settings-workspace-name")).toHaveText(workspace.name);
+  expect(await db`select id from billable_rates where workspace_id in (${workspace.id}, ${other!.id})`).toHaveLength(0);
 });
 
 test("a member's settings page carries no rate and no currency", async ({ page, db, workspace }) => {

@@ -17,7 +17,8 @@ function period(from: string | null, next: Date | undefined, fmt: Formatter): st
 function rateRow({ id, minor, from }: Rate, next: Date | undefined, currency: string, fmt: Formatter) {
   const date = from.getTime() === EARLIEST_ENTRY_TIME.getTime() ? null : localDate(from, fmt.timeZone);
   const value = minor === null ? "" : minorToDecimal(minor, currency);
-  return { id, value, date, label: `${value || "No rate"}, ${period(date, next, fmt)}` };
+  const amount = value && `${value} ${currency} per hour`;
+  return { id, value, amount, date, label: `${amount || "No rate"}, ${period(date, next, fmt)}` };
 }
 
 export async function BillingSection({ ctx }: { ctx: Context }) {
@@ -28,7 +29,7 @@ export async function BillingSection({ ctx }: { ctx: Context }) {
   return (
     <>
       <h2 className="mt-3 text-base font-semibold">Billing</h2>
-      <DefaultRate currency={currency} today={localDate(new Date(), fmt.timeZone)} hasRates={hasRates} rates={rates.map((rate, i) => rateRow(rate, rates[i - 1]?.from, currency, fmt))} />
+      <DefaultRate key={ctx.workspace.id} workspaceId={ctx.workspace.id} currency={currency} today={localDate(new Date(), fmt.timeZone)} hasRates={hasRates} rates={rates.map((rate, i) => rateRow(rate, rates[i - 1]?.from, currency, fmt))} />
     </>
   );
 }

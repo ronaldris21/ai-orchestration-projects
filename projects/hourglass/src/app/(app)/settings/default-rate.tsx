@@ -3,20 +3,20 @@
 import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
-import { FieldError, Input, Label, NativeSelect } from "@/components/ui/input";
+import { FieldError, FormError, Input, Label, NativeSelect } from "@/components/ui/input";
 import type { RateResult } from "@/server/rates";
 import { removeDefaultRateAction, setDefaultRateAction } from "./actions";
 
-/** `date` is null for a rate that starts at the beginning. `label` names the value and its period. */
-type RateRow = { id: number; value: string; date: string | null; label: string };
-type Fields = { rateId?: number; rate: string; starts: "date" | "beginning"; date: string };
-type Props = { currency: string; today: string; hasRates: boolean; rates: RateRow[] };
+/** `date` is null for a rate that starts at the beginning. `amount` is empty for "no rate". `label` names the amount and its period. */
+type RateRow = { id: number; value: string; amount: string; date: string | null; label: string };
+type Fields = { changing?: RateRow; rate: string; starts: "date" | "beginning"; date: string };
+type Props = { workspaceId: string; currency: string; today: string; hasRates: boolean; rates: RateRow[] };
 
 /** The latest rate is filled in, so pressing the button by accident can't stop it: an empty rate means "no rate". */
 const newRate = ({ today, hasRates, rates }: Props): Fields => ({ rate: rates[0]?.value ?? "", starts: hasRates ? "date" : "beginning", date: today });
 
 export function DefaultRate(props: Props) {
-  const { currency, today, rates } = props;
+  const { workspaceId, currency, today, rates } = props;
   const [{ draft, answer }, show] = useState<{ draft?: Fields; answer?: RateResult }>({});
   const [asking, setAsking] = useState<ConfirmRequest | null>(null);
   const [pending, startTransition] = useTransition();
@@ -32,15 +32,16 @@ export function DefaultRate(props: Props) {
     });
   }
 
-  function edit({ id, value, date }: RateRow) {
-    show({ draft: { rateId: id, rate: value, starts: date ? "date" : "beginning", date: date ?? today } });
+  function edit(changing: RateRow) {
+    show({ draft: { changing, rate: changing.value, starts: changing.date ? "date" : "beginning", date: changing.date ?? today } });
     rateRef.current?.focus();
   }
 
-  const askRemove = ({ id, label }: RateRow) =>
+  const askRemove = ({ id, label }: RateRow) => {
+    const older = rates[rates.findIndex((rate) => rate.id === id) + 1];
     setAsking({
       title: "Remove this rate?",
-      description: `${label}. That time then uses the rate before it, if there is one.`,
+      description: `${label}. Time in this period will then ${older?.amount ? `use ${older.amount}` : "have no rate"}. Your other rates stay the same.`,
       confirmLabel: "Remove rate",
       run: async () => {
         const answer = await removeDefaultRateAction(id);
@@ -48,69 +49,71 @@ export function DefaultRate(props: Props) {
         return answer.ok ? null : answer.error;
       },
     });
+  };
 
   return (
     <div className="@container flex flex-col gap-4 rounded-lg border bg-card p-5 shadow-xs">
       <form onSubmit={submit} aria-busy={pending || undefined} className="flex flex-col gap-3">
+        <input type="hidden" name="workspaceId" value={workspaceId} />
         <input type="hidden" name="currency" value={currency} />
-        {fields.rateId && <input type="hidden" name="rateId" value={fields.rateId} />}
+        {fields.changing && <input type="hidden" name="rateId" value={fields.changing.id} />}
+        {fields.changing && <p className="text-sm">You&apos;re changing the rate {fields.changing.label}. Your other rates keep their amounts and start dates.</p>}
         <RateFields fields={fields} currency={currency} today={today} rateRef={rateRef} answer={answer} onChange={(patch) => show({ draft: { ...fields, ...patch } })} />
         <div className="flex items-center gap-2">
-          <Button type="submit" pending={pending}>Update rate</Button>
-          {fields.rateId && <Button type="button" variant="ghost" onClick={() => show({})}>Cancel</Button>}
+          <Button type="submit" pending={pending}>{fields.changing ? "Save change" : "Save rate"}</Button>
+          {fields.changing && <Button type="button" variant="ghost" onClick={() => show({})}>Cancel</Button>}
           <p role="status" className="text-sm text-success">{answer?.ok && "Rates updated."}</p>
         </div>
       </form>
+      <h3 id="rate-history" className="-mb-2 text-sm font-medium">Rate history</h3>
       <RateList rates={rates} onChange={edit} onRemove={askRemove} />
       <ConfirmDialog request={asking} onClose={() => setAsking(null)} />
     </div>
   );
 }
 
-type RateFieldsProps = Pick<Props, "currency" | "today"> & {
-  fields: Fields;
-  rateRef: React.RefObject<HTMLInputElement | null>;
-  answer?: RateResult;
-  onChange: (patch: Partial<Fields>) => void;
-};
+type RateFieldsProps = Pick<Props, "currency" | "today"> & { fields: Fields; rateRef: React.RefObject<HTMLInputElement | null>; answer?: RateResult; onChange: (patch: Partial<Fields>) => void };
 
 function RateFields({ fields, currency, today, rateRef, answer, onChange }: RateFieldsProps) {
   const refusal = answer?.ok === false ? answer : null;
-  const describedBy = refusal ? "rate-error rate-help" : "rate-help";
-  const invalid = (field: "rate" | "from") => refusal?.field === field || undefined;
+  const errorAt = (field?: "rate" | "from") => (refusal?.field === field ? refusal?.error : undefined);
+  const aria = (field: "rate" | "from") => (errorAt(field) ? { "aria-invalid": true, "aria-describedby": `${field}-error rate-help` } : { "aria-describedby": "rate-help" });
   return (
     <>
       <div className="grid gap-4 @[560px]:grid-cols-3">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="default-rate">Default hourly rate ({currency})</Label>
-          <Input ref={rateRef} id="default-rate" name="rate" inputMode="decimal" autoComplete="off" maxLength={64} placeholder="No rate" value={fields.rate} onChange={(e) => onChange({ rate: e.target.value })} aria-invalid={invalid("rate")} aria-describedby={describedBy} />
+          <Input ref={rateRef} id="default-rate" name="rate" inputMode="decimal" autoComplete="off" maxLength={64} placeholder="No rate" value={fields.rate} onChange={(e) => onChange({ rate: e.target.value })} {...aria("rate")} />
+          <FieldError id="rate-error" message={errorAt("rate")} />
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="rate-starts">Starts</Label>
-          <NativeSelect id="rate-starts" name="starts" value={fields.starts} onChange={(e) => onChange({ starts: e.target.value === "date" ? "date" : "beginning" })}>
+          <NativeSelect id="rate-starts" name="starts" value={fields.starts} onChange={(e) => onChange({ starts: e.target.value === "date" ? "date" : "beginning" })} {...(fields.starts === "beginning" && aria("from"))}>
             <option value="date">On a date</option>
             <option value="beginning">From the beginning</option>
           </NativeSelect>
+          {fields.starts === "beginning" && <FieldError id="from-error" message={errorAt("from")} />}
         </div>
         {fields.starts === "date" && (
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="rate-date">Start date</Label>
-            <Input id="rate-date" name="date" type="date" required min="2000-01-01" max={today} value={fields.date} onChange={(e) => onChange({ date: e.target.value })} aria-invalid={invalid("from")} aria-describedby={describedBy} />
+            <Input id="rate-date" name="date" type="date" required min="2000-01-01" max={today} value={fields.date} onChange={(e) => onChange({ date: e.target.value })} {...aria("from")} />
+            <FieldError id="from-error" message={errorAt("from")} />
           </div>
         )}
       </div>
-      <FieldError id="rate-error" message={refusal?.error} />
+      <FormError message={errorAt()} />
       <p id="rate-help" className="text-xs text-muted-foreground">
-        Applies until the next rate starts. An earlier date also changes reports you have already sent for that period.
+        This rate applies from its start until the next rate starts. A past date changes amounts for time already tracked, so they may differ from reports you have sent.
       </p>
     </>
   );
 }
 
 function RateList({ rates, onChange, onRemove }: { rates: RateRow[]; onChange: (rate: RateRow) => void; onRemove: (rate: RateRow) => void }) {
-  if (rates.length === 0) return <p className="text-sm text-muted-foreground">No rates yet.</p>;
+  if (rates.length === 0) return <p className="text-sm text-muted-foreground">No rates yet. Add one to put an amount on billable time.</p>;
   return (
-    <ul aria-label="Rates" className="divide-y rounded-md border">
+    <ul aria-labelledby="rate-history" className="divide-y rounded-md border">
       {rates.map((rate) => (
         <li key={rate.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2 text-sm">
           <span className="tabular-nums">{rate.label}</span>
