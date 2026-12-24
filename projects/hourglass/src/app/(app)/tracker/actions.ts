@@ -98,9 +98,9 @@ export async function createEntryAction(input: {
   projectId?: string | null;
   tagIds?: string[];
   confirmed?: boolean;
-}): Promise<Confirmable<{ id: string; durationSeconds: number }>> {
+}): Promise<Confirmable<{ durationSeconds: number }>> {
   const r = await createEntry(input);
   if (!r.ok && r.code === "confirm") return { ok: false, code: "confirm", error: r.error, concerns: toConcernsWire(r.concerns) };
   if (r.ok) revalidatePath("/tracker");
-  return shape(r, (entry) => ({ id: entry.id, durationSeconds: entry.durationSeconds ?? 0 }));
+  return shape(r, (entry) => ({ durationSeconds: entry.durationSeconds ?? 0 }));
 }

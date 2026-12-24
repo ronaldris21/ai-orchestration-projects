@@ -4,7 +4,6 @@ import { useCallback, useMemo, useReducer } from "react";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import { continueEntryAction, deleteEntryAction, duplicateEntryAction, restoreEntryAction, updateEntryAction, type EntryEdit } from "@/app/(app)/tracker/entry-actions";
 import type { Concerns } from "@/lib/time";
-import { copyBillableToggle } from "./billable-toggled";
 import { announceTimerChange, call } from "./call-action";
 import { editsReducer, NO_EDITS } from "./entry-edits";
 import { useEntryToasts } from "./entry-toasts";
@@ -84,20 +83,16 @@ export function useEntryActions() {
 
       duplicate: async (entry, confirmed = false) => {
         const r = await call(() => duplicateEntryAction(entry.id, confirmed));
-        if (r.ok) {
-          copyBillableToggle(entry.id, r.value.entry.id);
-          dispatch({ type: "add", entry: r.value.entry, after: entry.id });
-        } else if (r.code === "confirm") return fromConcernsWire(r.concerns);
+        if (r.ok) dispatch({ type: "add", entry: r.value.entry, after: entry.id });
+        else if (r.code === "confirm") return fromConcernsWire(r.concerns);
         else fail(r.error);
         return null;
       },
 
       resume: async (entry) => {
         const r = await call(() => continueEntryAction(entry.id));
-        if (r.ok) {
-          copyBillableToggle(entry.id, r.value.id);
-          announceTimerChange();
-        } else fail(r.error);
+        if (r.ok) announceTimerChange();
+        else fail(r.error);
       },
     };
   }, [push, dismiss]);

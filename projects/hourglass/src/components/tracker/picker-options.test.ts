@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPick, billableAfterPick, createCandidate, filterTags, groupProjects, projectItems, type ProjectOption } from "./picker-options";
+import { applyPick, createCandidate, filterTags, groupProjects, projectItems, type ProjectOption } from "./picker-options";
 
 const project = (name: string, clientName: string | null, extra: Partial<ProjectOption> = {}): ProjectOption => ({
   id: `${clientName ?? "none"}-${name}`,
@@ -96,30 +96,6 @@ describe("createCandidate", () => {
   });
 });
 
-describe("billableAfterPick", () => {
-  const billable = project("Retainer", "Acme", { billableByDefault: true });
-  const unbilled = project("Internal", null, { billableByDefault: false });
-
-  it("takes the project's default on an entry that had none and whose $ the user hasn't toggled", () => {
-    expect(billableAfterPick({ current: false, touched: false, hadProject: false, project: billable })).toBe(true);
-    expect(billableAfterPick({ current: true, touched: false, hadProject: false, project: unbilled })).toBe(false);
-  });
-
-  it("keeps $ when the entry already had a project", () => {
-    expect(billableAfterPick({ current: false, touched: false, hadProject: true, project: billable })).toBe(false);
-    expect(billableAfterPick({ current: true, touched: false, hadProject: true, project: unbilled })).toBe(true);
-  });
-
-  it("keeps $ as the user left it once they toggled it", () => {
-    expect(billableAfterPick({ current: false, touched: true, hadProject: false, project: billable })).toBe(false);
-    expect(billableAfterPick({ current: true, touched: true, hadProject: false, project: unbilled })).toBe(true);
-  });
-
-  it("keeps $ when the project is cleared", () => {
-    expect(billableAfterPick({ current: true, touched: false, hadProject: true, project: null })).toBe(true);
-  });
-});
-
 describe("applyPick", () => {
   const billable = project("Retainer", "Acme", { billableByDefault: true });
   const cur = { project: null, tags: [], billable: false };
@@ -130,17 +106,15 @@ describe("applyPick", () => {
     expect(r?.patch).toEqual({ projectId: billable.id });
   });
 
-  it("sends $ with the project once the user toggled it, and keeps their value", () => {
+  it("keeps a draft's clicked $ over the pick, and never puts it in the patch (CLK-159)", () => {
     const r = applyPick(cur, { project: billable }, true);
     expect(r?.state.billable).toBe(false);
-    expect(r?.patch).toEqual({ projectId: billable.id, billable: false });
+    expect(r?.patch).toEqual({ projectId: billable.id });
   });
 
-  it("leaves $ unsent when the entry already had a project: the server keeps it", () => {
+  it("turns $ on only for an entry that had no project (CLK-159)", () => {
     const had = { ...cur, project: { id: "p0", name: "Audit", color: "#2563eb", clientName: null } };
-    const r = applyPick(had, { project: billable }, true);
-    expect(r?.state.billable).toBe(false);
-    expect(r?.patch).toEqual({ projectId: billable.id });
+    expect(applyPick(had, { project: billable }, false)?.state.billable).toBe(false);
   });
 
   it("sets tags without touching the project or $", () => {

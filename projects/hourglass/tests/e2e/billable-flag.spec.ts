@@ -50,14 +50,6 @@ async function toggle(page: Page, scope: Locator, to: boolean) {
   await expect(dollar(scope)).toHaveAttribute("aria-pressed", String(to));
 }
 
-/** Each save lands before the next step: the entry starts non-billable, and a reload drops a save still queued. */
-async function toggleAndSave(page: Page, db: postgres.Sql, workspace: Workspace, scope: Locator, toggles: boolean[]) {
-  for (const to of toggles) {
-    await toggle(page, scope, to);
-    await expect.poll(saved(db, workspace)).toEqual({ project: null, billable: to });
-  }
-}
-
 /** What is saved and what the screen shows, once the pick has landed. */
 async function expectFlag(db: postgres.Sql, workspace: Workspace, scope: Locator, project: string, billable: boolean) {
   await expect.poll(saved(db, workspace)).toEqual({ project, billable });
