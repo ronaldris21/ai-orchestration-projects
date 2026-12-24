@@ -34,6 +34,10 @@ function openAt(days: GridDay[], today: string, nowMinute: number) {
   return starts.length ? { minute: Math.min(...starts), exact: false } : { minute: EMPTY_WEEK_OPENS_AT, exact: true };
 }
 
+/**
+ * − and + over the grid's top-left corner. They sit outside the scroller: the browser scrolls a scroller to a focused
+ * button inside it, even a stuck one, which would throw the day strip back to Monday on a phone.
+ */
 function ZoomCorner({ slot }: { slot: Slot }) {
   const button = (direction: "in" | "out") => {
     const label = `Zoom ${direction}, rows are ${slotLabel(slot)}`;
@@ -54,7 +58,7 @@ function ZoomCorner({ slot }: { slot: Slot }) {
     );
   };
   return (
-    <div data-testid="calendar-corner" className="sticky top-0 left-0 z-30 flex h-14 items-center justify-center gap-1 border-r border-b bg-card" style={{ gridRow: 1, gridColumn: 1 }}>
+    <div className="absolute top-px left-px z-30 flex h-14 w-14 items-center justify-center gap-1">
       {button("out")}
       {button("in")}
       <span role="status" className="sr-only">
@@ -147,6 +151,7 @@ export function TimeGrid({ view, days, totals, today, now, timeZone, busy, onOpe
 
   return (
     <div className="relative min-h-80 flex-1">
+      <ZoomCorner slot={slot} />
       <div
         ref={scroller}
         data-testid="calendar-scroll"
@@ -157,12 +162,12 @@ export function TimeGrid({ view, days, totals, today, now, timeZone, busy, onOpe
           trackTop();
         }}
         className={cn(
-          "@container absolute inset-0 overflow-auto overscroll-contain rounded-lg border bg-card shadow-xs transition-opacity duration-(--duration-base) max-sm:snap-x max-sm:snap-mandatory max-sm:scroll-pl-14",
+          "@container absolute inset-0 overflow-auto overscroll-contain rounded-lg border bg-card shadow-xs transition-opacity duration-(--duration-base) max-sm:snap-x max-sm:snap-mandatory",
           busy && "opacity-60",
         )}
       >
         <div className={cn("grid", COLUMNS[view])}>
-          <ZoomCorner slot={slot} />
+          <div data-testid="calendar-corner" className="sticky top-0 left-0 z-20 h-14 border-r border-b bg-card" style={{ gridRow: 1, gridColumn: 1 }} />
           {days.map(({ date }, i) => (
             <DayHeader key={date} date={date} column={i + 2} linked={view === "week"} today={date === today} total={totals.get(date) ?? 0} />
           ))}

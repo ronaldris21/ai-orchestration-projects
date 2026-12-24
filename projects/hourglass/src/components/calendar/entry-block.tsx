@@ -16,7 +16,7 @@ const PADDING_PX = 8;
 const NARROW_PX = 80;
 const WIDE_PX = 200;
 
-type Text = { title: string; project: string | null; duration: string; times: string };
+type Text = { title: string; project: string | null; duration: string; short: string; times: string };
 type Room = { lines: number; width: number };
 
 /** How many lines of text fit under whatever covers the block's top. */
@@ -32,13 +32,19 @@ function Title({ text, wrap }: { text: string; wrap: number }) {
   );
 }
 
+const durationLine = (text: Text, width: number) => {
+  if (width < NARROW_PX) return text.short;
+  return width >= WIDE_PX ? `${text.times} · ${text.duration}` : text.duration;
+};
+
 /** The visible lines: description, then project, then duration, dropping from the end as room runs out. */
 function Lines({ text, room }: { text: Text; room: Room }) {
   const { lines, width } = room;
   const wide = width >= WIDE_PX;
-  const showProject = lines >= 3 && !!text.project;
+  const narrow = width < NARROW_PX;
+  const showProject = lines >= 3 && !narrow && !!text.project;
   const showDuration = lines >= 2;
-  const wrap = width < NARROW_PX ? 1 : Math.max(1, lines - Number(showProject) - Number(showDuration));
+  const wrap = narrow ? 1 : Math.max(1, lines - Number(showProject) - Number(showDuration));
   if (lines === 1 && wide) {
     return (
       <span className="flex min-w-0 gap-2">
@@ -51,16 +57,17 @@ function Lines({ text, room }: { text: Text; room: Room }) {
     <>
       <Title text={text.title} wrap={wrap} />
       {showProject && <span className="truncate">{text.project}</span>}
-      {showDuration && <span className="truncate tabular-nums">{wide ? `${text.times} · ${text.duration}` : text.duration}</span>}
+      {showDuration && <span className="truncate tabular-nums">{durationLine(text, width)}</span>}
     </>
   );
 }
 
 /** What a short or narrow block leaves out, still there for a screen reader. */
 function hiddenText(text: Text, { lines, width }: Room): string {
-  const durationShown = lines >= 2 || width >= WIDE_PX;
+  const narrow = width < NARROW_PX;
+  const durationShown = (lines >= 2 && !narrow) || width >= WIDE_PX;
   const timesShown = lines >= 2 && width >= WIDE_PX;
-  return [lines >= 3 ? null : text.project, durationShown ? null : text.duration, timesShown ? null : text.times].filter(Boolean).join(", ");
+  return [lines >= 3 && !narrow ? null : text.project, durationShown ? null : text.duration, timesShown ? null : text.times].filter(Boolean).join(", ");
 }
 
 function blockText(block: DayBlock<CalendarEntry>, now: Date, timeZone: string): Text {
@@ -71,6 +78,7 @@ function blockText(block: DayBlock<CalendarEntry>, now: Date, timeZone: string):
     title: entry.description,
     project: entry.project?.name ?? null,
     duration: showsDuration ? formatDuration(seconds, "full") : "Continued",
+    short: showsDuration ? formatDuration(seconds, "compact") : "cont.",
     times: timeRange(entry.startedAt, end, timeZone).text,
   };
 }

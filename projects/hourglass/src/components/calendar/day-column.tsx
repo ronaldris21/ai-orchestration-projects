@@ -45,7 +45,7 @@ function useSlotClick({ date, ppm, slot, onCreate }: Pick<ColumnProps, "date" | 
 
 function NowLine({ top }: { top: number }) {
   return (
-    <div data-testid="calendar-now-line" aria-hidden className="pointer-events-none absolute inset-x-0 h-0.5 bg-destructive" style={{ top: top - 1 }}>
+    <div data-testid="calendar-now-line" aria-hidden className="pointer-events-none absolute inset-x-0 h-0.5 bg-destructive" style={{ top }}>
       <span className="absolute -top-[3px] left-0 size-2 rounded-full bg-destructive" />
     </div>
   );
@@ -61,7 +61,7 @@ export function DayColumn(props: ColumnProps) {
       data-date={date}
       role="group"
       aria-label={day}
-      className={cn("relative isolate min-w-0 cursor-cell border-r border-dashed last:border-r-0 max-sm:snap-start", nowMinute !== null && "bg-accent/40")}
+      className={cn("relative isolate min-w-0 cursor-cell border-r border-dashed last:border-r-0 max-sm:snap-start max-sm:scroll-ml-14", nowMinute !== null && "bg-accent/40")}
       style={{ height: DAY_MINUTES * ppm, gridRow: 2, gridColumn: column }}
       {...click}
     >

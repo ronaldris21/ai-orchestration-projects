@@ -8,7 +8,7 @@ type Props = { date: string; column: number; linked: boolean; today: boolean; to
 /** "Mon, Mar 9" over that day's total, stuck to the top of the grid. In the week view it opens the day. */
 export function DayHeader({ date, column, linked, today, total }: Props) {
   const name = formatCivil(date, "EEE, MMM d");
-  const nameClass = cn("flex self-start rounded-sm px-1 py-0.5 text-sm leading-5 font-semibold tabular-nums", today && "text-primary");
+  const nameClass = cn("flex self-start rounded-sm px-1 py-1 text-sm leading-5 font-semibold whitespace-nowrap tabular-nums max-sm:text-xs", today && "text-primary");
   return (
     <div
       data-testid="calendar-day-header"

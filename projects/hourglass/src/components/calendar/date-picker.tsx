@@ -44,16 +44,20 @@ type MonthProps = {
   onMove: (e: React.KeyboardEvent, date: string) => void;
 };
 
+/** The selected range is one band: filled at both ends, tinted between. */
+function bandClass(day: string, range: string[], wholeWeek: boolean): string {
+  if (!range.includes(day)) return wholeWeek ? "group-hover:bg-muted" : "hover:bg-muted";
+  const first = day === range[0];
+  const last = day === range.at(-1);
+  if (!first && !last) return "bg-accent text-accent-foreground";
+  return cn("bg-primary font-semibold text-primary-foreground", first && "rounded-l-md", last && "rounded-r-md");
+}
+
 function cellClass({ day, range, today, wholeWeek }: Pick<MonthProps, "range" | "today" | "wholeWeek"> & { day: string }): string {
   const edge = day === range[0] || day === range.at(-1);
-  const inside = range.includes(day);
   return cn(
     "size-8 cursor-pointer text-center text-sm tabular-nums outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-    !inside && (wholeWeek ? "group-hover:bg-muted" : "hover:bg-muted"),
-    inside && !edge && "bg-accent text-accent-foreground",
-    edge && "bg-primary font-semibold text-primary-foreground",
-    day === range[0] && "rounded-l-md",
-    day === range.at(-1) && "rounded-r-md",
+    bandClass(day, range, wholeWeek),
     day === today && !edge && "font-semibold text-primary underline underline-offset-4",
   );
 }
@@ -63,7 +67,7 @@ function Day({ day, ...props }: MonthProps & { day: string }) {
   if (day.slice(0, 7) !== month) {
     // The neighbouring month owns this date; here it is only context, clickable with a mouse.
     return (
-      <td aria-hidden className="size-8 cursor-pointer text-center text-sm text-muted-foreground tabular-nums opacity-60 hover:bg-muted" onClick={() => onPick(day)}>
+      <td aria-hidden className="size-8 cursor-pointer text-center text-sm text-muted-foreground tabular-nums hover:bg-muted" onClick={() => onPick(day)}>
         {Number(day.slice(8))}
       </td>
     );
@@ -117,8 +121,10 @@ function Month(props: MonthProps) {
   );
 }
 
+type FocusOptions = { months: number; weekStartsOn: WeekStart; focusedRef: React.RefObject<HTMLTableCellElement | null>; onPick: (date: string) => void };
+
 /** The focused day, the months in view, and the keys that move between them. */
-function useDayFocus(first: string, months: number, weekStartsOn: WeekStart, focusedRef: React.RefObject<HTMLTableCellElement | null>, onPick: (date: string) => void) {
+function useDayFocus(first: string, { months, weekStartsOn, focusedRef, onPick }: FocusOptions) {
   const [focused, setFocused] = useState(first);
   const [page, setPage] = useState(first.slice(0, 7));
   const byKey = useRef(false);
@@ -176,7 +182,7 @@ function PickerBody({ focusedRef, ...props }: Props & { focusedRef: React.RefObj
   const months = useMonthCount();
   const range = visibleDates(view, date, weekStartsOn);
   const pick = (day: string) => onSelect(view, day);
-  const { focused, page, move, turn } = useDayFocus(date, months, weekStartsOn, focusedRef, pick);
+  const { focused, page, move, turn } = useDayFocus(date, { months, weekStartsOn, focusedRef, onPick: pick });
   const arrow = (by: 1 | -1, className: string) => (
     <Button type="button" variant="ghost" size="icon-sm" aria-label={by < 0 ? "Previous month" : "Next month"} className={cn("absolute top-2", className)} onClick={() => turn(by)}>
       {by < 0 ? <ChevronLeft /> : <ChevronRight />}

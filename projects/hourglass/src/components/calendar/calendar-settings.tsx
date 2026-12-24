@@ -12,7 +12,7 @@ export function CalendarSettings() {
   const slot = useSlot();
   return (
     <Popover>
-      <PopoverTrigger aria-label="Calendar settings" title="Calendar settings" className={cn(buttonVariants({ variant: "outline" }), "size-9 px-0")}>
+      <PopoverTrigger aria-label="Calendar settings" title="Calendar settings" className={cn(buttonVariants({ variant: "outline" }), "size-9 gap-0 px-0")}>
         <Settings />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-56 overflow-y-auto p-2" aria-label="Calendar settings">

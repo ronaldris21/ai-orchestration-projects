@@ -44,7 +44,7 @@ export function CalendarToolbar({ view, date, today, weekStartsOn, total, onGo }
   const step = (by: 1 | -1) => {
     const label = `${by < 0 ? "Previous" : "Next"} ${view}`;
     return (
-      <Button type="button" variant="outline" className="size-9 px-0" aria-label={label} title={label} onClick={() => onGo(view, shiftDate(view, date, by))}>
+      <Button type="button" variant="outline" className="size-9 gap-0 px-0" aria-label={label} title={label} onClick={() => onGo(view, shiftDate(view, date, by))}>
         {by < 0 ? <ChevronLeft /> : <ChevronRight />}
       </Button>
     );

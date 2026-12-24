@@ -43,6 +43,8 @@ const block = (page: Page, text: string): Locator => page.getByTestId("calendar-
 const ready = (page: Page) => expect(page.getByTestId("calendar-day-column").first()).toBeVisible();
 
 async function box(l: Locator) {
+  // The grid's body is hidden until the page is interactive, and a hidden element has no box.
+  await l.waitFor();
   const b = await l.boundingBox();
   if (!b) throw new Error("not visible");
   return b;
@@ -628,6 +630,15 @@ test("at 375px the week is a strip of days that snaps, with today in view", asyn
   const rows = await Promise.all([page.getByRole("button", { name: "Week", exact: true }), trigger(page)].map(box));
   expect(rows[1]!.y).toBeGreaterThan(rows[0]!.y + rows[0]!.height - 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // Zooming keeps the days in view: the buttons sit in the stuck corner and must not scroll the strip back to Monday.
+  await page.goto("/calendar?view=week&date=2026-03-13");
+  await ready(page);
+  await scroller(page).evaluate((el) => (el.scrollLeft = el.scrollWidth));
+  const left = await scroller(page).evaluate((el) => el.scrollLeft);
+  expect(left).toBeGreaterThan(0);
+  await zoomIn(page).click();
+  await expect(page.getByRole("status").filter({ hasText: "Rows are" })).toHaveText("Rows are 30 minutes");
+  expect(await scroller(page).evaluate((el) => el.scrollLeft)).toBe(left);
 });
 
 test("blocks and day headers are named by what they show (axe label-content-name-mismatch)", async ({ page, db, workspace }) => {
