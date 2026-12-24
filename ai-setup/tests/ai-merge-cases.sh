@@ -311,11 +311,10 @@ fresh; mode merge-queued; run; yes_no "gh succeeds and the PR stays open: the me
 fresh; mode merge-answer-lost view-fails-after-merge; refused "a merge GitHub took, with the reply and the reads lost" "confirm" 1
 yes_no "that merge keeps its pin" pin
 mode; echo main > "$FAKE/base"; refused "and the rerun still compares what landed with what was checked" "same PR: .*into main" 1
-# retried: the merge of the approved head is refused, then the branch moves on and someone lands it by hand.
-retried() { fresh; mode merge-fails; run; mode; : > "$FAKE/calls"; echo more >> "$sp/src/a.ts"; push more; }
-retried; reapprove; by_hand; run; landed "merge refused, PR landed by hand at a new head: the rerun bookkeeps it"
-retried; reapprove; record "$H" .ok=false; by_hand; refused "the same with a red record on the landed head" "CI record" 1
-retried; by_hand; refused "the same without an approval of the landed head" "approval" 1
+refused_then_pushed() { fresh; mode merge-fails; run; mode; : > "$FAKE/calls"; echo more >> "$sp/src/a.ts"; push more; }
+refused_then_pushed; reapprove; by_hand; run; landed "merge refused, PR landed by hand at a new head: the rerun bookkeeps it"
+refused_then_pushed; reapprove; record "$H" .ok=false; by_hand; refused "the same with a red record on the landed head" "CI record" 1
+refused_then_pushed; by_hand; refused "the same without an approval of the landed head" "approval" 1
 
 # --- Slots
 fresh; slots '.[0].processes=[{"pid":1,"name":"node"}]'; run; kept "a slot with a live process is kept" "process may be running"

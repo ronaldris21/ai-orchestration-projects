@@ -179,9 +179,9 @@ if [ -z "$merged" ]; then
     sleep 2 9>&-
   done
   [ -n "$confirmed" ] || { step=confirm; refuse "GitHub did not say whether #$pr merged: run the same command again. $(cat "$state/merge.out")"; }
-  # Nothing landed, so a pin kept here would only stop the bookkeeping of a later merge at another head. Every other
-  # answer keeps it: a merge that gh reported as done can still land.
-  [ -z "$gh_failed" ] || [ "$confirmed" != OPEN ] || rm -f "$state/merge.pin-$pr"
+  # Nothing landed: a pin kept here would only stop a later run that finds the PR merged at another head. Every other
+  # answer keeps it, since a merge that gh reported as done can still land.
+  if [ -n "$gh_failed" ] && [ "$confirmed" = OPEN ]; then rm -f "$state/merge.pin-$pr"; fi
   [ "$confirmed" = MERGED ] || refuse "#$pr is still $confirmed. $(cat "$state/merge.out")"
   merged=1
   landed_as_checked
