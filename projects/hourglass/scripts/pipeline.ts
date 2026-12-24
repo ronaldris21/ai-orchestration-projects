@@ -7,13 +7,14 @@ import { buildRecord, writeRecord, type StageResult } from "./lib/ci-record";
 import { withCiSlot } from "./lib/ci-slots";
 import { CI_STAGES } from "./lib/ci-stages";
 import { isShuttingDown, killGroupOnCleanup } from "./lib/cleanup";
+import { type CommandHandlers, isGuardedCommand, runGuarded } from "./lib/command-args";
 import { git, sharedProjectDir } from "./lib/cd/exec";
 import { cdInstall, cdUninstall } from "./lib/cd/launchd";
 import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
 import { sweepOrphanDbs } from "./lib/db";
 import { APP, classifyPortOwner, portOwnerFacts } from "./lib/deploy/docker";
 import { familyMismatch } from "./lib/deploy/families";
-import { deployCommand, deployedVersions } from "./lib/deploy/pipeline";
+import { deploy, deployedVersions, rollback } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 import { purgeLabel } from "./lib/health-status";
 import { LockBusyError, withLock } from "./lib/lock";
@@ -197,22 +198,26 @@ async function status(): Promise<number> {
 }
 
 const command = process.argv[2];
-const handlers: Record<string, () => Promise<number>> = {
+// The commands that can deploy. lib/command-args.ts parses their arguments first; none of these handlers sees argv.
+const guarded: CommandHandlers = {
   // CLK-45 continuous deploy: scripts/lib/cd/ (docs/deploy.md).
-  cd: () => cdCommand(process.argv.slice(3)),
-  "cd-once": () => cdCommand(["--once", ...process.argv.slice(3)]),
-  "cd:install": () => cdInstall(process.argv.slice(3)),
-  "cd:uninstall": () => cdUninstall(process.argv.slice(3)),
-  "deploy-dev": () => deployDevCommand(process.argv.slice(3)),
+  cd: cdCommand,
+  "cd-once": cdCommand,
+  "cd:install": cdInstall,
+  "cd:uninstall": cdUninstall,
+  "deploy-dev": deployDevCommand,
+  // CLK-2: scripts/lib/deploy/pipeline.ts (docs/operations.md). Both hold the exclusive deploy lock.
+  deploy,
+  rollback,
+};
+const handlers: Record<string, () => Promise<number>> = {
   ci,
   preview: () => previewCommand(process.argv.slice(3)),
   status,
-  // CLK-2: scripts/lib/deploy/pipeline.ts (docs/operations.md). Both hold the exclusive deploy lock.
-  deploy: () => deployCommand("deploy", process.argv.slice(3)),
-  rollback: () => deployCommand("rollback", process.argv.slice(3)),
 };
 
-const handler = command ? handlers[command] : undefined;
+const refuse = (message: string) => console.error(maskSecrets(message));
+const handler = !command ? undefined : isGuardedCommand(command) ? () => runGuarded(command, process.argv.slice(3), guarded, refuse) : handlers[command];
 if (!handler) {
   console.error("usage: pnpm pipeline <ci | preview | status | deploy | rollback | cd | cd-once | cd:install | cd:uninstall | deploy-dev>");
   process.exit(2);

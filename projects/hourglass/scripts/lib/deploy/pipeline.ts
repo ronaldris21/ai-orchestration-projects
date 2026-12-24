@@ -575,18 +575,6 @@ async function rollbackLocked(lock: Lock): Promise<number> {
   }
 }
 
-/** Entry for `pnpm pipeline deploy|rollback`. */
-export async function deployCommand(cmd: "deploy" | "rollback", args: readonly string[]): Promise<number> {
-  if (cmd === "rollback") return rollback();
-  const i = args.indexOf("--env");
-  const env = i >= 0 ? args[i + 1] : "production";
-  if (env !== "testing" && env !== "production") {
-    console.error(`--env must be testing or production, not ${env ?? "(missing)"}`);
-    return 2;
-  }
-  return deploy({ env, allowBranch: args.includes("--allow-branch") });
-}
-
 /**
  * For `pnpm pipeline status`: which commit each deployed environment runs, the branch it was deployed from (from
  * deploys.tsv) and where that commit stands against origin/<branch> now.

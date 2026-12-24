@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
+import type { CommandArgs } from "../command-args";
 import { PROJECT_ROOT } from "../env";
 import { cdPaths } from "./exec";
 
@@ -83,8 +84,7 @@ function show(cmd: string[], dryRun: boolean): number {
   return spawnSync(cmd[0]!, cmd.slice(1), { stdio: "inherit" }).status ?? 1;
 }
 
-export async function cdInstall(args: readonly string[]): Promise<number> {
-  const dryRun = args.includes("--dry-run");
+export async function cdInstall({ dryRun }: CommandArgs["cd:install"]): Promise<number> {
   const input = plistInput();
   if (!dryRun && EPHEMERAL.some((re) => re.test(`${input.root}/`))) {
     console.error(`refusing to install from ${input.root}: a worktree slot can be reset to another branch. Run it from the main checkout.`);
@@ -103,8 +103,7 @@ export async function cdInstall(args: readonly string[]): Promise<number> {
   return code;
 }
 
-export async function cdUninstall(args: readonly string[]): Promise<number> {
-  const dryRun = args.includes("--dry-run");
+export async function cdUninstall({ dryRun }: CommandArgs["cd:uninstall"]): Promise<number> {
   const loaded = spawnSync("launchctl", ["print", `${domain()}/${LABEL}`], { stdio: "ignore" }).status === 0;
   console.log(`${LABEL} is ${loaded ? "loaded" : "not loaded"} in ${domain()}; plist ${existsSync(plistPath()) ? "present" : "absent"} at ${plistPath()}`);
   if (loaded) {
