@@ -55,9 +55,9 @@ test("a name that starts with an emoji stays whole in the avatars and raises no 
   for (const path of ["/tracker", "/profile", "/settings"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
-    await expect(page.getByLabel("Account menu"), path).toHaveText("😀S");
+    await expect.soft(page.getByLabel("Account menu"), path).toHaveText("😀S");
   }
-  await expect(page.getByText("🇲🇽S", { exact: true }), "the workspace initials on /settings").toBeVisible();
+  await expect.soft(page.getByText("🇲🇽S", { exact: true }), "the workspace initials on /settings").toBeVisible();
   expect(errors).toEqual([]);
 });
 
