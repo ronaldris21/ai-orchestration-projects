@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useFormat } from "@/lib/format/provider";
 import type { Formatter } from "@/lib/format";
 import { donutSlices, foldGroups, QUIET_SLICE, sliceColors } from "@/lib/reports/chart";
@@ -19,7 +19,7 @@ const OTHER_SLICE = "color-mix(in oklab, var(--muted-foreground) 45%, var(--card
 const NUMBERED_FROM = 6;
 
 type Props = { groups: SummaryGroup[]; totalSeconds: number; grouping: Group };
-type Item = { key: string; name: string; client: string | null; color: string; duration: string; percent: string; share: number; offset: number };
+type Item = { key: string; name: string; client: string | null; color: string; duration: string; percent: string; share: number; offset: number; again: boolean };
 
 type Row = { key: string; id: string | null; name: string; client: string | null; seconds: number; own?: string | null };
 
@@ -31,11 +31,14 @@ function itemsOf({ groups, totalSeconds, grouping }: Props, fmt: Formatter): Ite
   if (rest.length) rows.push({ key: "other", id: null, name: `Other (${rest.length} ${GROUP_NAMES[grouping]}s)`, client: null, seconds: other, own: undefined });
   const slices = donutSlices(rows.map((r) => r.seconds));
   const series = sliceColors(rows.map((r) => r.id));
+  const colors = rows.map((r, i) => (r.key === "other" ? OTHER_SLICE : grouping === "project" ? (r.own ?? QUIET_SLICE) : series[i]!));
   return rows.map((r, i) => ({
     key: r.key,
     name: r.name,
     client: r.client,
-    color: r.key === "other" ? OTHER_SLICE : grouping === "project" ? (r.own ?? QUIET_SLICE) : series[i]!,
+    color: colors[i]!,
+    // Two projects can share a colour: the later one is hatched, so its slice and its row are still told apart.
+    again: colors.indexOf(colors[i]!) < i,
     duration: fmt.duration(r.seconds),
     percent: formatPercent(r.seconds, totalSeconds),
     ...slices[i]!,
@@ -70,7 +73,7 @@ export function SummaryDonut(props: Props) {
             onPointerEnter={() => setActive(i)}
             onPointerLeave={() => setActive(null)}
           >
-            <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-xs font-semibold tabular-nums" style={{ borderColor: item.color }}>
+            <span aria-hidden className={cn("flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-xs font-semibold tabular-nums", item.again && "border-dashed")} style={{ borderColor: item.color }}>
               {i + 1}
             </span>
             <span className="min-w-0 flex-1">
@@ -100,8 +103,20 @@ function middleOf({ offset, share }: Item) {
 
 /** The slices, set apart by gaps and numbered as in the legend, so they read without colour. */
 function Ring({ items, active, onActive, label }: { items: Item[]; active: number | null; onActive: (i: number) => void; label: string }) {
+  const hatch = useId();
   return (
     <svg role="img" aria-label={label} viewBox="0 0 42 42" className="size-full">
+      <defs>
+        {items.map(
+          (item, i) =>
+            item.again && (
+              <pattern key={item.key} id={`${hatch}-${i}`} patternUnits="userSpaceOnUse" width="1.6" height="1.6" patternTransform="rotate(45)">
+                <rect width="1.6" height="1.6" style={{ fill: item.color }} />
+                <rect width="0.6" height="1.6" className="fill-card" />
+              </pattern>
+            ),
+        )}
+      </defs>
       {items.map((item, i) => (
         <circle
           key={item.key}
@@ -114,7 +129,7 @@ function Ring({ items, active, onActive, label }: { items: Item[]; active: numbe
           strokeDasharray={`${items.length > 1 ? Math.max(item.share - GAP, item.share / 2) : item.share} 100`}
           strokeDashoffset={-item.offset}
           transform="rotate(-90 21 21)"
-          style={{ stroke: item.color }}
+          style={{ stroke: item.again ? `url(#${hatch}-${i})` : item.color }}
           onPointerEnter={() => onActive(i)}
           onClick={() => onActive(i)}
         />
