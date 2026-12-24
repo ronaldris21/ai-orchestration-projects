@@ -1,0 +1,338 @@
+#!/usr/bin/env node
+// ai-sprint on <builders> --until YYYY-MM-DD | off | status (default) | check | cap <ID>
+// Sprint mode: more builders for a few days, with a kill switch. ai-assign asks `cap`; see skills/sprint/SKILL.md.
+"use strict";
+const cp = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const MIN = 60_000, DAY = 86_400_000;
+const LIMITS = { armSwap: 0.25, holdSwap: 0.375, loadPerCore: 2, readyPerBuilder: 3, maxDays: 14, redTripMin: 60, devLagMin: 15, reviewSample: 20 };
+const CLOSED = ["done", "verified", "rejected", "blocked"];
+const IGNORED = /\.(md|tsv)$|(^|\/)(package|plugin)\.json$|^(ai-setup\/)?tests(\/|$)/;
+
+// No variable picks what is read: the project lookup and git get PATH and the home from the user database, nothing else.
+const clean = { PATH: process.env.PATH, HOME: os.userInfo().homedir };
+const exec = (cmd, args) => cp.execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: clean }).trim();
+const nowIso = () => new Date(Date.now()).toISOString();
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+
+let P; // the project in the main checkout
+function locate() {
+  const script = '. "$0" && ai_locate "$1" && printf "%s\\n%s\\n" "$AI_MAIN" "$AI_PROJECT_REL"';
+  const [main, rel] = exec("/bin/bash", ["-c", script, path.join(__dirname, "_ai-lib.sh"), process.cwd()]).split("\n");
+  const project = path.join(main, rel);
+  const dir = path.join(project, ".ai-setup");
+  P = { main, project, dir, state: path.join(dir, ".state", "sprint.json") };
+}
+const git = (...args) => exec("git", ["-C", P.main, ...args]);
+const tryGit = (...args) => { try { return git(...args); } catch { return null; } };
+const isAncestor = (a, b) => tryGit("merge-base", "--is-ancestor", a, b) !== null;
+const lines = (text) => text.split("\n").filter(Boolean);
+const config = () => readJson(path.join(P.dir, "config.json")) ?? {};
+const maxBuilders = () => config().maxBuilders ?? 3;
+
+// null: no state file. { bad: true }: there is one, and it cannot be trusted.
+function readState() {
+  if (!fs.existsSync(P.state)) return null;
+  const s = readJson(P.state);
+  const ok = s && Number.isInteger(s.builders) && s.builders > 0 && Number.isInteger(s.normal) && s.normal >= 0
+    && !Number.isNaN(Date.parse(s.armedAt)) && !Number.isNaN(Date.parse(s.until)) && /^[0-9a-f]{40}$/.test(s.devSha);
+  return ok ? s : { bad: true };
+}
+function writeState(state) {
+  fs.mkdirSync(path.dirname(P.state), { recursive: true });
+  const tmp = `${P.state}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
+  fs.renameSync(tmp, P.state);
+}
+/** Change only these fields, and only if the arming they were computed for is still the current one. */
+function patchState(armedAt, fields) {
+  const current = readState();
+  if (current?.armedAt !== armedAt) return false;
+  writeState({ ...current, ...fields });
+  return true;
+}
+
+function tickets() {
+  const dir = path.join(P.dir, "tickets");
+  return fs.readdirSync(dir).filter((n) => n.endsWith(".md")).map((name) => {
+    const text = fs.readFileSync(path.join(dir, name), "utf8");
+    const head = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? "";
+    const field = (key) => new RegExp(`^${key}:[ \\t]*(.*)$`, "m").exec(head)?.[1].trim() ?? "";
+    const reviews = [...text.matchAll(/^- (\S+(?: \d\d:\d\d(?: UTC)?)?)[ ·]+reviewer.*?\bREVIEW (APPROVED|CHANGES) @/gm)]
+      .map(([, at, verdict]) => ({ at, verdict }));
+    return { id: /^([A-Za-z]+-\d+[a-z]?)[-.]/.exec(name)?.[1] ?? name.slice(0, -3), status: field("status").split(/\s/)[0],
+      sev: field("sev").split(/\s/)[0], touches: field("touches"), reviews };
+  });
+}
+const openSev1 = (all) => all.filter((t) => t.sev === "1" && !CLOSED.includes(t.status)).map((t) => t.id);
+
+/** Swap used as a share of RAM, or null when this host does not say. */
+function swapShare() {
+  try {
+    let used;
+    if (process.platform === "darwin") {
+      used = Number(/used = ([\d.]+)M/.exec(exec("/usr/sbin/sysctl", ["-n", "vm.swapusage"]))[1]) * 2 ** 20;
+    } else if (process.platform === "linux") {
+      const info = fs.readFileSync("/proc/meminfo", "utf8");
+      const kb = (key) => Number(new RegExp(`^${key}:\\s+(\\d+) kB`, "m").exec(info)[1]);
+      used = (kb("SwapTotal") - kb("SwapFree")) * 1024;
+    } else return null;
+    return used / os.totalmem();
+  } catch { return null; }
+}
+const percent = (share) => `${Math.floor(share * 1000) / 10}%`;
+
+/** A commit's own CI record, when it says something about that commit: clean tree, same HEAD at both ends. */
+function ciRecord(sha) {
+  const r = readJson(path.join(P.dir, "runs", "ci-sha", `${sha}.json`));
+  return r && r.sha === sha && r.endSha === sha && r.clean === true && typeof r.ok === "boolean" && !Number.isNaN(Date.parse(r.finishedAt)) ? r : null;
+}
+// For arming: the tip's own record, else its second parent's when both have the same tree.
+function tipGreen(tip) {
+  const own = ciRecord(tip);
+  if (own) return own.ok;
+  const parent = tryGit("rev-parse", "--verify", `${tip}^2`);
+  return parent !== null && git("rev-parse", `${tip}^{tree}`) === git("rev-parse", `${parent}^{tree}`) && ciRecord(parent)?.ok === true;
+}
+
+/** "X reverted by R" when a commit that landed on dev since arming was reverted there, else null. */
+function findRevert(devSha) {
+  const landed = lines(git("rev-list", "--first-parent", "--reverse", `${devSha}..origin/dev`));
+  const found = git("log", "--format=%H%x00%B%x01", "--grep=This reverts commit", `${devSha}..origin/dev`);
+  for (const entry of found.split("\x01")) {
+    const [commit, body] = entry.trim().split("\0");
+    if (!body) continue;
+    const merge = landed.find((m) => isAncestor(commit, m));
+    for (const [, target] of body.matchAll(/This reverts commit ([0-9a-f]{7,40})/g)) {
+      // On dev before the merge that brought the revert, so a revert inside its own PR does not count.
+      if (merge && isAncestor(target, `${merge}^1`) && !isAncestor(target, devSha)) return `${target.slice(0, 12)} reverted by ${commit.slice(0, 12)}`;
+    }
+  }
+  return null;
+}
+
+/** Minutes the dev URL has been behind origin/dev: since the oldest unserved merge, else the tip's age. */
+async function devLag(url) {
+  let served = null;
+  try { served = (await (await fetch(url, { signal: AbortSignal.timeout(3000) })).json()).version; } catch { /* no answer */ }
+  const tip = git("rev-parse", "origin/dev");
+  let oldest = tip;
+  if (/^[0-9a-f]{7,40}$/.test(served) && isAncestor(served, tip)) {
+    const behind = lines(git("rev-list", "--first-parent", `${served}..${tip}`));
+    if (behind.length === 0) return 0;
+    oldest = behind.at(-1);
+  }
+  return Math.floor((Date.now() - git("show", "-s", "--format=%ct", oldest) * 1000) / MIN);
+}
+
+/** The signals read from origin/dev: what trips, what lowers, the red clock, and one status line each. */
+async function devSignals(state) {
+  const out = { trip: null, holds: [], info: [], redSince: state.redSince };
+  git("rev-parse", "--verify", `${state.devSha}^{commit}`);
+  let record = null;
+  for (const sha of [...lines(git("rev-list", "--first-parent", `${state.devSha}..origin/dev`)), state.devSha]) {
+    record = ciRecord(sha);
+    if (record) break;
+  }
+  if (record && !record.ok) out.redSince ??= record.finishedAt;
+  else if (record && out.redSince && Date.parse(record.finishedAt) > Date.parse(out.redSince)) out.redSince = null;
+  const redMin = out.redSince ? Math.floor((Date.now() - Date.parse(out.redSince)) / MIN) : 0;
+  const age = record ? `newest own CI record ${record.sha.slice(0, 12)}, ${Math.floor((Date.now() - Date.parse(record.finishedAt)) / MIN)} min old` : "no own CI record since arming";
+  out.info.push(`dev: ${out.redSince ? `red for ${redMin} min` : "not red"} (${age})`);
+  if (out.redSince && redMin >= LIMITS.redTripMin) out.trip = { signal: "dev-red", detail: `dev red for ${redMin} min, since ${out.redSince}` };
+  else if (out.redSince) out.holds.push(`dev red for ${redMin} min (trips at ${LIMITS.redTripMin})`);
+
+  const reverted = findRevert(state.devSha);
+  out.info.push(`revert: ${reverted ?? "none since arming"}`);
+  if (reverted) out.trip = { signal: "revert", detail: `revert on dev: ${reverted}` };
+
+  const url = config().devHealthUrl;
+  if (!url) out.info.push("dev URL: off (no devHealthUrl in config)");
+  else {
+    const lag = await devLag(url);
+    out.info.push(`dev URL: ${lag} min behind dev`);
+    if (lag > LIMITS.devLagMin) out.holds.push(`dev URL ${lag} min behind dev`);
+  }
+  return out;
+}
+
+function reviewRate(all, armedAt) {
+  const time = (at) => Date.parse(at.length === 10 ? `${at}T23:59Z` : `${at.replace(" UTC", "").replace(" ", "T").replace(/Z$/, "")}Z`);
+  const first = all.map((t) => t.reviews[0]).filter((r) => r && time(r.at) >= Date.parse(armedAt))
+    .sort((a, b) => time(a.at) - time(b.at)).slice(-LIMITS.reviewSample);
+  if (first.length < LIMITS.reviewSample) return `first reviews since arming: ${first.length} (rate shown from ${LIMITS.reviewSample})`;
+  return `first reviews: ${first.filter((r) => r.verdict === "CHANGES").length} of the last ${first.length} ended in CHANGES (shown only)`;
+}
+
+async function signals(state) {
+  let out;
+  try { out = await devSignals(state); }
+  catch { out = { trip: null, holds: ["cannot read origin/dev or the commit it was armed at"], info: ["dev: unknown"], redSince: state.redSince }; }
+  const share = swapShare();
+  out.info.push(`swap: ${share === null ? "unreadable" : `${percent(share)} of RAM`}`);
+  if (share === null) out.holds.push("swap is unreadable");
+  else if (share > LIMITS.holdSwap) out.holds.push(`swap used is ${percent(share)} of RAM (limit ${percent(LIMITS.holdSwap)})`);
+  const all = tickets();
+  const sev = openSev1(all);
+  out.info.push(`open sev-1: ${sev.join(", ") || "none"}`);
+  if (sev.length) out.holds.push(`open sev-1: ${sev.join(", ")}`);
+  out.info.push(reviewRate(all, state.armedAt));
+  return out;
+}
+
+function recordTrip(state, trip) {
+  if (!patchState(state.armedAt, { tripped: { at: nowIso(), ...trip } })) return;
+  const stamp = state.armedAt.replace(/[-:]/g, "").replace("T", "-").slice(0, 13);
+  const open = path.join(P.main, "human-required", "open");
+  fs.mkdirSync(open, { recursive: true });
+  const body = `# Sprint mode tripped\n\n**What**: ${trip.detail}. The builder cap is back to the normal one.\n`
+    + `**Why**: armed at ${state.armedAt} for ${state.builders} builders; only the owner can arm it again.\n`
+    + `**Steps**: fix the cause, then type \`/ai-setup:sprint on ${state.builders} --until <date>\`, or \`/ai-setup:sprint off\`.\n`
+    + `**Done when**: \`ai-sprint status\` shows on, or off.\n`;
+  try { fs.writeFileSync(path.join(open, `${stamp}-sprint-tripped.md`), body, { flag: "wx" }); }
+  catch (e) { if (e.code === "EEXIST") return; throw e; }
+  notify("Sprint mode tripped", `${trip.detail}. Builder cap back to normal.`);
+}
+function notify(title, message) {
+  try { cp.execFileSync(path.join(__dirname, "ai-notify"), [title, message], { cwd: P.project, stdio: "ignore", timeout: 20_000 }); }
+  catch { /* a lost notification must not change the cap */ }
+}
+
+// Why the state file no longer raises the cap, whatever the signals say.
+function dormant(state) {
+  if (state.endedAt) return ["ended", `off since ${state.endedAt}`];
+  if (state.tripped) return ["TRIPPED", `${state.tripped.detail} (at ${state.tripped.at})`];
+  if (Date.now() > Date.parse(state.until)) return ["expired", `${state.until} has passed`];
+  return null;
+}
+/** label: off, unreadable, ended, TRIPPED, expired, lowered or on. Writes only when `record`. */
+async function evaluate(record) {
+  const state = readState();
+  if (!state) return { label: "off", reason: "sprint mode is off", info: [] };
+  if (state.bad) return { label: "unreadable", reason: `cannot read ${P.state}; the owner runs on again or deletes it`, info: [] };
+  const asleep = dormant(state);
+  if (asleep) return { state, label: asleep[0], reason: asleep[1], info: [] };
+  const s = await signals(state);
+  if (record && s.redSince !== state.redSince && !patchState(state.armedAt, { redSince: s.redSince })) {
+    return { state, label: "lowered", reason: "armed again during this check; run it again", info: [] };
+  }
+  if (s.trip) {
+    if (record) recordTrip(state, s.trip);
+    return { state, label: "TRIPPED", reason: s.trip.detail, info: s.info };
+  }
+  return { state, label: s.holds.length ? "lowered" : "on", reason: s.holds.join("; "), info: s.info };
+}
+const normalCap = (state) => Math.min(maxBuilders(), state.normal);
+
+// The paths a ticket will change, as far as its touches: line says.
+function touched(value) {
+  return value.replace(/ \([^)]*\)/g, "").split(",")
+    .map((p) => p.trim().replace(/^projects\/[^/]+\//, "")).filter((p) => !IGNORED.test(p))
+    .map((p) => p.split("*")[0].replace(/\/+$/, "")).filter((p) => p && !IGNORED.test(p));
+}
+const overlap = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+// Why a new ticket must wait while the sprint cap applies.
+function refusal(id, builders) {
+  const all = tickets();
+  const ticket = all.find((t) => t.id.toLowerCase() === id.toLowerCase());
+  if (ticket?.status !== "ready") return null; // a fix round is never held back by the backlog it clears
+  if (!ticket.touches) return `${id} has an empty touches: line, so overlap cannot be checked`;
+  const mine = touched(ticket.touches);
+  for (const other of all.filter((t) => t.status === "in-progress" && t !== ticket)) {
+    const shared = touched(other.touches).find((p) => mine.some((m) => overlap(m, p)));
+    if (shared) return `${id} overlaps ${other.id} (${shared}), which is in progress`;
+  }
+  const waiting = all.filter((t) => t.status === "in-review" && t.reviews.at(-1)?.verdict !== "APPROVED").length;
+  const limit = 2 * Math.ceil(builders / 3);
+  return waiting > limit ? `${waiting} unreviewed tickets in review (limit ${limit}); review before starting more` : null;
+}
+
+async function on(args) {
+  const [count, flag, date] = args;
+  if (args.length !== 3 || flag !== "--until" || !/^[1-9]\d*$/.test(count)) throw new Error("usage: ai-sprint on <builders> --until YYYY-MM-DD");
+  const builders = Number(count);
+  const previous = readState();
+  const normal = Math.min(maxBuilders(), previous?.bad ? Infinity : previous?.normal ?? Infinity);
+  const reasons = [];
+  const share = swapShare();
+  if (share === null) reasons.push("swap is unreadable on this host");
+  else if (share >= LIMITS.armSwap) reasons.push(`swap used is ${percent(share)} of RAM (needs below ${percent(LIMITS.armSwap)})`);
+  const load = os.loadavg()[0], cores = os.cpus().length;
+  if (load >= LIMITS.loadPerCore * cores) reasons.push(`1-min load is ${load.toFixed(1)} (needs below ${LIMITS.loadPerCore} x ${cores} cores)`);
+  const tip = tryGit("rev-parse", "--verify", "origin/dev");
+  if (!tip) reasons.push("cannot read origin/dev");
+  else if (!tipGreen(tip)) reasons.push(`origin/dev ${tip.slice(0, 12)} has no green CI record`);
+  const all = tickets();
+  const ready = all.filter((t) => t.status === "ready").length;
+  if (ready < LIMITS.readyPerBuilder * builders) reasons.push(`${ready} ready tickets (needs ${LIMITS.readyPerBuilder * builders})`);
+  const sev = openSev1(all);
+  if (sev.length) reasons.push(`open sev-1: ${sev.join(", ")}`);
+  if (builders <= normal) reasons.push(`${builders} is not above the normal cap ${normal}`);
+
+  // --until means the end of that day, local time.
+  const [, y, m, d] = (/^(\d{4})-(\d\d)-(\d\d)$/.exec(date) ?? []).map(Number);
+  const end = new Date(y, m - 1, d, 23, 59, 59, 999);
+  const days = Math.round((new Date(y, m - 1, d) - new Date(Date.now()).setHours(0, 0, 0, 0)) / DAY);
+  if (end.getDate() !== d || !(end > Date.now() && days <= LIMITS.maxDays)) reasons.push(`--until ${date} is not a date from today to ${LIMITS.maxDays} days ahead`);
+
+  if (reasons.length) {
+    console.error(["ai-sprint: not armed:", ...reasons.map((r) => `- ${r}`)].join("\n"));
+    return 1;
+  }
+  writeState({ builders, normal, armedAt: nowIso(), until: end.toISOString(), devSha: tip, redSince: null, endedAt: null, tripped: null });
+  const message = `${builders} builders (normal ${normal}) until ${date}`;
+  notify("Sprint mode on", message);
+  console.log(`sprint mode on: ${message}`);
+  return 0;
+}
+
+const COMMANDS = {
+  on,
+  off() {
+    const state = readState();
+    if (state?.bad) throw new Error(`cannot read ${P.state}; delete it in your own terminal`);
+    if (state && !state.endedAt) writeState({ ...state, endedAt: nowIso() });
+    console.log(state ? `sprint mode ended: the cap is at most ${normalCap(state)}` : "sprint mode is off");
+    return 0;
+  },
+  async status() {
+    const r = await evaluate(false);
+    const s = r.state;
+    const caps = s ? `: cap ${r.label === "on" ? s.builders : normalCap(s)} (sprint ${s.builders}, normal ${s.normal}), armed ${s.armedAt}, until ${s.until}` : "";
+    const why = r.reason && r.label !== "off" ? `: ${r.reason}` : "";
+    console.log([`sprint mode ${r.label}${caps}${why}`, ...r.info].join("\n"));
+    return 0;
+  },
+  async check() {
+    const r = await evaluate(true);
+    console.log(r.label === "on" ? `sprint mode on: cap ${r.state.builders}` : `sprint mode ${r.label}: ${r.reason}`);
+    return r.label === "on" ? 0 : 1;
+  },
+  async cap([id]) {
+    if (!id) throw new Error("usage: ai-sprint cap <ID>");
+    const r = await evaluate(true);
+    if (r.label === "unreadable") throw new Error(r.reason);
+    if (r.label !== "on") {
+      if (r.state) console.error(`ai-sprint: normal cap, sprint mode ${r.label}: ${r.reason}`);
+      console.log(r.state ? normalCap(r.state) : maxBuilders());
+      return 0;
+    }
+    const refused = refusal(id, r.state.builders);
+    if (refused) console.error(`ai-sprint: ${refused}`);
+    else console.log(r.state.builders);
+    return refused ? 1 : 0;
+  },
+};
+
+async function main([name = "status", ...args]) {
+  if (!Object.hasOwn(COMMANDS, name)) throw new Error("usage: ai-sprint on <builders> --until YYYY-MM-DD | off | status | check | cap <ID>");
+  locate();
+  return COMMANDS[name](args);
+}
+main(process.argv.slice(2)).then(
+  (code) => { process.exitCode = code; },
+  (e) => { console.error(`ai-sprint: ${e.message}`); process.exitCode = 1; },
+);

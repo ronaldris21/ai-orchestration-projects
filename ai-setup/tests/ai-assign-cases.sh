@@ -125,5 +125,43 @@ refused "lists each builder with status and idle time, newest of reflog and inde
   'T-8 +builder-t8 +blocked +idle 3h0[0-2]m' 'T-9 +builder-t9 +in-review +idle 2h0[0-2]m'
 fresh 1 pool; t T-9 ready; mkdir "$tmp/plain"; leases "$(lease t/T-9-x builder-t9 "$tmp/plain")" "$(lease t/T-9-y builder-t9b '')"; run "$pooled" T-1 b1
 refused "an unreadable slot shows idle unknown" 'T-9 +builder-t9 +ready +idle unknown' 'T-9 +builder-t9b +ready +idle unknown'
+# sprint mode: ai-assign asks ai-sprint for the cap. Node gets the host stub from a wrapper first in PATH.
+cp "$here/ai-sprint" "$tmp/tool/" 2>/dev/null || true
+mkdir "$tmp/node"
+printf '#!/bin/sh\necho "$2" >> "%s"\nexec "%s" --require "%s" "$@"\n' "$tmp/node/calls" "$(command -v node)" \
+  "$(cd "$(dirname "$0")" && pwd)/sprint-host-stub.cjs" > "$tmp/node/node"
+chmod +x "$tmp/node/node"
+export PATH="$tmp/node:$PATH"
+arm() { # arm <builders> <normal> [endedAt as JSON]: a fake origin/dev and an armed state file in the case repo
+  local sha; sha=$(git -C "$r" -c user.name=t -c user.email=t@example.test commit-tree "$(git -C "$r" mktree </dev/null)" -m dev)
+  git -C "$r" update-ref refs/remotes/origin/dev "$sha"; mkdir -p "$r/.ai-setup/.state"
+  printf '{"builders":%s,"normal":%s,"armedAt":"2026-01-01T00:00:00Z","until":"2999-01-01T00:00:00Z","devSha":"%s","redSince":null,"endedAt":%s,"tripped":null}\n' \
+    "$1" "$2" "$sha" "${3:-null}" > "$r/.ai-setup/.state/sprint.json"
+}
+touches() { sed -i.bak "s#^status: .*#&\ntouches: $2#" "$r/.ai-setup/tickets/$1-x.md"; rm -f "$r/.ai-setup/tickets/$1-x.md.bak"; }
+
+fresh 1; touches T-1 src/a; t T-9 in-progress 1; run "$bin" T-1 b1
+refused "sprint: with no state file the cap is maxBuilders" 'T-9'
+if [ -e "$tmp/node/calls" ]; then no "sprint: with no state file ai-sprint is not run"; else ok "sprint: with no state file ai-sprint is not run"; fi
+fresh 1; touches T-1 src/a; t T-9 in-progress 1; touches T-9 src/b; arm 8 1; run "$bin" T-1 b1
+assigned "sprint: an armed state raises the cap"
+fresh 1; touches T-1 src/a; t T-9 in-progress 1; touches T-9 src/a/x.ts; arm 8 1; run "$bin" T-1 b1
+refused "sprint: overlapping touches refuse a ready ticket" 'overlaps T-9'
+fresh 1; touches T-1 src/a; for i in 1 2 3 4 5 6 7; do t "Q-$i" in-review; done; arm 8 1; run "$bin" T-1 b1
+refused "sprint: a review backlog refuses a ready ticket" '7 unreviewed'
+fresh 1; t T-1 changes-requested; touches T-1 src/a; t T-9 in-progress 1; touches T-9 src/a; for i in 1 2 3 4 5 6 7; do t "Q-$i" in-review; done
+arm 8 1; run "$bin" T-1 b1
+assigned "sprint: a changes-requested ticket skips both refusals"
+fresh 10; touches T-1 src/a; t T-9 in-progress 1; arm 8 1 '"2026-01-02T00:00:00Z"'; run "$bin" T-1 b1
+refused "sprint: after off the cap is the stored normal one, whatever maxBuilders says" 'cap 1'
+fresh 10; mkdir -p "$r/.ai-setup/.state"; echo nope > "$r/.ai-setup/.state/sprint.json"; run "$bin" T-1 b1
+refused "sprint: an unreadable state assigns nothing" 'cannot read'
+fresh 1; touches T-1 src/a; t T-9 in-progress 1; arm 8 1 '"2026-01-02T00:00:00Z"'
+echo 'process.stdout.write("99\n"); process.exit(0)' > "$tmp/node/x.js"
+NODE_OPTIONS="--require $tmp/node/x.js" run "$bin" T-1 b1
+refused "sprint: NODE_OPTIONS cannot fake the cap" 'T-9'
+fresh 1 pool; touches T-1 src/a; t T-9 in-review; touches T-9 src/a; leases "$(lease t/T-9-x builder-t9)"; arm 8 1; run "$pooled" T-1 b1
+assigned "sprint: the pool count uses the sprint cap, and an in-review ticket does not overlap"
+
 if [ "$(sort -u "$tmp/tool/calls" 2>/dev/null)" = "status --json" ]; then ok "only reads leases, never returns one"; else no "only reads leases, never returns one"; fi
 exit $fail
