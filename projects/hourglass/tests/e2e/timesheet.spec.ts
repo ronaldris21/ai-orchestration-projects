@@ -392,6 +392,7 @@ for (const width of [375, 768, 1280]) {
       const [n, c] = [(await name.boundingBox())!, (await cell(page, row, offset).boundingBox())!];
       return { nameAt: n.x >= 0 && n.x < width, clear: c.x >= n.x + n.width && c.x + c.width <= width };
     };
+    await expect(name).toBeVisible(); // a table React has not revealed yet measures 0
     // Only worth something while the days don't all fit.
     expect(await page.locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
     await cell(page, row, 0).click();
