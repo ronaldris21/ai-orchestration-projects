@@ -1,71 +1,15 @@
 {
   "label": "d-critic-r2",
-  "capturedAt": "2026-12-24T17:28:50.820Z",
+  "capturedAt": "2026-12-24T17:49:48.308Z",
   "build": {
     "stale": false
   },
   "newRuntimeDependencies": [],
   "firstLoadJs": {
-    "kb": 867.5,
-    "gzipKb": 283.8
+    "kb": 867.9,
+    "gzipKb": 283.9
   },
   "shots": {
-    "calendar-week@mobile-light": {
-      "status": "ok",
-      "file": "screens/calendar-week-mobile-light.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 15,
-        "cut": 4,
-        "covered": [
-          "Polishing the release notes",
-          "0:35:00"
-        ]
-      },
-      "blocks": {
-        "passing": 12,
-        "total": 12,
-        "unmatched": 0
-      }
-    },
-    "calendar-week@mobile-dark": {
-      "status": "ok",
-      "file": "screens/calendar-week-mobile-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 15,
-        "cut": 4,
-        "covered": [
-          "Polishing the release notes",
-          "0:35:00"
-        ]
-      },
-      "blocks": {
-        "passing": 12,
-        "total": 12,
-        "unmatched": 0
-      }
-    },
     "calendar-week@desktop-dark": {
       "status": "ok",
       "file": "screens/calendar-week-desktop-dark.png",
@@ -88,6 +32,60 @@
       "blocks": {
         "passing": 14,
         "total": 14,
+        "unmatched": 0
+      }
+    },
+    "calendar-week@mobile-dark": {
+      "status": "ok",
+      "file": "screens/calendar-week-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 14,
+        "cut": 4,
+        "covered": [
+          "Polishing the release notes"
+        ]
+      },
+      "blocks": {
+        "passing": 12,
+        "total": 12,
+        "unmatched": 0
+      }
+    },
+    "calendar-week@mobile-light": {
+      "status": "ok",
+      "file": "screens/calendar-week-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 14,
+        "cut": 4,
+        "covered": [
+          "Polishing the release notes"
+        ]
+      },
+      "blocks": {
+        "passing": 12,
+        "total": 12,
         "unmatched": 0
       }
     },
@@ -166,31 +164,6 @@
         "unmatched": 0
       }
     },
-    "calendar-day@desktop-dark": {
-      "status": "ok",
-      "file": "screens/calendar-day-desktop-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 10,
-        "cut": 0,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 4,
-        "total": 4,
-        "unmatched": 0
-      }
-    },
     "calendar-day@desktop-light": {
       "status": "ok",
       "file": "screens/calendar-day-desktop-light.png",
@@ -216,9 +189,49 @@
         "unmatched": 0
       }
     },
+    "calendar-day@desktop-dark": {
+      "status": "ok",
+      "file": "screens/calendar-day-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 10,
+        "cut": 0,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
     "picker-open@mobile-light": {
       "status": "ok",
       "file": "screens/picker-open-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "picker-open@desktop-dark": {
+      "status": "ok",
+      "file": "screens/picker-open-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -261,46 +274,6 @@
       ],
       "smallTargets": 0
     },
-    "picker-open@desktop-dark": {
-      "status": "ok",
-      "file": "screens/picker-open-desktop-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0
-    },
-    "zoom-max@mobile-light": {
-      "status": "ok",
-      "file": "screens/zoom-max-mobile-light.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 3,
-        "cut": 1,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 12,
-        "total": 12,
-        "unmatched": 0
-      }
-    },
     "zoom-max@mobile-dark": {
       "status": "ok",
       "file": "screens/zoom-max-mobile-dark.png",
@@ -326,9 +299,9 @@
         "unmatched": 0
       }
     },
-    "zoom-max@desktop-light": {
+    "zoom-max@mobile-light": {
       "status": "ok",
-      "file": "screens/zoom-max-desktop-light.png",
+      "file": "screens/zoom-max-mobile-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -342,12 +315,12 @@
       "smallTargets": 0,
       "hiddenText": {
         "texts": 3,
-        "cut": 0,
+        "cut": 1,
         "covered": []
       },
       "blocks": {
-        "passing": 14,
-        "total": 14,
+        "passing": 12,
+        "total": 12,
         "unmatched": 0
       }
     },
@@ -376,9 +349,9 @@
         "unmatched": 0
       }
     },
-    "zoom-min@mobile-light": {
+    "zoom-max@desktop-light": {
       "status": "ok",
-      "file": "screens/zoom-min-mobile-light.png",
+      "file": "screens/zoom-max-desktop-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -391,13 +364,13 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 12,
-        "cut": 5,
+        "texts": 3,
+        "cut": 0,
         "covered": []
       },
       "blocks": {
-        "passing": 12,
-        "total": 12,
+        "passing": 14,
+        "total": 14,
         "unmatched": 0
       }
     },
@@ -426,9 +399,9 @@
         "unmatched": 0
       }
     },
-    "zoom-min@desktop-dark": {
+    "zoom-min@mobile-light": {
       "status": "ok",
-      "file": "screens/zoom-min-desktop-dark.png",
+      "file": "screens/zoom-min-mobile-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -441,13 +414,13 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 24,
-        "cut": 6,
+        "texts": 12,
+        "cut": 5,
         "covered": []
       },
       "blocks": {
-        "passing": 14,
-        "total": 14,
+        "passing": 12,
+        "total": 12,
         "unmatched": 0
       }
     },
@@ -476,9 +449,34 @@
         "unmatched": 0
       }
     },
-    "held-week@mobile-dark": {
+    "zoom-min@desktop-dark": {
       "status": "ok",
-      "file": "screens/held-week-mobile-dark.png",
+      "file": "screens/zoom-min-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 24,
+        "cut": 6,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "held-week@mobile-light": {
+      "status": "ok",
+      "file": "screens/held-week-mobile-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -503,9 +501,9 @@
         "unmatched": 0
       }
     },
-    "held-week@mobile-light": {
+    "held-week@mobile-dark": {
       "status": "ok",
-      "file": "screens/held-week-mobile-light.png",
+      "file": "screens/held-week-mobile-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -692,27 +690,6 @@
         "unmatched": 0
       }
     },
-    "check-short-week@mobile-dark": {
-      "status": "ok",
-      "file": "screens/check-short-week-mobile-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 6,
-        "cut": 3,
-        "covered": []
-      },
-      "blocks": null
-    },
     "check-short-week@mobile-light": {
       "status": "ok",
       "file": "screens/check-short-week-mobile-light.png",
@@ -734,9 +711,9 @@
       },
       "blocks": null
     },
-    "check-short-week@desktop-dark": {
+    "check-short-week@mobile-dark": {
       "status": "ok",
-      "file": "screens/check-short-week-desktop-dark.png",
+      "file": "screens/check-short-week-mobile-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -749,12 +726,9 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 12,
-        "cut": 2,
-        "covered": [
-          "First short",
-          "Second short"
-        ]
+        "texts": 6,
+        "cut": 3,
+        "covered": []
       },
       "blocks": null
     },
@@ -782,9 +756,33 @@
       },
       "blocks": null
     },
-    "held-empty-week@desktop-light": {
+    "check-short-week@desktop-dark": {
       "status": "ok",
-      "file": "screens/held-empty-week-desktop-light.png",
+      "file": "screens/check-short-week-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 12,
+        "cut": 2,
+        "covered": [
+          "First short",
+          "Second short"
+        ]
+      },
+      "blocks": null
+    },
+    "held-empty-week@mobile-light": {
+      "status": "ok",
+      "file": "screens/held-empty-week-mobile-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -812,9 +810,9 @@
       ],
       "smallTargets": 0
     },
-    "held-empty-week@mobile-light": {
+    "held-empty-week@desktop-light": {
       "status": "ok",
-      "file": "screens/held-empty-week-mobile-light.png",
+      "file": "screens/held-empty-week-desktop-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -895,7 +893,7 @@
     "load": 0,
     "f1": 0
   },
-  "pickerVisibleMs": 48.3,
+  "pickerVisibleMs": 48.4,
   "motionMs": {
     "100": 48,
     "250": 1
@@ -1062,7 +1060,7 @@
           "found": 12,
           "readable": 12,
           "clickable": 12,
-          "shortened": 1,
+          "shortened": 0,
           "pages": 1,
           "ok": true,
           "problems": []
@@ -1102,7 +1100,7 @@
           "found": 12,
           "readable": 12,
           "clickable": 12,
-          "shortened": 1,
+          "shortened": 0,
           "pages": 1,
           "ok": true,
           "problems": []
@@ -1416,7 +1414,7 @@
             "items": []
           },
           "fontSizes": 4,
-          "textColors": 5,
+          "textColors": 6,
           "cls": 0
         }
       },
@@ -1446,7 +1444,7 @@
             "items": []
           },
           "fontSizes": 4,
-          "textColors": 4,
+          "textColors": 5,
           "cls": 0
         }
       },
@@ -1476,7 +1474,7 @@
             "items": []
           },
           "fontSizes": 4,
-          "textColors": 3,
+          "textColors": 4,
           "cls": 0
         }
       },
@@ -1506,7 +1504,7 @@
             "items": []
           },
           "fontSizes": 4,
-          "textColors": 3,
+          "textColors": 4,
           "cls": 0
         }
       },
@@ -1621,7 +1619,7 @@
             "items": []
           },
           "fontSizes": 3,
-          "textColors": 7,
+          "textColors": 6,
           "cls": 0
         },
         "coverage": {
@@ -1661,7 +1659,7 @@
             "items": []
           },
           "fontSizes": 3,
-          "textColors": 5,
+          "textColors": 4,
           "cls": 0
         },
         "coverage": {
@@ -1695,7 +1693,7 @@
           "firstRowTop": 165,
           "totalTop": null,
           "totalShown": null,
-          "dataSharePct": 57.4,
+          "dataSharePct": 64.3,
           "stickingOut": {
             "count": 0,
             "items": []
@@ -1710,7 +1708,7 @@
           "found": 12,
           "readable": 12,
           "clickable": 12,
-          "shortened": 1,
+          "shortened": 0,
           "pages": 1,
           "ok": true,
           "problems": []
@@ -1736,7 +1734,7 @@
           "firstRowTop": 165,
           "totalTop": null,
           "totalShown": null,
-          "dataSharePct": 57.4,
+          "dataSharePct": 64.3,
           "stickingOut": {
             "count": 0,
             "items": []
@@ -1750,7 +1748,7 @@
           "found": 12,
           "readable": 12,
           "clickable": 12,
-          "shortened": 1,
+          "shortened": 0,
           "pages": 1,
           "ok": true,
           "problems": []
@@ -1856,7 +1854,7 @@
           "firstRowTop": 197,
           "totalTop": null,
           "totalShown": null,
-          "dataSharePct": 57.4,
+          "dataSharePct": 64.3,
           "stickingOut": {
             "count": 0,
             "items": []
@@ -1870,7 +1868,7 @@
           "found": 9,
           "readable": 9,
           "clickable": 9,
-          "shortened": 1,
+          "shortened": 0,
           "pages": 1,
           "ok": true,
           "problems": []
@@ -1896,7 +1894,7 @@
           "firstRowTop": 197,
           "totalTop": null,
           "totalShown": null,
-          "dataSharePct": 57.4,
+          "dataSharePct": 64.3,
           "stickingOut": {
             "count": 0,
             "items": []
@@ -1910,7 +1908,7 @@
           "found": 9,
           "readable": 9,
           "clickable": 9,
-          "shortened": 1,
+          "shortened": 0,
           "pages": 1,
           "ok": true,
           "problems": []
@@ -2801,7 +2799,7 @@
         "measures": {
           "dataTop": 208,
           "headerTop": 290,
-          "firstRowTop": 339,
+          "firstRowTop": 334,
           "totalTop": 217,
           "totalShown": true,
           "dataSharePct": 69.6,
@@ -2832,7 +2830,7 @@
         "measures": {
           "dataTop": 208,
           "headerTop": 290,
-          "firstRowTop": 339,
+          "firstRowTop": 334,
           "totalTop": 217,
           "totalShown": true,
           "dataSharePct": 69.6,
@@ -2978,24 +2976,24 @@
     },
     "firstLoadJs": {
       "/projects": {
-        "kb": 807.1,
-        "gzipKb": 262
+        "kb": 808.4,
+        "gzipKb": 262.4
       },
       "/team": {
-        "kb": 796.3,
-        "gzipKb": 258.7
+        "kb": 797.6,
+        "gzipKb": 259
       },
       "/reports/summary": {
-        "kb": 827.9,
-        "gzipKb": 270.3
+        "kb": 829.2,
+        "gzipKb": 270.7
       },
       "/reports/detailed": {
-        "kb": 847.1,
-        "gzipKb": 277.4
+        "kb": 847.6,
+        "gzipKb": 277.5
       },
       "/reports/weekly": {
-        "kb": 816.6,
-        "gzipKb": 266.9
+        "kb": 817.2,
+        "gzipKb": 267.1
       }
     }
   }
