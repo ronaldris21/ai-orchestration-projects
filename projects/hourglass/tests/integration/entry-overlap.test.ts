@@ -135,7 +135,7 @@ describe("createEntry asks before saving an overlap", () => {
     const started = new Date(Date.now() - 3 * 3_600_000);
     await seed(ws, u, started.toISOString(), null);
     const r = await add(new Date(started.getTime() - 3_600_000).toISOString(), new Date(started.getTime() + 3_600_000).toISOString());
-    expect(r).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { count: 1 } } });
+    expect(r).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { count: 1, entries: [{ running: true }] } } });
   });
 
   it("finds an overlap with an entry that began up to 999 hours before the new one", async () => {

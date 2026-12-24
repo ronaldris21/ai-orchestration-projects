@@ -187,7 +187,7 @@ describe("resolveBillable", () => {
     ["an explicit true wins over a non-billable project", { explicit: true, current: false, newProject: project(false) }, true],
     ["an explicit value with no project change is used", { explicit: true, current: false, newProject: null }, true],
     ["a newly set project's default applies when billable isn't sent (true)", { explicit: undefined, current: false, newProject: project(true) }, true],
-    ["a newly set project's default applies when billable isn't sent (false)", { explicit: undefined, current: true, newProject: project(false) }, false],
+    ["a project with no billable default never turns it off (CLK-159)", { explicit: undefined, current: true, newProject: project(false) }, true],
     ["no new project and nothing sent keeps the current value (true)", { explicit: undefined, current: true, newProject: null }, true],
     ["no new project and nothing sent keeps the current value (false)", { explicit: undefined, current: false, newProject: null }, false],
   ] as const)("%s", (_name, args, expected) => {
