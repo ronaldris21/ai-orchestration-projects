@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { between, weekOf } from "./report-range";
+import { between, weekOf } from "./date-range";
 
 describe("between", () => {
   it("orders the two days however they were picked", () => {

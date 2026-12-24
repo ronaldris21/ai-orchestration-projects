@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { NoticeBar, useNotice } from "@/components/ui/notice";
-import { matchesPerson } from "@/lib/team/people";
+import { matchesPerson } from "@/app/(app)/team/people";
 import { InviteForm } from "./invite-form";
 import { InviteList, type InviteRow } from "./invite-list";
 import { MemberList, type MemberRow } from "./member-list";

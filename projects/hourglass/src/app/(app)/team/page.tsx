@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { createFormatter, displayPrefs } from "@/lib/format";
-import { expiresIn } from "@/lib/team/people";
+import { expiresIn } from "@/app/(app)/team/people";
 import { localDate } from "@/lib/time";
 import { getContext } from "@/server/context";
 import { canManageTeam, memberActionsFor } from "@/server/roles";

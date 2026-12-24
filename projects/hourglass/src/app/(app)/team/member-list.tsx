@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { Notice } from "@/components/ui/notice";
-import { initials } from "@/lib/team/people";
+import { initials } from "@/app/(app)/team/people";
 
 type Role = "owner" | "admin" | "member";
 export type MemberRow = {

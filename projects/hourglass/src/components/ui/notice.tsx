@@ -28,8 +28,8 @@ export function NoticeBar({ notice, onDismiss }: { notice: (Notice & { id: numbe
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (!notice || held) return;
-    const timer = setTimeout(onDismiss, SHOWN_MS);
-    return () => clearTimeout(timer);
+    const timeout = setTimeout(onDismiss, SHOWN_MS);
+    return () => clearTimeout(timeout);
   }, [notice, held, onDismiss]);
 
   return (

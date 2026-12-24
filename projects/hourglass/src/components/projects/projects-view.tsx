@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { NativeSelect } from "@/components/ui/input";
 import { NoticeBar, useNotice, type Notice } from "@/components/ui/notice";
-import { parseProjectOrder, type ProjectOrder } from "@/lib/projects/list-sort";
+import { parseProjectOrder, type ProjectOrder } from "@/components/projects/list-sort";
 import { cn } from "@/lib/utils";
 import type { ArchiveStatus } from "@/server/catalog-common";
 import { ProjectDialog, type ClientOption } from "./project-dialog";

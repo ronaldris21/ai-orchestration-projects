@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ProjectsView } from "@/components/projects/projects-view";
-import { parseProjectOrder, sortProjects } from "@/lib/projects/list-sort";
+import { parseProjectOrder, sortProjects } from "@/components/projects/list-sort";
 import { canManageCatalog, type ArchiveStatus } from "@/server/catalog-common";
 import { listClients } from "@/server/clients";
 import { getContext } from "@/server/context";

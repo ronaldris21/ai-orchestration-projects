@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { FieldError } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/lib/format/provider";
-import { firstDirection, type ProjectOrder, type ProjectSort } from "@/lib/projects/list-sort";
+import { firstDirection, type ProjectOrder, type ProjectSort } from "@/components/projects/list-sort";
 import { cn } from "@/lib/utils";
 import type { EditableProject } from "./project-dialog";
 

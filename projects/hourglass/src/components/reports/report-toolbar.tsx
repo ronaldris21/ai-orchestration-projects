@@ -7,7 +7,7 @@ import { ReportFilters } from "@/components/reports/report-filters";
 import { useReportState, useWeeklyState } from "@/components/reports/report-state";
 import { UpdatingIndicator } from "@/components/reports/summary-updating";
 import { Button } from "@/components/ui/button";
-import { between, weekOf } from "@/lib/dates/report-range";
+import { between, weekOf } from "@/lib/reports/date-range";
 import { useFormat } from "@/lib/format/provider";
 import { NO_FILTERS, type ReportFilterOptions, type ReportFilterState } from "@/lib/reports/filters";
 import type { SummaryPreset } from "@/lib/reports/ranges";
