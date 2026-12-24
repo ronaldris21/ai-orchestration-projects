@@ -35,23 +35,25 @@ export type Metrics = {
   shots: Record<string, Shot>;
 };
 
-export type BenchArgs = { label: string; out: string; reportOnly: boolean };
+export type BenchArgs = { label: string; out: string; reportOnly: boolean; only?: "calendar" | "pages" };
 
 export function parseBenchArgs(argv: string[]): BenchArgs {
-  const values: { label?: string; out?: string } = {};
+  const values: { label?: string; out?: string; only?: string } = {};
   let reportOnly = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--report-only") reportOnly = true;
-    else if (arg === "--label" || arg === "--out") {
+    else if (arg === "--label" || arg === "--out" || arg === "--only") {
       const value = argv[++i];
       if (!value || value.startsWith("--")) throw new Error(`${arg} needs a value`);
-      values[arg === "--label" ? "label" : "out"] = value;
-    } else throw new Error(`unknown argument ${arg}: use --label <name>, --out <dir>, --report-only`);
+      values[arg.slice(2) as keyof typeof values] = value;
+    } else throw new Error(`unknown argument ${arg}: use --label <name>, --out <dir>, --only calendar|pages, --report-only`);
   }
   const label = values.label ?? "local";
   if (!/^[\w][\w.-]*$/.test(label)) throw new Error(`--label must be a plain name, got ${label}`);
-  return { label, out: values.out ?? `docs/ux-bench/${label}`, reportOnly };
+  const { only } = values;
+  if (only !== undefined && only !== "calendar" && only !== "pages") throw new Error(`--only must be calendar or pages, got ${only}`);
+  return { label, out: values.out ?? `docs/ux-bench/${label}`, reportOnly, ...(only && { only }) };
 }
 
 export function median(samples: number[]): number {
@@ -189,7 +191,7 @@ function metricsTable(m: Metrics): string {
 }
 
 /** One row per screen, one column per viewport and theme. */
-function screenSection(m: Metrics, url: (file: string) => string): string {
+export function screenSection(m: Pick<Metrics, "shots">, url: (file: string) => string): string {
   const screens = new Map<string, [string, Shot][]>();
   for (const [key, shot] of Object.entries(m.shots)) {
     const [screen, variant] = key.split("@") as [string, string];
@@ -208,7 +210,7 @@ function screenSection(m: Metrics, url: (file: string) => string): string {
   return out.join("\n");
 }
 
-function flowSection(m: Metrics, url: (file: string) => string): string {
+export function flowSection(m: Pick<Metrics, "flows">, url: (file: string) => string): string {
   return Object.entries(m.flows)
     .map(([id, f]) => {
       const lines = [`- ${id} ${f.title}: ${why(f)}${f.video ? ` · [mp4](${url(f.video)})` : ""}`];

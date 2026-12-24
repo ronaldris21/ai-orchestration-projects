@@ -17,7 +17,7 @@ export function InviteForm() {
   );
   const link = state?.inviteToken ? `${origin}/invite/${state.inviteToken}` : null;
   return (
-    <section aria-label="Invite a member" className="@container rounded-lg border bg-card p-5 shadow-xs">
+    <section aria-label="Invite a member" data-ux="page-toolbar" className="@container rounded-lg border bg-card p-5 shadow-xs">
       <form action={action} aria-busy={pending || undefined} className="grid gap-4 @[640px]:grid-cols-[minmax(0,1fr)_8.75rem_auto] @[640px]:items-end">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="invite-email">Add new member</Label>

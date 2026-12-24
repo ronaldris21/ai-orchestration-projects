@@ -14,6 +14,14 @@ describe("parseBenchArgs", () => {
   });
 });
 
+describe("parseBenchArgs --only", () => {
+  it("takes calendar or pages and nothing else", () => {
+    expect(parseBenchArgs(["--only", "pages"]).only).toBe("pages");
+    expect(parseBenchArgs([]).only).toBeUndefined();
+    expect(() => parseBenchArgs(["--only", "team"])).toThrow("calendar or pages");
+  });
+});
+
 describe("measurements", () => {
   it("takes the middle of the sorted samples", () => {
     expect(median([30, 10, 20])).toBe(20);
