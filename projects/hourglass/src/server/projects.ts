@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { clients, projects, type Project } from "@/db/schema";
+import { clients, projects, timeEntries, type Project } from "@/db/schema";
 import { DEFAULT_PROJECT_COLOR, toPaletteColor } from "@/lib/project-colors";
 import {
   canManageCatalog,
@@ -19,6 +19,7 @@ import {
   type Result,
   type WorkspaceContext,
 } from "./catalog-common";
+import { canManageTeam } from "./roles";
 
 export type { Project };
 export type ProjectListItem = Project & { clientName: string | null };
@@ -64,6 +65,21 @@ export async function listProjects(
     .where(and(...where))
     .orderBy(asc(sql`lower(${projects.name})`), asc(projects.id));
   return rows.map((r) => ({ ...r.project, clientName: r.clientName }));
+}
+
+/**
+ * Seconds of stopped entries per project over all time, in one query: the whole workspace for owners and admins, only
+ * their own for members (the rule of the reports). A project without stopped time is not in the map.
+ */
+export async function trackedSecondsByProject(ctx: WorkspaceContext & { user: { id: string } }): Promise<Map<string, number>> {
+  const where: SQL[] = [eq(timeEntries.workspaceId, ctx.workspace.id), isNotNull(timeEntries.projectId), isNotNull(timeEntries.durationSeconds)];
+  if (!canManageTeam(ctx.role)) where.push(eq(timeEntries.userId, ctx.user.id));
+  const rows = await getDb()
+    .select({ projectId: timeEntries.projectId, seconds: sql<string>`sum(${timeEntries.durationSeconds})::bigint` })
+    .from(timeEntries)
+    .where(and(...where))
+    .groupBy(timeEntries.projectId);
+  return new Map(rows.map((r) => [r.projectId!, Number(r.seconds)]));
 }
 
 export async function getProject(ctx: WorkspaceContext, id: string): Promise<Project | null> {

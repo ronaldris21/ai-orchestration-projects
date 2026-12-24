@@ -1,11 +1,13 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { createClientInlineAction, createProjectAction, updateProjectAction } from "@/app/(app)/projects/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
+import { useDraftGuard } from "@/components/ui/use-draft-guard";
+import { safely } from "@/lib/safe-action";
 import { ColorSwatches } from "./color-swatches";
 import { emptyProjectForm, validateProjectForm, type ProjectFormValues } from "./project-form";
 
@@ -21,27 +23,57 @@ type Props = {
   clients: ClientOption[];
   /** Present when editing; absent when creating. */
   project?: EditableProject;
+  /** Called with what happened once the project is saved. */
+  onSaved: (message: string) => void;
+  /** Where focus goes on close, when the control that opened the dialog may be gone. */
+  returnFocus?: React.RefObject<HTMLButtonElement | null>;
 };
 
 /** Create / edit project dialog: name, client (with inline "+ Create client"), 12-color palette, billable by default. */
-export function ProjectDialog({ open, onOpenChange, clients, project }: Props) {
+export function ProjectDialog({ open, onOpenChange, clients, project, onSaved, returnFocus }: Props) {
+  const guard = useDraftGuard(onOpenChange);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
+    <Dialog open={open} onOpenChange={guard.onOpenChange}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto" finalFocus={returnFocus}>
         {/* Remount the form for each opening so it starts from the project's current values. */}
-        {open && <ProjectForm key={project?.id ?? "new"} clients={clients} project={project} onDone={() => onOpenChange(false)} />}
+        {open && (
+          <ProjectForm
+            key={project?.id ?? "new"}
+            clients={clients}
+            project={project}
+            onDirty={guard.setDirty}
+            onCancel={guard.close}
+            onDone={(name) => {
+              guard.close();
+              onSaved(project ? `Saved ${name}.` : `Created ${name}.`);
+            }}
+          />
+        )}
+        {guard.question}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ProjectForm({ clients: initialClients, project, onDone }: { clients: ClientOption[]; project?: EditableProject; onDone: () => void }) {
+function initialValues(project: EditableProject | undefined): ProjectFormValues {
+  return project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm();
+}
+
+type FormProps = {
+  clients: ClientOption[];
+  project?: EditableProject;
+  onDirty: (dirty: boolean) => void;
+  onCancel: () => void;
+  onDone: (name: string) => void;
+};
+
+function ProjectForm({ clients: initialClients, project, onDirty, onCancel, onDone }: FormProps) {
   const [clients, setClients] = useState(initialClients);
-  const [values, setValues] = useState<ProjectFormValues>(() =>
-    project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm(),
-  );
+  const [values, setValues] = useState<ProjectFormValues>(() => initialValues(project));
   const [creatingClient, setCreatingClient] = useState(false);
   const [newClient, setNewClient] = useState("");
+  const dirty = newClient.trim() !== "" || JSON.stringify(values) !== JSON.stringify(initialValues(project));
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -66,7 +98,7 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
   function addClient() {
     startTransition(async () => {
-      const r = await createClientInlineAction(newClient);
+      const r = await safely(() => createClientInlineAction(newClient));
       if (!r.ok) {
         setError({ field: "client", message: r.message });
         return;
@@ -86,8 +118,8 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
       return;
     }
     startTransition(async () => {
-      const r = project ? await updateProjectAction(project.id, check.value) : await createProjectAction(check.value);
-      if (r.ok) onDone();
+      const r = await safely(() => (project ? updateProjectAction(project.id, check.value) : createProjectAction(check.value)));
+      if (r.ok) onDone(check.value.name);
       else setError({ message: r.message });
     });
   }
@@ -117,7 +149,7 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
       <FormError message={error?.message} testId="project-form-error" id={ERROR_ID} />
 
       <div className="flex justify-end gap-2 border-t pt-4">
-        <Button type="button" variant="ghost" onClick={onDone}>
+        <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" pending={pending}>

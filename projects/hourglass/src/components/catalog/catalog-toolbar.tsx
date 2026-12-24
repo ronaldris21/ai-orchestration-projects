@@ -1,11 +1,11 @@
 "use client";
 
-import { Search } from "lucide-react";
-import { Input, NativeSelect } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
 import type { ArchiveStatus } from "@/server/catalog-common";
 import type { ListFilters } from "./use-list-filters";
 
-const STATUS_LABELS: Record<ArchiveStatus, string> = { active: "Active", archived: "Archived", all: "All" };
+export const STATUS_LABELS: Record<ArchiveStatus, string> = { active: "Active", archived: "Archived", all: "All" };
 
 type Props = {
   /** Plural, lower case: "clients". It names the controls for screen readers. */
@@ -34,10 +34,13 @@ export function CatalogToolbar({ noun, status, filters, children }: Props) {
               </option>
             ))}
           </NativeSelect>
-          <div className="relative min-w-60 flex-1 basis-60 @[740px]:max-w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input type="search" aria-label={`Search ${noun}`} placeholder="Search by name" value={filters.query} onChange={(e) => filters.setQuery(e.target.value)} className="pl-9" />
-          </div>
+          <SearchInput
+            aria-label={`Search ${noun}`}
+            placeholder="Search by name"
+            value={filters.query}
+            onChange={(e) => filters.setQuery(e.target.value)}
+            wrapperClassName="min-w-60 flex-1 basis-60 @[740px]:max-w-72"
+          />
         </div>
         {children}
       </div>

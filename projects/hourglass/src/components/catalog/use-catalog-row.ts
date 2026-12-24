@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { safely } from "@/lib/safe-action";
 
 type Result = { ok: true } | { ok: false; message: string };
 
@@ -11,7 +12,7 @@ export function useRowAction() {
 
   function run(action: () => Promise<Result>, onOk?: () => void) {
     startTransition(async () => {
-      const r = await action();
+      const r = await safely(action);
       if (r.ok) {
         setError(null);
         onOk?.();
