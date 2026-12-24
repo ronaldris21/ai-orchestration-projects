@@ -71,7 +71,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     const ws = await db.begin(async (tx) => {
       // One running timer per user across workspaces: drop any a previous test in this worker left behind.
       await tx`delete from time_entries where user_id = ${account.userId} and ended_at is null`;
-      await tx`update "user" set name = ${ACCOUNT_NAME}, timezone = ${timezone} where id = ${account.userId}`;
+      await tx`update "user" set name = ${ACCOUNT_NAME}, timezone = ${timezone}, week_start = default, date_format = default, time_format = default, duration_format = default where id = ${account.userId}`;
       const [row] = await tx<{ id: string }[]>`insert into workspaces (name) values (${name}) returning id`;
       if (!row) throw new Error("workspace insert returned nothing");
       await tx`insert into workspace_members (workspace_id, user_id, role) values (${row.id}, ${account.userId}, 'owner')`;

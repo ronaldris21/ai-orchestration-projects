@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import * as schema from "@/db/schema";
 import type { Context } from "@/server/context";
 import { addDays, startOfLocalDay } from "@/lib/time";
@@ -37,7 +38,7 @@ async function makeCaller(timezone: string) {
   const workspaceId = await createWorkspace(db, userId, "W");
   const m = await resolveMembership(db, userId, workspaceId);
   if (!m) throw new Error("no membership");
-  current.ctx = { user: { id: userId, name: "u", email: "u@example.test", timezone }, workspace: m.workspace, role: m.role, sessionId: "s" };
+  current.ctx = { user: { id: userId, name: "u", email: "u@example.test", timezone, prefs: DEFAULT_PREFERENCES }, workspace: m.workspace, role: m.role, sessionId: "s" };
   return { userId, workspaceId };
 }
 

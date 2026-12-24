@@ -15,6 +15,11 @@ describe("CI_STAGES", () => {
     expect(at("test:visual")).toBeGreaterThan(at("test:e2e"));
   });
 
+  it("runs the dependency audit right after the migration check", () => {
+    expect(CI_STAGES.slice(0, 2)).toEqual(["migrations", "audit"]);
+    expect(pkg.scripts.audit).toBe("tsx scripts/check-audit.ts");
+  });
+
   it("names only package.json scripts and lists none twice", () => {
     for (const stage of CI_STAGES) expect(pkg.scripts, stage).toHaveProperty(stage);
     expect(new Set(CI_STAGES).size).toBe(CI_STAGES.length);

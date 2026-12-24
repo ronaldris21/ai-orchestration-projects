@@ -7,6 +7,7 @@ import { DEPLOY_STAGE } from "./deploy-test-paths";
  */
 export const CI_STAGES = [
   "migrations",
+  "audit",
   "typecheck",
   "lint",
   "quality",

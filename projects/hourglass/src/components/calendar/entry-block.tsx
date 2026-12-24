@@ -1,22 +1,23 @@
-import Link from "next/link";
-import { timeRange } from "@/components/tracker/entry-labels";
 import { MIN_BLOCK_MINUTES, type DayBlock } from "@/lib/calendar/layout";
+import type { Formatter } from "@/lib/format";
+import { useFormat } from "@/lib/format/provider";
 import { DEFAULT_PROJECT_COLOR, PROJECT_COLOR_INK, toPaletteColor } from "@/lib/project-colors";
-import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { runningRange } from "./calendar-edits";
 import type { CalendarEntry } from "./types";
 
 /** One pixel per minute: a block's top and height are its minutes. */
 export const MINUTE_PX = 1;
 
-type Props = { block: DayBlock<CalendarEntry>; seconds: number; timeZone: string; onOpen: (entry: CalendarEntry) => void };
+type Props = { block: DayBlock<CalendarEntry>; seconds: number; onOpen: (entry: CalendarEntry) => void };
 
 /** The text color that reads on a project's color (measured for the palette in project-colors.ts). */
 const inkOn = (color: string) => PROJECT_COLOR_INK[toPaletteColor(color) ?? DEFAULT_PROJECT_COLOR];
 
-function describe(entry: CalendarEntry, seconds: number, timeZone: string): string {
+function describe(entry: CalendarEntry, seconds: number, fmt: Formatter): string {
   const end = entry.endedAt ?? new Date(entry.startedAt.getTime() + seconds * 1000);
-  const parts = [entry.description || "No description", entry.project?.name, formatDuration(seconds, "full"), timeRange(entry.startedAt, end, timeZone).text];
+  const range = entry.endedAt ? fmt.timeRange(entry.startedAt, end).text : runningRange(entry.startedAt, end, fmt);
+  const parts = [entry.description || "No description", entry.project?.name, fmt.duration(seconds), range];
   return parts.filter(Boolean).join(", ");
 }
 
@@ -50,7 +51,8 @@ function Description({ text, wrapLines }: { text: string; wrapLines: number }) {
 function BlockText({ block, seconds, height }: { block: DayBlock<CalendarEntry>; seconds: number; height: number }) {
   const { entry, running, showsDuration } = block;
   const lines = linesFor(height);
-  const duration = showsDuration ? formatDuration(seconds, "full") : "Continued";
+  const fmt = useFormat();
+  const duration = showsDuration ? fmt.duration(seconds) : "Continued";
   const projectName = entry.project?.name;
   return (
     <>
@@ -60,16 +62,16 @@ function BlockText({ block, seconds, height }: { block: DayBlock<CalendarEntry>;
         {lines === 2 && projectName ? `${projectName} · ` : ""}
         {duration}
       </span>
-      {running && <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-0 bottom-0 h-1 bg-current motion-safe:animate-pulse" />}
+      {running && <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-1 bottom-0.5 h-1 rounded-full bg-current motion-safe:animate-pulse" />}
     </>
   );
 }
 
 /** An entry's part of one day: a button positioned by its minutes, colored by its project, wide enough for its column group. */
-export function EntryBlock({ block, seconds, timeZone, onOpen }: Props) {
+export function EntryBlock({ block, seconds, onOpen }: Props) {
   const { entry, running } = block;
   const height = Math.max(block.endMinute - block.startMinute, MIN_BLOCK_MINUTES) * MINUTE_PX;
-  const label = describe(entry, seconds, timeZone);
+  const label = describe(entry, seconds, useFormat());
   const common = {
     "data-testid": "calendar-block",
     "data-entry-id": entry.id,
@@ -77,13 +79,18 @@ export function EntryBlock({ block, seconds, timeZone, onOpen }: Props) {
     style: entry.project ? { backgroundColor: entry.project.color, color: inkOn(entry.project.color) } : undefined,
     children: <BlockText block={block} seconds={seconds} height={height} />,
   };
+  // A block drawn taller than its time would have the now line (z-10) across its title.
+  const overNowLine = running && block.endMinute - block.startMinute < MIN_BLOCK_MINUTES && "z-20";
   return (
-    <div className="absolute px-px" style={{ top: block.startMinute * MINUTE_PX, height, left: `${(block.column / block.columns) * 100}%`, width: `${100 / block.columns}%` }}>
-      {running ? (
-        <Link href="/tracker" data-running="true" aria-label={`Running timer: ${label}. Open the tracker`} title="Running. Stop it in the tracker." {...common} />
-      ) : (
-        <button type="button" aria-label={label} title={label} onClick={() => onOpen(entry)} {...common} />
-      )}
+    <div className={cn("absolute px-px", overNowLine)} style={{ top: block.startMinute * MINUTE_PX, height, left: `${(block.column / block.columns) * 100}%`, width: `${100 / block.columns}%` }}>
+      <button
+        type="button"
+        data-running={running ? "true" : undefined}
+        aria-label={running ? `Running timer: ${label}. Edit` : label}
+        title={running ? "Running timer. Edit or stop it." : label}
+        onClick={() => onOpen(entry)}
+        {...common}
+      />
     </div>
   );
 }

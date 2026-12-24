@@ -94,5 +94,5 @@ These extend the table above for the tickets that start after CLK-3. They don't 
 | `src/components/tracker/entry-list.tsx`, `entry-row.tsx` | CLK-8 | CLK-9 and CLK-14 extend `entry-row.tsx` later, one at a time |
 | `src/db/seed/**`, `db:seed`, `personas:init` | CLK-17 | users created through better-auth's `user` + `account` (credential) |
 | `src/db/seed/customers.ts`, `db:seed:customers`, the pipeline seed step | CLK-18 | insert-if-missing only; never updates or deletes |
-| `user.week_start`, `date_format`, `time_format`, `duration_format` | CLK-19 | expand on better-auth's `user`, next to CLK-3's `timezone` |
+| `user.week_start`, `date_format`, `time_format`, `duration_format` | CLK-19 | expand on better-auth's `user`, next to CLK-3's `timezone`; enums `pref_week_start`, `pref_date_format`, `pref_time_format`, `pref_duration_format` (a new value is `ALTER TYPE … ADD VALUE`) |
 | `src/server/reports.ts`, `src/app/(app)/reports/**` | CLK-15 | every later report ticket extends these |

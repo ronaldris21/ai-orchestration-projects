@@ -1,8 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { verifyPassword } from "better-auth/crypto";
 import { eq, sql as dsql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 import { CUSTOMER_SEED, DEPLOY_SMOKE, PRODUCTION_SPECS, SMOKE_LOGIN_EMAIL } from "@/db/seed/customers";
 import { classifySeedFailure, ensureWorkspaces, SeedError, type EnsureOptions } from "@/db/seed/ensure";
@@ -10,6 +11,14 @@ import { generateWorkspace } from "@/db/seed/generate";
 import type { WorkspaceSpec } from "@/db/seed/types";
 import { createMigratedThrowawayDb, type ThrowawayDb } from "../../scripts/lib/db";
 import { digestProblems, rowDigests } from "../../scripts/lib/row-digest";
+
+// A member without a login gets the KDF of a secret nobody holds: 14 of a full seed's 16 scrypt runs, one after another,
+// and most of its time on a busy CPU. These tests are about which rows a seed writes, so those 14 are random bytes of the
+// same shape. Shared persona and smoke passwords are hashed for real; seed.test.ts runs the real unusable hash.
+vi.mock("@/db/seed/accounts", async (actual) => ({
+  ...(await actual<typeof import("@/db/seed/accounts")>()),
+  unusablePasswordHash: async () => `${randomBytes(16).toString("hex")}:${randomBytes(64).toString("hex")}`,
+}));
 
 const PASSWORDS = { persona: "persona-pass-123", smoke: "smoke-pass-12345" };
 const NOW = new Date("2026-12-09T15:00:00Z");

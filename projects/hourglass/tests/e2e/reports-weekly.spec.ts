@@ -1,6 +1,7 @@
 // CLK-22: the weekly report's grid, week picker, grouping toggle and members without time.
 import type postgres from "postgres";
-import { bucketLabel } from "../../src/lib/reports/chart";
+import { createFormatter } from "../../src/lib/format/formatter";
+import { DEFAULT_PREFERENCES } from "../../src/lib/format/preferences";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
 
@@ -48,7 +49,8 @@ test("reports weekly: the tab opens this week, empty", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Weekly" })).toHaveAttribute("aria-current", "page");
   const monday = startOfWeekDate(localDate(new Date(), timeZone), 1);
   const sunday = addDays(monday, 6);
-  await expect(page.getByTestId("week-label")).toHaveText(`${bucketLabel({ from: monday, to: sunday })}, ${sunday.slice(0, 4)}`);
+  const fmt = createFormatter({ ...DEFAULT_PREFERENCES, timeZone });
+  await expect(page.getByTestId("week-label")).toHaveText(`${fmt.date(monday)} – ${fmt.date(sunday, { year: true })}`);
   await expect(page.getByTestId("weekly-empty")).toContainText("No time tracked in this week");
   await expect(page.getByTestId("weekly-grid")).toHaveCount(0);
 });
@@ -72,6 +74,19 @@ test("reports weekly: cells, row, column and grand totals, and the summary's tot
 
   await page.goto("/reports/summary?from=2026-03-09&to=2026-03-15");
   await expect(page.getByTestId("summary-total")).toHaveText("4:45:07");
+});
+
+test("reports weekly: the week, its labels and the durations follow the user's preferences", async ({ page, db, workspace, addMember }) => {
+  const ada = await addMember("Ada Member");
+  await seed(db, workspace, ada.userId);
+  await db`update "user" set week_start = 'sunday', date_format = 'DD/MM/YYYY', duration_format = 'decimal' where id = ${workspace.userId}`;
+  await page.goto(WEEK);
+
+  await expect(page.getByTestId("week-label")).toHaveText("8 Mar – 14 Mar 2026");
+  await expect(page.getByRole("columnheader")).toHaveText(["Project", "Sun, 8 Mar", "Mon, 9 Mar", "Tue, 10 Mar", "Wed, 11 Mar", "Thu, 12 Mar", "Fri, 13 Mar", "Sat, 14 Mar", "Total"]);
+  await expect(page.getByTestId("weekly-row").nth(1).getByRole("cell")).toHaveText(["", "1.50", "2.00", "1.00", "", "", "", "4.50"]);
+  await expect(page.getByTestId("weekly-total-row").getByRole("cell")).toHaveText(["", "1.50", "2.00", "1.25", "", "", "", "4.75"]);
+  await expect(page.getByTestId("weekly-total")).toHaveText("4.75");
 });
 
 test("reports weekly: previous and next move a week, and a filter stays on", async ({ page, db, workspace, addMember }) => {
