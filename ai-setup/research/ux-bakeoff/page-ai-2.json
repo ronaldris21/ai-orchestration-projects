@@ -9,7 +9,7 @@
    ["C: ready-made parts","43 and 47","Reject as a default","Not ahead in either round, and its reports download more code"],
    ["D: critic loop","56 and 58","Trial, only just","Clearly ahead in round 2, clearly behind in round 1, about 40% more AI output"]]},
   "after":["The trial would run on the next three tickets that change a layout. Blind judges compare each page before and after the critic, and the critic goes if it keeps failing to improve the page."]},
- {"title":"The checks would have caught bugs that all five designs share",
+ {"title":"The next checks should catch bugs that all five designs share",
   "list":["Do every action twice, once with a refusal and once by keyboard. This targets the invite that stays on admin, the refused action shown as a success, and the lost focus.",
    "Compare the screen with the test data: fail when cut names look the same, a chosen value is cut off, or labels overlap.",
    "When a test is removed, name what replaces it. All five builders dropped the same color test, and three then shipped repeated chart colors.",

@@ -32,7 +32,7 @@ What follows from it: CLK-311 to CLK-315. The owner picks the calendar design se
 - `critic-prompt.md`, `review-prompt.md`, `judge-prompt.md`, `decide-prompt.md`: the instructions each kind of agent got.
 - `score.mjs`: turns verdict files and the key into the ranking. It also lists failed controls, but still writes the ranking, so read that line first. The intervals move by up to 0.03 between runs, because the resampling has no fixed seed.
 
-Round 1's raw evidence (every verdict, review and measurement, the key, the capture and kit scripts, the page) isn't shipped with the plugin. It is in [commit 6392ffe78371](https://github.com/ronaldris21/ai-orchestration-projects/tree/6392ffe78371/ai-setup/research/ux-bakeoff) on `x/CLK-242-judging`.
+Round 1's raw evidence (every verdict, review and measurement, the key, the capture script, and the kit script and page as they were then) isn't shipped with the plugin. The kit script and page here are the later round 2 versions. Round 1's are in [commit 6392ffe78371](https://github.com/ronaldris21/ai-orchestration-projects/tree/6392ffe78371/ai-setup/research/ux-bakeoff) on `x/CLK-242-judging`.
 
 ## Round 2: Projects, Team and Reports
 
@@ -62,7 +62,7 @@ All five builds shipped some of the same behavior bugs (`round2/bugs.md`), so ad
 - One build per approach per round. The three round 2 pages come from one build, so they aren't three independent results.
 - d lost in round 1 and won in round 2. Its critic used the same rubric as the second critique, and it got extra fixing passes.
 - The control read round 1's results before building.
-- Judges are models looking at still images. Agreement was low pooled (alpha 0.21) and on Team (0.02).
+- Judges are models looking at still images. Agreement was low pooled (alpha 0.21) and on Team (0.02). On Team, d can't be told apart from the control: its chance of being preferred is 0.72, with an interval from 0.46 to 0.93.
 - Bugs come from reading code. None was run.
 
 ### Where round 2 is
@@ -73,6 +73,7 @@ All five builds shipped some of the same behavior bugs (`round2/bugs.md`), so ad
 - `round2/verdicts/`, `reviews/`, `rating/`, `critic-d/`: raw judging, code reviews, bug re-rating and d's own critiques.
 - `runs-notes.md`: what went wrong in both rounds.
 - `make-kit.mjs`, `round2/kit-*.json`, `critic-kit.py`, `media.mjs`, `metrics-table.py`, `judging-table.py`: the scripts.
+- `round2/scores-pooled.json`: run `round2/pool.py <empty folder>`, then `score.mjs <folder>/key.json <out.json> <folder>/*-batch*.json`.
 - `page/index.html`, `page-data-2.py`, `page-ai-2.json`, `round1/page-data.json`: the comparison page. `page-data-2.py` writes `page/data.json`; images and videos aren't included.
 
 ## Run the judging again
