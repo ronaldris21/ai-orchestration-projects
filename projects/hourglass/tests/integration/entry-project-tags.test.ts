@@ -274,17 +274,18 @@ describe("billable follows the project's default", () => {
     expect(unwrap(await te.startTimer({ projectId: yes.id })).entry.billable).toBe(true);
   });
 
-  it("changing the project on update flips billable to the new default; clearing or resending the project doesn't touch it", async () => {
+  it("changing, clearing or resending the project on update keeps billable (CLK-159)", async () => {
     const { alice, wsA } = await twoWorkspaces();
     const yes = await makeProject(wsA, { billableByDefault: true });
     const no = await makeProject(wsA, { billableByDefault: false });
     await actAs(alice, wsA);
     const e = unwrap(await te.createEntry({ ...times, projectId: yes.id }));
     expect(e.billable).toBe(true);
-    expect(unwrap(await te.updateEntry(e.id, { projectId: no.id })).billable).toBe(false);
-    expect(unwrap(await te.updateEntry(e.id, { billable: true })).billable).toBe(true);
-    expect(unwrap(await te.updateEntry(e.id, { projectId: no.id })).billable).toBe(true); // same project: not a change
-    expect(unwrap(await te.updateEntry(e.id, { projectId: null })).billable).toBe(true);
+    expect(unwrap(await te.updateEntry(e.id, { projectId: no.id })).billable).toBe(true); // a non-billable project: kept
+    expect(unwrap(await te.updateEntry(e.id, { billable: false })).billable).toBe(false);
+    expect(unwrap(await te.updateEntry(e.id, { projectId: no.id })).billable).toBe(false); // same project: not a change
+    expect(unwrap(await te.updateEntry(e.id, { projectId: yes.id })).billable).toBe(false); // it had a project: kept
+    expect(unwrap(await te.updateEntry(e.id, { projectId: null })).billable).toBe(false);
     expect(unwrap(await te.updateEntry(e.id, { projectId: no.id, billable: true })).billable).toBe(true);
     expect(unwrap(await te.updateEntry(e.id, { projectId: yes.id, billable: false })).billable).toBe(false);
   });
