@@ -16,7 +16,7 @@ const CATALOG = {
 
 type Project = "Website redesign" | "Brand guidelines" | "Mobile app" | "Quarterly report" | null;
 /** [weeks from this one, day from Monday, start, minutes, description, project] */
-type Row = [0 | -1 | -2, number, string, number, string, Project];
+type Row = [0 | -1 | -2 | -3, number, string, number, string, Project];
 
 const ENTRIES: Row[] = [
   [0, 0, "09:00", 90, "Wireframes for the pricing page", "Website redesign"],
@@ -75,6 +75,20 @@ const HELD_OUT: [day: number, start: string, minutes: number, description: strin
   [4, "10:00", 1, "Quick fix", "Website redesign"],
   [4, "11:00", 300, "Workshop", "Brand guidelines"],
 ];
+/** Very short entries beside others: the cases the code reviews named. A check on the reviews, never shown to the judges. */
+const SHORT: [day: number, start: string, minutes: number, description: string, project: Project][] = [
+  [0, "09:00", 5, "Short then long A", null],
+  [0, "09:05", 175, "Short then long B", "Website redesign"],
+  [1, "09:00", 5, "Short then half hour A", null],
+  [1, "09:10", 30, "Short then half hour B", "Mobile app"],
+  [2, "09:00", 180, "Long beside shorts", "Quarterly report"],
+  [2, "09:00", 5, "First short", null],
+  [2, "09:05", 5, "Second short", "Brand guidelines"],
+  [2, "09:10", 5, "Third short", "Mobile app"],
+  [3, "09:00", 5, "Short with a gap A", null],
+  [3, "09:15", 45, "Short with a gap B", "Website redesign"],
+];
+const SHORT_WEEK = -3 as const;
 const HELD_OUT_WEEK = -2 as const;
 const EMPTY_WEEK = -5;
 
@@ -105,7 +119,7 @@ export async function seed(page: Page, db: postgres.Sql) {
   const projects = await insertCatalog(db, workspace_id);
 
   const monday = startOfWeekDate(localDate(new Date(), "UTC"), 1);
-  const all: Row[] = [...ENTRIES, ...HELD_OUT.map(([day, ...rest]): Row => [HELD_OUT_WEEK, day, ...rest])];
+  const all: Row[] = [...ENTRIES, ...HELD_OUT.map(([day, ...rest]): Row => [HELD_OUT_WEEK, day, ...rest]), ...SHORT.map(([day, ...rest]): Row => [SHORT_WEEK, day, ...rest])];
   const rows = all.map(([week, day, time, minutes, description, project]) => {
     const start = new Date(`${addDays(monday, week * 7 + day)}T${time}:00Z`);
     const project_id = project ? projects.get(project)! : null;
@@ -118,5 +132,5 @@ export async function seed(page: Page, db: postgres.Sql) {
   const minuteOfDay = (at: Date) => at.getUTCHours() * 60 + at.getUTCMinutes() + at.getUTCSeconds() / 60;
   const entries = rows.map((r) => ({ label: r.description, start: minuteOfDay(r.started_at), minutes: r.duration_seconds / 60 }));
   const running = { label: RUNNING, start: minuteOfDay(started), since: started };
-  return { vars: { monday, busyDay: addDays(monday, 1), heldMonday: addDays(monday, HELD_OUT_WEEK * 7), denseDay: addDays(monday, HELD_OUT_WEEK * 7 + 2), emptyMonday: addDays(monday, EMPTY_WEEK * 7) } as Record<string, string>, entries, running };
+  return { vars: { monday, busyDay: addDays(monday, 1), heldMonday: addDays(monday, HELD_OUT_WEEK * 7), denseDay: addDays(monday, HELD_OUT_WEEK * 7 + 2), shortMonday: addDays(monday, SHORT_WEEK * 7), emptyMonday: addDays(monday, EMPTY_WEEK * 7) } as Record<string, string>, entries, running };
 }
