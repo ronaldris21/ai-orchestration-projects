@@ -59,6 +59,8 @@ export const DETAIL_PAGE_SIZE = 50;
 /** The most entries one export holds: several years of a small team, and well inside the statement limit. */
 export const MAX_EXPORT_ENTRIES = 50_000;
 export type ExportEntry = EntryView & { userName: string; email: string | null };
+/** What a file needs to write the entries, read once with them so its columns can't disagree with its rows. */
+export type DetailedExport = { timeZone: string; showEmail: boolean; entries: ExportEntry[] };
 
 export const MISSING_LABELS = {
   project: "(No project)",
@@ -453,15 +455,15 @@ export async function getDetailedReport(input: EntryQuery & { page: number }): P
 }
 
 /** Every entry behind the detailed report, in its order. Past the limit it is refused: a cut file wouldn't add up. */
-export async function getDetailedExport(input: EntryQuery): Promise<ReportResult<ExportEntry[]>> {
+export async function getDetailedExport(input: EntryQuery): Promise<ReportResult<DetailedExport>> {
   const parsed = orderedRangeInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
   const me = await getContext();
   const where = await buildEntryFilter(me, parsed.data);
-  const emails = canManageTeam(me.role);
+  const showEmail = canManageTeam(me.role);
 
   return getDb().transaction(
-    async (tx): Promise<ReportResult<ExportEntry[]>> => {
+    async (tx): Promise<ReportResult<DetailedExport>> => {
       const [sums] = await tx.select({ count: sql<string>`count(*)` }).from(timeEntries).where(where);
       const count = Number(sums?.count ?? 0);
       if (count > MAX_EXPORT_ENTRIES) {
@@ -475,9 +477,9 @@ export async function getDetailedExport(input: EntryQuery): Promise<ReportResult
       const entries = rows.flatMap((row) => {
         const view = finishedRow(row);
         const person = byId.get(row.userId);
-        return view ? [{ ...view, userName: person?.name ?? MISSING_LABELS.user, email: emails ? (person?.email ?? null) : null }] : [];
+        return view ? [{ ...view, userName: person?.name ?? MISSING_LABELS.user, email: showEmail ? (person?.email ?? null) : null }] : [];
       });
-      return { ok: true, value: entries };
+      return { ok: true, value: { timeZone: me.user.timezone, showEmail, entries } };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );

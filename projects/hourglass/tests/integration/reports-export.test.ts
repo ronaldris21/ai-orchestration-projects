@@ -187,6 +187,13 @@ describe("CSV export", () => {
     }
   });
 
+  it("writes only the header for a range with no time", async () => {
+    actAs(w.ann, w.ws);
+    const file = await download("report=detailed&from=2026-01-01&to=2026-01-07");
+    expect(file.header).toEqual(DETAILED_HEADER.filter((name) => name !== "Email"));
+    expect(file.rows).toEqual([]);
+  });
+
   it("applies the URL's filters, and drops another workspace's ids", async () => {
     actAs(w.admin, w.ws);
     const { file } = await detailed(`&team=${w.bob.id},${w.outsider.id}`);

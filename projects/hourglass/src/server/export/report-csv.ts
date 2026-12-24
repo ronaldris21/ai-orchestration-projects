@@ -7,9 +7,7 @@ import { formatPercent } from "@/lib/reports/percent";
 import { DIMENSION_LABELS } from "@/lib/reports/summary-url";
 import { WEEKLY_GROUP_LABELS } from "@/lib/reports/weekly-url";
 import { createStamper, formatDuration } from "@/lib/time";
-import { getContext } from "../context";
 import { getDetailedExport, getSummaryReport, getWeeklyReport, type ReportResult, type SummaryChild, type SummaryInput, type WeeklyInput } from "../reports";
-import { canManageTeam } from "../roles";
 
 export type CsvFile = { from: string; to: string; csv: string };
 
@@ -22,11 +20,11 @@ const name = (row: Pick<SummaryChild, "label" | "secondary">) => (row.secondary 
 export async function detailedCsv(input: Parameters<typeof getDetailedExport>[0]): Promise<ReportResult<CsvFile>> {
   const result = await getDetailedExport(input);
   if (!result.ok) return result;
-  const me = await getContext();
-  const email = (value: string) => (canManageTeam(me.role) ? [value] : []);
-  const stamp = createStamper(me.user.timezone);
+  const { timeZone, showEmail, entries } = result.value;
+  const email = (value: string) => (showEmail ? [value] : []);
+  const stamp = createStamper(timeZone);
   const header = ["Date", "Start", "End", "User", ...email("Email"), "Client", "Project", "Description", "Tags", "Billable", "Duration (h:mm:ss)", "Duration (decimal hours)"];
-  const rows = result.value.map((e) => {
+  const rows = entries.map((e) => {
     const start = stamp(e.startedAt);
     return [
       start.slice(0, 10),
