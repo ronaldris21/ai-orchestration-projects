@@ -20,7 +20,7 @@ The command above already ran. Give the owner its output as it is. Do not run `o
 
 ## Who can arm it
 Only the owner is meant to type `on`. **Accepted risk:** agents run as the owner's user, so no local check can fully prevent arming.
-No hook denies it yet: an agent that runs `ai-sprint on` arms it (the owner is notified), and one that writes the state file from a script arms it with no notification. Such a state still shows in each new session's first lines.
+`ai-guard` denies agents these: skill args other than empty, `status` or `off`; `ai-sprint on` or `/ai-setup:sprint on` in a shell command; a Write, Edit or NotebookEdit of the state file; and a redirect or a usual write command (`rm`, `mv`, `cp`, `tee`, ...) naming it or the `.ai-setup/.state` folder. It is not a sandbox and sees only Skill, Bash and file tool calls: a script that writes the state file still arms it, with no notification. Such a state still shows in each new session's first lines.
 
 ## The normal cap
 `on` stores `maxBuilders` as the normal cap. While the state file exists, the cap outside sprint mode is the lower of that and `maxBuilders`, also after `off`, expiry or a trip. To raise it, the owner deletes `<project>/.ai-setup/.state/sprint.json` in their own terminal.

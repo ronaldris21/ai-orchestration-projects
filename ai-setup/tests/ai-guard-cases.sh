@@ -34,6 +34,140 @@ EOF
 printf '%-5s %-6s %s\n' "$([ "$(r /x/$E.dev)" = deny ] && echo ok || echo FAIL)" "read" "$E.dev"
 printf '%-5s %-6s %s\n' "$([ -z "$(r /x/$E.example)" ] && echo ok || echo FAIL)" "read" "$E.example"
 
+# Sprint mode is the owner's to arm: the sprint skill's args, the shell routes and the state file.
+# Every row only asks the guard for its decision. Nothing here runs ai-sprint or writes a state file.
+dec() { local out rc; out=$("$g" 2>/dev/null); rc=$?; [ $rc -ne 2 ] || { echo deny; return; }
+  out=$(jq -r '.hookSpecificOutput.permissionDecision // "allow"' <<<"$out" 2>/dev/null); echo "${out:-allow}"; }
+sprow() { # <want> <label>, the hook input on stdin
+  local got mark=ok; got=$(dec); [ "$got" = "$1" ] || { mark=FAIL; fail=1; }
+  printf '%-5s %-6s sprint: %s\n' "$mark" "$got" "${2//$'\n'/ ⏎ }"; }
+while IFS='|' read -r want skill args; do
+  jq -n --arg s "$skill" --argjson a "$args" '{tool_name:"Skill",tool_input:({skill:$s} + if $a == null then {} else {args:$a} end)}' |
+    sprow "$want" "Skill $skill $args"
+done <<'EOF'
+allow|sprint|null
+allow|sprint|""
+allow|sprint|"status"
+allow|ai-setup:sprint|"off"
+allow|ai-setup:orchestrate|"on 8"
+allow|sprinter|"on 8"
+allow|ravn-core:why|"the sprint on Friday"
+deny|sprint|"on 8"
+deny|ai-setup:sprint|"on 8 --until 2999-01-01"
+deny|AI-Setup:SPRINT|"ON 8"
+deny|/sprint|"on 8"
+deny|sprint |"on 8"
+deny|sprint|"  on 8"
+deny|sprint|" off "
+deny|sprint|"OFF"
+deny|sprint|"check"
+deny|sprint|"off; ai-sprint on 8"
+deny|sprint|"status\non 8"
+deny|sprint|"$(echo on) 8"
+deny|sprint|8
+EOF
+jq -n '{tool_name:"Skill",tool_input:{}}' | sprow deny "Skill with no skill name"
+printf '%s' '{"tool_name":"Skill","tool_input":{' | sprow deny "input cut short"
+printf '%s' '{"tool_name":"Bash","tool_input":{"command":"ai-sprint on 8"' | sprow deny "a cut short command that arms"
+jq -n '{tool_name:"Bash",tool_input:{command:["ai-sprint","on","8"]}}' | sprow deny "a command that is not a string"
+want="" cmd=""
+spflush() { [ -z "$want" ] || jq -n --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}' | sprow "$want" "$cmd"; }
+while IFS= read -r line; do
+  case $line in
+    @allow|@deny) spflush; want=${line#@}; cmd="" ;;
+    *) cmd+="${cmd:+$'\n'}$line" ;;
+  esac
+done <<'EOF'
+@deny
+ai-sprint on 8 --until 2999-01-01
+@deny
+"$AI_SETUP_ROOT/bin/ai-sprint" on 8
+@deny
+node '/x y/ai-setup/bin/ai-sprint'   on 8
+@deny
+AI-Sprint    ON 8
+@deny
+ai-sprint	on
+@deny
+ai-sprint \
+on 8
+@deny
+'ai-sprint' 'o'n 8
+@deny
+bash -c 'ai-sprint on 8'
+@deny
+cd x && ai-sprint on; true
+@deny
+claude -p "/ai-setup:sprint on 8"
+@deny
+claude -p "/sprint on 8"
+@deny
+ai-sprint $MODE 8
+@deny
+ai-sprint `echo on` 8
+@deny
+echo '{}' > .ai-setup/.state/sprint.json
+@deny
+echo '{}' >| "$d/.ai-setup/.state/sprint.json"
+@deny
+echo '{}' >& .ai-setup/.state/Sprint.JSON
+@deny
+cp /tmp/x .ai-setup/.state/sprint.json
+@deny
+echo '{}' | tee .ai-setup/.state/sprint.json
+@deny
+cd .ai-setup/.state && echo '{}' > sprint.json
+@deny
+rm .ai-setup/.state/sprint.json
+@deny
+rm \
+  .ai-setup/.state/sprint.json
+@deny
+rm -rf .ai-setup/.state
+@deny
+rm -rf .ai-setup/.state/ && echo gone
+@deny
+mv .ai-setup/.state/* /tmp/
+@allow
+ai-sprint
+@allow
+ai-sprint off
+@allow
+"$AI_SETUP_ROOT/bin/ai-sprint" status
+@allow
+ai-sprint check && ai-sprint cap CLK-1
+@allow
+node --check ai-setup/bin/ai-sprint
+@allow
+node ai-setup/tests/ai-sprint-cases.cjs
+@allow
+cat .ai-setup/.state/sprint.json 2>/dev/null
+@allow
+echo 1 > .ai-setup/.state/ci-slots/x
+@allow
+rm -rf .ai-setup/.state/ci-slots
+@allow
+ls ai-setup/skills/sprint && git log --oneline t/CLK-248-sprint-mode
+EOF
+spflush
+# The accepted gap, pinned so nobody reads the rows above as more than they are: a script that writes the file passes.
+jq -n '{tool_name:"Bash",tool_input:{command:"python3 arm.py"}}' | sprow allow "known gap: a script can still arm it"
+while IFS='|' read -r want tool path; do
+  jq -n --arg t "$tool" --arg p "$path" '{tool_name:$t,tool_input:(if $t == "NotebookEdit" then {notebook_path:$p} else {file_path:$p, content:"{}"} end)}' |
+    sprow "$want" "$tool $path"
+done <<'EOF'
+deny|Write|/x/.ai-setup/.state/sprint.json
+deny|Edit|/x/.ai-setup/.state/sprint.json
+deny|NotebookEdit|/x/.ai-setup/.state/sprint.json
+deny|Write|/x/.AI-SETUP/.state/./Sprint.json
+allow|Read|/x/.ai-setup/.state/sprint.json
+allow|Write|/x/.ai-setup/.state/ci-slots
+allow|Write|/x/docs/sprint.json
+EOF
+if jq -e '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("ai-guard"))) | .matcher | split("|") | index("Skill")' \
+  "$(dirname "$g")/../hooks/hooks.json" >/dev/null; then m=ok; else m=FAIL; fail=1; fi
+printf '%-5s %-6s sprint: %s\n' "$m" hooks "hooks.json sends Skill calls to ai-guard"
+
 # `gh pr ready` stays denied wherever the text starts a command, and prose that starts a line with
 # it (a heredoc body) is denied too: write such text with the Write tool, not a heredoc.
 # The stub gh logs its arguments and fails every lookup except PRs 84 and 85 (ticket branches) and 90 (not one), so a command the guard takes for a real
