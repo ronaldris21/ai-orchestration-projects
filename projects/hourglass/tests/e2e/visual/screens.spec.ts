@@ -131,6 +131,7 @@ async function seedCalendarWeek(db: Sql, workspace: Workspace) {
 
 /** CLK-16: the chart labels its days, so the report is shot over one fixed past week (Mon 2026-03-09), never "today". */
 const REPORT_WEEK = "/reports/summary?from=2026-03-09&to=2026-03-15";
+const DETAILED_WEEK = "/reports/detailed?from=2026-03-09&to=2026-03-15";
 
 async function seedReportEntries(db: Sql, workspace: Workspace) {
   const members = await db<{ id: string; name: string }[]>`
@@ -188,6 +189,7 @@ const LOADING_SCREENS = [
   { name: "tags", path: "/tags", from: "/profile", boundary: "src/app/(app)/tags/loading.tsx", label: "Loading tags" },
   { name: "team", path: "/team", from: "/profile", boundary: "src/app/(app)/team/loading.tsx", label: "Loading the team" },
   { name: "reports", path: "/reports", from: "/profile", boundary: "src/app/(app)/reports/loading.tsx", label: "Loading report" },
+  { name: "reports-detailed", path: "/reports/detailed", from: "/reports/summary", boundary: "src/app/(app)/reports/detailed/loading.tsx", label: "Loading the detailed report" },
   { name: "calendar", path: "/calendar", from: "/profile", boundary: "src/app/(app)/calendar/loading.tsx", label: "Loading the calendar" },
   { name: "settings", path: "/settings", from: "/profile", boundary: "src/app/(app)/settings/loading.tsx", label: "Loading settings" },
   { name: "profile", path: "/profile", from: "/settings", boundary: "src/app/(app)/profile/loading.tsx", label: "Loading your profile" },
@@ -501,6 +503,25 @@ for (const theme of THEMES) {
     test(`reports summary, empty (${theme})`, async ({ page }) => {
       await page.goto("/reports/summary");
       await snap(page, "reports-summary-empty", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+    });
+
+    test(`reports detailed (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.goto(DETAILED_WEEK);
+      await expect(page.getByTestId("detailed-row")).toHaveCount(5);
+      await snap(page, "reports-detailed", theme);
+    });
+
+    test(`reports detailed at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto(DETAILED_WEEK);
+      await expect(page.getByTestId("detailed-row")).toHaveCount(5);
+      await snap(page, "reports-detailed-375", theme);
     });
 
     test(`profile (${theme})`, async ({ page }) => {
