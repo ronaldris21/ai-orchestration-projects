@@ -41,6 +41,7 @@ export function TimeGrid({ view, days, totals, now, timeZone, onOpen }: Props) {
     <div
       ref={scroller}
       data-testid="calendar-scroll"
+      data-ux="time-grid"
       className="relative h-[clamp(24rem,calc(100dvh-14rem),60rem)] overflow-auto rounded-lg border bg-card shadow-xs"
     >
       <div className="grid" style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, ${columns})` }}>
@@ -61,6 +62,7 @@ function DayHeader({ date, linked, today, last, total }: { date: string; linked:
   return (
     <div
       data-testid="calendar-day-header"
+      data-ux="day-header"
       data-date={date}
       aria-current={today ? "date" : undefined}
       className={cn("sticky top-0 z-20 flex h-14 flex-col justify-center gap-0.5 border-b bg-card px-2", !last && "border-r")}

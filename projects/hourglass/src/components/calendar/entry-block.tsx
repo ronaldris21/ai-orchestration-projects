@@ -72,6 +72,7 @@ export function EntryBlock({ block, seconds, timeZone, onOpen }: Props) {
   const label = describe(entry, seconds, timeZone);
   const common = {
     "data-testid": "calendar-block",
+    "data-ux": "entry-block",
     "data-entry-id": entry.id,
     className: blockClass(block),
     style: entry.project ? { backgroundColor: entry.project.color, color: inkOn(entry.project.color) } : undefined,

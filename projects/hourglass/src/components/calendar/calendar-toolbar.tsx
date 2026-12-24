@@ -13,7 +13,7 @@ type Props = { view: CalendarView; date: string; range: string };
 export function CalendarToolbar({ view, date, range }: Props) {
   const unit = UNIT[view];
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="calendar-toolbar">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="calendar-toolbar" data-ux="toolbar">
       <div className="flex items-center gap-1">
         <Link href={calendarHref(view, shiftDate(view, date, -1))} aria-label={`Previous ${unit}`} title={`Previous ${unit}`} className={cn(buttonVariants({ variant: "outline", size: "icon" }))}>
           <ChevronLeft />
