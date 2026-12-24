@@ -19,10 +19,9 @@ if [ "${1:-}" = "--proof" ]; then
     XDG_STATE_HOME=$tmp/$s "$bin" --node-options >"$tmp/$s.nopt" || exit 1
     echo '{"maxLoadAvg":0.0001}' > "$tmp/$s/ai-setup/load-gate/config.json"
   done
-  cp "$tmp/state.nopt" "$tmp/nopt"
   echo "proof: probes from a second shell, while this CI is past its queue: cd \"$project\" && NODE_OPTIONS='$(cat "$tmp/outside.nopt")' <command>"
-  echo "proof: threshold forced to 0.0001 through the host override in $tmp/state; NODE_OPTIONS=$(cat "$tmp/nopt")"
-  cd "$project" && NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$(cat "$tmp/nopt")" XDG_STATE_HOME=$tmp/state pnpm pipeline ci
+  echo "proof: threshold forced to 0.0001 through the host override in $tmp/state; NODE_OPTIONS=$(cat "$tmp/state.nopt")"
+  cd "$project" && NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$(cat "$tmp/state.nopt")" XDG_STATE_HOME=$tmp/state pnpm pipeline ci
   code=$?
   echo "proof: pnpm pipeline ci exited $code; load-gate events:"
   cat "$tmp/state/ai-setup/load-gate/events.jsonl" 2>/dev/null || echo "(none)"

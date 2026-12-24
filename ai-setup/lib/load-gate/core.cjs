@@ -384,6 +384,5 @@ function run(stateDir) {
 
 module.exports = {
   RUNNERS, DEFAULT_EXEMPT, NODE_ARGV0, EVAL_FLAGS, EXIT_REFUSED, detectRunner, readConfig, readHostConfig,
-  decide, coreCount, resolveLimit, processTable, isExempt, gate, denyMessage, install, run, defaultStateDir,
-  isSingleUnitFile, runningCi, ciMessage, hostState, waitClear,
+  decide, isExempt, gate, denyMessage, install, run, defaultStateDir, isSingleUnitFile, runningCi, hostState, waitClear,
 };
