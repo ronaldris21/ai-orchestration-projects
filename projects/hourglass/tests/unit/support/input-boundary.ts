@@ -271,7 +271,7 @@ function isBoundedDate(checker: ts.TypeChecker, expression: ts.Node): boolean {
 /** A date whose chain has no bounds is still bounded when its declaration pipes it into a bounded date. */
 function pipedIntoBounds(checker: ts.TypeChecker, call: ts.CallExpression): boolean {
   let found = false;
-  walk(ts.findAncestor(call, ts.isVariableStatement) ?? call, (n) => {
+  walk(ts.findAncestor(call, (n) => ts.isPropertyAssignment(n) || ts.isVariableStatement(n)) ?? call, (n) => {
     if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression) || n.expression.name.text !== "pipe") return;
     if (n.arguments[0] && isBoundedDate(checker, n.arguments[0])) found = true;
   });

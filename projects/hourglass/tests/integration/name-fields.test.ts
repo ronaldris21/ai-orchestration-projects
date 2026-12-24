@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+import { DEFAULT_PREFERENCES } from "@/lib/format/preferences";
 import type { Context } from "@/server/context";
 import { inviteToWorkspace } from "@/server/team";
 import { createWorkspace } from "@/server/workspaces";
@@ -36,7 +37,7 @@ beforeAll(async () => {
   process.env.BETTER_AUTH_URL ??= "http://localhost:3000";
   await db.insert(schema.user).values(owner);
   const workspaceId = await createWorkspace(db, owner.id, "Names Co");
-  current.ctx = { user: owner, workspace: { id: workspaceId, name: "Names Co" }, role: "owner", sessionId: "s" };
+  current.ctx = { user: { ...owner, prefs: DEFAULT_PREFERENCES }, workspace: { id: workspaceId, name: "Names Co" }, role: "owner", sessionId: "s" };
 });
 afterAll(async () => {
   await sql.end();
@@ -73,7 +74,8 @@ const workspacesOf = async (userId: string) =>
 
 describe("a tab in a name", () => {
   it("lets a user stored with one change their time zone", async () => {
-    expect(await account.updateProfile(undefined, form({ name: owner.name, timezone: "Europe/Paris" }))).toEqual({ ok: "Profile saved." });
+    const profile = { name: owner.name, timezone: "Europe/Paris", week_start: "monday", date_format: "YYYY-MM-DD", time_format: "24h", duration_format: "full" };
+    expect(await account.updateProfile(undefined, form(profile))).toEqual({ ok: "Profile saved." });
     const [stored] = await db.select().from(schema.user).where(eq(schema.user.id, owner.id));
     expect(stored).toMatchObject({ name: "Ada Lovelace", timezone: "Europe/Paris" });
   });

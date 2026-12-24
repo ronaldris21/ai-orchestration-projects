@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+import { DEFAULT_PREFERENCES } from "@/lib/format/preferences";
 import type { Context } from "@/server/context";
 import { listClients } from "@/server/clients";
 import { listProjects } from "@/server/projects";
@@ -40,6 +41,7 @@ const picker = await import("@/app/(app)/tracker/picker-actions");
 
 const ids = { user: crypto.randomUUID(), member: crypto.randomUUID(), client: "", project: "", tag: "", entry: "", running: "" };
 const NOT_FOUND = { answers: ["not_found"] };
+const PREFS = { week_start: "monday", date_format: "YYYY-MM-DD", time_format: "24h", duration_format: "full" };
 /** Fields that are free text: a date in one is just text. */
 const TEXT = { except: DATE_CASES };
 
@@ -52,7 +54,7 @@ beforeAll(async () => {
   const workspaceId = await createWorkspace(db, ids.user, "Garbage Co");
   await db.insert(schema.workspaceMembers).values({ workspaceId, userId: ids.member, role: "member" });
   current.ctx = {
-    user: { id: ids.user, name: "Owner", email: `garbage-${ids.user}@example.test`, timezone: "UTC" },
+    user: { id: ids.user, name: "Owner", email: `garbage-${ids.user}@example.test`, timezone: "UTC", prefs: DEFAULT_PREFERENCES },
     workspace: { id: workspaceId, name: "Garbage Co" },
     role: "owner",
     sessionId: "s",
@@ -201,8 +203,11 @@ describe("team, workspace, profile and auth actions", () => {
 
   it("workspace and profile", async () => {
     await expectNoServerError((g) => account.createWorkspaceAction(undefined, form({ name: g })), TEXT);
-    await expectNoServerError((g) => account.updateProfile(undefined, form({ name: g, timezone: "UTC" })), TEXT);
-    await expectNoServerError((g) => account.updateProfile(undefined, form({ name: "n", timezone: g })));
+    const profile = { name: "n", timezone: "UTC", ...PREFS };
+    await expectNoServerError((g) => account.updateProfile(undefined, form({ ...profile, name: g })), TEXT);
+    for (const field of ["timezone", ...Object.keys(PREFS)]) {
+      await expectNoServerError((g) => account.updateProfile(undefined, form({ ...profile, [field]: g })));
+    }
     // Switching to a workspace that isn't yours changes nothing and lands on the tracker.
     await expectNoServerError(
       (g) => account.switchWorkspace(form({ workspaceId: g })).catch((e: Error) => (e.message === "redirect /tracker" ? undefined : Promise.reject(e))),

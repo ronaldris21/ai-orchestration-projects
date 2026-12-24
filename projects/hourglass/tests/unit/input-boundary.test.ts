@@ -66,7 +66,9 @@ describe("the input-boundary walk", { timeout: 120_000 }, () => {
       export const anything = z.any();
       export const unsure = z.unknown();
       export const made = z.custom<string>();
-      export const inside = z.object({ a: z.any() });`,
+      export const inside = z.object({ a: z.any() });
+      const range = z.date().min(new Date(0)).max(new Date(1));
+      export const piped = z.object({ from: z.date().pipe(range), to: z.date() });`,
     "src/server/plant-gap-subpath.ts": `import "server-only";
       import { z } from "zod/v4";
       export const sub = z.string();`,
@@ -110,6 +112,7 @@ describe("the input-boundary walk", { timeout: 120_000 }, () => {
       "src/server/plant-gap.ts:anything",
       "src/server/plant-gap.ts:inside.a",
       "src/server/plant-gap.ts:made",
+      "src/server/plant-gap.ts:piped.to",
       "src/server/plant-gap.ts:unsure",
     ]);
   });

@@ -10,13 +10,4 @@ export const EXEMPT: Record<string, string> = {
 };
 
 /** Temporary: violations in files another open ticket is rewriting. That ticket fixes the schema and deletes the line. */
-export const TODO: Record<string, { tickets: string; why: string }> = {
-  "src/server/reports.ts:rangeInput.from": {
-    tickets: "CLK-21, CLK-19 (whichever lands first after CLK-49)",
-    why: "isCivilDate refuses anything but YYYY-MM-DD, but the string has no .max; use line(10).refine(...) from @/lib/input",
-  },
-  "src/server/reports.ts:rangeInput.to": {
-    tickets: "CLK-21, CLK-19 (whichever lands first after CLK-49)",
-    why: "same as rangeInput.from",
-  },
-};
+export const TODO: Record<string, { tickets: string; why: string }> = {};
