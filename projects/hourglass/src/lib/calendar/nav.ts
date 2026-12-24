@@ -31,9 +31,38 @@ export function shiftDate(view: CalendarView, date: string, direction: 1 | -1): 
   return addDays(date, (view === "week" ? 7 : 1) * direction);
 }
 
-/** The link to a view; without a date it means today, so "Today" stays right after midnight. */
-export function calendarHref(view: CalendarView, date?: string): string {
-  return date ? `/calendar?view=${view}&date=${date}` : `/calendar?view=${view}`;
+/** The zoom steps: how many minutes one 60px row of the grid stands for, most zoomed in first. */
+export const SLOT_MINUTES = [5, 10, 15, 30, 60, 120] as const;
+export type SlotMinutes = (typeof SLOT_MINUTES)[number];
+export const DEFAULT_SLOT: SlotMinutes = 60;
+
+/** The `zoom` URL parameter; anything that is not one of the steps means the default. */
+export function parseSlot(raw: string | null | undefined): SlotMinutes {
+  return SLOT_MINUTES.find((m) => String(m) === raw) ?? DEFAULT_SLOT;
+}
+
+/** The link to a view; without a date it means today, so "Today" stays right after midnight. A zoom other than the default is kept. */
+export function calendarHref(view: CalendarView, date?: string, slot: SlotMinutes = DEFAULT_SLOT): string {
+  const href = date ? `/calendar?view=${view}&date=${date}` : `/calendar?view=${view}`;
+  return slot === DEFAULT_SLOT ? href : `${href}&zoom=${slot}`;
+}
+
+export type Preset = { name: "Today" | "Yesterday" | "This week" | "Last week"; view: CalendarView; date: string };
+
+/** The date picker's shortcuts, from the user's today. */
+export function presets(today: string): Preset[] {
+  return [
+    { name: "Today", view: "day", date: today },
+    { name: "Yesterday", view: "day", date: addDays(today, -1) },
+    { name: "This week", view: "week", date: today },
+    { name: "Last week", view: "week", date: addDays(today, -7) },
+  ];
+}
+
+/** The shortcut that shows exactly what is on screen, if any. */
+export function activePreset(view: CalendarView, date: string, today: string, weekStartsOn: WeekStart): Preset | undefined {
+  const same = (other: string) => (view === "day" ? other === date : startOfWeekDate(other, weekStartsOn) === startOfWeekDate(date, weekStartsOn));
+  return presets(today).find((p) => p.view === view && same(p.date));
 }
 
 const label = (date: string, pattern: string) => formatInTimeZone(new Date(`${date}T12:00:00Z`), "UTC", pattern);

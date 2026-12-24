@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarHref, parseCalendarParams, rangeLabel, shiftDate, visibleDates } from "./nav";
+import { activePreset, calendarHref, parseCalendarParams, parseSlot, presets, rangeLabel, shiftDate, visibleDates } from "./nav";
 
 const NOW = new Date("2026-03-11T12:00:00Z");
 const ctx = { now: NOW, timeZone: "UTC" };
@@ -69,5 +69,35 @@ describe("rangeLabel", () => {
   });
   it("names a day", () => {
     expect(rangeLabel("day", "2026-03-11", 1)).toBe("Wed, Mar 11, 2026");
+  });
+});
+
+describe("zoom in the URL", () => {
+  it("reads the six steps and falls back to 60 minutes for anything else", () => {
+    expect(["5", "10", "15", "30", "60", "120"].map(parseSlot)).toEqual([5, 10, 15, 30, 60, 120]);
+    expect([null, undefined, "", "45", "5.0", "-5"].map(parseSlot)).toEqual([60, 60, 60, 60, 60, 60]);
+  });
+
+  it("is kept in links unless it is the default", () => {
+    expect(calendarHref("week", "2026-03-11", 15)).toBe("/calendar?view=week&date=2026-03-11&zoom=15");
+    expect(calendarHref("week", "2026-03-11", 60)).toBe("/calendar?view=week&date=2026-03-11");
+  });
+});
+
+describe("date picker presets", () => {
+  it("lists Today, Yesterday, This week and Last week from the user's today", () => {
+    expect(presets("2026-03-09").map((p) => [p.name, p.view, p.date])).toEqual([
+      ["Today", "day", "2026-03-09"],
+      ["Yesterday", "day", "2026-03-08"],
+      ["This week", "week", "2026-03-09"],
+      ["Last week", "week", "2026-03-02"],
+    ]);
+  });
+
+  it("names what is on screen: a day by its date, a week by any of its days", () => {
+    expect(activePreset("day", "2026-03-10", "2026-03-11", 1)?.name).toBe("Yesterday");
+    expect(activePreset("week", "2026-03-15", "2026-03-11", 1)?.name).toBe("This week");
+    expect(activePreset("week", "2026-03-04", "2026-03-11", 1)?.name).toBe("Last week");
+    expect(activePreset("day", "2026-03-04", "2026-03-11", 1)).toBeUndefined();
   });
 });
