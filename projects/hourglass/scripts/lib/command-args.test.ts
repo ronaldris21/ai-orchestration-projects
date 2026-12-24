@@ -1,5 +1,5 @@
 // CLK-320: a command that can deploy refuses everything it does not understand. Only the parser and the dispatch run
-// here, the dispatch with fake handlers: no test starts scripts/pipeline.ts or calls a real deploy.
+// here, the dispatch with fake handlers: nothing in this file starts scripts/pipeline.ts or calls a real deploy.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -34,7 +34,7 @@ const VALID: [Row, object][] = [
 type Refused = Row & { bad: string };
 const refused = (bad: string, command: GuardedCommand, ...args: string[]): Refused => ({ ...row(command, ...args), bad });
 
-/** Every way one option of an accepted command line can be mistyped. */
+/** The typos generated for one option of an accepted command line. */
 function mistyped(command: GuardedCommand, name: string, option: Option): Refused[] {
   const base = VALID.find(([r]) => r.command === command && r.args.includes(name))?.[0];
   if (!base) throw new Error(`add a VALID row for ${command} ${name}`);

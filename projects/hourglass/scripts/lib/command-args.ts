@@ -1,5 +1,5 @@
-// The arguments of every pipeline command that can deploy (CLK-320). Pure: no I/O. scripts/pipeline.ts parses here
-// before any handler runs, and a handler takes the result, never argv.
+// The arguments of every pipeline command that can deploy (CLK-320). Parsing does no I/O. scripts/pipeline.ts parses
+// here before any handler runs, and a handler takes the result, never argv.
 import { PAIRS, type CdEnv, type CycleOptions } from "./cd/plan";
 import type { DeployTarget } from "./deploy/history";
 
@@ -48,7 +48,7 @@ export const COMMANDS: Record<GuardedCommand, { usage: string; options: Record<s
   "cd:uninstall": { usage: "cd:uninstall [--dry-run]", options: INSTALL },
 };
 
-/** `--name value` only: an unknown option, an extra word, a repeat, a missing or bad value and `=` are all refused. */
+/** `--name value` only. Refused: unknown option, extra word, repeat (except a `values` option), missing or bad value, `=`. */
 export function parseOptions(args: readonly string[], spec: Record<string, Option>): Map<string, string[]> | string {
   const out = new Map<string, string[]>();
   for (let i = 0; i < args.length; i++) {
@@ -88,7 +88,6 @@ export function parseCdArgs(args: readonly string[], command: "cd" | "cd-once" =
   return out;
 }
 
-// Production is always named: there is no default environment.
 function parseDeploy(args: readonly string[]): CommandArgs["deploy"] | string {
   const options = parseOptions(args, COMMANDS.deploy.options);
   if (typeof options === "string") return options;
@@ -140,7 +139,7 @@ export function parseCommandArgs<C extends GuardedCommand>(command: C, args: rea
   return typeof parsed === "string" ? `${parsed}\nusage: pnpm run pipeline ${COMMANDS[command].usage}` : parsed;
 }
 
-/** The one way from argv to a command that can deploy: a refusal is reported, exits 2 and calls no handler. */
+/** The one way from argv to a command that can deploy: a refusal is reported, returns 2 and calls no handler. */
 export async function runGuarded<C extends GuardedCommand>(
   command: C,
   args: readonly string[],
