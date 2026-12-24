@@ -1,6 +1,5 @@
-// The rules of the `audit` CI stage (CLK-249): what could hide an advisory, what fails the stage, and whether the
-// registry answered at all. Anything that can't be read is a problem, never a pass. Triage: docs/operations.md.
-import { parse } from "yaml";
+// The rules of the `audit` CI stage (CLK-249): what fails the stage, and whether the registry answered at all. Anything
+// that can't be read is a problem, never a pass. Triage: docs/operations.md.
 import { z } from "zod";
 
 /** How far out an allow entry may expire. A critical has no entry at all: it needs the owner. */
@@ -92,38 +91,13 @@ export function auditProblems(reportText: string, allowText: string, now: Date):
   };
 }
 
-const AUDIT_ENV = /^p?npm_config_audit/i;
-const AUDIT_KEY = /^audit/i;
-
-const auditKeys = (value: unknown, prefix = "") =>
-  Object.keys(typeof value === "object" && value ? value : {}).filter((k) => AUDIT_KEY.test(k)).map((k) => prefix + k);
-
-/**
- * pnpm drops ignored advisories from its JSON before any rule here sees them, so any audit setting fails the stage.
- * `effective` is `pnpm config list --json`: what pnpm itself resolved, wherever it was set.
- */
-export function ignoreSettingProblems(sources: { workspace: string; manifest: string; npmrc: string; env: string[]; effective: string }): string[] {
-  const effective = json(sources.effective);
-  const manifest = json(sources.manifest) as { pnpm?: unknown } | undefined;
-  const found = [
-    ...auditKeys(parse(sources.workspace), "pnpm-workspace.yaml: "),
-    ...auditKeys(manifest, "package.json: "),
-    ...auditKeys(manifest?.pnpm, "package.json: pnpm."),
-    ...sources.npmrc.split("\n").map((l) => l.trim()).filter((l) => AUDIT_KEY.test(l)).map((l) => `.npmrc: ${l.split("=")[0]}`),
-    ...sources.env.filter((name) => AUDIT_ENV.test(name)).map((name) => `environment: ${name}`),
-    ...auditKeys(effective, "pnpm's effective config: "),
-  ];
-  const unread = effective ? [] : ["could not read pnpm's effective config, so nothing was checked"];
-  return [...unread, ...found.map((setting) => `${setting} can hide advisories from this check: remove it (audit-allow.json is the only exception list)`)];
-}
-
 /** A version with advisories that will never be withdrawn. A clean reply is `{}`, so only this shows the registry answers. */
 export const CONTROL = { minimist: ["0.0.8"] };
 
 const controlReply = z.object({ minimist: z.array(z.object({ url: z.string(), severity })).min(1) });
 
-export function controlProblems(reply: string): string[] {
-  if (controlReply.safeParse(json(reply)).success) return [];
-  const got = JSON.stringify(reply.slice(0, 200));
-  return [`the registry did not name the known advisory of minimist@0.0.8, so its clean answer is no answer and nothing was checked. It said ${got}`];
+export function controlProblems(status: number, reply: string): string[] {
+  if (status === 200 && controlReply.safeParse(json(reply)).success) return [];
+  const got = `${status ? `HTTP ${status}` : "no HTTP answer"}, ${JSON.stringify(reply.slice(0, 200))}`;
+  return [`the registry did not name the known advisory of minimist@0.0.8, so its clean answer is no answer and nothing was checked. Got ${got}`];
 }

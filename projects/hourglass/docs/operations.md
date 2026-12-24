@@ -537,6 +537,12 @@ value in `tests/permissions-policy.ts`. The unit test, `tests/e2e/security-heade
 The `audit` stage of `pnpm pipeline ci` (right after `migrations`, so every PR and release head runs it) makes one
 uncached `pnpm audit --json` call. By hand: `pnpm run audit` (`pnpm audit` without `run` is pnpm's own command).
 
+The call runs in a throwaway folder that holds only the lockfile and a bare `package.json`, with an environment built
+from `PATH` alone and the public registry. pnpm has many settings and hooks that drop advisories (`audit.ignore`,
+`optional: false`, a pnpmfile, `PNPM_CONFIG_*`, user-level config); none of them reaches this call, so `pnpm audit
+--ignore` or `--fix` changes nothing here. `audit-allow.json` is the only exception list. A proxy or a private registry
+is not picked up either.
+
 | advisory | the stage |
 |---|---|
 | critical, anywhere | fails; no entry clears it, it needs the owner |
@@ -544,12 +550,9 @@ uncached `pnpm audit --json` call. By hand: `pnpm run audit` (`pnpm audit` witho
 | moderate in the runtime tree (`pnpm audit --prod`) | fails unless `audit-allow.json` lists it, for at most 90 days |
 | anything else (dev-only moderate, low, info) | prints a note |
 
-It also fails when:
-- the registry can't be asked (pnpm retries for about a minute first), or it can't name a known advisory of a control
-  package (a clean reply is `{}`, so a mirror with no advisory data would otherwise look clean). Run it again later.
-- pnpm has an ignore setting of its own (`audit`, `auditConfig` or `auditLevel` in `pnpm-workspace.yaml`,
-  `package.json` or `.npmrc`, or a `PNPM_CONFIG_AUDIT*` variable): pnpm would drop advisories before the check sees
-  them. Remove it. That includes what `pnpm audit --ignore` or `--fix` writes.
+It also fails when the registry can't be asked (pnpm retries for about a minute first), or when it can't name the known
+advisory of `minimist@0.0.8` (asked twice). A clean reply is `{}`, so a mirror with no advisory data would otherwise
+look clean. The message carries the HTTP status or the network cause; run it again later.
 
 A new advisory turns every branch red. Triage it in this order:
 1. **Fix**: upgrade the dependency that brings it in, one package or family per commit (TEAM.md, "Sprint start:

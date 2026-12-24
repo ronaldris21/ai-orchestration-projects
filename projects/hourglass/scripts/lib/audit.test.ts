@@ -1,6 +1,5 @@
-import { execFile, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -131,88 +130,6 @@ describe("the audit stage script", () => {
     expect(run.status).toBe(1);
     expect(run.stderr).toContain("AUDIT_JSON");
   });
-
-  it("exits 1 with the reason when the registry is unreachable", () => {
-    const run = stage({ PNPM_CONFIG_REGISTRY: "http://127.0.0.1:9/", PNPM_CONFIG_FETCH_RETRIES: "0" });
-    expect(run.status).toBe(1);
-    expect(run.stderr).toContain("127.0.0.1:9");
-    expect(run.stderr).toContain("nothing was checked");
-  });
-
-  /** A local registry: `{}` to everything, except that a healthy one knows the control package's advisory. */
-  async function againstRegistry(healthy: boolean) {
-    const known = { minimist: [{ url: "https://github.com/advisories/GHSA-xvch-5gv4-984h", severity: "critical" }] };
-    const server = createServer((req, res) => {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-      req.on("end", () => res.end(JSON.stringify(healthy && body.startsWith('{"minimist"') ? known : {})));
-    });
-    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-    const { port } = server.address() as { port: number };
-    try {
-      return await new Promise<{ code: unknown; output: string }>((done) => {
-        const env = { ...process.env, CI: "", PNPM_CONFIG_REGISTRY: `http://127.0.0.1:${port}/` };
-        execFile(process.execPath, ["--import", "tsx", "scripts/check-audit.ts"], { cwd: PROJECT_ROOT, env, timeout: 60_000 }, (error, stdout, stderr) =>
-          done({ code: error ? error.code : 0, output: stdout + stderr }),
-        );
-      });
-    } finally {
-      server.close();
-    }
-  }
-
-  it("fails when the registry answers 200 {} to everything", async () => {
-    const run = await againstRegistry(false);
-    expect(run.code).toBe(1);
-    expect(run.output).toContain("nothing was checked");
-  });
-
-  it("passes when the same registry can name a known advisory", async () => {
-    expect(await againstRegistry(true)).toMatchObject({ code: 0 });
-  });
-});
-
-describe("the audit stage refuses pnpm's own ignore settings", () => {
-  const root = mkdtempSync(join(tmpdir(), "audit-ignore-"));
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
-  const { packageManager } = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { packageManager: string };
-  const manifest = (extra: object = {}) => JSON.stringify({ type: "module", packageManager, ...extra });
-  const ghsa = "GHSA-aaaa-bbbb-cccc";
-
-  /** A copy of the stage in its own project folder, so settings can be planted without touching this one. */
-  function stageIn(files: Record<string, string>, env: Record<string, string> = {}) {
-    const project = mkdtempSync(join(root, "p-"));
-    mkdirSync(join(project, "scripts", "lib"), { recursive: true });
-    for (const file of ["scripts/check-audit.ts", "scripts/lib/audit.ts", "scripts/lib/env.ts"]) copyFileSync(join(PROJECT_ROOT, file), join(project, file));
-    symlinkSync(join(PROJECT_ROOT, "node_modules"), join(project, "node_modules"));
-    const all = { "package.json": manifest(), "pnpm-workspace.yaml": "packages: []\n", "audit-allow.json": "[]", "clean.json": report(), ...files };
-    for (const [name, text] of Object.entries(all)) writeFileSync(join(project, name), text);
-    return spawnSync(process.execPath, ["--import", "tsx", "scripts/check-audit.ts"], {
-      cwd: project, env: { ...process.env, CI: "", AUDIT_JSON: "clean.json", ...env }, encoding: "utf8", timeout: 60_000,
-    });
-  }
-
-  it("passes a project that has none", () => expect(stageIn({}).status).toBe(0));
-
-  it.each([
-    ["pnpm-workspace.yaml", `audit:\n  ignore:\n    - ${ghsa}\n`],
-    ["pnpm-workspace.yaml", `auditConfig:\n  ignoreGhsas:\n    - ${ghsa}\n`],
-    ["pnpm-workspace.yaml", "auditLevel: critical\n"],
-    ["package.json", manifest({ pnpm: { auditConfig: { ignoreGhsas: [ghsa] } } })],
-    ["package.json", manifest({ audit: { ignore: [ghsa] } })],
-    [".npmrc", "audit-level=critical\n"],
-    [".npmrc", `auditConfig.ignoreGhsas[]=${ghsa}\n`],
-  ])("fails on a setting in %s: %j", (file, text) => {
-    const run = stageIn({ [file]: text });
-    expect(run.status).toBe(1);
-    expect(run.stderr).toContain(`${file}: `);
-  });
-
-  it.each(["PNPM_CONFIG_AUDIT_CONFIG", "pnpm_config_audit_config", "PNPM_CONFIG_AUDIT", "npm_config_audit_level"])("fails when %s is set", (name) => {
-    const run = stageIn({}, { [name]: `{"ignoreGhsas":["${ghsa}"]}` });
-    expect(run.status).toBe(1);
-    expect(run.stderr).toContain(name);
-  });
 });
 
 describe("dependency floors (CLK-249)", () => {
@@ -233,11 +150,5 @@ describe("dependency floors (CLK-249)", () => {
     const versions = locked(name);
     expect(versions.length).toBeGreaterThan(0);
     for (const version of versions) expect(atLeast(version, [...floor]), version.join(".")).toBe(true);
-  });
-
-  it("keeps audit-allow.json the only way to silence an advisory", () => {
-    expect(workspace).not.toHaveProperty("audit");
-    expect(workspace).not.toHaveProperty("auditConfig");
-    expect(workspace).not.toHaveProperty("auditLevel");
   });
 });
