@@ -185,7 +185,7 @@ All of this applies **in every repository**, with or without ai-setup. A refusal
 `ai-review-gate:`. The hook reads the command's text, so a command that only quotes one of these can be refused too.
 It is not a sandbox: it stops common mistakes, not a determined command.
 
-It fails closed: a call is refused when checking it takes over 20 seconds, when the hook can't read it, or when a shell
+It fails closed: a call is refused when checking it takes over 45 seconds, when the hook can't read it, or when a shell
 command is over 64 KB. If the hook itself is cut off or can't start, `onFailure: "block"` in `hooks.json` refuses the
 call from Claude Code 2.1.295 on; an older version ignores that field and lets the call through.
 

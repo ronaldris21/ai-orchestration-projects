@@ -33,7 +33,6 @@ for my $seg (split /&&|\|\||[;\n]/, $text) {
     : $seg =~ m{(?:^|[\s/])(?:docker\s+compose|docker-compose)(?:\s.*)?\sconfig(?:\s|\z)}
       ? "'compose config' prints every env_file secret. Read the compose YAML files instead, or use 'compose ps' / 'compose ls'."
     : next;
-  print "deny\tai-guard: $why\n";
-  last;
+  print "deny\tai-guard: $why\n"; last;
 }
 close STDOUT or die "cannot write the answer\n";

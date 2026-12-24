@@ -918,7 +918,7 @@ calls 2 "git -C $wplain worktree add x; git worktree add y; git worktree add z"
 rm -rf "$gs"
 wnow() { jq -n 'now * 1000 | floor'; }
 # Timing rows never measure speed: the process counts above do that. Their only limit is 10 s, well inside the hook's
-# 30 s timeout, past which the call is allowed. Only the hook runs inside the timed part.
+# 45 s limit, past which the call is refused. Only the hook runs inside the timed part.
 j=$(jq -n --arg d "$wmain" '{tool_name:"Bash",cwd:$d,tool_input:{command:"pnpm test && git status"}}')
 s0=$(wnow); CLAUDE_PROJECT_DIR="$wmain" "$g" <<<"$j" >/dev/null; took=$(($(wnow) - s0))
 if [ "$took" -lt 10000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "a typical command is answered in ${took}ms"
@@ -1068,7 +1068,6 @@ lrow() { local got m=ok
   printf '%-5s %-6s limits: %s\n' "$m" "$got" "$2"; }
 ltrue() { local m=ok label=$1; shift; "$@" || { m=FAIL; fail=1; }; printf '%-5s %-6s limits: %s\n' "$m" - "$label"; }
 script() { printf '#!/bin/sh\n%s\n' "$2" > "$lim/bin/$1"; chmod +x "$lim/bin/$1"; }
-
 # Speed: the work does not grow with the number of commands. Counted in processes, so a busy machine changes nothing.
 many() { local i; for ((i = 0; i < $1; i++)); do printf 'echo a; '; done; }
 for b in grep sed jq perl awk tr cat basename; do script "$b" "echo $b >> '$lim/calls'; exec '$(command -v $b)' \"\$@\""; done
@@ -1078,21 +1077,22 @@ ltrue "count: 1000 commands start no more processes than one command ($thousand,
 rm "$lim"/bin/*
 cpu_ms() { cj > "$lim/in"; perl -e 'open STDIN, "<", $ARGV[1]; open STDOUT, ">", "/dev/null"; system $ARGV[0]; my @t = times; printf STDERR "%d", 1000 * ($t[2] + $t[3])' "$g" "$lim/in" 2>&1; }
 took=$(many 1000 | cpu_ms); ltrue "time: 1000 commands take under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
-took=$({ echo 'cat > notes.md <<X'; for i in $(seq 1 1000); do echo "A line of ordinary ticket text, number $i, with a few words"; done; echo X; } | head -c 60000 | cpu_ms)
+text() { { echo 'cat > notes.md <<X'; for ((i = 0; i < 2000; i++)); do echo "- line $i of a PR body, \`code\` & more words; and so on"; done; } | head -c "$1"; }
+took=$(text 60000 | cpu_ms)
 ltrue "time: a 60 KB heredoc takes under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
-
 # Size: one cap, 64 KB.
 sized() { { printf 'echo '; head -c $(($1 - 5)) /dev/zero | tr '\0' x; } | cj | "$g"; }
 lrow allow "65,536 bytes of harmless text" "$(sized 65536)"
 lrow deny  "65,537 bytes, and the reason says how to split it" "$(sized 65537)" "Split the command"
-
+lrow deny  "an 85 KB PR body" "$(text 85000 | cj | "$g")" "Split the command"
+took=$(text 85000 | cpu_ms); ltrue "time: the 85 KB one is refused in under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
 # Time: a tool that hangs. The stub `sleep` is the guard's own clock: it runs out once the tool hangs, however slow the machine is.
 gone() { local i p; p=$(cat "$lim/pid") && [ -n "$p" ] || return 1; for ((i = 0; i < 100; i++)); do kill -0 "$p" 2>/dev/null || return 0; "$real_sleep" 0.1; done; return 1; }
 hangs() { local tool=$1 # hangs <tool> <command>
   : > "$lim/pid"; script "$tool" "echo \$\$ > '$lim/pid'; exec '$real_sleep' 60"
   script sleep "echo \$1 >> '$lim/limit'; i=0; while [ ! -s '$lim/pid' ] && [ \$i -lt 300 ]; do '$real_sleep' 0.1; i=\$((i + 1)); done"
   printf %s "$2" | cj > "$lim/in"
-  lrow deny "$tool hangs: refused, valid JSON" "$(PATH="$lim/bin:$PATH" "$g" < "$lim/in")" "too long to check"
+  lrow deny "$tool hangs: refused, valid JSON" "$(s=999 AI_DEADLINE=999 AI_GUARD_DEADLINE=999 PATH="$lim/bin:$PATH" "$g" < "$lim/in")" "too long to check"
   ltrue "$tool hangs: no child is left" gone
   rm "$lim/bin/$tool" "$lim/bin/sleep"; }
 hangs jq ls
@@ -1100,10 +1100,10 @@ hangs perl ls
 hangs git 'git worktree add ../x'
 hangs gh 'gh pr merge 5 --merge'
 hook=$(jq -c '.hooks.PreToolUse[].hooks[] | select(.command | endswith("/ai-guard\""))' "$here/../hooks/hooks.json")
-deadline=$(head -1 "$lim/limit" 2>/dev/null)
-ltrue "the deadline (${deadline:-none} s) is shorter than the timeout in hooks.json" [ "${deadline:-999}" -lt "$(jq .timeout <<<"$hook")" ]
+deadline=$(sort -u "$lim/limit" 2>/dev/null)
+ltrue "the limit is 45 s for each of them, whatever the environment says (${deadline:-none})" [ "$deadline" = 45 ]
+ltrue "hooks.json gives the hook at least 10 s more" [ "$(jq .timeout <<<"$hook")" -ge $((${deadline:-999} + 10)) ]
 ltrue "hooks.json blocks on failure" [ "$(jq -r .onFailure <<<"$hook")" = block ]
-
 # Failures: a tool that is missing or fails, and input that is not JSON.
 for b in bash cat dirname basename mktemp sleep rm jq perl grep sed; do ln -s "$(command -v $b)" "$lim/bin/$b"; done
 printf ls | cj > "$lim/in"
@@ -1116,13 +1116,11 @@ for b in jq perl; do
 done
 rm "$lim/bin/grep"; printf 'gh pr merge 5 --merge' | cj > "$lim/in"; lrow deny "a gate whose grep is missing" "$(broken)" "could not check"
 for j in 'worktree add {' ''; do lrow deny "input that is not JSON: '$j'" "$(printf %s "$j" | "$g" 2>/dev/null)" "could not check"; done
-
 # A reason too long for one argument still refuses.
 script gh "head -c 1200000 /dev/zero | tr '\\0' x >&2; exit 1"
 out=$(printf 'gh pr merge 5 --merge' | cj | PATH="$lim/bin:$PATH" "$g" 2>/dev/null)
 lrow deny "a 1.2 MB reason is valid JSON" "$out" "cannot resolve the PR head"
 ltrue "a 1.2 MB reason is cut to under 4 KB (${#out})" [ "${#out}" -gt 0 -a "${#out}" -lt 4096 ]
-
 # Text that the same call runs. Refused before these limits existed too: the rows keep it so.
 lrow deny "a script written and run in one call" "$(printf 'cat > x.sh <<X\ncat %s.dev\nX\nbash x.sh' "$E" | cj | "$g")" "would print or copy"
 lrow deny "a heredoc piped to a shell" "$(printf 'cat <<X | sh\ncat %s.dev\nX' "$E" | cj | "$g")" "would print or copy"

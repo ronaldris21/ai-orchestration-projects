@@ -342,7 +342,7 @@ judge() {
 }
 # refuse <reason>: without jq, which may be what failed. The reason holds no quote and no backslash.
 refuse() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"ai-guard: %s"}}\n' "$1"; exit 0; }
-answer=$(ai_deadline 20 judge); rc=$?
+answer=$(ai_deadline 45 judge); rc=$?
 case $rc in
   0) [ -z "$answer" ] || printf '%s\n' "$answer" ;;
   137) refuse "this took too long to check. Split the command, or run one gh command at a time." ;;

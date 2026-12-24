@@ -16,7 +16,6 @@ chmod +x "$d/old/ai-guard" "$d/old/ai-review-gate"
 printf '#!/bin/sh\nexit 1\n' > "$d/bin/gh"; chmod +x "$d/bin/gh"
 git init -q "$d/repo"; : > "$d/repo/treehouse.toml"
 cd "$d" || exit 1
-
 # The commands: every reader the old rule knows, each with two of the four names, then the other rules.
 E=.env names=("$E" "$E.dev" "projects/x/$E.production" "\"\$D/$E.local\"") items=() i=0
 for r in cat 'head -3' tail less more bat 'grep KEY' 'rg KEY' 'awk 1' 'sed -n 1p' 'cut -c1-9' sort strings xxd od base64 'diff a' scp \
@@ -55,11 +54,10 @@ while read -r _ shape; do
   for c in "${items[@]}"; do s=${shape//N/$'\n'}; printf '%s\0' "${s%%C*}$c${s#*C}" >> all; done
 done <<<"$shapes"
 jq -cRs --arg d "$d/repo" 'split("\u0000")[:-1][] | {tool_name:"Bash",cwd:$d,tool_input:{command:.}}' < all |
-  { n=0; while IFS= read -r j; do printf '%s\n' "$j" > "$n.json"; n=$((n + 1)); done; echo "$n" > count; }
-total=$(cat count)
+  awk '{ f = NR - 1 ".json"; print > f; close(f) }'
+total=$(ls | grep -c '\.json$')
 seq 0 $((total - 1)) | env -u CLAUDE_PROJECT_DIR -u AI_SETUP_TICKETS PATH="$d/bin:$PATH" xargs -P 6 -n 20 bash -c '
   for n in "${@:2}"; do ./old/ai-guard < "$n.json" > "$n.old" 2>/dev/null; "$1" < "$n.json" > "$n.new" 2>/dev/null; done' _ "$new"
-
 refused() { grep -qE '"permissionDecision": ?"deny"' "$1"; }
 n=0 fail=0
 while read -r want shape; do
