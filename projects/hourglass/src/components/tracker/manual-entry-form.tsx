@@ -4,10 +4,11 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useFormat } from "@/lib/format/provider";
-import { editManualDraft, formatClock, manualDraftDayOffset, newManualDraft, parseClock, parseDuration, planManualDraft, type Concerns, type ManualEdit, type ManualFields } from "@/lib/time";
+import { editManualDraft, formatClock, manualDraftDate, manualDraftDayOffset, newManualDraft, occurrenceNotes, parseClock, parseDuration, planManualDraft, type Concerns, type ManualDraft, type ManualEdit, type ManualFields } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
+import { ClockNotes } from "./clock-notes";
 import { createManualEntry } from "./create-manual-entry";
 import { EntryConfirm } from "./entry-confirm";
 import { addedMessage } from "./entry-labels";
@@ -30,8 +31,9 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const endRef = useRef<HTMLInputElement>(null);
-  const { fields, date } = draft;
+  const { fields } = draft;
   const offset = manualDraftDayOffset(draft, timeZone);
+  const clocks = clockState(draft, timeZone, fmt.wallClock);
 
   const edit = (field: ManualEdit["field"]) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const { value } = e.target;
@@ -60,8 +62,9 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
 
   const submit = async (overnightConfirmed: boolean, confirmed = false) => {
     if (saving) return;
-    const plan = planManualDraft(draft, { timeZone, overnightConfirmed });
-    if (plan.kind === "error") return notify("error", plan.error);
+    const plan = planManualDraft(draft, { timeZone, overnightConfirmed, clockText: fmt.wallClock });
+    // A skipped time is already explained under the bar.
+    if (plan.kind === "error") return plan.error === clocks.error ? undefined : notify("error", plan.error);
     if (plan.kind === "confirm-overnight") return setPending({ kind: "overnight", seconds: plan.seconds });
     setPending(null);
     await save(plan.startAt, plan.endAt, confirmed);
@@ -87,16 +90,25 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
       <BarPickers project={picked.project} tags={picked.tags} onProject={(project) => pick({ project })} onTags={(tags) => pick({ tags })} />
       <BillableToggle billable={picked.billable} onToggle={toggleBillable} />
       <div className="mx-1 hidden h-8 w-px bg-border @[980px]:block" />
-      <ManualTimes fields={fields} offset={offset} edit={edit} tidy={(field) => reformat(tidyClock(field))} endRef={endRef} />
-      <Input type="date" aria-label="Date" value={date} onChange={edit("date")} className={cn(inputClass, "w-36")} />
+      <ManualTimes fields={fields} offset={offset} invalid={clocks.field} edit={edit} tidy={(field) => reformat(tidyClock(field))} endRef={endRef} />
+      <Input type="date" aria-label="Date" value={manualDraftDate(draft, timeZone)} onChange={edit("date")} className={cn(inputClass, "w-36")} />
       <DurationField value={fields.duration} onChange={edit("duration")} onTidy={reformat((prev) => tidyDuration(prev, fmt.durationExact))} />
       <Button type="submit" size="lg" disabled={saving} className="flex-1 @[980px]:w-24 @[980px]:flex-none">
         Add
       </Button>
+      {!pending && <ClockNotes error={clocks.error} notes={clocks.notes} className="absolute top-full right-0 z-30 mt-2 w-max max-w-full rounded-md border bg-popover px-3 py-1.5 shadow-md" />}
       {pending?.kind === "overnight" && <OvernightConfirm seconds={pending.seconds} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true)} />}
       {pending?.kind === "concerns" && <EntryConfirm floating confirmLabel="Add anyway" concerns={pending.concerns} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true, true)} />}
     </form>
   );
+}
+
+/** What the bar says before Add: a time the user set that the day skips, or which of a doubled time will be saved. */
+function clockState(draft: ManualDraft, timeZone: string, clockText: (clock: string, bare?: boolean) => string) {
+  const plan = planManualDraft(draft, { timeZone, overnightConfirmed: true, clockText });
+  if (plan.kind === "save") return { notes: occurrenceNotes([plan.startAt, plan.endAt], timeZone, clockText) };
+  if (plan.kind === "error" && plan.field && draft.own[plan.field]) return { notes: [], error: plan.error, field: plan.field };
+  return { notes: [] };
 }
 
 function tidyDuration(fields: ManualFields, text: (seconds: number) => string): ManualFields {
@@ -116,19 +128,20 @@ function DurationField({ value, onChange, onTidy }: { value: string; onChange: R
 type TimesProps = {
   fields: ManualFields;
   offset: number;
+  invalid?: "start" | "end";
   edit: (field: "start" | "end") => (e: React.ChangeEvent<HTMLInputElement>) => void;
   tidy: (field: "start" | "end") => () => void;
   endRef: React.Ref<HTMLInputElement>;
 };
 
-function ManualTimes({ fields, offset, edit, tidy, endRef }: TimesProps) {
+function ManualTimes({ fields, offset, invalid, edit, tidy, endRef }: TimesProps) {
   return (
     <div className="flex items-center gap-1">
-      <Input aria-label="Start time" inputMode="numeric" autoComplete="off" value={fields.start} onChange={edit("start")} onBlur={tidy("start")} className={cn(inputClass, "w-16")} />
+      <Input aria-label="Start time" aria-invalid={invalid === "start" || undefined} inputMode="numeric" autoComplete="off" value={fields.start} onChange={edit("start")} onBlur={tidy("start")} className={cn(inputClass, "w-16")} />
       <span aria-hidden className="text-muted-foreground">
         –
       </span>
-      <Input ref={endRef} aria-label="End time" inputMode="numeric" autoComplete="off" value={fields.end} onChange={edit("end")} onBlur={tidy("end")} className={cn(inputClass, "w-16")} />
+      <Input ref={endRef} aria-label="End time" aria-invalid={invalid === "end" || undefined} inputMode="numeric" autoComplete="off" value={fields.end} onChange={edit("end")} onBlur={tidy("end")} className={cn(inputClass, "w-16")} />
       {offset > 0 && (
         <span data-testid="end-day-offset" title="Ends on a later day" className="text-xs font-medium text-muted-foreground">
           +{offset}

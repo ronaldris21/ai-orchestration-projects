@@ -25,10 +25,23 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | function | notes |
 |---|---|
 | `parseClock(text)` | `9`, `09:00`, `900` → minutes since midnight, else `null` |
-| `editManualField(fields, "start" \| "end" \| "duration", value)` | start/end set the duration (an end not after the start is the next day, which Add confirms first; equal is zero), a duration sets the end. An unparsable field changes nothing else |
+| `editManualField(fields, "start" \| "end" \| "duration", value, day?)` | on `day` (`{ date, timeZone }`), start/end set the real elapsed duration (an end not after the start is the next day, which Add confirms first; equal is zero), a duration sets the end. An unparsable field changes nothing else |
 | `endDayOffset(fields)` | the `+1` shown next to an end past midnight |
 | `planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed })` | what Add does (CLK-152): `{ kind: "error" }`, `{ kind: "confirm-overnight", seconds }` for an end earlier than the start on the clock fields (until confirmed; a typed duration is never asked about), or `{ kind: "save", startAt, endAt }` |
-| `manualEntryRange(fields, date, tz)` | `{ ok, startAt, endAt }` (start in `tz`, end = start + duration, exact across DST) or `{ ok: false, error }` |
+| `manualEntryRange(fields, date, tz, { edited, clockText })` | `{ ok, startAt, endAt }`: a typed duration (the default) is exact from the start; typed clocks are both stored as typed. Else `{ ok: false, error, field? }` |
+
+## Typed wall times (`wall-time.ts`, CLK-321)
+
+Every clock time a user types is resolved here, never with `fromZonedTime`.
+
+| function | notes |
+|---|---|
+| `wallInstants(date, "HH:mm[:ss]", tz)` | the instants the zone reads that: one, two (a doubled hour, earlier first), or none (skipped) |
+| `missingTime(date, clock, tz, clockText?)` | the message for a skipped time |
+| `occurrenceNotes(instants, tz, clockText?)` | the "happens twice" lines a form shows before saving |
+
+A start takes the first occurrence; an end takes the first one after the start. A time the user did not change keeps its
+exact instant. A skipped time is refused.
 
 ## The manual bar's state (`manual-draft.ts`, CLK-220)
 
