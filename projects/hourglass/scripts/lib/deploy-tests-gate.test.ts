@@ -179,6 +179,17 @@ describe("the gate is wired in", () => {
     expect(gatedBeforeLock(code.replace("await ensureDeployTests(", "await nothing("))).toBe(false);
   });
 
+  // The inline deploy tests take minutes, and the owner may rotate the secret meanwhile (CLK-297's settings check).
+  it("the production settings are checked before the deploy tests and again under the lock", () => {
+    const code = source("scripts/lib/deploy/pipeline.ts");
+    const body = (start: string, end: string) => code.slice(code.indexOf(start), code.indexOf(end));
+    const deploy = body("export async function deploy(", "async function deployLocked(");
+    const locked = body("async function deployLocked(", "export type ProdTarget");
+    expect(body("function pinRelease(", "export async function deploy(")).toContain("productionSettingsRefusal()");
+    expect(deploy).toMatch(/pinRelease\(opts\)[^]*await ensureDeployTests\(/);
+    expect(locked).toMatch(/pinRelease\(opts\)[^]*runDeploy\(lock/);
+  });
+
   it("`pipeline ci` runs the stages of its own decision", () => {
     const code = source("scripts/pipeline.ts");
     expect(code).toContain('for (const stage of stagesFor(deploy.run ? "ran" : "skipped"))');

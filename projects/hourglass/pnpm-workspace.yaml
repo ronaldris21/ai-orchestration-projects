@@ -33,6 +33,7 @@ pipelines:
   preview: ["pipeline:preview"]
   preview-stop: ["pipeline:preview-stop"] # `pnpm pipeline` rejects flags, so `preview --stop` gets a name
   status: ["pipeline:status"]
+  preflight: ["pipeline:preflight"]
   deploy: ["pipeline:deploy"]
   deploy-testing: ["pipeline:deploy-testing"] # `pnpm pipeline` rejects flags, so `deploy --env testing` gets a name
   rollback: ["pipeline:rollback"]
