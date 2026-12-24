@@ -8,7 +8,14 @@ test.use({ timezoneId: "America/New_York" });
 const bar = (page: Page) => page.getByTestId("timer-bar");
 const field = (page: Page, name: string) => bar(page).getByLabel(name, { exact: true });
 const add = (page: Page) => bar(page).getByRole("button", { name: "Add", exact: true });
-const row = (page: Page) => page.getByTestId("entry-row");
+const added = (page: Page) => page.getByTestId("timer-toast");
+
+/** The entry as the calendar shows it again: the tracker list starts two weeks back. */
+async function reopen(page: Page, date: string) {
+  await page.goto(`/calendar?view=day&date=${date}`);
+  await page.getByTestId("calendar-block").click();
+  return page.getByRole("dialog", { name: "Edit entry" });
+}
 
 async function typeEntry(page: Page, date: string, start: string, end: string) {
   await page.goto("/tracker");
@@ -26,18 +33,21 @@ for (const [season, date, start, end, range, duration] of [
     await typeEntry(page, date, start, end);
     await expect(field(page, "Duration")).toHaveValue(duration);
     await add(page).click();
-    await expect(row(page)).toContainText(range);
-    await expect(row(page)).toContainText(duration);
+    await expect(added(page)).toContainText(`Added ${duration}`);
+    const dialog = await reopen(page, date);
+    await expect(dialog.getByTitle("Edit start, end and date")).toContainText(range);
+    await expect(dialog).toContainText(duration);
   });
 }
 
-test("a time the spring change skips is explained, stays typed and is not saved", async ({ page }) => {
+test("a time the spring change skips is explained, stays typed and is not saved", async ({ page, db, workspace }) => {
   await typeEntry(page, "2026-03-08", "02:30", "04:00");
   await expect(bar(page).getByRole("alert")).toHaveText("2:30 AM does not exist on this day: clocks jump from 2:00 to 3:00");
   await expect(field(page, "Start time")).toHaveAttribute("aria-invalid", "true");
   await add(page).click();
   await expect(field(page, "Start time")).toHaveValue("02:30");
-  await expect(row(page)).toHaveCount(0);
+  await expect(added(page)).toHaveCount(0);
+  expect(await db`select 1 from time_entries where workspace_id = ${workspace.id}`).toHaveLength(0);
 });
 
 test("in the repeated autumn hour the bar says which occurrence it uses, and saving the row again changes nothing", async ({ page }) => {
@@ -46,15 +56,16 @@ test("in the repeated autumn hour the bar says which occurrence it uses, and sav
   await expect(bar(page).getByTestId("clock-notes")).toContainText("1:30 AM happens twice on this day: using the first, before the clocks go back");
   await expect(bar(page).getByTestId("clock-notes")).toContainText("1:10 AM happens twice on this day: using the second, after the clocks go back");
   await add(page).click();
-  await expect(row(page)).toContainText("0:40:00");
+  await expect(added(page)).toContainText("Added 0:40:00");
   await expect(bar(page).getByTestId("overnight-confirm")).toHaveCount(0);
 
-  await row(page).getByTitle("Edit start, end and date").click();
+  const dialog = await reopen(page, "2026-11-01");
+  await dialog.getByTitle("Edit start, end and date").click();
   const editor = page.getByRole("dialog", { name: "Edit time" });
   await expect(editor.getByTestId("clock-notes")).toContainText("using the second, after the clocks go back");
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toHaveCount(0);
-  await expect(row(page)).toContainText("0:40:00");
+  await expect(dialog).toContainText("0:40:00");
 });
 
 for (const [season, date, start, end, instants] of [
