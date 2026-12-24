@@ -16,14 +16,13 @@ export const metadata: Metadata = { title: "Detailed report" };
 
 
 export default async function Page({ searchParams }: { searchParams: ReportSearchParams }) {
-  const { ctx, raw, zone, asked } = await openReport(searchParams);
+  const { ctx, fmt, raw, zone, asked } = await openReport(searchParams);
   const [options, result, catalog] = await Promise.all([getReportFilterOptions(), getDetailedReport({ ...asked, page: parsePage(raw.page) }), loadPickerCatalog(ctx)]);
   // The controls show what the report applied, so ids the server dropped are left out of them.
   const params = { ...asked, filters: knownFilters(asked.filters, options) };
   if (!result.ok) throw new Error(`detailed report: ${result.error}`);
   const report = result.value;
   const query = serializeSummaryParams(params);
-  const now = new Date();
 
   return (
     <SummaryUpdatingProvider>
@@ -31,9 +30,9 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
         <div className="flex flex-col gap-6">
           <SummaryFilters params={params} options={options} presets={summaryPresets(zone)} activePreset={matchPreset(params, zone)} grouping={false} />
           <SummaryResults>
-            <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} />
+            <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} fmt={fmt} />
             <div className="flex flex-col gap-3">
-              <DetailedTable entries={report.entries} now={now} timeZone={ctx.user.timezone} showUser={options.team !== null} filtered={isFiltered(params.filters)} />
+              <DetailedTable entries={report.entries} now={zone.now} timeZone={fmt.timeZone} showUser={options.team !== null} filtered={isFiltered(params.filters)} />
               <DetailedPager page={report.page} pageCount={report.pageCount} pageSize={report.pageSize} count={report.count} query={query} />
             </div>
           </SummaryResults>

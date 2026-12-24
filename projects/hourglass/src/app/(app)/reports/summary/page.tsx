@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Summary report" };
 const LABELS = { project: "Project", client: "Client", user: "User", tag: "Tag", description: "Description" } as const;
 
 export default async function Page({ searchParams }: { searchParams: ReportSearchParams }) {
-  const { zone, asked } = await openReport(searchParams);
+  const { fmt, zone, asked } = await openReport(searchParams);
   const [options, result, chart] = await Promise.all([getReportFilterOptions(), getSummaryReport(asked), getSummaryChart(asked)]);
   // The controls show what the report applied, so ids the server dropped are left out of them.
   const params = { ...asked, filters: knownFilters(asked.filters, options) };
@@ -31,7 +31,7 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
       <div className="flex flex-col gap-6">
         <SummaryFilters params={params} options={options} presets={summaryPresets(zone)} activePreset={matchPreset(params, zone)} />
         <SummaryResults>
-          <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} />
+          <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} fmt={fmt} />
           {report.groups.length === 0 ? (
             table
           ) : (

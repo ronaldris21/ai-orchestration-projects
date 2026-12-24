@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import { NO_FILTERS, parseReportFilters, type ReportFilterState } from "@/lib/reports/filters";
 import type { Context } from "@/server/context";
 
@@ -49,7 +50,7 @@ async function addWorkspace(name: string) {
 }
 
 function actAs(person: Person, workspaceId: string) {
-  current.ctx = { user: { id: person.id, name: person.name, email: "t@example.test", timezone: "UTC" }, workspace: { id: workspaceId, name: "ws" }, role: person.role, sessionId: "s" };
+  current.ctx = { user: { id: person.id, name: person.name, email: "t@example.test", timezone: "UTC", prefs: DEFAULT_PREFERENCES }, workspace: { id: workspaceId, name: "ws" }, role: person.role, sessionId: "s" };
 }
 
 type Seed = { id?: string; at: string; seconds?: number; billable?: boolean; description?: string; projectId?: string; createdAt?: Date };

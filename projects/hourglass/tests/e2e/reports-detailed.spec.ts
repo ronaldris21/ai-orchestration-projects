@@ -232,3 +232,37 @@ test("detailed: the range and filters stay when switching between any two report
     else await expect(page.getByLabel("To", { exact: true })).toHaveValue(addDays(monday(), 11));
   }
 });
+
+test("detailed: times, dates and durations are written the way the user chose", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ description: "Deploy", hour: 13 }]);
+  await db`update "user" set time_format = '12h', date_format = 'DD/MM/YYYY', duration_format = 'decimal' where id = ${workspace.userId}`;
+  await open(page, `/reports/detailed?${lastWeek()}`);
+  const entry = row(page, "Deploy");
+  const date = addDays(monday(), 1);
+  const dayMonth = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+  await expect(entry).toContainText("1:00 PM – 2:00 PM");
+  await expect(entry.getByTestId("detailed-date")).toContainText(dayMonth);
+  await expect(entry.getByTestId("entry-duration")).toHaveText("1.00");
+  await expect(total(page)).toHaveText("1.00");
+
+  await db`update "user" set time_format = '24h' where id = ${workspace.userId}`;
+  await page.reload();
+  await expect(entry).toContainText("13:00 – 14:00");
+});
+
+test("detailed: a week that starts on Sunday runs Sunday to Saturday", async ({ page, db, workspace }) => {
+  // `day` counts from last week's Monday: -1 is the Sunday before it, 6 the Sunday after.
+  await seed(db, workspace, [
+    { description: "Opening Sunday", day: -1 },
+    { description: "Next Sunday", day: 6 },
+  ]);
+  await db`update "user" set week_start = 'sunday' where id = ${workspace.userId}`;
+  const sunday = addDays(startOfWeekDate(localDate(new Date(), "UTC"), 0), -7);
+  await open(page, "/reports/detailed");
+  await page.getByLabel("Date range").selectOption("lastWeek");
+  await expect(page).toHaveURL(new RegExp(`from=${sunday}&to=${addDays(sunday, 6)}`));
+  // On a Sunday, the Sunday-first week is one week past the Monday-first one the seed counts from.
+  const onSunday = new Date().getUTCDay() === 0;
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText(onSunday ? "Next Sunday" : "Opening Sunday");
+});

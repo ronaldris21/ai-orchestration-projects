@@ -9,12 +9,14 @@ import { ProjectPicker } from "@/components/tracker/project-picker";
 import { TagPicker } from "@/components/tracker/tag-picker";
 import type { RowActions } from "@/components/tracker/use-entry-actions";
 import { TableCell, TableRow } from "@/components/ui/table";
+import { useFormat } from "@/lib/format/provider";
 
 /** `userName` is null when the table has no User column: a member only ever sees their own time. */
 type Props = { entry: EntryView; userName: string | null; now: Date; timeZone: string; actions: RowActions };
 
 export const DetailedRow = memo(function DetailedRow({ entry, userName, now, timeZone, actions }: Props) {
   const editing = useEntryEditing(entry, actions);
+  const fmt = useFormat();
   return (
     <>
       <TableRow data-testid="detailed-row">
@@ -50,7 +52,7 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
             actions={actions}
             below={
               <span data-testid="detailed-date" className="block text-left text-xs">
-                {entryDate(entry.startedAt, now, timeZone)}
+                {entryDate(entry.startedAt, now, fmt)}
               </span>
             }
           />
@@ -67,7 +69,7 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
           <TableCell colSpan={userName === null ? 7 : 8} className="px-4 whitespace-normal">
             {/* The cell is as wide as the table, which scrolls sideways: the notice stays in view and narrower than the screen. */}
             <div className="sticky left-4 w-[min(28rem,calc(100vw-4rem))]">
-              <EntryNotices editing={editing} timeZone={timeZone} />
+              <EntryNotices editing={editing} />
             </div>
           </TableCell>
         </TableRow>

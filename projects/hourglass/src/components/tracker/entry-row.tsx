@@ -3,11 +3,11 @@
 import { Play } from "lucide-react";
 import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { type Concerns, editEntryDuration, formatDuration, type TimeEdit } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { type Concerns, editEntryDuration, type TimeEdit } from "@/lib/time";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { EntryConfirm } from "./entry-confirm";
-import { timeRange } from "./entry-labels";
 import { EntryMenu } from "./entry-menu";
 import { EntryTimeEditor } from "./entry-time-editor";
 import { InlineEdit } from "./inline-edit";
@@ -126,7 +126,7 @@ export function DescriptionField({ entry, editing, className, inputClassName }: 
 }
 
 export function TimesField({ entry, timeZone, actions, below }: { entry: EntryView; timeZone: string; actions: RowActions; below?: React.ReactNode }) {
-  const range = timeRange(entry.startedAt, entry.endedAt, timeZone);
+  const range = useFormat().timeRange(entry.startedAt, entry.endedAt);
   return (
     <EntryTimeEditor entry={entry} timeZone={timeZone} onSave={(edit, confirmed) => actions.change(entry, timesChange(edit), confirmed)}>
       <span className="text-muted-foreground tabular-nums @[560px]:text-right">
@@ -139,28 +139,29 @@ export function TimesField({ entry, timeZone, actions, below }: { entry: EntryVi
 }
 
 export function DurationField({ entry, editing }: { entry: EntryView; editing: Editing }) {
+  const fmt = useFormat();
   return (
     <InlineEdit
       label="Edit duration"
-      value={formatDuration(entry.durationSeconds, "full")}
+      value={fmt.durationExact(entry.durationSeconds)}
       commit={editing.saveDuration}
       onError={editing.setError}
       className="justify-self-end text-right font-semibold tabular-nums"
       inputClassName="w-24 text-right tabular-nums"
     >
-      <span data-testid="entry-duration">{formatDuration(entry.durationSeconds, "full")}</span>
+      <span data-testid="entry-duration">{fmt.duration(entry.durationSeconds)}</span>
     </InlineEdit>
   );
 }
 
 /** What an edit has to say under its row: the overlap question, or why it was refused. */
-export function EntryNotices({ editing, timeZone }: { editing: Editing; timeZone: string }) {
+export function EntryNotices({ editing }: { editing: Editing }) {
   const { ask, setAsk, asking, error } = editing;
   return (
     <>
       {ask && (
         <div className="col-span-full">
-          <EntryConfirm concerns={ask.concerns} timeZone={timeZone} disabled={asking} confirmLabel={ask.label} backLabel="Cancel" onFix={() => setAsk(null)} onConfirm={() => void ask.retry()} />
+          <EntryConfirm concerns={ask.concerns} disabled={asking} confirmLabel={ask.label} backLabel="Cancel" onFix={() => setAsk(null)} onConfirm={() => void ask.retry()} />
         </div>
       )}
       {error && (
@@ -209,7 +210,7 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions, showA
       {showActions && (
         <RowButtons onContinue={() => actions.resume(entry)} onDuplicate={() => void askAbout("Duplicate anyway", (confirmed) => actions.duplicate(entry, confirmed))(false)} onDelete={() => actions.remove(entry)} />
       )}
-      <EntryNotices editing={editing} timeZone={timeZone} />
+      <EntryNotices editing={editing} />
     </li>
   );
 });
