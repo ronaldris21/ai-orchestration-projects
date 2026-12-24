@@ -184,9 +184,10 @@ All of this applies **in every repository**, with or without ai-setup. A refusal
 `ai-review-gate:`. The hook reads the command's text, so a command that only quotes one of these can be refused too.
 It is not a sandbox: it stops common mistakes, not a determined command.
 
-Secrets (`.env.example` and `.env.sample` are allowed):
+Secrets. The names covered are `.env`, and `.env` with a single suffix, such as `.env.local` or `.env.production`
+(`.env.example` and `.env.sample` are allowed). Do not rely on this guard as your only protection for secrets.
 
-- Reading or searching a `.env` or `.env.*` file.
+- Reading one of these files, or a search that names one.
 - A shell command that names one and also has `cat`, `head`, `tail`, `less`, `more`, `bat`, `grep`, `rg`, `awk`, `sed`,
   `cut`, `sort`, `strings`, `xxd`, `od`, `base64`, `diff`, `scp`, `curl`, `nl`, `open` or `code` in it. That includes
   `grep -n .env .gitignore`.
