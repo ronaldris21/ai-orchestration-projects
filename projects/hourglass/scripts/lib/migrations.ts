@@ -244,11 +244,12 @@ export function checkMigrations(root: string, { base, deployed }: { base: string
   return { added, problems: [...new Set(all.map((p) => describeProblem(p, base, deployed)))] };
 }
 
-/** Whether `name` appears as a whole word in `src/` at `ref` (undefined: the working tree). */
-function srcMentions(root: string, name: string, ref?: string): boolean {
-  const r = spawnSync("git", ["grep", "-q", "-w", "-F", "-e", name, ...(ref ? [ref] : []), "--", "./src"], { cwd: root });
-  if (r.status !== 0 && r.status !== 1) throw new Error(`git grep ${name} ${ref ?? ""} failed: ${r.stderr}`);
-  return r.status === 0;
+/** The files under `src/` at `ref` (undefined: the working tree) that hold one of `words` as a whole word. */
+function srcFiles(root: string, words: string[], ref?: string, flags: string[] = []): string[] {
+  const args = ["grep", "-l", "-w", "-F", ...flags, ...words.flatMap((w) => ["-e", w]), ...(ref ? [ref] : []), "--", "./src"];
+  const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  if (r.status !== 0 && r.status !== 1) throw new Error(`git grep ${words.join(" ")} ${ref ?? ""} failed: ${r.stderr}`);
+  return r.stdout.split("\n").filter(Boolean).map((line) => (ref ? line.slice(ref.length + 1) : line));
 }
 
 type SnapshotTable = { columns?: Record<string, { primaryKey?: boolean }>; compositePrimaryKeys?: Record<string, { columns?: string[] }> };
@@ -291,17 +292,6 @@ function snapshotObjection(root: string, { schema, table, column }: DroppedColum
 }
 
 /**
- * The files under `src/` at `ref` (undefined: the working tree, untracked files too) that hold both words. Any letter
- * case counts, because SQL reads an unquoted name in any.
- */
-function srcFilesWithBoth(root: string, a: string, b: string, ref?: string): string[] {
-  const where = ref ? [ref] : [];
-  const r = spawnSync("git", ["grep", "-l", "-i", "-w", "-F", "--all-match", ...(ref ? [] : ["--untracked"]), "-e", a, "-e", b, ...where, "--", "./src"], { cwd: root, encoding: "utf8" });
-  if (r.status !== 0 && r.status !== 1) throw new Error(`git grep ${a} ${b} ${ref ?? ""} failed: ${r.stderr}`);
-  return r.stdout.split("\n").filter(Boolean).map((line) => (ref ? line.slice(ref.length + 1) : line));
-}
-
-/**
  * A dropped column whose name is still a word under `src/` may be another table's. Why this one may still be in use, at
  * this branch or at `deployed`, or null when neither declares it and no file names it together with its table.
  */
@@ -312,7 +302,8 @@ function columnObjection(root: string, deployed: string, dropped: DroppedColumn)
     const at = `at ${ref ?? "this branch"}`;
     const declared = snapshotObjection(root, dropped, ref);
     if (declared) return `${at}, ${declared}`;
-    const [file] = srcFilesWithBoth(root, table, column, ref);
+    // Both words in one file, untracked files too; any letter case, because SQL reads an unquoted name in any.
+    const [file] = srcFiles(root, [table, column], ref, ["-i", "--all-match", ...(ref ? [] : ["--untracked"])]);
     if (file) return `${at}, ${file} names both \`${table}\` and \`${column}\``;
   }
   return null;
@@ -368,15 +359,16 @@ export async function destructiveProblems(root: string, deployed: string): Promi
       else if (s.verdict === "contract" && header.kind !== "contract") say(s, `${s.why}: the running app may still need it; ${SPLIT}, and mark the contract with \`-- contract: CLK-NN expands-in: <tag>\``);
       else if (s.verdict === "contract") {
         for (const name of s.names) {
-          const at = [srcMentions(root, name) && "this branch", srcMentions(root, name, deployed) && deployed].filter(Boolean);
+          const at = [srcFiles(root, [name]).length > 0 && "this branch", srcFiles(root, [name], deployed).length > 0 && deployed].filter(Boolean);
           if (!at.length) continue;
           // Only a name the statement gets from dropped columns alone is judged column by column: a constraint of the
           // same name keeps the plain answer.
           const dropped = s.columns?.filter((c) => c.column === name) ?? [];
           const columnsOnly = dropped.length > 0 && dropped.length === s.names.filter((n) => n === name).length;
-          const objections = columnsOnly ? dropped.map((c) => columnObjection(root, deployed, c)) : [];
-          if (columnsOnly && objections.every((o) => o === null)) continue;
-          const why = objections.filter(Boolean).map((o) => ` (as a dropped column: ${o})`).join("");
+          // One statement alters one table, so the first entry stands for any repeat of the same drop.
+          const objection = columnsOnly ? columnObjection(root, deployed, dropped[0]!) : null;
+          if (columnsOnly && !objection) continue;
+          const why = objection ? ` (as a dropped column: ${objection})` : "";
           say(s, `\`${name}\` is still referenced under src/ at ${at.join(" and ")}; contract only once no deployed or new code reads it${why}`);
         }
       } else if (s.verdict === "backfill" && header.kind !== "backfill") say(s, `${s.why} rewrites existing rows; ship it as its own migration with \`-- backfill: CLK-NN\``);
