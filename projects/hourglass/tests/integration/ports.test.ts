@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 import { claimPort } from "../../scripts/lib/ports";
 
 // Claims are per-port locks on the testing server, shared by every parallel run. Each test file takes its own block of ports,
-// far from 3300–3399 and keyed by pid, so another run's copy of this test is never a claimant here.
-const BASE = 20_000 + (process.pid % 4_000) * 10;
+// far from 3300–3399 and keyed by pid, so another run's copy of this test is never a claimant here. The blocks stay under
+// 32768, where Linux starts handing out ports on its own (macOS at 49152).
+const BASE = 20_000 + (process.pid % 1_200) * 10;
 const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => BASE + from + i);
 
 describe("claimPort: one claimant per port, from choosing it until release (CLK-90)", () => {
