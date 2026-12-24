@@ -36,15 +36,16 @@ export function calendarHref(view: CalendarView, date?: string): string {
   return date ? `/calendar?view=${view}&date=${date}` : `/calendar?view=${view}`;
 }
 
-const label = (date: string, pattern: string) => formatInTimeZone(new Date(`${date}T12:00:00Z`), "UTC", pattern);
+/** A civil date ("YYYY-MM-DD") in a date-fns pattern: the calendar's one date formatter. */
+export const formatCivil = (date: string, pattern: string): string => formatInTimeZone(new Date(`${date}T12:00:00Z`), "UTC", pattern);
 
 /** "Mar 9 – 15, 2026", "Mar 30 – Apr 5, 2026", "Dec 28, 2026 – Jan 3, 2027" or, for a day, "Wed, Mar 11, 2026". */
 export function rangeLabel(view: CalendarView, date: string, weekStartsOn: WeekStart): string {
-  if (view === "day") return label(date, "EEE, MMM d, yyyy");
+  if (view === "day") return formatCivil(date, "EEE, MMM d, yyyy");
   const dates = visibleDates(view, date, weekStartsOn);
   const first = dates[0]!;
   const last = dates[dates.length - 1]!;
-  if (first.slice(0, 4) !== last.slice(0, 4)) return `${label(first, "MMM d, yyyy")} – ${label(last, "MMM d, yyyy")}`;
-  if (first.slice(0, 7) !== last.slice(0, 7)) return `${label(first, "MMM d")} – ${label(last, "MMM d, yyyy")}`;
-  return `${label(first, "MMM d")} – ${label(last, "d, yyyy")}`;
+  if (first.slice(0, 4) !== last.slice(0, 4)) return `${formatCivil(first, "MMM d, yyyy")} – ${formatCivil(last, "MMM d, yyyy")}`;
+  if (first.slice(0, 7) !== last.slice(0, 7)) return `${formatCivil(first, "MMM d")} – ${formatCivil(last, "MMM d, yyyy")}`;
+  return `${formatCivil(first, "MMM d")} – ${formatCivil(last, "d, yyyy")}`;
 }

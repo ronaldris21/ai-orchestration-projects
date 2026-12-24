@@ -1,9 +1,16 @@
 /**
- * Where an entry is drawn in a day column, and how overlapping entries share the column. Pure: no DB, no React.
+ * Where an entry is drawn in a day column, and how entries that share time share the column. Pure: no DB, no React.
  *
  * Positions are wall-clock minutes since local midnight (0 to 1440), because the grid's hour rows are wall-clock hours. On
  * a daylight saving day an entry's drawn height can differ from its real length by an hour; its duration label never does,
  * because it comes from the stored seconds.
+ *
+ * A block's top and height are its minutes. The one exception is the minimum drawn height (`minMinutes` at the current
+ * zoom). Lanes come from real time only, never from that minimum, so two entries that merely follow each other never look
+ * simultaneous. When the minimum box of one entry reaches into the next:
+ * - the next keeps at least a minimum box of its own below: it is drawn in place, and `covered` says how much of its top
+ *   is under the earlier one, so its text starts below that;
+ * - otherwise neither could be read or clicked, so they become one "short" stack that lists them.
  */
 import { formatInTimeZone } from "date-fns-tz";
 import { addDays, groupEntriesByWeekAndDay, startOfLocalDay } from "@/lib/time";
@@ -18,15 +25,12 @@ export type BlockEntry = {
 };
 
 /** One entry's part in one day column. */
-export type DayBlock<T extends BlockEntry> = {
+export type DayPart<T extends BlockEntry> = {
   entry: T;
   date: string;
   /** Wall-clock minutes since local midnight. */
   startMinute: number;
   endMinute: number;
-  /** The column inside the group of entries that overlap, and how many columns that group has. */
-  column: number;
-  columns: number;
   running: boolean;
   continuesFromPrevious: boolean;
   continuesToNext: boolean;
@@ -34,7 +38,22 @@ export type DayBlock<T extends BlockEntry> = {
   showsDuration: boolean;
 };
 
-/** The shortest a block is drawn (one pixel per minute, so 24px: room for a line of text). Layout treats shorter entries as this tall. */
+/** Where one drawn box sits: its time, its lane, and how many minutes at its top are under an earlier short box. */
+type Placement = { startMinute: number; endMinute: number; column: number; columns: number; covered: number };
+
+export type DayBlock<T extends BlockEntry> = DayPart<T> & Placement & { kind: "entry" };
+/** Several entries drawn as one box: `short` ones too close to tell apart, or the `more` lanes a column has no room for. */
+export type DayStack<T extends BlockEntry> = Placement & { kind: "short" | "more"; parts: DayPart<T>[] };
+export type DayItem<T extends BlockEntry> = DayBlock<T> | DayStack<T>;
+
+export type LayoutOptions = {
+  /** The minimum drawn height, in minutes at the current zoom. */
+  minMinutes?: number;
+  /** How many lanes the column has room for (at least 2). */
+  maxColumns?: number;
+};
+
+/** The minimum drawn height at the default zoom (one pixel per minute, so 24px: a line of text and a click target). */
 export const MIN_BLOCK_MINUTES = 24;
 
 const DAY_MINUTES = 1440;
@@ -51,9 +70,7 @@ function wallMinute(instant: Date, dayEnd: Date, timeZone: string): number {
   return instant.getTime() >= dayEnd.getTime() ? DAY_MINUTES : minuteOfDay(instant, timeZone);
 }
 
-type Part<T extends BlockEntry> = Omit<DayBlock<T>, "column" | "columns">;
-
-function partOnDay<T extends BlockEntry>(entry: T, date: string, { timeZone, now }: Options): Part<T> | null {
+function partOnDay<T extends BlockEntry>(entry: T, date: string, { timeZone, now }: Options): DayPart<T> | null {
   const start = entry.startedAt;
   const end = entry.endedAt ?? new Date(Math.max(now.getTime(), start.getTime()));
   const dayStart = startOfLocalDay(date, timeZone);
@@ -74,40 +91,104 @@ function partOnDay<T extends BlockEntry>(entry: T, date: string, { timeZone, now
   };
 }
 
-const drawnEnd = (p: { startMinute: number; endMinute: number }) => Math.max(p.endMinute, p.startMinute + MIN_BLOCK_MINUTES);
+/** Every entry that has time on the local day `date` ("YYYY-MM-DD"), clipped to the day. */
+export function dayParts<T extends BlockEntry>(entries: readonly T[], date: string, options: Options): DayPart<T>[] {
+  return entries.flatMap((e) => partOnDay(e, date, options) ?? []);
+}
 
-/**
- * Splits parts into groups that overlap (directly or through a chain), then gives each part the first column of its group
- * that is free at its start. Every part of a group shares the group's column count, so widths line up.
- */
-function assignColumns<T extends BlockEntry>(parts: Part<T>[]): DayBlock<T>[] {
-  const sorted = [...parts].sort((a, b) => a.startMinute - b.startMinute || drawnEnd(b) - drawnEnd(a) || a.entry.id.localeCompare(b.entry.id));
-  const out: DayBlock<T>[] = [];
-  let group: DayBlock<T>[] = [];
-  let columnEnds: number[] = [];
-  let groupEnd = -Infinity;
-  const close = () => {
-    for (const b of group) b.columns = columnEnds.length;
-    out.push(...group);
-    group = [];
-    columnEnds = [];
-  };
+/** A box being placed: one part, or a run of short ones that share it. */
+type Cell<T extends BlockEntry> = Placement & { parts: DayPart<T>[] };
+
+type Span = { startMinute: number; endMinute: number };
+
+const intersects = (a: Span, b: Span) => a.startMinute < b.endMinute && b.startMinute < a.endMinute;
+const drawnEnd = (s: Span, min: number) => Math.max(s.endMinute, s.startMinute + min);
+
+/** One cell per part, except where a part would be hidden under an earlier minimum-height box: it joins that box. */
+function toCells<T extends BlockEntry>(parts: readonly DayPart<T>[], min: number): Cell<T>[] {
+  const sorted = [...parts].sort((a, b) => a.startMinute - b.startMinute || a.endMinute - b.endMinute || a.entry.id.localeCompare(b.entry.id));
+  const cells: Cell<T>[] = [];
   for (const part of sorted) {
-    if (part.startMinute >= groupEnd) close();
-    let column = columnEnds.findIndex((end) => end <= part.startMinute);
-    if (column === -1) column = columnEnds.length;
-    columnEnds[column] = drawnEnd(part);
-    groupEnd = Math.max(groupEnd, drawnEnd(part));
-    group.push({ ...part, column, columns: 1 });
+    const cell: Cell<T> = { parts: [part], startMinute: part.startMinute, endMinute: part.endMinute, column: 0, columns: 1, covered: 0 };
+    // The earlier box that reaches furthest into this one without sharing any time with it.
+    const above = cells.filter((c) => !intersects(c, cell) && drawnEnd(c, min) > cell.startMinute).sort((a, b) => drawnEnd(b, min) - drawnEnd(a, min))[0];
+    if (above && drawnEnd(cell, min) - drawnEnd(above, min) < min) {
+      above.parts.push(part);
+      above.endMinute = Math.max(above.endMinute, part.endMinute);
+    } else cells.push(cell);
   }
-  close();
+  return cells;
+}
+
+/** Cells grouped by shared time: each group is a chain of cells that intersect. */
+function clusters<T extends BlockEntry>(cells: readonly Cell<T>[]): Cell<T>[][] {
+  // At the same start an instant (zero length) goes first, so it doesn't count as sharing the next entry's time.
+  const instant = (c: Span) => (c.endMinute === c.startMinute ? 0 : 1);
+  const sorted = [...cells].sort((a, b) => a.startMinute - b.startMinute || instant(a) - instant(b) || b.endMinute - a.endMinute);
+  const out: Cell<T>[][] = [];
+  let end = -Infinity;
+  for (const cell of sorted) {
+    if (cell.startMinute >= end) out.push([]);
+    out[out.length - 1]!.push(cell);
+    end = Math.max(end, cell.endMinute);
+  }
   return out;
 }
 
-/** The blocks of the local day `date` ("YYYY-MM-DD"): every entry that has time on it, clipped to the day, in column order. */
-export function layoutDay<T extends BlockEntry>(entries: readonly T[], date: string, options: Options): DayBlock<T>[] {
-  const parts = entries.flatMap((e) => partOnDay(e, date, options) ?? []);
-  return assignColumns(parts);
+/** Gives each cell of a cluster the first lane that is free at its start; all of them share the lane count. */
+function assignLanes<T extends BlockEntry>(cluster: Cell<T>[]): number {
+  const ends: number[] = [];
+  for (const cell of cluster) {
+    let column = ends.findIndex((end) => end <= cell.startMinute);
+    if (column === -1) column = ends.length;
+    ends[column] = cell.endMinute;
+    cell.column = column;
+  }
+  for (const cell of cluster) cell.columns = ends.length;
+  return ends.length;
+}
+
+const toItem = <T extends BlockEntry>({ parts, ...place }: Cell<T>): DayItem<T> =>
+  parts.length === 1 ? { ...parts[0]!, ...place, kind: "entry" } : { ...place, kind: "short", parts };
+
+/** A cluster's items; lanes past what the column holds fold into one "more" stack in the last lane. */
+function laneItems<T extends BlockEntry>(cluster: Cell<T>[], maxColumns: number): DayItem<T>[] {
+  if (assignLanes(cluster) <= maxColumns) return cluster.map(toItem);
+  const shown = cluster.filter((c) => c.column < maxColumns - 1);
+  const hidden = cluster.filter((c) => c.column >= maxColumns - 1);
+  for (const cell of shown) cell.columns = maxColumns;
+  const more: DayStack<T> = {
+    kind: "more",
+    parts: hidden.flatMap((c) => c.parts),
+    startMinute: Math.min(...hidden.map((c) => c.startMinute)),
+    endMinute: Math.max(...hidden.map((c) => c.endMinute)),
+    column: maxColumns - 1,
+    columns: maxColumns,
+    covered: 0,
+  };
+  return [...shown.map(toItem), more];
+}
+
+/** Whether two boxes use some of the same width: lanes as fractions of the column. */
+const sharesWidth = (a: Placement, b: Placement) => a.column / a.columns < (b.column + 1) / b.columns && b.column / b.columns < (a.column + 1) / a.columns;
+
+/** How many minutes at the top of `item` lie under an earlier minimum-height box. */
+function coveredBy<T extends BlockEntry>(item: DayItem<T>, all: readonly DayItem<T>[], min: number): number {
+  const over = all.filter((o) => o !== item && !intersects(o, item) && o.startMinute <= item.startMinute && sharesWidth(o, item));
+  const bottom = Math.max(item.startMinute, ...over.map((o) => drawnEnd(o, min)).filter((end) => end < drawnEnd(item, min)));
+  return bottom - item.startMinute;
+}
+
+/** The boxes of one day's parts, in time order. */
+export function arrangeDay<T extends BlockEntry>(parts: readonly DayPart<T>[], { minMinutes = MIN_BLOCK_MINUTES, maxColumns = Infinity }: LayoutOptions = {}): DayItem<T>[] {
+  const items = clusters(toCells(parts, minMinutes)).flatMap((c) => laneItems(c, Math.max(2, maxColumns)));
+  for (const item of items) item.covered = coveredBy(item, items, minMinutes);
+  return items.sort((a, b) => a.startMinute - b.startMinute || a.column - b.column);
+}
+
+/** The boxes of the local day `date`: every entry that has time on it, clipped to the day and arranged in lanes. */
+export function layoutDay<T extends BlockEntry>(entries: readonly T[], date: string, options: Options & LayoutOptions): DayItem<T>[] {
+  return arrangeDay(dayParts(entries, date, options), options);
 }
 
 /**
