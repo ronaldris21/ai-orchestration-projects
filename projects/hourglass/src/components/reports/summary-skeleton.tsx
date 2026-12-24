@@ -9,6 +9,8 @@ const FIELDS = [
   { cell: "", label: "w-16", control: "lg:w-36" },
   { cell: "", label: "w-16", control: "lg:w-36" },
 ];
+/** The filter bar's four menus, its billable select and its description box. */
+const FILTERS = ["w-24", "w-24", "w-24", "w-20", "w-32", "min-w-60 flex-1 lg:max-w-80"];
 const TABLE_ROWS = 6;
 
 /** The Summary report before its data arrives, at the loaded page's heights so the reveal moves nothing. The page's own title and tab row come from the layout. */
@@ -24,6 +26,11 @@ export function SummarySkeleton() {
               </div>
               <Skeleton className={cn("h-9", field.control)} />
             </div>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {FILTERS.map((width, i) => (
+            <Skeleton key={i} className={cn("h-9", width)} />
           ))}
         </div>
         <div className="h-4 lg:hidden" />
