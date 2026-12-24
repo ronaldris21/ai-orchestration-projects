@@ -214,7 +214,7 @@ for (const [label, rows] of [
 let c2 = core.gate(gio({ loadavg: () => [1, 0, 0], table: () => procs(...mine, ...ciRows()) }));
 t("gate: a heavy run beside a running CI is refused", c2.action === "deny" && c2.event.reason === "ci" && c2.event.runner === "vitest", c2);
 t("gate: the refusal names pid, age, stage and the wait command",
-  ["ai-load-gate: refused vitest run: a full CI is running", "pid 8369", "up 12:31", "now in test:e2e for 01:10", "not a test result", "ai-load-gate\" --wait", "vitest run --project unit <file>"].every((s) => c2.message.includes(s)), c2.message);
+  ["ai-load-gate: refused vitest run: a full CI is running", "pid 8369", "up 12:31", "now in test:e2e for 01:10", "not a test result", "ai-load-gate\" --wait", "vitest run --project unit <file>"].every((s) => (c2.message || "").includes(s)), c2.message);
 c2 = core.gate(gio({ loadavg: () => [1, 0, 0], table: () => procs(...mine) }));
 t("gate: the same run is allowed once the CI row is gone", c2.action === "allow" && !c2.warning, c2);
 c2 = core.gate(gio({ argv: ["node", "/n/next/dist/bin/next", "build"], loadavg: () => [1, 0, 0], table: () => procs(...mine, ...ciRows()) }));
