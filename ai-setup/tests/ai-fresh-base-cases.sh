@@ -64,4 +64,14 @@ check 1 "stale and risky with a plan: still 1"                   t/T-8-stale-pla
 check 1 "stale, normal: unchanged exit 1"                        t/T-9-stale-normal
 echo conflict > "$repo/shared.txt"; G add -A; G commit -qm "dev edits shared"; G push -q origin dev
 check 2 "stale with conflicts: unchanged exit 2"                 t/T-10-conflict
+
+# A read that fails is never "fresh": exit 4, it cannot tell.
+mkdir -p "$tmp/shim"; realgit=$(command -v git)
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != "$FAIL_GIT" ] || exit 128; done\nexec %s "$@"\n' "$realgit" > "$tmp/shim/git"; chmod +x "$tmp/shim/git"
+FAIL_GIT=diff PATH="$tmp/shim:$PATH" check 4 "git diff fails on a stale head"       t/tooling-thing
+FAIL_GIT=merge-base PATH="$tmp/shim:$PATH" check 4 "git merge-base fails"           t/tooling-thing
+FAIL_GIT=fetch PATH="$tmp/shim:$PATH" check 4 "fetch fails: the refs may be stale"  t/T-1-normal
+cp "$tmp/p/.ai-setup/config.json" "$tmp/config.bak"; echo '{' > "$tmp/p/.ai-setup/config.json"
+check 4 "ai-risk cannot answer for a ticket branch"                                 t/T-1-normal
+cp "$tmp/config.bak" "$tmp/p/.ai-setup/config.json"
 exit $fail
