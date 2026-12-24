@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NO_EDITS } from "@/components/tracker/entry-edits";
+import { createFormatter, DEFAULT_PREFERENCES, type DisplayPrefs } from "@/lib/format";
 import { applyCalendarEdits, runningRange } from "./calendar-edits";
 import type { CalendarEntry } from "./types";
 
@@ -36,13 +37,19 @@ describe("applyCalendarEdits", () => {
 describe("runningRange", () => {
   const NY = "America/New_York";
   const now = new Date("2026-03-10T15:00:00Z");
+  const formatter = (prefs: Partial<DisplayPrefs> = {}) => createFormatter({ ...DEFAULT_PREFERENCES, timeZone: NY, ...prefs });
 
   it("ends in now, never in a time", () => {
-    expect(runningRange(new Date("2026-03-10T13:30:00Z"), now, NY)).toBe("9:30 AM – now");
-    expect(runningRange(now, now, NY)).toBe("11:00 AM – now");
+    expect(runningRange(new Date("2026-03-10T13:30:00Z"), now, formatter())).toBe("9:30 AM – now");
+    expect(runningRange(now, now, formatter())).toBe("11:00 AM – now");
   });
 
   it("names the day of a timer started before today", () => {
-    expect(runningRange(new Date("2026-03-10T02:00:00Z"), now, NY)).toBe("Mar 9, 10:00 PM – now");
+    expect(runningRange(new Date("2026-03-10T02:00:00Z"), now, formatter())).toBe("Mar 9, 10:00 PM – now");
+  });
+
+  it("follows the user's time and date formats", () => {
+    const prefs = formatter({ timeFormat: "24h", dateFormat: "DD/MM/YYYY" });
+    expect(runningRange(new Date("2026-03-10T02:00:00Z"), now, prefs)).toBe("9 Mar, 22:00 – now");
   });
 });

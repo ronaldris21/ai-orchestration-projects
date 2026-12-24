@@ -1,7 +1,7 @@
-import { timeRange } from "@/components/tracker/entry-labels";
 import { MIN_BLOCK_MINUTES, type DayBlock } from "@/lib/calendar/layout";
+import type { Formatter } from "@/lib/format";
+import { useFormat } from "@/lib/format/provider";
 import { DEFAULT_PROJECT_COLOR, PROJECT_COLOR_INK, toPaletteColor } from "@/lib/project-colors";
-import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { runningRange } from "./calendar-edits";
 import type { CalendarEntry } from "./types";
@@ -9,15 +9,15 @@ import type { CalendarEntry } from "./types";
 /** One pixel per minute: a block's top and height are its minutes. */
 export const MINUTE_PX = 1;
 
-type Props = { block: DayBlock<CalendarEntry>; seconds: number; timeZone: string; onOpen: (entry: CalendarEntry) => void };
+type Props = { block: DayBlock<CalendarEntry>; seconds: number; onOpen: (entry: CalendarEntry) => void };
 
 /** The text color that reads on a project's color (measured for the palette in project-colors.ts). */
 const inkOn = (color: string) => PROJECT_COLOR_INK[toPaletteColor(color) ?? DEFAULT_PROJECT_COLOR];
 
-function describe(entry: CalendarEntry, seconds: number, timeZone: string): string {
+function describe(entry: CalendarEntry, seconds: number, fmt: Formatter): string {
   const end = entry.endedAt ?? new Date(entry.startedAt.getTime() + seconds * 1000);
-  const range = entry.endedAt ? timeRange(entry.startedAt, end, timeZone).text : runningRange(entry.startedAt, end, timeZone);
-  const parts = [entry.description || "No description", entry.project?.name, formatDuration(seconds, "full"), range];
+  const range = entry.endedAt ? fmt.timeRange(entry.startedAt, end).text : runningRange(entry.startedAt, end, fmt);
+  const parts = [entry.description || "No description", entry.project?.name, fmt.duration(seconds), range];
   return parts.filter(Boolean).join(", ");
 }
 
@@ -51,7 +51,8 @@ function Description({ text, wrapLines }: { text: string; wrapLines: number }) {
 function BlockText({ block, seconds, height }: { block: DayBlock<CalendarEntry>; seconds: number; height: number }) {
   const { entry, running, showsDuration } = block;
   const lines = linesFor(height);
-  const duration = showsDuration ? formatDuration(seconds, "full") : "Continued";
+  const fmt = useFormat();
+  const duration = showsDuration ? fmt.duration(seconds) : "Continued";
   const projectName = entry.project?.name;
   return (
     <>
@@ -67,10 +68,10 @@ function BlockText({ block, seconds, height }: { block: DayBlock<CalendarEntry>;
 }
 
 /** An entry's part of one day: a button positioned by its minutes, colored by its project, wide enough for its column group. */
-export function EntryBlock({ block, seconds, timeZone, onOpen }: Props) {
+export function EntryBlock({ block, seconds, onOpen }: Props) {
   const { entry, running } = block;
   const height = Math.max(block.endMinute - block.startMinute, MIN_BLOCK_MINUTES) * MINUTE_PX;
-  const label = describe(entry, seconds, timeZone);
+  const label = describe(entry, seconds, useFormat());
   const common = {
     "data-testid": "calendar-block",
     "data-entry-id": entry.id,

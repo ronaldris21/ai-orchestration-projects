@@ -102,7 +102,6 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
       <SaveOrConfirm
         size="sm"
         asked={asked?.concerns ?? null}
-        timeZone={timeZone}
         disabled={saving}
         onCancel={onCancel}
         onFix={() => {

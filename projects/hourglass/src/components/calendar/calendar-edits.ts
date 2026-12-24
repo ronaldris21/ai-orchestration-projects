@@ -1,5 +1,5 @@
-import { formatInTimeZone } from "date-fns-tz";
 import { applyEdits, type Edits } from "@/components/tracker/entry-edits";
+import type { Formatter } from "@/lib/format";
 import { localDate } from "@/lib/time";
 import { isFinished, type CalendarEntry } from "./types";
 
@@ -13,7 +13,8 @@ export function applyCalendarEdits(entries: readonly CalendarEntry[], edits: Edi
 }
 
 /** A running timer's range: its start and "now", with the start's date when that is not today. */
-export function runningRange(startedAt: Date, now: Date, timeZone: string): string {
-  const pattern = localDate(startedAt, timeZone) === localDate(now, timeZone) ? "h:mm a" : "MMM d, h:mm a";
-  return `${formatInTimeZone(startedAt, timeZone, pattern)} – now`;
+export function runningRange(startedAt: Date, now: Date, fmt: Formatter): string {
+  const day = localDate(startedAt, fmt.timeZone);
+  const date = day === localDate(now, fmt.timeZone) ? "" : `${fmt.date(day)}, `;
+  return `${date}${fmt.time(startedAt)} – now`;
 }

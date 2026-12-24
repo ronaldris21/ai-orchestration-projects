@@ -3,11 +3,11 @@
 import { Play } from "lucide-react";
 import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { type Concerns, editEntryDuration, formatDuration, type TimeEdit } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { type Concerns, editEntryDuration, type TimeEdit } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { EntryConfirm } from "./entry-confirm";
-import { BillableMark, EntryFields } from "./entry-fields";
-import { timeRange } from "./entry-labels";
+import { BillableMark, DescriptionField, EntryFields, fieldEdits } from "./entry-fields";
 import { EntryMenu } from "./entry-menu";
 import { EntryTimeEditor } from "./entry-time-editor";
 import { InlineEdit } from "./inline-edit";
@@ -25,6 +25,8 @@ export type EntryView = {
   tags: TagRef[];
 };
 
+
+export { BillableMark, DescriptionField };
 
 /** The change that saves a new start and end: the row shows them and the length follows at once. */
 function timesChange({ startAt, endAt }: Extract<TimeEdit, { ok: true }>): RowChange {
@@ -65,6 +67,70 @@ function RowButtons({ onContinue, onDuplicate, onDelete }: { onContinue: () => v
   );
 }
 
+/** The editing state every surface that edits an entry in place shares: its changes, its refusals and the overlap question. */
+export function useEntryEditing(entry: EntryView, actions: RowActions) {
+  const [error, setError] = useState<string | null>(null);
+  const { ask, setAsk, asking, askAbout } = useAsk();
+  const fields = fieldEdits(entry, (c) => void actions.change(entry, c));
+  const saveDuration = (text: string): string | null => {
+    const edit = editEntryDuration(entry, text);
+    if (!edit.ok) return edit.error;
+    void askAbout("Save anyway", (confirmed) => actions.change(entry, timesChange(edit), confirmed))(false);
+    return null;
+  };
+  return { error, setError, ask, setAsk, asking, askAbout, ...fields, saveDuration };
+}
+
+type Editing = ReturnType<typeof useEntryEditing>;
+
+export function TimesField({ entry, timeZone, actions, below }: { entry: EntryView; timeZone: string; actions: RowActions; below?: React.ReactNode }) {
+  const range = useFormat().timeRange(entry.startedAt, entry.endedAt);
+  return (
+    <EntryTimeEditor entry={entry} timeZone={timeZone} onSave={(edit, confirmed) => actions.change(entry, timesChange(edit), confirmed)}>
+      <span className="text-muted-foreground tabular-nums @[560px]:text-right">
+        {range.text}
+        {range.extraDays > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{range.extraDays}</sup>}
+        {below}
+      </span>
+    </EntryTimeEditor>
+  );
+}
+
+export function DurationField({ entry, editing }: { entry: EntryView; editing: Editing }) {
+  const fmt = useFormat();
+  return (
+    <InlineEdit
+      label="Edit duration"
+      value={fmt.durationExact(entry.durationSeconds)}
+      commit={editing.saveDuration}
+      onError={editing.setError}
+      className="justify-self-end text-right font-semibold tabular-nums"
+      inputClassName="w-24 text-right tabular-nums"
+    >
+      <span data-testid="entry-duration">{fmt.duration(entry.durationSeconds)}</span>
+    </InlineEdit>
+  );
+}
+
+/** What an edit has to say under its row: the overlap question, or why it was refused. */
+export function EntryNotices({ editing }: { editing: Editing }) {
+  const { ask, setAsk, asking, error } = editing;
+  return (
+    <>
+      {ask && (
+        <div className="col-span-full">
+          <EntryConfirm concerns={ask.concerns} disabled={asking} confirmLabel={ask.label} backLabel="Cancel" onFix={() => setAsk(null)} onConfirm={() => void ask.retry()} />
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="col-span-full text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 type Props = {
   entry: EntryView;
   timeZone: string;
@@ -74,16 +140,8 @@ type Props = {
 };
 
 export const EntryRow = memo(function EntryRow({ entry, timeZone, actions, showActions = true }: Props) {
-  const [error, setError] = useState<string | null>(null);
-  const { ask, setAsk, asking, askAbout } = useAsk();
-  const range = timeRange(entry.startedAt, entry.endedAt, timeZone);
-  const change = (c: RowChange) => void actions.change(entry, c);
-  const saveDuration = (text: string): string | null => {
-    const edit = editEntryDuration(entry, text);
-    if (!edit.ok) return edit.error;
-    void askAbout("Save anyway", (confirmed) => actions.change(entry, timesChange(edit), confirmed))(false);
-    return null;
-  };
+  const editing = useEntryEditing(entry, actions);
+  const { askAbout } = editing;
 
   return (
     <li
@@ -93,37 +151,14 @@ export const EntryRow = memo(function EntryRow({ entry, timeZone, actions, showA
         showActions ? "@[560px]:grid-cols-[minmax(0,1fr)_2rem_11rem_5.5rem_4rem]" : "@[560px]:grid-cols-[minmax(0,1fr)_2rem_11rem_5.5rem]",
       )}
     >
-      <EntryFields entry={entry} onChange={change} onError={setError} />
-      <BillableMark billable={entry.billable} onToggle={() => change({ view: { billable: !entry.billable }, server: { billable: !entry.billable } })} />
-      <EntryTimeEditor entry={entry} timeZone={timeZone} onSave={(edit, confirmed) => actions.change(entry, timesChange(edit), confirmed)}>
-        <span className="text-muted-foreground tabular-nums @[560px]:text-right">
-          {range.text}
-          {range.extraDays > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{range.extraDays}</sup>}
-        </span>
-      </EntryTimeEditor>
-      <InlineEdit
-        label="Edit duration"
-        value={formatDuration(entry.durationSeconds, "full")}
-        commit={saveDuration}
-        onError={setError}
-        className="justify-self-end text-right font-semibold tabular-nums"
-        inputClassName="w-24 text-right tabular-nums"
-      >
-        <span data-testid="entry-duration">{formatDuration(entry.durationSeconds, "full")}</span>
-      </InlineEdit>
+      <EntryFields entry={entry} editing={editing} />
+      <BillableMark billable={entry.billable} onToggle={editing.toggleBillable} />
+      <TimesField entry={entry} timeZone={timeZone} actions={actions} />
+      <DurationField entry={entry} editing={editing} />
       {showActions && (
         <RowButtons onContinue={() => actions.resume(entry)} onDuplicate={() => void askAbout("Duplicate anyway", (confirmed) => actions.duplicate(entry, confirmed))(false)} onDelete={() => actions.remove(entry)} />
       )}
-      {ask && (
-        <div className="col-span-full">
-          <EntryConfirm concerns={ask.concerns} timeZone={timeZone} disabled={asking} confirmLabel={ask.label} backLabel="Cancel" onFix={() => setAsk(null)} onConfirm={() => void ask.retry()} />
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="col-span-full text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <EntryNotices editing={editing} />
     </li>
   );
 });

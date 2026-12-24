@@ -8,7 +8,7 @@ import { type Confirmable, fromConcernsWire } from "@/app/(app)/tracker/concerns
 import type { RunningTimer, TimerActionResult, TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatDuration } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
@@ -75,6 +75,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
   const [toast, setToast] = useState<Toast | null>(null);
   const [editingStart, setEditingStart] = useState(false);
   const router = useRouter();
+  const fmt = useFormat();
 
   const [pending, setPending] = useState<"start" | "stop" | null>(null);
 
@@ -259,7 +260,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     // A network failure may just be this page unloading mid-request: keep the marker so the next load waits for the server.
     if (r.ok || r.code === "not_found") stoppingMarker.clear();
     if (r.ok) {
-      notify("info", r.value.discarded ? NOTHING_SAVED : `Saved ${formatDuration(r.value.durationSeconds ?? 0)}.`);
+      notify("info", r.value.discarded ? NOTHING_SAVED : `Saved ${fmt.duration(r.value.durationSeconds ?? 0)}.`);
     } else if (r.code === "not_found" || r.code === "conflict") {
       notify("error", r.code === "not_found" ? STOPPED_ELSEWHERE : r.error);
       void refresh();
@@ -331,7 +332,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
   useEffect(() => setRunning(isRunning), [isRunning, setRunning]);
   const { description, billable, project, tags } = bar.phase === "running" ? bar.timer : bar.draft;
 
-  useTabTitle(running ? `▶ ${formatDuration(elapsed)} · ${running.description || "(no description)"}` : null);
+  useTabTitle(running ? `▶ ${fmt.durationExact(elapsed)} · ${running.description || "(no description)"}` : null);
 
   useEffect(() => {
     if (!toast) return;
@@ -370,18 +371,18 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
                   <button
                     type="button"
                     data-testid="timer-elapsed"
-                    aria-label={`Elapsed ${formatDuration(elapsed)}. Edit start time`}
+                    aria-label={`Elapsed ${fmt.durationExact(elapsed)}. Edit start time`}
                     aria-expanded={editingStart}
                     disabled={!running.id}
                     onClick={() => setEditingStart((v) => !v)}
                     className="h-10 min-w-20 rounded-md px-2 @[640px]:min-w-28 text-right text-xl font-semibold tabular-nums outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed"
                     suppressHydrationWarning
                   >
-                    {formatDuration(elapsed)}
+                    {fmt.durationExact(elapsed)}
                   </button>
                 ) : (
                   <span data-testid="timer-elapsed" className="inline-block h-10 min-w-20 px-2 @[640px]:min-w-28 text-right text-xl leading-10 font-semibold tabular-nums text-muted-foreground">
-                    {formatDuration(0)}
+                    {fmt.durationExact(0)}
                   </span>
                 )}
               </div>

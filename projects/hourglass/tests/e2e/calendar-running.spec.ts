@@ -189,3 +189,14 @@ test("a running block under 24 minutes is drawn over the now line, with its puls
   const lineZ = await page.getByTestId("calendar-now-line").evaluate(zIndex);
   expect(await running(page).locator("..").evaluate(zIndex)).toBeGreaterThan(lineZ);
 });
+
+test("the running block and its dialog follow the user's time format", async ({ page, db, workspace }) => {
+  await db`update "user" set time_format = '24h' where id = ${workspace.userId}`;
+  const start = ago(2);
+  await seedRunning(db, workspace, "Clock style", start);
+  await page.goto("/calendar");
+  const range = `${formatInTimeZone(start, timeZone, "HH:mm")} – now`;
+  await expect(running(page)).toHaveAttribute("aria-label", new RegExp(`, ${range}\\. Edit$`));
+  await running(page).click();
+  await expect(dialog(page).getByTitle("Edit start time")).toHaveText(range);
+});

@@ -1,13 +1,11 @@
 "use client";
 
-import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+import { fromZonedTime } from "date-fns-tz";
 import { useRef, useState } from "react";
 import { Input, Label } from "@/components/ui/input";
-import type { Concerns } from "@/lib/time";
+import { type Concerns, localDateTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { SaveOrConfirm } from "./entry-confirm";
-
-const LOCAL_FORMAT = "yyyy-MM-dd'T'HH:mm:ss";
 
 /** What saving a new start came back with: saved (null), a message about the time itself, or the overlap question (CLK-223). */
 export type StartAnswer = { error: string } | { concerns: Concerns } | null;
@@ -25,7 +23,7 @@ type Props = {
 
 /** The running timer's start time as a small form (timer bar and calendar dialog). A start that overlaps finished entries asks first. */
 export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose, className }: Props) {
-  const [value, setValue] = useState(() => formatInTimeZone(startedAt, timeZone, LOCAL_FORMAT));
+  const [value, setValue] = useState(() => localDateTime(new Date(startedAt), timeZone));
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ at: Date; concerns: Concerns } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -80,7 +78,6 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose, c
       )}
       <SaveOrConfirm
         asked={asked?.concerns ?? null}
-        timeZone={timeZone}
         disabled={saving}
         onCancel={onClose}
         onFix={() => {

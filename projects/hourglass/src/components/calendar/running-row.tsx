@@ -1,9 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { BillableMark, EntryFields } from "@/components/tracker/entry-fields";
+import { BillableMark, EntryFields, fieldEdits } from "@/components/tracker/entry-fields";
 import { StartEditor } from "@/components/tracker/start-editor";
 import { Button } from "@/components/ui/button";
+import { useFormat } from "@/lib/format/provider";
 import { runningRange } from "./calendar-edits";
 import type { CalendarEntry } from "./types";
 import type { RunningActions } from "./use-running-actions";
@@ -14,7 +15,8 @@ type Props = { entry: CalendarEntry; timeZone: string; now: Date; actions: Runni
 export function RunningRow({ entry, timeZone, now, actions }: Props) {
   const [editing, setEditing] = useState(false);
   const startButton = useRef<HTMLButtonElement>(null);
-  const change = (c: Parameters<RunningActions["change"]>[1]) => void actions.change(entry, c);
+  const fields = fieldEdits(entry, (c) => void actions.change(entry, c));
+  const fmt = useFormat();
   const close = () => {
     setEditing(false);
     startButton.current?.focus();
@@ -23,8 +25,8 @@ export function RunningRow({ entry, timeZone, now, actions }: Props) {
   return (
     <ul className="@container rounded-lg border bg-card">
       <li data-testid="entry-row" className="grid min-h-11 grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-4 py-2 text-sm @[560px]:grid-cols-[minmax(0,1fr)_2rem_11rem] @[560px]:gap-x-3">
-        <EntryFields entry={entry} onChange={change} />
-        <BillableMark billable={entry.billable} onToggle={() => change({ view: { billable: !entry.billable }, server: { billable: !entry.billable } })} />
+        <EntryFields entry={entry} editing={fields} />
+        <BillableMark billable={entry.billable} onToggle={fields.toggleBillable} />
         <Button
           ref={startButton}
           type="button"
@@ -35,7 +37,7 @@ export function RunningRow({ entry, timeZone, now, actions }: Props) {
           onClick={() => setEditing((v) => !v)}
           className="col-span-2 justify-self-start font-normal text-muted-foreground tabular-nums @[560px]:col-span-1 @[560px]:justify-self-end"
         >
-          {runningRange(entry.startedAt, now, timeZone)}
+          {runningRange(entry.startedAt, now, fmt)}
         </Button>
         {editing && (
           // Escape here closes the start editor or its question, not the dialog around them.
