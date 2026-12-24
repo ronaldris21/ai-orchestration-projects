@@ -1,6 +1,7 @@
 # class	aliases	enforcer
 stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	bin/ai-fresh-base
 secret-in-output	-	bin/ai-guard (transcript leaks); per-tool scrub tests for artifacts
+merge-without-green-ci	merged-with-red-ci-record	$AI_SETUP_ROOT/bin/ai-review-gate --merge (called by bin/ai-guard on gh pr merge; test: ai-setup/tests/ai-guard-cases.sh)
 lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-shape	projects/clockify/eslint.config.mjs
 migration-journal-drift	deployed-migration-edit	projects/clockify/scripts/check-migrations.ts
 unmet-criterion	unproven-criterion	none
