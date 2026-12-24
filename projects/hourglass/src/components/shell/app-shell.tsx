@@ -21,16 +21,18 @@ type Props = {
   user: { name: string; email: string };
   workspace: Ws;
   workspaces: Ws[];
+  /** Live state for the top bar, on its own row on a narrow screen. Takes no room while it renders nothing. */
+  status?: React.ReactNode;
 };
 
 /** Full-width top bar, collapsible left sidebar on desktop, slide-out drawer on mobile. Knows nothing about the product: brand and navigation come in as props. */
-export function AppShell({ children, logo, homeHref, homeLabel, nav, user, workspace, workspaces }: Props) {
+export function AppShell({ children, logo, homeHref, homeLabel, nav, user, workspace, workspaces, status }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
     <div className="flex h-dvh flex-col bg-background">
-      <header data-testid="topbar" className="flex h-14 shrink-0 items-center gap-1 border-b bg-card px-3 min-[360px]:gap-2 sm:px-4">
+      <header data-testid="topbar" className="flex min-h-14 shrink-0 items-center gap-x-1 border-b bg-card px-3 min-[360px]:gap-x-2 max-md:has-[>[data-slot=header-status]:not(:empty)]:flex-wrap sm:px-4">
         <Button
           variant="ghost"
           size="icon"
@@ -60,7 +62,10 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
         <div className="ml-4 hidden items-center gap-2 border-l pl-4 text-sm text-muted-foreground sm:flex">
           <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} />
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        <div data-slot="header-status" className="order-last w-full min-w-0 empty:hidden md:order-none md:ml-4 md:w-auto md:flex-1">
+          {status}
+        </div>
+        <div className="ml-auto flex h-[calc(3.5rem-1px)] items-center gap-1">
           <Button variant="ghost" size="icon" aria-label="Help">
             <CircleHelp />
           </Button>

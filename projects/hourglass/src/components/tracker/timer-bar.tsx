@@ -1,6 +1,5 @@
 "use client";
 
-import { CircleAlert, CircleCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getTimerAction, startTimerAction, stopTimerAction, updateTimerAction, updateTimerStartAction } from "@/app/(app)/tracker/actions";
@@ -22,7 +21,9 @@ import type { ProjectRef, TagRef } from "./picker-types";
 import { StartEditor, type StartAnswer } from "./start-editor";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
 import { useTimerRunning } from "./timer-running";
+import { TimerToast } from "./timer-toast";
 import { useStickyBar } from "./use-sticky-bar";
+import { timerTitle, useTabTitle } from "./use-tab-title";
 import { useTrackerMode } from "./use-tracker-mode";
 
 const POLL_MS = 5_000;
@@ -324,7 +325,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useTabTitle(running ? `▶ ${fmt.durationExact(elapsed)} · ${running.description || "(no description)"}` : null);
+  useTabTitle(running ? timerTitle(fmt.durationExact(elapsed), running.description) : null);
 
   useEffect(() => {
     if (!toast) return;
@@ -412,43 +413,9 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
         </p>
       )}
       {manual && running && <ManualRunningStrip elapsed={elapsed} pending={pending !== null} canStop={!!running.id} onStop={() => void stop()} />}
-      {toast && (
-        <div
-          key={toast.key}
-          role={toast.kind === "error" ? "alert" : "status"}
-          data-testid="timer-toast"
-          className="fixed right-4 bottom-4 z-50 flex max-w-sm items-start gap-3 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md"
-        >
-          {toast.kind === "error" ? (
-            <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
-          ) : (
-            <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
-          )}
-          {toast.text}
-        </div>
-      )}
+      {toast && <TimerToast key={toast.key} kind={toast.kind} text={toast.text} />}
     </section>
   );
 }
 
 const subscribeNever = () => () => {};
-
-function useTabTitle(title: string | null) {
-  const original = useRef<string | null>(null);
-  useEffect(() => {
-    if (title === null) return;
-    if (original.current === null) original.current = document.title;
-    document.title = title;
-  }, [title]);
-  useEffect(() => {
-    if (title !== null || original.current === null) return;
-    document.title = original.current;
-    original.current = null;
-  }, [title]);
-  useEffect(
-    () => () => {
-      if (original.current !== null) document.title = original.current;
-    },
-    [],
-  );
-}
