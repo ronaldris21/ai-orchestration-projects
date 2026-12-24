@@ -24,12 +24,12 @@ async function openSheet(page: Page) {
 
 const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
 
-/** Holds the switch posted from /tags until the returned function is called, then ends it as `end` does. */
-async function holdSwitch(page: Page, end: (route: Route) => Promise<void>) {
+/** Holds the switch posted from `path` until the returned function is called, then ends it as `end` does. */
+async function holdSwitch(page: Page, end: (route: Route) => Promise<void>, path = "/tags") {
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.route(
-    (url) => url.pathname === "/tags",
+    (url) => url.pathname === path,
     async (route) => {
       if (route.request().method() !== "POST") return route.continue();
       await held;
@@ -56,6 +56,19 @@ async function openSheetSwitcher(page: Page, db: postgres.Sql, workspace: Worksp
   return { sheet, current: item(workspace.name), other: item("Second workspace") };
 }
 
+/** Chooses the second workspace in the sheet on `path`, the switch held, and leaves the sheet to go on with the page. */
+async function switchAndLeave(page: Page, db: postgres.Sql, workspace: Workspace, path: string) {
+  await onlyWorkspaces(db, workspace, "Second workspace");
+  await page.goto(path);
+  const sheet = await openSheet(page);
+  await sheet.getByTestId("workspace-switcher").locator("summary").click();
+  const answer = await holdSwitch(page, serverFails, path);
+  await sheet.getByRole("menuitem", { name: "Second workspace" }).click();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  return { sheet, answer };
+}
+
 const REFUSED = "Couldn't switch workspace. Try again.";
 const UNCONFIRMED = "Couldn't confirm the switch. Reload to see which workspace you're in.";
 
@@ -72,7 +85,7 @@ async function expectUnconfirmed(sheet: Locator) {
   await expect(sheet.getByRole("alert")).toHaveText(UNCONFIRMED);
   await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
   await expect(sheet.getByRole("button", { name: "Reload" })).toBeInViewport({ ratio: 1 });
-  await expect(sheet.getByRole("button", { name: "Reload" })).toBeFocused(); // the pressed item is gone: not left on the page
+  await expect(sheet.locator(":focus")).toHaveText(UNCONFIRMED); // on the message: a key pressed now reloads nothing
   await expect(sheet.getByTestId("workspace-name")).toHaveCount(0);
   await expect(sheet.getByTestId("workspace-switcher")).toHaveCount(0);
   await expect(sheet.getByRole("status")).toHaveCount(0);
@@ -197,8 +210,46 @@ test.describe("on a phone", () => {
       answer();
       await expect(sheet.getByRole("alert")).toHaveText(text);
       await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
+      await expect(sheet.locator(":focus")).toHaveText(text);
     });
   }
+
+  for (const [when, text] of [["the server refuses", REFUSED], ["ten seconds pass", UNCONFIRMED]] as const) {
+    test(`the sheet stays shut over the timer's description being typed when ${when}`, async ({ page, db, workspace }) => {
+      await page.clock.install();
+      const { sheet, answer } = await switchAndLeave(page, db, workspace, "/tracker");
+      const field = page.getByRole("textbox", { name: "Description" });
+      await field.click();
+      await field.pressSequentially("Quarterly");
+      if (text === REFUSED) {
+        const answered = page.waitForResponse((r) => r.request().method() === "POST");
+        answer();
+        await (await answered).finished();
+      } else await page.clock.runFor(10_000);
+      await field.press("Space");
+      await field.pressSequentially("review");
+      await expect(field).toHaveValue("Quarterly review");
+      await expect(field).toBeFocused();
+      await expect(sheet).toHaveCount(0);
+      await expect((await openSheet(page)).getByRole("alert")).toHaveText(text);
+    });
+  }
+
+  test("the sheet stays shut over another dialog", async ({ page, db, workspace }) => {
+    await page.clock.install();
+    const [client] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, 'Acme') returning id`;
+    await db`insert into projects (workspace_id, client_id, name, color) values (${workspace.id}, ${client!.id}, 'Website', '#2563eb')`;
+    const { sheet } = await switchAndLeave(page, db, workspace, "/clients");
+    await page.getByRole("button", { name: "More actions for Acme" }).click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+    const confirm = page.getByRole("dialog", { name: 'Archive "Acme"?' });
+    await expect(confirm).toBeVisible();
+    await page.clock.runFor(10_000);
+    await expect(page.locator('[data-slot="sheet-content"]')).toHaveCount(0);
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await openSheet(page);
+    await expect(sheet.getByRole("alert")).toHaveText(UNCONFIRMED);
+  });
 
   test("an answer lost after the server switched names no workspace, and Reload shows the new one", async ({ page, db, workspace }) => {
     const { sheet, other } = await openSheetSwitcher(page, db, workspace);
