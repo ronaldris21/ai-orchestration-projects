@@ -1,6 +1,6 @@
-// pnpm ux-bench [--label <name>] [--out <dir>] — captures the screens, flows and KPIs of the production build against a
+// pnpm ux-bench [--label <name>] [--out <dir>] [--only calendar|pages] — captures the screens, flows and KPIs of the production build against a
 // throwaway database and writes them, with metrics.json and report.md, to docs/ux-bench/<label>. What to capture is in
-// tests/e2e/ux-bench/config.ts. `--report-only` rewrites report.md alone, so that after committing the captures its links
+// tests/e2e/ux-bench/config.ts (calendar) and pages.ts (Projects, Team, Reports). `--report-only` rewrites report.md alone, so that after committing the captures its links
 // point at the commit that holds them.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -12,7 +12,8 @@ import { createMigratedThrowawayDb } from "./lib/db";
 import { CI_E2E_SERVER } from "./lib/e2e-server";
 import { PROJECT_ROOT } from "./lib/env";
 import { STANDALONE_SERVER, startStandalone } from "./lib/server";
-import { type Metrics, newDependencies, parseBenchArgs, rawUrl, renderReport } from "./lib/ux-bench";
+import { type Metrics, newDependencies, parseBenchArgs, rawUrl } from "./lib/ux-bench";
+import { renderRun, type RunMetrics } from "./lib/ux-bench-pages";
 
 const BASE_REF = "origin/dev";
 
@@ -22,17 +23,17 @@ function git(...args: string[]): string {
   return run.stdout.trim();
 }
 
-function writeReport(outDir: string, metrics: Metrics) {
+function writeReport(outDir: string, metrics: RunMetrics) {
   const inRepo = `${git("rev-parse", "--show-prefix")}${relative(PROJECT_ROOT, outDir)}`;
   const committed = git("log", "-1", "--format=%H", "--", outDir, `:(exclude)${join(outDir, "report.md")}`);
   const pending = git("status", "--porcelain", "--", outDir, `:(exclude)${join(outDir, "report.md")}`);
   if (pending || !committed) console.log("ux-bench: commit the captures, then run again with --report-only to pin report.md to them");
   const sha = committed || git("rev-parse", "HEAD");
   const remote = git("remote", "get-url", "origin");
-  writeFileSync(join(outDir, "report.md"), renderReport(metrics, (file) => rawUrl(remote, sha, `${inRepo}/${file}`)));
+  writeFileSync(join(outDir, "report.md"), renderRun(metrics, (file) => rawUrl(remote, sha, `${inRepo}/${file}`)));
 }
 
-/** The calendar route's first-load JavaScript, from what `next build` recorded. */
+/** A route's first-load JavaScript, from what `next build` recorded. */
 function firstLoadJs(route: string): Metrics["firstLoadJs"] {
   const stats = join(PROJECT_ROOT, ".next", "diagnostics", "route-bundle-stats.json");
   if (!existsSync(stats)) return null;
@@ -56,7 +57,7 @@ if (relative(PROJECT_ROOT, outDir).startsWith("..")) throw new Error(`--out must
 const metricsFile = join(outDir, "metrics.json");
 
 if (args.reportOnly) {
-  writeReport(outDir, JSON.parse(readFileSync(metricsFile, "utf8")) as Metrics);
+  writeReport(outDir, JSON.parse(readFileSync(metricsFile, "utf8")) as RunMetrics);
   process.exit(0);
 }
 
@@ -78,24 +79,27 @@ const removeStandIn = standInForPlaywrightFfmpeg();
 registerCleanup(async () => removeStandIn());
 const { config } = await import("../tests/e2e/ux-bench/config");
 const { runBench } = await import("../tests/e2e/ux-bench/bench");
+const { PAGE_SCREENS, runPages } = await import("../tests/e2e/ux-bench/pages");
 
 const db = await createMigratedThrowawayDb("ci");
 let broken: string[] = [];
 try {
   const server = await startStandalone({ databaseUrl: db.url, ...CI_E2E_SERVER, quiet: true });
   try {
-    const captured = await runBench(server.url, db.url, outDir);
-    const metrics: Metrics = {
+    // The calendar first: its workspace is then captured before the pages' data exists.
+    const captured = args.only === "pages" ? undefined : await runBench(server.url, db.url, outDir);
+    const pages = args.only === "calendar" ? undefined : await runPages(server.url, db.url, outDir);
+    const metrics: RunMetrics = {
       label: args.label,
       capturedAt: new Date().toISOString(),
       build: { stale },
-      firstLoadJs: firstLoadJs(config.calendarRoute),
       newRuntimeDependencies: newDependencies(git("show", `${BASE_REF}:./package.json`), readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")),
-      ...captured,
+      ...(captured && { firstLoadJs: firstLoadJs(config.calendarRoute), ...captured }),
+      ...(pages && { pages: { ...pages, firstLoadJs: Object.fromEntries(PAGE_SCREENS.map(({ route }) => [route, firstLoadJs(route)])) } }),
     };
     writeFileSync(metricsFile, `${JSON.stringify(metrics, null, 2)}\n`);
     writeReport(outDir, metrics);
-    broken = Object.entries(metrics.shots).filter(([, shot]) => shot.status === "failed").map(([key]) => key);
+    broken = Object.entries({ ...metrics.shots, ...metrics.pages?.shots }).filter(([, shot]) => shot.status === "failed").map(([key]) => key);
     console.log(`ux-bench: wrote ${args.out}`);
   } finally {
     await server.stop();

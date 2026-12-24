@@ -5,7 +5,7 @@ export function ReportTotals({ totalSeconds, billableSeconds, fmt }: { totalSeco
     <dl data-testid="summary-totals" className="flex flex-wrap gap-x-12 gap-y-4 rounded-lg border bg-card p-4 shadow-xs">
       <div>
         <dt className="text-xs text-muted-foreground">Total</dt>
-        <dd data-testid="summary-total" className="text-xl font-semibold tabular-nums">
+        <dd data-testid="summary-total" data-ux="total" className="text-xl font-semibold tabular-nums">
           {fmt.duration(totalSeconds)}
         </dd>
       </div>

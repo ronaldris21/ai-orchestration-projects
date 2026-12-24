@@ -169,3 +169,51 @@ export const motionDurations = (page: Page, root: string) =>
     }
     return found;
   }, root);
+
+/**
+ * Entry text the user cannot read: titles cut short (ellipsis or clipped), and text another element is drawn over.
+ * Only blocks inside the grid's visible area count, and only elements that hold text themselves.
+ */
+export const hiddenText = (page: Page): Promise<{ texts: number; cut: number; covered: string[] }> =>
+  page.evaluate(({ grid, entry }) => {
+    const area = document.querySelector(grid)?.getBoundingClientRect();
+    const out = { texts: 0, cut: 0, covered: [] as string[] };
+    if (!area) return out;
+    const bottom = Math.min(area.bottom, innerHeight);
+    const right = Math.min(area.right, innerWidth);
+    for (const block of document.querySelectorAll<HTMLElement>(entry)) {
+      for (const el of [block, ...block.querySelectorAll<HTMLElement>("*")]) {
+        const node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+        if (!node || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const lines = [...range.getClientRects()];
+        const line = lines[0];
+        if (!line || line.width < 2) continue;
+        // The boxes that can clip this text, from its own element up to the block.
+        const holders: HTMLElement[] = [];
+        for (let up: HTMLElement | null = el; up; up = up === block ? null : up.parentElement) {
+          if (up.clientWidth > 0 && getComputedStyle(up).overflow !== "visible") holders.push(up);
+        }
+        // Text for screen readers only sits in a 1 px box.
+        if (holders.some((h) => h.clientWidth <= 1 || h.clientHeight <= 1)) continue;
+        const x = line.left + Math.min(line.width, holders[0]?.clientWidth ?? line.width) / 2;
+        const y = line.top + line.height / 2;
+        if (x < area.left || x > right || y < area.top || y > bottom) continue;
+        out.texts += 1;
+        const clipped = holders.some((h) => {
+          const box = h.getBoundingClientRect();
+          return lines.some((l) => l.right > box.right + 1 || l.bottom > box.bottom + 2);
+        });
+        const own = holders[0];
+        const shortened = own === el && (own.scrollWidth > own.clientWidth + 1 || own.scrollHeight > own.clientHeight + 2);
+        if (clipped || shortened) out.cut += 1;
+        const top = document.elementFromPoint(x, y);
+        // Under a sticky header or gutter is scrolled away, not covered.
+        let holder: Element | null = top;
+        while (holder && !holder.contains(block) && getComputedStyle(holder).position !== "sticky") holder = holder.parentElement;
+        if (top && holder?.contains(block) && !block.contains(top) && !top.contains(block)) out.covered.push(node.textContent!.trim());
+      }
+    }
+    return out;
+  }, { grid: config.marks.grid, entry: config.marks.entry });

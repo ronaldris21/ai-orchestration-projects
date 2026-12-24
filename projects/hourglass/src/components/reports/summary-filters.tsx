@@ -59,7 +59,7 @@ export function SummaryFilters({ params: served, options, presets, activePreset,
   }
 
   return (
-    <form aria-label="Report options" data-testid="summary-filters" onSubmit={(e) => e.preventDefault()} className="relative flex flex-col gap-2">
+    <form aria-label="Report options" data-testid="summary-filters" data-ux="page-toolbar" onSubmit={(e) => e.preventDefault()} className="relative flex flex-col gap-2">
       <div className="grid grid-cols-2 gap-4 lg:flex lg:flex-wrap lg:items-end">
         <Field label="Date range" className="col-span-2 lg:col-auto" htmlFor="range-preset">
           <NativeSelect

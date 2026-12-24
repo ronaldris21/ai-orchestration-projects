@@ -43,7 +43,7 @@ export function DetailedTable({ entries, now, timeZone, showUser, filtered }: Pr
       {shown.length === 0 ? (
         <NoEntries filtered={filtered} />
       ) : (
-        <div data-testid="detailed-table" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+        <div data-testid="detailed-table" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">

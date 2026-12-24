@@ -22,10 +22,10 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
   /** No time is an empty cell, so the days that were worked stand out. */
   const cell = (seconds: number) => (seconds > 0 ? fmt.duration(seconds) : "");
   return (
-    <div data-testid="weekly-grid" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+    <div data-testid="weekly-grid" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
       <div className="flex h-14 items-center gap-2 border-b px-4">
         <span className="text-xs text-muted-foreground">Total</span>
-        <span data-testid="weekly-total" className="text-xl font-semibold tabular-nums">
+        <span data-testid="weekly-total" data-ux="total" className="text-xl font-semibold tabular-nums">
           {fmt.duration(report.totalSeconds)}
         </span>
       </div>

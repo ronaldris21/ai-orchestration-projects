@@ -59,7 +59,7 @@ export function ProjectsView({ projects, clients, status, search, canManage }: P
           }}
         />
       ) : (
-        <CatalogCard>
+        <CatalogCard data-ux="data">
           <Table className="table-fixed">
             <TableHeader>
               <TableRow>
@@ -95,7 +95,7 @@ function ProjectRow({ project, canManage, showArchivedTag, onEdit }: { project: 
   const billable = project.billableByDefault ? "Billable" : "Non-billable";
 
   return (
-    <TableRow data-testid="project-row" aria-busy={pending || undefined}>
+    <TableRow data-testid="project-row" data-item-id={project.id} aria-busy={pending || undefined}>
       <TableCell className="px-4 py-1.5">
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
