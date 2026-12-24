@@ -1,6 +1,7 @@
+import { MAX_RATE_MINOR } from "@/lib/money";
 import { DEFAULT_PATTERN } from "./pattern";
 import { assertTimeZone } from "./tz";
-import type { MemberSpec, ProjectSpec, WorkPattern, WorkspaceSpec } from "./types";
+import type { MemberSpec, ProjectSpec, RateSpec, WorkPattern, WorkspaceSpec } from "./types";
 
 const MAX_SPEC_DAY_ENTRIES = 8;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -34,6 +35,18 @@ function checkShares(spec: WorkspaceSpec, err: Err): void {
     ["billableExceptionShare", spec.billableExceptionShare],
   ] as const) {
     if (v !== undefined && !(v >= 0 && v <= 1)) err(`${label} must be between 0 and 1`);
+  }
+}
+
+const isRate = (minor: number | null): boolean => minor === null || (Number.isInteger(minor) && minor >= 0 && minor <= MAX_RATE_MINOR);
+
+function checkRates(where: string, rates: readonly RateSpec[] | undefined, err: Err): void {
+  const starts = new Set<number | undefined>();
+  for (const { minor, weeksAgo } of rates ?? []) {
+    if (!isRate(minor)) err(`${where}: rate must be null or a whole number from 0 to ${MAX_RATE_MINOR}`);
+    if (weeksAgo !== undefined && !(Number.isInteger(weeksAgo) && weeksAgo >= 0)) err(`${where}: weeksAgo must be a whole number, 0 or more`);
+    if (starts.has(weeksAgo)) err(`${where}: two rates have the same start`);
+    starts.add(weeksAgo);
   }
 }
 
@@ -89,6 +102,7 @@ function checkMember(m: MemberSpec, projectKeys: ReadonlySet<string>, err: Err):
   if (zone) err(zone);
   for (const k of m.projectKeys ?? []) if (!projectKeys.has(k)) err(`${w}: unknown project "${k}"`);
   checkTravel(m, err);
+  checkRates(w, m.rates, err);
   checkPattern(w, { ...DEFAULT_PATTERN, ...m.pattern }, err);
 }
 
@@ -98,6 +112,7 @@ function checkProject(p: ProjectSpec, clientKeys: ReadonlySet<string>, err: Err)
   if (!COLOR.test(p.color)) err(`${w}: color must be lowercase #rrggbb`);
   if (p.descriptions.length === 0) err(`${w}: needs at least one description`);
   if ((p.weight ?? 1) <= 0) err(`${w}: weight must be positive`);
+  checkRates(w, p.rates, err);
 }
 
 /** Every problem with a spec, as readable strings. Empty = valid. */
@@ -106,6 +121,7 @@ export function validateWorkspaceSpec(spec: WorkspaceSpec): string[] {
   const err: Err = (msg) => errors.push(`workspace "${spec.key}": ${msg}`);
   checkBasics(spec, err);
   checkDuplicates(spec, err);
+  checkRates("workspace rates", spec.rates, err);
   const clientKeys = new Set(spec.clients.map((c) => c.key));
   const projectKeys = new Set(spec.projects.map((p) => p.key));
   for (const m of spec.members) checkMember(m, projectKeys, err);

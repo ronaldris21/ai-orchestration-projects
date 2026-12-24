@@ -198,6 +198,8 @@ describe("timesheet actions", () => {
     await expectNoServerError((g) => timesheet.saveCellAction(g));
     await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, date: g }));
     await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, projectId: g }));
+    // A string that could be an id names nobody the caller may write for.
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, memberId: g }), { answers: ["invalid", "not_found"] });
     // An empty value on an empty cell changes nothing.
     await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, value: g }), { except: ["empty"] });
     await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, seen: g }));

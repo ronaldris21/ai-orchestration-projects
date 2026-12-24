@@ -446,6 +446,22 @@ for (const theme of THEMES) {
       await snap(page, "timesheet-week-375", theme);
     });
 
+    for (const [name, size] of [["timesheet-teammate", null], ["timesheet-teammate-375", { width: 375, height: 812 }]] as const) {
+      test(`${name}: an owner on a teammate's week (${theme})`, async ({ page, db, workspace, addMember }) => {
+        await seedOwner(db, workspace);
+        await seedCatalog(db, workspace);
+        await seedCalendarWeek(db, workspace);
+        const sam = await addMember("Sam Rivera");
+        // Another zone than the owner's, so the notice names it. Every entry stays on its day.
+        await db`update "user" set timezone = 'America/New_York' where id = ${sam.userId}`;
+        await db`update time_entries set user_id = ${sam.userId} where workspace_id = ${workspace.id}`;
+        if (size) await page.setViewportSize(size);
+        await page.goto(`/timesheet?week=2026-03-11&member=${sam.userId}`);
+        await expect(page.getByTestId("timesheet-row")).toHaveCount(5);
+        await snap(page, name, theme);
+      });
+    }
+
     test(`timesheet, empty week (${theme})`, async ({ page }) => {
       await page.goto("/timesheet?week=2026-03-11");
       await expect(page.getByTestId("timesheet-empty")).toBeVisible();

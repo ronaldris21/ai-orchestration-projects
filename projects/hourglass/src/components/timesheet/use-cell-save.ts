@@ -12,7 +12,8 @@ import { cellSeconds, cellText, planCellEdit, type CellEntry } from "@/lib/times
 export type CellNotice = { kind: "error"; message: string } | { kind: "ask"; concerns: Concerns; takeFocus: boolean };
 export type CellStatus = "idle" | "saving" | "saved";
 
-export type CellSlot = { date: string; projectId: string | null };
+/** `memberId` is set on a teammate's week. */
+export type CellSlot = { date: string; projectId: string | null; memberId?: string };
 
 const SAVED_MARK_MS = 2000;
 
@@ -24,7 +25,7 @@ type Args = CellSlot & {
 };
 
 /** One cell's typed value and its save: the value is shown until the cell holds something else, then the cell is. */
-export function useCellSave({ date, projectId, entries, onDeleted, mayTakeFocus }: Args) {
+export function useCellSave({ date, projectId, memberId, entries, onDeleted, mayTakeFocus }: Args) {
   const [draft, setDraft] = useState<{ text: string; base: string } | null>(null);
   const [status, setStatus] = useState<CellStatus>("idle");
   const [notice, setNotice] = useState<CellNotice | null>(null);
@@ -62,7 +63,7 @@ export function useCellSave({ date, projectId, entries, onDeleted, mayTakeFocus 
     busy.current = true;
     setStatus("saving");
     const seen = { ids: entries.map((e) => e.id), seconds: cellSeconds(entries) };
-    const r = await call(() => saveCellAction({ date, projectId, value, seen, confirmed }));
+    const r = await call(() => saveCellAction({ date, projectId, memberId, value, seen, confirmed }));
     busy.current = false;
     setStatus(r.ok ? "saved" : "idle");
     if (r.ok) {
