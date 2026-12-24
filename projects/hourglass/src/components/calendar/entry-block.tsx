@@ -36,15 +36,18 @@ const narrowDuration = (duration: string) => duration.replace(/^(\d+:\d\d):\d\d$
 
 function Title({ text, wrap }: { text: string; wrap: number }) {
   const label = text || <span className="italic">(no description)</span>;
-  if (wrap === 1) return <span className="shrink-0 truncate font-semibold">{label}</span>;
+  if (wrap === 1) return <span className="shrink-0 truncate font-semibold">{label} </span>;
   return (
     <span className="shrink-0 font-semibold" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: wrap, overflow: "hidden" }}>
-      {label}
+      {label}{" "}
     </span>
   );
 }
 
-/** The visible lines. */
+/**
+ * The visible lines. Each piece ends in a space: the text a voice command or axe reads off the block is its pieces run
+ * together, and without one "1:30:00" and "9:00 AM" become a word the block's name doesn't hold.
+ */
 function Lines({ text, room }: { text: Text; room: Room }) {
   const { lines, width } = room;
   const shown = shows(text, room);
@@ -52,7 +55,7 @@ function Lines({ text, room }: { text: Text; room: Room }) {
   if (lines === 1 && width >= WIDE_PX) {
     return (
       <span className="flex min-w-0 gap-2">
-        <span className="truncate font-semibold">{text.title || <span className="italic">(no description)</span>}</span>
+        <span className="truncate font-semibold">{text.title || <span className="italic">(no description)</span>} </span>
         <span className="shrink-0 tabular-nums">{text.duration}</span>
       </span>
     );
@@ -61,10 +64,10 @@ function Lines({ text, room }: { text: Text; room: Room }) {
   return (
     <>
       <Title text={text.title} wrap={wrap} />
-      {shown.project && <span className="truncate">{text.project}</span>}
+      {shown.project && <span className="truncate">{text.project} </span>}
       {shown.duration && (
         <span className="flex min-w-0 gap-2 tabular-nums">
-          <span className="truncate">{narrow ? narrowDuration(text.duration) : text.duration}</span>
+          <span className="truncate">{narrow ? narrowDuration(text.duration) : text.duration} </span>
           {shown.times && <span className="truncate">{text.times}</span>}
         </span>
       )}
