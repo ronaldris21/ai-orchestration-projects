@@ -34,10 +34,10 @@ function Times({ form }: { form: Form }) {
   );
 }
 
-function Footer({ form, timeZone, onClose }: { form: Form; timeZone: string; onClose: () => void }) {
+function Footer({ form, onClose }: { form: Form; onClose: () => void }) {
   const { pending, saving, submit, dismiss } = form;
   if (pending?.kind === "concerns") {
-    return <EntryConfirm plain confirmLabel="Add anyway" concerns={pending.concerns} timeZone={timeZone} disabled={saving} onFix={dismiss} onConfirm={() => void submit(true, true)} />;
+    return <EntryConfirm plain confirmLabel="Add anyway" concerns={pending.concerns} disabled={saving} onFix={dismiss} onConfirm={() => void submit(true, true)} />;
   }
   return (
     <div className="flex justify-end gap-2">
@@ -72,7 +72,7 @@ function AddEntryForm({ draft, timeZone, onClose, onSaved }: Props & { draft: Dr
       <Times form={form} />
       {form.future && <p className="text-sm text-muted-foreground">This time is in the future. Save adds it anyway.</p>}
       <FormError message={form.error} />
-      <Footer form={form} timeZone={timeZone} onClose={onClose} />
+      <Footer form={form} onClose={onClose} />
     </form>
   );
 }

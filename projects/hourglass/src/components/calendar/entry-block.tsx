@@ -1,8 +1,7 @@
-import Link from "next/link";
 import type { CSSProperties } from "react";
 import type { Drawn } from "@/lib/calendar/arrange";
 import { MIN_BLOCK_PX } from "@/lib/calendar/zoom";
-import { formatDuration } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import { describeBlock, inkOn, secondsOf } from "./labels";
 import type { CalendarEntry } from "./types";
@@ -14,7 +13,6 @@ type Props = {
   /** The drawn width of one lane of this block, to decide how much it can say. */
   laneWidth: number;
   now: Date;
-  timeZone: string;
   onOpen: (entry: CalendarEntry) => void;
 };
 
@@ -60,9 +58,10 @@ function Detail({ project, duration }: { project: string | undefined; duration: 
  */
 function BlockText({ block, height, width, now }: { block: Drawn<CalendarEntry>; height: number; width: number; now: Date }) {
   const { entry, showsDuration } = block;
+  const fmt = useFormat();
   const lines = linesFor(height, width);
   const project = entry.project?.name;
-  const duration = showsDuration ? formatDuration(secondsOf(entry, now), "full") : "Continued";
+  const duration = showsDuration ? fmt.duration(secondsOf(entry, now)) : "Continued";
   const room = Math.max(1, Math.floor((height - 2 * PAD_PX) / LINE_PX));
   // A narrow lane has no room for details, but a tall one can wrap the description instead of cutting it.
   const narrow = width < NARROW_PX;
@@ -76,9 +75,9 @@ function BlockText({ block, height, width, now }: { block: Drawn<CalendarEntry>;
   );
 }
 
-/** A running entry says so without motion: a static dot and an open, dashed bottom edge. */
+/** A running entry says so without motion: an open, dashed bottom edge inside the fill. */
 function RunningMark() {
-  return <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-0 bottom-0 border-b-4 border-dashed border-current" />;
+  return <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-1 bottom-0.5 border-b-4 border-dashed border-current" />;
 }
 
 function blockClass({ entry, continuesFromPrevious, continuesToNext, running }: Drawn<CalendarEntry>, width: number): string {
@@ -95,36 +94,36 @@ function blockClass({ entry, continuesFromPrevious, continuesToNext, running }: 
 
 /**
  * An entry's part of one day: placed by its minutes and never taller than them, except for the 24px every target needs.
- * What a shorter block above covers of it is left blank, so its own words stay readable.
+ * What a shorter block above covers of it is left blank, so its own words stay readable. The running timer opens the same
+ * editor as the rest, with Stop.
  */
-export function EntryBlock({ block, scale, laneWidth, now, timeZone, onOpen }: Props) {
+export function EntryBlock({ block, scale, laneWidth, now, onOpen }: Props) {
   const { entry, running, column, columns } = block;
+  const fmt = useFormat();
   const height = Math.max((block.endMinute - block.startMinute) * scale, MIN_BLOCK_PX);
   const covered = block.coveredMinutes * scale;
-  const label = describeBlock(entry, { showsDuration: block.showsDuration, now, timeZone });
+  const label = describeBlock(entry, { showsDuration: block.showsDuration, now, fmt });
   const ink = entry.project ? inkOn(entry.project.color) : undefined;
-  const common = {
-    "data-testid": "calendar-block",
-    "data-ux": "entry-block",
-    "data-entry-id": entry.id,
-    className: blockClass(block, laneWidth),
-    style: { ...(entry.project && { backgroundColor: entry.project.color, color: ink }), ...(covered > 0 && { paddingTop: covered + PAD_PX }) },
-    children: (
-      <>
-        <BlockText block={block} height={height - covered} width={laneWidth} now={now} />
-        {running && <RunningMark />}
-      </>
-    ),
-  };
-  const short = (block.endMinute - block.startMinute) * scale < MIN_BLOCK_PX;
+  // A block drawn taller than its minutes would have the now line across its title.
+  const raised = (block.endMinute - block.startMinute) * scale < MIN_BLOCK_PX;
   const style = { top: block.startMinute * scale, height, left: `${(column / columns) * 100}%`, width: `calc(${100 / columns}% - 4px)` };
   return (
-    <div className={cn("absolute", short && "z-[1]")} style={style}>
-      {running ? (
-        <Link href="/tracker" data-running="true" aria-label={`Running timer: ${label}. Open the tracker`} title="Running. Stop it in the tracker." {...common} />
-      ) : (
-        <button type="button" aria-label={label} title={label} onClick={() => onOpen(entry)} {...common} />
-      )}
+    <div className={cn("absolute", raised && "z-[1]")} style={style}>
+      <button
+        type="button"
+        data-testid="calendar-block"
+        data-ux="entry-block"
+        data-entry-id={entry.id}
+        data-running={running ? "true" : undefined}
+        aria-label={running ? `Running timer: ${label}. Edit` : label}
+        title={running ? "Running timer. Edit or stop it." : label}
+        onClick={() => onOpen(entry)}
+        className={blockClass(block, laneWidth)}
+        style={{ ...(entry.project && { backgroundColor: entry.project.color, color: ink }), ...(covered > 0 && { paddingTop: covered + PAD_PX }) }}
+      >
+        <BlockText block={block} height={height - covered} width={laneWidth} now={now} />
+        {running && <RunningMark />}
+      </button>
     </div>
   );
 }

@@ -74,3 +74,20 @@ Every arm has k = 1 in round 1, so round 1 can only produce trial verdicts. The 
 | B | plus Impeccable detect, critique and polish loop (≤ 2 rounds, DO_NOT_TRACK=1) |
 | C | library-first: official shadcn registry blocks plus `react-day-picker` |
 | D | plus a separate critic agent reviewing screenshots against our rubric (≤ 2 rounds) |
+
+## v2.0, round 2: Projects, Team, Reports (frozen before any arm of round 2 started, 2026-12-24)
+**Gates** (an arm that fails one is shown with the failure named):
+- no serious or critical axe rule that today's page doesn't have; 0 targets under 24 px;
+- nothing sticks out of the window or its container at 375 or 1440 px;
+- every seeded project, member and entry of the page is found, readable and clickable, or on another page the pager reaches;
+- the positions in brief item 15; layout shift on load ≤ 0.1;
+- flows P1, P2, T1, T2, R1, R2, R3 complete;
+- the existing browser specs pass, with every changed step listed in the PR;
+- a member never sees another person's tracked time, and permissions are as before.
+
+**Measured, not gates:** share of the first screen that shows data, clicks per flow, font sizes and text colors in use, first-load JavaScript per page, server time of `/projects` with 45 projects and 5,000 entries, lines changed, tokens, wall time.
+
+**Judging:** as in round 1 (three lenses, pairs in both orders, planted defect, identical pair, today's version as a control), once per page: Projects, Team, Reports. A judge sees one page's pairs at a time. No single score hides a page: results are shown per page and pooled. The ranking is Bradley–Terry with bootstrap intervals, with Borda reported next to it this time.
+**Held-out scenes**, unseen by the builders: judged screens use data the brief only describes.
+**Then a critique**: a fresh critic scores every version of every page against the 12-point rubric and names what must be fixed before shipping. This one informs the owner and the final fixes; it isn't part of the ranking.
+**What it can prove:** one build per approach and page. Round 1 (calendar) and round 2 (three pages) by the same five approaches give four pages per approach, but one builder run built three of them, so they aren't independent.

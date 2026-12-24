@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { count, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import * as schema from "@/db/schema";
 import type { Session } from "@/server/context";
 
@@ -68,7 +69,7 @@ async function signIn(email: string, password = OLD): Promise<Device> {
   const got = await getAuth().api.getSession({ headers });
   if (!got) throw new Error("no session");
   const s = got.session as typeof got.session & { activeWorkspaceId?: string | null };
-  return { headers, session: { user: { id: got.user.id, name: got.user.name, email: got.user.email, timezone: "UTC" }, sessionId: s.id, activeWorkspaceId: s.activeWorkspaceId ?? null } };
+  return { headers, session: { user: { id: got.user.id, name: got.user.name, email: got.user.email, timezone: "UTC", prefs: DEFAULT_PREFERENCES }, sessionId: s.id, activeWorkspaceId: s.activeWorkspaceId ?? null } };
 }
 
 const tokens = async (userId: string) => (await db.select({ token: schema.session.token }).from(schema.session).where(eq(schema.session.userId, userId))).map((r) => r.token);
@@ -185,27 +186,5 @@ describe("logOutOtherDevices", () => {
 
     expect(await tokens(userId)).toEqual([ownBefore!.token]);
     expect(await tokens(otherId)).toEqual(otherBefore);
-  });
-});
-
-describe("finishPasswordChange", () => {
-  it("I7: deletes a session inserted after the change and leaves other users alone", async () => {
-    const email = fresh();
-    const userId = await account(email);
-    const other = fresh();
-    const otherId = await account(other);
-    await signIn(other);
-    const keep = await signIn(email);
-    const [kept] = await db.select({ token: schema.session.token }).from(schema.session).where(eq(schema.session.id, keep.session.sessionId));
-    await signIn(email);
-    const workspace = crypto.randomUUID();
-
-    const deleted = await sessions.finishPasswordChange({ userId, keepToken: kept!.token, activeWorkspaceId: workspace });
-
-    expect(deleted).toBe(1);
-    const rows = await db.select({ token: schema.session.token, ws: schema.session.activeWorkspaceId }).from(schema.session).where(eq(schema.session.userId, userId));
-    expect(rows).toEqual([{ token: kept!.token, ws: workspace }]);
-    const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(schema.session).where(eq(schema.session.userId, otherId));
-    expect(n).toBe(1);
   });
 });

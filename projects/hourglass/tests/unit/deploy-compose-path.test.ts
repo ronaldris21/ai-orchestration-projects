@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { badTargets } from "./fixtures/bad-targets";
 import { hostileCases } from "./fixtures/hostile-cases";
+import { readImageCases } from "./fixtures/read-image-cases";
 import { type StubCall, installDockerStub, readStubLog, tsxCommand } from "./helpers/docker-stub";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/compose-path-deploy.ts", import.meta.url));
@@ -26,7 +27,7 @@ async function scenario(mode: string): Promise<Scenario> {
   const project = `hgci-${suffix}`;
   const app = `app-ci-${suffix}`;
   const file = join(dir, "compose.yml");
-  const stub = installDockerStub(dir, { composeFile: file, project, services: [app], liveServices: ["db-dev", "db-test"] });
+  const stub = installDockerStub(dir, { composeFile: file, project, services: [app, `${app}-t`], liveServices: ["db-dev", "db-test"] });
   const t = tsxCommand();
   const child = spawn(t.cmd, [...t.args, FIXTURE, mode, file, project, app, stub.stateFile, stub.logFile], {
     env: { PATH: `${stub.binDir}:/usr/bin:/bin`, HOME: dir, TMPDIR: dir, NODE_ENV: "test" },
@@ -47,7 +48,7 @@ async function scenario(mode: string): Promise<Scenario> {
 }
 
 const isCompose = (c: StubCall, verb: string) => c.argv[0] === "compose" && c.argv.includes(verb);
-const mutating = (c: StubCall) => !(c.argv[0] === "compose" ? ["ps", "config"].some((v) => isCompose(c, v)) : ["inspect", "stats", "ps"].includes(c.argv[0]!));
+const mutating = (c: StubCall) => !(c.argv[0] === "compose" ? ["ps", "config"].some((v) => isCompose(c, v)) : ["inspect", "stats", "ps"].includes(c.argv[0]!) || c.argv.slice(0, 2).join(" ") === "image inspect");
 
 /** What a clean deploy run must look like in the stub's log. Empty means it does. */
 function problems(calls: readonly StubCall[], s: Pick<Scenario, "file" | "project" | "app" | "state">): string[] {
@@ -126,6 +127,44 @@ describe("a hostile call is refused by the stub and changes nothing", () => {
       expect(problems([...clean.calls, entry], clean)).not.toEqual([]);
     });
   });
+});
+
+const onlyReads = (calls: readonly StubCall[]) => calls.filter((c) => c.verdict !== "ALLOWED" || mutating(c)).map((c) => c.argv.join(" "));
+
+describe("the deploy knows what production runs, or says why it does not (CLK-297)", () => {
+  let run: Scenario;
+  beforeAll(async () => {
+    run = await scenario("read-image");
+  }, 120_000);
+
+  it("ran the whole table, and only read", () => {
+    expect(run.code, run.out + run.err).toBe(0);
+    expect((run.result as unknown[]).length).toBe(readImageCases.length);
+    expect(run.calls.length).toBeGreaterThan(readImageCases.length);
+    expect(onlyReads(run.calls)).toEqual([]);
+  });
+
+  readImageCases.forEach((c, i) => {
+    it(c.name, () => {
+      const r = (run.result as { name: string; read: object; prove: object }[])[i]!;
+      const refusal = (reason: RegExp) => ({ reason: expect.stringMatching(reason) });
+      expect(r.name).toBe(c.name);
+      expect(r.read).toEqual(typeof c.read === "string" ? { sha: c.read } : refusal(c.read));
+      const prove = c.prove ?? (c.read as RegExp);
+      expect(r.prove).toEqual(prove instanceof RegExp ? refusal(prove) : prove);
+    });
+  });
+});
+
+describe("preflight when app-test cannot be read", () => {
+  it("warns, goes on with production's facts, and only reads", async () => {
+    const run = await scenario("preflight");
+    expect(run.code, run.out + run.err).toBe(0);
+    const { answer, logged } = run.result as { answer: object; logged: string[] };
+    expect(answer).toEqual({ prevTest: "", prevProd: TAG_A, summary: `old app hourglass:${TAG_A}: image and commit present, 5 migrations recorded, addresses ours or free` });
+    expect(logged).toEqual([expect.stringMatching(/^!! app-ci-\S+-t unreadable: .*hourglass:latest.*; no swap-back for testing in this run$/)]);
+    expect(onlyReads(run.calls)).toEqual([]);
+  }, 120_000);
 });
 
 describe("a bad compose target is refused before any docker call", () => {

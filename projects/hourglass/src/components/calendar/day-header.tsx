@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { calendarHref } from "@/lib/calendar/nav";
-import { formatDuration } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import { noon, WEEKDAY, WEEKDAY_LONG } from "./labels";
 
@@ -33,6 +33,7 @@ function DayName({ date, linked, today }: { date: string; linked: boolean; today
 
 /** A day's sticky header: its name (a link to the Day view in the week), its total, and a button to add time on it. */
 export function DayHeader({ date, column, linked, today, last, total, onAdd }: Props) {
+  const fmt = useFormat();
   return (
     <div
       data-testid="calendar-day-header"
@@ -47,7 +48,7 @@ export function DayHeader({ date, column, linked, today, last, total, onAdd }: P
         <p className="text-xs text-muted-foreground">
           <span className="sr-only">Total </span>
           <span data-testid="calendar-day-total" className={cn("tabular-nums", total > 0 && "font-semibold text-foreground")}>
-            {formatDuration(total, "full")}
+            {fmt.duration(total)}
           </span>
         </p>
       </div>

@@ -8,3 +8,4 @@ export * from "./tags";
 export * from "./time-entry-tags";
 export * from "./login-attempts";
 export * from "./time-entry-tombstones";
+export * from "./billable-rates";

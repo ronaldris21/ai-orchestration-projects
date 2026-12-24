@@ -1,10 +1,10 @@
 import { Button } from "@/components/ui/button";
+import { useFormat } from "@/lib/format/provider";
 import { type Concerns, describeConcerns } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 type Props = {
   concerns: Concerns;
-  timeZone: string;
   onFix: () => void;
   onConfirm: () => void;
   disabled: boolean;
@@ -16,14 +16,16 @@ type Props = {
   floating?: boolean;
   /** No card of its own, for a place that already is one. */
   plain?: boolean;
+  /** Off, the question waits without pulling the focus from what the user is typing elsewhere. */
+  takeFocus?: boolean;
 };
 
 /**
  * The question before a time write that overlaps the user's own entries or starts in the future (CLK-184, CLK-219): which
  * entries overlap (up to three, then "and N more"), a way back and a yes. The safe answer holds the focus.
  */
-export function EntryConfirm({ concerns, timeZone, onFix, onConfirm, disabled, confirmLabel, backLabel = "Back to the times", floating = false, plain = false }: Props) {
-  const { notes, entries, more } = describeConcerns(concerns, timeZone);
+export function EntryConfirm({ concerns, onFix, onConfirm, disabled, confirmLabel, backLabel = "Back to the times", floating = false, plain = false, takeFocus = true }: Props) {
+  const { notes, entries, more } = describeConcerns(concerns, useFormat().span);
   return (
     <div
       role="group"
@@ -55,7 +57,7 @@ export function EntryConfirm({ concerns, timeZone, onFix, onConfirm, disabled, c
         {more && <p className="text-sm text-muted-foreground">{more}</p>}
       </div>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" autoFocus onClick={onFix}>
+        <Button type="button" variant="ghost" autoFocus={takeFocus} onClick={onFix}>
           {backLabel}
         </Button>
         <Button type="button" disabled={disabled} onClick={onConfirm}>
@@ -66,7 +68,7 @@ export function EntryConfirm({ concerns, timeZone, onFix, onConfirm, disabled, c
   );
 }
 
-type SaveOrConfirmProps = Pick<Props, "timeZone" | "disabled" | "onFix" | "onConfirm"> & {
+type SaveOrConfirmProps = Pick<Props, "disabled" | "onFix" | "onConfirm"> & {
   /** The question to put to the user, or null while the times are still being typed. */
   asked: Concerns | null;
   onCancel: () => void;
@@ -74,8 +76,8 @@ type SaveOrConfirmProps = Pick<Props, "timeZone" | "disabled" | "onFix" | "onCon
 };
 
 /** The bottom row of a small time editor: Cancel and Save, replaced by the overlap question once the server asks one. */
-export function SaveOrConfirm({ asked, timeZone, disabled, onFix, onConfirm, onCancel, size }: SaveOrConfirmProps) {
-  if (asked) return <EntryConfirm plain concerns={asked} timeZone={timeZone} disabled={disabled} confirmLabel="Save anyway" onFix={onFix} onConfirm={onConfirm} />;
+export function SaveOrConfirm({ asked, disabled, onFix, onConfirm, onCancel, size }: SaveOrConfirmProps) {
+  if (asked) return <EntryConfirm plain concerns={asked} disabled={disabled} confirmLabel="Save anyway" onFix={onFix} onConfirm={onConfirm} />;
   return (
     <div className="flex justify-end gap-2">
       <Button type="button" variant="ghost" size={size} onClick={onCancel}>

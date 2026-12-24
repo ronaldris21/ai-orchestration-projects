@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeLockSession, never } from "../fake-lock-session";
 import { CHECK_BUDGET_MS, HEARTBEAT_MS, type Lock, LockLostError, acquireLockForTest } from "../lock";
 import { KILL_GRACE_MS } from "./exec";
-import { DEPLOY_SETTLE_MS, type RunGuard, guardRun } from "./guard";
+import { DEPLOY_SETTLE_MS, type RunGuard, guardRun, notPutBackAdvice } from "./guard";
 
 const handlers = vi.hoisted(() => [] as Array<() => Promise<void> | void>);
 vi.mock("../cleanup", () => ({
@@ -146,5 +146,15 @@ describe("guardRun checkpoints", () => {
   it("G5: the settle bound is the detection bound plus the child-kill grace", () => {
     expect(DEPLOY_SETTLE_MS).toBe(32_000);
     expect(DEPLOY_SETTLE_MS).toBe(2 * CHECK_BUDGET_MS + HEARTBEAT_MS + KILL_GRACE_MS);
+  });
+});
+
+describe("what to do when an app could not be put back (CLK-297)", () => {
+  it("app-prod: a person names the image it was going back to, never a plain rollback", () => {
+    expect(notPutBackAdvice("app-prod", "4a3e4dfab2b9")).toBe("the owner runs, in a terminal: pnpm run pipeline rollback --env production --to 4a3e4dfab2b9");
+  });
+
+  it("any other app: deploy again, and no word of a production rollback", () => {
+    expect(notPutBackAdvice("app-test", "4a3e4dfab2b9")).toBe("run the deploy again");
   });
 });

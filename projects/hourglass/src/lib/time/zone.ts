@@ -11,7 +11,7 @@ import { formatInTimeZone, getTimezoneOffset } from "date-fns-tz";
 /** 0 = Sunday, 1 = Monday, … 6 = Saturday (same as date-fns). */
 export type WeekStart = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-/** Weeks start on Monday until a workspace setting exists; the tracker and the reports both read this. */
+/** The calendar still starts its weeks here until it reads the user's week start (CLK-230). */
 export const DEFAULT_WEEK_STARTS_ON: WeekStart = 1;
 
 export type ZoneOptions = { timeZone: string; weekStartsOn: WeekStart };
@@ -85,6 +85,27 @@ export function startOfWeekDate(date: string, weekStartsOn: WeekStart): string {
 /** The civil date ("YYYY-MM-DD") of an instant in `timeZone`. */
 export function localDate(instant: Date, timeZone: string): string {
   return formatInTimeZone(instant, timeZone, "yyyy-MM-dd");
+}
+
+export function localClock(instant: Date, timeZone: string): string {
+  return formatInTimeZone(instant, timeZone, "HH:mm");
+}
+
+export function localDateTime(instant: Date, timeZone: string): string {
+  return formatInTimeZone(instant, timeZone, "yyyy-MM-dd'T'HH:mm:ss");
+}
+
+/**
+ * "YYYY-MM-DD HH:mm" of instants in `timeZone`, for writing many at once: it builds one `Intl` formatter, where calling
+ * `localDate` and `localClock` per instant took most of a 50,000-row export's time.
+ */
+export function createStamper(timeZone: string): (instant: Date) => string {
+  const format = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return (instant) => {
+    const part: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
+    for (const { type, value } of format.formatToParts(instant)) part[type] = value;
+    return `${part.year}-${part.month}-${part.day} ${part.hour}:${part.minute}`;
+  };
 }
 
 const MINUTE_MS = 60_000;
@@ -163,13 +184,4 @@ export function rangePreset(
     case "last30Days":
       return range(addDays(today, -29), tomorrow, timeZone);
   }
-}
-
-/** "Today", "Yesterday", otherwise e.g. "Fri, Dec 5" (English, in `timeZone`). */
-export function dayLabel(instant: Date, now: Date, timeZone: string): string {
-  const day = localDate(instant, timeZone);
-  const today = localDate(now, timeZone);
-  if (day === today) return "Today";
-  if (day === addDays(today, -1)) return "Yesterday";
-  return formatInTimeZone(instant, timeZone, "EEE, MMM d");
 }

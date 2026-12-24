@@ -6,11 +6,12 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { getDb } from "@/db/client";
 import type { WorkspaceRole } from "@/db/schema";
+import { parsePreferences, type Preferences } from "@/lib/format";
 import { getAuth } from "./auth";
 import { resolveMembership } from "./workspaces";
 
 export type Session = { user: SessionUser; sessionId: string; activeWorkspaceId: string | null };
-export type SessionUser = { id: string; name: string; email: string; timezone: string };
+export type SessionUser = { id: string; name: string; email: string; timezone: string; prefs: Preferences };
 export type Context = {
   user: SessionUser;
   workspace: { id: string; name: string };
@@ -25,7 +26,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const u = result.user as typeof result.user & { timezone?: string | null };
   const s = result.session as typeof result.session & { activeWorkspaceId?: string | null };
   return {
-    user: { id: u.id, name: u.name, email: u.email, timezone: u.timezone ?? "UTC" },
+    user: { id: u.id, name: u.name, email: u.email, timezone: u.timezone ?? "UTC", prefs: parsePreferences(u) },
     sessionId: s.id,
     activeWorkspaceId: s.activeWorkspaceId ?? null,
   };

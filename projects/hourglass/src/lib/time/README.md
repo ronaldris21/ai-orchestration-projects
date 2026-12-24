@@ -25,10 +25,26 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | function | notes |
 |---|---|
 | `parseClock(text)` | `9`, `09:00`, `900` → minutes since midnight, else `null` |
-| `editManualField(fields, "start" \| "end" \| "duration", value)` | start/end set the duration (an end not after the start is the next day, which Add confirms first; equal is zero), a duration sets the end. An unparsable field changes nothing else |
+| `editManualField(fields, "start" \| "end" \| "duration", value, day?)` | on `day` (`{ date, timeZone }`), start/end set the real elapsed duration (an end not after the start is the next day, which Add confirms first; equal is zero), a duration sets the end. An unparsable field changes nothing else |
 | `endDayOffset(fields)` | the `+1` shown next to an end past midnight |
 | `planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed })` | what Add does (CLK-152): `{ kind: "error" }`, `{ kind: "confirm-overnight", seconds }` for an end earlier than the start on the clock fields (until confirmed; a typed duration is never asked about), or `{ kind: "save", startAt, endAt }` |
-| `manualEntryRange(fields, date, tz)` | `{ ok, startAt, endAt }` (start in `tz`, end = start + duration, exact across DST) or `{ ok: false, error }` |
+| `manualEntryRange(fields, date, tz, { edited, clockText })` | `{ ok, startAt, endAt }` or `{ ok: false, error, field? }`. Typed clocks resolve through `wallInstants` (`wall-time.ts`, CLK-321), never `fromZonedTime`: a start takes the first occurrence, an end the first after it, a skipped time is refused |
+
+## The manual bar's state (`manual-draft.ts`, CLK-220)
+
+`newManualDraft(clock, zero, keptDate?)`, `editManualDraft(draft, { field, value }, clock)`,
+`manualDraftDayOffset(draft, tz)` and `planManualDraft(draft, { timeZone, overnightConfirmed })`; `clock` is `{ now, timeZone }`.
+
+| the user set | what follows |
+|---|---|
+| duration only | ends now; start (and the date, past midnight) counted back from it |
+| start, duration | end = start + duration |
+| end, duration | start = end - duration |
+| start, end | duration = end - start |
+
+A start or end the user set, and a date other than today, are never overwritten. A picked date is the day the entry
+starts. A range counted back from its end is saved as instants, so DST days keep the exact length, and it is never asked
+about as overnight.
 
 ## Overlap and future start (`overlap.ts`, CLK-184)
 
@@ -37,7 +53,7 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | `spansOverlap(a, b)` | half-open: entries that only touch share no time |
 | `summarizeOverlap(range, others)` | `{ count, from, to }` over the entries that overlap `range` (earliest start, latest end), else `null` |
 | `startsInFuture(start, now)` | true only for a start after `now` |
-| `describeConcerns({ future, overlap }, tz)` | the lines the manual-entry question shows: "This entry is in the future", "Overlaps 3 entries, 7:58 AM – 5:55 PM" (dates added when the span crosses a local day) |
+| `describeConcerns({ future, overlap }, span)` | the lines the manual-entry question shows: "This entry is in the future", "Overlaps 3 entries" and each entry's range, worded by `span` (`Formatter.span` from `@/lib/format`) |
 
 The server runs the check (`src/server/entry-overlap.ts`, from `createEntry`); the browser only words the answer.
 
@@ -50,9 +66,9 @@ The server runs the check (`src/server/entry-overlap.ts`, from `createEntry`); t
 | `dayRange(instant, tz)` | `{ start, end }` of the local day. 23h / 25h on DST days |
 | `weekRange(instant, { timeZone, weekStartsOn })` | `{ start, end }` of the local week |
 | `rangePreset(name, { now, timeZone, weekStartsOn })` | `today`, `yesterday`, `thisWeek`, `lastWeek`, `thisMonth`, `lastMonth`, `thisYear`, `last30Days` (30 local days, today included) |
-| `dayLabel(instant, now, tz)` | `"Today"`, `"Yesterday"`, else `"Fri, Dec 5"` |
+| `localClock(instant, tz)`, `localDateTime(instant, tz)` | the values of time and `datetime-local` inputs. Text for the screen comes from `@/lib/format` |
 | `addDays(date, n)`, `startOfWeekDate(date, weekStartsOn)` | civil-date arithmetic |
-| `DEFAULT_WEEK_STARTS_ON` | `1` (Monday), the week start the tracker and the reports share |
+| `DEFAULT_WEEK_STARTS_ON` | `1` (Monday), the calendar's week start until CLK-230. Everywhere else reads the user's |
 
 ## Grouping (`group.ts`)
 

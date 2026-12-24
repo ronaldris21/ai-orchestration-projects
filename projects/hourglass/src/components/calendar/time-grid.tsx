@@ -5,7 +5,8 @@ import { minuteOfDay, type DayBlock } from "@/lib/calendar/layout";
 import type { CalendarView } from "@/lib/calendar/nav";
 import { offScreen, openMinute } from "@/lib/calendar/viewport";
 import { MIN_BLOCK_PX, pxPerMinute, type Slot } from "@/lib/calendar/zoom";
-import { formatDuration, localDate } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { localDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { DayColumn, slotAt } from "./day-column";
 import { DayHeader } from "./day-header";
@@ -64,6 +65,7 @@ export function TimeGrid({ view, days, totals, total, slot, zoomReady, pending, 
         ref={ref}
         onScroll={onScroll}
         data-testid="calendar-scroll"
+        data-opened={zoomReady || undefined}
         data-ux="time-grid"
         aria-busy={pending || undefined}
         // Blocks' words stick under the header, and under the "earlier" cue while it is there.
@@ -93,7 +95,6 @@ export function TimeGrid({ view, days, totals, total, slot, zoomReady, pending, 
               last={last(i)}
               nowMinute={date === today ? nowMinute : null}
               now={now}
-              timeZone={timeZone}
               onOpen={onOpen}
               onAdd={onAdd}
             />
@@ -108,11 +109,12 @@ export function TimeGrid({ view, days, totals, total, slot, zoomReady, pending, 
 
 /** Above the gutter. On a phone, where the toolbar has no room, it holds the range's total. */
 function CornerCell({ label, total }: { label: string; total: number }) {
+  const fmt = useFormat();
   return (
     <div className="sticky top-0 left-0 z-30 flex h-14 flex-col items-center justify-center border-r border-b bg-card" style={{ gridColumn: 1, gridRow: 1 }}>
       <span className="text-xs text-muted-foreground md:hidden">{label}</span>
       <span data-testid="calendar-corner-total" className="text-xs font-semibold tabular-nums md:hidden">
-        {formatDuration(total, "compact")}
+        {fmt.duration(total)}
       </span>
     </div>
   );

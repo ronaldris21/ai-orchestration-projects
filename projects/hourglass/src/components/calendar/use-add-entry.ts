@@ -3,16 +3,17 @@
 import { useState } from "react";
 import { createManualEntry, type NewManualEntry } from "@/components/tracker/create-manual-entry";
 import { usePickState } from "@/components/tracker/use-pick-state";
-import { editManualField, formatClock, formatDuration, manualEntryRange, parseClock, planManualSubmit, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { editManualField, formatClock, manualEntryRange, parseClock, planManualSubmit, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
 import type { Draft } from "./types";
 
 /** What Save is waiting on: the overnight question (CLK-152) or the overlap and future question (CLK-184). */
 export type Pending = { kind: "overnight"; seconds: number } | { kind: "concerns"; concerns: Concerns };
 
-const fieldsOf = ({ startMinute, endMinute }: Draft): ManualFields => ({
+const fieldsOf = ({ startMinute, endMinute }: Draft, duration: (seconds: number) => string): ManualFields => ({
   start: formatClock(startMinute),
   end: formatClock(endMinute),
-  duration: formatDuration((endMinute - startMinute) * 60),
+  duration: duration((endMinute - startMinute) * 60),
 });
 
 const tidyClock = (value: string) => {
@@ -26,7 +27,8 @@ type Options = { draft: Draft; timeZone: string; onSaved: (date: string) => void
 export function useAddEntry({ draft, timeZone, onSaved }: Options) {
   const [description, setDescription] = useState("");
   const picks = usePickState();
-  const [fields, setFields] = useState(() => fieldsOf(draft));
+  const { durationExact } = useFormat();
+  const [fields, setFields] = useState(() => fieldsOf(draft, durationExact));
   const [date, setDate] = useState(draft.date);
   const [edited, setEdited] = useState<ManualField>("start");
   const [pending, setPending] = useState<Pending | null>(null);
