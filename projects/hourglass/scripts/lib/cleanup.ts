@@ -81,9 +81,9 @@ function groupKiller(child: ChildProcess, graceMs: number): () => Promise<void> 
 }
 
 /**
- * For a child spawned `detached: true` (its own process group): on SIGINT/SIGTERM/SIGHUP, kill the whole group. A stage
- * blocked in `spawnSync` cannot run its own handler, so only the group signal reaches Playwright, the server and their
- * children. Returns the unregister function.
+ * For a child spawned `detached: true` (its own process group): on SIGINT/SIGTERM/SIGHUP, SIGTERM the whole group, wait
+ * for it to close, and SIGKILL the group after `graceMs`. A stage blocked in `spawnSync` cannot run its own handler, so
+ * only the group signal reaches Playwright, the server and their children. Returns the unregister function.
  */
 export function killGroupOnCleanup(child: ChildProcess, graceMs = 30_000): () => void {
   const unregister = registerCleanup(groupKiller(child, graceMs));

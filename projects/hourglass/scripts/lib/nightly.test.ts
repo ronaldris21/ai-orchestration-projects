@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { launchdPlist } from "./cd/launchd";
 import { SLOT_LOCK_OPTS } from "./ci-slots";
 import { LockBusyError, LockLostError, withLock } from "./lock";
-import { EXIT_BUSY, NIGHTLY_AT, NIGHTLY_LABEL, type NightlyDeps, nightlyCommand, runNightlyCi } from "./nightly";
+import { EXIT_BUSY, NIGHTLY_AT, NIGHTLY_LABEL, type NightlyDeps, nightlyCommand, nightlyLock, runNightlyCi } from "./nightly";
+import { pidAlive } from "./proc";
 
 vi.mock("./lock", async (original) => ({ ...(await original<typeof import("./lock")>()), withLock: vi.fn(async () => 0) }));
 
@@ -93,20 +94,13 @@ describe("nightlyCommand", () => {
       lost.signal.addEventListener("abort", () => reject(lost.signal.reason), { once: true });
       fn(lost.signal).then(resolve, reject);
     });
-  const gone = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return false;
-    } catch {
-      return true;
-    }
-  };
-
   it("losing the lock kills the CI process group, waits for it, and records one red night", async () => {
     const lost = new AbortController();
     const pidFile = join(dir, "pids");
-    // A stand-in CI with a child of its own, both alive for a minute unless the group is killed.
-    const script = `const c = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "inherit" });
+    // A stand-in CI with a child of its own, both alive for a minute unless the group is killed. It takes a while to
+    // stop, as a real run does while it cleans up.
+    const script = `process.on("SIGTERM", () => setTimeout(() => process.exit(), 500));
+const c = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "inherit" });
 require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, process.pid + " " + c.pid); setTimeout(() => {}, 60000);`;
     const night = nightlyCommand([], { ...deps(), lock: losable(lost), runCi: async (_cwd, logFile, signal) => runNightlyCi(dir, logFile, signal, [process.execPath, "-e", script]) });
     const failed = expect(night).rejects.toThrow("lost");
@@ -115,9 +109,10 @@ require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, process.pid + " " +
     try {
       lost.abort(new LockLostError("nightly", "connection-closed", "the holding connection closed"));
       await failed;
-      await vi.waitFor(() => expect(pids.filter((pid) => !gone(pid))).toEqual([]), { timeout: 5000 });
+      expect(pidAlive(pids[0]!)).toBe(false); // the nightly did not end before its CI had
+      await vi.waitFor(() => expect(pids.filter((pid) => pidAlive(pid))).toEqual([]), { timeout: 5000 });
     } finally {
-      for (const pid of pids) if (!gone(pid)) process.kill(pid, "SIGKILL");
+      for (const pid of pids) if (pidAlive(pid)) process.kill(pid, "SIGKILL");
     }
     expect(rows()).toEqual([["unknown", "red", "-", "lock"]]);
     expect(notified).toEqual(["Hourglass nightly could not run"]);
@@ -133,7 +128,7 @@ require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, process.pid + " " +
   });
 
   it("takes the nightly lock with no heartbeat check, as CI slots do", async () => {
-    await nightlyCommand([]);
+    await nightlyLock(async () => 0);
     expect(withLock).toHaveBeenCalledWith("nightly", expect.any(Function), SLOT_LOCK_OPTS);
   });
 

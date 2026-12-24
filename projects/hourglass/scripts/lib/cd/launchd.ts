@@ -42,6 +42,9 @@ function scheduleXml(s: Schedule): string {
 }
 
 /** The agent definition. KeepAlive restarts the loop if it exits (a crash, or exit 75 when another cd loop holds the lock); ThrottleInterval spaces restarts. */
+/** Where an agent's own output goes, inside its runs folder. */
+export const launchdLog = (runsDir: string): string => join(runsDir, "launchd.log");
+
 export function launchdPlist(p: PlistInput): string {
   const args = [p.node, p.tsxCli, "scripts/pipeline.ts", p.command ?? "cd"].map((a) => `    <string>${esc(a)}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -92,7 +95,7 @@ function plistInput(agent: Agent): PlistInput {
     tsxCli,
     root: PROJECT_ROOT,
     path: [...new Set(dirs)].join(":"),
-    logFile: join(agent.runsDir, "launchd.log"),
+    logFile: launchdLog(agent.runsDir),
     command: agent.command,
     schedule: agent.schedule,
   };
