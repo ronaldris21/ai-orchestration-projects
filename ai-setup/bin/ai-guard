@@ -5,7 +5,8 @@
 # Enforcer for class secret-in-output. Not a sandbox: it stops the common leaks.
 # Also the tamper guard of class host-overload-test-run (bin/ai-load-gate): it denies commands that drop or override the
 # NODE_OPTIONS preload, and agent writes to the load-gate state dir (the human's kill switch and host override).
-# Also gates `gh pr ready` on review-and-simplify evidence and a fresh base (bin/ai-review-gate), and
+# Also gates `gh pr ready` on review-and-simplify evidence and a fresh base, and `gh pr merge` on a green CI
+# record for the PR head (both bin/ai-review-gate), and
 # keeps parallel builders from overwriting each other's PR text: `gh pr edit` must name its PR by
 # number, and a `--body-file` on `gh pr create|edit` for a ticket branch (t/<ID>-...) must have the
 # ticket id in its path (`--body` and stdin are exempt).
@@ -112,7 +113,9 @@ pr_text_gate() {
   if [ "$verb" = edit ]; then
     case $num in *'$'*|*'`'*) deny "ai-guard: write the PR number literally (gh pr edit 12 --body-file ...): this hook cannot expand $num." ;; esac
     cwd=$(jq -r '.cwd // empty' <<<"$input")
-    branch=$(cd "$cwd" 2>/dev/null; gh pr view "$num" ${rflag[@]+"${rflag[@]}"} --json headRefName --jq .headRefName 2>&1) || deny "ai-guard: cannot resolve PR $num to check its --body-file name: $branch"
+    # stdout only: gh writes hints to stderr in agent sessions. An empty answer denies.
+    branch=$(cd "$cwd" 2>/dev/null; gh pr view "$num" ${rflag[@]+"${rflag[@]}"} --json headRefName --jq .headRefName 2>/dev/null) && [ -n "$branch" ] ||
+      deny "ai-guard: cannot resolve PR $num to check its --body-file name: $(cd "$cwd" 2>/dev/null; gh pr view "$num" ${rflag[@]+"${rflag[@]}"} --json headRefName 2>&1 >/dev/null)"
   else
     branch=${head#*:}
     [ -n "$branch" ] || { cwd=$(jq -r '.cwd // empty' <<<"$input"); branch=$(git -C "${cwd:-.}" symbolic-ref -q --short HEAD 2>/dev/null); }
@@ -163,6 +166,72 @@ cd_targets() {
     r=$(resolve_dir "$t" "$cur"); [ -z "$r" ] || { cur=$r; printf '%s\n' "$cur"; }
   done < <(grep -oE "(^|[;&|(){\`])[[:space:]]*(eval[[:space:]]+)?${gh_pre}(cd|pushd)[[:space:]]+(-[A-Za-z@]+[[:space:]]+)*(--[[:space:]]+)?(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)" <<<"$1")
 }
+# gh_words <byte offset> <closing quote>: the words of the shell command on stdin from that offset to where its simple
+# command ends, one per line. Exits 3 when the offset is in the middle of a word (`merged`, not `merge`), and 4 on a
+# `$(` that never closes (a lone paren in a heredoc), which would swallow the words after it.
+gh_words() {
+  LC_ALL=C awk -v at="$1" -v outer="$2" '
+    function emit() { if (has) { if (skip) skip = 0; else { gsub(/\n/, " ", w); print w } } w = ""; has = 0 }
+    # group(i): the index after the parenthesis group that opens at i+1 (i is on the `$`).
+    function group(i,   d, ch) { for (i++; i <= n; i++) { ch = substr(s, i, 1); if (ch == "(") d++; else if (ch == ")" && !--d) return i + 1 } exit 4 }
+    { s = s (NR > 1 ? "\n" : "") $0 }
+    END {
+      n = length(s); i = at + 1
+      if (i <= n && substr(s, i, 1) !~ /[ \t\n;&|()<>`"\047\\]/) exit 3
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == outer) break
+        if (c == "\\") { d = substr(s, i + 1, 1); if (d != "\n") { w = w d; has = 1 } i += 2 }
+        else if (c == "\047") { j = index(substr(s, i + 1), c); if (!j) break; w = w substr(s, i + 1, j - 1); has = 1; i += j + 1 }
+        else if (c == "\"") {
+          for (j = i + 1; j <= n && (d = substr(s, j, 1)) != "\""; ) {
+            if (d == "\\") { w = w substr(s, j + 1, 1); j += 2 }
+            else if (d == "$" && substr(s, j + 1, 1) == "(") { k = group(j); w = w substr(s, j, k - j); j = k }
+            else { w = w d; j++ }
+          }
+          if (j > n) break
+          has = 1; i = j + 1
+        }
+        else if (c == "$" && substr(s, i + 1, 1) == "(") { k = group(i); w = w substr(s, i, k - i); has = 1; i = k }
+        else if (c == " " || c == "\t") { emit(); i++ }
+        else if (c == "#" && !has) break
+        else if (c == "<" || c == ">" || (c == "&" && substr(s, i + 1, 1) == ">")) {
+          if (w ~ /^[0-9]+$/) { w = ""; has = 0 } else emit()
+          while (i <= n && substr(s, i, 1) ~ /[<>&|]/) i++
+          skip = 1
+        }
+        else if (c == "`") { j = index(substr(s, i + 1), c); if (!j) break; w = w substr(s, i, j + 1); has = 1; i += j + 1 }
+        else if (c ~ /[\n;&|()]/) break
+        else { w = w c; has = 1; i++ }
+      }
+      emit()
+    }'
+}
+# merge_gate <command> <hook cwd>: judges every `gh pr merge` in the command, and may deny. It reads the command as
+# written and never rewrites it, so quoted text cannot hide a later command. Matched where `gh pr ready` is.
+merge_gate() {
+  local c=$1 cwd=$2 re off m q words w rf why
+  local n=0
+  local -a args
+  local sh_re='(bash|sh|zsh|eval)([[:space:]]+-[A-Za-z]+)*[[:space:]]+(["'"'"'])'
+  re=${gh_cmd_re/"(ready|create|edit)"/merge}; re=${re%"([[:space:]][^;&|]*)?"}
+  while IFS=: read -r off m; do
+    [ -n "$m" ] || continue
+    # A merge inside quotes (`bash -c "..."`) or backticks ends at the closing one.
+    q=""; [[ "$m" == '`'* ]] && q='`'; [[ "$m" =~ $sh_re ]] && q=${BASH_REMATCH[3]}
+    words=$(gh_words $((off + $(printf %s "$m" | wc -c))) "$q" <<<"$c") ||
+      { [ $? -eq 3 ] && continue; deny "ai-guard: cannot read the words after gh pr merge (an unclosed \$( ), so the merge is denied. Pass the body with --body-file."; }
+    [ ${#c} -le 65536 ] || deny "ai-guard: this command is too long to judge its gh pr merge inside the hook's timeout. Run the merge as its own command."
+    # Each merge costs a gh lookup.
+    n=$((n + 1)); [ "$n" -le 4 ] || deny "ai-guard: more than 4 gh pr merge in one command would outlast the hook's timeout. Run them in separate commands."
+    args=()
+    # The repository: -R/--repo before `pr`, else GH_REPO (as in gh). Both reach the gate as -R.
+    if [[ "$m" =~ [[:space:]](-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]] ]]; then rf=${BASH_REMATCH[3]}; args=(-R "${rf//[\"\']/}")
+    elif [[ "$m" =~ GH_REPO=([^[:space:]]+) ]]; then rf=${BASH_REMATCH[1]}; args=(-R "${rf//[\"\']/}"); fi
+    if [ -n "$words" ]; then while IFS= read -r w; do args+=("$w"); done <<<"$words"; fi
+    why=$(cd "$cwd" 2>/dev/null; "$here/ai-review-gate" --merge ${args[@]+"${args[@]}"}) || deny "$why"
+  done < <(LC_ALL=C grep -obE "$re" <<<"$c")
+}
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
     p=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
@@ -173,6 +242,8 @@ case "$tool" in
     { [ -n "$p" ] && is_secret_path "$p"; } || [[ "$g" == .env* && "$g" != .env.example ]] && deny "ai-guard: do not search secret files." ;;
   Bash)
     c=$(jq -r '.tool_input.command // empty' <<<"$input")
+    # Merges are judged first: the checks below are slow on long commands, and a hook that times out does not deny.
+    merge_gate "$c" "$(jq -r '.cwd // empty' <<<"$input")"
     lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}; lg_segs=${lg_segs//|/$'\n'}; lg_segs=${lg_segs//&/$'\n'}
     for lg_pat in '$(' '`' '<(' '>('; do lg_segs=${lg_segs//"$lg_pat"/$'\n'}; done
     while IFS= read -r lg_seg; do lg_tamper "$lg_seg"; done <<<"$lg_segs"
