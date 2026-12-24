@@ -125,8 +125,19 @@ test.describe("Clients page", () => {
 
     await dialog.getByRole("button", { name: "Archive client and projects" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByTestId("client-toast")).toContainText("Archived Globex and 2 projects.");
+    const toast = page.getByTestId("client-toast");
+    await expect(toast).toContainText("Archived Globex and 2 projects.");
     expect(await activeProjects()).toBe(0);
+
+    // A double click on Undo sends it once, so no refusal replaces the success message.
+    let sent = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST" && "next-action" in r.headers()) sent += 1;
+    });
+    await toast.getByRole("button", { name: "Undo" }).dblclick();
+    await expect(toast).toContainText("Restored Globex and its 2 projects.");
+    expect(sent).toBe(1);
+    expect(await activeProjects()).toBe(2);
   });
 
   test("deleting an archived client asks first; Cancel keeps it and Delete removes it for good", async ({ page, db, workspace }) => {

@@ -36,10 +36,13 @@ function useClientArchiving() {
   const [toast, setToast] = useState<ClientToastData | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
   const notify = (t: Omit<ClientToastData, "key">) => setToast({ ...t, key: Date.now() });
+  const undoing = useRef<string | null>(null); // the stamp of the Undo in flight
 
   async function undoArchive(client: ClientRowData, claim: { stamp: string; count: number }) {
-    dismissToast(); // takes the button away, so a double click can't send a second Undo
-    const r = await undoArchiveClientAction(client.id, claim);
+    // A double click would send a second Undo, whose refusal would replace the success message.
+    if (undoing.current === claim.stamp) return;
+    undoing.current = claim.stamp;
+    const r = await undoArchiveClientAction(client.id, claim).finally(() => (undoing.current = null));
     if (!r.ok) return notify({ kind: "error", text: r.message });
     const text = r.restored > 0 ? `Restored ${client.name} and its ${plural(r.restored)}.` : `Restored ${client.name}.`;
     notify({ kind: "info", text });
