@@ -1,40 +1,15 @@
 {
   "label": "d-critic-r2",
-  "capturedAt": "2026-12-24T17:49:48.308Z",
+  "capturedAt": "2026-12-24T18:06:55.591Z",
   "build": {
     "stale": false
   },
   "newRuntimeDependencies": [],
   "firstLoadJs": {
-    "kb": 867.9,
+    "kb": 868,
     "gzipKb": 283.9
   },
   "shots": {
-    "calendar-week@desktop-dark": {
-      "status": "ok",
-      "file": "screens/calendar-week-desktop-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 28,
-        "cut": 4,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 14,
-        "total": 14,
-        "unmatched": 0
-      }
-    },
     "calendar-week@mobile-dark": {
       "status": "ok",
       "file": "screens/calendar-week-mobile-dark.png",
@@ -50,11 +25,9 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 14,
-        "cut": 4,
-        "covered": [
-          "Polishing the release notes"
-        ]
+        "texts": 13,
+        "cut": 3,
+        "covered": []
       },
       "blocks": {
         "passing": 12,
@@ -77,11 +50,9 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 14,
-        "cut": 4,
-        "covered": [
-          "Polishing the release notes"
-        ]
+        "texts": 13,
+        "cut": 3,
+        "covered": []
       },
       "blocks": {
         "passing": 12,
@@ -114,9 +85,9 @@
         "unmatched": 0
       }
     },
-    "calendar-day@mobile-light": {
+    "calendar-week@desktop-dark": {
       "status": "ok",
-      "file": "screens/calendar-day-mobile-light.png",
+      "file": "screens/calendar-week-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -129,13 +100,13 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 10,
-        "cut": 3,
+        "texts": 28,
+        "cut": 4,
         "covered": []
       },
       "blocks": {
-        "passing": 4,
-        "total": 4,
+        "passing": 14,
+        "total": 14,
         "unmatched": 0
       }
     },
@@ -189,6 +160,31 @@
         "unmatched": 0
       }
     },
+    "calendar-day@mobile-light": {
+      "status": "ok",
+      "file": "screens/calendar-day-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 10,
+        "cut": 3,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
     "calendar-day@desktop-dark": {
       "status": "ok",
       "file": "screens/calendar-day-desktop-dark.png",
@@ -214,6 +210,21 @@
         "unmatched": 0
       }
     },
+    "picker-open@mobile-dark": {
+      "status": "ok",
+      "file": "screens/picker-open-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
     "picker-open@mobile-light": {
       "status": "ok",
       "file": "screens/picker-open-mobile-light.png",
@@ -232,21 +243,6 @@
     "picker-open@desktop-dark": {
       "status": "ok",
       "file": "screens/picker-open-desktop-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0
-    },
-    "picker-open@mobile-dark": {
-      "status": "ok",
-      "file": "screens/picker-open-mobile-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -324,31 +320,6 @@
         "unmatched": 0
       }
     },
-    "zoom-max@desktop-dark": {
-      "status": "ok",
-      "file": "screens/zoom-max-desktop-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 3,
-        "cut": 0,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 14,
-        "total": 14,
-        "unmatched": 0
-      }
-    },
     "zoom-max@desktop-light": {
       "status": "ok",
       "file": "screens/zoom-max-desktop-light.png",
@@ -374,9 +345,34 @@
         "unmatched": 0
       }
     },
-    "zoom-min@mobile-dark": {
+    "zoom-max@desktop-dark": {
       "status": "ok",
-      "file": "screens/zoom-min-mobile-dark.png",
+      "file": "screens/zoom-max-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 3,
+        "cut": 0,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "zoom-min@mobile-light": {
+      "status": "ok",
+      "file": "screens/zoom-min-mobile-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -399,9 +395,9 @@
         "unmatched": 0
       }
     },
-    "zoom-min@mobile-light": {
+    "zoom-min@mobile-dark": {
       "status": "ok",
-      "file": "screens/zoom-min-mobile-light.png",
+      "file": "screens/zoom-min-mobile-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -474,9 +470,9 @@
         "unmatched": 0
       }
     },
-    "held-week@mobile-light": {
+    "held-week@desktop-light": {
       "status": "ok",
-      "file": "screens/held-week-mobile-light.png",
+      "file": "screens/held-week-desktop-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -489,15 +485,15 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 29,
-        "cut": 11,
+        "texts": 41,
+        "cut": 5,
         "covered": [
-          "Photo selection"
+          "Website redesign ·"
         ]
       },
       "blocks": {
-        "passing": 20,
-        "total": 20,
+        "passing": 21,
+        "total": 21,
         "unmatched": 0
       }
     },
@@ -528,9 +524,9 @@
         "unmatched": 0
       }
     },
-    "held-week@desktop-light": {
+    "held-week@mobile-light": {
       "status": "ok",
-      "file": "screens/held-week-desktop-light.png",
+      "file": "screens/held-week-mobile-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -543,15 +539,15 @@
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 41,
-        "cut": 5,
+        "texts": 29,
+        "cut": 11,
         "covered": [
-          "Website redesign ·"
+          "Photo selection"
         ]
       },
       "blocks": {
-        "passing": 21,
-        "total": 21,
+        "passing": 20,
+        "total": 20,
         "unmatched": 0
       }
     },
@@ -582,33 +578,6 @@
         "unmatched": 0
       }
     },
-    "held-dense-day@mobile-dark": {
-      "status": "ok",
-      "file": "screens/held-dense-day-mobile-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 1,
-          "targets": [
-            "summary"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 21,
-        "cut": 0,
-        "covered": [
-          "Photo selection"
-        ]
-      },
-      "blocks": {
-        "passing": 14,
-        "total": 14,
-        "unmatched": 0
-      }
-    },
     "held-dense-day@mobile-light": {
       "status": "ok",
       "file": "screens/held-dense-day-mobile-light.png",
@@ -636,9 +605,36 @@
         "unmatched": 0
       }
     },
-    "held-dense-day@desktop-light": {
+    "held-dense-day@mobile-dark": {
       "status": "ok",
-      "file": "screens/held-dense-day-desktop-light.png",
+      "file": "screens/held-dense-day-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 21,
+        "cut": 0,
+        "covered": [
+          "Photo selection"
+        ]
+      },
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "held-dense-day@desktop-dark": {
+      "status": "ok",
+      "file": "screens/held-dense-day-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -663,9 +659,9 @@
         "unmatched": 0
       }
     },
-    "held-dense-day@desktop-dark": {
+    "held-dense-day@desktop-light": {
       "status": "ok",
-      "file": "screens/held-dense-day-desktop-dark.png",
+      "file": "screens/held-dense-day-desktop-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -732,9 +728,9 @@
       },
       "blocks": null
     },
-    "check-short-week@desktop-light": {
+    "check-short-week@desktop-dark": {
       "status": "ok",
-      "file": "screens/check-short-week-desktop-light.png",
+      "file": "screens/check-short-week-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -756,9 +752,9 @@
       },
       "blocks": null
     },
-    "check-short-week@desktop-dark": {
+    "check-short-week@desktop-light": {
       "status": "ok",
-      "file": "screens/check-short-week-desktop-dark.png",
+      "file": "screens/check-short-week-desktop-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -869,14 +865,14 @@
     "toolbarFound": true
   },
   "styles": {
-    "dark": {
-      "fontSizes": 4,
-      "textColors": 7,
-      "backgroundColors": 13
-    },
     "light": {
       "fontSizes": 4,
       "textColors": 8,
+      "backgroundColors": 13
+    },
+    "dark": {
+      "fontSizes": 4,
+      "textColors": 7,
       "backgroundColors": 13
     }
   },
@@ -893,7 +889,7 @@
     "load": 0,
     "f1": 0
   },
-  "pickerVisibleMs": 48.4,
+  "pickerVisibleMs": 48.7,
   "motionMs": {
     "100": 48,
     "250": 1
@@ -1693,7 +1689,7 @@
           "firstRowTop": 165,
           "totalTop": null,
           "totalShown": null,
-          "dataSharePct": 64.3,
+          "dataSharePct": 73.5,
           "stickingOut": {
             "count": 0,
             "items": []
@@ -1734,7 +1730,7 @@
           "firstRowTop": 165,
           "totalTop": null,
           "totalShown": null,
-          "dataSharePct": 64.3,
+          "dataSharePct": 73.5,
           "stickingOut": {
             "count": 0,
             "items": []
@@ -1854,7 +1850,7 @@
           "firstRowTop": 197,
           "totalTop": null,
           "totalShown": null,
-          "dataSharePct": 64.3,
+          "dataSharePct": 71,
           "stickingOut": {
             "count": 0,
             "items": []
@@ -1863,6 +1859,7 @@
           "textColors": 4,
           "cls": 0
         },
+        "full": "screens/team-member-mobile-light-full.png",
         "coverage": {
           "expected": 9,
           "found": 9,
@@ -1894,7 +1891,7 @@
           "firstRowTop": 197,
           "totalTop": null,
           "totalShown": null,
-          "dataSharePct": 64.3,
+          "dataSharePct": 71,
           "stickingOut": {
             "count": 0,
             "items": []
@@ -2742,7 +2739,7 @@
           "firstRowTop": 262,
           "totalTop": 179,
           "totalShown": true,
-          "dataSharePct": 53.8,
+          "dataSharePct": 55,
           "stickingOut": {
             "count": 0,
             "items": []
@@ -2772,7 +2769,7 @@
           "firstRowTop": 262,
           "totalTop": 179,
           "totalShown": true,
-          "dataSharePct": 53.8,
+          "dataSharePct": 55,
           "stickingOut": {
             "count": 0,
             "items": []
@@ -2976,24 +2973,24 @@
     },
     "firstLoadJs": {
       "/projects": {
-        "kb": 808.4,
-        "gzipKb": 262.4
+        "kb": 808.6,
+        "gzipKb": 262.5
       },
       "/team": {
-        "kb": 797.6,
+        "kb": 797.9,
         "gzipKb": 259
       },
       "/reports/summary": {
-        "kb": 829.2,
-        "gzipKb": 270.7
+        "kb": 829.6,
+        "gzipKb": 270.9
       },
       "/reports/detailed": {
         "kb": 847.6,
         "gzipKb": 277.5
       },
       "/reports/weekly": {
-        "kb": 817.2,
-        "gzipKb": 267.1
+        "kb": 817.7,
+        "gzipKb": 267.3
       }
     }
   }
