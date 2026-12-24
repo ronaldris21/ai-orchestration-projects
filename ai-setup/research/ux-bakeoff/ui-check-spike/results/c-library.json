@@ -1,0 +1,10 @@
+{
+  "ms": 6609,
+  "items": 128,
+  "groupsOpened": 9,
+  "problems": [
+    "desktop / add dialog: \"End\" sticks out",
+    "desktop / short beside long / Short then half hour B (30 min): only inside a group, though it is neither short nor overlapping",
+    "phone / short beside long / Short then half hour B (30 min): only inside a group, though it is neither short nor overlapping"
+  ]
+}

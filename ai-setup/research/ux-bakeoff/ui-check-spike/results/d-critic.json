@@ -1,0 +1,11 @@
+{
+  "ms": 5912,
+  "items": 128,
+  "groupsOpened": 9,
+  "problems": [
+    "desktop / short beside long / First short (5 min): sliced: First short (under Second short) | only 20% clickable",
+    "desktop / short beside long / Second short (5 min): sliced: Second short (under Third short) | only 20% clickable",
+    "desktop / short beside long / Short then half hour B (30 min): only inside a group, though it is neither short nor overlapping",
+    "phone / short beside long / Short then half hour B (30 min): only inside a group, though it is neither short nor overlapping"
+  ]
+}

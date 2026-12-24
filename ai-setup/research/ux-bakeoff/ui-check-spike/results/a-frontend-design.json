@@ -1,0 +1,17 @@
+{
+  "ms": 8329,
+  "items": 128,
+  "groupsOpened": 11,
+  "problems": [
+    "desktop / busy week / Check-in (10 min): sliced: Check-in (under Chart colors); 0:10:00 (under Chart colors)",
+    "desktop / packed day / Check-in (10 min): sliced: Check-in (under Chart colors); 0:10:00 (under Chart colors); 2:30 PM – 2:40 PM (under Chart colors)",
+    "desktop / short beside long / Short then half hour B (30 min): only inside a group, though it is neither short nor overlapping",
+    "desktop / short beside long / Short then long B (175 min): only inside a group, though it is neither short nor overlapping",
+    "desktop / short beside long / Short with a gap A (5 min): sliced: Short with a gap A (under Short with a gap B); 0:05:00 (under Short with a gap B)",
+    "phone / busy week / Check-in (10 min): sliced: Check-in (under Chart colors)",
+    "phone / packed day / Check-in (10 min): sliced: Check-in (under Chart colors); 0:10:00 (under Chart colors); 2:30 PM – 2:40 PM (under Chart colors)",
+    "phone / short beside long / Short then half hour B (30 min): only inside a group, though it is neither short nor overlapping",
+    "phone / short beside long / Short then long B (175 min): only inside a group, though it is neither short nor overlapping",
+    "phone / short beside long / Short with a gap A (5 min): sliced: Short with a gap A (under Short with a gap B)"
+  ]
+}
