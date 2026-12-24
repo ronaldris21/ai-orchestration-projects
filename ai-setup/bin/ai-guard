@@ -237,15 +237,12 @@ merge_gate() {
 # Only treehouse creates slots, inside its own process, so an add typed by an agent is an improvised worktree wherever it
 # points. A text test on purpose: it also denies prose that names the command.
 wt_hit='(^|[^[:alnum:]_.-])(-C[[:space:]]+[^[:space:]$`;&|()<>]+[[:space:]]+)*worktree[[:space:]]+(add([[:space:]]|$)|\$)'
-# The command without quotes and backslashes. jq, because bash 3.2 substitutions take seconds on a few KB.
-wt_norm='(.tool_input.command // "" | explode - [34,39,92])'
 wt_one_dir='^[^-]?-C[[:space:]]+([^[:space:]]+)[[:space:]]+worktree'
 wt_msg='ai-guard: this repo uses the treehouse pool, so worktrees come only from ai-slot: SLOT=$(ai-slot <branch> <holder>). An existing branch works for review or deploy; detach with git -C "$SLOT" switch --detach <sha>. When the pool is full, ai-slot waits and prints your queue position; exit 75 means log BLOCKED in the ticket and stop (a builder also sets it to blocked). Never improvise a worktree. (Writing about this command? Put the text in a file with the Write tool and use git commit -F or --body-file.)'
-# wt_gate <hook cwd>: may deny. A literal -C right before `worktree` decides for that add; otherwise the session's project
-# or the cwd does.
+# wt_gate <hook cwd> <command as one line, without quotes and backslashes>: may deny. A literal -C right before `worktree`
+# decides for that add; otherwise the session's project or the cwd does.
 wt_gate() {
-  local cwd=$1 n hits m d rc trust=1 judged=""
-  n=$(jq -r "$wt_norm | map(if . == 10 then 32 else . end) | implode" <<<"$input")
+  local cwd=$1 n=$2 hits m d rc trust=1 judged=""
   hits=$(grep -oE "$wt_hit" <<<"$n"); [ $? -le 1 ] || exit 1
   [ -n "$hits" ] || return 0
   # These point git at another repo while -C names a harmless one.
@@ -287,13 +284,13 @@ judge() {
         case $w in
           deny$'\t'*) refusal=${w#*$'\t'} ;;
           gh) has_gh=1 ;;
-          worktree) has_wt=1 ;;
+          worktree$'\t'*) has_wt=${w#*$'\t'} ;;
           seg$'\t'*) lg_segs+=("${w#*$'\t'}") ;;
           ?*) exit 1 ;;
         esac
       done <<<"$words"
       [ -z "$has_gh" ] || merge_gate "$c" "$cwd"
-      [ -z "$has_wt" ] || wt_gate "$cwd"
+      [ -z "$has_wt" ] || wt_gate "$cwd" "$has_wt"
       for w in ${lg_segs[@]+"${lg_segs[@]}"}; do lg_tamper "$w"; done
       [ -z "$refusal" ] || deny "$refusal"
       [ -n "$has_gh" ] || exit 0
@@ -305,7 +302,7 @@ judge() {
         [ -n "$ready" ] || continue
         # The words before `pr` decide the repository: an explicit -R/--repo wins, GH_REPO=o/r only stands in when there is none
         # (as in gh), and the command word may be quoted or an expansion. Either one reaches the gate as -R.
-        pre=$(sed -E "s/[[:space:]]${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}.*\$//" <<<"$ready")
+        pre=$(sed -E "s/[[:space:]]${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}.*\$//" <<<"$ready") || exit 1
         repo=(); if [[ "$pre" =~ (^|[[:space:]])(-R|--repo)([[:space:]]+|=)([^[:space:]]+)$ ]]; then rf=${BASH_REMATCH[4]}; repo=(-R "${rf//[\"\']/}")
         elif [[ "$pre" =~ (^|[^A-Za-z0-9_])GH_REPO=(\"[^\"]*\"|\'[^\']*\'|[^[:space:];\&\|\)]+) ]]; then rf=${BASH_REMATCH[2]}; repo=(-R "${rf//[\"\']/}"); fi
         [[ "$ready" =~ [[:space:]]${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}(.*)$ ]]

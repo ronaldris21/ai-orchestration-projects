@@ -19,7 +19,8 @@ To install the plugin:
 
 - Claude Code, signed in. Run `claude update` first.
 - `git` 2.38 or later, `bash`, `curl`.
-- `jq` and `perl` (macOS has it). Without them the safety hook refuses every shell command.
+- `jq` and `perl` (macOS has it). Without `jq` the safety hook refuses every read, search and shell command; without
+  `perl`, every shell command.
 - `node`, for the gate that stops heavy test runs on a busy machine.
 
 To run the team on a project, also:
@@ -184,9 +185,9 @@ All of this applies **in every repository**, with or without ai-setup. A refusal
 `ai-review-gate:`. The hook reads the command's text, so a command that only quotes one of these can be refused too.
 It is not a sandbox: it stops common mistakes, not a determined command.
 
-It fails closed. It needs `jq` and `perl`. When it takes over 20 seconds, or one of its tools is missing or fails, the
-call is refused. If the hook itself is cut off or can't start, `onFailure: "block"` in `hooks.json` refuses the call from
-Claude Code 2.1.295 on; an older version ignores that field and lets the call through.
+It fails closed: a call is refused when checking it takes over 20 seconds, when the hook can't read it, or when a shell
+command is over 64 KB. If the hook itself is cut off or can't start, `onFailure: "block"` in `hooks.json` refuses the
+call from Claude Code 2.1.295 on; an older version ignores that field and lets the call through.
 
 Secrets. The names covered are `.env`, and `.env` with a single suffix, such as `.env.local` or `.env.production`
 (`.env.example` and `.env.sample` are allowed). Do not rely on this guard as your only protection for secrets.
@@ -206,8 +207,6 @@ Node settings, which protect the test-load gate and are refused even where the g
 - Inline code (`node -e`, and the same for `tsx`, `bun` or `deno`) that starts Vitest through its API.
 - Writing to `~/.local/state/ai-setup/load-gate/`, or running a command on `~/.local/state/ai-setup/` that could change
   it, `cd` included.
-
-Size: any shell command over 64 KB. Split it, or write the text with the Write tool.
 
 Worktrees:
 

@@ -4,14 +4,6 @@
 # Commands are only text on the hook's stdin; none of them runs.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-if [ "${1:-}" = --run ]; then # --run <old guard> <new guard> <n>...: writes <n>.old and <n>.new
-  old=$2 new=$3; shift 3
-  for n in "$@"; do
-    "$old" < "$n.json" > "$n.old" 2>/dev/null
-    "$new" < "$n.json" > "$n.new" 2>/dev/null
-  done
-  exit 0
-fi
 new=${1:-$here/../bin/ai-guard}
 new=$(cd "$(dirname "$new")" && pwd)/${new##*/}
 base=463c4cd126f589dd0928210139fdf33b3e1fe28e
@@ -65,7 +57,8 @@ done <<<"$shapes"
 jq -cRs --arg d "$d/repo" 'split("\u0000")[:-1][] | {tool_name:"Bash",cwd:$d,tool_input:{command:.}}' < all |
   { n=0; while IFS= read -r j; do printf '%s\n' "$j" > "$n.json"; n=$((n + 1)); done; echo "$n" > count; }
 total=$(cat count)
-seq 0 $((total - 1)) | env -u CLAUDE_PROJECT_DIR -u AI_SETUP_TICKETS PATH="$d/bin:$PATH" xargs -P 6 -n 20 bash "$here/${0##*/}" --run "$d/old/ai-guard" "$new"
+seq 0 $((total - 1)) | env -u CLAUDE_PROJECT_DIR -u AI_SETUP_TICKETS PATH="$d/bin:$PATH" xargs -P 6 -n 20 bash -c '
+  for n in "${@:2}"; do ./old/ai-guard < "$n.json" > "$n.old" 2>/dev/null; "$1" < "$n.json" > "$n.new" 2>/dev/null; done' _ "$new"
 
 refused() { grep -qE '"permissionDecision": ?"deny"' "$1"; }
 n=0 fail=0

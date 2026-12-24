@@ -1091,7 +1091,7 @@ gone() { local i p; p=$(cat "$lim/pid") && [ -n "$p" ] || return 1; for ((i = 0;
 hangs() { local tool=$1 # hangs <tool> <command>
   : > "$lim/pid"; script "$tool" "echo \$\$ > '$lim/pid'; exec '$real_sleep' 60"
   script sleep "echo \$1 >> '$lim/limit'; i=0; while [ ! -s '$lim/pid' ] && [ \$i -lt 300 ]; do '$real_sleep' 0.1; i=\$((i + 1)); done"
-  printf %s "$2" > "$lim/cmd"; PATH="${PATH#"$lim/bin:"}" cj < "$lim/cmd" > "$lim/in"
+  printf %s "$2" | cj > "$lim/in"
   lrow deny "$tool hangs: refused, valid JSON" "$(PATH="$lim/bin:$PATH" "$g" < "$lim/in")" "too long to check"
   ltrue "$tool hangs: no child is left" gone
   rm "$lim/bin/$tool" "$lim/bin/sleep"; }
