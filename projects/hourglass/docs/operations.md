@@ -412,7 +412,8 @@ after the other (CLK-66) is unchanged.
 - **Nightly**: `pnpm run pipeline nightly`, started at 03:17 (or on wake) by the launchd agent
   `dev.hourglass.nightly`, separate from the cd loop. It runs the full CI with the deploy tests forced on the
   `origin/dev` tip, appends to `.ai-setup/runs/nightly/nightly.tsv`, and on red notifies and files a `nightly`
-  complaint (one per commit). Install: `pnpm run pipeline nightly:install` from the main checkout. Remove:
+  complaint (one per commit). A night that cannot take the `nightly` lock (db-test down) or loses it is red at
+  stage `lock` with sha `unknown`, and a lost lock kills the running CI. Install: `pnpm run pipeline nightly:install` from the main checkout. Remove:
   `pnpm run pipeline nightly:uninstall`.
 
 ## Restore (a human decision, never automatic)

@@ -1,10 +1,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { launchdPlist } from "./cd/launchd";
-import { LockBusyError } from "./lock";
-import { EXIT_BUSY, NIGHTLY_AT, NIGHTLY_LABEL, type NightlyDeps, nightlyCommand } from "./nightly";
+import { SLOT_LOCK_OPTS } from "./ci-slots";
+import { LockBusyError, LockLostError, withLock } from "./lock";
+import { EXIT_BUSY, NIGHTLY_AT, NIGHTLY_LABEL, type NightlyDeps, nightlyCommand, runNightlyCi } from "./nightly";
+
+vi.mock("./lock", async (original) => ({ ...(await original<typeof import("./lock")>()), withLock: vi.fn(async () => 0) }));
 
 const SHA = "c".repeat(40);
 
@@ -21,7 +24,7 @@ describe("nightlyCommand", () => {
 
   type Night = { exit?: number; failing?: string; recordAt?: Date; fetchError?: string };
   const deps = (night: Night = {}): NightlyDeps => ({
-    lock: (fn) => fn(),
+    lock: (fn) => fn(new AbortController().signal),
     fetch: async () => {
       calls.push("fetch");
       if (night.fetchError) throw new Error(night.fetchError);
@@ -75,9 +78,63 @@ describe("nightlyCommand", () => {
     expect(complaints()).toHaveLength(1);
   });
 
-  it("notifies when the run cannot even start, or loses its lock", async () => {
+  it("a night that cannot start is notified, filed and in the tsv, from local files only", async () => {
     await expect(nightlyCommand([], { ...deps(), lock: async () => Promise.reject(new Error("connect ECONNREFUSED")) })).rejects.toThrow("ECONNREFUSED");
     expect(notified).toEqual(["Hourglass nightly could not run"]);
+    expect(rows()).toEqual([["unknown", "red", "-", "lock"]]);
+    expect(complaints()).toHaveLength(1);
+    const body = readFileSync(join(dir, "inbox", complaints()[0]!), "utf8");
+    for (const line of ["`lock`", "ECONNREFUSED", `Log: ${join(dir, "runs", "launchd.log")}`]) expect(body).toContain(line);
+  });
+
+  /** A lock that is lost when `lost` aborts, rejecting at once as `withLock` does while its work is still running. */
+  const losable = (lost: AbortController): NightlyDeps["lock"] => (fn) =>
+    new Promise((resolve, reject) => {
+      lost.signal.addEventListener("abort", () => reject(lost.signal.reason), { once: true });
+      fn(lost.signal).then(resolve, reject);
+    });
+  const gone = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+
+  it("losing the lock kills the CI process group, waits for it, and records one red night", async () => {
+    const lost = new AbortController();
+    const pidFile = join(dir, "pids");
+    // A stand-in CI with a child of its own, both alive for a minute unless the group is killed.
+    const script = `const c = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "inherit" });
+require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, process.pid + " " + c.pid); setTimeout(() => {}, 60000);`;
+    const night = nightlyCommand([], { ...deps(), lock: losable(lost), runCi: async (_cwd, logFile, signal) => runNightlyCi(dir, logFile, signal, [process.execPath, "-e", script]) });
+    const failed = expect(night).rejects.toThrow("lost");
+    await vi.waitFor(() => expect(readFileSync(pidFile, "utf8")).toMatch(/^\d+ \d+$/), { timeout: 20_000 });
+    const pids = readFileSync(pidFile, "utf8").split(" ").map(Number);
+    try {
+      lost.abort(new LockLostError("nightly", "connection-closed", "the holding connection closed"));
+      await failed;
+      await vi.waitFor(() => expect(pids.filter((pid) => !gone(pid))).toEqual([]), { timeout: 5000 });
+    } finally {
+      for (const pid of pids) if (!gone(pid)) process.kill(pid, "SIGKILL");
+    }
+    expect(rows()).toEqual([["unknown", "red", "-", "lock"]]);
+    expect(notified).toEqual(["Hourglass nightly could not run"]);
+    expect(complaints()).toHaveLength(1);
+  });
+
+  it("starts no CI once the lock is lost", async () => {
+    const lost = new AbortController();
+    const night = nightlyCommand([], { ...deps(), lock: losable(lost), prepare: async () => (lost.abort(new LockLostError("nightly", "connection-closed", "closed")), "/wt") });
+    await expect(night).rejects.toThrow("lost");
+    expect(calls).toEqual(["fetch"]);
+    expect(rows()).toEqual([["unknown", "red", "-", "lock"]]);
+  });
+
+  it("takes the nightly lock with no heartbeat check, as CI slots do", async () => {
+    await nightlyCommand([]);
+    expect(withLock).toHaveBeenCalledWith("nightly", expect.any(Function), SLOT_LOCK_OPTS);
   });
 
   it("does nothing on --dry-run, a bad argument or a held lock", async () => {

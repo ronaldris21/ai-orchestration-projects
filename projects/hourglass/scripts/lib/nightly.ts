@@ -8,6 +8,7 @@ import { installAgent, uninstallAgent } from "./cd/launchd";
 import { EXIT_BUSY, fetchOrigin, notify } from "./cd/run";
 import { prepareWorktree } from "./cd/worktree";
 import { type CiRecord, ciRecordDir } from "./ci-record";
+import { SLOT_LOCK_OPTS } from "./ci-slots";
 import { maskSecrets } from "./env";
 import { LockBusyError, withLock } from "./lock";
 
@@ -17,11 +18,12 @@ export { EXIT_BUSY };
 const TSV_HEADER = "time\tsha\tresult\trecord\tfailed_stage";
 
 export type NightlyDeps = {
-  lock: (fn: () => Promise<number>) => Promise<number>;
+  /** Runs `fn` under the `nightly` lock; rejects at once when the lock is lost, which also aborts `fn`'s signal. */
+  lock: (fn: (lost: AbortSignal) => Promise<number>) => Promise<number>;
   fetch: () => Promise<void>;
   tip: () => string;
   prepare: (sha: string, logFile: string) => Promise<string>;
-  runCi: (cwd: string, logFile: string) => Promise<number>;
+  runCi: (cwd: string, logFile: string, lost: AbortSignal) => Promise<number>;
   recordFile: (sha: string) => string;
   notify: (title: string, message: string) => void;
   log: (m: string) => void;
@@ -32,15 +34,24 @@ export type NightlyDeps = {
 
 const nightlyRunsDir = (shared: string): string => join(shared, ".ai-setup", "runs", "nightly");
 
+const CI_COMMAND = ["pnpm", "run", "pipeline", "ci", "--deploy-tests", "always"] as const;
+
+/** The night's CI, in its own process group, which dies with the lock. */
+export async function runNightlyCi(cwd: string, logFile: string, lost: AbortSignal, command: readonly string[] = CI_COMMAND): Promise<number> {
+  const [cmd = "", ...args] = command;
+  return (await runLogged(cmd, args, logFile, { cwd, env: childEnv(), group: true, signal: lost })).code;
+}
+
 function realDeps(): NightlyDeps {
   const shared = sharedProjectDir();
   const log = (m: string) => console.log(maskSecrets(`[nightly ${new Date().toISOString().slice(11, 19)}] ${m}`));
   return {
-    lock: (fn) => withLock("nightly", fn),
+    // No heartbeat check, as for CI slots: a slow answer under load must not throw a night away.
+    lock: (fn) => withLock("nightly", (lock) => fn(lock.signal), SLOT_LOCK_OPTS),
     fetch: () => fetchOrigin(log),
     tip: () => git(["rev-parse", "refs/remotes/origin/dev"]),
     prepare: (sha, logFile) => prepareWorktree({ env: "nightly" }, sha, logFile),
-    runCi: async (cwd, logFile) => (await runLogged("pnpm", ["run", "pipeline", "ci", "--deploy-tests", "always"], logFile, { cwd, env: childEnv(), group: true })).code,
+    runCi: runNightlyCi,
     recordFile: (sha) => join(ciRecordDir(shared), `${sha}.json`),
     notify,
     log,
@@ -62,7 +73,7 @@ function recordSince(file: string, since: Date): CiRecord | null {
 
 type Outcome = { sha: string; record: string; failedStage: string; detail: string };
 
-async function runNight(deps: NightlyDeps, logFile: string, startedAt: Date): Promise<Outcome> {
+async function runNight(deps: NightlyDeps, logFile: string, startedAt: Date, lost: AbortSignal): Promise<Outcome> {
   const out: Outcome = { sha: "unknown", record: "-", failedStage: "fetch", detail: "" };
   try {
     await deps.fetch();
@@ -70,7 +81,8 @@ async function runNight(deps: NightlyDeps, logFile: string, startedAt: Date): Pr
     out.failedStage = "worktree";
     const cwd = await deps.prepare(out.sha, logFile);
     out.failedStage = "ci";
-    const code = await deps.runCi(cwd, logFile);
+    lost.throwIfAborted();
+    const code = await deps.runCi(cwd, logFile, lost);
     const file = deps.recordFile(out.sha);
     const rec = recordSince(file, startedAt);
     if (rec) out.record = file;
@@ -112,21 +124,23 @@ Log: ${logFile}. CI record: ${o.record}.
   writeFileSync(join(deps.inboxDir, `${stamp}${suffix}`), maskSecrets(body));
 }
 
-async function underNightlyLock(deps: NightlyDeps): Promise<number> {
-  const startedAt = deps.now();
-  const logFile = join(deps.runsDir, `${startedAt.toISOString().replace(/[:.]/g, "-")}.log`);
+/** The night's row in nightly.tsv and, when it is red, its complaint. Local files only: the database may be what is down. */
+function record(deps: NightlyDeps, o: Outcome, startedAt: Date, logFile: string): void {
   mkdirSync(deps.runsDir, { recursive: true });
-  const o = await runNight(deps, logFile, startedAt);
   const tsv = join(deps.runsDir, "nightly.tsv");
   if (!existsSync(tsv)) appendFileSync(tsv, `${TSV_HEADER}\n`);
   appendFileSync(tsv, `${[startedAt.toISOString(), o.sha, o.failedStage ? "red" : "green", o.record, o.failedStage || "-"].join("\t")}\n`);
-  if (!o.failedStage) {
-    deps.log(`dev ${o.sha.slice(0, 12)} green`);
-    return 0;
-  }
-  deps.notify(`Hourglass nightly: dev ${o.sha.slice(0, 12)} red at ${o.failedStage}`, `log: ${logFile}`);
-  fileComplaint(deps, o, logFile);
-  return 1;
+  if (o.failedStage) fileComplaint(deps, o, logFile);
+}
+
+async function underNightlyLock(deps: NightlyDeps, startedAt: Date, logFile: string, lost: AbortSignal): Promise<number> {
+  mkdirSync(deps.runsDir, { recursive: true });
+  const o = await runNight(deps, logFile, startedAt, lost);
+  if (lost.aborted) return 1; // nightlyCommand records a lost lock
+  if (o.failedStage) deps.notify(`Hourglass nightly: dev ${o.sha.slice(0, 12)} red at ${o.failedStage}`, `log: ${logFile}`);
+  else deps.log(`dev ${o.sha.slice(0, 12)} green`);
+  record(deps, o, startedAt, logFile);
+  return o.failedStage ? 1 : 0;
 }
 
 export async function nightlyCommand(args: readonly string[], deps: NightlyDeps = realDeps()): Promise<number> {
@@ -138,12 +152,18 @@ export async function nightlyCommand(args: readonly string[], deps: NightlyDeps 
     deps.log("dry run: would fetch, check out the origin/dev tip in the nightly worktree and run `pipeline ci --deploy-tests always` there; nothing is run");
     return 0;
   }
+  const startedAt = deps.now();
+  const logFile = join(deps.runsDir, `${startedAt.toISOString().replace(/[:.]/g, "-")}.log`);
+  let night: Promise<number> | undefined;
   try {
-    return await deps.lock(() => underNightlyLock(deps));
+    return await deps.lock((lost) => (night = underNightlyLock(deps, startedAt, logFile, lost)));
   } catch (err) {
     if (!(err instanceof LockBusyError)) {
       // db-test down at 03:17, or the lock lost mid-run: a night that never ran must not look like a quiet green one.
-      deps.notify("Hourglass nightly could not run", maskSecrets(err instanceof Error ? err.message : String(err)));
+      const detail = maskSecrets(err instanceof Error ? err.message : String(err));
+      deps.notify("Hourglass nightly could not run", detail);
+      record(deps, { sha: "unknown", record: "-", failedStage: "lock", detail }, startedAt, night ? logFile : join(deps.runsDir, "launchd.log"));
+      await night?.catch(() => {}); // the killed CI is gone before this process exits
       throw err;
     }
     console.error("another nightly run holds the nightly lock; nothing was done");
