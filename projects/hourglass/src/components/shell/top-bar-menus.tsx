@@ -13,6 +13,14 @@ type Ws = { id: string; name: string };
 const summaryRing =
   "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 
+/** A link chosen in a `<details>` menu closes it, or it stays over the page it opened, and hands the focus back to its button. */
+function closeOnLink(e: React.MouseEvent<HTMLElement>) {
+  if (!(e.target as Element).closest("a[href]")) return;
+  const menu = e.currentTarget.closest("details")!;
+  menu.open = false;
+  menu.querySelector("summary")!.focus();
+}
+
 /** The workspace name, plus a switcher when the user belongs to more than one workspace. */
 export function WorkspaceSwitcher({ workspace, workspaces, onPick }: { workspace: Ws; workspaces: Ws[]; onPick?: () => void }) {
   if (workspaces.length < 2) {
@@ -31,7 +39,7 @@ export function WorkspaceSwitcher({ workspace, workspaces, onPick }: { workspace
         <ChevronDown className="size-4 shrink-0" aria-hidden />
         <span className="sr-only">Switch workspace</span>
       </summary>
-      <div className={menuSurface} role="menu">
+      <div className={menuSurface} role="menu" onClick={closeOnLink}>
         <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Workspaces</p>
         {workspaces.map((w) => (
           <form key={w.id} action={switchWorkspace} onSubmit={onPick}>
@@ -55,7 +63,7 @@ export function UserMenu({ user }: { user: { name: string; email: string; initia
           <AvatarFallback className="bg-primary text-xs text-primary-foreground">{user.initials}</AvatarFallback>
         </Avatar>
       </summary>
-      <div className={`${menuSurface} right-0`} role="menu">
+      <div className={`${menuSurface} right-0`} role="menu" onClick={closeOnLink}>
         <div className="mb-1 border-b px-2 py-2">
           <p className="truncate text-sm font-medium">{user.name}</p>
           <p className="truncate text-xs text-muted-foreground">{user.email}</p>
