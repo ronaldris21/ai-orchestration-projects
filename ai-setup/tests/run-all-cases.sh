@@ -58,7 +58,7 @@ ok "$([ $rc = 130 ] && [ ! -e "$recs/$sha.json" ] && gone "$tmp/term.pid" && ech
 
 # --- a suite stopped from outside (another process, by its pid) is interrupted: never green, not a failed case
 for sig in TERM:143 KILL:137; do
-  fresh; suite a "echo 'ok    a'; sleep 30 & echo \$! > $tmp/out$n.child; echo \$\$ > $tmp/out$n.pid; wait"; suite b 'echo "ok    b"'; commit
+  fresh; suite a "trap true EXIT; echo 'ok    a'; sleep 30 & echo \$! > $tmp/out$n.child; echo \$\$ > $tmp/out$n.pid; wait"; suite b 'echo "ok    b"'; commit
   sed -i.bak 's/^limit=2$/limit=60/' "$t/run-all.sh" && rm "$t/run-all.sh.bak"; commit
   ( cd "$p" && exec "$t/run-all.sh" >"$tmp/out$n.log" 2>&1 ) & rp=$!
   for _ in $(seq 100); do [ -s "$tmp/out$n.pid" ] && break; sleep 0.1; done
@@ -66,6 +66,9 @@ for sig in TERM:143 KILL:137; do
   why="interrupted by SIG${sig%:*} (exit ${sig#*:})"
   ok "$([ $rc = 1 ] && is ".ok == false and [.suites[].ok] == [false,true] and (.suites[0].reason | startswith(\"$why\"))" && [[ "$out" == *"KILL  a-cases.sh"*"$why"* ]] && gone "$tmp/out$n.child" && echo 1)" "a suite stopped from outside with SIG${sig%:*}: not green, reported as interrupted" "rc=$rc $out"
 done
+
+fresh; suite a 'echo "ok    a"; exit 255'; commit; run
+ok "$([ $rc = 1 ] && is '.suites[0].reason == "exit 255"' && echo 1)" "an exit code above 128 that is no signal is a plain failure" "rc=$rc $out"
 
 # --- an honest record
 fresh; suite a 'echo "ok    a"'; commit; echo stray > "$r/stray"; run
