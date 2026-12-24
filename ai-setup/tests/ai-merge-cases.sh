@@ -295,6 +295,7 @@ fresh; edit 's/^assignee: b1/assignee:/' "$ticket"; slots '.[0].lease_holder=""'
 fresh; slots '.[0].leased_at="2099-01-01T00:00:00-06:00"'; run; kept "a slot leased after the merge is kept" "leased after the merge"
 fresh; slots '.[0].leased_at="soon"'; run; kept "a slot with an unreadable lease time is kept" "leased after the merge"
 fresh; slots '.[0].lease_id=""'; run; kept "a slot without a lease ID is kept" "no lease"
+fresh; slots '.[0] |= (del(.lease_id) | .lease_holder="quarantined: worktree seeding failed")'; run; kept "a quarantined slot, which treehouse also calls leased, is kept" "no lease"
 fresh; mode re-leased; run; kept "a slot that changes hands before the return is kept" "ai-slot:"
 fresh; mode return-fails; run; kept "a slot that cannot be returned is named" "kept slot $slot"
 mode; run; landed "rerun returns the slot without a second log line"

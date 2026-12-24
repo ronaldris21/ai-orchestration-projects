@@ -10,7 +10,13 @@ copy() { local src="$tpl/$1" dst="$proj/$2"
   mkdir -p "$(dirname "$dst")"; cp "$src" "$dst"; echo "add   $2"; }
 copy CLAUDE.md    CLAUDE.md
 copy config.json  .ai-setup/config.json
-copy worktreeinclude .worktreeinclude
+# The files ai-slot seeds into a leased slot. Never .worktreeinclude: Claude Code would copy them into its own worktrees.
+manifest="$root/.ai-slot-include"
+[ ! -s "$manifest" ] || [ -z "$(tail -c1 "$manifest")" ] || echo >> "$manifest"
+while IFS= read -r line || [ -n "$line" ]; do
+  [ -n "$line" ] || continue
+  grep -qxF -- "$line" "$manifest" 2>/dev/null || { echo "$line" >> "$manifest"; echo "add   .ai-slot-include: $line"; }
+done < "$tpl/ai-slot-include"
 mkdir -p "$proj/.ai-setup/personas" "$proj/.ai-setup/tickets" "$proj/.ai-setup/complaints/"{inbox,triaged,rejected} "$root/human-required/"{open,done}
 touch "$proj/.ai-setup/personas/.gitkeep" "$root/human-required/open/.gitkeep" "$root/human-required/done/.gitkeep"
 gi="$proj/.gitignore"; touch "$gi"
