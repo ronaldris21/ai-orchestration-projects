@@ -1,7 +1,8 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useActionState } from "react";
-import { updateProfile } from "@/app/(app)/actions";
+import { updateProfile, type ActionState } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
 import { DATE_FORMATS, type Preferences } from "@/lib/format";
@@ -15,10 +16,28 @@ function preferenceSelects(prefs: Preferences) {
   ];
 }
 
+const NO_ANSWER = "Couldn't save your profile: no answer from the server. Check your connection and try again.";
+
+/** `chosen`: what was sent, when it was refused or got no answer, so that the form can go on showing it. */
+type ProfileState = (NonNullable<ActionState> & { chosen?: FormData }) | undefined;
+
+async function save(_prev: ProfileState, form: FormData): Promise<ProfileState> {
+  const result: ProfileState = await updateProfile(undefined, form).catch((e: unknown) => {
+    unstable_rethrow(e); // the redirect of a session that ended
+    return { error: NO_ANSWER };
+  });
+  return result?.error ? { ...result, chosen: form } : result;
+}
+
 type Props = { name: string; email: string; timezone: string; zones: string[]; prefs: Preferences };
 
 export function ProfileForm({ name, email, timezone, zones, prefs }: Props) {
-  const [state, action, pending] = useActionState(updateProfile, undefined);
+  const [state, action, pending] = useActionState(save, undefined);
+  const shown = (field: string, saved: string) => {
+    const chosen = state?.chosen?.get(field);
+    return typeof chosen === "string" ? chosen : saved;
+  };
+  const zone = shown("timezone", timezone);
   return (
     <form action={action} className="flex flex-col gap-4 rounded-lg border bg-background p-6">
       <FormError message={state?.error} />
@@ -29,16 +48,16 @@ export function ProfileForm({ name, email, timezone, zones, prefs }: Props) {
       )}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="name">Name</Label>
-        <Input id="name" name="name" defaultValue={name} required maxLength={80} />
+        <Input id="name" name="name" defaultValue={shown("name", name)} required maxLength={80} />
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="email">Email</Label>
         <Input id="email" value={email} readOnly disabled />
       </div>
-      {/* React resets the form after the action, and a select resets to what it mounted with: the key remounts it on the saved value. */}
+      {/* React resets the form after the action, and a select resets to what it mounted with: the key remounts it on the value to show. */}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="timezone">Time zone</Label>
-        <NativeSelect key={timezone} id="timezone" name="timezone" defaultValue={timezone}>
+        <NativeSelect key={zone} id="timezone" name="timezone" defaultValue={zone}>
           {zones.map((z) => (
             <option key={z} value={z}>
               {z.replaceAll("_", " ")}
@@ -46,18 +65,21 @@ export function ProfileForm({ name, email, timezone, zones, prefs }: Props) {
           ))}
         </NativeSelect>
       </div>
-      {preferenceSelects(prefs).map((select) => (
-        <div key={select.name} className="flex flex-col gap-1.5">
-          <Label htmlFor={select.name}>{select.label}</Label>
-          <NativeSelect key={select.value} id={select.name} name={select.name} defaultValue={select.value}>
-            {select.options.map(([value, text]) => (
-              <option key={value} value={value}>
-                {text}
-              </option>
-            ))}
-          </NativeSelect>
-        </div>
-      ))}
+      {preferenceSelects(prefs).map((select) => {
+        const value = shown(select.name, select.value);
+        return (
+          <div key={select.name} className="flex flex-col gap-1.5">
+            <Label htmlFor={select.name}>{select.label}</Label>
+            <NativeSelect key={value} id={select.name} name={select.name} defaultValue={value}>
+              {select.options.map(([option, text]) => (
+                <option key={option} value={option}>
+                  {text}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        );
+      })}
       <div>
         <Button type="submit" size="lg" disabled={pending}>
           Save changes
