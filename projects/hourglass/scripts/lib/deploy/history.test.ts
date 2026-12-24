@@ -298,6 +298,11 @@ describe("rollbackChoice (CLK-297)", () => {
       expect(rollbackChoice(log, running(NEW), undefined, all)).toEqual({ refuse: expect.stringMatching(/^no version is certain to be the right one before ffffffffffff\. .*\n.*--to 4a3e4dfab2b9\n/) });
     });
 
+    it("at the oldest version, it never offers the newer ones that production was rolled back from", () => {
+      const log = [...good, rec("rollback", MID, "ok", NOW.slice(0, 12)), rec("rollback", OLD, "ok", MID.slice(0, 12))];
+      expect(rollbackChoice(log, running(OLD), undefined, all)).toEqual({ refuse: expect.stringMatching(/^nothing to roll back to.*--to <sha12>$/) });
+    });
+
     describe("after a --to", () => {
       const named = (sha: string, prev: string, time = "2026-12-29T15:20:00.000Z") => {
         const row = { ...at(rec("rollback", sha, "ok", prev), time), note: namedNote("ris", prev || "no app-prod container") };
