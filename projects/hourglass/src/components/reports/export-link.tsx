@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 const FAILED = "Couldn't export the report. Try again.";
 /** The route's own refusals, written to be read by the person exporting. */
 const EXPLAINED = [400, 503];
+const REVOKE_AFTER_MS = 40_000;
 
 /** Saves the route's file, or returns what to say instead. A signed-out answer is followed to the sign-in page. */
 async function download(href: string): Promise<string | null> {
@@ -24,7 +25,8 @@ async function download(href: string): Promise<string | null> {
   link.href = url;
   link.download = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "hourglass-report.csv";
   link.click();
-  setTimeout(() => URL.revokeObjectURL(url));
+  // Not at once: Safari may still be reading the file after the click returns.
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
   return null;
 }
 
