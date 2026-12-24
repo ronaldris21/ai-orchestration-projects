@@ -172,10 +172,12 @@ async function awayAndBack(page: Page) {
   await expect(page).toHaveURL(/\/tracker$/);
 }
 
-async function addThirtyDaysBack(page: Page) {
+/** Adds 09:00–10:00, `days` days back, through the timer bar in manual mode. */
+async function addDaysBack(page: Page, days: number) {
   const bar = page.getByTestId("timer-bar");
-  await bar.getByRole("button", { name: "Manual mode" }).click();
-  await bar.getByLabel("Date", { exact: true }).fill(addDays(localDate(new Date(), timeZone), -30));
+  const manual = bar.getByRole("button", { name: "Manual mode" });
+  if ((await manual.getAttribute("aria-pressed")) !== "true") await manual.click();
+  await bar.getByLabel("Date", { exact: true }).fill(addDays(localDate(new Date(), timeZone), -days));
   await bar.getByLabel("Start time", { exact: true }).fill("09:00");
   await bar.getByLabel("End time", { exact: true }).fill("10:00");
   await bar.getByRole("button", { name: "Add", exact: true }).click();
@@ -204,7 +206,7 @@ test("a refused Start leaves the empty card as it was: it never says a timer run
 test("an entry added more than two weeks back to an empty tracker is not called no history", async ({ page }) => {
   await page.goto("/tracker");
   await expect(emptyCard(page)).toContainText("No time tracked yet");
-  await addThirtyDaysBack(page);
+  await addDaysBack(page, 30);
 
   await expect(nothingLately(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
@@ -303,7 +305,7 @@ test("after Load more reached the end and its only entry is deleted, an older en
   await expect(emptyCard(page)).toContainText("No time tracked yet");
   await deleted(db, workspace, "Loaded one");
 
-  await addThirtyDaysBack(page);
+  await addDaysBack(page, 30);
   await expect(nothingLately(page)).toBeVisible();
   await expect(emptyCard(page)).toHaveCount(0);
   // Paging starts over from the first page: the two weeks before it are empty, the ones before those hold the entry.
@@ -324,9 +326,147 @@ test("Load more that finds nothing left ends the list, even when the page was se
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
 
   // The range that answer found empty must not be claimed once an entry in it has been added.
-  await addThirtyDaysBack(page);
+  await addDaysBack(page, 30);
   await expect(nothingLately(page)).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: /^Nothing tracked .+\.$/ })).toHaveCount(0);
+});
+
+const loadMoreButton = (page: Page) => page.getByRole("button", { name: "Load more" });
+const emptyRangeLine = (page: Page) => page.getByRole("status").filter({ hasText: /^Nothing tracked .+\.$/ });
+const rows = (page: Page) => page.getByTestId("entry-row");
+const daysBack = (days: number, hour = 9) => at(addDays(localDate(new Date(), timeZone), -days), hour);
+
+/** Marks the document, so a later check can tell that nothing reloaded it. */
+const markDocument = (page: Page) => page.evaluate(() => Object.assign(window, { __sameDocument: true }));
+const sameDocument = (page: Page) => page.evaluate(() => "__sameDocument" in window);
+
+/** What coming back to a tab does. */
+async function focusTab(page: Page) {
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+}
+
+test("after Load more reached the end, an entry added then is listed, or Load more comes back for it", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { start: daysBack(1), seconds: 600 },
+    { start: daysBack(20), seconds: 600 },
+  ]);
+  await page.goto("/tracker");
+  await loadMoreButton(page).click();
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
+  await expect(rows(page)).toHaveCount(2);
+
+  // Older than every row shown, inside what Load more has already read.
+  await addDaysBack(page, 21);
+  await expect(rows(page)).toHaveCount(3);
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
+
+  // Older than what Load more has read.
+  await addDaysBack(page, 30);
+  await expect(loadMoreButton(page)).toBeVisible();
+  await expect(page.getByTestId("entry-list-end")).toHaveCount(0);
+  await loadMoreButton(page).click();
+  await expect(rows(page)).toHaveCount(4);
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
+});
+
+test("an empty tracker lists an entry added in another tab when the tab gets focus, without a reload", async ({ page, context }) => {
+  await page.goto("/tracker");
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+  await markDocument(page);
+  const other = await context.newPage();
+  await other.goto("/tracker");
+  await addDaysBack(other, 1);
+  await expect(rows(other)).toHaveCount(1);
+
+  await focusTab(page);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(emptyCard(page)).toHaveCount(0);
+  expect(await sameDocument(page)).toBe(true);
+});
+
+test("an entry added inside a range the list had called empty is listed and the line goes", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { start: daysBack(1), seconds: 600 },
+    { start: daysBack(60), seconds: 600 },
+  ]);
+  await page.goto("/tracker");
+  await loadMoreButton(page).click();
+  await expect(emptyRangeLine(page)).toBeVisible();
+  await markDocument(page);
+
+  await addDaysBack(page, 20);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(emptyRangeLine(page)).toHaveCount(0);
+  await expect(loadMoreButton(page)).toBeVisible();
+  expect(await sameDocument(page)).toBe(true);
+});
+
+/** Six clicks reach at least 92 days back, whatever the weekday. */
+async function loadToNinetyDays(page: Page) {
+  for (let click = 0; click < 6; click++) await loadMoreButton(page).click();
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
+}
+
+test("an entry added between two loaded ones is listed without a reload", async ({ page, db, workspace }) => {
+  await seed(
+    db,
+    workspace,
+    [1, 35, 90].map((days) => ({ start: daysBack(days), seconds: 600 })),
+  );
+  await page.goto("/tracker");
+  await loadToNinetyDays(page);
+  await expect(rows(page)).toHaveCount(3);
+  await markDocument(page);
+
+  await addDaysBack(page, 50);
+  await expect(rows(page)).toHaveCount(4);
+  await expect(emptyRangeLine(page)).toHaveCount(0);
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
+  expect(await sameDocument(page)).toBe(true);
+});
+
+test("reading the loaded list again keeps every row once and leaves the scroll where it was", async ({ page, db, workspace }) => {
+  await seed(
+    db,
+    workspace,
+    Array.from({ length: 40 }, (_, i) => ({ start: daysBack(i < 20 ? 1 : 20, 1 + (i % 20)), seconds: 60, description: `Row ${i}` })),
+  );
+  await page.goto("/tracker");
+  await loadMoreButton(page).click();
+  await expect(rows(page)).toHaveCount(40);
+  const lowest = rows(page).filter({ hasText: /Row 20$/ });
+  await page.getByTestId("entry-list-end").scrollIntoViewIfNeeded();
+  const before = await lowest.boundingBox();
+
+  // Added elsewhere, below every row on screen: it shows that the list was read again.
+  await seed(db, workspace, [{ start: daysBack(20, 0), seconds: 60, description: "From elsewhere" }]);
+  await focusTab(page);
+  await expect(rows(page)).toHaveCount(41);
+  expect(await lowest.boundingBox()).toEqual(before);
+});
+
+test("the tab getting focus while Load more is on its way does not take its rows back", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { start: daysBack(1), seconds: 600 },
+    { start: daysBack(20), seconds: 600 },
+  ]);
+  await page.goto("/tracker");
+  let send = () => {};
+  const held = new Promise<void>((resolve) => (send = resolve));
+  let posts = 0;
+  await page.route("**/tracker", async (route) => {
+    if (route.request().method() === "POST" && posts++ === 0) await held;
+    await route.fallback();
+  });
+  await loadMoreButton(page).click();
+  await expect.poll(() => posts).toBe(1);
+  // Added elsewhere, so the read that follows the focus is visible when it lands.
+  await seed(db, workspace, [{ start: daysBack(1, 11), seconds: 600 }]);
+  await focusTab(page);
+  send();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(page.getByTestId("entry-list-end")).toBeVisible();
 });
 
 test("500 entries in one week render, with the week total equal to the sum of the rows", async ({ page, db, workspace }) => {
