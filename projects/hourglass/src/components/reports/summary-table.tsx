@@ -11,17 +11,17 @@ import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import type { SummaryChild, SummaryGroup, SummaryReport } from "@/server/reports";
 
-type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null };
+type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null; filtered: boolean };
 
-export function SummaryTable({ report, groupLabel, subLabel }: Props) {
+export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) {
   const fmt = useFormat();
   if (report.groups.length === 0) {
     return (
       <EmptyState
         bordered
         data-testid="summary-empty"
-        title="No time tracked in this range"
-        description="Pick another date range, or track time in the Time tracker."
+        title={filtered ? "No time matches these filters" : "No time tracked in this range"}
+        description={filtered ? "Change or clear the filters, or pick another date range." : "Pick another date range, or track time in the Time tracker."}
         action={
           <Link href="/tracker" className={buttonVariants({ variant: "outline" })}>
             Open Time tracker

@@ -44,10 +44,12 @@ async function actAs(userId: string, workspaceId: string) {
 
 async function seed(workspaceId: string, userId: string, startedAt: string, endedAt: string | null, description = "") {
   const s = new Date(startedAt);
-  const e = endedAt ? new Date(endedAt) : null;
+  // The table only takes whole seconds, and two `Date.now()` calls can be a millisecond apart.
+  const seconds = endedAt ? Math.round((Date.parse(endedAt) - s.getTime()) / 1000) : null;
+  const e = seconds === null ? null : new Date(s.getTime() + seconds * 1000);
   const [row] = await db
     .insert(timeEntries)
-    .values({ workspaceId, userId, description, startedAt: s, endedAt: e, durationSeconds: e ? Math.round((e.getTime() - s.getTime()) / 1000) : null })
+    .values({ workspaceId, userId, description, startedAt: s, endedAt: e, durationSeconds: seconds })
     .returning({ id: timeEntries.id });
   return row!.id;
 }

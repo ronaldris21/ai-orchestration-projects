@@ -2,8 +2,10 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import { ReportFilters } from "@/components/reports/report-filters";
 import { UpdatingIndicator, useSummaryUpdating } from "@/components/reports/summary-updating";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
+import { NO_FILTERS, type ReportFilterOptions } from "@/lib/reports/filters";
 import { GROUPS, isCivilDate, serializeSummaryParams, SUB_GROUPS, type Group, type SubGroup, type SummaryParams } from "@/lib/reports/summary-url";
 import type { SummaryPreset } from "@/lib/reports/ranges";
 import { cn } from "@/lib/utils";
@@ -11,7 +13,7 @@ import { cn } from "@/lib/utils";
 const CUSTOM = "custom";
 const DIMENSION_LABELS: Record<SubGroup, string> = { project: "Project", client: "Client", user: "User", tag: "Tag", description: "Description" };
 
-type Props = { params: SummaryParams; presets: SummaryPreset[]; activePreset: string | null };
+type Props = { params: SummaryParams; options: ReportFilterOptions; presets: SummaryPreset[]; activePreset: string | null };
 
 /** The controls' state. The served params catch up after a navigation; two quick changes (From, then To) must build on
  * each other, not on the stale page. */
@@ -34,7 +36,7 @@ function useSummaryNavigation(served: SummaryParams) {
 }
 
 /** The report's controls. Each change writes the new state into the URL, and the server renders the report from it. */
-export function SummaryFilters({ params: served, presets, activePreset }: Props) {
+export function SummaryFilters({ params: served, options, presets, activePreset }: Props) {
   const { params, go } = useSummaryNavigation(served);
   const [rangeError, setRangeError] = useState<string | null>(null);
 
@@ -101,6 +103,7 @@ export function SummaryFilters({ params: served, presets, activePreset }: Props)
           </NativeSelect>
         </Field>
       </div>
+      <ReportFilters filters={params.filters ?? NO_FILTERS} options={options} onChange={(filters) => go({ ...params, filters })} />
       <UpdatingIndicator />
       {rangeError && (
         <p role="alert" className="text-xs text-destructive">
