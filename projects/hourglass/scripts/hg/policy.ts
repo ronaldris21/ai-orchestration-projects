@@ -101,7 +101,7 @@ export function customerWorkspace(workspaceName: string): (typeof CUSTOMER_WORKS
 }
 
 const READ_ONLY_CLICK_ROLES: ReadonlySet<Role> = new Set(["link", "tab"]);
-const SHELL_CONTROLS = new Set(["account menu", "open menu", "collapse sidebar", "expand sidebar", "close", "log out"]);
+const SHELL_CONTROLS = new Set(["account menu", "open menu", "collapse sidebar", "expand sidebar", "help", "notifications", "close", "log out"]);
 
 function clickName(target: ClickTarget): string {
   if ("text" in target) return target.text;
