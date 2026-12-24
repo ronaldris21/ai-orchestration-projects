@@ -1,7 +1,7 @@
 // The Projects, Team and Reports screens: what each one is, who looks at it and what the seed says it must show.
 // Each is captured at both viewports and themes. A control a screen needs and does not find makes it "unavailable".
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
+import { chromium, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
 import { join } from "node:path";
 import postgres from "postgres";
 import { browserLaunch } from "../../../scripts/lib/browser";
@@ -9,6 +9,8 @@ import { tallyAxe } from "../../../scripts/lib/ux-bench";
 import type { PageShot, PagesMetrics } from "../../../scripts/lib/ux-bench-pages";
 import { config } from "./config";
 import { recordShifts, settle, smallTargets, Unavailable } from "./page";
+import { createProject, needOne, searchProjects } from "./pages-controls";
+import { recordPageFlows } from "./pages-flows";
 import { RANGES, seedPages, type PagesSeed } from "./pages-seed";
 
 type Viewport = keyof typeof config.viewports;
@@ -23,30 +25,13 @@ export type PageScreen = {
 
 const range = ({ from, to }: { from: string; to: string }, rest = "") => `from=${from}&to=${to}${rest}`;
 
-/** The first of these that is visible, tried in order; null when none is. */
-export async function firstVisible(...candidates: Locator[]): Promise<Locator | null> {
-  for (const candidate of candidates) {
-    const visible = candidate.filter({ visible: true }).first();
-    if (await visible.count()) return visible;
-  }
-  return null;
-}
-
-export async function needOne(what: string, ...candidates: Locator[]): Promise<Locator> {
-  const found = await firstVisible(...candidates);
-  if (!found) throw new Unavailable(`no ${what}`);
-  return found;
-}
-
-export const searchProjects = (page: Page) => needOne("project search field", page.getByLabel("Search projects"), page.getByRole("searchbox"));
-
 async function searchForNothing(page: Page) {
   await (await searchProjects(page)).fill("zzz no such project");
   await page.waitForTimeout(800);
 }
 
 async function openCreate(page: Page) {
-  await (await needOne("Create project button", page.getByRole("button", { name: /^(create|new|add)( a)? project$/i }), page.getByRole("link", { name: /^(create|new|add)( a)? project$/i }))).click();
+  await (await createProject(page)).click();
   await page.getByRole("dialog").filter({ visible: true }).first().waitFor({ timeout: 3000 }).catch(() => {
     throw new Unavailable("Create project opened no dialog");
   });
@@ -132,7 +117,9 @@ export async function runPages(baseURL: string, databaseUrl: string, outDir: str
     const base: BrowserContextOptions = { baseURL, locale: "en-US", timezoneId: config.timezone, deviceScaleFactor: 1, reducedMotion: "reduce" };
     const seed = await seedPages(browser, base, db);
     const shots = await captureAll(browser, base, seed, outDir);
-    return { shots, axe: tallyAxe(Object.values(shots).flatMap((s) => (s.axe ? [s.axe] : []))), flows: {} };
+    // Flows last: they add a project and an invite and change a role.
+    const flows = await recordPageFlows(browser, { ...base, storageState: seed.states.owner, permissions: ["clipboard-read", "clipboard-write"] }, seed, db, outDir);
+    return { shots, axe: tallyAxe(Object.values(shots).flatMap((s) => (s.axe ? [s.axe] : []))), flows };
   } finally {
     await browser.close();
     await db.end();
