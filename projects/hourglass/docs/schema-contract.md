@@ -69,6 +69,16 @@ the deploy), drop it in a migration headed `-- contract: CLK-NN expands-in: <the
 `expands-in` tag must be deployed, but any deployed tag passes: the real guard is the `src/` check, a whole-word
 `git grep` of every dropped or renamed name. Short names (`name`, `id`) may refuse falsely; that errs on the safe side.
 
+**DROP COLUMN (CLK-360).** A common column name is often also another table's column, so a dropped column gets a
+second look. When the word check refuses a `DROP COLUMN` of `t.c`, it still passes if, **on this branch and on
+`origin/main`**, the latest drizzle snapshot lists table `t` without column `c`, and no file under `src/` holds both the
+word `t` and the word `c`, in any letter case. It refuses when a snapshot is missing or unreadable or doesn't list the
+table, and when a name has other than letters, digits and `_`. It is only for a table's column: `CASCADE`, constraints
+and every other drop or rename are judged by the name alone. So the schema must stop declaring the column in an earlier
+release: remove it from `src/db/schema`, delete the `DROP COLUMN` that `pnpm db:generate` then writes, keep its
+snapshot, and drop the column later in a `--custom` migration. The check can't see raw SQL that names the table only
+through its Drizzle object (`` sql`select c from ${t}` ``): whoever reviews the contract migration greps for that.
+
 `NOT VALID` only skips checking the rows that already exist: new writes, including the old app's, are checked
 from the moment the migration runs. It makes a constraint cheap to add, not safe for the old app; the rehearsal's
 write smoke is the guard for that. Adding an FK to an existing column is two steps, because Drizzle's plain

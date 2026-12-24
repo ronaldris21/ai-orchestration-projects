@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type Statement, classifySql, parseHeader, uniqueIndexProblem } from "./migration-sql";
+import { type DroppedColumn, type Statement, classifySql, parseHeader, uniqueIndexProblem } from "./migration-sql";
 
 export type JournalEntry = { idx: number; version: string; when: number; tag: string; breakpoints: boolean };
 export type Journal = { version: string; dialect: string; entries: JournalEntry[] };
@@ -263,14 +263,59 @@ export function primaryKeyFromSnapshot(snapshot: unknown, table: string): string
   return pk.length ? pk : null;
 }
 
-function snapshotPrimaryKey(root: string, tag: string): (table: string) => string[] | null {
-  let snapshot: unknown = null;
+/** The drizzle snapshot of migration `tag` at `ref` (undefined: the working tree), or null when it is missing or not JSON. */
+function readSnapshot(root: string, tag: string, ref?: string): unknown {
+  const path = `drizzle/${migrationFiles(tag)[1]}`;
   try {
-    snapshot = JSON.parse(readFileSync(join(root, "drizzle", "meta", `${migrationNumber(tag)}_snapshot.json`), "utf8"));
+    return JSON.parse(ref ? git(root, ["show", `${ref}:./${path}`]) : readFileSync(join(root, path), "utf8"));
   } catch {
-    // compareJournalToFiles reports a missing snapshot; without one a UNIQUE index has no PK to be judged against
+    return null;
   }
+}
+
+function snapshotPrimaryKey(root: string, tag: string): (table: string) => string[] | null {
+  // compareJournalToFiles reports a missing snapshot; without one a UNIQUE index has no PK to be judged against
+  const snapshot = readSnapshot(root, tag);
   return (table) => primaryKeyFromSnapshot(snapshot, table);
+}
+
+/** Why the latest snapshot at `ref` can't vouch that the column has left its table, or null when it can. */
+function snapshotObjection(root: string, { schema, table, column }: DroppedColumn, ref?: string): string | null {
+  const last = (ref ? readJournalAt(root, ref) : readJournal(root)).entries.at(-1);
+  const snapshot = last ? (readSnapshot(root, last.tag, ref) as { tables?: Record<string, SnapshotTable> } | null) : null;
+  if (!snapshot?.tables) return "the latest drizzle snapshot can't be read";
+  // A table the snapshot doesn't list (renamed, another schema, another spelling) proves nothing about its columns.
+  const columns = snapshot.tables[`${schema}.${table}`]?.columns;
+  if (!columns) return `the latest drizzle snapshot doesn't list ${schema}.${table}`;
+  return Object.hasOwn(columns, column) ? `the latest drizzle snapshot still has ${table}.${column}` : null;
+}
+
+/**
+ * The files under `src/` at `ref` (undefined: the working tree, untracked files too) that hold both words. Any letter
+ * case counts, because SQL reads an unquoted name in any.
+ */
+function srcFilesWithBoth(root: string, a: string, b: string, ref?: string): string[] {
+  const where = ref ? [ref] : [];
+  const r = spawnSync("git", ["grep", "-l", "-i", "-w", "-F", "--all-match", ...(ref ? [] : ["--untracked"]), "-e", a, "-e", b, ...where, "--", "./src"], { cwd: root, encoding: "utf8" });
+  if (r.status !== 0 && r.status !== 1) throw new Error(`git grep ${a} ${b} ${ref ?? ""} failed: ${r.stderr}`);
+  return r.stdout.split("\n").filter(Boolean).map((line) => (ref ? line.slice(ref.length + 1) : line));
+}
+
+/**
+ * A dropped column whose name is still a word under `src/` may be another table's. Why this one may still be in use, at
+ * this branch or at `deployed`, or null when neither declares it and no file names it together with its table.
+ */
+function columnObjection(root: string, deployed: string, dropped: DroppedColumn): string | null {
+  const { table, column } = dropped;
+  if (![table, column].every((name) => /^[a-z_]\w*$/i.test(name))) return "only names of letters, digits and _ can be searched for";
+  for (const ref of [undefined, deployed]) {
+    const at = `at ${ref ?? "this branch"}`;
+    const declared = snapshotObjection(root, dropped, ref);
+    if (declared) return `${at}, ${declared}`;
+    const [file] = srcFilesWithBoth(root, table, column, ref);
+    if (file) return `${at}, ${file} names both \`${table}\` and \`${column}\``;
+  }
+  return null;
 }
 
 /** What the `-- concurrently:` kind demands of its file: one CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS; UNIQUE only over the PK. */
@@ -291,7 +336,8 @@ const SPLIT = "split it: expand now, contract in a later deploy (docs/schema-con
 /**
  * Expand → migrate → contract, for every migration production hasn't run yet (not in `deployed`'s journal):
  * statements the old app can't survive need a `-- contract:` header whose dropped and renamed names nothing in `src/`
- * reads, at this branch or at `deployed`; row rewrites need a `-- backfill:` migration of their own.
+ * reads, at this branch or at `deployed` (a dropped column: columnObjection); row rewrites need a `-- backfill:`
+ * migration of their own.
  */
 export async function destructiveProblems(root: string, deployed: string): Promise<string[]> {
   const deployedTags = new Set(readJournalAt(root, deployed).entries.map((e) => e.tag));
@@ -323,7 +369,15 @@ export async function destructiveProblems(root: string, deployed: string): Promi
       else if (s.verdict === "contract") {
         for (const name of s.names) {
           const at = [srcMentions(root, name) && "this branch", srcMentions(root, name, deployed) && deployed].filter(Boolean);
-          if (at.length) say(s, `\`${name}\` is still referenced under src/ at ${at.join(" and ")}; contract only once no deployed or new code reads it`);
+          if (!at.length) continue;
+          // Only a name the statement gets from dropped columns alone is judged column by column: a constraint of the
+          // same name keeps the plain answer.
+          const dropped = s.columns?.filter((c) => c.column === name) ?? [];
+          const columnsOnly = dropped.length > 0 && dropped.length === s.names.filter((n) => n === name).length;
+          const objections = columnsOnly ? dropped.map((c) => columnObjection(root, deployed, c)) : [];
+          if (columnsOnly && objections.every((o) => o === null)) continue;
+          const why = objections.filter(Boolean).map((o) => ` (as a dropped column: ${o})`).join("");
+          say(s, `\`${name}\` is still referenced under src/ at ${at.join(" and ")}; contract only once no deployed or new code reads it${why}`);
         }
       } else if (s.verdict === "backfill" && header.kind !== "backfill") say(s, `${s.why} rewrites existing rows; ship it as its own migration with \`-- backfill: CLK-NN\``);
       else if (s.verdict !== "backfill" && header.kind === "backfill") say(s, `a backfill migration holds only UPDATE … WHERE / INSERT … ON CONFLICT DO UPDATE; move ${s.node} to its own migration`);

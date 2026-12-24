@@ -23,7 +23,9 @@ export type IndexInfo = {
   /** Has a WHERE clause. */
   partial: boolean;
 };
-export type Statement = { text: string; node: string; verdict: Verdict; why: string; names: string[]; index?: IndexInfo };
+/** A column a statement drops from a table, so a reader can ask where that column is used, not only its name. */
+export type DroppedColumn = { schema: string; table: string; column: string };
+export type Statement = { text: string; node: string; verdict: Verdict; why: string; names: string[]; index?: IndexInfo; columns?: DroppedColumn[] };
 export type Header =
   | { kind: "none" }
   | { kind: "contract"; ticket: string; expandsIn: string }
@@ -79,7 +81,7 @@ function nestedTypes(n: unknown, out = new Set<string>()): Set<string> {
   return out;
 }
 
-type Cmd = { subtype: string; def?: Node; name?: string };
+type Cmd = { subtype: string; def?: Node; name?: string; behavior?: string };
 
 function alterCmd(cmd: Cmd, table: string, createdHere: Set<string>, addedHere: Set<string>): Pick<Statement, "verdict" | "why" | "names"> {
   const ok = (why: string) => ({ verdict: "expand" as const, why, names: [] });
@@ -124,8 +126,8 @@ export async function classifySql(sql: string): Promise<Statement[]> {
     const start = s.stmt_location ?? 0;
     const text = (s.stmt_len ? sql.slice(start, start + s.stmt_len) : sql.slice(start))
       .replace(/--[^\n]*\n/g, " ").replace(/\s+/g, " ").trim();
-    const say = (verdict: Verdict, why: string, names: string[] = [], index?: IndexInfo) =>
-      out.push({ text, node, verdict, why, names: names.filter(Boolean), ...(index && { index }) });
+    const say = (verdict: Verdict, why: string, names: string[] = [], index?: IndexInfo, columns?: DroppedColumn[]) =>
+      out.push({ text, node, verdict, why, names: names.filter(Boolean), ...(index && { index }), ...(columns?.length && { columns }) });
     const nested = nestedTypes(body);
     const relation = body.relation as { relname?: string; schemaname?: string; relpersistence?: string } | undefined;
     const relname = relation?.relname ?? "";
@@ -171,7 +173,11 @@ export async function classifySql(sql: string): Promise<Statement[]> {
         if (c.subtype === "AT_AddColumn") addedHere.add(`${table}.${(c.def?.ColumnDef as { colname: string }).colname}`);
       const verdicts = cmds.map((c) => alterCmd(c, table, createdHere, addedHere));
       const bad = verdicts.filter((v) => v.verdict !== "expand");
-      if (bad.length) say("contract", bad.map((v) => v.why).join("; "), bad.flatMap((v) => v.names));
+      // A table's column only: CASCADE takes other objects with it, and DROP ATTRIBUTE changes a type.
+      const columns = cmds
+        .filter((c) => body.objtype === "OBJECT_TABLE" && c.subtype === "AT_DropColumn" && c.behavior === "DROP_RESTRICT")
+        .map((c) => ({ schema: relation?.schemaname ?? "public", table: relname, column: c.name ?? "" }));
+      if (bad.length) say("contract", bad.map((v) => v.why).join("; "), bad.flatMap((v) => v.names), undefined, columns);
       else say("expand", verdicts.map((v) => v.why).join("; "));
     } else if (node === "DropStmt") {
       const objects = (body.objects as unknown[]) ?? [];
