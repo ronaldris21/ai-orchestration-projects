@@ -14,6 +14,7 @@ import type { EntryView } from "@/components/tracker/entry-row";
 import { getDb } from "@/db/client";
 import { clients, projects, tags, timeEntries, timeEntryTags, user, workspaceMembers } from "@/db/schema";
 import { weekStartsOn } from "@/lib/format";
+import { line } from "@/lib/input";
 import { chartBuckets, type ChartBucket, type ChartUnit } from "@/lib/reports/chart";
 import {
   ID_FILTERS,
@@ -94,9 +95,10 @@ const filtersInput = z.object({
   billable: z.boolean().nullable(),
   description: z.string().max(MAX_DESCRIPTION_LENGTH, "The description filter is too long."),
 });
+const civilDate = (message: string) => line(10, message).refine(isCivilDate, message);
 const rangeInput = z.object({
-  from: z.string().refine(isCivilDate, "Start date is not a valid date."),
-  to: z.string().refine(isCivilDate, "End date is not a valid date."),
+  from: civilDate("Start date is not a valid date."),
+  to: civilDate("End date is not a valid date."),
   filters: filtersInput.default(NO_FILTERS),
 });
 const inOrder = (v: { from: string; to: string }) => v.from <= v.to;
@@ -322,7 +324,7 @@ export type WeeklyReport = { days: string[]; rows: WeeklyRow[]; dayTotals: numbe
 export type WeeklyInput = { day: string; group: WeeklyGroup; idle: boolean; filters?: ReportFilterState };
 
 const weeklyInput = z.object({
-  day: z.string().refine(isCivilDate, "The week is not a valid date."),
+  day: civilDate("The week is not a valid date."),
   group: z.enum(WEEKLY_GROUPS),
   idle: z.boolean(),
   filters: filtersInput.default(NO_FILTERS),
