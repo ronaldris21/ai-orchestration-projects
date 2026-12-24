@@ -236,14 +236,15 @@ merge_gate() {
 # Only treehouse creates slots, inside its own process, so an add typed by an agent is an improvised worktree wherever it
 # points. A text test on purpose: it also denies prose that names the command.
 wt_hit='(^|[^[:alnum:]_.-])(-C[[:space:]]+[^[:space:]$`;&|()<>]+[[:space:]]+)*worktree[[:space:]]+(add([[:space:]]|$)|\$)'
+# The command without quotes and backslashes. jq, because bash 3.2 substitutions take seconds on a few KB.
+wt_norm='(.tool_input.command // "" | explode - [34,39,92])'
 wt_one_dir='^[^-]?-C[[:space:]]+([^[:space:]]+)[[:space:]]+worktree'
 wt_msg='ai-guard: this repo uses the treehouse pool, so worktrees come only from ai-slot: SLOT=$(ai-slot <branch> <holder>). An existing branch works for review or deploy; detach with git -C "$SLOT" switch --detach <sha>. When the pool is full, ai-slot waits and prints your queue position; exit 75 means log BLOCKED in the ticket and stop. Never improvise a worktree. (Writing about this command? Put the text in a file with the Write tool and use git commit -F or --body-file.)'
 # wt_gate <hook cwd>: may deny. A literal -C right before `worktree` decides for that add; otherwise the session's project
 # or the cwd does.
 wt_gate() {
   local cwd=$1 n hits m d rc trust=1 judged=""
-  # Quotes and backslashes dropped, lines joined. jq, because bash 3.2 substitutions take seconds on a few KB.
-  n=$(jq -r '.tool_input.command // "" | explode - [34,39,92] | map(if . == 10 then 32 else . end) | implode' <<<"$input")
+  n=$(jq -r "$wt_norm | map(if . == 10 then 32 else . end) | implode" <<<"$input")
   hits=$(grep -oE "$wt_hit" <<<"$n") || return 0
   . "$here/_ai-lib.sh"
   # These point git at another repo while -C names a harmless one.
@@ -275,8 +276,8 @@ case "$tool" in
   Bash)
     c=$(jq -r '.tool_input.command // empty' <<<"$input")
     # Merges are judged first: the checks below are slow on long commands, and a hook that times out does not deny.
-    # One jq call: the cwd, after a flag that says the command names "worktree" once quotes and backslashes are dropped.
-    meta=$(jq -r '(if (.tool_input.command // "" | explode - [34,39,92] | implode | contains("worktree")) then "1" else "0" end) + (.cwd // "")' <<<"$input")
+    # One jq call: the cwd, after a flag that says the normalized command names "worktree".
+    meta=$(jq -r "(if $wt_norm | implode | contains(\"worktree\") then \"1\" else \"0\" end) + (.cwd // \"\")" <<<"$input")
     merge_gate "$c" "${meta:1}"
     lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}; lg_segs=${lg_segs//|/$'\n'}; lg_segs=${lg_segs//&/$'\n'}
     for lg_pat in '$(' '`' '<(' '>('; do lg_segs=${lg_segs//"$lg_pat"/$'\n'}; done

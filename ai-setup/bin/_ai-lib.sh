@@ -10,7 +10,7 @@ ai_pool_active() {
 # ai_is_secret_name <basename>: a .env file name. The .env.example and .env.sample templates do not count.
 ai_is_secret_name() {
   local n=$1
-  while [[ "$n" =~ \.env\.(example|sample)($|[^A-Za-z0-9_.-]) ]]; do n=${n/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[2]}"}; done
+  while [[ "$n" =~ \.env\.(example|sample)($|[^A-Za-z0-9_.-]) ]]; do n=${n/"${BASH_REMATCH[0]}"/${BASH_REMATCH[2]}}; done
   [[ "$n" =~ (^|[^A-Za-z0-9_.-])\.env($|[^A-Za-z0-9_-]) ]]
 }
 # Sets: AI_ROOT (this checkout or worktree), AI_MAIN (main checkout), AI_PROJECT_REL (e.g. projects/hourglass, or "."),
