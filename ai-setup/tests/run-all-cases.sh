@@ -99,16 +99,34 @@ for how in 'return 3' 'sh -c "kill -KILL \$PPID"' 'echo "FAIL  no"' 'return 0'; 
 done
 helper a 'echo "ok    a"; par_done'; commit; run
 ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "par_done with nothing started fails" "rc=$rc $out"
-# parts <body of part 2>: a suite with three parts, the second one as given.
-parts() { printf '#!/usr/bin/env bash\nset -uo pipefail\nif [ -z "${PART:-}" ]; then . "$(dirname "$0")/_par.sh"; par_parts "$0"; fi\npart() { [ "$PART" = "$1" ]; }\nfail=0\nif part 1; then\necho "ok    one"\nfi\nif part 2; then\n%s\nfi\nif part 3; then\necho "ok    three"\nfi\nexit $fail\n' "$1" > "$t/a-cases.sh"; }
+# A started job nobody read fails its suite, whichever way the suite ends; the suite's own EXIT trap still runs.
+for how in true 'exit 0' 'kill -TERM $$' "trap 'touch $tmp/own-trap' EXIT; exit 0"; do
+  helper a "row() { echo \"\$1    \$2\"; }; par row ok one; par_done; par row FAIL two; $how"; commit; run
+  ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "a job that par_done never read fails its suite, ending by: ${how/$tmp/<tmp>}" "rc=$rc $out"
+done
+ok "$([ -e "$tmp/own-trap" ] && echo 1)" "the suite's own EXIT trap still ran"
+helper a 'row() { echo "$1    $2"; }; ( par row FAIL hidden ); par row ok one; par_done'; commit; run
+ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "a job started where par_done cannot see it fails its suite" "rc=$rc $out"
+
+# parts <body of part 2> [after the blocks] [number of parts]: a suite with three blocks, the second one as given.
+parts() { printf '#!/usr/bin/env bash\nset -uo pipefail\nfail=0; . "$(dirname "$0")/_par.sh"; par_parts %s "$@"\nwhile part 1; do\necho "ok    one"\ndone\nwhile part 2; do\n%s\ndone\nwhile part 3; do\necho "ok    three"\ndone\n%s\nexit $fail\n' "${3:-3}" "$1" "${2:-}" > "$t/a-cases.sh"; }
+# red <label> <text in the output> [parts args]
+red() { local label=$1 text=$2; shift 2; parts "$@"; commit; run
+  ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && [[ "$out" == *"$text"* ]] && echo 1)" "$label" "rc=$rc $out"; }
 withpar; parts 'echo "ok    two"'; commit; run
 ok "$([ $rc = 0 ] && is "$green and (.suites | length == 1) and .suites[0].passed == 3" && [ "$(grep -c 'a-cases.sh' <<<"$out")" = 1 ] && echo 1)" "a suite in parts: one line, one entry, every part counted once" "rc=$rc $out"
-withpar; parts 'echo "ok    two"'; sed -i.bak 's/^if part 2; then$/  if  part 2 ;then/' "$t/a-cases.sh" && rm "$t/a-cases.sh.bak"; commit; run
-ok "$([ $rc = 0 ] && grep -q '^  if  part 2 ;then$' "$t/a-cases.sh" && is '.suites[0].passed == 3' && echo 1)" "a part header written another way still runs" "rc=$rc $out"
-for how in 'echo "ok    two"; exit 3' 'echo "FAIL  two"' ':' 'echo "ok    two"; gh pr list'; do
-  parts "$how"; commit; run
-  ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "a suite in parts fails when part 2 does: $how" "rc=$rc $out"
+all=$(STOP_AT_RED=1 bash "$t/a-cases.sh" 2>&1 | grep -c '^ok'); ok "$([ "$all" = 3 ] && echo 1)" "with STOP_AT_RED every part runs in one shell" "$all"
+printf '#!/usr/bin/env bash\nset -uo pipefail\nfail=0; . "$(dirname "$0")/_par.sh"; par_parts 2 "$@"; while part 1; do echo "ok    one"; done; while part 2; do echo "FAIL  two"; done; exit $fail\n' > "$t/a-cases.sh"; commit; run
+ok "$([ $rc = 1 ] && [[ "$out" == *"FAIL  two"* ]] && echo 1)" "parts written on one line all run" "rc=$rc $out"
+for how in 'echo "ok    two"; exit 3' 'echo "FAIL  two"' 'echo "ok    two"; gh pr list' 'echo "ok    two"; exit 0'; do
+  red "a suite in parts fails when part 2 does: $how" a-cases.sh "$how"
 done
+red "a part without a case fails" "reported no case" ':'
+red "a part without a block fails" "reported no case" 'echo "ok    two"' '' 4
+red "a case outside any part fails" "outside any part" 'echo "ok    two"' 'echo "ok    loose"'
+red "a block for a part the suite does not have fails" "unknown part 4" 'echo "ok    two"' 'while part 4; do echo "ok    four"; done'
+red "a part inside a part fails" "inside part 2" 'echo "ok    two"; while part 3; do :; done'
+red "a part opened with if, and so never closed, fails" "did not run to its end" 'echo "ok    two"' 'if part 3; then echo "ok    again"; fi'
 
 # --- time limit, and no child outlives its suite
 fresh; suite a "sleep 30 & echo \$! > $tmp/hang.pid; echo 'ok    a'; wait"; suite b 'echo "ok    b"'; commit

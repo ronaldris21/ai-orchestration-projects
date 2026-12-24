@@ -81,6 +81,8 @@ report() {
   elif LC_ALL=C grep -q '^FAIL' "$j/out"; then reason="printed FAIL"
   elif [ "$passed" = 0 ]; then reason="printed no ok line"
   fi
+  # _par.sh removes a job's file once it is read, so a folder left here holds a case nobody saw.
+  [ -n "$reason" ] || ! ls -d "$j/tmp"/par.* >/dev/null 2>&1 || reason="left a job unread (a par without its par_done)"
   [ ! -s "$j/calls" ] || reason="${reason:+$reason; }called a real tool: $(head -3 "$j/calls" | cut -c1-80 | tr '\n' ' ')"
   [ -z "$reason" ] || ok=false
   if $ok; then echo "ok    $name (${secs} s, $passed cases)"

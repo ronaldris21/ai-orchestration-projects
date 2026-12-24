@@ -3,14 +3,14 @@
 # bookkept once. Throwaway origin and checkout per case, with a fake gh that really merges and a fake treehouse;
 # every ai-* script and the lock are the real ones.
 #   ai-merge-cases.sh [bin dir]   (ai-merge-mutations.sh passes copies with one check removed, and STOP_AT_RED=1)
-# The cases are in `if part <n>; then` blocks, which run side by side, each in its own copy of this suite with its own
-# fixtures; with PART=<n> only that block runs, and with STOP_AT_RED every block runs here, one after another.
-# A new case goes inside a block: outside one it runs once per part.
+# The cases are in `while part <n>; do ... done` blocks (_par.sh), which run side by side, each in its own copy of this
+# suite with its own fixtures; with STOP_AT_RED every block runs here, one after another.
+# A new case goes inside a block: outside one it fails the suite.
 # ai-merge drops the caller's PATH and HOME, so the cases run a copy with the stubs added to its two fixed lines.
 set -uo pipefail
 # run-all: first
-if [ -z "${PART:-}${STOP_AT_RED:-}" ]; then . "$(dirname "$0")/_par.sh"; par_parts "$0" "$@"; fi
-part() { [ -z "${PART:-}" ] || [ "$PART" = "$1" ]; }
+fail=0
+. "$(dirname "$0")/_par.sh"; par_parts 3 "$@"
 src_bin=${1:-$(cd "$(dirname "$0")/../bin" && pwd)}
 top=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "${top:?}"' EXIT
 mkdir -p "$top/stubs" "$top/home/.local/bin"
@@ -127,7 +127,7 @@ landed() { if bookkept && [ "$(cat "$FAKE/returned")" = "$slot" ] && ! grep -q /
 kept() { if bookkept && [ ! -s "$FAKE/returned" ] && grep -q "$2" "$FAKE/out"; then ok "$1"; else bad "$1 ($(why); returned=$(cat "$FAKE/returned"); out: $(cat "$FAKE/out"))"; fi; }
 yes_no() { local label=$1; shift; if "$@"; then ok "$label"; else bad "$label"; fi; }
 
-if part 1; then
+while part 1; do
 fresh; run; landed "approved, green, current PR lands and is bookkept"
 yes_no "the merge is pinned to the checked head" grep -qx "gh pr merge 7 --merge --match-head-commit $A" "$FAKE/calls"
 yes_no "a PR that is not a draft is not marked ready again" [ "$(readies)" = 0 ]
@@ -208,8 +208,8 @@ verdict "any later reviewer line decides" none "- t · reviewer · REVIEW APPROV
 verdict "a later reviewer line in another shape decides" none "- t · reviewer · REVIEW APPROVED @ $X\n* t Reviewer: stop"
 verdict "indented detail under the approval is not a new line" $X "- t · reviewer · REVIEW APPROVED @ $X\n  - nit: reviewer note"
 
-fi
-if part 2; then
+done
+while part 2; do
 # --- The patch after the approval
 fresh; echo more >> "$sp/src/a.ts"; push more; refused "code pushed after the approval" "approval" 0
 fresh; printf 'PNG\0two' > "$sp/src/shot.png"; push image; refused "image changed after the approval" "approval" 0
@@ -274,8 +274,8 @@ fresh; dev_moves projects/p/src/other.ts; merge_dev; mode retarget-on-merge; ref
 mode; refused "running that again does not bookkeep it either" "same PR: .*into main" 1
 fresh; mode merges-newer-head; refused "merged at a head that was not checked: no bookkeeping" "same PR" 1
 
-fi
-if part 3; then
+done
+while part 3; do
 # --- gh, ticket and arguments
 fresh; touch "$FAKE/draft"; mode ready-fails; refused "marking ready fails" "ready:" 0
 fresh; mode merge-fails; refused "the merge fails" "merge:" 1
@@ -342,5 +342,5 @@ yes_no "interrupted: nothing recorded, the PR is not blamed" [ "$rc $(state) $(g
 mode; : > "$FAKE/calls"; run; landed "rerun after an interruption lands"
 fresh; start; kill -9 $pid; wait $pid 2>/dev/null; mode; : > "$FAKE/calls"; run; landed "a killed run leaves no lock behind, even with its gh still alive"
 touch "$FAKE/abort" "$FAKE/go"
-fi
+done
 exit $fail
