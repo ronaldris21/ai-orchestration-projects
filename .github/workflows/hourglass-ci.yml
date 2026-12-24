@@ -9,7 +9,7 @@ on:
 permissions: { contents: read }
 concurrency: { group: "hourglass-ci-${{ github.ref }}", cancel-in-progress: true }
 env:
-  TARGET_SHA: 0737340965453dc168b8210d96decf112bffb2f9
+  TARGET_SHA: f105d9f14d4582706be3d9841b0a12bdf2373f2a
   CI: "1"
   NO_COLOR: "1"
   NEXT_TELEMETRY_DISABLED: "1"
@@ -217,6 +217,9 @@ jobs:
           shells=$(find "$HOME/.cache/ms-playwright" -type f -name chrome-headless-shell)
           [ "$(printf '%s\n' "$shells" | grep -c .)" = 1 ] || { echo "expected exactly one headless shell"; exit 1; }
           echo "PW_EXECUTABLE_PATH=$shells" >> "$GITHUB_ENV"
+          # Diagnostics only: what the app's system fonts resolve to here, and the locale and zone.
+          fc-match system-ui; fc-match ui-sans-serif; fc-match sans-serif
+          echo "LANG=${LANG:-unset} zone=$(date +%Z)"
       - name: build
         working-directory: repo/projects/hourglass
         run: pnpm build
