@@ -2,11 +2,15 @@
 # run-all.sh (from the project folder): runs every ai-setup/tests/*-cases.sh in a closed environment with a time limit
 # each, and records the result for HEAD in the main checkout. ai-review-gate requires that record, green, for a head
 # that changes ai-setup/.
-# Exit 0 green; 1 not green (a suite failed, was cut off or stopped, none found, dirty tree, HEAD moved);
+# Suites run side by side, at most $jobs at once, each with its own HOME, TMPDIR, working folder and fake tools. A line
+# `# run-all: first` in a suite starts it before the others (for the long ones); `# run-all: alone` runs it after them
+# with nothing beside it (for cases that depend on the machine's load or clock).
+# Exit 0 green; 1 not green (a suite failed, was cut off, stopped or is missing, none found, dirty tree, HEAD moved);
 # 2 could not start or write the record; 130 interrupted, nothing recorded.
 set -uo pipefail
 unset BASH_ENV ENV AI_SETUP_PROJECT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
 limit=600
+jobs=4
 die() { echo "run-all: $*" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd -P) || die "cannot find my own folder"
 . "$here/../bin/_ai-lib.sh" || die "cannot read $here/../bin/_ai-lib.sh"
@@ -20,50 +24,108 @@ clean=true; is_clean || clean=false
 rec=$(ai_tooling_record "$sha") || die "cannot find the project: run it from the project folder"
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-d="" t=""
-trap '[ -z "$d" ] || rm -rf "${d:?}"; [ -z "$t" ] || rm -f "${t:?}"' EXIT
-trap 'for g in ${AI_DEADLINE_GROUPS:-}; do kill -KILL -- "-$g" 2>/dev/null; done; exit 130' INT TERM HUP
-d=$(mktemp -d) && mkdir "$d/home" "$d/tmp" "$d/shims" || die "cannot make a private folder"
-printf '[user]\n\tname = run-all\n\temail = run-all@localhost\n' > "$d/home/.gitconfig"
-# A real tool a suite forgot to stub lands here: it is logged and fails the suite.
-for tool in gh treehouse osascript curl claude; do
-  printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\nexit 97\n' "$tool" "$d" > "$d/shims/$tool"
-done
-chmod +x "$d"/shims/* || die "cannot write the fake tools"
+# The suites of this run: those on disk and those of the commit, so that one that is not on disk is missed.
+committed=$(git -C "$root" ls-tree --name-only "$sha" -- "${here#"$root"/}/") || die "cannot list the suites of $sha"
+listed=$( { for f in "$here"/*-cases.sh; do [ -f "$f" ] && echo "${f##*/}"; done; printf '%s\n' "$committed" | sed 's|.*/||' | grep -- '-cases\.sh$'; } | LC_ALL=C sort -u)
 
-results=() count=0 failed=0
-for f in "$here"/*-cases.sh; do
-  [ -f "$f" ] || continue
-  name=${f##*/} start=$SECONDS
-  : > "$d/calls"; cd "$d/tmp" || die "cannot enter $d/tmp"
+d="" t="" live="" pids=() names=() results=() count=0 failed=0
+# Stops what still runs: each suite's own shell kills its suite's process groups.
+cleanup() {
+  trap '' INT TERM HUP
+  local i; for i in $live; do kill -TERM "${pids[i]}" 2>/dev/null; done
+  [ -z "$live" ] || wait 2>/dev/null
+  [ -z "$d" ] || rm -rf "${d:?}"; [ -z "$t" ] || rm -f "${t:?}"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+d=$(mktemp -d) || die "cannot make a private folder"
+
+# one <index>: in a shell and process group of its own; leaves "<exit code> <seconds>" in the suite's rc file.
+one() {
+  trap - EXIT
+  trap 'for g in ${AI_DEADLINE_GROUPS:-} $(jobs -p); do kill -KILL -- "-$g" 2>/dev/null; done; exit 130' INT TERM HUP
+  local j=$d/$1 start=$SECONDS
+  cd "$j/tmp" || exit 1
   # Called directly, not in $( ), so that the trap sees AI_DEADLINE_GROUPS.
-  ai_deadline "$limit" env -i HOME="$d/home" TMPDIR="$d/tmp" LANG=en_US.UTF-8 PATH="$d/shims:$PATH" bash "$f" > "$d/out"
-  rc=$? secs=$((SECONDS - start)) mark=FAIL reason=""
-  passed=$(LC_ALL=C grep -c '^ok' "$d/out")
-  if [ "$rc" = 137 ] && [ "$secs" -ge "$limit" ]; then reason="killed after $limit s"
+  ai_deadline "$limit" env -i HOME="$j/home" TMPDIR="$j/tmp" LANG=en_US.UTF-8 PATH="$j/shims:$PATH" bash "$here/${names[$1]}" > "$j/out"
+  echo "$? $((SECONDS - start))" > "$j/rc.new" && mv "$j/rc.new" "$j/rc"
+}
+# start <index>: makes the suite's folders and starts it.
+start() {
+  local j=$d/$1 tool
+  [ -f "$here/${names[$1]}" ] || { report "$1"; return; }
+  mkdir -p "$j/home" "$j/tmp" "$j/shims" && : > "$j/calls" || die "cannot make a private folder"
+  printf '[user]\n\tname = run-all\n\temail = run-all@localhost\n' > "$j/home/.gitconfig"
+  # A real tool a suite forgot to stub lands here: it is logged and fails the suite.
+  for tool in gh treehouse osascript curl claude; do
+    printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\nexit 97\n' "$tool" "$j" > "$j/shims/$tool"
+  done
+  chmod +x "$j"/shims/* || die "cannot write the fake tools"
+  set -m
+  one "$1" &
+  pids[$1]=$!
+  set +m
+  live="$live $1"
+}
+# report <index>: judges a suite that is over and prints its line, with what failed under it.
+report() {
+  local i=$1 j=$d/$1 name=${names[$1]} rc="" secs=0 mark=FAIL reason="" passed=0 ok=true sig
+  [ ! -f "$j/rc" ] || read -r rc secs < "$j/rc"
+  [ ! -f "$j/out" ] || passed=$(LC_ALL=C grep -c '^ok' "$j/out")
+  if [ ! -d "$j" ]; then reason="missing: the commit has it, or had it when the run began, and it is not on disk"
+  elif [ -z "$rc" ]; then mark=KILL reason="no result: its runner was stopped from outside: run it again"
+  elif [ "$rc" = 137 ] && [ "$secs" -ge "$limit" ]; then reason="killed after $limit s"
   elif [ "$rc" -gt 128 ] && sig=$(kill -l $((rc - 128)) 2>/dev/null); then mark=KILL reason="interrupted by SIG$sig (exit $rc), stopped from outside: run it again"
   elif [ "$rc" != 0 ]; then reason="exit $rc"
-  elif LC_ALL=C grep -q '^FAIL' "$d/out"; then reason="printed FAIL"
+  elif LC_ALL=C grep -q '^FAIL' "$j/out"; then reason="printed FAIL"
   elif [ "$passed" = 0 ]; then reason="printed no ok line"
   fi
-  [ ! -s "$d/calls" ] || reason="${reason:+$reason; }called a real tool: $(head -3 "$d/calls" | cut -c1-80 | tr '\n' ' ')"
-  ok=true; [ -z "$reason" ] || ok=false
+  [ ! -s "$j/calls" ] || reason="${reason:+$reason; }called a real tool: $(head -3 "$j/calls" | cut -c1-80 | tr '\n' ' ')"
+  [ -z "$reason" ] || ok=false
   if $ok; then echo "ok    $name (${secs} s, $passed cases)"
   else
     failed=$((failed + 1))
     echo "$mark  $name: $reason (${secs} s)"
-    { LC_ALL=C grep '^FAIL' "$d/out"; cat "$d/calls"; echo '-- last lines'; tail -20 "$d/out"; } | sed 's/^/      /'
+    [ ! -f "$j/out" ] || { LC_ALL=C grep '^FAIL' "$j/out"; cat "$j/calls"; echo '-- last lines'; tail -20 "$j/out"; } | sed 's/^/      /'
   fi
-  results+=("$(jq -cn --arg name "$name" --arg reason "$reason" --argjson ok "$ok" --argjson seconds "$secs" --argjson passed "$passed" \
-    '{name:$name,ok:$ok,seconds:$seconds,passed:$passed,reason:$reason}')") || die "jq failed"
+  results[$i]=$(jq -cn --arg name "$name" --arg reason "$reason" --argjson ok "$ok" --argjson seconds "$secs" --argjson passed "$passed" \
+    '{name:$name,ok:$ok,seconds:$seconds,passed:$passed,reason:$reason}') || die "jq failed"
+}
+# wait_below <n>: reports suites as they end, until fewer than n run.
+wait_below() {
+  local i still n
+  while :; do
+    still="" n=0
+    for i in $live; do
+      if kill -0 "${pids[i]}" 2>/dev/null; then still="$still $i" n=$((n + 1))
+      else wait "${pids[i]}" 2>/dev/null; report "$i"; fi
+    done
+    live=$still
+    [ "$n" -ge "$1" ] || return 0
+    sleep 0.2
+  done
+}
+
+marked() { grep -qx "# run-all: $1" "$here/${names[$2]}" 2>/dev/null; }
+first="" rest="" alone=""
+while IFS= read -r name; do
+  [ -n "$name" ] || continue
+  names[$count]=$name
+  if marked alone "$count"; then alone="$alone $count"
+  elif marked first "$count"; then first="$first $count"
+  else rest="$rest $count"; fi
   count=$((count + 1))
-done
+done <<<"$listed"
+for i in $first $rest; do wait_below "$jobs"; start "$i"; done
+wait_below 1
+for i in $alone; do start "$i"; wait_below 1; done
 
 end_sha=$(head_sha) || end_sha=""
 is_clean || clean=false
 ok=true
 [ "$count" -gt 0 ] || { ok=false; echo "FAIL  no *-cases.sh in $here"; }
 [ "$failed" = 0 ] || ok=false
+[ "${#results[@]}" = "$count" ] || { ok=false; echo "FAIL  ${#results[@]} results for $count suites"; }
 [ "$clean" = true ] || { ok=false; echo "FAIL  the tree is not clean: commit or remove what git status shows"; }
 [ "$sha" = "$end_sha" ] || { ok=false; echo "FAIL  HEAD moved during the run (${sha:0:12} -> ${end_sha:0:12})"; }
 mkdir -p "$(dirname "$rec")" && t=$(mktemp "$rec.XXXXXX") &&

@@ -42,6 +42,72 @@ ok "$([ $rc = 1 ] && is '.suites[1].ok == false' && echo 1)" "a suite that print
 fresh; commit; run
 ok "$([ $rc = 1 ] && is '.ok == false and .suites == []' && echo 1)" "no suite: exit 1" "rc=$rc $out"
 
+# --- every suite of the commit is accounted for, more of them than run at once
+fresh; for x in a b c d e f g h i; do suite $x "echo 'ok    $x'"; done; commit; run
+ok "$([ $rc = 0 ] && is "$green and ([.suites[].name] | join(\" \")) == ([\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\"] | map(. + \"-cases.sh\") | join(\" \"))" && echo 1)" "nine suites all run and are recorded in name order" "rc=$rc $out"
+fresh; suite a 'echo "ok    a"'; suite b 'echo "ok    b"'; commit
+git -C "$r" update-index --assume-unchanged ai-setup/tests/b-cases.sh; rm "$t/b-cases.sh"; run
+ok "$([ $rc = 1 ] && [[ "$out" == *"FAIL  b-cases.sh: missing"* ]] && is '.ok == false and [.suites[] | [.name, .ok]] == [["a-cases.sh",true],["b-cases.sh",false]]' && echo 1)" "a suite of the commit that is not on disk fails the run, also when git status is clean" "rc=$rc $out"
+fresh; suite a "rm '$tmp/r$n/ai-setup/tests/b-cases.sh'; echo 'ok    a'"; suite b 'echo "ok    b"'; marked=$t/a-cases.sh; printf '#!/usr/bin/env bash\n# run-all: first\n%s\n' "$(tail -n +2 "$marked")" > "$marked"; printf '#!/usr/bin/env bash\n# run-all: alone\necho "ok    b"\n' > "$t/b-cases.sh"; commit; run
+ok "$([ $rc = 1 ] && is '.ok == false and [.suites[].ok] == [true,false]' && echo 1)" "a suite that disappears before its turn fails the run" "rc=$rc $out"
+
+# --- side by side under a cap, and alone
+longer() { sed -i.bak 's/^limit=2$/limit=60/' "$t/run-all.sh" && rm "$t/run-all.sh.bak"; }
+# meet <me> <other>: green only if the other suite is running before this one ends.
+meet() { suite $1 "touch $tmp/r$n.$1; for i in \$(seq 100); do [ -e $tmp/r$n.$2 ] && break; sleep 0.1; done; [ -e $tmp/r$n.$2 ] && echo 'ok    $1 met $2' || echo 'FAIL  $1 ran without $2'"; }
+fresh; meet a b; meet b a; longer; commit; run
+ok "$([ $rc = 0 ] && is "$green" && echo 1)" "independent suites run side by side" "rc=$rc $out"
+fresh; mkdir "$tmp/r$n.running"
+for x in a b c d e f g h i; do suite $x "cd $tmp/r$n.running || exit 1; touch $x; sleep 1; ls | wc -l >> $tmp/r$n.seen; rm $x; echo 'ok    $x'"; done; longer; commit; run
+most=$(sort -n "$tmp/r$n.seen" 2>/dev/null | tail -1 | tr -d ' ')
+ok "$([ $rc = 0 ] && [ "${most:-0}" -gt 1 ] && [ "$most" -le "$(sed -n 's/^jobs=\([0-9]*\).*/\1/p' "$t/run-all.sh")" ] && echo 1)" "no more suites at once than the cap" "rc=$rc most=$most $out"
+# overlap <me> <kind> <forbidden files>: fails if, at its start or its end, one of the forbidden files is there.
+overlap() { local head=""; [ $2 != alone ] || head='# run-all: alone'
+  suite $1 "$head
+cd $tmp/r$n.running || exit 1; touch $2.$1
+bad() { for f in $3; do [ \"\$f\" = $2.$1 ] || [ ! -e \"\$f\" ] || return 0; done; return 1; }
+seen=; sleep 0.3; bad && seen=1; sleep 0.7; bad && seen=1; rm $2.$1
+[ -z \"\$seen\" ] && echo 'ok    $1' || echo 'FAIL  $1 ran beside another'"; }
+fresh; mkdir "$tmp/r$n.running"; overlap a alone '*'; overlap b shared 'alone.*'; overlap c alone '*'; overlap d shared 'alone.*'; longer; commit; run
+ok "$([ $rc = 0 ] && is "$green and [.suites[].name] == [\"a-cases.sh\",\"b-cases.sh\",\"c-cases.sh\",\"d-cases.sh\"]" && echo 1)" "a suite marked alone has nothing beside it" "rc=$rc $out"
+
+# --- each suite has its own folders, and two that fail at once are told apart
+fresh; for x in a b; do suite $x "echo \"\$HOME \$TMPDIR \$PWD\" > $tmp/r$n.$x; echo 'ok    $x'"; done; longer; commit; run
+ok "$([ $rc = 0 ] && read -r ha ta wa < "$tmp/r$n.a" && read -r hb tb wb < "$tmp/r$n.b" && [ "$ha" != "$hb" ] && [ "$ta" != "$tb" ] && [ "$wa" != "$wb" ] && echo 1)" "two suites get different HOME, TMPDIR and working folder" "rc=$rc $(cat "$tmp/r$n".[ab]) $out"
+fresh; for x in a b; do other=$([ $x = a ] && echo b || echo a)
+  suite $x "touch $tmp/r$n.$x; for i in \$(seq 100); do [ -e $tmp/r$n.$other ] && break; sleep 0.1; done; for i in 1 2 3 4 5; do echo \"FAIL  $x-\$i\"; sleep 0.1; done; [ $x = a ] || gh $x-call; exit 1"; done
+suite c 'echo "ok    c"'; longer; commit; run
+blocks=$(awk '/^FAIL  [a-z]-cases.sh/ { s = substr($2, 1, 1); n[s]++; next } /^      / { if ($0 ~ (s == "a" ? "b-" : "a-")) mixed = 1; next } { s = "" } END { print n["a"] + 0, n["b"] + 0, mixed + 0 }' <<<"$out")
+ok "$([ $rc = 1 ] && is '[.suites[].ok] == [false,false,true]' && [ "$blocks" = "1 1 0" ] && [[ "$out" == *"a-5"* && "$out" == *"b-5"* ]] && is '(.suites[0].reason | contains("gh") | not) and (.suites[1].reason | contains("gh b-call"))' && echo 1)" "two suites failing at once: one block each, not mixed, the real-tool call on the right one" "rc=$rc blocks=$blocks $out"
+
+# --- _par.sh, which the slow suites use to run their own cases side by side: nothing gets lost, or passes unheard
+helper() { suite $1 'set -uo pipefail
+fail=0; . "$(dirname "$0")/_par.sh"
+'"$2"'
+exit $fail'; }
+withpar() { fresh; cp "$src/tests/_par.sh" "$t/" 2>/dev/null; longer; }
+withpar; helper a 'row() { sleep "0.$2"; echo "ok    $1"; }; par row one 3; par row two 1; par row three 2; par_done'; commit; run
+ok "$([ $rc = 0 ] && is "$green and .suites[0].passed == 3" && echo 1)" "rows side by side: all counted" "rc=$rc $out"
+suite b 'cd "$(dirname "$0")"; fail=0; . ./_par.sh; row() { sleep "0.$2"; echo "ok    $1"; }; par row one 3; par row two 1; par_done > '"$tmp"'/order; echo "ok    b"'; commit; run
+ok "$([ "$(tr '\n' ' ' < "$tmp/order")" = "ok    one ok    two " ] && echo 1)" "rows are printed in the order they were started" "$(cat "$tmp/order")"
+rm "$t/b-cases.sh"
+for how in 'return 3' 'sh -c "kill -KILL \$PPID"' 'echo "FAIL  no"' 'return 0'; do
+  if [ "$how" = 'return 0' ]; then helper a "row() { [ \$1 = 2 ] || echo \"ok    \$1\"; }; par row 1; par row 2; par row 3; par_done"
+  else helper a "row() { echo \"ok    \$1\"; [ \$1 != 2 ] || { $how; }; return 0; }; par row 1; par row 2; par row 3; par_done"; fi
+  commit; run
+  ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "one bad row fails its suite: $how" "rc=$rc $out"
+done
+helper a 'echo "ok    a"; par_done'; commit; run
+ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "par_done with nothing started fails" "rc=$rc $out"
+# parts <body of part 2>: a suite with three parts, the second one as given.
+parts() { printf '#!/usr/bin/env bash\nset -uo pipefail\nif [ -z "${PART:-}" ]; then . "$(dirname "$0")/_par.sh"; par_parts "$0"; fi\npart() { [ "$PART" = "$1" ]; }\nfail=0\nif part 1; then\necho "ok    one"\nfi\nif part 2; then\n%s\nfi\nif part 3; then\necho "ok    three"\nfi\nexit $fail\n' "$1" > "$t/a-cases.sh"; }
+withpar; parts 'echo "ok    two"'; commit; run
+ok "$([ $rc = 0 ] && is "$green and (.suites | length == 1) and .suites[0].passed == 3" && [ "$(grep -c 'a-cases.sh' <<<"$out")" = 1 ] && echo 1)" "a suite in parts: one line, one entry, every part counted once" "rc=$rc $out"
+for how in 'echo "ok    two"; exit 3' 'echo "FAIL  two"' ':' 'echo "ok    two"; gh pr list'; do
+  parts "$how"; commit; run
+  ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "a suite in parts fails when part 2 does: $how" "rc=$rc $out"
+done
+
 # --- time limit, and no child outlives its suite
 fresh; suite a "sleep 30 & echo \$! > $tmp/hang.pid; echo 'ok    a'; wait"; suite b 'echo "ok    b"'; commit
 start=$SECONDS; run
@@ -49,12 +115,13 @@ ok "$([ $rc = 1 ] && [[ "$out" == *"killed after 2 s"* ]] && is '[.suites[].ok] 
 ok "$(gone "$tmp/hang.pid" && echo 1)" "the hanging suite's child is killed" "$out"
 suite a "sleep 30 & echo \$! > $tmp/left.pid; echo 'ok    a'"; commit; run
 ok "$([ $rc = 0 ] && gone "$tmp/left.pid" && echo 1)" "a child left by a suite that ended normally is killed" "rc=$rc $out"
-suite a "sleep 30 & echo \$! > $tmp/term.pid; echo 'ok    a'; wait"
+suite a "sleep 30 & echo \$! > $tmp/term.pid; echo 'ok    a'; wait"; suite b "sleep 30 & echo \$! > $tmp/term2.pid; echo 'ok    b'; wait"
+printf '#!/usr/bin/env bash\n# run-all: alone\ntouch %s/alone-ran; echo "ok    c"\n' "$tmp" > "$t/c-cases.sh"
 sed -i.bak 's/^limit=2$/limit=60/' "$t/run-all.sh" && rm "$t/run-all.sh.bak"; commit
 ( cd "$p" && exec "$t/run-all.sh" >/dev/null 2>&1 ) & rp=$!
-for _ in $(seq 100); do [ -s "$tmp/term.pid" ] && break; sleep 0.1; done
+for _ in $(seq 100); do [ -s "$tmp/term.pid" ] && [ -s "$tmp/term2.pid" ] && break; sleep 0.1; done
 kill -TERM $rp 2>/dev/null; wait $rp; rc=$?
-ok "$([ $rc = 130 ] && [ ! -e "$recs/$sha.json" ] && gone "$tmp/term.pid" && echo 1)" "TERM in the middle: exit 130, no record, no child left" "rc=$rc"
+ok "$([ $rc = 130 ] && [ ! -e "$recs/$sha.json" ] && gone "$tmp/term.pid" && gone "$tmp/term2.pid" && [ ! -e "$tmp/alone-ran" ] && echo 1)" "TERM with two suites running: exit 130, no record, no child left, nothing new started" "rc=$rc"
 
 # --- a suite stopped from outside (another process, by its pid) is interrupted: never green, not a failed case
 for sig in TERM:143 KILL:137; do

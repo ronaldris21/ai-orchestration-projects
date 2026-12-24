@@ -7,6 +7,7 @@
 # The cases run a copy of bin/ and lib/ whose `ps` hides real pipelines, so a CI on this machine changes nothing.
 # Deploy, rollback and CD are never run, not even against the fixture: scripts/standin.mjs is started as
 # `standin.mjs as <args>` and the fake `ps` shows its row as `scripts/pipeline.ts <args>`.
+# run-all: alone
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 bin=$root/bin/ai-load-gate
