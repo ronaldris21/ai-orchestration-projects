@@ -57,9 +57,10 @@ function useFocusAfterRemoval(projects: ProjectRowData[]) {
     // After the menu has handed focus back to the button that is about to be gone.
     requestAnimationFrame(() => target?.focus());
   }, [projects]);
-  return (id: string) => {
+  /** `null` calls it off: the row stayed. */
+  return (id: string | null) => {
     const at = projects.findIndex((p) => p.id === id);
-    pending.current = { gone: id, next: (projects[at + 1] ?? projects[at - 1])?.id };
+    pending.current = id ? { gone: id, next: (projects[at + 1] ?? projects[at - 1])?.id } : null;
   };
 }
 
@@ -78,6 +79,7 @@ function useArchiving(projects: ProjectRowData[], status: ArchiveStatus, push: R
     if (status === "active") leaving(project.id);
     const r = await archiveProjectAction(project.id);
     if (r.ok) push({ kind: "info", text: `Archived ${project.name}.`, undo: () => void restore(project) });
+    else leaving(null);
     return r;
   }
 
