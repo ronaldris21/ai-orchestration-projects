@@ -539,12 +539,17 @@ uncached `pnpm audit --json` call. By hand: `pnpm run audit` (`pnpm audit` witho
 
 | advisory | the stage |
 |---|---|
-| high or critical, anywhere | fails; `audit-allow.json` can't clear it |
-| moderate in the runtime tree (`pnpm audit --prod`) | fails unless `audit-allow.json` lists it |
+| critical, anywhere | fails; no entry clears it, it needs the owner |
+| high, anywhere | fails unless `audit-allow.json` lists it, for at most 14 days |
+| moderate in the runtime tree (`pnpm audit --prod`) | fails unless `audit-allow.json` lists it, for at most 90 days |
 | anything else (dev-only moderate, low, info) | prints a note |
 
-It also fails when the registry can't be asked (pnpm retries for about a minute first): run it again later. No flag
-skips it.
+It also fails when:
+- the registry can't be asked (pnpm retries for about a minute first), or it can't name a known advisory of a control
+  package (a clean reply is `{}`, so a mirror with no advisory data would otherwise look clean). Run it again later.
+- pnpm has an ignore setting of its own (`audit`, `auditConfig` or `auditLevel` in `pnpm-workspace.yaml`,
+  `package.json` or `.npmrc`, or a `PNPM_CONFIG_AUDIT*` variable): pnpm would drop advisories before the check sees
+  them. Remove it. That includes what `pnpm audit --ignore` or `--fix` writes.
 
 A new advisory turns every branch red. Triage it in this order:
 1. **Fix**: upgrade the dependency that brings it in, one package or family per commit (TEAM.md, "Sprint start:
@@ -553,11 +558,15 @@ A new advisory turns every branch red. Triage it in this order:
    `pnpm-workspace.yaml` with the GHSA in a comment. Run `pnpm install --lockfile-only`, read
    `git diff pnpm-lock.yaml` (only the override's own effect may move), then `pnpm install --frozen-lockfile` and prove
    the parent still works.
-3. **Allow** (runtime moderate only): add an entry to `audit-allow.json`, all five fields required. `expires` is at most
-   90 days out; after that day the stage fails until the entry is fixed or renewed with a new reason.
+3. **Allow**: add an entry to `audit-allow.json`, all five fields required. Past `expires` the stage fails until the
+   entry is fixed or renewed with a new reason.
+   - A **high with no fix**: file the ticket that will fix it, check that no fixed version or override exists, write why
+     it can't hurt us meanwhile, and set `expires` at most 14 days out. Renewing means checking for a fix again.
+   - A **runtime moderate**: at most 90 days out.
+   - A **critical** can't be allowed. Stop and ask the owner (`human-required/open/`).
 
 ```json
-[{ "ghsa": "GHSA-xxxx-xxxx-xxxx", "package": "name", "reason": "why it can't hurt us", "ticket": "CLK-123", "expires": "2027-01-31" }]
+[{ "ghsa": "GHSA-xxxx-xxxx-xxxx", "package": "name", "reason": "why it can't hurt us", "ticket": "CLK-123", "expires": "2027-01-07" }]
 ```
 
 Overrides that set a floor (`vite`, core-utils' `esbuild`) are also held by `scripts/lib/audit.test.ts`.
