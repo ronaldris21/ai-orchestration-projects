@@ -168,8 +168,11 @@ test("reports: at 375 the filters fold behind one button and open as a two-colum
   const form = await shownBox(page.getByRole("form", { name: "Report options" }));
   const trigger = page.getByRole("button", { name: "Filters", exact: true });
   await expect(page.getByTestId("filter-client")).toBeHidden();
-  const row = await Promise.all([dateField(page), trigger, page.getByRole("link", { name: "Export CSV" })].map(shownBox));
-  for (const control of row) expect(control.y).toBeCloseTo(row[0]!.y, 0);
+  // The date field has its own line, so the whole range can be read; the filters button and the export share the next.
+  const [date, filters, exportLink] = await Promise.all([dateField(page), trigger, page.getByRole("link", { name: "Export CSV" })].map(shownBox));
+  expect(date!.width).toBeCloseTo(form.width, 0);
+  expect(filters!.y).toBeGreaterThan(date!.y + date!.height);
+  expect(exportLink!.y).toBeCloseTo(filters!.y, 0);
 
   await trigger.click();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
