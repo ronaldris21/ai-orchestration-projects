@@ -72,8 +72,9 @@ const FIELD_MAX = 4096;
 const textField = line(FIELD_MAX);
 const secretField = z.string().max(FIELD_MAX);
 /**
- * What a refused text field reads as. Every caller trims or allow-lists its field, so this gets that caller's own
- * "invalid" answer; "" would instead pick up an `|| default` such as the invite form's "member".
+ * What a refused text field reads as. Callers trim or allow-list their field, so this gets that caller's own "invalid"
+ * answer; "" would instead pick up an `|| default` such as the invite form's "member". The one exception, signUp's
+ * hidden invite token, redirects to the invite page, which finds no such invite.
  */
 const REFUSED = " ";
 

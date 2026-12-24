@@ -21,10 +21,8 @@ export type ListTagsOptions = { status?: TagStatus; search?: string };
 
 export const TAG_NAME_MAX = NAME_MAX_LENGTH;
 
-export type TagNameCheck = NameCheck;
-
-/** Trims (and collapses inner whitespace in) a tag name and checks it is 1–100 characters. */
-export const normalizeTagName = (raw: unknown): TagNameCheck => parseName(raw, "Tag name");
+/** Collapses whitespace in a tag name, checks it is 1–100 characters and refuses any other control character. */
+export const normalizeTagName = (raw: unknown): NameCheck => parseName(raw, "Tag name");
 
 export function parseTagStatus(value: unknown): TagStatus {
   return value === "archived" || value === "all" ? value : "active";

@@ -44,7 +44,7 @@ export function runningProblem(start: Date, now: Date): string | null {
 const isDate = (v: unknown): v is Date => v instanceof Date;
 
 const DESCRIPTION_TOO_LONG = `Description can be at most ${MAX_DESCRIPTION_LENGTH} characters.`;
-/** The raw bound leaves room for the spaces and bidi controls that are removed before the real limit. */
+/** The raw bound leaves room for the bidi controls and edge spaces that are removed before the real limit. */
 const description = multiline(4 * MAX_DESCRIPTION_LENGTH, DESCRIPTION_TOO_LONG)
   .transform(stripBidiControls)
   .pipe(z.string().trim().max(MAX_DESCRIPTION_LENGTH, DESCRIPTION_TOO_LONG));
