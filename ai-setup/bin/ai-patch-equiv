@@ -2,9 +2,12 @@
 # ai-patch-equiv <reviewed-sha> <new-head> [base]
 # Exit 0 when the new head is the reviewed SHA plus base changes and nothing else (e.g. after merging
 # the base in), so the approval still holds. It merges the reviewed SHA with the base commit the new head
-# contains (`git merge-tree`, git 2.38 or later) and compares that tree with the new head's: every path
-# from any folder, text and binary content, mode and renames. The root pnpm-lock.yaml, .ai-setup/ and
-# drizzle/meta/ are ignored.
+# contains (`git merge-tree`, git 2.38 or later) and compares that tree with the new head's: every path,
+# text and binary content, mode and renames. Nothing is excluded.
+# The merge runs in a git dir of its own, so the folder, checkout and git config it is called from can't
+# change the answer. Its one merge attribute is union for projects/*/.ai-setup/classes.tsv (as in the
+# repository's .gitattributes). Union never conflicts, so where both sides changed such a file, the rows
+# the new head changes over its base must also be exactly the rows the reviewed SHA changed over its own.
 # Exit 1 names the paths that differ, or that conflicted and so were resolved by hand.
 # Any other non-zero exit means it cannot tell, with the reason on stderr.
 set -euo pipefail
@@ -16,24 +19,70 @@ new=$(git rev-parse --verify --end-of-options "$2^{commit}") || die "cannot reso
 tip=$(git rev-parse --verify --end-of-options "$base^{commit}") || die "cannot resolve the base $base"
 mb=$(git merge-base "$tip" "$new") || die "no merge base between $base and $2"
 [ "$mb" != "$new" ] || die "$2 is already in $base, so there is no patch to compare"
-# Work from the root: merge-tree prints paths relative to the current folder, and the excludes are root paths.
-cdup=$(git rev-parse --show-cdup) || die "cannot find the repository root"
-cd "./$cdup"
+forks=$(git merge-base --all "$old" "$mb") || die "no merge base between $1 and $mb"
+
+objects=$(git rev-parse --path-format=absolute --git-path objects) || die "cannot find the object store"
+format=$(git rev-parse --show-object-format) || die "cannot read the object format"
+tmp=$(mktemp -d) || die "cannot make a temporary folder"
+trap 'rm -rf "${tmp:?}"' EXIT
+# clean <git args>: git that reads no user or system config or attributes and nothing about the caller's checkout.
+clean() {
+  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ATTR_SOURCE \
+    -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT \
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 "$@"
+}
+# iso <git args>: the same, in the bare git dir below, borrowing the repository's objects.
+iso() {
+  clean GIT_OBJECT_DIRECTORY="$objects" git --git-dir="$tmp/git" -c core.attributesFile=/dev/null -c core.ignorecase=false "$@"
+}
+clean git init -q --bare --template= --object-format="$format" "$tmp/git" || die "cannot make a private git dir"
+mkdir -p "$tmp/git/info" && echo 'projects/*/.ai-setup/classes.tsv merge=union' > "$tmp/git/info/attributes" ||
+  die "cannot write the merge attributes"
 
 rc=0
-merged=$(git merge-tree --write-tree --name-only --no-messages "$old" "$mb") || rc=$?
+merged=$(iso merge-tree --write-tree --name-only --no-messages "$old" "$mb") || rc=$?
 [ "$rc" -le 1 ] || die "git merge-tree failed on $1 and $mb (exit $rc)"
 tree=${merged%%$'\n'*}
 [ -n "$tree" ] || die "git merge-tree wrote no tree for $1 and $mb"
 [ "$rc" = 0 ] || [ "$merged" != "$tree" ] || die "git merge-tree reported a conflict between $1 and $mb but named no path"
-# merge-tree lists the conflicted paths after the tree; diff-tree's pathspecs can't filter those.
-conflicts=$(awk 'NR > 1 && !/^(pnpm-lock\.yaml|\.ai-setup|drizzle\/meta)(\/|$)/ { print "conflict\t" $0 }' <<<"$merged") ||
-  die "cannot read the merge result"
-changed=$(git diff-tree -r -M --name-status --ignore-submodules=none "$tree" "$new" -- \
-  ':(top)' ':(top,exclude)pnpm-lock.yaml' ':(top,exclude).ai-setup' ':(top,exclude)drizzle/meta') ||
+conflicts=$(awk 'NR > 1 { print "conflict\t" $0 }' <<<"$merged") || die "cannot read the merge result"
+changed=$(iso diff-tree -r -M --name-status --ignore-submodules=none "$tree" "$new") ||
   die "git diff-tree failed on $tree and $2"
 
-if [ -z "$changed$conflicts" ]; then echo "patch-equivalent: $1 == $2 (base $base)"; exit 0; fi
+# union_files <commit>: "<path><tab><blob>" for each file that union merges.
+union_files() {
+  iso ls-tree -r -z --full-tree "$1" | tr '\0' '\n' |
+    LC_ALL=C awk -F'\t' '$2 ~ /^projects\/[^\/]+\/\.ai-setup\/classes\.tsv$/ { split($1, m, " "); print $2 "\t" m[3] }'
+}
+blob_of() { LC_ALL=C P="$2" awk -F'\t' '$1 == ENVIRON["P"] { print $2 }' <<<"$1"; }
+# content <blob or nothing> <file>: a path the commit does not have reads as empty.
+content() { if [ -n "$1" ]; then iso cat-file blob "$1" > "$2"; else : > "$2"; fi; }
+# delta <from> <to>: each row whose number of copies differs, with the difference. Order is not compared here.
+delta() {
+  LC_ALL=C awk 'FILENAME == ARGV[1] { n[$0]--; next } { n[$0]++ } END { for (l in n) if (n[l]) print n[l] "\t" l }' "$1" "$2" |
+    LC_ALL=C sort
+}
+theirs=$(union_files "$mb") || die "cannot list the files of $mb"
+ours=$(union_files "$old") || die "cannot list the files of $1"
+got=$(union_files "$new") || die "cannot list the files of $2"
+rows=""
+for fork in $forks; do
+  was=$(union_files "$fork") || die "cannot list the files of $fork"
+  paths=$(printf '%s\n' "$was" "$ours" "$theirs" | cut -f1 | LC_ALL=C sort -u) || die "cannot list the union files"
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    b0=$(blob_of "$was" "$p") && b1=$(blob_of "$ours" "$p") && b2=$(blob_of "$theirs" "$p") && b3=$(blob_of "$got" "$p") ||
+      die "cannot look up $p"
+    # One side alone changed it (or both alike): union never came into it, and the tree comparison covers it.
+    [ "$b1" != "$b0" ] && [ "$b2" != "$b0" ] && [ "$b1" != "$b2" ] || continue
+    content "$b0" "$tmp/0" && content "$b1" "$tmp/1" && content "$b2" "$tmp/2" && content "$b3" "$tmp/3" ||
+      die "cannot read $p"
+    reviewed=$(delta "$tmp/0" "$tmp/1") && now=$(delta "$tmp/2" "$tmp/3") || die "cannot compare the rows of $p"
+    [ "$reviewed" = "$now" ] || rows+="rows"$'\t'"$p"$'\n'
+  done <<<"$paths"
+done
+
+if [ -z "$changed$conflicts$rows" ]; then echo "patch-equivalent: $1 == $2 (base $base)"; exit 0; fi
 echo "patch changed between $1 and $2 (base $base):"
-printf '%s\n' "$changed" "$conflicts" | awk 'NF && ++n <= 40'
+printf '%s\n' "$changed" "$conflicts" "$rows" | awk 'NF && ++n <= 40'
 exit 1
