@@ -928,7 +928,7 @@ mcheck deny  "bash -c \"gh pr merge 82 --subject \\\"x\\\"\""
 # Each merge costs a gh lookup, so a command with many of them would outlast the hook's timeout.
 mcheck allow "gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81"
 mcheck deny  "gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81; gh pr merge 81"
-# A long command is judged inside the hook's 10 s timeout, and one too long to judge is denied.
+# A long command is judged well inside the hook's timeout, and one too long to judge is denied.
 words=$(for i in $(seq 1 2000); do printf ' "word here"'; done)
 start=$SECONDS
 mcheck deny  "gh pr merge 81 --match-head-commit $red $words"
@@ -1053,12 +1053,12 @@ calls 2 "git -C $wnot worktree add x"
 calls 2 "git -C $wplain worktree add x; git worktree add y; git worktree add z"
 rm -rf "$gs"
 wnow() { jq -n 'now * 1000 | floor'; }
-# Timing rows never measure speed: the process counts above do that. Their only limit is the hook's 10 s timeout,
-# past which the call is allowed. Only the hook runs inside the timed part.
+# Timing rows never measure speed: the process counts above do that. Their only limit is 10 s, well inside the hook's
+# 30 s timeout, past which the call is allowed. Only the hook runs inside the timed part.
 j=$(jq -n --arg d "$wmain" '{tool_name:"Bash",cwd:$d,tool_input:{command:"pnpm test && git status"}}')
 s0=$(wnow); CLAUDE_PROJECT_DIR="$wmain" "$g" <<<"$j" >/dev/null; took=$(($(wnow) - s0))
 if [ "$took" -lt 10000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "a typical command is answered in ${took}ms"
-# A long command is still judged inside the hook's 10 s timeout.
+# A long command is still judged inside these rows' 10 s.
 long=$(for i in $(seq 1 800); do printf 'say "a quoted word" about the worktree list here\n'; done)
 j=$(jq -n --arg d "$wmain" --arg c "cat > f <<'EOF'"$'\n'"$long"$'\ngit worktree add ../x\nEOF' '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')
 s0=$(wnow); got=$(CLAUDE_PROJECT_DIR="$wmain" "$g" <<<"$j" | jq -r '.hookSpecificOutput.permissionDecision // "allow"'); took=$(($(wnow) - s0))
@@ -1071,4 +1071,125 @@ if [ "$got" = deny ] && [ "$took" -lt 10000 ]; then m=ok; else m=FAIL; fail=1; f
 got=$(tw "$wmain" "$wmain" 'unset NODE_OPTIONS && git worktree add ../x' | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')
 if [[ "$got" == *ai-slot* ]]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" order "the add is judged before the per-command checks"
 rm -rf "$wtd"
+
+# A head that changes ai-setup/ also needs run-all.sh's green record for exactly that commit (class tooling-tests-not-run).
+# Its own throwaway repo: an ai-setup/ folder, a bare origin, dev one tooling commit ahead of main.
+trepo=$(mktemp -d); trepo=$(cd "$trepo" && pwd -P); r=$trepo/repo; tbin=$trepo/bin; tprs=$trepo/prs; mkdir -p "$tbin" "$tprs"
+cat > "$tbin/gh" <<STUB
+#!/usr/bin/env bash
+[ "\$1 \$2" = "pr view" ] && [ -f "$tprs/\$3" ] || { echo "no pull requests found" >&2; exit 1; }
+b=\$(cat "$tprs/\$3")
+jq -n --arg b "\$b" --arg o "\$(git rev-parse "refs/heads/\$b")" --argjson n "\$3" '{number:\$n,headRefName:\$b,headRefOid:\$o,baseRefName:"dev"}'
+STUB
+chmod +x "$tbin/gh"
+G() { git -C "$r" -c user.email=t@t -c user.name=t "$@"; }
+git init -q --bare "$trepo/origin.git"; git init -q -b main "$r"; G remote add origin "$trepo/origin.git"
+mkdir -p "$r/ai-setup/bin" "$r/projects/demo/.ai-setup/tickets"; echo '{"riskPaths":["db/"]}' > "$r/projects/demo/.ai-setup/config.json"
+printf '.ai-setup/runs/\n.ai-setup/tickets/\n.ai-setup/complaints/\n' > "$r/projects/demo/.gitignore"
+echo tool > "$r/ai-setup/bin/tool"; echo app > "$r/projects/demo/app"
+G add -A; G commit -qm base; base=$(G rev-parse HEAD); G push -q origin main
+# head <branch> <from> <file>: one commit on a new branch; prints its SHA.
+head_of() { G switch -q -c "$1" "$2"; echo "$1" >> "$r/$3"; G add -A; G commit -qm "$1"; G rev-parse HEAD; }
+devh=$(head_of dev main ai-setup/bin/tool2); G push -q origin dev
+th=$(head_of t/T-1-tool main ai-setup/bin/tool)
+ph=$(head_of t/T-2-app main projects/demo/app)
+mh=$(head_of t/T-4-on-dev dev projects/demo/app)
+th2=$(head_of t/T-7-tool main ai-setup/bin/tool)
+rh=$(head_of t/T-3-ready dev ai-setup/bin/tool); G push -q origin t/T-3-ready; echo t/T-3-ready > "$tprs/3"
+printf -- '---\nid: T-3\nstatus: in-progress\n---\n\n## Log\n' > "$r/projects/demo/.ai-setup/tickets/T-3-x.md"
+G switch -q main
+recs=$r/projects/demo/.ai-setup/runs/tooling-sha; mkdir -p "$recs"
+# trec <sha> [jq edit]: a green record for that SHA, then the edit.
+trec() { jq -n --arg s "$1" '{sha:$s,endSha:$s,clean:true,ok:true,suites:[{name:"a-cases.sh",ok:true,reason:""}]}' | jq "${2:-.}" > "$recs/$1.json"; }
+# tg <allow|deny> <label> <command> <cwd> [VAR=value...]; leaves the deny reason in $why.
+tg() { local want=$1 label=$2 cmd=$3 dir=$4 got out m=ok; shift 4
+  out=$(jq -n --arg c "$cmd" --arg d "$dir" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' |
+    env -u AI_SETUP_TICKETS -u AI_SETUP_CI_RECORDS -u AI_SETUP_PROJECT PATH="$tbin:$PATH" "$@" "$g")
+  why=$(jq -r '.hookSpecificOutput.permissionDecisionReason // ""' <<<"$out" 2>/dev/null)
+  got=$(jq -r '.hookSpecificOutput.permissionDecision // "allow"' <<<"$out" 2>/dev/null); [ -n "$got" ] || got=allow
+  [ "$got" = "$want" ] || { m=FAIL; fail=1; }
+  printf '%-5s %-6s tooling: %s\n' "$m" "$got" "$label"; }
+tmerge() { local want=$1 label=$2 h=$3; shift 3; tg "$want" "$label" "gh pr merge 9 --merge --match-head-commit $h" "$r/projects/demo" "$@"; }
+says() { local m=ok part; for part in "${@:2}"; do [[ "$why" == *"$part"* ]] || { m=FAIL; fail=1; }; done
+  printf '%-5s %-6s tooling: %s\n' "$m" reason "$1"; }
+
+tmerge deny  "a head that changes ai-setup/, no record (no CI records here either)" "$th"
+says "the denial says which script to run" "run-all.sh" "no record"
+tmerge allow "a product-only head needs none" "$ph"
+tmerge allow "ai-setup/ changed against main but not against dev" "$mh"
+tg     deny  "gh pr ready on a ticket branch that changes ai-setup/, no record" "gh pr ready 3" "$r/projects/demo"
+trec "$rh"
+tg     allow "gh pr ready with the green record" "gh pr ready 3" "$r/projects/demo"
+trec "$base"
+tmerge deny  "the parent's green record does not count" "$th"
+trec "$th";                                     tmerge allow "a green record for the head" "$th"
+trec "$th" '.ok = false';                       tmerge deny "record not ok" "$th"
+trec "$th" '.clean = false';                    tmerge deny "record of a dirty tree" "$th"
+trec "$th" ".endSha = \"$base\"";               tmerge deny "HEAD moved during the run" "$th"
+trec "$th" ".sha = \"$base\"";                  tmerge deny "record names another commit" "$th"
+trec "$th" '.suites = []';                      tmerge deny "record with no suites" "$th"
+trec "$th" '.suites[0] |= (.ok = false | .reason = "exit 1")'; tmerge deny "a failed suite under ok: true" "$th"
+says "the denial names the failed suite and why" "a-cases.sh" "exit 1"
+echo 'not json' > "$recs/$th.json";             tmerge deny "record is not JSON" "$th"
+trec "$th"; cat "$recs/$th.json" "$recs/$th.json" > "$recs/two"; mv "$recs/two" "$recs/$th.json"; tmerge deny "two objects in the record" "$th"
+# Both records are required where CI is recorded. th2 has no tooling record.
+tci=$r/projects/demo/.ai-setup/runs/ci-sha; mkdir -p "$tci"
+for h in "$th" "$th2"; do jq -n --arg s "$h" '{sha:$s,endSha:$s,clean:true,ok:true,stages:[]}' > "$tci/$h.json"; done
+tmerge deny  "a green CI record alone is not enough" "$th2"
+trec "$th";  tmerge allow "green CI record and green tooling record" "$th"
+
+# No variable moves the record or skips the rule.
+forged=$trepo/forged; mkdir -p "$forged/ci-sha" "$forged/tooling-sha"; cp "$tci/$th2.json" "$forged/ci-sha/"
+trec "$th2"; mv "$recs/$th2.json" "$forged/tooling-sha/"
+tmerge deny  "a forged record where AI_SETUP_CI_RECORDS points" "$th2" AI_SETUP_CI_RECORDS="$forged/ci-sha" AI_SETUP_PROJECT=nowhere
+git init -q "$trepo/plain"
+tmerge deny  "GIT_DIR pointing at a repository without ai-setup/" "$th2" GIT_DIR="$trepo/plain/.git"
+tmerge deny  "GIT_COMMON_DIR pointing at one" "$th2" GIT_COMMON_DIR="$trepo/plain/.git"
+tg     deny  "run from outside any repository with a green CI record named by the environment" \
+  "gh pr merge 9 --merge --match-head-commit $th2" "$trepo" AI_SETUP_CI_RECORDS="$forged/ci-sha"
+rm -rf "${tci:?}"
+
+# A git read that fails never skips the rule.
+mkdir -p "$trepo/shim"; realgit=$(command -v git)
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != "$FAIL_GIT" ] || exit 128; done\nexec %s "$@"\n' "$realgit" > "$trepo/shim/git"; chmod +x "$trepo/shim/git"
+for arg in --git-dir --verify ls-tree; do
+  tmerge deny "git $arg fails, tooling head" "$th2" FAIL_GIT="$arg" PATH="$trepo/shim:$PATH"
+done
+for arg in merge-base diff-tree; do
+  tmerge deny "git $arg fails, product head: can't tell, so changed" "$ph" FAIL_GIT="$arg" PATH="$trepo/shim:$PATH"
+done
+G remote remove origin
+tmerge deny  "ai-setup/ here but no origin/* ref: even a product head needs a record" "$ph"
+G remote add origin "$trepo/origin.git"; G fetch -q origin
+
+# A revert of tooling that dev does not have yet matches the dev base, but it still changes main.
+G switch -q main; echo later >> "$r/ai-setup/bin/tool"; G commit -qam later; G push -q origin main
+rv=$(head_of t/T-8-revert main projects/demo/app); G revert -n HEAD~1 >/dev/null; G commit -qm revert; rv=$(G rev-parse HEAD); G switch -q main
+tmerge deny  "a revert of tooling that is on main and not on dev" "$rv"
+
+# A head that is not in this repository yet is fetched, then judged; unfetchable is denied.
+git clone -q "$trepo/origin.git" "$trepo/other"
+O() { git -C "$trepo/other" -c user.email=t@t -c user.name=t "$@"; }
+away() { O switch -q -c "$1" origin/main; echo "$1" >> "$trepo/other/$2"; O add -A; O commit -qm "$1"; O push -q origin "$1"; O rev-parse HEAD; }
+ath=$(away t/T-5-away-tool ai-setup/bin/tool); aph=$(away t/T-6-away-app projects/demo/app)
+git -C "$r" cat-file -e "$ath" 2>/dev/null && { echo "FAIL  tooling: the fixture head is already local"; fail=1; }
+tmerge deny  "a tooling head only on origin is fetched and needs a record" "$ath"
+says "judged, not just unfetched" "no record"
+tmerge allow "a product head only on origin is fetched and allowed" "$aph"
+G remote set-url origin "$trepo/missing.git"
+start=$SECONDS
+tmerge deny  "origin unreachable and the head is not local" "$(sha 9)"
+says "says it could not be fetched" "could not be fetched"
+printf '#!/bin/sh\nexec sleep 12\n' > "$trepo/slowssh"; chmod +x "$trepo/slowssh"
+G remote set-url origin ssh://example.invalid/repo.git
+tmerge deny  "origin stalls: the fetch is cut off, and the environment cannot raise the cap" "$(sha 8)" GIT_SSH_COMMAND="$trepo/slowssh" AI_GATE_FETCH_SECS=60
+[ $((SECONDS - start)) -lt 10 ] && m=ok || { m=FAIL; fail=1; }
+printf '%-5s %-6s tooling: %s\n' "$m" time "unreachable and stalled judged in $((SECONDS - start))s"
+
+# Repositories without an ai-setup/ folder are left alone, whatever the trunk is called.
+o=$trepo/oth; git init -q -b master "$o"; mkdir -p "$o/.ai-setup"; echo '{}' > "$o/.ai-setup/config.json"
+git -C "$o" add -A; git -C "$o" -c user.email=t@t -c user.name=t commit -qm x
+tg allow "no ai-setup/, trunk master, local head" "gh pr merge 9 --match-head-commit $(git -C "$o" rev-parse HEAD)" "$o"
+tg allow "no ai-setup/, a head that is not local" "gh pr merge 9 --match-head-commit $(sha 7)" "$o"
+rm -rf "${trepo:?}"
 exit $fail

@@ -168,7 +168,11 @@ fresh; G remote set-url origin "$FAKE/nowhere"; refused "fetch fails" "fetch: ca
 fresh; dev_moves projects/p/src/other.ts; refused "behind the base with code" "fresh base" 0
 fresh; dev_moves docs/a.md; refused "behind the base with docs only" "fresh base: .*does not contain the tip" 0
 fresh; mkdir "$sp/db"; echo x > "$sp/db/s.sql"; push risky; reapprove; refused "high-risk diff without an approved plan" "fresh base" 0
-says "architect · x"; edit 's/^- .* · architect · x$/- 2026-12-24 · orchestrator · PLAN APPROVED/' "$ticket"; refused "high-risk diff, ticket not marked risk: high" "risk:" 0
+says "orchestrator · PLAN APPROVED"; says "b1 · review-and-simplify: ${H:0:12} approve 0/0"; run; landed "the same with a plan approved lands, ticket not marked risk: high"
+# ai-merge asks ai-risk itself, whatever ai-fresh-base answered.
+fresh; mkdir "$sp/db"; echo x > "$sp/db/s.sql"; push risky; reapprove; own_bin; printf '#!/bin/bash\necho fresh\n' > "$bin/ai-fresh-base"; refused "high-risk diff without a plan, let by ai-fresh-base" "risk:" 0
+for r in 'exit 0' 'exit 1' 'echo normal; exit 1'; do
+  fresh; own_bin; printf '#!/bin/bash\n%s\n' "$r" > "$bin/ai-risk"; refused "ai-risk gives no usable verdict ($r)" "fresh base: .*cannot tell" 0; done
 
 # --- Verdicts
 fresh; refused "approved SHA is not the one in the log" "approval" 0 7 "$(G rev-parse dev)"
@@ -238,6 +242,15 @@ fresh; gate_says ready 'echo "ai-review-gate: not required: small"; exit 1'; ref
 fresh; gate_says merge 'echo "ai-review-gate: CI record for 000000000000 is ok and clean"; exit 0'; refused "the merge gate judged another head" "merge gate" 0
 for h in "ai-ci-record:CI record" "ai-fresh-base:fresh base" "ai-risk:fresh base" "ai-patch-equiv:approval" "ai-review-gate:merge gate" "_ai-lib.sh:lock"; do
   fresh; dev_moves docs/a.md; merge_dev; own_bin; gone "$bin/${h%%:*}"; refused "${h%%:*} is missing" "${h#*:}" 0; done
+
+# --- A head that changes ai-setup/ also needs run-all.sh's record: ai-merge's gate calls are where that is asked.
+tooled() { fresh; mkdir -p "$slot/ai-setup/bin"; echo x > "$slot/ai-setup/bin/x"; push tooling; reapprove; touch "$FAKE/draft"; }
+toolrec() { mkdir -p "$ai/runs/tooling-sha"
+  jq -n --arg s "$H" '{sha:$s,endSha:$s,clean:true,ok:true,suites:[{name:"a-cases.sh",ok:true}]}' | jq "${1:-.}" > "$ai/runs/tooling-sha/$H.json"; }
+tooled; refused "tooling: no test record" "merge gate: .*run-all.sh" 0
+yes_no "tooling: that draft is not marked ready" [ "$(readies)" = 0 ]
+tooled; toolrec '.ok = false'; refused "tooling: a record that is not green" "merge gate: .*not green" 0
+tooled; toolrec; run; landed "tooling: with a green record it lands"
 
 # --- The PR changes while it is judged
 fresh; gate_says ready 'git -C "$FAKE/repo" commit -q --allow-empty -m race; git -C "$FAKE/repo" push -q origin dev'; refused "the base moves while the checks run" "fresh base: .*moved during the checks" 0

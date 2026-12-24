@@ -3,11 +3,13 @@
 # Hand a ticket to a builder before dispatching it: status → in-progress, assignee set,
 # one log line. Builders refuse a ticket that is not in-progress with an assignee, so
 # dispatching without this wastes the agent's start-up. Allowed from ready,
-# changes-requested and blocked, and only while fewer builders are working (ai_busy) than
-# maxBuilders, or the cap ai-sprint gives; anything else exits 1 and changes nothing.
+# changes-requested and blocked, and only while fewer than maxBuilders builders are
+# working (ai_busy); anything else exits 1 and changes nothing. The cap is config.json maxBuilders, or for this machine
+# the one number in <main checkout>/<project>/.ai-setup/.state/max-builders; while a sprint state exists, ai-sprint's.
+# Without an approved plan, ai-risk must say "normal" and `touches:` must name files precisely enough to be graded.
 set -euo pipefail
 # No variable picks what is read: bash -p skips BASH_ENV and exported functions, and these move git or the project.
-unset BASH_ENV ENV AI_SETUP_PROJECT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
+unset BASH_ENV ENV AI_SETUP_PROJECT AI_GATE_FETCH_SECS GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
 . "$(dirname "$0")/_ai-lib.sh"
 id=${1:?usage: ai-assign <TICKET-ID> <assignee>}; who=${2:?usage: ai-assign <TICKET-ID> <assignee>}
 ai_locate "$PWD" || { echo "ai-assign: run inside the project folder" >&2; exit 1; }
@@ -24,12 +26,33 @@ case "$old" in
   *) echo "ai-assign: $id is '$old'; only ready, changes-requested or blocked tickets are assigned" >&2; exit 1 ;;
 esac
 # A high-risk ticket needs an approved plan before a builder takes it (same rule ai-fresh-base enforces later).
-risk=$(sed -n 's/^risk: *//p' "$f" | head -1)
-if [ "$risk" != high ] && [ -x "$(dirname "$0")/ai-risk" ] && "$(dirname "$0")/ai-risk" "$f" 2>/dev/null | grep -qx high; then risk=high; fi
-if [ "$risk" = high ] && ! awk '/^- .*· *(reviewer|orchestrator)[^·]*· *PLAN APPROVED/{ok=1} /^- .*· *reviewer[^·]*· *PLAN CHANGES/{ok=0} END{exit !ok}' "$f"; then
-  echo "ai-assign: $id is risk high without an approved plan; dispatch the architect first" >&2; exit 1
+refuse() { echo "ai-assign: $id$*" >&2; exit 1; }
+if ! ai_plan_approved "$f"; then
+  (cd "$dir" && bounded_fetch dev) || echo "ai-assign: cannot fetch dev; grading with origin/dev as last fetched" >&2
+  out=$("$(dirname "$0")/ai-risk" "$f" 2>&1) || true
+  case ${out%%$'\n'*} in
+    normal) ;;
+    high) refuse " is risk high without an approved plan; dispatch the architect first ($(sed -n 's/^high: //p' <<<"$out"))" ;;
+    *) refuse ": ai-risk gave no verdict, so it is not assigned: ${out//$'\n'/ }" ;;
+  esac
+  # No diff exists yet, so "normal" is worth only as much as touches: is precise.
+  paths=$(ai_risk_paths "$dir") || refuse ": cannot read riskPaths from origin/dev"
+  items=$(ai_touches "$f")
+  [ -n "$items" ] || refuse ": touches: is empty. Name the files in touches:"
+  while IFS= read -r item; do
+    case $item in *'*'*|*'{'*|*'"'*|*"'"*|*'`'*) refuse ": $item is a pattern or quoted, so it cannot be graded. Name the files in touches:" ;; esac
+    bare=$(sed -E 's#^(\./)+##; s#^projects(/[^/]+)?(/|$)##' <<<"$item")
+    while IFS= read -r entry; do
+      case $entry in "$bare"*) refuse ": $item holds risky files ($entry, …). Name the files in touches:" ;; esac
+    done <<<"$paths"
+  done <<<"$items"
 fi
-max=$(jq -r '.maxBuilders // 3' "$dir/../config.json" 2>/dev/null || echo 3)
+cap="$dir/../.state/max-builders"
+if [ -e "$cap" ]; then
+  max=$(cat "$cap" 2>/dev/null) && [[ "$max" =~ ^[1-9][0-9]*$ ]] || { echo "ai-assign: $cap must hold one whole number, at least 1" >&2; exit 1; }
+else
+  max=$(jq -r '.maxBuilders // 3' "$dir/../config.json" 2>/dev/null || echo 3)
+fi
 # A sprint state hands the cap to ai-sprint. It starts with PATH, HOME and the notification topic only, so no NODE_* or
 # proxy variable reaches it. No number means no cap.
 if [ -e "$AI_MAIN/$AI_PROJECT_REL/.ai-setup/.state/sprint.json" ]; then
@@ -49,7 +72,7 @@ else
 fi
 count=$(grep -c . <<<"$busy" || true)
 if [ "$count" -ge "$max" ]; then
-  echo "ai-assign: $count builders busy (cap $max); wait for one to finish${leases:+, or return a stale lease}:" >&2
+  echo "ai-assign: $count builders busy (maxBuilders $max); wait for one to finish${leases:+, or return a stale lease}:" >&2
   ai_builders "$dir" "$leases" "$busy" >&2
   exit 1
 fi
