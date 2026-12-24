@@ -177,15 +177,15 @@ async function seedTeam(db: Sql, workspace: Workspace) {
  * show on the row, so they are fixed; the rows of an earlier theme are deleted first, because a token is unique.
  */
 async function seedTeamInvites(db: Sql, workspace: Workspace) {
+  const [ada] = await db<{ user_id: string }[]>`select user_id from workspace_members where workspace_id = ${workspace.id} and role = 'member'`;
   const rows = [
     ["new.hire@visual.example.test", "visual-invite-from-the-owner", workspace.userId],
-    ["contractor@visual.example.test", "visual-invite-from-a-former-admin", null],
+    ["contractor@visual.example.test", "visual-invite-from-a-former-admin", ada!.user_id],
   ] as const;
-  const [ada] = await db<{ user_id: string }[]>`select user_id from workspace_members where workspace_id = ${workspace.id} and role = 'member'`;
   for (const [i, [email, token, sender]] of rows.entries()) {
     await db`delete from workspace_invites where token = ${token}`;
     await db`insert into workspace_invites (workspace_id, email, token, invited_by, created_at, expires_at)
-      values (${workspace.id}, ${email}, ${token}, ${sender ?? ada!.user_id}, ${new Date(Date.now() - (rows.length - i) * 60_000)}, now() + interval '7 days')`;
+      values (${workspace.id}, ${email}, ${token}, ${sender}, ${new Date(Date.now() - (rows.length - i) * 60_000)}, now() + interval '7 days')`;
   }
 }
 

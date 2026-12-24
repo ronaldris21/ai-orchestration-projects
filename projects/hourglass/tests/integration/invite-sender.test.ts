@@ -89,10 +89,15 @@ async function expectNotPending(fx: Fixture, person: Person, inv: Invite) {
 const holdInvite = (inv: Invite) => (tx: postgres.TransactionSql) => tx`select 1 from workspace_invites where id = ${inv.id} for update`;
 const tryLock = (inv: Invite) => sql`select 1 from workspace_invites where id = ${inv.id} for update nowait`;
 
-/** Two ids in order. A test inserts the higher one first, so the order the rows sit in is not the order of their ids. */
-function orderedIds(): [low: string, high: string] {
+/**
+ * Two invites from the owner for one address, `lower` and `upper` by id. The higher id is inserted first, so the order
+ * the rows sit in is not the order of their ids.
+ */
+async function twoInvites(fx: Fixture, upperRole: Role = "member") {
   const [low, high] = [crypto.randomUUID(), crypto.randomUUID()].sort();
-  return [low!, high!];
+  const upper = await invite(fx.ws, fx.invitee.email, fx.owner, { id: high, role: upperRole });
+  const lower = await invite(fx.ws, fx.invitee.email, fx.owner, { id: low });
+  return { lower, upper };
 }
 
 const LOSSES = [
@@ -212,9 +217,7 @@ describe("an accept and a change at the same moment", () => {
 
   it("gives one membership when two invites for one person are accepted at once", async () => {
     const fx = await fixture();
-    const [low, high] = orderedIds();
-    const second = await invite(fx.ws, fx.invitee.email, fx.owner, { id: high, role: "admin" });
-    const first = await invite(fx.ws, fx.invitee.email, fx.owner, { id: low });
+    const { lower: first, upper: second } = await twoInvites(fx, "admin");
     let other: ReturnType<typeof accept> | undefined;
     const one = await whileHeld(sql, holdInvite(first), () => accept(fx.invitee, first), async (firstPid) => {
       other = accept(fx.invitee, second);
@@ -228,9 +231,7 @@ describe("an accept and a change at the same moment", () => {
   // Both directions: locking one row before the others, whichever it is, passes one of these two and fails the other.
   it("locks the address's invites in id order when accepting: the lower one first", async () => {
     const fx = await fixture();
-    const [low, high] = orderedIds();
-    const upper = await invite(fx.ws, fx.invitee.email, fx.owner, { id: high });
-    const lower = await invite(fx.ws, fx.invitee.email, fx.owner, { id: low });
+    const { lower, upper } = await twoInvites(fx);
     const answer = await whileHeld(sql, holdInvite(lower), () => accept(fx.invitee, upper), async () => {
       await expect(tryLock(upper)).resolves.toHaveLength(1);
     });
@@ -239,9 +240,7 @@ describe("an accept and a change at the same moment", () => {
 
   it("locks the address's invites in id order when accepting: the higher one last", async () => {
     const fx = await fixture();
-    const [low, high] = orderedIds();
-    const upper = await invite(fx.ws, fx.invitee.email, fx.owner, { id: high });
-    const lower = await invite(fx.ws, fx.invitee.email, fx.owner, { id: low });
+    const { lower, upper } = await twoInvites(fx);
     const answer = await whileHeld(sql, holdInvite(upper), () => accept(fx.invitee, lower), async () => {
       await expect(tryLock(lower)).rejects.toMatchObject({ code: "55P03" });
     });
@@ -360,15 +359,12 @@ describe("no way back through another invite", () => {
   });
 });
 
-// Lock order when removing: the address's invites, in id order, then the membership.
+// Lock order when removing: the membership rows, then the address's invites in id order. The membership is deleted last.
 describe("a removal's locks", () => {
   async function memberWithTwoInvites() {
     const fx = await fixture();
     await sql`insert into workspace_members (workspace_id, user_id, role) values (${fx.ws}, ${fx.invitee.id}, 'member')`;
-    const [low, high] = orderedIds();
-    const upper = await invite(fx.ws, fx.invitee.email, fx.owner, { id: high });
-    const lower = await invite(fx.ws, fx.invitee.email, fx.owner, { id: low });
-    return { fx, upper, lower };
+    return { fx, ...(await twoInvites(fx)) };
   }
 
   it("takes the lower invite first", async () => {

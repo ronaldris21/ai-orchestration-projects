@@ -23,7 +23,7 @@ Accepted: an admin can still invite admins and promote members to admin. The aud
 
 ## Invites (CLK-357)
 
-Rule: an invite is valid only while its sender may still give its role (`mayInvite` in `src/server/roles.ts`), judged by the sender's role at that moment. One that is not valid stays in the list, marked, until an owner or admin keeps it (and so becomes its sender) or revokes it. An invite is pending (`pendingInvite` in `src/server/members.ts`) while it is unaccepted, unexpired, and no invite for the same workspace and address was accepted at or after the time it was made.
+Rule: an invite is valid only while its sender may still give its role (`mayInvite` in `src/server/roles.ts`), judged by the sender's role at that moment. While it is pending, one that is not valid stays in the list, marked, until an owner or admin keeps it (and so becomes its sender) or revokes it. An invite is pending (`pendingInvite` in `src/server/members.ts`) while it is unaccepted, unexpired, and no invite for the same workspace and address was accepted at or after the time it was made.
 
 | area | threat | control | test (`tests/integration/invite-sender.test.ts`) |
 |---|---|---|---|

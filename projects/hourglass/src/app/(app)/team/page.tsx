@@ -29,6 +29,16 @@ function ListSection({ id, title, total, children }: { id: string; title: string
   );
 }
 
+/** The mark on an invite whose sender may no longer invite, with the way to keep it. It takes the row's last line. */
+function NotValid({ inviteId, senderName }: { inviteId: string; senderName: string | null }) {
+  return (
+    <div className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-2">
+      <p className="text-xs text-destructive">Not valid. {senderName === null ? "We don’t know who sent it." : `Sent by ${senderName}, who can no longer invite people.`}</p>
+      <KeepInvite inviteId={inviteId} />
+    </div>
+  );
+}
+
 export default async function TeamPage() {
   const ctx = await getContext();
   const manage = canManageTeam(ctx.role);
@@ -97,14 +107,7 @@ export default async function TeamPage() {
                   /invite/{i.token}
                 </code>
                 <RevokeInvite inviteId={i.id} />
-                {!i.valid && (
-                  <div className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-2">
-                    <p className="text-xs text-destructive">
-                      Not valid. {i.senderName === null ? "We don’t know who sent it." : `Sent by ${i.senderName}, who can no longer invite people.`}
-                    </p>
-                    <KeepInvite inviteId={i.id} />
-                  </div>
-                )}
+                {!i.valid && <NotValid inviteId={i.id} senderName={i.senderName} />}
               </li>
             ))}
           </ul>
