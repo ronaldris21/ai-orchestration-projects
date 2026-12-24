@@ -5,6 +5,7 @@ import type { DeployTarget } from "./deploy/history";
 
 export type CdArgs = CycleOptions & { once: boolean; unpin?: CdEnv };
 
+export type InstallArgs = { dryRun: boolean };
 export type CommandArgs = {
   deploy: { env: DeployTarget; allowBranch: boolean; firstDeploy: boolean };
   rollback: { env: "production"; to?: string };
@@ -12,10 +13,10 @@ export type CommandArgs = {
   "deploy-dev": { sha?: string };
   cd: CdArgs;
   "cd-once": CdArgs;
-  "cd:install": { dryRun: boolean };
-  "cd:uninstall": { dryRun: boolean };
-  "nightly:install": { dryRun: boolean };
-  "nightly:uninstall": { dryRun: boolean };
+  "cd:install": InstallArgs;
+  "cd:uninstall": InstallArgs;
+  "nightly:install": InstallArgs;
+  "nightly:uninstall": InstallArgs;
 };
 export type GuardedCommand = keyof CommandArgs;
 export type CommandHandlers = { [C in GuardedCommand]: (args: CommandArgs[C]) => Promise<number> };
@@ -127,7 +128,7 @@ function parseDeployDev(args: readonly string[]): CommandArgs["deploy-dev"] | st
   return sha ? { sha } : {};
 }
 
-const parseInstall = (args: readonly string[]): CommandArgs["cd:install"] | string => {
+const parseInstall = (args: readonly string[]): InstallArgs | string => {
   const options = parseOptions(args, INSTALL);
   return typeof options === "string" ? options : { dryRun: options.has("--dry-run") };
 };

@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import type { CommandArgs } from "../command-args";
+import type { InstallArgs } from "../command-args";
 import { PROJECT_ROOT } from "../env";
 import { cdPaths } from "./exec";
 
@@ -112,7 +112,7 @@ function show(cmd: string[], dryRun: boolean): number {
   return spawnSync(cmd[0]!, cmd.slice(1), { stdio: "inherit" }).status ?? 1;
 }
 
-export async function installAgent(agent: Agent, { dryRun }: CommandArgs["cd:install"]): Promise<number> {
+export async function installAgent(agent: Agent, { dryRun }: InstallArgs): Promise<number> {
   const input = plistInput(agent);
   if (!dryRun && EPHEMERAL.some((re) => re.test(`${input.root}/`))) {
     console.error(`refusing to install from ${input.root}: a worktree slot can be reset to another branch. Run it from the main checkout.`);
@@ -130,7 +130,7 @@ export async function installAgent(agent: Agent, { dryRun }: CommandArgs["cd:ins
   return code;
 }
 
-export async function uninstallAgent(label: string, { dryRun }: CommandArgs["cd:uninstall"]): Promise<number> {
+export async function uninstallAgent(label: string, { dryRun }: InstallArgs): Promise<number> {
   const loaded = isLoaded(label);
   console.log(`${label} is ${loaded ? "loaded" : "not loaded"} in ${domain()}; plist ${existsSync(plistPath(label)) ? "present" : "absent"} at ${plistPath(label)}`);
   if (loaded) {
@@ -144,6 +144,6 @@ export async function uninstallAgent(label: string, { dryRun }: CommandArgs["cd:
   return 0;
 }
 
-export const cdInstall = (args: CommandArgs["cd:install"]): Promise<number> =>
+export const cdInstall = (args: InstallArgs): Promise<number> =>
   installAgent({ label: LABEL, command: "cd", schedule: { keepAlive: true }, runsDir: cdPaths().runs }, args);
-export const cdUninstall = (args: CommandArgs["cd:uninstall"]): Promise<number> => uninstallAgent(LABEL, args);
+export const cdUninstall = (args: InstallArgs): Promise<number> => uninstallAgent(LABEL, args);

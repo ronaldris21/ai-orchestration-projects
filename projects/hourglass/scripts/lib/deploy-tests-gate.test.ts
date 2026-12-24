@@ -186,10 +186,8 @@ describe("the gate is wired in", () => {
     const deploy = body("export async function deploy(", "async function deployLocked(");
     const locked = body("async function deployLocked(", "export type ProdTarget");
     expect(body("function pinRelease(", "export async function deploy(")).toContain("productionSettingsRefusal()");
-    expect(deploy.indexOf("pinRelease(opts)")).toBeGreaterThan(-1);
-    expect(deploy.indexOf("pinRelease(opts)")).toBeLessThan(deploy.indexOf("await ensureDeployTests("));
-    expect(locked.indexOf("pinRelease(opts)")).toBeGreaterThan(-1);
-    expect(locked.indexOf("pinRelease(opts)")).toBeLessThan(locked.indexOf("runDeploy(lock"));
+    expect(deploy).toMatch(/pinRelease\(opts\)[^]*await ensureDeployTests\(/);
+    expect(locked).toMatch(/pinRelease\(opts\)[^]*runDeploy\(lock/);
   });
 
   it("`pipeline ci` runs the stages of its own decision", () => {

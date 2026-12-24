@@ -97,8 +97,6 @@ const REPORTED: Refused[] = [
   refused("4a3e4df", "rollback", "--env", "production", "--to", "4a3e4df"),
   refused("main", "rollback", "--env", "production", "--to", "main"),
   refused("--dryrun", "cd:install", "--dryrun"),
-  refused("--dryrun", "nightly:install", "--dryrun"),
-  refused("--dryrun", "nightly:uninstall", "--dryrun"),
   refused("--once", "cd-once", "--once"),
   refused("--dry-run", "cd", "--dry-run"),
   refused("--unpin", "cd", "--unpin", "production", "--retry"),

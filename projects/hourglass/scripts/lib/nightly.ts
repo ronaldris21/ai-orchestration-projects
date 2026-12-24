@@ -9,7 +9,7 @@ import { EXIT_BUSY, fetchOrigin, notify } from "./cd/run";
 import { prepareWorktree } from "./cd/worktree";
 import { type CiRecord, ciRecordDir } from "./ci-record";
 import { SLOT_LOCK_OPTS } from "./ci-slots";
-import type { CommandArgs } from "./command-args";
+import type { InstallArgs } from "./command-args";
 import { maskSecrets } from "./env";
 import { LockBusyError, withLock } from "./lock";
 
@@ -173,6 +173,6 @@ export async function nightlyCommand(args: readonly string[], deps: NightlyDeps 
   }
 }
 
-export const nightlyInstall = (args: CommandArgs["nightly:install"]): Promise<number> =>
+export const nightlyInstall = (args: InstallArgs): Promise<number> =>
   installAgent({ label: NIGHTLY_LABEL, command: "nightly", schedule: { calendar: NIGHTLY_AT }, runsDir: nightlyRunsDir(sharedProjectDir()) }, args);
-export const nightlyUninstall = (args: CommandArgs["nightly:uninstall"]): Promise<number> => uninstallAgent(NIGHTLY_LABEL, args);
+export const nightlyUninstall = (args: InstallArgs): Promise<number> => uninstallAgent(NIGHTLY_LABEL, args);
