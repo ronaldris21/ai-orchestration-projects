@@ -1,23 +1,19 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { stopTimerAction } from "@/app/(app)/tracker/actions";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/lib/format/provider";
-import { type StopIntent, stopIntent } from "@/lib/stop-intent";
-import { call, NOTHING_SAVED, STOPPED_ELSEWHERE } from "./call-action";
+import type { StopIntent } from "@/lib/stop-intent";
 import { TimerToast } from "./timer-toast";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
+import { useHeaderStop } from "./use-header-stop";
 import { useHeaderTimer } from "./use-header-timer";
 import { timerTitle, useTabTitle } from "./use-tab-title";
 
 /** The page with the timer bar, which shows and stops the timer itself. */
 const TRACKER = "/tracker";
-const NOTICE_MS = 5_000;
-
-type Notice = { kind: "error" | "info"; text: string };
 
 /** `initial` is what the layout read, null when it could not; `stopping` as for the timer bar (see stop-intent.ts). */
 type Props = { initial: TimerSnapshot | null; stopping?: StopIntent; clock?: Clock };
@@ -28,70 +24,29 @@ export function HeaderTimer({ initial, stopping, clock = systemClock }: Props) {
   const away = pathname === TRACKER;
   const fmt = useFormat();
   const [resume] = useState(() => (!away && stopping && initial?.running?.id === stopping.id ? stopping : null));
-  const { timer, drop, read } = useHeaderTimer({ initial, stoppingId: resume?.id ?? null, pathname, away, clock });
-  const { pending, notice, stop } = useHeaderStop({ resume, drop, read, clock });
+  const { pending, notice, stop, send, answered, forget } = useHeaderStop({ resume, clock });
+  const { timer, drop, read } = useHeaderTimer({ initial, pathname, away, clock, onAnswer: answered });
   const elapsed = useElapsedSeconds(timer?.startedAt ?? null, clock);
   const time = fmt.durationExact(elapsed);
   useTabTitle(timer ? timerTitle(time, timer.description) : null);
 
-  return (
-    <>
-      {timer && <TimerChip time={time} description={timer.description} pending={pending} onStop={() => stop(timer.id)} />}
-      {notice && <TimerToast kind={notice.kind} text={notice.text} testId="header-timer-notice" />}
-    </>
-  );
-}
-
-type StopOptions = { resume: StopIntent | null; drop: (id: string) => void; read: () => Promise<boolean>; clock: Clock };
-
-/**
- * Stop, as in the timer bar: the press is kept until the server answers or the user sees the timer running again, and a
- * stop sent `again` after a reload says how long ago it was pressed.
- */
-function useHeaderStop({ resume, drop, read, clock }: StopOptions) {
-  const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
-
-  const send = async (press: StopIntent, again: boolean) => {
-    setPending(true);
-    setNotice(null);
-    const r = await call(() => (again ? stopTimerAction(press.id, Math.max(0, Math.round(clock.now() - press.clickedAt))) : stopTimerAction(press.id)));
-    if (r.ok || r.code === "not_found") {
-      stopIntent.clear();
-      drop(press.id);
-      router.refresh();
-    } else if (await read()) stopIntent.clear();
-    setPending(false);
-    setNotice(stopNotice(r, again));
-  };
-
-  const stop = (id: string) => {
-    const press = { id, clickedAt: clock.now() };
-    stopIntent.set(press);
-    void send(press, false);
-  };
+  // The timer bar reads the same cookie and sends the press itself.
+  useEffect(() => {
+    if (away) void Promise.resolve().then(forget);
+  }, [away, forget]);
 
   useEffect(() => {
-    if (resume) void Promise.resolve().then(() => send(resume, true));
+    if (resume) void Promise.resolve().then(() => send(resume, true, { drop, read }));
     // Once per page load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(null), NOTICE_MS);
-    return () => clearTimeout(t);
-  }, [notice]);
-
-  return { pending, notice, stop };
-}
-
-/** What to say after a stop. One sent again that finds nothing running already got through the first time. */
-function stopNotice(r: Awaited<ReturnType<typeof stopTimerAction>>, again: boolean): Notice | null {
-  if (r.ok) return r.value.discarded ? { kind: "info", text: NOTHING_SAVED } : null;
-  if (r.code !== "not_found") return { kind: "error", text: r.error };
-  return again ? null : { kind: "error", text: STOPPED_ELSEWHERE };
+  return (
+    <>
+      {timer && <TimerChip time={time} description={timer.description} pending={pending} onStop={() => stop(timer.id, { drop, read })} />}
+      {notice && <TimerToast kind={notice.kind} text={notice.text} testId="header-timer-notice" />}
+    </>
+  );
 }
 
 type ChipProps = { time: string; description: string; pending: boolean; onStop: () => void };
