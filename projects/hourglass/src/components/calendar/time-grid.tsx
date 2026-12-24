@@ -1,146 +1,172 @@
 "use client";
 
+import { Plus, ZoomIn, ZoomOut } from "lucide-react";
 import Link from "next/link";
-import { useLayoutEffect, useRef } from "react";
-import { minuteOfDay, type DayBlock } from "@/lib/calendar/layout";
+import { Button } from "@/components/ui/button";
+import { minuteOfDay, openMinute } from "@/lib/calendar/layout";
 import { calendarHref, type CalendarView } from "@/lib/calendar/nav";
-import { entryDurationSeconds, formatDuration, localDate } from "@/lib/time";
+import { PX_PER_MINUTE, slotLabel, stepSlot, type Slot } from "@/lib/calendar/zoom";
+import { formatClock, localDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { EntryBlock, MINUTE_PX } from "./entry-block";
-import type { CalendarEntry } from "./types";
+import { DayColumn } from "./day-column";
+import { DayHeader } from "./day-header";
+import type { CalendarDay, CalendarEntry, NewSlot } from "./types";
+import { useGridView } from "./use-grid-view";
 
-const HOURS = 25;
-const OPEN_AT_HOUR = 7;
-const HOUR_LABELS = Array.from({ length: HOURS }, (_, h) => `${h % 12 === 0 ? 12 : h % 12} ${h % 24 < 12 ? "AM" : "PM"}`);
-const GRID_LINES = "bg-[repeating-linear-gradient(to_bottom,transparent_0,transparent_59px,var(--border)_59px,var(--border)_60px)]";
-const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
-const WEEKDAY_LONG = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-const noon = (date: string) => new Date(`${date}T12:00:00Z`);
-
-export type DayBlocks = { date: string; blocks: DayBlock<CalendarEntry>[] };
+const DAY_MINUTES = 24 * 60;
+/** A full tally bar is a working day, or the busiest day on screen when that is longer. */
+const WORKDAY_SECONDS = 8 * 3600;
 
 type Props = {
   view: CalendarView;
-  days: DayBlocks[];
-  totals: ReadonlyMap<string, number>;
+  days: CalendarDay[];
   now: Date;
   timeZone: string;
+  slot: Slot;
+  /** The next range is on its way. */
+  busy: boolean;
+  onSlot: (slot: Slot) => void;
   onOpen: (entry: CalendarEntry) => void;
+  onCreate: (slot: NewSlot) => void;
 };
 
-/** The hour rows and one column per day, with day totals on top. It scrolls inside its card, and opens at 07:00. */
-export function TimeGrid({ view, days, totals, now, timeZone, onOpen }: Props) {
-  const scroller = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = OPEN_AT_HOUR * 60 * MINUTE_PX;
-  }, []);
+/** The one scroll area of the page: sticky day headers, a sticky time axis with the zoom on it, and a column per day. */
+export function TimeGrid({ view, days, now, timeZone, slot, busy, onSlot, onOpen, onCreate }: Props) {
+  const ppm = PX_PER_MINUTE[slot];
   const today = localDate(now, timeZone);
-  const columns = view === "week" ? "minmax(6.5rem,1fr)" : "minmax(0,1fr)";
+  const todayIndex = days.findIndex((d) => d.date === today);
+  const nowMinute = todayIndex === -1 ? null : minuteOfDay(now, timeZone);
+  const openAt = openMinute(days.flatMap((d) => d.blocks), nowMinute);
+  const rangeKey = `${view}:${days[0]!.date}`;
+  const { scroller, onScroll, visible, maxLanes, reveal } = useGridView({ rangeKey, openAt, todayIndex, pxPerMinute: ppm });
+  const scale = Math.max(WORKDAY_SECONDS, ...days.map((d) => d.total));
+  const addOn = todayIndex === -1 ? days[0]!.date : today;
+  // Each day is at least a third of a narrow grid (the 3-day strip) and an equal share of a wide one.
+  const columns = `3.5rem repeat(${days.length}, minmax(max(calc((100cqw - 3.5rem) / ${days.length} - 1px), min(calc((100cqw - 3.5rem) / 3 - 1px), 6.5rem)), 1fr))`;
 
   return (
     <div
       ref={scroller}
+      onScroll={onScroll}
       data-testid="calendar-scroll"
       data-ux="time-grid"
-      className="relative h-[clamp(24rem,calc(100dvh-14rem),60rem)] overflow-auto rounded-lg border bg-card shadow-xs"
+      aria-busy={busy || undefined}
+      className={cn("@container size-full snap-x snap-mandatory scroll-pl-14 overflow-auto rounded-lg border bg-card shadow-xs transition-opacity duration-(--duration-base)", busy && "opacity-60 delay-150")}
     >
-      <div className="grid" style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, ${columns})` }}>
-        <div className="sticky top-0 left-0 z-30 border-r border-b bg-card" />
-        {days.map(({ date }, i) => (
-          <DayHeader key={date} date={date} linked={view === "week"} today={date === today} last={i === days.length - 1} total={totals.get(date) ?? 0} />
+      <div className="grid" style={{ gridTemplateColumns: columns }}>
+        <Corner slot={slot} onSlot={onSlot} onAdd={() => onCreate({ date: addOn, start: 9 * 60, end: 10 * 60 })} />
+        {days.map((day) => (
+          <DayHeader key={day.date} day={day} today={day.date === today} scale={scale} href={view === "week" ? calendarHref("day", day.date, slot) : null} />
         ))}
-        <HourGutter />
-        {days.map(({ date, blocks }, i) => (
-          <DayColumn key={date} date={date} blocks={blocks} today={date === today} last={i === days.length - 1} now={now} timeZone={timeZone} onOpen={onOpen} />
+        <TimeGutter slot={slot} nowMinute={nowMinute} />
+        <GridLines slot={slot} />
+        {days.map((day, i) => (
+          <div key={day.date} className="row-start-2 animate-in duration-200 fade-in" style={{ gridColumnStart: i + 2 }}>
+            <DayColumn
+              day={day}
+              slot={slot}
+              maxLanes={maxLanes}
+              visible={visible}
+              today={day.date === today}
+              nowMinute={day.date === today ? nowMinute : null}
+              now={now}
+              timeZone={timeZone}
+              onOpen={onOpen}
+              onCreate={onCreate}
+              onReveal={reveal}
+            />
+          </div>
         ))}
       </div>
     </div>
   );
 }
 
-function DayHeader({ date, linked, today, last, total }: { date: string; linked: boolean; today: boolean; last: boolean; total: number }) {
+/** The empty-range notice, over the grid so that nothing moves when it comes and goes. */
+export function EmptyRange({ view }: { view: CalendarView }) {
   return (
-    <div
-      data-testid="calendar-day-header"
-      data-ux="day-header"
-      data-date={date}
-      aria-current={today ? "date" : undefined}
-      className={cn("sticky top-0 z-20 flex h-14 flex-col justify-center gap-0.5 border-b bg-card px-2", !last && "border-r")}
-    >
-      <DayName date={date} linked={linked} today={today} />
-      <p className="text-xs text-muted-foreground">
-        Total <span data-testid="calendar-day-total" className={cn("ml-0.5 font-semibold tabular-nums", total > 0 && "text-foreground")}>{formatDuration(total, "full")}</span>
+    <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
+      <div role="status" className="pointer-events-auto flex flex-col items-center gap-1 rounded-lg border bg-popover px-6 py-4 text-center text-sm text-popover-foreground shadow-md">
+        <p data-testid="calendar-empty" className="font-medium">
+          No time tracked this {view}.{" "}
+          <Link href="/tracker" className="rounded-sm text-primary underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Track time
+          </Link>
+        </p>
+        <p className="text-muted-foreground">Or click a time in the grid to add an entry.</p>
+      </div>
+    </div>
+  );
+}
+
+/** The corner above the time axis, where the axis's own controls live: zoom, and a keyboard way to add an entry. */
+function Corner({ slot, onSlot, onAdd }: { slot: Slot; onSlot: (slot: Slot) => void; onAdd: () => void }) {
+  const zoom = (direction: "in" | "out") => {
+    const next = stepSlot(slot, direction);
+    const Icon = direction === "in" ? ZoomIn : ZoomOut;
+    return (
+      <Button variant="ghost" size="icon-xs" aria-label={`Zoom ${direction}`} title={`Zoom ${direction}`} disabled={next === slot} focusableWhenDisabled onClick={() => onSlot(next)} className="aria-disabled:opacity-40 [&_svg]:!size-4">
+        <Icon />
+      </Button>
+    );
+  };
+  return (
+    <div className="sticky top-0 left-0 z-30 flex h-16 flex-col items-center justify-center gap-1 border-r border-b bg-card">
+      <Button size="icon-xs" onClick={onAdd} aria-label="Add entry" className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-1 focus-visible:left-1 focus-visible:z-10 focus-visible:flex focus-visible:size-12 focus-visible:items-center focus-visible:justify-center">
+        <Plus />
+      </Button>
+      <div className="flex gap-1">
+        {zoom("out")}
+        {zoom("in")}
+      </div>
+      <p aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
+        <span className="sr-only">Time scale </span>
+        {slotLabel(slot)}
       </p>
     </div>
   );
 }
 
-function DayName({ date, linked, today }: { date: string; linked: boolean; today: boolean }) {
-  const name = (
-    <>
-      <span className="text-muted-foreground">{WEEKDAY.format(noon(date))}</span>
-      <span className={cn("font-semibold tabular-nums", today && "rounded-full bg-primary px-1.5 text-primary-foreground")}>{Number(date.slice(8))}</span>
-    </>
-  );
-  if (!linked) return <p className="flex items-baseline gap-1.5 text-sm">{name}</p>;
-  return (
-    <Link
-      href={calendarHref("day", date)}
-      aria-label={`Show ${WEEKDAY_LONG.format(noon(date))}`}
-      className="-mx-1 -my-0.5 flex items-baseline gap-1.5 self-start rounded-sm px-1 py-0.5 text-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {name}
-    </Link>
-  );
-}
+const hourLabel = (hour: number) => `${hour % 12 === 0 ? 12 : hour % 12} ${hour % 24 < 12 ? "AM" : "PM"}`;
+const subLabel = (minute: number) => `${Math.floor(minute / 60) % 12 || 12}:${formatClock(minute).slice(3)}`;
+const steps = (step: number) => Array.from({ length: DAY_MINUTES / step + 1 }, (_, i) => i * step);
 
-function HourGutter() {
+function TimeGutter({ slot, nowMinute }: { slot: Slot; nowMinute: number | null }) {
+  const ppm = PX_PER_MINUTE[slot];
+  // The current time takes the place of a label it would cover.
+  const covered = (minute: number) => nowMinute !== null && Math.abs(minute - nowMinute) * ppm < 16;
   return (
-    <div className="sticky left-0 z-10 border-r bg-card" style={{ height: 24 * 60 * MINUTE_PX }} aria-hidden>
-      {HOUR_LABELS.map((label, h) => (
-        <span
-          key={h}
-          data-testid="calendar-hour-label"
-          className={cn("absolute right-2 text-xs text-muted-foreground tabular-nums", h === HOURS - 1 ? "-translate-y-full" : "translate-y-0.5")}
-          style={{ top: h * 60 * MINUTE_PX }}
-        >
-          {label}
+    <div className="sticky left-0 z-10 row-start-2 border-r bg-card" style={{ height: DAY_MINUTES * ppm }} aria-hidden>
+      {steps(Math.min(slot, 60)).map((minute) => {
+        const hour = minute % 60 === 0;
+        return (
+          <span
+            key={minute}
+            data-testid={hour ? "calendar-hour-label" : "calendar-slot-label"}
+            className={cn("absolute right-2 text-xs text-muted-foreground tabular-nums", minute === DAY_MINUTES ? "-translate-y-full" : "translate-y-0.5", covered(minute) && "invisible")}
+            style={{ top: minute * ppm }}
+          >
+            {hour ? hourLabel(minute / 60) : subLabel(minute)}
+          </span>
+        );
+      })}
+      {nowMinute !== null && (
+        <span data-testid="calendar-now-time" className="absolute right-1 -translate-y-1/2 rounded-sm bg-primary px-1 text-xs font-semibold text-primary-foreground tabular-nums" style={{ top: nowMinute * ppm }}>
+          {subLabel(Math.floor(nowMinute))}
         </span>
-      ))}
+      )}
     </div>
   );
 }
 
-type ColumnProps = { date: string; blocks: DayBlock<CalendarEntry>[]; today: boolean; last: boolean; now: Date; timeZone: string; onOpen: (entry: CalendarEntry) => void };
-
-function DayColumn({ date, blocks, today, last, now, timeZone, onOpen }: ColumnProps) {
+/** Solid on the hour, dashed between. One layer under all the columns. */
+function GridLines({ slot }: { slot: Slot }) {
+  const ppm = PX_PER_MINUTE[slot];
   return (
-    <div
-      data-testid="calendar-day-column"
-      data-date={date}
-      role="group"
-      aria-label={WEEKDAY_LONG.format(noon(date))}
-      className={cn("relative isolate", !last && "border-r", GRID_LINES, today && "bg-accent/20")}
-      style={{ height: 24 * 60 * MINUTE_PX }}
-    >
-      {blocks.map((block) => (
-        <EntryBlock
-          key={`${block.entry.id}:${date}`}
-          block={block}
-          seconds={block.entry.durationSeconds ?? entryDurationSeconds(block.entry, now)}
-          timeZone={timeZone}
-          onOpen={onOpen}
-        />
+    <div aria-hidden className="pointer-events-none relative col-start-2 -col-end-1 row-start-2">
+      {steps(Math.min(slot, 60)).map((minute) => (
+        <div key={minute} data-testid="calendar-grid-line" className={cn("absolute inset-x-0 border-t", minute % 60 !== 0 && "border-dashed")} style={{ top: minute * ppm }} />
       ))}
-      {today && <NowLine minute={minuteOfDay(now, timeZone)} />}
-    </div>
-  );
-}
-
-function NowLine({ minute }: { minute: number }) {
-  return (
-    <div data-testid="calendar-now-line" aria-hidden className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-destructive" style={{ top: minute * MINUTE_PX - 1 }}>
-      <span className="absolute -top-[3px] -left-1 size-2 rounded-full bg-destructive" />
     </div>
   );
 }
