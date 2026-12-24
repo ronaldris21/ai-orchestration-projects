@@ -4,10 +4,10 @@ import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { type CiSlot, SLOT_LOCK_OPTS, acquireCiSlot, withCiSlot } from "../../scripts/lib/ci-slots";
 import { readEnvFile } from "../../scripts/lib/env";
-import { acquireLock } from "../../scripts/lib/lock";
+import { HEARTBEAT_MS, acquireLock, acquireLockForTest, pgSession } from "../../scripts/lib/lock";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 // A unique prefix per test: a real `ci-slot-<k>` held by a running pipeline is never touched.
@@ -23,7 +23,8 @@ const queueFor = (prefix: string): string => {
 const quick = (prefix: string, slots: number) => ({ prefix, queueDir: queueFor(prefix), priority: "normal" as const, slots, log: () => {}, sleep: () => sleep(10) });
 const FIXTURE = join(import.meta.dirname, "fixtures", "ci-slot-run.ts");
 
-const admin = postgres(readEnvFile("testing").DATABASE_URL ?? "", { max: 1, onnotice: () => {} });
+const testingUrl = readEnvFile("testing").DATABASE_URL ?? "";
+const admin = postgres(testingUrl, { max: 1, onnotice: () => {} });
 afterAll(() => admin.end({ timeout: 1 }));
 const sessions = async (prefix: string) => {
   const [row] = await admin<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where application_name like ${`hglock ${prefix}%`}`;
@@ -169,19 +170,35 @@ describe("CI slots: N machine-wide advisory locks on the testing server", () => 
     expect(result).toBe("stage finished");
   });
 
-  it("a slot held with SLOT_LOCK_OPTS is still held after 100 failed polls by a second run", async () => {
+  // The only thing that can free a held slot under load is the lock's heartbeat, so the test drives that timer itself.
+  // Counting a second run's polls instead cost one new Postgres connection per poll, and 100 of them outlasted the test.
+  it("a slot held with SLOT_LOCK_OPTS sends no heartbeat over 100 heartbeat intervals and still refuses a second run", async () => {
     const prefix = newPrefix();
-    const slot = await acquireCiSlot(quick(prefix, 1));
+    let checks = 0;
+    const counted: typeof acquireLock = (name, opts = {}) =>
+      acquireLockForTest(name, opts, (lockName, onClose) => {
+        const session = pgSession(testingUrl, opts.tag)(lockName, onClose);
+        return { ...session, isHeld: () => (checks++, session.isHeld()) };
+      });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let slot: CiSlot;
+    try {
+      slot = await acquireCiSlot({ ...quick(prefix, 1), tryAcquire: counted });
+      await vi.advanceTimersByTimeAsync(100 * HEARTBEAT_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(checks).toBe(0);
     let second: CiSlot | undefined;
     const w = waiter(prefix, 1);
     const pending = w.promise.then((s) => (second = s));
     await w.waiting;
-    await pollsPast(w, 100);
+    await pollsPast(w, 3);
     expect(second).toBeUndefined();
     await slot.release();
     await (await pending).release();
     expect(SLOT_LOCK_OPTS).toEqual({ heartbeatMs: 2 ** 31 - 1 });
-  }, 30_000);
+  });
 
   it("three runs, N = 1: one starts, two log that they are waiting, each finish brings the next, all exit 0", async () => {
     const prefix = newPrefix();

@@ -2,6 +2,7 @@ import "server-only";
 // Input validation for src/server/time-entries.ts (owner: CLK-4). Pure: no database, no request context, so the rules
 // are unit-tested on their own. Every timestamp is cut to the whole second, which keeps duration_seconds exact.
 import { z } from "zod";
+import { boundedDate, line, multiline } from "@/lib/input";
 import { MAX_DESCRIPTION_LENGTH, stripBidiControls } from "@/lib/text";
 
 export { MAX_DESCRIPTION_LENGTH };
@@ -42,10 +43,14 @@ export function runningProblem(start: Date, now: Date): string | null {
 
 const isDate = (v: unknown): v is Date => v instanceof Date;
 
-const description = z
-  .string()
+const DESCRIPTION_TOO_LONG = `Description can be at most ${MAX_DESCRIPTION_LENGTH} characters.`;
+/** The raw bound leaves room for the bidi controls and edge spaces that are removed before the real limit. */
+const description = multiline(4 * MAX_DESCRIPTION_LENGTH, DESCRIPTION_TOO_LONG)
   .transform(stripBidiControls)
-  .pipe(z.string().trim().max(MAX_DESCRIPTION_LENGTH, `Description can be at most ${MAX_DESCRIPTION_LENGTH} characters.`));
+  .pipe(z.string().trim().max(MAX_DESCRIPTION_LENGTH, DESCRIPTION_TOO_LONG));
+
+/** The dates any request may name: wider than what an entry stores, so a list or calendar window can cross that edge. */
+export const inputDate = boundedDate(new Date("1970-01-01T00:00:00Z"), new Date("2101-12-31T23:59:59Z"), "Enter a date between 1970 and 2101.");
 
 /**
  * An instant: an ISO 8601 string that carries its offset ("Z" or "+02:00"), or a Date (server actions pass Dates
@@ -54,9 +59,10 @@ const description = z
 export const instant = z
   .union([
     z.date({ error: "Enter a valid date and time." }),
-    z.iso.datetime({ offset: true, error: "Use an ISO 8601 date and time with a UTC offset, e.g. 2026-12-05T09:00:00+01:00." }),
+    z.iso.datetime({ offset: true, error: "Use an ISO 8601 date and time with a UTC offset, e.g. 2026-12-05T09:00:00+01:00." }).max(64),
   ])
-  .transform((v) => toWholeSecond(typeof v === "string" ? new Date(v) : v));
+  .transform((v) => toWholeSecond(typeof v === "string" ? new Date(v) : v))
+  .pipe(inputDate);
 
 /** An instant that can be stored on an entry: from 2000 up to (not including) 2100. */
 export const entryInstant = instant.refine((d) => d.getTime() >= EARLIEST_ENTRY_TIME.getTime() && d.getTime() < LATEST_ENTRY_TIME.getTime(), {
@@ -124,7 +130,7 @@ export const listEntriesInput = z
   .strictObject({
     from: instant,
     to: instant,
-    userId: z.string().min(1).max(200).optional(),
+    userId: line(200).min(1).optional(),
   })
   .superRefine((v, ctx) => {
     if (!isDate(v.from) || !isDate(v.to)) return;

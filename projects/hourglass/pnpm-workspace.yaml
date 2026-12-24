@@ -3,6 +3,14 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
 
+# Security floors only (CLK-249). `pnpm run audit` and scripts/lib/audit.test.ts check them; triage: docs/operations.md.
+overrides:
+  # CVE-2026-140097 (GHSA-p4f5-76q4-ffq7): RCE in the Vite dev server. 8.3.7 is the first fixed release of our major.
+  # ^ keeps a later re-resolve on that major.
+  vite: "^8.3.7"
+  # GHSA-67mh-4wv8-2f99 (esbuild <=0.24.2): drizzle-kit's loader pins 0.18.20.
+  "@esbuild-kit/core-utils>esbuild": "^0.25.0"
+
 # pnpm 12 has a built-in `pnpm pipeline <name>` command, so `pnpm pipeline ci` resolves here, not to a package.json
 # script. Each named pipeline is one task that runs our own fail-fast runner (scripts/pipeline.ts).
 # `pnpm run pipeline <name>` runs the same runner directly, without pnpm's frozen-install step.
