@@ -114,6 +114,7 @@ describe("time entry actions", () => {
     await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false, projectId: g }, ids.running));
     await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false, tagIds: [g] }, ids.running));
     await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false }, g));
+    await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false }, null, g));
   });
 
   it("stopTimerAction, updateTimerAction and updateTimerStartAction", async () => {

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { isUuid } from "@/server/catalog-common";
 import { displayRefs } from "@/server/entry-refs";
 import { createEntry, getRunning, startTimer, stopTimer, updateRunningTimer, type EntryResult, type EntryView } from "@/server/time-entries";
@@ -16,6 +17,9 @@ const toRunning = (e: EntryView): RunningTimer => ({
 });
 
 const NOT_RUNNING = { ok: false, error: "This timer isn't running anymore.", code: "not_found" } as const;
+
+const timerId = z.guid().nullable().default(null);
+const startRefs = z.strictObject({ expected: timerId, stopping: timerId });
 
 function shape<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U> {
   return r.ok ? { ok: true, value: map(r.value) } : failure(r);
@@ -42,9 +46,9 @@ export async function startTimerAction(
   expectRunning: string | null,
   stopping?: string | null,
 ): Promise<TimerActionResult<TimerSnapshot>> {
-  const expected = expectRunning ?? null;
-  if ([expected, stopping ?? null].some((id) => id !== null && !isUuid(id))) return { ok: false, error: "Reload the page and try again.", code: "invalid" };
-  const r = await startTimer(input, { expectRunning: expected, stopping });
+  const refs = startRefs.safeParse({ expected: expectRunning, stopping });
+  if (!refs.success) return { ok: false, error: "Reload the page and try again.", code: "invalid" };
+  const r = await startTimer(input, { expectRunning: refs.data.expected, stopping: refs.data.stopping });
   if (r.ok && r.value.previous) revalidatePath("/tracker");
   if (!r.ok) return failure(r);
   const running = await runningAfter(r.value.entry.id);
