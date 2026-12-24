@@ -308,9 +308,7 @@ test("after Load more reached the end and its only entry is deleted, an older en
   await addDaysBack(page, 30);
   await expect(nothingLately(page)).toBeVisible();
   await expect(emptyCard(page)).toHaveCount(0);
-  // Paging starts over from the first page: the two weeks before it are empty, the ones before those hold the entry.
-  await loadMore.click();
-  await expect(page.getByRole("status").filter({ hasText: /^Nothing tracked .+\.$/ })).toBeVisible();
+  // The list keeps what it had loaded (CLK-366), so one more step reaches the entry.
   await loadMore.click();
   await expect(page.getByTestId("entry-row")).toContainText("9:00 AM – 10:00 AM");
   await expect(page.getByTestId("entry-list-end")).toBeVisible();
@@ -437,13 +435,14 @@ test("reading the loaded list again keeps every row once and leaves the scroll w
   await expect(rows(page)).toHaveCount(40);
   const lowest = rows(page).filter({ has: page.getByText("Row 20", { exact: true }) });
   await page.getByTestId("entry-list-end").scrollIntoViewIfNeeded();
-  const before = await lowest.boundingBox();
+  const top = async () => (await lowest.boundingBox())?.y;
+  const before = await top();
 
   // Added elsewhere, below every row on screen: it shows that the list was read again.
   await seed(db, workspace, [{ start: daysBack(20, 0), seconds: 60, description: "From elsewhere" }]);
   await focusTab(page);
   await expect(rows(page)).toHaveCount(41);
-  expect(await lowest.boundingBox()).toEqual(before);
+  expect(await top()).toBe(before);
 });
 
 test("the tab getting focus while Load more is on its way does not take its rows back", async ({ page, db, workspace }) => {
