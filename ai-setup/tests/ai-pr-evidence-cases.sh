@@ -242,6 +242,8 @@ has "fenced markers only: the block is appended" "$b" "sha=$h6 kind=equal"
 reset_edits; run 6; eq "fenced example plus a block: second run, no edit" "$(edits)" 0
 run --check 6; eq "fenced example plus a block: check passes" "$rc" 0
 printf '%s' "$fenced" > "$tmp/prs/6.body"; run --check 6; eq "fenced markers are not a block to check" "$rc" 1
+printf '%s' $'```pnpm test``` passes\ntail' > "$tmp/prs/6.body"; run 6
+eq "inline code at the start of a line is not a fence" "$rc" 0
 refused "unclosed code fence" $'text\n~~~\nmore\n'
 
 # --- file names that would break out of the markdown

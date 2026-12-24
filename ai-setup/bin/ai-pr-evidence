@@ -80,7 +80,7 @@ fi
 marks='def marks:
   . as $l | reduce range(0; length) as $i ({fence: null, from: [], to: []};
     ($l[$i] | rtrimstr("\r")) as $x
-    | ([$x | capture("^ {0,3}(?<run>`{3,}|~{3,})(?<rest>.*)$")][0]) as $f
+    | ([$x | capture("^ {0,3}(?<run>`{3,}(?=[^`]*$)|~{3,})(?<rest>.*)$")][0]) as $f
     | .fence as $open
     | if $open != null then
         if $f != null and ($f.run | startswith($open)) and ($f.rest | test("^\\s*$")) then .fence = null else . end
