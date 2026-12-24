@@ -151,57 +151,15 @@ checkr "ai-risk cannot answer"                                  "gh pr ready 4" 
 cp "$tmp/config.bak" "$tmp/p/.ai-setup/config.json"
 AI_REVIEW_MIN_LINES=lots checkr "a limit that is not a number"  "gh pr ready 1" 'AI_REVIEW_MIN_LINES'
 
-# A batch branch is checked by its parts: every ticket branch merged into it needs its own review evidence.
-# batch <n> <name> <part>...: merge the parts into batch/<name> from dev, as PR <n>.
-push() { G push -q origin "$1"; }
-batch() { local n=$1 b=batch/$2 p; shift 2; G switch -q -c "$b" dev
-  for p in "$@"; do G merge -q --no-ff --no-edit "$p" >/dev/null; done; push "$b"; echo "$b" > "$tmp/prs/$n"; G switch -q dev; }
-# part <branch> <from> <file:lines>...
-part() { local b=$1 from=$2 f; shift 2; G switch -q -c "$b" "$from"
-  for f in "$@"; do lines "${f%%:*}" "${f##*:}"; done; G add -A; G commit -qm "$b"; push "$b"; G switch -q dev; }
-part t/T-41-big dev src/p41.ts:60;            ticket T-41
-part t/T-42-small dev src/p42.ts:5;           ticket T-42
-part t/T-43-parent dev src/p43.ts:60;         ticket T-43
-part t/T-44-child t/T-43-parent src/p44.ts:5; ticket T-44
-part t/T-45-risky dev db/p45.sql:5;           ticket T-45 $'risk: high\n'
-part t/T-46-moves dev src/p46.ts:5;           ticket T-46
-part t/tooling-part dev src/p47.ts:60
-echo t/T-41-big > "$tmp/prs/60"
-checkr "hint on stderr, unreviewed ticket PR: judged as that ticket"  "gh pr ready 60" 'T-41 needs ravn-core:review-and-simplify'
-batch 61 ok t/T-41-big t/T-42-small
-checkr "batch: a part that needs a review has none"            "gh pr ready 61" 'T-41 needs ravn-core:review-and-simplify'
-logline T-41 "$(sha12 t/T-41-big) approve 0/0"
-check allow "batch: every part has what it needs"              "gh pr ready 61"
-G switch -q -c batch/extra batch/ok; lines src/direct.ts 3; G add -A; G commit -qm direct; push batch/extra; G switch -q dev; echo batch/extra > "$tmp/prs/62"
-checkr "batch: a commit that is not a merged part"             "gh pr ready 62" 'not a two-parent merge'
-G switch -q -c batch/edited dev; G merge -q --no-ff --no-commit t/T-42-small >/dev/null; lines src/sneaked.ts 3; G add -A; G commit -qm merge; push batch/edited; G switch -q dev; echo batch/edited > "$tmp/prs/63"
-checkr "batch: a merge that carries its own change"            "gh pr ready 63" 'src/sneaked\.ts'
-batch 64 moved t/T-46-moves; G switch -q t/T-46-moves; lines src/p46.ts 6; G commit -qam more; push t/T-46-moves; G switch -q dev
-checkr "batch: a part no branch points at any more"            "gh pr ready 64" 'no ticket branch is at'
-batch 65 tooling t/tooling-part
-checkr "batch: a part that is not a ticket branch"             "gh pr ready 65" 'no ticket branch is at'
-G branch batch/empty dev; push batch/empty; echo batch/empty > "$tmp/prs/66"
-checkr "batch: no parts at all"                                "gh pr ready 66" 'no merged part'
-batch 67 childonly t/T-44-child
-checkr "batch: a stacked child brings its unreviewed parent"   "gh pr ready 67" 'T-43 needs ravn-core:review-and-simplify'
-batch 68 stack t/T-43-parent t/T-44-child
-logline T-43 "$(sha12 t/T-43-parent) approve 0/0"
-check allow "batch: stacked child is measured on its own diff" "gh pr ready 68"
-batch 69 risky t/T-45-risky
-checkr "batch: a risk-high part without an approved plan"      "gh pr ready 69" 'T-45 is risk high without an approved plan'
-batch 70 noticket t/T-42-small; rm "$tickets/T-42-x.md"
-checkr "batch: a part with no ticket file"                     "gh pr ready 70" 'no ticket T-42'
-ticket T-42
-mkdir -p "$tmp/p/.ai-setup/runs/ci-sha"
-checkr "batch: the batch head needs its own CI record"         "gh pr ready 61" 'no CI record for'
-jq -n --arg s "$(G rev-parse refs/heads/batch/ok)" '{sha:$s,endSha:$s,clean:true,ok:true,stages:[]}' > "$tmp/p/.ai-setup/runs/ci-sha/$(G rev-parse refs/heads/batch/ok).json"
-check allow "batch: with a CI record for its head"             "gh pr ready 61"
-rm -rf "$tmp/p/.ai-setup/runs/ci-sha"
-lines src/later.ts 3; G add -A; G commit -qm "dev moves again"; push dev
-checkr "batch: behind dev with code changes"                   "gh pr ready 61" 'behind origin/dev'
-G switch -q batch/ok; G merge -q --no-ff --no-edit dev; push batch/ok; G switch -q dev
-check allow "batch: dev merged in again, cleanly"              "gh pr ready 61"
-G switch -q t/T-4-tiny; G merge -q --no-edit dev; push t/T-4-tiny; G switch -q dev
+# A batch's parts are not checked here (CLK-276): it passes as before, and says so. Ask the gate itself,
+# because ai-guard shows the gate's words only when it denies.
+G branch batch/1 dev; G push -q origin batch/1; echo batch/1 > "$tmp/prs/60"
+out=$(cd "$repo" && "$(dirname "$g")/ai-review-gate" 60 2>&1); rc=$?
+if [ $rc -eq 0 ] && [[ "$out" == *"batch/1 is a batch: its parts were NOT checked"*"by hand"* ]]; then echo "ok    batch: passes and says its parts were not checked"
+else echo "FAIL  batch: passes and says its parts were not checked (exit $rc: $out)"; fail=1; fi
+check allow "batch: ai-guard lets it through"                      "gh pr ready 60"
+pr 41 t/T-41-big src/p41.ts:60; ticket T-41
+checkr "hint on stderr, unreviewed ticket PR: judged as that ticket"  "gh pr ready 41" 'T-41 needs ravn-core:review-and-simplify'
 
 # CI record: where the project records CI (<project>/.ai-setup/runs/ci-sha exists), the PR head needs an ok, clean record.
 ci=$tmp/p/.ai-setup/runs/ci-sha; mkdir -p "$ci"
