@@ -36,7 +36,7 @@ describe("pipeline docs", () => {
     const docs = (readdirSync(join(root, "docs"), { recursive: true }) as string[])
       .filter((f) => f.endsWith(".md") && f !== "roadmap.md" && !f.startsWith("audits/"))
       .map((f) => `docs/${f}`);
-    const live = ["CLAUDE.md", ".claude/skills/verify-hourglass/SKILL.md", "infra/docker-compose.yml", "playwright.smoke.config.ts", ...docs];
+    const live = ["CLAUDE.md", "playwright.smoke.config.ts", ".claude/skills/verify-hourglass/SKILL.md", "infra/docker-compose.yml", ...docs];
     const unnamed = live.flatMap((file) => {
       const text = read(file).replace(/\s*\n\s*(?:#|\/\/)?\s*/g, " ");
       const hits = text.matchAll(/pipeline (?:run )?(?:deploy|rollback)(?![-\w])(?! --env (?:production|testing|<env>)).{0,30}/g);
