@@ -59,3 +59,17 @@ At 375: two toolbar lines (title + total, then controls); the grid is a 7-day st
 - A new named palette: direction section 2 fixes the tokens; no new color values.
 - "Open with a hero" and "take aesthetic risk": this is a tool screen in an existing shell, not a landing page. Boldness is spent on one element inside the calendar (the day tally).
 - "One orchestrated page-load moment": direction section 6 and brief item 8 allow only motion that explains a change.
+
+## Build: changes to the plan
+- Lanes: a column takes as many lanes as fit at 48px; the rest become "+N". Entries in one lane whose starts are under 14px apart become one "N entries" chip, so a 24px block never hides the next one's label.
+- The empty state is an overlay over the grid, so the grid does not move between an empty week and a full one.
+
+## Critique round 1 (`pnpm ux-bench` captures)
+- Narrow overlap lanes cut every name to "Hom..." in tall blocks. Now the name wraps down the block.
+- In Day view the duration sat mid-row and the clock times at the far edge. Now they sit together.
+- F4 failed: a slot on a future day asked a second question after Save. The dialog now says "This entry is in the future" and the button reads "Save future entry" (overlap still asks).
+- At 375px the date field cut "Tue, Dec 22, 2026" off and the single month sat left in the picker. The year now gives way first, and the month is centered.
+
+## Critique round 2
+- Looked at the states the harness does not capture (empty, 12 entries in a day, a cluster of 4, settings, new-entry dialog, at 1440 and 375). No further visual change. Known and left: "Homepage" breaks mid-word in a 53px lane.
+- The code self-review added: month arrows keep keyboard focus, the selected week has rounded ends, and a zoom level in the URL wins on back/forward.

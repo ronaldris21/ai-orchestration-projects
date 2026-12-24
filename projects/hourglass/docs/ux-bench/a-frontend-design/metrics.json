@@ -1,0 +1,617 @@
+{
+  "label": "a-frontend-design",
+  "capturedAt": "2026-12-24T07:14:05.139Z",
+  "build": {
+    "stale": false
+  },
+  "firstLoadJs": {
+    "kb": 868.1,
+    "gzipKb": 284.6
+  },
+  "newRuntimeDependencies": [],
+  "shots": {
+    "calendar-week@desktop-light": {
+      "status": "ok",
+      "file": "screens/calendar-week-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "calendar-week@desktop-dark": {
+      "status": "ok",
+      "file": "screens/calendar-week-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "calendar-week@mobile-light": {
+      "status": "ok",
+      "file": "screens/calendar-week-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 12,
+        "total": 12,
+        "unmatched": 0
+      }
+    },
+    "calendar-week@mobile-dark": {
+      "status": "ok",
+      "file": "screens/calendar-week-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 12,
+        "total": 12,
+        "unmatched": 0
+      }
+    },
+    "calendar-day@desktop-light": {
+      "status": "ok",
+      "file": "screens/calendar-day-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
+    "calendar-day@desktop-dark": {
+      "status": "ok",
+      "file": "screens/calendar-day-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
+    "calendar-day@mobile-light": {
+      "status": "ok",
+      "file": "screens/calendar-day-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
+    "calendar-day@mobile-dark": {
+      "status": "ok",
+      "file": "screens/calendar-day-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
+    "picker-open@desktop-light": {
+      "status": "ok",
+      "file": "screens/picker-open-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "picker-open@desktop-dark": {
+      "status": "ok",
+      "file": "screens/picker-open-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "picker-open@mobile-light": {
+      "status": "ok",
+      "file": "screens/picker-open-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "picker-open@mobile-dark": {
+      "status": "ok",
+      "file": "screens/picker-open-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "zoom-max@desktop-light": {
+      "status": "ok",
+      "file": "screens/zoom-max-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "zoom-max@desktop-dark": {
+      "status": "ok",
+      "file": "screens/zoom-max-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "zoom-max@mobile-light": {
+      "status": "ok",
+      "file": "screens/zoom-max-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 12,
+        "total": 12,
+        "unmatched": 0
+      }
+    },
+    "zoom-max@mobile-dark": {
+      "status": "ok",
+      "file": "screens/zoom-max-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 12,
+        "total": 12,
+        "unmatched": 0
+      }
+    },
+    "zoom-min@desktop-light": {
+      "status": "ok",
+      "file": "screens/zoom-min-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "zoom-min@desktop-dark": {
+      "status": "ok",
+      "file": "screens/zoom-min-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "zoom-min@mobile-light": {
+      "status": "ok",
+      "file": "screens/zoom-min-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 12,
+        "total": 12,
+        "unmatched": 0
+      }
+    },
+    "zoom-min@mobile-dark": {
+      "status": "ok",
+      "file": "screens/zoom-min-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 12,
+        "total": 12,
+        "unmatched": 0
+      }
+    },
+    "tracker@desktop-light": {
+      "status": "ok",
+      "file": "screens/tracker-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "tracker@desktop-dark": {
+      "status": "ok",
+      "file": "screens/tracker-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "tracker@mobile-light": {
+      "status": "ok",
+      "file": "screens/tracker-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "tracker@mobile-dark": {
+      "status": "ok",
+      "file": "screens/tracker-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "reports-summary@desktop-light": {
+      "status": "ok",
+      "file": "screens/reports-summary-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "reports-summary@desktop-dark": {
+      "status": "ok",
+      "file": "screens/reports-summary-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "reports-summary@mobile-light": {
+      "status": "ok",
+      "file": "screens/reports-summary-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "reports-summary@mobile-dark": {
+      "status": "ok",
+      "file": "screens/reports-summary-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    }
+  },
+  "axe": {
+    "rules": {
+      "critical": 0,
+      "serious": 1,
+      "moderate": 0,
+      "minor": 0
+    },
+    "nodes": {
+      "critical": 0,
+      "serious": 8,
+      "moderate": 0,
+      "minor": 0
+    },
+    "colorContrastNodes": 0,
+    "ruleIds": [
+      "label-content-name-mismatch"
+    ]
+  },
+  "smallTargets": {
+    "desktop": 0,
+    "mobile": 0
+  },
+  "utilizationPct": {
+    "week": 73.1,
+    "day": 73.1,
+    "toolbarFound": true
+  },
+  "styles": {
+    "light": {
+      "fontSizes": 5,
+      "textColors": 8,
+      "backgroundColors": 15
+    },
+    "dark": {
+      "fontSizes": 5,
+      "textColors": 6,
+      "backgroundColors": 16
+    }
+  },
+  "blockFidelity": {
+    "passing": 172,
+    "total": 172,
+    "unmatched": 0
+  },
+  "spacing4px": {
+    "onGrid": 193,
+    "total": 323
+  },
+  "cls": {
+    "load": 0,
+    "f1": 0
+  },
+  "pickerVisibleMs": 45.2,
+  "motionMs": {
+    "100": 27,
+    "150": 2,
+    "200": 7
+  },
+  "alignmentShare": "todo",
+  "f5TabPresses": 17,
+  "clicks": {
+    "F1": 2,
+    "F2": 5,
+    "F3": 4,
+    "F4": 2
+  },
+  "flows": {
+    "F1": {
+      "title": "Pick Last week",
+      "status": "ok",
+      "video": "flows/F1.mp4",
+      "gif": "flows/F1.gif",
+      "clicks": 2
+    },
+    "F2": {
+      "title": "Zoom in twice, out three times",
+      "status": "ok",
+      "video": "flows/F2.mp4",
+      "gif": "flows/F2.gif",
+      "clicks": 5
+    },
+    "F3": {
+      "title": "Week, Day, Week, previous, next",
+      "status": "ok",
+      "video": "flows/F3.mp4",
+      "gif": "flows/F3.gif",
+      "clicks": 4
+    },
+    "F4": {
+      "title": "Create an entry from an empty slot",
+      "status": "ok",
+      "video": "flows/F4.mp4",
+      "gif": "flows/F4.gif",
+      "clicks": 2
+    },
+    "F5": {
+      "title": "Keyboard only: open the date field, pick a day, Escape",
+      "status": "ok",
+      "video": "flows/F5.mp4",
+      "gif": "flows/F5.gif",
+      "tabs": 17
+    }
+  }
+}
