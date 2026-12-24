@@ -3,7 +3,7 @@
 import { Check, ChevronDown, LoaderCircle, LogOut, UserRound } from "lucide-react";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { logOut } from "@/app/(auth)/actions";
 import { switchWorkspace } from "@/app/(app)/actions";
@@ -24,21 +24,41 @@ function closeOnLink(e: React.MouseEvent<HTMLElement>) {
   menu.querySelector("summary")!.focus();
 }
 
+const ANSWER_MS = 10_000;
+// Next gives a failed action no status. A server that answers "no" throws a plain Error; a lost connection is not one,
+// and these two of Next's say only that no usable answer came.
+const NO_ANSWER = ["An unexpected response was received from the server.", "Connection closed."];
+const saidNo = (err: unknown) => err instanceof Error && err.constructor === Error && !NO_ANSWER.includes(err.message);
+
 /**
- * The switch as the navigation sheet sends it, watched: a failure comes back to be shown where the choice was made. A success
- * redirects, which remakes the shell and closes the sheet with it.
+ * The switch, watched. A "no" can be sent again. No answer, or none yet after ten seconds, leaves the workspace unknown:
+ * only a reload tells. `onProblem` runs at either, so the caller can show itself.
  */
-export function useWatchedSwitch() {
-  const [failed, action, pending] = useActionState(async (_: boolean, form: FormData) => {
+export function useWatchedSwitch(onProblem: () => void) {
+  const [late, setLate] = useState(false);
+  const [failed, action, pending] = useActionState(async (_: "refused" | "unconfirmed" | null, form: FormData) => {
+    // A timer, not a race: nothing this action returns is rendered until the router has its answer.
+    const timer = setTimeout(() => {
+      setLate(true);
+      onProblem();
+    }, ANSWER_MS);
     try {
       await switchWorkspace(form);
     } catch (err) {
       unstable_rethrow(err);
-      return true;
+      onProblem();
+      return saidNo(err) ? "refused" : "unconfirmed";
+    } finally {
+      clearTimeout(timer);
+      setLate(false);
     }
-    return false;
-  }, false);
-  return { action, pending, error: failed && !pending ? "Couldn't switch workspace. Try again." : null };
+    return null;
+  }, null);
+  const unconfirmed = pending ? late : failed === "unconfirmed";
+  let error: string | null = null;
+  if (unconfirmed) error = "Couldn't confirm the switch. Reload to see which workspace you're in.";
+  else if (!pending && failed === "refused") error = "Couldn't switch workspace. Try again.";
+  return { action, pending, unconfirmed, error };
 }
 
 /** `waiting` is given where the switch is watched: the chosen item then shows it is working, and no item sends until the answer. */

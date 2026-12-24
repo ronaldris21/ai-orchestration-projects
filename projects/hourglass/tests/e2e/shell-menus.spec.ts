@@ -72,6 +72,7 @@ async function expectUnconfirmed(sheet: Locator) {
   await expect(sheet.getByRole("alert")).toHaveText(UNCONFIRMED);
   await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
   await expect(sheet.getByRole("button", { name: "Reload" })).toBeInViewport({ ratio: 1 });
+  await expect(sheet.getByRole("button", { name: "Reload" })).toBeFocused(); // the pressed item is gone: not left on the page
   await expect(sheet.getByTestId("workspace-name")).toHaveCount(0);
   await expect(sheet.getByTestId("workspace-switcher")).toHaveCount(0);
   await expect(sheet.getByRole("status")).toHaveCount(0);

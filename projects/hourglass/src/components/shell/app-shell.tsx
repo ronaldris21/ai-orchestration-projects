@@ -28,25 +28,45 @@ type Props = {
 
 type NavSheetProps = Pick<Props, "logo" | "nav" | "workspace" | "workspaces"> & { open: boolean; onOpenChange: (open: boolean) => void };
 
-/** The drawer below md. It stays open while a workspace switch is on its way, so that a failure has somewhere to show. */
-function NavSheet({ open, onOpenChange, logo, nav, workspace, workspaces }: NavSheetProps) {
-  const watched = useWatchedSwitch();
+type SheetWorkspaceProps = Pick<Props, "workspace" | "workspaces"> & { watched: ReturnType<typeof useWatchedSwitch> };
+
+/** Below sm the top bar has no room for the workspace: it is here instead. A switch's failure shows at any width. */
+function SheetWorkspace({ workspace, workspaces, watched }: SheetWorkspaceProps) {
   return (
-    <Sheet open={open} onOpenChange={(next) => (next || !watched.pending) && onOpenChange(next)}>
+    <div className={cn("flex shrink-0 flex-col gap-2 border-b px-3 py-2", !watched.error && "sm:hidden")}>
+      <FormError message={watched.error} />
+      {watched.unconfirmed ? (
+        // No name and no check mark: either could be the wrong workspace.
+        <Button variant="outline" autoFocus onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      ) : (
+        <>
+          <div className="flex [&>span]:px-2 [&>span]:wrap-anywhere [&>span]:whitespace-normal">
+            <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} watched={watched} />
+          </div>
+          {watched.pending && (
+            <p role="status" className="px-2 text-sm text-muted-foreground">
+              Switching workspace…
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The drawer below md. A switch that fails, or gets no answer, is shown in it: it opens again if it was closed. */
+function NavSheet({ open, onOpenChange, logo, nav, workspace, workspaces }: NavSheetProps) {
+  const watched = useWatchedSwitch(() => onOpenChange(true));
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="left" className="w-64 gap-0 overflow-y-auto bg-sidebar p-0">
         <div className="flex h-14 shrink-0 items-center border-b px-4">
           <SheetTitle>{logo}</SheetTitle>
         </div>
-        {/* Below sm the top bar has no room for the workspace: it is here instead. */}
-        <div className="flex shrink-0 flex-col gap-2 border-b px-3 py-2 sm:hidden">
-          <FormError message={watched.error} />
-          <div className="flex [&>span]:px-2 [&>span]:wrap-anywhere [&>span]:whitespace-normal">
-            <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} watched={watched} />
-          </div>
-        </div>
-        <div inert={watched.pending}>
-          <SidebarNav sections={nav} onNavigate={() => onOpenChange(false)} />
-        </div>
+        <SheetWorkspace workspace={workspace} workspaces={workspaces} watched={watched} />
+        <SidebarNav sections={nav} onNavigate={() => onOpenChange(false)} />
       </SheetContent>
     </Sheet>
   );
