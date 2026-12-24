@@ -67,7 +67,7 @@ ai_review_verdict() {
 }
 ai_cfg() { jq -r "$1 // empty" "$AI_CONFIG" 2>/dev/null; }
 
-# git fetch that cannot hang the hook (which times out at 30 s): no prompts, a stalled-transfer limit and a hard cap of
+# git fetch that cannot hang the hook (which refuses at 45 s): no prompts, a stalled-transfer limit and a hard cap of
 # 6 s that the environment can lower but not raise.
 bounded_fetch() {
   local p w secs=6
