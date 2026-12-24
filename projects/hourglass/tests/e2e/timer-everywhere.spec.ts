@@ -337,7 +337,7 @@ for (const others of [0, 1]) {
         const box = await shownBox(chipStop(page));
         const hit = await chipStop(page).evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x!, y!)), [box.x + box.width / 2, box.y + box.height / 2]);
         expect(hit, at).toBe(true);
-        expect(box.x + box.width, at).toBeLessThanOrEqual((await shownBox(page.getByRole("button", { name: "Help" }))).x);
+        expect(box.x + box.width, at).toBeLessThanOrEqual((await shownBox(page.getByRole("button", { name: "Theme" }))).x);
         await expect(chipElapsed(page), at).toBeInViewport({ ratio: 1 });
         expect((await shownBox(page.getByTestId("workspace-name"))).width, at).toBeGreaterThan(40);
         expect(await page.evaluate(() => document.documentElement.scrollWidth), at).toBeLessThanOrEqual(width);
