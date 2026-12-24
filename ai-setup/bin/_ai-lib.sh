@@ -1,3 +1,4 @@
+{ # one block to the last line: a half-written copy (a pull in progress) is a syntax error and defines nothing
 # Shared helpers for ai-setup scripts. Source it, then call: ai_locate "<dir>" || exit 0
 # AI_TOOLING_RE: paths that are team tooling or docs, never product code (ai-fresh-base, ai-sync-tooling).
 AI_TOOLING_RE='(\.md$|^ai-setup/|^\.claude/|/\.ai-setup/|^human-required/|^treehouse\.toml$|(^|/)\.gitignore$)'
@@ -239,4 +240,5 @@ ai_builders() {
       echo "  $id  $holder  ${status:-no ticket}  idle $(ai_idle "$path")"
     done <<<"$rows"
   done <<<"$3"
+}
 }

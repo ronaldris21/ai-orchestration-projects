@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+{ # one block to the last line: a half-written copy (a pull in progress) is a syntax error, exit 2, which denies
 # ai-review-gate <gh pr ready args>           (ai-guard calls it on every `gh pr ready`)
 # ai-review-gate --merge <gh pr merge args>   (ai-guard calls it on every `gh pr merge`)
 # Merge, any PR: the head (a literal --match-head-commit, else `gh pr view --json headRefOid`) needs an ok, clean
@@ -24,10 +25,12 @@ set -uo pipefail
 # The gate judges the repository it runs in; these would point it at another one.
 unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
 here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
+# A library that did not load whole (a pull in progress) must deny, not skip the checks that use it.
+declare -F ai_deadline >/dev/null || { echo "ai-review-gate: _ai-lib.sh is missing or half-written (a pull in progress?), so this is denied: retry."; exit 1; }
 min=${AI_REVIEW_MIN_LINES:-50}
 binary_lines=10
 exempt_re='(^|/)(docs?|tests?|__tests__|e2e|spec|fixtures?)/|\.(md|mdx|rst)$|\.(test|spec)\.[A-Za-z0-9]+$|(^|/)test_[^/]*\.py$|_test\.(go|py)$|(^|/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$'
-allow() { echo "ai-review-gate: $*"; exit 0; }
+allow() { echo "ai-review-gate: $*${judged:-}"; exit 0; }
 deny() { echo "ai-review-gate: $*"; exit 1; }
 # ci_records_dir [tickets dir]: where the project at $PWD records CI (found through its .ai-setup/config.json).
 ci_records_dir() {
@@ -73,6 +76,7 @@ has_project() {
 gh_why() { gh pr view "$@" --json number 2>&1 >/dev/null; }
 merge_gate() {
   local a want="" match="" head="" name="" out dir
+  local judged=" (batch heads checked)"   # ai-guard allows a merge on this ending only: an older or empty gate lacks it
   local -a repo=() sels=()
   for a in "$@"; do
     if [ -n "$want" ]; then
@@ -126,9 +130,10 @@ merge_gate() {
   if [ -n "$at" ]; then
     [ "$match" = "$head" ] || deny "$pin"
     out=$(ai_deadline 10 "$here/ai-batch-check" "$head"); case $? in
-      0) ;;
+      0) [[ "${out##*$'\n'}" == "ai-batch-check: passed "* ]] ||
+           deny "ai-batch-check gave no verdict (empty or half-written, a pull in progress?), so the merge is denied: retry." ;;
       137) deny "the check of the batch's commits ran out of time after 10 s: retry when the machine is less busy." ;;
-      *) deny "$out" ;;
+      *) deny "${out:-ai-batch-check failed without a message (a pull in progress?): retry.}" ;;
     esac
   fi
   allow "CI record for ${head:0:12} is ok and clean, or the project records no CI"
@@ -195,3 +200,4 @@ for s in $shas; do
 done
 newest=${shas%%$'\n'*}
 deny "$id needs ravn-core:review-and-simplify before review ($changed changed lines outside tests/docs, binary files at $binary_lines each, limit $min; risk $risk).${newest:+ The newest line is for ${newest:0:12}, but the PR head is ${head:0:12} with a different patch.} Run it review-only on the branch, fix the real findings or record why not, push, then append to $ticket: review-and-simplify: ${head:0:12} <approve|comment|request_changes> <fixed>/<total>"
+}

@@ -17,11 +17,13 @@ set -uo pipefail
 unset BASH_ENV ENV GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE AI_SETUP_TICKETS AI_SETUP_PROJECT
 here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
 die() { echo "ai-batch-check: cannot tell: $*" >&2; exit 2; }
+declare -F ai_ticket_of >/dev/null || die "_ai-lib.sh is old or half-written (a pull in progress?): retry"
 ai_locate "$PWD" || die "no project here: run it from inside the project folder"
 head=$(git rev-parse -q --verify "${1:-}^{commit}") || die "no commit ${1:-}: git fetch origin, then pass its full SHA"
 log=$(git -c log.showSignature=false log --topo-order --format='%H%x09%P%x09%s' "$head" --not refs/remotes/origin/{dev,testing,main} --) ||
   die "git log failed: origin/dev, origin/testing and origin/main must all be here (git fetch origin)"
-[ -n "$log" ] || { echo "ai-batch-check: every commit is already on origin/dev, origin/testing or origin/main"; exit 0; }
+# ai-review-gate passes a batch only when the last line says "passed".
+[ -n "$log" ] || { printf 'ai-batch-check: every commit is already on origin/dev, origin/testing or origin/main\nai-batch-check: passed %s\n' "$head"; exit 0; }
 labels=$(awk -F'\t' -v OFS='\t' '
   function ticket(s) {                                                      # the whole ID, so CLK-85a is not CLK-85
     if (match(s, /^[a-z]+\([A-Za-z][A-Za-z0-9]*-[0-9]+[A-Za-z0-9]*/)) { s = substr(s, RSTART, RLENGTH); sub(/^[a-z]+\(/, "", s); return s }
@@ -130,5 +132,6 @@ while IFS=$'\t' read -r c id parents why sha; do
   esac
   echo "refused ${c:0:12} ($id): $fix"
 done <<<"$rest"
+[ $rc != 0 ] || echo "ai-batch-check: passed $head"
 [ $rc = 0 ] || echo "Only the newest reviewer line of a ticket counts, with the full 40-character SHA. BATCH EDITS lines count only in $tsv; one in a ticket's log withdraws that ticket's approval. If the listed commits are already merged, run git fetch origin."
 exit $rc

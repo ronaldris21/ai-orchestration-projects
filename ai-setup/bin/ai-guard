@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+{ # one block to the last line: a half-written copy (a pull in progress) is a syntax error, exit 2, which denies
 # PreToolUse hook: deny tool calls that would put secret-file contents into the
 # transcript (Read/Grep of .env*, or a shell command that prints one). .env.example
 # and sourcing a file into the environment (`. .env.dev`, `set -a`) stay allowed.
@@ -265,7 +266,10 @@ merge_gate() {
     if [[ "$m" =~ [[:space:]](-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]] ]]; then rf=${BASH_REMATCH[3]}; args=(-R "${rf//[\"\']/}")
     elif [[ "$m" =~ GH_REPO=([^[:space:]]+) ]]; then rf=${BASH_REMATCH[1]}; args=(-R "${rf//[\"\']/}"); fi
     if [ -n "$words" ]; then while IFS= read -r w; do args+=("$w"); done <<<"$words"; fi
-    why=$(cd "$cwd" 2>/dev/null; "$here/ai-review-gate" --merge ${args[@]+"${args[@]}"}) || deny "$why"
+    why=$(cd "$cwd" 2>/dev/null; "$here/ai-review-gate" --merge ${args[@]+"${args[@]}"}) ||
+      deny "${why:-ai-guard: ai-review-gate failed without a message (missing or half-written, a pull in progress?), so the merge is denied: retry.}"
+    # An empty gate, and one from before batches were checked, exit 0 too: only this ending allows.
+    [[ "$why" == *" (batch heads checked)" ]] || deny "ai-guard: ai-review-gate did not say it checked batch heads (old, empty or half-written, a pull in progress?), so the merge is denied: retry in a minute."
   done < <(LC_ALL=C grep -obE "$re" <<<"$c")
 }
 # Only treehouse creates slots, inside its own process, so an add typed by an agent is an improvised worktree wherever it
@@ -379,3 +383,4 @@ case "$tool" in
     [ -z "$note" ] || jq -n --arg c "$note" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}' ;;
 esac
 exit 0
+}
