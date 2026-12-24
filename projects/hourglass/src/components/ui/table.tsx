@@ -4,12 +4,12 @@ import * as React from "react"
 import { cn } from "cn"
 
 /** `scrollLabel` names a table that scrolls sideways, so the keyboard can reach and scroll it. */
-function Table({ className, scrollLabel, ...props }: React.ComponentProps<"table"> & { scrollLabel?: string }) {
+function Table({ className, containerClassName, scrollLabel, ...props }: React.ComponentProps<"table"> & { scrollLabel?: string; containerClassName?: string }) {
   return (
     <div
       data-slot="table-container"
       {...(scrollLabel && { role: "region", "aria-label": scrollLabel, tabIndex: 0 })}
-      className="relative w-full overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className={cn("relative w-full overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", containerClassName)}
     >
       <table
         data-slot="table"

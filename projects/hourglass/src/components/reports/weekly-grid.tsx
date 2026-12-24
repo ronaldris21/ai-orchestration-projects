@@ -10,6 +10,12 @@ import type { WeeklyReport } from "@/server/reports";
 
 const NUMBER = "px-2 text-right whitespace-nowrap tabular-nums";
 const ROW_HEADER = "px-4 text-left font-medium";
+// On a phone the columns have set widths, so exactly two whole days sit between the name and the total, and the days
+// scroll one whole column at a time. NAME and END are the widths the scroll padding and the day columns are cut from.
+const PHONE_SCROLL = "max-sm:snap-x max-sm:snap-mandatory max-sm:scroll-pl-35 max-sm:scroll-pr-20";
+const PHONE_NAME = "max-sm:w-35 max-sm:max-w-none max-sm:px-3";
+const PHONE_DAY = "max-sm:w-[calc((100cqw-13.75rem)/2)] max-sm:snap-start max-sm:px-1";
+const PHONE_END = "max-sm:w-20 max-sm:px-2";
 // The name column stays put while the days scroll under it, so its cells need an opaque fill that matches their row.
 const STICKY = "sticky left-0 z-10";
 // The total column stays put at the other edge.
@@ -31,7 +37,7 @@ export function WeeklyGrid({ report, group, filtered, fmt, grouping }: Props) {
   /** No time is an empty cell, so the days that were worked stand out. */
   const cell = (seconds: number) => (seconds > 0 ? fmt.duration(seconds) : "");
   return (
-    <div data-testid="weekly-grid" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+    <div data-testid="weekly-grid" data-ux="data" className="@container overflow-hidden rounded-lg border bg-card shadow-xs">
       <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-3 py-2 sm:px-4">
         <p className="flex items-baseline gap-2">
           <span className="text-xs text-muted-foreground">Total</span>
@@ -41,48 +47,58 @@ export function WeeklyGrid({ report, group, filtered, fmt, grouping }: Props) {
         </p>
         {grouping}
       </div>
-      <Table scrollLabel="Time per day">
+      <Table scrollLabel="Time per day" className="max-sm:table-fixed" containerClassName={PHONE_SCROLL}>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className={cn(STICKY, BAND_FILL, "min-w-28 px-3 sm:min-w-32 sm:px-4 lg:min-w-48")}>{WEEKLY_GROUP_LABELS[group]}</TableHead>
+            <TableHead className={cn(STICKY, BAND_FILL, PHONE_NAME, "sm:min-w-32 sm:px-4 lg:min-w-48")}>{WEEKLY_GROUP_LABELS[group]}</TableHead>
             {report.days.map((day) => (
-              <TableHead key={day} className={cn(NUMBER, "w-24 max-sm:w-16 max-sm:whitespace-normal")}>
-                {fmt.date(day, { weekday: true })}
+              <TableHead key={day} className={cn(NUMBER, "w-24", PHONE_DAY)}>
+                <DayName name={fmt.date(day, { weekday: true })} />
               </TableHead>
             ))}
-            <TableHead className={cn(STICKY_END, BAND_FILL, "px-3 text-right sm:px-4")}>Total</TableHead>
+            <TableHead className={cn(STICKY_END, BAND_FILL, PHONE_END, "text-right sm:px-4")}>Total</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {report.rows.map((row) => (
             <TableRow key={row.key ?? "none"} data-testid="weekly-row" className="group">
-              <th scope="row" className={cn(ROW_HEADER, STICKY, BODY_FILL, "w-full max-w-0 min-w-28 max-sm:px-3 sm:min-w-32 lg:min-w-48")}>
-                <Name child={row} />
+              <th scope="row" className={cn(ROW_HEADER, STICKY, BODY_FILL, PHONE_NAME, "sm:w-full sm:max-w-0 sm:min-w-32 lg:min-w-48")}>
+                <Name child={row} twoLines />
               </th>
               {row.days.map((seconds, i) => (
-                <TableCell key={report.days[i]} className={NUMBER}>
+                <TableCell key={report.days[i]} className={cn(NUMBER, PHONE_DAY)}>
                   {cell(seconds)}
                 </TableCell>
               ))}
-              <TableCell className={cn(NUMBER, STICKY_END, BODY_FILL, "px-3 font-medium sm:px-4")}>{cell(row.totalSeconds)}</TableCell>
+              <TableCell className={cn(NUMBER, STICKY_END, BODY_FILL, PHONE_END, "font-medium sm:px-4")}>{cell(row.totalSeconds)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
         <TableFooter>
           <TableRow data-testid="weekly-total-row" className="hover:bg-transparent">
-            <th scope="row" className={cn(ROW_HEADER, STICKY, BAND_FILL)}>
+            <th scope="row" className={cn(ROW_HEADER, STICKY, BAND_FILL, PHONE_NAME)}>
               Total
             </th>
             {report.dayTotals.map((seconds, i) => (
-              <TableCell key={report.days[i]} className={NUMBER}>
+              <TableCell key={report.days[i]} className={cn(NUMBER, PHONE_DAY)}>
                 {cell(seconds)}
               </TableCell>
             ))}
-            <TableCell className={cn(NUMBER, STICKY_END, BAND_FILL, "px-3 sm:px-4")}>{cell(report.totalSeconds)}</TableCell>
+            <TableCell className={cn(NUMBER, STICKY_END, BAND_FILL, PHONE_END, "sm:px-4")}>{cell(report.totalSeconds)}</TableCell>
           </TableRow>
         </TableFooter>
       </Table>
     </div>
+  );
+}
+
+/** "Mon, Mar 9" as one line, or on a phone the weekday above the date. */
+function DayName({ name }: { name: string }) {
+  const [weekday, ...rest] = name.split(", ");
+  return (
+    <>
+      <span className="max-sm:block">{weekday},</span> <span className="max-sm:block">{rest.join(", ")}</span>
+    </>
   );
 }
 

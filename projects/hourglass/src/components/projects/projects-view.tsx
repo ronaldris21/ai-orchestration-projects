@@ -28,7 +28,7 @@ function ProjectsEmpty({ filter, filters, canManage, onCreate }: EmptyProps) {
         title="No projects match these filters"
         description="Try another client, or clear the filters."
         action={
-          <Button variant="ghost" onClick={() => filters.clearAll(["client"])}>
+          <Button variant="outline" onClick={() => filters.clearAll(["client"])}>
             Clear filters
           </Button>
         }

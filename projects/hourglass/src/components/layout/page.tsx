@@ -22,11 +22,11 @@ export function ToolbarPage({ className, ...props }: React.ComponentProps<"div">
   return <div className={cn(TOOLBAR_PAGE_FRAME, className)} {...props} />;
 }
 
-/** The calendar toolbar's shape: the h1 (for screen readers only below 1024px), then the page's controls on one row. */
+/** The calendar toolbar's shape: the h1 (for screen readers only below 1024px when controls sit beside it), then the page's controls on one row. */
 export function PageToolbar({ title, className, children, ...props }: React.ComponentProps<"div"> & { title: string }) {
   return (
     <div data-ux="page-toolbar" className={cn("flex min-h-9 flex-wrap items-center gap-2 md:gap-x-3", className)} {...props}>
-      <h1 className="sr-only text-lg font-semibold tracking-tight lg:not-sr-only lg:mr-1">{title}</h1>
+      <h1 className="sr-only text-lg font-semibold tracking-tight only:not-sr-only lg:not-sr-only lg:mr-1">{title}</h1>
       {children}
     </div>
   );

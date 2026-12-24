@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import { unstable_rethrow } from "next/navigation";
 import { useState, useTransition } from "react";
 import { inviteMember } from "@/app/(app)/actions";
@@ -62,10 +63,14 @@ export function InviteForm({ invite }: { invite: ReturnType<typeof useInvite> })
       <Label htmlFor="invite-role" className="sr-only">
         Role
       </Label>
-      <NativeSelect id="invite-role" value={invite.role} onChange={(e) => invite.setRole(e.target.value)}>
-        <option value="member">Member</option>
-        <option value="admin">Admin</option>
-      </NativeSelect>
+      {/* Drawn like the role control of the rows below. */}
+      <span className="relative flex">
+        <NativeSelect id="invite-role" value={invite.role} onChange={(e) => invite.setRole(e.target.value)} className="w-24 appearance-none pr-7 pl-2.5 font-medium">
+          <option value="member">Member</option>
+          <option value="admin">Admin</option>
+        </NativeSelect>
+        <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2" />
+      </span>
       <Button type="submit" size="lg" pending={invite.pending} className="h-9">
         Invite
       </Button>

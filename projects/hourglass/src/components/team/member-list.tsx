@@ -1,10 +1,12 @@
 "use client";
 
-import { LogOut, UserMinus } from "lucide-react";
+import { MoreVertical } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { initials } from "@/lib/initials";
+import { cn, QUIET_DANGER } from "@/lib/utils";
 import { RoleControl } from "./role-control";
 import type { MemberRow } from "./types";
 import type { MemberAsks } from "./use-member-asks";
@@ -18,19 +20,31 @@ function neighborOf(userId: string): HTMLElement | null {
 
 function Exit({ member, asks }: { member: MemberRow; asks: MemberAsks }) {
   if (!member.canRemove) return null;
-  const Icon = member.isYou ? LogOut : UserMinus;
+  const leave = () => asks.remove(member, neighborOf(member.userId));
   return (
-    <Button
-      type="button"
-      variant="destructive"
-      size="sm"
-      aria-label={member.isYou ? "Leave workspace" : `Remove ${member.name}`}
-      onClick={() => asks.remove(member, neighborOf(member.userId))}
-      className="min-w-8"
-    >
-      <Icon aria-hidden className="@[640px]:hidden" />
-      <span className="hidden @[640px]:inline">{member.isYou ? "Leave workspace" : "Remove"}</span>
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label={member.isYou ? "Leave workspace" : `Remove ${member.name}`}
+        onClick={leave}
+        className={cn(QUIET_DANGER, "hidden @[640px]:inline-flex")}
+      >
+        {member.isYou ? "Leave workspace" : "Remove"}
+      </Button>
+      {/* A destructive icon beside the role control is one slip away, so a narrow row keeps it in a menu. */}
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={`More actions for ${member.name}`} className="text-muted-foreground hover:text-foreground aria-expanded:text-foreground @[640px]:hidden" />}>
+          <MoreVertical aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuItem variant="destructive" onClick={leave}>
+            {member.isYou ? "Leave workspace" : "Remove from workspace"}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 }
 

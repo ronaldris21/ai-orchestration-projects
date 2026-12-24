@@ -37,6 +37,7 @@ export function RangeField({ presets, today }: { presets: SummaryPreset[]; today
     <DateField
       label={`Select dates: ${preset ? `${preset.label}, ` : ""}${range}`}
       className="max-md:basis-full md:min-w-56"
+      iconsOnPhone
       triggerData={{ "data-from": from, "data-to": to, "data-preset": preset?.name ?? "custom" }}
       presets={presets.map((p) => ({ name: p.label, pressed: p === preset, onPick: () => go({ ...params, from: p.from, to: p.to }) }))}
       months={{ isSelected: (day) => (start ? day === start : day >= from && day <= to), anchor: to, today, weekStartsOn: fmt.weekStartsOn, wholeWeek: false }}

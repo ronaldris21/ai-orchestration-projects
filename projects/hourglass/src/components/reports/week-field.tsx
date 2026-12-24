@@ -26,6 +26,7 @@ export function WeekField({ today }: { today: string }) {
       <DateField
         label={`Select dates: ${label}`}
         className="md:min-w-56"
+        iconsOnPhone
         presets={[
           { name: "This week", pressed: from === thisWeek, onPick: () => goTo(thisWeek) },
           { name: "Last week", pressed: from === addDays(thisWeek, -7), onPick: () => goTo(addDays(thisWeek, -7)) },

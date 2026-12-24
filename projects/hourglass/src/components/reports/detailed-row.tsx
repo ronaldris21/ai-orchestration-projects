@@ -12,10 +12,22 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 
-// Stacked: description and duration, then project and menu, then time, tags and billable.
+// Stacked: description, duration and menu; then project; then time (with the date and the user), tags and billable.
 const ROW =
-  "grid h-auto grid-cols-[minmax(0,1fr)_minmax(0,auto)_auto] items-center gap-x-1 px-2 py-2 [grid-template-areas:'desc_desc_dur'_'proj_proj_menu'_'time_tags_bill'_'user_user_user'] @[900px]:table-row @[900px]:h-11 @[900px]:p-0";
+  "grid h-auto grid-cols-[minmax(0,1fr)_minmax(0,auto)_auto_auto] items-center gap-x-1 px-2 py-1.5 [grid-template-areas:'desc_desc_dur_menu'_'proj_proj_proj_proj'_'time_tags_bill_bill'] @[900px]:table-row @[900px]:h-11 @[900px]:p-0";
 const CELL = "block p-0.5 @[900px]:table-cell @[900px]:p-2";
+
+/** The entry's date; a stacked row has no User column, so the person follows it. */
+function DateLine({ date, userName }: { date: string; userName: string | null }) {
+  return (
+    <span className="flex max-w-56 text-left text-xs">
+      <span data-testid="detailed-date" className="shrink-0">
+        {date}
+      </span>
+      {userName !== null && <span className="truncate whitespace-pre @[900px]:hidden"> · {userName}</span>}
+    </span>
+  );
+}
 
 /** `userName` is null when the table has no User column: a member only ever sees their own time. */
 type Props = { entry: EntryView; userName: string | null; now: Date; timeZone: string; actions: RowActions };
@@ -42,7 +54,7 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
           </div>
         </TableCell>
         {userName !== null && (
-          <TableCell data-testid="detailed-user" className={cn(CELL, "min-w-0 text-xs text-muted-foreground [grid-area:user] @[900px]:text-sm @[900px]:text-foreground")}>
+          <TableCell data-testid="detailed-user" className={cn(CELL, "hidden min-w-0")}>
             <div className="truncate @[900px]:max-w-28" title={userName}>
               {userName}
             </div>
@@ -56,11 +68,7 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
             entry={entry}
             timeZone={timeZone}
             actions={actions}
-            below={
-              <span data-testid="detailed-date" className="block text-left text-xs">
-                {entryDate(entry.startedAt, now, fmt)}
-              </span>
-            }
+            below={<DateLine date={entryDate(entry.startedAt, now, fmt)} userName={userName} />}
           />
         </TableCell>
         <TableCell className={cn(CELL, "justify-self-end text-right [grid-area:dur]")}>

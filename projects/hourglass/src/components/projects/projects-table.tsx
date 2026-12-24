@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { CatalogCard } from "@/components/catalog/catalog-card";
 import { RowActions } from "@/components/catalog/row-actions";
 import { useRowAction } from "@/components/catalog/use-catalog-row";
@@ -29,7 +29,7 @@ type HeadProps = { column: ProjectSort; label: string; order: ProjectOrder; onSo
 /** A column header that sorts by its column, and reverses on a second press. */
 function SortHead({ column, label, order, onSort, className }: HeadProps) {
   const active = order.sort === column;
-  const Arrow = order.dir === "asc" ? ArrowUp : ArrowDown;
+  const Arrow = !active ? ArrowUpDown : order.dir === "asc" ? ArrowUp : ArrowDown;
   const next = active ? (order.dir === "asc" ? "desc" : "asc") : defaultDir(column);
   return (
     <TableHead aria-sort={active ? (order.dir === "asc" ? "ascending" : "descending") : undefined} className={cn("px-4", className)}>
@@ -37,13 +37,15 @@ function SortHead({ column, label, order, onSort, className }: HeadProps) {
         type="button"
         onClick={() => onSort({ sort: column, dir: next })}
         className={cn(
-          "-mx-1 inline-flex h-7 items-center gap-1 rounded-sm px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          "-mx-1 hidden h-7 items-center gap-1 rounded-sm px-1 outline-none @[580px]:inline-flex hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           active && "text-foreground",
         )}
       >
         {label}
-        {active && <Arrow className="size-3.5" aria-hidden />}
+        <Arrow className={cn("size-3.5", !active && "opacity-50")} aria-hidden />
       </button>
+      {/* A narrow table has no client column, so it sorts from the toolbar's select alone. */}
+      <span className="@[580px]:hidden">{label}</span>
     </TableHead>
   );
 }
@@ -84,13 +86,13 @@ function NameCell({ project, showArchivedTag, error }: { project: ProjectRowData
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
           <span aria-hidden data-testid="project-color" data-color={project.color} className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: project.color }} />
-          <span className="line-clamp-2 min-w-0 break-words" title={project.name}>
+          <span className="min-w-0 break-words">
             {project.name}
           </span>
           {showArchivedTag && project.archived && <Badge>Archived</Badge>}
         </span>
         <span className="truncate pl-[18px] text-xs text-muted-foreground @[580px]:hidden">
-          {client} · {billable}
+          {client} · <span className={cn(!project.billableByDefault && "font-medium text-foreground")}>{billable}</span>
         </span>
         <FieldError message={error} />
       </div>
@@ -107,7 +109,7 @@ function ProjectRow({ project, canManage, showArchivedTag, handlers }: { project
     <TableRow data-testid="project-row" data-item-id={project.id} aria-busy={pending || undefined}>
       <NameCell project={project} showArchivedTag={showArchivedTag} error={error} />
       <TableCell className="hidden truncate px-4 py-1.5 text-muted-foreground @[580px]:table-cell">{project.clientName ?? "No client"}</TableCell>
-      <TableCell className={cn("hidden px-4 py-1.5 @[580px]:table-cell", !project.billableByDefault && "text-muted-foreground")}>{billable}</TableCell>
+      <TableCell className={cn("hidden px-4 py-1.5 @[580px]:table-cell", project.billableByDefault ? "text-muted-foreground" : "font-medium")}>{billable}</TableCell>
       <TableCell data-testid="project-tracked" className={cn("px-4 py-1.5 text-right tabular-nums", project.trackedSeconds === 0 && "text-muted-foreground")}>
         {project.trackedSeconds === 0 ? "No time" : fmt.duration(project.trackedSeconds)}
       </TableCell>

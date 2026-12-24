@@ -113,12 +113,15 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
   );
 }
 
-export function Name({ child }: { child: Pick<SummaryChild, "key" | "label" | "color" | "secondary"> }) {
+type NameProps = { child: Pick<SummaryChild, "key" | "label" | "color" | "secondary">; twoLines?: boolean };
+
+/** `twoLines` lets a long name take a second line on a phone before it is cut. */
+export function Name({ child, twoLines }: NameProps) {
   return (
     <span className="flex min-w-0 flex-col items-start sm:flex-row sm:items-center sm:gap-2">
       <span className="flex max-w-full min-w-0 items-center gap-2">
         {child.color && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: child.color }} />}
-        <span className={cn("min-w-0 max-w-md truncate", child.key === null && "italic")} title={child.label}>
+        <span className={cn("min-w-0 max-w-md truncate", twoLines && "max-sm:line-clamp-2 max-sm:break-words max-sm:whitespace-normal", child.key === null && "italic")} title={child.label}>
           {child.label}
         </span>
       </span>

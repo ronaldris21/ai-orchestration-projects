@@ -13,6 +13,8 @@ type Props = {
   /** What the trigger shows. */
   children: React.ReactNode;
   className?: string;
+  /** Keep the icon and the chevron below 640px, where the field has a line to itself. */
+  iconsOnPhone?: boolean;
   /** Extra attributes on the trigger, such as the dates it holds. */
   triggerData?: Record<`data-${string}`, string | undefined>;
   presets: { name: string; pressed: boolean; onPick: () => void }[];
@@ -25,7 +27,7 @@ type Props = {
 };
 
 /** The one date control: a field that names the dates and opens presets beside two months. */
-export function DateField({ label, children, className, triggerData, presets, months, onPickDay, hint, onClose }: Props) {
+export function DateField({ label, children, className, iconsOnPhone, triggerData, presets, months, onPickDay, hint, onClose }: Props) {
   const [open, setOpen] = useState(false);
   const selectedDay = useRef<HTMLButtonElement>(null);
   const change = (next: boolean) => {
@@ -36,9 +38,9 @@ export function DateField({ label, children, className, triggerData, presets, mo
   return (
     <Popover open={open} onOpenChange={change}>
       <PopoverTrigger render={<Button variant="outline" className={cn("min-w-0 flex-1 justify-start gap-2 px-2 sm:px-3 md:flex-none", className)} />} data-ux="date-trigger" aria-label={label} {...triggerData}>
-        <CalendarDays className="text-muted-foreground max-sm:hidden" />
+        <CalendarDays className={cn("text-muted-foreground", !iconsOnPhone && "max-sm:hidden")} />
         {children}
-        <ChevronDown className="ml-auto text-muted-foreground max-sm:hidden" />
+        <ChevronDown className={cn("ml-auto text-muted-foreground", !iconsOnPhone && "max-sm:hidden")} />
       </PopoverTrigger>
       <PopoverContent aria-label="Choose dates" initialFocus={selectedDay} className="w-auto flex-col overflow-y-auto md:flex-row">
         <div role="group" aria-label="Presets" className="grid shrink-0 grid-cols-2 gap-1 border-b p-2 md:flex md:w-32 md:flex-col md:border-r md:border-b-0">

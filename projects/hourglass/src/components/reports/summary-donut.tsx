@@ -74,7 +74,7 @@ export function SummaryDonut(props: Props) {
               {i + 1}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate" title={item.name}>
+              <span className="line-clamp-2 break-words" title={item.name}>
                 {item.name}
               </span>
               {item.client !== null && (

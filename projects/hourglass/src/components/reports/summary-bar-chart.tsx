@@ -1,5 +1,6 @@
 "use client";
 
+import { ChartColumn, Table2 } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Formatter } from "@/lib/format";
 import { useFormat } from "@/lib/format/provider";
@@ -54,8 +55,9 @@ export function SummaryBarChart({ unit, buckets, totals }: ChartProps) {
             <Legend label="Non-billable" fill={NON_BILLABLE_FILL} />
           </ul>
         )}
-        <Button variant="ghost" size="sm" aria-pressed={table} onClick={() => setTable((v) => !v)} className="ml-auto">
-          Table
+        <Button variant="outline" size="sm" onClick={() => setTable((v) => !v)} className="ml-auto">
+          {table ? <ChartColumn aria-hidden /> : <Table2 aria-hidden />}
+          {table ? "Show as chart" : "Show as table"}
         </Button>
       </div>
       {table ? <BucketTable title={title} buckets={buckets} /> : <Bars title={title} unit={unit} buckets={buckets} />}
@@ -194,14 +196,16 @@ function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket
   const narrow = Math.ceil(buckets.length / LABELS_NARROW);
   const wide = Math.ceil(buckets.length / LABELS_WIDE);
   const fmt = useFormat();
+  // Months count their labels back from the last, so the newest month is always named.
+  const anchor = unit === "month" ? buckets.length - 1 : 0;
   const shortOnPhone = unit === "day" && buckets.length <= 7;
   return (
     <div aria-hidden className="relative h-8 shrink-0 text-center text-xs leading-4 text-muted-foreground">
       {buckets.map((b, i) =>
-        i % narrow === 0 || i % wide === 0 ? (
+        (anchor - i) % narrow === 0 || (anchor - i) % wide === 0 ? (
           <span
             key={b.from}
-            className={cn("absolute top-0 -translate-x-1/2 pt-1 whitespace-nowrap", i % narrow !== 0 && "max-lg:hidden", i % wide !== 0 && "lg:hidden")}
+            className={cn("absolute top-0 -translate-x-1/2 pt-1 whitespace-nowrap", (anchor - i) % narrow !== 0 && "max-lg:hidden", (anchor - i) % wide !== 0 && "lg:hidden")}
             style={{ left: `${((i + 0.5) / buckets.length) * 100}%` }}
           >
             {unit === "day" && buckets.length <= 7 && <span className="block leading-3">{weekdayName(b.from)}</span>}
