@@ -26,9 +26,9 @@ export function rangeText(entry: CalendarEntry, seconds: number, fmt: Formatter)
   return entry.endedAt ? fmt.timeRange(entry.startedAt, end).text : runningRange(entry.startedAt, end, fmt);
 }
 
-/** The block's accessible name: what is on it, then when. */
-function describe(entry: CalendarEntry, seconds: number, fmt: Formatter): string {
-  const parts = [entry.description || "No description", entry.project?.name, fmt.duration(seconds), rangeText(entry, seconds, fmt)];
+/** The block's accessible name: what is on it (in the order it is shown, "Continued" included), then when. */
+function describe(entry: CalendarEntry, seconds: number, fmt: Formatter, continued: boolean): string {
+  const parts = [entry.description || "No description", entry.project?.name, continued && "Continued", fmt.duration(seconds), rangeText(entry, seconds, fmt)];
   return parts.filter(Boolean).join(", ");
 }
 
@@ -94,7 +94,7 @@ export function EntryBlock({ block, seconds, height, covered, onOpen }: Props) {
   const { entry, running } = block;
   const fmt = useFormat();
   const range = rangeText(entry, seconds, fmt);
-  const label = describe(entry, seconds, fmt);
+  const label = describe(entry, seconds, fmt, !block.showsDuration);
   const common = {
     "data-testid": "calendar-block",
     "data-ux": "entry-block",
