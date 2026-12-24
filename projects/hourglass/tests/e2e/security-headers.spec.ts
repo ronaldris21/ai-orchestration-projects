@@ -9,7 +9,8 @@ import { expect, SIGNED_OUT, test } from "./fixtures/account";
 const SECURITY_HEADERS = {
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
+  // CLK-374: not "no-referrer", which makes the browser post a form with "Origin: null" and Next refuse the action.
+  "referrer-policy": "same-origin",
   "permissions-policy": PERMISSIONS_POLICY,
 };
 

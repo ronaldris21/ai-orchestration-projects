@@ -1,0 +1,283 @@
+// CLK-374: a form pressed before the scripts have loaded reaches its server action, and Next's same-origin check on
+// those posts still refuses every other origin. The scripts are held back, not slowed: nothing here waits on a clock.
+import { createServer, type IncomingHttpHeaders } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Locator, Page, Request } from "@playwright/test";
+import { PASSWORD_CHANGED_MESSAGE } from "../../src/lib/password-changed";
+import { expect, SIGNED_OUT, test } from "./fixtures/account";
+import { PASSWORD, signUp, submitted, uniqueEmail } from "./helpers";
+
+const SCRIPTS = /\/_next\/static\/.*\.js/;
+
+/** Holds every script chunk until the returned function runs: the page is shown and can be filled in, and React hears nothing. */
+async function holdScripts(page: Page) {
+  let load = () => {};
+  const held = new Promise<void>((resolve) => (load = resolve));
+  await page.route(SCRIPTS, async (route) => {
+    await held;
+    await route.continue();
+  });
+  return async () => {
+    load();
+    await page.unroute(SCRIPTS);
+  };
+}
+
+/** Opens `path` with its scripts held, so whatever is pressed on it, or on the page that answers, is pressed early. */
+async function openEarly(page: Page, path: string) {
+  await page.unroute(SCRIPTS);
+  const loadScripts = await holdScripts(page);
+  // Not "load": that event waits for the held scripts.
+  await page.goto(path, { waitUntil: "domcontentloaded" });
+  return loadScripts;
+}
+
+/** A press the browser answers by itself, as a navigation, while the scripts are still held. Returns the status. */
+async function postedByTheBrowser(page: Page, button: Locator) {
+  const answer = page.waitForResponse((r) => r.request().method() === "POST" && r.request().isNavigationRequest());
+  await button.click();
+  return (await answer).status();
+}
+
+const session = async (page: Page) => (await page.context().cookies()).filter((c) => c.name.includes("session_token"));
+
+test.describe("signed out, before the scripts load", () => {
+  test.use(SIGNED_OUT);
+
+  test("login logs in and goes where it was asked to", async ({ page, account }) => {
+    await openEarly(page, "/login?next=%2Fteam");
+    await page.getByLabel("Email").fill(account.email);
+    await page.getByLabel("Password").fill(PASSWORD);
+    expect(await postedByTheBrowser(page, page.getByRole("button", { name: "Log in" }))).toBe(303);
+    await expect(page).toHaveURL(/\/team$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Team" })).toBeVisible();
+    expect(await session(page)).toHaveLength(1);
+  });
+
+  test("a wrong password shows the login page with its own message", async ({ page, account }) => {
+    await openEarly(page, "/login?next=%2Fteam");
+    await page.getByLabel("Email").fill(account.email);
+    await page.getByLabel("Password").fill("wrong-password-1");
+    expect(await postedByTheBrowser(page, page.getByRole("button", { name: "Log in" }))).toBe(200);
+    await expect(page.getByTestId("form-error")).toHaveText("Invalid email or password.");
+    await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
+    await expect(page).toHaveURL(/\/login\?next=%2Fteam$/);
+    expect(await session(page)).toHaveLength(0);
+  });
+});
+
+test("an owner invites, revokes and changes a role, and the invitee signs up and accepts, each before the scripts load", async ({ page, browser, db, workspace, addMember }) => {
+  const invites = () => db<{ email: string }[]>`select email from invites where workspace_id = ${workspace.id} and accepted_at is null`;
+  const inviteeEmail = uniqueEmail("early-invitee");
+
+  const inviteEarly = async (email: string) => {
+    await openEarly(page, "/team");
+    await page.getByLabel("Add new member").fill(email);
+    expect(await postedByTheBrowser(page, page.getByRole("button", { name: "Invite" }))).toBe(200);
+    await expect(page.getByTestId("invite-link")).toContainText("/invite/");
+    return (await page.getByTestId("invite-link").innerText()).split("/invite/")[1]!.trim();
+  };
+
+  await inviteEarly(uniqueEmail("revoked"));
+  await openEarly(page, "/team");
+  expect(await postedByTheBrowser(page, page.getByRole("button", { name: "Revoke" }))).toBe(200);
+  await expect(page.getByTestId("invite-row")).toHaveCount(0);
+  expect(await invites()).toHaveLength(0);
+
+  await addMember("Max Member");
+  await openEarly(page, "/team");
+  const max = page.getByTestId("member-row").filter({ hasText: "Max Member" });
+  await max.getByLabel("Role for Max Member").selectOption("admin");
+  expect(await postedByTheBrowser(page, max.getByRole("button", { name: "Save" }))).toBe(200);
+  await expect(max.getByTestId("role-badge")).toHaveText("Admin");
+
+  const token = await inviteEarly(inviteeEmail);
+  const context = await browser.newContext(SIGNED_OUT);
+  const invitee = await context.newPage();
+  // Sign-up wraps its action (it adds the time zone), so React keeps the press and sends it once the scripts arrive.
+  const loadScripts = await openEarly(invitee, `/signup?invite=${token}`);
+  await invitee.getByLabel("Your name").fill("Ina Invitee");
+  await invitee.getByLabel("Password").fill(PASSWORD);
+  await submitted(invitee, async () => {
+    await invitee.getByRole("button", { name: "Create account" }).click();
+    await loadScripts();
+  });
+  await expect(invitee).toHaveURL(new RegExp(`/invite/${token}$`));
+
+  await openEarly(invitee, `/invite/${token}`);
+  expect(await postedByTheBrowser(invitee, invitee.getByRole("button", { name: "Accept invite" }))).toBe(303);
+  await expect(invitee).toHaveURL(/\/tracker$/);
+  await expect(invitee.getByTestId("workspace-name")).toHaveText(workspace.name);
+  await context.close();
+});
+
+test("switching workspace and saving the profile work when pressed before the scripts load", async ({ page, db, workspace }) => {
+  const other = `Other ${workspace.id.slice(0, 8)}`;
+  const [row] = await db<{ id: string }[]>`insert into workspaces (name) values (${other}) returning id`;
+  await db`insert into workspace_members (workspace_id, user_id, role) values (${row!.id}, ${workspace.userId}, 'owner')`;
+
+  await openEarly(page, "/tracker");
+  await page.getByTestId("workspace-switcher").locator("summary").click();
+  expect(await postedByTheBrowser(page, page.getByRole("menuitem", { name: other }))).toBe(303);
+  await expect(page.getByTestId("workspace-name")).toHaveText(other);
+
+  // Holds whether the profile form passes its action directly (posted at once) or wraps it (kept until the scripts arrive).
+  const loadScripts = await openEarly(page, "/profile");
+  await page.getByLabel("Name", { exact: true }).fill("Early Bird");
+  await submitted(page, async () => {
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await loadScripts();
+  });
+  await expect(page.getByRole("status").filter({ hasText: "Profile saved." })).toBeVisible();
+  const [user] = await db<{ name: string }[]>`select name from "user" where id = ${workspace.userId}`;
+  expect(user?.name).toBe("Early Bird");
+});
+
+test.describe("on their own account, before the scripts load", () => {
+  test.use(SIGNED_OUT);
+
+  test("password, sessions, log out, log in and the welcome page each work or say why not", async ({ page, db }) => {
+    const { email } = await signUp(page);
+    const newPassword = "battery-staple-43";
+    const leaveEveryWorkspace = () => db`delete from workspace_members where user_id = (select id from "user" where email = ${email})`;
+
+    const changePassword = async (current: string) => {
+      await openEarly(page, "/profile");
+      await page.getByLabel("Current password").fill(current);
+      await page.getByLabel("New password", { exact: true }).fill(newPassword);
+      await page.getByLabel("Confirm new password").fill(newPassword);
+      return postedByTheBrowser(page, page.getByRole("button", { name: "Change password" }));
+    };
+    expect(await changePassword("wrong-password-1")).toBe(200);
+    await expect(page.getByTestId("form-error")).toHaveText("Your current password is incorrect.");
+    expect(await changePassword(PASSWORD)).toBe(303);
+    await expect(page.getByText(PASSWORD_CHANGED_MESSAGE)).toBeVisible();
+
+    await openEarly(page, "/profile");
+    expect(await postedByTheBrowser(page, page.getByRole("button", { name: "Log out other devices" }))).toBe(200);
+    await expect(page.getByText("Signed out of every other device.")).toBeVisible();
+
+    await openEarly(page, "/tracker");
+    await page.getByLabel("Account menu").click();
+    expect(await postedByTheBrowser(page, page.getByRole("menuitem", { name: "Log out" }))).toBe(303);
+    await expect(page).toHaveURL(/\/login$/);
+    expect(await session(page)).toHaveLength(0);
+
+    await openEarly(page, "/login");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(newPassword);
+    expect(await postedByTheBrowser(page, page.getByRole("button", { name: "Log in" }))).toBe(303);
+    await expect(page).toHaveURL(/\/tracker$/);
+
+    await leaveEveryWorkspace();
+    await openEarly(page, "/welcome");
+    await page.getByLabel("Workspace name").fill("Second Start");
+    expect(await postedByTheBrowser(page, page.getByRole("button", { name: "Create workspace" }))).toBe(303);
+    await expect(page.getByTestId("workspace-name")).toHaveText("Second Start");
+
+    await leaveEveryWorkspace();
+    await openEarly(page, "/welcome");
+    expect(await postedByTheBrowser(page, page.getByRole("button", { name: "Log out" }))).toBe(303);
+    await expect(page).toHaveURL(/\/login$/);
+    expect(await session(page)).toHaveLength(0);
+  });
+});
+
+/** A second origin on this machine. It serves `html()` and keeps the headers of every request it got. */
+async function otherOrigin(html: () => string) {
+  const seen: { method: string; headers: IncomingHttpHeaders }[] = [];
+  const server = createServer((req, res) => {
+    if (req.url === "/") seen.push({ method: req.method!, headers: req.headers });
+    res.setHeader("content-type", "text/html");
+    res.end(html());
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { port, seen, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+
+/** The hidden fields that name a server action in the form as the server rendered it, which anyone can copy. */
+async function actionFields(form: Locator) {
+  const fields = await form.locator('input[type="hidden"]').evaluateAll((inputs) => (inputs as HTMLInputElement[]).map((i) => [i.name, i.value] as const));
+  expect(fields.some(([name]) => name.startsWith("$ACTION"))).toBe(true);
+  return fields;
+}
+
+/** Posts a copy of an app form from another origin and returns the request with the app's status. */
+async function postFrom(page: Page, host: string, action: string, fields: (readonly [string, string])[], referrer?: "no-referrer"): Promise<{ request: Request; status: number }> {
+  const inputs = fields.map(([name, value]) => `<input type="hidden" name="${attribute(name)}" value="${attribute(value)}">`).join("");
+  const meta = referrer ? `<meta name="referrer" content="${referrer}">` : "";
+  const site = await otherOrigin(() => `<!doctype html>${meta}<form method="post" enctype="multipart/form-data" action="${action}">${inputs}<button>Win a prize</button></form>`);
+  try {
+    await page.goto(`http://${host}:${site.port}/`);
+    const answer = page.waitForResponse((r) => r.request().method() === "POST");
+    await page.getByRole("button", { name: "Win a prize" }).click();
+    const response = await answer;
+    return { request: response.request(), status: response.status() };
+  } finally {
+    await site.close();
+  }
+}
+
+/** A host that is this machine under another site's name: the app answers on one of the two loopback names. */
+const otherSite = (baseURL: string) => (new URL(baseURL).hostname === "localhost" ? "127.0.0.1" : "localhost");
+
+// "null" is the Origin of a page that hides its own: the app must refuse it like any other origin that isn't its own.
+for (const referrer of [undefined, "no-referrer"] as const) {
+  const hidden = referrer ? " that hides its origin" : "";
+
+  test(`another port's page${hidden} can't post an invite, although the session cookie goes with it`, async ({ page, baseURL, db, workspace }) => {
+    await openEarly(page, "/team");
+    const form = page.locator("form").filter({ has: page.getByLabel("Add new member") });
+    const fields = [...(await actionFields(form)), ["email", uniqueEmail("forged")], ["role", "admin"]] as const;
+    const { request, status } = await postFrom(page, new URL(baseURL!).hostname, `${baseURL}/team`, [...fields], referrer);
+    const headers = await request.allHeaders();
+    expect(headers.cookie).toContain("session_token");
+    expect(headers.origin).toMatch(referrer ? /^null$/ : /^http:\/\/[^/]+:\d+$/);
+    expect(headers.origin).not.toBe(baseURL);
+    expect(status).toBe(500);
+    expect(await db`select 1 from invites where workspace_id = ${workspace.id}`).toHaveLength(0);
+  });
+
+  test.describe("signed out", () => {
+    test.use(SIGNED_OUT);
+
+    test(`another site's page${hidden} can't log a visitor in`, async ({ page, baseURL, account }) => {
+      await openEarly(page, "/login");
+      const fields = [...(await actionFields(page.locator("form"))), ["email", account.email], ["password", PASSWORD]] as const;
+      const { request, status } = await postFrom(page, otherSite(baseURL!), `${baseURL}/login`, [...fields], referrer);
+      expect((await request.allHeaders()).origin).toMatch(referrer ? /^null$/ : new RegExp(`^http://${otherSite(baseURL!)}:\\d+$`));
+      expect(status).toBe(500);
+      expect(await session(page)).toHaveLength(0);
+    });
+  });
+}
+
+test("another origin learns nothing from a link or a form on an app page", async ({ page, baseURL }) => {
+  const site = await otherOrigin(() => "<!doctype html><h1>Elsewhere</h1>");
+  const url = `http://${otherSite(baseURL!)}:${site.port}/`;
+  try {
+    await page.goto("/team");
+    await page.evaluate((href) => {
+      const link = Object.assign(document.createElement("a"), { href });
+      document.body.append(link);
+      link.click();
+    }, url);
+    await expect(page.getByRole("heading", { name: "Elsewhere" })).toBeVisible();
+    await page.goto("/team");
+    await page.evaluate((action) => {
+      const form = Object.assign(document.createElement("form"), { method: "post", action });
+      document.body.append(form);
+      form.submit();
+    }, url);
+    await expect(page.getByRole("heading", { name: "Elsewhere" })).toBeVisible();
+    expect(site.seen.map((r) => [r.method, r.headers.referer, r.headers.origin])).toEqual([
+      ["GET", undefined, undefined],
+      ["POST", undefined, "null"],
+    ]);
+  } finally {
+    await site.close();
+  }
+});
