@@ -4,9 +4,8 @@
 set -uo pipefail
 g=${1:-$(cd "$(dirname "$0")/.." && pwd)/bin/ai-guard}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-repo=$tmp/repo tickets=$tmp/p/.ai-setup/tickets
-mkdir -p "$tmp/bin" "$tmp/prs" "$tickets"
-echo '{"riskPaths":["db/"]}' > "$tmp/p/.ai-setup/config.json"
+repo=$tmp/repo tickets=$tmp/repo/p/.ai-setup/tickets
+mkdir -p "$tmp/bin" "$tmp/prs"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # The real gh writes hints to stderr in agent sessions, before its JSON.
@@ -16,14 +15,16 @@ echo "hint: if you need to wait for this pull request, run gh event listen" >&2
 d=$FAKE_PRS; r=$(basename "$(git rev-parse --show-toplevel 2>/dev/null)"); [ -d "$FAKE_PRS/$r" ] && d=$FAKE_PRS/$r
 [ "$1 $2" = "pr view" ] && [ -f "$d/$3" ] || { echo "no pull requests found" >&2; exit 1; }
 b=$(cat "$d/$3")
-jq -n --arg b "$b" --arg o "$(git rev-parse "refs/heads/$b")" --argjson n "$3" '{number:$n,headRefName:$b,headRefOid:$o,baseRefName:"dev"}'
+base=dev; [ ! -f "$d/base-$3" ] || base=$(cat "$d/base-$3")
+jq -n --arg b "$b" --arg o "$(git rev-parse "refs/heads/$b")" --argjson n "$3" --arg base "$base" '{number:$n,headRefName:$b,headRefOid:$o,baseRefName:$base}'
 EOF
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH" FAKE_PRS="$tmp/prs" AI_SETUP_TICKETS="$tickets"
 G() { git -C "$repo" "$@"; }
 git init -q --bare "$tmp/origin.git"
 git init -q -b dev "$repo"; G config user.email t@t; G config user.name t; G remote add origin "$tmp/origin.git"
-echo base > "$repo/README.md"; G add -A; G commit -qm base; G push -q origin dev
+echo base > "$repo/README.md"; mkdir -p "$tickets"; echo '{"riskPaths":["db/"]}' > "$repo/p/.ai-setup/config.json"
+printf 'p/.ai-setup/tickets/\np/.ai-setup/runs/\n' > "$repo/.gitignore"; G add -A; G commit -qm base; G push -q origin dev dev:main
 lines() { mkdir -p "$(dirname "$repo/$1")"; seq "$2" | sed 's/^/line /' > "$repo/$1"; }
 # pr <n> <branch> <file:lines>...: commit the files on a new branch from dev, register PR n.
 pr() { local n=$1 b=$2 f; shift 2; G switch -q -c "$b" dev
@@ -43,6 +44,8 @@ pr 7 t/tooling-thing src/d.ts:60
 pr 8 t/T-8-lock pnpm-lock.yaml:900 src/e.ts:5; ticket T-8
 pr 9 t/T-9-conflict src/other.ts:3;          ticket T-9
 pr 10 t/T-10-unplanned db/schema.sql:10;     ticket T-10 $'risk: high\n'
+pr 11 t/T-11-drift db/x.sql:3;               ticket T-11 $'touches: src/a.ts\n'
+pr 14 t/T-14-late late/x.ts:3;                ticket T-14; echo main > "$tmp/prs/base-14"
 
 fail=0
 check() { local want=$1 label=$2 cmd=$3 got
@@ -64,6 +67,8 @@ check allow "docs-only diff"                                         "gh pr read
 check allow "test-only diff"                                         "gh pr ready 3"
 check allow "tiny diff (10 lines)"                                   "gh pr ready 4"
 check deny  "tiny diff in riskPaths (ai-risk high)"                  "gh pr ready 5"
+logline T-5 "$(sha12 t/T-5-risky) approve 0/0"
+check allow "high by its diff, plan approved, no risk: flag"         "gh pr ready 5"
 check deny  "tiny diff, ticket risk: high"                           "gh pr ready 6"
 check allow "non-ticket branch"                                      "gh pr ready 7"
 check allow "lockfile churn plus 5 code lines"                       "gh pr ready 8"
@@ -147,9 +152,14 @@ rm "$tmp"/prs/raw-* "$tmp"/prs/rc-*
 mkdir -p "$tmp/shim"; realgit=$(command -v git)
 printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != --numstat ] || exit 128; done\nexec %s "$@"\n' "$realgit" > "$tmp/shim/git"; chmod +x "$tmp/shim/git"
 PATH="$tmp/shim:$PATH" checkr "git diff --numstat fails"       "gh pr ready 1" 'cannot count the changed lines'
-cp "$tmp/p/.ai-setup/config.json" "$tmp/config.bak"; echo '{' > "$tmp/p/.ai-setup/config.json"
-checkr "ai-risk cannot answer"                                  "gh pr ready 4" 'ai-risk|cannot tell'
-cp "$tmp/config.bak" "$tmp/p/.ai-setup/config.json"
+# The diff is graded at ready, whatever touches: said, and the reason names the file.
+checkr "diff outside touches: hits the list: denied, file named" "gh pr ready 11" 'risk high without an approved plan.*db/x\.sql matches db/'
+# ai-risk replaced by a stub: ready needs a verdict it can read.
+cp -R "$(dirname "$g")" "$tmp/stub"; real_g=$g; g=$tmp/stub/ai-guard
+stub() { printf '#!/bin/sh\n%s\n' "$1" > "$tmp/stub/ai-risk"; chmod +x "$tmp/stub/ai-risk"; }
+stub 'exit 0';            checkr "ai-risk prints nothing"        "gh pr ready 4" 'cannot tell'
+stub 'echo high; exit 1'; checkr "ai-risk says high and fails"   "gh pr ready 4" 'risk high without an approved plan'
+g=$real_g
 AI_REVIEW_MIN_LINES=lots checkr "a limit that is not a number"  "gh pr ready 1" 'AI_REVIEW_MIN_LINES'
 
 # A batch's parts are not checked here: it passes as before, and says so, to the gate's caller and
@@ -166,7 +176,7 @@ pr 41 t/T-41-big src/p41.ts:60; ticket T-41
 checkr "hint on stderr, unreviewed ticket PR: judged as that ticket"  "gh pr ready 41" 'T-41 needs ravn-core:review-and-simplify'
 
 # CI record: where the project records CI (<project>/.ai-setup/runs/ci-sha exists), the PR head needs an ok, clean record.
-ci=$tmp/p/.ai-setup/runs/ci-sha; mkdir -p "$ci"
+ci=$repo/p/.ai-setup/runs/ci-sha; mkdir -p "$ci"
 h4=$(G rev-parse refs/heads/t/T-4-tiny); h1=$(G rev-parse refs/heads/t/T-1-code)
 rec() { jq -n --arg s "$1" --argjson ok "$2" --argjson clean "$3" --arg e "${4:-$1}" \
   '{sha:$s,endSha:$e,branch:"b",clean:$clean,ok:$ok,stages:[{name:"typecheck",ok:true},{name:"test:unit",ok:$ok}]}' > "$ci/$1.json"; }
@@ -250,4 +260,11 @@ checkr allow "cd after the ready command does not widen the gate"    "gh pr read
 G worktree remove --force "$wt"
 rm -rf "$ci"
 check allow "project without a CI record folder (not recorded)"      "gh pr ready 4"
+
+# dev's list is fetched even when the PR goes elsewhere: an entry added on dev since the last fetch counts.
+check allow "PR into main, harmless under the list last fetched"     "gh pr ready 14"
+git clone -q -b dev "$tmp/origin.git" "$tmp/dev-clone"
+echo '{"riskPaths":["db/","late/"]}' > "$tmp/dev-clone/p/.ai-setup/config.json"
+git -C "$tmp/dev-clone" -c user.email=t@t -c user.name=t commit -qam later; git -C "$tmp/dev-clone" push -q origin dev
+checkr deny "PR into main: the gate fetches dev's new entry"        "gh pr ready 14" 'late/x\.ts matches late/'
 exit $fail

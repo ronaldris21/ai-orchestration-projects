@@ -160,4 +160,9 @@ mv "$tmp/manifest" "$repo/.ai-slot-include"; rm "$repo/.worktreeinclude" "$repo/
 # Without the pool, --seed needs no treehouse.
 rm "$repo/treehouse.toml"; rm -f "$hand/.env.dev"; (cd "$repo" && TREEHOUSE=/nonexistent "$bin" --seed "$hand" >"$tmp/out" 2>"$tmp/err"); rc=$?
 if [ $rc -eq 0 ] && cmp -s "$repo/.env.dev" "$hand/.env.dev"; then ok "--seed without a pool needs no treehouse"; else bad "--seed without a pool (rc=$rc err: $(cat "$tmp/err"))"; fi
+# --return: ai-merge passes the lease ID, so a slot that changed hands in between stays leased.
+export FAKE_ARGV="$tmp/argv-return"
+run --return "$tmp/pool/a" L1 >/dev/null; run --return "$tmp/pool/b" >/dev/null
+if [ "$(cat "$FAKE_ARGV")" = "return $tmp/pool/a --if-lease-id L1
+return $tmp/pool/b" ]; then ok "--return passes a lease id on, and only when it is given"; else bad "--return arguments: $(tr '\n' ';' < "$FAKE_ARGV")"; fi
 exit $fail

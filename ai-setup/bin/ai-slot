@@ -4,7 +4,7 @@
 #   to origin/<base>'s freshly fetched tip (a local base branch may be stale). dev/testing/main are fast-forwarded to their origin tip.
 #   A full pool is waited on, with the queue position on stderr, for AI_SLOT_WAIT_MAX seconds (default 480, so call with
 #   a 600000 ms tool timeout). Sleeps start at AI_SLOT_WAIT_BASE (15 s), double up to AI_SLOT_WAIT_CAP (60 s), +-20%.
-# ai-slot --return <path>      -> returns it.
+# ai-slot --return <path> [lease id]  -> returns it; with a lease id, only while that lease still holds it.
 # ai-slot --seed <path>        -> copies the manifest's files that the worktree lacks. Never overwrites, prints names only.
 #   The manifest is ${AI_SLOT_INCLUDE:-<main>/.ai-slot-include}, else <main>/.worktreeinclude. A lease seeds too.
 #   In a treehouse repo --seed accepts only a slot that treehouse has leased.
@@ -66,7 +66,7 @@ if [[ "${1:-}" == "--seed" ]]; then
 fi
 if [[ "${1:-}" == "--return" ]]; then
   [[ -n "${2:-}" && "$2" != "$main" ]] || { echo "ai-slot: refusing to return '$2'" >&2; exit 1; }
-  exec "$th" return "$2"
+  exec "$th" return "$2" ${3:+--if-lease-id "$3"}
 fi
 branch="${1:?usage: ai-slot <branch> <holder> [base]}"; holder="${2:?usage: ai-slot <branch> <holder> [base]}"; base="${3:-dev}"; base="${base#origin/}"
 if [[ "$branch" == origin/* || "$branch" == remotes/* || "$branch" == refs/* ]] || git show-ref --verify --quiet "refs/remotes/$branch"; then

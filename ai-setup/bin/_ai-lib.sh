@@ -49,7 +49,119 @@ ai_locate() {
   mkdir -p "$AI_TICKETS" "$AI_COMPLAINTS"/{inbox,triaged,rejected} "$AI_HUMAN"/{open,done} 2>/dev/null
   return 0
 }
+# ai_review_verdict <ticket.md> -> the 40-character SHA that the newest reviewer line in its log approves. Every reviewer
+# line counts, whatever it says, and only this form approves:
+#   - <time> · reviewer[...] · REVIEW APPROVED @ <40-character SHA>, then nothing, or `.` `:` `;` ` (` or ` ·` and any text
+# So a line that withdraws, quotes or misspells a verdict, or a later REVIEW CHANGES, prints itself and fails.
+ai_review_verdict() {
+  awk '
+    /^## Log/ { log_part = 1 }
+    log_part && /^[-*] / { split($0, part, "·"); if (tolower(part[1] part[2]) ~ /reviewer/) newest = $0 }
+    END {
+      if (newest ~ /^- [^·]*· reviewer[^·]* · REVIEW APPROVED @ [0-9a-f]+($|[.:;]( |$)| \(| ·)/) {
+        match(newest, /REVIEW APPROVED @ [0-9a-f]+/); sha = substr(newest, RSTART + 18, RLENGTH - 18)
+        if (length(sha) == 40) { print sha; exit 0 }
+      }
+      print "the newest reviewer line is not `REVIEW APPROVED @ <40-character SHA>`: " (newest == "" ? "none" : substr(newest, 1, 200)); exit 1
+    }' "$1"
+}
 ai_cfg() { jq -r "$1 // empty" "$AI_CONFIG" 2>/dev/null; }
+
+# git fetch that cannot hang the hook (which times out at 30 s): no prompts, a stalled-transfer limit and a hard cap of
+# 6 s that the environment can lower but not raise.
+bounded_fetch() {
+  local p w secs=6
+  [[ ${AI_GATE_FETCH_SECS:-} =~ ^[1-5]$ ]] && secs=$AI_GATE_FETCH_SECS
+  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes -o ConnectTimeout=4" \
+    git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=4 fetch -q origin "$@" >/dev/null 2>&1 &
+  p=$!
+  { sleep "$secs"; kill "$p"; } >/dev/null 2>&1 &
+  w=$!
+  wait "$p"; local rc=$?
+  kill "$w" >/dev/null 2>&1; wait "$w" >/dev/null 2>&1
+  return $rc
+}
+
+# Risk (ai-risk, ai-assign, ai-sync-tooling). The list is the one on origin/dev as last fetched: never the checkout's,
+# never the branch's own, never an older one on the PR's base.
+# ai_base_config <folder inside .ai-setup> -> that project's config.json at refs/remotes/origin/dev.
+ai_base_config() (
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+  rel=$(git -C "$1" rev-parse --show-prefix) || exit 1
+  git -C "$1" show "refs/remotes/origin/dev:${rel%.ai-setup/*}.ai-setup/config.json"
+)
+# ai_risk_paths <folder inside .ai-setup> -> riskPaths, one entry per line; fails unless it is a list of non-empty strings
+# with at least one.
+ai_risk_paths() {
+  local cfg
+  cfg=$(ai_base_config "$1") || return 1
+  jq -ers 'if length == 1 then .[0].riskPaths else error("config.json is not one JSON object") end
+    | if type == "array" and length > 0 and all(.[]; type == "string" and length > 0) then .[]
+      else error("riskPaths is not a non-empty list of paths") end' <<<"$cfg"
+}
+# ai_risk_hit <paths> <entries> -> "<path> matches <entry>" for the first match; fails when there is none. An entry is a
+# prefix of the path or of what follows a "/" in it; "dir/" also matches "dir".
+ai_risk_hit() {
+  local f p
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      [[ "/$f/" == */"$p"* ]] || continue
+      printf '%s matches %s\n' "$f" "$p"; return 0
+    done <<<"$2"
+  done <<<"$1"
+  return 1
+}
+# ai_touches <ticket.md> -> the `touches:` items, one per line. A bracket after a space is a note, so "src/app/(auth)" stays.
+ai_touches() { sed -n 's/^touches:[[:space:]]*//p' "$1" | sed -E 's/[[:space:]]+\([^)]*\)//g' | tr -d '[]' | tr ', ' '\n\n' | sed '/^$/d'; }
+# ai_plan_approved <ticket.md>: an approval log line that no later reviewer PLAN CHANGES line withdraws.
+ai_plan_approved() {
+  awk '/^- .*· *(reviewer|orchestrator)[^·]*· *PLAN APPROVED/{ok=1} /^- .*· *reviewer[^·]*· *PLAN CHANGES/{ok=0} END{exit !ok}' "$1"
+}
+
+# The tooling tests (tests/run-all.sh, required by ai-review-gate).
+# ai_has_tooling <commit>: 1 only when this repository was read and neither the commit nor a base here has an ai-setup/
+# folder. A failed read is 0, so it never skips the rule. rev-parse exits 1 for a ref that is not here.
+ai_has_tooling() { local ref c t
+  git rev-parse --git-dir >/dev/null 2>&1 || return 0
+  for ref in "$1" HEAD origin/HEAD origin/dev origin/main; do
+    c=$(git rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || { [ $? -eq 1 ] && continue; return 0; }
+    t=$(git ls-tree --full-tree "$c" ai-setup 2>/dev/null) && [ -z "$t" ] || return 0
+  done
+  return 1
+}
+# ai_tooling_changed <commit>: 1 only when its ai-setup/ is what it was where it left one of the bases. A merge base that
+# another one contains does not count: a commit that reverts newer tooling looks unchanged against it.
+ai_tooling_changed() { local ref mb bases=""
+  for ref in origin/HEAD origin/dev origin/main; do
+    mb=$(git merge-base "$ref" "$1" 2>/dev/null) ||
+      { git rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1; [ $? -eq 1 ] && continue; return 0; }
+    bases="$bases $mb"
+  done
+  [ -n "$bases" ] && bases=$(git merge-base --independent $bases 2>/dev/null) || return 0
+  for mb in $bases; do git diff-tree --quiet "$mb" "$1" -- ':(top)ai-setup' 2>/dev/null && return 1; done
+  return 0
+}
+# ai_tooling_record <sha>: the record's path, always in the main checkout, whatever the environment says.
+ai_tooling_record() (
+  unset AI_SETUP_PROJECT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
+  ai_locate "$PWD" && echo "$AI_MAIN/$AI_PROJECT_REL/.ai-setup/runs/tooling-sha/$1.json"
+)
+# ai_deadline <seconds> <command...>: prints its output; 137 when cut off. It always kills the whole process group, after
+# a normal end too, because a surviving child would keep a caller's $( ) open. A caller's trap kills AI_DEADLINE_GROUPS.
+ai_deadline() { local s=$1 f rc p w; shift
+  f=$(mktemp) || return 125
+  set -m
+  "$@" >"$f" 2>&1 </dev/null & p=$!
+  { sleep "$s"; kill -KILL -- "-$p"; } >/dev/null 2>&1 & w=$!
+  set +m
+  AI_DEADLINE_GROUPS="$p $w"
+  wait "$p" 2>/dev/null; rc=$?
+  kill -KILL -- "-$w" "-$p" 2>/dev/null; wait "$w" 2>/dev/null
+  AI_DEADLINE_GROUPS=""
+  cat "$f"; rm -f "$f"; return $rc
+}
 
 # Who is building (ai-assign's maxBuilders). Every input is an argument, never an environment variable.
 ai_ticket_file() { find "$1" -maxdepth 1 -iname "$2-*.md" 2>/dev/null | head -1; }
