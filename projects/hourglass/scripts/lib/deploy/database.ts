@@ -21,12 +21,16 @@ export const envUrl = (env: "testing" | "production"): string => {
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
-export async function withSql<T>(url: string, fn: (sql: postgres.Sql) => Promise<T>): Promise<T> {
-  const sql = postgres(url, { max: 1, onnotice: () => {} });
+/** Seconds. For a read that must end, answered or not: a rollback holds the deploy lock while it waits (CLK-361). */
+const READ_LIMITS = { connect_timeout: 5, query_timeout: 5 };
+
+export async function withSql<T>(url: string, fn: (sql: postgres.Sql) => Promise<T>, limits?: typeof READ_LIMITS): Promise<T> {
+  const sql = postgres(url, { max: 1, onnotice: () => {}, ...limits });
   try {
     return await fn(sql);
   } finally {
-    await sql.end();
+    // With limits, a connection the server went quiet on is destroyed after a second instead of keeping the process alive.
+    await sql.end(limits && { timeout: 1 });
   }
 }
 
@@ -206,7 +210,7 @@ export async function migrationState(url: string, migrationsFolder: string): Pro
 }
 
 /** How many user tables a database has and how many migrations it records. From pg_class: information_schema hides tables this role can't use. */
-export const databaseFacts = (url: string): Promise<{ tables: number; recorded: number }> =>
+export const databaseFacts = (url: string, limits?: typeof READ_LIMITS): Promise<{ tables: number; recorded: number }> =>
   withSql(url, (db) =>
     db.begin("read only", async (sql) => {
       const [t] = await sql<{ n: number; recorded: string | null }[]>`
@@ -216,7 +220,10 @@ export const databaseFacts = (url: string): Promise<{ tables: number; recorded: 
       const [row] = t?.recorded ? await sql<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations` : [];
       return { tables: t!.n, recorded: row?.n ?? 0 };
     }),
-  );
+  limits);
+
+/** `databaseFacts` for a rollback: a server that doesn't answer is an error within seconds. */
+export const boundedFacts = (url: string) => databaseFacts(url, READ_LIMITS);
 
 export { runMigrations };
 

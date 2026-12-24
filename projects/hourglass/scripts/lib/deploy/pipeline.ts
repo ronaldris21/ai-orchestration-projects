@@ -30,7 +30,7 @@ import { DEPLOY_LOCK, type Lock, LockBusyError, acquireLock } from "../lock";
 import {
   backupProduction,
   createRehearsalDb,
-  databaseFacts,
+  boundedFacts,
   productionDb,
   withSql,
   envUrl,
@@ -43,6 +43,7 @@ import {
   tableCounts,
   testingDbUrlInNetwork,
 } from "./database";
+import { type Contract, choiceWithin, contractsAt, databaseContracts, releaseRefusal, unmetContract } from "./contract-floor";
 import { applyLiveMemory } from "./db-container";
 import { assertDbTarget } from "../../../src/db/target-guard";
 import { TESTING_SERVER_DB } from "../db-targets";
@@ -70,7 +71,7 @@ import {
 import { must } from "./exec";
 import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, notPutBackAdvice, swapBack } from "./guard";
 import { type OldAppDeps, type OldAppTarget, preflightChecks, readOldApp } from "./old-app";
-import { projectDirAt } from "./project-dir";
+import { projectAtRef } from "./project-dir";
 import { RegressionError, regressionLine, regressionTest } from "./regression";
 import { confirmRollback, rollbackSummary, terminal } from "./rollback-prompt";
 import { settingsRefusal } from "./settings-file";
@@ -92,7 +93,7 @@ import {
   deployedBy,
   type DeployTarget,
   rehearsalDbName,
-  rollbackChoice,
+  type RollbackChoice,
   namedNote,
   rollbackEndedAt,
   tagOf,
@@ -171,8 +172,37 @@ const dirtyTree = () => git("status", "--porcelain", "--untracked-files=no", "--
 
 const productionTarget = (firstDeploy: boolean): ProdTarget => ({
   label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true,
-  firstDeploy, lastServed: restartTarget(readHistory()),
+  firstDeploy, lastServed: restartTarget(readHistory()), records: readHistory, eligible: onOriginMain,
 });
+
+/** Whether a rollback to `sha` would be accepted: what preflight may name as the version to put back. */
+function fits(sha: string, recorded: number, log: (m: string) => void): boolean {
+  try {
+    return recorded > 0 && !unmetContract(sha, contractsAt("origin/main", recorded));
+  } catch (err) {
+    // No command is named either way, so say why: it may only need `git fetch origin`.
+    log(`${tagOf(sha)} can't be checked against the database: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+/** A deploy's first checks: what production runs is proven, and it fits every migration of `release` (CLK-361). */
+async function checkedPreflight(testing: AppTarget | null, prod: ProdTarget | null, release: string, log: (m: string) => void) {
+  const before = await preflightChecks(testing, prod, log, { ...oldAppDeps, fits: (sha, recorded) => fits(sha, recorded, log) });
+  if (!prod) return before;
+  let why: string | null;
+  try {
+    const images = await localImages();
+    const eligible = (sha: string) => prod.eligible(sha) && images.includes(tagOf(sha));
+    why = releaseRefusal({ release, running: before.prevProd, firstDeploy: prod.firstDeploy, records: prod.records(), eligible });
+  } catch (err) {
+    why = `the running version can't be checked against the release: ${err instanceof Error ? err.message : String(err)}. Nothing was changed.`;
+  }
+  if (why) throw new OldAppError(why);
+  return before;
+}
+
+const localImages = async () => (await dockerRead(["images", "hourglass", "--format", "{{.Tag}}"])).split("\n");
 
 /** `pipeline preflight`: the first checks of a production deploy, on their own. Only reads, and takes no lock. */
 export async function preflightCommand(): Promise<number> {
@@ -181,7 +211,7 @@ export async function preflightCommand(): Promise<number> {
     const refusal = dirtyTree() ? "tracked files have uncommitted changes" : productionSettingsRefusal();
     if (refusal) throw new Error(refusal);
     log(`commit ${git("rev-parse", "HEAD")}`);
-    log(`✔ ${(await preflightChecks(APP["app-test"], productionTarget(false), log, oldAppDeps)).summary}`);
+    log(`✔ ${(await checkedPreflight(APP["app-test"], productionTarget(false), git("rev-parse", "HEAD"), log)).summary}`);
     return 0;
   } catch (err) {
     log(`✘ a production deploy would stop here: ${err instanceof Error ? err.message : String(err)}`);
@@ -270,7 +300,13 @@ async function deployLocked(lock: Lock, opts: DeployOptions & { pinnedSha: strin
 }
 
 /** What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing. */
-export type ProdTarget = OldAppTarget & { backupsDir: string; restoreHint: boolean };
+export type ProdTarget = OldAppTarget & {
+  backupsDir: string;
+  restoreHint: boolean;
+  /** The deploy records, and the versions a `--to` may take: what a refused release can offer to put back. */
+  records: () => DeployRecord[];
+  eligible: (sha: string) => boolean;
+};
 
 export type DeployPlan = {
   sha: string;
@@ -355,7 +391,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
 
   try {
     await step("preflight", async () => {
-      const before = await preflightChecks(plan.testing?.app ?? null, prod, log, oldAppDeps);
+      const before = await checkedPreflight(plan.testing?.app ?? null, prod, sha, log);
       ({ prevProd, prevTest } = before);
       // Leftovers of crashed runs. A rehearsal copy whose owner is still alive is never touched.
       const swept = await sweepRehearsalDbs();
@@ -503,10 +539,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
 }
 
 /** The project's folder at `sha`: it may have been another one then (CLK-53 renamed projects/clockify). */
-function projectDirOf(sha: string): string {
-  const { name } = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { name: string };
-  return projectDirAt(git("rev-parse", "--show-toplevel"), sha, git("rev-parse", "--show-prefix").replace(/\/$/, ""), name);
-}
+const projectDirOf = (sha: string) => projectAtRef(PROJECT_ROOT, sha).dir;
 
 /** git archive <sha>:<project dir at sha> into work/<name>, symlink this checkout's node_modules; returns the dir. */
 export async function prepareSmokeTree(sha: string, work: string, name: string): Promise<string> {
@@ -588,6 +621,10 @@ export type RollbackPlan = {
   to?: string;
   records: () => DeployRecord[];
   eligible: (sha: string) => boolean;
+  /** The contract migrations the database has, which the target must fit. Read on every choice (CLK-361). */
+  contracts: () => Promise<Contract[]>;
+  /** Whether docker lists the version's image, when `eligible` doesn't already ask. */
+  imaged?: (sha: string) => boolean;
   record: (r: DeployRecord) => void;
   settleMs: number;
   /** What the person saw at the prompt. */
@@ -597,11 +634,16 @@ export type RollbackPlan = {
 const refuseRollback = (why: string) => console.error(maskSecrets(`refusing to roll back: ${why}`));
 
 /** Reads production and picks the target, or prints why not and returns null. */
-async function chooseRollback({ app, to, records, eligible, confirmed }: RollbackPlan) {
+async function chooseRollback({ app, to, records, eligible, contracts, imaged, confirmed }: RollbackPlan) {
   const read = await readOldApp(app);
   const current = "sha" in read ? read.sha : "";
   const reason = "reason" in read ? read.reason : `no ${app.name} container`;
-  const choice = rollbackChoice(records(), { current, reason }, to, eligible);
+  let choice: RollbackChoice;
+  try {
+    choice = choiceWithin(await contracts(), records(), { current, reason }, to, eligible, undefined, imaged);
+  } catch (err) {
+    choice = { refuse: `the version can't be checked against the database: ${err instanceof Error ? err.message : String(err)}. Nothing was changed.` };
+  }
   if ("refuse" in choice) return refuseRollback(choice.refuse), null;
   if (confirmed && (confirmed.current !== current || confirmed.tested !== choice.tested)) {
     return refuseRollback("production changed since you confirmed. Nothing was changed. Run the command again."), null;
@@ -613,7 +655,7 @@ async function chooseRollback({ app, to, records, eligible, confirmed }: Rollbac
 async function confirmNamedRollback(plan: RollbackPlan): Promise<RollbackPlan["confirmed"]> {
   const chosen = await chooseRollback(plan);
   if (!chosen) return undefined;
-  const recorded = await databaseFacts(productionDb().url).then((f) => f.recorded, () => null);
+  const recorded = await boundedFacts(productionDb().url).then((f) => f.recorded, () => null);
   const journal = JSON.parse(git("show", `${chosen.target}:${join(projectDirOf(chosen.target), "drizzle/meta/_journal.json")}`)) as { entries: unknown[] };
   if (await confirmRollback(rollbackSummary({ ...chosen, recorded, builtFor: journal.entries.length }), terminal())) return chosen;
   console.error("not confirmed. Nothing was changed.");
@@ -631,11 +673,14 @@ export async function rollback({ to }: { to?: string }): Promise<number> {
     return 1;
   }
   // Never roll production onto a commit that isn't on origin/main (e.g. a pre-review branch deploy).
-  const plan: RollbackPlan = { app: APP["app-prod"], to, records: readHistory, eligible: onOriginMain, record: appendHistory, settleMs: DEPLOY_SETTLE_MS };
+  const contracts = () => databaseContracts(productionDb().url, "origin/main", readHistory(), (m) => console.log(maskSecrets(`[rollback] ${m}`)));
+  const plan: RollbackPlan = { app: APP["app-prod"], to, records: readHistory, eligible: onOriginMain, contracts, record: appendHistory, settleMs: DEPLOY_SETTLE_MS };
+  // Without `--to` a list that can't be read stops nothing: the images only narrow what a refusal names.
+  const images = await localImages().catch((err: Error) => (to ? refuseRollback(`${err.message}. Nothing was changed.`) : undefined));
+  if (images) plan.imaged = (sha) => images.includes(tagOf(sha));
   if (to) {
-    const images = await dockerRead(["images", "hourglass", "--format", "{{.Tag}}"]).catch((err: Error) => refuseRollback(`${err.message}. Nothing was changed.`));
-    if (images === undefined) return 1;
-    plan.eligible = (sha) => onOriginMain(sha) && images.split("\n").includes(tagOf(sha));
+    if (!images) return 1;
+    plan.eligible = (sha) => onOriginMain(sha) && images.includes(tagOf(sha));
     plan.confirmed = await confirmNamedRollback(plan);
     if (!plan.confirmed) return 1;
   }

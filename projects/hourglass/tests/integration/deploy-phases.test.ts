@@ -16,6 +16,7 @@ import { envUrl, testingDbUrl, testingDbUrlInNetwork, withSql } from "../../scri
 import { type AppTarget, NETWORK, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { lastLines } from "../../scripts/lib/cd/exec";
 import { type Lock, acquireLock } from "../../scripts/lib/lock";
+import { readJournal } from "../../scripts/lib/migrations";
 import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
 import { mutatesWithoutService, namesProd } from "../unit/helpers/docker-policy";
@@ -336,6 +337,77 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
         expect(lastRecord()).toMatch(new RegExp(`\\trollback\\t${head12}\\w*\\tfailed\\t\\d+\\t${prev}\\t(swap|smoke) \\(put back\\)\\t`));
       } finally {
         await restoreStandIn();
+      }
+    }, 900_000);
+  });
+
+  /** A commit on top of HEAD with these project files changed, made with git's plumbing: no checkout, no branch. */
+  function plantCommit(files: Record<string, string>): string {
+    const who = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@hourglass.test", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@hourglass.test" };
+    const env = { ...process.env, ...who, GIT_INDEX_FILE: join(dir, "plant.index") };
+    const git = (args: string[], input?: string) => execFileSync("git", args, { env, input, encoding: "utf8" }).trim();
+    git(["read-tree", "HEAD"]);
+    const prefix = git(["rev-parse", "--show-prefix"]);
+    for (const [path, content] of Object.entries(files)) {
+      git(["update-index", "--add", "--cacheinfo", `100644,${git(["hash-object", "-w", "--stdin"], content)},${prefix}${path}`]);
+    }
+    return git(["commit-tree", git(["write-tree"]), "-p", "HEAD", "-m", "test: planted migrations"]);
+  }
+
+  describe("a version the database no longer supports is refused (CLK-361)", () => {
+    /** A release with a contract that needs `expandsIn`; `added` migrations come with it. */
+    function release(expandsIn: string, added: string[]): string {
+      const journal = readJournal(".");
+      const last = journal.entries.at(-1)!;
+      const tags = [...added, "9999_planted_contract"];
+      journal.entries.push(...tags.map((tag) => ({ ...last, tag })));
+      return plantCommit({
+        "drizzle/meta/_journal.json": JSON.stringify(journal),
+        ...Object.fromEntries(added.map((tag) => [`drizzle/${tag}.sql`, "SELECT 1;\n"])),
+        "drizzle/9999_planted_contract.sql": `-- contract: CLK-361 expands-in: ${expandsIn}\nSELECT 1;\n`,
+      });
+    }
+
+    it("a deploy stops at preflight when the running version lacks the expand of a contract in the release", async () => {
+      const before = backupFiles();
+      const run = spawnDeploy("production", { HOURGLASS_STANDIN_SHA: release("9998_planted_expand", ["9998_planted_expand"]) });
+      await expectStoppedAtPreflight(run, before, "needs a running version with `9998_planted_expand`");
+      expect(shaOfImage(await runningImage(app))).toBe(prev);
+    }, 900_000);
+
+    it("a deploy goes past preflight when the running version has the expand", async () => {
+      const [first] = readJournal(".").entries;
+      const run = spawnDeploy("production", { HOURGLASS_STANDIN_SHA: release(first!.tag, []), HOURGLASS_DEPLOY_FAIL_AT: "preflight" });
+      expect(await run.exit).toBe(1);
+      expect(run.out()).toContain('injected failure after step "preflight"');
+      expect(run.out()).not.toContain("needs a running version");
+    }, 900_000);
+
+    it("a rollback to a version without the expand of a recorded contract is refused, and changes nothing", async () => {
+      const recorded = readJournal(".").entries.at(-1)!.tag;
+      const ref = plantCommit({ [`drizzle/${recorded}.sql`]: `-- contract: CLK-361 expands-in: 9998_planted_expand\nSELECT 1;\n` });
+      appendFileSync(join(dir, "deploys.tsv"), `${["2026-12-06T17:56:21.843Z", "deploy", prev, "ok", "60", "-", "-", "-", "main"].join("\t")}\n`);
+      const before = lastRecord();
+      const run = spawnDeploy("rollback", { HOURGLASS_STANDIN_TO: prev, HOURGLASS_STANDIN_CONTRACTS_REF: ref });
+      expect(await run.exit).toBe(1);
+      console.log(run.out());
+      expect(run.out()).toContain(`\`${recorded}\` (CLK-361) is in the production database and needs a version with \`9998_planted_expand\``);
+      expect(run.out()).toContain("No earlier version works with this database: fix forward.");
+      expect(lastRecord()).toBe(before);
+      expect(shaOfImage(await runningImage(app))).toBe(prev);
+    }, 900_000);
+
+    it("a rollback on a database that records no migrations is refused, and changes nothing", async () => {
+      const empty = await createThrowawayDb("ci");
+      const before = lastRecord();
+      try {
+        const run = spawnDeploy("rollback", { HOURGLASS_STANDIN_TO: prev }, empty.name);
+        expect(await run.exit).toBe(1);
+        expect(run.out()).toContain("answers and records no migrations");
+        expect(lastRecord()).toBe(before);
+        expect(shaOfImage(await runningImage(app))).toBe(prev);
+      } finally {
+        await empty.drop();
       }
     }, 900_000);
   });

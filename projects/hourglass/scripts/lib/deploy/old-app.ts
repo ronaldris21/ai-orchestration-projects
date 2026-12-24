@@ -6,7 +6,13 @@ import { rollbackCommand } from "./history";
 
 /** `firstDeploy`: the operator declared it. `lastServed`: the commit the records say production last served, or "". */
 export type OldAppTarget = { app: AppTarget; label: string; db: DbTarget; firstDeploy: boolean; lastServed: string };
-export type OldAppDeps = { commitKnown: (sha: string) => boolean; facts?: typeof databaseFacts; timeoutMs?: number };
+export type OldAppDeps = {
+  commitKnown: (sha: string) => boolean;
+  facts?: typeof databaseFacts;
+  timeoutMs?: number;
+  /** Whether a rollback to `sha` would be accepted by a database with this many migrations (CLK-361). */
+  fits?: (sha: string, recorded: number) => boolean;
+};
 
 /** The commit a target runs ("" when docker says there is no container), or why nobody can tell. */
 export async function readOldApp(app: AppTarget, timeoutMs?: number): Promise<{ sha: string } | { reason: string }> {
@@ -19,7 +25,7 @@ export async function readOldApp(app: AppTarget, timeoutMs?: number): Promise<{ 
 }
 
 /** The commit production runs, its image and commit present and its database the right one. "" only for a proven first deploy. */
-export async function proveOldApp(prod: OldAppTarget, { commitKnown, facts = databaseFacts, timeoutMs }: OldAppDeps): Promise<{ sha: string; recorded: number }> {
+export async function proveOldApp(prod: OldAppTarget, { commitKnown, facts = databaseFacts, timeoutMs, fits }: OldAppDeps): Promise<{ sha: string; recorded: number }> {
   const { app, label, firstDeploy, lastServed } = prod;
   const sha = shaOfImage(await runningImage(app, timeoutMs));
   const { tables, recorded } = await facts(prod.db.url).catch((err) => {
@@ -33,7 +39,7 @@ export async function proveOldApp(prod: OldAppTarget, { commitKnown, facts = dat
     if (!recorded) throw new OldAppError(`${runs}, but its database records no migrations: is it the wrong database?`);
   } else {
     const evidence = [lastServed && `it last served ${imageRef(lastServed)}`, tables && `its database has ${tables} tables`].filter(Boolean).join(" and ");
-    const next = lastServed ? `. The owner runs, in a terminal: ${rollbackCommand(lastServed)}` : ": tell the owner, change nothing";
+    const next = lastServed && (fits?.(lastServed, recorded) ?? true) ? `. The owner runs, in a terminal: ${rollbackCommand(lastServed)}` : ": tell the owner, change nothing";
     if (evidence) throw new OldAppError(`${label} has no ${app.name} container, but ${evidence}${next}`);
     if (!firstDeploy) throw new OldAppError(`no ${app.name} container, no record and an empty database: if ${label} was never deployed, declare it with --first-production-deploy`);
     await assertPortsFree(app);

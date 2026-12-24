@@ -2,7 +2,8 @@
 // so a commit production still runs may hold the project somewhere else. The project is the folder whose
 // package.json has this project's name.
 import { spawnSync } from "node:child_process";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 const git = (top: string, args: string[]) => spawnSync("git", args, { cwd: top, encoding: "utf8" });
 
@@ -27,4 +28,16 @@ export function projectDirAt(top: string, sha: string, currentDir: string, name:
     .filter((d) => nameAt(d) === name);
   if (dirs.length !== 1) throw new Error(`${sha}: ${dirs.length ? `several folders hold package "${name}": ${dirs.join(", ")}` : `no folder holds package "${name}"`}`);
   return dirs[0]!;
+}
+
+/** The repo's top and the folder (relative to it) that held the project at `root` as of `sha`. */
+export function projectAtRef(root: string, sha: string): { top: string; dir: string } {
+  const { name } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { name: string };
+  const at = (flag: string) => {
+    const r = git(root, ["rev-parse", flag]);
+    if (r.status !== 0) throw new Error(`git rev-parse ${flag} failed: ${r.stderr?.trim() ?? r.error?.message}`);
+    return r.stdout.trim();
+  };
+  const top = at("--show-toplevel");
+  return { top, dir: projectDirAt(top, sha, at("--show-prefix").replace(/\/$/, ""), name) };
 }
