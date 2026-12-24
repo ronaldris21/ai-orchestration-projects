@@ -32,7 +32,7 @@ async function capture(page: Page, screen: Screen, key: string, outDir: string):
   await page.screenshot({ path: join(outDir, file), animations: "disabled", caret: "hide" });
   const { violations } = await new AxeBuilder({ page }).analyze();
   const axe = violations.map((v) => ({ id: v.id, impact: v.impact ?? "minor", nodes: v.nodes.length, targets: v.nodes.slice(0, 3).map((n) => n.target.join(" ")) }));
-  return { status: "ok", file, axe, smallTargets: await smallTargets(page), hiddenText: await hiddenText(page) };
+  return { status: "ok", file, axe, smallTargets: await smallTargets(page), ...(screen.blocks && { hiddenText: await hiddenText(page) }) };
 }
 
 /** The KPIs that only make sense on the calendar itself, which every variant has. */

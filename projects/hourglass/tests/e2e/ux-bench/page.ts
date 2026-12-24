@@ -187,13 +187,27 @@ export const hiddenText = (page: Page): Promise<{ texts: number; cut: number; co
         if (!node || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
-        const line = range.getClientRects()[0];
+        const lines = [...range.getClientRects()];
+        const line = lines[0];
         if (!line || line.width < 2) continue;
-        const x = line.left + Math.min(line.width, el.clientWidth || line.width) / 2;
+        // The boxes that can clip this text, from its own element up to the block.
+        const holders: HTMLElement[] = [];
+        for (let up: HTMLElement | null = el; up; up = up === block ? null : up.parentElement) {
+          if (up.clientWidth > 0 && getComputedStyle(up).overflow !== "visible") holders.push(up);
+        }
+        // Text for screen readers only sits in a 1 px box.
+        if (holders.some((h) => h.clientWidth <= 1 || h.clientHeight <= 1)) continue;
+        const x = line.left + Math.min(line.width, holders[0]?.clientWidth ?? line.width) / 2;
         const y = line.top + line.height / 2;
         if (x < area.left || x > right || y < area.top || y > bottom) continue;
         out.texts += 1;
-        if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2) out.cut += 1;
+        const clipped = holders.some((h) => {
+          const box = h.getBoundingClientRect();
+          return lines.some((l) => l.right > box.right + 1 || l.bottom > box.bottom + 2);
+        });
+        const own = holders[0];
+        const shortened = own === el && (own.scrollWidth > own.clientWidth + 1 || own.scrollHeight > own.clientHeight + 2);
+        if (clipped || shortened) out.cut += 1;
         const top = document.elementFromPoint(x, y);
         // Under a sticky header or gutter is scrolled away, not covered.
         let holder: Element | null = top;
