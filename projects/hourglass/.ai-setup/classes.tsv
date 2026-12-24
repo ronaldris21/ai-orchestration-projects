@@ -23,7 +23,7 @@ detached-branch-recorded-as-	-	none
 doc-drift-from-dependency	-	none
 double-submit-toggle	-	none
 entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross-workspace	projects/hourglass/tests/integration/entry-actions.test.ts, projects/hourglass/src/server/entry-copy.ts
-failure-cause-misstated	every-failure-called-no-answer	projects/hourglass/src/lib/action-failure.test.ts, projects/hourglass/tests/e2e/profile.spec.ts (a save that failed says why)
+failure-cause-misstated	every-failure-called-no-answer	projects/hourglass/src/lib/action-failure.test.ts, projects/hourglass/tests/e2e/profile.spec.ts (a save that failed says why); these cover actionFailure and the profile form only, a new form is not caught (CLK-368)
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
 gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base, ai-risk (tests: ai-setup/tests/ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh, ai-risk-cases.sh)
 guard-bypass-untested	-	$AI_SETUP_ROOT/tests/ai-merge-mutations.sh for bin/ai-merge
