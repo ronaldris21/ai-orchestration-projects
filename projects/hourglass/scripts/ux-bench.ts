@@ -1,0 +1,103 @@
+// pnpm ux-bench [--label <name>] [--out <dir>] — captures the screens, flows and KPIs of the production build against a
+// throwaway database and writes them, with metrics.json and report.md, to docs/ux-bench/<label>. What to capture is in
+// tests/e2e/ux-bench/config.ts. `--report-only` rewrites report.md alone, so that after committing the captures its links
+// point at the commit that holds them.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { gzipSync } from "node:zlib";
+import { FFMPEG, standInForPlaywrightFfmpeg } from "../tests/e2e/ux-bench/media";
+import { registerCleanup } from "./lib/cleanup";
+import { createMigratedThrowawayDb } from "./lib/db";
+import { CI_E2E_SERVER } from "./lib/e2e-server";
+import { PROJECT_ROOT } from "./lib/env";
+import { STANDALONE_SERVER, startStandalone } from "./lib/server";
+import { type Metrics, newDependencies, parseBenchArgs, rawUrl, renderReport } from "./lib/ux-bench";
+
+const BASE_REF = "origin/dev";
+
+function git(...args: string[]): string {
+  const run = spawnSync("git", args, { cwd: PROJECT_ROOT, encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${run.stderr}`);
+  return run.stdout.trim();
+}
+
+function writeReport(outDir: string, metrics: Metrics) {
+  const inRepo = `${git("rev-parse", "--show-prefix")}${relative(PROJECT_ROOT, outDir)}`;
+  const committed = git("log", "-1", "--format=%H", "--", outDir, `:(exclude)${join(outDir, "report.md")}`);
+  const pending = git("status", "--porcelain", "--", outDir, `:(exclude)${join(outDir, "report.md")}`);
+  if (pending || !committed) console.log("ux-bench: commit the captures, then run again with --report-only to pin report.md to them");
+  const sha = committed || git("rev-parse", "HEAD");
+  const remote = git("remote", "get-url", "origin");
+  writeFileSync(join(outDir, "report.md"), renderReport(metrics, (file) => rawUrl(remote, sha, `${inRepo}/${file}`)));
+}
+
+/** The calendar route's first-load JavaScript, from what `next build` recorded. */
+function firstLoadJs(route: string): Metrics["firstLoadJs"] {
+  const stats = join(PROJECT_ROOT, ".next", "diagnostics", "route-bundle-stats.json");
+  if (!existsSync(stats)) return null;
+  const found = (JSON.parse(readFileSync(stats, "utf8")) as { route: string; firstLoadChunkPaths: string[] }[]).find((r) => r.route === route);
+  if (!found) return null;
+  const chunks = found.firstLoadChunkPaths.map((p) => readFileSync(join(PROJECT_ROOT, p)));
+  const kb = (bytes: number) => Math.round((bytes / 1024) * 10) / 10;
+  return { kb: kb(chunks.reduce((n, c) => n + c.length, 0)), gzipKb: kb(chunks.reduce((n, c) => n + gzipSync(c).length, 0)) };
+}
+
+function buildIsStale(): boolean {
+  const built = statSync(STANDALONE_SERVER).mtimeMs;
+  const src = join(PROJECT_ROOT, "src");
+  return readdirSync(src, { recursive: true, encoding: "utf8" }).some((file) => statSync(join(src, file)).mtimeMs > built);
+}
+
+const args = parseBenchArgs(process.argv.slice(2));
+const outDir = join(PROJECT_ROOT, args.out);
+const metricsFile = join(outDir, "metrics.json");
+
+if (args.reportOnly) {
+  writeReport(outDir, JSON.parse(readFileSync(metricsFile, "utf8")) as Metrics);
+  process.exit(0);
+}
+
+if (spawnSync(FFMPEG, ["-version"]).status !== 0) throw new Error("ffmpeg not found: install it (brew install ffmpeg-full)");
+if (!existsSync(STANDALONE_SERVER)) {
+  const build = spawnSync("pnpm", ["build"], { cwd: PROJECT_ROOT, stdio: "inherit" });
+  if (build.status !== 0) process.exit(build.status ?? 1);
+}
+const stale = buildIsStale();
+if (stale) console.log("ux-bench: WARNING src/ is newer than the build; run `pnpm build` to measure the current code");
+
+for (const dir of ["screens", "flows"]) {
+  rmSync(join(outDir, dir), { recursive: true, force: true });
+  mkdirSync(join(outDir, dir), { recursive: true });
+}
+
+// Imported only now: Playwright reads where its browsers live when it loads.
+const removeStandIn = standInForPlaywrightFfmpeg();
+registerCleanup(async () => removeStandIn());
+const { config } = await import("../tests/e2e/ux-bench/config");
+const { runBench } = await import("../tests/e2e/ux-bench/bench");
+
+const db = await createMigratedThrowawayDb("ci");
+try {
+  const server = await startStandalone({ databaseUrl: db.url, ...CI_E2E_SERVER, quiet: true });
+  try {
+    const captured = await runBench(server.url, db.url, outDir);
+    const metrics: Metrics = {
+      label: args.label,
+      capturedAt: new Date().toISOString(),
+      build: { stale },
+      firstLoadJs: firstLoadJs(config.calendarRoute),
+      newRuntimeDependencies: newDependencies(git("show", `${BASE_REF}:./package.json`), readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")),
+      ...captured,
+    };
+    writeFileSync(metricsFile, `${JSON.stringify(metrics, null, 2)}\n`);
+    writeReport(outDir, metrics);
+    console.log(`ux-bench: wrote ${args.out}`);
+  } finally {
+    await server.stop();
+  }
+} finally {
+  await db.drop();
+  removeStandIn();
+}
+process.exit(0);
