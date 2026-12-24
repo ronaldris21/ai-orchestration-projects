@@ -80,7 +80,7 @@ function appendRecord(r: CdRecord): void {
 }
 
 /** ai-setup/bin/notify if the team has one, else ai-notify; always also a loud line on stderr. */
-function notify(title: string, message: string): void {
+export function notify(title: string, message: string): void {
   const safeTitle = maskSecrets(title);
   const safeMsg = maskSecrets(message);
   console.error(`\n!!!!! ${safeTitle}\n!!!!! ${safeMsg}\n`);
@@ -93,7 +93,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const execFileAsync = promisify(execFile);
 
 /** Async, so the event loop keeps answering lock heartbeats while git waits on the network (a spawnSync here blocked them). */
-async function asyncGitFetch(): Promise<void> {
+export async function asyncGitFetch(): Promise<void> {
   try {
     await execFileAsync("git", ["fetch", "--quiet", "--prune", "origin"], { cwd: PROJECT_ROOT, timeout: 120_000 });
   } catch (err) {
