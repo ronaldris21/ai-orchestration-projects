@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   addClientAction,
   archiveClientAction,
@@ -17,7 +18,7 @@ import { EditableName } from "@/components/catalog/editable-name";
 import { RowActions } from "@/components/catalog/row-actions";
 import { useCatalogRow } from "@/components/catalog/use-catalog-row";
 import { useListFilters } from "@/components/catalog/use-list-filters";
-import { ClientToast, type ClientToastData } from "@/components/clients/client-toast";
+import { ClientToasts, type ClientToastData } from "@/components/clients/client-toast";
 import { PageContainer, PageHeader } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
@@ -30,30 +31,89 @@ type Props = { clients: ClientRowData[]; status: ArchiveStatus; search: string; 
 
 const plural = (n: number) => `${n} project${n === 1 ? "" : "s"}`;
 
-/** Archive with its question and Undo, and restore: the actions on a client that answer with a notice. */
-function useClientArchiving() {
-  const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
+/**
+ * Resolves to null when a server action got no answer (offline, the server down) instead of throwing. Next's redirect,
+ * sent when the session has ended, is not that and is passed on.
+ */
+function answered<T>(action: Promise<T>): Promise<T | null> {
+  return action.catch((e: unknown) => {
+    unstable_rethrow(e);
+    return null;
+  });
+}
+
+const noAnswer = (what: string) => `Couldn't ${what}: no answer from the server. Check your connection and try again.`;
+
+/** Whether the latest input was a key, or a click with no pointer behind it (a screen reader's). */
+function useKeyboardLast() {
+  const keyboard = useRef(false);
+  useEffect(() => {
+    const note = (e: Event) => void (keyboard.current = e.type === "keydown" || (e.type === "click" && (e as MouseEvent).detail === 0));
+    const types = ["keydown", "pointerdown", "click"];
+    for (const type of types) document.addEventListener(type, note, true);
+    return () => types.forEach((type) => document.removeEventListener(type, note, true));
+  }, []);
+  return keyboard;
+}
+
+function useNotice() {
   const [toast, setToast] = useState<ClientToastData | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
   const notify = (t: Omit<ClientToastData, "key">) => setToast({ ...t, key: Date.now() });
+  return { toast, notify, dismissToast };
+}
+
+type Claim = { stamp: string; count: number };
+type Notify = ReturnType<typeof useNotice>["notify"];
+
+function useUndoArchive(notify: Notify, keyboard: { current: boolean }) {
   const undoing = useRef<string | null>(null); // the stamp of the Undo in flight
 
-  async function undoArchive(client: ClientRowData, claim: { stamp: string; count: number }) {
+  return async function undoArchive(client: ClientRowData, claim: Claim) {
     // A double click would send a second Undo, whose refusal would replace the success message.
     if (undoing.current === claim.stamp) return;
     undoing.current = claim.stamp;
-    const r = await undoArchiveClientAction(client.id, claim).finally(() => (undoing.current = null));
+    const focusUndo = keyboard.current;
+    const r = await answered(undoArchiveClientAction(client.id, claim)).finally(() => (undoing.current = null));
+    if (!r) {
+      const text = `Couldn't undo archiving ${client.name}: no answer from the server. Check your connection, then press Undo again.`;
+      return notify({ kind: "error", text, undo: () => void undoArchive(client, claim), sticky: true, focusUndo });
+    }
     if (!r.ok) return notify({ kind: "error", text: r.message });
     const text = r.restored > 0 ? `Restored ${client.name} and its ${plural(r.restored)}.` : `Restored ${client.name}.`;
     notify({ kind: "info", text });
-  }
+  };
+}
+
+function archiveQuestion(client: ClientRowData, run: ConfirmRequest["run"]): ConfirmRequest {
+  const n = client.activeProjects;
+  const projects =
+    n > 0 ? `${client.name} has ${n} active project${n === 1 ? "" : "s"}. Archiving the client archives them too.` : `${client.name} has no active projects.`;
+  return {
+    title: `Archive "${client.name}"?`,
+    description: `${projects} Time entries are not changed, and you can undo this right after.`,
+    confirmLabel: n > 0 ? "Archive client and projects" : "Archive client",
+    tone: "default",
+    errorTestId: "archive-client-error",
+    run,
+  };
+}
+
+/** Archive with its question and Undo, and restore: the actions on a client that answer with a notice. */
+function useClientArchiving() {
+  const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
+  const { toast, notify, dismissToast } = useNotice();
+  const keyboard = useKeyboardLast();
+  const undoArchive = useUndoArchive(notify, keyboard);
 
   /** Archives the client with its active projects. Resolves to a refusal message, or null once it is done. */
   async function archive(client: ClientRowData): Promise<string | null> {
-    const r = await archiveClientAction(client.id, client.activeProjects);
+    const focusUndo = keyboard.current;
+    const r = await answered(archiveClientAction(client.id, client.activeProjects));
+    if (!r) return noAnswer(`archive ${client.name}`);
     if (!r.ok) {
       // The count moved since the page was drawn: ask again with the live one.
-      if (r.activeProjects !== undefined) setConfirming(archiveQuestion({ ...client, activeProjects: r.activeProjects }));
+      if (r.activeProjects !== undefined) ask({ ...client, activeProjects: r.activeProjects });
       return r.message;
     }
     const n = r.projects;
@@ -61,33 +121,25 @@ function useClientArchiving() {
       kind: "info",
       text: n > 0 ? `Archived ${client.name} and ${plural(n)}.` : `Archived ${client.name}.`,
       undo: () => void undoArchive(client, { stamp: r.stamp, count: n }),
+      focusUndo,
     });
     return null;
   }
 
-  function archiveQuestion(client: ClientRowData): ConfirmRequest {
-    return {
-      title: `Archive "${client.name}"?`,
-      description: `${client.name} has ${client.activeProjects} active project${client.activeProjects === 1 ? "" : "s"}. Archiving the client archives them too. Time entries are not changed, and you can undo this right after.`,
-      confirmLabel: "Archive client and projects",
-      tone: "default",
-      errorTestId: "archive-client-error",
-      run: () => archive(client),
-    };
+  function ask(client: ClientRowData) {
+    setConfirming(archiveQuestion(client, () => archive(client)));
   }
 
   async function archiveFromMenu(client: ClientRowData) {
-    if (client.activeProjects === 0) {
-      const refusal = await archive(client);
-      if (refusal) notify({ kind: "error", text: refusal });
-      return;
-    }
-    setConfirming(archiveQuestion(client));
+    if (client.activeProjects > 0) return ask(client);
+    const refusal = await archive(client);
+    if (refusal) notify({ kind: "error", text: refusal });
   }
 
   async function restore(client: ClientRowData) {
-    const r = await restoreClientAction(client.id);
-    if (!r.ok) return notify({ kind: "error", text: r.message });
+    const r = await answered(restoreClientAction(client.id));
+    if (!r?.ok) return notify({ kind: "error", text: r ? r.message : noAnswer(`restore ${client.name}`) });
+    if (r.archivedProjects === 0) return notify({ kind: "info", text: `${client.name} restored.` });
     notify({
       kind: "info",
       text: `${client.name} restored. Its archived projects stay archived.`,
@@ -133,7 +185,7 @@ export function ClientsView({ clients, status, search, canManage }: Props) {
         </CatalogCard>
       )}
       <ConfirmDialog request={confirming} onClose={() => setConfirming(null)} />
-      {toast && <ClientToast toast={toast} onDismiss={dismissToast} />}
+      <ClientToasts toast={toast} held={confirming !== null} onDismiss={dismissToast} />
     </PageContainer>
   );
 }

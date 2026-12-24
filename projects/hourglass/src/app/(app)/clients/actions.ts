@@ -9,6 +9,7 @@ type Refusal = Pick<Failure, "ok" | "error" | "message">;
 export type ActionResult = { ok: true } | Refusal;
 export type ArchiveResult = { ok: true; stamp: string; projects: number } | (Refusal & { activeProjects?: number });
 export type UndoResult = { ok: true; restored: number } | Refusal;
+export type RestoreResult = { ok: true; archivedProjects: number } | Refusal;
 
 // Server actions are public endpoints: the workspace and role come only from getContext(), and every argument is
 // re-checked here because a caller can send anything.
@@ -47,13 +48,17 @@ export async function archiveClientAction(id: unknown, expectedProjects?: unknow
 
 export async function undoArchiveClientAction(id: unknown, claim: unknown): Promise<UndoResult> {
   const r = await undoArchiveClient(await getContext(), str(id), claim);
-  if (!r.ok) return { ok: false, error: r.error, message: r.message };
+  // Also after a refusal: the list behind the message is out of date.
   revalidateCatalog();
+  if (!r.ok) return { ok: false, error: r.error, message: r.message };
   return { ok: true, restored: r.value.restored };
 }
 
-export async function restoreClientAction(id: unknown): Promise<ActionResult> {
-  return done(restoreClient(await getContext(), str(id)));
+export async function restoreClientAction(id: unknown): Promise<RestoreResult> {
+  const r = await restoreClient(await getContext(), str(id));
+  if (!r.ok) return { ok: false, error: r.error, message: r.message };
+  revalidateCatalog();
+  return { ok: true, archivedProjects: r.value.archivedProjects };
 }
 
 export async function deleteClientAction(id: unknown): Promise<ActionResult> {
