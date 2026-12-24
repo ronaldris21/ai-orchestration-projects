@@ -22,19 +22,17 @@ export default async function SettingsPage() {
               General
             </span>
           </nav>
-          <div className="flex min-w-0 flex-1 flex-col gap-6">
-            <section className="flex flex-col gap-3">
-              <h2 className="text-base font-semibold">Workspace</h2>
-              <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-card p-5 shadow-xs">
-                <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-primary text-lg font-semibold text-primary-foreground">
-                  {initials(workspace.name)}
-                </span>
-                <WorkspaceNameForm name={workspace.name} canEdit={manage} />
-              </div>
-              {!manage && <p className="text-sm text-muted-foreground">Only owners and admins can change workspace settings.</p>}
-            </section>
+          <section className="flex min-w-0 flex-1 flex-col gap-3">
+            <h2 className="text-base font-semibold">Workspace</h2>
+            <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-card p-5 shadow-xs">
+              <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-primary text-lg font-semibold text-primary-foreground">
+                {initials(workspace.name)}
+              </span>
+              <WorkspaceNameForm name={workspace.name} canEdit={manage} />
+            </div>
+            {!manage && <p className="text-sm text-muted-foreground">Only owners and admins can change workspace settings.</p>}
             <BillingSection ctx={ctx} />
-          </div>
+          </section>
         </div>
       </div>
     </PageContainer>

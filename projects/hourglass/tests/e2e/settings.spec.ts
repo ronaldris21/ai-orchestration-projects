@@ -36,3 +36,56 @@ test("a plain member sees the workspace name but has no way to edit it", async (
   await expect(page.getByText("Only owners and admins can change workspace settings.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
 });
+
+test("an owner sets an hourly rate, starts a new one later, corrects it and removes it", async ({ page }) => {
+  await page.goto("/settings");
+  const rate = page.getByLabel("Default hourly rate");
+  const rates = page.getByRole("list", { name: "Rates" }).getByRole("listitem");
+  const update = page.getByRole("button", { name: "Update rate" });
+  await expect(page.getByText("No rates yet.")).toBeVisible();
+
+  // No time has an amount yet, so the first rate covers everything unless the owner picks a date.
+  await expect(page.getByLabel("Starts")).toHaveValue("beginning");
+  await rate.fill("50.555");
+  await update.click();
+  await expect(page.getByText("Use at most 2 decimals for USD.")).toBeVisible();
+  await expect(rate).toHaveAttribute("aria-invalid", "true");
+  await expect(rate).toHaveValue("50.555");
+  await rate.fill("50");
+  await update.click();
+  await expect(rates).toContainText(["50.00, from the beginning"]);
+  await page.reload();
+  await expect(rates).toContainText(["50.00, from the beginning"]);
+
+  await expect(page.getByLabel("Starts")).toHaveValue("date");
+  await rate.fill("60");
+  await page.getByLabel("Start date").fill("2026-06-01");
+  await update.click();
+  await expect(rates).toContainText(["60.00, from Jun 1, 2026", "50.00, until May 31, 2026"]);
+
+  await page.getByRole("button", { name: "Change 50.00" }).click();
+  await expect(rate).toBeFocused();
+  await rate.fill("55");
+  await update.click();
+  await expect(rates).toContainText(["60.00, from Jun 1, 2026", "55.00, until May 31, 2026"]);
+
+  await page.getByRole("button", { name: "Remove 60.00" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove this rate?" });
+  await expect(dialog).toContainText("60.00, from Jun 1, 2026");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(rates).toHaveCount(2);
+  await page.getByRole("button", { name: "Remove 60.00" }).click();
+  await dialog.getByRole("button", { name: "Remove rate" }).click();
+  await expect(rates).toContainText(["55.00, from the beginning"]);
+  await expect(rates).toHaveCount(1);
+});
+
+test("a member's settings page carries no rate and no currency", async ({ page, db, workspace }) => {
+  await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values (${workspace.id}, 'USD', 1234567, '2026-01-01Z')`;
+  const html = async () => (await page.goto("/settings"))!.text();
+  expect(await html()).toContain("12345.67");
+  await db`update workspace_members set role = 'member' where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
+  const seen = await html();
+  expect(seen).toContain(workspace.name);
+  expect(seen).not.toMatch(/12345\.67|1234567|USD|Billing|hourly rate/i);
+});

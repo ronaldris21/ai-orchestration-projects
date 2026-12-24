@@ -2,37 +2,27 @@
 
 import { revalidatePath } from "next/cache";
 import { getContext } from "@/server/context";
-import { rateIdInput, rateInput, type RateResult, removeRate, setCurrency, setRate } from "@/server/rates";
-
-/** Not `field()`: it answers " " for a value it refuses, and a blank rate means "no rate". */
-const raw = (form: FormData, name: string) => (form instanceof FormData ? (form.get(name) ?? undefined) : undefined);
-
-function refreshed(result: RateResult): RateResult {
-  if (result.ok) revalidatePath("/settings");
-  return result;
-}
-
-export async function setCurrencyAction(form: FormData): Promise<RateResult> {
-  const ctx = await getContext();
-  return refreshed(await setCurrency(ctx, { currency: raw(form, "currency"), confirmed: raw(form, "confirmed") === "yes" }));
-}
+import { rateIdInput, rateInput, type RateResult, removeRate, setRate } from "@/server/rates";
 
 export async function setDefaultRateAction(form: FormData): Promise<RateResult> {
   const ctx = await getContext();
-  const input = rateInput.safeParse({
-    rateId: raw(form, "rateId"),
-    rate: raw(form, "rate"),
-    currency: raw(form, "currency"),
-    from: raw(form, "starts") === "beginning" ? "beginning" : raw(form, "date"),
-  });
-  if (input.success) return refreshed(await setRate(ctx, null, input.data));
-  const badDate = input.error.issues.some((issue) => issue.path[0] === "from");
-  return { ok: false, code: "invalid", ...(badDate ? { error: "Pick a date from 2000 on.", field: "from" } : { error: "Enter a number like 50 or 50.25.", field: "rate" }) };
+  // Not `field()`: it answers " " for a value it refuses, and a blank rate means "no rate".
+  const fields = form instanceof FormData ? Object.fromEntries(form) : {};
+  const input = rateInput.safeParse({ ...fields, from: fields.starts === "beginning" ? "beginning" : fields.date });
+  if (!input.success) {
+    const badDate = input.error.issues.some((issue) => issue.path[0] === "from");
+    return { ok: false, code: "invalid", ...(badDate ? { error: "Pick a date from 2000 on.", field: "from" } : { error: "Enter a number like 50 or 50.25.", field: "rate" }) };
+  }
+  const result = await setRate(ctx, null, input.data);
+  revalidatePath("/settings");
+  return result;
 }
 
-export async function removeDefaultRateAction(form: FormData): Promise<RateResult> {
+export async function removeDefaultRateAction(rateId: number): Promise<RateResult> {
   const ctx = await getContext();
-  const rateId = rateIdInput.safeParse(raw(form, "rateId"));
-  if (!rateId.success) return { ok: false, code: "invalid", error: "Rate not found." };
-  return refreshed(await removeRate(ctx, null, rateId.data));
+  const id = rateIdInput.safeParse(rateId);
+  if (!id.success) return { ok: false, code: "invalid", error: "Rate not found." };
+  const result = await removeRate(ctx, null, id.data);
+  revalidatePath("/settings");
+  return result;
 }

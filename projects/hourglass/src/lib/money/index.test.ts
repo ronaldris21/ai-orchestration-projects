@@ -1,23 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { currencyCodes, currencyDigits, formatMoney, MAX_RATE_MINOR, minorToDecimal, parseMoney } from ".";
+import { currencyDigits, MAX_RATE_MINOR, minorToDecimal, parseMoney } from ".";
 
 const minor = (text: string, currency = "USD") => {
   const parsed = parseMoney(text, currency);
   return parsed.ok ? parsed.minor : parsed.error;
 };
 
-describe("currency decimals", () => {
-  it("follow ISO 4217, not the runtime's ICU data", () => {
-    expect(["USD", "JPY", "KWD"].map(currencyDigits)).toEqual([2, 0, 3]);
-    expect(["HUF", "COP", "IDR", "PKR"].map(currencyDigits)).toEqual([2, 2, 2, 2]);
-    expect(currencyDigits("IQD")).toBe(3);
-  });
-
-  it("offers every currency people can be paid in", () => {
-    expect(currencyCodes()).toEqual(expect.arrayContaining(["USD", "EUR", "JPY", "KWD"]));
-    expect(currencyCodes()).not.toContain("XDR");
-    expect(currencyCodes()).not.toContain("XSU");
-  });
+it("takes a currency's decimals from ISO 4217, not from the runtime's ICU data", () => {
+  expect(["USD", "JPY", "KWD"].map(currencyDigits)).toEqual([2, 0, 3]);
+  expect(["HUF", "COP", "IDR", "PKR", "IQD"].map(currencyDigits)).toEqual([2, 2, 2, 2, 3]);
 });
 
 describe("parseMoney", () => {
@@ -55,17 +46,13 @@ describe("parseMoney", () => {
   });
 });
 
-describe("printing money", () => {
-  it.each([
-    [123450, "USD", "1234.50", "$1,234.50"],
-    [5, "USD", "0.05", "$0.05"],
-    [0, "USD", "0.00", "$0.00"],
-    [5000, "JPY", "5000", "¥5,000"],
-    [5, "KWD", "0.005", "KWD\u00a00.005"],
-    [5025, "HUF", "50.25", "HUF\u00a050.25"],
-  ])("%i minor units of %s", (amount, currency, decimal, formatted) => {
-    expect(minorToDecimal(amount, currency)).toBe(decimal);
-    expect(formatMoney(amount, currency)).toBe(formatted);
-    expect(minor(decimal, currency)).toBe(amount);
-  });
+it.each([
+  [123450, "USD", "1234.50"],
+  [5, "USD", "0.05"],
+  [0, "USD", "0.00"],
+  [5000, "JPY", "5000"],
+  [5, "KWD", "0.005"],
+])("prints %i minor units of %s as %s, which reads back the same", (amount, currency, decimal) => {
+  expect(minorToDecimal(amount, currency)).toBe(decimal);
+  expect(minor(decimal, currency)).toBe(amount);
 });

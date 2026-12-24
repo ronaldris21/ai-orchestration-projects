@@ -12,7 +12,7 @@ vi.mock("@/server/context", () => ({ getContext: async () => session.ctx }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 // Imported after DATABASE_URL is set: the modules' pooled client reads it on first use.
-const { getBilling, removeRate, setCurrency, setRate } = await import("@/server/rates");
+const { getBilling, removeRate, setRate } = await import("@/server/rates");
 const actions = await import("@/app/(app)/settings/actions");
 
 const sql = postgres(url, { max: 4, onnotice: () => {} });
@@ -179,46 +179,31 @@ describe("where a rate can start", () => {
   });
 });
 
-describe("currency", () => {
+describe("a rate belongs to the currency it was typed in", () => {
   beforeEach(janAndJune);
-  const change = (currency: string, confirmed = false) => setCurrency(as("owner"), { currency, confirmed });
-  const currency = async () => (await sql`select currency from workspaces where id = ${workspaceId}`)[0]!.currency;
+  const setCurrency = (currency: string) => sql`update workspaces set currency = ${currency} where id = ${workspaceId}`;
 
-  it("asks before a change that stops rates applying, converts nothing, and restores them when changed back", async () => {
-    const before = await dump();
-    expect(await change("EUR")).toMatchObject({ ok: false, code: "confirm", error: expect.stringMatching(/USD.*EUR/) });
-    expect(await currency()).toBe("USD");
-
-    expect(await change("EUR", true)).toEqual(ok);
+  it("stops applying in another currency and comes back with the first one", async () => {
+    await setCurrency("EUR");
     expect(await getBilling(as("owner"))).toEqual({ currency: "EUR", rates: [], hasRates: false });
-
-    expect(await change("USD")).toEqual(ok);
+    await setCurrency("USD");
     expect(await rates()).toEqual([`5000 @ ${JAN}`, `6000 @ ${JUN}`]);
+  });
+
+  it("refuses a change made while the page showed another currency", async () => {
+    const [usd, before] = [await idOf(5000), await dump()];
+    await setCurrency("JPY");
+    expect(await add("50", "2026-02-01")).toMatchObject({ code: "conflict" });
+    expect(await removeRate(as("owner"), null, usd)).toMatchObject({ code: "conflict" });
     expect(await dump()).toEqual(before);
   });
 
-  it("asks when only a project has a rate", async () => {
+  it("knows a project has a rate when the workspace has none", async () => {
     await sql`update billable_rates set replaced_at = now() where workspace_id = ${workspaceId}`;
     expect(await getBilling(as("owner"))).toMatchObject({ rates: [], hasRates: false });
     const [project] = await sql<{ id: string }[]>`insert into projects (workspace_id, name, color) values (${workspaceId}, 'P', '#0ea5e9') returning id`;
     await sql`insert into billable_rates (workspace_id, project_id, currency, rate_minor, effective_from) values (${workspaceId}, ${project!.id}, 'USD', 1, '2026-01-01Z')`;
     expect(await getBilling(as("owner"))).toMatchObject({ rates: [], hasRates: true });
-    expect(await change("EUR")).toMatchObject({ code: "confirm" });
-  });
-
-  it("does nothing for the same currency and refuses a code that isn't one", async () => {
-    expect(await change("USD")).toEqual(ok);
-    for (const code of ["usd", "ABC", "XDR", "", "USDX", 5, null]) expect(await setCurrency(as("owner"), { currency: code, confirmed: true })).toMatchObject({ code: "invalid" });
-    expect(await currency()).toBe("USD");
-  });
-
-  it("refuses a rate typed for a currency the workspace no longer uses", async () => {
-    const usd = await idOf(5000);
-    await change("JPY", true);
-    const before = await dump();
-    expect(await add("50", "2026-02-01")).toMatchObject({ code: "conflict" });
-    expect(await removeRate(as("owner"), null, usd)).toMatchObject({ code: "conflict" });
-    expect(await dump()).toEqual(before);
   });
 });
 
@@ -240,10 +225,8 @@ describe("who can see and change rates", () => {
       await setRate(member, null, { rate: "1", from: "2026-01-01", currency: "USD" }),
       await setRate(member, null, { rateId: id, rate: "1", from: "2026-01-01", currency: "USD" }),
       await removeRate(member, null, id),
-      await setCurrency(member, { currency: "EUR", confirmed: true }),
       await actions.setDefaultRateAction(form({ rate: "1", starts: "beginning", currency: "USD" })),
-      await actions.removeDefaultRateAction(form({ rateId: String(id) })),
-      await actions.setCurrencyAction(form({ currency: "EUR", confirmed: "yes" })),
+      await actions.removeDefaultRateAction(id),
     ];
     for (const answer of refused) {
       expect(answer).toMatchObject({ ok: false, code: "forbidden" });
@@ -256,9 +239,8 @@ describe("who can see and change rates", () => {
     session.ctx = as("admin");
     expect(await actions.setDefaultRateAction(form({ rate: "1", starts: "beginning", currency: "USD" }))).toEqual(ok);
     expect(await actions.setDefaultRateAction(form({ rate: "2", starts: "date", date: "2026-07-01", currency: "USD" }))).toEqual(ok);
-    expect(await actions.removeDefaultRateAction(form({ rateId: String(await idOf(100)) }))).toEqual(ok);
+    expect(await actions.removeDefaultRateAction(await idOf(100))).toEqual(ok);
     expect(await rates()).toEqual([`5000 @ ${JAN}`, `6000 @ ${JUN}`, "200 @ 2026-07-01T00:00"]);
-    expect(await actions.setCurrencyAction(form({ currency: "EUR", confirmed: "yes" }))).toEqual(ok);
   });
 
   it("hides one workspace's rates from another, and refuses its rate id", async () => {
@@ -268,7 +250,6 @@ describe("who can see and change rates", () => {
     expect(await setRate(other, null, { rateId: id, rate: "1", from: "2026-01-01", currency: "USD" })).toMatchObject({ code: "conflict" });
     expect(await removeRate(other, null, id)).toMatchObject({ code: "conflict" });
     expect(await setRate(other, null, { rate: "1", from: "2026-01-01", currency: "USD" })).toEqual(ok);
-    expect(await setCurrency(other, { currency: "EUR", confirmed: true })).toEqual(ok);
     expect(await state()).toEqual(before);
   });
 });

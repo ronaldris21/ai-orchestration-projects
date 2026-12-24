@@ -203,7 +203,7 @@ describe("team, workspace, profile and auth actions", () => {
     await expectNoServerError((g) => account.acceptInviteAction(undefined, form({ token: g })));
   });
 
-  it("rates and currency", async () => {
+  it("rates", async () => {
     const rate = { rate: "50", currency: "USD", starts: "date", date: "2026-12-01" };
     await expectNoServerError((g) => settings.setDefaultRateAction(g));
     // An empty rate means "no rate".
@@ -213,10 +213,7 @@ describe("team, workspace, profile and auth actions", () => {
     await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, date: g })));
     // 42 is a well-formed id that names no rate here.
     await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, rateId: g })), { answers: ["invalid", "conflict"] });
-    await expectNoServerError((g) => settings.removeDefaultRateAction(g));
-    await expectNoServerError((g) => settings.removeDefaultRateAction(form({ rateId: g })), { answers: ["invalid", "conflict"] });
-    await expectNoServerError((g) => settings.setCurrencyAction(g));
-    await expectNoServerError((g) => settings.setCurrencyAction(form({ currency: g, confirmed: "yes" })));
+    await expectNoServerError((g) => settings.removeDefaultRateAction(g), { answers: ["invalid", "conflict"] });
   });
 
   it("workspace and profile", async () => {

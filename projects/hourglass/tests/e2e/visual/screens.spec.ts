@@ -455,6 +455,18 @@ for (const theme of THEMES) {
       await snap(page, "tags", theme);
     });
 
+    for (const width of [1440, 375]) {
+      const name = width === 375 ? "settings-375" : "settings";
+      test(`${name} with two rates (${theme})`, async ({ page, db, workspace }) => {
+        await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values
+          (${workspace.id}, 'USD', 5000, '2026-01-01Z'), (${workspace.id}, 'USD', 6000, '2026-06-01Z')`;
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto("/settings");
+        // The start date defaults to today.
+        await snap(page, name, theme, [page.getByLabel("Start date")]);
+      });
+    }
+
     test(`team (${theme})`, async ({ page, db, workspace }) => {
       await seedTeam(db, workspace);
       await page.goto("/team");

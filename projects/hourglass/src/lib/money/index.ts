@@ -6,21 +6,10 @@ export const MAX_RATE_MINOR = 1_000_000_000;
  * ISO 4217 decimals that are not 2. Pinned, because ICU reports 0 for HUF, COP, IDR, PKR and IQD, and an ICU upgrade
  * could change more. Changing the decimals of a listed or shipped code rescales every amount already stored in it.
  */
-const DECIMALS = new Map([
-  ..."BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX VND VUV XAF XOF XPF".split(" ").map((code) => [code, 0] as const),
-  ..."BHD IQD JOD KWD LYD OMR TND".split(" ").map((code) => [code, 3] as const),
-]);
+const NO_DECIMALS = "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX VND VUV XAF XOF XPF".split(" ");
+const THREE_DECIMALS = "BHD IQD JOD KWD LYD OMR TND".split(" ");
 
-export function currencyDigits(code: string): number {
-  return DECIMALS.get(code) ?? 2;
-}
-
-/** Units of account that nobody is paid in. */
-const NOT_MONEY = ["XDR", "XSU"];
-
-export function currencyCodes(): string[] {
-  return Intl.supportedValuesOf("currency").filter((code) => !NOT_MONEY.includes(code));
-}
+export const currencyDigits = (code: string): number => (NO_DECIMALS.includes(code) ? 0 : THREE_DECIMALS.includes(code) ? 3 : 2);
 
 export type ParsedMoney = { ok: true; minor: number | null } | { ok: false; error: string };
 
@@ -46,11 +35,4 @@ export function minorToDecimal(minor: number, currency: string): string {
   if (digits === 0) return String(minor);
   const padded = String(minor).padStart(digits + 1, "0");
   return `${padded.slice(0, -digits)}.${padded.slice(-digits)}`;
-}
-
-/** "$1,234.50" */
-export function formatMoney(minor: number, currency: string): string {
-  const digits = currencyDigits(currency);
-  const format = new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: digits, maximumFractionDigits: digits });
-  return format.format(minorToDecimal(minor, currency) as Intl.StringNumericLiteral);
 }
