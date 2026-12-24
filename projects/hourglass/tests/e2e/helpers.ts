@@ -1,9 +1,29 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export const PASSWORD = "correct-horse-42";
 
 export function uniqueEmail(label: string): string {
   return `${label}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}@example.test`;
+}
+
+/**
+ * `boundingBox()` answers at once, with null for an element that is in the document but not shown yet, such as a streamed
+ * part of the page React has not revealed when `goto` returns. So wait until it shows.
+ */
+export async function shownBox(locator: Locator) {
+  await expect(locator).toBeVisible();
+  const found = await locator.boundingBox();
+  if (!found) throw new Error(`${locator} has no box`);
+  return found;
+}
+
+/**
+ * Waits until the calendar's grid is at its opening position, 07:00. TimeGrid puts it there in a layout effect, so from
+ * then on the page is shown and hydrated: a click is heard, the grid no longer moves between two box reads, and
+ * Playwright has no reason to scroll to a morning block itself.
+ */
+export async function calendarOpened(page: Page) {
+  await expect(page.getByTestId("calendar-scroll")).toHaveJSProperty("scrollTop", 420);
 }
 
 /**
