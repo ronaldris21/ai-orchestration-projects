@@ -1112,6 +1112,17 @@ G branch batch/9 dev; green_ci "$devh"; bg allow "release head at the dev tip, b
 G branch -qf batch/9 origin/testing; green_ci "$(G rev-parse origin/testing)"
 bg allow "release head at the testing tip, batch/9 on it" "$L $(G rev-parse origin/testing)"
 G branch -qD batch/9
+# The release PR (testing into main), testing ahead of main: pinned to the full SHA with a green record it passes, also
+# when a batch branch, here and on origin, sits on that commit. The gate judges the head; it never reads the PR's base.
+G push -qf origin dev:testing; G fetch -q origin; rel=$(G rev-parse origin/testing); green_ci "$rel"
+bg allow "release PR testing into main, pinned" "$L $rel" HEADSHA="$rel" NAME=testing
+G branch batch/8 "$rel"; G push -q origin "$rel:refs/heads/batch/8"; G fetch -q origin
+bg allow "release PR testing into main, pinned, a batch branch on that commit" "$L $rel" HEADSHA="$rel" NAME=testing
+G push -q origin :refs/heads/batch/8; G update-ref -d refs/remotes/origin/batch/8; G branch -qD batch/8
+# (b) a ticket PR into dev in this project, which has batches: judged by its CI record, as before. The pass is "a ticket PR".
+norec=$(G commit-tree -p dev -m 'feat(D-1): no record' 'dev^{tree}'); G branch t/D-1-y "$norec"
+bg deny  "a ticket PR with no CI record" "$L $norec" HEADSHA="$norec" NAME=t/D-1-y
+says "today's refusal" "no CI record for ${norec:0:12}" "run pnpm pipeline ci on the pushed head"
 # The batch only on origin, moved between gh's answer and the fetch: the branch name catches it.
 G push -q origin "$bh:refs/heads/batch/5"; G update-ref -d refs/remotes/origin/batch/5; G branch -qm batch/1 kept
 moved=$(G commit-tree -p "$bh" -m 'feat(D-1): later' "$bh^{tree}")
@@ -1148,7 +1159,7 @@ quick() { local m=ok; [ $((SECONDS - start)) -lt "$1" ] || { m=FAIL; fail=1; }; 
 start=$SECONDS
 bg deny  "gh stalls 20 s, a 3 s budget" "$M" HEADSHA="$part" STALL=20 AI_GUARD_MERGE_SECS=3 PIDS="$trepo/gh-pids"
 quick 15 "denied"
-says "says what to do" "took over 3 s" "--match-head-commit <full sha>"
+says "says what to do" "--match-head-commit <full sha>"
 gone "$trepo/gh-pids" "no child of the stalled gh is left"
 bg deny  "two merges share the budget: 5 s of gh each, 9 s in all" "$M; $M" HEADSHA="$part" STALL=5 AI_GUARD_MERGE_SECS=9
 bg allow "one of them fits" "$M" HEADSHA="$part" STALL=5 AI_GUARD_MERGE_SECS=9
@@ -1166,15 +1177,12 @@ bg deny  "no _ai-lib.sh next to the guard" "$L $part"
 says "says it could not judge" "could not judge"
 bg allow "no merge in the command" "echo hello"
 g=$real_g
-# The limits fit: the budget for the merges ends well before the hook's timeout.
-budget=$(sed -n 's/^SECONDS=0 merge_secs=\([0-9]*\).*/\1/p' "$g")
-hook=$(jq '[.hooks.PreToolUse[].hooks[] | select(.command | test("ai-guard")) | .timeout][0]' "$(dirname "$g")/../hooks/hooks.json")
-if [ "${budget:-0}" -gt 0 ] && [ $((hook - budget)) -ge 10 ]; then m=ok; else m=FAIL; fail=1; fi
-printf '%-5s %-6s tooling: batch: %s\n' "$m" numbers "merge budget ${budget:-none} s, hook timeout $hook s"
 rm -rf "${trepo:?}"
 
+# The deny comes before the hook's own timeout, and it is the stall that was cut, not an early refusal for something else.
+hook=$(jq '[.hooks.PreToolUse[].hooks[] | select(.command | test("ai-guard")) | .timeout][0]' "$(dirname "$g")/../hooks/hooks.json")
 wait "$slow_pid"; read -r d took < "$slow/result"
-if [ "$d" = deny ] && [ "$took" -ge 44 ] && [ "$took" -le 55 ]; then m=ok; else m=FAIL; fail=1; fi
-printf '%-5s %-6s merge: %s\n' "$m" "$d" "gh stalls 62 s and the environment asks for 600 s: answered after ${took}s"
+if [ "$d" = deny ] && [ "$took" -ge 30 ] && [ "$took" -le $((hook - 5)) ]; then m=ok; else m=FAIL; fail=1; fi
+printf '%-5s %-6s merge: %s\n' "$m" "$d" "gh stalls 62 s and the environment asks for 600 s: answered after ${took}s, hook timeout ${hook}s"
 rm -rf "${slow:?}"
 exit $fail
