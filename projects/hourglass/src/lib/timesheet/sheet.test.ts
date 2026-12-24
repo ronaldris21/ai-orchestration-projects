@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSheet, gridRows, sheetTotals, type SheetEntry } from "./sheet";
+import { buildSheet, gridRows, sheetTotals, timesheetHref, type SheetEntry } from "./sheet";
 
 const dates = ["2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12", "2026-03-13", "2026-03-14", "2026-03-15"];
 const zone = "America/New_York";
@@ -59,5 +59,15 @@ describe("sheetTotals", () => {
 
   it("is all zeros for a week with no rows", () => {
     expect(sheetTotals([])).toEqual({ rows: [], columns: [0, 0, 0, 0, 0, 0, 0], grand: 0 });
+  });
+});
+
+describe("timesheetHref", () => {
+  it("keeps the week and the teammate in the URL, and leaves out what is the default", () => {
+    expect(timesheetHref()).toBe("/timesheet");
+    expect(timesheetHref("2026-03-09")).toBe("/timesheet?week=2026-03-09");
+    expect(timesheetHref("2026-03-09", "")).toBe("/timesheet?week=2026-03-09");
+    expect(timesheetHref(undefined, "a b&c")).toBe("/timesheet?member=a+b%26c");
+    expect(timesheetHref("2026-03-09", "u1")).toBe("/timesheet?week=2026-03-09&member=u1");
   });
 });
