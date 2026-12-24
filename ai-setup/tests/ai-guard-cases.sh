@@ -950,7 +950,7 @@ STUB
 chmod +x "$tbin/gh"
 G() { git -C "$r" -c user.email=t@t -c user.name=t "$@"; }
 git init -q --bare "$trepo/origin.git"; git init -q -b main "$r"; G remote add origin "$trepo/origin.git"
-mkdir -p "$r/ai-setup/bin" "$r/projects/demo/.ai-setup/tickets"; echo '{}' > "$r/projects/demo/.ai-setup/config.json"
+mkdir -p "$r/ai-setup/bin" "$r/projects/demo/.ai-setup/tickets"; echo '{"riskPaths":["db/"]}' > "$r/projects/demo/.ai-setup/config.json"
 printf '.ai-setup/runs/\n.ai-setup/tickets/\n.ai-setup/complaints/\n' > "$r/projects/demo/.gitignore"
 echo tool > "$r/ai-setup/bin/tool"; echo app > "$r/projects/demo/app"
 G add -A; G commit -qm base; base=$(G rev-parse HEAD); G push -q origin main
