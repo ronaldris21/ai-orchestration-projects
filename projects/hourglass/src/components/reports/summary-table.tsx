@@ -102,7 +102,7 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
   );
 }
 
-function Name({ child }: { child: SummaryChild }) {
+export function Name({ child }: { child: Pick<SummaryChild, "key" | "label" | "color" | "secondary"> }) {
   return (
     <span className="flex min-w-0 flex-col items-start sm:flex-row sm:items-center sm:gap-2">
       <span className="flex max-w-full min-w-0 items-center gap-2">
