@@ -221,6 +221,20 @@ describe("rollbackChoice (CLK-297)", () => {
       });
     });
 
+    it.each(["swap", "smoke"])("refuses when a rollback failed at %s and left production on its target: again would be one too far", (step) => {
+      const log = [...good, at(rec("rollback", MID, "failed", NOW.slice(0, 12)), "2026-12-29T15:20:00.000Z", step)];
+      expect(rollbackChoice(log, running(MID), undefined, all)).toEqual({ refuse: expect.stringMatching(/^production is already on, .* e3083a6e6ffc\. .*--to e3083a6e6ffc$/) });
+      // Stopped and put back on the version it was leaving: the same command still works.
+      expect(rollbackChoice(log, running(NOW), undefined, all)).toMatchObject({ target: MID });
+      // Unreadable: the suggestion is where the rollback was going, not the version it was leaving.
+      expect(rollbackChoice(log, unknown("docker hung"), undefined, all)).toEqual({ refuse: expect.stringMatching(/--to e3083a6e6ffc$/) });
+    });
+
+    it("a failed redeploy of the running commit doesn't block a rollback away from it", () => {
+      const log = [...good, at(rec("deploy", NOW, "failed", NOW.slice(0, 12)), "2026-12-29T15:10:00.000Z", "prod")];
+      expect(rollbackChoice(log, running(NOW), undefined, all)).toMatchObject({ target: MID });
+    });
+
     it("still goes back when the failed deploy's own commit is what runs", () => {
       expect(rollbackChoice(afterFailedSwap, running(NEW), undefined, all)).toMatchObject({ target: NOW.slice(0, 12) });
     });

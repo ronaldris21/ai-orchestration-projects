@@ -81,7 +81,7 @@ import {
   countMismatches,
   dataLossProblems,
   formatRecord,
-  lastServed,
+  restartTarget,
   parseRecords,
   RELEASE_BRANCH,
   deployBlockedReason,
@@ -165,7 +165,7 @@ const dirtyTree = () => git("status", "--porcelain", "--untracked-files=no", "--
 
 const productionTarget = (firstDeploy: boolean): ProdTarget => ({
   label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true,
-  firstDeploy, lastServed: lastServed(readHistory())?.sha ?? "",
+  firstDeploy, lastServed: restartTarget(readHistory()),
 });
 
 /** `pipeline preflight`: the first checks of a production deploy, on their own. Only reads, and takes no lock. */

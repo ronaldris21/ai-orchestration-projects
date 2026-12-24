@@ -192,6 +192,12 @@ export function deployedBy(records: readonly DeployRecord[], env: DeployTarget, 
 export const lastServed = (records: readonly DeployRecord[]): DeployRecord | null =>
   records.findLast((r) => r.result === "ok" && servesProduction(r)) ?? null;
 
+const leftOnTarget = (r: DeployRecord) => r.action === "rollback" && r.result === "failed" && (r.failedStep === "swap" || r.failedStep === "smoke");
+
+/** The commit to put production back on when nobody can tell what it runs: `lastServed`, or where a later failed rollback was going. */
+export const restartTarget = (records: readonly DeployRecord[]): string =>
+  records.findLast((r) => (r.result === "ok" && servesProduction(r)) || leftOnTarget(r))?.sha ?? "";
+
 export const utcMinute = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
 
 export const rollbackCommand = (sha: string) => `pnpm run pipeline rollback --env production --to ${tagOf(sha)}`;
@@ -208,10 +214,12 @@ export function rollbackChoice(records: readonly DeployRecord[], { current, reas
   const swap = records.findLast((r) => servesProduction(r) && (r.result === "ok" || (r.action === "deploy" && r.failedStep === "prod")));
   if (to) return namedTarget(records, to, eligible, [current, served, swap?.prevSha ?? ""]);
   if (!current) {
-    const next = served && ` Once docker answers, the owner runs, in a terminal: ${rollbackCommand(served)}`;
+    const next = served && ` Once docker answers, the owner runs, in a terminal: ${rollbackCommand(restartTarget(records))}`;
     return { refuse: `cannot tell what production runs: ${reason}. Nothing was changed.${next}` };
   }
-  if (swap?.result === "failed" && sameCommit(swap.prevSha, current)) {
+  const failedDeploy = swap?.result === "failed" && !sameCommit(swap.sha, current) && sameCommit(swap.prevSha, current);
+  const failedRollback = !sameCommit(served, current) && sameCommit(restartTarget(records), current);
+  if (failedDeploy || failedRollback) {
     return { refuse: `production is already on, or was being put back to, ${tagOf(current)}. To restart it: ${rollbackCommand(current)}` };
   }
   const target = rollbackTarget(records, current, eligible);
