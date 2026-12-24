@@ -20,20 +20,18 @@ import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { HOST, pidAlive } from "../../scripts/lib/proc";
 import { mutatesWithoutService, namesProd } from "../unit/helpers/docker-policy";
 import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
-import { previousImage } from "./helpers/previous-image";
 
 const docker = (...args: string[]) => spawnSync("docker", args, { encoding: "utf8" });
 const head12 = execFileSync("git", ["rev-parse", "--short=12", "HEAD"]).toString().trim();
-// Production's running image is always an earlier commit of the one being deployed, so start from one of those.
-const images = new Set((docker("images", "hourglass", "--format", "{{.Tag}}").stdout ?? "").split("\n").filter((t) => /^[0-9a-f]{12}$/.test(t)));
-const prev = previousImage(images, execFileSync("git", ["rev-list", "HEAD"]).toString().split("\n"));
+// deploy-old-app-rehearsal builds (and later removes) an image of its planted-migration commit: never start from that one.
+const isPlantedImage = (tag: string) => spawnSync("git", ["log", "-1", "--format=%s", tag], { encoding: "utf8" }).stdout.trim() === "test: planted migration";
+// Start from the newest other image, so the deploy has a "previous" to keep or swap back to.
+const prev =
+  (docker("images", "hourglass", "--format", "{{.Tag}}").stdout ?? "")
+    .split("\n")
+    .find((t) => /^[0-9a-f]{12}$/.test(t) && t !== head12 && !isPlantedImage(t)) ?? "";
 const ready = docker("info").status === 0 && prev !== "";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-// With only other branches' images in the cache the suite below would skip, and CI would stay green without it.
-it.runIf([...images].some((tag) => tag !== head12))("an image of an earlier commit exists for the stand-in deploy to start from", () => {
-  expect(prev, "build one: docker build an earlier commit of HEAD as hourglass:<sha12>").not.toBe("");
-});
 
 type Run = { child: ChildProcess; out: () => string; exit: Promise<number | null> };
 
