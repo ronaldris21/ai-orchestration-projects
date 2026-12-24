@@ -1,19 +1,23 @@
-import { ListCardSkeleton, PageSkeleton } from "@/components/layout/page-skeleton";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PageContainer } from "@/components/layout/page";
+import { ListCardSkeleton } from "@/components/layout/page-skeleton";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 
+/** The page's own blocks: title row, the invite row, the members heading and the list. */
 export default function Loading() {
   return (
-    <PageSkeleton label="Loading the team" frame="container">
-      <div className="@container">
-        <Skeleton className="h-[282px] rounded-lg @[480px]:h-[266px] @[640px]:h-[132px]" />
-      </div>
-      <div className="flex flex-col gap-3">
-        <div className="flex items-baseline justify-between">
-          <Skeleton className="h-6 w-24" />
-          <Skeleton className="h-5 w-16" />
+    <SkeletonRegion label="Loading the team">
+      <PageContainer className="gap-4">
+        <div className="flex min-h-10 items-center">
+          <Skeleton className="h-8 w-24" />
         </div>
-        <ListCardSkeleton rows={3} />
-      </div>
-    </PageSkeleton>
+        <div className="@container">
+          <Skeleton className="h-[168px] @[480px]:h-[140px] @[640px]:h-[84px]" />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-6 w-40" />
+          <ListCardSkeleton rows={4} />
+        </div>
+      </PageContainer>
+    </SkeletonRegion>
   );
 }

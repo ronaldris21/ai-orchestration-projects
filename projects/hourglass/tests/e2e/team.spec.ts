@@ -2,6 +2,9 @@ import type { Browser, Page } from "@playwright/test";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
 import { signUp, submitted, uniqueEmail } from "./helpers";
 
+/** A role change asks first (CLK-242 item 11): picking the role no longer needs Save, the dialog needs Change role. */
+const confirmRole = (page: Page) => page.getByRole("dialog").getByRole("button", { name: "Change role" }).click();
+
 test.describe("in Olga Agency", () => {
   test.use({ workspaceName: "Olga Agency" });
   test("owner invites a member by link; the member joins, switches workspaces and can't manage the team", async ({ page, browser }) => {
@@ -40,7 +43,7 @@ test.describe("in Olga Agency", () => {
     await page.reload();
     const maxRow = page.getByTestId("member-row").filter({ hasText: "Max Member" });
     await maxRow.getByLabel("Role for Max Member").selectOption("admin");
-    await submitted(page, () => maxRow.getByRole("button", { name: "Save" }).click());
+    await submitted(page, () => confirmRole(page));
     // The badge, not the row: the row's role select always holds the text "Admin", saved or not.
     await expect(maxRow.getByTestId("role-badge")).toHaveText("Admin");
     await maxRow.getByRole("button", { name: "Remove Max Member" }).click();
@@ -77,12 +80,12 @@ test("CLK-43: after a role change the role select and the badge agree, with and 
   // Twice in a row with no reload, then once more after a reload.
   for (const [value, label] of [["admin", "Admin"], ["member", "Member"], ["admin", "Admin"], ["member", "Member"]] as const) {
     await select.selectOption(value);
-    await row.getByRole("button", { name: "Save" }).click();
+    await confirmRole(page);
     await expect(badge).toHaveText(label);
     await expect(select).toHaveValue(value);
   }
   await row.getByLabel("Role for Sam Member").selectOption("admin");
-  await row.getByRole("button", { name: "Save" }).click();
+  await confirmRole(page);
   await expect(badge).toHaveText("Admin");
   await page.reload();
   await expect(badge).toHaveText("Admin");
@@ -142,7 +145,7 @@ test("CLK-190: an admin can step down to member and, promoted again, leave the w
   await page.reload();
   const ownerRow = page.getByTestId("member-row").filter({ hasText: "Stella Step" });
   await ownerRow.getByLabel("Role for Stella Step").selectOption("admin");
-  await ownerRow.getByRole("button", { name: "Save" }).click();
+  await confirmRole(page);
   await expect(ownerRow.getByTestId("role-badge")).toHaveText("Admin");
 
   await admin.reload();
