@@ -23,7 +23,7 @@ Only the owner is meant to type `on`. **Accepted risk:** agents run as the owner
 `ai-guard` denies agents these: skill args other than empty, `status` or `off`; `ai-sprint on` or `/ai-setup:sprint on` in a shell command; a Write, Edit or NotebookEdit of the state file; and a redirect or a usual write command (`rm`, `mv`, `cp`, `tee`, ...) naming it or the `.ai-setup/.state` folder. It is not a sandbox and sees only Skill, Bash and file tool calls: a script that writes the state file still arms it, with no notification. Such a state still shows in each new session's first lines.
 
 ## The normal cap
-`on` stores `maxBuilders` as the normal cap. While the state file exists, the cap outside sprint mode is the lower of that and `maxBuilders`, also after `off`, expiry or a trip. To raise it, the owner deletes `<project>/.ai-setup/.state/sprint.json` in their own terminal.
+`on` stores the normal cap: `.state/max-builders` on this machine, else `maxBuilders`. While the state file exists, the cap outside sprint mode is the lower of the stored one and today's, also after `off`, expiry or a trip. To raise it, the owner deletes `<project>/.ai-setup/.state/sprint.json` in their own terminal.
 
 ## Before the first `on`
 - The nightly CI is installed. Without it, in practice only a revert trips the switch: most merges have no CI record of their own.

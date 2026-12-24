@@ -139,7 +139,7 @@ printf '#!/bin/sh\necho "$2" >> "%s"\n/usr/bin/env > "%s"\nSPRINT_FAKE="%s" exec
 chmod +x "$tmp/node/node"
 export PATH="$tmp/node:$PATH"
 arm() { # arm <builders> <normal> [endedAt as JSON]: a fake origin/dev and an armed state file in the case repo
-  local sha; sha=$(git -C "$r" -c user.name=t -c user.email=t@example.test commit-tree "$(git -C "$r" mktree </dev/null)" -m dev)
+  local sha; sha=$(git -C "$r" -c user.name=t -c user.email=t@example.test commit-tree "$(git -C "$r" rev-parse 'HEAD^{tree}')" -m dev)
   git -C "$r" update-ref refs/remotes/origin/dev "$sha"; mkdir -p "$r/.ai-setup/.state"
   printf '{"builders":%s,"normal":%s,"armedAt":"2026-01-01T00:00:00Z","until":"2999-01-01T00:00:00Z","devSha":"%s","redSince":null,"endedAt":%s,"tripped":null}\n' \
     "$1" "$2" "$sha" "${3:-null}" > "$r/.ai-setup/.state/sprint.json"
@@ -159,7 +159,7 @@ fresh 1; t T-1 changes-requested; touches T-1 src/a; t T-9 in-progress 1; touche
 arm 8 1; run "$bin" T-1 b1
 assigned "sprint: a changes-requested ticket skips both refusals"
 fresh 10; touches T-1 src/a; t T-9 in-progress 1; arm 8 1 '"2026-01-02T00:00:00Z"'; run "$bin" T-1 b1
-refused "sprint: after off the cap is the stored normal one, whatever maxBuilders says" 'cap 1'
+refused "sprint: after off the cap is the stored normal one, whatever maxBuilders says" 'maxBuilders 1'
 fresh 10; mkdir -p "$r/.ai-setup/.state"; echo nope > "$r/.ai-setup/.state/sprint.json"; run "$bin" T-1 b1
 refused "sprint: an unreadable state assigns nothing" 'cannot read'
 fresh 1; touches T-1 src/a; t T-9 in-progress 1; arm 8 1 '"2026-01-02T00:00:00Z"'
@@ -181,7 +181,7 @@ fresh 5; t T-10 ready; rm "$r/.ai-setup/tickets/T-1-x.md"; run "$bin" T-1 b1
 unknown "T-1 does not resolve to T-10" T-1 T-10-x.md
 fresh 10; t T-9 in-progress 1; arm 8 1; echo '{"builders":8,"normal":1,"armedAt":"2026-01-01T00:00:00Z","until":"2999-01-01T00:00:00Z","devSha":"'"$(git -C "$r" rev-parse origin/dev)"'"}' > "$r/.ai-setup/.state/sprint.json"
 run "$bin" T-1 b1
-refused "sprint: a state without endedAt and tripped gives the normal cap" 'cap 1'
+refused "sprint: a state without endedAt and tripped gives the normal cap" 'maxBuilders 1'
 fresh 10; mkdir -p "$r/.ai-setup/.state/sprint.json"; run "$bin" T-1 b1
 refused "sprint: a directory in place of the state file assigns nothing" 'cannot read'
 
@@ -191,7 +191,7 @@ s.on("connect",(q,c)=>{c.write("HTTP/1.1 200 OK\r\n\r\n");s.emit("connection",c)
 port_of() { local i; for i in $(seq 100); do [ ! -s "$1" ] || { cat "$1"; return 0; }; sleep 0.1; done; return 1; }
 fresh 1; touches T-1 src/a; t T-9 in-progress 1; arm 8 1
 old=$(git -C "$r" rev-parse origin/dev)
-new=$(GIT_COMMITTER_DATE="@$(($(date +%s) - 3600)) +0000" git -C "$r" -c user.name=t -c user.email=t@example.test commit-tree "$(git -C "$r" mktree </dev/null)" -p "$old" -m next)
+new=$(GIT_COMMITTER_DATE="@$(($(date +%s) - 3600)) +0000" git -C "$r" -c user.name=t -c user.email=t@example.test commit-tree "$(git -C "$r" rev-parse 'HEAD^{tree}')" -p "$old" -m next)
 git -C "$r" update-ref refs/remotes/origin/dev "$new"
 "$realnode" -e "$serve" "$old" > "$tmp/dev.port" & pids=$!
 "$realnode" -e "$serve" "$new" > "$tmp/proxy.port" & pids="$pids $!"
@@ -208,6 +208,12 @@ if grep -qx 'AI_SETUP_NTFY_TOPIC=t1' "$tmp/node/env" && ! grep -Eq '^(AI_SETUP_T
   ok "sprint: ai-sprint starts with PATH, HOME and the notification topic only"
 else no "sprint: ai-sprint starts with PATH, HOME and the notification topic only ($(cut -d= -f1 "$tmp/node/env" | tr '\n' ' '))"; fi
 echo '{}' > "$tmp/node/fake.json"
+
+# the machine-local cap and the sprint cap together
+both() { fresh 10; touches T-1 src/a; t T-9 in-progress 1; touches T-9 src/b; arm 8 3 "${2:-null}"; printf '%s\n' "$1" > "$r/.ai-setup/.state/max-builders"; run "$bin" T-1 b1; }
+both 1; assigned "sprint: while it is on, the sprint cap applies over .state/max-builders"
+both 1 '"2026-01-02T00:00:00Z"'; refused "sprint: after off, .state/max-builders still lowers the cap" 'maxBuilders 1'
+both abc; refused "sprint: a bad .state/max-builders still refuses and is named" '\.state/max-builders'
 
 fresh 1 pool; touches T-1 src/a; t T-9 in-review; touches T-9 src/a; leases "$(lease t/T-9-x builder-t9)"; arm 8 1; run "$pooled" T-1 b1
 assigned "sprint: the pool count uses the sprint cap, and an in-review ticket does not overlap"

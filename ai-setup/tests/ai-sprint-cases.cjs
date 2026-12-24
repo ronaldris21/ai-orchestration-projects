@@ -371,6 +371,23 @@ t("maxBuilders cannot raise the cap while the state file exists", () => {
   }
   assert.equal(armed({ maxBuilders: 10 }).run(["cap", "R-0"]).out, "8");
 });
+t("this machine's .state/max-builders is the normal cap, as in ai-assign", () => {
+  const machine = (p, text) => { fs.mkdirSync(path.join(p.dir, ".state"), { recursive: true }); fs.writeFileSync(path.join(p.dir, ".state", "max-builders"), text); };
+  const off = armed({ maxBuilders: 10 }, { normal: 5, endedAt: iso(NOW) });
+  machine(off, "2\n");
+  assert.equal(exits(off.run(["cap", "R-0"]), 0).out, "2");
+  machine(off, "9\n"); // never above the cap stored at arming
+  assert.equal(exits(off.run(["cap", "R-0"]), 0).out, "5");
+  const p = project({ maxBuilders: 3 });
+  machine(p, "6\n");
+  exits(on(p, "6"), 1, /not above the normal cap 6/);
+  exits(on(p, "8"), 0);
+  assert.equal(p.state().normal, 6);
+  const bad = project();
+  machine(bad, "abc\n");
+  exits(on(bad), 1);
+  assert.ok(!fs.existsSync(bad.stateFile));
+});
 t("the sprint cap refuses a ready ticket whose touches overlap one in progress", () => {
   const busy = "projects/demo/src/server/reports (new, big), src/app/(app)/reports, scripts/lib/*, docs/a.md, tests/e2e, package.json";
   const overlap = ["src/server/reports/x.ts", "src/server", "projects/demo/src/app/(app)/reports/summary", "scripts/lib/ci.ts"];

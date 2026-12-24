@@ -147,6 +147,8 @@ echo 1 > .ai-setup/.state/ci-slots/x
 @allow
 rm -rf .ai-setup/.state/ci-slots
 @allow
+echo 2 > .ai-setup/.state/max-builders
+@allow
 ls ai-setup/skills/sprint && git log --oneline t/CLK-248-sprint-mode
 EOF
 spflush

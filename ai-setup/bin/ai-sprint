@@ -31,7 +31,8 @@ const tryGit = (...args) => { try { return git(...args); } catch { return null; 
 const isAncestor = (a, b) => tryGit("merge-base", "--is-ancestor", a, b) !== null;
 const lines = (text) => text.split("\n").filter(Boolean);
 const config = () => readJson(path.join(P.dir, "config.json")) ?? {};
-const maxBuilders = () => config().maxBuilders ?? 3;
+// As in ai-assign, this machine's .state/max-builders wins over the committed maxBuilders (ai-assign checks its form).
+const maxBuilders = () => { const f = path.join(P.dir, ".state", "max-builders"); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : config().maxBuilders ?? 3; };
 
 // null: no state file. { bad: true }: there is one, and it cannot be trusted.
 function readState() {
