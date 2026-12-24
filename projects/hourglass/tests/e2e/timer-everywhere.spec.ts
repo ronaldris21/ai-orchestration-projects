@@ -1,5 +1,5 @@
 // CLK-300: a running timer is visible, and stoppable, on every page.
-import type { Locator, Page, Request } from "@playwright/test";
+import type { Locator, Page, Request, Route } from "@playwright/test";
 import { formatInTimeZone } from "date-fns-tz";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
@@ -175,42 +175,91 @@ test("a reload right after Stop does not lose the stop", async ({ page, db, work
   await expect(chip(page)).toHaveCount(0);
 });
 
-test("a Stop with the network off is pending, and once the timer shows running again a reload does not stop it", async ({ page, db, workspace }) => {
+/** The press has settled without an answer: the page says so, whatever it says. */
+const settledUnanswered = (page: Page) => expect(page.getByTestId("header-timer-notice")).toBeVisible();
+const abortPosts = (route: Route) => (route.request().method() === "POST" ? route.abort() : route.continue());
+
+/** A timer that was told to stop by nobody since: shown running with a Stop that works, and running in the database. */
+async function expectStillRunning(page: Page, db: postgres.Sql, id: string) {
+  await expect(chipStop(page)).toBeEnabled();
+  await expect(chip(page)).toContainText(WORK);
+  expect(await isRunning(db, id)).toBe(true);
+}
+
+test("a Stop with the network off says the timer still runs, frees Stop, and a reload does not send it", async ({ page, db, workspace }) => {
   const id = await seedRunning(db, workspace);
   await page.goto("/tags");
   await expect(chipStop(page)).toBeEnabled();
   await page.context().setOffline(true);
   await chipStop(page).click();
-  await expect(page.getByTestId("header-timer-notice")).toContainText("still pending");
-  await expect(chipStop(page)).toHaveAttribute("aria-busy", "true");
-
-  await page.context().setOffline(false);
-  await expect(page.getByTestId("header-timer-notice")).toContainText("still running");
-  await expect(chipStop(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("header-timer-notice")).toContainText("your timer is still running");
+  await expect(chipStop(page)).toBeEnabled();
   expect(await stopCookies(page)).toEqual([]);
 
+  await page.context().setOffline(false);
   let stops = 0;
   page.on("request", (r) => void (isStop(r, id) && stops++));
   await page.reload();
-  await expect(chipStop(page)).toBeEnabled();
-  await expect(chip(page)).toContainText(WORK);
+  await expectStillRunning(page, db, id);
   expect(stops).toBe(0);
-  expect(await isRunning(db, id)).toBe(true);
 });
 
-test("a Stop that is still pending is sent again by a reload", async ({ page, db, workspace }) => {
+for (const then of ["reloads", "opens the tracker"] as const) {
+  test(`a Stop with no answer in one tab is not sent when another tab ${then}`, async ({ page, db, workspace }) => {
+    const id = await seedRunning(db, workspace);
+    const other = await page.context().newPage();
+    await other.goto("/tags");
+    await expect(chipStop(other)).toBeEnabled();
+    await page.goto("/tags");
+    await page.context().setOffline(true);
+    await chipStop(page).click();
+    await settledUnanswered(page);
+    await other.bringToFront();
+    await page.context().setOffline(false);
+    await comeBack(other);
+
+    if (then === "reloads") {
+      await other.reload();
+      await expectStillRunning(other, db, id);
+    } else {
+      await nav(other, "Time tracker");
+      await expect(other.getByTestId("timer-bar")).toHaveAttribute("data-state", "running");
+      await expect(other.getByTestId("timer-bar")).toHaveAttribute("aria-busy", "false");
+      expect(await isRunning(db, id)).toBe(true);
+    }
+  });
+}
+
+test("a Stop with no answer is not sent after a visit to the tracker and a reload", async ({ page, db, workspace }) => {
   const id = await seedRunning(db, workspace);
   await page.goto("/tags");
-  await page.route("**/tags", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await page.route("**/{tags,tracker}", abortPosts);
   await chipStop(page).click();
-  await expect(page.getByTestId("header-timer-notice")).toContainText("still pending");
-  await expect(chipStop(page)).toHaveAttribute("aria-busy", "true");
-  expect(await isRunning(db, id)).toBe(true);
-
-  await page.unroute("**/tags");
+  await settledUnanswered(page);
+  await nav(page, "Time tracker");
+  await expect(page).toHaveURL(/\/tracker/);
+  await nav(page, "Tags");
+  await expect(page).toHaveURL(/\/tags/);
+  await page.unroute("**/{tags,tracker}");
+  await comeBack(page);
+  await expect(chip(page)).toContainText(WORK);
   await page.reload();
-  await expect.poll(() => isRunning(db, id)).toBe(false);
-  await expect(chip(page)).toHaveCount(0);
+  await expectStillRunning(page, db, id);
+});
+
+test("a tracker Stop with no answer is not sent when another tab reloads", async ({ page, db, workspace }) => {
+  const id = await seedRunning(db, workspace);
+  const other = await page.context().newPage();
+  await other.goto("/tags");
+  await expect(chipStop(other)).toBeEnabled();
+  await page.goto("/tracker");
+  await page.context().setOffline(true);
+  await page.getByTestId("timer-bar").getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByTestId("timer-still-running")).toBeVisible();
+  expect(await stopCookies(page)).toEqual([]);
+  await page.context().setOffline(false);
+  await other.reload();
+  await expectStillRunning(other, db, id);
 });
 
 test("renaming or re-timing the running timer on the calendar shows in the chip and the tab title at once", async ({ page, db, workspace }) => {
@@ -235,27 +284,35 @@ test("renaming or re-timing the running timer on the calendar shows in the chip 
   await expect(page).toHaveTitle(/^▶ 2:00:\d\d · Reviewing the draft$/);
 });
 
-const LONG_NAME = "Northwind Consulting and Research Partners International";
+const LONG_NAME = "Northwind Consulting and Research Partners International Holdings Group, Ltd. EU"; // 80 characters
 
 for (const others of [0, 1]) {
   // With a second workspace the name is a menu button.
-  test(`at 768px a long workspace name leaves Stop in reach, ${others ? "in the switcher" : "as plain text"}`, async ({ page, db, workspace }) => {
+  test(`from 768px a long workspace name leaves Stop in reach, ${others ? "in the switcher" : "as plain text"}`, async ({ page, db, workspace }) => {
     await db`delete from workspace_members where user_id = ${workspace.userId} and workspace_id <> ${workspace.id}`;
     for (let i = 0; i < others; i++) {
       const [other] = await db<{ id: string }[]>`insert into workspaces (name) values (${"Second workspace"}) returning id`;
       await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
     }
     await db`update workspaces set name = ${LONG_NAME} where id = ${workspace.id}`;
-    await seedRunning(db, workspace);
-    await page.setViewportSize({ width: 768, height: 800 });
-    await page.goto("/tags");
+    const id = await seedRunning(db, workspace, "QA");
 
-    const box = await shownBox(chipStop(page));
-    const onTop = await chipStop(page).evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x!, y!)), [box.x + box.width / 2, box.y + box.height / 2]);
-    expect(onTop).toBe(true);
-    await expect(chipElapsed(page)).toBeInViewport({ ratio: 1 });
-    await chipStop(page).click({ trial: true });
-    expect((await shownBox(page.getByTestId("workspace-name"))).width).toBeGreaterThan(80);
+    // A short description leaves the chip the least to give, a long one asks for the most.
+    for (const description of ["QA", "A long description of the work, long enough to be cut short in any header"]) {
+      await db`update time_entries set description = ${description} where id = ${id}`;
+      for (const width of [768, 800, 900]) {
+        const at = `${width}px, ${description.slice(0, 6)}`;
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto("/tags");
+        const box = await shownBox(chipStop(page));
+        const hit = await chipStop(page).evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x!, y!)), [box.x + box.width / 2, box.y + box.height / 2]);
+        expect(hit, at).toBe(true);
+        expect(box.x + box.width, at).toBeLessThanOrEqual((await shownBox(page.getByRole("button", { name: "Help" }))).x);
+        await expect(chipElapsed(page), at).toBeInViewport({ ratio: 1 });
+        expect((await shownBox(page.getByTestId("workspace-name"))).width, at).toBeGreaterThan(40);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), at).toBeLessThanOrEqual(width);
+      }
+    }
     if (others) {
       await page.getByTestId("workspace-switcher").locator("summary").click();
       await expect(page.getByRole("menuitem", { name: "Second workspace" })).toBeInViewport({ ratio: 1 });
