@@ -1,5 +1,5 @@
 // The top bar and the navigation sheet: the workspace switcher on a phone (CLK-118), menus that close (CLK-351).
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
 import { submitted } from "./helpers";
@@ -39,10 +39,43 @@ async function holdSwitch(page: Page, end: (route: Route) => Promise<void>) {
   return release;
 }
 
-const FAILURES = [
-  ["the server fails", (route: Route) => route.fulfill({ status: 500, contentType: "text/plain", body: "down" })],
-  ["the connection is lost", (route: Route) => route.abort("internetdisconnected")],
-] as const;
+/** Counts the switches posted from /tags. */
+function countSwitches(page: Page) {
+  const sent = { count: 0 };
+  page.on("request", (r) => r.method() === "POST" && new URL(r.url()).pathname === "/tags" && sent.count++);
+  return sent;
+}
+
+/** Opens the sheet on /tags with its switcher open, for a user who also has a "Second workspace". */
+async function openSheetSwitcher(page: Page, db: postgres.Sql, workspace: Workspace) {
+  await onlyWorkspaces(db, workspace, "Second workspace");
+  await page.goto("/tags");
+  const sheet = await openSheet(page);
+  await sheet.getByTestId("workspace-switcher").locator("summary").click();
+  const item = (name: string) => sheet.getByRole("menuitem", { name });
+  return { sheet, current: item(workspace.name), other: item("Second workspace") };
+}
+
+const REFUSED = "Couldn't switch workspace. Try again.";
+const UNCONFIRMED = "Couldn't confirm the switch. Reload to see which workspace you're in.";
+
+const serverFails = (route: Route) => route.fulfill({ status: 500, contentType: "text/plain", body: "down" });
+const connectionLost = (route: Route) => route.abort("internetdisconnected");
+/** The server gets the switch and does it; its answer never arrives. */
+const answerLost = async (route: Route) => {
+  await route.fetch();
+  await route.abort("connectionreset");
+};
+
+/** The sheet after a switch that got no answer: it claims no workspace, offers no second try, only a reload. */
+async function expectUnconfirmed(sheet: Locator) {
+  await expect(sheet.getByRole("alert")).toHaveText(UNCONFIRMED);
+  await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
+  await expect(sheet.getByRole("button", { name: "Reload" })).toBeInViewport({ ratio: 1 });
+  await expect(sheet.getByTestId("workspace-name")).toHaveCount(0);
+  await expect(sheet.getByTestId("workspace-switcher")).toHaveCount(0);
+  await expect(sheet.getByRole("status")).toHaveCount(0);
+}
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 812 } });
@@ -75,53 +108,117 @@ test.describe("on a phone", () => {
     expect(await pageWidth(page)).toBeLessThanOrEqual(375);
   });
 
-  for (const [failure, end] of FAILURES) {
-    test(`a slow switch from the sheet, sent once, says so there when ${failure}`, async ({ page, db, workspace }) => {
-      await onlyWorkspaces(db, workspace, "Second workspace");
-      await page.goto("/tags");
-      const sheet = await openSheet(page);
-      await sheet.getByTestId("workspace-switcher").locator("summary").click();
-      const current = sheet.getByRole("menuitem", { name: workspace.name });
-      const other = sheet.getByRole("menuitem", { name: "Second workspace" });
-      const link = await sheet.getByRole("link", { name: "Settings" }).boundingBox();
-      let posts = 0;
-      page.on("request", (r) => r.method() === "POST" && new URL(r.url()).pathname === "/tags" && posts++);
+  test("a slow switch is sent once, and a refusal is said in the sheet, where it can be sent again", async ({ page, db, workspace }) => {
+    const { sheet, current, other } = await openSheetSwitcher(page, db, workspace);
+    const sent = countSwitches(page);
+    const answer = await holdSwitch(page, serverFails);
+    await other.click();
+    await expect(other).toHaveAttribute("aria-busy", "true");
+    await expect(other).toBeDisabled();
+    await expect(current).toBeDisabled();
+    await expect(sheet.getByRole("status")).toHaveText("Switching workspace…");
+    // No second choice while the switch is on its way.
+    await other.press("Enter");
+    await current.click({ force: true });
+    await expect(sheet.getByRole("alert")).toHaveCount(0);
 
+    await other.focus(); // the other item took it: the answer must leave it where it is
+    answer();
+    await expect(sheet.getByRole("alert")).toHaveText(REFUSED);
+    await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
+    await expect(sheet.getByTestId("workspace-name")).toHaveText(workspace.name);
+    await expect(sheet.getByRole("button", { name: "Reload" })).toHaveCount(0);
+    await expect(sheet.getByRole("status")).toHaveCount(0);
+    await expect(other).toBeEnabled();
+    await expect(other).not.toHaveAttribute("aria-busy");
+    await expect(other).toBeFocused();
+    expect(sent.count).toBe(1);
+    expect(await pageWidth(page)).toBeLessThanOrEqual(375);
+
+    // The same item sends it again, and a success closes the sheet.
+    await page.unrouteAll();
+    await other.click();
+    await expect(page).toHaveURL(/\/tracker$/);
+    await expect(sheet).toBeHidden();
+    await expect((await openSheet(page)).getByTestId("workspace-name")).toHaveText("Second workspace");
+  });
+
+  test("the sheet closes on Escape, X and the backdrop while a switch gets no answer", async ({ page, db, workspace }) => {
+    const { sheet, other } = await openSheetSwitcher(page, db, workspace);
+    const sent = countSwitches(page);
+    await holdSwitch(page, serverFails); // never released
+    await other.click();
+    await expect(other).toHaveAttribute("aria-busy", "true");
+
+    const closes = [
+      () => page.keyboard.press("Escape"),
+      () => sheet.getByRole("button", { name: "Close" }).click(),
+      () => page.mouse.click(350, 400),
+    ];
+    for (const close of closes) {
+      await close();
+      await expect(sheet).toBeHidden();
+      // Open again, it says the switch is still on its way and takes no other choice.
+      await openSheet(page);
+      await expect(sheet.getByRole("status")).toHaveText("Switching workspace…");
+      await sheet.getByTestId("workspace-switcher").locator("summary").click();
+      await expect(other).toBeDisabled();
+    }
+    expect(sent.count).toBe(1);
+  });
+
+  test("a switch still unanswered after ten seconds is called unconfirmed, in the sheet opened for it", async ({ page, db, workspace }) => {
+    await page.clock.install();
+    const { sheet, other } = await openSheetSwitcher(page, db, workspace);
+    await holdSwitch(page, serverFails); // never released
+    await other.click();
+    await expect(other).toHaveAttribute("aria-busy", "true");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await page.clock.runFor(10_000);
+    await expectUnconfirmed(sheet);
+    await sheet.getByRole("button", { name: "Reload" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
+  });
+
+  for (const [failure, end, text] of [
+    ["the server fails", serverFails, REFUSED],
+    ["the connection is lost", connectionLost, UNCONFIRMED],
+  ] as const) {
+    test(`a sheet closed during a switch opens again to say that ${failure}`, async ({ page, db, workspace }) => {
+      const { sheet, other } = await openSheetSwitcher(page, db, workspace);
       const answer = await holdSwitch(page, end);
       await other.click();
       await expect(other).toHaveAttribute("aria-busy", "true");
-      await expect(other).toBeDisabled();
-      await expect(current).toBeDisabled();
-      // Neither a second choice nor a way out of the sheet while the switch is on its way.
-      await other.press("Enter");
-      await current.click({ force: true });
       await page.keyboard.press("Escape");
-      await sheet.getByRole("button", { name: "Close" }).click();
-      await page.mouse.click(link!.x + link!.width - 8, link!.y + link!.height / 2);
-      await expect(sheet).toBeVisible();
-      await expect(page).toHaveURL(/\/tags$/);
-      await expect(sheet.getByRole("alert")).toHaveCount(0);
-
-      await other.focus(); // those attempts moved it: the answer must leave it where it is
-      answer();
-      await expect(sheet.getByRole("alert")).toHaveText("Couldn't switch workspace. Try again.");
-      await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
-      await expect(sheet).toBeVisible();
-      await expect(sheet.getByTestId("workspace-name")).toHaveText(workspace.name);
-      await expect(other).toBeEnabled();
-      await expect(other).not.toHaveAttribute("aria-busy");
-      await expect(other).toBeFocused();
-      expect(posts).toBe(1);
-      expect(await pageWidth(page)).toBeLessThanOrEqual(375);
-
-      // The same item sends it again, and a success closes the sheet.
-      await page.unrouteAll();
-      await other.click();
-      await expect(page).toHaveURL(/\/tracker$/);
       await expect(sheet).toBeHidden();
-      await expect((await openSheet(page)).getByTestId("workspace-name")).toHaveText("Second workspace");
+      answer();
+      await expect(sheet.getByRole("alert")).toHaveText(text);
+      await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
     });
   }
+
+  test("an answer lost after the server switched names no workspace, and Reload shows the new one", async ({ page, db, workspace }) => {
+    const { sheet, other } = await openSheetSwitcher(page, db, workspace);
+    const answer = await holdSwitch(page, answerLost);
+    await other.click();
+    answer();
+    await expectUnconfirmed(sheet);
+    await page.unrouteAll();
+    await sheet.getByRole("button", { name: "Reload" }).click();
+    await expect(sheet).toBeHidden();
+    await expect((await openSheet(page)).getByTestId("workspace-name")).toHaveText("Second workspace");
+  });
+
+  test("a switch after the cookies are gone is unconfirmed, and Reload asks to log in", async ({ page, db, workspace }) => {
+    const { sheet, other } = await openSheetSwitcher(page, db, workspace);
+    await page.context().clearCookies(); // as logging out in another tab does
+    await other.click();
+    await expectUnconfirmed(sheet);
+    await sheet.getByRole("button", { name: "Reload" }).click();
+    await expect(page).toHaveURL(/\/login/);
+  });
 
   test("with one workspace the sheet shows its whole name and no control", async ({ page, db, workspace }) => {
     await onlyWorkspaces(db, workspace);
