@@ -5,6 +5,7 @@ export const GROUPS = ["project", "client", "user", "tag"] as const;
 export const SUB_GROUPS = ["project", "client", "user", "tag", "description"] as const;
 export type Group = (typeof GROUPS)[number];
 export type SubGroup = (typeof SUB_GROUPS)[number];
+export const DIMENSION_LABELS: Record<SubGroup, string> = { project: "Project", client: "Client", user: "User", tag: "Tag", description: "Description" };
 
 /** `from` and `to` are inclusive civil dates ("YYYY-MM-DD") in the viewer's time zone. */
 export type SummaryParams = { from: string; to: string; group: Group; sub: SubGroup | null; filters?: ReportFilterState };

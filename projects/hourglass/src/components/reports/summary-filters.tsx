@@ -6,13 +6,11 @@ import { ReportFilters } from "@/components/reports/report-filters";
 import { UpdatingIndicator, useSummaryUpdating } from "@/components/reports/summary-updating";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
 import { NO_FILTERS, type ReportFilterOptions } from "@/lib/reports/filters";
-import { GROUPS, isCivilDate, serializeSummaryParams, SUB_GROUPS, type Group, type SubGroup, type SummaryParams } from "@/lib/reports/summary-url";
+import { DIMENSION_LABELS, GROUPS, isCivilDate, serializeSummaryParams, SUB_GROUPS, type Group, type SubGroup, type SummaryParams } from "@/lib/reports/summary-url";
 import type { SummaryPreset } from "@/lib/reports/ranges";
 import { cn } from "@/lib/utils";
 
 const CUSTOM = "custom";
-const DIMENSION_LABELS: Record<SubGroup, string> = { project: "Project", client: "Client", user: "User", tag: "Tag", description: "Description" };
-
 type Props = {
   params: SummaryParams;
   options: ReportFilterOptions;
@@ -20,6 +18,8 @@ type Props = {
   activePreset: string | null;
   /** The "Group by" selects. A report that doesn't group turns them off and keeps the choice in its URL. */
   grouping?: boolean;
+  /** Sits at the end of the filter bar. */
+  action?: React.ReactNode;
 };
 
 /** The controls' state. The served params catch up after a navigation; two quick changes (From, then To) must build on
@@ -43,7 +43,7 @@ export function useSummaryNavigation<T extends SummaryParams>(served: T, seriali
 }
 
 /** The report's controls. Each change writes the new state into the URL, and the server renders the report from it. */
-export function SummaryFilters({ params: served, options, presets, activePreset, grouping = true }: Props) {
+export function SummaryFilters({ params: served, options, presets, activePreset, grouping = true, action }: Props) {
   const { params, go } = useSummaryNavigation(served);
   const [rangeError, setRangeError] = useState<string | null>(null);
 
@@ -88,7 +88,7 @@ export function SummaryFilters({ params: served, options, presets, activePreset,
         </Field>
         {grouping && <Grouping params={params} go={go} />}
       </div>
-      <ReportFilters filters={params.filters ?? NO_FILTERS} options={options} onChange={(filters) => go({ ...params, filters })} />
+      <ReportFilters filters={params.filters ?? NO_FILTERS} options={options} onChange={(filters) => go({ ...params, filters })} action={action} />
       <UpdatingIndicator />
       {rangeError && (
         <p role="alert" className="text-xs text-destructive">

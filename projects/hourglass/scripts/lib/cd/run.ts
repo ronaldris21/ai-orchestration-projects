@@ -80,7 +80,7 @@ function appendRecord(r: CdRecord): void {
 }
 
 /** ai-setup/bin/notify if the team has one, else ai-notify; always also a loud line on stderr. */
-function notify(title: string, message: string): void {
+export function notify(title: string, message: string): void {
   const safeTitle = maskSecrets(title);
   const safeMsg = maskSecrets(message);
   console.error(`\n!!!!! ${safeTitle}\n!!!!! ${safeMsg}\n`);
@@ -101,11 +101,13 @@ async function asyncGitFetch(): Promise<void> {
   }
 }
 
+export const fetchOrigin = (say: (message: string) => void): Promise<void> => retrying("git fetch origin", asyncGitFetch, { attempts: 3, sleep, log: say });
+
 const unguarded = async () => {};
 
 /** `lock` is the cd lock this run holds; a dry run has none, and nothing to guard. */
 const realDeps = (lock?: Lock): CycleDeps => ({
-  fetch: () => retrying("git fetch origin", asyncGitFetch, { attempts: 3, sleep, log }),
+  fetch: () => fetchOrigin(log),
   assertHeld: lock ? lock.assertHeld : unguarded,
   tip: async (branch) => (gitOk(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`]) ? git(["rev-parse", `refs/remotes/origin/${branch}`]) : null),
   served: (pair) => servedVersion(pair.port),
