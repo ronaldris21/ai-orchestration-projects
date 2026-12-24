@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 # Expected: write cases allow, read/print cases deny.
 g=${1:-$(cd "$(dirname "$0")/.." && pwd)/bin/ai-guard}
+# The merge budget's real number (CLK-276): gh stalls 62 s, longer than the hook's limit, and a variable tries to raise the
+# budget. Started here and collected at the end, so the suite doesn't wait for it on its own.
+slow=$(mktemp -d); git init -q "$slow"; mkdir -p "$slow/.ai-setup" "$slow/.bin"; echo '{}' > "$slow/.ai-setup/config.json"
+printf '#!/bin/sh\nsleep 62\necho "{\\"headRefOid\\":\\"%040d\\",\\"headRefName\\":\\"t/D-1-x\\"}"\n' 1 > "$slow/.bin/gh"; chmod +x "$slow/.bin/gh"
+{ s0=$(date +%s)
+  d=$(jq -n --arg d "$slow" '{tool_name:"Bash",tool_input:{command:"gh pr merge 1 --merge"},cwd:$d}' |
+    env -u AI_SETUP_TICKETS -u AI_SETUP_CI_RECORDS -u AI_SETUP_PROJECT AI_GUARD_MERGE_SECS=600 SECONDS=-600 PATH="$slow/.bin:$PATH" "$g" |
+    jq -r '.hookSpecificOutput.permissionDecision // "allow"')
+  echo "${d:-allow} $(($(date +%s) - s0))" > "$slow/result"; } &
+slow_pid=$!
 t() { jq -n --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
 r() { jq -n --arg p "$1" '{tool_name:"Read",tool_input:{file_path:$p}}' | "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
 E=".env"
@@ -892,7 +902,7 @@ echo "hint: if you need to wait for this pull request, run gh event listen" >&2
 [ "\$1 \$2" = "pr view" ] || exit 1
 n=\$3; n=\${n#\\#}; case \$n in -*) n=current ;; esac
 [ -f "$mprs/\$n" ] || { echo "no pull requests found" >&2; exit 1; }
-jq -n --arg o "\$(cat "$mprs/\$n")" '{headRefOid:\$o}'
+jq -n --arg o "\$(cat "$mprs/\$n")" '{headRefOid:\$o,headRefName:"t/D-1-x"}'
 STUB
 chmod +x "$mbin/gh"
 sha() { printf '%040d' 0 | tr 0 "$1"; }
@@ -1132,7 +1142,7 @@ calls 2 "git -C $wplain worktree add x; git worktree add y; git worktree add z"
 rm -rf "$gs"
 wnow() { jq -n 'now * 1000 | floor'; }
 # Timing rows never measure speed: the process counts above do that. Their only limit is 10 s, well inside the hook's
-# 30 s timeout, past which the call is allowed. Only the hook runs inside the timed part.
+# 60 s timeout, past which the call is allowed. Only the hook runs inside the timed part.
 j=$(jq -n --arg d "$wmain" '{tool_name:"Bash",cwd:$d,tool_input:{command:"pnpm test && git status"}}')
 s0=$(wnow); CLAUDE_PROJECT_DIR="$wmain" "$g" <<<"$j" >/dev/null; took=$(($(wnow) - s0))
 if [ "$took" -lt 10000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "a typical command is answered in ${took}ms"
@@ -1269,5 +1279,122 @@ o=$trepo/oth; git init -q -b master "$o"; mkdir -p "$o/.ai-setup"; echo '{}' > "
 git -C "$o" add -A; git -C "$o" -c user.email=t@t -c user.name=t commit -qm x
 tg allow "no ai-setup/, trunk master, local head" "gh pr merge 9 --match-head-commit $(git -C "$o" rev-parse HEAD)" "$o"
 tg allow "no ai-setup/, a head that is not local" "gh pr merge 9 --match-head-commit $(sha 7)" "$o"
+
+# A batch head has its commits checked at the merge (ai-batch-check, CLK-276), and every merge of a command shares one limit
+# that ends before the hook's: a hook that times out allows the command.
+G remote set-url origin "$trepo/origin.git"; G push -qf origin main:main main:testing dev:dev; G fetch -q origin
+tt=$r/projects/demo/.ai-setup/tickets; mkdir -p "$tci"
+green_ci() { jq -n --arg s "$1" '{sha:$s,endSha:$s,clean:true,ok:true,stages:[]}' > "$tci/$1.json"; }
+printf -- '---\nid: D-1\nstatus: in-review\n---\n\n## Log\n' > "$tt/D-1-x.md"
+head_of t/D-1-x dev projects/demo/app >/dev/null; G commit -q --amend -m 'feat(D-1): app'; part=$(G rev-parse HEAD); green_ci "$part"
+G switch -q -c batch/1 dev; G merge -q --no-ff --no-edit t/D-1-x; bh=$(G rev-parse HEAD); G switch -q main; green_ci "$bh"
+echo "$part" > "$tprs/part"; echo "$bh" > "$tprs/batch"
+# This gh answers for the PR in $PR_IS (the batch or its ticket), stalls $STALL s and runs $MOVE after it has read the head.
+mkdir -p "$trepo/bbin"
+cat > "$trepo/bbin/gh" <<'STUB'
+#!/usr/bin/env bash
+if [ -n "${PIDS:-}" ]; then sleep "${STALL:-0}" & echo "$$ $!" >> "$PIDS"; wait $!; else sleep "${STALL:-0}"; fi
+[ -z "${MOVE:-}" ] || bash -c "$MOVE" >/dev/null 2>&1
+if [ "${NAME:-}" = - ]; then jq -n --arg o "$HEADSHA" '{headRefOid:$o}'
+else jq -n --arg o "$HEADSHA" --arg n "${NAME:-t/D-1-x}" '{headRefOid:$o,headRefName:$n}'; fi
+STUB
+chmod +x "$trepo/bbin/gh"
+# bg <allow|deny> <label> <command> [VAR=value...]: in the project, with that gh first on PATH.
+bg() { local want=$1 label=$2 cmd=$3; shift 3; tg "$want" "batch: $label" "$cmd" "$r/projects/demo" PATH="$trepo/bbin:$tbin:$PATH" "$@"; }
+M="gh pr merge 1 --merge"; L="$M --match-head-commit"
+bg deny  "a batch with an unapproved ticket, green CI record" "$L $bh"
+says "names the commit and the step" "refused ${part:0:12} (D-1)" "A reviewer logs in D-1: REVIEW APPROVED @ $part"
+echo "- 2026-12-24T10:00Z · reviewer · REVIEW APPROVED @ $part" >> "$tt/D-1-x.md"
+bg allow "the same batch once the ticket is approved" "$L $bh"
+bg allow "a ticket PR" "$L $part"
+# Pinned means the literal SHA: the shell fills anything else in after the check.
+bg deny  "covered batch, no --match-head-commit" "$M" HEADSHA="$bh" NAME=batch/1
+says "the denial prints the option with the SHA" "--match-head-commit $bh"
+bg deny  "covered batch, \"\$SHA\"" "$L \"\$SHA\"" HEADSHA="$bh" NAME=batch/1
+bg deny  "covered batch, =\$SHA" "$M --match-head-commit=\$SHA" HEADSHA="$bh" NAME=batch/1
+bg deny  "covered batch, a command substitution" "$L \"\$(gh pr view 1 --json headRefOid -q .headRefOid)\"" HEADSHA="$bh" NAME=batch/1
+says "says to write the SHA itself" "--match-head-commit $bh"
+bg deny  "another branch's PR at a batch commit, unpinned" "$L \"\$SHA\"" HEADSHA="$bh" NAME=t/D-1-x
+bg allow "covered batch, the literal SHA" "$L $bh" HEADSHA="$bh" NAME=batch/1
+bg allow "ticket PR, no --match-head-commit" "$M" HEADSHA="$part"
+bg allow "ticket PR, \"\$SHA\"" "$L \"\$SHA\"" HEADSHA="$part"
+bg deny  "gh answers without headRefName" "$M" HEADSHA="$part" NAME=-
+# A release PR whose head a new batch branch also points at has nothing new to check.
+G branch batch/9 dev; green_ci "$devh"; bg allow "release head at the dev tip, batch/9 on it" "$L $devh"
+G branch -qf batch/9 origin/testing; green_ci "$(G rev-parse origin/testing)"
+bg allow "release head at the testing tip, batch/9 on it" "$L $(G rev-parse origin/testing)"
+G branch -qD batch/9
+# The release PR (testing into main), testing ahead of main: pinned to the full SHA with a green record it passes, also
+# when a batch branch, here and on origin, sits on that commit. The gate judges the head; it never reads the PR's base.
+G push -qf origin dev:testing; G fetch -q origin; rel=$(G rev-parse origin/testing); green_ci "$rel"
+bg allow "release PR testing into main, pinned" "$L $rel" HEADSHA="$rel" NAME=testing
+G branch batch/8 "$rel"; G push -q origin "$rel:refs/heads/batch/8"; G fetch -q origin
+bg allow "release PR testing into main, pinned, a batch branch on that commit" "$L $rel" HEADSHA="$rel" NAME=testing
+G push -q origin :refs/heads/batch/8; G update-ref -d refs/remotes/origin/batch/8; G branch -qD batch/8
+# (b) a ticket PR into dev in this project, which has batches: judged by its CI record, as before. The pass is "a ticket PR".
+norec=$(G commit-tree -p dev -m 'feat(D-1): no record' 'dev^{tree}'); G branch t/D-1-y "$norec"
+bg deny  "a ticket PR with no CI record" "$L $norec" HEADSHA="$norec" NAME=t/D-1-y
+says "today's refusal" "no CI record for ${norec:0:12}" "run pnpm pipeline ci on the pushed head"
+# The batch only on origin, moved between gh's answer and the fetch: the branch name catches it.
+G push -q origin "$bh:refs/heads/batch/5"; G update-ref -d refs/remotes/origin/batch/5; G branch -qm batch/1 kept
+moved=$(G commit-tree -p "$bh" -m 'feat(D-1): later' "$bh^{tree}")
+bg deny  "only on origin and moved during the check" "$M" HEADSHA="$bh" NAME=batch/5 MOVE="git push -q origin $moved:refs/heads/batch/5"
+says "still asks for the literal SHA" "--match-head-commit $bh"
+G push -q origin :refs/heads/batch/5; G update-ref -d refs/remotes/origin/batch/5 2>/dev/null
+# Detection. The batch only on origin while another branch here sits at its commit.
+echo "- 2026-12-24T11:00Z · reviewer · REVIEW CHANGES @ $part" >> "$tt/D-1-x.md"
+G push -q origin "$bh:refs/heads/batch/1"; G update-ref -d refs/remotes/origin/batch/1; G branch -qD kept; G branch probe "$bh"
+bg deny  "only on origin, another branch at its commit" "$L $bh"
+says "judged as a batch" "refused ${part:0:12} (D-1)"
+G update-ref -d refs/remotes/origin/batch/1; G push -q origin :refs/heads/batch/1
+# A fetch that fails denies wherever there is a trace of batches, and nowhere else.
+G remote set-url origin "$trepo/missing.git"
+bg allow "origin unreachable, no trace of a batch" "$L $part"
+G update-ref refs/remotes/origin/batch/7 "$base"
+bg deny  "origin unreachable, a batch branch at another commit" "$L $part"
+says "says why" "origin could not be fetched" "git fetch origin"
+G update-ref -d refs/remotes/origin/batch/7
+old_dev=$(G rev-parse origin/dev)
+G update-ref refs/remotes/origin/dev "$(G commit-tree -p dev -p t/D-1-x -m 'Merge pull request #2 from o/batch/0' 'dev^{tree}')"
+bg deny  "origin unreachable, a merge on origin/dev names a batch whose branch is gone" "$L $part"
+G update-ref refs/remotes/origin/dev "$old_dev"
+printf '%040d\n' 0 | tr 0 1 > "$r/.git/refs/remotes/origin/broken"
+bg deny  "origin unreachable and the history cannot be read" "$L $part"
+says "names a next step" "git fetch origin"
+rm "$r/.git/refs/remotes/origin/broken"
+G remote set-url origin "$trepo/origin.git"; G update-ref refs/remotes/origin/batch/1 "$bh"
+# Time. Each of these used to outlast the hook, or could.
+echo "- 2026-12-24T12:00Z · reviewer · REVIEW APPROVED @ $part" >> "$tt/D-1-x.md"
+gone() { local p m=ok; [ -s "$1" ] || m=FAIL; for p in $(cat "$1" 2>/dev/null); do ! kill -0 "$p" 2>/dev/null || m=FAIL; done
+  [ $m = ok ] || fail=1; printf '%-5s %-6s tooling: batch: %s\n' "$m" child "$2"; }
+quick() { local m=ok; [ $((SECONDS - start)) -lt "$1" ] || { m=FAIL; fail=1; }; printf '%-5s %-6s tooling: batch: %s\n' "$m" time "$2 in $((SECONDS - start))s"; }
+start=$SECONDS
+bg deny  "gh stalls 20 s, a 3 s budget" "$M" HEADSHA="$part" STALL=20 AI_GUARD_MERGE_SECS=3 PIDS="$trepo/gh-pids"
+quick 15 "denied"
+says "says what to do" "--match-head-commit <full sha>"
+gone "$trepo/gh-pids" "no child of the stalled gh is left"
+bg deny  "two merges share the budget: 5 s of gh each, 9 s in all" "$M; $M" HEADSHA="$part" STALL=5 AI_GUARD_MERGE_SECS=9
+bg allow "one of them fits" "$M" HEADSHA="$part" STALL=5 AI_GUARD_MERGE_SECS=9
+printf '#!/usr/bin/env bash\n[ "$1" != merge-tree ] || { sleep 40 & echo "$$ $!" >> "%s"; wait $!; }\nexec %s "$@"\n' "$trepo/git-pids" "$realgit" > "$trepo/bbin/git"
+chmod +x "$trepo/bbin/git"
+start=$SECONDS
+bg deny  "git merge-tree hangs inside the check" "$L $bh"
+quick 25 "denied"
+says "the check's own limit" "ran out of time after 10 s"
+gone "$trepo/git-pids" "no child of the hung git is left"
+rm "$trepo/bbin/git"
+# A guard that cannot load its library denies a merge and nothing else.
+cp -R "$(dirname "$g")" "$trepo/nolib"; rm "$trepo/nolib/_ai-lib.sh"; real_g=$g; g=$trepo/nolib/ai-guard
+bg deny  "no _ai-lib.sh next to the guard" "$L $part"
+says "says it could not judge" "could not judge"
+bg allow "no merge in the command" "echo hello"
+g=$real_g
 rm -rf "${trepo:?}"
+
+# The deny comes before the hook's own timeout, and it is the stall that was cut, not an early refusal for something else.
+hook=$(jq '[.hooks.PreToolUse[].hooks[] | select(.command | test("ai-guard")) | .timeout][0]' "$(dirname "$g")/../hooks/hooks.json")
+wait "$slow_pid"; read -r d took < "$slow/result"
+if [ "$d" = deny ] && [ "$took" -ge 30 ] && [ "$took" -le $((hook - 5)) ]; then m=ok; else m=FAIL; fail=1; fi
+printf '%-5s %-6s merge: %s\n' "$m" "$d" "gh stalls 62 s and the environment asks for 600 s: answered after ${took}s, hook timeout ${hook}s"
+rm -rf "${slow:?}"
 exit $fail

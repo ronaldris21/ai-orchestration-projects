@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+{ # one block to the last line: a half-written copy (a pull in progress) is a syntax error, exit 2, which denies
 # PreToolUse hook: deny tool calls that would put secret-file contents into the
 # transcript (Read/Grep of .env*, or a shell command that prints one). .env.example
 # and sourcing a file into the environment (`. .env.dev`, `set -a`) stay allowed.
@@ -13,6 +14,25 @@
 # ticket id in its path (`--body` and stdin are exempt).
 # Sprint mode is the owner's: denies Skill args or `ai-sprint on` that arm it and shell or file-tool writes of its state. A script still can.
 set -u
+# The merge time limit, all of it in this block; the Bash branch below calls judge_merges (CLK-216 will replace both). All
+# merges of a command share 45 s counted from here, inside the 60 s hooks.json gives this hook, because a hook that times
+# out allows. AI_GUARD_MERGE_SECS (1-9) can only lower it.
+SECONDS=0
+judge_merges() { # <command> <hook cwd>
+  local secs=45 left why
+  [[ "$1" == *merge* ]] || return 0             # literal in merge_gate's pattern
+  [[ ${AI_GUARD_MERGE_SECS:-} =~ ^[1-9]$ ]] && secs=$AI_GUARD_MERGE_SECS
+  . "$here/_ai-lib.sh"
+  left=$((secs - SECONDS)); [ "$left" -gt 0 ] || left=1
+  why=$(ai_deadline "$left" merge_judge "$@"); case $? in     # every exit but 0 denies, so an error here cannot allow
+    0) ;;
+    9) deny "$why" ;;
+    137) deny "ai-guard: judging the gh pr merge in this command took over $secs s (a stalled gh, git or network), so it is denied. Retry with one merge per command and --match-head-commit <full sha>." ;;
+    *) deny "ai-guard: could not judge the gh pr merge in this command, so it is denied: $why" ;;
+  esac
+}
+# merge_gate as ai_deadline runs it, in its own process: exit 0 allows, 9 denies.
+merge_judge() { deny() { printf '%s\n' "$1"; exit 9; }; merge_gate "$@"; exit 0; }
 here=$(cd "$(dirname "$0")" && pwd)
 input=$(cat)
 # Edit/Write/NotebookEdit only matter here when they name the load-gate state dir: skip jq for every other file.
@@ -246,7 +266,10 @@ merge_gate() {
     if [[ "$m" =~ [[:space:]](-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]] ]]; then rf=${BASH_REMATCH[3]}; args=(-R "${rf//[\"\']/}")
     elif [[ "$m" =~ GH_REPO=([^[:space:]]+) ]]; then rf=${BASH_REMATCH[1]}; args=(-R "${rf//[\"\']/}"); fi
     if [ -n "$words" ]; then while IFS= read -r w; do args+=("$w"); done <<<"$words"; fi
-    why=$(cd "$cwd" 2>/dev/null; "$here/ai-review-gate" --merge ${args[@]+"${args[@]}"}) || deny "$why"
+    why=$(cd "$cwd" 2>/dev/null; "$here/ai-review-gate" --merge ${args[@]+"${args[@]}"}) ||
+      deny "${why:-ai-guard: ai-review-gate failed without a message (missing or half-written, a pull in progress?), so the merge is denied: retry.}"
+    # An empty gate, and one from before batches were checked, exit 0 too: only this ending allows.
+    [[ "$why" == *" (batch heads checked)" ]] || deny "ai-guard: ai-review-gate did not say it checked batch heads (old, empty or half-written, a pull in progress?), so the merge is denied: retry in a minute."
   done < <(LC_ALL=C grep -obE "$re" <<<"$c")
 }
 # Only treehouse creates slots, inside its own process, so an add typed by an agent is an improvised worktree wherever it
@@ -297,7 +320,7 @@ case "$tool" in
     # Merges are judged first: the checks below are slow on long commands, and a hook that times out does not deny.
     # One jq call: the cwd, after a flag that says the normalized command names "worktree".
     meta=$(jq -r "(if $wt_norm | implode | contains(\"worktree\") then \"1\" else \"0\" end) + (.cwd // \"\")" <<<"$input")
-    merge_gate "$c" "${meta:1}"
+    judge_merges "$c" "${meta:1}"
     [[ "$meta" != 1* ]] || wt_gate "${meta:1}"
     sprint_gate
     lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}; lg_segs=${lg_segs//|/$'\n'}; lg_segs=${lg_segs//&/$'\n'}
@@ -360,3 +383,4 @@ case "$tool" in
     [ -z "$note" ] || jq -n --arg c "$note" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}' ;;
 esac
 exit 0
+}

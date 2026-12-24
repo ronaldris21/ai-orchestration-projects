@@ -1,0 +1,137 @@
+#!/usr/bin/env -S bash -p
+# ai-batch-check <commit>   (ai-review-gate --merge calls it when the head is a batch; run it first, before CI)
+# Run it inside the project. Is every commit of <commit> that is on none of origin/dev, origin/testing and origin/main
+# covered by an approval? Such a commit belongs to the ticket its subject names (compared as a whole ID, ai_ticket_of),
+# and a merge that names none and only brings in commits of those bases to the ticket of the commit it was made on.
+# It passes when
+#   1. the standing approval of that ticket (ai_review_verdict) is at it or at a descendant of it in the batch, and the
+#      approved commit names a ticket; or
+#   2. it is a merge of two parents whose tree is what git merge-tree makes of them; or
+#   3. a reviewer's line in the project's log.tsv names it: `<time>\treviewer\treview\t<batch>\tBATCH EDITS APPROVED @ <sha>`,
+#      with no later reviewer line there that cancels it.
+# It reads git, the tickets and log.tsv. It fetches nothing and calls no gh.
+#   exit 0  every commit is covered, or there is no new commit
+#   exit 1  refused: one line per uncovered commit, each with the step that fixes it
+#   exit 2  cannot tell (a git, awk, ticket or log.tsv read failed, or two files hold one ticket); the reason on stderr
+set -uo pipefail
+unset BASH_ENV ENV GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE AI_SETUP_TICKETS AI_SETUP_PROJECT
+here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
+die() { echo "ai-batch-check: cannot tell: $*" >&2; exit 2; }
+declare -F ai_ticket_of >/dev/null || die "_ai-lib.sh is old or half-written (a pull in progress?): retry"
+ai_locate "$PWD" || die "no project here: run it from inside the project folder"
+head=$(git rev-parse -q --verify "${1:-}^{commit}") || die "no commit ${1:-}: git fetch origin, then pass its full SHA"
+log=$(git -c log.showSignature=false log --topo-order --format='%H%x09%P%x09%s' "$head" --not refs/remotes/origin/{dev,testing,main} --) ||
+  die "git log failed: origin/dev, origin/testing and origin/main must all be here (git fetch origin)"
+# ai-review-gate passes a batch only when the last line says "passed".
+[ -n "$log" ] || { printf 'ai-batch-check: every commit is already on origin/dev, origin/testing or origin/main\nai-batch-check: passed %s\n' "$head"; exit 0; }
+labels=$(awk -F'\t' -v OFS='\t' '
+  function ticket(s) {                                                      # the whole ID, so CLK-85a is not CLK-85
+    if (match(s, /^[a-z]+\([A-Za-z][A-Za-z0-9]*-[0-9]+[A-Za-z0-9]*/)) { s = substr(s, RSTART, RLENGTH); sub(/^[a-z]+\(/, "", s); return s }
+    if (match(s, / into (t\/)?[A-Za-z][A-Za-z0-9]*-[0-9]+[A-Za-z0-9]*/)) { s = substr(s, RSTART, RLENGTH); sub(/^ into (t\/)?/, "", s); return s }
+    return "-" }
+  { print $1, ticket($3), $2 }' <<<"$log") || die "cannot read the commit subjects"
+while IFS= read -r id; do
+  to=$(ai_ticket_of "$AI_TICKETS" "$id")
+  [ "$to" = "$id" ] || labels=$(awk -F'\t' -v OFS='\t' -v id="$id" -v to="$to" '$2 == id { $2 = to } { print }' <<<"$labels") || die "cannot read the commit subjects"
+done < <(cut -f2 <<<"$labels" | sort -u | grep -E -- '-[0-9]+[A-Za-z]')
+
+facts="" reasons=""                                                         # facts: "edit <sha>", "held|nofile <ID>" or "<ID> <approved sha>"
+while IFS= read -r id; do
+  f=$(find "$AI_TICKETS" -maxdepth 1 \( -name "$id-*.md" -o -name "$id.md" \)) || die "cannot read the tickets"
+  [ -n "$f" ] || { facts+="nofile"$'\t'"$id"$'\n'; continue; }
+  [ "$f" = "${f%%$'\n'*}" ] || die "two ticket files hold $id in $AI_TICKETS: keep one"
+  [ -r "$f" ] || die "cannot read $f"
+  if [ "$(ai_ticket_field "$f" status)" = changes-requested ]; then facts+="held"$'\t'"$id"$'\n'
+  elif out=$(ai_review_verdict "$f"); then facts+="$id"$'\t'"$out"$'\n'
+  else [ -n "$out" ] || die "cannot read $f"; reasons+="$id"$'\t'"${out//$'\t'/ }"$'\n'; fi
+done < <(cut -f2 <<<"$labels" | sort -u | grep -vx -- -)
+
+# Edit approvals come from log.tsv only. Every reviewer line there counts: anything but the exact form cancels those above
+# it, except a ticket verdict that names nothing of this batch: no ticket (letters ignored), no commit, not the word "batch".
+edits="" tsv=$AI_MAIN/$AI_PROJECT_REL/.ai-setup/log.tsv
+if [ -e "$tsv" ]; then
+  [ -f "$tsv" ] || die "$tsv is not a file"
+  edits=$(awk -F'\t' -v OFS='\t' '
+    function names_batch(l,   r) {
+      if (l ~ /batch/) return 1
+      for (r = l; match(r, /[a-z][a-z0-9]*-[0-9]+/); r = substr(r, RSTART + RLENGTH)) if (substr(r, RSTART, RLENGTH) in ours) return 1
+      for (r = l; match(r, /[0-9a-f]+/); r = substr(r, RSTART + RLENGTH)) if (RLENGTH > 6 && substr(r, RSTART, 7) in ours) return 1
+      return 0 }
+    NR == FNR { ours[substr($1, 1, 7)]; t = tolower($2); if (match(t, /[a-z][a-z0-9]*-[0-9]+/)) ours[substr(t, RSTART, RLENGTH)]; next }
+    { who = tolower($0); sub(/^[^a-z]*([0-9]t[0-9:.]*z?)?[^a-z]*/, "", who); mine = who ~ /^reviewer/ || (NF > 2 && tolower($2) ~ /reviewer/)
+      for (i = 3; i <= NF; i++) if (tolower($i) ~ /^reviewer(-[a-z0-9-]+)?$/) mine = 1   # glued to a row without a newline
+      if (!mine) next }
+    NF == 5 && $2 ~ /^reviewer(-[A-Za-z0-9-]+)?$/ && $5 ~ /^BATCH EDITS APPROVED @ [0-9a-f]+$/ && length($5) == 63 { ok[substr($5, 24)] = 1; next }
+    NF == 5 && $2 ~ /^reviewer(-[A-Za-z0-9-]+)?$/ && $4 ~ /^[A-Za-z][A-Za-z0-9]*-[0-9]+[A-Za-z0-9]*$/ &&
+      $5 ~ /^REVIEW (APPROVED|CHANGES) @ [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]/ && !names_batch(tolower($0)) { next }
+    { gsub(/\t/, " "); for (s in ok) if (ok[s] == 1) ok[s] = substr($0, 1, 200) }
+    END { for (s in ok) print (ok[s] == 1 ? "edit" : "gone"), s, ok[s] }' <(printf '%s\n' "$labels") "$tsv") || die "cannot read $tsv"
+fi
+facts+=$edits
+
+# One line per commit that no approval covers: sha, ticket, parents, why, the approval that why is about.
+rest=$(awk -F'\t' -v OFS='\t' '
+  NR == FNR { if ($1 == "edit") edit[$2]; else if ($1 == "held") held[$2]; else if ($1 == "nofile") nofile[$2]; else if ($1 != "gone" && $2 != "") { who[++m] = $1; ap[m] = $2 }; next }
+  { c[++n] = $1; id[$1] = $2; par[$1] = $3 }
+  END {
+    for (x = n; x > 0; x--) {                                               # parents first
+      k = split(par[c[x]], p, " ")
+      # A merge of commits that are on a base already belongs to the ticket it was made on.
+      if (id[c[x]] == "-" && k == 2 && (p[1] in id) && !(p[2] in id)) id[c[x]] = id[p[1]]
+      for (i = 1; i <= m; i++) if (index(c[x], ap[i]) == 1) at[i] = c[x] }
+    for (i = 1; i <= m; i++) {
+      if (!(i in at)) { why[who[i]] = "absent" OFS ap[i]; continue }
+      if (id[at[i]] == "-") { why[who[i]] = "ignored" OFS at[i]; continue } # a batch merge: its review covers no branch
+      by[at[i]] = by[at[i]] " " who[i] " "; why[who[i]] = "below" OFS at[i] }
+    for (x = 1; x <= n; x++) {                                              # children first
+      j = split(by[c[x]], w, " "); k = split(par[c[x]], p, " ")
+      for (i = 1; i <= k; i++) for (l = 1; l <= j; l++) if (!index(by[p[i]], " " w[l] " ")) by[p[i]] = by[p[i]] " " w[l] " "
+      t = id[c[x]]
+      if (!(c[x] in edit) && !index(by[c[x]], " " t " ")) print c[x], t, par[c[x]], (t in held) ? "held" OFS "-" : (t in nofile) ? "nofile" OFS "-" : (t in why) ? why[t] : "none" OFS "-" }
+    print "end", n }' <(printf '%s\n' "$facts") <(printf '%s\n' "$labels")) || die "cannot join commits and approvals"
+[[ "${rest##*$'\n'}" == end$'\t'* ]] || die "cannot join commits and approvals"
+
+rc=0 asked=""
+while IFS=$'\t' read -r c id parents why sha; do
+  [ "$c" != end ] || continue
+  read -r p1 p2 more <<<"$parents"
+  if [ -n "$p2" ] && [ -z "$more" ]; then
+    want=$(git rev-parse "$c^{tree}") || die "cannot read the tree of $c"
+    got=$(git merge-tree --write-tree "$p1" "$p2" 2>/dev/null); m=$?
+    [ "$m" -le 1 ] || die "git merge-tree failed on $c"
+    { [ "$m" = 0 ] && [ "$got" = "$want" ]; } && continue
+  fi
+  rc=1 review="REVIEW APPROVED @ $c" covered=""
+  while read -r aid top; do                                                 # no process per commit: this list is long
+    [ "$aid" != "$id" ] || ! git merge-base --is-ancestor "$c" "$top" || covered=$top
+  done <<<"$asked"
+  [ -z "$covered" ] || { echo "refused ${c:0:12} ($id): the line for ${covered:0:12} covers it too"; continue; }
+  edit="A reviewer reads git show --remerge-diff $c, then runs: printf '%s\\treviewer\\treview\\tbatch\\tBATCH EDITS APPROVED @ %s\\n' \"\$(date -u +%Y-%m-%dT%H:%MZ)\" $c >>'$tsv'"
+  gone=$(awk -F'\t' -v c="$c" '$1 == "gone" && $2 == c { print $3 }' <<<"$edits")
+  [ -z "$gone" ] || edit="its edit approval was cancelled by a later reviewer line ($gone). $edit"
+  hand=""
+  if [ -n "$more" ]; then hand="an octopus merge: merge one branch at a time and rebuild the batch. Or keep this merge: "
+  elif [ -n "$p2" ]; then
+    hand="a merge changed by hand. For a conflict between two tickets: merge the earlier ticket's branch into the later one, resolve there, get that head reviewed and rebuild the batch from its base. Or keep this merge: "
+  fi
+  reason=$(awk -F'\t' -v id="$id" '$1 == id { print $2 }' <<<"$reasons")
+  case $why in    # an approval on another line of commits must keep standing, so that commit gets an edit line
+    absent)                                   # after the approved commit (it is on a base): new work, so the ticket reviews it
+      if git merge-base --is-ancestor "$c" "$sha" 2>/dev/null; then why=newer
+      elif git merge-base --is-ancestor "$sha" "$c" 2>/dev/null; then why=none; fi ;;
+    below) ! git merge-base --is-ancestor "$sha" "$c" || why=none ;;
+  esac
+  case $id:$why in
+    -:*) fix="${hand:-its subject names no ticket. }$edit" ;;
+    *:nofile) fix="${hand}there is no ticket $id. $edit" ;;
+    *:held) fix="$id is changes-requested. Get it approved again, or rebuild the batch without it" ;;
+    *:newer) fix="$id is approved at ${sha:0:12}, a later commit that is not in this batch. Rebuild the batch with it" ;;
+    *:none|*:ignored) fix="no approval of $id covers it${reason:+ ($reason)}. A reviewer logs in $id: $review"; asked+="$id $c"$'\n'
+      [ "$why" = none ] || fix="$id is approved at ${sha:0:12}, but that merge names no ticket, so it covers no branch. A reviewer logs in $id: $review" ;;
+    *) fix="$id is approved at ${sha:0:12}, on another line of commits. $edit" ;;
+  esac
+  echo "refused ${c:0:12} ($id): $fix"
+done <<<"$rest"
+[ $rc != 0 ] || echo "ai-batch-check: passed $head"
+[ $rc = 0 ] || echo "Only the newest reviewer line of a ticket counts, with the full 40-character SHA. BATCH EDITS lines count only in $tsv; one in a ticket's log withdraws that ticket's approval. If the listed commits are already merged, run git fetch origin."
+exit $rc
