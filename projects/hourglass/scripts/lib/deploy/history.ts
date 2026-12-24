@@ -187,6 +187,13 @@ export function deployedBy(records: readonly DeployRecord[], env: DeployTarget, 
 export const lastServed = (records: readonly DeployRecord[]): DeployRecord | null =>
   records.findLast((r) => r.result === "ok" && servesProduction(r)) ?? null;
 
+/** The note of a rollback whose target a person named with `--to`. A plain rollback reads it back. */
+export const namedNote = (user: string, ran: string) => `operator ${user} named the target; running image: ${ran}`;
+
+/** Whether a `--to` moved production since its last good deploy: then only a person knows which version is the right one. */
+const movedByName = (records: readonly DeployRecord[]) =>
+  records.slice(records.findLastIndex((r) => r.action === "deploy" && r.result === "ok") + 1).some((r) => r.action === "rollback" && r.result === "ok" && r.note.startsWith("operator "));
+
 /** The step a failed rollback records. It says more when production stayed on the version it was leaving. */
 export const rollbackEndedAt = (step: string, swapStarted: boolean, putBack: boolean) =>
   putBack ? `${step} (put back)` : step === "swap" && !swapStarted ? "swap (not started)" : step;
@@ -205,7 +212,7 @@ export type RollbackChoice = { target: string; deployedAt: string; tested: boole
 
 /**
  * Where a rollback goes, or why it refuses. Plain: `rollbackTarget`, unless nobody can tell what production runs or its
- * newest swap failed: then one step back is one too many, and a person names the target with `to`. `to` takes any commit
+ * newest swap failed or a `--to` moved it since its last good deploy: then a person names the target with `to`. `to` takes any commit
  * with a good production deploy that is `eligible`; `tested` says whether it ever met today's schema.
  */
 export function rollbackChoice(records: readonly DeployRecord[], { current, reason }: { current: string; reason: string }, to: string | undefined, eligible: (sha: string) => boolean): RollbackChoice {
@@ -215,6 +222,10 @@ export function rollbackChoice(records: readonly DeployRecord[], { current, reas
   if (!current) {
     const next = served && ` Once docker answers, the owner runs, in a terminal: ${rollbackCommand(restartTarget(records))}`;
     return { refuse: `cannot tell what production runs: ${reason}. Nothing was changed.${next}` };
+  }
+  if (movedByName(records)) {
+    const list = goodDeploys(records).filter((r) => !sameCommit(r.sha, current) && eligible(r.sha)).slice(0, 3).map((r) => `\n  deployed ${utcMinute(r.time)}: ${rollbackCommand(r.sha)}`);
+    return { refuse: `production was last put on its version by --to, so a plain rollback could pick the wrong one. Nothing was changed.${list.length ? ` A person names the version, in a terminal:${list.join("")}` : ""}` };
   }
   const failedDeploy = swap?.result === "failed" && !sameCommit(swap.sha, current) && sameCommit(swap.prevSha, current);
   const failedRollback = !sameCommit(served, current) && sameCommit(restartTarget(records), current);
@@ -226,9 +237,14 @@ export function rollbackChoice(records: readonly DeployRecord[], { current, reas
   return target ? { target, deployedAt: "", tested: true } : { refuse: `nothing to roll back to: no successful deploy of an origin/main commit older than the running ${tagOf(current)}. A person can name one: ${rollbackCommand("<sha12>")}` };
 }
 
-function namedTarget(records: readonly DeployRecord[], to: string, eligible: (sha: string) => boolean, tested: readonly string[]): RollbackChoice {
+/** The newest good production deploy of each commit, newest first. */
+function goodDeploys(records: readonly DeployRecord[]): DeployRecord[] {
   const newestOf = new Map(records.filter((r) => r.action === "deploy" && r.result === "ok").map((r) => [tagOf(r.sha), r]));
-  const ran = [...newestOf.values()].sort((a, b) => b.time.localeCompare(a.time));
+  return [...newestOf.values()].sort((a, b) => b.time.localeCompare(a.time));
+}
+
+function namedTarget(records: readonly DeployRecord[], to: string, eligible: (sha: string) => boolean, tested: readonly string[]): RollbackChoice {
+  const ran = goodDeploys(records);
   const found = ran.find((r) => sameCommit(r.sha, to));
   if (found && eligible(found.sha)) return { target: found.sha, deployedAt: found.time, tested: tested.some((sha) => sameCommit(sha, found.sha)) };
   const why = found ? `${tagOf(to)} is not on origin/main, or docker lists no image of it` : `production never ran ${tagOf(to)}`;

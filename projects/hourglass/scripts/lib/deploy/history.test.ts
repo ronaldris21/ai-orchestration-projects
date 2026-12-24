@@ -11,6 +11,7 @@ import {
   dataLossProblems,
   formatRecord,
   lastServed,
+  namedNote,
   parseRecords,
   deployBlockedReason,
   testHookRefusal,
@@ -289,6 +290,45 @@ describe("rollbackChoice (CLK-297)", () => {
         at(rec("rollback", NEW, "ok", NOW.slice(0, 12)), "2026-12-29T15:30:00.000Z"),
       ];
       expect(rollbackChoice(log, running(NEW), undefined, all)).toEqual({ refuse: expect.any(String) });
+    });
+
+    describe("after a --to", () => {
+      const named = (sha: string, prev: string, time = "2026-12-29T15:20:00.000Z") => {
+        const row = { ...at(rec("rollback", sha, "ok", prev), time), note: namedNote("ris", prev || "no app-prod container") };
+        return parseRecords(formatRecord(row))[0]!; // as deploys.tsv gives it back
+      };
+      const line = (sha: string, day: string) => `\n  deployed ${day} UTC: pnpm run pipeline rollback --env production --to ${sha.slice(0, 12)}`;
+      const older = line(MID, "2026-12-06 13:16") + line(OLD, "2026-12-06 10:03");
+      const refusal = (list: string) => ({ refuse: `production was last put on its version by --to, so a plain rollback could pick the wrong one. Nothing was changed. A person names the version, in a terminal:${list}` });
+
+      it.each([["the broken version", NEW.slice(0, 12)], ["nothing readable", ""]])("runbook D3: refuses when it replaced %s, with the line to type for each version", (_what, prev) => {
+        expect(rollbackChoice([...afterFailedSwap, named(NOW, prev)], running(NOW), undefined, all)).toEqual(refusal(older));
+      });
+
+      it("offers only what --to accepts", () => {
+        expect(rollbackChoice([...afterFailedSwap, named(NOW, "")], running(NOW), undefined, (sha) => sha !== MID)).toEqual(refusal(line(OLD, "2026-12-06 10:03")));
+      });
+
+      it.each([
+        ["a deploy that failed before its swap", at(rec("deploy", NEW, "failed", NOW.slice(0, 12)), "2026-12-29T15:40:00.000Z", "backup")],
+        ["a deploy whose swap failed", at(rec("deploy", NEW, "failed", NOW.slice(0, 12)), "2026-12-29T15:40:00.000Z", "prod")],
+        ["a testing deploy", at(rec("test-deploy", NEW, "ok"), "2026-12-29T15:40:00.000Z")],
+      ])("still refuses after %s", (_what, later) => {
+        expect(rollbackChoice([...afterFailedSwap, named(NOW, ""), later], running(NOW), undefined, all)).toEqual(refusal(older));
+      });
+
+      it("a plain rollback works as before once a normal deploy went through", () => {
+        const log = [...afterFailedSwap, named(NOW, ""), at(rec("deploy", NEW, "ok", NOW.slice(0, 12)), "2026-12-29T16:00:00.000Z")];
+        expect(rollbackChoice(log, running(NEW), undefined, all)).toMatchObject({ target: NOW });
+      });
+
+      it("a second --to still goes through", () => {
+        expect(rollbackChoice([...afterFailedSwap, named(NOW, "")], running(NOW), MID.slice(0, 12), all)).toMatchObject({ target: MID });
+      });
+
+      it("a plain rollback after a plain one still goes one further back", () => {
+        expect(rollbackChoice([...good, at(rec("rollback", MID, "ok", NOW.slice(0, 12)), "2026-12-29T15:20:00.000Z")], running(MID), undefined, all)).toMatchObject({ target: OLD });
+      });
     });
 
     it("works again once a later deploy went through", () => {

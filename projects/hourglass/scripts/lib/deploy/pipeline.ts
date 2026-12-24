@@ -89,6 +89,7 @@ import {
   type DeployTarget,
   rehearsalDbName,
   rollbackChoice,
+  namedNote,
   rollbackEndedAt,
   tagOf,
   testHookRefusal,
@@ -616,7 +617,7 @@ export async function runRollback(lock: Lock, plan: RollbackPlan): Promise<numbe
   const chosen = await chooseRollback(plan);
   if (!chosen) return 1;
   const { current, reason, target } = chosen;
-  const named = to ? `operator ${userInfo().username} named the target; running image: ${tagOf(current) || reason}` : "";
+  const named = to ? namedNote(userInfo().username, tagOf(current) || reason) : "";
   const { t0, log, prefix } = makeLogger(`rollback ${current || "none"}`);
   let result: DeployRecord["result"] = "failed";
   let failedStep = "";
