@@ -12,6 +12,7 @@ import { cache } from "react";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { clients, projects, tags, timeEntries, timeEntryTags, user, workspaceMembers } from "@/db/schema";
+import { line } from "@/lib/input";
 import { chartBuckets, type ChartBucket, type ChartUnit } from "@/lib/reports/chart";
 import {
   ID_FILTERS,
@@ -303,7 +304,7 @@ export type WeeklyReport = { days: string[]; rows: WeeklyRow[]; dayTotals: numbe
 export type WeeklyInput = { day: string; group: WeeklyGroup; idle: boolean; filters?: ReportFilterState };
 
 const weeklyInput = z.object({
-  day: z.string().refine(isCivilDate, "The week is not a valid date."),
+  day: line(10, "The week is not a valid date.").refine(isCivilDate, "The week is not a valid date."),
   group: z.enum(WEEKLY_GROUPS),
   idle: z.boolean(),
   filters: filtersInput.default(NO_FILTERS),
