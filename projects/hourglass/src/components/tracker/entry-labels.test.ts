@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createFormatter, DEFAULT_PREFERENCES } from "@/lib/format";
-import { addedMessage } from "./entry-labels";
+import { addedMessage, entryDate } from "./entry-labels";
 
 const tz = "America/New_York";
 const now = new Date("2026-12-05T15:00:00Z");
@@ -35,5 +35,19 @@ describe("addedMessage", () => {
   it("uses the user's duration and date formats", () => {
     const chosen = createFormatter({ timeZone: tz, weekStart: "monday", dateFormat: "DD/MM/YYYY", timeFormat: "24h", durationFormat: "decimal" });
     expect(addedMessage(5400, at("2026-11-24T14:00:00Z"), now, chosen)).toBe("Added 1.50 to Tue, 24 Nov.");
+  });
+});
+
+describe("entryDate", () => {
+  const day = (iso: string, prefs = fmt) => entryDate(new Date(iso), now, prefs);
+
+  it("names the day in the viewer's zone, with the year only when it isn't the current one", () => {
+    expect(day("2026-03-12T12:00:00Z")).toBe("Thu, Mar 12");
+    expect(day("2026-01-01T03:00:00Z")).toBe("Wed, Dec 31, 2025");
+    expect(day("2027-01-02T12:00:00Z")).toBe("Sat, Jan 2, 2027");
+  });
+
+  it("follows the date format", () => {
+    expect(day("2026-03-12T12:00:00Z", createFormatter({ ...DEFAULT_PREFERENCES, timeZone: tz, dateFormat: "DD/MM/YYYY" }))).toBe("Thu, 12 Mar");
   });
 });

@@ -10,6 +10,7 @@ import "server-only";
 import { and, eq, exists, gte, inArray, isNotNull, isNull, lt, notExists, or, sql, type SQL } from "drizzle-orm";
 import { cache } from "react";
 import { z } from "zod";
+import type { EntryView } from "@/components/tracker/entry-row";
 import { getDb } from "@/db/client";
 import { clients, projects, tags, timeEntries, timeEntryTags, user, workspaceMembers } from "@/db/schema";
 import { weekStartsOn } from "@/lib/format";
@@ -24,12 +25,14 @@ import {
   type ReportFilterOptions,
   type ReportFilterState,
 } from "@/lib/reports/filters";
-import { GROUPS, isCivilDate, SUB_GROUPS, type Group, type SubGroup } from "@/lib/reports/summary-url";
+import { GROUPS, isCivilDate, MAX_PAGE, SUB_GROUPS, type Group, type SubGroup } from "@/lib/reports/summary-url";
 import { WEEKLY_GROUPS, type WeeklyGroup } from "@/lib/reports/weekly-url";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { addDays, startOfLocalDay, startOfWeekDate } from "@/lib/time";
 import { listClients } from "./clients";
 import { getContext, type Context } from "./context";
+import { loadEntryViews, NEWEST_FIRST } from "./entry-refs";
+import { finishedRow } from "./entry-row";
 import { listProjects } from "./projects";
 import { canManageTeam } from "./roles";
 import { listTags } from "./tags";
@@ -40,6 +43,19 @@ export type SummaryReport = { totalSeconds: number; billableSeconds: number; gro
 export type SummaryBucket = ChartBucket & { seconds: number; billableSeconds: number };
 export type SummaryChart = { unit: ChartUnit; buckets: SummaryBucket[] };
 export type ReportResult<T> = { ok: true; value: T } | { ok: false; error: string };
+/** A row of the detailed report. `userName` is null for a member, who only ever sees their own time. */
+export type DetailedEntry = EntryView & { userName: string | null };
+/** One page of entries; `totalSeconds`, `billableSeconds` and `count` cover the whole filtered set. */
+export type DetailedReport = {
+  totalSeconds: number;
+  billableSeconds: number;
+  count: number;
+  page: number;
+  pageCount: number;
+  pageSize: number;
+  entries: DetailedEntry[];
+};
+export const DETAIL_PAGE_SIZE = 50;
 
 export const MISSING_LABELS = {
   project: "(No project)",
@@ -91,6 +107,8 @@ const summaryInput = rangeInput
   .extend({ group: z.enum(GROUPS), sub: z.enum(SUB_GROUPS).nullable() })
   .refine(inOrder, OUT_OF_ORDER)
   .refine((v) => v.sub !== v.group, "The second level must differ from the first.");
+
+const detailedInput = rangeInput.extend({ page: z.number().int().min(1).max(MAX_PAGE) }).refine(inOrder, OUT_OF_ORDER);
 
 type EntryQuery = { from: string; to: string; filters?: ReportFilterState };
 export type SummaryInput = EntryQuery & { group: Group; sub: SubGroup | null };
@@ -400,4 +418,33 @@ export async function getSummaryChart(input: EntryQuery): Promise<ReportResult<S
       buckets: buckets.map((b, i) => ({ ...b, seconds: Number(sums.get(i + 1)?.seconds ?? 0), billableSeconds: Number(sums.get(i + 1)?.billable ?? 0) })),
     },
   };
+}
+
+/** One page of the entries behind a report. A page past the end answers the last one. */
+export async function getDetailedReport(input: EntryQuery & { page: number }): Promise<ReportResult<DetailedReport>> {
+  const parsed = detailedInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
+  const me = await getContext();
+  const where = await buildEntryFilter(me, parsed.data);
+  const people = (await filterOptions(me)).team;
+  const names = people && new Map(people.map((p) => [p.id, p.name]));
+  const userName = (userId: string) => (names ? (names.get(userId) ?? MISSING_LABELS.user) : null);
+
+  // One snapshot, so the count and the totals are the ones of the rows.
+  const report = await getDb().transaction(
+    async (tx) => {
+      const [sums] = await tx.select({ count: sql<string>`count(*)`, seconds: SECONDS, billable: BILLABLE }).from(timeEntries).where(where);
+      const count = Number(sums?.count ?? 0);
+      const pageCount = Math.max(1, Math.ceil(count / DETAIL_PAGE_SIZE));
+      const page = Math.min(parsed.data.page, pageCount);
+      const rows = await loadEntryViews(tx, where, NEWEST_FIRST, { limit: DETAIL_PAGE_SIZE, offset: (page - 1) * DETAIL_PAGE_SIZE });
+      const entries = rows.flatMap((row) => {
+        const view = finishedRow(row);
+        return view ? [{ ...view, userName: userName(row.userId) }] : [];
+      });
+      return { totalSeconds: Number(sums?.seconds ?? 0), billableSeconds: Number(sums?.billable ?? 0), count, page, pageCount, pageSize: DETAIL_PAGE_SIZE, entries };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+  return { ok: true, value: report };
 }
