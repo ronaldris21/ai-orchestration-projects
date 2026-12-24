@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PROJECT_ROOT } from "./env";
-import { CI_STAGES } from "./ci-stages";
+import { CI_STAGES, stagesFor } from "./ci-stages";
+import { DEPLOY_STAGE } from "./deploy-test-paths";
 import { BASELINE_PLATFORM, visualPlatformProblem } from "./visual";
 
 const pkg = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> };
@@ -22,6 +23,18 @@ describe("CI_STAGES", () => {
   it("runs the visual suite through the platform check", () => {
     expect(pkg.scripts["test:visual"]).toContain("scripts/visual.ts");
     expect(pkg.scripts["test:visual:update"]).toContain("scripts/visual.ts");
+  });
+});
+
+describe("stagesFor (CLK-246)", () => {
+  it("runs the deploy stage directly after test:integration", () => {
+    expect(stagesFor("ran")).toEqual(CI_STAGES);
+    expect(CI_STAGES.indexOf(DEPLOY_STAGE)).toBe(CI_STAGES.indexOf("test:integration") + 1);
+  });
+
+  it("drops only the deploy stage on a skip", () => {
+    expect(stagesFor("skipped")).toEqual(CI_STAGES.filter((s) => s !== DEPLOY_STAGE));
+    expect(stagesFor("skipped")).toHaveLength(CI_STAGES.length - 1);
   });
 });
 

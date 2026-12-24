@@ -1,6 +1,7 @@
 // The independent per-SHA record of a `pnpm pipeline ci` run: the orchestrator merges on this file, not on pasted output.
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { stagesFor } from "./ci-stages";
 
 export type StageResult = { name: string; ok: boolean; seconds: number };
 
@@ -10,6 +11,11 @@ export type CiRecord = {
   branch: string;
   clean: boolean;
   ok: boolean;
+  /** HEAD's tree at the start ("unknown" if unreadable): a deploy of another commit with this tree reuses the run. */
+  tree: string;
+  deployTests: "ran" | "skipped";
+  deployTestsReason: string;
+  deployTestsBase: string | null;
   startedAt: string;
   finishedAt: string;
   stages: StageResult[];
@@ -22,21 +28,28 @@ type Input = {
   cleanAtStart: boolean;
   cleanAtEnd: boolean;
   stages: StageResult[];
-  expectedStages: readonly string[];
+  tree: string;
+  deployTests: CiRecord["deployTests"];
+  deployTestsReason: string;
+  deployTestsBase: string | null;
   startedAt: Date;
   finishedAt: Date;
 };
 
-/** `ok` needs a clean tree and the same HEAD at start and end, and every expected stage present and passing. */
+/** `ok` needs a clean tree and the same HEAD at start and end, and every stage of `stagesFor(deployTests)` passing. */
 export function buildRecord(i: Input): CiRecord {
   const clean = i.cleanAtStart && i.cleanAtEnd;
-  const allPass = i.expectedStages.every((name) => i.stages.some((s) => s.name === name && s.ok));
+  const allPass = stagesFor(i.deployTests).every((name) => i.stages.some((s) => s.name === name && s.ok));
   return {
     sha: i.sha,
     endSha: i.endSha,
     branch: i.branch,
     clean,
     ok: clean && i.sha === i.endSha && i.sha !== "unknown" && allPass,
+    tree: i.tree,
+    deployTests: i.deployTests,
+    deployTestsReason: i.deployTestsReason,
+    deployTestsBase: i.deployTestsBase,
     startedAt: i.startedAt.toISOString(),
     finishedAt: i.finishedAt.toISOString(),
     stages: i.stages,

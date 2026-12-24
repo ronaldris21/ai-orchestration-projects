@@ -3,9 +3,10 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type CiArgs, parseCiArgs } from "./lib/ci-args";
 import { buildRecord, writeRecord, type StageResult } from "./lib/ci-record";
 import { withCiSlot } from "./lib/ci-slots";
-import { CI_STAGES } from "./lib/ci-stages";
+import { stagesFor } from "./lib/ci-stages";
 import { isShuttingDown, killGroupOnCleanup } from "./lib/cleanup";
 import { git, sharedProjectDir } from "./lib/cd/exec";
 import { cdInstall, cdUninstall } from "./lib/cd/launchd";
@@ -13,6 +14,7 @@ import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
 import { sweepOrphanDbs } from "./lib/db";
 import { APP, classifyPortOwner, portOwnerFacts } from "./lib/deploy/docker";
 import { familyMismatch } from "./lib/deploy/families";
+import { type DeployTestsDecision, decideDeployTests, readDeployDiff } from "./lib/deploy-test-paths";
 import { deployCommand, deployedVersions } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 import { purgeLabel } from "./lib/health-status";
@@ -41,25 +43,39 @@ function runCaptured(cmd: string, args: string[], logFile: string): Promise<{ co
 }
 
 /** HEAD and whether the tree is clean (untracked files count). An unreadable repo is "unknown" and dirty, never ok. */
-function treeState(): { sha: string; clean: boolean; branch: string } {
+function treeState(): { sha: string; tree: string; clean: boolean; branch: string } {
   try {
     return {
       sha: git(["rev-parse", "HEAD"]),
+      tree: git(["rev-parse", "HEAD^{tree}"]),
       // Untracked files count, judged by .gitignore files only: a local .git/info/exclude can hide a whole project folder.
       clean: git(["status", "--porcelain"]) === "" && git(["ls-files", "--others", "--exclude-per-directory=.gitignore"]) === "",
       branch: git(["rev-parse", "--abbrev-ref", "HEAD"]),
     };
   } catch {
-    return { sha: "unknown", clean: false, branch: "unknown" };
+    return { sha: "unknown", tree: "unknown", clean: false, branch: "unknown" };
   }
 }
 
 /** Runs the stages, then records the outcome by the SHA the run started on (CLK-55). `ci` below takes a CI slot first. */
 async function ciRun(): Promise<number> {
+  let args: CiArgs;
+  try {
+    args = parseCiArgs(process.argv.slice(3));
+  } catch (err) {
+    console.error((err as Error).message);
+    return 2;
+  }
   const startedAt = new Date();
   const start = treeState();
+  const decision = decideDeployTests({
+    force: args.deployTests === "always",
+    release: process.env.CI_PRIORITY === "release",
+    dirty: !start.clean,
+    ...readDeployDiff(git),
+  });
   const stages: StageResult[] = [];
-  const code = await runCi(stages);
+  const code = await runCi(stages, decision);
   if (isShuttingDown()) return code;
   const end = treeState();
   try {
@@ -67,7 +83,8 @@ async function ciRun(): Promise<number> {
       join(sharedProjectDir(), ".ai-setup", "runs", "ci-sha"),
       buildRecord({
         sha: start.sha, endSha: end.sha, branch: start.branch, cleanAtStart: start.clean, cleanAtEnd: end.clean,
-        stages, expectedStages: CI_STAGES, startedAt, finishedAt: new Date(),
+        stages, startedAt, finishedAt: new Date(), tree: start.tree,
+        deployTests: decision.run ? "ran" : "skipped", deployTestsReason: decision.reason, deployTestsBase: decision.base,
       }),
     );
     console.log(`record: ${file}`);
@@ -80,7 +97,7 @@ async function ciRun(): Promise<number> {
 
 const ci = () => withCiSlot(ciRun);
 
-async function runCi(results: StageResult[]): Promise<number> {
+async function runCi(results: StageResult[], deploy: DeployTestsDecision): Promise<number> {
   const started = Date.now();
   const runDir = join(PROJECT_ROOT, ".ai-setup", "runs", `ci-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   mkdirSync(runDir, { recursive: true });
@@ -99,9 +116,10 @@ async function runCi(results: StageResult[]): Promise<number> {
     console.log(`- sweep            ${secs(Date.now() - sweepStart).padStart(6)}  skipped: another run is sweeping; .next/types cleared`);
   }
 
-  for (const stage of CI_STAGES) {
+  console.log(deploy.run ? `deploy tests: run (${deploy.reason})` : `deploy tests: skipped (${deploy.reason})`);
+  for (const stage of stagesFor(deploy.run ? "ran" : "skipped")) {
     const t0 = Date.now();
-    const logFile = join(runDir, `${stage.replace(":", "-")}.log`);
+    const logFile = join(runDir, `${stage.replaceAll(":", "-")}.log`);
     const { code, output } = await runCaptured("pnpm", ["run", stage], logFile);
     const took = secs(Date.now() - t0).padStart(6);
     results.push({ name: stage, ok: code === 0, seconds: Math.round((Date.now() - t0) / 100) / 10 });

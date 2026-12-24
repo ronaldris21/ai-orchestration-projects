@@ -14,6 +14,7 @@
     "quality": "tsx scripts/check-quality.ts",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration --reporter=verbose",
+    "test:integration:deploy": "tsx scripts/deploy-tests-preflight.ts && vitest run --project integration-deploy --reporter=verbose",
     "test:e2e": "tsx scripts/e2e.ts",
     "prove:error-log": "tsx scripts/prove-error-log.ts",
     "csp:report": "tsx scripts/csp-report.ts",
