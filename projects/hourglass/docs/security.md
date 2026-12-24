@@ -21,6 +21,18 @@ Rule (`memberChangeDenied` in `src/server/roles.ts`, one function for the server
 
 Accepted: an admin can still invite admins and promote members to admin. The audit trail of role changes is CLK-191.
 
+## Invites (CLK-357)
+
+Rule: an invite is valid only while its sender may still give its role (`mayInvite` in `src/server/roles.ts`), judged by the sender's role at that moment. One that is not valid stays in the list, marked, until an owner or admin keeps it (and so becomes its sender) or revokes it. An invite is pending (`pendingInvite` in `src/server/members.ts`) while it is unaccepted, unexpired, and no invite for the same workspace and address was accepted at or after the time it was made.
+
+| area | threat | control | test (`tests/integration/invite-sender.test.ts`) |
+|---|---|---|---|
+| accept, preview | The sender was demoted, removed or is unknown | The sender's membership is read when the invite is shown, and `for share` in the accepting transaction | "an invite whose sender …"; "is not valid until an admin keeps it" |
+| accept | A role change or a revoke is not committed yet | The accept waits for the row and reads it again | "an accept and a change at the same moment" |
+| second invite | Another invite for an address outlives its membership | Joining spends the address's pending invites, an earlier one stops being pending, and a removal revokes them | "no way back through another invite" |
+| keep | A used, spent, expired or revoked invite is brought back, or someone else keeps one | Keep takes pending invites only, reads the caller's role under a lock and changes the sender alone | "keep invite" |
+| accept, removal, keep | Crossing changes deadlock | Membership rows first, then invite rows in `id` order | "a removal's locks"; "locks the address's invites in id order" |
+
 ## Workspace settings (CLK-352)
 
 Rule: a change to rates, the currency or the workspace name is judged by the role the caller holds when it is saved, read by `changeSettings` in `src/server/current-role.ts`. Refused, it writes nothing and answers with the sentence a member gets.
