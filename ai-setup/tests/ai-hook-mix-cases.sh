@@ -118,7 +118,9 @@ lib_denies() { ! (cd "$P" && PATH="$tmp/fake:$PATH" "$1/ai-review-gate" "${merge
 # tooling rule through it.
 old_gate_denies() {
   [ -f "$1/.old" ] || { cat "$tmp/old/ai-review-gate" > "$1/ai-review-gate"; : > "$1/.old"; }
-  ! (cd "$P" && PATH="$tmp/fake:$PATH" "$1/ai-review-gate" "${merge_args[@]}" "$tool" >/dev/null 2>&1)
+  local t; for t in "" "$S/tickets"; do       # unset, and as a session that exports it
+    ! (cd "$P" && AI_SETUP_TICKETS=$t PATH="$tmp/fake:$PATH" "$1/ai-review-gate" "${merge_args[@]}" "$tool" >/dev/null 2>&1) || return 1
+  done
 }
 check_no_pass() {
   local out rc
@@ -137,5 +139,7 @@ exit "$fail"
 # - ai-guard missing, empty, or cut inside or right after its #! line: the hook says nothing, or fails without exit 2, so
 #   every call passes.
 # - old ai-guard with an ai-review-gate that is empty or cut within its first line: the old guard reads the exit status only.
+# - old ai-review-gate with an empty _ai-lib.sh, AI_SETUP_TICKETS or AI_SETUP_CI_RECORDS set for the hook: the tooling rule is
+#   skipped, as with any empty library.
 # - a session that started before the pull may keep the hook timeout of 30 s while running the new guard, whose own limit
 #   is 45 s: a merge judged for longer than 30 s is then allowed, as it is today.

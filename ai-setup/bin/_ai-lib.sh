@@ -1,3 +1,4 @@
+ai_has_tooling() { return 0; }; ai_tooling_changed() { return 0; }   # all a half-written copy leaves: an older gate then wants a tooling record and denies
 { # one block to the last line: a half-written copy (a pull in progress) is a syntax error and defines nothing
 # Shared helpers for ai-setup scripts. Source it, then call: ai_locate "<dir>" || exit 0
 # AI_TOOLING_RE: paths that are team tooling or docs, never product code (ai-fresh-base, ai-sync-tooling).
