@@ -151,13 +151,16 @@ checkr "ai-risk cannot answer"                                  "gh pr ready 4" 
 cp "$tmp/config.bak" "$tmp/p/.ai-setup/config.json"
 AI_REVIEW_MIN_LINES=lots checkr "a limit that is not a number"  "gh pr ready 1" 'AI_REVIEW_MIN_LINES'
 
-# A batch's parts are not checked here (CLK-276): it passes as before, and says so. Ask the gate itself,
-# because ai-guard shows the gate's words only when it denies.
+# A batch's parts are not checked here (CLK-276): it passes as before, and says so, to the gate's caller and
+# (through ai-guard's additionalContext) to the agent that ran the command.
 G branch batch/1 dev; G push -q origin batch/1; echo batch/1 > "$tmp/prs/60"
 out=$(cd "$repo" && "$(dirname "$g")/ai-review-gate" 60 2>&1); rc=$?
 if [ $rc -eq 0 ] && [[ "$out" == *"batch/1 is a batch: its parts were NOT checked"*"by hand"* ]]; then echo "ok    batch: passes and says its parts were not checked"
 else echo "FAIL  batch: passes and says its parts were not checked (exit $rc: $out)"; fail=1; fi
 check allow "batch: ai-guard lets it through"                      "gh pr ready 60"
+out=$(jq -n --arg d "$repo" '{tool_name:"Bash",tool_input:{command:"gh pr ready 60"},cwd:$d}' | "$g" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
+if [[ "$out" == *"parts were NOT checked"* ]]; then echo "ok    batch: the agent is told through ai-guard"
+else echo "FAIL  batch: the agent is told through ai-guard (got: $out)"; fail=1; fi
 pr 41 t/T-41-big src/p41.ts:60; ticket T-41
 checkr "hint on stderr, unreviewed ticket PR: judged as that ticket"  "gh pr ready 41" 'T-41 needs ravn-core:review-and-simplify'
 
