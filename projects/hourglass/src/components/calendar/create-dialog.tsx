@@ -10,7 +10,7 @@ import { usePickState } from "@/components/tracker/use-pick-state";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, Input, Label } from "@/components/ui/input";
-import { formatClock, formatDuration, planManualSubmit, type Concerns } from "@/lib/time";
+import { editManualField, formatClock, formatDuration, planManualSubmit, type Concerns } from "@/lib/time";
 
 /** Where the new entry starts: a local date, the minute of that day and how long it runs. */
 export type Slot = { date: string; startMinute: number; minutes: number };
@@ -38,13 +38,15 @@ function CreateForm({ slot, now, timeZone, onClose, onSaved }: Props & { slot: S
   const [saving, setSaving] = useState(false);
   const [asked, setAsked] = useState<Concerns | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const plan = planManualSubmit({ fields: { start, end, duration: "" }, edited: "end", date, timeZone, overnightConfirmed: false });
+  // The duration follows the two clock fields, as in the tracker's manual form.
+  const fields = editManualField({ start, end, duration: "" }, "end", end);
+  const plan = planManualSubmit({ fields, edited: "end", date, timeZone, overnightConfirmed: false });
   const overnight = plan.kind === "confirm-overnight";
   const future = !!date && !!start && fromZonedTime(`${date}T${start}:00`, timeZone).getTime() > now.getTime();
 
   const save = async (confirmed: boolean) => {
     // Pressing Save under the two notes below is the answer to them; an overlap is still asked about.
-    const final = planManualSubmit({ fields: { start, end, duration: "" }, edited: "end", date, timeZone, overnightConfirmed: true });
+    const final = planManualSubmit({ fields, edited: "end", date, timeZone, overnightConfirmed: true });
     if (final.kind !== "save") return setError(final.kind === "error" ? final.error : null);
     setSaving(true);
     setError(null);

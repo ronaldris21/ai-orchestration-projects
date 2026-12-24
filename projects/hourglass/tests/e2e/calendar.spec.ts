@@ -37,8 +37,14 @@ async function project(db: postgres.Sql, workspace: Workspace, name: string, col
 const column = (page: Page, date: string): Locator => page.locator(`[data-testid="calendar-day-column"][data-date="${date}"]`);
 const header = (page: Page, date: string): Locator => page.locator(`[data-testid="calendar-day-header"][data-date="${date}"]`);
 const block = (page: Page, text: string): Locator => page.getByTestId("calendar-block").filter({ hasText: text });
+/** Week and Day are a toggle group; the pressed one is the view on screen. */
+const viewButton = (page: Page, name: "Week" | "Day"): Locator => page.getByRole("button", { name, exact: true });
+const dateField = (page: Page): Locator => page.getByRole("button", { name: /^Date range:/ });
+const picker = (page: Page): Locator => page.getByRole("dialog", { name: "Choose dates" });
 
 async function box(l: Locator) {
+  // Next streams a page in a hidden container before it swaps it in: wait, so a fast run doesn't measure it there.
+  await l.waitFor({ state: "visible" });
   const b = await l.boundingBox();
   if (!b) throw new Error("not visible");
   return b;
@@ -109,10 +115,10 @@ test("a tall block lets a long description wrap over several lines instead of cu
     { description: "Short slot with a long description that cannot fit", start: at("2026-03-10", 9), seconds: 1800 },
   ]);
   await page.goto(WEEK);
-  const tall = block(page, "Quarterly planning").locator("span").first();
+  const tall = block(page, "Quarterly planning").locator("span > span").first();
   expect((await box(tall)).height).toBeGreaterThan(32);
   expect((await box(tall)).height).toBeLessThanOrEqual(120 - 4 - 16);
-  const short = block(page, "Short slot").locator("span").first();
+  const short = block(page, "Short slot").locator("span > span").first();
   expect((await box(short)).height).toBeLessThanOrEqual(16);
 });
 
@@ -175,7 +181,7 @@ test("day headers show the date and the day total, and the total equals the trac
   expect(totals).toContain(tueTotal);
 });
 
-test("the running timer is drawn up to now with a pulsing edge, and a now line marks the time", async ({ page, db, workspace }) => {
+test("the running timer is drawn up to now with a still edge, and a now line marks the time", async ({ page, db, workspace }) => {
   const midnight = startOfLocalDay(localDate(new Date(), timeZone), timeZone).getTime();
   await seed(db, workspace, [{ description: "Running right now", start: new Date(Math.max(Date.now() - 20 * 60_000, midnight)), seconds: null }]);
   await page.goto("/calendar");
@@ -183,6 +189,7 @@ test("the running timer is drawn up to now with a pulsing edge, and a now line m
   await expect(running).toHaveCount(1);
   await expect(running).toContainText("Running right now");
   await expect(running.getByTestId("calendar-running-edge")).toBeVisible();
+  await expect(running.getByTestId("calendar-running-edge")).toHaveCSS("animation-name", "none");
   const now = page.getByTestId("calendar-now-line");
   await expect(now).toHaveCount(1);
   const col = await box(column(page, localDate(new Date(), timeZone)));
@@ -195,8 +202,8 @@ test("the running timer is drawn up to now with a pulsing edge, and a now line m
 test("Previous, Next, Today and the Day/Week toggle move through time", async ({ page }) => {
   await page.goto(WEEK);
   await expect(page.getByTestId("calendar-range")).toHaveText("Mar 9 – 15, 2026");
-  for (const name of ["Previous week", "Next week", "Today"]) {
-    await expect(page.getByRole("link", { name })).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  for (const control of [page.getByRole("link", { name: "Previous week" }), page.getByRole("link", { name: "Next week" }), dateField(page)]) {
+    await expect(control).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
   }
   await page.getByRole("link", { name: "Next week" }).click();
   await expect(page).toHaveURL(/date=2026-03-18/);
@@ -206,18 +213,20 @@ test("Previous, Next, Today and the Day/Week toggle move through time", async ({
   await page.getByRole("link", { name: "Previous week" }).click();
   await expect(page.getByTestId("calendar-range")).toHaveText("Mar 2 – 8, 2026");
 
-  await page.getByRole("link", { name: "Day", exact: true }).click();
+  await viewButton(page, "Day").click();
   await expect(page).toHaveURL(/view=day/);
   await expect(page.getByTestId("calendar-day-column")).toHaveCount(1);
-  await expect(page.getByRole("link", { name: "Day", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(viewButton(page, "Day")).toHaveAttribute("aria-pressed", "true");
   const first = await page.getByTestId("calendar-range").innerText();
   await page.getByRole("link", { name: "Next day" }).click();
   await expect(page.getByTestId("calendar-range")).not.toHaveText(first);
 
-  await page.getByRole("link", { name: "Today" }).click();
-  await expect(page).toHaveURL(/\/calendar\?view=day$/);
+  await dateField(page).click();
+  await picker(page).getByRole("button", { name: "Today", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/calendar\\?view=day&date=${localDate(new Date(), timeZone)}$`));
   await expect(page.getByTestId("calendar-day-column")).toHaveAttribute("data-date", localDate(new Date(), timeZone));
-  await page.getByRole("link", { name: "Week", exact: true }).click();
+  await expect(page.getByTestId("calendar-range")).toHaveText("Today");
+  await viewButton(page, "Week").click();
   await expect(page.getByTestId("calendar-day-column")).toHaveCount(7);
 });
 
@@ -236,7 +245,7 @@ test("each week day header links to that day's Day view, and Week returns to the
   await expect(page.getByTestId("calendar-day-column")).toHaveAttribute("data-date", "2026-03-10");
   await expect(page.getByTestId("calendar-day-header").getByRole("link")).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Week", exact: true }).click();
+  await viewButton(page, "Week").click();
   await expect(page.getByTestId("calendar-day-column")).toHaveCount(7);
   await expect(page.getByTestId("calendar-day-column").first()).toHaveAttribute("data-date", MON);
 });
@@ -246,7 +255,7 @@ test("a day header link is reached by keyboard, shows a focus ring and is at lea
   await page.goto(WEEK);
   const monday = header(page, MON).getByRole("link", { name: "Show Monday, March 9" });
   await expect(monday).toHaveCSS("box-shadow", "none");
-  await page.getByRole("link", { name: "Day", exact: true }).focus();
+  await page.getByRole("button", { name: "Add entry" }).focus();
   await page.keyboard.press("Tab");
   await expect(monday).toBeFocused();
   await expect(monday).not.toHaveCSS("box-shadow", "none");
@@ -341,11 +350,109 @@ test("at 375px the week and the day view fit the page; a block can still be open
     await page.goto(url);
     await expect(page.getByTestId("calendar-day-column").first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(page.getByRole("link", { name: "Today" })).toBeVisible();
+    await expect(dateField(page)).toBeInViewport({ ratio: 1 });
   }
   await page.getByTestId("calendar-block").filter({ hasText: "Phone entry" }).click();
   await expect(page.getByRole("dialog", { name: "Edit entry" })).toBeVisible();
   const dialog = await box(page.getByRole("dialog", { name: "Edit entry" }));
   expect(dialog.x).toBeGreaterThanOrEqual(0);
   expect(dialog.x + dialog.width).toBeLessThanOrEqual(375);
+});
+
+test("the picker's shortcuts and days move the calendar; in Week view a click picks the whole week", async ({ page }) => {
+  await page.goto(WEEK);
+  await dateField(page).click();
+  await expect(picker(page).getByRole("grid")).toHaveCount(2);
+  await picker(page).locator('[data-day="2026-03-19"] button').click();
+  await expect(page).toHaveURL(/view=week&date=2026-03-19$/);
+  await expect(page.getByTestId("calendar-range")).toHaveText("Mar 16 – 22, 2026");
+
+  await dateField(page).click();
+  await picker(page).getByRole("button", { name: "Last week" }).click();
+  await expect(page.getByTestId("calendar-range")).toHaveText("Last week");
+  const lastMonday = addDays(startOfWeekDate(localDate(new Date(), timeZone), 1), -7);
+  await expect(page.getByTestId("calendar-day-column").first()).toHaveAttribute("data-date", lastMonday);
+});
+
+test("the picker works from the keyboard: it opens on the date shown, arrows move, Enter picks, Escape closes", async ({ page }) => {
+  await page.goto("/calendar?view=day&date=2026-03-11");
+  await dateField(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(picker(page).locator('[data-day="2026-03-11"] button')).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(picker(page).locator('[data-day="2026-03-12"] button')).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/view=day&date=2026-03-12$/);
+  await expect(picker(page)).toBeHidden();
+  await page.keyboard.press("Enter");
+  await expect(picker(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(picker(page)).toBeHidden();
+  await expect(dateField(page)).toBeFocused();
+});
+
+test("zoom steps the slot from 5 to 120 minutes, keeps blocks exact and stays in the URL", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ description: "Exact", start: at(MON, 9), seconds: 5400 }]);
+  await page.goto(WEEK);
+  const zoomIn = page.getByRole("button", { name: "Zoom in" });
+  const zoomOut = page.getByRole("button", { name: "Zoom out" });
+  const drawn = async () => {
+    const [col, b] = [await column(page, MON).boundingBox(), await block(page, "Exact").boundingBox()];
+    return col && b ? [Math.round(b.y - col.y), Math.round(b.height)] : null;
+  };
+  await zoomIn.click();
+  await expect(page).toHaveURL(/zoom=30$/);
+  await expect.poll(drawn).toEqual([1080, 180]);
+  for (let i = 0; i < 3; i++) await zoomIn.click();
+  await expect(zoomIn).toBeDisabled();
+  await expect.poll(drawn).toEqual([6480, 1080]);
+  await page.reload();
+  await expect.poll(drawn).toEqual([6480, 1080]);
+  for (let i = 0; i < 5; i++) await zoomOut.click();
+  await expect(zoomOut).toBeDisabled();
+  await expect.poll(drawn).toEqual([270, 45]);
+  await page.getByRole("link", { name: "Next week" }).click();
+  await expect(page).toHaveURL(/date=2026-03-18&zoom=120$/);
+});
+
+test("short back-to-back entries are one button that lists them, not side-by-side lanes", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "Ten minutes", start: at(MON, 2), seconds: 600 },
+    { description: "Five minutes", start: at(MON, 2, 10), seconds: 300 },
+  ]);
+  await page.goto(WEEK);
+  const group = column(page, MON).getByTestId("calendar-group");
+  await expect(group).toContainText("2 entries");
+  await expect(column(page, MON).getByTestId("calendar-block")).toHaveCount(0);
+  await group.click();
+  await page.getByRole("dialog", { name: "2 entries" }).getByRole("button", { name: /Five minutes/ }).click();
+  await expect(page.getByRole("dialog", { name: "Edit entry" })).toBeVisible();
+});
+
+test("a click on an empty slot opens a form for that time, and Save adds the entry to the grid", async ({ page, db, workspace }) => {
+  await page.goto(WEEK);
+  await column(page, MON).click({ position: { x: 20, y: 9 * 60 + 20 } });
+  const dialog = page.getByRole("dialog", { name: "Add entry" });
+  await expect(dialog.getByLabel("Date")).toHaveValue(MON);
+  await expect(dialog.getByLabel("Start")).toHaveValue("09:00");
+  await expect(dialog.getByLabel("End")).toHaveValue("10:00");
+  await dialog.getByRole("textbox", { name: "Description" }).fill("From the grid");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(block(page, "From the grid")).toContainText("1:00:00");
+  await expect(page.getByTestId("calendar-total")).toHaveText("1:00:00");
+  const [row] = await db<{ started_at: Date; duration_seconds: number }[]>`select started_at, duration_seconds from time_entries where workspace_id = ${workspace.id}`;
+  expect(row).toEqual({ started_at: at(MON, 9), duration_seconds: 3600 });
+});
+
+test("the page itself never scrolls: only the grid does, and it opens on the first entry", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "Early", start: at(MON, 5), seconds: 3600 },
+    { description: "Night", start: at(MON, 22), seconds: 3600 },
+  ]);
+  await page.goto(WEEK);
+  await expect.poll(() => page.getByTestId("calendar-scroll").evaluate((el) => el.scrollTop)).toBe(300);
+  expect(await page.locator("main").evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+  await page.getByRole("button", { name: "1 later" }).click();
+  await expect(block(page, "Night")).toBeInViewport();
 });

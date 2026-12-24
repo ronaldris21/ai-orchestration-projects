@@ -3,7 +3,7 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { format, parseISO, subMonths } from "date-fns";
 import { CalendarDays } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -26,7 +26,6 @@ const toCivil = (day: Date) => format(day, "yyyy-MM-dd");
 /** The date field and its popover: shortcuts beside two months. In Week view a click picks the whole week. */
 export function DateRangePicker({ view, date, today, weekStartsOn, onPick }: Props) {
   const [open, setOpen] = useState(false);
-  const popup = useRef<HTMLDivElement>(null);
   const active = activePreset(view, date, today, weekStartsOn);
   const label = active?.name ?? rangeLabel(view, date, weekStartsOn);
   const pick = (nextView: CalendarView, nextDate: string) => {
@@ -47,10 +46,9 @@ export function DateRangePicker({ view, date, today, weekStartsOn, onPick }: Pro
         </span>
       </PopoverTrigger>
       <PopoverContent
-        ref={popup}
         aria-label="Choose dates"
-        // Focus starts on the date on screen, as in the ARIA date picker pattern; Shift+Tab reaches the month arrows and shortcuts.
-        initialFocus={() => popup.current?.querySelector<HTMLElement>(`[data-day="${date}"] button`) ?? true}
+        // The calendar takes the focus itself (autoFocus): it starts on the date on screen, as in the ARIA date picker pattern.
+        initialFocus={false}
         className="w-auto flex-col overflow-y-auto sm:flex-row"
       >
         <ToggleGroup
@@ -74,6 +72,7 @@ export function DateRangePicker({ view, date, today, weekStartsOn, onPick }: Pro
 
 function Days({ view, date, today, weekStartsOn, onPick }: Props) {
   const shared = {
+    autoFocus: true,
     numberOfMonths: 2,
     // The month on screen is on the right, with the one before it on the left: a time tracker looks back.
     defaultMonth: subMonths(toDay(date), 1),
