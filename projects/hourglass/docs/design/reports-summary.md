@@ -12,7 +12,7 @@ Ticket CLK-206. Applies [`direction.md`](direction.md) to the Summary report tha
 
 ## 2. Layout (unchanged, for reference)
 
-`PageContainer` → `PageHeader` "Reports" → `ReportTabs` (one tab today; kept, because Detailed joins in CLK-21) → filter form → totals card (`dl`) → table card → the muted note "A running timer isn't included until you stop it."
+`PageContainer` → `PageHeader` "Reports" → `ReportTabs` (Summary and Weekly; Detailed joins in CLK-21) → filter form → totals card (`dl`) → table card → the muted note "A running timer isn't included until you stop it."
 
 ## 3. Filter bar
 

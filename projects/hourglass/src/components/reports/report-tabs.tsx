@@ -4,9 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-const TABS = [{ label: "Summary", href: "/reports/summary" }];
+const TABS = [
+  { label: "Summary", href: "/reports/summary" },
+  { label: "Weekly", href: "/reports/weekly" },
+];
 
-/** The report types. Detailed and Weekly join in M2. */
+/** The report types. Detailed joins in M2. */
 export function ReportTabs() {
   const pathname = usePathname();
   return (
