@@ -19,9 +19,11 @@ case "$1 $2" in
   "pr view")
     jq -n --arg b "$b" --arg h "$(git rev-parse "refs/heads/$b")" --arg bo "$(git rev-parse refs/remotes/origin/dev)" \
       --arg u "https://github.com/acme/app/pull/$n" --rawfile body "$FAKE_PRS/$n.body" --arg st "$(cat "$FAKE_PRS/$n.state" 2>/dev/null || echo OPEN)" \
-      '{url:$u,state:$st,headRefName:$b,headRefOid:$h,baseRefName:"dev",baseRefOid:$bo,body:$body}' ;;
+      '{url:$u,state:$st,headRefName:$b,headRefOid:$h,baseRefName:"dev",baseRefOid:$bo,body:$body}'
+    [ ! -f "$FAKE_PRS/$n.then" ] || mv "$FAKE_PRS/$n.then" "$FAKE_PRS/$n.body" ;;
   "pr edit")
     [ "$4 $5" = "--body-file -" ] || exit 1
+    [ ! -f "$FAKE_PRS/noedit" ] || { echo "HTTP 502" >&2; exit 1; }
     cat > "$FAKE_PRS/$n.body"; echo "$n" >> "$FAKE_PRS/edits"; echo "https://github.com/acme/app/pull/$n" ;;
 esac
 EOF
@@ -191,6 +193,68 @@ for c in empty garbage; do
   run --check 4; eq "$c gh reply: check exit 1" "$rc" 1; rm "$tmp/prs/$c"
 done
 run "4;true"; eq "a PR selector that is not a number is refused" "$rc" 1
+
+# --- damaged markers: refused, nothing written
+S='<!-- ai-pr-evidence:start -->' E='<!-- ai-pr-evidence:end -->'
+start t/T-6-markers; file src/components/bar.tsx 'export const Bar = () => <div className="p-6">bar</div>;'
+pr 6 t/T-6-markers x; h6=$(head_of t/T-6-markers); record "$h6"
+# refused <label> <body>
+refused() { printf '%s' "$2" > "$tmp/prs/6.body"; reset_edits; run 6
+  eq "$1: exit 1" "$rc" 1; eq "$1: no edit" "$(edits)" 0; eq "$1: body unchanged" "$(body 6; echo .)" "$2."; }
+refused "start marker only" $'a\n'"$S"$'\nb\n'
+refused "end marker only" $'a\n'"$E"$'\nb\n'
+refused "end before start" "$E"$'\nkeep\n'"$S"$'\n'
+
+others() { for f in "$tmp"/prs/*.body; do [ "$f" = "$tmp/prs/6.body" ] || cksum "$f"; done; }
+printf x > "$tmp/prs/6.body"; was=$(others); run 6
+eq "other PRs' bodies are left alone" "$(others)" "$was"
+
+# GitHub may hand the body back with CRLF line ends
+sed -i.bak $'s/$/\r/' "$tmp/prs/6.body"; reset_edits; run 6
+eq "CRLF second run: exit 0" "$rc" 0
+eq "CRLF second run: no edit" "$(edits)" 0
+
+printf x > "$tmp/prs/6.body"; : > "$tmp/prs/noedit"; run 6; rm "$tmp/prs/noedit"
+eq "a failed gh pr edit: exit 1" "$rc" 1
+has "a failed gh pr edit: says why" "$err" "HTTP 502"
+hasnt "a failed gh pr edit: no success message" "$out" "updated"
+
+printf x > "$tmp/prs/6.body"; printf 'edited by hand' > "$tmp/prs/6.then"; reset_edits; run 6
+eq "body edited while the script ran: exit 1" "$rc" 1
+eq "body edited while the script ran: no edit" "$(edits)" 0
+eq "body edited while the script ran: that edit survives" "$(body 6)" "edited by hand"
+
+# --- a record that is for another commit
+rec=$repo/$p/.ai-setup/runs/ci-sha/$h6.json
+for field in sha endSha; do
+  record "$h6"; jq --arg f $field '.[$f] = "0000000000000000000000000000000000000000"' "$rec" > "$tmp/rec" && mv "$tmp/rec" "$rec"
+  printf x > "$tmp/prs/6.body"; reset_edits; run 6
+  eq "record with another $field: exit 1" "$rc" 1; eq "record with another $field: no edit" "$(edits)" 0
+done
+record "$h6"
+
+# --- markers inside a code fence are text, not the block
+fenced=$'how it looks:\n```md\n'"$S"$'\nmy own line\n'"$E"$'\n```\ntail'
+printf '%s' "$fenced" > "$tmp/prs/6.body"; run 6; b=$(body 6)
+eq "fenced markers only: exit 0" "$rc" 0
+has "fenced markers only: the fenced text is kept" "$b" "$fenced"
+has "fenced markers only: the block is appended" "$b" "sha=$h6 kind=equal"
+reset_edits; run 6; eq "fenced example plus a block: second run, no edit" "$(edits)" 0
+run --check 6; eq "fenced example plus a block: check passes" "$rc" 0
+printf '%s' "$fenced" > "$tmp/prs/6.body"; run --check 6; eq "fenced markers are not a block to check" "$rc" 1
+refused "unclosed code fence" $'text\n~~~\nmore\n'
+
+# --- file names that would break out of the markdown
+# unsafe <pr> <branch> <label>: refuse, naming the problem, and write nothing.
+unsafe() { pr "$1" "$2" keep; record "$(head_of "$2")"; reset_edits; run "$1"
+  eq "$3: exit 1" "$rc" 1; eq "$3: no edit" "$(edits)" 0; has "$3: says why" "$err" "file name"
+  eq "$3: one line of message" "$(grep -c . <<<"$err")" 1; }
+start t/T-7-tick; file "$B/a\`<img src=x>\`b.png" x; unsafe 7 t/T-7-tick "backtick in a baseline name"
+start t/T-8-newline; file src/components/bar.tsx '<b onClick={x} />'; file "tests/e2e/a"$'\n'"$E"$'\n'".spec.ts" x
+unsafe 8 t/T-8-newline "newline in a spec name"
+start t/T-9-plain; file "$B/Ok (2)_v1.0-final.png" x
+pr 9 t/T-9-plain ""; record "$(head_of t/T-9-plain)"; run 9
+eq "letters, digits, space and ._-/() are accepted" "$rc" 0
 
 # --- config: taken from the base branch, else this checkout; no key means none
 h1c=$(head_of t/T-1-stills); record "$h1c"
