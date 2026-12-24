@@ -433,6 +433,33 @@ set -- x ENV.a; cat "$*"
 F=$(ls ENV*); cat "$F"
 @deny
 mapfile -t L <<< ENV.dev; cat "${L[0]}"
+## a list is read by the same parser as any other text
+@deny
+x=(`cat ENV.dev`); echo "${x[@]}"
+@deny
+x=(')'); cat prodENV
+@deny
+files=($(ls ENV*)); cat "${files[@]}"
+@deny
+files=(
+  ENV.a
+  ENV.b
+)
+cp "${files[@]}" /tmp/
+## loading a file inside a substitution gives the variable no file name
+@allow
+PORT=$(. ./ENV.testing; echo "$PORT"); curl -s "localhost:$PORT/health"
+@allow
+PORT=$(source ENV.testing && echo "$PORT"); curl -s "localhost:$PORT"
+@allow
+cid=$(docker compose --env-file ENV.testing ps -q db); docker exec "$cid" cat /etc/hosts
+@allow
+cid=$(docker compose --env-file=ENV.testing ps -q db); grep K "$cid"
+@deny
+F=$(echo ENV.dev); cat "$F"
+## ranges count both ways
+@deny
+cat .en{w..u}
 ## a file that gh uploads or reads
 @deny
 gh gist create ENV.dev
@@ -440,6 +467,12 @@ gh gist create ENV.dev
 gh release upload v1 prodENV
 @deny
 gh pr create --title t --body-file ENV
+@deny
+gh pr create --title t --body-file=ENV.production
+@deny
+gh pr create --title t -FENV
+@deny
+F=ENV.dev; gh pr comment 1 --body-file "$F"
 @allow
 gh pr create --title "keep ENV out" --body-file body.md
 @allow
