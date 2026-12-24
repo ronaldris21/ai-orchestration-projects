@@ -56,6 +56,8 @@ describe("calendarHref", () => {
   it("writes the view and the date, and leaves the date out for Today", () => {
     expect(calendarHref("week", "2026-03-11")).toBe("/calendar?view=week&date=2026-03-11");
     expect(calendarHref("day")).toBe("/calendar?view=day");
+    expect(calendarHref("week", "2026-03-11", 15)).toBe("/calendar?view=week&date=2026-03-11&slot=15");
+    expect(calendarHref("day", undefined, 60)).toBe("/calendar?view=day");
   });
 });
 

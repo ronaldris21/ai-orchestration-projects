@@ -5,6 +5,7 @@
 import { formatInTimeZone } from "date-fns-tz";
 import { isCivilDate } from "@/lib/reports/summary-url";
 import { addDays, localDate, startOfWeekDate, type WeekStart } from "@/lib/time";
+import { DEFAULT_SLOT, type Slot } from "./zoom";
 
 export const VIEWS = ["week", "day"] as const;
 export type CalendarView = (typeof VIEWS)[number];
@@ -31,9 +32,12 @@ export function shiftDate(view: CalendarView, date: string, direction: 1 | -1): 
   return addDays(date, (view === "week" ? 7 : 1) * direction);
 }
 
-/** The link to a view; without a date it means today, so "Today" stays right after midnight. */
-export function calendarHref(view: CalendarView, date?: string): string {
-  return date ? `/calendar?view=${view}&date=${date}` : `/calendar?view=${view}`;
+/**
+ * The link to a view; without a date it means today, so "Today" stays right after midnight. A zoom level other than the
+ * default travels with it.
+ */
+export function calendarHref(view: CalendarView, date?: string, slot?: Slot): string {
+  return `/calendar?view=${view}${date ? `&date=${date}` : ""}${slot && slot !== DEFAULT_SLOT ? `&slot=${slot}` : ""}`;
 }
 
 const label = (date: string, pattern: string) => formatInTimeZone(new Date(`${date}T12:00:00Z`), "UTC", pattern);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupEntriesByWeekAndDay } from "../time/group";
-import { dayTotals, layoutDay, MIN_BLOCK_MINUTES, type BlockEntry } from "./layout";
+import { arrangeColumn, dayShares, dayTotals, layoutDay, MIN_BLOCK_PX, openMinute, type BlockEntry } from "./layout";
 
 const NOW = new Date("2026-03-11T12:00:00Z");
 const opts = (timeZone = "UTC", now = NOW) => ({ timeZone, now });
@@ -79,13 +79,91 @@ describe("layoutDay: overlapping entries sit side by side", () => {
     ]);
   });
 
-  it("treats a short entry as tall as its block is drawn, so it does not hide behind its neighbour", () => {
+  // CLK-242 brief item 1: lanes only for intervals that truly intersect, whatever height a block is drawn at.
+  it("keeps short entries that do not intersect in one column", () => {
     const a = entry("2026-03-11T09:00:00Z", "2026-03-11T09:05:00Z");
-    const b = entry("2026-03-11T09:10:00Z", "2026-03-11T09:40:00Z");
-    const c = entry("2026-03-11T09:00:00Z", "2026-03-11T09:00:00Z");
-    expect(MIN_BLOCK_MINUTES).toBeGreaterThan(10);
-    expect(layoutDay([a, b], "2026-03-11", opts()).map((x) => x.columns)).toEqual([2, 2]);
-    expect(layoutDay([c], "2026-03-11", opts())).toHaveLength(1);
+    const b = entry("2026-03-11T09:05:00Z", "2026-03-11T09:06:00Z");
+    const c = entry("2026-03-11T09:10:00Z", "2026-03-11T09:40:00Z");
+    expect(layoutDay([a, b, c], "2026-03-11", opts()).map((x) => [x.column, x.columns])).toEqual([
+      [0, 1],
+      [0, 1],
+      [0, 1],
+    ]);
+  });
+});
+
+const day = "2026-03-11";
+const at = (from: string, to: string) => entry(`${day}T${from}:00Z`, `${day}T${to}:00Z`);
+const arranged = (entries: BlockEntry[], maxLanes = 3, pxPerMinute = 1) => arrangeColumn(layoutDay(entries, day, opts()), { maxLanes, pxPerMinute });
+
+describe("arrangeColumn", () => {
+  it("draws every block when the lanes fit and no label would be covered", () => {
+    const items = arranged([at("09:00", "10:00"), at("09:30", "10:30"), at("11:00", "12:00")]);
+    expect(items.map((i) => [i.kind, i.column, i.columns])).toEqual([
+      ["block", 0, 2],
+      ["block", 1, 2],
+      ["block", 0, 1],
+    ]);
+  });
+
+  it("folds the lanes beyond the limit into one +N item in the last lane", () => {
+    const four = [at("09:00", "11:00"), at("09:15", "10:00"), at("09:30", "10:30"), at("09:45", "11:30")];
+    const items = arranged(four, 3);
+    expect(items.map((i) => [i.kind, i.column, i.columns])).toEqual([
+      ["block", 0, 3],
+      ["block", 1, 3],
+      ["more", 2, 3],
+    ]);
+    const more = items.find((i) => i.kind === "more")!;
+    expect(more.kind === "more" && more.blocks.map((b) => b.entry)).toEqual([four[2], four[3]]);
+    expect(span(more)).toEqual([570, 690]);
+  });
+
+  it("folds entries whose starts are closer than one line of text into one list, and zooming in separates them", () => {
+    const run = [at("09:00", "09:05"), at("09:05", "09:06"), at("09:06", "09:08"), at("10:00", "10:30")];
+    const folded = arranged(run);
+    expect(folded.map((i) => i.kind)).toEqual(["fold", "block"]);
+    expect(span(folded[0]!)).toEqual([540, 548]);
+    expect(arranged(run.slice(3).concat(at("09:00", "09:15"), at("09:15", "09:30")), 3, 4).map((i) => i.kind)).toEqual(["block", "block", "block"]);
+  });
+
+  it("keeps the minimum drawn height at 24 px", () => {
+    expect(MIN_BLOCK_PX).toBe(24);
+  });
+});
+
+describe("openMinute", () => {
+  const block = (startMinute: number, continuesFromPrevious = false) => ({ startMinute, continuesFromPrevious });
+
+  it("opens at the earlier of an hour before now and the first entry", () => {
+    expect(openMinute([block(600), block(540)], 900)).toBe(540);
+    expect(openMinute([block(600)], 500)).toBe(440);
+  });
+
+  it("ignores the carried-over part of an entry when something starts in the range", () => {
+    expect(openMinute([block(0, true), block(540)], null)).toBe(540);
+    expect(openMinute([block(0, true)], null)).toBe(0);
+  });
+
+  it("opens at 07:00 when there is nothing to show and today is not in the range, and never before midnight", () => {
+    expect(openMinute([], null)).toBe(420);
+    expect(openMinute([], 30)).toBe(0);
+  });
+});
+
+describe("dayShares", () => {
+  it("sums each project color over the entries that started that day, largest first, without the running timer", () => {
+    const blue = { project: { color: "#2563eb" } };
+    const entries = [
+      { ...at("09:00", "10:00"), ...blue },
+      { ...at("10:00", "13:00"), project: null },
+      { ...at("14:00", "14:30"), ...blue },
+      { ...entry(`${day}T15:00:00Z`, null), ...blue },
+    ];
+    expect(dayShares(entries, { timeZone: "UTC" }).get(day)).toEqual([
+      { color: null, seconds: 10800 },
+      { color: "#2563eb", seconds: 5400 },
+    ]);
   });
 });
 

@@ -6,7 +6,7 @@
  * because it comes from the stored seconds.
  */
 import { formatInTimeZone } from "date-fns-tz";
-import { addDays, groupEntriesByWeekAndDay, startOfLocalDay } from "@/lib/time";
+import { addDays, groupEntriesByWeekAndDay, localDate, startOfLocalDay } from "@/lib/time";
 
 /** The fields layout needs. `T` can carry anything else (description, project, …). */
 export type BlockEntry = {
@@ -24,7 +24,7 @@ export type DayBlock<T extends BlockEntry> = {
   /** Wall-clock minutes since local midnight. */
   startMinute: number;
   endMinute: number;
-  /** The column inside the group of entries that overlap, and how many columns that group has. */
+  /** The lane inside the group of entries that overlap, and how many lanes that group has. */
   column: number;
   columns: number;
   running: boolean;
@@ -34,8 +34,12 @@ export type DayBlock<T extends BlockEntry> = {
   showsDuration: boolean;
 };
 
-/** The shortest a block is drawn (one pixel per minute, so 24px: room for a line of text). Layout treats shorter entries as this tall. */
-export const MIN_BLOCK_MINUTES = 24;
+/** The shortest a block is drawn: room for a line of text and a 24px target. It changes the drawing only, never the lanes. */
+export const MIN_BLOCK_PX = 24;
+/** Two starts in one lane closer than this would cover the first block's line of text. */
+const LABEL_PX = 14;
+/** Where the grid opens when the range has nothing to show and today is not in it. */
+const DEFAULT_OPEN_MINUTE = 7 * 60;
 
 const DAY_MINUTES = 1440;
 
@@ -74,34 +78,114 @@ function partOnDay<T extends BlockEntry>(entry: T, date: string, { timeZone, now
   };
 }
 
-const drawnEnd = (p: { startMinute: number; endMinute: number }) => Math.max(p.endMinute, p.startMinute + MIN_BLOCK_MINUTES);
-
 /**
- * Splits parts into groups that overlap (directly or through a chain), then gives each part the first column of its group
- * that is free at its start. Every part of a group shares the group's column count, so widths line up.
+ * Splits parts into clusters that truly intersect (directly or through a chain), then gives each part the first lane of
+ * its cluster that is free at its start. Entries that only touch share a lane. Every part of a cluster shares its lane
+ * count, so widths line up.
  */
 function assignColumns<T extends BlockEntry>(parts: Part<T>[]): DayBlock<T>[] {
-  const sorted = [...parts].sort((a, b) => a.startMinute - b.startMinute || drawnEnd(b) - drawnEnd(a) || a.entry.id.localeCompare(b.entry.id));
+  const sorted = [...parts].sort((a, b) => a.startMinute - b.startMinute || b.endMinute - a.endMinute || a.entry.id.localeCompare(b.entry.id));
   const out: DayBlock<T>[] = [];
-  let group: DayBlock<T>[] = [];
-  let columnEnds: number[] = [];
-  let groupEnd = -Infinity;
+  let cluster: DayBlock<T>[] = [];
+  let laneEnds: number[] = [];
+  let clusterEnd = -Infinity;
   const close = () => {
-    for (const b of group) b.columns = columnEnds.length;
-    out.push(...group);
-    group = [];
-    columnEnds = [];
+    for (const b of cluster) b.columns = laneEnds.length;
+    out.push(...cluster);
+    cluster = [];
+    laneEnds = [];
   };
   for (const part of sorted) {
-    if (part.startMinute >= groupEnd) close();
-    let column = columnEnds.findIndex((end) => end <= part.startMinute);
-    if (column === -1) column = columnEnds.length;
-    columnEnds[column] = drawnEnd(part);
-    groupEnd = Math.max(groupEnd, drawnEnd(part));
-    group.push({ ...part, column, columns: 1 });
+    if (part.startMinute >= clusterEnd) close();
+    let column = laneEnds.findIndex((end) => end <= part.startMinute);
+    if (column === -1) column = laneEnds.length;
+    laneEnds[column] = part.endMinute;
+    clusterEnd = Math.max(clusterEnd, part.endMinute);
+    cluster.push({ ...part, column, columns: 1 });
   }
   close();
   return out;
+}
+
+type Span = { startMinute: number; endMinute: number; column: number; columns: number };
+/**
+ * What a day column draws: a block; `fold`, several blocks of one lane too close together to label one by one; or `more`,
+ * the lanes that do not fit the column's width. Both open a list.
+ */
+export type ColumnItem<T extends BlockEntry> = (Span & { kind: "block"; block: DayBlock<T> }) | (Span & { kind: "fold" | "more"; blocks: DayBlock<T>[] });
+
+const asItem = <T extends BlockEntry>(block: DayBlock<T>): ColumnItem<T> => ({ kind: "block", block, startMinute: block.startMinute, endMinute: block.endMinute, column: block.column, columns: block.columns });
+
+const grouped = <T extends BlockEntry>(kind: "fold" | "more", blocks: DayBlock<T>[], column: number, columns: number): ColumnItem<T> => ({
+  kind,
+  blocks,
+  column,
+  columns,
+  startMinute: Math.min(...blocks.map((b) => b.startMinute)),
+  endMinute: Math.max(...blocks.map((b) => b.endMinute)),
+});
+
+/** Runs of one lane's blocks whose starts are each closer than `minGap` minutes to the one before. */
+function runs<T extends BlockEntry>(blocks: DayBlock<T>[], minGap: number): DayBlock<T>[][] {
+  const out: DayBlock<T>[][] = [];
+  const open = new Map<string, DayBlock<T>[]>();
+  for (const block of blocks) {
+    const lane = `${block.column}/${block.columns}`;
+    const run = open.get(lane);
+    if (run && block.startMinute - run[run.length - 1]!.startMinute < minGap) run.push(block);
+    else {
+      const next = [block];
+      open.set(lane, next);
+      out.push(next);
+    }
+  }
+  return out;
+}
+
+/** Turns one day's blocks (in start order) into what is drawn at this scale and width. */
+export function arrangeColumn<T extends BlockEntry>(blocks: readonly DayBlock<T>[], { maxLanes, pxPerMinute }: { maxLanes: number; pxPerMinute: number }): ColumnItem<T>[] {
+  const lanes = Math.max(2, maxLanes);
+  const overflows = (b: DayBlock<T>) => b.columns > lanes && b.column >= lanes - 1;
+  const kept = blocks.filter((b) => !overflows(b)).map((b) => (b.columns > lanes ? { ...b, columns: lanes } : b));
+  const items = runs(kept, LABEL_PX / pxPerMinute).map((run) => (run.length === 1 ? asItem(run[0]!) : grouped("fold", run, run[0]!.column, run[0]!.columns)));
+  // One "+N" per cluster: hidden blocks that intersect, directly or through each other, share it.
+  let hidden: DayBlock<T>[] = [];
+  const flush = () => {
+    if (hidden.length) items.push(grouped("more", hidden, lanes - 1, lanes));
+    hidden = [];
+  };
+  for (const block of blocks.filter(overflows)) {
+    if (hidden.length && block.startMinute >= Math.max(...hidden.map((b) => b.endMinute))) flush();
+    hidden.push(block);
+  }
+  flush();
+  return items.sort((a, b) => a.startMinute - b.startMinute || a.column - b.column);
+}
+
+/**
+ * The minute the grid opens at: the earlier of an hour before now (when today is shown) and the first entry that starts
+ * in the range. The carried-over part of an overnight entry counts only when nothing else does.
+ */
+export function openMinute(blocks: readonly { startMinute: number; continuesFromPrevious: boolean }[], nowMinute: number | null): number {
+  const own = blocks.filter((b) => !b.continuesFromPrevious);
+  const marks = (own.length ? own : blocks).map((b) => b.startMinute);
+  if (nowMinute !== null) marks.push(nowMinute - 60);
+  return marks.length ? Math.max(0, Math.floor(Math.min(...marks))) : DEFAULT_OPEN_MINUTE;
+}
+
+export type Share = { color: string | null; seconds: number };
+
+/** Each day's tracked seconds by project color, largest first, counted like `dayTotals`. */
+export function dayShares(entries: readonly (BlockEntry & { project?: { color: string } | null })[], { timeZone }: { timeZone: string }): Map<string, Share[]> {
+  const days = new Map<string, Map<string | null, number>>();
+  for (const entry of entries) {
+    if (entry.endedAt === null || entry.durationSeconds === null) continue;
+    const date = localDate(entry.startedAt, timeZone);
+    const colors = days.get(date) ?? new Map<string | null, number>();
+    const color = entry.project?.color ?? null;
+    days.set(date, colors.set(color, (colors.get(color) ?? 0) + entry.durationSeconds));
+  }
+  return new Map([...days].map(([date, colors]) => [date, [...colors].map(([color, seconds]) => ({ color, seconds })).sort((a, b) => b.seconds - a.seconds)]));
 }
 
 /** The blocks of the local day `date` ("YYYY-MM-DD"): every entry that has time on it, clipped to the day, in column order. */
