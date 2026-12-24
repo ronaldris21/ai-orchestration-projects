@@ -122,11 +122,11 @@ describe("choiceWithin: a rollback keeps to the versions the database supports",
   });
 
   it.each([
-    ["a plain rollback", () => undefined],
-    ["--to", () => tag(sha.v0)],
-  ])("%s to a version without the expand is refused, naming the migration and the oldest version allowed", (name, to) => {
-    const running = to() ? sha.R2 : sha.R1;
-    expect(refusal(within(history(), on(running), to())), name).toBe(
+    // The version before the last good deploy is v0 again, so a plain rollback would take it from R2.
+    ["a plain rollback", () => [deployed(1, sha.v0), deployed(2, sha.R1, sha.v0), deployed(3, sha.v0, sha.R1), deployed(4, sha.R2, sha.v0)], () => undefined],
+    ["--to", history, () => tag(sha.v0)],
+  ])("%s to a version without the expand is refused, naming the migration and the oldest version allowed", (name, records, to) => {
+    expect(refusal(within(records(), on(sha.R2), to())), name).toBe(
       `\`0015_required\` (CLK-48) is in the production database and needs a version with \`0014_expand\`; ${tag(sha.v0)} doesn't have it. Nothing was changed. ${oldestR1()}`,
     );
   });
