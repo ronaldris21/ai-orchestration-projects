@@ -10,9 +10,9 @@
 #   exit 3  risk high without an approved plan: merging the base does not help, so stop and ask the
 #          orchestrator for a plan. Only for a t/<ID>-... branch whose ticket file exists (found as
 #          ai-review-gate does: AI_SETUP_TICKETS, else ai_locate). Risk is high when
-#          `ai-risk <ticket> --diff <base>...<head>` prints high or the ticket says `risk: high`; an
-#          approval is a log line `- <date> · <reviewer|orchestrator…> · PLAN APPROVED…` that no later
-#          reviewer `PLAN CHANGES` line supersedes (prose that merely mentions the phrase doesn't count). Checked first, so 3 wins over 1 and 2.
+#          `ai-risk <ticket> --diff <base>...<head>` prints high and exits non-zero. ai-risk alone decides: the diff,
+#          `touches:`, `risk: high`, and the approval, a log line `- <date> · <reviewer|orchestrator…> · PLAN APPROVED…`
+#          that no later reviewer `PLAN CHANGES` line supersedes. Checked first, so 3 wins over 1 and 2.
 #   exit 4  cannot tell: a fetch, git read or ai-risk failed. A failed read is never "fresh".
 # AI_FRESH_BASE_NO_FETCH=1 skips the fetch (ai-review-gate fetched with a time limit and treats a failure as deny).
 # Any nonzero exit means "not ready": callers that only test for zero stay correct.
@@ -31,13 +31,14 @@ if [[ "$name" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]]; then
   [ -n "$tdir" ] || { ai_locate "$PWD" && tdir=$AI_TICKETS; } || tdir=""
   ticket=""; [ -z "$tdir" ] || ticket=$(ls "$tdir/$id"-*.md "$tdir/$id.md" 2>/dev/null | head -1 || true)
   if [ -n "$ticket" ]; then
-    risk=$("$(dirname "$0")/ai-risk" "$ticket" --diff "$base...$head" 2>/dev/null | head -1 || true)
-    [ "$risk" = high ] || [ "$risk" = normal ] || cant "ai-risk gave no verdict for $id on $base...$head"
-    grep -qE '^risk:[[:space:]]*high' "$ticket" && risk=high
-    plan_approved() { awk '/^- .*· *(reviewer|orchestrator)[^·]*· *PLAN APPROVED/{ok=1} /^- .*· *reviewer[^·]*· *PLAN CHANGES/{ok=0} END{exit !ok}' "$1"; }
-    if [ "$risk" = high ] && ! plan_approved "$ticket"; then
-      echo "risk high without an approved plan; stop and ask the orchestrator for a plan" >&2; exit 3
-    fi
+    rc=0; out=$("$(dirname "$0")/ai-risk" "$ticket" --diff "$base...$head" 2>&1) || rc=$?
+    case "${out%%$'\n'*} $rc" in
+      "normal 0"|"high 0") ;;
+      "high "*)
+        why=$(sed -n 's/^high: //p' <<<"$out" | head -1)
+        echo "risk high without an approved plan; stop and ask the orchestrator for a plan${why:+ ($why)}" >&2; exit 3 ;;
+      *) cant "ai-risk gave no verdict for $id on $base...$head" ;;
+    esac
   fi
 fi
 if git merge-base --is-ancestor "$base" "$head"; then echo "fresh: $head contains $base"; exit 0; fi

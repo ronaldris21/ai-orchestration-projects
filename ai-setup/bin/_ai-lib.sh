@@ -39,6 +39,60 @@ ai_locate() {
 }
 ai_cfg() { jq -r "$1 // empty" "$AI_CONFIG" 2>/dev/null; }
 
+# git fetch that cannot hang the hook (10 s timeout): no prompts, a stalled-transfer limit and a hard cap.
+bounded_fetch() {
+  local p w
+  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes -o ConnectTimeout=4" \
+    git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=4 fetch -q origin "$@" >/dev/null 2>&1 &
+  p=$!
+  { sleep "${AI_GATE_FETCH_SECS:-6}"; kill "$p"; } >/dev/null 2>&1 &
+  w=$!
+  wait "$p"; local rc=$?
+  kill "$w" >/dev/null 2>&1; wait "$w" >/dev/null 2>&1
+  return $rc
+}
+
+# Risk (ai-risk, ai-assign, ai-sync-tooling). The list is the one on origin/dev as last fetched: never the checkout's,
+# never the branch's own, never an older one on the PR's base.
+# ai_base_config <folder inside .ai-setup> -> that project's config.json at refs/remotes/origin/dev.
+ai_base_config() (
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+  rel=$(git -C "$1" rev-parse --show-prefix) || exit 1
+  git -C "$1" show "refs/remotes/origin/dev:${rel%.ai-setup/*}.ai-setup/config.json"
+)
+# ai_risk_paths <folder inside .ai-setup> -> riskPaths, one entry per line; fails unless it is a list of non-empty strings
+# with at least one.
+ai_risk_paths() {
+  local cfg
+  cfg=$(ai_base_config "$1") || return 1
+  jq -ers 'if length == 1 then .[0].riskPaths else error("config.json is not one JSON object") end
+    | if type == "array" and length > 0 and all(.[]; type == "string" and length > 0) then .[]
+      else error("riskPaths is not a non-empty list of paths") end' <<<"$cfg"
+}
+# ai_risk_hit <paths> <entries> -> "<path> matches <entry>" for the first match; fails when there is none. An entry is a
+# prefix of the path or of what follows a "/" in it; "dir/" also matches "dir".
+ai_risk_hit() {
+  local f p
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      case "$f" in
+        "$p"*|*/"$p"*) ;;
+        *) [[ "$p" == */ ]] && [[ "$f" == "${p%/}" || "$f" == */"${p%/}" ]] || continue ;;
+      esac
+      printf '%s matches %s\n' "$f" "$p"; return 0
+    done <<<"$2"
+  done <<<"$1"
+  return 1
+}
+# ai_touches <ticket.md> -> the `touches:` items, one per line. A bracket after a space is a note, so "src/app/(auth)" stays.
+ai_touches() { sed -n 's/^touches:[[:space:]]*//p' "$1" | sed -E 's/[[:space:]]+\([^)]*\)//g' | tr -d '[]' | tr ', ' '\n\n' | sed '/^$/d'; }
+# ai_plan_approved <ticket.md>: an approval log line that no later reviewer PLAN CHANGES line withdraws.
+ai_plan_approved() {
+  awk '/^- .*· *(reviewer|orchestrator)[^·]*· *PLAN APPROVED/{ok=1} /^- .*· *reviewer[^·]*· *PLAN CHANGES/{ok=0} END{exit !ok}' "$1"
+}
+
 # Who is building (ai-assign's maxBuilders). Every input is an argument, never an environment variable.
 ai_ticket_file() { find "$1" -maxdepth 1 -iname "$2-*.md" 2>/dev/null | head -1; }
 ai_ticket_id() { local n="${1##*/}"; [[ $n =~ ^([A-Za-z]+-[0-9]+[a-z]?)[-.] ]] && echo "${BASH_REMATCH[1]}" || echo "${n%.md}"; }

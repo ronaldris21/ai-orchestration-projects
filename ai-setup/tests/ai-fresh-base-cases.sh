@@ -83,6 +83,6 @@ stub 'exit 0';                  check 4 "ai-risk prints nothing"                
 stub 'exit 1';                  check 4 "ai-risk prints nothing and fails"          t/T-1-normal
 stub 'echo normal; exit 1';     check 4 "ai-risk says normal and fails"             t/T-1-normal
 stub 'echo high; exit 1';       check 3 "ai-risk says high and fails: no plan"      t/T-1-normal; says_risk "stub"
-stub 'echo high; exit 0';       check 0 "ai-risk says high and passes: planned"     t/T-1-normal
+stub 'echo high; exit 0';       check 1 "high and passes (planned): on to freshness" t/T-1-normal
 rm "$tmp/stub/ai-risk";         check 4 "no ai-risk at all"                         t/T-1-normal
 exit $fail

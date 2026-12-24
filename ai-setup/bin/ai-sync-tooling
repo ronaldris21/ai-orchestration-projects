@@ -3,6 +3,7 @@
 # Merge origin/main into <base> through a tooling-only PR, so new slots carry the
 # ai-setup changes the orchestrator committed on main. Refuses (exit 1) when the
 # merge would bring anything besides team tooling and docs, or does not merge clean.
+# It names, without refusing, the scripts and hooks that are new in this sync and in no riskPaths entry.
 set -euo pipefail
 . "$(dirname "$0")/_ai-lib.sh"
 base=${1:-dev}
@@ -17,9 +18,19 @@ git -C "${S:?}" merge -q --no-edit origin/main || { echo "ai-sync-tooling: merge
 files=$(git -C "$S" diff --name-only "origin/$base" HEAD)   # set -e: a failed read stops before the push
 other=$(grep -vE "$AI_TOOLING_RE" <<<"$files" || true)
 [ -z "$other" ] || { echo "ai-sync-tooling: main carries non-tooling changes; release flow, not a sync:" >&2; echo "$other" >&2; exit 1; }
+# A file is new only once, so this is the moment to ask whether it decides a gate. An unreadable list names them all.
+new=$(git -C "$S" diff --no-renames --diff-filter=A --name-only "origin/$base" HEAD -- ai-setup/bin ai-setup/hooks)
+paths=""; if ai_locate "$PWD"; then paths=$(ai_risk_paths "$AI_PROJECT_DIR/.ai-setup" 2>/dev/null) || paths=""; fi
+unlisted=""
+while IFS= read -r file; do
+  [ -z "$file" ] || ai_risk_hit "$file" "$paths" >/dev/null || unlisted="$unlisted $file"
+done <<<"$new"
+note=""
+[ -z "$unlisted" ] || note="new script, not in riskPaths: add it on dev if it decides a gate:$unlisted"
+[ -z "$note" ] || echo "$note"
 git -C "$S" push -q -u origin "$branch"
 url=$(gh pr create --base "$base" --head "$branch" --title "chore: sync team tooling from main" --label tooling-sync \
-  --body "Tooling-only merge of origin/main into $base ($n ai-setup commits). Made by ai-sync-tooling." )
+  --body "Tooling-only merge of origin/main into $base ($n ai-setup commits). Made by ai-sync-tooling.${note:+ $note}" )
 gh pr merge "$url" --merge --delete-branch --match-head-commit "$(git -C "$S" rev-parse HEAD)" >/dev/null
 echo "synced: $url"
 command -v claude >/dev/null && claude plugin update ai-setup@ai-setup --scope project >/dev/null 2>&1 && echo "plugin cache updated (new sessions load it)" || true

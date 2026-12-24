@@ -21,7 +21,7 @@ depends_on:              # [CLK-7] tickets whose code this one needs; empty = ca
                          # blocked = its work is done or approved but it waits on a depends_on ticket;
                          # the log names the blocker and the status to return to when it lands
 touches:                 # main areas it changes, e.g. src/server/time-entries, drizzle; overlap = don't run in parallel
-risk:                    # high when touches matches config riskPaths (bin/ai-risk); high = plan approved before code
+risk:                    # high when touches matches riskPaths on origin/dev (bin/ai-risk); high = plan approved before code. Name files in touches:, or ai-assign refuses
 size-exception:          # reason, if a high-risk diff must exceed 400 non-test lines
 ---
 
