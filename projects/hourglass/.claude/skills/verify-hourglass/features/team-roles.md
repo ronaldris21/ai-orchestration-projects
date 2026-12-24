@@ -14,6 +14,7 @@ Each workspace has one owner plus admins and members. Owners and admins invite p
 - `team-member-view` shows a member the list without invite, role or remove controls. Read-only.
 - `settings-rename` lets an owner or admin rename the workspace at `/settings`. Members see it read-only. **Mutating.**
 - `settings-rate` lets an owner or admin add, change and remove default hourly rates under `Billing` on the same page. A member's page has no `Billing`. **Mutating.**
+- `settings-currency` lets an owner or admin change the workspace currency under `Billing` (`Currency`, `Update currency`). A change that stops or brings back rates asks first. A member's page has no control for it. **Mutating.**
 
 ## How to get to it (user POV)
 

@@ -18,7 +18,7 @@ type Props = {
   homeHref: string;
   homeLabel: string;
   nav: NavSection[];
-  user: { name: string; email: string };
+  user: { name: string; email: string; initials: string };
   workspace: Ws;
   workspaces: Ws[];
   /** Live state for the top bar, on its own row on a narrow screen, else never squeezed: the workspace name gives way to it. Takes no room while it renders nothing. */

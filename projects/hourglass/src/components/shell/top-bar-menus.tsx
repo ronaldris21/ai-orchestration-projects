@@ -5,7 +5,6 @@ import Link from "next/link";
 import { logOut } from "@/app/(auth)/actions";
 import { switchWorkspace } from "@/app/(app)/actions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { initials } from "@/lib/initials";
 import { menuItem, menuSurface } from "./menu-styles";
 
 type Ws = { id: string; name: string };
@@ -47,12 +46,12 @@ export function WorkspaceSwitcher({ workspace, workspaces }: { workspace: Ws; wo
   );
 }
 
-export function UserMenu({ user }: { user: { name: string; email: string } }) {
+export function UserMenu({ user }: { user: { name: string; email: string; initials: string } }) {
   return (
     <details className="relative ml-1" data-testid="user-menu">
       <summary className={`flex cursor-pointer list-none rounded-full ${summaryRing} [&::-webkit-details-marker]:hidden`} aria-label="Account menu">
         <Avatar className="size-8">
-          <AvatarFallback className="bg-primary text-xs text-primary-foreground">{initials(user.name)}</AvatarFallback>
+          <AvatarFallback className="bg-primary text-xs text-primary-foreground">{user.initials}</AvatarFallback>
         </Avatar>
       </summary>
       <div className={`${menuSurface} right-0`} role="menu">
