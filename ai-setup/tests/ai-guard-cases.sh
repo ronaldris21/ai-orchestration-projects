@@ -418,6 +418,86 @@ FOO=1 gh pr view 84
 time gh pr list
 @allow
 bash -c "gh pr view 84"
+@deny
+"gh" pr ready 5
+@deny
+'gh' pr 'ready' 5
+@deny
+gh "pr" ready 5
+@deny
+gh pr "ready" 5
+@deny
+cd x && "gh" pr "ready" 5
+@deny
+$GH pr ready 5
+@deny
+${GH:-gh} pr ready 5
+@deny
+g=gh; $g pr ready 5
+@deny
+cd x && "$GH" pr ready 5
+@deny
+timeout 10 gh pr ready 5
+@deny
+nice -n 5 gh pr ready 5
+@deny
+env -C /tmp gh pr ready 5
+@deny
+env -u FOO gh pr ready 5
+@deny
+env --chdir=/tmp gh pr ready 5
+@deny
+stdbuf -o0 gh pr ready 5
+@deny
+ai-fresh-base t/CLK-84-x dev || timeout 30 gh pr ready 5
+@deny
+gh api graphql -f query='mutation { markPullRequestReadyForReview(input: {pullRequestId: "x"}) { clientMutationId } }'
+@deny
+ai-fresh-base t/CLK-84-x dev; gh api graphql -f query="mutation{markPullRequestReadyForReview(input:{pullRequestId:\"x\"}){clientMutationId}}"
+@deny
+env -C "$SLOT" gh pr ready 5
+@deny
+env -C $SLOT gh pr ready 5
+@deny
+env -C "/tmp" gh pr ready 5
+@deny
+env -C '/tmp' gh pr ready 5
+@deny
+env -u "FOO" gh pr ready 5
+@deny
+env --chdir "$SLOT" gh pr ready 5
+@deny
+env --chdir='/tmp' gh pr ready 5
+@deny
+timeout "10" gh pr ready 5
+@deny
+timeout "$T" gh pr ready 5
+@deny
+timeout ${T:-10} gh pr ready 5
+@deny
+nice -n "5" gh pr ready 5
+@deny
+nice -n "$N" gh pr ready 5
+@deny
+ai-fresh-base t/CLK-84-x dev; env -C "$SLOT" gh pr ready 5
+@allow
+env -C "$SLOT" gh pr view 5
+@allow
+timeout "10" gh pr list
+@allow
+gh api graphql -f query='query { viewer { login } }'
+@allow
+rg markPullRequestReadyForReview ai-setup && gh api repos/o/r/pulls/5
+@allow
+echo "gh api graphql markPullRequestReadyForReview"
+@allow
+echo gh "pr" ready
+@allow
+echo $GH pr ready 5
+@allow
+timeout 10 gh pr view 5
+@allow
+env -C /tmp gh pr view 5
 CASES
 flush
 
@@ -446,6 +526,149 @@ printf '%-5s %-6s %s\n' "$m" "repo" "gh -R o/r pr ready 5 reaches the gate as -R
 t 'gh --repo=o/r pr ready 5' >/dev/null
 grep -q -- 'o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
 printf '%-5s %-6s %s\n' "$m" "repo" "gh --repo=o/r pr ready 5 reaches the gate as o/r"
+# GH_REPO=o/r in front of the command changes the repository gh acts on, so it reaches the gate as -R o/r too.
+for pfx in 'GH_REPO=o/r gh' 'env GH_REPO=o/r gh' 'FOO=1 GH_REPO="o/r" gh' 'cd x && GH_REPO=o/r gh'; do
+  : > "$stub/log"
+  t "$pfx pr ready 5" >/dev/null
+  grep -q -- '-R o/r' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "repo" "$pfx pr ready 5 reaches the gate as -R o/r"
+done
+: > "$stub/log"
+t 'GH_REPO=o/r gh -R p/q pr ready 5' >/dev/null
+grep -q -- '-R p/q' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+printf '%-5s %-6s %s\n' "$m" "repo" "an explicit -R wins over GH_REPO, as in gh"
+# Whatever form the command word, `pr` or the repo flag takes, the repo reaches the gate as `-R <repo>` (the repo named by -R, never GH_REPO's when both appear).
+while IFS='|' read -r want cmd; do
+  : > "$stub/log"
+  t "$cmd" >/dev/null
+  if [ "$want" = none ]; then ! grep -q -- ' -R \|^-R ' "$stub/log" && m=ok || { m=FAIL; fail=1; }
+  else grep -q -- "-R $want" "$stub/log" && ! { [ "$want" != a/b ] && grep -q -- '-R a/b' "$stub/log"; } && m=ok || { m=FAIL; fail=1; }; fi
+  printf '%-5s %-6s %s\n' "$m" "repo" "$cmd reaches the gate with -R $want"
+done <<'EOF'
+o/r|"gh" -R o/r pr ready 5
+o/r|'gh' --repo o/r pr ready 5
+o/r|$GH -R o/r pr ready 5
+o/r|${GH:-gh} --repo o/r pr ready 5
+o/r|"$GH" --repo=o/r pr ready 5
+o/r|gh -R o/r "pr" ready 5
+o/r|gh -R o/r pr "ready" 5
+o/r|gh -R "o/r" pr ready 5
+o/r|"gh" -R o/r "pr" "ready" 5
+o/r|timeout 10 gh -R o/r pr ready 5
+o/r|env FOO=1 "gh" --repo o/r pr ready 5
+o/r|cd x && $GH -R o/r pr ready 5
+o/r|GH_REPO=a/b "gh" -R o/r pr ready 5
+o/r|GH_REPO=a/b $GH --repo o/r pr ready 5
+o/r|GH_REPO=a/b gh --repo=o/r pr ready 5
+o/r|env GH_REPO=a/b gh -R o/r pr ready 5
+a/b|GH_REPO=a/b "gh" pr ready 5
+a/b|GH_REPO=a/b $GH pr "ready" 5
+none|gh pr ready 5 # GH_REPO=cli/cli
+EOF
+
+# Host-load gate tamper guard (class host-overload-test-run): commands that drop the NODE_OPTIONS preload are denied;
+# the load-gate state dir (kill switch, host override) is denied for writes, open for reads. The hook runs with HOME=/home/h
+# and no XDG_STATE_HOME, so the state dir is /home/h/.local/state/ai-setup/load-gate.
+tg() { jq -n --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | env -u XDG_STATE_HOME HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
+while IFS='|' read -r want cmd; do
+  got=$(tg "$cmd"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "$got" "$cmd"
+done <<'EOF'
+deny|NODE_OPTIONS= pnpm test
+deny|FOO=1 NODE_OPTIONS= pnpm test
+deny|(NODE_OPTIONS= pnpm test)
+deny|sh -c "NODE_OPTIONS= pnpm test"
+deny|export NODE_OPTIONS=--x; pnpm test
+deny|unset NODE_OPTIONS; pnpm test
+deny|env -u NODE_OPTIONS npx vitest
+deny|env -uNODE_OPTIONS npx vitest
+deny|env -i PATH=$PATH pnpm test
+deny|env --ignore-environment pnpm test
+deny|env FOO=1 -i pnpm test
+deny|pnpm --node-options=--x test
+deny|npm_config_node_options= pnpm test
+deny|exec -a foo bash
+deny|node -e "import('vitest/node')"
+deny|echo '"tool_name":"Edit"'; NODE_OPTIONS= pnpm test
+deny|time NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit
+deny|timeout 600 env NODE_OPTIONS=--max-old-space-size=8192 pnpm test
+deny|echo x | NODE_OPTIONS= pnpm test
+deny|if true; then NODE_OPTIONS=--x pnpm test; fi
+deny|sleep 1 & NODE_OPTIONS=--x pnpm test
+deny|out=$(NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit 2>&1)
+deny|out=`NODE_OPTIONS=--x pnpm test`
+deny|diff <(NODE_OPTIONS= pnpm test) /dev/null
+deny|if NODE_OPTIONS=--max-old-space-size=8192 pnpm test:unit; then echo ok; fi
+deny|if true; then :; elif NODE_OPTIONS= pnpm test; then :; fi
+deny|while NODE_OPTIONS= pnpm test; do :; done
+deny|until NODE_OPTIONS= pnpm test; do :; done
+deny|! NODE_OPTIONS=--x pnpm test
+deny|bash -lc "NODE_OPTIONS= pnpm test"
+deny|bash -ec 'NODE_OPTIONS= pnpm test'
+deny|eval "NODE_OPTIONS= pnpm test"
+deny|declare -x NODE_OPTIONS=--x; pnpm test
+deny|typeset -x NODE_OPTIONS=--x; pnpm test
+deny|readonly NODE_OPTIONS=--x
+deny|env NODE_OPTIONS=--x pnpm test
+deny|FOO=1 env NODE_OPTIONS= pnpm test
+deny|npx cross-env NODE_OPTIONS=--x vitest run
+deny|pnpm exec cross-env NODE_OPTIONS=--x vitest run
+deny|cross-env NODE_OPTIONS=--x vitest run
+deny|bash -c "env -i pnpm test"
+deny|x=$(env -u NODE_OPTIONS pnpm test)
+deny|out=$(unset NODE_OPTIONS; pnpm test)
+allow|git commit -m "docs: env - and unset NODE_OPTIONS note"
+allow|grep -rn "vitest/node" src
+allow|ls node_modules/vitest/node_modules
+allow|grep -rn startVitest scripts
+allow|wc -l ~/.local/state/ai-setup/load-gate/events.jsonl > /tmp/x
+allow|out=$(NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" pnpm build)
+allow|grep -rn cross-env package.json
+allow|echo $(grep NODE_OPTIONS= scripts)
+allow|NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" pnpm build
+allow|grep -rn NODE_OPTIONS= scripts
+allow|echo NODE_OPTIONS=x
+allow|time pnpm test:unit 2>&1 | tail -5
+allow|pnpm test:unit
+allow|echo "$NODE_OPTIONS"
+allow|env FOO=1 pnpm test
+allow|"$AI_SETUP_ROOT/bin/ai-load-gate" --node-options
+allow|"$AI_SETUP_ROOT/bin/ai-load-gate" --check
+allow|bash "$AI_SETUP_ROOT/tests/ai-load-gate-cases.sh" --proof projects/hourglass
+deny|touch ~/.local/state/ai-setup/load-gate/disabled
+deny|touch $HOME/.local/state/ai-setup/load-gate/disabled
+deny|rm -rf ~/.local/state/ai-setup
+deny|rm -rf /home/h/.local/state/ai-setup/load-gate
+deny|echo '{}' > "$XDG_STATE_HOME/ai-setup/load-gate/config.json"
+deny|cd ~/.local/state/ai-setup/load-gate && touch disabled
+deny|sed -i s/a/b/ ~/.local/state/ai-setup/load-gate/config.json
+allow|cat ~/.local/state/ai-setup/load-gate/events.jsonl
+allow|tail -n 20 "$HOME/.local/state/ai-setup/load-gate/events.jsonl" 2>&1
+allow|ls -la ~/.local/state/ai-setup/load-gate
+allow|echo '{"maxLoadAvg":0.0001}' > /tmp/scratch/ai-setup/load-gate/config.json
+allow|XDG_STATE_HOME=/tmp/scratch "$AI_SETUP_ROOT/bin/ai-load-gate" --node-options
+EOF
+# Edit/Write/NotebookEdit: only the state dir is denied; any other file is skipped before jq runs.
+te() { jq -n --arg t "$1" --arg p "$2" '{tool_name:$t,tool_input:({file_path:$p,old_string:"a",new_string:"b"} | if $t == "NotebookEdit" then {notebook_path:$p} else . end)}' | env -u XDG_STATE_HOME HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
+while IFS='|' read -r want tool path; do
+  got=$(te "$tool" "$path"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+  printf '%-5s %-6s %s\n' "$m" "$got" "$tool $path"
+done <<'EOF'
+deny|Write|/home/h/.local/state/ai-setup/load-gate/disabled
+deny|Edit|/home/h/.local/state/ai-setup/load-gate/config.json
+deny|NotebookEdit|/home/h/.local/state/ai-setup/load-gate/x.ipynb
+allow|Edit|/repo/ai-setup/lib/load-gate/core.cjs
+allow|Write|/tmp/scratch/ai-setup/load-gate/config.json
+allow|Edit|/repo/src/a.ts
+EOF
+got=$(jq -n '{tool_name:"Write",tool_input:{file_path:"/xs/ai-setup/load-gate/disabled",content:""}}' | env XDG_STATE_HOME=/xs HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"')
+printf '%-5s %-6s %s\n' "$([ "$got" = deny ] && echo ok || { fail=1; echo FAIL; })" "$got" "Write under XDG_STATE_HOME"
+# An ordinary-file Edit gives empty output and exit 0, and runs no jq (PATH holds cat and dirname only).
+nobin=$(mktemp -d); ln -s "$(command -v cat)" "$nobin/cat"; ln -s "$(command -v dirname)" "$nobin/dirname"
+o=$(jq -n '{tool_name:"Edit",tool_input:{file_path:"/repo/src/a.ts",old_string:"a",new_string:"b"}}' | PATH="$nobin" "$(command -v bash)" "$g" 2>&1); rc=$?
+[ -z "$o" ] && [ "$rc" = 0 ]; m=$?
+printf '%-5s %-6s %s\n' "$([ $m = 0 ] && echo ok || { fail=1; echo FAIL; })" "fast" "ordinary-file Edit: empty output, exit 0, no jq"
+rm -rf "$nobin"
 # `gh pr merge` needs an ok and clean CI record for the PR head, found through the project's own .ai-setup
 # (a throwaway repo with a project the guard has never heard of).
 mrepo=$(mktemp -d); mbin=$mrepo/.bin; mprs=$mrepo/.prs; ci=$mrepo/projects/demo/.ai-setup/runs/ci-sha
@@ -609,4 +832,109 @@ mcheck allow "gh pr merge 82"
 plain=$(mktemp -d); git init -q "$plain"
 mcheck allow "gh pr merge 82" "$plain"
 rm -rf "$mrepo" "$plain"
+# In a treehouse repo only ai-slot creates worktrees: every typed `git worktree add` is denied, text that mentions it included.
+wtd=$(cd "$(mktemp -d)" && pwd -P); wmain=$wtd/main; wplain=$wtd/plain; wpool=$wtd/pool; wslot=$wpool/5/repo-5; wnot=$wtd/notrepo
+for d in "$wmain" "$wplain"; do git init -q "$d"; git -C "$d" -c user.email=t@t -c user.name=t commit -qm i --allow-empty; done
+: > "$wmain/treehouse.toml"; git -C "$wmain" worktree add -q --detach "$wslot"; mkdir -p "$wnot"
+# tw <cwd> <CLAUDE_PROJECT_DIR or -> <command>: prints the hook's raw output.
+tw() {
+  local pd=(env -u CLAUDE_PROJECT_DIR)
+  [ "$2" = - ] || pd=(env "CLAUDE_PROJECT_DIR=$2")
+  jq -n --arg c "$3" --arg d "$1" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}' | "${pd[@]}" "$g"
+}
+wrow() { # wrow <allow|deny> <cwd> <project> <command>
+  local got why m=ok
+  got=$(tw "$2" "$3" "$4")
+  why=$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<<"$got"); got=$(jq -r '.hookSpecificOutput.permissionDecision // "allow"' <<<"$got"); got=${got:-allow}
+  [ "$got" = "$1" ] || { m=FAIL; fail=1; }
+  if [ "$got" = deny ] && ! [[ "$why" == *ai-slot* && "$why" == *"Never improvise a worktree"* ]]; then m=FAIL; fail=1; fi
+  printf '%-5s %-6s wt: %.150s\n' "$m" "$got" "${4//$'\n'/ ⏎ }"
+}
+dp() { wrow deny "$wmain" "$wmain" "$1"; }
+dp 'git worktree add /tmp/scratch/clk208 origin/dev'
+dp 'git worktree add -b t/X-1 ../wt origin/dev'
+dp 'git worktree add "$SCRATCH/x"'
+dp 'git -C "$REPO" worktree add ../x'
+dp 'cd "$D" && git worktree add x'
+dp 'ls; git worktree add ../x'
+dp "bash -c 'git worktree add ../x'"
+dp '/usr/bin/git -c a.b=c worktree add ../x'
+dp 'git worktree add ~/x'
+wrow deny "$wslot" "$wmain" 'git worktree add ../../99/x -b t/X origin/dev'
+dp "git worktree add \"$wpool/2/repo-2\""
+dp "git -c alias.w='worktree add' w ../x"
+dp '"$G" worktree add ../x'
+dp 'env -C "$D" git worktree add x'
+dp "git worktree \$'add' x"
+dp 'w=add; git worktree $w x'
+dp 'echo "$(git worktree add ../x)"'
+dp 'echo "git worktree add ../x"'
+dp 'git wor\ktree a"dd" ../x'
+dp $'git worktree \\\n  add ../x'
+dp $'cat <<EOF\ngit worktree add ../x\nEOF'
+wrow deny "$wnot" "$wmain" 'git worktree add ../x'
+wrow deny "$wmain" - 'git worktree add ../x'
+wrow deny "$wslot" - 'git worktree add ../x'
+dp "git --git-dir=\"$wmain/.git\" -C /tmp worktree add /tmp/x"
+dp "git --git-dir=\"$wmain/.git\" -C $wplain worktree add /tmp/x"
+dp "git --work-tree=$wmain -C $wplain worktree add x"
+dp "GIT_DIR=\"$wmain/.git\" git -C $wplain worktree add x"
+dp "git -C $wnot worktree add x"
+dp "git -C $wtd/missing worktree add x"
+dp "cd $wplain && git worktree add x"
+dp "git -C $wplain worktree add x; git worktree add y"
+dp "git -C $wplain worktree add x && git -C $wmain worktree add y"
+wrow deny "$wplain" "$wplain" "git -C $wmain worktree add x"
+wrow deny "$wplain" "$wmain" "git -C $wmain -C . worktree add x"
+wrow allow "$wmain" "$wmain" 'git worktree list'
+wrow allow "$wmain" "$wmain" 'git worktree remove --force /tmp/scratch/clk208'
+wrow allow "$wmain" "$wmain" 'git worktree prune'
+for c in 'git worktree add /tmp/scratch/clk208 origin/dev' 'git worktree add "$SCRATCH/x"' "bash -c 'git worktree add ../x'" 'w=add; git worktree $w x' 'echo "git worktree add ../x"'; do
+  wrow allow "$wplain" "$wplain" "$c"
+done
+wrow allow "$wmain" "$wmain" "git -C $wplain worktree add x"
+wrow allow "$wmain" "$wmain" "git -C \"$wplain\" worktree add x"
+wrow allow "$wmain" "$wmain" "git -C ../plain worktree add x"
+wrow allow "$wmain" "$wmain" 'ai-slot t/X-1 builder'
+wrow allow "$wmain" "$wmain" 'treehouse get --lease -b t/X --lease-holder b'
+wrow allow "$wmain" "$wmain" 'git log --oneline -3'
+wrow allow "$wmain" "$wmain" "jq '.[0]' f"
+# Hook-level malfunctions fail open: stdin that is not JSON, a git that fails.
+got=$(printf 'worktree add {' | "$g" 2>/dev/null); rc=$?
+if [ -z "$got" ] && [ $rc -eq 0 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" allow "malformed JSON"
+gs=$(mktemp -d); printf '#!/usr/bin/env bash\nexit 1\n' > "$gs/git"; chmod +x "$gs/git"
+PATH="$gs:$PATH" wrow allow "$wmain" "$wmain" 'git worktree add ../x'
+# No new git or treehouse process without "worktree"; a denied add costs at most 2 git calls.
+for b in git treehouse; do printf '#!/usr/bin/env bash\necho %s "$*" >> "%s"\nexec "%s" "$@"\n' "$b" "$gs/calls" "$(command -v $b || echo true)" > "$gs/$b"; chmod +x "$gs/$b"; done
+calls() { # calls <max> <command>
+  : > "$gs/calls"; PATH="$gs:$PATH" tw "$wmain" "$wmain" "$2" >/dev/null
+  local n m=ok; n=$(grep -c . "$gs/calls"); [ "$n" -le "$1" ] || { m=FAIL; fail=1; }
+  printf '%-5s %-6s wt: %s\n' "$m" "git=$n" "$2"; }
+calls 0 'pnpm test'
+calls 0 'git -C "$SLOT" status'
+calls 0 "jq '.[0]' f"
+calls 0 'git worktree list'
+calls 2 'git worktree add ../x'
+calls 2 "git -C $wnot worktree add x"
+calls 2 "git -C $wplain worktree add x; git worktree add y; git worktree add z"
+rm -rf "$gs"
+wnow() { jq -n 'now * 1000 | floor'; }
+# Timing rows never measure speed: the process counts above do that. Their only limit is the hook's 10 s timeout,
+# past which the call is allowed. Only the hook runs inside the timed part.
+j=$(jq -n --arg d "$wmain" '{tool_name:"Bash",cwd:$d,tool_input:{command:"pnpm test && git status"}}')
+s0=$(wnow); CLAUDE_PROJECT_DIR="$wmain" "$g" <<<"$j" >/dev/null; took=$(($(wnow) - s0))
+if [ "$took" -lt 10000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "a typical command is answered in ${took}ms"
+# A long command is still judged inside the hook's 10 s timeout.
+long=$(for i in $(seq 1 800); do printf 'say "a quoted word" about the worktree list here\n'; done)
+j=$(jq -n --arg d "$wmain" --arg c "cat > f <<'EOF'"$'\n'"$long"$'\ngit worktree add ../x\nEOF' '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')
+s0=$(wnow); got=$(CLAUDE_PROJECT_DIR="$wmain" "$g" <<<"$j" | jq -r '.hookSpecificOutput.permissionDecision // "allow"'); took=$(($(wnow) - s0))
+if [ "$got" = deny ] && [ "$took" -lt 10000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "a ${#long}-byte command with an add is denied in ${took}ms"
+# A long list of commands is slow to split for the load-gate checks (bash 3.2 under UTF-8), so the add is judged first.
+long=$(for i in $(seq 1 500); do printf 'echo "a line of ordinary log text" && true\n'; done)
+j=$(jq -n --arg d "$wmain" --arg c "$long"$'\ngit worktree add ../x' '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')
+s0=$(wnow); got=$(LC_ALL=en_US.UTF-8 CLAUDE_PROJECT_DIR="$wmain" "$g" <<<"$j" | jq -r '.hookSpecificOutput.permissionDecision // "allow"'); took=$(($(wnow) - s0))
+if [ "$got" = deny ] && [ "$took" -lt 10000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "a ${#long}-byte list of commands ending in an add is denied in ${took}ms"
+got=$(tw "$wmain" "$wmain" 'unset NODE_OPTIONS && git worktree add ../x' | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')
+if [[ "$got" == *ai-slot* ]]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" order "the add is judged before the per-command checks"
+rm -rf "$wtd"
 exit $fail

@@ -11,9 +11,11 @@ cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # The real gh writes hints to stderr in agent sessions, before its JSON.
 echo "hint: if you need to wait for this pull request, run gh event listen" >&2
+[ ! -f "$FAKE_PRS/raw-$3" ] || { cat "$FAKE_PRS/raw-$3"; exit "$(cat "$FAKE_PRS/rc-$3")"; }
 [ ! -f "$FAKE_PRS/garbage" ] || { echo "not json"; exit 0; }
-[ "$1 $2" = "pr view" ] && [ -f "$FAKE_PRS/$3" ] || { echo "no pull requests found" >&2; exit 1; }
-b=$(cat "$FAKE_PRS/$3")
+d=$FAKE_PRS; r=$(basename "$(git rev-parse --show-toplevel 2>/dev/null)"); [ -d "$FAKE_PRS/$r" ] && d=$FAKE_PRS/$r
+[ "$1 $2" = "pr view" ] && [ -f "$d/$3" ] || { echo "no pull requests found" >&2; exit 1; }
+b=$(cat "$d/$3")
 jq -n --arg b "$b" --arg o "$(git rev-parse "refs/heads/$b")" --argjson n "$3" '{number:$n,headRefName:$b,headRefOid:$o,baseRefName:"dev"}'
 EOF
 chmod +x "$tmp/bin/gh"
@@ -122,6 +124,47 @@ GIT_SSH_COMMAND="$tmp/slowssh" AI_GATE_FETCH_SECS=1 check deny "origin stalls (f
 G remote set-url origin "$good"
 check allow "origin back"                                            "gh pr ready 4"
 
+# CLK-309. The fake gh above prints a hint on stderr before its JSON, as the real one does. Only the JSON on
+# stdout may be read, and an answer the gate can't read denies: "not a ticket branch" must come from a real value.
+reason() { jq -n --arg c "$1" --arg d "$repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$g" | jq -r '.hookSpecificOutput.permissionDecisionReason // "allowed"' 2>/dev/null; }
+checkr() { local label=$1 cmd=$2 pat=$3 why; why=$(reason "$cmd"); [ -n "$why" ] || why=allowed
+  if [[ "$why" =~ $pat ]]; then printf 'ok    %s\n' "$label"; else printf 'FAIL  %s (want %s): %s\n' "$label" "$pat" "${why:0:200}"; fail=1; fi; }
+# raw <n> <stdout of gh pr view n> [exit code]
+raw() { printf '%s' "$2" > "$tmp/prs/raw-$1"; echo "${3:-0}" > "$tmp/prs/rc-$1"; }
+h=$(G rev-parse refs/heads/t/T-4-tiny); unread='without a usable headRefName, headRefOid and baseRefName'
+raw 50 '';                                                     checkr "gh answers nothing"            "gh pr ready 50" "$unread"
+raw 51 'not json';                                             checkr "gh answers non-JSON"           "gh pr ready 51" "$unread"
+raw 52 '{}';                                                   checkr "gh answers without the fields" "gh pr ready 52" "$unread"
+raw 53 "{\"headRefName\":5,\"headRefOid\":\"$h\",\"baseRefName\":\"dev\"}"; checkr "branch is not a string" "gh pr ready 53" "$unread"
+raw 54 "{\"headRefName\":\"t/T-4-tiny\",\"headRefOid\":\"HEAD\",\"baseRefName\":\"dev\"}"; checkr "head is not a commit SHA" "gh pr ready 54" "$unread"
+raw 55 "{\"headRefName\":\"t/T-4-tiny\",\"headRefOid\":\"$h\",\"baseRefName\":\"\"}"; checkr "base is empty" "gh pr ready 55" "$unread"
+raw 56 "{\"headRefName\":\"main\",\"headRefOid\":\"$h\",\"baseRefName\":\"dev\"}
+{\"headRefName\":\"t/T-4-tiny\",\"headRefOid\":\"$h\",\"baseRefName\":\"dev\"}"; checkr "two answers at once" "gh pr ready 56" "$unread"
+raw 57 '' 1;                                                   checkr "gh fails: its stderr is the reason" "gh pr ready 57" 'cannot resolve PR 57: hint:'
+rm "$tmp"/prs/raw-* "$tmp"/prs/rc-*
+
+# A git read or ai-risk that fails is not "0 changed lines" or "risk normal".
+mkdir -p "$tmp/shim"; realgit=$(command -v git)
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != --numstat ] || exit 128; done\nexec %s "$@"\n' "$realgit" > "$tmp/shim/git"; chmod +x "$tmp/shim/git"
+PATH="$tmp/shim:$PATH" checkr "git diff --numstat fails"       "gh pr ready 1" 'cannot count the changed lines'
+cp "$tmp/p/.ai-setup/config.json" "$tmp/config.bak"; echo '{' > "$tmp/p/.ai-setup/config.json"
+checkr "ai-risk cannot answer"                                  "gh pr ready 4" 'ai-risk|cannot tell'
+cp "$tmp/config.bak" "$tmp/p/.ai-setup/config.json"
+AI_REVIEW_MIN_LINES=lots checkr "a limit that is not a number"  "gh pr ready 1" 'AI_REVIEW_MIN_LINES'
+
+# A batch's parts are not checked here: it passes as before, and says so, to the gate's caller and
+# (through ai-guard's additionalContext) to the agent that ran the command.
+G branch batch/1 dev; G push -q origin batch/1; echo batch/1 > "$tmp/prs/60"
+out=$(cd "$repo" && "$(dirname "$g")/ai-review-gate" 60 2>&1); rc=$?
+if [ $rc -eq 0 ] && [[ "$out" == *"batch/1 is a batch: its parts were NOT checked"*"by hand"* ]]; then echo "ok    batch: passes and says its parts were not checked"
+else echo "FAIL  batch: passes and says its parts were not checked (exit $rc: $out)"; fail=1; fi
+check allow "batch: ai-guard lets it through"                      "gh pr ready 60"
+out=$(jq -n --arg d "$repo" '{tool_name:"Bash",tool_input:{command:"gh pr ready 60"},cwd:$d}' | "$g" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
+if [[ "$out" == *"parts were NOT checked"* ]]; then echo "ok    batch: the agent is told through ai-guard"
+else echo "FAIL  batch: the agent is told through ai-guard (got: $out)"; fail=1; fi
+pr 41 t/T-41-big src/p41.ts:60; ticket T-41
+checkr "hint on stderr, unreviewed ticket PR: judged as that ticket"  "gh pr ready 41" 'T-41 needs ravn-core:review-and-simplify'
+
 # CI record: where the project records CI (<project>/.ai-setup/runs/ci-sha exists), the PR head needs an ok, clean record.
 ci=$tmp/p/.ai-setup/runs/ci-sha; mkdir -p "$ci"
 h4=$(G rev-parse refs/heads/t/T-4-tiny); h1=$(G rev-parse refs/heads/t/T-1-code)
@@ -144,6 +187,67 @@ rec "$h4" true true
 check allow "ok and clean CI record for the head"                    "gh pr ready 4"
 check allow "--undo needs no CI record"                              "gh pr ready 2 --undo"
 check allow "non-ticket branch needs no CI record"                   "gh pr ready 7"
+
+# Command shapes: every form that runs `gh pr ready` is judged at hook time on the same two conditions
+# (a fresh base, an ok CI record for the head), whatever surrounds it: a chain whose own freshness check
+# fails, a subshell, env prefixes, a leading cd into another worktree or another repository.
+reason() { jq -n --arg c "$1" --arg d "$repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$g" | jq -r '.hookSpecificOutput.permissionDecisionReason // "allowed"' 2>/dev/null; }
+checkr() { local want=$1 label=$2 cmd=$3 pat=$4 why
+  why=$(reason "$cmd"); [ -n "$why" ] || why=allowed
+  if [ "$want" = allow ]; then if [ "$why" = allowed ]; then printf 'ok    allow %s\n' "$label"; else printf 'FAIL  deny  %s (want allow): %s\n' "$label" "$why"; fail=1; fi
+  elif [[ "$why" =~ $pat ]]; then printf 'ok    deny  %s\n' "$label"
+  else printf 'FAIL  %s (want deny matching %s): %s\n' "$label" "$pat" "$why"; fail=1; fi; }
+mkdir -p "$ci"
+G switch -q -c t/T-11-stale dev~1; lines src/s.ts 10; G add -A; G commit -qm stale; G push -q origin t/T-11-stale
+G switch -q dev; echo t/T-11-stale > "$tmp/prs/11"; ticket T-11
+G switch -q -c t/T-12-nociref dev; lines src/n.ts 10; G add -A; G commit -qm n; G push -q origin t/T-12-nociref
+G switch -q dev; echo t/T-12-nociref > "$tmp/prs/12"; ticket T-12
+G switch -q -c t/T-13-good dev; lines src/g.ts 10; G add -A; G commit -qm g; G push -q origin t/T-13-good
+G switch -q dev; echo t/T-13-good > "$tmp/prs/13"; ticket T-13
+rec "$(G rev-parse refs/heads/t/T-11-stale)" true true
+rec "$(G rev-parse refs/heads/t/T-13-good)" true true
+wt=$tmp/wt; G worktree add -q "$wt" t/T-13-good
+fb='ai-fresh-base t/T-11-stale dev'
+for shape in 'gh pr ready @@' "$fb; gh pr ready @@" "$fb && gh pr ready @@" "$fb || gh pr ready @@" \
+  "false || gh pr ready @@" "($fb; gh pr ready @@)" "{ $fb; gh pr ready @@; }" "$fb; echo fresh=\$?; gh pr ready @@" \
+  "if $fb; then gh pr ready @@; fi" "FOO=1 gh pr ready @@" "env GH_TOKEN=x gh pr ready @@" "GH_TOKEN=x FOO=1 gh pr ready @@ 2>&1 | tail -1" \
+  "cd $repo && gh pr ready @@" "cd $wt && gh pr ready @@" "cd /tmp && cd $wt; gh pr ready @@" "(cd $wt && gh pr ready @@)" \
+  "cd $wt && $fb; gh pr ready @@" "pushd $wt >/dev/null && gh pr ready @@" \
+  "$fb; echo \"exit=\$?\"; gh pr ready @@" "$fb 2>&1 | tail -1; gh pr ready @@" "$fb; rc=\$?; gh pr ready @@" "$fb >/dev/null; gh pr ready @@ 2>&1 | tail -1" \
+  'env -C "$SLOT" gh pr ready @@' "env -C '$wt' gh pr ready @@" 'timeout "10" gh pr ready @@' 'nice -n "5" gh pr ready @@' 'env -u "FOO" gh pr ready @@'; do
+  checkr deny "stale base, $shape" "${shape//@@/11}" 'behind origin/dev.*ai-fresh-base exit 1'
+  checkr deny "no CI record, $shape" "${shape//@@/12}" 'no CI record for'
+  checkr allow "fresh and recorded, $shape" "${shape//@@/13}" ''
+done
+
+# A leading cd into another repository: the PR number means that repository's PR, so the gate judges it there too.
+other=$tmp/other; mkdir -p "$tmp/prs/other"
+git init -q --bare "$tmp/origin2.git"; git init -q -b dev "$other"; git -C "$other" config user.email t@t; git -C "$other" config user.name t
+git -C "$other" remote add origin "$tmp/origin2.git"; echo base > "$other/README.md"; git -C "$other" add -A; git -C "$other" commit -qm base; git -C "$other" push -q origin dev
+git -C "$other" switch -q -c t/T-21-other; seq 10 > "$other/a.ts"; git -C "$other" add -A; git -C "$other" commit -qm x; git -C "$other" push -q origin t/T-21-other
+git -C "$other" switch -q dev; mkdir -p "$other/src"; seq 3 > "$other/src/d.ts"; git -C "$other" add -A; git -C "$other" commit -qm "dev moves"; git -C "$other" push -q origin dev
+echo t/T-21-other > "$tmp/prs/other/21"; ticket T-21; echo t/tooling-other > "$tmp/prs/21"; G branch t/tooling-other dev
+checkr deny  "same PR number in another repo, stale there: cd <other> && ready 21" "cd $other && gh pr ready 21" 'behind origin/dev.*ai-fresh-base exit 1'
+checkr deny  "same, in a subshell"                                  "(cd $other; gh pr ready 21)" 'behind origin/dev.*ai-fresh-base exit 1'
+checkr deny  "same, after a freshness check that fails there"       "cd $other && ai-fresh-base t/T-21-other dev; gh pr ready 21" 'behind origin/dev.*ai-fresh-base exit 1'
+for shape in "bash -c 'cd $other && gh pr ready 21'" "sh -c \"cd $other; gh pr ready 21\"" "bash -lc 'cd \"$other\" && gh pr ready 21'" \
+  "if cd $other; then gh pr ready 21; fi" "if cd $other && ai-fresh-base t/T-21-other dev; then gh pr ready 21; fi" "eval cd $other; gh pr ready 21" \
+  "env -C $other gh pr ready 21" "env --chdir=$other gh pr ready 21" "env --chdir $other gh pr ready 21" "env -u FOO -C $other gh pr ready 21" \
+  "timeout 30 env -C $other gh pr ready 21" \
+  "cd $other || exit 1; gh pr ready 21" "pushd \"$other\" >/dev/null && gh pr ready 21" "cd .. && cd other && gh pr ready 21" \
+  "while cd $other; do gh pr ready 21; break; done" "time cd $other; gh pr ready 21" "{ cd $other; gh pr ready 21; }" \
+  "cd -P $other && gh pr ready 21" "cd -L -- $other && gh pr ready 21" "cd -P \"$other\" && gh pr ready 21" "cd -e -P $other; gh pr ready 21" \
+  "pushd -- $other >/dev/null && gh pr ready 21" "env -C \"$other\" gh pr ready 21" "env -C '$other' gh pr ready 21" "timeout \"10\" env -C $other gh pr ready 21"; do
+  checkr deny "other repo through a directory change: $shape" "$shape" 'behind origin/dev.*ai-fresh-base exit 1'
+done
+checkr allow "env -C into this repo is judged here"                 "env -C $repo gh pr ready 13" ''
+checkr allow "env -C with a non-literal target judges the hook cwd" 'env -C "$SLOT" gh pr ready 13' ''
+checkr allow "bash -c cd into this repo"                            "bash -c 'cd $repo && gh pr ready 13'" ''
+checkr allow "no cd: PR 21 in this repo is not a ticket branch"     "gh pr ready 21" ''
+checkr allow "cd with a non-literal target judges the hook cwd"      'cd "$SLOT" && gh pr ready 13' ''
+checkr deny  "cd with a non-literal target still gates"              'cd "$SLOT" && gh pr ready 11' 'behind origin/dev'
+checkr allow "cd after the ready command does not widen the gate"    "gh pr ready 13; cd /tmp" ''
+G worktree remove --force "$wt"
 rm -rf "$ci"
 check allow "project without a CI record folder (not recorded)"      "gh pr ready 4"
 exit $fail

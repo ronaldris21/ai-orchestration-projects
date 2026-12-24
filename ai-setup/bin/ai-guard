@@ -3,6 +3,9 @@
 # transcript (Read/Grep of .env*, or a shell command that prints one). .env.example
 # and sourcing a file into the environment (`. .env.dev`, `set -a`) stay allowed.
 # Enforcer for class secret-in-output. Not a sandbox: it stops the common leaks.
+# In a treehouse repo it also denies every typed `git worktree add` (class secret-in-worktree): worktrees come from ai-slot.
+# Also the tamper guard of class host-overload-test-run (bin/ai-load-gate): it denies commands that drop or override the
+# NODE_OPTIONS preload, and agent writes to the load-gate state dir (the human's kill switch and host override).
 # Also gates `gh pr ready` on review-and-simplify evidence and a fresh base, and `gh pr merge` on a green CI
 # record for the PR head (both bin/ai-review-gate), and
 # keeps parallel builders from overwriting each other's PR text: `gh pr edit` must name its PR by
@@ -11,9 +14,72 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 input=$(cat)
+# Edit/Write/NotebookEdit only matter here when they name the load-gate state dir: skip jq for every other file.
+pre=${input%%'"tool_input"'*}
+if [[ "$pre" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"(Edit|Write|NotebookEdit)\" ]]; then [[ "$input" == *load-gate* ]] || exit 0; fi
 tool=$(jq -r '.tool_name // empty' <<<"$input")
 deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
 secret_re='(^|[/[:space:]"'"'"'=])\.env(\.[A-Za-z0-9_-]+)?($|[[:space:]"'"'"';|&)])'
+lg_state=${XDG_STATE_HOME:-$HOME/.local/state}/ai-setup
+lg_msg_bypass='ai-guard: this command would drop or bypass the host-load gate (NODE_OPTIONS preload). Keep the inherited value, e.g. NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096", and run tests through their CLI or `pnpm pipeline ci`.'
+lg_msg_state="ai-guard: the load-gate state dir (kill switch, host override, preload copies) is the human's lever. Don't change it; if the gate blocks work wrongly, file a human-required ask with the load and the refused command."
+lg_val='("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]]*)'
+lg_var='[A-Za-z_][A-Za-z0-9_]*='"$lg_val"'[[:space:]]+'
+lg_kw='(time|nohup|command|exec|then|do|else|elif|if|while|until|!|sudo|xargs)[[:space:]]+'
+lg_tm='timeout[[:space:]]+[0-9.]+[smhd]?[[:space:]]+'
+lg_nice='nice[[:space:]]+(-n[[:space:]]+[0-9]+[[:space:]]+)?'
+lg_run='(npx|pnpm[[:space:]]+(exec|dlx)|yarn[[:space:]]+(exec|dlx)|npm[[:space:]]+exec)([[:space:]]+-[^[:space:]]+)*[[:space:]]+'
+lg_decl='(export|declare|typeset|readonly|local|env|cross-env)([[:space:]]+-[^[:space:]]+)*[[:space:]]+'
+lg_lead='^[[:space:]({]*'
+lg_assign_re="$lg_lead($lg_kw|$lg_tm|$lg_nice|$lg_run|$lg_decl|$lg_var)*NODE_OPTIONS="
+lg_env_re="$lg_lead($lg_kw|$lg_tm|$lg_nice|$lg_run|$lg_var)*([^[:space:]]*/)?env[[:space:]]+"
+lg_unset_re="$lg_lead($lg_kw|$lg_tm|$lg_nice|$lg_var)*unset[[:space:]]+"
+lg_sub_re='(^|[[:space:]])(-[A-Za-z]*c|eval)[[:space:]]*["'"'"'](.*)$'
+lg_vitest_re='(^|[^A-Za-z0-9_./-])(node|nodejs|tsx|ts-node|bun|deno)[[:space:]]([^|]*[[:space:]])?(-e|--eval|-p|--print|--import|--input-type)([[:space:]=]|$)'
+lg_write_re='(^|[^A-Za-z0-9_./-])(touch|rm|rmdir|mv|cp|ln|tee|mkdir|chmod|chown|truncate|dd|install|rsync|cd|pushd|node|nodejs|python[0-9.]*|ruby|perl|sh|bash|zsh|eval|source)([[:space:]]|$)|-delete|(sed|perl)[[:space:]]+-[A-Za-z]*i'
+lg_redirect_re='>>?[[:space:]]*["'"'"']?([^[:space:]]*\.local/state/ai-setup|\$\{?XDG_STATE_HOME|'"$lg_state"')'
+lg_in_state_dir() { [[ "$1" == "$lg_state/load-gate"* || "$1" == */.local/state/ai-setup/load-gate* ]]; }
+# env [-i | -u NODE_OPTIONS | ...] in the words that follow an `env`: true when it drops NODE_OPTIONS.
+lg_env_strips() {
+  local w prev=""
+  set -f
+  for w in $1; do
+    if [[ "$prev" == -u || "$prev" == --unset ]]; then [[ "$w" == NODE_OPTIONS* ]] && { set +f; return 0; }; prev=""; continue; fi
+    case $w in
+      -i|-|--ignore-environment|-uNODE_OPTIONS*|--unset=NODE_OPTIONS*) set +f; return 0 ;;
+      -u|--unset) prev=$w ;;
+      -*|*=*) ;;
+      *) break ;;
+    esac
+  done
+  set +f; return 1
+}
+# lg_cmd_drops_preload <text that starts at a command position>: denies env -i / env -u, unset and NODE_OPTIONS= assignments
+# (after wrapper words, VAR= prefixes, declare/export/env/cross-env) that do not inherit $NODE_OPTIONS.
+lg_cmd_drops_preload() {
+  local t=$1 rest
+  if [[ "$t" =~ $lg_env_re ]]; then rest=${t:${#BASH_REMATCH[0]}}; lg_env_strips "$rest" && deny "$lg_msg_bypass"; fi
+  if [[ "$t" =~ $lg_unset_re ]]; then rest=${t:${#BASH_REMATCH[0]}}; [[ "$rest" =~ (^|[[:space:]])NODE_OPTIONS([[:space:]]|$) ]] && deny "$lg_msg_bypass"; fi
+  if [[ "$t" != *'$NODE_OPTIONS'* && "$t" != *'${NODE_OPTIONS'* && "$t" =~ $lg_assign_re ]]; then deny "$lg_msg_bypass"; fi
+  return 0
+}
+# lg_tamper <command segment>: denies a segment that drops the NODE_OPTIONS preload or writes the load-gate state dir.
+lg_tamper() {
+  local seg=$1 rest
+  if [[ "$seg" == *"$lg_state"* || "$seg" == *.local/state/ai-setup* || "$seg" =~ XDG_STATE_HOME\}?/ai-setup ]] && { [[ "$seg" =~ $lg_write_re ]] || [[ "$seg" =~ $lg_redirect_re ]]; }; then deny "$lg_msg_state"; fi
+  [[ "$seg" == *NODE_OPTIONS* || "$seg" == *[Nn][Oo][Dd][Ee][-_][Oo][Pp][Tt][Ii][Oo][Nn][Ss]* || "$seg" == *env* || "$seg" == *exec* || "$seg" == *vitest* || "$seg" == *Vitest* ]] || return 0
+  lg_cmd_drops_preload "$seg"
+  rest=$seg
+  while [[ "$rest" =~ $lg_sub_re ]]; do rest=${BASH_REMATCH[3]}; lg_cmd_drops_preload "$rest"; done
+  if ! [[ "$seg" =~ (^|[[:space:]\"\'/])ai-load-gate[\"\']?[[:space:]]+--(node-options|env-line|check) ]]; then
+    shopt -s nocasematch
+    [[ "$seg" == *--node-options* || "$seg" == *npm_config_node_options* ]] && { shopt -u nocasematch; deny "$lg_msg_bypass"; }
+    shopt -u nocasematch
+  fi
+  [[ "$seg" =~ (^|[^A-Za-z0-9_./-])exec[[:space:]]+-a([[:space:]]|$) ]] && deny "$lg_msg_bypass"
+  if [[ "$seg" == *vitest/node* || "$seg" == *startVitest* || "$seg" == *createVitest* ]] && [[ "$seg" =~ $lg_vitest_re ]]; then deny "$lg_msg_bypass"; fi
+  return 0
+}
 is_secret_path() { local b; b=$(basename -- "$1"); [[ "$b" =~ ^\.env(\.[A-Za-z0-9_-]+)?$ && "$b" != .env.example && "$b" != .env.sample ]]; }
 # pr_text_gate <create|edit> <words after the verb...>; reads $repo (a -R pair for gh), may deny.
 pr_text_gate() {
@@ -68,12 +134,39 @@ pr_text_gate() {
 # mentions the words after other text (`echo "then gh pr ready"`, `grep "gh pr ready"`) has no such start and
 # stays allowed; a heredoc body line that starts with them is read as a real call (TEAM.md: use the Write tool).
 gh_val='("[^"]*"|'"'"'[^'"'"']*'"'"'|\$\([^)]*\)|[^[:space:];&|"'"'"']*)'
-gh_wrap='(env|sudo|nohup|xargs|time|command|exec|builtin|!|[A-Za-z_][A-Za-z0-9_]*='"$gh_val"'|-[^[:space:];&|]+)'
+gh_arg='("[^"]*"|'"'"'[^'"'"']*'"'"'|\$\{[^}]*\}|\$\([^)]*\)|[^[:space:];&|"'"'"'-][^[:space:];&|"'"'"']*)'
+gh_dyn='("[^"]*"|'"'"'[^'"'"']*'"'"'|\$\{[^}]*\}|\$\([^)]*\))'
+gh_wrap='(env|sudo|nohup|xargs|time|command|exec|builtin|timeout|nice|ionice|stdbuf|watch|setsid|caffeinate|unbuffer|!|[A-Za-z_][A-Za-z0-9_]*='"$gh_val"'|-[A-Za-z][[:space:]]+'"$gh_arg"'|--(chdir|unset)[[:space:]]+'"$gh_arg"'|-[^[:space:];&|]+|[0-9][0-9A-Za-z.]*|'"$gh_dyn"')'
 gh_kw='then|do|else|elif|if|while|until'
 gh_sh="(bash|sh|zsh|eval)([[:space:]]+-[A-Za-z]+)*[[:space:]]+[\"']"
 gh_pre="(((${gh_kw}|${gh_wrap})[[:space:]]+)|${gh_sh})*"
-gh_tail='\\?([^[:space:];&|]*/)?gh([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+pr[[:space:]]+(ready|create|edit)([[:space:]][^;&|]*)?'
+# The command word may be quoted (`"gh" pr "ready"`) or an expansion (`$GH`, `${GH:-gh}`, `$(echo gh)`), which the hook cannot resolve.
+gh_q='["'"'"']?'
+gh_var="${gh_q}"'\$(\{[^}]*\}|\([^)]*\)|[A-Za-z_][A-Za-z0-9_]*)'"${gh_q}"
+gh_bin="(\\\\?([^[:space:];&|]*/)?${gh_q}gh${gh_q}|${gh_var})"
+gh_tail="${gh_bin}([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:];&|]+)?[[:space:]]+${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}([[:space:]][^;&|]*)?"
 gh_cmd_re="(^|[;&|(){\`])[[:space:]]*${gh_pre}${gh_tail}"
+gh_api_re="(^|[;&|(){\`])[[:space:]]*${gh_pre}${gh_bin}[[:space:]]+${gh_q}api${gh_q}([[:space:]]|\$)"
+# resolve_dir <target> <base>: prints the directory a cd/env -C target names, or nothing when it cannot be expanded
+# ($VAR, `...`), is empty, `-`, or does not exist.
+resolve_dir() {
+  local t=$1
+  t=${t#[\"\']}; t=${t%[\"\']}
+  [[ -n "$t" && "$t" != - && "$t" != *'$'* && "$t" != *'`'* ]] || return 0
+  t=${t/#\~/$HOME}
+  [[ "$t" == /* ]] || t=${2:-$PWD}/$t
+  [ -d "$t" ] && (cd "$t" && pwd -P)
+}
+# cd_targets <command text before a gh pr ready> <start dir>: the directories its cd/pushd words can leave the command in
+# (each relative to the one before), one per line. A `cd` counts wherever a command can start, as for gh itself: after `if`,
+# `while`, `then`, `time`, `eval`, `bash -c '`.
+cd_targets() {
+  local cur=${2:-$PWD} w t r
+  while IFS= read -r w; do
+    t=$(sed -E 's/^.*(cd|pushd)[[:space:]]+(-[A-Za-z@]+[[:space:]]+)*(--[[:space:]]+)?//' <<<"$w")
+    r=$(resolve_dir "$t" "$cur"); [ -z "$r" ] || { cur=$r; printf '%s\n' "$cur"; }
+  done < <(grep -oE "(^|[;&|(){\`])[[:space:]]*(eval[[:space:]]+)?${gh_pre}(cd|pushd)[[:space:]]+(-[A-Za-z@]+[[:space:]]+)*(--[[:space:]]+)?(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)" <<<"$1")
+}
 # gh_words <byte offset> <closing quote>: the words of the shell command on stdin from that offset to where its simple
 # command ends, one per line. Exits 3 when the offset is in the middle of a word (`merged`, not `merge`), and 4 on a
 # `$(` that never closes (a lone paren in a heredoc), which would swallow the words after it.
@@ -140,17 +233,56 @@ merge_gate() {
     why=$(cd "$cwd" 2>/dev/null; "$here/ai-review-gate" --merge ${args[@]+"${args[@]}"}) || deny "$why"
   done < <(LC_ALL=C grep -obE "$re" <<<"$c")
 }
+# Only treehouse creates slots, inside its own process, so an add typed by an agent is an improvised worktree wherever it
+# points. A text test on purpose: it also denies prose that names the command.
+wt_hit='(^|[^[:alnum:]_.-])(-C[[:space:]]+[^[:space:]$`;&|()<>]+[[:space:]]+)*worktree[[:space:]]+(add([[:space:]]|$)|\$)'
+# The command without quotes and backslashes. jq, because bash 3.2 substitutions take seconds on a few KB.
+wt_norm='(.tool_input.command // "" | explode - [34,39,92])'
+wt_one_dir='^[^-]?-C[[:space:]]+([^[:space:]]+)[[:space:]]+worktree'
+wt_msg='ai-guard: this repo uses the treehouse pool, so worktrees come only from ai-slot: SLOT=$(ai-slot <branch> <holder>). An existing branch works for review or deploy; detach with git -C "$SLOT" switch --detach <sha>. When the pool is full, ai-slot waits and prints your queue position; exit 75 means log BLOCKED in the ticket and stop (a builder also sets it to blocked). Never improvise a worktree. (Writing about this command? Put the text in a file with the Write tool and use git commit -F or --body-file.)'
+# wt_gate <hook cwd>: may deny. A literal -C right before `worktree` decides for that add; otherwise the session's project
+# or the cwd does.
+wt_gate() {
+  local cwd=$1 n hits m d rc trust=1 judged=""
+  n=$(jq -r "$wt_norm | map(if . == 10 then 32 else . end) | implode" <<<"$input")
+  hits=$(grep -oE "$wt_hit" <<<"$n") || return 0
+  . "$here/_ai-lib.sh"
+  # These point git at another repo while -C names a harmless one.
+  [[ "$n" == *--git-dir* || "$n" == *--work-tree* || "$n" == *GIT_DIR=* ]] && trust=""
+  while IFS= read -r m; do
+    if [ -n "$trust" ] && [[ "$m" =~ $wt_one_dir ]]; then
+      d=$(resolve_dir "${BASH_REMATCH[1]}" "$cwd")
+      if [ -n "$d" ]; then
+        ai_pool_active "$d"; rc=$?
+        [ $rc -ne 0 ] || deny "$wt_msg"
+        [ $rc -ne 1 ] || continue
+      fi
+    fi
+    [ -z "$judged" ] || continue
+    judged=1
+    for d in "${CLAUDE_PROJECT_DIR:-}" "$cwd"; do
+      if [ -n "$d" ] && ai_pool_active "$d"; then deny "$wt_msg"; fi
+    done
+  done <<<"$hits"
+}
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
     p=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
-    [ -n "$p" ] && is_secret_path "$p" && [ "$tool" = Read ] && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]." ;;
+    [ -n "$p" ] && is_secret_path "$p" && [ "$tool" = Read ] && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]."
+    [ "$tool" != Read ] && [ -n "$p" ] && lg_in_state_dir "$p" && deny "$lg_msg_state" ;;
   Grep)
     p=$(jq -r '.tool_input.path // empty' <<<"$input"); g=$(jq -r '.tool_input.glob // empty' <<<"$input")
     { [ -n "$p" ] && is_secret_path "$p"; } || [[ "$g" == .env* && "$g" != .env.example ]] && deny "ai-guard: do not search secret files." ;;
   Bash)
     c=$(jq -r '.tool_input.command // empty' <<<"$input")
     # Merges are judged first: the checks below are slow on long commands, and a hook that times out does not deny.
-    merge_gate "$c" "$(jq -r '.cwd // empty' <<<"$input")"
+    # One jq call: the cwd, after a flag that says the normalized command names "worktree".
+    meta=$(jq -r "(if $wt_norm | implode | contains(\"worktree\") then \"1\" else \"0\" end) + (.cwd // \"\")" <<<"$input")
+    merge_gate "$c" "${meta:1}"
+    [[ "$meta" != 1* ]] || wt_gate "${meta:1}"
+    lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}; lg_segs=${lg_segs//|/$'\n'}; lg_segs=${lg_segs//&/$'\n'}
+    for lg_pat in '$(' '`' '<(' '>('; do lg_segs=${lg_segs//"$lg_pat"/$'\n'}; done
+    while IFS= read -r lg_seg; do lg_tamper "$lg_seg"; done <<<"$lg_segs"
     # Writing a file (redirect target) is not a leak: drop `> file` / `>> file` before matching.
     c2=$(sed -E -e 's/\.env\.(example|sample)//g' -e 's/>>?[[:space:]]*[^[:space:];|&]+//g' <<<"$c")
     # Judge each command of a list on its own (split on ; && || and newlines; a pipeline stays
@@ -167,15 +299,44 @@ case "$tool" in
     done <<<"$segs"
     # Leaving draft starts code review: the diff must have had review-and-simplify and a fresh base.
     # `gh pr create|edit` text goes through pr_text_gate.
+    note=""
     while IFS= read -r ready; do
-      # A repo flag before `pr` (`gh -R o/r pr ready 5`) goes to the gate too, or it judges the cwd repo.
-      repo=(); if [[ "$ready" =~ gh[[:space:]]+(-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]]+pr ]]; then rf=${BASH_REMATCH[3]}; repo=(-R "${rf//[\"\']/}"); fi
-      [[ "$ready" =~ [[:space:]]pr[[:space:]]+(ready|create|edit)(.*)$ ]]
+      # The words before `pr` decide the repository: an explicit -R/--repo wins, GH_REPO=o/r only stands in when there is none
+      # (as in gh), and the command word may be quoted or an expansion. Either one reaches the gate as -R.
+      pre=$(sed -E "s/[[:space:]]${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}.*\$//" <<<"$ready")
+      repo=(); if [[ "$pre" =~ (^|[[:space:]])(-R|--repo)([[:space:]]+|=)([^[:space:]]+)$ ]]; then rf=${BASH_REMATCH[4]}; repo=(-R "${rf//[\"\']/}")
+      elif [[ "$pre" =~ (^|[^A-Za-z0-9_])GH_REPO=(\"[^\"]*\"|\'[^\']*\'|[^[:space:];\&\|\)]+) ]]; then rf=${BASH_REMATCH[2]}; repo=(-R "${rf//[\"\']/}"); fi
+      [[ "$ready" =~ [[:space:]]${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}(.*)$ ]]
       verb=${BASH_REMATCH[1]} rest=${BASH_REMATCH[2]}; rest=${rest//[\"\']/}
       read -ra av <<<"$rest"
       if [ "$verb" != ready ]; then pr_text_gate "$verb" ${av[@]+"${av[@]}"}; continue; fi
-      args=(${repo[@]+"${repo[@]}"}); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] || args+=("$a"); done
-      why=$(cd "$(jq -r '.cwd // empty' <<<"$input")" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
-    done < <(grep -oE "$gh_cmd_re" <<<"$c") ;;
+      args=(${repo[@]+"${repo[@]}"}); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] && continue; a=${a%%[)\}]*}; [ -z "$a" ] || args+=("$a"); done
+      # The gate judges the repository the command runs in, and a `cd`/`pushd` before it can change that: judge each distinct
+      # repository among the hook cwd and the cd targets, deny if any denies. One gate run per repository (each fetches origin).
+      cwd=$(jq -r '.cwd // empty' <<<"$input"); dirs=("$cwd")
+      while IFS= read -r d; do [ -z "$d" ] || dirs+=("$d"); done < <(cd_targets "${c%%"$ready"*}" "$cwd")
+      if [[ "$pre" == *env* && "$pre" =~ (^|[[:space:]])(-C|--chdir)([[:space:]]+|=)([^[:space:]]+) ]]; then
+        d=$(resolve_dir "${BASH_REMATCH[4]}" "${dirs[${#dirs[@]}-1]:-$cwd}"); [ -z "$d" ] || dirs+=("$d")
+      fi
+      # A directory outside any repository is skipped when another candidate is one (`cd /tmp && cd "$wt" && ...`); alone, it goes to the gate, which denies it.
+      judge=(); seen=""
+      for d in "${dirs[@]}"; do
+        common=$(git -C "${d:-.}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
+        case "$seen" in *"|$common|"*) continue ;; esac
+        seen="$seen|$common|"; judge+=("$d")
+      done
+      [ ${#judge[@]} -gt 0 ] || judge=("$cwd")
+      for d in "${judge[@]}"; do
+        why=$(cd "$d" 2>/dev/null; "$here/ai-review-gate" ${args[@]+"${args[@]}"}) || deny "$why"
+        # An allow that left something unchecked still has to reach the agent.
+        [[ "$why" != *"NOT checked"* ]] || note="$note${note:+ }$why"
+      done
+    done < <(grep -oE "$gh_cmd_re" <<<"$c")
+    # The GraphQL mutation leaves draft without `gh pr ready`, so it would skip the gate: it goes through the CLI.
+    if [[ "$c" == *markPullRequestReadyForReview* ]] && grep -oE "${gh_api_re}[^;&|]*" <<<"$c" | grep -q markPullRequestReadyForReview; then
+      deny "ai-guard: marking a PR ready through the GraphQL API skips the ready gate (fresh base, CI record, review line). Run gh pr ready <number> so ai-review-gate can judge it."
+    fi
+    # Printed last: a deny after it would be a second JSON object on stdout.
+    [ -z "$note" ] || jq -n --arg c "$note" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}' ;;
 esac
 exit 0
