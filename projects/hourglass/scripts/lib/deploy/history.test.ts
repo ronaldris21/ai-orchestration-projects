@@ -201,6 +201,12 @@ describe("rollbackTarget after a rollback to a named version (CLK-297)", () => {
     expect(rollbackTarget([rec("deploy", D, "ok", D)], D)).toBeNull();
   });
 
+  it("goes to what a failed redeploy of the running commit replaced, when that left it running", () => {
+    const redeploy = { ...rec("deploy", D, "failed", A.slice(0, 12)), failedStep: "prod" };
+    const log = [rec("deploy", A, "ok"), rec("deploy", B, "ok", A), rec("deploy", D, "ok", B), rec("rollback", B, "ok", D), rec("rollback", A, "ok", B), redeploy];
+    expect(rollbackTarget(log, D)).toBe(A);
+  });
+
   it("never goes to a replaced commit whose own deploy failed", () => {
     const log = [rec("deploy", A, "ok"), rec("deploy", B, "failed", A), rec("deploy", C, "ok", B.slice(0, 12))];
     expect(rollbackTarget(log, C)).toBe(A);
@@ -289,7 +295,7 @@ describe("rollbackChoice (CLK-297)", () => {
         at(rec("rollback", NOW, result, NEW.slice(0, 12)), "2026-12-29T15:20:00.000Z", step),
         at(rec("rollback", NEW, "ok", NOW.slice(0, 12)), "2026-12-29T15:30:00.000Z"),
       ];
-      expect(rollbackChoice(log, running(NEW), undefined, all)).toEqual({ refuse: expect.any(String) });
+      expect(rollbackChoice(log, running(NEW), undefined, all)).toEqual({ refuse: expect.stringMatching(/^no version is certain to be the right one before ffffffffffff\. .*\n.*--to 4a3e4dfab2b9\n/) });
     });
 
     describe("after a --to", () => {
@@ -299,7 +305,7 @@ describe("rollbackChoice (CLK-297)", () => {
       };
       const line = (sha: string, day: string) => `\n  deployed ${day} UTC: pnpm run pipeline rollback --env production --to ${sha.slice(0, 12)}`;
       const older = line(MID, "2026-12-06 13:16") + line(OLD, "2026-12-06 10:03");
-      const refusal = (list: string) => ({ refuse: `production was last put on its version by --to, so a plain rollback could pick the wrong one. Nothing was changed. A person names the version, in a terminal:${list}` });
+      const refusal = (list: string) => ({ refuse: `a --to moved production since its last good deploy, so a plain rollback could pick the wrong version. Nothing was changed. A person names the version, in a terminal:${list}` });
 
       it.each([["the broken version", NEW.slice(0, 12)], ["nothing readable", ""]])("runbook D3: refuses when it replaced %s, with the line to type for each version", (_what, prev) => {
         expect(rollbackChoice([...afterFailedSwap, named(NOW, prev)], running(NOW), undefined, all)).toEqual(refusal(older));
@@ -311,10 +317,18 @@ describe("rollbackChoice (CLK-297)", () => {
 
       it.each([
         ["a deploy that failed before its swap", at(rec("deploy", NEW, "failed", NOW.slice(0, 12)), "2026-12-29T15:40:00.000Z", "backup")],
-        ["a deploy whose swap failed", at(rec("deploy", NEW, "failed", NOW.slice(0, 12)), "2026-12-29T15:40:00.000Z", "prod")],
         ["a testing deploy", at(rec("test-deploy", NEW, "ok"), "2026-12-29T15:40:00.000Z")],
       ])("still refuses after %s", (_what, later) => {
         expect(rollbackChoice([...afterFailedSwap, named(NOW, ""), later], running(NOW), undefined, all)).toEqual(refusal(older));
+      });
+
+      const swapFailed = at(rec("deploy", NEW, "failed", NOW.slice(0, 12)), "2026-12-29T15:40:00.000Z", "prod");
+      it("after a later failed swap that was put back, it says that production is already on that version, not to go further back", () => {
+        expect(rollbackChoice([...afterFailedSwap, named(NOW, ""), swapFailed], running(NOW), undefined, all)).toEqual({ refuse: `production is already on, or was being put back to, 4a3e4dfab2b9. To restart it: ${COMMAND}` });
+      });
+
+      it("after a later failed swap that was not put back, the replaced version comes first", () => {
+        expect(rollbackChoice([...afterFailedSwap, named(NOW, ""), swapFailed], running(NEW), undefined, all)).toEqual(refusal(line(NOW, "2026-12-06 17:56") + older));
       });
 
       it("a plain rollback works as before once a normal deploy went through", () => {

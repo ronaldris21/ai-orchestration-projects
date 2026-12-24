@@ -70,7 +70,7 @@ export function rollbackTarget(
       break;
     }
   }
-  const own = (i < 0 ? records : deploys).filter((r) => r.action === "deploy" && sameCommit(r.sha, currentSha));
+  const own = records.filter((r) => r.action === "deploy" && sameCommit(r.sha, currentSha) && (i < 0 || r.result === "ok" || r.failedStep === "prod"));
   if (own.length === 0) return null;
   const installed = own.findLast((r) => r.prevSha && !sameCommit(r.prevSha, currentSha));
   const replaced = installed && deploys.find((r) => sameCommit(r.sha, installed.prevSha));
@@ -223,17 +223,17 @@ export function rollbackChoice(records: readonly DeployRecord[], { current, reas
     const next = served && ` Once docker answers, the owner runs, in a terminal: ${rollbackCommand(restartTarget(records))}`;
     return { refuse: `cannot tell what production runs: ${reason}. Nothing was changed.${next}` };
   }
-  if (movedByName(records)) {
-    const list = goodDeploys(records).filter((r) => !sameCommit(r.sha, current) && eligible(r.sha)).slice(0, 3).map((r) => `\n  deployed ${utcMinute(r.time)}: ${rollbackCommand(r.sha)}`);
-    return { refuse: `production was last put on its version by --to, so a plain rollback could pick the wrong one. Nothing was changed.${list.length ? ` A person names the version, in a terminal:${list.join("")}` : ""}` };
-  }
   const failedDeploy = swap?.result === "failed" && !sameCommit(swap.sha, current) && sameCommit(swap.prevSha, current);
   const failedRollback = !sameCommit(served, current) && sameCommit(restartTarget(records), current);
   if (failedDeploy || failedRollback) {
     const restart = "target" in namedTarget(records, current, eligible, []) ? ` To restart it: ${rollbackCommand(current)}` : "";
     return { refuse: `production is already on, or was being put back to, ${tagOf(current)}.${restart}` };
   }
+  const others = goodDeploys(records).filter((r) => !sameCommit(r.sha, current) && eligible(r.sha)).slice(0, 3);
+  const byName = `Nothing was changed. A person names the version, in a terminal:${others.map((r) => `\n  deployed ${utcMinute(r.time)}: ${rollbackCommand(r.sha)}`).join("")}`;
+  if (others.length && movedByName(records)) return { refuse: `a --to moved production since its last good deploy, so a plain rollback could pick the wrong version. ${byName}` };
   const target = rollbackTarget(records, current, eligible);
+  if (!target && others.length) return { refuse: `no version is certain to be the right one before ${tagOf(current)}. ${byName}` };
   return target ? { target, deployedAt: "", tested: true } : { refuse: `nothing to roll back to: no successful deploy of an origin/main commit older than the running ${tagOf(current)}. A person can name one: ${rollbackCommand("<sha12>")}` };
 }
 
