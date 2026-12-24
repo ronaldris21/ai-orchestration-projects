@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { z } from "zod";
+import { STOP_GIVEN_UP_COOKIE } from "@/lib/stop-intent";
 import { isUuid } from "@/server/catalog-common";
 import { displayRefs } from "@/server/entry-refs";
 import { createEntry, getRunning, startTimer, stopTimer, updateRunningTimer, type EntryResult, type EntryView } from "@/server/time-entries";
@@ -17,6 +19,7 @@ const toRunning = (e: EntryView): RunningTimer => ({
 });
 
 const NOT_RUNNING = { ok: false, error: "This timer isn't running anymore.", code: "not_found" } as const;
+const GIVEN_UP = { ok: false, error: "That Stop can't be applied anymore. The timer is still running.", code: "conflict" } as const;
 
 const timerId = z.guid().nullable().default(null);
 /** How long ago Stop was pressed. The bound is only sanity; what may end an entry is `startTimer`'s and `stopTimer`'s call. */
@@ -61,6 +64,8 @@ export async function startTimerAction(
 export async function stopTimerAction(id: string, agoMs?: number): Promise<TimerActionResult<{ durationSeconds: number | null; discarded: boolean }>> {
   const ago = sincePress.optional().safeParse(agoMs);
   if (!isUuid(id) || !ago.success) return NOT_RUNNING;
+  // The browser gave up on this Stop (see stop-intent.ts): one that waited its turn until now must not end the timer.
+  if ((await cookies()).get(STOP_GIVEN_UP_COOKIE)?.value === id) return GIVEN_UP;
   const r = await stopTimer({ id, agoMs: ago.data });
   revalidatePath("/tracker");
   return shape(r, (v) => ({ durationSeconds: v.entry.durationSeconds, discarded: v.discarded }));

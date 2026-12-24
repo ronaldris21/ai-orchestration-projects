@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { stopTimerAction } from "@/app/(app)/tracker/actions";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
-import { type StopIntent, stopIntent } from "@/lib/stop-intent";
+import { dropUnansweredAction, type StopIntent, stopIntent, withinStopLimit } from "@/lib/stop-intent";
 import { call, NETWORK_ERROR, NOTHING_SAVED, STOPPED_ELSEWHERE } from "./call-action";
 import type { Clock } from "./use-elapsed";
 
@@ -20,7 +20,7 @@ type Options = {
   clock: Clock;
 };
 
-/** Stop from the header. A press is over once its send settles, answered or not: see stop-intent.ts. */
+/** Stop from the header. A press is over once its send settles or runs out of time: see stop-intent.ts. */
 export function useHeaderStop({ resume, drop, read, clock }: Options) {
   const router = useRouter();
   const [pending, setPending] = useState(resume !== null);
@@ -30,7 +30,8 @@ export function useHeaderStop({ resume, drop, read, clock }: Options) {
     stopIntent.set(press);
     setPending(true);
     setNotice(null);
-    const r = await call(() => (again ? stopTimerAction(press.id, Math.max(0, Math.round(clock.now() - press.clickedAt))) : stopTimerAction(press.id)));
+    const limit = new AbortController();
+    const r = await call(() => withinStopLimit(limit, () => (again ? stopTimerAction(press.id, Math.max(0, Math.round(clock.now() - press.clickedAt))) : stopTimerAction(press.id))));
     if (r.ok || r.code === "not_found") {
       stopIntent.clear();
       drop(press.id);
@@ -39,11 +40,15 @@ export function useHeaderStop({ resume, drop, read, clock }: Options) {
       setPending(false);
       return;
     }
-    await stopIntent.abandon(press);
+    if (limit.signal.aborted) {
+      stopIntent.giveUp(press);
+      dropUnansweredAction();
+    } else await stopIntent.abandon(press);
     setPending(false);
     setNotice({ kind: "error", text: r.error === NETWORK_ERROR ? DID_NOT_STOP : r.error });
     // Only the answer may have been lost.
     const seen = await read();
+    stopIntent.forgetGivenUp();
     if (seen && seen.running?.id !== press.id) {
       setNotice(null);
       router.refresh();

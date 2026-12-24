@@ -8,7 +8,7 @@ import type { RunningTimer, TimerActionResult, TimerSnapshot } from "@/app/(app)
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useFormat } from "@/lib/format/provider";
-import { type StopIntent, stopIntent } from "@/lib/stop-intent";
+import { dropUnansweredAction, type StopIntent, stopIntent, withinStopLimit } from "@/lib/stop-intent";
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
@@ -152,7 +152,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
 
   const reportAndResync = (r: Extract<TimerActionResult<unknown>, { ok: false }>) => {
     notify("error", r.code === "not_found" ? STOPPED_ELSEWHERE : r.error);
-    void refresh();
+    void refresh().then(stopIntent.forgetGivenUp);
   };
 
   const saveDescription = async () => {
@@ -209,20 +209,31 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
 
   const sincePress = ({ clickedAt }: StopIntent) => Math.max(0, Math.round(clock.now() - clickedAt));
 
+  // With another write of the bar's still unanswered nothing is dropped: its caller would wait for it for ever.
+  const giveUp = (press: StopIntent) => {
+    stopIntent.giveUp(press);
+    if (inflight.current === 0) dropUnansweredAction();
+  };
+
   // A first send ends the entry when it arrives. One sent `again` can be late by a whole page load, so it says when.
   const sendStop = async (press: StopIntent, { unsaved, again }: { unsaved?: string; again?: boolean }) => {
     const { id } = press;
     unconfirmedStop.current = press;
     stopIntent.set(press);
-    const r = await mutate(async () => {
-      if (unsaved !== undefined) await updateTimerAction(id, { description: unsaved });
-      return again ? stopTimerAction(id, sincePress(press)) : stopTimerAction(id);
-    });
+    const limit = new AbortController();
+    const r = await mutate(() =>
+      withinStopLimit(limit, async () => {
+        if (unsaved !== undefined) await updateTimerAction(id, { description: unsaved });
+        limit.signal.throwIfAborted();
+        return again ? stopTimerAction(id, sincePress(press)) : stopTimerAction(id);
+      }),
+    );
     if (r.ok || r.code === "not_found") {
       unconfirmedStop.current = null;
       stopIntent.clear();
     } else {
-      await stopIntent.abandon(press);
+      if (limit.signal.aborted) giveUp(press);
+      else await stopIntent.abandon(press);
       // Still the press the bar waits on: nothing was started or stopped meanwhile.
       if (barRef.current.phase === "idle" && unconfirmedStop.current === press) setOldStillRuns(true);
     }
