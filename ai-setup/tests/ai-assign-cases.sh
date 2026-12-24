@@ -56,6 +56,7 @@ if [ "$rc" = 0 ] && [ "$(status_of T-3)" = in-progress ]; then ok "assigns risk 
 fresh 1; run "$bin" T-1 b1; assigned "assigns with zero in-progress"
 fresh 1; t T-9 in-progress 90; run "$bin" T-1 b1
 refused "no pool: every in-progress ticket counts, listed with assignee and idle unknown" 'T-9 +b-T-9 +in-progress +idle unknown'
+if says 'lease'; then no "no pool: the refusal does not mention leases"; else ok "no pool: the refusal does not mention leases"; fi
 
 # the environment decides nothing
 mkdir "$tmp/decoy"; git init -q "$tmp/other"; printf -- '---\nstatus: ready\nassignee:\n---\n' > "$tmp/decoy/T-1-x.md"

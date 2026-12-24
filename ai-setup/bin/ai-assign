@@ -38,7 +38,7 @@ else
 fi
 count=$(grep -c . <<<"$busy" || true)
 if [ "$count" -ge "$max" ]; then
-  echo "ai-assign: $count builders busy (maxBuilders $max); wait for one to finish, or return a stale lease:" >&2
+  echo "ai-assign: $count builders busy (maxBuilders $max); wait for one to finish${leases:+, or return a stale lease}:" >&2
   ai_builders "$dir" "$leases" "$busy" >&2
   exit 1
 fi
