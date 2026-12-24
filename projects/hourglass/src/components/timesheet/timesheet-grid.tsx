@@ -21,12 +21,13 @@ type Props = { dates: string[]; rows: SheetRow[] };
 const rowName = ({ name, clientName }: SheetProject) => (clientName ? `${name} (${clientName})` : name);
 
 /**
- * The first column stays put while the days scroll (a phone shows two of them). It is opaque so they pass behind it, in
- * the tint its row has, and the scroll padding below is its width, so a focused day is never left under it.
+ * The first column stays put while the days scroll (below about 1400px they don't all fit). It is opaque so they pass
+ * behind it, in the tint its row has. The name is 112px wide (208px from `lg`) and the scroll padding covers the column
+ * that makes, so a focused day is never left under it.
  */
 const STICKY = "sticky left-0 z-10 px-4";
 const TINTED = "bg-[color-mix(in_srgb,var(--muted)_50%,var(--card))]";
-const NARROW_SCROLL = "max-sm:[&_[data-slot=table-container]]:scroll-pl-40";
+const CLEAR_OF_NAMES = "[&_[data-slot=table-container]]:scroll-pl-40 lg:[&_[data-slot=table-container]]:scroll-pl-64";
 
 /** Which edge of the text the caret sits at; with all of it selected, both. */
 const caretOf = ({ selectionStart, selectionEnd, value }: HTMLInputElement) => {
@@ -101,11 +102,11 @@ export function TimesheetGrid({ dates, rows }: Props) {
           action={<AddRow variant="default" onAdd={add} />}
         />
       )}
-      <div ref={grid} hidden={shown.length === 0} className={cn("overflow-hidden rounded-lg border bg-card shadow-xs", NARROW_SCROLL)}>
+      <div ref={grid} hidden={shown.length === 0} className={cn("overflow-hidden rounded-lg border bg-card shadow-xs", CLEAR_OF_NAMES)}>
         <Table aria-label="Timesheet">
           <TableHeader>
-            <TableRow>
-              <TableHead className={cn(STICKY, TINTED, "sm:min-w-48")}>Project</TableHead>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className={cn(STICKY, TINTED)}>Project</TableHead>
               {dates.map((d) => (
                 <TableHead key={d} className="w-28 text-center">
                   {dayHeading(d)}
@@ -154,7 +155,7 @@ function TotalsFooter({ dates, totals }: { dates: string[]; totals: ReturnType<t
   const fmt = useFormat();
   return (
     <TableFooter>
-      <TableRow>
+      <TableRow className="hover:bg-transparent">
         <TableHead scope="row" className={cn(STICKY, TINTED)}>
           Total
         </TableHead>
@@ -174,7 +175,7 @@ function TotalsFooter({ dates, totals }: { dates: string[]; totals: ReturnType<t
 function RowHeading({ project }: { project: SheetProject }) {
   return (
     <th scope="row" className={cn(STICKY, "max-w-64 bg-card text-left font-normal group-hover:bg-[color-mix(in_srgb,var(--accent)_50%,var(--card))]")} title={rowName(project)}>
-      <span className="flex min-w-0 items-center gap-2 max-sm:w-28">
+      <span className="flex w-28 min-w-0 items-center gap-2 lg:w-52">
         {project.color && <ProjectDot color={project.color} />}
         <span className="truncate font-medium">{project.name}</span>
         {/* The client gives way first: the project name is what tells the rows apart. */}

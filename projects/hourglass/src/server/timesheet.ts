@@ -16,7 +16,7 @@ import { MAX_ENTRY_SECONDS } from "./time-entry-input";
 const MAX_SEEN_ENTRIES = 500;
 
 const cellInput = z.strictObject({
-  date: z.string().refine(isCivilDate, "Pick a date."),
+  date: z.string().max(10).refine(isCivilDate, "Pick a date."),
   projectId: z.uuid().nullable(),
   value: z.string().max(MAX_CELL_TEXT, "That isn't a duration."),
   seen: z.strictObject({ ids: z.array(z.uuid()).max(MAX_SEEN_ENTRIES), seconds: z.int().min(0) }),

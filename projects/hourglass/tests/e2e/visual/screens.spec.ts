@@ -420,6 +420,16 @@ for (const theme of THEMES) {
       await snap(page, "timesheet-week", theme);
     });
 
+    test(`timesheet week at 375, scrolled to its totals (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/timesheet?week=2026-03-11");
+      await expect(page.getByTestId("timesheet-row")).toHaveCount(5);
+      await page.locator("[data-slot=table-container]").evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+      await snap(page, "timesheet-week-375", theme);
+    });
+
     test(`timesheet, empty week (${theme})`, async ({ page }) => {
       await page.goto("/timesheet?week=2026-03-11");
       await expect(page.getByTestId("timesheet-empty")).toBeVisible();

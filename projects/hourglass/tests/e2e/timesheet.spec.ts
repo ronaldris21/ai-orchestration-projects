@@ -379,30 +379,33 @@ test("an empty week offers Add row, and adding a row moves to its first day", as
   await expect(page.getByTestId("timesheet-row")).toHaveCount(1);
 });
 
-test("on a phone the project name stays in view and no focused day hides behind it", async ({ page, db, workspace }) => {
-  await page.setViewportSize({ width: 375, height: 740 });
-  await seed(db, workspace, await project(db, workspace, "Website redesign and launch"), day(0), 9, 3600);
-  await page.goto(week());
-  const name = page.getByRole("rowheader", { name: "Website redesign and launch" });
-  const row = "Website redesign and launch";
-  // Right edge of the name column and left edge of the focused day, as drawn.
-  const gap = async (offset: number) => {
-    const [n, c] = [(await name.boundingBox())!, (await cell(page, row, offset).boundingBox())!];
-    return { nameAt: n.x >= 0 && n.x < 375, clear: c.x >= n.x + n.width && c.x + c.width <= 375 };
-  };
-  await cell(page, row, 0).click();
-  for (let offset = 1; offset < 7; offset++) {
-    await page.keyboard.press("Tab");
-    await expect.poll(() => gap(offset)).toEqual({ nameAt: true, clear: true });
-  }
-  for (let offset = 5; offset >= 0; offset--) {
-    await page.keyboard.press("Shift+Tab");
-    await expect.poll(() => gap(offset)).toEqual({ nameAt: true, clear: true });
-  }
-  // The longest usual value, h:mm:ss with two hour digits, shows whole even in the narrowest cell.
-  await cell(page, row, 0).fill("10:30:00");
-  expect(await cell(page, row, 0).evaluate((i) => i.scrollWidth - i.clientWidth)).toBeLessThanOrEqual(0);
-  await cell(page, row, 0).press("Escape");
-  // A decimal keypad has no ":", "h" or "m".
-  await expect(cell(page, row, 0)).not.toHaveAttribute("inputmode", "decimal");
-});
+// A phone, a tablet and a laptop: at each the days scroll under the sticky name column.
+for (const width of [375, 768, 1280]) {
+  test(`at ${width}px the project name stays in view and no focused day hides behind it`, async ({ page, db, workspace }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await seed(db, workspace, await project(db, workspace, "Website redesign and launch"), day(0), 9, 3600);
+    await page.goto(week());
+    const name = page.getByRole("rowheader", { name: "Website redesign and launch" });
+    const row = "Website redesign and launch";
+    // Right edge of the name column and left edge of the focused day, as drawn.
+    const gap = async (offset: number) => {
+      const [n, c] = [(await name.boundingBox())!, (await cell(page, row, offset).boundingBox())!];
+      return { nameAt: n.x >= 0 && n.x < width, clear: c.x >= n.x + n.width && c.x + c.width <= width };
+    };
+    await cell(page, row, 0).click();
+    for (let offset = 1; offset < 7; offset++) {
+      await page.keyboard.press("Tab");
+      await expect.poll(() => gap(offset)).toEqual({ nameAt: true, clear: true });
+    }
+    for (let offset = 5; offset >= 0; offset--) {
+      await page.keyboard.press("Shift+Tab");
+      await expect.poll(() => gap(offset)).toEqual({ nameAt: true, clear: true });
+    }
+    // The longest usual value, h:mm:ss with two hour digits, shows whole even in the narrowest cell.
+    await cell(page, row, 0).fill("10:30:00");
+    expect(await cell(page, row, 0).evaluate((i) => i.scrollWidth - i.clientWidth)).toBeLessThanOrEqual(0);
+    await cell(page, row, 0).press("Escape");
+    // A decimal keypad has no ":", "h" or "m".
+    await expect(cell(page, row, 0)).not.toHaveAttribute("inputmode", "decimal");
+  });
+}
