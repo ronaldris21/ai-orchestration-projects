@@ -104,7 +104,8 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
       if (!snap.running && barRef.current.phase === "running") router.refresh();
       setBar((prev) => {
         if (!snap.running) {
-          billableTouched.current = false;
+          // Only a timer that ended elsewhere takes its click on `$` with it: an idle draft keeps its own.
+          if (prev.phase === "running") billableTouched.current = false;
           return prev.phase === "idle" ? prev : { phase: "idle", draft: EMPTY_DRAFT };
         }
         const server = fromServer(snap.running);
@@ -286,7 +287,9 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   const pickRefs = async (change: PickChange) => {
     const b = barRef.current;
     const cur = b.phase === "idle" ? b.draft : b.timer;
-    const picked = applyPick(cur, change, billableTouched.current);
+    // A click on `$` holds over a later pick only while the entry isn't saved; a saved one follows the server's rule.
+    const unsaved = b.phase === "idle" || !b.timer.id;
+    const picked = applyPick(cur, change, unsaved && billableTouched.current);
     if (!picked) return;
     barRef.current = b.phase === "idle" ? { phase: "idle", draft: { ...b.draft, ...picked.state } } : { phase: "running", timer: { ...b.timer, ...picked.state } };
     setBar(barRef.current);

@@ -40,6 +40,9 @@ const HARMLESS: Record<string, string[]> = {
     "src/server/expiring-store.ts",
   ],
   "Worst case is a failed smoke or extra sign-ups; unit-tested": ["src/server/reserved-email.ts", "src/lib/rate-limit-profile.ts"],
+  "Turns an entry's `$` on, never off; it shows on the entry, and integration tests cover it. Amounts are in src/lib/money, which is listed": [
+    "src/lib/billable.ts",
+  ],
   "Times the user's own pending Stop; the server checks session, entry and time, with integration and e2e tests": [
     "src/lib/stop-intent.ts",
   ],
