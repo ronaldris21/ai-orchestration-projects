@@ -27,10 +27,16 @@ export function useCellSave({ date, projectId, entries, onDeleted, mayTakeFocus 
   const [draft, setDraft] = useState<{ text: string; base: string } | null>(null);
   const [status, setStatus] = useState<CellStatus>("idle");
   const [notice, setNotice] = useState<CellNotice | null>(null);
+  /** A message the user closed: it still marks the value it is about, and comes back with the focus. */
+  const [hidden, setHidden] = useState(false);
   const busy = useRef(false);
   const saved = cellText(entries);
   const version = entries.map((e) => `${e.id}:${e.seconds}`).join();
-  if (draft && draft.base !== version) setDraft(null);
+  // The cell's entries changed under what was typed: it is dropped, with a question or a closed message about it.
+  if (draft && draft.base !== version) {
+    setDraft(null);
+    if (notice?.kind === "ask" || hidden) setNotice(null);
+  }
 
   useEffect(() => {
     if (status !== "saved") return;
@@ -38,7 +44,14 @@ export function useCellSave({ date, projectId, entries, onDeleted, mayTakeFocus 
     return () => clearTimeout(t);
   }, [status]);
 
+  const raise = (next: CellNotice) => {
+    setHidden(false);
+    setNotice(next);
+  };
+
+  /** Puts the saved value back. A save that is on its way is left alone: its answer still needs what was typed. */
   const revert = () => {
+    if (busy.current) return;
     setDraft(null);
     setNotice(null);
   };
@@ -52,31 +65,47 @@ export function useCellSave({ date, projectId, entries, onDeleted, mayTakeFocus 
     setStatus(r.ok ? "saved" : "idle");
     if (r.ok) {
       if (r.value.undoToken) onDeleted(r.value.undoToken);
-    } else if (r.code === "confirm") setNotice({ kind: "ask", concerns: fromConcernsWire(r.concerns), takeFocus: mayTakeFocus() });
-    else setNotice({ kind: "error", message: r.error });
+    } else if (r.code === "confirm") raise({ kind: "ask", concerns: fromConcernsWire(r.concerns), takeFocus: mayTakeFocus() });
+    else raise({ kind: "error", message: r.error });
   };
 
-  /** Saves what was typed, if anything was. A value the rules refuse is answered here, without a request. */
-  const commit = (confirmed = false) => {
-    if (busy.current || draft === null) return;
+  /**
+   * Saves what was typed, if anything was. False when the rules refuse the value: that is answered here, without a
+   * request, and the focus should stay.
+   */
+  const commit = (confirmed = false): boolean => {
+    if (busy.current || draft === null) return true;
     const plan = planCellEdit(entries, draft.text);
+    if (plan.kind === "invalid") {
+      // Already said: leaving the cell again must not reopen a message the user closed.
+      if (notice?.kind !== "error") raise({ kind: "error", message: plan.message });
+      return false;
+    }
     setNotice(null);
-    if (draft.text === saved || plan.kind === "none") return setDraft(null);
-    if (plan.kind === "invalid") return setNotice({ kind: "error", message: plan.message });
     if (plan.kind === "refuse") {
       setDraft(null);
-      return setNotice({ kind: "error", message: plan.message });
+      raise({ kind: "error", message: plan.message });
+      return false;
     }
-    void send(draft.text, confirmed);
+    if (draft.text === saved || plan.kind === "none") setDraft(null);
+    else void send(draft.text, confirmed);
+    return true;
   };
 
   return {
     text: draft ? draft.text : saved,
     unsaved: draft !== null,
-    type: (text: string) => setDraft({ text, base: version }),
+    type: (text: string) => {
+      setDraft({ text, base: version });
+      if (notice?.kind === "error") setNotice(null);
+    },
     status,
     notice,
-    dismiss: () => setNotice(null),
+    open: notice !== null && !hidden,
+    /** Closes the popover. A value that didn't save keeps its message, so the cell keeps its mark. */
+    dismiss: () => (draft && notice?.kind === "error" ? setHidden(true) : setNotice(null)),
+    /** On focus: a closed message comes back, and a question is asked again when the cell is next left. */
+    focus: () => (notice?.kind === "ask" ? setNotice(null) : setHidden(false)),
     revert,
     commit,
   };

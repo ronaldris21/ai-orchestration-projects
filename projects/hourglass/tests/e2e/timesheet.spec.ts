@@ -206,3 +206,164 @@ test("the week picker moves between weeks and jumps to a date", async ({ page, d
   await page.getByRole("link", { name: "This week" }).click();
   await expect(page).toHaveURL(/\/timesheet$/);
 });
+
+/** Holds every save until `release` is called. */
+async function holdSaves(page: Page): Promise<() => void> {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/timesheet?**", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  return release;
+}
+
+/** Alpha and Beta with an hour each on Monday, so a longer Alpha entry overlaps Beta's. */
+async function overlapping(db: postgres.Sql, workspace: Workspace) {
+  await seed(db, workspace, await project(db, workspace, "Alpha"), day(0), 9, 3600);
+  await seed(db, workspace, await project(db, workspace, "Beta"), day(0), 10, 3600);
+}
+
+test("a cell shows a spinner while it saves, then a check mark", async ({ page, db, workspace }) => {
+  await seed(db, workspace, await project(db, workspace, "Alpha"), day(0), 9, 3600);
+  await page.goto(week());
+  const release = await holdSaves(page);
+  await type(page, "Alpha", 0, "2");
+  await expect(page.getByTestId("cell-saving")).toBeVisible();
+  await expect(cell(page, "Alpha", 0)).toHaveAttribute("aria-busy", "true");
+  release();
+  await expect(page.getByTestId("cell-saved")).toBeVisible();
+  await expect(page.getByTestId("cell-saving")).toHaveCount(0);
+});
+
+test("Escape while a cell is saving leaves the save alone, so Save anyway still writes", async ({ page, db, workspace }) => {
+  await overlapping(db, workspace);
+  await page.goto(week());
+  const release = await holdSaves(page);
+  await type(page, "Alpha", 0, "3");
+  await cell(page, "Alpha", 0).click();
+  await page.keyboard.press("Escape");
+  release();
+  await page.getByTestId("entry-confirm").getByRole("button", { name: "Save anyway" }).click();
+  await expect.poll(async () => (await stored(db, workspace)).map((e) => e.duration_seconds)).toEqual([10800, 3600]);
+});
+
+test("a question closes when the cell's entries change under it", async ({ page, db, workspace }) => {
+  await overlapping(db, workspace);
+  await page.goto(week());
+  let release!: () => void;
+  const typed = new Promise<void>((resolve) => (release = resolve));
+  let posts = 0;
+  // The first save gets its question; the entry then changes elsewhere, and the next save brings the new week.
+  await page.route("**/timesheet?**", async (route) => {
+    if (route.request().method() !== "POST" || posts++ > 0) return route.continue();
+    await typed;
+    const response = await route.fetch();
+    await db`update time_entries set duration_seconds = 1800, ended_at = started_at + interval '30 minutes' where workspace_id = ${workspace.id} and started_at = ${new Date(startOfLocalDay(day(0), timeZone).getTime() + 9 * 3_600_000)}`;
+    await route.fulfill({ response });
+  });
+  await type(page, "Alpha", 0, "3");
+  await type(page, "Alpha", 1, "1");
+  release();
+  await expect(cell(page, "Alpha", 0)).toHaveValue("0:30");
+  await expect(page.getByTestId("entry-confirm")).toHaveCount(0);
+});
+
+test("a value that didn't save stays marked after its message is closed, offline too", async ({ page, db, workspace }) => {
+  await seed(db, workspace, await project(db, workspace, "Alpha"), day(0), 9, 3600);
+  await page.goto(week());
+  const message = page.getByTestId("timesheet-cell-error");
+  const elsewhere = page.getByRole("heading", { level: 1 });
+
+  await type(page, "Alpha", 1, "soon");
+  await expect(message).toBeVisible();
+  await elsewhere.click();
+  await expect(message).toHaveCount(0);
+  await expect(cell(page, "Alpha", 1)).toHaveValue("soon");
+  await expect(cell(page, "Alpha", 1)).toHaveAttribute("aria-invalid", "true");
+  await expect(cell(page, "Alpha", 1)).toHaveAccessibleDescription("Use a format like 1:30, 1h 30m, 90m or 1.5.");
+  await cell(page, "Alpha", 1).click();
+  await expect(message).toBeVisible();
+  await cell(page, "Alpha", 1).press("Escape");
+  await expect(cell(page, "Alpha", 1)).not.toHaveAttribute("aria-invalid", "true");
+
+  await page.route("**/timesheet?**", (route) => (route.request().method() === "POST" ? route.abort("internetdisconnected") : route.continue()));
+  await type(page, "Alpha", 2, "2");
+  await expect(message).toBeVisible();
+  await elsewhere.click();
+  await expect(message).toHaveCount(0);
+  await expect(cell(page, "Alpha", 2)).toHaveValue("2");
+  await expect(cell(page, "Alpha", 2)).toHaveAttribute("aria-invalid", "true");
+});
+
+test("Enter and the arrows stay on a value that can't be saved, and the message opens above it", async ({ page, db, workspace }) => {
+  await overlapping(db, workspace);
+  await page.goto(week());
+  for (const key of ["Enter", "ArrowDown", "ArrowRight"]) {
+    await cell(page, "Alpha", 1).fill("soon");
+    await cell(page, "Alpha", 1).press(key);
+    await expect(page.getByTestId("timesheet-cell-error")).toBeVisible();
+    await expect(cell(page, "Alpha", 1)).toBeFocused();
+    await cell(page, "Alpha", 1).press("Escape");
+  }
+  await cell(page, "Alpha", 1).fill("soon");
+  await cell(page, "Alpha", 1).press("Enter");
+  await page.getByRole("heading", { level: 1 }).click();
+  await expect(page.getByTestId("timesheet-cell-error")).toHaveCount(0);
+  await cell(page, "Alpha", 1).press("Enter");
+  await cell(page, "Alpha", 1).press("Escape");
+  await cell(page, "Alpha", 1).fill("soon");
+  await cell(page, "Alpha", 1).press("Enter");
+  const at = (await cell(page, "Alpha", 1).boundingBox())!;
+  await expect
+    .poll(async () => {
+      const popup = (await page.locator("[data-slot=popover-content]").boundingBox())!;
+      return popup.y + popup.height <= at.y;
+    })
+    .toBe(true);
+});
+
+test("an empty week offers Add row, and adding a row moves to its first day", async ({ page, db, workspace }) => {
+  await project(db, workspace, "Alpha");
+  await page.goto(week());
+  const empty = page.getByTestId("timesheet-empty");
+  await expect(empty).toContainText("No time this week");
+  await expect(page.getByRole("table")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add row" })).toHaveCount(1);
+  const pick = async () => {
+    await page.getByRole("button", { name: "Add row" }).click();
+    await page.getByRole("option", { name: "Alpha" }).click();
+  };
+  await pick();
+  await expect(cell(page, "Alpha", 0)).toBeFocused();
+  // 32px control and 6px above and below, plus the 1px rule.
+  expect((await page.getByTestId("timesheet-row").boundingBox())!.height).toBeLessThanOrEqual(45);
+  // Already listed: the row is the same one, and the focus goes back to it.
+  await pick();
+  await expect(cell(page, "Alpha", 0)).toBeFocused();
+  await expect(page.getByTestId("timesheet-row")).toHaveCount(1);
+});
+
+test("on a phone the project name stays in view and no focused day hides behind it", async ({ page, db, workspace }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await seed(db, workspace, await project(db, workspace, "Website redesign and launch"), day(0), 9, 3600);
+  await page.goto(week());
+  const name = page.getByRole("rowheader", { name: "Website redesign and launch" });
+  const row = "Website redesign and launch";
+  // Right edge of the name column and left edge of the focused day, as drawn.
+  const gap = async (offset: number) => {
+    const [n, c] = [(await name.boundingBox())!, (await cell(page, row, offset).boundingBox())!];
+    return { nameAt: n.x >= 0 && n.x < 375, clear: c.x >= n.x + n.width && c.x + c.width <= 375 };
+  };
+  await cell(page, row, 0).click();
+  for (let offset = 1; offset < 7; offset++) {
+    await page.keyboard.press("Tab");
+    await expect.poll(() => gap(offset)).toEqual({ nameAt: true, clear: true });
+  }
+  for (let offset = 5; offset >= 0; offset--) {
+    await page.keyboard.press("Shift+Tab");
+    await expect.poll(() => gap(offset)).toEqual({ nameAt: true, clear: true });
+  }
+  // A decimal keypad has no ":", "h" or "m".
+  await expect(cell(page, row, 0)).not.toHaveAttribute("inputmode", "decimal");
+});
