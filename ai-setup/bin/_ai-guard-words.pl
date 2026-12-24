@@ -136,6 +136,51 @@ sub floor {
 # {w => words without their quotes, in => files read by `<`, sub => the lists of $( ), backticks and <( ) in it}.
 # Where it can't tell what something is, it reads it as commands: a wrong guess refuses, it does not hide.
 my $nested = 0;
+# What the call gives its variables, kept where it can make a settings name; @read: the names `read` fills.
+my (%var, @read, $tried);
+sub keep {
+  my $name = shift;
+  for (map { split ' ' } @_) {
+    return if @{ $var{$name} // [] } >= 16;
+    push @{ $var{$name} }, grep { length $_ < 512 && (/env/i || defined secret_name($_, 1)) } expand($_);
+  }
+}
+# expand(word): the word as written, and as it reads with those values.
+sub expand {
+  my ($word) = @_;
+  my (@out, %seen) = ($word);
+  return @out if index($word, '$') < 0;
+  while ($word =~ /\$(?:\{[!#]?(\w+|[\@*])[^{}]*\}|(\w+|[\@*]))/g) {
+    my ($ref, $values) = ($&, $var{ $1 // $2 });
+    next if !$values || $seen{$ref}++ || @out > 16;
+    push @out, map { my $in = $_; map { my $v = $_; (my $w = $in) =~ s/\Q$ref\E(?!(?<=\w)\w)/$v/g; $w } @$values } @out;
+  }
+  die "too many variables to follow\n" if ($tried += @out - 1) > 20_000;
+  return @out;
+}
+sub words_of { map { @{ $_->{w} || [] } } @_ }
+# assign(command, those before it in the pipeline): `name=`, `for`, `set --`, `read`, and what a `done` is fed.
+sub assign {
+  my ($cmd, @before) = @_;
+  my @w = words_of($cmd);
+  my @fed = (@{ $cmd->{text} || [] }, words_of(map { @$_ } map { @$_ } @{ $cmd->{sub} || [] }));
+  for my $k (0 .. $#w) {
+    if ($w[$k] =~ /\A(\w+)(?:\[[^\]]*\])?\+?=(.*)\z/s) { my ($name, $value) = ($1, $2); keep($name, $value, $value =~ /\$\(\)/ ? @fed : ()) }
+    elsif ($w[$k] eq 'for' && ($w[ $k + 2 ] // '') eq 'in') { keep($w[ $k + 1 ], @w[ $k + 3 .. $#w ], @fed) }
+    elsif ($w[$k] eq 'set' && ($w[ $k + 1 ] // '') eq '--') {
+      my @args = @w[ $k + 2 .. $#w ];
+      keep($_, @args) for '@', '*';
+      keep($_, $args[ $_ - 1 ]) for 1 .. @args;
+    } elsif ($w[$k] =~ /\A(?:read|mapfile|readarray)\z/) {
+      for (grep { /\A[A-Za-z_]\w*\z/ } @w[ $k + 1 .. $#w ]) {
+        next if @read >= 32;
+        push @read, $_; keep($_, words_of(@before), @fed);
+      }
+    }
+  }
+  if (($w[0] // '') eq 'done') { keep($_, @fed) for @read }
+}
+
 # split_script(\text, closer): from pos of the text to the `)` that closes it, or with closer '' to the end.
 sub split_script {
   my ($s, $closer) = @_;
@@ -152,10 +197,10 @@ sub split_script {
       elsif ($word eq 'esac' && $case) { $case-- }
       push @{ $cmd->{w} }, $word;
     }
-    elsif ($to eq 'in') { push @{ $cmd->{in} }, $word }
+    elsif ($to ne 'out') { push @{ $cmd->{$to} }, $word }
     ($word, $to) = (undef, undef);
   };
-  my $end_cmd = sub { $end_word->(); push @pipe, $cmd if %$cmd; $cmd = {}; $to = undef };
+  my $end_cmd = sub { $end_word->(); if (%$cmd) { assign($cmd, @pipe); push @pipe, $cmd } $cmd = {}; $to = undef };
   my $end_pipe = sub { $end_cmd->(); push @script, [@pipe] if @pipe; @pipe = () };
   my $inner = sub { push @{ $cmd->{sub} }, split_script($s, ')') };
   my $tick = sub {   # after the opening backtick
@@ -202,6 +247,8 @@ sub split_script {
       $to = $op eq '<' || $op eq '<>' ? 'in' : 'out';
     }
     elsif ($$s =~ /\G&/gc) { $end_pipe->() }
+    # `name=(a b)`: the word keeps the list, without its quotes.
+    elsif (defined $word && $word =~ /\A\w+\+?=\z/ && $$s =~ /\G\(([^()]*)\)/gc) { (my $list = $1) =~ tr/"'//d; $add->($list) }
     elsif ($$s =~ /\G\(/gc) { $end_cmd->(); $open++ }
     elsif ($$s =~ /\G\)/gc) { $end_word->(); last if $closer eq ')' && !$open && !$case; $open-- if $open; $end_cmd->() }
     elsif ($$s =~ /\G\$\(/gc) { $inner->(); $add->('$()') }
@@ -321,8 +368,7 @@ sub names {
     next if $skip{$i};
     $x = substr($x, 2) if $x =~ /\A-[A-Za-z0-9]./s;   # a value written on its short option
     next if $x =~ /\A--[^=]*\z/;
-    my $name = secret_name($x, 1);
-    return ($name, $copier{$first}) if defined $name;
+    for (expand($x)) { my $name = secret_name($_, 1); return ($name, $copier{$first}) if defined $name }
   }
   return ();
 }
@@ -336,7 +382,7 @@ sub judge {
       my $w = $cmd->{w} || [];
       my @found = names($w, 0);
       return @found if @found;
-      for (@{ $cmd->{in} || [] }) { my $n = secret_name($_, 0); return ($n) if defined $n }
+      for (map { expand($_) } @{ $cmd->{in} || [] }) { my $n = secret_name($_, 0); return ($n) if defined $n }
       # `| xargs cat`: the words before are file names. Each command is looked at once.
       if ((grep { base($_) eq 'xargs' } @$w) && grep { $reader{ base($_) } } @$w) {
         for ($seen .. $i - 1) { @found = names($pipe->[$_]{w} || [], 1); return @found if @found }
