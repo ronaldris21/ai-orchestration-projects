@@ -69,7 +69,7 @@ cut_check "pin: kept when gh reported success" 's/\[ -z "\$gh_failed" \] \|\| \[
 cut_check "pin: kept unless the PR shows OPEN" 's/\[ "\$confirmed" != OPEN \] \|\| rm/[ "\$confirmed" = MERGED ] || rm/'
 cut_check "pin: kept when GitHub did not answer" 's/^(  \[ -n "\$confirmed" \] \|\|)/  [ -n "\$confirmed" ] || rm -f "\$state\/merge.pin-\$pr"\n$1/m'
 cut_check "pin: only this PR's" 's/rm -f "\$state\/merge\.pin-\$pr"/rm -f "\$state"\/merge.pin-*/'
-cut_check "merge commit is on the base"'s/&& git merge-base --is-ancestor "\$merge_sha" "origin\/\$base" //'
+cut_check "merge commit is on the base" 's/&& git merge-base --is-ancestor "\$merge_sha" "origin\/\$base" //'
 cut_check "approval of a PR that is already merged" 's/^  check_approval "\$merge_sha\^1"\n//m'
 cut_check "ticket status after the merge" 's/^  \[\[ "\$old_status" =~ \^\(in-review\|verified\|testing\)\$ \]\].*\n//m'
 cut_check "ticket written once" 's/if ! grep -q "· ai-merge · PR #\$pr merged" "\$ticket"/if true/'
