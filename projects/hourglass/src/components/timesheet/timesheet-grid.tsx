@@ -137,21 +137,7 @@ export function TimesheetGrid({ dates, rows }: Props) {
               </TableRow>
             ))}
           </TableBody>
-          <TableFooter>
-            <TableRow>
-              <TableHead scope="row" className={cn(STICKY, TINTED)}>
-                Total
-              </TableHead>
-              {totals.columns.map((seconds, c) => (
-                <TableCell key={dates[c]} data-testid="timesheet-day-total" className="text-center font-semibold tabular-nums">
-                  {fmt.duration(seconds)}
-                </TableCell>
-              ))}
-              <TableCell data-testid="timesheet-total" className="px-4 text-right font-semibold tabular-nums">
-                {fmt.duration(totals.grand)}
-              </TableCell>
-            </TableRow>
-          </TableFooter>
+          <TotalsFooter dates={dates} totals={totals} />
         </Table>
       </div>
       {shown.length > 0 && (
@@ -161,6 +147,27 @@ export function TimesheetGrid({ dates, rows }: Props) {
       )}
       <EntryToasts toasts={toasts} onDismiss={dismiss} />
     </>
+  );
+}
+
+function TotalsFooter({ dates, totals }: { dates: string[]; totals: ReturnType<typeof sheetTotals> }) {
+  const fmt = useFormat();
+  return (
+    <TableFooter>
+      <TableRow>
+        <TableHead scope="row" className={cn(STICKY, TINTED)}>
+          Total
+        </TableHead>
+        {totals.columns.map((seconds, c) => (
+          <TableCell key={dates[c]} data-testid="timesheet-day-total" className="text-center font-semibold tabular-nums">
+            {fmt.duration(seconds)}
+          </TableCell>
+        ))}
+        <TableCell data-testid="timesheet-total" className="px-4 text-right font-semibold tabular-nums">
+          {fmt.duration(totals.grand)}
+        </TableCell>
+      </TableRow>
+    </TableFooter>
   );
 }
 
