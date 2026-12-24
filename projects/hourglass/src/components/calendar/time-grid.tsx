@@ -162,12 +162,12 @@ export function TimeGrid({ view, days, totals, today, now, timeZone, busy, onOpe
           trackTop();
         }}
         className={cn(
-          "@container absolute inset-0 overflow-auto overscroll-contain rounded-lg border bg-card shadow-xs transition-opacity duration-(--duration-base) max-sm:snap-x max-sm:snap-mandatory",
+          "@container absolute inset-0 isolate overflow-auto overscroll-contain rounded-lg border bg-card shadow-xs transition-opacity duration-(--duration-base) max-sm:snap-x max-sm:snap-mandatory",
           busy && "opacity-60",
         )}
       >
         <div className={cn("grid", COLUMNS[view])}>
-          <div data-testid="calendar-corner" className="sticky top-0 left-0 z-20 h-14 border-r border-b bg-card" style={{ gridRow: 1, gridColumn: 1 }} />
+          <div data-testid="calendar-corner" className="sticky top-0 left-0 z-30 h-14 border-r border-b bg-card" style={{ gridRow: 1, gridColumn: 1 }} />
           {days.map(({ date }, i) => (
             <DayHeader key={date} date={date} column={i + 2} linked={view === "week"} today={date === today} total={totals.get(date) ?? 0} />
           ))}

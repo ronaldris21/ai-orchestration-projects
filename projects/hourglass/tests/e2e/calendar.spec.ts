@@ -639,6 +639,13 @@ test("at 375px the week is a strip of days that snaps, with today in view", asyn
   await scroller(page).evaluate((el) => (el.scrollLeft = el.scrollWidth));
   const left = await scroller(page).evaluate((el) => el.scrollLeft);
   expect(left).toBeGreaterThan(0);
+  // The days that scrolled past pass under the corner, not over it.
+  const cornerOnTop = await scroller(page).evaluate((el) => {
+    const corner = el.querySelector('[data-testid="calendar-corner"]')!;
+    const { x, y } = corner.getBoundingClientRect();
+    return document.elementsFromPoint(x + 4, y + 4).find((hit) => el.contains(hit)) === corner;
+  });
+  expect(cornerOnTop).toBe(true);
   await zoomIn(page).click();
   await expect(page.getByRole("status").filter({ hasText: "Rows are" })).toHaveText("Rows are 30 minutes");
   expect(await scroller(page).evaluate((el) => el.scrollLeft)).toBe(left);
