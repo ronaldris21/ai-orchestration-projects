@@ -192,12 +192,17 @@ call from Claude Code 2.1.295 on; an older version ignores that field and lets t
 Secrets. A **settings file** is any file whose name starts with `.env` or ends in `.env`, in upper or lower case, such
 as `.env`, `.env.production.local`, `.env~`, `prod.env` or `.envrc`. Only `.env.example`, `.env.sample`,
 `.env.template` and `.envrc.md` are not; in a command, `process.env`, `import.meta.env`, `bun.env` and `deno.env` are
-code. `.envrc` counts because direnv files usually hold `export TOKEN=...`; load it
-with `. ./.envrc`. Do not rely on this guard as your only protection for secrets.
+code. `.envrc` counts because direnv files usually hold `export TOKEN=...`; load it with `. ./.envrc`.
+
+Refused:
 
 - Read, Grep or Glob of a settings file (a path, a Glob pattern or a Grep `glob`), or of a link to one (a path).
-- A shell command that uses `cat`, `grep`, `sed`, `jq`, `curl`, `diff`, `tar`, `vim` or another program that reads files
-  (also `git show`, `git add`, `git diff` and the like) on a settings file or a wildcard that takes one in (`.e*`).
+- A shell command that gives one, or a wildcard that takes one in (`.e*`), to one of these programs:
+  `cat` `head` `tail` `less` `more` `bat` `grep` `egrep` `fgrep` `rg` `awk` `gawk` `sed` `cut` `sort` `strings` `xxd`
+  `od` `base64` `diff` `scp` `curl` `nl` `open` `code` `tac` `tar` `zip` `gzip` `jq` `yq` `dd` `paste` `split` `fold`
+  `rev` `uniq` `tr` `hexdump` `vim` `vi` `nano` `wget` `sftp`; `git show`, `diff`, `add`, `cat-file`, `grep`, `blame`
+  and `archive`; `gh gist create`, `gh release upload` and the file of `gh`'s `-F`, `--body-file` or `--notes-file`.
+  **Only the listed programs count.** The name may be written there, or be a value the same command gives a variable.
 - Copying, moving or linking one with `cp`, `mv`, `ln`, `rsync` or `install`: run that line in your own terminal.
 - `< file` from a settings file.
 - `docker compose config`.
@@ -206,10 +211,8 @@ Loading a file (`. <file>`, `--env-file`), listing or removing it and writing to
 `sed`, `awk` or `jq` program and a commit message are text. To search for `.env` itself, escape the dot (`\.env`) and
 name a source folder: `grep -rn ".env" .` is refused because it can print a settings file.
 
-The rule does **not** read code given as an argument (`bash -c`, `node -e`, `python3 -c`) or text that the same command
-runs (a heredoc or `echo` piped to a shell, a script it writes and runs). Treat these as **not covered**: the older
-line rule still refuses some of them, but only for `.env` or `.env.<one suffix>`, and many forms pass it. The rule also
-does not see names built at run time, a script written in an earlier call, or a search or copy of a whole folder.
+**This list isn't complete. The hook is a safety net, not a wall:** do not rely on it as your only protection for
+secrets.
 
 Node settings, which protect the test-load gate and are refused even where the gate is not installed:
 

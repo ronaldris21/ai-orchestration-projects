@@ -275,7 +275,7 @@ sub split_script {
 }
 
 # ---- Which files the words name.
-my %reader = map { $_ => 1 } qw(cat head tail less more bat grep egrep fgrep rg awk sed cut sort strings xxd od base64 diff scp
+my %reader = map { $_ => 1 } qw(cat head tail less more bat grep egrep fgrep rg awk gawk sed cut sort strings xxd od base64 diff scp
   curl nl open code tac cp mv ln rsync tar zip gzip jq yq dd paste split fold rev uniq tr hexdump vim vi nano wget sftp install);
 my %git_reader = map { $_ => 1 } qw(show diff add cat-file grep blame archive);
 my %copier = map { $_ => 1 } qw(cp mv ln rsync install);
