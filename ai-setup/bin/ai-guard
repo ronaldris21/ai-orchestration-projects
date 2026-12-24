@@ -279,10 +279,10 @@ case "$tool" in
     # One jq call: the cwd, after a flag that says the normalized command names "worktree".
     meta=$(jq -r "(if $wt_norm | implode | contains(\"worktree\") then \"1\" else \"0\" end) + (.cwd // \"\")" <<<"$input")
     merge_gate "$c" "${meta:1}"
+    [[ "$meta" != 1* ]] || wt_gate "${meta:1}"
     lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}; lg_segs=${lg_segs//|/$'\n'}; lg_segs=${lg_segs//&/$'\n'}
     for lg_pat in '$(' '`' '<(' '>('; do lg_segs=${lg_segs//"$lg_pat"/$'\n'}; done
     while IFS= read -r lg_seg; do lg_tamper "$lg_seg"; done <<<"$lg_segs"
-    [[ "$meta" != 1* ]] || wt_gate "${meta:1}"
     # Writing a file (redirect target) is not a leak: drop `> file` / `>> file` before matching.
     c2=$(sed -E -e 's/\.env\.(example|sample)//g' -e 's/>>?[[:space:]]*[^[:space:];|&]+//g' <<<"$c")
     # Judge each command of a list on its own (split on ; && || and newlines; a pipeline stays
