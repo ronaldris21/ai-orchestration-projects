@@ -39,8 +39,12 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
     archived: p.archivedAt !== null,
     trackedSeconds: tracked.get(p.id) ?? 0,
   }));
+  // No project at all, archived ones included: there is nothing to search or filter.
+  const unfiltered = status === "active" && !search && !client;
+  const nothingYet = unfiltered && !rows.length && !(await listProjects(ctx, { status: "all" })).length;
   return (
     <ProjectsView
+      nothingYet={nothingYet}
       projects={sortProjects(projects, order)}
       clients={clients.map((c) => ({ id: c.id, name: c.name, archived: c.archivedAt !== null }))}
       filter={{ status, search, client }}

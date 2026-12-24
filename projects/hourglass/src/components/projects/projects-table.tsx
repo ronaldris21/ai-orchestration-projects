@@ -32,7 +32,7 @@ function SortHead({ column, label, order, onSort, className }: HeadProps) {
   const Arrow = !active ? ArrowUpDown : order.dir === "asc" ? ArrowUp : ArrowDown;
   const next = active ? (order.dir === "asc" ? "desc" : "asc") : defaultDir(column);
   return (
-    <TableHead aria-sort={active ? (order.dir === "asc" ? "ascending" : "descending") : undefined} className={cn("px-4", className)}>
+    <TableHead aria-sort={active ? (order.dir === "asc" ? "ascending" : "descending") : undefined} className={cn("px-3 @[580px]:px-4", className)}>
       <button
         type="button"
         onClick={() => onSort({ sort: column, dir: next })}
@@ -60,9 +60,9 @@ export function ProjectsTable({ projects, order, onSort, canManage, showArchived
             <SortHead {...head} column="name" label="Name" />
             <SortHead {...head} column="client" label="Client" className="hidden w-[24%] @[580px]:table-cell" />
             <TableHead className="hidden w-28 px-4 @[580px]:table-cell">Billable</TableHead>
-            <SortHead {...head} column="tracked" label="Tracked" className="w-24 text-right @[580px]:w-32" />
+            <SortHead {...head} column="tracked" label="Tracked" className="w-22 px-2 text-right @[580px]:w-32" />
             {canManage && (
-              <TableHead className="w-14 px-2 @[580px]:w-28 @[580px]:px-4">
+              <TableHead className="w-12 px-1 @[580px]:w-28 @[580px]:px-4">
                 <span className="sr-only">Actions</span>
               </TableHead>
             )}
@@ -82,7 +82,7 @@ function NameCell({ project, showArchivedTag, error }: { project: ProjectRowData
   const client = project.clientName ?? "No client";
   const billable = project.billableByDefault ? "Billable" : "Non-billable";
   return (
-    <TableCell className="px-4 py-1.5 whitespace-normal">
+    <TableCell className="px-3 py-1.5 whitespace-normal @[580px]:px-4">
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
           <span aria-hidden data-testid="project-color" data-color={project.color} className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: project.color }} />
@@ -110,11 +110,11 @@ function ProjectRow({ project, canManage, showArchivedTag, handlers }: { project
       <NameCell project={project} showArchivedTag={showArchivedTag} error={error} />
       <TableCell className="hidden truncate px-4 py-1.5 text-muted-foreground @[580px]:table-cell">{project.clientName ?? "No client"}</TableCell>
       <TableCell className={cn("hidden px-4 py-1.5 @[580px]:table-cell", project.billableByDefault ? "text-muted-foreground" : "font-medium")}>{billable}</TableCell>
-      <TableCell data-testid="project-tracked" className={cn("px-4 py-1.5 text-right tabular-nums", project.trackedSeconds === 0 && "text-muted-foreground")}>
+      <TableCell data-testid="project-tracked" className={cn("px-2 py-1.5 text-right tabular-nums @[580px]:px-4", project.trackedSeconds === 0 && "text-muted-foreground")}>
         {project.trackedSeconds === 0 ? "No time" : fmt.duration(project.trackedSeconds)}
       </TableCell>
       {canManage && (
-        <TableCell className="px-2 py-1.5 @[580px]:px-4">
+        <TableCell className="px-1 py-1.5 @[580px]:px-4">
           <RowActions
             name={project.name}
             archived={project.archived}

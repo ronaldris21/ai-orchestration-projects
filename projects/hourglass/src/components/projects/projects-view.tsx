@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CatalogEmpty } from "@/components/catalog/catalog-empty";
 import { useListFilters, type ListFilters } from "@/components/catalog/use-list-filters";
 import { ToolbarPage } from "@/components/layout/page";
@@ -15,7 +15,7 @@ import { ProjectsToolbar, type ProjectFilter } from "./projects-toolbar";
 import { useProjectChanges } from "./use-project-changes";
 
 type Client = { id: string; name: string; archived: boolean };
-type Props = { projects: ProjectRowData[]; clients: Client[]; filter: ProjectFilter; order: ProjectOrder; canManage: boolean };
+type Props = { projects: ProjectRowData[]; clients: Client[]; filter: ProjectFilter; order: ProjectOrder; canManage: boolean; nothingYet: boolean };
 
 type EmptyProps = { filter: ProjectFilter; filters: ListFilters; canManage: boolean; onCreate: () => void };
 
@@ -74,12 +74,22 @@ function useProjectDialog() {
   };
 }
 
+/** The first project replaces the empty state and its button, so focus goes to the Create that takes its place. */
+function useFocusOnFirst(nothingYet: boolean, createRef: React.RefObject<HTMLButtonElement | null>) {
+  const wasEmpty = useRef(nothingYet);
+  useEffect(() => {
+    if (wasEmpty.current && !nothingYet) createRef.current?.focus();
+    wasEmpty.current = nothingYet;
+  }, [nothingYet, createRef]);
+}
+
 /** Projects: the list first, filtered and sorted from the URL. Members get it read-only, with their own time. */
-export function ProjectsView({ projects, clients, filter, order, canManage }: Props) {
+export function ProjectsView({ projects, clients, filter, order, canManage, nothingYet }: Props) {
   const filters = useListFilters(filter.search);
   const dialog = useProjectDialog();
   const searchRef = useRef<HTMLInputElement>(null);
   const changes = useProjectChanges(projects, searchRef);
+  useFocusOnFirst(nothingYet, dialog.createRef);
 
   return (
     <ToolbarPage>
@@ -93,6 +103,7 @@ export function ProjectsView({ projects, clients, filter, order, canManage }: Pr
         onCreate={dialog.create}
         searchRef={searchRef}
         createRef={dialog.createRef}
+        bare={nothingYet}
       />
 
       {projects.length === 0 ? (

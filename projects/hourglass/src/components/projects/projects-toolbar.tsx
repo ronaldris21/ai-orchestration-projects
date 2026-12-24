@@ -30,6 +30,8 @@ type Props = {
   onCreate: () => void;
   searchRef: React.Ref<HTMLInputElement>;
   createRef: React.Ref<HTMLButtonElement>;
+  /** The workspace has no projects: the title alone, since the empty state holds the one action. */
+  bare: boolean;
 };
 
 function countLabel(count: number, narrowed: boolean): string {
@@ -78,7 +80,8 @@ function Selects({ filter, order, clients, filters }: Pick<Props, "filter" | "or
 
 /** One row on a desktop: search, filters, how many match, Create. On a phone the filters take a second row. */
 export function ProjectsToolbar(props: Props) {
-  const { filter, filters, count, canManage, onCreate, searchRef, createRef } = props;
+  const { filter, filters, count, canManage, onCreate, searchRef, createRef, bare } = props;
+  if (bare) return <PageToolbar title="Projects" />;
   return (
     <PageToolbar title="Projects">
       <div className="relative min-w-0 flex-1 basis-40 md:max-w-56">

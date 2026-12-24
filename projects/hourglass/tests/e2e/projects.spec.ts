@@ -24,6 +24,8 @@ test("an admin creates a project for a new client inline, edits its color, archi
   await dialog.getByRole("radio", { name: "Green" }).click();
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(dialog).toBeHidden();
+  // The empty state's button is gone with it: focus goes to the toolbar's Create.
+  await expect(page.getByRole("button", { name: "Create project" })).toBeFocused();
 
   const row = page.getByTestId("project-row").filter({ hasText: "Website redesign" });
   await expect(row).toContainText("Northwind");
@@ -62,7 +64,9 @@ test("an admin creates a project for a new client inline, edits its color, archi
 
 test("a member sees projects read-only, with no Create button", async ({ page, browser }) => {
   await page.goto("/projects");
-  await page.getByRole("button", { name: "Create project" }).click();
+  // An empty workspace offers one Create, in the empty state, and nothing to search.
+  await expect(page.getByLabel("Search projects")).toHaveCount(0);
+  await page.getByRole("button", { name: "Create your first project" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Project name").fill("Internal");
   await dialog.getByRole("button", { name: "Create" }).click();
