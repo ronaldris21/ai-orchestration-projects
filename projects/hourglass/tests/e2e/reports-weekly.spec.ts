@@ -1,5 +1,6 @@
 // CLK-22: the weekly report's grid, week picker, grouping toggle and members without time.
 import type postgres from "postgres";
+import { bucketLabel } from "../../src/lib/reports/chart";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
 
@@ -45,9 +46,9 @@ test("reports weekly: the tab opens this week, empty", async ({ page }) => {
   await expect(page).toHaveURL(/\/reports\/weekly$/);
   await expect(page).toHaveTitle("Weekly report · Hourglass");
   await expect(page.getByRole("link", { name: "Weekly" })).toHaveAttribute("aria-current", "page");
-  const today = localDate(new Date(), timeZone);
-  const monday = startOfWeekDate(today, 1);
-  await expect(page.getByTestId("week-label")).toContainText(addDays(monday, 6).slice(0, 4));
+  const monday = startOfWeekDate(localDate(new Date(), timeZone), 1);
+  const sunday = addDays(monday, 6);
+  await expect(page.getByTestId("week-label")).toHaveText(`${bucketLabel({ from: monday, to: sunday })}, ${sunday.slice(0, 4)}`);
   await expect(page.getByTestId("weekly-empty")).toContainText("No time tracked in this week");
   await expect(page.getByTestId("weekly-grid")).toHaveCount(0);
 });
@@ -94,6 +95,13 @@ test("reports weekly: previous and next move a week, and a filter stays on", asy
   await expect(page.getByTestId("week-label")).toHaveText("Mar 16 – Mar 22, 2026");
   await page.getByRole("button", { name: "Previous week" }).click();
   await expect(page.getByTestId("weekly-total")).toHaveText("0:15:00");
+
+  // Enter in the description box applies it; it must not press a week or grouping button of the same form.
+  await page.getByLabel("Description contains").fill("no such words");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("weekly-empty")).toContainText("No time matches these filters");
+  await expect(page.getByTestId("week-label")).toHaveText("Mar 9 – Mar 15, 2026");
+  await expect(page).toHaveURL(/group=project/);
 });
 
 test("reports weekly: grouping by user turns the rows into people, with members without time on request", async ({ page, db, workspace, addMember }) => {
