@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { formatInTimeZone } from "date-fns-tz";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
@@ -409,4 +410,19 @@ test("Duplicate into a taken slot asks first, and Duplicate anyway adds the copy
   await expect(page.getByTestId("entry-row")).toHaveCount(3);
   await expect(confirm(page)).toHaveCount(0);
   expect(await entriesOf(db, workspace)).toHaveLength(3);
+});
+
+test("Duplicate into time a running timer covers names it as running from its start to now (CLK-296)", async ({ page, db, workspace }) => {
+  // Relative to now: the copy slot, right after the original, has to be in the past and under the timer.
+  const ago = (minutes: number) => new Date(Math.floor(Date.now() / 60_000 - minutes) * 60_000);
+  const started = ago(90);
+  await seed(db, workspace, [{ description: "Workshop", start: ago(180), seconds: 3600 }]);
+  await db`insert into time_entries (workspace_id, user_id, description, billable, started_at) values (${workspace.id}, ${workspace.userId}, 'Long run', false, ${started})`;
+  await page.goto("/tracker");
+  await row(page, "Workshop").getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Duplicate" }).click();
+
+  // A date comes first when the timer started the day before.
+  const clock = formatInTimeZone(started, timeZone, "h:mm a");
+  await expect(confirm(page).getByTestId("entry-confirm-overlap")).toHaveText([new RegExp(`^Long run(.+, )?${clock} – now$`)]);
 });

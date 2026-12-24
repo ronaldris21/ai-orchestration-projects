@@ -55,6 +55,7 @@
     "src/server/account.ts",
     "src/server/members.ts",
     "src/server/roles.ts",
+    "src/server/current-role.ts",
     "src/lib/money",
     "src/server/rates.ts",
     "src/server/entry-amounts.ts",

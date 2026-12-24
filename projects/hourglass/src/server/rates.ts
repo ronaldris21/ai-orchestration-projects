@@ -8,6 +8,7 @@ import { line } from "@/lib/input";
 import { CURRENCIES, parseMoney } from "@/lib/money";
 import { addDays, localDate, startOfLocalDay } from "@/lib/time";
 import type { Context } from "./context";
+import { changeSettings, SETTINGS_FORBIDDEN } from "./current-role";
 import type { Tx } from "./entry-refs";
 import { canManageTeam } from "./roles";
 import { EARLIEST_ENTRY_TIME } from "./time-entry-input";
@@ -51,7 +52,8 @@ const WORKSPACE: Target = { projectId: null, userId: null };
 
 /**
  * The columns of a caller's scope, once its project or person is found in the session's workspace: the database checks
- * neither. A malformed, missing and foreign id get one answer. `lock` keeps the row until the transaction ends.
+ * neither. A malformed, missing and foreign id get one answer. `lock` keeps the project's row until the transaction
+ * ends; a person's membership row is already locked by `changeSettings`.
  */
 async function findTarget(db: Pick<Tx, "select">, ctx: Context, input: RateScope, { lock = false } = {}): Promise<Target | Refusal> {
   const missing = refuse("not_found", Object.hasOwn(Object(input), "projectId") ? "Project not found." : "Member not found.");
@@ -62,7 +64,7 @@ async function findTarget(db: Pick<Tx, "select">, ctx: Context, input: RateScope
     "projectId" in scope
       ? db.select({ id: projects.id }).from(projects).where(and(eq(projects.id, scope.projectId), eq(projects.workspaceId, ctx.workspace.id)))
       : db.select({ id: workspaceMembers.userId }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, ctx.workspace.id), eq(workspaceMembers.userId, scope.userId)));
-  const found = await (lock ? query.for("key share") : query);
+  const found = await (lock && "projectId" in scope ? query.for("key share") : query);
   return found.length > 0 ? { ...WORKSPACE, ...scope } : missing;
 }
 
@@ -122,16 +124,17 @@ export async function getBilling(ctx: Context, scope: RateScope = null): Promise
   return { currency, rates, hasRates: counts.has(currency), kept: kept.sort() };
 }
 
-const FORBIDDEN = refuse("forbidden", "Only owners and admins can change workspace settings.");
+const FORBIDDEN = refuse("forbidden", SETTINGS_FORBIDDEN);
 
-/** Runs a manager's change with the workspace row locked, so changes to its rates and currency run one at a time. NO KEY UPDATE lets a new entry's foreign-key check on the row through. */
-async function change<T>(ctx: Context, run: (tx: Tx, currency: string) => Promise<T>): Promise<T | typeof FORBIDDEN> {
-  if (!canManageTeam(ctx.role)) return FORBIDDEN;
-  return getDb().transaction(async (tx) => {
-    const [workspace] = await tx.select({ currency: workspaces.currency }).from(workspaces).where(eq(workspaces.id, ctx.workspace.id)).for("no key update");
-    return workspace ? run(tx, workspace.currency) : FORBIDDEN;
-  });
+/** The person a rate is about. Only a parsed scope: malformed text never reaches Postgres. */
+function personOf(scope: RateScope): string | undefined {
+  const { data } = rateScopeInput.safeParse(scope);
+  return data && "userId" in data ? data.userId : undefined;
 }
+
+/** `changeSettings`, answering FORBIDDEN where it refuses. */
+const change = async <T extends object>(ctx: Context, run: (tx: Tx, currency: string) => Promise<T>, scope: RateScope = null): Promise<T | typeof FORBIDDEN> =>
+  (await changeSettings(getDb(), ctx, run, personOf(scope))) ?? FORBIDDEN;
 
 const startsOn = ({ from }: Rate, start: RateInput["from"], zone: string): boolean =>
   start === "beginning" ? from.getTime() === EARLIEST_ENTRY_TIME.getTime() : localDate(from, zone) === start;
@@ -172,7 +175,7 @@ export async function setRate(ctx: Context, scope: RateScope, input: RateInput):
     if (placed.replaces) await markReplaced(tx, ctx, placed.replaces);
     await tx.insert(billableRates).values({ ...target, workspaceId: ctx.workspace.id, currency, rateMinor: rate.minor, effectiveFrom: placed.start, createdBy: ctx.user.id });
     return { ok: true };
-  });
+  }, scope);
 }
 
 export async function removeRate(ctx: Context, scope: RateScope, rateId: number): Promise<RateResult> {
@@ -183,7 +186,7 @@ export async function removeRate(ctx: Context, scope: RateScope, rateId: number)
     if (!rate) return refuse("conflict", RATE_CHANGED);
     await markReplaced(tx, ctx, rate);
     return { ok: true };
-  });
+  }, scope);
 }
 
 const rateCount = (n: number): string => `${n} ${n === 1 ? "rate" : "rates"}`;

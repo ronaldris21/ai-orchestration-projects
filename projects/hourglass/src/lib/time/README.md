@@ -53,7 +53,7 @@ about as overnight.
 | `spansOverlap(a, b)` | half-open: entries that only touch share no time |
 | `summarizeOverlap(range, others)` | `{ count, from, to }` over the entries that overlap `range` (earliest start, latest end), else `null` |
 | `startsInFuture(start, now)` | true only for a start after `now` |
-| `describeConcerns({ future, overlap }, span)` | the lines the manual-entry question shows: "This entry is in the future", "Overlaps 3 entries" and each entry's range, worded by `span` (`Formatter.span` from `@/lib/format`) |
+| `describeConcerns({ future, overlap }, span)` | the lines the manual-entry question shows: "This entry is in the future", "Overlaps 3 entries" and each entry's range, worded by `span` (`Formatter.span` from `@/lib/format`; a `running` entry reads "3:30 AM – now") |
 
 The server runs the check (`src/server/entry-overlap.ts`, from `createEntry`); the browser only words the answer.
 
