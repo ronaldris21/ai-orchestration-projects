@@ -7,11 +7,13 @@ tmp=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$tmp"' EXIT
 fail=0
 # A variable from the caller's session must never point a case at real tickets.
 unset AI_SETUP_TICKETS AI_SETUP_PROJECT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE BASH_ENV ENV
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; fail=1; }
 
 # Pool cases run a copy of the scripts with the one treehouse path pointed at a fake; no real lease is ever read.
-mkdir "$tmp/tool"; cp "$here/ai-assign" "$here/_ai-lib.sh" "$tmp/tool/"
+mkdir "$tmp/tool"; cp "$here/ai-assign" "$here/ai-risk" "$here/_ai-lib.sh" "$tmp/tool/"
 sed -i.bak "s#\"\$home/.local/bin/treehouse\"#\"$tmp/tool/treehouse\"#" "$tmp/tool/ai-assign"
 if grep -q 'local/bin/treehouse' "$tmp/tool/ai-assign"; then echo "FAIL the copy still names the real treehouse"; exit 1; fi
 pooled="$tmp/tool/ai-assign"
@@ -27,12 +29,15 @@ r="" rc=0 out=""
 ago() { jq -rn --argjson m "$1" 'now - $m * 60 | strftime("%Y-%m-%d %H:%M")'; }
 t() { # t <ID> <status> [assigned N minutes ago]
   local f="$r/.ai-setup/tickets/$1-x.md"
-  printf -- '---\nstatus: %s\nassignee: b-%s\n---\n' "$2" "$1" > "$f"
+  printf -- '---\nstatus: %s\nassignee: b-%s\ntouches: src/a.ts\n---\n' "$2" "$1" > "$f"
   [ -z "${3:-}" ] || printf -- '- %s · orchestrator · ready → in-progress. Assigned to b-%s.\n' "$(ago "$3")" "$1" >> "$f"
 }
+LIST='["db/","drizzle/","src/server/auth","src/server/sessions.ts"]'
 fresh() { # fresh <maxBuilders> [pool]: a new one-project repo holding the ready ticket T-1
   r=$(mktemp -d "$tmp/repo.XXXXXX"); git init -q "$r"; mkdir -p "$r/.ai-setup/tickets"
-  echo "{\"maxBuilders\":$1}" > "$r/.ai-setup/config.json"; t T-1 ready
+  echo "{\"maxBuilders\":$1,\"riskPaths\":$LIST}" > "$r/.ai-setup/config.json"; t T-1 ready
+  # ai-risk reads the list from origin/dev.
+  git -C "$r" add .ai-setup/config.json; git -C "$r" commit -qm list; git -C "$r" update-ref refs/remotes/origin/dev HEAD
   [ -z "${2:-}" ] || { : > "$r/treehouse.toml"; echo '[]' > "$r/leases.json"; }
 }
 lease() { # lease <branch> <holder> [slot path] [lease_id] [status]
@@ -126,4 +131,60 @@ refused "lists each builder with status and idle time, newest of reflog and inde
 fresh 1 pool; t T-9 ready; mkdir "$tmp/plain"; leases "$(lease t/T-9-x builder-t9 "$tmp/plain")" "$(lease t/T-9-y builder-t9b '')"; run "$pooled" T-1 b1
 refused "an unreadable slot shows idle unknown" 'T-9 +builder-t9 +ready +idle unknown' 'T-9 +builder-t9b +ready +idle unknown'
 if [ "$(sort -u "$tmp/tool/calls" 2>/dev/null)" = "status --json" ]; then ok "only reads leases, never returns one"; else no "only reads leases, never returns one"; fi
+
+# touches: too vague to grade is refused, naming the item; the grade comes from ai-risk
+touches() { fresh 1; printf -- '---\nstatus: ready\nassignee:\ntouches: %s\n---\n' "$1" > "$r/.ai-setup/tickets/T-1-x.md"; run "$bin" T-1 b1; }
+vague() { touches "$1"; refused "vague touches: '$1' is refused" "${2:-$1}" 'Name the files in touches'; }
+vague 'src/server'
+vague 'src/server/'
+vague 'src/server/sessions'
+vague 'docs/a.md, src/server/*' 'src/server/\*'
+vague 'src/{a,b}.ts' 'src/\{a'
+vague '"src/a.ts"'
+vague "'src/a.ts'"
+vague '`src/a.ts`'
+vague './src/server'
+vague 'projects/hourglass/src/server'
+vague './projects/hourglass/src'
+vague 'projects/hourglass'
+vague ''                               'touches: is empty'
+touches 'src/server/tags.ts, docs/';   assigned "files and a folder that holds nothing risky are assigned"
+touches './projects/x/src/server/tags.ts (new)'; assigned "a prefixed file with a note is assigned"
+touches 'src/server/sessions.ts';      refused "a listed file needs a plan, and the reason names it" 'without an approved plan' 'src/server/sessions\.ts matches'
+touches 'drizzle';                     refused "drizzle needs a plan for the entry drizzle/" 'without an approved plan'
+fresh 1; printf -- '---\nstatus: ready\nassignee:\ntouches: src/server\n---\n- 2026-12-06 · reviewer · PLAN APPROVED\n' > "$r/.ai-setup/tickets/T-1-x.md"
+run "$bin" T-1 b1; assigned "an approved plan is enough, however vague touches: is"
+
+# ai-risk that cannot answer is not "normal"
+mkdir "$tmp/stub"; cp "$here/ai-assign" "$here/_ai-lib.sh" "$tmp/stub/"
+stub() { printf '#!/bin/sh\n%s\n' "$1" > "$tmp/stub/ai-risk"; chmod +x "$tmp/stub/ai-risk"; }
+for body in 'exit 0' 'exit 1' 'echo maybe'; do
+  stub "$body"; fresh 1; run "$tmp/stub/ai-assign" T-1 b1; refused "ai-risk '$body' refuses" 'ai-risk gave no verdict'
+done
+rm "$tmp/stub/ai-risk"; fresh 1; run "$tmp/stub/ai-assign" T-1 b1; refused "no ai-risk at all refuses" 'ai-risk gave no verdict'
+
+# the list on dev is fetched before grading, from the tickets' repository wherever ai-assign is started
+remote() { # a fresh repo with a real origin, then a newer list pushed to dev from elsewhere
+  fresh 1; git init -q --bare "$r.git"; git -C "$r" remote add origin "$r.git"; git -C "$r" push -q origin HEAD:dev
+  git clone -q -b dev "$r.git" "$r.other"
+  echo '{"maxBuilders":1,"riskPaths":["src/a.ts"]}' > "$r.other/.ai-setup/config.json"
+  git -C "$r.other" commit -qam later; git -C "$r.other" push -q origin dev; }
+remote; run "$bin" T-1 b1; refused "dev is fetched first, so a new entry counts" 'without an approved plan'
+if says 'cannot fetch dev'; then no "a fetch that works says nothing"; else ok "a fetch that works says nothing"; fi
+remote; git -C "$r" remote set-url origin "$tmp/missing.git"; run "$bin" T-1 b1
+assigned "offline: says so and grades with the last fetch" 'cannot fetch dev.*last fetched'
+remote; mkdir -p "$tmp/slow"; cp "$here/ai-assign" "$here/ai-risk" "$here/_ai-lib.sh" "$tmp/slow/"
+sed -i.bak 's/AI_GATE_FETCH_SECS:-6/AI_GATE_FETCH_SECS:-1/' "$tmp/slow/_ai-lib.sh"
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != fetch ] || exec sleep 20; done\nexec %s "$@"\n' "$(command -v git)" > "$tmp/slow/git"; chmod +x "$tmp/slow/git"
+start=$SECONDS; PATH="$tmp/slow:$PATH" AI_GATE_FETCH_SECS=30 run "$tmp/slow/ai-assign" T-1 b1
+assigned "a fetch that hangs is cut off, and it still grades" 'cannot fetch dev'
+if [ $((SECONDS - start)) -lt 10 ]; then ok "cut off after $((SECONDS - start))s"; else no "the hanging fetch took $((SECONDS - start))s"; fi
+
+# the machine-local builder cap
+cap() { fresh 1; t T-9 in-progress 1; mkdir -p "$r/.ai-setup/.state"; printf '%s' "$1" > "$r/.ai-setup/.state/max-builders"; run "$bin" T-1 b1; }
+cap $'2\n'; assigned ".state/max-builders 2 overrides a committed 1"
+fresh 1; t T-9 in-progress 1; run "$bin" T-1 b1; refused "no .state/max-builders: the committed number" 'maxBuilders 1'
+for bad in abc 0 '' '2 3' $'2\n3' -1; do
+  cap "$bad"; refused ".state/max-builders '${bad//$'\n'/ }' refuses and names the file" '\.state/max-builders'
+done
 exit $fail

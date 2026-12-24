@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # ai-fresh-base: exit 0 fresh, 1 stale and merges clean, 2 stale with conflicts,
 # 3 risk high without PLAN APPROVED (checked first, so it wins over 1 and 2).
-# Throwaway repo with an origin, tickets under p/.ai-setup, and riskPaths ["db/"].
+# Throwaway repo with an origin, a project in p/ whose list on origin/dev is ["db/"], and its tickets.
 set -uo pipefail
 bin="$(cd "$(dirname "$0")/../bin" && pwd)/ai-fresh-base"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-repo=$tmp/repo tickets=$tmp/p/.ai-setup/tickets
-mkdir -p "$tickets"; echo '{"riskPaths":["db/"]}' > "$tmp/p/.ai-setup/config.json"
+repo=$tmp/repo tickets=$tmp/repo/p/.ai-setup/tickets
 export AI_SETUP_TICKETS="$tickets"
 G() { git -C "$repo" "$@"; }
 git init -q --bare "$tmp/origin.git"
 git init -q -b dev "$repo"; G config user.email t@t; G config user.name t; G remote add origin "$tmp/origin.git"
-echo base > "$repo/README.md"; echo base > "$repo/shared.txt"; G add -A; G commit -qm base; G push -q origin dev
+echo base > "$repo/README.md"; echo base > "$repo/shared.txt"
+mkdir -p "$tickets"; echo '{"riskPaths":["db/"]}' > "$repo/p/.ai-setup/config.json"; echo 'p/.ai-setup/tickets/' > "$repo/.gitignore"; G add -A; G commit -qm base; G push -q origin dev
 # branch <name> <file>...: commit the files on a new branch from dev.
 branch() { local b=$1 f; shift; G switch -q -c "$b" dev
   for f in "$@"; do mkdir -p "$(dirname "$repo/$f")"; echo "$b" > "$repo/$f"; done
@@ -32,6 +32,7 @@ branch t/T-9-stale-normal src/d.ts;     ticket T-9
 branch t/T-10-conflict shared.txt;      ticket T-10
 branch t/T-11-noticket db/schema.sql
 branch t/tooling-thing db/schema.sql
+branch t/T-17-planned db/schema.sql;  ticket T-17 '' "$APPROVED"
 branch t/T-15-prose db/schema.sql; ticket T-15 $'risk: high\n' $'- 2026-12-06 · orchestrator · will close once CLK-1 PLAN APPROVED\n'
 branch t/T-16-reopened db/schema.sql; ticket T-16 $'risk: high\n' "$APPROVED"$'- 2026-12-06 11:00 · reviewer · PLAN CHANGES (rev 2)\n'
 branch t/T-14-planchanges db/schema.sql; ticket T-14 $'risk: high\n' $'- 2026-12-06 · reviewer · PLAN CHANGES\n'
@@ -50,6 +51,8 @@ check 0 "origin/<branch> argument form"                          origin/t/T-1-no
 check 3 "diff in riskPaths, ticket risk: high, no plan"          t/T-2-risky;      says_risk "T-2"
 check 0 "same with PLAN APPROVED in the log"                     t/T-3-planned
 check 3 "diff in riskPaths, ticket not flagged, no plan"         t/T-4-unflagged;  says_risk "T-4"
+if [[ "$LAST" == *"db/schema.sql matches db/"* ]]; then echo "ok    message  names the file and the entry"; else echo "FAIL  message does not name the file: $LAST"; fail=1; fi
+check 0 "diff in riskPaths, plan approved, no risk: flag"        t/T-17-planned
 check 3 "ticket touches: db/, diff elsewhere, no plan"           t/T-5-touches
 check 3 "ticket risk: high only (ai-risk prints normal), no plan" t/T-6-flagonly
 check 3 "PLAN CHANGES is not an approval"                        t/T-14-planchanges
@@ -73,7 +76,13 @@ FAIL_GIT=merge-base PATH="$tmp/shim:$PATH" check 4 "git merge-base fails"       
 FAIL_GIT=fetch PATH="$tmp/shim:$PATH" check 4 "fetch fails: the refs may be stale"  t/T-1-normal
 if [[ "$LAST" == *"fatal: injected fetch failure"* ]]; then echo "ok    the fetch refusal shows git's error"
 else echo "FAIL  the fetch refusal hides git's error: $LAST"; fail=1; fi
-cp "$tmp/p/.ai-setup/config.json" "$tmp/config.bak"; echo '{' > "$tmp/p/.ai-setup/config.json"
-check 4 "ai-risk cannot answer for a ticket branch"                                 t/T-1-normal
-cp "$tmp/config.bak" "$tmp/p/.ai-setup/config.json"
+# ai-risk replaced by a stub: only a verdict it can read lets a ticket branch through.
+cp -R "$(dirname "$bin")" "$tmp/stub"; bin=$tmp/stub/ai-fresh-base
+stub() { printf '#!/bin/sh\n%s\n' "$1" > "$tmp/stub/ai-risk"; chmod +x "$tmp/stub/ai-risk"; }
+stub 'exit 0';                  check 4 "ai-risk prints nothing"                    t/T-1-normal
+stub 'exit 1';                  check 4 "ai-risk prints nothing and fails"          t/T-1-normal
+stub 'echo normal; exit 1';     check 4 "ai-risk says normal and fails"             t/T-1-normal
+stub 'echo high; exit 1';       check 3 "ai-risk says high and fails: no plan"      t/T-1-normal; says_risk "stub"
+stub 'echo high; exit 0';       check 0 "ai-risk says high and passes: planned"     t/T-1-normal
+rm "$tmp/stub/ai-risk";         check 4 "no ai-risk at all"                         t/T-1-normal
 exit $fail
