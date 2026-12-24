@@ -324,8 +324,10 @@ the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted 
   `echo 2 > <main checkout>/projects/hourglass/.ai-setup/.state/ci-slots`, undo it by deleting the file. A value that is not an
   integer 1..16, or an unreadable file, throws and names the file. `vitest.config.ts` reads N for its worker cap, so **a bad
   valve file breaks every vitest run in every worktree** (fail closed). Fix or delete the file.
-- **Workers**: vitest runs `ciWorkers()` = `max(2, min(cores - 1, floor(cores / N)))` workers, which at N = 1 is vitest's own
-  default (9 on a 10-core host).
+- **Workers**: under `CI=1` (`pnpm pipeline ci`, deploy and CD set it) vitest runs `ciWorkers()` =
+  `max(2, min(cores - 1, floor(cores / N)))` workers, which at N = 1 is vitest's own default (9 on a 10-core host). Every
+  other run, the stop gate and direct `pnpm test:*` included, gets 2 (CLK-243). `CI_WORKERS=<n>`, 1 to the core count,
+  overrides both; any other value fails the run.
 - **Transition**: a run from a branch that predates CLK-166 polls the locks without joining the line and can still cut in until its branch merges `dev`. Only runs of the new code are ordered.
 - **Not gated**: direct `pnpm test:integration` / `test:e2e` / `pnpm pipeline preview` runs (CLK-111), QA's CI on the `testing`
   branch until a release carries this code, and branches that predate it until they merge `dev`.
