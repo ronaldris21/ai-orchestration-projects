@@ -163,11 +163,12 @@ test("a timer stopped in another tab: the card never shows the idle copy before 
 const emptyCard = (page: Page) => page.getByTestId("entry-list-empty");
 const nothingLately = (page: Page) => page.getByText("Nothing tracked in the last two weeks.");
 
-/** Leaves the tracker and comes back through the header links, so the page is not reloaded. */
+/** Leaves the tracker and comes back through the sidebar links, so the page is not reloaded. */
 async function awayAndBack(page: Page) {
-  await page.getByRole("link", { name: "Reports" }).click();
+  const sidebar = page.getByTestId("sidebar");
+  await sidebar.getByRole("link", { name: "Reports" }).click();
   await expect(page).toHaveURL(/\/reports\/summary/);
-  await page.getByRole("link", { name: "Time tracker" }).click();
+  await sidebar.getByRole("link", { name: "Time tracker" }).click();
   await expect(page).toHaveURL(/\/tracker$/);
 }
 
@@ -216,6 +217,10 @@ async function deleteRow(page: Page, text: string) {
 
 const undo = (page: Page) => page.getByRole("button", { name: "Undo" }).click();
 
+/** A row leaves the list before the server answers, so wait for the delete itself before navigating. */
+const deleted = (db: postgres.Sql, workspace: Workspace, description: string) =>
+  expect.poll(async () => (await db`select id from time_entries where workspace_id = ${workspace.id} and description = ${description}`).length).toBe(0);
+
 test("deleting the only entry, and undoing that, keeps the empty card true", async ({ page, db, workspace }) => {
   await seed(db, workspace, [{ start: at(localDate(new Date(), timeZone), 0), seconds: 600, description: "Only one" }]);
   await page.goto("/tracker");
@@ -228,6 +233,7 @@ test("deleting the only entry, and undoing that, keeps the empty card true", asy
 
   await deleteRow(page, "Only one");
   await expect(emptyCard(page)).toContainText("No time tracked yet");
+  await deleted(db, workspace, "Only one");
   await awayAndBack(page);
   await expect(emptyCard(page)).toContainText("No time tracked yet");
 });
@@ -249,6 +255,7 @@ test("deleting the last recent entry, and undoing that, still offers the older o
 
   await deleteRow(page, "Recent one");
   await expect(nothingLately(page)).toBeVisible();
+  await deleted(db, workspace, "Recent one");
   await awayAndBack(page);
   await expect(nothingLately(page)).toBeVisible();
   await expect(emptyCard(page)).toHaveCount(0);
