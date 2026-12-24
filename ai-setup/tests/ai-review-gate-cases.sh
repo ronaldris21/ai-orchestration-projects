@@ -2,6 +2,8 @@
 # ai-guard on `gh pr ready`: a qualifying ticket diff needs a review-and-simplify line for the PR head.
 # Builds a throwaway repo, tickets and a fake `gh`, then feeds ai-guard hook JSON.
 set -uo pipefail
+# run-all: first
+. "$(dirname "$0")/_par.sh"
 g=${1:-$(cd "$(dirname "$0")/.." && pwd)/bin/ai-guard}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 repo=$tmp/repo tickets=$tmp/repo/p/.ai-setup/tickets
@@ -225,10 +227,11 @@ for shape in 'gh pr ready @@' "$fb; gh pr ready @@" "$fb && gh pr ready @@" "$fb
   "cd $wt && $fb; gh pr ready @@" "pushd $wt >/dev/null && gh pr ready @@" \
   "$fb; echo \"exit=\$?\"; gh pr ready @@" "$fb 2>&1 | tail -1; gh pr ready @@" "$fb; rc=\$?; gh pr ready @@" "$fb >/dev/null; gh pr ready @@ 2>&1 | tail -1" \
   'env -C "$SLOT" gh pr ready @@' "env -C '$wt' gh pr ready @@" 'timeout "10" gh pr ready @@' 'nice -n "5" gh pr ready @@' 'env -u "FOO" gh pr ready @@'; do
-  checkr deny "stale base, $shape" "${shape//@@/11}" 'behind origin/dev.*ai-fresh-base exit 1'
-  checkr deny "no CI record, $shape" "${shape//@@/12}" 'no CI record for'
-  checkr allow "fresh and recorded, $shape" "${shape//@@/13}" ''
+  par checkr deny "stale base, $shape" "${shape//@@/11}" 'behind origin/dev.*ai-fresh-base exit 1'
+  par checkr deny "no CI record, $shape" "${shape//@@/12}" 'no CI record for'
+  par checkr allow "fresh and recorded, $shape" "${shape//@@/13}" ''
 done
+par_done
 
 # A leading cd into another repository: the PR number means that repository's PR, so the gate judges it there too.
 other=$tmp/other; mkdir -p "$tmp/prs/other"
@@ -248,8 +251,9 @@ for shape in "bash -c 'cd $other && gh pr ready 21'" "sh -c \"cd $other; gh pr r
   "while cd $other; do gh pr ready 21; break; done" "time cd $other; gh pr ready 21" "{ cd $other; gh pr ready 21; }" \
   "cd -P $other && gh pr ready 21" "cd -L -- $other && gh pr ready 21" "cd -P \"$other\" && gh pr ready 21" "cd -e -P $other; gh pr ready 21" \
   "pushd -- $other >/dev/null && gh pr ready 21" "env -C \"$other\" gh pr ready 21" "env -C '$other' gh pr ready 21" "timeout \"10\" env -C $other gh pr ready 21"; do
-  checkr deny "other repo through a directory change: $shape" "$shape" 'behind origin/dev.*ai-fresh-base exit 1'
+  par checkr deny "other repo through a directory change: $shape" "$shape" 'behind origin/dev.*ai-fresh-base exit 1'
 done
+par_done
 checkr allow "env -C into this repo is judged here"                 "env -C $repo gh pr ready 13" ''
 checkr allow "env -C with a non-literal target judges the hook cwd" 'env -C "$SLOT" gh pr ready 13' ''
 checkr allow "bash -c cd into this repo"                            "bash -c 'cd $repo && gh pr ready 13'" ''

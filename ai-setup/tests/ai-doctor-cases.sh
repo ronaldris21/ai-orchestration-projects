@@ -24,11 +24,17 @@ doctor; if line | grep -q '^PASS'; then ok "the same line in .ai-slot-include pa
 printf 'notes.txt\n.env.sample\n' > "$repo/.worktreeinclude"; : > "$repo/notes.txt"; : > "$repo/.env.sample"
 doctor; if line | grep -q '^PASS'; then ok "templates and other files pass"; else bad "templates ($(line))"; fi
 
-. "$root/bin/_ai-lib.sh"
-for n in .env .env.production .env.development.local; do
-  if ai_is_secret_name "$n" 2>/dev/null; then ok "secret name $n"; else bad "secret name $n"; fi; done
-for n in .env.example .env.sample .envrc foo.env; do
-  if declare -F ai_is_secret_name >/dev/null && ! ai_is_secret_name "$n"; then ok "not a secret name: $n"; else bad "not a secret name: $n"; fi; done
+# The one name rule, as ai-doctor asks it.
+named() { printf '%s\0' "$1" | "$root/bin/_ai-guard-words.pl" --secret-names | grep -qxF -- "$1"; }
+for n in .env .env.production .env.development.local .env.example.local .envrc foo.env; do
+  if named "$n"; then ok "secret name $n"; else bad "secret name $n"; fi; done
+for n in .env.example .env.sample .env.template .envrc.md environment.ts; do
+  if ! named "$n"; then ok "not a secret name: $n"; else bad "not a secret name: $n"; fi; done
+mkdir "$tmp/cut"; cp "$root/bin/ai-doctor" "$tmp/cut/"; : > "$tmp/cut/_ai-guard-words.pl"; chmod +x "$tmp/cut/_ai-guard-words.pl"
+printf '.env.dev\n' > "$repo/.worktreeinclude"
+(cd "$repo" && PATH="$tmp/bin:$PATH" "$tmp/cut/ai-doctor") > "$tmp/out" 2>&1
+if line | grep -q '^FAIL.*cannot check'; then ok "an empty word scan fails the check"; else bad "empty word scan ($(line))"; fi
+rm "$repo/.worktreeinclude"
 
 boot() { AI_SETUP_ROOT="$root" "$root/bin/ai-bootstrap" "$1" > "$tmp/boot" 2>&1; }
 b=$tmp/boot-repo; git init -q "$b"

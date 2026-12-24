@@ -40,6 +40,7 @@ release-gate-env-drift	ci-vs-release-config,regression-env-mismatch	projects/hou
 risk-unflagged	riskpath-without-plan	bin/ai-risk --diff (reviewer step 2)
 script-inline-injection	un-nonced-script,csp-collector-bypassed,unsafe-inline-added	projects/hourglass/tests/e2e/csp.spec.ts, projects/hourglass/tests/e2e/fixtures/csp.ts, projects/hourglass/eslint.config.mjs, projects/hourglass/src/lib/csp.test.ts
 secret-in-output	-	bin/ai-guard (transcript leaks); per-tool scrub tests for artifacts
+secret-name-gap	guard-name-pattern-misses-suffix	$AI_SETUP_ROOT/bin/_ai-guard-words.pl (one name rule, behind bin/ai-guard and ai-doctor; test: ai-setup/tests/ai-guard-names-cases.sh)
 server-error-leaks-data	log-leak,error-message-in-log	projects/hourglass/tests/e2e/error-logging.spec.ts (e2e log guard), projects/hourglass/eslint.config.mjs (no-console)
 settle-wait-from-own-config	deploy-settle-from-run-options	tests/unit/no-real-deploy-lock.test.ts (N2: only DEPLOY_SETTLE_MS; N3: acquireLock(DEPLOY_LOCK) with no options), scripts/lib/deploy/guard.test.ts (G4/G5)
 shared-default-session	-	none

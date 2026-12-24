@@ -19,14 +19,13 @@ check 0 "git remote origin (optional)"            git remote get-url origin
 # Claude Code copies every .worktreeinclude match into the worktrees it creates, so it must select no secret.
 main=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); main=${main%/.git}
 if [ -n "$main" ]; then
-  . "$(cd "$(dirname "$0")" && pwd)/_ai-lib.sh"
-  label='.worktreeinclude selects no secret file' found=""
-  if [ -f "$main/.worktreeinclude" ]; then
-    while IFS= read -r -d '' f; do
-      if ai_is_secret_name "${f##*/}"; then found="$found $f"; fi
-    done < <(git -C "$main" ls-files -z --others --ignored --exclude-from=.worktreeinclude)
-  fi
-  if [ -z "$found" ]; then echo "PASS  $label"
-  else echo "FAIL  $label:$found (move this line to .ai-slot-include)"; fail=1; fi
+  words=$(cd "$(dirname "$0")" && pwd)/_ai-guard-words.pl
+  label='.worktreeinclude selects no secret file' out=end
+  [ ! -f "$main/.worktreeinclude" ] || out=$(cd "$main" && git ls-files -z --others --ignored --exclude-from=.worktreeinclude | "$words" --secret-names)
+  # The names it finds, then its closing line: without that line nothing was checked.
+  found=$(printf '%s' "${out%end}" | tr '\n' ' ')
+  if [ "${out##*$'\n'}" != end ]; then echo "FAIL  $label: cannot check it"; fail=1
+  elif [ -z "$found" ]; then echo "PASS  $label"
+  else echo "FAIL  $label: ${found% } (move this line to .ai-slot-include)"; fail=1; fi
 fi
 exit $fail

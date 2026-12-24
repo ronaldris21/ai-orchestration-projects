@@ -5,12 +5,14 @@ t() { jq -n --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | "$g" | j
 r() { jq -n --arg p "$1" '{tool_name:"Read",tool_input:{file_path:$p}}' | "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
 E=".env"
 fail=0
-while IFS='|' read -r want cmd; do
+# run-all: first
+. "$(dirname "$0")/_par.sh"   # rows that don't depend on each other run side by side (par, then par_done)
+row_env() { local want=$1 cmd=$2 got mark
   got=$(t "${cmd//ENV/$E}"); mark=ok; [ "$got" = "${want:-allow}" ] || [ "$want" = allow -a -z "$got" ] || mark=FAIL
   [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && mark=ok || mark=FAIL
   printf '%-5s %-6s %s\n' "$mark" "$got" "${cmd//ENV/$E}"
-  [ "$mark" = FAIL ] && fail=1
-done <<'EOF'
+}
+while IFS='|' read -r want cmd; do par row_env "$want" "$cmd"; done <<'EOF'
 allow|cat > ENV.zzprobe <<X
 allow|echo X=1 >> ENV.dev
 allow|cp ENV.example ENV.dev
@@ -31,6 +33,7 @@ allow|docker compose -f infra/docker-compose.yml ps
 allow|docker compose --config-dir x ps
 allow|git config user.name
 EOF
+par_done
 printf '%-5s %-6s %s\n' "$([ "$(r /x/$E.dev)" = deny ] && echo ok || echo FAIL)" "read" "$E.dev"
 printf '%-5s %-6s %s\n' "$([ -z "$(r /x/$E.example)" ] && echo ok || echo FAIL)" "read" "$E.example"
 
@@ -256,12 +259,12 @@ STUB
 chmod +x "$stub/gh"
 PATH="$stub:$PATH"
 want="" cmd=""
-flush() {
-  [ -n "$want" ] || return 0
+row_case() { local want=$1 cmd=$2 got mark
   got=$(t "$cmd"); [ -z "$got" ] && got=allow
-  [ "$got" = "$want" ] && mark=ok || { mark=FAIL; fail=1; }
+  [ "$got" = "$want" ] && mark=ok || mark=FAIL
   printf '%-5s %-6s %s\n' "$mark" "$got" "${cmd//$'\n'/ ⏎ }"
 }
+flush() { [ -n "$want" ] || return 0; par row_case "$want" "$cmd"; }
 while IFS= read -r line; do
   case $line in
     @allow|@deny) flush; want=${line#@}; cmd="" ;;
@@ -702,21 +705,24 @@ timeout 10 gh pr view 5
 env -C /tmp gh pr view 5
 CASES
 flush
+par_done
 
 # `gh pr create` without --head judges the branch checked out in the hook's cwd.
 repo=$(mktemp -d); git init -q -b t/CLK-77-z "$repo"
 tc() { jq -n --arg c "$1" --arg d "$repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
-while IFS='|' read -r want cmd; do
+row_cwd() { local want=$1 cmd=$2 got m
   got=$(tc "$cmd"); [ -z "$got" ] && got=allow
-  [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+  [ "$got" = "$want" ] && m=ok || m=FAIL
   printf '%-5s %-6s %s\n' "$m" "$got" "$cmd (cwd on t/CLK-77-z)"
-done <<'EOF'
+}
+while IFS='|' read -r want cmd; do par row_cwd "$want" "$cmd"; done <<'EOF'
 deny|gh pr create --body-file /tmp/pr-body.md
 deny|gh pr create --title t --body-file /tmp/pr-body-CLK-78.md
 allow|gh pr create --title t --body-file /tmp/pr-body-CLK-77.md
 allow|gh pr create --title t --body-file -
 allow|gh pr create --title t --body x
 EOF
+par_done
 rm -rf "$repo"
 
 # The repo flag in `gh -R o/r pr ready 5` must reach the gate, or it judges the wrong repository.
@@ -772,10 +778,11 @@ EOF
 # the load-gate state dir (kill switch, host override) is denied for writes, open for reads. The hook runs with HOME=/home/h
 # and no XDG_STATE_HOME, so the state dir is /home/h/.local/state/ai-setup/load-gate.
 tg() { jq -n --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | env -u XDG_STATE_HOME HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
-while IFS='|' read -r want cmd; do
-  got=$(tg "$cmd"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+row_gate() { local want=$1 cmd=$2 got m
+  got=$(tg "$cmd"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || m=FAIL
   printf '%-5s %-6s %s\n' "$m" "$got" "$cmd"
-done <<'EOF'
+}
+while IFS='|' read -r want cmd; do par row_gate "$want" "$cmd"; done <<'EOF'
 deny|NODE_OPTIONS= pnpm test
 deny|FOO=1 NODE_OPTIONS= pnpm test
 deny|(NODE_OPTIONS= pnpm test)
@@ -850,12 +857,14 @@ allow|ls -la ~/.local/state/ai-setup/load-gate
 allow|echo '{"maxLoadAvg":0.0001}' > /tmp/scratch/ai-setup/load-gate/config.json
 allow|XDG_STATE_HOME=/tmp/scratch "$AI_SETUP_ROOT/bin/ai-load-gate" --node-options
 EOF
+par_done
 # Edit/Write/NotebookEdit: only the state dir is denied; any other file is skipped before jq runs.
 te() { jq -n --arg t "$1" --arg p "$2" '{tool_name:$t,tool_input:({file_path:$p,old_string:"a",new_string:"b"} | if $t == "NotebookEdit" then {notebook_path:$p} else . end)}' | env -u XDG_STATE_HOME HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"' 2>/dev/null; }
-while IFS='|' read -r want tool path; do
-  got=$(te "$tool" "$path"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || { m=FAIL; fail=1; }
+row_edit() { local want=$1 tool=$2 path=$3 got m
+  got=$(te "$tool" "$path"); [ -z "$got" ] && got=allow; [ "$got" = "$want" ] && m=ok || m=FAIL
   printf '%-5s %-6s %s\n' "$m" "$got" "$tool $path"
-done <<'EOF'
+}
+while IFS='|' read -r want tool path; do par row_edit "$want" "$tool" "$path"; done <<'EOF'
 deny|Write|/home/h/.local/state/ai-setup/load-gate/disabled
 deny|Edit|/home/h/.local/state/ai-setup/load-gate/config.json
 deny|NotebookEdit|/home/h/.local/state/ai-setup/load-gate/x.ipynb
@@ -863,6 +872,7 @@ allow|Edit|/repo/ai-setup/lib/load-gate/core.cjs
 allow|Write|/tmp/scratch/ai-setup/load-gate/config.json
 allow|Edit|/repo/src/a.ts
 EOF
+par_done
 got=$(jq -n '{tool_name:"Write",tool_input:{file_path:"/xs/ai-setup/load-gate/disabled",content:""}}' | env XDG_STATE_HOME=/xs HOME=/home/h "$g" | jq -r '.hookSpecificOutput.permissionDecision // "allow"')
 printf '%-5s %-6s %s\n' "$([ "$got" = deny ] && echo ok || { fail=1; echo FAIL; })" "$got" "Write under XDG_STATE_HOME"
 # An ordinary-file Edit gives empty output and exit 0, and runs no jq (PATH holds cat and dirname only).

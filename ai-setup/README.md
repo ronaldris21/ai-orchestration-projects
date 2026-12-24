@@ -173,7 +173,7 @@ ai-setup projects (a `.ai-setup/config.json`).
 
 | Hook | Runs | What it does |
 |---|---|---|
-| PreToolUse (Read, Grep, Bash, Edit, Write, NotebookEdit) | `bin/ai-guard`, every repository | [Refuses some tool calls](#what-ai-guard-refuses) |
+| PreToolUse (Read, Grep, Glob, Bash, Edit, Write, NotebookEdit, Skill) | `bin/ai-guard`, every repository | [Refuses some tool calls](#what-ai-guard-refuses) |
 | PreToolUse (Write) | `bin/ai-ticket-guard`, every repository | Refuses a new file in a `tickets/` folder whose ticket ID is already taken |
 | SessionStart | `bin/ai-session-start` | Tells the agent where the rules and tickets are, sets `AI_SETUP_*` variables, warns when the installed plugin is older than the checkout's `ai-setup`, and adds the test-load gate to `NODE_OPTIONS`. The gate refuses heavy test runs and `next build` while a full CI runs, and test runs while the machine is over its load threshold. `bin/ai-load-gate --wait` waits for both |
 | Stop | `bin/ai-stop-gate` | On a `t/` branch with changes, **runs the `stopGate` shell command from the project's `.ai-setup/config.json`**. Only open repositories you trust. Blocks up to 3 times on failure, and skips the run while a full CI runs or the machine is over its load threshold |
@@ -189,14 +189,30 @@ It fails closed: a call is refused when checking it takes over 45 seconds, when 
 command is over 64 KB. If the hook itself is cut off or can't start, `onFailure: "block"` in `hooks.json` refuses the
 call from Claude Code 2.1.295 on; an older version ignores that field and lets the call through.
 
-Secrets. The names covered are `.env`, and `.env` with a single suffix, such as `.env.local` or `.env.production`
-(`.env.example` and `.env.sample` are allowed). Do not rely on this guard as your only protection for secrets.
+Secrets. A **settings file** is any file whose name starts with `.env` or ends in `.env`, in upper or lower case, such
+as `.env`, `.env.production.local`, `.env~`, `prod.env` or `.envrc`. Only `.env.example`, `.env.sample`,
+`.env.template` and `.envrc.md` are not; in a command, `process.env`, `import.meta.env`, `bun.env` and `deno.env` are
+code. `.envrc` counts because direnv files usually hold `export TOKEN=...`; load it with `. ./.envrc`.
 
-- Reading one of these files, or a search that names one.
-- A shell command that names one and also has `cat`, `head`, `tail`, `less`, `more`, `bat`, `grep`, `rg`, `awk`, `sed`,
-  `cut`, `sort`, `strings`, `xxd`, `od`, `base64`, `diff`, `scp`, `curl`, `nl`, `open` or `code` in it. That includes
-  `grep -n .env .gitignore`.
+Refused:
+
+- Read, Grep or Glob of a settings file (a path, a Glob pattern or a Grep `glob`), or of a link to one (a path).
+- A shell command that gives one, or a wildcard that takes one in (`.e*`), to one of these programs:
+  `cat` `head` `tail` `less` `more` `bat` `grep` `egrep` `fgrep` `rg` `awk` `gawk` `sed` `cut` `sort` `strings` `xxd`
+  `od` `base64` `diff` `scp` `curl` `nl` `open` `code` `tac` `tar` `zip` `gzip` `jq` `yq` `dd` `paste` `split` `fold`
+  `rev` `uniq` `tr` `hexdump` `vim` `vi` `nano` `wget` `sftp`; `git show`, `diff`, `add`, `cat-file`, `grep`, `blame`
+  and `archive`; `gh gist create`, `gh release upload` and the file of `gh`'s `-F`, `--body-file` or `--notes-file`.
+  **Only the listed programs count.** The name may be written there, or be a value the same command gives a variable.
+- Copying, moving or linking one with `cp`, `mv`, `ln`, `rsync` or `install`: run that line in your own terminal.
+- `< file` from a settings file.
 - `docker compose config`.
+
+Loading a file (`. <file>`, `--env-file`), listing or removing it and writing to it stay allowed. A search pattern, a
+`sed`, `awk` or `jq` program and a commit message are text. To search for `.env` itself, escape the dot (`\.env`) and
+name a source folder: `grep -rn ".env" .` is refused because it can print a settings file.
+
+**This list isn't complete. The hook is a safety net, not a wall:** do not rely on it as your only protection for
+secrets.
 
 Node settings, which protect the test-load gate and are refused even where the gate is not installed:
 

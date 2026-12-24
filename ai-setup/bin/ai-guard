@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook: deny tool calls that would put secret-file contents into the
-# transcript (Read/Grep of .env*, or a shell command that prints one). .env.example
-# and sourcing a file into the environment (`. .env.dev`, `set -a`) stay allowed.
+# transcript (Read/Grep/Glob of a settings file, or a shell command that prints or copies one). _ai-guard-words.pl holds
+# the rule for which names count. Sourcing a file into the environment (`. <file>`, `set -a`) stays allowed.
 # Enforcer for class secret-in-output. Not a sandbox: it stops the common leaks.
 # In a treehouse repo it also denies every typed `git worktree add` (class secret-in-worktree): worktrees come from ai-slot.
 # Also the tamper guard of class host-overload-test-run (bin/ai-load-gate): it denies commands that drop or override the
@@ -99,7 +99,15 @@ sprint_gate() {
   done <<<"$segs"
   shopt -u nocasematch
 }
-is_secret_path() { local b; b=$(basename -- "$1") || exit 1; [[ "$b" =~ ^\.env(\.[A-Za-z0-9_-]+)?$ && "$b" != .env.example && "$b" != .env.sample ]]; }
+# closed <output>: true when the word scan reached its closing line. An empty or cut script does not.
+closed() { [ "${1##*$'\n'}" = end ]; }
+# named_secret <--secret-names|--secret-globs> <value>...: true when a path (or, for the second, one of Grep's globs)
+# names a settings file, by the rule in _ai-guard-words.pl.
+named_secret() {
+  local mode=$1 out; shift
+  out=$(cd "$cwd" 2>/dev/null; printf '%s\0' "$@" | "$here/_ai-guard-words.pl" "$mode") && closed "$out" || exit 1
+  [ "$out" != end ]
+}
 # pr_text_gate <create|edit> <words after the verb...>; reads $repo (a -R pair for gh), may deny.
 pr_text_gate() {
   local verb=$1 n num="" file="" head="" want="" w i id b branch
@@ -281,24 +289,27 @@ wt_gate() {
 }
 # judge: prints the hook's answer, or nothing to allow. Any exit but 0 means it could not judge.
 judge() {
-  local fields tool cwd c bytes p dir g odd note="" has_gh=""
+  local fields tool cwd c bytes p dir g pat odd note="" has_gh=""
   exec 2>/dev/null
   # @sh quotes each value as one word, so eval only assigns. Trailing line breaks go, as in $( ).
-  fields=$(jq -r '.tool_input as $i | [.tool_name, .cwd, $i.command, $i.file_path // $i.notebook_path, $i.path, $i.glob] | map(. // "" | tostring | sub("(?<!\n)\n+\\z"; "")) | @sh "tool=\(.[0]) cwd=\(.[1]) c=\(.[2]) bytes=\(.[2] | utf8bytelength) p=\(.[3]) dir=\(.[4]) g=\(.[5]) odd=\(any(.[]; index("\u0000")) or ($i.command | type | . != "string" and . != "null"))"' <<<"$input") && [ -n "$fields" ] || exit 1
+  fields=$(jq -r '.tool_input as $i | [.tool_name, .cwd, $i.command, $i.file_path // $i.notebook_path, $i.path, $i.glob, $i.pattern] | map(. // "" | tostring | sub("(?<!\n)\n+\\z"; "")) | @sh "tool=\(.[0]) cwd=\(.[1]) c=\(.[2]) bytes=\(.[2] | utf8bytelength) p=\(.[3]) dir=\(.[4]) g=\(.[5]) pat=\(.[6]) odd=\(any(.[]; index("\u0000")) or ($i.command | type | . != "string" and . != "null"))"' <<<"$input") && [ -n "$fields" ] || exit 1
   eval "$fields" || exit 1
   [ "$odd" = false ] || deny "ai-guard: this input holds a value that the hook can't represent (a NUL, or a command that is not text), so it is refused."
   case "$tool" in
     Read|Edit|Write|NotebookEdit)
-      [ -n "$p" ] && is_secret_path "$p" && [ "$tool" = Read ] && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]."
+      [ "$tool" = Read ] && [ -n "$p" ] && named_secret --secret-names "$p" && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]."
       [ "$tool" != Read ] && [ -n "$p" ] && lg_in_state_dir "$p" && deny "$lg_msg_state"
       shopt -s nocasematch; [[ "$tool" != Read && "$p" == *.ai-setup/*.state/*sprint.json ]] && deny "$sprint_msg" ;;
     Skill)
       jq -e '.tool_input | (.skill | gsub("\\s"; "") | test("(^|[:/])sprint$"; "i") | not) or ((.args // "") | . == "" or . == "status" or . == "off")' >/dev/null 2>&1 <<<"$input" || deny "$sprint_msg" ;;
-    Grep)
-      { [ -n "$dir" ] && is_secret_path "$dir"; } || [[ "$g" == .env* && "$g" != .env.example ]] && deny "ai-guard: do not search secret files." ;;
+    Grep|Glob)
+      # A Glob's pattern names files; a Grep's pattern is text, and its glob picks files.
+      [ "$tool" = Glob ] && [[ "$pat" != '!'* ]] || pat=""
+      { named_secret --secret-names "$dir" "$pat" || { [ -n "$g" ] && named_secret --secret-globs "$g"; }; } &&
+        deny "ai-guard: do not search secret files." ;;
     Bash)
       [ "$bytes" -le 65536 ] || deny "ai-guard: this command is over 64 KB, too long to check. Split the command, or write the text with the Write tool."
-      words=$("$here/_ai-guard-words.pl" --judge <<<"$c") || exit 1
+      words=$("$here/_ai-guard-words.pl" --judge <<<"$c") && closed "$words" || exit 1
       # On fd 3, so that no tool a gate starts can read the rest.
       while IFS= read -r w <&3; do
         case $w in
@@ -307,6 +318,7 @@ judge() {
           sprint) sprint_gate ;;
           seg$'\t'*) lg_tamper "${w#*$'\t'}" ;;
           deny$'\t'*) deny "${w#*$'\t'}" ;;
+          end) ;;
           ?*) exit 1 ;;
         esac
       done 3<<<"$words" || exit 1
