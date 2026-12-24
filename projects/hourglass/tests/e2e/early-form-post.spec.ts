@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import type { Locator, Page, Request } from "@playwright/test";
 import { PASSWORD_CHANGED_MESSAGE } from "../../src/lib/password-changed";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
-import { PASSWORD, signUp, submitted, uniqueEmail } from "./helpers";
+import { PASSWORD, submitted, uniqueEmail } from "./helpers";
 
 const SCRIPTS = /\/_next\/static\/.*\.js/;
 
@@ -135,8 +135,18 @@ test("switching workspace and saving the profile work when pressed before the sc
 test.describe("on their own account, before the scripts load", () => {
   test.use(SIGNED_OUT);
 
-  test("password, sessions, log out, log in and the welcome page each work or say why not", async ({ page, db }) => {
-    const { email } = await signUp(page);
+  test("sign-up, password, sessions, log out, log in and the welcome page each work or say why not", async ({ page, db }) => {
+    const email = uniqueEmail("early");
+    const loadScripts = await openEarly(page, "/signup");
+    await page.getByLabel("Your name").fill("Eli Early");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(PASSWORD);
+    await page.getByLabel("Workspace name").fill("Early Studio");
+    await submitted(page, async () => {
+      await page.getByRole("button", { name: "Create account" }).click();
+      loadScripts();
+    });
+    await expect(page.getByTestId("workspace-name")).toHaveText("Early Studio");
     const newPassword = "battery-staple-43";
     const leaveEveryWorkspace = () => db`delete from workspace_members where user_id = (select id from "user" where email = ${email})`;
 
