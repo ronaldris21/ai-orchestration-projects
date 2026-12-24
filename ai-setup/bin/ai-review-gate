@@ -6,7 +6,8 @@
 # A ticket PR (branch t/<ID>-...) whose diff qualifies may leave draft only when the ticket
 # log has `review-and-simplify: <PR head sha12> <approve|comment|request_changes> <fixed>/<total>`.
 # Qualifies: the ticket says `risk: high`, ai-risk on the diff prints high, or more than
-# AI_REVIEW_MIN_LINES (50) lines changed outside tests, docs and lockfiles.
+# AI_REVIEW_MIN_LINES (50) lines changed outside tests, docs and lockfiles. Each changed binary file counts as 10
+# lines wherever it is (tests and docs included), so a PR of new screenshot baselines gets looked at.
 # A line for an older head still counts when ai-patch-equiv shows the same patch (base merged in).
 # Every ticket PR, qualifying or not, also needs `ai-fresh-base <branch> origin/<base>` to exit 0.
 # Every ticket PR also needs, where the project records CI (`<project>/.ai-setup/runs/ci-sha/` exists; override
@@ -15,6 +16,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
 min=${AI_REVIEW_MIN_LINES:-50}
+binary_lines=10
 exempt_re='(^|/)(docs?|tests?|__tests__|e2e|spec|fixtures?)/|\.(md|mdx|rst)$|\.(test|spec)\.[A-Za-z0-9]+$|(^|/)test_[^/]*\.py$|_test\.(go|py)$|(^|/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$'
 allow() { echo "ai-review-gate: $*"; exit 0; }
 deny() { echo "ai-review-gate: $*"; exit 1; }
@@ -134,12 +136,12 @@ ticket=$(ls "$tdir/$id"-*.md "$tdir/$id.md" 2>/dev/null | head -1)
 
 require_ci_record "$(ci_records_dir "$tdir")" "$head" "gh pr ready"
 
-changed=$(git diff --numstat -M "$mb" "$head" | RE="$exempt_re" awk -F'\t' '
+changed=$(git diff --numstat -M "$mb" "$head" | RE="$exempt_re" awk -F'\t' -v bin="$binary_lines" '
   { p=$3; gsub(/[{][^}]* => /,"",p); gsub(/[}]/,"",p); sub(/^.* => /,"",p)
-    if ($1 != "-" && p !~ ENVIRON["RE"]) n += $1 + $2 } END { print n+0 }')
+    if ($1 == "-") n += bin; else if (p !~ ENVIRON["RE"]) n += $1 + $2 } END { print n+0 }')
 risk=normal
 if grep -qE '^risk:[[:space:]]*high' "$ticket" || [ "$("$here/ai-risk" "$ticket" --diff "$mb..$head" 2>/dev/null | head -1)" = high ]; then risk=high; fi
-[ "$risk" = high ] || [ "$changed" -gt "$min" ] || allow "not required: $changed changed lines outside tests/docs (limit $min), risk normal"
+[ "$risk" = high ] || [ "$changed" -gt "$min" ] || allow "not required: $changed changed lines outside tests/docs, binary files at $binary_lines each (limit $min), risk normal"
 
 shas=$(grep -oE 'review-and-simplify:[[:space:]]+[0-9a-f]{12,40}[[:space:]]+(approve|comment|request_changes)[[:space:]]+[0-9]+/[0-9]+' "$ticket" |
   awk '{ split($4, c, "/"); if (c[1] + 0 <= c[2] + 0) s[++n] = $2 } END { for (i = n; i > 0; i--) print s[i] }')
@@ -149,4 +151,4 @@ for s in $shas; do
   "$here/ai-patch-equiv" "$old" "$head" "origin/$base" >/dev/null 2>&1 && allow "review-and-simplify at ${s:0:12} holds: same patch as ${head:0:12}"
 done
 newest=${shas%%$'\n'*}
-deny "$id needs ravn-core:review-and-simplify before review ($changed changed lines outside tests/docs, limit $min; risk $risk).${newest:+ The newest line is for ${newest:0:12}, but the PR head is ${head:0:12} with a different patch.} Run it review-only on the branch, fix the real findings or record why not, push, then append to $ticket: review-and-simplify: ${head:0:12} <approve|comment|request_changes> <fixed>/<total>"
+deny "$id needs ravn-core:review-and-simplify before review ($changed changed lines outside tests/docs, binary files at $binary_lines each, limit $min; risk $risk).${newest:+ The newest line is for ${newest:0:12}, but the PR head is ${head:0:12} with a different patch.} Run it review-only on the branch, fix the real findings or record why not, push, then append to $ticket: review-and-simplify: ${head:0:12} <approve|comment|request_changes> <fixed>/<total>"
