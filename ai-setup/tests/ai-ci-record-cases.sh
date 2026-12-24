@@ -52,6 +52,7 @@ raw '';                       no "empty file"             'not one JSON object' 
 raw '[]';                     no "not an object"          'not one JSON object' "$s" "$sha" "$p"
 record .; green_doc=$(cat "$records/$sha.json")
 raw "{\"ok\": false} $green_doc"; no "a second document after a red one" 'not one JSON object' "$s" "$sha" "$p"
+raw "$green_doc {\"ok\": false}"; no "a red document after a green one" 'not one JSON object' "$s" "$sha" "$p"
 raw "$green_doc trailing";    no "green record with trailing garbage" 'broken JSON' "$s" "$sha" "$p"
 record .; chmod 000 "$records/$sha.json"
 [ -r "$records/$sha.json" ] || no "unreadable file"       'cannot read'    "$s" "$sha" "$p"

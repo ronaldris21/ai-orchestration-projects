@@ -2,7 +2,8 @@
 # ai-ci-record <full commit sha> [project-dir]   (project-dir defaults to $PWD)
 # Exit 0 and print the record path only when the main checkout's `<project>/.ai-setup/runs/ci-sha/<sha>.json` is one
 # readable JSON object with ok and clean true and sha == endSha == <sha>. Then that commit already had its full CI run.
-# Anything else exits 1 with the reason on stderr: run CI. No environment variable can move the records folder.
+# Anything else exits 1 with the reason on stderr: run CI. The records folder is always inside the main checkout.
+# AI_SETUP_PROJECT only picks a project in it when project-dir is inside none.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 die() { echo "ai-ci-record: $*" >&2; exit 1; }
