@@ -49,7 +49,7 @@ export async function discardSession(token: string): Promise<void> {
   }
 }
 
-/** better-auth's session cookie name (`hourglass.session_token`, with the `__Secure-` prefix under https). */
+/** better-auth's session cookie name for this environment (`hourglass-<APP_ENV>.session_token`, with the `__Secure-` prefix under https). */
 export async function sessionCookieName(): Promise<string> {
   return (await getAuth().$context).authCookies.sessionToken.name;
 }
