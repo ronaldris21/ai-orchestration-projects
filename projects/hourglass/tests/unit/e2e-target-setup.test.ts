@@ -1,8 +1,8 @@
 // Layer 2 of the target guard: the e2e globalSetup, which needs no env file (it runs from a `git archive` export). Every
 // URL here goes to a parser only; nothing connects.
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NOT_IN_RELEASE_GATE } from "../e2e/release-gate";
 import { assertConnectedDb, e2eTargetProblem } from "../e2e/fixtures/e2e-target-setup";
 import { ACCEPTED_BY_BOTH, ACCEPTED_BY_TESTING_ONLY, REFUSED_URLS } from "./helpers/db-target-urls";
@@ -58,5 +58,32 @@ describe("the specs left out of the release gate", () => {
   it.each(Object.keys(NOT_IN_RELEASE_GATE))("%s is an existing spec with a reason", (file) => {
     expect(existsSync(join(import.meta.dirname, "../e2e", file))).toBe(true);
     expect(NOT_IN_RELEASE_GATE[file]?.length).toBeGreaterThan(10);
+  });
+
+  // The release export has no .env files and no .next/standalone (release S5-R1 stopped on this, CLK-207).
+  it("lists every spec that starts its own server or database", () => {
+    const dir = join(import.meta.dirname, "../e2e");
+    const own = readdirSync(dir, { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".spec.ts") && !f.startsWith("visual"))
+      .filter((f) => /\b(startStandalone|createMigratedThrowawayDb|createThrowawayDb)\(/.test(readFileSync(join(dir, f), "utf8")));
+    expect(own).toContain("system-pages-errors.spec.ts");
+    expect(own.filter((f) => !(f in NOT_IN_RELEASE_GATE))).toEqual([]);
+  });
+});
+
+describe("playwright.config.ts testIgnore", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function ignored(target: string) {
+    vi.resetModules();
+    vi.stubEnv("E2E_BASE_URL", GOOD.E2E_BASE_URL);
+    vi.stubEnv("E2E_TARGET", target);
+    return (await import("../../playwright.config")).default.testIgnore;
+  }
+
+  it("leaves system-pages-errors.spec.ts out of the release gate only; CI runs it", async () => {
+    expect(await ignored("release")).toContain("**/system-pages-errors.spec.ts");
+    expect(await ignored("")).not.toContain("**/system-pages-errors.spec.ts");
+    expect(await ignored("release")).not.toContain("**/system-pages.spec.ts");
   });
 });
