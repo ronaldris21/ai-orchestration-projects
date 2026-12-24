@@ -46,7 +46,7 @@ EVIDENCE='{"ui":["src/app/","src/components/"],"baselines":"tests/e2e/visual/__s
 git init -q --bare "$tmp/origin.git"
 git init -q -b dev "$repo"; G config user.email t@t; G config user.name t; G remote add origin "$tmp/origin.git"
 file .ai-setup/config.json "{\"evidence\":$EVIDENCE}"
-printf '.ai-setup/runs/\n.ai-setup/.state/\n.ai-setup/tickets/\n.ai-setup/complaints/\nhuman-required/\n' > "$repo/.gitignore"
+printf '**/.ai-setup/runs/\n**/.ai-setup/.state/\n**/.ai-setup/tickets/\n**/.ai-setup/complaints/\nhuman-required/\n' > "$repo/.gitignore"
 file src/components/bar.tsx 'export const Bar = () => <div>bar</div>;'
 file src/server/a.ts 'export const a = 1;'
 file "$B/home-light.png" one; file "$B/home-dark.png" one; file "$B/gone.png" one
@@ -188,10 +188,10 @@ done
 run "4;true"; eq "a PR selector that is not a number is refused" "$rc" 1
 
 # --- config: taken from the base branch, else this checkout; no key means none
+h1c=$(head_of t/T-1-stills); record "$h1c"
 file .ai-setup/config.json '{}'
 run --dry-run 1; has "a checkout without the key uses the base branch's" "$out" "kind=stills"
 G commit -qam noevidence; G push -q origin dev; G fetch -q origin
-h1c=$(head_of t/T-1-stills); record "$h1c"
 run --dry-run 1; has "no evidence key: kind none" "$out" "kind=none"
 file .ai-setup/config.json '{"evidence":{"ui":["src/"]}}'
 run --dry-run 1; eq "incomplete evidence config: exit 1" "$rc" 1
