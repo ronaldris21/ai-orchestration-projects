@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useFormat } from "@/lib/format/provider";
 import type { Formatter } from "@/lib/format";
-import { donutSlices, foldGroups, sliceColors } from "@/lib/reports/chart";
+import { donutSlices, foldGroups, QUIET_SLICE, sliceColors } from "@/lib/reports/chart";
 import { formatPercent } from "@/lib/reports/percent";
 import type { Group } from "@/lib/reports/summary-url";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,8 @@ const GROUP_NAMES: Record<Group, string> = { project: "project", client: "client
 /** A circle of this radius has a circumference of 100, so dash lengths are percentages. */
 const RADIUS = 100 / (2 * Math.PI);
 const GAP = 0.8;
+/** Lighter than the quiet slice of "(No project)", so the two folded or unnamed slices are told apart. */
+const OTHER_SLICE = "color-mix(in oklab, var(--muted-foreground) 45%, var(--card))";
 /** A slice thinner than this (in percent) has no room for its number on the ring; the legend still has it. */
 const NUMBERED_FROM = 6;
 
@@ -33,7 +35,7 @@ function itemsOf({ groups, totalSeconds, grouping }: Props, fmt: Formatter): Ite
     key: r.key,
     name: r.name,
     client: r.client,
-    color: grouping === "project" ? (r.own ?? "var(--muted-foreground)") : series[i]!,
+    color: r.key === "other" ? OTHER_SLICE : grouping === "project" ? (r.own ?? QUIET_SLICE) : series[i]!,
     duration: fmt.duration(r.seconds),
     percent: formatPercent(r.seconds, totalSeconds),
     ...slices[i]!,
@@ -59,7 +61,7 @@ export function SummaryDonut(props: Props) {
         <Ring items={items} active={active} onActive={setActive} label={`Share of time by ${GROUP_NAMES[grouping]}`} />
         <Center item={shown} total={fmt.duration(totalSeconds)} />
       </div>
-      <ul aria-label="Chart legend" tabIndex={0} className="max-h-60 overflow-y-auto rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <ul aria-label="Chart legend" className="text-xs">
         {items.map((item, i) => (
           <li
             key={item.key}
@@ -68,7 +70,7 @@ export function SummaryDonut(props: Props) {
             onPointerEnter={() => setActive(i)}
             onPointerLeave={() => setActive(null)}
           >
-            <span aria-hidden className="flex size-4 shrink-0 items-center justify-center rounded-full border-2 text-[10px] font-semibold tabular-nums" style={{ borderColor: item.color }}>
+            <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-xs font-semibold tabular-nums" style={{ borderColor: item.color }}>
               {i + 1}
             </span>
             <span className="min-w-0 flex-1">

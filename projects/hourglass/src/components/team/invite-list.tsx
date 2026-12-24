@@ -1,5 +1,6 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/lib/format/provider";
 import { localDate } from "@/lib/time";
@@ -35,8 +36,10 @@ export function InviteList({ invites, asks, say }: { invites: readonly InviteRow
               size="sm"
               aria-label={`Revoke the invite for ${invite.email}`}
               onClick={() => asks.revoke(invite, document.getElementById("members-heading"))}
+              className="max-sm:size-8 max-sm:px-0"
             >
-              Revoke
+              <Trash2 aria-hidden className="sm:hidden" />
+              <span className="max-sm:sr-only">Revoke</span>
             </Button>
           </li>
         ))}

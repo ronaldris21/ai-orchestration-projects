@@ -9,7 +9,7 @@ const TABLE_ROWS = 6;
 export function ToolbarRowSkeleton({ testId, date }: { testId?: string; date?: React.ReactNode }) {
   return (
     <div data-testid={testId} className="flex flex-wrap items-center gap-2">
-      {date ?? <Skeleton className="h-9 min-w-0 flex-1 md:w-56 md:flex-none" />}
+      {date ?? <Skeleton className="h-9 basis-full md:w-56 md:basis-auto" />}
       <Skeleton className="h-9 w-24 md:hidden" />
       <div className="hidden min-w-0 flex-1 flex-wrap gap-2 md:flex">
         {FILTERS.map((width, i) => (
@@ -57,7 +57,7 @@ export function SummarySkeleton() {
   return (
     <SkeletonRegion label="Loading report" className="flex flex-col gap-3">
       <ToolbarRowSkeleton testId="summary-filters" />
-      <div className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs">
+      <div className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs max-sm:px-2">
         <TotalsSkeleton />
         <Skeleton className="min-h-0 w-full flex-1" />
       </div>

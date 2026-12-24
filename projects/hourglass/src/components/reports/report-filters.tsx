@@ -73,17 +73,35 @@ function Controls({ filters, options, onChange }: Pick<Props, "filters" | "optio
   );
 }
 
+/** A chip or "Clear filters" takes itself away: focus goes on to a chip that stays, else back to the date field. */
+function keepFocus(button: HTMLElement, last: boolean) {
+  const beside = button.previousElementSibling ?? button.nextElementSibling;
+  const next = last ? button.closest("form")?.querySelector('[data-ux="date-trigger"]') : beside;
+  if (next instanceof HTMLElement) next.focus();
+}
+
 /** What is filtering the report now: each comes off on its own, or all at once. */
 function Chips({ active, onChange }: { active: ActiveFilter[]; onChange: Props["onChange"] }) {
+  const remove = (button: HTMLElement, filters: ReportFilterState, last: boolean) => {
+    keepFocus(button, last);
+    onChange(filters);
+  };
   return (
     <div className="order-last flex basis-full flex-wrap items-center gap-2">
       {active.map((filter) => (
-        <Button key={filter.key} variant="outline" size="sm" aria-label={`Remove filter ${filter.label}`} onClick={() => onChange(filter.without)} className="max-w-full rounded-full bg-accent text-accent-foreground">
+        <Button
+          key={filter.key}
+          variant="outline"
+          size="sm"
+          aria-label={`Remove filter ${filter.label}`}
+          onClick={(e) => remove(e.currentTarget, filter.without, active.length === 1)}
+          className="max-w-full rounded-full bg-accent text-accent-foreground"
+        >
           <span className="max-w-60 truncate">{filter.label}</span>
           <X aria-hidden />
         </Button>
       ))}
-      <Button variant="ghost" size="sm" onClick={() => onChange(NO_FILTERS)}>
+      <Button variant="ghost" size="sm" onClick={(e) => remove(e.currentTarget, NO_FILTERS, true)}>
         Clear filters
       </Button>
     </div>

@@ -44,12 +44,12 @@ export function SummaryBarChart({ unit, buckets, totals }: ChartProps) {
   const title = `Time per ${unit}`;
 
   return (
-    <div data-testid="summary-chart" data-unit={unit} className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs">
+    <div data-testid="summary-chart" data-unit={unit} className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs max-sm:px-2">
       {totals}
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1">
         <h2 className="text-sm font-medium">{title}</h2>
         {!table && (
-          <ul className="flex gap-4 text-xs text-muted-foreground">
+          <ul className="flex gap-4 text-xs text-muted-foreground max-sm:order-last max-sm:basis-full">
             <Legend label="Billable" fill={BILLABLE_FILL} />
             <Legend label="Non-billable" fill={NON_BILLABLE_FILL} />
           </ul>
@@ -106,8 +106,8 @@ function Bars({ title, unit, buckets }: { title: string; unit: ChartUnit; bucket
   const shown = active === null ? undefined : buckets[active];
 
   return (
-    <div className="flex min-h-0 flex-1 gap-4 pt-1 pr-2">
-      <div aria-hidden className="relative mb-8 w-8 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
+    <div className="flex min-h-0 flex-1 gap-2 pt-1 sm:gap-4 sm:pr-2">
+      <div aria-hidden className="relative mb-8 w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
         {ticks.map((t) => (
           <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>
             {tickLabel(t)}
@@ -194,8 +194,9 @@ function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket
   const narrow = Math.ceil(buckets.length / LABELS_NARROW);
   const wide = Math.ceil(buckets.length / LABELS_WIDE);
   const fmt = useFormat();
+  const shortOnPhone = unit === "day" && buckets.length <= 7;
   return (
-    <div aria-hidden className="relative h-8 shrink-0 text-center text-[11px] leading-4 text-muted-foreground">
+    <div aria-hidden className="relative h-8 shrink-0 text-center text-xs leading-4 text-muted-foreground">
       {buckets.map((b, i) =>
         i % narrow === 0 || i % wide === 0 ? (
           <span
@@ -204,7 +205,9 @@ function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket
             style={{ left: `${((i + 0.5) / buckets.length) * 100}%` }}
           >
             {unit === "day" && buckets.length <= 7 && <span className="block leading-3">{weekdayName(b.from)}</span>}
-            <span className="block leading-3">{unit === "month" ? monthName(b.from) : fmt.axisDate(b.from)}</span>
+            <span className={cn("block leading-3", shortOnPhone && "max-sm:hidden")}>{unit === "month" ? monthName(b.from) : fmt.axisDate(b.from)}</span>
+            {/* A week of dates does not fit side by side on a phone: the day of the month does. */}
+            {shortOnPhone && <span className="block leading-3 sm:hidden">{Number(b.from.slice(8))}</span>}
           </span>
         ) : null,
       )}

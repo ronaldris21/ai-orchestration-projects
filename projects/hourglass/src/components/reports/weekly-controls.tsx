@@ -49,7 +49,7 @@ export function WeeklyGrouping({ canListTeam }: { canListTeam: boolean }) {
       {/* Only a caller who may filter by people (owner or admin) has other members to list. */}
       {canListTeam && params.group === "user" && (
         <label className="flex h-8 items-center gap-2 text-sm">
-          <input type="checkbox" checked={params.idle} onChange={(e) => go({ ...params, idle: e.target.checked })} className="size-4 accent-primary" />
+          <input type="checkbox" checked={params.idle} onChange={(e) => go({ ...params, idle: e.target.checked })} className="size-6 accent-primary" />
           Show members without time
         </label>
       )}

@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 // Stacked: description and duration, then project and menu, then time, tags and billable.
 const ROW =
-  "grid grid-cols-[minmax(0,1fr)_minmax(0,auto)_auto] items-center gap-x-1 px-2 py-2 [grid-template-areas:'desc_desc_dur'_'proj_proj_menu'_'time_tags_bill'_'user_user_user'] @[900px]:table-row @[900px]:p-0";
+  "grid h-auto grid-cols-[minmax(0,1fr)_minmax(0,auto)_auto] items-center gap-x-1 px-2 py-2 [grid-template-areas:'desc_desc_dur'_'proj_proj_menu'_'time_tags_bill'_'user_user_user'] @[900px]:table-row @[900px]:h-11 @[900px]:p-0";
 const CELL = "block p-0.5 @[900px]:table-cell @[900px]:p-2";
 
 /** `userName` is null when the table has no User column: a member only ever sees their own time. */
