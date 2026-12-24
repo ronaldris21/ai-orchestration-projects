@@ -101,10 +101,11 @@ sprint_gate() {
 }
 # closed <output>: true when the word scan reached its closing line. An empty or cut script does not.
 closed() { [ "${1##*$'\n'}" = end ]; }
-# named_secret <path or glob>...: true when one of them names a settings file, by the rule in _ai-guard-words.pl.
+# named_secret <--secret-names|--secret-globs> <value>...: true when a path (or, for the second, one of Grep's globs)
+# names a settings file, by the rule in _ai-guard-words.pl.
 named_secret() {
-  local out
-  out=$(cd "$cwd" 2>/dev/null; printf '%s\0' "$@" | "$here/_ai-guard-words.pl" --secret-names) && closed "$out" || exit 1
+  local mode=$1 out; shift
+  out=$(cd "$cwd" 2>/dev/null; printf '%s\0' "$@" | "$here/_ai-guard-words.pl" "$mode") && closed "$out" || exit 1
   [ "$out" != end ]
 }
 # pr_text_gate <create|edit> <words after the verb...>; reads $repo (a -R pair for gh), may deny.
@@ -296,17 +297,16 @@ judge() {
   [ "$odd" = false ] || deny "ai-guard: this input holds a value that the hook can't represent (a NUL, or a command that is not text), so it is refused."
   case "$tool" in
     Read|Edit|Write|NotebookEdit)
-      [ "$tool" = Read ] && [ -n "$p" ] && named_secret "$p" && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]."
+      [ "$tool" = Read ] && [ -n "$p" ] && named_secret --secret-names "$p" && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]."
       [ "$tool" != Read ] && [ -n "$p" ] && lg_in_state_dir "$p" && deny "$lg_msg_state"
       shopt -s nocasematch; [[ "$tool" != Read && "$p" == *.ai-setup/*.state/*sprint.json ]] && deny "$sprint_msg" ;;
     Skill)
       jq -e '.tool_input | (.skill | gsub("\\s"; "") | test("(^|[:/])sprint$"; "i") | not) or ((.args // "") | . == "" or . == "status" or . == "off")' >/dev/null 2>&1 <<<"$input" || deny "$sprint_msg" ;;
     Grep|Glob)
-      # A Glob's pattern names files; a Grep's pattern is text. A glob that starts with ! leaves files out.
-      [ "$tool" = Glob ] || pat=""
-      [[ "$g" != '!'* ]] || g=""
-      [[ "$pat" != '!'* ]] || pat=""
-      named_secret "$dir" "$g" "$pat" && deny "ai-guard: do not search secret files." ;;
+      # A Glob's pattern names files; a Grep's pattern is text, and its glob picks files.
+      [ "$tool" = Glob ] && [[ "$pat" != '!'* ]] || pat=""
+      { named_secret --secret-names "$dir" "$pat" || { [ -n "$g" ] && named_secret --secret-globs "$g"; }; } &&
+        deny "ai-guard: do not search secret files." ;;
     Bash)
       [ "$bytes" -le 65536 ] || deny "ai-guard: this command is over 64 KB, too long to check. Split the command, or write the text with the Write tool."
       words=$("$here/_ai-guard-words.pl" --judge <<<"$c") && closed "$words" || exit 1

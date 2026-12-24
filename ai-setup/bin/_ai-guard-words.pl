@@ -5,12 +5,13 @@
 #   worktree<TAB>text the bare command, one line without quotes and backslashes, for the worktree gate
 #   seg<TAB>text      a piece of the command that the load-gate rule must read
 #   deny<TAB>reason   the command shows or copies a settings file, or runs `compose config`
-# --secret-names: paths and globs on stdin, NUL separated; prints those that name a settings file, or link to one.
-# The last line of either is `end`: without it ai-guard refuses, so an empty or cut script does not allow. Any exit but 0
+# --secret-names: paths on stdin, NUL separated; prints those that name a settings file, or link to one.
+# --secret-globs: the Grep tool's globs; prints the names of the settings files they pick.
+# The last line of each mode is `end`: without it ai-guard refuses, so an empty or cut script does not allow. Any exit but 0
 # refuses too.
 use strict; use warnings;
 my $mode = @ARGV == 1 ? $ARGV[0] : '';
-die "usage: _ai-guard-words.pl --judge | --secret-names\n" unless $mode eq '--judge' || $mode eq '--secret-names';
+die "usage: _ai-guard-words.pl --judge | --secret-names | --secret-globs\n" unless $mode =~ /\A--(?:judge|secret-names|secret-globs)\z/;
 binmode STDIN; binmode STDOUT;
 my $input = do { local $/; <STDIN> } // die "no input\n";
 
@@ -34,8 +35,8 @@ sub braces {
 }
 # glob_hits(glob, name): as the shell matches, a leading dot only by a written dot. No backtracking across `*`.
 sub glob_hits {
-  my ($glob, $name) = @_;
-  return 0 if $name =~ /\A\./ && $glob !~ /\A\./;
+  my ($glob, $name, $dotted) = @_;
+  return 0 if !$dotted && $name =~ /\A\./ && $glob !~ /\A\./;
   my @part = split /\*+/, $glob, -1;
   my @re;
   for (@part) {
@@ -57,23 +58,35 @@ sub glob_hits {
   return $name =~ /\G.*?$last\z/s ? 1 : 0;
 }
 # secret_name(word, bare): the settings-file name the word holds, or undef. A word may hold one after `:`, `=`, `@`, `,`
-# or a bracket (`HEAD:x`, `-d @x`). bare: the word comes from a command, where code names are not files.
+# or a bracket (`HEAD:x`, `-d @x`). bare: the word comes from a command, where code names are not files. grep: the word
+# is a glob of the Grep tool, whose `*` takes a leading dot; that counts when it asks for `env` or ends in `.letters`.
 sub secret_name {
-  my ($word, $bare) = @_;
+  my ($word, $bare, $grep) = @_;
   return undef unless $word =~ /env|[*?\[\{]/i;
   for my $w (braces($word)) {
     for my $piece (split /[:=\@,()<>]+/, $w) {
       $piece =~ s/\A[-+?]+//; $piece =~ s{[/\}]+\z}{};
-      my $b = lc($piece =~ m{([^/]*)\z} ? $1 : $piece);
+      my $b = lc(base($piece));
       next if $template{$b} || ($bare && $in_code{$b} && $b eq lc $piece);
       return $b if $b =~ /\A\.env/ || $b =~ /\.env\z/;
       next unless $b =~ /[*?\[]/;
-      return $b if $b =~ /\.env(?:\.?[*?\[]|\z)/ || grep { glob_hits($b, $_) } qw(.env .env.local .env.production);
+      my $dotted = $grep && $b =~ /env|\.[a-z]+\z/;
+      return $b if $b =~ /\.env(?:\.?[*?\[]|\z)/ || grep { glob_hits($b, $_, $dotted) }
+        qw(.env .env.local .env.production .env.development .env.test .env.testing);
     }
   }
   return undef;
 }
 
+if ($mode eq '--secret-globs') {
+  # Grep splits its glob at spaces and at commas outside braces; one that starts with ! leaves files out.
+  for ($input =~ /((?:\{[^{}]*\}|[^\s\0,{}]|[{}])+)/g) {
+    my $name = /\A!/ ? undef : secret_name($_, 0, 1);
+    print "$name\n" if defined $name;
+  }
+  print "end\n";
+  exit 0;
+}
 if ($mode eq '--secret-names') {
   for my $path (split /\0/, $input) {
     my ($at, $hops) = ($path, 0);
@@ -271,8 +284,10 @@ sub names {
   my $tools = 0;
   for my $i (0 .. $#$w) {
     my $x = $w->[$i];
-    if ($x =~ /\A--(?:env-file|exclude|exclude-dir|ignore|ignore-glob)\z/) { @skip{ $i, $i + 1 } = (1, 1) }
-    elsif ($x =~ /\A(?:!|--(?:env-file|exclude|exclude-dir|ignore|ignore-glob)=)/) { $skip{$i} = 1 }
+    # Words that leave files out, or only load one.
+    if ($x =~ /\A--(?:env-file|exclude|exclude-dir|ignore|ignore-glob)(=|\z)/) { $skip{$i} = 1; $skip{ $i + 1 } = 1 if $1 eq '' }
+    elsif ($x =~ /\A!/ || ($git && $x =~ /\A:(?:[!^]|\([^)]*exclude)/)) { $skip{$i} = 1 }
+    elsif ($first eq 'zip' && $x =~ /\A(?:-x|--exclude)\z/) { for ($i + 1 .. $#$w) { last if $w->[$_] =~ /\A-/; $skip{$_} = 1 } }
     elsif ($git && $x =~ /\A(?:-[a-zA-Z]*m|--message)\z/) { $skip{ $i + 1 } = 1 }
     elsif ($git && $x =~ /\A(?:-m|--message=)./s) { $skip{$i} = 1 }
     my $tool = $tool{ base($x) } // next;
@@ -281,7 +296,8 @@ sub names {
     skip_text($w, $i, $tool, \%skip) if $tools++ < 8;
   }
   # Only the sources of a copy count, and `tee` and `dd of=` write.
-  if ($copier{$first} && !grep { /\A(?:-t|--target-directory)/ } @$w) {
+  # A target folder (`-t`, alone or in a bundle; rsync's `-t` is about times) makes every operand a source.
+  if ($copier{$first} && ($first eq 'rsync' || !grep { /\A(?:-[A-Za-z]*t|--target-directory)/ } @$w)) {
     my @operands = grep { $w->[$_] !~ /\A-./s && !$skip{$_} } $at + 1 .. $#$w;
     $skip{ $operands[-1] } = 1 if @operands > 1;
   } elsif ($first eq 'tee') { $skip{$_} = 1 for $at + 1 .. $#$w }
@@ -299,7 +315,6 @@ sub names {
   return ();
 }
 # judge(list of pipelines): the first name that gets a refusal, and whether it is a copy.
-sub judge;
 sub judge {
   my ($script) = @_;
   for my $pipe (@$script) {

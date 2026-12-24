@@ -173,7 +173,7 @@ ai-setup projects (a `.ai-setup/config.json`).
 
 | Hook | Runs | What it does |
 |---|---|---|
-| PreToolUse (Read, Grep, Glob, Bash, Edit, Write, NotebookEdit) | `bin/ai-guard`, every repository | [Refuses some tool calls](#what-ai-guard-refuses) |
+| PreToolUse (Read, Grep, Glob, Bash, Edit, Write, NotebookEdit, Skill) | `bin/ai-guard`, every repository | [Refuses some tool calls](#what-ai-guard-refuses) |
 | PreToolUse (Write) | `bin/ai-ticket-guard`, every repository | Refuses a new file in a `tickets/` folder whose ticket ID is already taken |
 | SessionStart | `bin/ai-session-start` | Tells the agent where the rules and tickets are, sets `AI_SETUP_*` variables, warns when the installed plugin is older than the checkout's `ai-setup`, and adds the test-load gate to `NODE_OPTIONS`. The gate refuses heavy test runs and `next build` while a full CI runs, and test runs while the machine is over its load threshold. `bin/ai-load-gate --wait` waits for both |
 | Stop | `bin/ai-stop-gate` | On a `t/` branch with changes, **runs the `stopGate` shell command from the project's `.ai-setup/config.json`**. Only open repositories you trust. Blocks up to 3 times on failure, and skips the run while a full CI runs or the machine is over its load threshold |
@@ -195,7 +195,7 @@ as `.env`, `.env.production.local`, `.env~`, `prod.env` or `.envrc`. Only `.env.
 code. `.envrc` counts because direnv files usually hold `export TOKEN=...`; load it
 with `. ./.envrc`. Do not rely on this guard as your only protection for secrets.
 
-- Read, Grep or Glob of a settings file, or of a link to one (Read, and the path of Grep or Glob).
+- Read, Grep or Glob of a settings file (a path, a Glob pattern or a Grep `glob`), or of a link to one (a path).
 - A shell command that uses `cat`, `grep`, `sed`, `jq`, `curl`, `diff`, `tar`, `vim` or another program that reads files
   (also `git show`, `git add`, `git diff` and the like) on a settings file or a wildcard that takes one in (`.e*`).
 - Copying, moving or linking one with `cp`, `mv`, `ln`, `rsync` or `install`: run that line in your own terminal.

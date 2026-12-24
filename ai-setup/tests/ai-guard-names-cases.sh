@@ -43,7 +43,7 @@ for n in ENV ENV.local ENV.production.local ENV.example.local ENV.sample.bak ENV
   ENVrc prodENV PROD.ENV; do par name_row deny "${n//ENV/$E}"; done
 # The allow-list is exact: the three templates, and the document about direnv.
 for n in ENV.example ENV.sample ENV.template ENVrc.md .ENV.EXAMPLE; do par name_row allow "${n//ENV/$E}"; done
-# 50 made-up names, so that a name missing from the table can't pass.
+# 100 made-up names, so that a name missing from the table can't pass.
 suffix_row() { local sep w n; sep=$1; for w in qa ci bak orig 2 save dist copy swp vault; do
     for n in "$E$sep$w" "$E.local$sep$w"; do
       row deny "$(decision "$(ask read "$n")")" "any other suffix: read $n"
@@ -349,6 +349,32 @@ X
 cat<<'X'>ticket.md
 grep K ENV.local.bak
 X
+## a target folder given inside a bundle of options: every operand is a source
+@deny
+cp -rt /tmp ENV.local
+@deny
+mv -vt /tmp ENV.dev
+@deny
+cp -at /tmp/d prodENV
+@deny
+ln -st /tmp ENV
+@allow
+rsync -at made.ts ENV.dev
+## patterns that leave files out
+@allow
+zip -r app.zip . -x 'ENV*'
+@allow
+zip -r app.zip . -x '*.log' 'ENV*'
+@allow
+git add -A -- ':!ENV'
+@allow
+git diff -- . ':(exclude)ENV*'
+@allow
+git diff -- . ':^ENV.local'
+@deny
+zip a.zip ENV.local -x '*.log'
+@deny
+git diff -- ':!a.ts' ENV.local
 ## tools that copy, pack or open
 @deny
 tar czf a.tgz ENV.local.bak
@@ -414,6 +440,10 @@ par link_row allow glob '**/vite-env.d.ts'
 par link_row deny grep-glob '*.{ts,env}'
 par link_row deny grep-glob "*$E*"
 par link_row deny glob "**/$E*"
+# Grep splits its glob at spaces and commas, and its `*` takes a leading dot.
+for gl in "*.ts $E.local" "!*.md $E*" "!*.md,$E" '*env*' '*.local' '*.testing' '*.{ts,production}'; do par link_row deny grep-glob "$gl"; done
+for gl in '*' '**/*' '*.*' '*.ts *.md' '*test*' '*.example' "!$E* !*.md" '*.{js,json}'; do par link_row allow grep-glob "$gl"; done
+par link_row allow glob '**/*env*'
 par_done
 
 check() { local m=ok label=$1; shift; "$@" || { m=FAIL; fail=1; }; printf '%-5s %-6s %s\n' "$m" - "$label"; }
