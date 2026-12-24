@@ -1,18 +1,20 @@
 #!/usr/bin/env node
-// ai-load-gate --check [--cwd DIR] | --node-options | --env-line
-// Host-load gate for heavy local test runs (class host-overload-test-run). The gate itself is the
-// NODE_OPTIONS preload in lib/load-gate; this CLI installs its stable copy and answers "would a heavy run be
-// refused right now?" for hooks. --check exits 75 (and prints why) when the 1-min loadavg exceeds the threshold.
+// ai-load-gate --check [--cwd DIR] | --wait [--cwd DIR] | --node-options | --env-line
+// Host-load gate for heavy local test runs (classes host-overload-test-run, local-run-host-load). The gate itself is
+// the NODE_OPTIONS preload in lib/load-gate; this CLI installs its stable copy and answers "would a heavy run be
+// refused right now?" for hooks. --check exits 75 (and prints why) while a full CI runs or the 1-min loadavg exceeds
+// the threshold. --wait blocks until two polls in a row are clear (exit 0), for at most 9 minutes (then 75).
 "use strict";
-const os = require("node:os");
 const core = require("../lib/load-gate/core.cjs");
 
 const args = process.argv.slice(2);
 const mode = args[0];
 const stateDir = core.defaultStateDir();
+const at = args.indexOf("--cwd");
+const cwd = at >= 0 && args[at + 1] ? args[at + 1] : process.cwd();
 
 function usage() {
-  process.stderr.write("usage: ai-load-gate --check [--cwd DIR] | --node-options | --env-line\n");
+  process.stderr.write("usage: ai-load-gate --check [--cwd DIR] | --wait [--cwd DIR] | --node-options | --env-line\n");
   process.exit(2);
 }
 
@@ -27,25 +29,17 @@ if (mode === "--node-options") {
     + `else echo "${missing}" >&2; fi\n`,
   );
 } else if (mode === "--check") {
-  const i = args.indexOf("--cwd");
-  const cwd = i >= 0 && args[i + 1] ? args[i + 1] : process.cwd();
-  const host = core.readHostConfig(stateDir);
-  const cfg = core.readConfig(cwd);
-  const warnings = [...host.warnings, ...cfg.warnings];
-  let code = 0;
-  if (!host.disabled) {
-    const cores = core.coreCount();
-    const load = os.loadavg()[0];
-    const { maxLoadAvg, source } = core.resolveLimit(host, cfg);
-    const d = core.decide({ load, cores, maxLoadAvg });
-    if (d.warning) warnings.push(d.warning);
-    if (d.verdict === "deny") {
-      process.stdout.write(`${core.denyMessage({ runner: "heavy test", load, threshold: d.threshold, cores, source, stateDir })}\n`);
-      code = core.EXIT_REFUSED;
-    }
-  }
+  const { message, warnings } = core.hostState({ stateDir, cwd });
+  if (message) process.stdout.write(`${message}\n`);
   for (const w of warnings) process.stderr.write(`ai-load-gate: warning: ${w}; allowing\n`);
-  process.exit(code);
+  process.exit(message ? core.EXIT_REFUSED : 0);
+} else if (mode === "--wait") {
+  core.waitClear({
+    check: () => core.hostState({ stateDir, cwd }),
+    now: Date.now,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    log: (line) => process.stdout.write(`${line}\n`),
+  }).then((code) => { process.exitCode = code; });
 } else {
   usage();
 }

@@ -8,6 +8,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test, type Workspace } from "../fixtures/account";
+import { calendarOpened } from "../helpers";
 
 const OWNER_EMAIL = "owner@visual.example.test";
 const MEMBER_EMAIL = "member@visual.example.test";
@@ -179,6 +180,15 @@ async function settle(page: Page) {
 async function snap(page: Page, name: string, theme: string, mask: Locator[] = []) {
   await settle(page);
   await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true, mask, maskColor: "#7c898a" });
+}
+
+const isAtEnd = (scroller: Locator) => scroller.evaluate((el) => el.scrollLeft > 0 && el.scrollWidth - el.clientWidth - el.scrollLeft < 1);
+
+/** Scrolls a wide table to its end. It has to be shown first: a streamed page React has not revealed yet cannot scroll. */
+async function scrollToEnd(scroller: Locator) {
+  await expect(scroller).toBeVisible();
+  await scroller.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+  await expect.poll(() => isAtEnd(scroller)).toBe(true);
 }
 
 // Route-level loading skeletons (CLK-116): the page's own request is held after the router has prefetched the loading
@@ -375,6 +385,7 @@ for (const theme of THEMES) {
       await seedCatalog(db, workspace);
       await seedCalendarWeek(db, workspace);
       await page.goto("/calendar?view=week&date=2026-03-11");
+      await calendarOpened(page);
       await expect(page.getByTestId("calendar-block")).toHaveCount(10);
       await snap(page, "calendar-week", theme);
     });
@@ -383,8 +394,10 @@ for (const theme of THEMES) {
       await seedCatalog(db, workspace);
       await seedCalendarWeek(db, workspace);
       await page.goto("/calendar?view=week&date=2026-03-11");
+      await calendarOpened(page);
       await page.getByTestId("calendar-block").filter({ hasText: "Homepage build" }).click();
       await expect(page.getByRole("dialog", { name: "Edit entry" })).toBeVisible();
+      await calendarOpened(page);
       await snap(page, "calendar-edit", theme);
     });
 
@@ -393,6 +406,7 @@ for (const theme of THEMES) {
       await seedCalendarWeek(db, workspace);
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto("/calendar?view=day&date=2026-03-10");
+      await calendarOpened(page);
       await expect(page.getByTestId("calendar-block")).toHaveCount(3);
       await snap(page, "calendar-day-375", theme);
     });
@@ -402,12 +416,14 @@ for (const theme of THEMES) {
       await seedCalendarWeek(db, workspace);
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto("/calendar?view=week&date=2026-03-11");
+      await calendarOpened(page);
       await expect(page.getByTestId("calendar-block").first()).toBeVisible();
       await snap(page, "calendar-week-375", theme);
     });
 
     test(`calendar, empty week (${theme})`, async ({ page }) => {
       await page.goto("/calendar?view=week&date=2026-03-11");
+      await calendarOpened(page);
       await expect(page.getByTestId("calendar-empty")).toBeVisible();
       await snap(page, "calendar-empty", theme);
     });
@@ -426,7 +442,7 @@ for (const theme of THEMES) {
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto("/timesheet?week=2026-03-11");
       await expect(page.getByTestId("timesheet-row")).toHaveCount(5);
-      await page.locator("[data-slot=table-container]").evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+      await scrollToEnd(page.locator("[data-slot=table-container]"));
       await snap(page, "timesheet-week-375", theme);
     });
 
@@ -479,6 +495,31 @@ for (const theme of THEMES) {
       await page.goto("/tags");
       await snap(page, "tags", theme);
     });
+
+    for (const width of [1440, 375]) {
+      const name = width === 375 ? "settings-375" : "settings";
+      test(`${name} with two rates (${theme})`, async ({ page, db, workspace }) => {
+        await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values
+          (${workspace.id}, 'USD', 5000, '2026-01-01Z'), (${workspace.id}, 'USD', 6000, '2026-06-01Z')`;
+        await page.setViewportSize({ width, height: width === 375 ? 1040 : 800 });
+        await page.goto("/settings");
+        // The start date defaults to today.
+        await snap(page, name, theme, [page.getByLabel("Start date")]);
+      });
+
+      // Changing the older rate, refused because the newer one starts on that date.
+      test(`${name} changing a rate, refused (${theme})`, async ({ page, db, workspace }) => {
+        await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values
+          (${workspace.id}, 'USD', 5000, '2026-01-01Z'), (${workspace.id}, 'USD', 6000, '2026-06-01Z')`;
+        await page.setViewportSize({ width, height: width === 375 ? 1100 : 800 });
+        await page.goto("/settings");
+        await page.getByRole("button", { name: "Change 50.00" }).click();
+        await page.getByLabel("Start date").fill("2026-06-01");
+        await page.getByRole("button", { name: "Save change" }).click();
+        await expect(page.getByText("Another rate already starts then.")).toBeVisible();
+        await snap(page, `${name}-change`, theme);
+      });
+    }
 
     test(`team (${theme})`, async ({ page, db, workspace }) => {
       await seedTeam(db, workspace);
@@ -587,8 +628,11 @@ for (const theme of THEMES) {
       await seedTeam(db, workspace);
       await seedReportEntries(db, workspace);
       await page.goto(WEEKLY_WEEK);
-      await page.getByTestId("weekly-grid").locator('[data-slot="table-container"]').evaluate((el) => (el.scrollLeft = el.scrollWidth));
+      const grid = page.getByTestId("weekly-grid").locator('[data-slot="table-container"]');
+      await scrollToEnd(grid);
       await page.getByTestId("weekly-row").nth(1).hover();
+      // Hovering may scroll to reach the row: the shot is of the last day.
+      await expect.poll(() => isAtEnd(grid)).toBe(true);
       await snap(page, "reports-weekly-375-scrolled", theme);
     });
 
