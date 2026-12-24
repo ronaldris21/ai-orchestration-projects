@@ -138,6 +138,19 @@ describe("the standalone build's stamp", () => {
     });
   });
 
+  // Hourglass is such a folder, and there git names files from the repository's root unless asked otherwise.
+  it("follows the files of a project that is a folder of a larger repository", () => {
+    const at = join(root, "projects/app");
+    write("projects/app/src/page.tsx", "one");
+    commit("app");
+    write("projects/app/src/page.tsx", "two");
+    stampedBuild(at, fakeBuild(0, at));
+    write("src/page.tsx", "edited outside the project");
+    expect(reasons(at)).toEqual([]);
+    write("projects/app/src/page.tsx", "three");
+    expect(reasons(at)).toHaveLength(1);
+  });
+
   it("is left out, without failing the build, where there is no repository (the image build)", () => {
     const bare = tempDir();
     expect(stampedBuild(bare, fakeBuild(0, bare))).toBe(0);
