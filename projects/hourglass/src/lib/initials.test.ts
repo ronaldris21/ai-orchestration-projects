@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { initials } from "./initials";
 
 const FLAG = "\u{1F1F2}\u{1F1FD}";
@@ -29,5 +29,23 @@ describe("initials", () => {
     ["a letter outside the basic plane", "𝒜da", "𝒜"],
   ])("keeps a whole character: %s", (_case, name, expected) => {
     expect(initials(name)).toBe(expected);
+  });
+});
+
+describe("initials without Intl.Segmenter (Firefox before 125)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("loads, and cuts by code point", async () => {
+    vi.stubGlobal("Intl", Object.create(Intl, { Segmenter: { value: undefined } }));
+    vi.resetModules();
+    expect(Intl.Segmenter).toBeUndefined();
+
+    const { initials: withoutSegmenter } = await import("./initials");
+
+    expect(withoutSegmenter("Ada Lovelace")).toBe("AL");
+    expect(withoutSegmenter("\u{1F600} Smith")).toBe("\u{1F600}S");
   });
 });
