@@ -192,6 +192,7 @@ const LOADING_SCREENS = [
   { name: "tags", path: "/tags", from: "/profile", boundary: "src/app/(app)/tags/loading.tsx", label: "Loading tags" },
   { name: "team", path: "/team", from: "/profile", boundary: "src/app/(app)/team/loading.tsx", label: "Loading the team" },
   { name: "reports", path: "/reports", from: "/profile", boundary: "src/app/(app)/reports/loading.tsx", label: "Loading report" },
+  { name: "timesheet", path: "/timesheet", from: "/profile", boundary: "src/app/(app)/timesheet/loading.tsx", label: "Loading the timesheet" },
   { name: "reports-detailed", path: "/reports/detailed", from: "/reports/summary", boundary: "src/app/(app)/reports/detailed/loading.tsx", label: "Loading the detailed report" },
   { name: "reports-weekly", path: "/reports/weekly", from: "/reports/summary", boundary: "src/app/(app)/reports/weekly/loading.tsx", label: "Loading the weekly report" },
   { name: "calendar", path: "/calendar", from: "/profile", boundary: "src/app/(app)/calendar/loading.tsx", label: "Loading the calendar" },
@@ -409,6 +410,30 @@ for (const theme of THEMES) {
       await page.goto("/calendar?view=week&date=2026-03-11");
       await expect(page.getByTestId("calendar-empty")).toBeVisible();
       await snap(page, "calendar-empty", theme);
+    });
+
+    test(`timesheet week (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.goto("/timesheet?week=2026-03-11");
+      await expect(page.getByTestId("timesheet-row")).toHaveCount(5);
+      await snap(page, "timesheet-week", theme);
+    });
+
+    test(`timesheet week at 375, scrolled to its totals (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/timesheet?week=2026-03-11");
+      await expect(page.getByTestId("timesheet-row")).toHaveCount(5);
+      await page.locator("[data-slot=table-container]").evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+      await snap(page, "timesheet-week-375", theme);
+    });
+
+    test(`timesheet, empty week (${theme})`, async ({ page }) => {
+      await page.goto("/timesheet?week=2026-03-11");
+      await expect(page.getByTestId("timesheet-empty")).toBeVisible();
+      await snap(page, "timesheet-empty", theme);
     });
 
     test(`tracker row time editor asking about an overlapping entry (${theme})`, async ({ page, db, workspace }) => {
