@@ -1,4 +1,4 @@
-// The arguments of every pipeline command that can deploy (CLK-320). Parsing does no I/O. scripts/pipeline.ts parses
+// The arguments of every pipeline command that can deploy or changes a launchd agent (CLK-320). Parsing does no I/O. scripts/pipeline.ts parses
 // here before any handler runs, and a handler takes the result, never argv.
 import { PAIRS, type CdEnv, type CycleOptions } from "./cd/plan";
 import type { DeployTarget } from "./deploy/history";
@@ -14,6 +14,8 @@ export type CommandArgs = {
   "cd-once": CdArgs;
   "cd:install": { dryRun: boolean };
   "cd:uninstall": { dryRun: boolean };
+  "nightly:install": { dryRun: boolean };
+  "nightly:uninstall": { dryRun: boolean };
 };
 export type GuardedCommand = keyof CommandArgs;
 export type CommandHandlers = { [C in GuardedCommand]: (args: CommandArgs[C]) => Promise<number> };
@@ -51,6 +53,8 @@ export const COMMANDS: Record<GuardedCommand, { usage: string; options: Record<s
   "cd-once": { usage: "cd-once [--dry-run] [--only <env>]... [--retry]", options: CD_ONCE },
   "cd:install": { usage: "cd:install [--dry-run]", options: INSTALL },
   "cd:uninstall": { usage: "cd:uninstall [--dry-run]", options: INSTALL },
+  "nightly:install": { usage: "nightly:install [--dry-run]", options: INSTALL },
+  "nightly:uninstall": { usage: "nightly:uninstall [--dry-run]", options: INSTALL },
 };
 
 /** `--name value` only. Refused: unknown option, extra word, repeat (except a `values` option), missing or bad value, `=`. */
@@ -137,6 +141,8 @@ const PARSERS: { [C in GuardedCommand]: (args: readonly string[]) => CommandArgs
   "cd-once": (args) => parseCdArgs(args, "cd-once"),
   "cd:install": parseInstall,
   "cd:uninstall": parseInstall,
+  "nightly:install": parseInstall,
+  "nightly:uninstall": parseInstall,
 };
 
 export const isGuardedCommand = (command: string): command is GuardedCommand => Object.hasOwn(PARSERS, command);

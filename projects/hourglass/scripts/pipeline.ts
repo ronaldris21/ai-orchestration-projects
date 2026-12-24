@@ -217,7 +217,7 @@ async function status(): Promise<number> {
 }
 
 const command = process.argv[2];
-// The commands that can deploy. lib/command-args.ts parses their arguments first; none of these handlers sees argv.
+// The commands that can deploy or change a launchd agent. lib/command-args.ts parses their arguments first; none of these handlers sees argv.
 const guarded: CommandHandlers = {
   // CLK-45 continuous deploy: scripts/lib/cd/ (docs/deploy.md).
   cd: cdCommand,
@@ -230,6 +230,8 @@ const guarded: CommandHandlers = {
   rollback,
   // CLK-297: a production deploy's first checks on their own. Read-only, no lock.
   preflight: preflightCommand,
+  "nightly:install": nightlyInstall,
+  "nightly:uninstall": nightlyUninstall,
 };
 const handlers: Record<string, () => Promise<number>> = {
   ci,
@@ -237,8 +239,6 @@ const handlers: Record<string, () => Promise<number>> = {
   status,
   // CLK-246: scripts/lib/nightly.ts (docs/operations.md, "Deploy tests").
   nightly: () => nightlyCommand(process.argv.slice(3)),
-  "nightly:install": () => nightlyInstall(process.argv.slice(3)),
-  "nightly:uninstall": () => nightlyUninstall(process.argv.slice(3)),
 };
 
 const refuse = (message: string) => console.error(maskSecrets(message));

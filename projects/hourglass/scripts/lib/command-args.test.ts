@@ -32,6 +32,10 @@ const VALID: [Row, object][] = [
   [row("cd:install", "--dry-run"), { dryRun: true }],
   [row("cd:uninstall"), { dryRun: false }],
   [row("cd:uninstall", "--dry-run"), { dryRun: true }],
+  [row("nightly:install"), { dryRun: false }],
+  [row("nightly:install", "--dry-run"), { dryRun: true }],
+  [row("nightly:uninstall"), { dryRun: false }],
+  [row("nightly:uninstall", "--dry-run"), { dryRun: true }],
 ];
 
 type Refused = Row & { bad: string };
@@ -93,6 +97,8 @@ const REPORTED: Refused[] = [
   refused("4a3e4df", "rollback", "--env", "production", "--to", "4a3e4df"),
   refused("main", "rollback", "--env", "production", "--to", "main"),
   refused("--dryrun", "cd:install", "--dryrun"),
+  refused("--dryrun", "nightly:install", "--dryrun"),
+  refused("--dryrun", "nightly:uninstall", "--dryrun"),
   refused("--once", "cd-once", "--once"),
   refused("--dry-run", "cd", "--dry-run"),
   refused("--unpin", "cd", "--unpin", "production", "--retry"),
@@ -155,6 +161,8 @@ const fakes = () => {
     "cd-once": fake(),
     "cd:install": fake(),
     "cd:uninstall": fake(),
+    "nightly:install": fake(),
+    "nightly:uninstall": fake(),
   } satisfies CommandHandlers;
 };
 
@@ -174,16 +182,16 @@ describe("runGuarded", () => {
   });
 
   // pipeline.ts runs at module level, so it cannot be imported: its use of the dispatch is checked on its source.
-  it("pipeline.ts reaches a command that can deploy only through runGuarded", () => {
+  it("pipeline.ts reaches a guarded command only through runGuarded", () => {
     const source = readFileSync(join(import.meta.dirname, "..", "pipeline.ts"), "utf8");
     expect(source).toContain("runGuarded(command, process.argv.slice(3), guarded, refuse)");
     expect(source.match(/process\.argv(\.slice\(3\)|\[2\])?/g)).toEqual([
       "process.argv.slice(3)", // ci: parseCiArgs
       "process.argv[2]",
       "process.argv.slice(3)", // preview
-      ...Array(3).fill("process.argv.slice(3)"), // nightly, nightly:install, nightly:uninstall
+      "process.argv.slice(3)", // nightly, which refuses all but --dry-run itself
       "process.argv.slice(3)", // runGuarded
     ]);
-    expect(source).not.toMatch(/\b(cdCommand|cdInstall|cdUninstall|deployDevCommand|deploy|rollback|preflightCommand)\(/);
+    expect(source).not.toMatch(/\b(cdCommand|cdInstall|cdUninstall|deployDevCommand|deploy|rollback|preflightCommand|nightlyInstall|nightlyUninstall)\(/);
   });
 });

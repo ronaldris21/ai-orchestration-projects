@@ -13,7 +13,7 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 **no arguments** (pnpm 12 rejects them), so write `pnpm run pipeline deploy --env production` or `pnpm run pipeline deploy --env testing`.
 
 **Strict options (CLK-320).** Production is always named: `deploy` and `rollback` without `--env` refuse and print the
-command. They, `deploy-dev`, `cd`, `cd-once`, `cd:install` and `cd:uninstall` exit 2 before doing anything on an unknown
+command. They, `deploy-dev`, `cd`, `cd-once`, `cd:install`, `cd:uninstall`, `nightly:install` and `nightly:uninstall` exit 2 before doing anything on an unknown
 option, an extra word, a repeat (only `--only` may repeat), a missing or bad value, `=` or `--` (`scripts/lib/command-args.ts`). Options are written
 `--name value`.
 
