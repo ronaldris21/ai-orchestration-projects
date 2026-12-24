@@ -51,7 +51,7 @@ export function RemoveMember({ userId, name, workspaceName, notify, returnFocus 
 }
 
 /** What an admin can do to their own membership. Both lead away from managing, so both ask first. */
-export function SelfActions({ userId, workspaceName }: { userId: string; workspaceName: string }) {
+export function SelfActions({ userId, workspaceName, notify }: { userId: string; workspaceName: string; notify: Notify }) {
   const [asking, setAsking] = useState<ConfirmRequest | null>(null);
   const stepDown: MemberAct = (form) => {
     form.set("role", "member");
@@ -67,6 +67,7 @@ export function SelfActions({ userId, workspaceName }: { userId: string; workspa
           confirmLabel: "Step down",
         },
         stepDown,
+        () => notify({ kind: "info", text: "You are now a member of this workspace." }),
       ),
     );
   const askLeave = () =>

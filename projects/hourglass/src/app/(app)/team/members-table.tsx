@@ -85,7 +85,7 @@ function Member({ member, workspaceName, notify, focusAfterRemove }: Shared & { 
             </span>
           </div>
         </div>
-        {can.self && role === "admin" && <SelfActions userId={userId} workspaceName={workspaceName} />}
+        {can.self && role === "admin" && <SelfActions userId={userId} workspaceName={workspaceName} notify={notify} />}
       </TableCell>
       <TableCell className="hidden truncate px-4 py-1.5 text-muted-foreground @[640px]:table-cell" title={email}>
         {email}

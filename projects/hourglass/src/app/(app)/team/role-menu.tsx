@@ -13,6 +13,11 @@ import type { Notify } from "./team-view";
 
 type Props = { userId: string; name: string; role: "admin" | "member"; notify: Notify };
 
+const WHAT_CHANGES = {
+  admin: "They will also manage clients, projects, tags and the team.",
+  member: "They will only track their own time, and can no longer manage the workspace.",
+};
+
 /** Runs the change; resolves to the refusal to show, or null once saved. */
 async function saveRole(userId: string, role: "admin" | "member"): Promise<string | null> {
   const form = new FormData();
@@ -35,7 +40,7 @@ export function RoleMenu({ userId, name, role, notify }: Props) {
     const becoming = next === "admin" ? "an admin" : "a member";
     setAsking({
       title: `Make ${name} ${becoming}?`,
-      description: ROLE_HELP[next].replace(/^Also manages/, "They will also manage").replace(/^Tracks their own time/, "They will only track their own time"),
+      description: WHAT_CHANGES[next],
       confirmLabel: "Change role",
       tone: "default",
       run: async () => {
