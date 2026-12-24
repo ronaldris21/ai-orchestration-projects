@@ -49,6 +49,22 @@ ai_locate() {
   mkdir -p "$AI_TICKETS" "$AI_COMPLAINTS"/{inbox,triaged,rejected} "$AI_HUMAN"/{open,done} 2>/dev/null
   return 0
 }
+# ai_review_verdict <ticket.md> -> the 40-character SHA that the newest reviewer line in its log approves. Every reviewer
+# line counts, whatever it says, and only this form approves:
+#   - <time> · reviewer[...] · REVIEW APPROVED @ <40-character SHA>, then nothing, or `.` `:` `;` ` (` or ` ·` and any text
+# So a line that withdraws, quotes or misspells a verdict, or a later REVIEW CHANGES, prints itself and fails.
+ai_review_verdict() {
+  awk '
+    /^## Log/ { log_part = 1 }
+    log_part && /^[-*] / { split($0, part, "·"); if (tolower(part[1] part[2]) ~ /reviewer/) newest = $0 }
+    END {
+      if (newest ~ /^- [^·]*· reviewer[^·]* · REVIEW APPROVED @ [0-9a-f]+($|[.:;]( |$)| \(| ·)/) {
+        match(newest, /REVIEW APPROVED @ [0-9a-f]+/); sha = substr(newest, RSTART + 18, RLENGTH - 18)
+        if (length(sha) == 40) { print sha; exit 0 }
+      }
+      print "the newest reviewer line is not `REVIEW APPROVED @ <40-character SHA>`: " (newest == "" ? "none" : substr(newest, 1, 200)); exit 1
+    }' "$1"
+}
 ai_cfg() { jq -r "$1 // empty" "$AI_CONFIG" 2>/dev/null; }
 
 # Who is building (ai-assign's maxBuilders). Every input is an argument, never an environment variable.

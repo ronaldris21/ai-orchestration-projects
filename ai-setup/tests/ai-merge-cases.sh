@@ -1,0 +1,321 @@
+#!/usr/bin/env bash
+# ai-merge: every failed check leaves the PR unmerged and the ticket, log.tsv and slot untouched; a merged PR is
+# bookkept once. Throwaway origin and checkout per case, with a fake gh that really merges and a fake treehouse;
+# every ai-* script and the lock are the real ones.
+#   ai-merge-cases.sh [bin dir]   (ai-merge-mutations.sh passes copies with one check removed, and STOP_AT_RED=1)
+# ai-merge drops the caller's PATH and HOME, so the cases run a copy with the stubs added to its two fixed lines.
+set -uo pipefail
+src_bin=${1:-$(cd "$(dirname "$0")/../bin" && pwd)}
+top=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "${top:?}"' EXIT
+mkdir -p "$top/stubs" "$top/home/.local/bin"
+cat > "$top/stubs/gh" <<'EOS'
+#!/usr/bin/env bash
+FAKE=$(cat "$(dirname "$0")/../current")
+echo "gh $*" >> "$FAKE/calls"; env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_%]*\)=.*/\1/p' >> "$FAKE/gh-env"; echo "$HOME" >> "$FAKE/gh-home"
+echo "hint: gh writes to stderr in agent sessions" >&2
+mode() { grep -qx "$1" "$FAKE/modes" 2>/dev/null; }
+o=$FAKE/origin.git; branch=$(cat "$FAKE/branch"); base=$(cat "$FAKE/base"); head=$(git -C "$o" rev-parse "refs/heads/$branch")
+[ ! -f "$FAKE/merged" ] || head=$(git -C "$o" rev-parse "$(cat "$FAKE/merged")^2")
+case "$1 $2" in
+  "pr view")
+    mode view-garbage && { echo "not json"; exit 0; }
+    mode view-no-branch && branch=""
+    mode view-fails-after-merge && [ -f "$FAKE/merged" ] && exit 1
+    mode stale-head && head=$(git -C "$o" rev-parse "refs/heads/$branch~1")
+    mode merge-commit-elsewhere && [ -f "$FAKE/merged" ] && echo "$(git -C "$o" rev-parse "$(cat "$FAKE/merged")^2")" > "$FAKE/elsewhere"
+    state=OPEN m="" at=""; [ ! -f "$FAKE/merged" ] || { state=MERGED; m=$(cat "$FAKE/merged"); at=$(cat "$FAKE/merged-at"); }; mode closed && state=CLOSED
+    jq -n --arg s "$state" --arg b "$branch" --arg h "$head" --arg m "$m" --arg at "$at" --arg base "$base" --argjson n "$3" --argjson d "$([ -f "$FAKE/draft" ] && echo true || echo false)" \
+      '{number:$n,state:$s,isDraft:$d,headRefName:$b,headRefOid:$h,baseRefName:$base,mergeCommit:(if $m == "" then null else {oid:$m} end),mergedAt:(if $at == "" then null else $at end)}' ;;
+  "pr ready") mode ready-fails && exit 1; mv "$FAKE/draft" "$FAKE/was-draft"; mode retarget-on-ready && echo main > "$FAKE/base"; exit 0 ;;
+  "pr merge")
+    if mode merge-hangs; then touch "$FAKE/hanging"; until [ -f "$FAKE/go" ] || [ ! -d "$FAKE" ]; do /bin/sleep 0.1; done; [ ! -f "$FAKE/abort" ] || exit 1; fi
+    mode merge-fails && { echo "GraphQL: Pull Request is not mergeable" >&2; exit 1; }
+    mode merge-queued && exit 0
+    mode retarget-on-merge && { base=main; echo main > "$FAKE/base"; }
+    if mode merges-newer-head; then head=$(git -C "$o" commit-tree -p "$head" -m newer "$head^{tree}")
+    else [[ " $* " == *" --match-head-commit $head "* ]] || exit 1; fi
+    tree=$(git -C "$o" merge-tree --write-tree "refs/heads/$base" "$head") || exit 1
+    m=$(git -C "$o" commit-tree -p "refs/heads/$base" -p "$head" -m merge "$tree"); git -C "$o" update-ref "refs/heads/$base" "$m"
+    echo "$m" > "$FAKE/merged"; date -u +%Y-%m-%dT%H:%M:%SZ > "$FAKE/merged-at"
+    mode merge-answer-lost && exit 1; exit 0 ;;
+  *) exit 1 ;;
+esac
+EOS
+cat > "$top/stubs/treehouse" <<'EOS'
+#!/usr/bin/env bash
+FAKE=$(cat "$(dirname "$0")/../current" 2>/dev/null || cat "$(dirname "$0")/../../../current")
+case $1 in
+  status) grep -qx slots-unreadable "$FAKE/modes" && exit 1
+    grep -qx slots-unreadable-after-merge "$FAKE/modes" && [ -f "$FAKE/merged" ] && exit 1; cat "$FAKE/slots.json" ;;
+  return) grep -qx return-fails "$FAKE/modes" && exit 3
+    # The slot changes hands between the listing and the return.
+    ! grep -qx re-leased "$FAKE/modes" || [ "${3:-} ${4:-}" = "--if-lease-id L2" ] || [ -z "${3:-}" ] || exit 4
+    echo "$2" >> "$FAKE/returned"
+    jq --arg p "$2" 'map(select(.path != $p))' "$FAKE/slots.json" > "$FAKE/s" && mv "$FAKE/s" "$FAKE/slots.json" ;;
+esac
+EOS
+# The confirm poll waits 2 s per try; every other sleep (the gate's fetch watchdog) stays real.
+printf '#!/usr/bin/env bash\n[ "$1" = 2 ] || exec /bin/sleep "$@"\n' > "$top/stubs/sleep"
+# ticket-appended: another agent appends to the ticket right after ai-merge copied it.
+printf '#!/usr/bin/env bash\n/bin/cp "$@" || exit 1\nF=$(cat "%s/current")\nif grep -qx ticket-appended "$F/modes" 2>/dev/null && [[ "$*" == */merge.before ]]; then echo "- late entry" >> "$2"; fi\n' "$top" > "$top/stubs/cp"
+chmod +x "$top/stubs/"*; cp "$top/stubs/treehouse" "$top/home/.local/bin/treehouse"
+printf '[user]\n\tname = t\n\temail = t@t\n' > "$top/home/.gitconfig"
+real_bin=$top/bin; cp -R "$src_bin" "$real_bin"
+sed -i.bak -e "s#^export PATH=#export PATH=$top/stubs:#" -e "s#^export HOME=.*#export HOME=$top/home#" "$real_bin/ai-merge"
+if grep -E '^export (PATH|HOME)=' "$real_bin/ai-merge" | grep -qv "=$top/"; then echo "FAIL  the copy would call the real gh or treehouse"; exit 1; fi
+export PATH="$top/stubs:$PATH" HOME="$top/home" TREEHOUSE="$top/home/.local/bin/treehouse"
+unset AI_SETUP_TICKETS AI_SETUP_COMPLAINTS AI_SETUP_PROJECT GH_REPO
+
+fail=0 n=0 from=""
+ok() { printf 'ok    %s\n' "$1"; }
+bad() { printf 'FAIL  %s\n' "$1"; fail=1; [ -z "${STOP_AT_RED:-}" ] || exit 1; }
+G() { git -C "$repo" "$@"; }
+S() { git -C "$slot" "$@"; }
+# gone <path>: takes a file or folder out of the fixture.
+gone() { mv "$1" "$FAKE/gone.$RANDOM"; }
+edit() { sed -i.bak "$1" "$2" && mv "$2.bak" "$FAKE/bak"; }
+# fresh: PR 7 (t/T-1-x, 3 code lines and an image) approved at its head $A with a green record, its slot leased to b1.
+fresh() {
+  n=$((n + 1)); FAKE=$top/$n; echo "$FAKE" > "$top/current"; repo=$FAKE/repo slot=$FAKE/slot bin=$real_bin from=""
+  mkdir -p "$FAKE"; echo t/T-1-x > "$FAKE/branch"; echo dev > "$FAKE/base"; : > "$FAKE/calls"; : > "$FAKE/modes"; : > "$FAKE/returned"
+  git init -q --bare "$FAKE/origin.git"; git init -q -b dev "$repo"; G remote add origin "$FAKE/origin.git"
+  p=$repo/projects/p; ai=$p/.ai-setup; mkdir -p "$ai/tickets" "$ai/runs/ci-sha" "$p/src"
+  echo '{"riskPaths":["db/"]}' > "$ai/config.json"; printf 'tickets/\nruns/\n.state/\ncomplaints/\nlog.tsv\n' > "$ai/.gitignore"
+  echo base > "$p/src/base.ts"; echo tool > "$repo/tool.sh"; echo '/human-required/' > "$repo/.gitignore"; : > "$repo/treehouse.toml"
+  G add -A; G commit -qm base; G push -q origin dev dev:main
+  G worktree add -q -b t/T-1-x "$slot" dev; sp=$slot/projects/p
+  seq 3 > "$sp/src/a.ts"; printf 'PNG\0one' > "$sp/src/shot.png"; push feat; A=$H
+  ticket=$ai/tickets/T-1-x.md
+  printf -- '---\nid: T-1\nstatus: in-review\nassignee: b1\nrisk: normal\ntouches: src\n---\n\n## Log\n- 2026-12-24 · reviewer · REVIEW APPROVED @ %s. Fine.\n' "$A" > "$ticket"
+  printf 'time\taction\tref\treason\n' > "$ai/log.tsv"
+  jq -n --arg p "$slot" '[{name:"1",path:$p,status:"leased",branch:"t/T-1-x",lease_id:"L1",lease_holder:"b1",leased_at:"2026-12-01T02:54:26.825576-06:00",processes:[]},
+    {name:"2",path:"/other",status:"leased",branch:"t/T-2-y",lease_id:"L9",lease_holder:"b1",leased_at:"2026-12-01T02:54:26-06:00",processes:[]},{name:"3",path:"/free",status:"available",branch:"t/T-1-x",lease_id:"",lease_holder:"",leased_at:null,processes:[]}]' > "$FAKE/slots.json"
+}
+slots() { jq "$1" "$FAKE/slots.json" > "$FAKE/s" && mv "$FAKE/s" "$FAKE/slots.json"; }
+record() { jq -n --arg s "$1" "{sha:\$s,endSha:\$s,ok:true,clean:true,stages:[]} | ${2:-.}" > "$ai/runs/ci-sha/$1.json"; }
+# push <message>: commit the slot, push it, and record a green CI run for the new head $H.
+push() { S add -A; S commit -qm "$1" >/dev/null; S push -q origin HEAD:t/T-1-x; H=$(S rev-parse HEAD); record "$H"; }
+says() { echo "- 2026-12-24 · $1" >> "$ticket"; }
+reapprove() { says "reviewer · REVIEW APPROVED @ $H"; A=$H; }
+# dev_moves <file>: someone else's commit lands on dev.
+dev_moves() { mkdir -p "$(dirname "$repo/$1")"; echo "moved $1" >> "$repo/$1"; G add -A; G commit -qm "dev moves"; G push -q origin dev; }
+merge_dev() { S fetch -q origin; S merge -q --no-edit origin/dev; push "merge dev"; }
+mode() { printf '%s\n' "$@" > "$FAKE/modes"; }
+own_bin() { bin=$FAKE/bin; cp -R "$real_bin" "$bin"; }
+run() { [ $# -gt 0 ] || set -- 7 "$A"; (cd "${from:-$repo}" && "$bin/ai-merge" "$@") > "$FAKE/out" 2> "$FAKE/err"; rc=$?; }
+state() { cat "$ticket" "$ai/log.tsv" "$FAKE/returned" | cksum; }
+merges() { grep -c '^gh pr merge ' "$FAKE/calls"; }
+readies() { grep -c '^gh pr ready ' "$FAKE/calls"; }
+loglines() { grep -c 'merged PR #7 ' "$ai/log.tsv"; }
+why() { echo "rc=$rc merges=$(merges) err: $(tr '\n' ' ' < "$FAKE/err" | cut -c1-300)"; }
+# refused <label> <step> <merge calls> [args]: exit 1 at exactly that step (a later check that catches the same thing does
+# not count), changes no bookkeeping.
+refused() {
+  local label=$1 step=$2 want=$3 before; shift 3; before=$(state); run "$@"
+  if [ $rc -eq 1 ] && grep -q "refused at $step" "$FAKE/err" && [ "$(state)" = "$before" ] && [ "$(merges)" = "$want" ]; then ok "$label"; else bad "$label ($(why))"; fi
+}
+bookkept() { [ $rc -eq 0 ] && [ -f "$FAKE/merged" ] && [ "$(merges)" = 1 ] && grep -qx 'status: testing' "$ticket" && [ "$(loglines)" = 1 ] && [ "$(grep -c '· ai-merge · PR #7 merged' "$ticket")" = 1 ]; }
+# landed <label>: exit 0, merged once, testing, one log line, one ticket entry, only the ticket's slot returned.
+landed() { if bookkept && [ "$(cat "$FAKE/returned")" = "$slot" ] && ! grep -q /other "$FAKE/out"; then ok "$1"; else bad "$1 ($(why); $(grep status: "$ticket"); lines=$(loglines); returned=$(cat "$FAKE/returned"); out: $(cat "$FAKE/out"))"; fi; }
+# kept <label> <reason>: landed, but the slot stays leased and the output names it and says why.
+kept() { if bookkept && [ ! -s "$FAKE/returned" ] && grep -q "$2" "$FAKE/out"; then ok "$1"; else bad "$1 ($(why); returned=$(cat "$FAKE/returned"); out: $(cat "$FAKE/out"))"; fi; }
+yes_no() { local label=$1; shift; if "$@"; then ok "$label"; else bad "$label"; fi; }
+
+fresh; run; landed "approved, green, current PR lands and is bookkept"
+yes_no "the merge is pinned to the checked head" grep -qx "gh pr merge 7 --merge --match-head-commit $A" "$FAKE/calls"
+yes_no "a PR that is not a draft is not marked ready again" [ "$(readies)" = 0 ]
+yes_no "earlier log entries are kept" grep -q "REVIEW APPROVED @ $A. Fine." "$ticket"
+fresh; touch "$FAKE/draft"; run; landed "a draft PR is marked ready, then lands"
+yes_no "ready comes before merge" [ "$(grep -oE '^gh pr (ready|merge) ' "$FAKE/calls" | tr -d ' \n')" = ghprreadyghprmerge ]
+fresh; edit 's/in-review/verified/' "$ticket"; run; landed "a ticket QA already verified lands"
+fresh; from=$p; run; landed "started from the project folder"
+fresh; echo main > "$FAKE/base"; run; landed "a PR into main lands"
+
+# --- CI record
+for c in "ok false:.ok=false" "clean false:.clean=false" "HEAD moved during CI:.endSha=\"x\"" "another commit's record:.sha=\"x\"|.endSha=\"x\"" "no ok field:del(.ok)" "no endSha:del(.endSha)"; do
+  fresh; record "$H" "${c#*:}"; refused "CI record: ${c%%:*}" "CI record" 0; done
+fresh; gone "$ai/runs/ci-sha/$H.json"; refused "CI record: missing" "CI record" 0
+fresh; echo '{' > "$ai/runs/ci-sha/$H.json"; refused "CI record: unreadable" "CI record" 0
+fresh; : > "$ai/runs/ci-sha/$H.json"; refused "CI record: empty file" "CI record" 0
+fresh; gone "$ai/runs/ci-sha"; refused "CI record: no records folder" "CI record" 0
+
+# --- Environment: each attack is a variable that got past a check, or could.
+forge() { mkdir -p "$1/.ai-setup/runs/ci-sha" "$1/.ai-setup/tickets"; echo '{"riskPaths":[]}' > "$1/.ai-setup/config.json"
+  jq -n --arg s "$H" '{sha:$s,endSha:$s,ok:true,clean:true}' > "$1/.ai-setup/runs/ci-sha/$H.json"; cp "$ticket" "$1/.ai-setup/tickets/"; printf 'time\n' > "$1/.ai-setup/log.tsv"; }
+fresh; forge "$FAKE/forge"; edit 's/in-review/changes-requested/' "$ticket"
+export AI_SETUP_PROJECT=../forge; refused "AI_SETUP_PROJECT cannot pick another folder's ticket" "ticket status" 0; unset AI_SETUP_PROJECT
+fresh; mkdir "$FAKE/copy"; cp -R "$repo/.git" "$FAKE/copy/.git"; forge "$FAKE/copy/projects/p"; edit 's/in-review/changes-requested/' "$ticket"
+export GIT_COMMON_DIR=$FAKE/copy/.git; refused "GIT_COMMON_DIR cannot pick another checkout's ticket" "ticket status" 0; unset GIT_COMMON_DIR
+fresh; forge "$FAKE/forge"; gone "$ai/runs/ci-sha/$H.json"
+export AI_SETUP_CI_RECORDS=$FAKE/forge/.ai-setup/runs/ci-sha AI_SETUP_TICKETS=$FAKE/forge/.ai-setup/tickets; refused "AI_SETUP_CI_RECORDS and AI_SETUP_TICKETS cannot supply a record" "CI record" 0; unset AI_SETUP_CI_RECORDS AI_SETUP_TICKETS
+fresh; echo more >> "$sp/src/a.ts"; push more; echo "awk() { echo $H; }" > "$FAKE/bashenv"
+export BASH_ENV=$FAKE/bashenv; refused "BASH_ENV cannot replace the verdict parser" "approval" 0 7 "$H"
+(cd "$repo" && bash "$bin/ai-merge" 7 "$H") > "$FAKE/out" 2> "$FAKE/err"; rc=$?; unset BASH_ENV
+yes_no "started through bash, which reads BASH_ENV: refused" [ "$rc $(merges) $(grep -c 'run it directly' "$FAKE/err")" = "1 0 1" ]
+fresh; record "$H" .ok=false; jq() { echo green; }; export -f jq; run; unset -f jq
+yes_no "an exported function cannot turn a red record green" [ "$rc $(merges) $(grep -c 'refused at CI record' "$FAKE/err")" = "1 0 1" ]
+fresh; record "$H" .ok=false; mkdir "$FAKE/evil"; printf '#!/bin/sh\necho green\n' > "$FAKE/evil/jq"; chmod +x "$FAKE/evil/jq"
+oldpath=$PATH; PATH=$FAKE/evil:$PATH; refused "a jq earlier in PATH cannot turn a red record green" "CI record" 0; PATH=$oldpath
+fresh; for v in GH_REPO=o/other GH_HOST=evil.example GH_TOKEN=x GIT_DIR=/nowhere GIT_WORK_TREE=/nowhere GIT_CONFIG_COUNT=1 AI_FRESH_BASE_NO_FETCH=1 AI_REVIEW_MIN_LINES=9999 BASE_REF=x DEPLOYED_REF=x; do export "${v?}"; done
+HOME=$FAKE/evilhome run; unset GH_REPO GH_HOST GH_TOKEN GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT AI_FRESH_BASE_NO_FETCH AI_REVIEW_MIN_LINES BASE_REF DEPLOYED_REF
+landed "hostile variables change nothing"
+yes_no "gh sees only the fixed environment" [ "$(sort -u "$FAKE/gh-env" | grep -vxE 'PWD|SHLVL|_|OLDPWD' | tr '\n' ' ')" = "GIT_TERMINAL_PROMPT HOME PATH " ]
+yes_no "HOME comes from the user database" [ "$(sort -u "$FAKE/gh-home")" = "$top/home" ]
+
+# --- Head, base, risk
+fresh; mode stale-head; record "$(G rev-parse dev)"; refused "the PR's head is not the remote branch tip" "remote head" 0
+fresh; G remote set-url origin "$FAKE/nowhere"; refused "fetch fails" "fetch: cannot fetch" 0
+fresh; dev_moves projects/p/src/other.ts; refused "behind the base with code" "fresh base" 0
+fresh; dev_moves docs/a.md; refused "behind the base with docs only" "fresh base: .*does not contain the tip" 0
+fresh; mkdir "$sp/db"; echo x > "$sp/db/s.sql"; push risky; reapprove; refused "high-risk diff without an approved plan" "fresh base" 0
+says "architect · x"; edit 's/^- .* · architect · x$/- 2026-12-24 · orchestrator · PLAN APPROVED/' "$ticket"; refused "high-risk diff, ticket not marked risk: high" "risk:" 0
+
+# --- Verdicts
+fresh; refused "approved SHA is not the one in the log" "approval" 0 7 "$(G rev-parse dev)"
+fresh; echo more >> "$sp/src/a.ts"; push more; refused "an unreviewed head passed as the approved SHA" "approval" 0 7 "$H"
+fresh; refused "a shortened approved SHA" "usage" 0 7 "${A:0:12}"
+fresh; edit 's/in-review/changes-requested/' "$ticket"; refused "ticket is changes-requested" "ticket status" 0
+for c in "a later REVIEW CHANGES:REVIEW CHANGES @ SHA (1 blocking)" "REVIEW CHANGES without a SHA:REVIEW CHANGES: 1 blocking" "REVIEW CHANGES in bold:**REVIEW CHANGES** @ SHA" \
+  "REVIEW CHANGES with other words before the SHA:REVIEW CHANGES @ PR #7 SHA" "a withdrawal that quotes the approval:holding: read it again. The earlier REVIEW APPROVED @ SHA no longer stands" \
+  "changes that quote the approval:REVIEW CHANGES (1 blocking), replaces REVIEW APPROVED @ SHA" "an approval withdrawn on the same line:REVIEW APPROVED @ SHA is withdrawn"; do
+  fresh; says "reviewer-b · $(sed "s/SHA/$A/" <<<"${c#*:}")"; refused "verdict: ${c%%:*}" "approval" 0; done
+fresh; says "reviewer · REVIEW CHANGES @ $A"; says "builder · addressed REVIEW CHANGES @ $A"; says "reviewer (opus) · REVIEW APPROVED @ $A (0 blocking), replaces the REVIEW CHANGES above"; says "builder · done"; run; landed "verdict: a new approval after REVIEW CHANGES lands"
+fresh; touch "$FAKE/draft"; says "reviewer · REVIEW CHANGES @ $A"; refused "verdict: a later REVIEW CHANGES on a draft" "approval" 0; yes_no "that draft is not marked ready" [ "$(readies)" = 0 ]
+# verdict <label> <want> <log lines>: the parser alone; want is the SHA or "none".
+X=1111111111111111111111111111111111111111
+verdict() { local got; printf '## Notes\n- x · reviewer · REVIEW APPROVED @ 2222222222222222222222222222222222222222\n## Log\n%b\n' "$3" > "$top/v.md"
+  got=$(. "$src_bin/_ai-lib.sh"; ai_review_verdict "$top/v.md" 2>/dev/null) || got=none; if [ "$got" = "$2" ]; then ok "parser: $1"; else bad "parser: $1 (got $got)"; fi; }
+verdict "the exact form" $X "- t · reviewer · REVIEW APPROVED @ $X"
+verdict "a named reviewer, text after the SHA" $X "- t · reviewer-x · REVIEW APPROVED @ $X (PR #1). ok"
+verdict "short SHA" none "- t · reviewer · REVIEW APPROVED @ ${X:0:12}"
+verdict "41 characters" none "- t · reviewer · REVIEW APPROVED @ ${X}1"
+verdict "words before the verdict" none "- t · reviewer · in-review. REVIEW APPROVED @ $X"
+verdict "two approvals on one line" none "- t · reviewer · REVIEW APPROVED @ $X and REVIEW APPROVED @ $X"
+verdict "not a reviewer" none "- t · builder · REVIEW APPROVED @ $X"
+verdict "an approval outside the log" none "- t · builder · x"
+verdict "any later reviewer line decides" none "- t · reviewer · REVIEW APPROVED @ $X\n- t · reviewer · wait"
+verdict "a later reviewer line in another shape decides" none "- t · reviewer · REVIEW APPROVED @ $X\n* t Reviewer: stop"
+verdict "indented detail under the approval is not a new line" $X "- t · reviewer · REVIEW APPROVED @ $X\n  - nit: reviewer note"
+
+# --- The patch after the approval
+fresh; echo more >> "$sp/src/a.ts"; push more; refused "code pushed after the approval" "approval" 0
+fresh; printf 'PNG\0two' > "$sp/src/shot.png"; push image; refused "image changed after the approval" "approval" 0
+fresh; chmod +x "$sp/src/a.ts"; push chmod; refused "mode changed after the approval" "approval" 0
+fresh; S mv projects/p/src/a.ts projects/p/src/b.ts; push mv; refused "file renamed after the approval" "approval" 0
+fresh; printf '2\n1\n3\n' > "$sp/src/a.ts"; push order; refused "lines reordered after the approval" "approval" 0
+fresh; echo evil >> "$slot/tool.sh"; push outside; from=$p; refused "change outside the project after the approval" "approval" 0
+fresh; dev_moves projects/p/src/other.ts; merge_dev; run; landed "base merged in after the approval, same patch"
+
+# --- ai-guard cannot see the gh calls inside ai-merge, so whatever it denies as a typed command, ai-merge refuses too.
+# guard <command>: what ai-guard decides for that command, typed in the fixture's checkout.
+guard() { jq -n --arg c "$1" --arg d "$p" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | "$real_bin/ai-guard" | jq -rs '.[0].hookSpecificOutput.permissionDecision // "allow"'; }
+typed_merge() { guard "gh pr merge 7 --merge --match-head-commit $H"; }
+typed_ready() { guard "gh pr ready 7"; }
+fresh; touch "$FAKE/draft"; yes_no "guard parity: a good PR is allowed by the guard" [ "$(typed_ready) $(typed_merge)" = "allow allow" ]
+fresh; record "$H" .ok=false; yes_no "guard parity: the guard denies the merge on a red record" [ "$(typed_merge)" = deny ]; refused "guard parity: ai-merge refuses it too" "CI record" 0
+fresh; seq 60 > "$sp/src/big.ts"; push big; reapprove; touch "$FAKE/draft"
+yes_no "guard parity: the guard denies ready without a review-and-simplify line" [ "$(typed_ready)" = deny ]; refused "guard parity: ai-merge refuses it too, at the gate" "ready gate" 0
+export AI_REVIEW_MIN_LINES=9999; refused "AI_REVIEW_MIN_LINES cannot raise the gate's limit" "ready gate" 0; unset AI_REVIEW_MIN_LINES
+yes_no "a denied ready is never sent" [ "$(readies)" = 0 ]
+gone "$FAKE/draft"; refused "the self-review line is also needed when the PR already left draft" "ready gate" 0
+says "builder · review-and-simplify: ${H:0:12} approve 0/0"; run; landed "with the self-review line it lands"
+fresh; touch "$FAKE/draft"; dev_moves projects/p/src/other.ts; yes_no "guard parity: the guard denies ready behind the base" [ "$(typed_ready)" = deny ]; refused "guard parity: ai-merge refuses it too, behind the base" "fresh base" 0
+# gate_says <merge|ready> <shell code>: a gate that answers only that mode with the code; the other mode is the real one.
+gate_says() {
+  own_bin; mv "$bin/ai-review-gate" "$bin/real-gate"
+  local want='[ "$1" != --merge ]'; [ "$1" = ready ] || want='[ "$1" = --merge ]'
+  printf '#!/usr/bin/env bash\nFAKE=$(cat "%s/current")\nif %s; then %s; fi\nexec "$(dirname "$0")/real-gate" "$@"\n' "$top" "$want" "$2" > "$bin/ai-review-gate"; chmod +x "$bin/ai-review-gate"
+}
+for m in merge ready; do
+  fresh; touch "$FAKE/draft"; gate_says $m 'echo "ai-review-gate: no"; exit 1'; refused "the $m gate denies" "$m gate" 0
+  fresh; touch "$FAKE/draft"; gate_says $m 'exit 0'; refused "the $m gate says nothing" "$m gate" 0
+  fresh; touch "$FAKE/draft"; gate_says $m 'echo "hint" >&2; exit 0'; refused "the $m gate answers only on stderr" "$m gate" 0
+  fresh; touch "$FAKE/draft"; gate_says $m 'echo "ai-review-gate:  is not a ticket branch"; exit 0'; refused "the $m gate allows because it read no branch" "$m gate" 0
+  yes_no "no ready or merge was sent" [ "$(readies) $(merges)" = "0 0" ]
+done
+fresh; gate_says merge "echo 'ai-review-gate: CI record for ${H:0:12} is ok and clean'; exit 1"; refused "the merge gate fails after printing an allow" "merge gate" 0
+fresh; gate_says ready 'echo "ai-review-gate: not required: small"; exit 1'; refused "the ready gate fails after printing an allow" "ready gate" 0
+fresh; gate_says merge 'echo "ai-review-gate: CI record for 000000000000 is ok and clean"; exit 0'; refused "the merge gate judged another head" "merge gate" 0
+for h in "ai-ci-record:CI record" "ai-fresh-base:fresh base" "ai-risk:fresh base" "ai-patch-equiv:approval" "ai-review-gate:merge gate" "_ai-lib.sh:lock"; do
+  fresh; dev_moves docs/a.md; merge_dev; own_bin; gone "$bin/${h%%:*}"; refused "${h%%:*} is missing" "${h#*:}" 0; done
+
+# --- The PR changes while it is judged
+fresh; gate_says ready 'git -C "$FAKE/repo" commit -q --allow-empty -m race; git -C "$FAKE/repo" push -q origin dev'; refused "the base moves while the checks run" "fresh base: .*moved during the checks" 0
+fresh; touch "$FAKE/draft"; gate_says ready 'out=$("$(dirname "$0")/real-gate" "$@"); echo main > "$FAKE/base"; echo "$out"; exit 0'; refused "retargeted before it leaves draft" "ready gate: .*into main" 0
+yes_no "a retargeted draft is not marked ready" [ "$(readies)" = 0 ]
+fresh; gate_says ready 'out=$("$(dirname "$0")/real-gate" "$@"); echo main > "$FAKE/base"; echo "$out"; exit 0'; refused "retargeted during the checks, not a draft" "same PR: .*into main" 0
+fresh; touch "$FAKE/draft"; mode retarget-on-ready; refused "retargeted while it leaves draft" "same PR: .*into main" 0
+fresh; gate_says ready 'out=$("$(dirname "$0")/real-gate" "$@"); git -C "$FAKE/slot" commit -q --allow-empty -m late; git -C "$FAKE/slot" push -q origin HEAD:t/T-1-x; echo "$out"; exit 0'; refused "pushed to during the checks" "same PR" 0
+fresh; gate_says ready 'out=$("$(dirname "$0")/real-gate" "$@"); echo "- 2026-12-24 · reviewer · REVIEW CHANGES: 1 blocking" >> "$(ls "$FAKE"/repo/projects/p/.ai-setup/tickets/T-1-x.md)"; echo "$out"; exit 0'; run
+yes_no "REVIEW CHANGES logged during the checks" [ "$rc $(merges) $(loglines) $(grep -c 'refused at approval' "$FAKE/err")" = "1 0 0 1" ]
+fresh; dev_moves projects/p/src/other.ts; merge_dev; mode retarget-on-merge; refused "retargeted in the instant of the merge: no bookkeeping" "same PR: .*into main" 1
+mode; refused "running that again does not bookkeep it either" "same PR: .*into main" 1
+fresh; mode merges-newer-head; refused "merged at a head that was not checked: no bookkeeping" "same PR" 1
+
+# --- gh, ticket and arguments
+fresh; touch "$FAKE/draft"; mode ready-fails; refused "marking ready fails" "ready:" 0
+fresh; mode merge-fails; refused "the merge fails" "merge:" 1
+fresh; mode merge-queued; refused "gh reports success but the PR stays open" "merge:" 1
+fresh; mode merge-answer-lost; run; landed "the merge went through although gh failed"
+fresh; mode view-garbage; refused "gh answers garbage" "read PR: gh gave no usable answer" 0
+fresh; mode view-no-branch; refused "gh gives no branch name" "read PR: gh gave no usable answer" 0
+fresh; mode closed; refused "closed PR" "read PR: .*is CLOSED" 0
+fresh; echo t/T-9-none > "$FAKE/branch"; S push -q origin HEAD:t/T-9-none; refused "no ticket file" "ticket: no ticket T-9" 0
+fresh; cp "$ticket" "$ai/tickets/T-1-twin.md"; refused "two ticket files share the ID" "ticket: .*both hold" 0
+fresh; echo release > "$FAKE/branch"; S push -q origin HEAD:release; refused "not a ticket branch" "ticket: release is not a ticket branch" 0
+fresh; echo t/T-2-parent > "$FAKE/base"; G push -q origin dev:t/T-2-parent; refused "stacked on an unmerged parent" "read PR: .*targets" 0
+fresh; refused "PR is not a number" "usage" 0 "7;x" "$A"
+fresh; refused "no approved SHA" "usage" 0 7
+fresh; mode slots-unreadable; refused "the slot list cannot be read before the merge" "slot list" 0
+fresh; gone "$ai/log.tsv"; mkdir "$ai/log.tsv"; run; yes_no "log.tsv not writable before the merge" [ "$rc $(merges)" = "1 0" ]
+
+# --- Merged already
+fresh; mode view-fails-after-merge; refused "the merge cannot be confirmed" "confirm" 1
+mode; run; landed "rerun after an unconfirmed merge finishes the bookkeeping"
+before=$(state); run; yes_no "a third run changes nothing" [ "$rc $(merges) $(state)" = "0 1 $before" ]
+edit 's/^status: testing/status: done/' "$ticket"; edit '/merged PR/d' "$ai/log.tsv"; run
+yes_no "only the missing log line is added; a later status stays" [ "$rc $(loglines) $(grep -c '^status: done' "$ticket")" = "0 1 1" ]
+# by_hand [base]: someone merged the PR without ai-merge.
+by_hand() { gh pr merge 7 --merge --match-head-commit "$H" 2>/dev/null; }
+fresh; by_hand; edit 's/in-review/testing/' "$ticket"; printf 't\torchestrator\tT-1\tmerged PR #7 at %s (by hand) -> testing\n' "${H:0:7}" >> "$ai/log.tsv"; run; landed "a hand-written log line is not repeated"
+fresh; by_hand; edit 's/in-review/done/' "$ticket"; refused "merged PR of a ticket that is already done" "ticket status" 1
+fresh; by_hand; record "$H" .ok=false; refused "merged without a green record: no bookkeeping" "CI record" 1
+fresh; echo more >> "$sp/src/a.ts"; push more; by_hand; refused "merged with unapproved code: no bookkeeping" "approval" 1
+fresh; by_hand; git -C "$FAKE/origin.git" update-ref refs/heads/dev "$(G rev-parse dev)"; git -C "$slot" fetch -q "$FAKE/origin.git" "$(cat "$FAKE/merged")" 2>/dev/null
+refused "the merge commit is not on the base" "fetch: cannot find the merge commit" 1
+fresh; mode ticket-appended; run
+yes_no "an entry appended during the update is not lost" [ "$rc $(grep -c 'late entry' "$ticket") $(grep -c 'status: in-review' "$ticket")" = "1 1 1" ]
+mode; run; landed "the rerun keeps it and finishes"
+
+# --- Slots
+fresh; slots '.[0].processes=[{"pid":1,"name":"node"}]'; run; kept "a slot with a live process is kept" "process may be running"
+fresh; slots 'del(.[0].processes)'; run; kept "a slot whose processes are unknown is kept" "process may be running"
+fresh; slots '.[0].lease_holder="reviewer-x"'; run; kept "a slot someone else holds is kept" "reviewer-x holds it"
+fresh; edit 's/^assignee: b1/assignee:/' "$ticket"; slots '.[0].lease_holder=""'; run; kept "no assignee: the slot is kept" "holds it"
+fresh; slots '.[0].leased_at="2099-01-01T00:00:00-06:00"'; run; kept "a slot leased after the merge is kept" "leased after the merge"
+fresh; slots '.[0].leased_at="soon"'; run; kept "a slot with an unreadable lease time is kept" "leased after the merge"
+fresh; slots '.[0].lease_id=""'; run; kept "a slot without a lease ID is kept" "no lease"
+fresh; slots '.[0] |= (del(.lease_id) | .lease_holder="quarantined: worktree seeding failed")'; run; kept "a quarantined slot, which treehouse also calls leased, is kept" "no lease"
+fresh; mode re-leased; run; kept "a slot that changes hands before the return is kept" "ai-slot:"
+fresh; mode return-fails; run; kept "a slot that cannot be returned is named" "kept slot $slot"
+mode; run; landed "rerun returns the slot without a second log line"
+fresh; mode return-fails; run; mode; edit 's/^status: testing/status: in-progress/' "$ticket"; run
+yes_no "a rerun after the ticket went back to its builder leaves the slot alone" [ "$rc $(loglines) $(cat "$FAKE/returned") $(grep -c 'has left testing' "$FAKE/out")" = "0 1  1" ]
+fresh; S commit -q --allow-empty -m unpushed; run; kept "a slot with unpushed commits is kept" "not in the PR"
+fresh; from=$slot; run; kept "the slot ai-merge runs in is kept" "this runs in it"
+fresh; mode slots-unreadable-after-merge; run; kept "slots unreadable after the merge: said, not hidden" "return them by hand"
+fresh; gone "$repo/treehouse.toml"; mode slots-unreadable; run; kept "a repository without a pool needs no treehouse" "no slot has"
+
+# --- Lock and interruptions
+# start: ai-merge in the background, stopped inside `gh pr merge`; $pid is ai-merge itself.
+start() { mode merge-hangs; (cd "$repo" && exec "$bin/ai-merge" 7 "$A") > "$FAKE/out1" 2> "$FAKE/err1" & pid=$!; for _ in $(seq 200); do [ -f "$FAKE/hanging" ] && return; /bin/sleep 0.1; done; bad "background run reached the merge"; }
+# Only the first run hangs, so without the lock the second one merges and the case fails instead of waiting for ever.
+fresh; start; calls=$(cat "$FAKE/calls"); mode; run
+yes_no "a second run exits 75 without calling gh" [ "$rc $(cat "$FAKE/calls")" = "75 $calls" ]
+touch "$FAKE/go"; wait $pid; rc=$?; cp "$FAKE/out1" "$FAKE/out"; landed "the first run lands"
+fresh; before=$(state); start; kill -TERM $pid; touch "$FAKE/abort" "$FAKE/go"; wait $pid; rc=$?
+yes_no "interrupted: nothing recorded, the PR is not blamed" [ "$rc $(state) $(grep -c "Not a verdict on the PR" "$FAKE/err1")" = "130 $before 1" ]
+mode; : > "$FAKE/calls"; run; landed "rerun after an interruption lands"
+fresh; start; kill -9 $pid; wait $pid 2>/dev/null; mode; : > "$FAKE/calls"; run; landed "a killed run leaves no lock behind, even with its gh still alive"
+touch "$FAKE/abort" "$FAKE/go"
+exit $fail
