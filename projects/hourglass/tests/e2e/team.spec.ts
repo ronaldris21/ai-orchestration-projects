@@ -52,6 +52,14 @@ test.describe("in Olga Agency", () => {
     await submitted(page, () => confirmRole(page, "Make admin"));
     // The badge, not the row: the row can hold the text "Admin" elsewhere.
     await expect(maxRow.getByTestId("role-badge")).toHaveText("Admin");
+    // On a phone the removal waits behind the row's menu, away from the role control.
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(maxRow.getByRole("button", { name: "Remove Max Member" })).toHaveCount(0);
+    await maxRow.getByRole("button", { name: "More actions for Max Member" }).click();
+    await expect(page.getByRole("menuitem", { name: "Remove from workspace" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.setViewportSize(desktop);
     await maxRow.getByRole("button", { name: "Remove Max Member" }).click();
     await submitted(page, () => page.getByRole("dialog", { name: "Remove Max Member?" }).getByRole("button", { name: "Remove member" }).click());
     await expect(page.getByTestId("member-row")).toHaveCount(1);

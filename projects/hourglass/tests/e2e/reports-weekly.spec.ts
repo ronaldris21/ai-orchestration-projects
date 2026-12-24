@@ -174,6 +174,17 @@ test.describe("at 375", () => {
     expect([week.x, week.width]).toEqual([form.x, form.width]);
 
     const scroller = page.getByTestId("weekly-grid").locator('[data-slot="table-container"]');
+    // Two whole days sit between the name and the total, and no third one shows in part.
+    const days = () =>
+      scroller.evaluate((el) => {
+        const [name, ...rest] = [...el.querySelectorAll("thead th")].map((th) => th.getBoundingClientRect());
+        const total = rest.pop()!;
+        const inWindow = rest.filter((day) => day.right > name!.right + 1 && day.left < total.left - 1);
+        return { shown: inWindow.length, cut: inWindow.filter((day) => day.left < name!.right - 1 || day.right > total.left + 1).length };
+      });
+    expect(await days()).toEqual({ shown: 2, cut: 0 });
+    await scroller.evaluate((el) => el.scrollBy({ left: 100 }));
+    await expect.poll(days).toEqual({ shown: 2, cut: 0 });
     await scroller.evaluate((el) => (el.scrollLeft = el.scrollWidth));
     expect(await scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
     const names = [page.getByRole("columnheader").first(), page.getByTestId("weekly-row").first().getByRole("rowheader"), page.getByTestId("weekly-total-row").getByRole("rowheader")];

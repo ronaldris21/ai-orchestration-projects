@@ -12,9 +12,9 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 
-// Stacked: description, duration and menu; then project; then time (with the date and the user), tags and billable.
-const ROW =
-  "grid h-auto grid-cols-[minmax(0,1fr)_minmax(0,auto)_auto_auto] items-center gap-x-1 px-2 py-1.5 [grid-template-areas:'desc_desc_dur_menu'_'proj_proj_proj_proj'_'time_tags_bill_bill'] @[900px]:table-row @[900px]:h-11 @[900px]:p-0";
+// Stacked, each line sizes itself: description, duration and menu; then the project; then the time (with the date and
+// the user), tags and billable.
+const ROW = "flex h-auto flex-wrap items-center gap-x-1 px-2 py-1.5 @[900px]:table-row @[900px]:h-11 @[900px]:p-0";
 const CELL = "block p-0.5 @[900px]:table-cell @[900px]:p-2";
 
 /** The entry's date; a stacked row has no User column, so the person follows it. */
@@ -38,17 +38,17 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
   return (
     <>
       <TableRow data-testid="detailed-row" data-item-id={entry.id} className={ROW}>
-        <TableCell className={cn(CELL, "min-w-0 [grid-area:desc] @[900px]:w-full @[900px]:pl-4")}>
+        <TableCell className={cn(CELL, "order-1 min-w-0 flex-1 @[900px]:w-full @[900px]:pl-4")}>
           <div className="grid grid-cols-[minmax(0,1fr)] @[900px]:grid-cols-[minmax(10rem,1fr)]">
             <DescriptionField entry={entry} editing={editing} className="w-full truncate text-left" inputClassName="w-full" />
           </div>
         </TableCell>
-        <TableCell className={cn(CELL, "min-w-0 [grid-area:proj]")}>
+        <TableCell className={cn(CELL, "order-4 min-w-0 basis-full")}>
           <div className="@[900px]:w-60">
             <ProjectPicker variant="row" value={entry.project} onChange={(project: ProjectOption | null) => editing.pick({ project })} />
           </div>
         </TableCell>
-        <TableCell className={cn(CELL, "min-w-0 [grid-area:tags]")}>
+        <TableCell className={cn(CELL, "order-6 max-w-2/5 min-w-0")}>
           <div className="@[900px]:w-28">
             <TagPicker variant="row" value={entry.tags} onChange={(tags) => editing.pick({ tags })} />
           </div>
@@ -60,10 +60,10 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
             </div>
           </TableCell>
         )}
-        <TableCell className={cn(CELL, "justify-self-end [grid-area:bill]")}>
+        <TableCell className={cn(CELL, "order-7")}>
           <BillableMark billable={entry.billable} onToggle={editing.toggleBillable} />
         </TableCell>
-        <TableCell className={cn(CELL, "[grid-area:time] @[900px]:py-1")}>
+        <TableCell className={cn(CELL, "order-5 min-w-0 flex-1 @[900px]:py-1 max-@[900px]:[&_button]:text-left")}>
           <TimesField
             entry={entry}
             timeZone={timeZone}
@@ -71,10 +71,10 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
             below={<DateLine date={entryDate(entry.startedAt, now, fmt)} userName={userName} />}
           />
         </TableCell>
-        <TableCell className={cn(CELL, "justify-self-end text-right [grid-area:dur]")}>
+        <TableCell className={cn(CELL, "order-2 text-right")}>
           <DurationField entry={entry} editing={editing} />
         </TableCell>
-        <TableCell className={cn(CELL, "justify-self-end [grid-area:menu]")}>
+        <TableCell className={cn(CELL, "order-3")}>
           <EntryMenu onDelete={() => actions.remove(entry)} />
         </TableCell>
       </TableRow>

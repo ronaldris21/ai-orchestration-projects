@@ -56,7 +56,7 @@ function Row({ member, asks }: { member: MemberRow; asks: MemberAsks }) {
       </Avatar>
       <div className="flex min-w-0 flex-1 flex-col @[820px]:grid @[820px]:grid-cols-2 @[820px]:items-center @[820px]:gap-4">
         <span className="flex min-w-0 items-center gap-2 font-medium">
-          <span className="line-clamp-2 min-w-0 break-words" title={member.name}>
+          <span className="min-w-0 break-words">
             {member.name}
           </span>
           {member.isYou && <Badge variant="accent">You</Badge>}
