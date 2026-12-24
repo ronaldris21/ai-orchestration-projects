@@ -1,16 +1,15 @@
 # Index: talk "All Code Is Slop (Except Mine)" (Lauren Tan, AI Engineer, YouTube O_zcc6Xl12g)
 
-Collected faithfully, no analysis. Fetched 2026-12-05.
+This folder keeps links only. The copies of the talk transcript, the pstack plugin files and the speaker's repo READMEs were removed under CLK-261, because they are third-party text and the copies did not carry their licence notices. Read the originals:
 
-- transcript.md: the full markdown from ai.engineer (.md URL), unedited. Contains: abstract, essay with section timestamps, key takeaways, slides text (incl. quoted pstack slides), and the full timestamped transcript (from line ~750, "## Full transcript").
-- talk.md: speaker, abstract, YouTube description (verbatim), list of links.
-- resources/pstack.md: cursor/plugins/pstack: plugin.json, tree, agents, every skill with description and file list, full README.
-- resources/pstack-key-skills.md: full SKILL.md text of no-comments, create-verification-skill, create-formal-verification-skill, statechart, unslop, no-prose, correct, poteto-mode.
-- resources/poteto-related-repos.md: speaker's other repos (verification-skill-example, how, noodle, brainmaxxing); README + tree. Not linked in the talk.
+- Talk markdown (essay, slides, full timestamped transcript): https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine.md
+- pstack plugin, pinned to commit ab87fbc2134ca71833bfb23e44ac4cb398960053: https://github.com/cursor/plugins/tree/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack
+- Speaker's GitHub: https://github.com/poteto
+
+Our analysis of the talk is in `ANALYSIS.md`. The talk's own pages are linked from `talk.md`.
 
 ## Sources and status
-1. ai.engineer .md: OK (HTTP 200, 77 KB).
-2. ai.engineer HTML page: OK (HTTP 200); only used for metadata/links (speaker page link, pstack link).
-3. YouTube watch page: OK; title and description extracted from page JSON.
-4. GitHub via gh: cursor/plugins/pstack OK. Not saved in full: pstack docs/guide/*.md, docs/harness/claude-code.md, poteto-mode playbooks/, other skills' full SKILL.md (only names/descriptions in pstack.md), automations/benny.
+1. ai.engineer .md and HTML pages: fetched 2026-12-05 (HTTP 200). Used for metadata and links only.
+2. YouTube watch page: fetched 2026-12-05 for title and links only.
+3. GitHub: cursor/plugins/pstack at ab87fbc2134ca71833bfb23e44ac4cb398960053. The copies were removed under CLK-261. Working copies return with their notices under CLK-266.
 - Not fetched: x.com/poteto, LinkedIn, Dune (no public link found).
