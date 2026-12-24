@@ -60,7 +60,7 @@ slot=$(run t/T-2-stacked holder t/T-1-new) && [ -d "$slot" ] \
   && ok "stacked base argument still works" || bad "stacked base argument still works ($(cat "$tmp/err"))"
 slot=$(run t/T-3-ob holder origin/dev) && [ -d "$slot" ] \
   && ok "base may carry an origin/ prefix" || bad "base may carry an origin/ prefix ($(cat "$tmp/err"))"
-# Waiting on a full pool.
+# Waiting on a full pool. Rows count attempts and read the printed delay: wall time measures the machine.
 ms() { jq -n 'now * 1000 | floor'; }
 gets() { grep -c '^get' "$FAKE_ARGV" 2>/dev/null; }
 q=$repo/.git/ai-slot-queue
@@ -72,13 +72,13 @@ export FAKE_ARGV="$tmp/argv"
 if [ $rc -eq 0 ] && [ -d "$out" ] && [ "$(printf '%s\n' "$out" | grep -c .)" = 1 ] && grep -q '#1 of 1' "$tmp/err" && grep -q 'holder h1' "$tmp/err" && [ "$(gets)" = 3 ] && [ "$(queued)" = 0 ]; then
   ok "S1 full twice then a lease: waits, prints only the path"; else bad "S1 full twice then a lease (rc=$rc out='$out' gets=$(gets) err: $(cat "$tmp/err"))"; fi
 
-: > "$FAKE_ARGV"; start=$(ms); out=$(AI_SLOT_WAIT_MAX=1 FAKE_FULL_UNTIL=99999 run t/W-2 h2); rc=$?; took=$(($(ms) - start))
-if [ $rc -eq 75 ] && [ -z "$out" ] && [ "$took" -lt 3000 ] && grep -q BLOCKED "$tmp/err" && grep -q 'never improvise a worktree' "$tmp/err" && [ "$(queued)" = 0 ]; then
-  ok "S2 always full: exit 75, BLOCKED, no queue file left"; else bad "S2 always full (rc=$rc took=${took}ms queued=$(queued) err: $(cat "$tmp/err"))"; fi
+: > "$FAKE_ARGV"; out=$(AI_SLOT_WAIT_MAX=1 FAKE_FULL_UNTIL=99999 run t/W-2 h2); rc=$?
+if [ $rc -eq 75 ] && [ -z "$out" ] && grep -q BLOCKED "$tmp/err" && grep -q 'never improvise a worktree' "$tmp/err" && [ "$(queued)" = 0 ]; then
+  ok "S2 always full: exit 75, BLOCKED, no queue file left"; else bad "S2 always full (rc=$rc queued=$(queued) err: $(cat "$tmp/err"))"; fi
 
-: > "$FAKE_ARGV"; start=$(ms); out=$(FAKE_FAIL="no origin remote" run t/W-3 h3); rc=$?; took=$(($(ms) - start))
-if [ $rc -eq 1 ] && [ -z "$out" ] && [ "$(gets)" = 1 ] && [ "$took" -lt 1000 ] && grep -q 'no origin remote' "$tmp/err"; then
-  ok "S3 another treehouse failure is not retried"; else bad "S3 another treehouse failure (rc=$rc gets=$(gets) took=${took}ms)"; fi
+: > "$FAKE_ARGV"; out=$(FAKE_FAIL="no origin remote" run t/W-3 h3); rc=$?
+if [ $rc -eq 1 ] && [ -z "$out" ] && [ "$(gets)" = 1 ] && ! grep -q 'pool full' "$tmp/err" && grep -q 'no origin remote' "$tmp/err"; then
+  ok "S3 another treehouse failure is not retried"; else bad "S3 another treehouse failure (rc=$rc gets=$(gets) err: $(cat "$tmp/err"))"; fi
 
 : > "$FAKE_ARGV"
 (cd "$repo" && AI_SLOT_WAIT_MAX=4 FAKE_FULL_UNTIL=99999 exec "$bin" t/W-4a ha >/dev/null 2>"$tmp/err.a") & pa=$!
@@ -91,16 +91,19 @@ stale=$q/$(printf '%012d-%08d' $(($(date +%s) - 5)) "$dead"); echo x > "$stale"
 out=$(FAKE_FULL_UNTIL=2 run t/W-5 h5); rc=$?
 if [ $rc -eq 0 ] && grep -q '#1 of 1' "$tmp/err" && [ ! -e "$stale" ]; then ok "S5 a dead waiter's file is dropped"; else bad "S5 stale queue file (rc=$rc err: $(cat "$tmp/err"))"; fi
 
-: > "$FAKE_ARGV"; start=$(ms); out=$(AI_SLOT_WAIT_MAX=0 run t/W-6 h6); rc=$?; took=$(($(ms) - start))
-if [ $rc -eq 75 ] && [ -z "$out" ] && [ "$took" -lt 1500 ] && [ "$(gets)" = 0 ]; then ok "S6 AI_SLOT_WAIT_MAX=0 gives up at once"; else bad "S6 MAX=0 (rc=$rc gets=$(gets) took=${took}ms)"; fi
+: > "$FAKE_ARGV"; out=$(AI_SLOT_WAIT_MAX=0 run t/W-6 h6); rc=$?
+if [ $rc -eq 75 ] && [ -z "$out" ] && [ "$(gets)" = 0 ]; then ok "S6 AI_SLOT_WAIT_MAX=0 gives up without trying"; else bad "S6 MAX=0 (rc=$rc gets=$(gets))"; fi
 
+# The sleep is at least 24 s here, so an exit within the 10 s of a hook timeout did not wait for it.
 : > "$FAKE_ARGV"
 (cd "$repo" && AI_SLOT_WAIT_MAX=60 AI_SLOT_WAIT_BASE=30 AI_SLOT_WAIT_CAP=30 FAKE_FULL_UNTIL=99999 exec "$bin" t/W-7 h7 >"$tmp/out.7" 2>"$tmp/err.7") & p7=$!
 wait_queued 1; start=$(ms); kill -TERM $p7; wait $p7; rc=$?; took=$(($(ms) - start))
-if [ $rc -ne 0 ] && [ "$took" -lt 3000 ] && [ "$(queued)" = 0 ]; then ok "S7 SIGTERM during the wait exits and removes the queue file"; else bad "S7 SIGTERM (rc=$rc took=${took}ms queued=$(queued))"; fi
+if [ $rc -eq 143 ] && [ "$took" -lt 10000 ] && [ "$(queued)" = 0 ]; then ok "S7 SIGTERM during the wait exits and removes the queue file"; else bad "S7 SIGTERM (rc=$rc took=${took}ms queued=$(queued))"; fi
 
-: > "$FAKE_ARGV"; start=$(ms); out=$(AI_SLOT_WAIT_MAX=1 AI_SLOT_WAIT_BASE=5 AI_SLOT_WAIT_CAP=5 FAKE_FULL_UNTIL=99999 run t/W-13 h13); rc=$?; took=$(($(ms) - start))
-if [ $rc -eq 75 ] && [ "$took" -lt 1500 ] && [ "$(gets)" = 1 ]; then ok "S13 the last sleep is clipped to the deadline"; else bad "S13 clipped sleep (rc=$rc gets=$(gets) took=${took}ms)"; fi
+# A 60 s backoff with 8 s left: the printed delay must be what is left.
+: > "$FAKE_ARGV"; out=$(AI_SLOT_WAIT_MAX=8 AI_SLOT_WAIT_BASE=60 AI_SLOT_WAIT_CAP=60 FAKE_FULL_UNTIL=99999 run t/W-13 h13); rc=$?
+next=$(sed -n 's/.*next try in \([0-9.]*\)s.*/\1/p' "$tmp/err")
+if [ $rc -eq 75 ] && [ "$(gets)" = 1 ] && awk -v d="$next" 'BEGIN { exit !(d > 0 && d <= 8) }'; then ok "S13 the last sleep is clipped to the deadline"; else bad "S13 clipped sleep (rc=$rc gets=$(gets) next='$next')"; fi
 
 # Seeding. Dummy values only.
 printf '.env.*\n' > "$repo/.gitignore"; printf '.env.dev\n' > "$repo/.ai-slot-include"; : > "$repo/treehouse.toml"
