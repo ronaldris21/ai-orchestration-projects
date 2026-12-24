@@ -1,0 +1,62 @@
+// CLK-49: every server entry point parses its arguments with zod, and no schema takes an unbounded string or date.
+// The rules are in ./support/input-boundary.ts; the only exemptions are in ./input-boundary.exemptions.ts.
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { EXEMPT, TODO } from "./input-boundary.exemptions";
+import { inputProblems } from "./support/input-boundary";
+
+const root = join(import.meta.dirname, "../..");
+
+describe("server entry points and their schemas", { timeout: 120_000 }, () => {
+  const problems = inputProblems(root);
+  const listed = new Set([...Object.keys(EXEMPT), ...Object.keys(TODO)]);
+
+  it("parse every argument with zod and bound every string and date", () => {
+    const open = problems.filter((p) => !listed.has(p.key)).map((p) => `${p.message}   [${p.key}]`);
+    expect(open, "parse the argument with a schema from @/lib/input, or bound the schema (docs: CLAUDE.md, Rules and their enforcers)").toEqual([]);
+  });
+
+  it("has no exemption or TODO left over from a fixed problem", () => {
+    const found = new Set(problems.map((p) => p.key));
+    expect([...listed].filter((key) => !found.has(key)), "delete these from input-boundary.exemptions.ts").toEqual([]);
+  });
+});
+
+/** The walk itself, over planted files: what it must catch, and what it must let through. */
+describe("the input-boundary walk", { timeout: 120_000 }, () => {
+  const action = (body: string) => `"use server";\nimport { z } from "zod";\n${body}`;
+  const found = inputProblems(root, {
+    "src/app/plant/actions.ts": action(`
+      import { createTag } from "@/server/tags";
+      const name = z.string().max(10);
+      export async function unparsed(value: unknown) { return String(value); }
+      export async function half(id: unknown, value: unknown) { return [name.safeParse(value), id]; }
+      export async function lookalike(value: string) { return [JSON.parse(value), Date.parse(value)]; }
+      export async function direct(value: unknown) { return name.safeParse(value); }
+      export async function throughLocals(form: FormData) { const raw = form.get("n"); const copy = { raw }; return name.safeParse(copy.raw); }
+      export async function delegated(value: unknown) { return createTag({ workspace: { id: "w" }, role: "owner" }, { name: value }); }
+      export async function ignores(_previous: unknown) { return 1; }
+    `),
+    "src/app/plant/page.tsx": `export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string }> }) { return (await searchParams).q ?? null; }`,
+    "src/app/plant/layout.tsx": `export default function Layout({ children }: { children: string }) { return children; }`,
+    "src/app/plant/api/route.ts": `export async function POST(request: Request) { return new Response(await request.text()); }`,
+    "src/server/plant.ts": `import "server-only";
+      import { z } from "zod";
+      export const loose = z.object({ name: z.string().trim(), at: z.date().min(new Date(0)), on: z.iso.date(), link: z.url() });
+      export const tight = z.object({ name: z.string().max(5), at: z.date().min(new Date(0)).max(new Date(1)), on: z.iso.date().refine(Boolean), id: z.guid() });`,
+  }).filter((p) => p.key.includes("plant"));
+
+  it("catches unparsed arguments of actions, pages and route handlers, and unbounded strings and dates", () => {
+    expect(found.map((p) => p.key).sort()).toEqual([
+      "src/app/plant/actions.ts:half(id)",
+      "src/app/plant/actions.ts:lookalike(value)",
+      "src/app/plant/actions.ts:unparsed(value)",
+      "src/app/plant/api/route.ts:POST(request)",
+      "src/app/plant/page.tsx:default(searchParams)",
+      "src/server/plant.ts:loose.at",
+      "src/server/plant.ts:loose.link",
+      "src/server/plant.ts:loose.name",
+      "src/server/plant.ts:loose.on",
+    ]);
+  });
+});
