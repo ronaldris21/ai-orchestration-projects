@@ -14,12 +14,12 @@ import { timeEntries } from "@/db/schema";
 import { getContext } from "./context";
 import { displayRefs, loadEntryViews } from "./entry-refs";
 import type { EntryResult } from "./time-entries";
-import { MAX_ENTRY_SECONDS } from "./time-entry-input";
+import { inputDate, MAX_ENTRY_SECONDS } from "./time-entry-input";
 
 const MAX_RANGE_MS = 8 * 86_400_000;
 
 const rangeInput = z
-  .object({ from: z.date(), to: z.date() })
+  .object({ from: inputDate, to: inputDate })
   .refine((r) => r.to.getTime() > r.from.getTime(), "The range must end after it starts.")
   .refine((r) => r.to.getTime() - r.from.getTime() <= MAX_RANGE_MS, "The range is longer than 8 days.");
 

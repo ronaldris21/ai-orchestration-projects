@@ -131,14 +131,18 @@ async function seedCalendarWeek(db: Sql, workspace: Workspace) {
 
 /** CLK-16: the chart labels its days, so the report is shot over one fixed past week (Mon 2026-03-09), never "today". */
 const REPORT_WEEK = "/reports/summary?from=2026-03-09&to=2026-03-15";
+/** A past year: the rows then always write their year, so the shot does not change on New Year's Day. */
+const DETAILED_MONDAY = "2025-03-10";
+const DETAILED_WEEK = `/reports/detailed?from=${DETAILED_MONDAY}&to=2025-03-16`;
+const WEEKLY_WEEK = "/reports/weekly?from=2026-03-09&to=2026-03-15";
 
-async function seedReportEntries(db: Sql, workspace: Workspace) {
+async function seedReportEntries(db: Sql, workspace: Workspace, monday = "2026-03-09") {
   const members = await db<{ id: string; name: string }[]>`
     select u.id, u.name from workspace_members m join "user" u on u.id = m.user_id where m.workspace_id = ${workspace.id}`;
   const projects = await db<{ id: string; name: string }[]>`select id, name from projects where workspace_id = ${workspace.id}`;
   const projectId = (name: string) => projects.find((p) => p.name === name)?.id ?? null;
   const entry = (userId: string, day: number, hour: number, seconds: number, project: string | null, description: string, billable: boolean) => {
-    const start = Date.parse(`2026-03-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:00:00Z`);
+    const start = Date.parse(`${monday}T00:00:00Z`) + (day * 24 + hour) * 3_600_000;
     return {
       workspace_id: workspace.id,
       user_id: userId,
@@ -152,11 +156,11 @@ async function seedReportEntries(db: Sql, workspace: Workspace) {
   };
   const ada = members.find((m) => m.name === "Ada Member")?.id ?? workspace.userId;
   await db`insert into time_entries ${db([
-    entry(workspace.userId, 9, 8, 5400, "Website redesign", "Wireframes for the pricing page", true),
-    entry(workspace.userId, 10, 13, 2700, "Quarterly report", "Client call", true),
-    entry(workspace.userId, 11, 15, 7200 + 31, "Brand guidelines", "Brand guideline draft", false),
-    entry(ada, 9, 10, 3600 + 12, "Website redesign", "Homepage build", true),
-    entry(ada, 12, 16, 1500, null, "Admin", false),
+    entry(workspace.userId, 0, 8, 5400, "Website redesign", "Wireframes for the pricing page", true),
+    entry(workspace.userId, 1, 13, 2700, "Quarterly report", "Client call", true),
+    entry(workspace.userId, 2, 15, 7200 + 31, "Brand guidelines", "Brand guideline draft", false),
+    entry(ada, 0, 10, 3600 + 12, "Website redesign", "Homepage build", true),
+    entry(ada, 3, 16, 1500, null, "Admin", false),
   ])}`;
 }
 
@@ -188,6 +192,8 @@ const LOADING_SCREENS = [
   { name: "tags", path: "/tags", from: "/profile", boundary: "src/app/(app)/tags/loading.tsx", label: "Loading tags" },
   { name: "team", path: "/team", from: "/profile", boundary: "src/app/(app)/team/loading.tsx", label: "Loading the team" },
   { name: "reports", path: "/reports", from: "/profile", boundary: "src/app/(app)/reports/loading.tsx", label: "Loading report" },
+  { name: "reports-detailed", path: "/reports/detailed", from: "/reports/summary", boundary: "src/app/(app)/reports/detailed/loading.tsx", label: "Loading the detailed report" },
+  { name: "reports-weekly", path: "/reports/weekly", from: "/reports/summary", boundary: "src/app/(app)/reports/weekly/loading.tsx", label: "Loading the weekly report" },
   { name: "calendar", path: "/calendar", from: "/profile", boundary: "src/app/(app)/calendar/loading.tsx", label: "Loading the calendar" },
   { name: "settings", path: "/settings", from: "/profile", boundary: "src/app/(app)/settings/loading.tsx", label: "Loading settings" },
   { name: "profile", path: "/profile", from: "/settings", boundary: "src/app/(app)/profile/loading.tsx", label: "Loading your profile" },
@@ -501,6 +507,69 @@ for (const theme of THEMES) {
     test(`reports summary, empty (${theme})`, async ({ page }) => {
       await page.goto("/reports/summary");
       await snap(page, "reports-summary-empty", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+    });
+
+    test(`reports detailed (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace, DETAILED_MONDAY);
+      await page.goto(DETAILED_WEEK);
+      await expect(page.getByTestId("detailed-row")).toHaveCount(5);
+      await snap(page, "reports-detailed", theme);
+    });
+
+    test(`reports detailed at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace, DETAILED_MONDAY);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto(DETAILED_WEEK);
+      await expect(page.getByTestId("detailed-row")).toHaveCount(5);
+      await snap(page, "reports-detailed-375", theme);
+    });
+
+    // CLK-22: the weekly grid over the same fixed past week as the summary shots.
+    test(`reports weekly (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.goto(WEEKLY_WEEK);
+      await snap(page, "reports-weekly", theme);
+    });
+
+    test(`reports weekly by user, with members without time (${theme})`, async ({ page, db, workspace, addMember }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await addMember("Ivy Idle");
+      await page.goto(`${WEEKLY_WEEK}&group=user&idle=1`);
+      await snap(page, "reports-weekly-users", theme);
+    });
+
+    test(`reports weekly, 375 (${theme})`, async ({ page, db, workspace }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.goto(WEEKLY_WEEK);
+      await snap(page, "reports-weekly-375", theme);
+    });
+
+    // The name column is opaque over the days that scroll under it, in the header, a hovered row and the totals.
+    test(`reports weekly, 375, scrolled to the last day (${theme})`, async ({ page, db, workspace }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.goto(WEEKLY_WEEK);
+      await page.getByTestId("weekly-grid").locator('[data-slot="table-container"]').evaluate((el) => (el.scrollLeft = el.scrollWidth));
+      await page.getByTestId("weekly-row").nth(1).hover();
+      await snap(page, "reports-weekly-375-scrolled", theme);
+    });
+
+    test(`reports weekly, empty (${theme})`, async ({ page }) => {
+      await page.goto(WEEKLY_WEEK);
+      await snap(page, "reports-weekly-empty", theme);
     });
 
     test(`profile (${theme})`, async ({ page }) => {

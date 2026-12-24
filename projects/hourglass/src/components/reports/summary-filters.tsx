@@ -13,30 +13,37 @@ import { cn } from "@/lib/utils";
 const CUSTOM = "custom";
 const DIMENSION_LABELS: Record<SubGroup, string> = { project: "Project", client: "Client", user: "User", tag: "Tag", description: "Description" };
 
-type Props = { params: SummaryParams; options: ReportFilterOptions; presets: SummaryPreset[]; activePreset: string | null };
+type Props = {
+  params: SummaryParams;
+  options: ReportFilterOptions;
+  presets: SummaryPreset[];
+  activePreset: string | null;
+  /** The "Group by" selects. A report that doesn't group turns them off and keeps the choice in its URL. */
+  grouping?: boolean;
+};
 
 /** The controls' state. The served params catch up after a navigation; two quick changes (From, then To) must build on
  * each other, not on the stale page. */
-function useSummaryNavigation(served: SummaryParams) {
+export function useSummaryNavigation<T extends SummaryParams>(served: T, serialize: (params: T) => string = serializeSummaryParams) {
   const router = useRouter();
   const pathname = usePathname();
   const { startTransition } = useSummaryUpdating();
-  const servedKey = serializeSummaryParams(served);
+  const servedKey = serialize(served);
   const [seenKey, setSeenKey] = useState(servedKey);
   const [params, setParams] = useState(served);
   if (servedKey !== seenKey) {
     setSeenKey(servedKey);
     setParams(served);
   }
-  function go(next: SummaryParams) {
+  function go(next: T) {
     setParams(next);
-    startTransition(() => router.replace(`${pathname}?${serializeSummaryParams(next)}`));
+    startTransition(() => router.replace(`${pathname}?${serialize(next)}`));
   }
   return { params, go };
 }
 
 /** The report's controls. Each change writes the new state into the URL, and the server renders the report from it. */
-export function SummaryFilters({ params: served, options, presets, activePreset }: Props) {
+export function SummaryFilters({ params: served, options, presets, activePreset, grouping = true }: Props) {
   const { params, go } = useSummaryNavigation(served);
   const [rangeError, setRangeError] = useState<string | null>(null);
 
@@ -49,10 +56,6 @@ export function SummaryFilters({ params: served, options, presets, activePreset 
     }
     setRangeError(null);
     go(next);
-  }
-
-  function changeGroup(group: Group) {
-    go({ ...params, group, sub: params.sub === group ? null : params.sub });
   }
 
   return (
@@ -83,25 +86,7 @@ export function SummaryFilters({ params: served, options, presets, activePreset 
         <Field label="To" htmlFor="range-to">
           <Input id="range-to" type="date" key={served.to} defaultValue={served.to} min="2000-01-01" max="2100-12-31" onChange={(e) => changeDate("to", e.target.value)} className="lg:w-40" />
         </Field>
-        <Field label="Group by" htmlFor="group-by">
-          <NativeSelect id="group-by" value={params.group} onChange={(e) => changeGroup(e.target.value as Group)}>
-            {GROUPS.map((g) => (
-              <option key={g} value={g}>
-                {DIMENSION_LABELS[g]}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field label="Then by" htmlFor="sub-group">
-          <NativeSelect id="sub-group" value={params.sub ?? ""} onChange={(e) => go({ ...params, sub: (e.target.value || null) as SubGroup | null })}>
-            <option value="">None</option>
-            {SUB_GROUPS.filter((g) => g !== params.group).map((g) => (
-              <option key={g} value={g}>
-                {DIMENSION_LABELS[g]}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
+        {grouping && <Grouping params={params} go={go} />}
       </div>
       <ReportFilters filters={params.filters ?? NO_FILTERS} options={options} onChange={(filters) => go({ ...params, filters })} />
       <UpdatingIndicator />
@@ -111,6 +96,39 @@ export function SummaryFilters({ params: served, options, presets, activePreset 
         </p>
       )}
     </form>
+  );
+}
+
+function Grouping({ params, go }: { params: SummaryParams; go: (next: SummaryParams) => void }) {
+  return (
+    <>
+      <Field label="Group by" htmlFor="group-by">
+        <NativeSelect
+          id="group-by"
+          value={params.group}
+          onChange={(e) => {
+            const group = e.target.value as Group;
+            go({ ...params, group, sub: params.sub === group ? null : params.sub });
+          }}
+        >
+          {GROUPS.map((g) => (
+            <option key={g} value={g}>
+              {DIMENSION_LABELS[g]}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+      <Field label="Then by" htmlFor="sub-group">
+        <NativeSelect id="sub-group" value={params.sub ?? ""} onChange={(e) => go({ ...params, sub: (e.target.value || null) as SubGroup | null })}>
+          <option value="">None</option>
+          {SUB_GROUPS.filter((g) => g !== params.group).map((g) => (
+            <option key={g} value={g}>
+              {DIMENSION_LABELS[g]}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+    </>
   );
 }
 
