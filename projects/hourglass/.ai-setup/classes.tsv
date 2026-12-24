@@ -69,8 +69,10 @@ release-gate-only-failure	spec-not-excluded-from-release-gate,release-export-mis
 secret-in-worktree	improvised-worktree,env-copied-to-worktree	bin/ai-doctor (.worktreeinclude selects no secret; test: ai-setup/tests/ai-doctor-cases.sh); bin/ai-guard denies a typed git worktree add in a treehouse repo (test: ai-setup/tests/ai-guard-cases.sh)
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
 deploy-tests-unproven	deploy-path-list-incomplete,deploy-without-deploy-tests,deploy-tests-silent-skip	projects/hourglass/scripts/lib/deploy-test-paths.test.ts, projects/hourglass/scripts/lib/deploy-tests-gate.test.ts, projects/hourglass/scripts/lib/ci-record.test.ts
-local-run-host-load	stop-gate-full-suite,uncapped-local-test-workers	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/test-changed.test.ts (pnpm test:unit: 2 workers outside CI; test:changed runs only related unit tests)
+local-run-host-load	stop-gate-full-suite,uncapped-local-test-workers,run-beside-ci	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/test-changed.test.ts (pnpm test:unit: 2 workers outside CI; test:changed runs only related unit tests); $AI_SETUP_ROOT/lib/load-gate/ holds heavy runs while a full CI runs (ai-setup/tests/ai-load-gate-cases.sh)
 vulnerable-dependency	dependency-advisory,lockfile-cve-regression	projects/hourglass/scripts/check-audit.ts (the audit stage of pnpm pipeline ci), projects/hourglass/scripts/lib/audit.test.ts (override floors)
+hook-fails-closed	-	ai-setup/tests/ai-load-gate-unit.cjs ("never refused" rows: pipeline runs, unreadable process table)
+wait-clears-in-handoff-gap	-	ai-setup/tests/ai-load-gate-unit.cjs (waitClear: clear, held, clear, clear)
 ci-reuse-without-green-record	-	$AI_SETUP_ROOT/bin/ai-ci-record (QA and release PRs; test: ai-setup/tests/ai-ci-record-cases.sh)
 live-worker-undercounted	-	bin/ai-assign (test: ai-setup/tests/ai-assign-cases.sh)
 nightly-silent-failure	failure-with-no-complaint,lock-false-loss-under-load	projects/hourglass/scripts/lib/nightly.test.ts (a night that cannot take the lock or loses it writes its row and complaint; the lock has no heartbeat check)
