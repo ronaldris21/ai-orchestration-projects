@@ -19,7 +19,7 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
   const fmt = useFormat();
   return (
     <>
-      <TableRow data-testid="detailed-row">
+      <TableRow data-testid="detailed-row" data-item-id={entry.id}>
         <TableCell className="w-full pl-4">
           <div className="grid grid-cols-[minmax(10rem,1fr)]">
             <DescriptionField entry={entry} editing={editing} className="w-full truncate text-left" inputClassName="w-full" />

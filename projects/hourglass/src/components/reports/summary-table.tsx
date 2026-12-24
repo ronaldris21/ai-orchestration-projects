@@ -31,7 +31,7 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) 
     );
   }
   return (
-    <div data-testid="summary-table" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+    <div data-testid="summary-table" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">

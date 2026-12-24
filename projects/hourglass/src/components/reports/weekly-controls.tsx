@@ -20,7 +20,7 @@ export function WeeklyControls({ params: served, options, action }: Props) {
   const canListMembers = options.team !== null && params.group === "user";
 
   return (
-    <form aria-label="Report options" onSubmit={(e) => e.preventDefault()} className="relative flex flex-col gap-2">
+    <form aria-label="Report options" data-ux="page-toolbar" onSubmit={(e) => e.preventDefault()} className="relative flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <GroupToggle group={params.group} onChange={(group) => go({ ...params, group })} />
         {canListMembers && (
