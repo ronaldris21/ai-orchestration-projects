@@ -60,7 +60,7 @@ export type ManualRange = { ok: true; startAt: Date; endAt: Date } | { ok: false
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-function isCivilDate(date: string): boolean {
+export function isCivilDate(date: string): boolean {
   const m = DATE.exec(date);
   if (!m) return false;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
@@ -85,7 +85,7 @@ export function manualEntryRange(fields: ManualFields, date: string, timeZone: s
 
 export type ManualSubmitInput = {
   fields: ManualFields;
-  /** The field the user changed last: a duration typed on purpose is never questioned. */
+  /** `duration` while the length on show is one the user typed, which is never questioned, else the clock field that set it. */
   edited: ManualField;
   date: string;
   timeZone: string;

@@ -9,8 +9,8 @@ const FIELDS = [
   { cell: "", label: "w-16", control: "lg:w-36" },
   { cell: "", label: "w-16", control: "lg:w-36" },
 ];
-/** The filter bar's four menus, its billable select and its description box. */
-const FILTERS = ["w-24", "w-24", "w-24", "w-20", "w-32", "min-w-60 flex-1 lg:max-w-80"];
+/** The filter bar's four menus, its billable select, its description box and the export button at its end. */
+const FILTERS = ["w-24", "w-24", "w-24", "w-20", "w-32", "min-w-60 flex-1 lg:max-w-80", "ml-auto w-31"];
 const TABLE_ROWS = 6;
 
 /** The report controls and the totals, which every report starts with. */
