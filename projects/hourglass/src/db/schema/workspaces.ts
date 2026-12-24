@@ -11,6 +11,8 @@ export type WorkspaceRole = (typeof workspaceRole.enumValues)[number];
 export const workspaces = pgTable("workspaces", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
+  /** ISO 4217. Members never receive it: only src/server/rates.ts reads it. */
+  currency: text("currency").notNull().default("USD"),
   createdAt: timestamp("created_at", tz).notNull().defaultNow(),
 });
 
