@@ -18,8 +18,9 @@
 # A slot is returned only when all of this holds: the branch is checked out in it, the ticket's assignee has held it since
 # before the merge, no process runs in it, its commits are in the PR, and the ticket is `testing`. Any other slot is kept
 # and named; that is a note, not a failure.
-# Any failure names its step and changes neither ticket, log nor slot. Running it again is always safe: on a PR that is
-# already merged it re-checks 1 and 3's verdict and patch, then does only the bookkeeping that is missing.
+# Any failure names its step and changes neither ticket, log nor slot. A merge that gh failed and GitHub still shows as
+# OPEN also leaves no merge.pin-<pr> behind. Running it again is always safe: on a PR that is already merged it re-checks
+# 1 and 3's verdict and patch, then does only the bookkeeping that is missing.
 #   exit 0 landed and bookkept   exit 1 refused, or merged with bookkeeping left (the message says which)
 #   exit 75 another ai-merge is running   exit 130 interrupted, run it again
 set -uo pipefail
@@ -168,14 +169,19 @@ if [ -z "$merged" ]; then
   echo "$pinned" >"$state/merge.pin-$pr" || refuse "cannot write in $state"
   step=merge
   # GitHub can pin the head but not the base, so a retarget in this last instant is caught after the merge.
-  # gh's exit code decides nothing: a lost answer can hide a merge, and success can mean queued. GitHub's state decides.
-  gh pr merge "$pr" --merge --match-head-commit "$want" >"$state/merge.out" 2>&1
+  # gh's exit code does not say whether it merged: a lost answer can hide a merge, and success can mean queued. GitHub's
+  # state decides.
+  gh_failed=""
+  gh pr merge "$pr" --merge --match-head-commit "$want" >"$state/merge.out" 2>&1 || gh_failed=1
   for _ in 1 2 3 4 5; do
     confirmed=""
     if read_pr; then confirmed=$pr_state; [ "$pr_state" != MERGED ] || break; fi
     sleep 2 9>&-
   done
   [ -n "$confirmed" ] || { step=confirm; refuse "GitHub did not say whether #$pr merged: run the same command again. $(cat "$state/merge.out")"; }
+  # Nothing landed: a pin kept here would only stop a later run that finds the PR merged at another head. Every other
+  # answer keeps it, since a merge that gh reported as done can still land.
+  if [ -n "$gh_failed" ] && [ "$confirmed" = OPEN ]; then rm -f "$state/merge.pin-$pr"; fi
   [ "$confirmed" = MERGED ] || refuse "#$pr is still $confirmed. $(cat "$state/merge.out")"
   merged=1
   landed_as_checked
