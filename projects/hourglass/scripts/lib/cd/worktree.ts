@@ -5,7 +5,6 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync 
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { childEnv, git, gitOk, mainCheckout, projectPrefix, runLogged, sharedProjectDir } from "./exec";
-import type { Pair } from "./plan";
 
 /** `$HOURGLASS_CD_HOME`, else ~/.local/state/hourglass-cd/<repo>-<hash of its path>. */
 export function cdHome(): string {
@@ -21,7 +20,7 @@ const inside = (child: string, parent: string) => child === parent || child.star
  * Checks out `sha` (detached) in the environment's worktree, removes every untracked and ignored file except node_modules, copies the project's env files in from the main checkout, and installs dependencies from the lockfile.
  * Returns the project folder inside the worktree. Throws if the result isn't a clean checkout of `sha`.
  */
-export async function prepareWorktree(pair: Pair, sha: string, logFile: string): Promise<string> {
+export async function prepareWorktree(pair: { env: string }, sha: string, logFile: string): Promise<string> {
   const wt = join(cdHome(), "worktrees", pair.env);
   mkdirSync(join(cdHome(), "worktrees"), { recursive: true });
   const main = realpathSync(mainCheckout());

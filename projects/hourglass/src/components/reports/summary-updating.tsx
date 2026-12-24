@@ -58,7 +58,7 @@ export function UpdatingIndicator() {
   const { visible } = useSummaryUpdating();
   return (
     <>
-      <div className={cn("flex h-4 items-center gap-2 text-xs text-muted-foreground lg:absolute lg:top-9 lg:right-0", !visible && "invisible")} aria-hidden>
+      <div className={cn("flex h-4 items-center gap-2 text-xs text-muted-foreground lg:absolute lg:-top-5 lg:right-0", !visible && "invisible")} aria-hidden>
         <LoaderCircle data-slot="spinner" className="size-4 animate-spin motion-reduce:animate-none" />
         Updating…
       </div>

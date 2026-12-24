@@ -12,9 +12,9 @@ import { serializeWeeklyParams, WEEKLY_GROUP_LABELS, WEEKLY_GROUPS, type WeeklyG
 import { addDays } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
-type Props = { params: WeeklyParams; options: ReportFilterOptions };
+type Props = { params: WeeklyParams; options: ReportFilterOptions; action: React.ReactNode };
 
-export function WeeklyControls({ params: served, options }: Props) {
+export function WeeklyControls({ params: served, options, action }: Props) {
   const { params, go } = useSummaryNavigation(served, serializeWeeklyParams);
   // Only a caller who may filter by people (owner or admin) has other members to list.
   const canListMembers = options.team !== null && params.group === "user";
@@ -31,7 +31,7 @@ export function WeeklyControls({ params: served, options }: Props) {
         )}
         <WeekPicker from={params.from} to={params.to} onChange={(from) => go({ ...params, from, to: addDays(from, 6) })} />
       </div>
-      <ReportFilters filters={params.filters} options={options} onChange={(filters) => go({ ...params, filters })} />
+      <ReportFilters filters={params.filters} options={options} onChange={(filters) => go({ ...params, filters })} action={action} />
       <UpdatingIndicator />
     </form>
   );

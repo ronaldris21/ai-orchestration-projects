@@ -2,7 +2,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { killGroupOnCleanup } from "../cleanup";
+import { killGroupOnAbort, killGroupOnCleanup } from "../cleanup";
 import { PROJECT_ROOT, maskSecrets } from "../env";
 
 export const git = (args: string[], cwd = PROJECT_ROOT) =>
@@ -35,13 +35,15 @@ export type Logged = { code: number; tail: string };
 /**
  * Runs a command, appending its masked output to `logFile`. Nothing raw reaches the terminal. `group` gives it its own
  * process group, which SIGINT/SIGTERM/SIGHUP to this process kill before any earlier cleanup (a lock release) runs.
+ * `signal` (with `group`) kills that group when it aborts.
  */
-export function runLogged(cmd: string, args: string[], logFile: string, opts: { cwd: string; env?: NodeJS.ProcessEnv; group?: boolean }): Promise<Logged> {
+export function runLogged(cmd: string, args: string[], logFile: string, opts: { cwd: string; env?: NodeJS.ProcessEnv; group?: boolean; signal?: AbortSignal }): Promise<Logged> {
   mkdirSync(dirname(logFile), { recursive: true });
   appendFileSync(logFile, maskSecrets(`\n$ ${cmd} ${args.join(" ")}   (in ${opts.cwd})\n`));
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env ?? childEnv(), stdio: ["ignore", "pipe", "pipe"], detached: opts.group });
     if (opts.group) killGroupOnCleanup(child);
+    if (opts.group && opts.signal) killGroupOnAbort(child, opts.signal);
     let out = "";
     const take = (c: Buffer) => {
       const text = maskSecrets(c.toString());
