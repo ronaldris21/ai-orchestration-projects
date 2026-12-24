@@ -35,9 +35,8 @@ const sameClock = (text: string, original: Date, timeZone: string): boolean => {
 type Named = { date: string; minutes: number; text: string; original: Date; after?: Date };
 
 /**
- * The instant a clock field names on `date`. A time the user left alone on its own day keeps the saved instant, second
- * occurrence included; on another day it keeps its clock and seconds. A time that happens twice takes the first
- * occurrence after `after`, else the first. Undefined when the day skips it.
+ * A time left alone on its own day keeps the saved instant, second occurrence included. Else a time that happens twice
+ * takes the first occurrence after `after`, else the first. Undefined when the day skips it.
  */
 function instantOf({ date, minutes, text, original, after }: Named, timeZone: string): Date | undefined {
   const untouched = sameClock(text, original, timeZone);

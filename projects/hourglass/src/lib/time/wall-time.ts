@@ -1,7 +1,4 @@
-/**
- * A typed wall time on a civil date, as an instant. Read through `Intl` offsets only: date-fns-tz's `fromZonedTime` moves
- * a time the clocks skip without saying so, and which of a doubled time it takes depends on the host's own zone.
- */
+// Read through `Intl` offsets only: date-fns-tz's `fromZonedTime` moves a skipped time without saying so, and which of a doubled time it takes depends on the host's zone.
 import { localDate, localDateTime } from "./zone";
 
 /** How the user reads a clock time ("HH:mm"); `bare` drops AM and PM. */
@@ -35,14 +32,10 @@ export function missingTime(date: string, clock: string, timeZone: string, text:
   const wall = Date.parse(`${date}T${clock}Z`);
   const before = offset(wall - DAY_MS, timeZone);
   const after = offset(wall + DAY_MS, timeZone);
-  let [low, high] = [wall - after, wall - before];
-  while (high - low > MINUTE_MS) {
-    const middle = low + Math.floor((high - low) / (2 * MINUTE_MS)) * MINUTE_MS;
-    if (offset(middle, timeZone) === after) high = middle;
-    else low = middle;
-  }
+  let jump = wall - after;
+  while (offset(jump, timeZone) !== after) jump += MINUTE_MS;
   const read = (ms: number) => text(new Date(ms).toISOString().slice(11, 16), true);
-  return `${text(clock.slice(0, 5))} does not exist on this day: clocks jump from ${read(high + before)} to ${read(high + after)}`;
+  return `${text(clock.slice(0, 5))} does not exist on this day: clocks jump from ${read(jump + before)} to ${read(jump + after)}`;
 }
 
 /** One line for each instant whose clock time happens twice that day, saying which of the two it is. */

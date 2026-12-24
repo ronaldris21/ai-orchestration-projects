@@ -27,19 +27,16 @@ export function formatClock(minutes: number): string {
   return `${pad2(Math.floor(wrapped / 60))}:${pad2(wrapped % 60)}`;
 }
 
-/** The day the clock fields are read on. */
 export type ManualDay = { date: string; timeZone: string };
 /** A day without clock changes: plain clock arithmetic. */
 const ANY_DAY: ManualDay = { date: "2000-01-01", timeZone: "UTC" };
-
-type ClockSpan = { ok: true; startAt: Date; endAt: Date } | { ok: false; error: string; field: "start" | "end" };
 
 /**
  * The instants two clock times name on `date`. The start takes its first occurrence; the end takes the first one after
  * the start, on the next day when it reads earlier and that day has none left. Equal times are an empty span.
  */
-function clockSpan({ date, timeZone }: ManualDay, start: number, end: number, text?: ClockText): ClockSpan {
-  const missing = (field: "start" | "end", day: string, minutes: number): ClockSpan => ({ ok: false, error: missingTime(day, formatClock(minutes), timeZone, text), field });
+function clockSpan({ date, timeZone }: ManualDay, start: number, end: number, text?: ClockText): ManualRange {
+  const missing = (field: "start" | "end", day: string, minutes: number): ManualRange => ({ ok: false, error: missingTime(day, formatClock(minutes), timeZone, text), field });
   const [startAt] = wallInstants(date, formatClock(start), timeZone);
   if (!startAt) return missing("start", date, start);
   const sameDay = wallInstants(date, formatClock(end), timeZone);
@@ -95,7 +92,6 @@ export function isCivilDate(date: string): boolean {
 
 const EMPTY = "The entry must be longer than zero.";
 
-/** The length the duration field asks for on `date`, or why it can't be saved. */
 export function typedSeconds(text: string, date: string): { ok: true; seconds: number } | { ok: false; error: string } {
   const duration = parseDuration(text);
   if (!duration.ok) return { ok: false, error: duration.message };
@@ -105,7 +101,6 @@ export function typedSeconds(text: string, date: string): { ok: true; seconds: n
 
 type Reading = { fields: ManualFields; date: string; start: number; timeZone: string; clockText?: ClockText };
 
-/** A typed duration, exact from the start. */
 function durationRange({ fields, date, start, timeZone, clockText }: Reading): ManualRange {
   const length = typedSeconds(fields.duration, date);
   if (!length.ok) return length;
@@ -114,7 +109,6 @@ function durationRange({ fields, date, start, timeZone, clockText }: Reading): M
   return { ok: true, startAt, endAt: new Date(startAt.getTime() + length.seconds * 1000) };
 }
 
-/** Typed clock fields, both stored as typed. */
 function typedClocksRange({ fields, date, start, timeZone, clockText }: Reading): ManualRange {
   const end = parseClock(fields.end);
   if (end === null) return { ok: false, error: "Enter an end time like 17:00." };
@@ -123,11 +117,7 @@ function typedClocksRange({ fields, date, start, timeZone, clockText }: Reading)
   return span.ok && span.endAt <= span.startAt ? { ok: false, error: EMPTY } : span;
 }
 
-/**
- * The instants to store for the fields on `date` in `timeZone`. A duration the user typed (the default) is stored
- * exactly, from the start. When they typed the clock fields, both times are stored as typed and the length is whatever
- * really passes between them.
- */
+/** A duration the user typed (the default) is stored exactly, from the start. Typed clock fields are both stored as typed. */
 export function manualEntryRange(fields: ManualFields, date: string, timeZone: string, { edited = "duration", clockText }: RangeOptions = {}): ManualRange {
   const start = parseClock(fields.start);
   if (start === null) return { ok: false, error: "Enter a start time like 09:00." };

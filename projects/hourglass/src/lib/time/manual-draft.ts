@@ -47,9 +47,11 @@ export function editManualDraft(draft: ManualDraft, { field, value }: ManualEdit
 function follow(edit: ManualDraft, clock: ManualClock): ManualDraft {
   const draft = { ...edit, missingOn: undefined };
   if (draft.edited === "duration" && draft.fields.duration === "" && !draft.own.start) return emptied(draft, clock);
-  const duration = parseDuration(draft.fields.duration);
-  if (draft.edited === "duration" && !duration.ok) return { ...draft, endsAt: null };
-  if (draft.edited === "duration" && duration.ok && !draft.own.start) return countBack(draft, duration.seconds, clock);
+  if (draft.edited === "duration") {
+    const duration = parseDuration(draft.fields.duration);
+    if (!duration.ok) return { ...draft, endsAt: null };
+    if (!draft.own.start) return countBack(draft, duration.seconds, clock);
+  }
   const day = { date: draft.date, timeZone: clock.timeZone };
   return { ...draft, fields: editManualField(draft.fields, draft.edited, draft.fields[draft.edited], day), endsAt: null };
 }
@@ -85,14 +87,10 @@ function endInstant(draft: ManualDraft, seconds: number, pinned: boolean, { now,
   if (end === null || (pinned && !isCivilDate(date))) return null;
   const on = (day: string) => wallInstants(day, formatClock(end), timeZone)[0];
   if (!pinned) return on(localDate(now, timeZone)) ?? { missingOn: localDate(now, timeZone) };
-  return onPickedDay({ date, end, seconds, typedEnd: own.end }, timeZone);
+  return onPickedDay(on, { date, end, seconds, typedEnd: own.end }, timeZone);
 }
 
-type Picked = { date: string; end: number; seconds: number; typedEnd: boolean };
-
-/** The end that puts the start on the picked day. */
-function onPickedDay({ date, end, seconds, typedEnd }: Picked, timeZone: string): Date | { missingOn: string } {
-  const on = (day: string) => wallInstants(day, formatClock(end), timeZone)[0];
+function onPickedDay(on: (day: string) => Date | undefined, { date, end, seconds, typedEnd }: { date: string; end: number; seconds: number; typedEnd: boolean }, timeZone: string): Date | { missingOn: string } {
   const guess = addDays(date, Math.max(0, Math.ceil((seconds - end * 60) / 86_400)));
   // A clock change can push the start off the picked day, so the days either side are tried too, earliest first.
   const fits = [addDays(guess, -1), guess, addDays(guess, 1)].map(on).find((at) => at && localDate(new Date(at.getTime() - seconds * 1000), timeZone) === date);
@@ -118,7 +116,6 @@ export function manualDraftDayOffset(draft: ManualDraft, timeZone: string): numb
 
 type PlanOptions = { timeZone: string; overnightConfirmed: boolean; clockText?: ClockText };
 
-/** Why an end the user typed gives no instant to count back from. */
 function endError({ fields, date, missingOn }: ManualDraft, { timeZone, clockText }: PlanOptions): ManualSubmit {
   const end = parseClock(fields.end);
   if (end === null) return { kind: "error", error: "Enter an end time like 17:00." };

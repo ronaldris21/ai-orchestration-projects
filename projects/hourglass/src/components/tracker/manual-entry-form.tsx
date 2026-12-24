@@ -63,8 +63,8 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
   const submit = async (overnightConfirmed: boolean, confirmed = false) => {
     if (saving) return;
     const plan = planManualDraft(draft, { timeZone, overnightConfirmed, clockText: fmt.wallClock });
-    // A skipped time is already explained under the bar.
-    if (plan.kind === "error") return plan.error === clocks.error ? undefined : notify("error", plan.error);
+    // A skipped time the user set is already explained under the bar.
+    if (plan.kind === "error") return plan.field && draft.own[plan.field] ? undefined : notify("error", plan.error);
     if (plan.kind === "confirm-overnight") return setPending({ kind: "overnight", seconds: plan.seconds });
     setPending(null);
     await save(plan.startAt, plan.endAt, confirmed);

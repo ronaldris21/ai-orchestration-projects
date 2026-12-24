@@ -32,16 +32,8 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 
 ## Typed wall times (`wall-time.ts`, CLK-321)
 
-Every clock time a user types is resolved here, never with `fromZonedTime`.
-
-| function | notes |
-|---|---|
-| `wallInstants(date, "HH:mm[:ss]", tz)` | the instants the zone reads that: one, two (a doubled hour, earlier first), or none (skipped) |
-| `missingTime(date, clock, tz, clockText?)` | the message for a skipped time |
-| `occurrenceNotes(instants, tz, clockText?)` | the "happens twice" lines a form shows before saving |
-
-A start takes the first occurrence; an end takes the first one after the start. A time the user did not change keeps its
-exact instant. A skipped time is refused.
+Resolve every typed clock time with `wallInstants` (none, one or two instants), never `fromZonedTime`. A start takes the
+first occurrence, an end the first after the start, an unchanged time keeps its instant, a skipped time is refused.
 
 ## The manual bar's state (`manual-draft.ts`, CLK-220)
 
