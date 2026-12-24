@@ -1,17 +1,33 @@
 import type { Formatter } from "@/lib/format";
+import { PROJECT_COLORS } from "@/lib/project-colors";
 import { addDays, startOfWeekDate, type WeekStart } from "@/lib/time";
 
-export type ChartUnit = "day" | "week";
-/** Inclusive civil dates. A day bucket has `from === to`; a week bucket is clipped to the report's range. */
+export type ChartUnit = "day" | "week" | "month";
+/** Inclusive civil dates. A day bucket has `from === to`; a week or month bucket is clipped to the report's range. */
 export type ChartBucket = { from: string; to: string };
 
 const MAX_DAILY_BARS = 31;
+/** Past half a year, weeks are too thin to read: the bars are months. */
+const MAX_WEEKLY_DAYS = 182;
+
+function unitFor(from: string, to: string): ChartUnit {
+  if (to < addDays(from, MAX_DAILY_BARS)) return "day";
+  return to < addDays(from, MAX_WEEKLY_DAYS) ? "week" : "month";
+}
+
+const firstOfNextMonth = (day: string) => `${addDays(`${day.slice(0, 7)}-01`, 31).slice(0, 7)}-01`;
+
+const NEXT_BUCKET: Record<ChartUnit, (day: string, weekStartsOn: WeekStart) => string> = {
+  day: (day) => addDays(day, 1),
+  week: (day, weekStartsOn) => addDays(startOfWeekDate(day, weekStartsOn), 7),
+  month: firstOfNextMonth,
+};
 
 export function chartBuckets(from: string, to: string, weekStartsOn: WeekStart): { unit: ChartUnit; buckets: ChartBucket[] } {
-  const unit: ChartUnit = to < addDays(from, MAX_DAILY_BARS) ? "day" : "week";
+  const unit = unitFor(from, to);
   const buckets: ChartBucket[] = [];
   for (let day = from; day <= to; ) {
-    const next = unit === "day" ? addDays(day, 1) : addDays(startOfWeekDate(day, weekStartsOn), 7);
+    const next = NEXT_BUCKET[unit](day, weekStartsOn);
     const last = addDays(next, -1);
     buckets.push({ from: day, to: last < to ? last : to });
     day = next;
@@ -24,6 +40,8 @@ const WEEKDAY = civil({ weekday: "short" });
 const at = (date: string) => new Date(`${date}T00:00:00Z`);
 
 export const weekdayName = (date: string) => WEEKDAY.format(at(date));
+const MONTH = civil({ month: "short" });
+export const monthName = (date: string) => MONTH.format(at(date));
 export function bucketLabel({ from, to }: ChartBucket, fmt: Pick<Formatter, "date">): string {
   return from === to ? fmt.date(from, { weekday: true }) : `${fmt.date(from)} – ${fmt.date(to)}`;
 }
@@ -57,16 +75,22 @@ export function donutSlices(seconds: number[]): { offset: number; share: number 
   });
 }
 
-/** Shades of the text colour, each at 3:1 or better on a card in both themes. */
-const shade = (share: number) => `color-mix(in oklab, var(--foreground) ${share}%, var(--card))`;
-/** For "(No tag)", "(No client)" and the like, so missing data is never the loudest slice. */
-const QUIET = shade(48);
-const SHADES = [75, 95, 60, 85].map(shade);
+/** More groups than this and the smallest are drawn as one "Other" slice. */
+export const MAX_SLICES = 8;
 
-export function neutralSliceColors(keys: (string | null)[]): string[] {
+/** Keeps the first MAX_SLICES groups (a report lists them largest first) and folds the rest into one made by `other`. */
+export function foldGroups<T extends { seconds: number }>(groups: readonly T[], other: (count: number, seconds: number) => T): T[] {
+  if (groups.length <= MAX_SLICES) return [...groups];
+  const rest = groups.slice(MAX_SLICES);
+  return [...groups.slice(0, MAX_SLICES), other(rest.length, rest.reduce((n, g) => n + g.seconds, 0))];
+}
+
+/** Hues far apart from their neighbours, from the palette the app already uses for projects. */
+const HUES = [0, 6, 2, 8, 4, 9, 7, 11].map((i) => PROJECT_COLORS[i]!);
+/** For "(No tag)", "(No client)", "Other" and the like, so missing data is never the loudest slice. */
+export const QUIET_SLICE = "var(--muted-foreground)";
+
+export function categoricalSliceColors(keys: (string | null)[]): string[] {
   let named = 0;
-  const colors = keys.map((key) => (key === null ? QUIET : SHADES[named++ % SHADES.length]!));
-  // The ring closes: a last slice that would touch a first slice of the same shade takes the next one.
-  if (colors.length > 1 && colors.at(-1) === colors[0]) colors[colors.length - 1] = SHADES[1]!;
-  return colors;
+  return keys.map((key) => (key === null ? QUIET_SLICE : HUES[named++ % HUES.length]!));
 }

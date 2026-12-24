@@ -3,7 +3,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Formatter } from "@/lib/format";
 import { useFormat } from "@/lib/format/provider";
-import { axisTicks, bucketLabel, tickLabel, weekdayName, type ChartUnit } from "@/lib/reports/chart";
+import { axisTicks, bucketLabel, monthName, tickLabel, weekdayName, type ChartUnit } from "@/lib/reports/chart";
 import { cn } from "@/lib/utils";
 import type { SummaryBucket } from "@/server/reports";
 
@@ -35,7 +35,7 @@ function useRovingBars(count: number) {
   return { bars, stop: stop < count ? stop : 0, setStop, onKeyDown };
 }
 
-export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket[] }) {
+export function SummaryBarChart({ unit, buckets, totals }: { unit: ChartUnit; buckets: SummaryBucket[]; totals: React.ReactNode }) {
   const fmt = useFormat();
   const [active, setActive] = useState<number | null>(null);
   const { bars, stop, setStop, onKeyDown } = useRovingBars(buckets.length);
@@ -45,7 +45,8 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
   const shown = active === null ? undefined : buckets[active];
 
   return (
-    <div data-testid="summary-chart" data-unit={unit} className="flex h-72 flex-col gap-4 rounded-lg border bg-card p-4 shadow-xs">
+    <div data-testid="summary-chart" data-unit={unit} className="flex h-64 flex-col gap-3 rounded-lg border bg-card px-4 py-3 shadow-xs">
+      {totals}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h2 className="text-sm font-medium">{title}</h2>
         <ul className="flex gap-4 text-xs text-muted-foreground">
@@ -155,7 +156,7 @@ function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket
             style={{ left: `${((i + 0.5) / buckets.length) * 100}%` }}
           >
             {unit === "day" && buckets.length <= 7 && <span className="block leading-3">{weekdayName(b.from)}</span>}
-            <span className="block leading-3">{fmt.axisDate(b.from)}</span>
+            <span className="block leading-3">{unit === "month" ? monthName(b.from) : fmt.axisDate(b.from)}</span>
           </span>
         ) : null,
       )}

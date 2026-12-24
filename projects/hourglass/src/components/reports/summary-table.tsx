@@ -11,9 +11,9 @@ import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import type { SummaryChild, SummaryGroup, SummaryReport } from "@/server/reports";
 
-type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null; filtered: boolean };
+type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null; filtered: boolean; controls: React.ReactNode };
 
-export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) {
+export function SummaryTable({ report, groupLabel, subLabel, filtered, controls }: Props) {
   const fmt = useFormat();
   if (report.groups.length === 0) {
     return (
@@ -32,6 +32,7 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) 
   }
   return (
     <div data-testid="summary-table" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+      {controls}
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">

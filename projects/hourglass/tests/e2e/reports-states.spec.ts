@@ -1,8 +1,9 @@
-// CLK-206: the Summary report's loading skeleton, its updating state, the small-screen filter grid and the empty action.
+// CLK-206: the Summary report's loading skeleton, its updating state, its toolbar at three widths and the empty action.
 import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
+import { dateField, pickPreset } from "./date-field";
 import { shownBox } from "./helpers";
 
 const timeZone = "UTC";
@@ -108,7 +109,7 @@ test("reports: a slow filter change dims the results after 200ms, says it is upd
   await expect(page.getByText("Updating…")).toBeHidden();
 
   const release = await holdRsc(page, (pathname) => pathname === "/reports/summary");
-  await page.getByLabel("Date range").selectOption("lastWeek");
+  await pickPreset(page, "Last week");
 
   await expect(results).toHaveAttribute("aria-busy", "true");
   await expect(page.getByRole("form", { name: "Report options" })).not.toHaveAttribute("aria-busy", /.*/);
@@ -146,7 +147,7 @@ test("reports: nothing is drawn while a filter change answers within 200ms", asy
   });
   const release = await holdRsc(page, (pathname) => pathname === "/reports/summary");
   await page.clock.pauseAt(Date.now() + 60_000);
-  await page.getByLabel("Date range").selectOption("lastWeek");
+  await pickPreset(page, "Last week");
   await expect(page.getByTestId("summary-results")).toHaveAttribute("aria-busy", "true");
   await page.clock.runFor(199);
   release();
@@ -155,34 +156,41 @@ test("reports: nothing is drawn while a filter change answers within 200ms", asy
   expect(await page.evaluate(() => (window as unknown as { __sawUpdating: boolean }).__sawUpdating)).toBe(false);
 });
 
-for (const width of [375, 768]) {
-  test(`reports: at ${width} the filter bar is a two-column grid with every control filling its cell`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto("/reports/summary");
-    const form = await shownBox(page.getByRole("form", { name: "Report options" }));
-    const field = (label: string) => shownBox(page.getByLabel(label));
-    const [range, from, to, group, sub] = await Promise.all(["Date range", "From", "To", "Group by", "Then by"].map(field));
-    expect(range!.width).toBeCloseTo(form.width, 0);
-    expect(from!.y).toBeCloseTo(to!.y, 0);
-    expect(group!.y).toBeCloseTo(sub!.y, 0);
-    expect(from!.y).toBeGreaterThan(range!.y + range!.height);
-    expect(group!.y).toBeGreaterThan(from!.y + from!.height);
-    expect(from!.x).toBeCloseTo(range!.x, 0);
-    expect(group!.x).toBeCloseTo(range!.x, 0);
-    expect(from!.width).toBeCloseTo(to!.width, 0);
-    expect(group!.width).toBeCloseTo(sub!.width, 0);
-    expect(from!.width).toBeCloseTo(group!.width, 0);
-    expect(from!.width * 2 + (to!.x - (from!.x + from!.width))).toBeCloseTo(form.width, 0);
-    expect(to!.x + to!.width).toBeCloseTo(form.x + form.width, 0);
-  });
-}
+test("reports: at 375 the date field spans the toolbar and the filters fold behind one button", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/reports/summary");
+  const form = await shownBox(page.getByRole("form", { name: "Report options" }));
+  expect((await shownBox(dateField(page))).width).toBeCloseTo(form.width, 0);
+  await expect(page.getByLabel("Billable", { exact: true })).toBeHidden();
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Filters" });
+  await sheet.getByLabel("Billable", { exact: true }).selectOption("yes");
+  await expect(page).toHaveURL(/billable=yes/);
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("button", { name: "Filters (1)" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove filter Only billable" }).click();
+  await expect(page).not.toHaveURL(/billable/);
+});
 
-test("reports: at 1440 the filter bar is one row", async ({ page }) => {
+test("reports: at 768 the filters sit in the toolbar and the grouping at the head of the table", async ({ page, db, workspace }) => {
+  await seedReport(db, workspace);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.goto("/reports/summary");
+  await expect(page.getByLabel("Billable", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeHidden();
+  for (const label of ["Group by", "Then by"]) await expect(page.getByTestId("summary-table").getByLabel(label)).toBeVisible();
+});
+
+test("reports: at 1440 the toolbar is one row and the table starts above 520px", async ({ page, db, workspace }) => {
+  await seedReport(db, workspace);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/reports/summary");
-  const tops = await Promise.all(["Date range", "From", "To", "Group by", "Then by"].map(async (label) => (await shownBox(page.getByLabel(label))).y));
+  const controls = [dateField(page), page.getByTestId("filter-project"), page.getByLabel("Description contains"), page.getByRole("link", { name: "Export CSV" })];
+  const tops = await Promise.all(controls.map(async (control) => (await shownBox(control)).y));
   for (const top of tops) expect(top).toBeCloseTo(tops[0]!, 0);
-  expect((await shownBox(page.getByLabel("From"))).width).toBeCloseTo(160, 0);
+  expect((await shownBox(page.getByRole("columnheader", { name: "Duration" }))).y).toBeLessThan(520);
 });
 
 test("reports: the empty range offers the Time tracker", async ({ page }) => {

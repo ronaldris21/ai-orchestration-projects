@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormat } from "@/lib/format/provider";
-import { donutSlices, neutralSliceColors } from "@/lib/reports/chart";
+import { categoricalSliceColors, donutSlices, foldGroups } from "@/lib/reports/chart";
 import { formatPercent } from "@/lib/reports/percent";
 import type { Group } from "@/lib/reports/summary-url";
 import { cn } from "@/lib/utils";
@@ -18,15 +18,16 @@ type Props = { groups: SummaryGroup[]; totalSeconds: number; grouping: Group };
 export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
   const fmt = useFormat();
   const [active, setActive] = useState<number | null>(null);
-  const slices = donutSlices(groups.map((g) => g.seconds));
-  const neutrals = neutralSliceColors(groups.map((g) => g.key));
+  const folded = foldGroups(groups, (count, seconds) => ({ key: null, label: `Other (${count})`, color: null, secondary: null, seconds, billableSeconds: 0, children: [] }));
+  const slices = donutSlices(folded.map((g) => g.seconds));
+  const hues = categoricalSliceColors(folded.map((g) => g.key));
   /** The ring is then shared out by the rows' sum, while each percentage stays a share of the real total. */
   const overlapping = grouping === "tag" && groups.reduce((n, g) => n + g.seconds, 0) > totalSeconds;
-  const items = groups.map((g, i) => ({
-    key: g.key === null ? "none" : `key:${g.key}`,
+  const items = folded.map((g, i) => ({
+    key: g.key === null ? `none:${g.label}` : `key:${g.key}`,
     name: g.label,
     client: g.secondary,
-    color: grouping === "project" ? (g.color ?? "var(--muted-foreground)") : neutrals[i]!,
+    color: grouping === "project" ? (g.color ?? "var(--muted-foreground)") : hues[i]!,
     duration: fmt.duration(g.seconds),
     percent: formatPercent(g.seconds, totalSeconds),
     ...slices[i]!,
@@ -57,6 +58,9 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
               onClick={() => setActive(i)}
             />
           ))}
+          {items.map((item, i) => (
+            <SliceNumber key={item.key} number={i + 1} middle={item.offset + item.share / 2} share={item.share} />
+          ))}
         </svg>
         <Center item={shown} total={fmt.duration(totalSeconds)} />
       </div>
@@ -70,6 +74,10 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
             onPointerLeave={() => setActive(null)}
           >
             <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
+            {/* The number ties the row to its slice without relying on color. */}
+            <span aria-hidden className="w-3 shrink-0 text-muted-foreground tabular-nums">
+              {i + 1}
+            </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate" title={item.name}>
                 {item.name}
@@ -86,6 +94,25 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
         ))}
       </ul>
     </div>
+  );
+}
+
+/** A slice under this share of the ring has no room for its number; its legend row keeps it in order. */
+const NUMBERED_FROM = 6;
+
+/** The legend's number on its slice, upright on a disc of the card's color. */
+function SliceNumber({ number, middle, share }: { number: number; middle: number; share: number }) {
+  if (share < NUMBERED_FROM) return null;
+  const angle = (middle / 100) * 2 * Math.PI;
+  const x = 21 + RADIUS * Math.cos(angle);
+  const y = 21 + RADIUS * Math.sin(angle);
+  return (
+    <g aria-hidden className="pointer-events-none" transform={`rotate(90 ${x} ${y})`}>
+      <circle cx={x} cy={y} r="2.3" className="fill-card" />
+      <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize="3" className="fill-foreground">
+        {number}
+      </text>
+    </g>
   );
 }
 

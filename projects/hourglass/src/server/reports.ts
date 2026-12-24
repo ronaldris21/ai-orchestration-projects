@@ -397,7 +397,7 @@ export async function getWeeklyReport(input: WeeklyInput): Promise<ReportResult<
   return { ok: true, value: toGrid(days, group, cells, listed) };
 }
 
-/** Time per local day of the range, or per week over 31 days, with empty buckets kept. */
+/** Time per local day of the range, per week over 31 days or per month past half a year, with empty buckets kept. */
 export async function getSummaryChart(input: EntryQuery): Promise<ReportResult<SummaryChart>> {
   const parsed = orderedRangeInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };

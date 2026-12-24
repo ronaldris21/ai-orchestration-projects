@@ -15,36 +15,48 @@ const STICKY = "sticky left-0 z-10";
 const BAND_FILL = "bg-[color-mix(in_srgb,var(--muted)_50%,var(--card))]";
 const BODY_FILL = "bg-card transition-colors duration-(--duration-fast) group-hover:bg-[color-mix(in_srgb,var(--accent)_50%,var(--card))]";
 
-type Props = { report: WeeklyReport; group: WeeklyGroup; filtered: boolean; fmt: Formatter };
+const STICKY_END = "sticky right-0 z-10";
 
-export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
-  if (report.rows.length === 0) return <Empty filtered={filtered} />;
+type Props = { report: WeeklyReport; group: WeeklyGroup; filtered: boolean; fmt: Formatter; controls: React.ReactNode };
+
+export function WeeklyGrid({ report, group, filtered, fmt, controls }: Props) {
+  if (report.rows.length === 0) {
+    return (
+      <>
+        <div className="rounded-lg border bg-card px-4 py-2 shadow-xs">{controls}</div>
+        <Empty filtered={filtered} />
+      </>
+    );
+  }
   /** No time is an empty cell, so the days that were worked stand out. */
   const cell = (seconds: number) => (seconds > 0 ? fmt.duration(seconds) : "");
   return (
     <div data-testid="weekly-grid" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
-      <div className="flex h-14 items-center gap-2 border-b px-4">
-        <span className="text-xs text-muted-foreground">Total</span>
-        <span data-testid="weekly-total" data-ux="total" className="text-xl font-semibold tabular-nums">
-          {fmt.duration(report.totalSeconds)}
-        </span>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2">
+        <div className="flex h-9 items-center gap-2">
+          <span className="text-xs text-muted-foreground">Total</span>
+          <span data-testid="weekly-total" data-ux="total" className="text-xl font-semibold tabular-nums">
+            {fmt.duration(report.totalSeconds)}
+          </span>
+        </div>
+        <div className="ml-auto">{controls}</div>
       </div>
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className={cn(STICKY, BAND_FILL, "min-w-36 px-4 lg:min-w-48")}>{WEEKLY_GROUP_LABELS[group]}</TableHead>
+            <TableHead className={cn(STICKY, BAND_FILL, "min-w-28 px-4 sm:min-w-36 lg:min-w-48")}>{WEEKLY_GROUP_LABELS[group]}</TableHead>
             {report.days.map((day) => (
               <TableHead key={day} className={cn(NUMBER, "w-24")}>
                 {fmt.date(day, { weekday: true })}
               </TableHead>
             ))}
-            <TableHead className="px-4 text-right">Total</TableHead>
+            <TableHead className={cn(STICKY_END, BAND_FILL, "px-4 text-right")}>Total</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {report.rows.map((row) => (
             <TableRow key={row.key ?? "none"} data-testid="weekly-row" className="group">
-              <th scope="row" className={cn(ROW_HEADER, STICKY, BODY_FILL, "w-full max-w-0 min-w-36 lg:min-w-48")}>
+              <th scope="row" className={cn(ROW_HEADER, STICKY, BODY_FILL, "w-full max-w-0 min-w-28 sm:min-w-36 lg:min-w-48")}>
                 <Name child={row} />
               </th>
               {row.days.map((seconds, i) => (
@@ -52,7 +64,7 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
                   {cell(seconds)}
                 </TableCell>
               ))}
-              <TableCell className={`${NUMBER} px-4 font-medium`}>{cell(row.totalSeconds)}</TableCell>
+              <TableCell className={cn(NUMBER, STICKY_END, BODY_FILL, "px-4 font-medium")}>{cell(row.totalSeconds)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -66,7 +78,7 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
                 {cell(seconds)}
               </TableCell>
             ))}
-            <TableCell className={`${NUMBER} px-4`}>{cell(report.totalSeconds)}</TableCell>
+            <TableCell className={cn(NUMBER, STICKY_END, BAND_FILL, "px-4")}>{cell(report.totalSeconds)}</TableCell>
           </TableRow>
         </TableFooter>
       </Table>
