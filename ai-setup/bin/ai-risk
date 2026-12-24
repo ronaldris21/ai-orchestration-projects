@@ -13,9 +13,8 @@ ticket=${1:?ticket file}; range=""; [ "${2:-}" != --diff ] || range=${3:?git ran
 dir=$(cd "$(dirname "$ticket")" && pwd) || exit 2
 
 why=""
-if ! paths=$(ai_risk_paths "$dir" 2>/dev/null); then
-  err=$(ai_risk_paths "$dir" 2>&1 >/dev/null)
-  why="cannot read riskPaths from origin/dev: ${err//$'\n'/ }"
+if ! paths=$(ai_risk_paths "$dir" 2>&1); then
+  why="cannot read riskPaths from origin/dev: ${paths//$'\n'/ }"
 fi
 if [ -z "$why" ] && [ -n "$range" ]; then
   # --no-renames grades a moved file under both names; -z and --no-relative keep every path whole and from the root.

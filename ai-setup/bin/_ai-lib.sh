@@ -77,10 +77,7 @@ ai_risk_hit() {
     [ -n "$f" ] || continue
     while IFS= read -r p; do
       [ -n "$p" ] || continue
-      case "$f" in
-        "$p"*|*/"$p"*) ;;
-        *) [[ "$p" == */ ]] && [[ "$f" == "${p%/}" || "$f" == */"${p%/}" ]] || continue ;;
-      esac
+      [[ "/$f/" == */"$p"* ]] || continue
       printf '%s matches %s\n' "$f" "$p"; return 0
     done <<<"$2"
   done <<<"$1"

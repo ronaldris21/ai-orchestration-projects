@@ -38,11 +38,9 @@ if ! ai_plan_approved "$f"; then
   while IFS= read -r item; do
     case $item in *'*'*|*'{'*|*'"'*|*"'"*|*'`'*) refuse ": $item is a pattern or quoted, so it cannot be graded. Name the files in touches:" ;; esac
     bare=$(sed -E 's#^(\./)+##; s#^projects(/[^/]+)?(/|$)##' <<<"$item")
-    under=""
     while IFS= read -r entry; do
-      case $entry in "$bare"*) under="$under$entry, " ;; esac
+      case $entry in "$bare"*) refuse ": $item holds risky files ($entry, …). Name the files in touches:" ;; esac
     done <<<"$paths"
-    [ -z "$under" ] || refuse ": $item holds risky files (${under%%, *}, …). Name the files in touches:"
   done <<<"$items"
 fi
 cap="$dir/../.state/max-builders"

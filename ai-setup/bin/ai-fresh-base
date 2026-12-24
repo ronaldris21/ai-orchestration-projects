@@ -9,10 +9,10 @@
 #   exit 2  behind and conflicts: the builder merges and resolves; no review yet
 #   exit 3  risk high without an approved plan: merging the base does not help, so stop and ask the
 #          orchestrator for a plan. Only for a t/<ID>-... branch whose ticket file exists (found as
-#          ai-review-gate does: AI_SETUP_TICKETS, else ai_locate). Risk is high when
-#          `ai-risk <ticket> --diff <base>...<head>` prints high and exits non-zero. ai-risk alone decides: the diff,
-#          `touches:`, `risk: high`, and the approval, a log line `- <date> · <reviewer|orchestrator…> · PLAN APPROVED…`
-#          that no later reviewer `PLAN CHANGES` line supersedes. Checked first, so 3 wins over 1 and 2.
+#          ai-review-gate does: AI_SETUP_TICKETS, else ai_locate). `ai-risk <ticket> --diff <base>...<head>` alone decides:
+#          exit 3 when it prints high and exits non-zero. High comes from the diff, `touches:` or `risk: high`; the
+#          approval is a log line `- <date> · <reviewer|orchestrator…> · PLAN APPROVED…` that no later reviewer
+#          `PLAN CHANGES` line supersedes. Checked first, so 3 wins over 1 and 2.
 #   exit 4  cannot tell: a fetch, git read or ai-risk failed. A failed read is never "fresh".
 # AI_FRESH_BASE_NO_FETCH=1 skips the fetch (ai-review-gate fetched with a time limit and treats a failure as deny).
 # Any nonzero exit means "not ready": callers that only test for zero stay correct.
