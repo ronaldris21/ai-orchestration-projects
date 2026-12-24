@@ -2,7 +2,7 @@ import "server-only";
 // What a time entry points at: its project and tags (owner: CLK-13). Every function takes the workspace from the
 // caller's session. A project or tag that is missing and one that belongs to another workspace get the same answer, so
 // an id says nothing about other workspaces. The reads and writes here run inside the entry's transaction.
-import { and, eq, getTableColumns, inArray, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, notInArray, sql, type SQL } from "drizzle-orm";
 import { clients, projects, tags, timeEntries, timeEntryTags, type TimeEntry } from "@/db/schema";
 import type { ProjectRef, TagRef } from "@/components/tracker/picker-types";
 import { PG_FOREIGN_KEY_VIOLATION } from "./catalog-common";
@@ -69,6 +69,9 @@ export async function replaceTags(ex: Executor, workspaceId: string, entryId: st
       .onConflictDoNothing();
   }
 }
+
+/** Newest start first; entries that start together, oldest created first. The id makes the order total, so pages never overlap. */
+export const NEWEST_FIRST = [desc(timeEntries.startedAt), asc(timeEntries.createdAt), desc(timeEntries.id)];
 
 /**
  * Entries matching `where`, each with its project (and the project's client name) and its tags, in one statement. The

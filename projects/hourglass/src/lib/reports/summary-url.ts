@@ -26,7 +26,6 @@ const pick = <T extends string>(allowed: readonly T[], value: string | undefined
 
 const MAX_PAGE = 999_999;
 
-/** The detailed report's page from the URL. Anything but a whole number from 1 is page 1. */
 export function parsePage(value: string | string[] | undefined): number {
   const text = first(value) ?? "";
   const page = /^\d{1,6}$/.test(text) ? Number(text) : 0;

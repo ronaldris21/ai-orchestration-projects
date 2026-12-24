@@ -7,7 +7,7 @@ import "server-only";
 //   duration yet and is left out.
 // - Durations are integer seconds, so groups add up to the total exactly. Tag rows are the exception: an entry counts in
 //   each of its tags, so totals and the groups above a tag level are summed without the tag join.
-import { and, asc, desc, eq, exists, gte, inArray, isNotNull, isNull, lt, notExists, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, exists, gte, inArray, isNotNull, isNull, lt, notExists, or, sql, type SQL } from "drizzle-orm";
 import { cache } from "react";
 import { z } from "zod";
 import type { EntryView } from "@/components/tracker/entry-row";
@@ -29,7 +29,7 @@ import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { addDays, DEFAULT_WEEK_STARTS_ON, startOfLocalDay } from "@/lib/time";
 import { listClients } from "./clients";
 import { getContext, type Context } from "./context";
-import { loadEntryViews } from "./entry-refs";
+import { loadEntryViews, NEWEST_FIRST } from "./entry-refs";
 import { finishedRow } from "./entry-row";
 import { listProjects } from "./projects";
 import { canManageTeam } from "./roles";
@@ -335,9 +335,6 @@ export async function getSummaryChart(input: EntryQuery): Promise<ReportResult<S
   };
 }
 
-/** Newest start first. Ties go as the tracker lists them, and the id makes the order total, so pages never overlap. */
-const DETAIL_ORDER = [desc(timeEntries.startedAt), asc(timeEntries.createdAt), desc(timeEntries.id)];
-
 /** One page of the entries behind a report. A page past the end answers the last one. */
 export async function getDetailedReport(input: EntryQuery & { page: number }): Promise<ReportResult<DetailedReport>> {
   const parsed = detailedInput.safeParse(input);
@@ -355,7 +352,7 @@ export async function getDetailedReport(input: EntryQuery & { page: number }): P
       const count = Number(sums?.count ?? 0);
       const pageCount = Math.max(1, Math.ceil(count / DETAIL_PAGE_SIZE));
       const page = Math.min(parsed.data.page, pageCount);
-      const rows = await loadEntryViews(tx, where, DETAIL_ORDER, { limit: DETAIL_PAGE_SIZE, offset: (page - 1) * DETAIL_PAGE_SIZE });
+      const rows = await loadEntryViews(tx, where, NEWEST_FIRST, { limit: DETAIL_PAGE_SIZE, offset: (page - 1) * DETAIL_PAGE_SIZE });
       const entries = rows.flatMap((row) => {
         const view = finishedRow(row);
         return view ? [{ ...view, userName: userName(row.userId) }] : [];
