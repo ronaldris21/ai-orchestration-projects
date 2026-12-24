@@ -17,10 +17,7 @@ async function holdScripts(page: Page) {
     await held;
     await route.continue();
   });
-  return async () => {
-    load();
-    await page.unroute(SCRIPTS);
-  };
+  return load;
 }
 
 /** Opens `path` with its scripts held, so whatever is pressed on it, or on the page that answers, is pressed early. */
@@ -100,8 +97,10 @@ test("an owner invites, revokes and changes a role, and the invitee signs up and
   await invitee.getByLabel("Password").fill(PASSWORD);
   await submitted(invitee, async () => {
     await invitee.getByRole("button", { name: "Create account" }).click();
-    await loadScripts();
+    loadScripts();
   });
+  // The button, not only the address: the redirect has to be on screen before the page is opened again.
+  await expect(invitee.getByRole("button", { name: "Accept invite" })).toBeVisible();
   await expect(invitee).toHaveURL(new RegExp(`/invite/${token}$`));
 
   await openEarly(invitee, `/invite/${token}`);
@@ -126,7 +125,7 @@ test("switching workspace and saving the profile work when pressed before the sc
   await page.getByLabel("Name", { exact: true }).fill("Early Bird");
   await submitted(page, async () => {
     await page.getByRole("button", { name: "Save changes" }).click();
-    await loadScripts();
+    loadScripts();
   });
   await expect(page.getByRole("status").filter({ hasText: "Profile saved." })).toBeVisible();
   const [user] = await db<{ name: string }[]>`select name from "user" where id = ${workspace.userId}`;
