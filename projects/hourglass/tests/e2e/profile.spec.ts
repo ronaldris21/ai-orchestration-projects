@@ -1,5 +1,16 @@
+import type { Page } from "@playwright/test";
 import { localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, test } from "./fixtures/account";
+
+/** Everything the page reports as an error from here on, a React hydration mismatch included. */
+function reportedErrors(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  return errors;
+}
 
 test("saving a new name and time zone confirms, persists after a reload and shows in the account menu", async ({ page, account }) => {
   await page.goto("/profile");
@@ -12,6 +23,7 @@ test("saving a new name and time zone confirms, persists after a reload and show
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("status")).toHaveText("Profile saved.");
   await expect(page.getByLabel("Time zone"), "the select shows what was saved, so a second Save keeps it").toHaveValue("Asia/Tokyo");
+  await expect(page.getByLabel("Account menu"), "the avatar follows the new name with no reload").toHaveText("AL");
 
   await page.reload();
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Ada Lovelace");
@@ -36,6 +48,43 @@ test("a crafted /profile?password=changed link shows no password confirmation", 
   await page.goto("/profile?password=changed");
   await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
   await expect(page.getByText("Password changed.")).toHaveCount(0);
+});
+
+test("a name that starts with an emoji stays whole in the avatars and raises no React error", async ({ page, db, workspace }) => {
+  const errors = reportedErrors(page);
+  await db`update workspaces set name = '🇲🇽 Studio' where id = ${workspace.id}`;
+
+  await page.goto("/profile");
+  await page.getByLabel("Name", { exact: true }).fill("😀 Smith");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status")).toHaveText("Profile saved.");
+
+  // A hydration mismatch is reported while the client takes over the server's page, so wait for that on each load.
+  for (const path of ["/tracker", "/profile", "/settings"]) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    await expect.soft(page.getByLabel("Account menu"), path).toHaveText("😀S");
+  }
+  await expect.soft(page.getByText("🇲🇽S", { exact: true }), "the workspace initials on /settings").toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a browser without Intl.Segmenter shows the server's initials and raises no React error", async ({ page, db, workspace }) => {
+  const errors = reportedErrors(page);
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(Intl, "Segmenter");
+  });
+  // A name a browser can't cut like the server without Intl.Segmenter: the vowel sign belongs to the first letter.
+  await db`update "user" set name = 'सीमा शर्मा' where id = ${workspace.userId}`;
+
+  const response = await page.goto("/tracker");
+  const served = await page.evaluate((html) => new DOMParser().parseFromString(html, "text/html").querySelector('[aria-label="Account menu"]')?.textContent, await response!.text());
+  await page.waitForLoadState("networkidle");
+
+  expect(await page.evaluate(() => typeof Intl.Segmenter)).toBe("undefined");
+  expect(served).toBe("सीश");
+  await expect.soft(page.getByLabel("Account menu"), "the same initials after hydration").toHaveText("सीश");
+  expect(errors).toEqual([]);
 });
 
 test.describe("display preferences", () => {
