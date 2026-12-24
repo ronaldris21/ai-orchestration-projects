@@ -615,6 +615,9 @@ test("a slot in the future says so before Save", async ({ page }) => {
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Add entry" });
   await expect(dialog).toContainText("This time is in the future.");
+  // A short form of the time, as Save reads it, is warned about just the same.
+  await dialog.getByLabel("Start").fill("9");
+  await expect(dialog).toContainText("This time is in the future.");
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(page.getByTestId("calendar-block")).toHaveCount(1);
 });

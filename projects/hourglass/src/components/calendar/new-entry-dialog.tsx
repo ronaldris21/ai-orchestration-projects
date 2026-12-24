@@ -1,6 +1,5 @@
 "use client";
 
-import { fromZonedTime } from "date-fns-tz";
 import { useState } from "react";
 import { BarPickers } from "@/components/tracker/bar-pickers";
 import { BillableToggle } from "@/components/tracker/billable-toggle";
@@ -10,7 +9,7 @@ import { usePickState } from "@/components/tracker/use-pick-state";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, Input, Label } from "@/components/ui/input";
-import { editManualField, formatClock, formatDuration, planManualSubmit, startsInFuture, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
+import { editManualField, formatClock, formatDuration, manualEntryRange, planManualSubmit, startsInFuture, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
 
 export type Draft = { date: string; start: number; minutes: number };
 
@@ -29,8 +28,9 @@ function useNewEntry(draft: Draft, timeZone: string, onSaved: () => void) {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const startAt = fromZonedTime(`${date}T${fields.start.padStart(5, "0")}:00`, timeZone);
-  const future = !Number.isNaN(startAt.getTime()) && startsInFuture(startAt, new Date());
+  // Parsed the way Save parses it, so a start typed as "9" is warned about too.
+  const range = manualEntryRange(fields, date, timeZone);
+  const future = range.ok && startsInFuture(range.startAt, new Date());
 
   const settle = () => {
     setAsk(null);
@@ -48,7 +48,7 @@ function useNewEntry(draft: Draft, timeZone: string, onSaved: () => void) {
     const entry = { description: description.trim(), billable: picked.billable, project: picked.project, tags: picked.tags, startAt: plan.startAt, endAt: plan.endAt };
     let r = await createManualEntry({ ...entry, confirmed });
     // "In the future" was said under the fields before Save was pressed; only an overlap still needs a question.
-    if ("concerns" in r && !r.concerns.overlap) r = await createManualEntry({ ...entry, confirmed: true });
+    if (future && "concerns" in r && !r.concerns.overlap) r = await createManualEntry({ ...entry, confirmed: true });
     setSaving(false);
     if ("concerns" in r) return setAsk({ kind: "concerns", concerns: r.concerns });
     if (!r.ok) return setError(r.error);
