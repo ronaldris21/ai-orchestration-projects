@@ -9,10 +9,11 @@ export function uniqueEmail(label: string): string {
 /**
  * Runs `submit`, a click that posts a server action, and returns once the server has answered. What follows then doesn't
  * time the action itself, which on a loaded machine can alone take longer than an assertion's 5 s. A click before
- * hydration posts the form as a navigation, so that counts too.
+ * hydration posts the form as a navigation, so that counts too. A call without arguments (body `[]`) is not a submit:
+ * it is a read such as the tracker's timer poll, which can be in flight when `submit` clicks and answers first.
  */
 export async function submitted(page: Page, submit: () => Promise<unknown>) {
-  const answer = page.waitForResponse((r) => r.request().method() === "POST" && ("next-action" in r.request().headers() || r.request().isNavigationRequest()));
+  const answer = page.waitForResponse((r) => r.request().method() === "POST" && r.request().postData() !== "[]" && ("next-action" in r.request().headers() || r.request().isNavigationRequest()));
   await submit();
   await answer;
 }
