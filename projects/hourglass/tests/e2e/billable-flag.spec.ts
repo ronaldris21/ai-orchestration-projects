@@ -50,6 +50,14 @@ async function toggle(page: Page, scope: Locator, to: boolean) {
   await expect(dollar(scope)).toHaveAttribute("aria-pressed", String(to));
 }
 
+/** Each save lands before the next step: the entry starts non-billable, and a reload drops a save still queued. */
+async function toggleAndSave(page: Page, db: postgres.Sql, workspace: Workspace, scope: Locator, toggles: boolean[]) {
+  for (const to of toggles) {
+    await toggle(page, scope, to);
+    await expect.poll(saved(db, workspace)).toEqual({ project: null, billable: to });
+  }
+}
+
 /** What is saved and what the screen shows, once the pick has landed. */
 async function expectFlag(db: postgres.Sql, workspace: Workspace, scope: Locator, project: string, billable: boolean) {
   await expect.poll(saved(db, workspace)).toEqual({ project, billable });
@@ -97,8 +105,7 @@ for (const { name, toggles, project, billable } of [
   test(`a running timer's $ ${name} is unchanged after a reload and a project pick`, async ({ page, db, workspace }) => {
     await page.goto("/tracker");
     await startTimer(page);
-    for (const to of toggles) await toggle(page, timerBar(page), to);
-    await expect.poll(saved(db, workspace)).toEqual({ project: null, billable });
+    await toggleAndSave(page, db, workspace, timerBar(page), toggles);
     await page.reload();
     await pick(page, timerBar(page), project);
     await expectFlag(db, workspace, timerBar(page), project, billable);
@@ -107,8 +114,7 @@ for (const { name, toggles, project, billable } of [
   test(`an entry row's $ ${name} is unchanged after a reload and a project pick`, async ({ page, db, workspace }) => {
     await seedEntry(db, workspace, null, false);
     await page.goto("/tracker");
-    for (const to of toggles) await toggle(page, entryRow(page), to);
-    await expect.poll(saved(db, workspace)).toEqual({ project: null, billable });
+    await toggleAndSave(page, db, workspace, entryRow(page), toggles);
     await page.reload();
     await pick(page, entryRow(page), project);
     await expectFlag(db, workspace, entryRow(page), project, billable);
@@ -120,9 +126,10 @@ test("a draft's toggled $ is kept after the bar has checked for a running timer"
   const bar = timerBar(page);
   await toggle(page, bar, true);
   await toggle(page, bar, false);
+  // The picker's projects load through a server action queued behind this check, so the bar has handled it by the pick.
   const checked = page.waitForResponse((r) => r.request().headers()["next-action"] !== undefined);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await (await checked).finished();
+  await checked;
   await pick(page, bar, BILLED);
   await expect(dollar(bar)).toHaveAttribute("aria-pressed", "false");
   await startTimer(page);
