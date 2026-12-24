@@ -9,7 +9,7 @@ on:
 permissions: { contents: read }
 concurrency: { group: "hourglass-ci-${{ github.ref }}", cancel-in-progress: true }
 env:
-  TARGET_SHA: 2685cf9867edd1e1dd62a69e4f05cbd09df6d172
+  TARGET_SHA: dcf7b8c1ec2a06c3af638e6950baebb1a5d122c9
   CI: "1"
   NO_COLOR: "1"
   NEXT_TELEMETRY_DISABLED: "1"
