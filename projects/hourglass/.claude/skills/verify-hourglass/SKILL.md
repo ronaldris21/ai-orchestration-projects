@@ -31,7 +31,7 @@ Production (:3200) holds paying customers' data. Each journey in `features/` is 
 - **Customer workspace**: the workspace name in the page header contains the word `Brightline`, `Nomad` or `Kestrel`, in any case. On a page without a header, such as an invite, the check reads the page's heading instead (`Join Brightline Studio`). In a customer workspace, every mutating step fails with `{"ok":false,"error":"customer workspace",…}` and exit code 1. This also covers a customer-named workspace on a preview or :3100.
 - **Read-only steps**, which always run: `doctor`, `login`, `goto`, `reload`, `snapshot`, `screenshot`, `timer state`, `confirm` and `dismiss`. Also these:
   - `click --role link` and `click --role tab`.
-  - Any `click` whose name, label or text is a shell control: `Account menu`, `Open menu`, `Collapse sidebar`, `Expand sidebar`, `Help`, `Notifications`, `Close` or `Log out`, in any case.
+  - Any `click` whose name, label or text is a shell control: `Account menu`, `Open menu`, `Collapse sidebar`, `Expand sidebar`, `Close` or `Log out`, in any case.
 - **Mutating steps**, refused on :3200 and in customer workspaces:
   - Every other `click`: buttons, menu items, radios, checkboxes. It also includes a link clicked by `--label` or `--text` instead of `--role link`.
   - Every `fill` and every `select`, with or without `--submit`. The timer bar's Description autosaves on change and on blur, so no fill is safe to call read-only.

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { logOut } from "@/app/(auth)/actions";
 import { switchWorkspace } from "@/app/(app)/actions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { cn } from "@/lib/utils";
 import { menuItem, menuSurface } from "./menu-styles";
 
 type Ws = { id: string; name: string };
@@ -13,7 +14,7 @@ const summaryRing =
   "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 
 /** The workspace name, plus a switcher when the user belongs to more than one workspace. */
-export function WorkspaceSwitcher({ workspace, workspaces }: { workspace: Ws; workspaces: Ws[] }) {
+export function WorkspaceSwitcher({ workspace, workspaces, onPick }: { workspace: Ws; workspaces: Ws[]; onPick?: () => void }) {
   if (workspaces.length < 2) {
     return (
       <span data-testid="workspace-name" title={workspace.name} className="truncate font-medium text-foreground">
@@ -33,11 +34,11 @@ export function WorkspaceSwitcher({ workspace, workspaces }: { workspace: Ws; wo
       <div className={menuSurface} role="menu">
         <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Workspaces</p>
         {workspaces.map((w) => (
-          <form key={w.id} action={switchWorkspace}>
+          <form key={w.id} action={switchWorkspace} onSubmit={onPick}>
             <input type="hidden" name="workspaceId" value={w.id} />
-            <button type="submit" role="menuitem" className={menuItem}>
-              <Check className={w.id === workspace.id ? "size-4" : "size-4 invisible"} aria-hidden />
-              {w.name}
+            <button type="submit" role="menuitem" aria-current={w.id === workspace.id || undefined} className={menuItem}>
+              <Check className={cn("size-4 shrink-0", w.id !== workspace.id && "invisible")} aria-hidden />
+              <span className="min-w-0 wrap-anywhere">{w.name}</span>
             </button>
           </form>
         ))}

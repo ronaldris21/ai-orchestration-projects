@@ -39,10 +39,21 @@ test.describe("on a phone", () => {
     expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     expect(await pageWidth(page)).toBeLessThanOrEqual(375);
 
+    // The switch is held at the server: the sheet closes on the choice, not on the answer, and hands the focus back.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(
+      (url) => url.pathname === "/tags",
+      async (route) => {
+        if (route.request().method() === "POST") await held;
+        await route.continue();
+      },
+    );
     await other.click();
     await expect(sheet).toBeHidden();
-    await expect(page).toHaveURL(/\/tracker$/);
     await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();
+    release();
+    await expect(page).toHaveURL(/\/tracker$/);
     const reopened = await openSheet(page);
     await expect(reopened.getByTestId("workspace-name")).toHaveText(LONG_NAME);
     expect(await pageWidth(page)).toBeLessThanOrEqual(375);

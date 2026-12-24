@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, CircleHelp, Menu } from "lucide-react";
+import { Menu } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -66,12 +66,6 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
           {status}
         </div>
         <div className="ml-auto flex h-[calc(3.5rem-1px)] items-center gap-1">
-          <Button variant="ghost" size="icon" aria-label="Help">
-            <CircleHelp />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label="Notifications">
-            <Bell />
-          </Button>
           <ThemeToggle />
           <UserMenu user={user} />
         </div>
@@ -86,9 +80,13 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
         </aside>
 
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="left" className="w-64 gap-0 bg-sidebar p-0">
-            <div className="flex h-14 items-center border-b px-4">
+          <SheetContent side="left" className="w-64 gap-0 overflow-y-auto bg-sidebar p-0">
+            <div className="flex h-14 shrink-0 items-center border-b px-4">
               <SheetTitle>{logo}</SheetTitle>
+            </div>
+            {/* Below sm the top bar has no room for the workspace: it is here instead. */}
+            <div className="flex shrink-0 border-b px-3 py-2 sm:hidden [&>span]:px-2">
+              <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} onPick={() => setMobileOpen(false)} />
             </div>
             <SidebarNav sections={nav} onNavigate={() => setMobileOpen(false)} />
           </SheetContent>
