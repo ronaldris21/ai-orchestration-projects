@@ -45,6 +45,9 @@ const HARMLESS: Record<string, string[]> = {
   "Times the user's own pending Stop; the server checks session, entry and time, with integration and e2e tests": [
     "src/lib/stop-intent.ts",
   ],
+  "Orders rows the server has already scoped by role; a mistake shows on screen and changes no data; unit-tested": [
+    "src/lib/projects/",
+  ],
   "Logs and health: a mistake shows, and changes no data": [
     "src/server/csp-report.ts",
     "src/server/error-context.ts",
