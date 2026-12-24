@@ -24,7 +24,8 @@ async function isArchived(db: postgres.Sql, clientId: string): Promise<boolean> 
 
 async function archiveFromMenu(page: Page, name: string) {
   await page.getByRole("button", { name: `More actions for ${name}` }).click();
-  await page.getByRole("menuitem", { name: "Archive" }).click();
+  // By its menu: the one just used for another row can still be closing.
+  await page.getByRole("menu", { name: `More actions for ${name}` }).getByRole("menuitem", { name: "Archive" }).click();
 }
 
 async function archiveByKeyboard(page: Page, name: string) {
