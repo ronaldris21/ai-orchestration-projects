@@ -1,6 +1,8 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
+import type postgres from "postgres";
 import { localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, test } from "./fixtures/account";
+import { PASSWORD, submitted } from "./helpers";
 
 /** Everything the page reports as an error from here on, a React hydration mismatch included. */
 function reportedErrors(page: Page) {
@@ -85,6 +87,139 @@ test("a browser without Intl.Segmenter shows the server's initials and raises no
   expect(served).toBe("सीश");
   await expect.soft(page.getByLabel("Account menu"), "the same initials after hydration").toHaveText("सीश");
   expect(errors).toEqual([]);
+});
+
+test.describe("a save that did not happen", () => {
+  test.use({ timezoneId: "UTC" });
+
+  const CHOSEN = { "Time zone": "Asia/Tokyo", "Week starts on": "sunday", "Date format": "YYYY-MM-DD", "Time format": "24h", "Duration format": "decimal" };
+
+  const NO_ANSWER = "Couldn't confirm that your profile was saved: no answer from the server. Check your connection and try again.";
+  async function choose(page: Page) {
+    await page.goto("/profile");
+    for (const [label, value] of Object.entries(CHOSEN)) await page.getByLabel(label).selectOption(value);
+  }
+
+  async function expectChosen(page: Page) {
+    for (const [label, value] of Object.entries(CHOSEN)) await expect.soft(page.getByLabel(label), label).toHaveValue(value);
+  }
+
+  test("a refused save says why and keeps every choice, which the next save stores (CLK-307)", async ({ page }) => {
+    await choose(page);
+    const name = page.getByLabel("Name", { exact: true });
+    await name.fill("   ");
+    // Twice: a second refusal of the same choices must not put the saved ones back either.
+    for (const attempt of [1, 2]) {
+      await submitted(page, () => page.getByRole("button", { name: "Save changes" }).click());
+      // A new alert each time, so that it is announced again; the mark also shows this is not the first answer's.
+      await expect(page.locator('[data-testid="form-error"]:not([data-seen])'), `attempt ${attempt}`).toHaveText("Enter your name (up to 80 characters).");
+      await page.getByTestId("form-error").evaluate((el) => el.setAttribute("data-seen", ""));
+      await expectChosen(page);
+      await expect(name).toHaveValue("   ");
+    }
+
+    await name.fill("  Ada Lovelace ");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("status")).toHaveText("Profile saved.");
+    await expect(name, "the field shows the name as it was saved").toHaveValue("Ada Lovelace");
+    await page.reload();
+    await expectChosen(page);
+  });
+
+  test("a save that gets no answer says so and keeps every choice (CLK-307)", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await choose(page);
+    await page.getByLabel("Name", { exact: true }).fill("Ada Lovelace");
+
+    await page.context().setOffline(true);
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByTestId("form-error")).toHaveText(NO_ANSWER);
+    await expectChosen(page);
+    await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Ada Lovelace");
+
+    await page.context().setOffline(false);
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("status")).toHaveText("Profile saved.");
+    await page.reload();
+    await expectChosen(page);
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("a save that failed says why (CLK-307)", () => {
+  test.use({ timezoneId: "UTC" });
+
+  const save = (page: Page) => page.getByRole("button", { name: "Save changes" }).click();
+  const alert = (page: Page) => page.getByTestId("form-error");
+
+  async function chooseWeekStart(page: Page) {
+    await page.goto("/profile");
+    await page.getByLabel("Week starts on").selectOption("saturday");
+  }
+
+  const weekStart = async (db: postgres.Sql, userId: string) =>
+    (await db<{ week_start: string }[]>`select week_start from "user" where id = ${userId}`)[0]?.week_start;
+
+  async function onSave(page: Page, handle: (route: Route) => Promise<unknown>) {
+    await page.route("**/profile", (route) => (route.request().method() === "POST" ? handle(route) : route.fallback()));
+  }
+
+  test("a save whose answer is lost is not called unsaved", async ({ page, db, workspace }) => {
+    await chooseWeekStart(page);
+    await onSave(page, async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+    await save(page);
+    await expect(alert(page)).toHaveText("Couldn't confirm that your profile was saved: no answer from the server. Check your connection and try again.");
+    expect(await weekStart(db, workspace.userId)).toBe("saturday");
+  });
+
+  test("signed out without a cookie: says so, and logging in again in a new tab saves the same choices", async ({ page, db, account, workspace }) => {
+    await chooseWeekStart(page);
+    await page.context().clearCookies();
+    await save(page);
+    await expect(alert(page)).toHaveText("Couldn't save your profile: you are signed out. Log in in a new tab, then try again.");
+    await expect(page.getByLabel("Week starts on")).toHaveValue("saturday");
+
+    const opened = page.waitForEvent("popup");
+    await page.getByRole("link", { name: "Log in in a new tab" }).click();
+    const login = await opened;
+    await login.getByLabel("Email").fill(account.email);
+    await login.getByLabel("Password").fill(PASSWORD);
+    // Hashing the password can take longer than an assertion's 5 s on a loaded machine: wait for the answers.
+    await submitted(login, () => login.getByRole("button", { name: "Log in" }).click());
+    await expect(login.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
+
+    await submitted(page, () => save(page));
+    await expect(page.getByRole("status")).toHaveText("Profile saved.");
+    expect(await weekStart(db, workspace.userId)).toBe("saturday");
+  });
+
+  test("a server error is not blamed on the connection", async ({ page, db, workspace }) => {
+    await chooseWeekStart(page);
+    // Only this worker's user: the database is shared with the tests running beside this one.
+    const name = `fail_${workspace.id.replaceAll("-", "")}`;
+    await db.unsafe(`create function ${name}() returns trigger language plpgsql as $$ begin raise exception 'forced'; end $$`);
+    await db.unsafe(`create trigger ${name} before update on "user" for each row when (old.id = '${workspace.userId}') execute function ${name}()`);
+    try {
+      await save(page);
+      await expect(alert(page)).toHaveText("Couldn't confirm that your profile was saved: something went wrong on the server. Try again, or reload the page.");
+      await expect(page.getByLabel("Week starts on")).toHaveValue("saturday");
+    } finally {
+      await db.unsafe(`drop trigger ${name} on "user"`);
+      await db.unsafe(`drop function ${name}()`);
+    }
+  });
+
+  test("a tab left open across a deploy says to reload", async ({ page }) => {
+    await chooseWeekStart(page);
+    await onSave(page, (route) => route.continue({ headers: { ...route.request().headers(), "next-action": "0".repeat(42) } }));
+    await save(page);
+    await expect(alert(page)).toHaveText("Couldn't save your profile: the app was updated after this page was opened. Reload the page.");
+    await expect(page.getByLabel("Week starts on")).toHaveValue("saturday");
+  });
 });
 
 test.describe("display preferences", () => {
