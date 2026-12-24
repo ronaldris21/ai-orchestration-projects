@@ -353,6 +353,162 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
     expect(await archivedAt("projects", two.id)).toBeNull();
   });
 
+  describe("Undo is bound to the archive's own stamp (CLK-156)", () => {
+    const refused = { ok: false, error: "invalid", message: expect.stringContaining("Nothing was restored") };
+
+    /** What the Undo button holds once `archiveClient` has answered. */
+    const claimOf = (archived: { projectIds: string[]; stamp?: string }) => archived.projectIds;
+
+    /** The stamps of one client and its projects at full precision, to show that a call changed no row. */
+    async function stamps(clientId: string) {
+      return sql`
+        select id, archived_at::text from clients where id = ${clientId}
+        union all select id, archived_at::text from projects where client_id = ${clientId}
+        order by id`;
+    }
+
+    it("an old Undo after the client was restored and archived again restores nothing", async () => {
+      const { owner, client, one, two } = await seed(wsA, "rearchived");
+      const first = unwrap(await archiveClient(owner, client.id));
+      unwrap(await restoreClient(owner, client.id));
+      unwrap(await restoreProject(owner, one.id));
+      unwrap(await restoreProject(owner, two.id));
+      unwrap(await archiveClient(owner, client.id));
+      const before = await stamps(client.id);
+
+      expect(await undoArchiveClient(owner, client.id, claimOf(first))).toMatchObject(refused);
+      expect(await stamps(client.id)).toEqual(before);
+    });
+
+    it("tells an old Undo from the new one for a client with no projects", async () => {
+      const owner = ctx(wsA, "owner");
+      const client = unwrap(await createClient(owner, { name: "Stamp Empty" }));
+      const first = unwrap(await archiveClient(owner, client.id));
+      unwrap(await restoreClient(owner, client.id));
+      const second = unwrap(await archiveClient(owner, client.id));
+      const before = await stamps(client.id);
+
+      expect(await undoArchiveClient(owner, client.id, claimOf(first))).toMatchObject(refused);
+      expect(await stamps(client.id)).toEqual(before);
+      unwrap(await undoArchiveClient(owner, client.id, claimOf(second)));
+      expect(await archivedAt("clients", client.id)).toBeNull();
+    });
+
+    it("a second Undo changes no rows and says so", async () => {
+      const { owner, client, one } = await seed(wsA, "twice");
+      const archived = unwrap(await archiveClient(owner, client.id));
+      unwrap(await undoArchiveClient(owner, client.id, claimOf(archived)));
+      unwrap(await archiveProject(owner, one.id));
+      const before = await stamps(client.id);
+
+      expect(await undoArchiveClient(owner, client.id, claimOf(archived))).toMatchObject(refused);
+      expect(await stamps(client.id)).toEqual(before);
+    });
+
+    it("two people at once: one archive takes effect, and one Undo", async () => {
+      const { owner, client, one, two, old } = await seed(wsA, "race");
+      const archives = await Promise.all([archiveClient(owner, client.id), archiveClient(owner, client.id)]);
+      expect(archives.map((r) => r.ok).toSorted()).toEqual([false, true]);
+      const won = unwrap(archives.find((r) => r.ok)!);
+
+      const undos = await Promise.all([
+        undoArchiveClient(owner, client.id, claimOf(won)),
+        undoArchiveClient(owner, client.id, claimOf(won)),
+      ]);
+      expect(undos.map((r) => r.ok).toSorted()).toEqual([false, true]);
+      expect(await archivedAt("clients", client.id)).toBeNull();
+      expect(await archivedAt("projects", one.id)).toBeNull();
+      expect(await archivedAt("projects", two.id)).toBeNull();
+      expect(await archivedAt("projects", old.id)).not.toBeNull();
+    });
+
+    it("a second archive from a stale tab writes nothing, and the first Undo still restores the projects", async () => {
+      const { owner, client, one, two } = await seed(wsA, "stale-tab");
+      const first = unwrap(await archiveClient(owner, client.id));
+      const before = await stamps(client.id);
+
+      expect(await archiveClient(owner, client.id)).toMatchObject({
+        ok: false,
+        error: "invalid",
+        message: expect.stringContaining("already archived"),
+      });
+      expect(await stamps(client.id)).toEqual(before);
+
+      unwrap(await undoArchiveClient(owner, client.id, claimOf(first)));
+      expect(await archivedAt("projects", one.id)).toBeNull();
+      expect(await archivedAt("projects", two.id)).toBeNull();
+    });
+
+    it("a project archived by itself, before or after the client, stays archived", async () => {
+      const { owner, client, one, two, old } = await seed(wsA, "by-hand");
+      const archived = unwrap(await archiveClient(owner, client.id));
+      unwrap(await restoreProject(owner, one.id));
+      unwrap(await archiveProject(owner, one.id));
+
+      unwrap(await undoArchiveClient(owner, client.id, claimOf(archived)));
+      expect(await archivedAt("projects", one.id)).not.toBeNull();
+      expect(await archivedAt("projects", two.id)).toBeNull();
+      expect(await archivedAt("projects", old.id)).not.toBeNull();
+    });
+
+    it("compares the stamp to the microsecond and restores nothing for a forged one", async () => {
+      const { owner, client, one, two, old } = await seed(wsA, "forged");
+      const archived = unwrap(await archiveClient(owner, client.id));
+      const [returned] = await sql<{ exact: boolean }[]>`
+        select archived_at = ${archived.stamp ?? null}::text::timestamptz as exact from clients where id = ${client.id}`;
+      expect(returned!.exact).toBe(true);
+
+      await sql`update clients set archived_at = '2026-01-02 03:04:05.123456+00' where id = ${client.id}`;
+      await sql`update projects set archived_at = '2026-01-02 03:04:05.123456+00' where id in (${one.id}, ${two.id})`;
+      const before = await stamps(client.id);
+      const forged = [
+        { stamp: "2000-01-01T00:00:00.000000Z", count: 2 },
+        { stamp: "2026-01-02T03:04:05.123000Z", count: 2 },
+        { stamp: "2026-01-02T03:04:05.123456Z", count: 1 },
+      ];
+      for (const claim of forged) expect(await undoArchiveClient(owner, client.id, claim)).toMatchObject(refused);
+      expect(await stamps(client.id)).toEqual(before);
+
+      // Ids a caller adds are not read: the project archived earlier stays archived.
+      unwrap(await undoArchiveClient(owner, client.id, { stamp: "2026-01-02T03:04:05.123456Z", count: 3, projectIds: [old.id] }));
+      expect(await archivedAt("projects", one.id)).toBeNull();
+      expect(await archivedAt("projects", two.id)).toBeNull();
+      expect(await archivedAt("projects", old.id)).not.toBeNull();
+    });
+
+    it("another workspace or a member can't use the right stamp, and rows elsewhere that carry it stay archived", async () => {
+      const { owner, client, one, elsewhere } = await seed(wsA, "stamp-scope");
+      const b = await seed(wsB, "stamp-scope-b");
+      const archived = unwrap(await archiveClient(owner, client.id));
+      await sql`
+        update projects set archived_at = (select archived_at from clients where id = ${client.id})
+        where id in (${elsewhere.id}, ${b.one.id})`;
+
+      expect(await undoArchiveClient(ctx(wsA, "member"), client.id, claimOf(archived))).toMatchObject({ ok: false, error: "forbidden" });
+      expect(await undoArchiveClient(b.owner, client.id, claimOf(archived))).toMatchObject({ ok: false, error: "not_found" });
+      expect(await archivedAt("projects", one.id)).not.toBeNull();
+
+      unwrap(await undoArchiveClient(owner, client.id, claimOf(archived)));
+      expect(await archivedAt("projects", one.id)).toBeNull();
+      expect(await archivedAt("projects", elsewhere.id)).not.toBeNull();
+      expect(await archivedAt("projects", b.one.id)).not.toBeNull();
+    });
+
+    it("refuses an archive when the project count the user saw is out of date, and reports the live one", async () => {
+      const { owner, client } = await seed(wsA, "moved-count");
+      unwrap(await createProject(owner, { name: "moved-count Three", clientId: client.id }));
+      const before = await stamps(client.id);
+
+      expect(await archiveClient(owner, client.id, 2)).toMatchObject({
+        ok: false,
+        activeProjects: 3,
+        message: expect.stringContaining("3 active projects"),
+      });
+      expect(await stamps(client.id)).toEqual(before);
+      expect(unwrap(await archiveClient(owner, client.id, 3)).projectIds).toHaveLength(3);
+    });
+  });
+
   it("counts each client's active projects inside the caller's workspace only", async () => {
     const { owner, client, other } = await seed(wsA, "counts");
     const counts = await activeProjectCounts(owner);
