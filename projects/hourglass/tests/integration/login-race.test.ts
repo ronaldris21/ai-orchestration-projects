@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 
 const jar = vi.hoisted(() => ({ deleted: [] as { name: string; path?: string }[] }));
 const revoke = vi.hoisted(() => ({ failNext: false }));
@@ -42,6 +42,7 @@ let sessions: typeof import("@/server/sessions");
 let logIn: typeof import("@/app/(auth)/actions").logIn;
 let createLoginGuard: typeof import("@/server/rate-limit").createLoginGuard;
 let createAttemptCeiling: typeof import("@/server/rate-limit").createAttemptCeiling;
+let checkLogin: typeof import("@/server/rate-limit").checkLogin;
 
 beforeAll(async () => {
   process.env.DATABASE_URL = inject("databaseUrl");
@@ -52,7 +53,7 @@ beforeAll(async () => {
   ({ getAuth } = await import("@/server/auth"));
   sessions = await import("@/server/sessions");
   ({ logIn } = await import("@/app/(auth)/actions"));
-  ({ createLoginGuard, createAttemptCeiling } = await import("@/server/rate-limit"));
+  ({ createLoginGuard, createAttemptCeiling, checkLogin } = await import("@/server/rate-limit"));
 });
 
 afterEach(() => {
@@ -73,7 +74,6 @@ let t0 = Date.UTC(2110, 0, 1);
 const quietGuard = () => createLoginGuard({ ceiling: { ...createAttemptCeiling(), sweepSoon: () => {} } });
 let counter = 0;
 const fresh = () => `race-${process.pid}-${counter++}@example.test`;
-const acctKey = (email: string) => createHash("sha256").update(`acct\0${email}`).digest("base64url");
 
 async function account(email: string) {
   const made = await registerAccount({ name: "Tester", email, password: OLD, timezone: "UTC", workspaceName: "Space" });
@@ -97,12 +97,11 @@ async function signIn(email: string, password = OLD) {
   return {
     token: res.response.token,
     headers,
-    session: { user: { id: got.user.id, name: got.user.name, email: got.user.email, timezone: "UTC" }, sessionId: s.id, activeWorkspaceId: s.activeWorkspaceId ?? null },
+    session: { user: { id: got.user.id, name: got.user.name, email: got.user.email, timezone: "UTC", prefs: DEFAULT_PREFERENCES }, sessionId: s.id, activeWorkspaceId: s.activeWorkspaceId ?? null },
   };
 }
 
 const tokens = async (userId: string) => (await db.select({ token: schema.session.token }).from(schema.session).where(eq(schema.session.userId, userId))).map((r) => r.token).sort();
-const attempts = async (email: string) => (await sql<{ attempts: number }[]>`select attempts from login_attempts where key = ${acctKey(email)}`)[0]?.attempts;
 
 function loginForm(email: string, password: string) {
   const form = new FormData();
@@ -148,6 +147,7 @@ describe("a login that races a password change", () => {
     const userId = await account(email);
     const a = await signIn(email);
     const stall = await stallNextVerify();
+    const run = vi.spyOn(checkLogin, "run");
 
     const racing = loginOutcome(email, OLD);
     await stall.reached;
@@ -162,7 +162,8 @@ describe("a login that races a password change", () => {
     expect(wrong).toEqual({ state: { error: "Invalid email or password." } });
     expect(outcome).toEqual(wrong);
     expect(await tokens(userId)).toEqual(afterChange);
-    expect(await attempts(email)).toBe(1);
+    // The guard's own verdict, not its login_attempts row: other test files sweep that shared table.
+    expect(await run.mock.results[0]!.value).toEqual({ ok: false, rejected: true });
     const name = (await getAuth().$context).authCookies.sessionToken.name;
     expect(jar.deleted).toEqual([{ name, path: "/", secure: false }]);
   });
@@ -171,6 +172,7 @@ describe("a login that races a password change", () => {
     const email = fresh();
     const userId = await account(email);
     const stall = await stallNextVerify();
+    const run = vi.spyOn(checkLogin, "run");
 
     const racing = loginOutcome(email, OLD);
     await stall.reached;
@@ -179,7 +181,7 @@ describe("a login that races a password change", () => {
     expect(await racing).toEqual({ redirect: "/tracker" });
     expect(await tokens(userId)).toHaveLength(1);
     expect(jar.deleted).toEqual([]);
-    expect(await attempts(email)).toBeUndefined();
+    expect(await run.mock.results[0]!.value).toEqual({ ok: true });
   });
 
   it("L3: a credential stamp with microsecond precision is not a change", async () => {
