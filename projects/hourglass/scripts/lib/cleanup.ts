@@ -58,12 +58,8 @@ function signalGroup(pgid: number, signal: NodeJS.Signals) {
   }
 }
 
-/**
- * For a child spawned `detached: true` (its own process group): on SIGINT/SIGTERM/SIGHUP, SIGTERM the whole group, wait
- * for it to close, and SIGKILL the group after `graceMs`. A stage blocked in `spawnSync` cannot run its own handler, so
- * only the group signal reaches Playwright, the server and their children. Returns the unregister function.
- */
-export function killGroupOnCleanup(child: ChildProcess, graceMs = 30_000): () => void {
+/** SIGTERM the child's process group, wait for it to close, and SIGKILL the group after `graceMs`. */
+function groupKiller(child: ChildProcess, graceMs: number): () => Promise<void> {
   const pgid = child.pid;
   let closed = child.exitCode !== null || child.signalCode !== null;
   const done = new Promise<void>((resolve) =>
@@ -72,7 +68,7 @@ export function killGroupOnCleanup(child: ChildProcess, graceMs = 30_000): () =>
       resolve();
     }),
   );
-  const unregister = registerCleanup(async () => {
+  return async () => {
     if (closed || pgid === undefined) return;
     signalGroup(pgid, "SIGTERM");
     const timer = setTimeout(() => signalGroup(pgid, "SIGKILL"), graceMs);
@@ -81,7 +77,28 @@ export function killGroupOnCleanup(child: ChildProcess, graceMs = 30_000): () =>
     } finally {
       clearTimeout(timer);
     }
-  });
+  };
+}
+
+/**
+ * For a child spawned `detached: true` (its own process group): on SIGINT/SIGTERM/SIGHUP, SIGTERM the whole group, wait
+ * for it to close, and SIGKILL the group after `graceMs`. A stage blocked in `spawnSync` cannot run its own handler, so
+ * only the group signal reaches Playwright, the server and their children. Returns the unregister function.
+ */
+export function killGroupOnCleanup(child: ChildProcess, graceMs = 30_000): () => void {
+  const unregister = registerCleanup(groupKiller(child, graceMs));
   child.once("close", unregister);
   return unregister;
+}
+
+/**
+ * The same group kill when `signal` aborts (a lost lock). The default grace is longer than the 30 s a pipeline run takes
+ * to stop its own stage groups, so it is not SIGKILLed halfway through that.
+ */
+export function killGroupOnAbort(child: ChildProcess, signal: AbortSignal, graceMs = 90_000): void {
+  const kill = groupKiller(child, graceMs);
+  const onAbort = () => void kill();
+  if (signal.aborted) return onAbort();
+  signal.addEventListener("abort", onAbort, { once: true });
+  child.once("close", () => signal.removeEventListener("abort", onAbort));
 }

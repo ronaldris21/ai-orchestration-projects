@@ -42,4 +42,19 @@ describe("run", () => {
     await expect(pending).rejects.toThrow("deploy lock lost");
     await waitForChildren();
   });
+
+  it("timeoutMs kills the child, and nothing stays in flight", async () => {
+    const t0 = Date.now();
+    await expect(run("sleep", ["30"], { timeoutMs: 100 })).rejects.toMatchObject({ name: "TimeoutError" });
+    await waitForChildren();
+    expect(Date.now() - t0).toBeLessThan(10_000);
+  });
+
+  it("a stop that comes before the time limit keeps its own reason, and a quick child is not touched", async () => {
+    const ctl = new AbortController();
+    const pending = run("sleep", ["30"], { signal: ctl.signal, timeoutMs: 20_000 });
+    setTimeout(() => ctl.abort(new Error("deploy lock lost")), 100);
+    await expect(pending).rejects.toThrow("deploy lock lost");
+    expect((await run("echo", ["hi"], { timeoutMs: 20_000 })).out).toBe("hi\n");
+  });
 });

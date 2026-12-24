@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { type ComposeTarget, assertPortOwned, swapApp, swapFailureHint, waitHealthyAll } from "../../scripts/lib/deploy/docker";
+import { type ComposeTarget, OldAppError, assertPortOwned, composeArgs, runningImage, swapApp, swapFailureHint, waitHealthyAll } from "../../scripts/lib/deploy/docker";
 import { run, type RunResult } from "../../scripts/lib/deploy/exec";
 import { claimPort, type PortClaim } from "../../scripts/lib/ports";
 
@@ -95,6 +95,19 @@ describe.skipIf(!dockerReady)("the production port guard on real Docker", () => 
       other.listen({ host: "::1", port: s.port }, () => resolve(null));
     });
     expect((await attempt)?.code).toBe("EADDRINUSE");
+  });
+
+  it("two containers and none running: the reader refuses to guess, and one swap leaves exactly one, running the named version (CLK-297)", async () => {
+    const s = await standIn("ipv4");
+    const compose = (...args: string[]) =>
+      spawnSync("docker", ["compose", ...composeArgs(s.target), "--profile", "app", ...args], { encoding: "utf8", env: { ...process.env, HGCI_TAG: tag(A) } });
+    const created = compose("create", "--scale", `${s.target.name}=2`, s.target.name);
+    expect(created.status, created.stderr).toBe(0);
+    await expect(runningImage(s.target)).rejects.toThrow(OldAppError);
+    await expect(runningImage(s.target)).rejects.toThrow(/2 app-ci-\S+ containers, 0 of them running/);
+    await swapApp(s.target, B, "");
+    await waitHealthyAll({ ...s.target, probeUrls: [s.target.url] }, B, 30_000);
+    expect(compose("ps", "--all", "--quiet", s.target.name).stdout.trim().split("\n")).toHaveLength(1);
   });
 
   it("(b) a swap onto an address another process holds fails with Docker's bind error, which the failure line names", async () => {

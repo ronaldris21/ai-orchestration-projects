@@ -1,10 +1,10 @@
-import Link from "next/link";
 import type { DayBlock } from "@/lib/calendar/layout";
+import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import { entryText, inkOn } from "./entry-text";
 import type { CalendarEntry } from "./types";
 
-type Props = { block: DayBlock<CalendarEntry>; height: number; now: Date; timeZone: string; onOpen: (entry: CalendarEntry) => void };
+type Props = { block: DayBlock<CalendarEntry>; height: number; now: Date; onOpen: (entry: CalendarEntry) => void };
 
 const BASE =
   "@container relative flex size-full flex-col items-stretch justify-start overflow-hidden rounded-sm px-1.5 py-0.5 text-left text-xs leading-4 ring-1 ring-card outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background";
@@ -36,7 +36,6 @@ function OneRow({ text }: { text: Text }) {
   return (
     <span className="flex min-w-0 gap-2">
       <span className="truncate font-semibold">{text.name}</span>
-      <span className="sr-only">{text.project}</span>
       <span className="ml-auto flex shrink-0 gap-3">
         <span className="sr-only @[9rem]:not-sr-only">
           <Length text={text} />
@@ -80,38 +79,46 @@ function ThreeRows({ text, height }: { text: Text; height: number }) {
   );
 }
 
-function BlockText({ block, height, now, timeZone }: Pick<Props, "block" | "height" | "now" | "timeZone">) {
-  const { entry, running, showsDuration } = block;
-  const all = entryText(entry, now, timeZone);
-  const text: Text = { ...all, duration: showsDuration ? all.duration : "Continued", project: entry.project?.name, running };
+function BlockText({ text, height }: { text: Text; height: number }) {
   const rows = rowsFor(height);
   return (
     <>
       {rows === 1 && <OneRow text={text} />}
       {rows === 2 && <TwoRows text={text} />}
       {rows === 3 && <ThreeRows text={text} height={height} />}
-      {running && (
-        <>
-          <span className="sr-only">Running timer. Open the tracker</span>
-          <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-0 bottom-0 h-1 bg-current" />
-        </>
-      )}
+      {text.running && <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-1 bottom-0.5 h-1 rounded-full bg-current" />}
     </>
   );
 }
 
-/** An entry's part of one day, colored by its project. Its name comes from its own text, so what is read matches what is seen. */
-export function EntryBlock({ block, height, now, timeZone, onOpen }: Props) {
-  const { entry, running } = block;
-  const text = entryText(entry, now, timeZone);
-  const common = {
-    "data-testid": "calendar-block",
-    "data-ux": "entry-block",
-    "data-entry-id": entry.id,
-    className: blockClass(block),
-    style: entry.project ? { backgroundColor: entry.project.color, color: inkOn(entry.project.color) } : undefined,
-    title: [text.name, entry.project?.name, text.duration, text.times].filter(Boolean).join(", "),
-    children: <BlockText block={block} height={height} now={now} timeZone={timeZone} />,
-  };
-  return running ? <Link href="/tracker" data-running="true" {...common} /> : <button type="button" onClick={() => onOpen(entry)} {...common} />;
+/** The parts in the order they are drawn, so what is read holds what is seen. A one-row block draws no project. */
+function labelOf(text: Text, height: number): string {
+  const { name, project, duration, times } = text;
+  const parts = rowsFor(height) === 1 ? [name, duration, times, project] : [name, project, duration, times];
+  const label = parts.filter(Boolean).join(", ");
+  return text.running ? `Running timer: ${label}. Edit` : label;
+}
+
+/** An entry's part of one day, colored by its project. It opens the editor; the running timer's also offers Stop. */
+export function EntryBlock({ block, height, now, onOpen }: Props) {
+  const { entry, running, showsDuration } = block;
+  const all = entryText(entry, now, useFormat());
+  const text: Text = { ...all, duration: showsDuration ? all.duration : "Continued", project: entry.project?.name, running };
+  const label = labelOf(text, height);
+  return (
+    <button
+      type="button"
+      data-testid="calendar-block"
+      data-ux="entry-block"
+      data-entry-id={entry.id}
+      data-running={running ? "true" : undefined}
+      aria-label={label}
+      title={running ? "Running timer. Edit or stop it." : label}
+      className={blockClass(block)}
+      style={entry.project ? { backgroundColor: entry.project.color, color: inkOn(entry.project.color) } : undefined}
+      onClick={() => onOpen(entry)}
+    >
+      <BlockText text={text} height={height} />
+    </button>
+  );
 }

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { createFormatter, DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { startOfLocalDay } from "@/lib/time";
 import { axisTicks, bucketLabel, chartBuckets, donutSlices, neutralSliceColors } from "./chart";
 
 const HOUR = 3_600_000;
 const hours = (tz: string, from: string, to: string) => (startOfLocalDay(to, tz).getTime() - startOfLocalDay(from, tz).getTime()) / HOUR;
+
+const fmt = (dateFormat: Preferences["dateFormat"] = "MM/DD/YYYY") => createFormatter({ ...DEFAULT_PREFERENCES, dateFormat, timeZone: "UTC" });
 
 describe("chartBuckets", () => {
   it("makes one bucket per civil day, inclusive of both ends", () => {
@@ -44,8 +47,13 @@ describe("chartBuckets", () => {
 
 describe("bucketLabel", () => {
   it("names a day with its weekday, and a week with its first and last day", () => {
-    expect(bucketLabel({ from: "2026-03-09", to: "2026-03-09" })).toBe("Mon, Mar 9");
-    expect(bucketLabel({ from: "2026-03-30", to: "2026-04-05" })).toBe("Mar 30 – Apr 5");
+    expect(bucketLabel({ from: "2026-03-09", to: "2026-03-09" }, fmt())).toBe("Mon, Mar 9");
+    expect(bucketLabel({ from: "2026-03-30", to: "2026-04-05" }, fmt())).toBe("Mar 30 – Apr 5");
+  });
+
+  it("follows the user's date format", () => {
+    expect(bucketLabel({ from: "2026-03-09", to: "2026-03-09" }, fmt("DD/MM/YYYY"))).toBe("Mon, 9 Mar");
+    expect(bucketLabel({ from: "2026-03-30", to: "2026-04-05" }, fmt("YYYY-MM-DD"))).toBe("2026-03-30 – 2026-04-05");
   });
 });
 

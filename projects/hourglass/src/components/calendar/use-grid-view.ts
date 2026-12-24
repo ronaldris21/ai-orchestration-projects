@@ -44,6 +44,8 @@ export function useGridView({ rangeKey, openAt, todayIndex, pxPerMinute }: Optio
       // A narrow grid shows three days: put today in the middle.
       const column = el.querySelector<HTMLElement>('[data-testid="calendar-day-column"]');
       el.scrollLeft = column && todayIndex > 0 ? (todayIndex - 1) * column.offsetWidth : 0;
+      // Where it opened (clamped by the scroll range), for whoever waits for a shown and hydrated grid.
+      el.dataset.opened = String(Math.round(el.scrollTop));
     }
     measure();
   }, [rangeKey, openAt, todayIndex, pxPerMinute, measure]);

@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { shiftDate, VIEWS, type CalendarView } from "@/lib/calendar/nav";
 import { SLOT_MINUTES, slotLabel, type Slot } from "@/lib/calendar/zoom";
-import { formatDuration, type WeekStart } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import type { WeekStart } from "@/lib/time";
 import { DateRangePicker } from "./date-range-picker";
 
 const VIEW_LABEL: Record<CalendarView, string> = { week: "Week", day: "Day" };
@@ -26,13 +27,14 @@ type Props = {
 
 /** One row: the page's name and the range's total, then view, settings, date field and arrows. The URL is the state. */
 export function CalendarToolbar({ view, date, today, weekStartsOn, total, slot, onSlot, onGo }: Props) {
+  const fmt = useFormat();
   return (
     <div className="flex min-h-9 flex-wrap items-center gap-x-6 gap-y-2" data-testid="calendar-toolbar" data-ux="toolbar">
       <div className="flex flex-1 items-baseline justify-between gap-6 sm:flex-none sm:justify-start">
         <h1 className="text-2xl font-semibold tracking-tight">Calendar</h1>
         <p data-testid="calendar-week-total" className="flex items-baseline gap-2">
           <span className="text-xs text-muted-foreground">{view === "week" ? "Week total" : "Day total"}</span>
-          <span className="text-xl font-semibold tabular-nums">{formatDuration(total, "full")}</span>
+          <span className="text-xl font-semibold tabular-nums">{fmt.duration(total)}</span>
         </p>
       </div>
       <div className="flex w-full items-center gap-1 sm:ml-auto sm:w-auto sm:gap-2">

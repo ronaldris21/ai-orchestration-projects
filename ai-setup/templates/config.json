@@ -11,5 +11,10 @@
     "migrations/",
     "auth",
     "deploy"
-  ]
+  ],
+  "evidence": {
+    "ui": ["src/app/", "src/components/"],
+    "baselines": "tests/e2e/visual/__screenshots__",
+    "interaction": "\\bon[A-Z]\\w*=|\\buse(State|Reducer|Transition|Optimistic|ActionState)\\b|\\brouter\\.(push|replace)\\b|\\banimate-"
+  }
 }

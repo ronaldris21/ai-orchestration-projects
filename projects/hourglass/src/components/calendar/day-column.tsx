@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import { arrangeColumn, MIN_BLOCK_PX, type ColumnItem } from "@/lib/calendar/layout";
 import { PX_PER_MINUTE, type Slot } from "@/lib/calendar/zoom";
+import { useFormat } from "@/lib/format/provider";
 import { formatClock } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { EntryBlock } from "./entry-block";
@@ -25,15 +26,15 @@ type Props = {
   /** The current minute, on today only. */
   nowMinute: number | null;
   now: Date;
-  timeZone: string;
   onOpen: (entry: CalendarEntry) => void;
   onCreate: (slot: NewSlot) => void;
   onReveal: (minute: number) => void;
 };
 
 /** One day: its blocks placed by their minutes, and an empty area that starts a new entry at the slot clicked. */
-export function DayColumn({ day, slot, maxLanes, visible, today, nowMinute, now, timeZone, onOpen, onCreate, onReveal }: Props) {
+export function DayColumn({ day, slot, maxLanes, visible, today, nowMinute, now, onOpen, onCreate, onReveal }: Props) {
   const ppm = PX_PER_MINUTE[slot];
+  const fmt = useFormat();
   const [hover, setHover] = useState<number | null>(null);
   const items = useMemo(() => arrangeColumn(day.blocks, { maxLanes, pxPerMinute: ppm }), [day.blocks, maxLanes, ppm]);
 
@@ -61,11 +62,11 @@ export function DayColumn({ day, slot, maxLanes, visible, today, nowMinute, now,
       <OutOfSight side="above" items={items} ppm={ppm} visible={visible} date={day.date} onReveal={onReveal} />
       {hover !== null && (
         <span aria-hidden className="pointer-events-none absolute inset-x-0.5 flex items-start rounded-sm border border-dashed border-ring px-1 text-xs leading-4 text-muted-foreground tabular-nums" style={{ top: hover * ppm, height: Math.max(slot * ppm, MIN_BLOCK_PX) }}>
-          + {formatClock(hover)}
+          + {fmt.wallClock(formatClock(hover))}
         </span>
       )}
       {items.map((item) => (
-        <Placed key={keyOf(item)} item={item} ppm={ppm} now={now} timeZone={timeZone} onOpen={onOpen} />
+        <Placed key={keyOf(item)} item={item} ppm={ppm} now={now} onOpen={onOpen} />
       ))}
       {nowMinute !== null && <NowLine top={nowMinute * ppm} />}
       <OutOfSight side="below" items={items} ppm={ppm} visible={visible} date={day.date} onReveal={onReveal} />
@@ -77,21 +78,24 @@ const keyOf = (item: ColumnItem<CalendarEntry>) => (item.kind === "block" ? item
 
 const heightOf = (item: ColumnItem<CalendarEntry>, ppm: number) => Math.max((item.endMinute - item.startMinute) * ppm, MIN_BLOCK_PX);
 
-type PlacedProps = Pick<Props, "now" | "timeZone" | "onOpen"> & { item: ColumnItem<CalendarEntry>; ppm: number };
+type PlacedProps = Pick<Props, "now" | "onOpen"> & { item: ColumnItem<CalendarEntry>; ppm: number };
 
-function Placed({ item, ppm, now, timeZone, onOpen }: PlacedProps) {
+function Placed({ item, ppm, now, onOpen }: PlacedProps) {
   const height = heightOf(item, ppm);
   const style = { top: item.startMinute * ppm, height, left: `${(item.column / item.columns) * 100}%`, width: `${100 / item.columns}%` };
   return (
-    <div className="absolute px-px" style={style}>
+    <div className={cn("absolute px-px", overNowLine(item, ppm) && "z-20")} style={style}>
       {item.kind === "block" ? (
-        <EntryBlock block={item.block} height={height} now={now} timeZone={timeZone} onOpen={onOpen} />
+        <EntryBlock block={item.block} height={height} now={now} onOpen={onOpen} />
       ) : (
-        <EntryGroup kind={item.kind} entries={item.blocks.map((b) => b.entry)} now={now} timeZone={timeZone} onOpen={onOpen} />
+        <EntryGroup kind={item.kind} entries={item.blocks.map((b) => b.entry)} now={now} onOpen={onOpen} />
       )}
     </div>
   );
 }
+
+/** A running block drawn taller than its time would have the now line (z-10) across its title. */
+const overNowLine = (item: ColumnItem<CalendarEntry>, ppm: number) => item.kind === "block" && item.block.running && (item.endMinute - item.startMinute) * ppm < MIN_BLOCK_PX;
 
 type OutProps = { side: "above" | "below"; items: ColumnItem<CalendarEntry>[]; ppm: number; visible: Props["visible"]; date: string; onReveal: Props["onReveal"] };
 

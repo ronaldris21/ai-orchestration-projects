@@ -14,7 +14,9 @@ export function presets(today: string): Preset[] {
   ];
 }
 
-const holds = (view: CalendarView, preset: Preset, date: string, today: string, weekStartsOn: WeekStart) => {
+type Shown = { view: CalendarView; date: string; today: string; weekStartsOn: WeekStart };
+
+const holds = (preset: Preset, { view, date, today, weekStartsOn }: Shown) => {
   if (preset.view !== view) return false;
   const of = preset.date ?? today;
   return view === "day" ? of === date : startOfWeekDate(of, weekStartsOn) === startOfWeekDate(date, weekStartsOn);
@@ -22,7 +24,7 @@ const holds = (view: CalendarView, preset: Preset, date: string, today: string, 
 
 /** The date field's text: the preset that names what is on screen, else the dates themselves. */
 export function rangeName(view: CalendarView, date: string, today: string, weekStartsOn: WeekStart): string {
-  return presets(today).find((p) => holds(view, p, date, today, weekStartsOn))?.label ?? rangeLabel(view, date, weekStartsOn);
+  return presets(today).find((p) => holds(p, { view, date, today, weekStartsOn }))?.label ?? rangeLabel(view, date, weekStartsOn);
 }
 
 /** "2026-03" moved by whole months. */

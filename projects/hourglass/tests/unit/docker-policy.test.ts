@@ -30,6 +30,7 @@ describe("checkDocker allows what the deploy runs", () => {
     ["config of every profile", compose("--profile", "*", "config", "--no-env-resolution", "--format", "json")],
     ["inspect of the app's image", ["inspect", "--format", "{{.Config.Image}}", APP_ID]],
     ["inspect of a database", ["inspect", DEV_ID]],
+    ["whether an app image exists (CLK-297)", ["image", "inspect", "--format", "{{.Id}}", "hourglass:0123456789ab"]],
     ["stats of a database", ["stats", "--no-stream", "--format", "{{.MemUsage}}", TEST_ID]],
     [
       "ps of a service by label",
@@ -85,6 +86,10 @@ describe("checkDocker refuses", () => {
     ["docker run", ["run", "--detach", "alpine"], /run/],
     ["docker volume rm", ["volume", "rm", "x"], /volume/],
     ["docker network rm", ["network", "rm", "x"], /network/],
+    ["docker image rm", ["image", "rm", "hourglass:0123456789ab"], /image is only allowed as/],
+    ["docker image prune", ["image", "prune", "-f"], /image is only allowed as/],
+    ["image inspect of anything but an app tag", ["image", "inspect", "--format", "{{.Id}}", "postgres:18"], /image is only allowed as/],
+    ["image inspect of two images", ["image", "inspect", "--format", "{{.Id}}", "hourglass:0123456789ab", "hourglass:0123456789ab"], /image is only allowed as/],
     ["docker system prune", ["system", "prune", "-f"], /system/],
     ["docker inspect of an ID never issued", ["inspect", "b".repeat(64)], /issued/],
     ["docker inspect with --type", ["inspect", "--type", "volume", DEV_ID], /--type/],

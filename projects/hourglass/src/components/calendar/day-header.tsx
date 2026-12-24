@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Share } from "@/lib/calendar/layout";
-import { formatDuration } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import { longDay } from "./day-column";
 import type { CalendarDay } from "./types";
@@ -17,6 +17,7 @@ type Props = {
 };
 
 export function DayHeader({ day, today, scale, href }: Props) {
+  const fmt = useFormat();
   return (
     <div
       data-testid="calendar-day-header"
@@ -31,7 +32,7 @@ export function DayHeader({ day, today, scale, href }: Props) {
       <DayName date={day.date} today={today} href={href} />
       <p className={cn("text-sm leading-5 font-semibold tabular-nums", day.total === 0 && "font-normal text-muted-foreground")}>
         <span className="sr-only">Total </span>
-        <span data-testid="calendar-day-total">{formatDuration(day.total, "full")}</span>
+        <span data-testid="calendar-day-total">{fmt.duration(day.total)}</span>
       </p>
       <Tally shares={day.shares} scale={scale} />
     </div>

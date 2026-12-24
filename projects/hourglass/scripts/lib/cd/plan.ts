@@ -129,7 +129,7 @@ export type Pin = { rollback: CdRecord; reason: string; noticed: boolean };
 
 /**
  * Whether a rollback pins `tip` away from the env.
- * - A rollback that did not succeed pins the env outright: whatever the tip, CD stays off until a human runs `--unpin`.
+ * - A rollback that did not succeed, or from an unknown commit (empty `sha`), pins the env outright: whatever the tip, CD stays off until a human runs `--unpin`.
  *   The operator owns production while a rollback is broken.
  * - After a successful rollback, CD won't deploy the rolled-back commit again, nor any commit rolled back or failed on
  *   that env, until the branch moves to a new commit or a human runs `--unpin`.
@@ -137,11 +137,11 @@ export type Pin = { rollback: CdRecord; reason: string; noticed: boolean };
  */
 export function pinFor(records: readonly CdRecord[], pair: Pair, tip: string): Pin | null {
   const recent = sinceUnpin(records, pair.env);
-  const broken = recent.findLast((r) => r.result === "rollbackfailed");
+  const broken = recent.findLast((r) => r.result === "rollbackfailed" || (r.result === "rolledback" && !r.sha));
   if (broken) {
     const after = recent.slice(recent.indexOf(broken) + 1);
     const reason =
-      `pinned: \`pnpm pipeline rollback\` from ${short(broken.sha) || "?"} to ${short(broken.prevSha) || "?"} did not succeed` +
+      `pinned: \`pnpm pipeline rollback\` from ${short(broken.sha) || "?"} to ${short(broken.prevSha) || "?"} ${broken.result === "rolledback" ? "could not tell what ran before" : "did not succeed"}` +
       `${broken.failedStep ? ` (failed at ${broken.failedStep})` : ""} on ${broken.time.slice(0, 16)}Z; ` +
       `CD stays off ${pair.env} whatever the tip until \`pnpm run pipeline cd --unpin ${pair.env}\``;
     return { rollback: broken, reason, noticed: after.some((r) => r.result === "pinned" && sameCommit(r.sha, tip)) };
@@ -321,7 +321,7 @@ export function statusLine({ pair, tip, served, behind, last, pin }: StatusInput
   else if (behind !== null) state = `BEHIND by ${behind} commit${behind === 1 ? "" : "s"}`;
   else state = `DIFFERENT: serves a commit not on origin/${pair.branch}`;
   if (pin && tip && !sameCommit(served, tip)) {
-    state += ` · PINNED after ${pin.rollback.result === "rollbackfailed" ? "a FAILED rollback" : "rollback"} ${short(pin.rollback.sha)} → ${short(pin.rollback.prevSha)} (${pin.rollback.time.slice(0, 16).replace("T", " ")}Z); --unpin ${pair.env} to release`;
+    state += ` · PINNED after ${pin.rollback.result === "rollbackfailed" ? "a FAILED rollback" : "rollback"} ${short(pin.rollback.sha) || "?"} → ${short(pin.rollback.prevSha)} (${pin.rollback.time.slice(0, 16).replace("T", " ")}Z); --unpin ${pair.env} to release`;
   }
   const lastCd = last ? ` · last cd ${last.result} ${short(last.sha)} ${last.time.slice(0, 16).replace("T", " ")}Z` : "";
   return `${pair.env.padEnd(12)} ${pair.branch.padEnd(8)} tip ${(tip ? short(tip) : "-").padEnd(12)}  deployed ${(served ? short(served) : "-").padEnd(12)}  ${state}${lastCd}`;

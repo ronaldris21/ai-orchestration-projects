@@ -6,16 +6,17 @@ import "server-only";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { timeEntries, type TimeEntry } from "@/db/schema";
+import { stripControls } from "@/lib/input";
+import { isUuid } from "./catalog-common";
 import { getContext } from "./context";
 import { loadEntryViews, type EntryView } from "./entry-refs";
 import { createEntry, startTimer, type EntryResult, type NeedsConfirmation, type StoppedTimer } from "./time-entries";
-import { UUID } from "./workspaces";
 
 const NOT_FOUND = "Time entry not found.";
 const notFound = (): EntryResult<never> => ({ ok: false, code: "not_found", error: NOT_FOUND });
 
 async function ownFinished(id: unknown): Promise<EntryView | null> {
-  if (typeof id !== "string" || !UUID.test(id)) return null;
+  if (!isUuid(id)) return null;
   const { user, workspace } = await getContext();
   const [row] = await loadEntryViews(
     getDb(),
@@ -36,7 +37,7 @@ export async function duplicateEntry(id: unknown, { confirmed }: { confirmed?: b
   const source = await ownFinished(id);
   if (!source?.endedAt) return notFound();
   const endAt = new Date(source.endedAt.getTime() + (source.endedAt.getTime() - source.startedAt.getTime()));
-  const created = await createEntry({ description: source.description, billable: source.billable, startAt: source.endedAt, endAt, ...refsOf(source), confirmed });
+  const created = await createEntry({ description: stripControls(source.description), billable: source.billable, startAt: source.endedAt, endAt, ...refsOf(source), confirmed });
   if (!created.ok) return created;
   const { user, workspace } = await getContext();
   const [view] = await loadEntryViews(getDb(), and(eq(timeEntries.id, created.value.id), eq(timeEntries.workspaceId, workspace.id), eq(timeEntries.userId, user.id)), []);
@@ -47,5 +48,5 @@ export async function duplicateEntry(id: unknown, { confirmed }: { confirmed?: b
 export async function continueEntry(id: unknown): Promise<EntryResult<{ entry: TimeEntry; previous: StoppedTimer | null }>> {
   const source = await ownFinished(id);
   if (!source) return notFound();
-  return startTimer({ description: source.description, billable: source.billable, ...refsOf(source) });
+  return startTimer({ description: stripControls(source.description), billable: source.billable, ...refsOf(source) });
 }

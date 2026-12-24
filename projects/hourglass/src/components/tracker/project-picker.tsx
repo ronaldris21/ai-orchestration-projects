@@ -60,7 +60,8 @@ export function ProjectLabel({ project, variant = "bar" }: { project: ProjectRef
   );
 }
 
-function ProjectChooser({ value, onPick }: { value: ProjectRef | null; onPick: (project: ProjectOption | null) => void }) {
+/** The search box and project list, for a popover with its own trigger. `value` undefined: nothing is marked as chosen. */
+export function ProjectChooser({ value, onPick }: { value?: ProjectRef | null; onPick: (project: ProjectOption | null) => void }) {
   const catalog = usePickerCatalog();
   const search = usePickerSearch(catalog.createProject, onPick);
 
@@ -87,7 +88,7 @@ function headingByProject(projects: readonly ProjectOption[], query: string): Ma
   return map;
 }
 
-type RowContext = { value: ProjectRef | null; headings: Map<string, string>; onPick: (p: ProjectOption | null) => void; create: (name: string) => void };
+type RowContext = { value: ProjectRef | null | undefined; headings: Map<string, string>; onPick: (p: ProjectOption | null) => void; create: (name: string) => void };
 
 function toRow(item: ProjectItem, { value, headings, onPick, create }: RowContext): PanelRow {
   if (item.kind === "none") {

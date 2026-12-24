@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { minuteOfDay, openMinute } from "@/lib/calendar/layout";
 import { calendarHref, type CalendarView } from "@/lib/calendar/nav";
 import { PX_PER_MINUTE, slotLabel, stepSlot, type Slot } from "@/lib/calendar/zoom";
+import type { Formatter } from "@/lib/format";
+import { useFormat } from "@/lib/format/provider";
 import { formatClock, localDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { DayColumn } from "./day-column";
@@ -70,7 +72,6 @@ export function TimeGrid({ view, days, now, timeZone, slot, busy, onSlot, onOpen
               today={day.date === today}
               nowMinute={day.date === today ? nowMinute : null}
               now={now}
-              timeZone={timeZone}
               onOpen={onOpen}
               onCreate={onCreate}
               onReveal={reveal}
@@ -127,12 +128,21 @@ function Corner({ slot, onSlot, onAdd }: { slot: Slot; onSlot: (slot: Slot) => v
   );
 }
 
-const hourLabel = (hour: number) => `${hour % 12 === 0 ? 12 : hour % 12} ${hour % 24 < 12 ? "AM" : "PM"}`;
-const subLabel = (minute: number) => `${Math.floor(minute / 60) % 12 || 12}:${formatClock(minute).slice(3)}`;
+/** The axis follows the user's clock, short: "9 AM" and "9:30", or "09:00" and "09:30". */
+function axisLabels(fmt: Formatter) {
+  const twelve = fmt.wallClock("13:00").endsWith("PM");
+  const clock = (minute: number) => formatClock(minute % DAY_MINUTES);
+  return {
+    hour: (hour: number) => (twelve ? `${hour % 12 || 12} ${hour % 24 < 12 ? "AM" : "PM"}` : fmt.wallClock(clock(hour * 60))),
+    sub: (minute: number) => fmt.wallClock(clock(minute), true),
+  };
+}
+
 const steps = (step: number) => Array.from({ length: DAY_MINUTES / step + 1 }, (_, i) => i * step);
 
 function TimeGutter({ slot, nowMinute }: { slot: Slot; nowMinute: number | null }) {
   const ppm = PX_PER_MINUTE[slot];
+  const label = axisLabels(useFormat());
   // The current time takes the place of a label it would cover.
   const covered = (minute: number) => nowMinute !== null && Math.abs(minute - nowMinute) * ppm < 16;
   return (
@@ -146,13 +156,13 @@ function TimeGutter({ slot, nowMinute }: { slot: Slot; nowMinute: number | null 
             className={cn("absolute right-2 text-xs text-muted-foreground tabular-nums", minute === DAY_MINUTES ? "-translate-y-full" : "translate-y-0.5", covered(minute) && "invisible")}
             style={{ top: minute * ppm }}
           >
-            {hour ? hourLabel(minute / 60) : subLabel(minute)}
+            {hour ? label.hour(minute / 60) : label.sub(minute)}
           </span>
         );
       })}
       {nowMinute !== null && (
         <span data-testid="calendar-now-time" className="absolute right-1 -translate-y-1/2 rounded-sm bg-primary px-1 text-xs font-semibold text-primary-foreground tabular-nums" style={{ top: nowMinute * ppm }}>
-          {subLabel(Math.floor(nowMinute))}
+          {label.sub(Math.floor(nowMinute))}
         </span>
       )}
     </div>

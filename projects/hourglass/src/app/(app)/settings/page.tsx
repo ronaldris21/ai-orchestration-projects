@@ -3,12 +3,14 @@ import { PageContainer, PageHeader } from "@/components/layout/page";
 import { initials } from "@/lib/initials";
 import { getContext } from "@/server/context";
 import { canManageTeam } from "@/server/roles";
+import { BillingSection } from "./billing-section";
 import { WorkspaceNameForm } from "./workspace-name-form";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  const { workspace, role } = await getContext();
+  const ctx = await getContext();
+  const { workspace, role } = ctx;
   const manage = canManageTeam(role);
   return (
     <PageContainer>
@@ -29,6 +31,7 @@ export default async function SettingsPage() {
               <WorkspaceNameForm name={workspace.name} canEdit={manage} />
             </div>
             {!manage && <p className="text-sm text-muted-foreground">Only owners and admins can change workspace settings.</p>}
+            <BillingSection ctx={ctx} />
           </section>
         </div>
       </div>

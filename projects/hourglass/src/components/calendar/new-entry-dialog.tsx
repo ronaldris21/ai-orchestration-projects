@@ -11,7 +11,8 @@ import { usePickState } from "@/components/tracker/use-pick-state";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { editManualField, formatClock, formatDuration, planManualSubmit, startsInFuture, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { editManualField, formatClock, planManualSubmit, startsInFuture, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
 import type { NewSlot } from "./types";
 
 type Props = {
@@ -47,6 +48,7 @@ function useNewEntry({ slot, now, timeZone, onClose, onSaved }: Props & { slot: 
   const [date, setDate] = useState(slot.date);
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
+  const fmt = useFormat();
 
   const edit = (field: ManualField) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setPending(null);
@@ -71,7 +73,7 @@ function useNewEntry({ slot, now, timeZone, onClose, onSaved }: Props & { slot: 
     setSaving(false);
     if ("concerns" in r) return setPending({ kind: "concerns", concerns: r.concerns });
     if (!r.ok) return setPending({ kind: "error", error: r.error });
-    onSaved(addedMessage(r.seconds, plan.startAt, new Date(), timeZone));
+    onSaved(addedMessage(r.seconds, plan.startAt, new Date(), fmt));
     onClose();
   };
 
@@ -116,7 +118,7 @@ function NewEntryForm(props: Props & { slot: NewSlot }) {
       </div>
       <TimeFields date={form.date} onDate={form.setDate} fields={form.fields} edit={form.edit} />
       {form.future && <p className="text-sm font-medium text-warning">This entry is in the future.</p>}
-      <Questions form={form} timeZone={props.timeZone} />
+      <Questions form={form} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={props.onClose}>
           Cancel
@@ -132,6 +134,7 @@ function NewEntryForm(props: Props & { slot: NewSlot }) {
 type FieldsProps = { date: string; onDate: (date: string) => void; fields: ManualFields; edit: (field: ManualField) => React.ChangeEventHandler<HTMLInputElement> };
 
 function TimeFields({ date, onDate, fields, edit }: FieldsProps) {
+  const fmt = useFormat();
   return (
     <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_5rem_5rem_auto]">
       <label className="flex flex-col gap-1.5 text-sm font-medium">
@@ -148,14 +151,14 @@ function TimeFields({ date, onDate, fields, edit }: FieldsProps) {
       </label>
       <p className="flex h-9 items-center justify-end text-base font-semibold tabular-nums" data-testid="new-entry-duration">
         <span className="sr-only">Duration </span>
-        {fields.duration || formatDuration(0)}
+        {fields.duration || fmt.duration(0)}
       </p>
     </div>
   );
 }
 
 /** Why Save has not saved yet: a refused save, an end before the start, or an overlap or future start to agree to. */
-function Questions({ form, timeZone }: { form: ReturnType<typeof useNewEntry>; timeZone: string }) {
+function Questions({ form }: { form: ReturnType<typeof useNewEntry> }) {
   const { pending, saving, dismiss, submit } = form;
   if (!pending) return null;
   if (pending.kind === "error") {
@@ -172,5 +175,5 @@ function Questions({ form, timeZone }: { form: ReturnType<typeof useNewEntry>; t
       </div>
     );
   }
-  return <EntryConfirm confirmLabel="Add anyway" concerns={pending.concerns} timeZone={timeZone} disabled={saving} onFix={dismiss} onConfirm={() => void submit(true, true)} />;
+  return <EntryConfirm confirmLabel="Add anyway" concerns={pending.concerns} disabled={saving} onFix={dismiss} onConfirm={() => void submit(true, true)} />;
 }

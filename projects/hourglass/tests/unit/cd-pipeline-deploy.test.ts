@@ -15,12 +15,12 @@ describe("runPipelineDeploy against a clean main tip", () => {
   afterAll(() => fx?.cleanup(), SLOW);
   afterEach(() => vi.unstubAllEnvs());
 
-  const run = async (exit: number) => {
+  const run = async (exit: number, env: "testing" | "production" = "testing") => {
     assertCleanMainTip(fx);
     vi.stubEnv("PIPELINE_STUB_MARKER", fx.marker);
     vi.stubEnv("PIPELINE_STUB_EXIT", String(exit));
     vi.stubEnv("pnpm_config_cache_dir", join(fx.dir, "../../../cache"));
-    return runPipelineDeploy("testing", fx.dir, join(fx.dir, "../../../cd.log"));
+    return runPipelineDeploy(env, fx.dir, join(fx.dir, "../../../cd.log"));
   };
 
   it("ok: the stub ran with `deploy --env testing`", async () => {
@@ -28,9 +28,14 @@ describe("runPipelineDeploy against a clean main tip", () => {
     expect(fx.markerLines().at(-1)).toBe("deploy --env testing");
   }, SLOW);
 
+  it("ok: production is named in the call", async () => {
+    expect((await run(0, "production")).result).toBe("ok");
+    expect(fx.markerLines().at(-1)).toBe("deploy --env production");
+  }, SLOW);
+
   it("exit 75 is busy and exit 1 is failed (the code survives)", async () => {
     expect((await run(75)).result).toBe("busy");
     expect((await run(1)).result).toBe("failed");
-    expect(fx.markerLines().length).toBe(3);
+    expect(fx.markerLines().length).toBe(4);
   }, SLOW);
 });
