@@ -48,12 +48,18 @@ async function floodedDomain() {
   for (let i = 0; i < 20; i++) expect(checkSignup(`junk${i}@${domain}`).ok).toBe(true);
   expect(checkSignup(`junk20@${domain}`).ok).toBe(false);
   const [workspace] = await db.insert(schema.workspaces).values({ name: `Invites ${domain}` }).returning({ id: schema.workspaces.id });
+  const owner = ownerOf(workspace!.id);
+  await db.insert(schema.user).values({ id: owner, name: "Owner", email: `${owner}@example.test` });
+  await db.insert(schema.workspaceMembers).values({ workspaceId: workspace!.id, userId: owner, role: "owner" });
   return { domain, workspaceId: workspace!.id };
 }
 
+/** An invite only counts while its sender may invite, so each workspace gets an owner who sends them. */
+const ownerOf = (workspaceId: string) => `owner-${workspaceId}`;
+
 async function invite(workspaceId: string, email: string, over: { acceptedAt?: Date; expiresAt?: Date } = {}) {
   const token = randomBytes(24).toString("base64url");
-  await db.insert(schema.workspaceInvites).values({ workspaceId, email, token, expiresAt: over.expiresAt ?? new Date(Date.now() + HOUR), acceptedAt: over.acceptedAt });
+  await db.insert(schema.workspaceInvites).values({ workspaceId, email, token, invitedBy: ownerOf(workspaceId), expiresAt: over.expiresAt ?? new Date(Date.now() + HOUR), acceptedAt: over.acceptedAt });
   return token;
 }
 
