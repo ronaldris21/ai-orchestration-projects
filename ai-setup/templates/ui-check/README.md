@@ -1,0 +1,30 @@
+# ui-check: every seeded item can be found, read and clicked
+
+For a screen that lists data. It starts from the rows the test inserted, so a screen can't hide or cover one and pass.
+Copy `ui-check.ts`, `run-scenes.ts`, `routes.ts` and `ui-check.cases.ts` to `tests/e2e/ui-check/` without changes, and
+mark in the app: `data-item-id` on each drawn item, `data-item-group` on a button that stands for several, and
+`data-item-group-panel` on what it opens. A box that scrolls sideways on purpose gets `data-scroll-x`. Then write:
+
+`tests/e2e/ui-check/scenes.ts`, the awkward rows (very short beside long, overlaps, many at once):
+```ts
+export const options = { itemAttr: "data-item-id", groups: "[data-item-group]", groupPanel: "[data-item-group-panel]" };
+export const scenes = [{ name: "short beside long", path: "/orders?day=2026-03-09", rows: [/* what to insert; mayGroup per row */] }];
+export const exempt = { "/settings": "lists no data" };
+```
+`tests/e2e/ui-check/ui-check.spec.ts`, at each viewport size (`seed` inserts with `returning id`):
+```ts
+for (const s of await seed(scenes)) {
+  const shortest = shortestItemDialog('[role="dialog"]', options.itemAttr, s.shortestFirst);
+  problems.push(...(await runScene(page, { ...s, dialogs: [shortest] }, options))); // add every other dialog it opens
+}
+expect(problems).toEqual([]);
+expect(await runPlanted(page, first, options)).toEqual([expect.stringContaining(`: ${first.items[0].name}: `)]);
+for (const c of cases) { await page.setContent(c.html); expect(await c.run(page), c.name).toEqual(c.expected); }
+```
+`tests/unit/ui-check.test.ts`, so a new screen can't skip the decision:
+```ts
+expect(routeProblems(routesFoundInTheApp(), scenes, exempt, ["/orders"])).toEqual([]);
+```
+Also compare the four copies with this folder, byte for byte. Prove it fails once: cover or hide a seeded item and run it.
+
+It does not judge taste or contrast, miss a layer with `pointer-events: none`, or see a name an ellipsis cuts to a letter.
