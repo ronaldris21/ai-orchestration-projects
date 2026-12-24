@@ -109,15 +109,21 @@ const settled = (page: Page, root: string) => page.locator(root).filter({ visibl
 /** The whole text of each visible element (an input's value) under `root`. With `fit`, not one that is cut short. */
 export async function wholeNames(page: Page, root: string, fit: boolean) {
   await settled(page, root);
-  return page.locator(root).filter({ visible: true }).evaluateAll((roots, fit) => roots.flatMap((r) => [...r.querySelectorAll("*")])
-    .filter((e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width > 1 && (!fit || e.scrollWidth <= e.clientWidth + 1))
-    .map((e) => (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement ? e.value : e.textContent ?? "").replace(/\s+/g, " ").trim()), fit);
+  return page.locator(root).filter({ visible: true }).evaluateAll((roots, fit) => {
+    const shown = (e: Element) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width > 1;
+    // A row is cut short when it, or anything shown inside it, holds more than its width.
+    const cut = (e: Element) => [e, ...e.querySelectorAll("*")].some((part) => shown(part) && part.scrollWidth > part.clientWidth + 1);
+    return roots.flatMap((r) => [...r.querySelectorAll("*")])
+      .filter((e) => shown(e) && !(fit && cut(e)))
+      .map((e) => (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement ? e.value : e.textContent ?? "").replace(/\s+/g, " ").trim());
+  }, fit);
 }
 
-/** Opens each group, checks its panel and returns the names the panels show in full. */
+/** Opens each group, checks its panel and returns the names the panels show, in full and at all. */
 async function openGroups(page: Page, scene: string, { groups, groupPanel, wait = 5000 }: Options, problems: string[]) {
-  const names = new Set<string>();
-  if (!groups) return names;
+  const whole = new Set<string>();
+  const any = new Set<string>();
+  if (!groups) return { whole, any };
   if (!groupPanel) throw new Error(`${scene}: groups without groupPanel, so what they open can't be read`);
   const buttons = page.locator(groups).filter({ visible: true });
   const panel = page.locator(groupPanel).filter({ visible: true }).first();
@@ -131,11 +137,12 @@ async function openGroups(page: Page, scene: string, { groups, groupPanel, wait 
       continue;
     }
     problems.push(...(await checkContained(page, label, groupPanel)));
-    for (const name of await wholeNames(page, groupPanel, true)) names.add(name);
+    for (const name of await wholeNames(page, groupPanel, true)) whole.add(name);
+    for (const name of await wholeNames(page, groupPanel, false)) any.add(name);
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden", timeout: wait });
   }
-  return names;
+  return { whole, any };
 }
 
 /** Every problem with the scene's items; [] means they all passed. Throws when there is nothing to check. */
@@ -145,8 +152,9 @@ export async function checkItems(page: Page, scene: string, options: Options): P
   const problems = found.flatMap(({ item, problem }) => (problem ? [`${scene}: ${item.name}: ${problem}`] : []));
   const listed = await openGroups(page, scene, options, problems);
   for (const { item } of found.filter((f) => !f.drawn)) {
-    if (!listed.has(item.name)) problems.push(`${scene}: ${item.name}: not drawn and in no group`);
+    if (!listed.any.has(item.name)) problems.push(`${scene}: ${item.name}: not drawn and in no group`);
     else if (!item.mayGroup) problems.push(`${scene}: ${item.name}: only inside a group, but it may not be grouped`);
+    else if (!listed.whole.has(item.name)) problems.push(`${scene}: ${item.name}: only inside a group, and the group cuts its name short`);
   }
   return problems;
 }

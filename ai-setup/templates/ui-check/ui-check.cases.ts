@@ -77,6 +77,7 @@ export const cases: Case[] = [
   items("a short row in a group passes", row("a", "Alpha") + group(listed("Bravo")), [alpha, { ...bravo, mayGroup: true }], [], groups),
   items("a long row beside another, only in a group", row("a", "Alpha") + group(listed("Bravo")), [alpha, bravo], ["case: Bravo: only inside a group, but it may not be grouped"], groups),
   items("a name that is only part of a longer text", group(listed("Bravo and Charlie")), [{ ...bravo, mayGroup: true }], ["case: Bravo: not drawn and in no group"], groups),
+  items("a name the group cuts short", group('<button style="display:block"><span style="display:block;width:20px;overflow:hidden;text-overflow:ellipsis">Bravo</span></button>'), [{ ...bravo, mayGroup: true }], ["case: Bravo: only inside a group, and the group cuts its name short"], groups),
   items("missing from the opened group", group(listed("Charlie")), [{ ...bravo, mayGroup: true }], ["case: Bravo: not drawn and in no group"], groups),
   items("a group that can't be clicked", group(listed("Bravo"), over("left:0;top:0;width:200px;height:40px")), [{ ...bravo, mayGroup: true }], ['case: group "+1": can\'t be clicked, or opens nothing', "case: Bravo: not drawn and in no group"], { ...groups, wait: 500 }),
   items("a control sticking out of a group", group(listed("Bravo") + '<button style="margin-left:290px">End</button>'), [{ ...bravo, mayGroup: true }], ['case: group "+1": "End" sticks out of [data-panel]'], groups),
