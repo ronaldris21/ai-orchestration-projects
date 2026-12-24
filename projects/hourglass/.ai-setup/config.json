@@ -3,7 +3,7 @@
   "tracker": "jira",
   "jiraProjectKey": "CLOCK",
   "maxBuilders": 3,
-  "stopGate": "pnpm typecheck && pnpm lint && pnpm test:unit",
+  "stopGate": "pnpm typecheck && pnpm lint && pnpm test:changed",
   "permissionMode": "acceptEdits",
   "ntfyTopic": "",
   "testTargets": [
