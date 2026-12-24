@@ -19,7 +19,7 @@ const {
   restoreClient,
   undoArchiveClient,
 } = clientsMod;
-const { archiveProject, createProject, deleteProject, getProject, listProjects, restoreProject, updateProject } =
+const { archiveProject, createProject, deleteProject, getProject, listProjects, restoreProject, trackedSecondsByProject, updateProject } =
   projectsMod;
 
 const sql = postgres(url, { max: 2, onnotice: () => {} });
@@ -360,5 +360,40 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
     expect(counts[other.id]).toBe(1);
     expect(Object.values(counts).every((n) => n > 0)).toBe(true);
     expect(await activeProjectCounts(ctx(wsB, "member"))).not.toHaveProperty(client.id);
+  });
+});
+
+describe("tracked time per project", () => {
+  async function person(workspaceId: string, id: string, role: Role) {
+    await sql`insert into "user" (id, name, email, email_verified) values (${id}, ${id}, ${`${id}@example.test`}, true)`;
+    await sql`insert into workspace_members (workspace_id, user_id, role) values (${workspaceId}, ${id}, ${role})`;
+  }
+
+  async function log(workspaceId: string, userId: string, projectId: string | null, seconds: number | null) {
+    const start = new Date("2026-03-02T09:00:00Z");
+    const end = seconds === null ? null : new Date(start.getTime() + seconds * 1000);
+    await sql`insert into time_entries (workspace_id, user_id, project_id, started_at, ended_at, duration_seconds)
+      values (${workspaceId}, ${userId}, ${projectId}, ${start}, ${end}, ${seconds})`;
+  }
+
+  it("adds stopped entries: the workspace's for owners and admins, their own for a member, never another workspace's", async () => {
+    const ws = await newWorkspace("Tracked");
+    const other = await newWorkspace("Tracked elsewhere");
+    await person(ws, "tracked-owner", "owner");
+    await person(ws, "tracked-member", "member");
+    await person(other, "tracked-outsider", "owner");
+    const worked = unwrap(await createProject(ctx(ws), { name: "Worked", color: "#2563eb" }));
+    const idle = unwrap(await createProject(ctx(ws), { name: "Idle", color: "#2563eb" }));
+    const theirs = unwrap(await createProject(ctx(other), { name: "Theirs", color: "#2563eb" }));
+    await log(ws, "tracked-owner", worked.id, 3600);
+    await log(ws, "tracked-member", worked.id, 90);
+    await log(ws, "tracked-owner", null, 500);
+    await log(ws, "tracked-member", idle.id, null);
+    await log(other, "tracked-outsider", theirs.id, 700);
+
+    const as = (role: Role, id: string) => trackedSecondsByProject({ ...ctx(ws, role), user: { id } });
+    expect([...(await as("owner", "tracked-owner"))]).toEqual([[worked.id, 3690]]);
+    expect([...(await as("admin", "nobody"))]).toEqual([[worked.id, 3690]]);
+    expect([...(await as("member", "tracked-member"))]).toEqual([[worked.id, 90]]);
   });
 });

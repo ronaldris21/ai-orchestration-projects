@@ -1,8 +1,19 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 type Result = { ok: true } | { ok: false; message: string };
+
+/** The action's own answer, or a refusal when the request itself failed, so the row keeps what was typed. */
+async function answer(action: () => Promise<Result>): Promise<Result> {
+  try {
+    return await action();
+  } catch (e) {
+    unstable_rethrow(e);
+    return { ok: false, message: "That did not work. Check your connection and try again." };
+  }
+}
 
 /** A row action in flight: the pending flag and the one error line a refused action leaves under the row's name. */
 export function useRowAction() {
@@ -11,7 +22,7 @@ export function useRowAction() {
 
   function run(action: () => Promise<Result>, onOk?: () => void) {
     startTransition(async () => {
-      const r = await action();
+      const r = await answer(action);
       if (r.ok) {
         setError(null);
         onOk?.();

@@ -1,131 +1,124 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useState } from "react";
-import { archiveProjectAction, restoreProjectAction } from "@/app/(app)/projects/actions";
-import { CatalogCard } from "@/components/catalog/catalog-card";
+import { useRef, useState } from "react";
 import { CatalogEmpty } from "@/components/catalog/catalog-empty";
-import { CatalogToolbar } from "@/components/catalog/catalog-toolbar";
-import { RowActions } from "@/components/catalog/row-actions";
-import { useRowAction } from "@/components/catalog/use-catalog-row";
-import { useListFilters } from "@/components/catalog/use-list-filters";
-import { PageContainer, PageHeader } from "@/components/layout/page";
-import { Badge } from "@/components/ui/badge";
+import { useListFilters, type ListFilters } from "@/components/catalog/use-list-filters";
+import { ToolbarPage } from "@/components/layout/page";
+import { EntryToasts } from "@/components/tracker/entry-toasts";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { cn } from "@/lib/utils";
-import type { ArchiveStatus } from "@/server/catalog-common";
-import { ProjectDialog, type ClientOption, type EditableProject } from "./project-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { orderParams, type ProjectOrder } from "@/lib/projects-list";
+import { ProjectDialog, type EditableProject } from "./project-dialog";
+import { ProjectsTable, type ProjectRowData } from "./projects-table";
+import { ProjectsToolbar, type ProjectFilter } from "./projects-toolbar";
+import { useProjectChanges } from "./use-project-changes";
 
-export type ProjectRowData = EditableProject & { clientName: string | null; archived: boolean };
+type Client = { id: string; name: string; archived: boolean };
+type Props = { projects: ProjectRowData[]; clients: Client[]; filter: ProjectFilter; order: ProjectOrder; canManage: boolean };
 
-type Props = { projects: ProjectRowData[]; clients: ClientOption[]; status: ArchiveStatus; search: string; canManage: boolean };
+type EmptyProps = { filter: ProjectFilter; filters: ListFilters; canManage: boolean; onCreate: () => void };
 
-/** Projects page: status filter, live search, create/edit dialog, archive/restore. Members get a read-only list. */
-export function ProjectsView({ projects, clients, status, search, canManage }: Props) {
-  const filters = useListFilters(search);
-  const [dialog, setDialog] = useState<{ open: boolean; project?: EditableProject }>({ open: false });
-  const openCreate = () => setDialog({ open: true });
-
-  return (
-    <PageContainer>
-      <PageHeader
-        title="Projects"
-        actions={
-          canManage && (
-            <Button size="lg" onClick={openCreate}>
-              <Plus /> Create project
-            </Button>
-          )
+function ProjectsEmpty({ filter, filters, canManage, onCreate }: EmptyProps) {
+  if (filter.client) {
+    return (
+      <EmptyState
+        bordered
+        data-testid="projects-empty"
+        title="No projects match these filters"
+        description="Try another client, or clear the filters."
+        action={
+          <Button variant="ghost" onClick={() => filters.clearAll(["client"])}>
+            Clear filters
+          </Button>
         }
       />
-      <CatalogToolbar noun="projects" status={status} filters={filters} />
-      {!canManage && <p className="-mt-3 text-sm text-muted-foreground">Only workspace owners and admins can create or change projects.</p>}
-
-      {projects.length === 0 ? (
-        <CatalogEmpty
-          noun="projects"
-          status={status}
-          search={search}
-          filters={filters}
-          first={{
-            description: canManage ? "Projects group your time entries, optionally under a client." : "An owner or admin of this workspace can create projects.",
-            action: canManage ? (
-              <Button onClick={openCreate}>
-                <Plus /> Create your first project
-              </Button>
-            ) : undefined,
-          }}
-        />
-      ) : (
-        <CatalogCard data-ux="data">
-          <Table className="table-fixed">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="px-4">Name</TableHead>
-                <TableHead className="hidden w-[28%] px-4 @[580px]:table-cell">Client</TableHead>
-                <TableHead className="hidden w-30 px-4 @[580px]:table-cell">Billable</TableHead>
-                {canManage && (
-                  <TableHead className="w-24 px-4">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                )}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {projects.map((p) => (
-                <ProjectRow key={p.id} project={p} canManage={canManage} showArchivedTag={status === "all"} onEdit={() => setDialog({ open: true, project: p })} />
-              ))}
-            </TableBody>
-          </Table>
-        </CatalogCard>
-      )}
-
-      {canManage && (
-        <ProjectDialog open={dialog.open} onOpenChange={(open) => setDialog((d) => ({ ...d, open }))} clients={clients} project={dialog.project} />
-      )}
-    </PageContainer>
+    );
+  }
+  return (
+    <CatalogEmpty
+      noun="projects"
+      status={filter.status}
+      search={filter.search}
+      filters={filters}
+      first={{
+        description: canManage ? "Projects group your time entries, optionally under a client." : "An owner or admin of this workspace can create projects.",
+        action: canManage ? (
+          <Button onClick={onCreate}>
+            <Plus /> Create your first project
+          </Button>
+        ) : undefined,
+      }}
+    />
   );
 }
 
-function ProjectRow({ project, canManage, showArchivedTag, onEdit }: { project: ProjectRowData; canManage: boolean; showArchivedTag: boolean; onEdit: () => void }) {
-  const { error, pending, run } = useRowAction();
-  const client = project.clientName ?? "No client";
-  const billable = project.billableByDefault ? "Billable" : "Non-billable";
+/** The dialog's state, and where focus goes when it closes: the control that opened it, else the toolbar's Create. */
+function useProjectDialog() {
+  const [state, setState] = useState<{ open: boolean; project?: EditableProject }>({ open: false });
+  const createRef = useRef<HTMLButtonElement>(null);
+  const opener = useRef<string | null>(null);
+  return {
+    ...state,
+    createRef,
+    create() {
+      opener.current = null;
+      setState({ open: true });
+    },
+    edit(project: EditableProject) {
+      opener.current = project.id;
+      setState({ open: true, project });
+    },
+    close: () => setState((s) => ({ ...s, open: false })),
+    returnFocus: () => (opener.current && document.querySelector<HTMLElement>(`[data-item-id="${opener.current}"] button[aria-label^="More actions"]`)) || createRef.current,
+  };
+}
+
+/** Projects: the list first, filtered and sorted from the URL. Members get it read-only, with their own time. */
+export function ProjectsView({ projects, clients, filter, order, canManage }: Props) {
+  const filters = useListFilters(filter.search);
+  const dialog = useProjectDialog();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const changes = useProjectChanges(projects, searchRef);
 
   return (
-    <TableRow data-testid="project-row" data-item-id={project.id} aria-busy={pending || undefined}>
-      <TableCell className="px-4 py-1.5">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-            <span aria-hidden data-testid="project-color" data-color={project.color} className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: project.color }} />
-            <span className="truncate" title={project.name}>
-              {project.name}
-            </span>
-            {showArchivedTag && project.archived && <Badge>Archived</Badge>}
-          </span>
-          <span className="truncate pl-[18px] text-xs text-muted-foreground @[580px]:hidden">
-            {client} · {billable}
-          </span>
-          <FieldError message={error} />
-        </div>
-      </TableCell>
-      <TableCell className="hidden truncate px-4 py-1.5 text-muted-foreground @[580px]:table-cell">{client}</TableCell>
-      <TableCell className={cn("hidden px-4 py-1.5 @[580px]:table-cell", !project.billableByDefault && "text-muted-foreground")}>{billable}</TableCell>
-      {canManage && (
-        <TableCell className="px-4 py-1.5">
-          <RowActions
-            name={project.name}
-            archived={project.archived}
-            editLabel="Edit"
-            onEdit={onEdit}
-            editInMenu
-            onArchive={() => run(() => archiveProjectAction(project.id))}
-            onRestore={() => run(() => restoreProjectAction(project.id))}
-          />
-        </TableCell>
+    <ToolbarPage>
+      <ProjectsToolbar
+        filter={filter}
+        order={order}
+        clients={clients}
+        count={projects.length}
+        filters={filters}
+        canManage={canManage}
+        onCreate={dialog.create}
+        searchRef={searchRef}
+        createRef={dialog.createRef}
+      />
+
+      {projects.length === 0 ? (
+        <ProjectsEmpty filter={filter} filters={filters} canManage={canManage} onCreate={dialog.create} />
+      ) : (
+        <ProjectsTable
+          projects={projects}
+          order={order}
+          onSort={(next) => filters.setParams(orderParams(next))}
+          canManage={canManage}
+          showArchivedTag={filter.status === "all"}
+          handlers={{ onEdit: dialog.edit, archive: changes.archive, onArchived: changes.archived, restore: changes.restore, onRestored: changes.restored }}
+        />
       )}
-    </TableRow>
+
+      {canManage && (
+        <ProjectDialog
+          open={dialog.open}
+          onClose={dialog.close}
+          returnFocus={dialog.returnFocus}
+          onSaved={changes.say}
+          clients={clients.filter((c) => !c.archived)}
+          project={dialog.project}
+        />
+      )}
+      <EntryToasts toasts={changes.toasts} onDismiss={changes.dismiss} />
+    </ToolbarPage>
   );
 }

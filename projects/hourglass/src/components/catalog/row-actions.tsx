@@ -3,6 +3,7 @@
 import { MoreVertical, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 
 type Props = {
   name: string;
@@ -11,7 +12,7 @@ type Props = {
   editing?: boolean;
   editLabel: "Rename" | "Edit";
   onEdit: () => void;
-  /** Also list the edit action in the menu (Projects does). */
+  /** Also list the edit action in the menu (Projects does). A narrow table then leaves the pencil out. */
   editInMenu?: boolean;
   onArchive: () => void;
   onRestore: () => void;
@@ -26,7 +27,7 @@ export function RowActions({ name, archived, editing, editLabel, onEdit, editInM
   return (
     <div className="flex items-center justify-end gap-2">
       {!editing && !archived && (
-        <Button ref={pencilRef} variant="ghost" size="icon" aria-label={`${editLabel} ${name}`} onClick={onEdit} className="text-muted-foreground hover:text-foreground">
+        <Button ref={pencilRef} variant="ghost" size="icon" aria-label={`${editLabel} ${name}`} onClick={onEdit} className={cn("text-muted-foreground hover:text-foreground", editInMenu && "hidden @[580px]:inline-flex")}>
           <Pencil />
         </Button>
       )}

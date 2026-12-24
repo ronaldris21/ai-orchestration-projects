@@ -1,7 +1,9 @@
 "use client";
 
+import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Plus } from "lucide-react";
-import { useState, useTransition } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { createClientInlineAction, createProjectAction, updateProjectAction } from "@/app/(app)/projects/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -17,25 +19,60 @@ const ERROR_ID = "project-form-error";
 
 type Props = {
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
+  returnFocus: () => HTMLElement | null;
+  /** Told what was done, for the message on the page. */
+  onSaved: (message: string) => void;
   clients: ClientOption[];
   /** Present when editing; absent when creating. */
   project?: EditableProject;
 };
 
+/** Escape, a click outside and the X ask before typed text is thrown away. Cancel says so itself. */
+function useDraftGuard(open: boolean, onClose: () => void) {
+  const dirtyRef = useRef(false);
+  const [asking, setAsking] = useState(false);
+  // A new opening never starts with the question still up.
+  if (!open && asking) setAsking(false);
+
+  function onOpenChange(next: boolean, details: DialogPrimitive.Root.ChangeEventDetails) {
+    if (next) return;
+    if (!dirtyRef.current) return onClose();
+    details.cancel();
+    setAsking((up) => !up);
+  }
+
+  return { dirtyRef, asking, keep: () => setAsking(false), onOpenChange };
+}
+
 /** Create / edit project dialog: name, client (with inline "+ Create client"), 12-color palette, billable by default. */
-export function ProjectDialog({ open, onOpenChange, clients, project }: Props) {
+export function ProjectDialog({ open, onClose, returnFocus, onSaved, clients, project }: Props) {
+  const guard = useDraftGuard(open, onClose);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
+    <Dialog open={open} onOpenChange={guard.onOpenChange}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto" finalFocus={returnFocus}>
         {/* Remount the form for each opening so it starts from the project's current values. */}
-        {open && <ProjectForm key={project?.id ?? "new"} clients={clients} project={project} onDone={() => onOpenChange(false)} />}
+        {open && <ProjectForm key={project?.id ?? "new"} clients={clients} project={project} guard={guard} onDone={onClose} onSaved={onSaved} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ProjectForm({ clients: initialClients, project, onDone }: { clients: ClientOption[]; project?: EditableProject; onDone: () => void }) {
+type FormProps = { clients: ClientOption[]; project?: EditableProject; guard: ReturnType<typeof useDraftGuard>; onDone: () => void; onSaved: (message: string) => void };
+
+const UNREACHED = "That did not save. Check your connection and try again.";
+
+/** The action's own answer, or a refusal when the request itself failed, so the form keeps what was typed. */
+async function answer<T extends { ok: boolean }>(request: Promise<T>): Promise<T | { ok: false; message: string }> {
+  try {
+    return await request;
+  } catch (e) {
+    unstable_rethrow(e);
+    return { ok: false, message: UNREACHED };
+  }
+}
+
+function ProjectForm({ clients: initialClients, project, guard, onDone, onSaved }: FormProps) {
   const [clients, setClients] = useState(initialClients);
   const [values, setValues] = useState<ProjectFormValues>(() =>
     project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm(),
@@ -44,6 +81,14 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
   const [newClient, setNewClient] = useState("");
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  const typed = values.name !== (project?.name ?? "") || newClient.trim() !== "";
+  const { dirtyRef } = guard;
+  useEffect(() => {
+    dirtyRef.current = typed;
+    return () => void (dirtyRef.current = false);
+  }, [dirtyRef, typed]);
 
   // An edited project's client may be archived (not in the offered list); keep it selectable so saving doesn't drop it.
   const options = project?.clientId && !clients.some((c) => c.id === project.clientId) ? [...clients, { id: project.clientId, name: "(archived client)" }] : clients;
@@ -66,7 +111,7 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
   function addClient() {
     startTransition(async () => {
-      const r = await createClientInlineAction(newClient);
+      const r = await answer(createClientInlineAction(newClient));
       if (!r.ok) {
         setError({ field: "client", message: r.message });
         return;
@@ -86,9 +131,10 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
       return;
     }
     startTransition(async () => {
-      const r = project ? await updateProjectAction(project.id, check.value) : await createProjectAction(check.value);
-      if (r.ok) onDone();
-      else setError({ message: r.message });
+      const r = await answer(project ? updateProjectAction(project.id, check.value) : createProjectAction(check.value));
+      if (!r.ok) return setError({ message: r.message });
+      onDone();
+      onSaved(`${project ? "Saved" : "Created"} ${check.value.name}.`);
     });
   }
 
@@ -98,7 +144,7 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="project-name">Project name</Label>
-        <Input id="project-name" autoFocus placeholder="Enter project name" value={values.name} onChange={(e) => set("name", e.target.value)} {...problemOf(error, "name")} />
+        <Input ref={nameRef} id="project-name" autoFocus placeholder="Enter project name" value={values.name} onChange={(e) => set("name", e.target.value)} {...problemOf(error, "name")} />
       </div>
 
       <ClientField
@@ -116,15 +162,41 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
       <FormError message={error?.message} testId="project-form-error" id={ERROR_ID} />
 
-      <div className="flex justify-end gap-2 border-t pt-4">
-        <Button type="button" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-        <Button type="submit" pending={pending}>
-          {project ? "Save" : "Create"}
-        </Button>
-      </div>
+      {guard.asking ? (
+        <DiscardQuestion
+          onKeep={() => {
+            guard.keep();
+            nameRef.current?.focus();
+          }}
+          onDiscard={onDone}
+        />
+      ) : (
+        <div className="flex justify-end gap-2 border-t pt-4">
+          <Button type="button" variant="ghost" onClick={onDone}>
+            Cancel
+          </Button>
+          <Button type="submit" pending={pending}>
+            {project ? "Save" : "Create"}
+          </Button>
+        </div>
+      )}
     </form>
+  );
+}
+
+function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+  return (
+    <div role="group" aria-labelledby="project-discard" className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+      <p id="project-discard" role="alert" className="mr-auto font-medium">
+        Discard what you typed?
+      </p>
+      <Button type="button" variant="outline" autoFocus onClick={onKeep}>
+        Keep editing
+      </Button>
+      <Button type="button" variant="destructive-solid" onClick={onDiscard}>
+        Discard
+      </Button>
+    </div>
   );
 }
 
