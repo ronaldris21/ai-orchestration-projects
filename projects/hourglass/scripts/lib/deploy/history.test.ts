@@ -179,6 +179,21 @@ describe("rollbackTarget after a rollback to a named version (CLK-297)", () => {
     expect(rollbackTarget(log, D)).toBe(A);
   });
 
+  it("the same after the running commit was deployed again, which records itself as the replaced one", () => {
+    const log = [...base, rec("rollback", A, "ok", C.slice(0, 12)), rec("deploy", D, "ok", A.slice(0, 12)), rec("deploy", D, "ok", D.slice(0, 12))];
+    expect(rollbackTarget(log, D)).toBe(A);
+  });
+
+  it("works when the log only has a redeploy of the running commit", () => {
+    expect(rollbackTarget([rec("deploy", A, "ok"), rec("deploy", D, "ok", D)], D)).toBe(A);
+    expect(rollbackTarget([rec("deploy", D, "ok", D)], D)).toBeNull();
+  });
+
+  it("never goes to a replaced commit whose own deploy failed", () => {
+    const log = [rec("deploy", A, "ok"), rec("deploy", B, "failed", A), rec("deploy", C, "ok", B.slice(0, 12))];
+    expect(rollbackTarget(log, C)).toBe(A);
+  });
+
   it("finds nothing, rather than guess, when every older version was rolled back away from", () => {
     const log = [...base, rec("rollback", B, "ok", C), rec("rollback", A, "ok", B), rec("rollback", C, "ok", A)];
     expect(rollbackTarget(log, C)).toBeNull();
@@ -228,6 +243,11 @@ describe("rollbackChoice (CLK-297)", () => {
       expect(rollbackChoice(log, running(NOW), undefined, all)).toMatchObject({ target: MID });
       // Unreadable: the suggestion is where the rollback was going, not the version it was leaving.
       expect(rollbackChoice(log, unknown("docker hung"), undefined, all)).toEqual({ refuse: expect.stringMatching(/--to e3083a6e6ffc$/) });
+    });
+
+    it.each(["swap (not started)", "smoke (put back)"])("a rollback that ended at %s left production where it was, so the suggestion stays the last served commit", (step) => {
+      const log = [...good, at(rec("rollback", MID, "failed", NOW.slice(0, 12)), "2026-12-29T15:20:00.000Z", step)];
+      expect(rollbackChoice(log, unknown("docker hung"), undefined, all)).toEqual({ refuse: expect.stringMatching(/--to 4a3e4dfab2b9$/) });
     });
 
     it("a failed redeploy of the running commit doesn't block a rollback away from it", () => {

@@ -76,11 +76,10 @@ export function rollbackTarget(
     if (failed.prevSha && !sameCommit(failed.prevSha, currentSha) && eligible(failed.prevSha)) return failed.prevSha;
     i = deploys.length;
   } else {
-    const installed = deploys[i]!;
-    const left = records.slice(records.indexOf(installed)).some((r) => r.action === "rollback" && r.result === "ok" && sameCommit(r.prevSha, installed.prevSha));
-    if (installed.prevSha && !left && !sameCommit(installed.prevSha, currentSha) && eligible(installed.prevSha)) {
-      return deploys.find((r) => sameCommit(r.sha, installed.prevSha))?.sha ?? installed.prevSha;
-    }
+    const installed = deploys.findLast((r) => sameCommit(r.sha, currentSha) && !sameCommit(r.prevSha, currentSha));
+    const replaced = installed && deploys.find((r) => sameCommit(r.sha, installed.prevSha));
+    const left = replaced && records.slice(records.indexOf(installed)).some((r) => r.action === "rollback" && r.result === "ok" && sameCommit(r.prevSha, replaced.sha));
+    if (replaced && !left && eligible(replaced.sha)) return replaced.sha;
   }
   for (let j = i - 1; j >= 0; j--) {
     const sha = deploys[j]!.sha;
@@ -192,6 +191,7 @@ export function deployedBy(records: readonly DeployRecord[], env: DeployTarget, 
 export const lastServed = (records: readonly DeployRecord[]): DeployRecord | null =>
   records.findLast((r) => r.result === "ok" && servesProduction(r)) ?? null;
 
+/** `failedStep` says more when production stayed where it was: `swap (not started)`, `smoke (put back)`. */
 const leftOnTarget = (r: DeployRecord) => r.action === "rollback" && r.result === "failed" && (r.failedStep === "swap" || r.failedStep === "smoke");
 
 /** The commit to put production back on when nobody can tell what it runs: `lastServed`, or where a later failed rollback was going. */
