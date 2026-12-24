@@ -24,7 +24,7 @@ sub braces {
   my @done; my @todo = (shift);
   while (@todo) {
     my $w = shift @todo;
-    $w =~ s/\{([a-z0-9])\.\.([a-z0-9])\}/'{' . join(',', $1 .. $2) . '}'/gie;
+    $w =~ s/\{([a-z0-9])\.\.([a-z0-9])\}/'{' . join(',', $1 le $2 ? $1 .. $2 : reverse($2 .. $1)) . '}'/gie;
     if (length $w < 4096 && $w =~ /\A(.*?)(?<!\$)\{([^{}]*,[^{}]*)\}(.*)\z/s) {
       my ($a, $list, $z) = ($1, $2, $3);
       push @todo, map { "$a$_$z" } split /,/, $list, -1;
@@ -159,11 +159,20 @@ sub expand {
   return @out;
 }
 sub words_of { map { @{ $_->{w} || [] } } @_ }
+# What a command inside `$( )` or a list hands on: not the files it only loads (`.`, `source`, `--env-file`).
+sub handed_on {
+  my @w = words_of($_[0]);
+  my $at = command_at(\@w);
+  return () if $at >= 0 && $w[$at] =~ /\A(?:\.|source)\z/;
+  return (map { $w[$_] } grep { $w[$_] !~ /\A--env-file(?:=|\z)/ && !($_ && $w[ $_ - 1 ] eq '--env-file') } 0 .. $#w),
+    inside($_[0]);
+}
+sub inside { map { handed_on($_) } map { @$_ } map { @$_ } @{ $_[0]{sub} || [] } }
 # assign(command, those before it in the pipeline): `name=`, `for`, `set --`, `read`, and what a `done` is fed.
 sub assign {
   my ($cmd, @before) = @_;
   my @w = words_of($cmd);
-  my @fed = (@{ $cmd->{text} || [] }, words_of(map { @$_ } map { @$_ } @{ $cmd->{sub} || [] }));
+  my @fed = (@{ $cmd->{text} || [] }, inside($cmd));
   for my $k (0 .. $#w) {
     if ($w[$k] =~ /\A(\w+)(?:\[[^\]]*\])?\+?=(.*)\z/s) { my ($name, $value) = ($1, $2); keep($name, $value, $value =~ /\$\(\)/ ? @fed : ()) }
     elsif ($w[$k] eq 'for' && ($w[ $k + 2 ] // '') eq 'in') { keep($w[ $k + 1 ], @w[ $k + 3 .. $#w ], @fed) }
@@ -247,8 +256,8 @@ sub split_script {
       $to = $op eq '<' || $op eq '<>' ? 'in' : 'out';
     }
     elsif ($$s =~ /\G&/gc) { $end_pipe->() }
-    # `name=(a b)`: the word keeps the list, without its quotes.
-    elsif (defined $word && $word =~ /\A\w+\+?=\z/ && $$s =~ /\G\(([^()]*)\)/gc) { (my $list = $1) =~ tr/"'//d; $add->($list) }
+    # `name=(a b)`: the list is read like a substitution, so its words are what the name is given.
+    elsif (defined $word && $word =~ /\A\w+\+?=\z/ && $$s =~ /\G\(/gc) { $inner->(); $add->('$()') }
     elsif ($$s =~ /\G\(/gc) { $end_cmd->(); $open++ }
     elsif ($$s =~ /\G\)/gc) { $end_word->(); last if $closer eq ')' && !$open && !$case; $open-- if $open; $end_cmd->() }
     elsif ($$s =~ /\G\$\(/gc) { $inner->(); $add->('$()') }
@@ -330,7 +339,11 @@ sub names {
   my $sends = $first eq 'gh' && "@$w" =~ /(?:gist create|release upload) /;
   return () if !$all && $first =~ /\A(?:echo|printf)\z/;
   if (!$all && $first eq 'gh' && !$sends) {
-    for (grep { $w->[$_] =~ /\A(?:-F|--body-file|--notes-file)\z/ } 0 .. $#$w - 1) { my $n = secret_name($w->[ $_ + 1 ], 1); return ($n) if defined $n }
+    for my $i (0 .. $#$w) {
+      my $file = $w->[$i] =~ /\A(?:-F|--(?:body|notes)-file=)(.+)\z/s ? $1
+        : $w->[$i] =~ /\A(?:-F|--(?:body|notes)-file)\z/ ? $w->[ $i + 1 ] : undef;
+      for (defined $file ? expand($file) : ()) { my $n = secret_name($_, 1); return ($n) if defined $n }
+    }
     return ();
   }
   my (%skip, $reads, $git);
