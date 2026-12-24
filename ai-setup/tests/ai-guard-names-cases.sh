@@ -457,6 +457,15 @@ cid=$(docker compose --env-file ENV.testing ps -q db); docker exec "$cid" cat /e
 cid=$(docker compose --env-file=ENV.testing ps -q db); grep K "$cid"
 @deny
 F=$(echo ENV.dev); cat "$F"
+## a search pattern of another command is not a file name
+@allow
+grep -lE "^title:.*(edit|delete).*" *.md | while read f; do grep -m1 '^status:' "$f"; done
+@allow
+for f in $(grep -lE '^touches:.*(ai-x|ai-y)' *.md); do sed -n 1,5p "$f"; done
+@allow
+n=$(git log --format=%s | grep -c '.*'); echo "$n"; git show "HEAD~$n:a.ts"
+@deny
+for f in $(ls -a | grep '^\ENV'); do cp "$M/$f" "$f"; done
 ## ranges count both ways
 @deny
 cat .en{w..u}
