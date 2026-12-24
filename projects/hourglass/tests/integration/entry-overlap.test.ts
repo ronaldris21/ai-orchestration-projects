@@ -42,11 +42,14 @@ async function actAs(userId: string, workspaceId: string) {
 }
 
 async function seed(workspaceId: string, userId: string, startedAt: string, endedAt: string | null, description = "") {
-  const s = new Date(startedAt);
-  const e = endedAt ? new Date(endedAt) : null;
+  // Callers pass separate Date.now() reads that can straddle a millisecond. Whole seconds make the duration equal the span
+  // exactly, which time_entries_stopped_consistent requires (CLK-237).
+  const wholeSecond = (iso: string) => new Date(Math.floor(new Date(iso).getTime() / 1000) * 1000);
+  const s = wholeSecond(startedAt);
+  const e = endedAt ? wholeSecond(endedAt) : null;
   const [row] = await db
     .insert(timeEntries)
-    .values({ workspaceId, userId, description, startedAt: s, endedAt: e, durationSeconds: e ? Math.round((e.getTime() - s.getTime()) / 1000) : null })
+    .values({ workspaceId, userId, description, startedAt: s, endedAt: e, durationSeconds: e ? (e.getTime() - s.getTime()) / 1000 : null })
     .returning({ id: timeEntries.id });
   return row!.id;
 }
@@ -381,6 +384,14 @@ describe("updateRunningTimer asks before moving the start over finished entries"
     expect(await move(running, { description: "renamed", billable: true })).toMatchObject({ ok: true });
     expect(await move(running, { startAt })).toMatchObject({ ok: true });
     expect(await move(running, { startAt, description: "again" })).toMatchObject({ ok: true });
+  });
+
+  it("seeds a span whose two times straddle a millisecond (CLK-237)", async () => {
+    const u = await makeUser("tbms");
+    const ws = await createWorkspace(db, u, "W");
+    const base = Math.floor(Date.now() / 1000) * 1000 - 7_200_000;
+    const id = await seed(ws, u, new Date(base + 999).toISOString(), new Date(base + 3_600_000 + 1_000).toISOString());
+    expect((await stored(id)).durationSeconds).toBe(3601);
   });
 
   it("validation comes before the question, and confirmed alone is not a change", async () => {
