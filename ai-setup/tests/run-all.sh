@@ -29,11 +29,12 @@ committed=$(git -C "$root" ls-tree --name-only "$sha" -- "${here#"$root"/}/") ||
 listed=$( { for f in "$here"/*-cases.sh; do [ -f "$f" ] && echo "${f##*/}"; done; printf '%s\n' "$committed" | sed 's|.*/||' | grep -- '-cases\.sh$'; } | LC_ALL=C sort -u)
 
 d="" t="" live="" pids=() names=() results=() count=0 failed=0
-# Stops what still runs: each suite's own shell kills its suite's process groups.
+# Stops what still runs: each suite's own shell kills its suite's process groups. By job, not by $live, so that one
+# started just before the signal is stopped too.
 cleanup() {
   trap '' INT TERM HUP
-  local i; for i in $live; do kill -TERM "${pids[i]}" 2>/dev/null; done
-  [ -z "$live" ] || wait 2>/dev/null
+  local p; for p in $(jobs -p); do kill -TERM "$p" 2>/dev/null; done
+  wait 2>/dev/null
   [ -z "$d" ] || rm -rf "${d:?}"; [ -z "$t" ] || rm -f "${t:?}"
 }
 trap cleanup EXIT

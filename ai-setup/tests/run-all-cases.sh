@@ -103,6 +103,8 @@ ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "par_done with noth
 parts() { printf '#!/usr/bin/env bash\nset -uo pipefail\nif [ -z "${PART:-}" ]; then . "$(dirname "$0")/_par.sh"; par_parts "$0"; fi\npart() { [ "$PART" = "$1" ]; }\nfail=0\nif part 1; then\necho "ok    one"\nfi\nif part 2; then\n%s\nfi\nif part 3; then\necho "ok    three"\nfi\nexit $fail\n' "$1" > "$t/a-cases.sh"; }
 withpar; parts 'echo "ok    two"'; commit; run
 ok "$([ $rc = 0 ] && is "$green and (.suites | length == 1) and .suites[0].passed == 3" && [ "$(grep -c 'a-cases.sh' <<<"$out")" = 1 ] && echo 1)" "a suite in parts: one line, one entry, every part counted once" "rc=$rc $out"
+withpar; parts 'echo "ok    two"'; sed -i.bak 's/^if part 2; then$/  if  part 2 ;then/' "$t/a-cases.sh" && rm "$t/a-cases.sh.bak"; commit; run
+ok "$([ $rc = 0 ] && grep -q '^  if  part 2 ;then$' "$t/a-cases.sh" && is '.suites[0].passed == 3' && echo 1)" "a part header written another way still runs" "rc=$rc $out"
 for how in 'echo "ok    two"; exit 3' 'echo "FAIL  two"' ':' 'echo "ok    two"; gh pr list'; do
   parts "$how"; commit; run
   ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "a suite in parts fails when part 2 does: $how" "rc=$rc $out"

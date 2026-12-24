@@ -27,7 +27,7 @@ par_done() {
 # par_parts <suite> [args...]: runs the suite once per `if part <n>; then` block it has, side by side, then exits.
 par_parts() {
   local p fail=0
-  for p in $(sed -n 's/^if part \([0-9][0-9]*\); then.*/\1/p' "$1" | sort -un); do par env PART="$p" bash "$@"; done
+  for p in $(sed -n 's/^[[:space:]]*if[[:space:]][[:space:]]*part[[:space:]][[:space:]]*\([0-9][0-9]*\).*/\1/p' "$1" | sort -un); do par env PART="$p" bash "$@"; done
   par_done
   exit "$fail"
 }
