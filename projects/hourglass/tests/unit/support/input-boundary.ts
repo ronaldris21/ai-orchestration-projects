@@ -1,5 +1,5 @@
 /**
- * Static walk behind tests/unit/input-boundary.test.ts (CLK-49). Two rules, both over the TypeScript program of src/:
+ * Static walk behind tests/unit/input-boundary.test.ts (CLK-49). Three rules, all over the TypeScript program of src/:
  *
  * 1. Every entry point parses its arguments with zod. Entry points are where a request reaches our code: every export of
  *    a "use server" module, every route handler, src/proxy.ts, and every page or layout export that takes `params` or
@@ -7,7 +7,10 @@
  *    to a function of ours whose own parameter is parsed (followed into src/server and src/lib, any depth). A parameter
  *    the function never reads needs no parse. The walk is per parameter, not per field: one parsed field of an object
  *    satisfies it, so tests/integration/garbage-input.test.ts feeds the fields one by one.
- * 2. Every zod string schema has a `.max`/`.length`, and every date schema has both bounds.
+ *    An entry point the walk can't follow (a wrapped function, say) is a problem too.
+ * 2. Every zod string schema has a `.max`/`.length`, every date schema has both bounds, and no schema is
+ *    `any`, `unknown` or `custom`.
+ * 3. `z` is the only value imported from zod, so rule 2 sees every schema.
  */
 import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -21,6 +24,10 @@ const PARSE_METHODS = new Set(["parse", "safeParse", "parseAsync", "safeParseAsy
 /** Schemas that accept a string of any length unless the chain says otherwise. */
 const STRINGS = new Set(["string", "email", "url", "emoji", "base64", "base64url", "jwt", "iso.datetime", "iso.time", "iso.duration", "coerce.string"]);
 const DATES = new Set(["date", "coerce.date", "iso.date", "iso.datetime"]);
+/** Schemas that check nothing about the value, or nothing this walk can read. */
+const UNCHECKED = new Set(["any", "unknown", "custom"]);
+/** The exports of a page or layout that Next calls with the request's params. */
+const PAGE_ENTRIES = new Set(["default", "generateMetadata"]);
 const ROUTE_HANDLERS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
 function sourceFiles(dir: string): string[] {
@@ -182,6 +189,8 @@ class Analysis {
 
 type EntryKind = "action" | "route" | "page" | null;
 
+const isZod = (specifier: string) => specifier === "zod" || specifier.startsWith("zod/");
+
 function entryKind(path: string, file: ts.SourceFile): EntryKind {
   if (hasUseServer(file.statements)) return "action";
   if (/^src\/app\/(.*\/)?route\.tsx?$/.test(path) || path === "src/proxy.ts") return "route";
@@ -202,7 +211,8 @@ function entryProblems(analysis: Analysis, path: string, file: ts.SourceFile): P
   return analysis.exportsOf(file).flatMap(([name, fn]): Problem[] => {
     if (kind === "route" && !ROUTE_HANDLERS.has(name) && name !== "proxy") return [];
     if (!fn) {
-      return kind === "action" ? [{ key: `${path}:${name}`, message: `${path}: can't follow the export "${name}"; declare it as a function` }] : [];
+      if (kind === "page" && !PAGE_ENTRIES.has(name)) return []; // metadata and route segment config
+      return [{ key: `${path}:${name}`, message: `${path}: can't follow the export "${name}"; declare it as a function` }];
     }
     return fn.parameters.flatMap((parameter, i) => {
       const names = requestNames(kind, parameter);
@@ -225,7 +235,7 @@ function zodFactory(checker: ts.TypeChecker, call: ts.CallExpression): string | 
   const declaration = checker.getSymbolAtLocation(at)?.declarations?.[0];
   if (!declaration || !(ts.isImportSpecifier(declaration) || ts.isNamespaceImport(declaration) || ts.isImportClause(declaration))) return null;
   const from = ts.findAncestor(declaration, ts.isImportDeclaration)?.moduleSpecifier;
-  return from && ts.isStringLiteral(from) && from.text === "zod" ? parts.join(".") : null;
+  return from && ts.isStringLiteral(from) && isZod(from.text) ? parts.join(".") : null;
 }
 
 /** The methods chained onto a schema call: `z.string().trim().max(3)` gives trim and max. */
@@ -281,6 +291,7 @@ function schemaName(call: ts.Node): string {
 function unbounded(checker: ts.TypeChecker, call: ts.CallExpression): string | null {
   const factory = zodFactory(checker, call);
   if (!factory) return null;
+  if (UNCHECKED.has(factory)) return `z.${factory}() accepts any value`;
   const chain = chainOf(call);
   if (STRINGS.has(factory) && !chain.includes("max") && !chain.includes("length")) return `z.${factory}() has no .max`;
   if (!DATES.has(factory) || boundsBoth(chain) || (factory.startsWith("iso.") && chain.includes("refine"))) return null;
@@ -296,6 +307,27 @@ function schemaProblems(checker: ts.TypeChecker, path: string, file: ts.SourceFi
     problems.push({ key: `${path}:${schemaName(n)}`, message: `${path}:${line}: ${schemaName(n)}: ${why}` });
   });
   return problems;
+}
+
+/** The names an import takes from its module at runtime; type-only ones are left out. */
+function valueImports(clause: ts.ImportClause): string[] {
+  if (clause.isTypeOnly) return [];
+  const bindings = clause.namedBindings;
+  const whole = clause.name ? [clause.name.text] : [];
+  if (!bindings) return whole;
+  if (ts.isNamespaceImport(bindings)) return [...whole, `* as ${bindings.name.text}`];
+  return [...whole, ...bindings.elements.filter((e) => !e.isTypeOnly).map((e) => (e.propertyName ?? e.name).text)];
+}
+
+/** `string()` from `import { string } from "zod"` is a schema rule 2 can't see, so only `z` comes from zod. */
+function zodImports(path: string, file: ts.SourceFile): Problem[] {
+  return file.statements.filter(ts.isImportDeclaration).flatMap((statement): Problem[] => {
+    const from = statement.moduleSpecifier;
+    if (!ts.isStringLiteral(from) || !isZod(from.text) || !statement.importClause) return [];
+    return valueImports(statement.importClause)
+      .filter((name) => name !== "z")
+      .map((name) => ({ key: `${path}:zod(${name})`, message: `${path}: import { z } from "${from.text}", not "${name}"` }));
+  });
 }
 
 /** A server action declared inside a component is an entry point the walk can't see: keep them in "use server" modules. */
@@ -321,7 +353,7 @@ export function analyzeInputs(root: string, virtual: Record<string, string> = {}
     if (entryKind(path, file) === "action") {
       actions.push(...analysis.exportsOf(file).flatMap(([action, fn]) => (fn?.parameters.length ? [action] : [])));
     }
-    return [...entryProblems(analysis, path, file), ...inlineActions(path, file), ...schemaProblems(checker, path, file)];
+    return [...entryProblems(analysis, path, file), ...inlineActions(path, file), ...zodImports(path, file), ...schemaProblems(checker, path, file)];
   });
   return { problems, actions };
 }
