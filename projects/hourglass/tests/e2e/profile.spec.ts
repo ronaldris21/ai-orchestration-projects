@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, test } from "./fixtures/account";
+import { submitted } from "./helpers";
 
 /** Everything the page reports as an error from here on, a React hydration mismatch included. */
 function reportedErrors(page: Page) {
@@ -85,6 +86,61 @@ test("a browser without Intl.Segmenter shows the server's initials and raises no
   expect(served).toBe("सीश");
   await expect.soft(page.getByLabel("Account menu"), "the same initials after hydration").toHaveText("सीश");
   expect(errors).toEqual([]);
+});
+
+test.describe("a save that did not happen", () => {
+  test.use({ timezoneId: "UTC" });
+
+  const CHOSEN = { "Time zone": "Asia/Tokyo", "Week starts on": "sunday", "Date format": "YYYY-MM-DD", "Time format": "24h", "Duration format": "decimal" };
+
+  async function choose(page: Page) {
+    await page.goto("/profile");
+    for (const [label, value] of Object.entries(CHOSEN)) await page.getByLabel(label).selectOption(value);
+  }
+
+  async function expectChosen(page: Page) {
+    for (const [label, value] of Object.entries(CHOSEN)) await expect.soft(page.getByLabel(label), label).toHaveValue(value);
+  }
+
+  test("a refused save says why and keeps every choice, which the next save stores (CLK-307)", async ({ page }) => {
+    await choose(page);
+    const name = page.getByLabel("Name", { exact: true });
+    await name.fill("   ");
+    // Twice: a second refusal of the same choices must not put the saved ones back either.
+    for (const attempt of [1, 2]) {
+      await submitted(page, () => page.getByRole("button", { name: "Save changes" }).click());
+      await expect(page.getByTestId("form-error"), `attempt ${attempt}`).toHaveText("Enter your name (up to 80 characters).");
+      await expectChosen(page);
+      await expect(name).toHaveValue("   ");
+    }
+
+    await name.fill("  Ada Lovelace ");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("status")).toHaveText("Profile saved.");
+    await expect(name, "the field shows the name as it was saved").toHaveValue("Ada Lovelace");
+    await page.reload();
+    await expectChosen(page);
+  });
+
+  test("a save that gets no answer says so and keeps every choice (CLK-307)", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await choose(page);
+    await page.getByLabel("Name", { exact: true }).fill("Ada Lovelace");
+
+    await page.context().setOffline(true);
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByTestId("form-error")).toHaveText("Couldn't save your profile: no answer from the server. Check your connection and try again.");
+    await expectChosen(page);
+    await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Ada Lovelace");
+
+    await page.context().setOffline(false);
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("status")).toHaveText("Profile saved.");
+    await page.reload();
+    await expectChosen(page);
+    expect(errors).toEqual([]);
+  });
 });
 
 test.describe("display preferences", () => {
