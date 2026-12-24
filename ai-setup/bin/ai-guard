@@ -12,6 +12,8 @@
 # number, and a `--body-file` on `gh pr create|edit` for a ticket branch (t/<ID>-...) must have the
 # ticket id in its path (`--body` and stdin are exempt).
 set -u
+SECONDS=0 merge_secs=45   # for all merges of a command; hooks.json gives the hook 60 s, and a hook that times out allows
+[[ ${AI_GUARD_MERGE_SECS:-} =~ ^[1-9]$ ]] && merge_secs=$AI_GUARD_MERGE_SECS
 here=$(cd "$(dirname "$0")" && pwd)
 input=$(cat)
 # Edit/Write/NotebookEdit only matter here when they name the load-gate state dir: skip jq for every other file.
@@ -233,6 +235,8 @@ merge_gate() {
     why=$(cd "$cwd" 2>/dev/null; "$here/ai-review-gate" --merge ${args[@]+"${args[@]}"}) || deny "$why"
   done < <(LC_ALL=C grep -obE "$re" <<<"$c")
 }
+# merge_judge <command> <hook cwd>: merge_gate as ai_deadline runs it, in its own process: exit 0 allows, 9 denies.
+merge_judge() { deny() { printf '%s\n' "$1"; exit 9; }; merge_gate "$@"; exit 0; }
 # Only treehouse creates slots, inside its own process, so an add typed by an agent is an improvised worktree wherever it
 # points. A text test on purpose: it also denies prose that names the command.
 wt_hit='(^|[^[:alnum:]_.-])(-C[[:space:]]+[^[:space:]$`;&|()<>]+[[:space:]]+)*worktree[[:space:]]+(add([[:space:]]|$)|\$)'
@@ -278,7 +282,17 @@ case "$tool" in
     # Merges are judged first: the checks below are slow on long commands, and a hook that times out does not deny.
     # One jq call: the cwd, after a flag that says the normalized command names "worktree".
     meta=$(jq -r "(if $wt_norm | implode | contains(\"worktree\") then \"1\" else \"0\" end) + (.cwd // \"\")" <<<"$input")
-    merge_gate "$c" "${meta:1}"
+    # `merge` is literal in merge_gate's pattern. Every exit but 0 denies, so an error in it cannot allow.
+    if [[ "$c" == *merge* ]]; then
+      . "$here/_ai-lib.sh"
+      left=$((merge_secs - SECONDS)); [ "$left" -gt 0 ] || left=1
+      why=$(ai_deadline "$left" merge_judge "$c" "${meta:1}"); case $? in
+        0) ;;
+        9) deny "$why" ;;
+        137) deny "ai-guard: judging the gh pr merge in this command took over $merge_secs s (a stalled gh, git or network), so it is denied. Retry with one merge per command and --match-head-commit <full sha>." ;;
+        *) deny "ai-guard: could not judge the gh pr merge in this command, so it is denied: $why" ;;
+      esac
+    fi
     [[ "$meta" != 1* ]] || wt_gate "${meta:1}"
     lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}; lg_segs=${lg_segs//|/$'\n'}; lg_segs=${lg_segs//&/$'\n'}
     for lg_pat in '$(' '`' '<(' '>('; do lg_segs=${lg_segs//"$lg_pat"/$'\n'}; done
