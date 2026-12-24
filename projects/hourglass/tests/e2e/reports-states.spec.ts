@@ -1,5 +1,5 @@
 // CLK-206: the Summary report's loading skeleton, its updating state, the small-screen filter grid and the empty action.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
@@ -33,7 +33,7 @@ async function seedReport(db: postgres.Sql, workspace: Workspace) {
 }
 
 /** Holds every non-prefetch RSC request for `path` until `release()`. */
-async function holdRsc(page: Page, matches: (pathname: string) => boolean, delayMs?: number) {
+async function holdRsc(page: Page, matches: (pathname: string) => boolean) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   await page.route(
@@ -41,8 +41,7 @@ async function holdRsc(page: Page, matches: (pathname: string) => boolean, delay
     async (route) => {
       const headers = route.request().headers();
       if (headers["rsc"] !== "1" || headers["next-router-prefetch"]) return route.continue();
-      if (delayMs === undefined) await gate;
-      else await new Promise((resolve) => setTimeout(resolve, delayMs));
+      await gate;
       await route.continue().catch(() => {});
     },
   );
@@ -50,15 +49,20 @@ async function holdRsc(page: Page, matches: (pathname: string) => boolean, delay
 }
 
 type Box = { x: number; y: number; width: number; height: number };
-async function box(page: Page, testId: string): Promise<Box> {
-  const found = await page.getByTestId(testId).first().boundingBox();
-  if (!found) throw new Error(`${testId} has no box`);
+/**
+ * `boundingBox()` answers at once, with null for an element that is in the document but not shown yet, such as a streamed
+ * part of the page React has not revealed when `goto` returns. So wait until it shows.
+ */
+async function shownBox(locator: Locator): Promise<Box> {
+  await expect(locator).toBeVisible();
+  const found = await locator.boundingBox();
+  if (!found) throw new Error(`${locator} has no box`);
   return found;
 }
+const box = (page: Page, testId: string) => shownBox(page.getByTestId(testId).first());
 async function boxes(page: Page) {
-  const title = await page.getByRole("heading", { level: 1, name: "Reports" }).boundingBox();
-  const tabs = await page.getByRole("navigation", { name: "Report type" }).boundingBox();
-  if (!title || !tabs) throw new Error("the title or the tab row is missing");
+  const title = await shownBox(page.getByRole("heading", { level: 1, name: "Reports" }));
+  const tabs = await shownBox(page.getByRole("navigation", { name: "Report type" }));
   return { title, tabs, filters: await box(page, "summary-filters"), totals: await box(page, "summary-totals") };
 }
 function expectSameBoxes(a: Record<string, Box>, b: Record<string, Box>) {
@@ -133,6 +137,8 @@ test("reports: a slow filter change dims the results after 200ms, says it is upd
 
 test("reports: nothing is drawn while a filter change answers within 200ms", async ({ page, db, workspace }) => {
   await seedReport(db, workspace);
+  // The page's clock is the test's: whether the answer beat the 200ms must not depend on how fast this machine is.
+  await page.clock.install();
   await page.goto("/reports/summary");
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => {
@@ -145,10 +151,14 @@ test("reports: nothing is drawn while a filter change answers within 200ms", asy
     new MutationObserver(look).observe(document.body, { attributes: true, childList: true, subtree: true, characterData: true });
     setInterval(look, 10);
   });
-  await holdRsc(page, (pathname) => pathname === "/reports/summary", 40);
+  const release = await holdRsc(page, (pathname) => pathname === "/reports/summary");
+  await page.clock.pauseAt(Date.now() + 60_000);
   await page.getByLabel("Date range").selectOption("lastWeek");
+  await expect(page.getByTestId("summary-results")).toHaveAttribute("aria-busy", "true");
+  await page.clock.runFor(199);
+  release();
   await expect(page.getByTestId("summary-total")).toHaveText("1:00:00");
-  await page.waitForTimeout(400);
+  await page.clock.runFor(400);
   expect(await page.evaluate(() => (window as unknown as { __sawUpdating: boolean }).__sawUpdating)).toBe(false);
 });
 
@@ -156,8 +166,8 @@ for (const width of [375, 768]) {
   test(`reports: at ${width} the filter bar is a two-column grid with every control filling its cell`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/reports/summary");
-    const form = (await page.getByRole("form", { name: "Report options" }).boundingBox())!;
-    const field = async (label: string) => (await page.getByLabel(label).boundingBox())!;
+    const form = await shownBox(page.getByRole("form", { name: "Report options" }));
+    const field = (label: string) => shownBox(page.getByLabel(label));
     const [range, from, to, group, sub] = await Promise.all(["Date range", "From", "To", "Group by", "Then by"].map(field));
     expect(range!.width).toBeCloseTo(form.width, 0);
     expect(from!.y).toBeCloseTo(to!.y, 0);
@@ -177,9 +187,9 @@ for (const width of [375, 768]) {
 test("reports: at 1440 the filter bar is one row", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/reports/summary");
-  const tops = await Promise.all(["Date range", "From", "To", "Group by", "Then by"].map(async (label) => (await page.getByLabel(label).boundingBox())!.y));
+  const tops = await Promise.all(["Date range", "From", "To", "Group by", "Then by"].map(async (label) => (await shownBox(page.getByLabel(label))).y));
   for (const top of tops) expect(top).toBeCloseTo(tops[0]!, 0);
-  expect((await page.getByLabel("From").boundingBox())!.width).toBeCloseTo(160, 0);
+  expect((await shownBox(page.getByLabel("From"))).width).toBeCloseTo(160, 0);
 });
 
 test("reports: the empty range offers the Time tracker", async ({ page }) => {
@@ -210,7 +220,7 @@ async function seedLongNames(db: postgres.Sql, workspace: Workspace) {
 }
 
 /** How much of an element's text shows: its length scaled by visible width over full width (close enough for a proportional font). */
-const visibleChars = (locator: ReturnType<Page["locator"]>) =>
+const visibleChars = (locator: Locator) =>
   locator.evaluate((el) => Math.floor(((el.textContent ?? "").length * el.clientWidth) / Math.max(el.scrollWidth, el.clientWidth)));
 
 for (const width of [375, 320]) {
@@ -218,9 +228,9 @@ for (const width of [375, 320]) {
     await seedLongNames(db, workspace);
     await page.setViewportSize({ width, height: 812 });
     await page.goto("/reports/summary");
-    const card = (await page.getByTestId("summary-table").boundingBox())!;
-    const inside = async (locator: ReturnType<Page["locator"]>) => {
-      const b = (await locator.boundingBox())!;
+    const card = await box(page, "summary-table");
+    const inside = async (locator: Locator) => {
+      const b = await shownBox(locator);
       expect(b.x, "left edge").toBeGreaterThanOrEqual(card.x - 0.5);
       expect(b.x + b.width, "right edge").toBeLessThanOrEqual(card.x + card.width + 0.5);
     };
@@ -237,7 +247,7 @@ for (const width of [375, 320]) {
     const client = row.getByTestId("summary-client");
     await expect(project).toHaveAttribute("title", "Website redesign and brand refresh programme");
     await expect(client).toHaveAttribute("title", "Acme Consulting International Holdings");
-    const [p, c] = [(await project.boundingBox())!, (await client.boundingBox())!];
+    const [p, c] = [await shownBox(project), await shownBox(client)];
     expect(c.y, "the client is under the project name").toBeGreaterThanOrEqual(p.y + p.height - 1);
     const indent = await client.evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
     expect(Math.abs(c.x + indent - p.x), "aligned with the name text").toBeLessThanOrEqual(1);
@@ -254,10 +264,11 @@ test("reports: at 375 a project and its client that fit show in full, the client
   const project = row.getByText("Website redesign");
   const client = row.getByTestId("summary-client");
   await expect(client).toHaveText("Acme Co");
+  // Shown first: an element that is not yet shown is 0 wide both ways, so it would pass as "not truncated".
+  const [p, c] = [await shownBox(project), await shownBox(client)];
   for (const text of [project, client]) {
     expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth), "not truncated").toBe(true);
   }
-  const [p, c] = [(await project.boundingBox())!, (await client.boundingBox())!];
   expect(c.y).toBeGreaterThanOrEqual(p.y + p.height - 1);
 });
 
@@ -265,6 +276,6 @@ test("reports: at 1440 the Duration and % columns keep their widths", async ({ p
   await seedLongNames(db, workspace);
   await page.setViewportSize({ width: 1440, height: 800 });
   await page.goto("/reports/summary");
-  expect((await page.getByRole("columnheader", { name: "Duration" }).boundingBox())!.width).toBeCloseTo(144, 0);
-  expect((await page.getByRole("columnheader", { name: "% of total" }).boundingBox())!.width).toBeCloseTo(112, 0);
+  expect((await shownBox(page.getByRole("columnheader", { name: "Duration" }))).width).toBeCloseTo(144, 0);
+  expect((await shownBox(page.getByRole("columnheader", { name: "% of total" }))).width).toBeCloseTo(112, 0);
 });
