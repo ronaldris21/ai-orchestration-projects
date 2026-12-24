@@ -1,5 +1,4 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { formatCivil } from "../../src/lib/calendar/nav";
 
 export const PASSWORD = "correct-horse-42";
 
@@ -74,12 +73,15 @@ export async function pickPreset(page: Page, name: string) {
   await page.getByRole("dialog", { name: "Select dates" }).getByRole("button", { name, exact: true }).click();
 }
 
+/** A day as the date field's grid cells name it. Written here: helpers.ts is deploy-tested code and imports nothing from src. */
+const cellName = (day: string) => new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+
 /** What filling "From" and "To" did, for a range that starts in an earlier month than the field opens on. */
 export async function pickRange(page: Page, from: string, to: string) {
   await dateField(page).click();
   const dialog = page.getByRole("dialog", { name: "Select dates" });
   for (const [day, turn] of [[from, "Previous month"], [to, "Next month"]] as const) {
-    const cell = dialog.getByRole("gridcell", { name: formatCivil(day, "EEEE, MMMM d, yyyy") });
+    const cell = dialog.getByRole("gridcell", { name: cellName(day) });
     await expect(dialog.getByRole("grid").first()).toBeVisible();
     for (let turns = 0; turns < 36 && !(await cell.isVisible()); turns++) await dialog.getByRole("button", { name: turn }).click();
     await cell.click();

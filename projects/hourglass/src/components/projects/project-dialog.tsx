@@ -80,15 +80,28 @@ type FormProps = {
   onKeepEditing: () => void;
 };
 
+/** Creating a client without leaving the form: whether its panel is open, the name typed in it, and the list with it added. */
+function useNewClient(offered: ClientOption[]) {
+  const [clients, setClients] = useState(offered);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  async function add() {
+    const r = await createClientInlineAction(name);
+    if (r.ok) {
+      setClients((cs) => [...cs, r.value].sort((a, b) => a.name.localeCompare(b.name)));
+      setCreating(false);
+      setName("");
+    }
+    return r;
+  }
+  return { clients, creating, setCreating, name, setName, add };
+}
+
 function ProjectForm({ clients: initialClients, project, onDone, onSaved, onDirty, asking, onKeepEditing }: FormProps) {
-  const [clients, setClients] = useState(initialClients);
-  const [initial] = useState<ProjectFormValues>(() =>
-    project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm(),
-  );
+  const client = useNewClient(initialClients);
+  const [initial] = useState<ProjectFormValues>(() => initialValues(project));
   const [values, setValues] = useState(initial);
   const nameRef = useRef<HTMLInputElement>(null);
-  const [creatingClient, setCreatingClient] = useState(false);
-  const [newClient, setNewClient] = useState("");
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -96,40 +109,33 @@ function ProjectForm({ clients: initialClients, project, onDone, onSaved, onDirt
     onDirty(typedClient.trim() !== "" || (Object.keys(initial) as (keyof ProjectFormValues)[]).some((key) => next[key] !== initial[key]));
   }
 
-  // An edited project's client may be archived (not in the offered list); keep it selectable so saving doesn't drop it.
-  const options = project?.clientId && !clients.some((c) => c.id === project.clientId) ? [...clients, { id: project.clientId, name: "(archived client)" }] : clients;
+  const options = withOwnClient(client.clients, project);
 
   function set<K extends keyof ProjectFormValues>(key: K, value: ProjectFormValues[K]) {
     const next = { ...values, [key]: value };
     setValues(next);
-    markDirty(next, newClient);
+    markDirty(next, client.name);
     setError(null);
   }
 
   function pickClient(value: string) {
-    if (value === NEW_CLIENT) return setCreatingClient(true);
-    setCreatingClient(false);
+    if (value === NEW_CLIENT) return client.setCreating(true);
+    client.setCreating(false);
     set("clientId", value);
   }
 
   function changeNewClient(value: string) {
-    setNewClient(value);
+    client.setName(value);
     markDirty(values, value);
     setError(null);
   }
 
   function addClient() {
     startTransition(async () => {
-      const r = await createClientInlineAction(newClient);
-      if (!r.ok) {
-        setError({ field: "client", message: r.message });
-        return;
-      }
-      setClients((cs) => [...cs, r.value].sort((a, b) => a.name.localeCompare(b.name)));
+      const r = await client.add();
+      if (!r.ok) return setError({ field: "client", message: r.message });
       setValues((v) => ({ ...v, clientId: r.value.id }));
       onDirty(true);
-      setCreatingClient(false);
-      setNewClient("");
     });
   }
 
@@ -158,14 +164,9 @@ function ProjectForm({ clients: initialClients, project, onDone, onSaved, onDirt
         <Input ref={nameRef} id="project-name" autoFocus placeholder="Enter project name" value={values.name} onChange={(e) => set("name", e.target.value)} {...problemOf(error, "name")} />
       </div>
 
-      <ClientField
-        value={creatingClient ? NEW_CLIENT : values.clientId}
-        options={options}
-        onPick={pickClient}
-        {...problemOf(error, "client")}
-      />
+      <ClientField value={client.creating ? NEW_CLIENT : values.clientId} options={options} onPick={pickClient} {...problemOf(error, "client")} />
 
-      {creatingClient && <NewClientPanel name={newClient} onChange={changeNewClient} onAdd={addClient} busy={pending} />}
+      {client.creating && <NewClientPanel name={client.name} onChange={changeNewClient} onAdd={addClient} busy={pending} />}
 
       <ColorSwatches value={values.color} onChange={(c) => set("color", c)} {...problemOf(error, "color")} />
 
@@ -173,25 +174,41 @@ function ProjectForm({ clients: initialClients, project, onDone, onSaved, onDirt
 
       <FormError message={error?.message} testId="project-form-error" id={ERROR_ID} />
 
-      {asking ? (
-        <DiscardQuestion
-          onKeep={() => {
-            onKeepEditing();
-            nameRef.current?.focus();
-          }}
-          onDiscard={onDone}
-        />
-      ) : (
-        <div className="flex justify-end gap-2 border-t pt-4">
-          <Button type="button" variant="ghost" onClick={onDone}>
-            Cancel
-          </Button>
-          <Button type="submit" pending={pending}>
-            {project ? "Save" : "Create"}
-          </Button>
-        </div>
-      )}
+      <Footer
+        asking={asking}
+        pending={pending}
+        submitLabel={project ? "Save" : "Create"}
+        onCancel={onDone}
+        onKeep={() => {
+          onKeepEditing();
+          nameRef.current?.focus();
+        }}
+      />
     </form>
+  );
+}
+
+const initialValues = (project?: EditableProject): ProjectFormValues =>
+  project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm();
+
+/** An edited project's client may be archived (not in the offered list): it stays selectable, so saving doesn't drop it. */
+const withOwnClient = (clients: ClientOption[], project?: EditableProject): ClientOption[] =>
+  project?.clientId && !clients.some((c) => c.id === project.clientId) ? [...clients, { id: project.clientId, name: "(archived client)" }] : clients;
+
+type FooterProps = { asking: boolean; pending: boolean; submitLabel: string; onCancel: () => void; onKeep: () => void };
+
+/** Cancel and submit, or the question a dismissal with a draft asks. Cancel is also what "Discard" does. */
+function Footer({ asking, pending, submitLabel, onCancel, onKeep }: FooterProps) {
+  if (asking) return <DiscardQuestion onKeep={onKeep} onDiscard={onCancel} />;
+  return (
+    <div className="flex justify-end gap-2 border-t pt-4">
+      <Button type="button" variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button type="submit" pending={pending}>
+        {submitLabel}
+      </Button>
+    </div>
   );
 }
 

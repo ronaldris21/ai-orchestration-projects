@@ -63,18 +63,9 @@ function useFocusAfterRemoval(projects: ProjectRowData[]) {
   };
 }
 
-/** Projects page: the list with each project's tracked time, sorting and filters in the URL, create/edit/archive/restore. */
-export function ProjectsView({ projects, clients, status, search, client, order, canManage }: Props) {
-  const filters = useListFilters(search);
-  const [dialog, setDialog] = useState<{ open: boolean; project?: EditableProject }>({ open: false });
-  const returnFocus = useRef<HTMLElement | null>(null);
-  const { toasts, push, dismiss } = useEntryToasts();
+/** Archive and restore, each saying what happened; archiving can be undone from its message. */
+function useArchiving(projects: ProjectRowData[], status: ArchiveStatus, push: ReturnType<typeof useEntryToasts>["push"]) {
   const leaving = useFocusAfterRemoval(projects);
-
-  function openDialog(project?: EditableProject, from?: HTMLElement | null) {
-    returnFocus.current = from ?? (document.activeElement as HTMLElement | null);
-    setDialog({ open: true, project });
-  }
 
   async function restore(project: ProjectRowData) {
     const r = await restoreProjectAction(project.id);
@@ -88,6 +79,22 @@ export function ProjectsView({ projects, clients, status, search, client, order,
     const r = await archiveProjectAction(project.id);
     if (r.ok) push({ kind: "info", text: `Archived ${project.name}.`, undo: () => void restore(project) });
     return r;
+  }
+
+  return { archive, restore };
+}
+
+/** Projects page: the list with each project's tracked time, sorting and filters in the URL, create/edit/archive/restore. */
+export function ProjectsView({ projects, clients, status, search, client, order, canManage }: Props) {
+  const filters = useListFilters(search);
+  const [dialog, setDialog] = useState<{ open: boolean; project?: EditableProject }>({ open: false });
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const { toasts, push, dismiss } = useEntryToasts();
+  const { archive, restore } = useArchiving(projects, status, push);
+
+  function openDialog(project?: EditableProject, from?: HTMLElement | null) {
+    returnFocus.current = from ?? (document.activeElement as HTMLElement | null);
+    setDialog({ open: true, project });
   }
 
   const offered = clients.filter((c) => !c.archived);
