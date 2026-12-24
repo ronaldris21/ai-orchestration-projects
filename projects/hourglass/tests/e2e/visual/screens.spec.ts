@@ -484,6 +484,20 @@ for (const theme of THEMES) {
       await snap(page, "reports-summary-nested", theme);
     });
 
+    test(`reports summary, filtered with the client menu open (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.goto(REPORT_WEEK);
+      await page.getByLabel("Billable", { exact: true }).selectOption("yes");
+      await expect(page).toHaveURL(/billable=yes/);
+      await page.getByTestId("filter-client").click();
+      await page.getByRole("option", { name: "Acme Co" }).click();
+      await expect(page).toHaveURL(/client=/);
+      await expect(page.getByRole("button", { name: "Client, 1 selected" })).toBeVisible();
+      await snap(page, "reports-summary-filtered", theme);
+    });
+
     test(`reports summary, empty (${theme})`, async ({ page }) => {
       await page.goto("/reports/summary");
       await snap(page, "reports-summary-empty", theme, [page.getByLabel("From"), page.getByLabel("To")]);
