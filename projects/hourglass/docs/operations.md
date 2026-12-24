@@ -155,6 +155,25 @@ version). Then a person names the version: `pnpm run pipeline rollback --env pro
 - It takes any commit with a good production deploy that is on origin/main and still has its image, the running one included (that
   restarts it). For any other it lists the last three it would take. Same lock, checks, smoke and record as a plain rollback.
 
+### Which versions the database supports (CLK-361)
+A migration headed `-- contract: CLK-NN expands-in: <tag>` changes the database so that only a version whose journal holds
+`<tag>` still works on it. Rollback and deploy refuse any other version (`scripts/lib/deploy/contract-floor.ts`). With no
+contract migration, nothing below changes an answer, except that a database that answers without a count stops a rollback.
+- **Rollback**, plain and `--to`, checks the target against the contracts the production database has: the first N entries
+  of `origin/main`'s journal, N being the migrations it records. It reads them before the prompt and again under the lock.
+  The refusal names the migration and the oldest version allowed. When no earlier version fits, it says to fix forward:
+  revert or repair through dev → testing → main and deploy. No list or hint offers a version that would be refused.
+- **The database answers, but with no count** (no migrations table, a count of 0, a server error such as a refused
+  password): the rollback refuses and changes nothing. Check that it is the right database and that the role can read
+  `drizzle.__drizzle_migrations`.
+- **The database does not answer at all** (an outage): every migration on `origin/main` counts, and the rollback says so.
+  It can then refuse a version that would have worked, never accept one that would not.
+- **Deploy to production** checks the running version against every migration of the release, in `preflight` (also
+  `pnpm run pipeline preflight`), before the build, the backup and the swap. Its refusal ends with the `rollback --to`
+  command that puts a fitting version back first. Only a declared first deploy, with nothing running, skips it.
+- Unreadable git, journal or header, or more recorded migrations than `origin/main`'s journal has (`git fetch origin`),
+  refuses and changes nothing.
+
 ### When the deploy can't tell what production runs
 The deploy stops at `preflight` with the reason, and production is untouched. By reason:
 - **Container missing, or several and none running:** the owner runs `pnpm run pipeline rollback --env production --to <last served>`
