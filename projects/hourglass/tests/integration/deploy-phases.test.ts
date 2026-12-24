@@ -324,6 +324,19 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
         await restoreStandIn();
       }
     }, 900_000);
+
+    it("a rollback stopped after its swap puts the old image back, and its record says so", async () => {
+      appendFileSync(join(dir, "deploys.tsv"), `${prevRow().replace(prev, head12)}\n${prevRow()}\n`);
+      const run = spawnDeploy("rollback", { HOURGLASS_STANDIN_TO: head12 });
+      try {
+        await expect.poll(async () => shaOfImage(await runningImage(app)), { timeout: 120_000, interval: 100 }).toBe(head12);
+        run.child.kill("SIGTERM");
+        await expectOnPrevious(await run.exit, run.out(), "interrupted");
+        expect(lastRecord()).toMatch(new RegExp(`\\trollback\\t${head12}\\w*\\tfailed\\t\\d+\\t${prev}\\t(swap|smoke) \\(put back\\)\\t`));
+      } finally {
+        await restoreStandIn();
+      }
+    }, 900_000);
   });
 
   it("a failing regression stops the deploy before test and backup: both stay on the old image, the step is named, the failing spec is in the last lines", async () => {

@@ -18,6 +18,7 @@ import {
   deployedBy,
   rehearsalDbName,
   rollbackChoice,
+  rollbackEndedAt,
   rollbackTarget,
   sameCommit,
 } from "./history";
@@ -144,7 +145,7 @@ describe("rollbackTarget", () => {
 
   it("returns the replaced image when production was left on a deploy that failed mid-swap", () => {
     const log = [rec("deploy", A, "ok"), rec("deploy", B, "ok", A), rec("deploy", C, "failed", B.slice(0, 12))];
-    expect(rollbackTarget(log, C.slice(0, 12))).toBe(B.slice(0, 12));
+    expect(rollbackTarget(log, C.slice(0, 12))).toBe(B);
     // the replaced image is not eligible (not on origin/main): fall back to the newest eligible successful deploy
     expect(rollbackTarget(log, C.slice(0, 12), (sha) => !sameCommit(sha, B))).toBe(A);
   });
@@ -182,6 +183,16 @@ describe("rollbackTarget after a rollback to a named version (CLK-297)", () => {
   it("the same after the running commit was deployed again, which records itself as the replaced one", () => {
     const log = [...base, rec("rollback", A, "ok", C.slice(0, 12)), rec("deploy", D, "ok", A.slice(0, 12)), rec("deploy", D, "ok", D.slice(0, 12))];
     expect(rollbackTarget(log, D)).toBe(A);
+  });
+
+  it.each([["at a later step, which records itself as the replaced one", D.slice(0, 12)], ["at preflight, which records no replaced one", ""]])("the same when the running commit's deploy failed and its retry failed %s", (_, retryPrev) => {
+    const log = [...base, rec("rollback", A, "ok", C.slice(0, 12)), rec("deploy", D, "failed", A.slice(0, 12)), rec("deploy", D, "failed", retryPrev)];
+    expect(rollbackTarget(log, D)).toBe(A);
+  });
+
+  it("never goes to a replaced commit whose own deploy failed, also when the running commit's deploy failed", () => {
+    const log = [rec("deploy", A, "ok"), rec("deploy", B, "failed", A), rec("deploy", C, "failed", B.slice(0, 12))];
+    expect(rollbackTarget(log, C)).toBe(A);
   });
 
   it("works when the log only has a redeploy of the running commit", () => {
@@ -245,9 +256,14 @@ describe("rollbackChoice (CLK-297)", () => {
       expect(rollbackChoice(log, unknown("docker hung"), undefined, all)).toEqual({ refuse: expect.stringMatching(/--to e3083a6e6ffc$/) });
     });
 
-    it.each(["swap (not started)", "smoke (put back)"])("a rollback that ended at %s left production where it was, so the suggestion stays the last served commit", (step) => {
+    it.each([rollbackEndedAt("swap", false, false), rollbackEndedAt("swap", true, true), rollbackEndedAt("smoke", true, true)])("a rollback that ended at %s left production where it was, so the suggestion stays the last served commit", (step) => {
       const log = [...good, at(rec("rollback", MID, "failed", NOW.slice(0, 12)), "2026-12-29T15:20:00.000Z", step)];
       expect(rollbackChoice(log, unknown("docker hung"), undefined, all)).toEqual({ refuse: expect.stringMatching(/--to 4a3e4dfab2b9$/) });
+    });
+
+    it.each([rollbackEndedAt("swap", true, false), rollbackEndedAt("smoke", true, false)])("a rollback that ended at %s and was not put back left production on its target, so the suggestion is that target", (step) => {
+      const log = [...good, at(rec("rollback", MID, "failed", NOW.slice(0, 12)), "2026-12-29T15:20:00.000Z", step)];
+      expect(rollbackChoice(log, unknown("docker hung"), undefined, all)).toEqual({ refuse: expect.stringMatching(new RegExp(`--to ${MID.slice(0, 12)}$`)) });
     });
 
     it("suggests no command that --to would refuse: the running commit's own deploy failed", () => {
@@ -262,7 +278,7 @@ describe("rollbackChoice (CLK-297)", () => {
     });
 
     it("still goes back when the failed deploy's own commit is what runs", () => {
-      expect(rollbackChoice(afterFailedSwap, running(NEW), undefined, all)).toMatchObject({ target: NOW.slice(0, 12) });
+      expect(rollbackChoice(afterFailedSwap, running(NEW), undefined, all)).toMatchObject({ target: NOW });
     });
 
     it("works again once a later deploy went through", () => {

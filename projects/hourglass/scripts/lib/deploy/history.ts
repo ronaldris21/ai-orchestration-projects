@@ -52,8 +52,8 @@ export const sameCommit = (a: string, b: string) => a.length > 0 && b.length > 0
  * Otherwise it walks back through successful deploys: the newest successful deploy older than the one that installed the
  * current commit, skipping commits that were rolled back away from. Rolling back twice goes two deploys back,
  * never forth again. Commits that fail `eligible` (in practice: not on origin/main) are skipped too.
- * If app-prod was left on the image of a deploy that failed (e.g. killed mid-swap), it returns the image that deploy
- * replaced (its prevSha), or else the newest successful deploy.
+ * If app-prod was left on the image of a deploy that failed (e.g. killed mid-swap), the same holds for that deploy, and
+ * the walk starts at the newest successful one. It never returns a commit without a successful deploy.
  * null when there is nothing older to go to, or the running commit isn't in the log at all.
  */
 export function rollbackTarget(
@@ -70,18 +70,13 @@ export function rollbackTarget(
       break;
     }
   }
-  if (i < 0) {
-    const failed = records.findLast((r) => r.action === "deploy" && r.result !== "ok" && sameCommit(r.sha, currentSha));
-    if (!failed) return null;
-    if (failed.prevSha && !sameCommit(failed.prevSha, currentSha) && eligible(failed.prevSha)) return failed.prevSha;
-    i = deploys.length;
-  } else {
-    const installed = deploys.findLast((r) => sameCommit(r.sha, currentSha) && !sameCommit(r.prevSha, currentSha));
-    const replaced = installed && deploys.find((r) => sameCommit(r.sha, installed.prevSha));
-    const left = replaced && records.slice(records.indexOf(installed)).some((r) => r.action === "rollback" && r.result === "ok" && sameCommit(r.prevSha, replaced.sha));
-    if (replaced && !left && eligible(replaced.sha)) return replaced.sha;
-  }
-  for (let j = i - 1; j >= 0; j--) {
+  const own = (i < 0 ? records : deploys).filter((r) => r.action === "deploy" && sameCommit(r.sha, currentSha));
+  if (own.length === 0) return null;
+  const installed = own.findLast((r) => r.prevSha && !sameCommit(r.prevSha, currentSha));
+  const replaced = installed && deploys.find((r) => sameCommit(r.sha, installed.prevSha));
+  const left = replaced && records.slice(records.indexOf(installed)).some((r) => r.action === "rollback" && r.result === "ok" && sameCommit(r.prevSha, replaced.sha));
+  if (replaced && !left && eligible(replaced.sha)) return replaced.sha;
+  for (let j = (i < 0 ? deploys.length : i) - 1; j >= 0; j--) {
     const sha = deploys[j]!.sha;
     if (!sameCommit(sha, currentSha) && ![...rejected].some((x) => sameCommit(x, sha)) && eligible(sha)) return sha;
   }
@@ -191,7 +186,10 @@ export function deployedBy(records: readonly DeployRecord[], env: DeployTarget, 
 export const lastServed = (records: readonly DeployRecord[]): DeployRecord | null =>
   records.findLast((r) => r.result === "ok" && servesProduction(r)) ?? null;
 
-/** `failedStep` says more when production stayed where it was: `swap (not started)`, `smoke (put back)`. */
+/** The step a failed rollback records. It says more when production stayed on the version it was leaving. */
+export const rollbackEndedAt = (step: string, swapStarted: boolean, putBack: boolean) =>
+  putBack ? `${step} (put back)` : step === "swap" && !swapStarted ? "swap (not started)" : step;
+
 const leftOnTarget = (r: DeployRecord) => r.action === "rollback" && r.result === "failed" && (r.failedStep === "swap" || r.failedStep === "smoke");
 
 /** The commit to put production back on when nobody can tell what it runs: `lastServed`, or where a later failed rollback was going. */

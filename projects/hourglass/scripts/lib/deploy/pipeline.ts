@@ -89,6 +89,7 @@ import {
   type DeployTarget,
   rehearsalDbName,
   rollbackChoice,
+  rollbackEndedAt,
   tagOf,
   testHookRefusal,
   testHooksSet,
@@ -624,6 +625,7 @@ export async function runRollback(lock: Lock, plan: RollbackPlan): Promise<numbe
   // before, and a second `pnpm pipeline rollback` picks the same target.
   const guard = guardRun(lock, log, { settleMs: plan.settleMs });
   let swapStarted = false;
+  let putBack = false;
   const work = mkdtempSync(join(tmpdir(), "hourglass-rollback-"));
   const unregisterWork = registerCleanup(() => rmSync(work, { recursive: true, force: true }));
   try {
@@ -648,8 +650,8 @@ export async function runRollback(lock: Lock, plan: RollbackPlan): Promise<numbe
     log(`✘ rollback ${note ? `stopped (${note})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
     if (failedStep === "export") log("production was NOT touched and still serves the current image; docs/operations.md, \"A rollback that stops at export\", says what to do.");
     if (note && swapStarted && !current) log(`!! ${app.name} may be down, and what it ran before is unknown. next: ${notPutBackAdvice(app.name, target)}`);
-    else if (note && swapStarted) await guard.recover(async () => void ((await swapBack(app, current, log, prefix)) && (failedStep += " (put back)")));
-    if (!swapStarted && failedStep === "swap") failedStep = "swap (not started)";
+    else if (note && swapStarted) await guard.recover(async () => void (putBack = await swapBack(app, current, log, prefix)));
+    failedStep = rollbackEndedAt(failedStep, swapStarted, putBack);
     return 1;
   } finally {
     guard.end();
