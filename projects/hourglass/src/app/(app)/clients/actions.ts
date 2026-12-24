@@ -7,7 +7,8 @@ import { getContext } from "@/server/context";
 
 type Refusal = Pick<Failure, "ok" | "error" | "message">;
 export type ActionResult = { ok: true } | Refusal;
-export type ArchiveResult = { ok: true; projectIds: string[] } | Refusal;
+export type ArchiveResult = { ok: true; stamp: string; projects: number } | (Refusal & { activeProjects?: number });
+export type UndoResult = { ok: true; restored: number } | Refusal;
 
 // Server actions are public endpoints: the workspace and role come only from getContext(), and every argument is
 // re-checked here because a caller can send anything.
@@ -36,15 +37,19 @@ export async function renameClientAction(id: unknown, name: unknown): Promise<Ac
   return done(renameClient(await getContext(), str(id), { name: str(name) }));
 }
 
-export async function archiveClientAction(id: unknown): Promise<ArchiveResult> {
-  const r = await archiveClient(await getContext(), str(id));
-  if (!r.ok) return { ok: false, error: r.error, message: r.message };
+export async function archiveClientAction(id: unknown, expectedProjects?: unknown): Promise<ArchiveResult> {
+  const r = await archiveClient(await getContext(), str(id), expectedProjects);
+  // Also after a refusal: an out of date list is why the count or the archived state differed.
   revalidateCatalog();
-  return { ok: true, projectIds: r.value.projectIds };
+  if (!r.ok) return { ok: false, error: r.error, message: r.message, activeProjects: r.activeProjects };
+  return { ok: true, stamp: r.value.stamp, projects: r.value.projectIds.length };
 }
 
-export async function undoArchiveClientAction(id: unknown, projectIds: unknown): Promise<ActionResult> {
-  return done(undoArchiveClient(await getContext(), str(id), projectIds));
+export async function undoArchiveClientAction(id: unknown, claim: unknown): Promise<UndoResult> {
+  const r = await undoArchiveClient(await getContext(), str(id), claim);
+  if (!r.ok) return { ok: false, error: r.error, message: r.message };
+  revalidateCatalog();
+  return { ok: true, restored: r.value.restored };
 }
 
 export async function restoreClientAction(id: unknown): Promise<ActionResult> {
