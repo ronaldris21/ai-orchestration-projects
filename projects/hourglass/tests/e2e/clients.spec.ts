@@ -1,7 +1,7 @@
 import type { Locator, Page, Route } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
-import { PASSWORD, submitted } from "./helpers";
+import { PASSWORD as ACCOUNT_PASSWORD, submitted } from "./helpers";
 
 const PASSWORD = "e2e-password-123";
 
@@ -463,7 +463,7 @@ test.describe("Clients page", () => {
     await kept.getByRole("link", { name: "Log in in a new tab" }).click();
     const login = await opened;
     await login.getByLabel("Email").fill(account.email);
-    await login.getByLabel("Password").fill(PASSWORD);
+    await login.getByLabel("Password").fill(ACCOUNT_PASSWORD);
     await submitted(login, () => login.getByRole("button", { name: "Log in" }).click());
     await expect(login.getByRole("heading", { level: 1, name: "Clients" })).toBeVisible();
     // The new session opens the account's first workspace; this test's is another.
