@@ -66,6 +66,7 @@ describe("the defaults read as they did before preferences existed", () => {
     ["time range", () => fmt.timeRange(d("2026-12-05T18:00:00Z"), d("2026-12-05T19:30:00Z")).text, "1:00 PM – 2:30 PM"],
     ["day heading", () => fmt.dayLabel(d("2025-12-05T18:00:00Z"), saturday), "Fri, Dec 5"],
     ["old range", () => fmt.dateRange("2025-12-01", "2025-12-07", saturday), "Dec 1 – Dec 7, 2025"],
+    ["week across New Year", () => fmt.weekLabel("2025-12-29", saturday), "Dec 29 – Jan 4"],
     ["span over two days", () => fmt.span(d("2026-12-05T18:00:00Z"), d("2026-12-06T07:00:00Z")), "Dec 5, 1:00 PM – Dec 6, 2:00 AM"],
     ["span in one day", () => fmt.span(d("2026-12-05T18:00:00Z"), d("2026-12-05T19:00:00Z")), "1:00 PM – 2:00 PM"],
     ["duration", () => fmt.duration(5405), "1:30:05"],
