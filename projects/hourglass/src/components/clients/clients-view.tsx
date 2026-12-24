@@ -138,7 +138,6 @@ function useClientArchiving() {
       return { text: r.message };
     }
     const n = r.projects;
-    settle(client.id);
     notify({
       clientId: client.id,
       kind: "info",

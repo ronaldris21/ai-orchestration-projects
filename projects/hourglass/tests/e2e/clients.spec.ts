@@ -463,7 +463,8 @@ test.describe("Clients page", () => {
     const opened = page.waitForEvent("popup");
     await kept.getByRole("link", { name: "Log in in a new tab" }).click();
     const login = await opened;
-    await login.waitForLoadState();
+    // Not before the page is hydrated: a native post of the login form answers 500 (it has its own ticket).
+    await login.waitForLoadState("networkidle");
     await login.getByLabel("Email").fill(account.email);
     await login.getByLabel("Password").fill(ACCOUNT_PASSWORD);
     await submitted(login, () => login.getByRole("button", { name: "Log in" }).click());
