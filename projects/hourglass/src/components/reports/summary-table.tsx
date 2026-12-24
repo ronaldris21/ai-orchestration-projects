@@ -113,15 +113,13 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
   );
 }
 
-type NameProps = { child: Pick<SummaryChild, "key" | "label" | "color" | "secondary">; twoLines?: boolean };
-
-/** `twoLines` lets a long name take a second line on a phone before it is cut. */
-export function Name({ child, twoLines }: NameProps) {
+/** A row's name, two lines before it is cut, and beside it the client, which drops below when both don't fit. */
+export function Name({ child }: { child: Pick<SummaryChild, "key" | "label" | "color" | "secondary"> }) {
   return (
-    <span className="flex min-w-0 flex-col items-start sm:flex-row sm:items-center sm:gap-2">
+    <span className="flex min-w-0 flex-col items-start whitespace-normal sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2">
       <span className="flex max-w-full min-w-0 items-center gap-2">
         {child.color && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: child.color }} />}
-        <span className={cn("min-w-0 max-w-md truncate", twoLines && "max-sm:line-clamp-2 max-sm:break-words max-sm:whitespace-normal", child.key === null && "italic")} title={child.label}>
+        <span className={cn("line-clamp-2 min-w-0 max-w-md break-words", child.key === null && "italic")} title={child.label}>
           {child.label}
         </span>
       </span>
@@ -130,7 +128,7 @@ export function Name({ child, twoLines }: NameProps) {
           <span className="sr-only">, </span>
           <span
             data-testid="summary-client"
-            className="max-w-full min-w-0 truncate pl-[18px] text-xs font-normal text-muted-foreground sm:max-w-xs sm:shrink-[2] sm:pl-0"
+            className="max-w-full min-w-0 truncate pl-[18px] text-xs font-normal text-muted-foreground sm:max-w-xs sm:pl-0"
             title={child.secondary}
           >
             {child.secondary}

@@ -14,8 +14,8 @@ import { cn } from "@/lib/utils";
 
 // Stacked, each line sizes itself: description, duration and menu; then the project; then the time (with the date and
 // the user), tags and billable.
-const ROW = "flex h-auto flex-wrap items-center gap-x-1 px-2 py-1.5 @[900px]:table-row @[900px]:h-11 @[900px]:p-0";
-const CELL = "block p-0.5 @[900px]:table-cell @[900px]:p-2";
+const ROW = "flex h-auto flex-wrap items-center gap-x-1 px-2 py-1 @[900px]:table-row @[900px]:h-11 @[900px]:p-0";
+const CELL = "block px-0.5 py-0 @[900px]:table-cell @[900px]:p-2";
 
 /** The entry's date; a stacked row has no User column, so the person follows it. */
 function DateLine({ date, userName }: { date: string; userName: string | null }) {
@@ -63,7 +63,7 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
         <TableCell className={cn(CELL, "order-7")}>
           <BillableMark billable={entry.billable} onToggle={editing.toggleBillable} />
         </TableCell>
-        <TableCell className={cn(CELL, "order-5 min-w-0 flex-1 @[900px]:py-1 max-@[900px]:[&_button]:text-left")}>
+        <TableCell className={cn(CELL, "order-5 min-w-0 flex-1 @[900px]:py-1 [&_button]:text-left")}>
           <TimesField
             entry={entry}
             timeZone={timeZone}
