@@ -1,6 +1,6 @@
 {
   "label": "a-frontend-design-r2",
-  "capturedAt": "2026-12-24T16:59:37.507Z",
+  "capturedAt": "2026-12-24T17:08:44.457Z",
   "build": {
     "stale": false
   },
@@ -10,9 +10,9 @@
     "gzipKb": 291.7
   },
   "shots": {
-    "calendar-week@mobile-light": {
+    "calendar-week@mobile-dark": {
       "status": "ok",
-      "file": "screens/calendar-week-mobile-light.png",
+      "file": "screens/calendar-week-mobile-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -37,9 +37,9 @@
         "unmatched": 0
       }
     },
-    "calendar-week@mobile-dark": {
+    "calendar-week@mobile-light": {
       "status": "ok",
-      "file": "screens/calendar-week-mobile-dark.png",
+      "file": "screens/calendar-week-mobile-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -145,33 +145,6 @@
         "unmatched": 0
       }
     },
-    "calendar-day@mobile-light": {
-      "status": "ok",
-      "file": "screens/calendar-day-mobile-light.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 5,
-          "targets": [
-            "summary",
-            ".px-px.absolute:nth-child(2) > .items-stretch.px-1\\.5.py-0\\.5",
-            ".px-px.absolute:nth-child(3) > .items-stretch.px-1\\.5.py-0\\.5"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 12,
-        "cut": 3,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 4,
-        "total": 4,
-        "unmatched": 0
-      }
-    },
     "calendar-day@desktop-light": {
       "status": "ok",
       "file": "screens/calendar-day-desktop-light.png",
@@ -191,6 +164,33 @@
       "hiddenText": {
         "texts": 15,
         "cut": 0,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
+    "calendar-day@mobile-light": {
+      "status": "ok",
+      "file": "screens/calendar-day-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 5,
+          "targets": [
+            "summary",
+            ".px-px.absolute:nth-child(2) > .items-stretch.px-1\\.5.py-0\\.5",
+            ".px-px.absolute:nth-child(3) > .items-stretch.px-1\\.5.py-0\\.5"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 12,
+        "cut": 3,
         "covered": []
       },
       "blocks": {
@@ -243,23 +243,6 @@
       ],
       "smallTargets": 0
     },
-    "picker-open@mobile-dark": {
-      "status": "ok",
-      "file": "screens/picker-open-mobile-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 7,
-          "targets": [
-            "summary",
-            ".cursor-cell[data-date=\"2026-12-23\"][aria-label=\"Wednesday, December 23\"] > .px-px.absolute:nth-child(2) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]",
-            ".px-px.absolute:nth-child(3) > .text-foreground.bg-muted.border-input"
-          ]
-        }
-      ],
-      "smallTargets": 0
-    },
     "picker-open@desktop-light": {
       "status": "ok",
       "file": "screens/picker-open-desktop-light.png",
@@ -272,6 +255,23 @@
             "summary",
             ".cursor-cell[data-date=\"2026-12-21\"][aria-label=\"Monday, December 21\"] > .px-px.absolute:nth-child(2) > .items-stretch.py-0\\.5.leading-4",
             ".cursor-cell[data-date=\"2026-12-21\"][aria-label=\"Monday, December 21\"] > .px-px.absolute:nth-child(3) > .items-stretch.py-0\\.5.leading-4"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "picker-open@mobile-dark": {
+      "status": "ok",
+      "file": "screens/picker-open-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 7,
+          "targets": [
+            "summary",
+            ".cursor-cell[data-date=\"2026-12-23\"][aria-label=\"Wednesday, December 23\"] > .px-px.absolute:nth-child(2) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]",
+            ".px-px.absolute:nth-child(3) > .text-foreground.bg-muted.border-input"
           ]
         }
       ],
@@ -293,60 +293,6 @@
         }
       ],
       "smallTargets": 0
-    },
-    "zoom-max@mobile-light": {
-      "status": "ok",
-      "file": "screens/zoom-max-mobile-light.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 12,
-          "targets": [
-            "summary",
-            "div[aria-label=\"Monday, December 21\"] > .px-px:nth-child(2) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]",
-            "div[aria-label=\"Monday, December 21\"] > .px-px:nth-child(3) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 7,
-        "cut": 2,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 12,
-        "total": 12,
-        "unmatched": 0
-      }
-    },
-    "zoom-max@mobile-dark": {
-      "status": "ok",
-      "file": "screens/zoom-max-mobile-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 12,
-          "targets": [
-            "summary",
-            "div[aria-label=\"Monday, December 21\"] > .px-px:nth-child(2) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]",
-            "div[aria-label=\"Monday, December 21\"] > .px-px:nth-child(3) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 7,
-        "cut": 2,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 12,
-        "total": 12,
-        "unmatched": 0
-      }
     },
     "zoom-max@desktop-light": {
       "status": "ok",
@@ -372,6 +318,33 @@
       "blocks": {
         "passing": 14,
         "total": 14,
+        "unmatched": 0
+      }
+    },
+    "zoom-max@mobile-light": {
+      "status": "ok",
+      "file": "screens/zoom-max-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 12,
+          "targets": [
+            "summary",
+            "div[aria-label=\"Monday, December 21\"] > .px-px:nth-child(2) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]",
+            "div[aria-label=\"Monday, December 21\"] > .px-px:nth-child(3) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 7,
+        "cut": 2,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 12,
+        "total": 12,
         "unmatched": 0
       }
     },
@@ -402,52 +375,25 @@
         "unmatched": 0
       }
     },
-    "zoom-min@mobile-dark": {
+    "zoom-max@mobile-dark": {
       "status": "ok",
-      "file": "screens/zoom-min-mobile-dark.png",
+      "file": "screens/zoom-max-mobile-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
           "impact": "serious",
-          "nodes": 5,
+          "nodes": 12,
           "targets": [
             "summary",
-            "div[aria-label=\"Monday, December 21\"] > .px-px.absolute:nth-child(2) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]",
-            "div[aria-label=\"Monday, December 21\"] > .px-px.absolute:nth-child(4) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]"
+            "div[aria-label=\"Monday, December 21\"] > .px-px:nth-child(2) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]",
+            "div[aria-label=\"Monday, December 21\"] > .px-px:nth-child(3) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]"
           ]
         }
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 13,
-        "cut": 6,
-        "covered": []
-      },
-      "blocks": {
-        "passing": 12,
-        "total": 12,
-        "unmatched": 0
-      }
-    },
-    "zoom-min@mobile-light": {
-      "status": "ok",
-      "file": "screens/zoom-min-mobile-light.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 5,
-          "targets": [
-            "summary",
-            "div[aria-label=\"Monday, December 21\"] > .px-px.absolute:nth-child(2) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]",
-            "div[aria-label=\"Monday, December 21\"] > .px-px.absolute:nth-child(4) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 13,
-        "cut": 6,
+        "texts": 7,
+        "cut": 2,
         "covered": []
       },
       "blocks": {
@@ -510,57 +456,84 @@
         "unmatched": 0
       }
     },
-    "held-week@mobile-light": {
+    "zoom-min@mobile-light": {
       "status": "ok",
-      "file": "screens/held-week-mobile-light.png",
+      "file": "screens/zoom-min-mobile-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
           "impact": "serious",
-          "nodes": 12,
+          "nodes": 5,
           "targets": [
             "summary",
-            "div[aria-label=\"Monday, December 7\"] > .px-px.absolute:nth-child(2) > .text-foreground.bg-muted.border-input",
-            "div[aria-label=\"Monday, December 7\"] > .px-px.absolute:nth-child(3) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1"
+            "div[aria-label=\"Monday, December 21\"] > .px-px.absolute:nth-child(2) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]",
+            "div[aria-label=\"Monday, December 21\"] > .px-px.absolute:nth-child(4) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]"
           ]
         }
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 32,
-        "cut": 13,
+        "texts": 13,
+        "cut": 6,
         "covered": []
       },
       "blocks": {
-        "passing": 20,
-        "total": 20,
+        "passing": 12,
+        "total": 12,
         "unmatched": 0
       }
     },
-    "held-week@mobile-dark": {
+    "zoom-min@mobile-dark": {
       "status": "ok",
-      "file": "screens/held-week-mobile-dark.png",
+      "file": "screens/zoom-min-mobile-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
           "impact": "serious",
-          "nodes": 12,
+          "nodes": 5,
           "targets": [
             "summary",
-            "div[aria-label=\"Monday, December 7\"] > .px-px.absolute:nth-child(2) > .text-foreground.bg-muted.border-input",
+            "div[aria-label=\"Monday, December 21\"] > .px-px.absolute:nth-child(2) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]",
+            "div[aria-label=\"Monday, December 21\"] > .px-px.absolute:nth-child(4) > .items-stretch.focus-visible\\:ring-offset-1[data-testid=\"calendar-block\"]"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 13,
+        "cut": 6,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 12,
+        "total": 12,
+        "unmatched": 0
+      }
+    },
+    "held-week@desktop-light": {
+      "status": "ok",
+      "file": "screens/held-week-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 20,
+          "targets": [
+            "summary",
+            "div[aria-label=\"Monday, December 7\"] > .px-px.absolute:nth-child(2) > .text-foreground.border-input.bg-muted",
             "div[aria-label=\"Monday, December 7\"] > .px-px.absolute:nth-child(3) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1"
           ]
         }
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 32,
-        "cut": 13,
+        "texts": 50,
+        "cut": 6,
         "covered": []
       },
       "blocks": {
-        "passing": 20,
-        "total": 20,
+        "passing": 21,
+        "total": 21,
         "unmatched": 0
       }
     },
@@ -591,30 +564,111 @@
         "unmatched": 0
       }
     },
-    "held-week@desktop-light": {
+    "held-dense-day@desktop-light": {
       "status": "ok",
-      "file": "screens/held-week-desktop-light.png",
+      "file": "screens/held-dense-day-desktop-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
           "impact": "serious",
-          "nodes": 20,
+          "nodes": 15,
           "targets": [
             "summary",
-            "div[aria-label=\"Monday, December 7\"] > .px-px.absolute:nth-child(2) > .text-foreground.border-input.bg-muted",
+            ".px-px.absolute:nth-child(2) > .bg-muted.text-foreground.border-input",
+            ".px-px.absolute:nth-child(3) > .items-stretch.px-1\\.5.py-0\\.5"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 49,
+        "cut": 0,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "held-week@mobile-dark": {
+      "status": "ok",
+      "file": "screens/held-week-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 12,
+          "targets": [
+            "summary",
+            "div[aria-label=\"Monday, December 7\"] > .px-px.absolute:nth-child(2) > .text-foreground.bg-muted.border-input",
             "div[aria-label=\"Monday, December 7\"] > .px-px.absolute:nth-child(3) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1"
           ]
         }
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 50,
-        "cut": 6,
+        "texts": 32,
+        "cut": 13,
         "covered": []
       },
       "blocks": {
-        "passing": 21,
-        "total": 21,
+        "passing": 20,
+        "total": 20,
+        "unmatched": 0
+      }
+    },
+    "held-week@mobile-light": {
+      "status": "ok",
+      "file": "screens/held-week-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 12,
+          "targets": [
+            "summary",
+            "div[aria-label=\"Monday, December 7\"] > .px-px.absolute:nth-child(2) > .text-foreground.bg-muted.border-input",
+            "div[aria-label=\"Monday, December 7\"] > .px-px.absolute:nth-child(3) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 32,
+        "cut": 13,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 20,
+        "total": 20,
+        "unmatched": 0
+      }
+    },
+    "held-dense-day@desktop-dark": {
+      "status": "ok",
+      "file": "screens/held-dense-day-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 15,
+          "targets": [
+            "summary",
+            ".px-px.absolute:nth-child(2) > .bg-muted.text-foreground.border-input",
+            ".px-px.absolute:nth-child(3) > .items-stretch.px-1\\.5.py-0\\.5"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "hiddenText": {
+        "texts": 49,
+        "cut": 0,
+        "covered": []
+      },
+      "blocks": {
+        "passing": 14,
+        "total": 14,
         "unmatched": 0
       }
     },
@@ -672,59 +726,51 @@
         "unmatched": 0
       }
     },
-    "held-dense-day@desktop-dark": {
+    "check-short-week@desktop-light": {
       "status": "ok",
-      "file": "screens/held-dense-day-desktop-dark.png",
+      "file": "screens/check-short-week-desktop-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
           "impact": "serious",
-          "nodes": 15,
+          "nodes": 4,
           "targets": [
             "summary",
-            ".px-px.absolute:nth-child(2) > .bg-muted.text-foreground.border-input",
-            ".px-px.absolute:nth-child(3) > .items-stretch.px-1\\.5.py-0\\.5"
+            "div[aria-label=\"Wednesday, December 2\"] > .px-px.absolute:nth-child(2) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1",
+            "div[aria-label=\"Thursday, December 3\"] > .px-px.absolute:nth-child(2) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1"
           ]
         }
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 49,
-        "cut": 0,
+        "texts": 8,
+        "cut": 3,
         "covered": []
       },
-      "blocks": {
-        "passing": 14,
-        "total": 14,
-        "unmatched": 0
-      }
+      "blocks": null
     },
-    "held-dense-day@desktop-light": {
+    "check-short-week@desktop-dark": {
       "status": "ok",
-      "file": "screens/held-dense-day-desktop-light.png",
+      "file": "screens/check-short-week-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
           "impact": "serious",
-          "nodes": 15,
+          "nodes": 4,
           "targets": [
             "summary",
-            ".px-px.absolute:nth-child(2) > .bg-muted.text-foreground.border-input",
-            ".px-px.absolute:nth-child(3) > .items-stretch.px-1\\.5.py-0\\.5"
+            "div[aria-label=\"Wednesday, December 2\"] > .px-px.absolute:nth-child(2) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1",
+            "div[aria-label=\"Thursday, December 3\"] > .px-px.absolute:nth-child(2) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1"
           ]
         }
       ],
       "smallTargets": 0,
       "hiddenText": {
-        "texts": 49,
-        "cut": 0,
+        "texts": 8,
+        "cut": 3,
         "covered": []
       },
-      "blocks": {
-        "passing": 14,
-        "total": 14,
-        "unmatched": 0
-      }
+      "blocks": null
     },
     "check-short-week@mobile-light": {
       "status": "ok",
@@ -770,52 +816,6 @@
       },
       "blocks": null
     },
-    "check-short-week@desktop-dark": {
-      "status": "ok",
-      "file": "screens/check-short-week-desktop-dark.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 4,
-          "targets": [
-            "summary",
-            "div[aria-label=\"Wednesday, December 2\"] > .px-px.absolute:nth-child(2) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1",
-            "div[aria-label=\"Thursday, December 3\"] > .px-px.absolute:nth-child(2) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 8,
-        "cut": 3,
-        "covered": []
-      },
-      "blocks": null
-    },
-    "check-short-week@desktop-light": {
-      "status": "ok",
-      "file": "screens/check-short-week-desktop-light.png",
-      "axe": [
-        {
-          "id": "label-content-name-mismatch",
-          "impact": "serious",
-          "nodes": 4,
-          "targets": [
-            "summary",
-            "div[aria-label=\"Wednesday, December 2\"] > .px-px.absolute:nth-child(2) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1",
-            "div[aria-label=\"Thursday, December 3\"] > .px-px.absolute:nth-child(2) > .items-stretch.px-1\\.5.focus-visible\\:ring-offset-1"
-          ]
-        }
-      ],
-      "smallTargets": 0,
-      "hiddenText": {
-        "texts": 8,
-        "cut": 3,
-        "covered": []
-      },
-      "blocks": null
-    },
     "held-empty-week@desktop-light": {
       "status": "ok",
       "file": "screens/held-empty-week-desktop-light.png",
@@ -831,9 +831,9 @@
       ],
       "smallTargets": 0
     },
-    "held-empty-week@mobile-light": {
+    "held-empty-week@desktop-dark": {
       "status": "ok",
-      "file": "screens/held-empty-week-mobile-light.png",
+      "file": "screens/held-empty-week-desktop-dark.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -846,9 +846,9 @@
       ],
       "smallTargets": 0
     },
-    "held-empty-week@desktop-dark": {
+    "held-empty-week@mobile-light": {
       "status": "ok",
-      "file": "screens/held-empty-week-desktop-dark.png",
+      "file": "screens/held-empty-week-mobile-light.png",
       "axe": [
         {
           "id": "label-content-name-mismatch",
@@ -929,7 +929,7 @@
     "load": 0,
     "f1": 0
   },
-  "pickerVisibleMs": 47.5,
+  "pickerVisibleMs": 47.6,
   "motionMs": {
     "100": 28,
     "150": 2,
