@@ -8,11 +8,9 @@ import { Button } from "@/components/ui/button";
 import { bucketLabel } from "@/lib/reports/chart";
 import type { ReportFilterOptions } from "@/lib/reports/filters";
 import { isCivilDate } from "@/lib/reports/summary-url";
-import { serializeWeeklyParams, WEEKLY_GROUPS, type WeeklyGroup, type WeeklyParams } from "@/lib/reports/weekly-url";
+import { serializeWeeklyParams, WEEKLY_GROUP_LABELS, WEEKLY_GROUPS, type WeeklyGroup, type WeeklyParams } from "@/lib/reports/weekly-url";
 import { addDays } from "@/lib/time";
 import { cn } from "@/lib/utils";
-
-const GROUP_LABELS: Record<WeeklyGroup, string> = { project: "Project", user: "User" };
 
 type Props = { params: WeeklyParams; options: ReportFilterOptions };
 
@@ -55,7 +53,7 @@ function GroupToggle({ group, onChange }: { group: WeeklyGroup; onChange: (group
             onClick={() => onChange(g)}
             className={cn("text-muted-foreground hover:bg-card", group === g && "bg-card text-foreground shadow-xs")}
           >
-            {GROUP_LABELS[g]}
+            {WEEKLY_GROUP_LABELS[g]}
           </Button>
         ))}
       </div>
@@ -66,14 +64,14 @@ function GroupToggle({ group, onChange }: { group: WeeklyGroup; onChange: (group
 function WeekPicker({ from, to, onChange }: { from: string; to: string; onChange: (from: string) => void }) {
   const [previous, next] = [addDays(from, -7), addDays(from, 7)];
   return (
-    <div role="group" aria-label="Week" className="ml-auto flex items-center gap-1">
-      <Button variant="outline" size="icon-lg" aria-label="Previous week" disabled={!isCivilDate(previous)} onClick={() => onChange(previous)}>
+    <div role="group" aria-label="Week" className="flex w-full items-center justify-between gap-1 lg:ml-auto lg:w-auto">
+      <Button variant="outline" size="icon" className="size-9" aria-label="Previous week" disabled={!isCivilDate(previous)} onClick={() => onChange(previous)}>
         <ChevronLeft />
       </Button>
       <span data-testid="week-label" aria-live="polite" className="min-w-48 text-center text-sm font-medium tabular-nums">
         {bucketLabel({ from, to })}, {to.slice(0, 4)}
       </span>
-      <Button variant="outline" size="icon-lg" aria-label="Next week" disabled={!isCivilDate(next)} onClick={() => onChange(next)}>
+      <Button variant="outline" size="icon" className="size-9" aria-label="Next week" disabled={!isCivilDate(next)} onClick={() => onChange(next)}>
         <ChevronRight />
       </Button>
     </div>

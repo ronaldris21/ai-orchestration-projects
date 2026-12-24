@@ -4,14 +4,17 @@ import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { bucketLabel } from "@/lib/reports/chart";
-import type { WeeklyGroup } from "@/lib/reports/weekly-url";
+import { WEEKLY_GROUP_LABELS, type WeeklyGroup } from "@/lib/reports/weekly-url";
 import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { WeeklyReport } from "@/server/reports";
 
-const GROUP_LABELS: Record<WeeklyGroup, string> = { project: "Project", user: "User" };
 const NUMBER = "px-2 text-right whitespace-nowrap tabular-nums";
 const ROW_HEADER = "px-4 text-left font-medium";
+// The name column stays put while the days scroll under it, so its cells need an opaque fill that matches their row.
+const STICKY = "sticky left-0 z-10";
+const BAND_FILL = "bg-[color-mix(in_srgb,var(--muted)_50%,var(--card))]";
+const BODY_FILL = "bg-card transition-colors duration-(--duration-fast) group-hover:bg-[color-mix(in_srgb,var(--accent)_50%,var(--card))]";
 
 /** No time is an empty cell, so the days that were worked stand out. */
 const cell = (seconds: number) => (seconds > 0 ? formatDuration(seconds, "full") : "");
@@ -31,9 +34,9 @@ export function WeeklyGrid({ report, group, filtered }: Props) {
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="px-4">{GROUP_LABELS[group]}</TableHead>
+            <TableHead className={cn(STICKY, BAND_FILL, "min-w-36 px-4 lg:min-w-48")}>{WEEKLY_GROUP_LABELS[group]}</TableHead>
             {report.days.map((day) => (
-              <TableHead key={day} className={NUMBER}>
+              <TableHead key={day} className={cn(NUMBER, "w-24")}>
                 {bucketLabel({ from: day, to: day })}
               </TableHead>
             ))}
@@ -42,8 +45,8 @@ export function WeeklyGrid({ report, group, filtered }: Props) {
         </TableHeader>
         <TableBody>
           {report.rows.map((row) => (
-            <TableRow key={row.key ?? "none"} data-testid="weekly-row">
-              <th scope="row" className={`${ROW_HEADER} w-full max-w-0 min-w-48`}>
+            <TableRow key={row.key ?? "none"} data-testid="weekly-row" className="group">
+              <th scope="row" className={cn(ROW_HEADER, STICKY, BODY_FILL, "w-full max-w-0 min-w-36 lg:min-w-48")}>
                 <Name child={row} />
               </th>
               {row.days.map((seconds, i) => (
@@ -57,7 +60,7 @@ export function WeeklyGrid({ report, group, filtered }: Props) {
         </TableBody>
         <TableFooter>
           <TableRow data-testid="weekly-total-row" className="hover:bg-transparent">
-            <th scope="row" className={ROW_HEADER}>
+            <th scope="row" className={cn(ROW_HEADER, STICKY, BAND_FILL)}>
               Total
             </th>
             {report.dayTotals.map((seconds, i) => (

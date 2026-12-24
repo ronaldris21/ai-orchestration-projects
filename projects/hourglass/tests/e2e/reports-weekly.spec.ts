@@ -144,3 +144,34 @@ test("reports weekly: a member sees only their own time, whatever the URL asks f
   await page.goto(`${WEEK}&team=${ada.userId}`);
   await expect(page.getByTestId("weekly-total")).toHaveText("2:45:07");
 });
+
+test.describe("at 375", () => {
+  // Tall enough that no assertion needs a vertical scroll, which could also scroll the grid sideways.
+  test.use({ viewport: { width: 375, height: 1400 } });
+
+  test("reports weekly: the names stay in view when the grid scrolls, and the week picker spans the page", async ({ page, db, workspace, addMember }) => {
+    const ada = await addMember("Ada Member");
+    await seed(db, workspace, ada.userId);
+    await page.goto(WEEK);
+
+    const form = (await page.getByRole("form", { name: "Report options" }).boundingBox())!;
+    const week = (await page.getByRole("group", { name: "Week" }).boundingBox())!;
+    expect([week.x, week.width]).toEqual([form.x, form.width]);
+
+    const scroller = page.getByTestId("weekly-grid").locator('[data-slot="table-container"]');
+    await scroller.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+    expect(await scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    const names = [page.getByRole("columnheader").first(), page.getByTestId("weekly-row").first().getByRole("rowheader"), page.getByTestId("weekly-total-row").getByRole("rowheader")];
+    for (const name of names) {
+      await expect(name).toBeInViewport({ ratio: 1 });
+      // The days scroll under the name, not over it.
+      const onTop = await name.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(box.right - 4, box.y + box.height / 2));
+      });
+      expect(onTop).toBe(true);
+    }
+    const grandTotal = page.getByTestId("weekly-total-row").getByRole("cell").last();
+    await expect(grandTotal).toBeInViewport({ ratio: 1 });
+  });
+});

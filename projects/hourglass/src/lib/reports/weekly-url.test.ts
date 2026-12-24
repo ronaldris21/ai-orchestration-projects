@@ -35,4 +35,14 @@ describe("serializeWeeklyParams", () => {
   it("leaves the members toggle out while it is off", () => {
     expect(serializeWeeklyParams(DEFAULTS)).toBe("from=2026-12-09&to=2026-12-15&group=project");
   });
+
+  it("keeps the week on screen at either end of the supported years, where it runs past them", () => {
+    for (const [from, to, day] of [
+      ["1999-12-27", "2000-01-02", "2000-01-02"],
+      ["2100-12-27", "2101-01-02", "2100-12-27"],
+    ] as const) {
+      const query = serializeWeeklyParams({ ...DEFAULTS, from, to });
+      expect(parseWeeklyParams(Object.fromEntries(new URLSearchParams(query)), TODAY)).toMatchObject({ from: day, to: day });
+    }
+  });
 });
