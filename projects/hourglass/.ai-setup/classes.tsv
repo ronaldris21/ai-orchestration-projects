@@ -24,7 +24,8 @@ doc-drift-from-dependency	-	none
 double-submit-toggle	-	none
 entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross-workspace	projects/hourglass/tests/integration/entry-actions.test.ts, projects/hourglass/src/server/entry-copy.ts
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
-gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base, ai-risk (tests: ai-setup/tests/ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh, ai-risk-cases.sh)
+gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base, ai-risk, ai-batch-check (tests: ai-setup/tests/ai-batch-check-cases.sh, ai-hook-mix-cases.sh, ai-guard-cases.sh, ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh, ai-risk-cases.sh)
+gate-outlasts-hook-timeout	slow-gate-allows	$AI_SETUP_ROOT/bin/ai-guard (one time limit for all merges of a command, under the hook timeout in hooks/hooks.json; test: ai-setup/tests/ai-guard-cases.sh)
 guard-bypass-untested	-	$AI_SETUP_ROOT/tests/ai-merge-mutations.sh for bin/ai-merge
 guard-spec-mismatch	-	none
 guessed-port	port-bind-race,check-then-use-port	tests/unit/no-guessed-ports.test.ts
@@ -89,3 +90,4 @@ visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test
 vulnerable-dependency	dependency-advisory,lockfile-cve-regression	projects/hourglass/scripts/check-audit.ts (the audit stage of pnpm pipeline ci), projects/hourglass/scripts/lib/audit.test.ts (override floors)
 wait-clears-in-handoff-gap	-	ai-setup/tests/ai-load-gate-unit.cjs (waitClear: clear, held, clear, clear)
 write-then-reject	-	none
+wrong-fix-guidance	refusal-names-wrong-step	$AI_SETUP_ROOT/bin/ai-batch-check (test: ai-setup/tests/ai-batch-check-cases.sh follows the steps that write a line until it passes, and matches the others by their words)
