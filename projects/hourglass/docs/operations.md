@@ -12,6 +12,7 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 1–2, including 1b). `--allow-branch` ships any other commit to **testing only**. `pnpm pipeline <name>` takes **no arguments**
 (pnpm 12 rejects them), so with flags write `pnpm run pipeline deploy --env testing [--allow-branch]`.
 
+0. **deploy tests** (CLK-246; before the lock): the deploy test chain must have passed on the tree being deployed, see "Deploy tests".
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
 1b. **regression** (CLK-102; every deploy with a testing step, before `test`): the full e2e suite (`tests/e2e` of the
    pinned commit, minus `NOT_IN_RELEASE_GATE` in `tests/e2e/release-gate.ts`) against the release image
@@ -324,8 +325,11 @@ the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted 
   `echo 2 > <main checkout>/projects/hourglass/.ai-setup/.state/ci-slots`, undo it by deleting the file. A value that is not an
   integer 1..16, or an unreadable file, throws and names the file. `vitest.config.ts` reads N for its worker cap, so **a bad
   valve file breaks every vitest run in every worktree** (fail closed). Fix or delete the file.
-- **Workers**: vitest runs `ciWorkers()` = `max(2, min(cores - 1, floor(cores / N)))` workers, which at N = 1 is vitest's own
-  default (9 on a 10-core host).
+- **Workers**: under `CI=1` (`pnpm pipeline ci` sets it for every stage, CD for its commands, the deploy tests a deploy runs inline for
+  theirs) vitest runs `ciWorkers()` =
+  `max(2, min(cores - 1, floor(cores / N)))` workers, which at N = 1 is vitest's own default (9 on a 10-core host). Every
+  other run, the stop gate and direct `pnpm test:*` included, gets 2 (CLK-243). `CI_WORKERS=<n>`, 1 to the core count,
+  overrides both; any other value fails the run.
 - **Transition**: a run from a branch that predates CLK-166 polls the locks without joining the line and can still cut in until its branch merges `dev`. Only runs of the new code are ordered.
 - **Not gated**: direct `pnpm test:integration` / `test:e2e` / `pnpm pipeline preview` runs (CLK-111), QA's CI on the `testing`
   branch until a release carries this code, and branches that predate it until they merge `dev`.
@@ -392,6 +396,22 @@ check or a network failure. Exit 75 now means another live cd loop holds the loc
   'hglock cd loop pid=<pid>@%'` on the testing server. The log shows `cd lock lost: ... (connection-closed); retaking with
   backoff`, then `cd lock retaken after 1 try; running a pass now` within about 1 s.
 - **Who holds it**: `select pid, application_name, backend_start from pg_stat_activity where application_name like 'hglock cd %'`.
+
+## Deploy tests (CLK-246)
+The Docker deploy tests are their own vitest project, `integration-deploy` (`pnpm test:integration:deploy`, CI stage
+after `test:integration`). `pnpm test:integration` leaves those files out. The stage fails, rather than letting the
+tests skip, when Docker, `node:24-alpine` or an earlier commit's app image is missing. The lock that runs the two heavy files one
+after the other (CLK-66) is unchanged.
+- **Per-PR CI** runs them by the first matching rule: `--deploy-tests always`; `CI_PRIORITY=release`; uncommitted
+  changes; no merge base with `origin/dev`; an empty diff (a branch tip or release head); a changed path under
+  `DEPLOY_PATHS` (`scripts/lib/deploy-test-paths.ts`). Otherwise it prints
+  `deploy tests: skipped (no deploy paths changed)`. No flag or variable forces a skip. The CI record holds `tree`,
+  `deployTests` (`ran` or `skipped`), `deployTestsReason` and `deployTestsBase`.
+- **Every deploy** (`deploy`, `deploy-testing`, `--allow-branch`; not `rollback`) reuses a green, clean record with
+  `deployTests: "ran"` and the same git tree as the commit being deployed, so a `--merge` release commit is covered by
+  the CI of the head that was merged. Without one it runs the chain first (about 7 min, in a `release`-class CI slot,
+  log in `.ai-setup/runs/deploy-tests/`) and refuses on red with nothing changed. CD's cycle waits meanwhile, so run
+  the release CI before promoting.
 
 ## Restore (a human decision, never automatic)
 Only for data loss or corruption. Stop writes first (`docker compose -f infra/docker-compose.yml stop app-prod`), then:
@@ -532,6 +552,47 @@ value in `tests/permissions-policy.ts`. The unit test, `tests/e2e/security-heade
 - **Skipped paths:** the proxy matcher skips only `_next/static`, `_next/image`, `favicon.ico`, `icon.svg` and `api/csp-report`. Any other path, including a dynamic segment that ends in an extension such as `/invite/x.png`, goes through the proxy and gets the nonce CSP (an unauthenticated `/foo.png` redirects to `/login`). The skipped paths get only CLK-84's header.
 - **New inline scripts:** Base UI components such as `Tabs.Indicator` or `Slider.Thumb` render an inline script before hydration, and the root layout's `<CSPProvider nonce>` gives it the nonce. `next/script` needs the nonce the same way. Without it the collector fails CI.
 - **Rollback drill (CLK-168 AC4)** ran once on testing and is logged on the ticket: throwaway branch with `testing: "report-only"`, `pnpm run pipeline deploy --allow-branch`, the smoke passed expecting report-only, the tip's smoke failed against it with a mode mismatch, then `pnpm pipeline deploy-testing` restored the tip. Before it, `pnpm pipeline status` must show `cd: none live` or a run that doesn't target testing: a CD run redeploys the testing tip within 60 s and would void the drill.
+
+## Dependency advisories (CLK-249)
+The `audit` stage of `pnpm pipeline ci` (right after `migrations`, so every PR and release head runs it) makes one
+uncached `pnpm audit --json` call. By hand: `pnpm run audit` (`pnpm audit` without `run` is pnpm's own command).
+
+The call runs in a throwaway folder that holds only the lockfile and a bare `package.json`, with an environment built
+from `PATH` alone and the public registry. pnpm has many settings and hooks that drop advisories (`audit.ignore`,
+`optional: false`, a pnpmfile, `PNPM_CONFIG_*`, user-level config); none of them reaches this call, so `pnpm audit
+--ignore` or `--fix` changes nothing here. `audit-allow.json` is the only exception list. A proxy or a private registry
+is not picked up either.
+
+| advisory | the stage |
+|---|---|
+| critical, anywhere | fails; no entry clears it, it needs the owner |
+| high, anywhere | fails unless `audit-allow.json` lists it, for at most 14 days |
+| moderate in the runtime tree (`pnpm audit --prod`) | fails unless `audit-allow.json` lists it, for at most 90 days |
+| anything else (dev-only moderate, low, info) | prints a note |
+
+It also fails when the registry can't be asked (pnpm retries for about a minute first), or when it can't name the known
+advisory of `minimist@0.0.8` (asked twice). A clean reply is `{}`, so a mirror with no advisory data would otherwise
+look clean. The message carries the HTTP status or the network cause; run it again later.
+
+A new advisory turns every branch red. Triage it in this order:
+1. **Fix**: upgrade the dependency that brings it in, one package or family per commit (TEAM.md, "Sprint start:
+   dependency review"). next, react, better-auth, drizzle and postgres are critical dependencies: get the owner's yes.
+2. **Override**: when the parent pins a vulnerable version, add a scoped `parent>child: <range>` under `overrides` in
+   `pnpm-workspace.yaml` with the GHSA in a comment. Run `pnpm install --lockfile-only`, read
+   `git diff pnpm-lock.yaml` (only the override's own effect may move), then `pnpm install --frozen-lockfile` and prove
+   the parent still works.
+3. **Allow**: add an entry to `audit-allow.json`, all five fields required. Past `expires` the stage fails until the
+   entry is fixed or renewed with a new reason.
+   - A **high with no fix**: file the ticket that will fix it, check that no fixed version or override exists, write why
+     it can't hurt us meanwhile, and set `expires` at most 14 days out. Renewing means checking for a fix again.
+   - A **runtime moderate**: at most 90 days out.
+   - A **critical** can't be allowed. Stop and ask the owner (`human-required/open/`).
+
+```json
+[{ "ghsa": "GHSA-xxxx-xxxx-xxxx", "package": "name", "reason": "why it can't hurt us", "ticket": "CLK-123", "expires": "2027-01-07" }]
+```
+
+Overrides that set a floor (`vite`, core-utils' `esbuild`) are also held by `scripts/lib/audit.test.ts`.
 
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
