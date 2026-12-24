@@ -130,10 +130,10 @@ describe("saveTimesheetCell", () => {
 
   it("asks when the new entry would overlap a running timer", async () => {
     const me = await makeCaller();
-    const today = new Date().toISOString().slice(0, 10);
-    // Running since two days ago: it covers today, whatever the time of day.
+    // Running since two days ago, so it covers yesterday, whose 09:00 is in the past at any time of day.
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
     await add(me, new Date(Date.now() - 2 * 86_400_000).toISOString(), null, null);
-    expect(await save(null, "1", seen(), { date: today })).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { count: 1 } } });
+    expect(await save(null, "1", seen(), { date: yesterday })).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { count: 1 } } });
   });
 
   it("writes nothing when the cell changed since the client saw it", async () => {
