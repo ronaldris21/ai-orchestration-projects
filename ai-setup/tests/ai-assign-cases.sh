@@ -1,16 +1,128 @@
 #!/usr/bin/env bash
-# ai-assign: assigns from ready with zero, and refuses at maxBuilders.
+# ai-assign: what counts against maxBuilders, and what a refusal says. Temp repos and a fake treehouse only.
 set -euo pipefail
-bin="$(cd "$(dirname "$0")/../bin" && pwd)/ai-assign"
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/.ai-setup/tickets"; echo '{"maxBuilders":1}' > "$tmp/.ai-setup/config.json"
-t() { printf -- '---\nstatus: %s\nassignee:\n---\n' "$2" > "$tmp/.ai-setup/tickets/$1-x.md"; }
-t T-1 ready; t T-2 ready; fail=0
-printf -- '---\nstatus: ready\nrisk: high\nassignee:\n---\n' > "$tmp/.ai-setup/tickets/T-3-x.md"
-if AI_SETUP_TICKETS="$tmp/.ai-setup/tickets" "$bin" T-3 b3 2>/dev/null; then echo "FAIL refuses risk high without an approved plan"; fail=1; else echo "ok   refuses risk high without an approved plan"; fi
-printf -- '- 2026-12-06 · reviewer · PLAN APPROVED\n' >> "$tmp/.ai-setup/tickets/T-3-x.md"
-AI_SETUP_TICKETS="$tmp/.ai-setup/tickets" "$bin" T-3 b3 >/dev/null && echo "ok   assigns risk high with an approved plan" || { echo "FAIL assigns risk high with an approved plan"; fail=1; }
-sed -i.bak 's/^status: in-progress/status: ready/' "$tmp/.ai-setup/tickets/T-3-x.md"; rm -f "$tmp/.ai-setup/tickets/T-3-x.md.bak"
-AI_SETUP_TICKETS="$tmp/.ai-setup/tickets" "$bin" T-1 b1 >/dev/null && echo "ok   assigns with zero in-progress" || { echo "FAIL assigns with zero in-progress"; fail=1; }
-if AI_SETUP_TICKETS="$tmp/.ai-setup/tickets" "$bin" T-2 b2 2>/dev/null; then echo "FAIL refuses at maxBuilders"; fail=1; else echo "ok   refuses at maxBuilders"; fi
+here="$(cd "$(dirname "$0")/../bin" && pwd)"
+bin="$here/ai-assign"
+tmp=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$tmp"' EXIT
+fail=0
+# A variable from the caller's session must never point a case at real tickets.
+unset AI_SETUP_TICKETS AI_SETUP_PROJECT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE BASH_ENV ENV
+ok() { echo "ok   $1"; }
+no() { echo "FAIL $1"; fail=1; }
+
+# Pool cases run a copy of the scripts with the one treehouse path pointed at a fake; no real lease is ever read.
+mkdir "$tmp/tool"; cp "$here/ai-assign" "$here/_ai-lib.sh" "$tmp/tool/"
+sed -i.bak "s#\"\$home/.local/bin/treehouse\"#\"$tmp/tool/treehouse\"#" "$tmp/tool/ai-assign"
+if grep -q 'local/bin/treehouse' "$tmp/tool/ai-assign"; then echo "FAIL the copy still names the real treehouse"; exit 1; fi
+pooled="$tmp/tool/ai-assign"
+cat > "$tmp/tool/treehouse" <<'FAKE'
+#!/bin/sh
+echo "$*" >> "$(dirname "$0")/calls"
+[ -z "${TREEHOUSE_ROOT:-}${TREEHOUSE_DIR:-}" ] || { echo '[]'; exit 0; }
+[ "$*" = "status --json" ] && cat leases.json
+FAKE
+chmod +x "$tmp/tool/treehouse"
+
+r="" rc=0 out=""
+ago() { jq -rn --argjson m "$1" 'now - $m * 60 | strftime("%Y-%m-%d %H:%M")'; }
+t() { # t <ID> <status> [assigned N minutes ago]
+  local f="$r/.ai-setup/tickets/$1-x.md"
+  printf -- '---\nstatus: %s\nassignee: b-%s\n---\n' "$2" "$1" > "$f"
+  [ -z "${3:-}" ] || printf -- '- %s · orchestrator · ready → in-progress. Assigned to b-%s.\n' "$(ago "$3")" "$1" >> "$f"
+}
+fresh() { # fresh <maxBuilders> [pool]: a new one-project repo holding the ready ticket T-1
+  r=$(mktemp -d "$tmp/repo.XXXXXX"); git init -q "$r"; mkdir -p "$r/.ai-setup/tickets"
+  echo "{\"maxBuilders\":$1}" > "$r/.ai-setup/config.json"; t T-1 ready
+  [ -z "${2:-}" ] || { : > "$r/treehouse.toml"; echo '[]' > "$r/leases.json"; }
+}
+lease() { # lease <branch> <holder> [slot path] [lease_id] [status]
+  jq -cn --arg b "$1" --arg h "$2" --arg p "${3:-/nonexistent}" --arg l "${4-abc}" --arg s "${5:-leased}" \
+    '{status: $s, lease_id: $l, lease_holder: $h, branch: $b, path: $p}'
+}
+leases() { printf '%s\n' "$@" | jq -cs . > "$r/leases.json"; }
+run() { local b="$1"; shift; rc=0; out=$(cd "$r" && "$b" "$@" 2>&1) || rc=$?; }
+says() { local re; for re in "$@"; do grep -Eq -- "$re" <<<"$out" || return 1; done; }
+status_of() { sed -n 's/^status: *//p' "$r/.ai-setup/tickets/$1-x.md" | head -1; }
+refused() { local n="$1"; shift; if [ "$rc" != 0 ] && [ "$(status_of T-1)" != in-progress ] && says "$@"; then ok "$n"; else no "$n (rc $rc: $out)"; fi; }
+assigned() { local n="$1"; shift; if [ "$rc" = 0 ] && [ "$(status_of T-1)" = in-progress ] && says "$@"; then ok "$n"; else no "$n (rc $rc: $out)"; fi; }
+
+# no worktree pool
+fresh 1; printf -- '---\nstatus: ready\nrisk: high\nassignee:\n---\n' > "$r/.ai-setup/tickets/T-3-x.md"
+run "$bin" T-3 b3
+if [ "$rc" != 0 ] && says 'without an approved plan'; then ok "refuses risk high without an approved plan"; else no "refuses risk high without an approved plan"; fi
+printf -- '- 2026-12-06 · reviewer · PLAN APPROVED\n' >> "$r/.ai-setup/tickets/T-3-x.md"
+run "$bin" T-3 b3
+if [ "$rc" = 0 ] && [ "$(status_of T-3)" = in-progress ]; then ok "assigns risk high with an approved plan"; else no "assigns risk high with an approved plan ($out)"; fi
+fresh 1; run "$bin" T-1 b1; assigned "assigns with zero in-progress"
+fresh 1; t T-9 in-progress 90; run "$bin" T-1 b1
+refused "no pool: every in-progress ticket counts, listed with assignee and idle unknown" 'T-9 +b-T-9 +in-progress +idle unknown'
+
+# the environment decides nothing
+mkdir "$tmp/decoy"; git init -q "$tmp/other"; printf -- '---\nstatus: ready\nassignee:\n---\n' > "$tmp/decoy/T-1-x.md"
+fresh 1; t T-9 in-progress 1; AI_SETUP_TICKETS="$tmp/decoy" run "$bin" T-1 b1
+refused "AI_SETUP_TICKETS does not move the tickets" 'T-9'
+fresh 1; t T-9 in-progress 1; GIT_DIR="$tmp/other/.git" GIT_WORK_TREE="$tmp/other" run "$bin" T-1 b1
+refused "GIT_DIR and GIT_WORK_TREE do not move the project" 'T-9'
+fresh 1; t T-9 in-progress 1; echo 'jq() { echo 99; }' > "$tmp/bashenv"; BASH_ENV="$tmp/bashenv" run "$bin" T-1 b1
+refused "BASH_ENV cannot fake jq" 'T-9'
+
+# worktree pool: leases
+for s in in-progress in-review changes-requested blocked ready; do
+  fresh 1 pool; t T-9 "$s"; leases "$(lease t/T-9-x builder-t9)"; run "$pooled" T-1 b1
+  refused "a lease on a $s ticket counts" "T-9 +builder-t9 +$s"
+done
+for s in testing verified 'done'; do
+  fresh 1 pool; t T-9 "$s"; leases "$(lease t/T-9-x builder-t9)"; run "$pooled" T-1 b1
+  assigned "a lease on a $s ticket does not count"
+done
+fresh 1 pool; t T-9 ready
+leases "$(lease t/T-9-x reviewer-t9)" "$(lease t/T-9-x builder-t9 /nonexistent '')" "$(lease t/T-9-x builder-t9 /nonexistent abc available)"
+run "$pooled" T-1 b1; assigned "reviewer, quarantined and available slots do not count"
+fresh 2 pool; t T-9 in-review; leases "$(lease t/T-9-x builder-t9)" "$(lease t/T-9-y builder-t9b)"; run "$pooled" T-1 b1
+assigned "two leases on one ticket count once"
+fresh 1 pool; t CLK-136 verified; t CLK-136b ready; leases "$(lease t/CLK-136b-x builder-clk9)"; run "$pooled" T-1 b1
+refused "the ID keeps its letter suffix (CLK-136b, not CLK-136)" 'CLK-136b +builder-clk9 +ready'
+fresh 1 pool; t CLK-251 in-review; leases "$(lease '' builder-clk251)"; run "$pooled" T-1 b1
+refused "no branch: the ID comes from the holder" 'CLK-251 +builder-clk251 +in-review'
+fresh 1 pool; t CLK-251 verified; leases "$(lease '' builder-clk251)"; run "$pooled" T-1 b1
+assigned "no branch: the holder's ticket status applies"
+fresh 1 pool; leases "$(lease '' builder-prflow)"; run "$pooled" T-1 b1
+refused "a lease with no ticket ID still counts" 'builder-prflow +builder-prflow +no ticket'
+fresh 1 pool; t T-1 changes-requested; leases "$(lease t/T-1-x builder-t1)"; run "$pooled" T-1 b1
+assigned "the ticket being assigned does not count against itself"
+fresh 1 pool; t T-9 ready; leases "$(lease t/T-9-x builder-t9)"; TREEHOUSE_ROOT="$tmp/decoy" TREEHOUSE_DIR="$tmp/decoy" run "$pooled" T-1 b1
+refused "TREEHOUSE_ROOT and TREEHOUSE_DIR do not hide leases" 'T-9'
+
+# worktree pool: fresh assignments
+fresh 1 pool; t T-9 in-progress 10; run "$pooled" T-1 b1
+refused "assigned 10 minutes ago without a lease counts" 'T-9 +b-T-9 +in-progress +idle unknown'
+fresh 1 pool; t T-9 in-progress 31; run "$pooled" T-1 b1
+assigned "a paused ticket does not count and is named" 'not counted.*T-9'
+
+# worktree pool: unreadable lease list
+for bad in 'nope' '' '{}'; do
+  fresh 1 pool; printf '%s' "$bad" > "$r/leases.json"; run "$pooled" T-1 b1
+  refused "unreadable lease list '$bad' refuses" 'cannot read the worktree leases'
+done
+fresh 1 pool; rm "$r/leases.json"; run "$pooled" T-1 b1
+refused "treehouse failing refuses" 'cannot read the worktree leases'
+if bash -c '. "$1"; ai_leased_ids nope' _ "$here/_ai-lib.sh" >/dev/null 2>&1; then no "ai_leased_ids fails on invalid JSON"
+elif bash -c '. "$1"; declare -F ai_leased_ids' _ "$here/_ai-lib.sh" >/dev/null; then ok "ai_leased_ids fails on invalid JSON"
+else no "ai_leased_ids fails on invalid JSON (no such function)"; fi
+
+# refusal list: time since the slot's last git activity
+slot() { # slot <dir> <reflog seconds ago> <index minutes ago>
+  git init -q "$1"
+  GIT_COMMITTER_DATE="@$(($(date +%s) - $2)) +0000" git -C "$1" -c user.name=t -c user.email=t@example.test commit -q --allow-empty -m x
+  git -C "$1" read-tree HEAD
+  TZ=UTC touch -t "$(jq -rn --argjson m "$3" 'now - $m * 60 | strftime("%Y%m%d%H%M")')" "$1/.git/index"
+}
+slot "$tmp/slot-a" 10800 300; slot "$tmp/slot-b" 36000 120
+fresh 1 pool; t T-8 blocked; t T-9 in-review
+leases "$(lease t/T-8-x builder-t8 "$tmp/slot-a")" "$(lease t/T-9-x builder-t9 "$tmp/slot-b")"; run "$pooled" T-1 b1
+refused "lists each builder with status and idle time, newest of reflog and index" \
+  'T-8 +builder-t8 +blocked +idle 3h0[0-2]m' 'T-9 +builder-t9 +in-review +idle 2h0[0-2]m'
+fresh 1 pool; t T-9 ready; mkdir "$tmp/plain"; leases "$(lease t/T-9-x builder-t9 "$tmp/plain")" "$(lease t/T-9-y builder-t9b '')"; run "$pooled" T-1 b1
+refused "an unreadable slot shows idle unknown" 'T-9 +builder-t9 +ready +idle unknown' 'T-9 +builder-t9b +ready +idle unknown'
+if [ "$(sort -u "$tmp/tool/calls" 2>/dev/null)" = "status --json" ]; then ok "only reads leases, never returns one"; else no "only reads leases, never returns one"; fi
 exit $fail
