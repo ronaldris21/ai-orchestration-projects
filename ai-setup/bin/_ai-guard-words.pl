@@ -172,8 +172,8 @@ sub split_script {
     elsif ($$s =~ /\G\|&?/gc) { $end_cmd->() }
     elsif ($$s =~ /\G<<<[ \t]*/gc) { $end_word->(); $to = 'text' }
     elsif ($$s =~ /\G<<(-?)[ \t]*/gc) {
-      $heredoc = { tabs => $1 }; $end_word->();
-      $heredoc->{quoted} = $$s =~ /\G(?=[^ \t\n;&|()<>]*["'\\])/ ? 1 : 0;
+      my $tabs = $1; $end_word->();
+      $heredoc = { tabs => $tabs, quoted => ($$s =~ /\G(?=[^ \t\n;&|()<>]*["'\\])/ ? 1 : 0) };
     }
     elsif ($$s =~ /\G([<>])\(/gc) { my $way = $1; $inner->(); $add->("$way()") }
     elsif ($$s =~ /\G(<>|<&|&>>|&>|>>|>&|>\||<|>)/gc) {
@@ -187,7 +187,8 @@ sub split_script {
     elsif ($$s =~ /\G\)/gc) { last if $closer eq ')' && !$open; $open-- if $open; $end_cmd->() }
     elsif ($$s =~ /\G\$\(/gc) { $inner->(); $add->('$()') }
     elsif ($$s =~ /\G`/gc) { $tick->(); $add->('$()') }
-    elsif ($$s =~ /\G\$?'([^']*)'?/gc) { $add->($1) }
+    elsif ($$s =~ /\G\$'((?:[^'\\]|\\.)*)'?/gcs) { (my $in = $1) =~ s/\\(.)/$1/gs; $add->($in) }
+    elsif ($$s =~ /\G'([^']*)'?/gc) { $add->($1) }
     elsif ($$s =~ /\G\$?"/gc) {
       $add->('');
       while ((pos($$s) // 0) < length $$s) {

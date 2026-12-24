@@ -332,6 +332,23 @@ if true; then head ENV.local.bak; fi
 @deny
 cat ENV.local.bak
 echo 'unclosed
+@deny
+echo $'don\'t'; cat ENV.local.bak
+@deny
+git add $(ls ENV.local.bak)
+@deny
+cat<<-X > t.md; cat ENV.local.bak
+	text
+	X
+## a heredoc written without spaces is still text
+@allow
+cat >>ticket.md<<X
+cat ENV.local.bak
+X
+@allow
+cat<<'X'>ticket.md
+grep K ENV.local.bak
+X
 ## tools that copy, pack or open
 @deny
 tar czf a.tgz ENV.local.bak
