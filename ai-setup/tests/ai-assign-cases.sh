@@ -160,6 +160,9 @@ fresh 1; touches T-1 src/a; t T-9 in-progress 1; arm 8 1 '"2026-01-02T00:00:00Z"
 echo 'process.stdout.write("99\n"); process.exit(0)' > "$tmp/node/x.js"
 NODE_OPTIONS="--require $tmp/node/x.js" run "$bin" T-1 b1
 refused "sprint: NODE_OPTIONS cannot fake the cap" 'T-9'
+fresh 1; arm 8 1; printf '#!/bin/sh\nexit 0\n' > "$tmp/node/silent"; cp "$tmp/node/node" "$tmp/node/real"; cp "$tmp/node/silent" "$tmp/node/node"; chmod +x "$tmp/node/node"; run "$bin" T-1 b1
+refused "sprint: no number from ai-sprint assigns nothing" 'no builder cap'
+cp "$tmp/node/real" "$tmp/node/node"
 fresh 1 pool; touches T-1 src/a; t T-9 in-review; touches T-9 src/a; leases "$(lease t/T-9-x builder-t9)"; arm 8 1; run "$pooled" T-1 b1
 assigned "sprint: the pool count uses the sprint cap, and an in-review ticket does not overlap"
 

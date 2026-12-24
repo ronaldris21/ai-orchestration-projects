@@ -3,8 +3,8 @@
 # Hand a ticket to a builder before dispatching it: status → in-progress, assignee set,
 # one log line. Builders refuse a ticket that is not in-progress with an assignee, so
 # dispatching without this wastes the agent's start-up. Allowed from ready,
-# changes-requested and blocked, and only while fewer than maxBuilders builders are
-# working (ai_busy); anything else exits 1 and changes nothing.
+# changes-requested and blocked, and only while fewer builders are working (ai_busy) than
+# maxBuilders, or the cap ai-sprint gives; anything else exits 1 and changes nothing.
 set -euo pipefail
 # No variable picks what is read: bash -p skips BASH_ENV and exported functions, and these move git or the project.
 unset BASH_ENV ENV AI_SETUP_PROJECT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
@@ -26,6 +26,11 @@ if [ "$risk" = high ] && ! awk '/^- .*· *(reviewer|orchestrator)[^·]*· *PLAN 
   echo "ai-assign: $id is risk high without an approved plan; dispatch the architect first" >&2; exit 1
 fi
 max=$(jq -r '.maxBuilders // 3' "$dir/../config.json" 2>/dev/null || echo 3)
+# A sprint state file hands the cap to ai-sprint. NODE_OPTIONS would preload code into it, and no number means no cap.
+if [ -f "$AI_MAIN/$AI_PROJECT_REL/.ai-setup/.state/sprint.json" ]; then
+  max=$(env -u NODE_OPTIONS "$(dirname "$0")/ai-sprint" cap "$id") && [[ $max =~ ^[0-9]+$ ]] \
+    || { echo "ai-assign: no builder cap from ai-sprint, so nothing is assigned" >&2; exit 1; }
+fi
 if [ -f "$AI_MAIN/treehouse.toml" ]; then
   # The home comes from the user database and treehouse gets a clean environment: TREEHOUSE_ROOT would move the pool.
   home=$(eval echo "~$(/usr/bin/id -un)")
@@ -38,7 +43,7 @@ else
 fi
 count=$(grep -c . <<<"$busy" || true)
 if [ "$count" -ge "$max" ]; then
-  echo "ai-assign: $count builders busy (maxBuilders $max); wait for one to finish${leases:+, or return a stale lease}:" >&2
+  echo "ai-assign: $count builders busy (cap $max); wait for one to finish${leases:+, or return a stale lease}:" >&2
   ai_builders "$dir" "$leases" "$busy" >&2
   exit 1
 fi

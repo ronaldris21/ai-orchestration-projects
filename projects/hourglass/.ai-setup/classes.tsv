@@ -56,3 +56,4 @@ release-gate-env-drift	ci-vs-release-config,regression-env-mismatch	projects/hou
 ci-reuse-without-green-record	-	$AI_SETUP_ROOT/bin/ai-ci-record (QA and release PRs; test: ai-setup/tests/ai-ci-record-cases.sh)
 live-worker-undercounted	-	bin/ai-assign (test: ai-setup/tests/ai-assign-cases.sh)
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
+sprint-cap-unguarded	-	bin/ai-sprint through bin/ai-assign (tests: ai-setup/tests/ai-sprint-cases.cjs, ai-assign-cases.sh)
