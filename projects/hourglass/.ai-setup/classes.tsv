@@ -68,3 +68,5 @@ ci-reuse-without-green-record	-	$AI_SETUP_ROOT/bin/ai-ci-record (QA and release 
 live-worker-undercounted	-	bin/ai-assign (test: ai-setup/tests/ai-assign-cases.sh)
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
 credential-writer-unlisted	password-update-outside-one-path,auth-library-upgraded-unreviewed	projects/hourglass/tests/unit/password-writers.test.ts, projects/hourglass/tests/integration/password-change-order.test.ts (T12)
+lenient-deploy-options	ignored-argument-defaults-to-production	projects/hourglass/scripts/lib/command-args.test.ts
+deploy-safety-step-silent-skip	docker-error-read-as-absent,rehearsal-skipped-silently	projects/hourglass/tests/unit/deploy-compose-path.test.ts (every state docker can be in), projects/hourglass/tests/integration/deploy-phases.test.ts (stops at preflight, no backup)
