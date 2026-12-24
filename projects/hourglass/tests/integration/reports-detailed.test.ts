@@ -128,9 +128,10 @@ describe("detailed report pages", () => {
     const older = new Date("2026-10-06T10:00:00Z");
     const newer = new Date("2026-10-06T11:00:00Z");
     const ids = [1, 2, 3].map(() => crypto.randomUUID()).sort();
+    // Inserted in neither the expected order nor its reverse, so an index scan alone cannot answer it.
     await addEntries(w.ws, w.owner.id, [
-      { at, description: "newer", createdAt: newer, id: ids[2] },
       { at, description: "older, low id", createdAt: older, id: ids[0] },
+      { at, description: "newer", createdAt: newer, id: ids[2] },
       { at, description: "older, high id", createdAt: older, id: ids[1] },
       { at: "2026-10-06T08:00:00Z", description: "started earlier", createdAt: new Date("2026-10-06T08:00:00Z") },
     ]);
