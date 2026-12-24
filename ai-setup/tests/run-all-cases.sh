@@ -124,9 +124,12 @@ done
 red "a part without a case fails" "reported no case" ':'
 red "a part without a block fails" "reported no case" 'echo "ok    two"' '' 4
 red "a case outside any part fails" "outside any part" 'echo "ok    two"' 'echo "ok    loose"'
-red "a block for a part the suite does not have fails" "unknown part 4" 'echo "ok    two"' 'while part 4; do echo "ok    four"; done'
+red "a block for a part the suite does not have fails" "unknown part '4'" 'echo "ok    two"' 'while part 4; do echo "ok    four"; done'
 red "a part inside a part fails" "inside part 2" 'echo "ok    two"; while part 3; do :; done'
 red "a part opened with if, and so never closed, fails" "did not run to its end" 'echo "ok    two"' 'if part 3; then echo "ok    again"; fi'
+red "a block with no part number fails, also without set -u" "unknown part" 'echo "ok    two"' 'set +u; while part; do echo "FAIL  skipped"; done'
+helper a 'set +o pipefail; awk() { command awk "$@"; return 9; }; par_parts 1 "$@"; while part 1; do echo "ok    one"; done'; commit; run
+ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "a part whose output cannot be judged fails its suite" "rc=$rc $out"
 
 # --- time limit, and no child outlives its suite
 fresh; suite a "sleep 30 & echo \$! > $tmp/hang.pid; echo 'ok    a'; wait"; suite b 'echo "ok    b"'; commit

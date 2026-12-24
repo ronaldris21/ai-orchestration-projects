@@ -54,13 +54,14 @@ par_copy() {
     { print }
     /^(ok|FAIL)/ && !inside { loose = 1 }
     END { if (loose) print "FAIL  a case outside any part"; if (inside) print "FAIL  a part did not run to its end" }'
-  return "${PIPESTATUS[0]}"
+  local st=("${PIPESTATUS[@]}")
+  return $((st[0] ? st[0] : st[1]))
 }
 # part <i>: the condition of a part's `while`. True once, in the copy that runs it; false when the loop comes round.
 part() {
-  if [ "$par_part" = "$1" ]; then par_part=""; echo "-- end of part $1"; return 1; fi
+  if [ -n "$par_part" ] && [ "$par_part" = "$1" ]; then par_part=""; echo "-- end of part $1"; return 1; fi
   [ -z "$par_part" ] || { echo "FAIL  part $1 inside part $par_part"; fail=1; return 1; }
-  [[ "$1" =~ ^[1-9][0-9]*$ ]] && [ "$1" -le "$par_count" ] || { echo "FAIL  unknown part $1: par_parts says $par_count"; fail=1; return 1; }
+  [[ "${1:-}" =~ ^[1-9][0-9]*$ ]] && [ "$1" -le "$par_count" ] || { echo "FAIL  unknown part '${1:-}': par_parts says $par_count"; fail=1; return 1; }
   [ -z "${AI_PART:-}" ] || [ "$AI_PART" = "$1" ] || return 1
   par_part=$1; echo "-- part $1"
 }
