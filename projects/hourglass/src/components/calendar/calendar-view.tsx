@@ -1,16 +1,17 @@
 "use client";
 
-import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition } from "react";
 import { applyEdits } from "@/components/tracker/entry-edits";
 import { EntryToasts } from "@/components/tracker/entry-toasts";
 import { useEntryActions } from "@/components/tracker/use-entry-actions";
-import { dayTotals, layoutDay } from "@/lib/calendar/layout";
-import { rangeLabel, type CalendarView as View } from "@/lib/calendar/nav";
-import type { WeekStart } from "@/lib/time";
+import { dayParts, dayTotals } from "@/lib/calendar/layout";
+import { calendarHref, type CalendarView as View } from "@/lib/calendar/nav";
+import { localDate, type WeekStart } from "@/lib/time";
 import { CalendarToolbar } from "./calendar-toolbar";
 import { EntryDialog } from "./entry-dialog";
-import { TimeGrid, type DayBlocks } from "./time-grid";
+import { NewEntryDialog, type Draft } from "./new-entry-dialog";
+import { TimeGrid } from "./time-grid";
 import { isFinished, type CalendarEntry } from "./types";
 import { useNow } from "./use-now";
 
@@ -24,33 +25,55 @@ type Props = {
   weekStartsOn: WeekStart;
 };
 
+/** Moving to another view or range. The URL is the state; the old grid stays, dimmed, until the new one arrives. */
+function useGo() {
+  const router = useRouter();
+  const [busy, startTransition] = useTransition();
+  const go = (view: View, date?: string) => startTransition(() => router.push(calendarHref(view, date)));
+  return { busy, go, reload: () => startTransition(() => router.refresh()) };
+}
+
 /**
- * The calendar: the toolbar, the grid and the edit dialog. Edits made here (and their Undo toasts) work like the tracker's:
- * they show at once, the day totals follow, and a refused save is taken back.
+ * The calendar: the toolbar, the grid, and the dialogs that add and edit. Edits made here (and their Undo toasts) work
+ * like the tracker's: they show at once, the totals follow, and a refused save is taken back.
  */
 export function CalendarView({ entries, view, date, dates, now: serverNow, timeZone, weekStartsOn }: Props) {
   const now = useNow(serverNow);
+  const today = localDate(now, timeZone);
+  const { busy, go, reload } = useGo();
   const { edits, actions, toasts, dismiss } = useEntryActions();
   const [openId, setOpenId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const shown = useMemo<CalendarEntry[]>(() => [...applyEdits(entries.filter(isFinished), edits), ...entries.filter((e) => !isFinished(e))], [entries, edits]);
   const totals = useMemo(() => dayTotals(shown, { timeZone, now }), [shown, timeZone, now]);
+  const days = useMemo(() => dates.map((d) => ({ date: d, parts: dayParts(shown, d, { timeZone, now }) })), [dates, shown, timeZone, now]);
   const open = shown.find((e) => e.id === openId);
-  const days = useMemo<DayBlocks[]>(() => dates.map((d) => ({ date: d, blocks: layoutDay(shown, d, { timeZone, now }) })), [dates, shown, timeZone, now]);
-  const empty = days.every((d) => d.blocks.length === 0);
+  const total = dates.reduce((sum, d) => sum + (totals.get(d) ?? 0), 0);
 
   return (
     <>
-      <CalendarToolbar view={view} date={date} range={rangeLabel(view, date, weekStartsOn)} />
-      {empty && (
-        <p data-testid="calendar-empty" role="status" className="text-sm text-muted-foreground">
-          No time tracked this {view}.{" "}
-          <Link href="/tracker" className="rounded-sm font-medium text-primary underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            Track time
-          </Link>
-        </p>
-      )}
-      <TimeGrid view={view} days={days} totals={totals} now={now} timeZone={timeZone} onOpen={(e) => setOpenId(e.id)} />
+      <CalendarToolbar view={view} date={date} today={today} weekStartsOn={weekStartsOn} total={total} onGo={go} />
+      <TimeGrid
+        view={view}
+        days={days}
+        totals={totals}
+        today={today}
+        now={now}
+        timeZone={timeZone}
+        busy={busy}
+        onOpen={(e) => setOpenId(e.id)}
+        onCreate={(day, start, minutes) => setDraft({ date: day, start, minutes })}
+      />
       <EntryDialog entry={open && isFinished(open) ? open : null} timeZone={timeZone} actions={actions} onClose={() => setOpenId(null)} />
+      <NewEntryDialog
+        draft={draft}
+        timeZone={timeZone}
+        onClose={() => setDraft(null)}
+        onSaved={() => {
+          setDraft(null);
+          reload();
+        }}
+      />
       <EntryToasts toasts={toasts} onDismiss={dismiss} />
     </>
   );
