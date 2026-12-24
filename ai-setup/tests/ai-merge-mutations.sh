@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Removes ai-merge's checks one at a time and runs ai-merge-cases.sh on each copy: every removal must turn a case red.
-# Prints one table row per check: | check | red cases | first red case |. Slow (one suite run per check), so it is not
-# part of the normal test run: run it after you change ai-merge or its cases.
+# Prints one table row per check: | removed check | first case that goes red |. Slow (up to one suite run per check), so it
+# is not part of the normal test run: run it after you change ai-merge or its cases.
 #   ai-merge-mutations.sh [jobs, default 4] [only checks whose name matches this regex]
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); jobs=${1:-4} only=${2:-.}
@@ -40,11 +40,14 @@ cut_check "ai-fresh-base" 's/^  out=\$\(clean "\$here\/ai-fresh-base".*\n//m'
 cut_check "head contains the base tip" 's/^  git merge-base --is-ancestor "origin\/\$base" "\$want".*\n//m'
 cut_check "ai-risk" 's/^  out=\$\(clean "\$here\/ai-risk".*\n//m'
 cut_check "ticket status before the merge" 's/^  \[\[ "\$old_status" =~ \^\(in-review\|verified\)\$ \]\].*\n//m'
-cut_check "approval" 's/^  check_approval "origin\/\$base"\n//m'
+cut_check "ticket and approval" 's/^  check_ticket\n//mg'
+cut_check "ticket and approval before the PR leaves draft" 's/^  check_ticket\n  step="merge gate"/  step="merge gate"/m'
+cut_check "ticket and approval right before the merge" 's/still_pinned\n  check_ticket\n/still_pinned\n/'
 cut_check "verdict must parse" 's/(out=\$\(ai_review_verdict "\$ticket"\)) \|\| refuse "\$out"/$1; out=\$(grep -oE "[0-9a-f]{40}" <<<"\$out" | tail -1); [ -n "\$out" ] || out=\$approved/'
 cut_check "verdict names the approved SHA" 's/^  \[ "\$out" = "\$approved" \].*\n//m'
 cut_check "patch unchanged since the approval" 's/^  \[ "\$approved" = "\$head" \] \|\| out=.*\n//m'
 cut_check "merge gate" 's/^  gate "CI record.*\n//m'
+cut_check "both gates" 's/^  gate .*\n//mg'
 cut_check "ready gate" 's/^  gate .\^ai-review-gate.*\n//m'
 cut_check "ready gate for a PR out of draft" 's/^(  gate .\^ai-review-gate.*)$/  [ "\$draft" = false ] ||$1/m'
 cut_check "gate exit code" 's/ \|\| refuse "\$\{out:-ai-review-gate failed.*/ || true/'
@@ -90,17 +93,17 @@ cut_check "ai-slot passes the lease ID on" 's/ \$\{3:\+--if-lease-id "\$3"\}//' 
 
 run_one() {
   local d=$1; [ -f "$d/broken" ] && return
-  bash "$work/cases.sh" "$d/bin" > "$d/log" 2>&1; echo $? > "$d/rc"
+  STOP_AT_RED=1 bash "$work/cases.sh" "$d/bin" > "$d/log" 2>&1; echo $? > "$d/rc"
 }
 for d in "$work"/[0-9]*; do
   while [ "$(jobs -rp | wc -l)" -ge "$jobs" ]; do /bin/sleep 1; done
   run_one "$d" &
 done
 wait
-fail=0; echo "| removed check | red cases | first red case |"; echo "|---|---|---|"
+fail=0; echo "| removed check | first case that goes red |"; echo "|---|---|"
 for d in "$work"/[0-9]*; do
-  if [ -f "$d/broken" ]; then echo "| $(cat "$d/name") | NOT RUN | $(cat "$d/broken") |"; fail=1; continue; fi
-  red=$(grep -c '^FAIL' "$d/log"); [ "$red" -gt 0 ] || fail=1
-  echo "| $(cat "$d/name") | $red | $(sed -n 's/^FAIL  //p' "$d/log" | head -1 | sed 's/ (rc=.*//; s/|/\\|/g') |"
+  if [ -f "$d/broken" ]; then echo "| $(cat "$d/name") | NOT RUN: $(cat "$d/broken") |"; fail=1; continue; fi
+  red=$(sed -n 's/^FAIL  //p' "$d/log" | head -1 | sed 's/ (rc=.*//; s/|/\\|/g'); [ -n "$red" ] || { red="NONE: this check has no case"; fail=1; }
+  echo "| $(cat "$d/name") | $red |"
 done
 exit $fail

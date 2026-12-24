@@ -8,7 +8,8 @@
 #   3 ticket in-review or verified; the newest reviewer line in its log is `REVIEW APPROVED @ <approvedSha>`
 #     (ai_review_verdict in _ai-lib.sh); and the head still carries that patch (ai-patch-equiv)
 #   4 ai-review-gate in both modes, for drafts and non-drafts. The PR is read again before it leaves draft and right
-#     before the merge: branch, head and base must be the ones checked. The merge is pinned to the head.
+#     before the merge: branch, head and base must be the ones checked, and 3 must still hold. The merge is pinned to
+#     the head.
 #   5 MERGED, from the same branch, head and base: ticket -> testing with a log entry, one log.tsv line, slot returned
 # ai-guard judges only the command an agent types, so it cannot see the two gh calls in here. This script therefore runs
 # the guard's own judge (ai-review-gate) before them. No flag or variable skips a check: `bash -p` ignores BASH_ENV and
@@ -90,6 +91,13 @@ check_approval() {
   [ "$out" = "$approved" ] || refuse "$ticket approves $out, not $approved"
   [ "$approved" = "$head" ] || out=$(clean "$here/ai-patch-equiv" "$approved" "$head" "$1" 2>&1) || refuse "$out"
 }
+# check_ticket: the ticket can be merged now. Asked again right before the merge: a REVIEW CHANGES can arrive in between.
+check_ticket() {
+  step="ticket status"
+  old_status=$(ai_ticket_field "$ticket" status)
+  [[ "$old_status" =~ ^(in-review|verified)$ ]] || refuse "$id is '$old_status', not in-review or verified"
+  check_approval "origin/$base"
+}
 # branch_slots: "<path> <lease id> <why it is kept, or ->" (tab separated) for every held slot with the PR's branch.
 # A repository without treehouse.toml has no pool.
 branch_slots() {
@@ -135,10 +143,7 @@ if [ -z "$merged" ]; then
   git merge-base --is-ancestor "origin/$base" "$want" || refuse "${want:0:12} does not contain the tip of origin/$base: merge it in and run CI again"
   step=risk
   out=$(clean "$here/ai-risk" "$ticket" --diff "origin/$base...$want" 2>&1) || refuse "$out"
-  step="ticket status"
-  old_status=$(ai_ticket_field "$ticket" status)
-  [[ "$old_status" =~ ^(in-review|verified)$ ]] || refuse "$id is '$old_status', not in-review or verified"
-  check_approval "origin/$base"
+  check_ticket
   step="merge gate"
   gate "CI record for ${want:0:12} is ok and clean" --merge "$pr" --merge --match-head-commit "$want"
   # The bookkeeping must be possible before the merge, not found broken after it.
@@ -158,6 +163,7 @@ if [ -z "$merged" ]; then
   fetch_base && git merge-base --is-ancestor "origin/$base" "$want" || refuse "origin/$base moved during the checks, or cannot be fetched"
   step="same PR"
   still_pinned
+  check_ticket
   echo "$pinned" >"$state/merge.pin-$pr" || refuse "cannot write in $state"
   step=merge
   # GitHub can pin the head but not the base, so a retarget in this last instant is caught after the merge.

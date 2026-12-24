@@ -2,7 +2,7 @@
 # ai-merge: every failed check leaves the PR unmerged and the ticket, log.tsv and slot untouched; a merged PR is
 # bookkept once. Throwaway origin and checkout per case, with a fake gh that really merges and a fake treehouse;
 # every ai-* script and the lock are the real ones.
-#   ai-merge-cases.sh [bin dir]   (ai-merge-mutations.sh passes copies with one check removed)
+#   ai-merge-cases.sh [bin dir]   (ai-merge-mutations.sh passes copies with one check removed, and STOP_AT_RED=1)
 # ai-merge drops the caller's PATH and HOME, so the cases run a copy with the stubs added to its two fixed lines.
 set -uo pipefail
 src_bin=${1:-$(cd "$(dirname "$0")/../bin" && pwd)}
@@ -62,15 +62,13 @@ chmod +x "$top/stubs/"*; cp "$top/stubs/treehouse" "$top/home/.local/bin/treehou
 printf '[user]\n\tname = t\n\temail = t@t\n' > "$top/home/.gitconfig"
 real_bin=$top/bin; cp -R "$src_bin" "$real_bin"
 sed -i.bak -e "s#^export PATH=#export PATH=$top/stubs:#" -e "s#^export HOME=.*#export HOME=$top/home#" "$real_bin/ai-merge"
-if grep -q '^export PATH=' "$real_bin/ai-merge"; then
-  grep -q "^export PATH=$top/stubs:" "$real_bin/ai-merge" && grep -qx "export HOME=$top/home" "$real_bin/ai-merge" || { echo "FAIL  the copy would call the real gh or treehouse"; exit 1; }
-fi
+if grep -E '^export (PATH|HOME)=' "$real_bin/ai-merge" | grep -qv "=$top/"; then echo "FAIL  the copy would call the real gh or treehouse"; exit 1; fi
 export PATH="$top/stubs:$PATH" HOME="$top/home" TREEHOUSE="$top/home/.local/bin/treehouse"
 unset AI_SETUP_TICKETS AI_SETUP_COMPLAINTS AI_SETUP_PROJECT GH_REPO
 
 fail=0 n=0 from=""
 ok() { printf 'ok    %s\n' "$1"; }
-bad() { printf 'FAIL  %s\n' "$1"; fail=1; }
+bad() { printf 'FAIL  %s\n' "$1"; fail=1; [ -z "${STOP_AT_RED:-}" ] || exit 1; }
 G() { git -C "$repo" "$@"; }
 S() { git -C "$slot" "$@"; }
 # gone <path>: takes a file or folder out of the fixture.
@@ -244,6 +242,8 @@ yes_no "a retargeted draft is not marked ready" [ "$(readies)" = 0 ]
 fresh; gate_says ready 'out=$("$(dirname "$0")/real-gate" "$@"); echo main > "$FAKE/base"; echo "$out"; exit 0'; refused "retargeted during the checks, not a draft" "same PR: .*into main" 0
 fresh; touch "$FAKE/draft"; mode retarget-on-ready; refused "retargeted while it leaves draft" "same PR: .*into main" 0
 fresh; gate_says ready 'out=$("$(dirname "$0")/real-gate" "$@"); git -C "$FAKE/slot" commit -q --allow-empty -m late; git -C "$FAKE/slot" push -q origin HEAD:t/T-1-x; echo "$out"; exit 0'; refused "pushed to during the checks" "same PR" 0
+fresh; gate_says ready 'out=$("$(dirname "$0")/real-gate" "$@"); echo "- 2026-12-24 · reviewer · REVIEW CHANGES: 1 blocking" >> "$(ls "$FAKE"/repo/projects/p/.ai-setup/tickets/T-1-x.md)"; echo "$out"; exit 0'; run
+yes_no "REVIEW CHANGES logged during the checks" [ "$rc $(merges) $(loglines) $(grep -c 'refused at approval' "$FAKE/err")" = "1 0 0 1" ]
 fresh; dev_moves projects/p/src/other.ts; merge_dev; mode retarget-on-merge; refused "retargeted in the instant of the merge: no bookkeeping" "same PR: .*into main" 1
 mode; refused "running that again does not bookkeep it either" "same PR: .*into main" 1
 fresh; mode merges-newer-head; refused "merged at a head that was not checked: no bookkeeping" "same PR" 1
