@@ -17,7 +17,6 @@ type Props = {
   now: Date;
   /** The current minute, in today's column only. */
   nowMinute: number | null;
-  timeZone: string;
   /** Measured width, or null before the first measure. */
   columnWidth: number | null;
   onOpen: (entry: CalendarEntry) => void;
@@ -48,7 +47,7 @@ function NowLine({ top }: { top: number }) {
 }
 
 /** One day: its blocks and stacks, the now line, and empty time that a click turns into a new entry. */
-export function DayColumn({ index, date, items, slot, now, nowMinute, timeZone, columnWidth, onOpen, onCreate }: Props) {
+export function DayColumn({ index, date, items, slot, now, nowMinute, columnWidth, onOpen, onCreate }: Props) {
   const ppm = pxPerMinute(slot);
   const { hover, setHover, minuteAt } = useSlotPointer(slot);
   return (
@@ -78,12 +77,11 @@ export function DayColumn({ index, date, items, slot, now, nowMinute, timeZone, 
             item={item}
             ppm={ppm}
             seconds={item.block.entry.durationSeconds ?? entryDurationSeconds(item.block.entry, now)}
-            timeZone={timeZone}
             columnWidth={columnWidth}
             onOpen={onOpen}
           />
         ) : (
-          <EntryStack key={`stack:${item.blocks[0]!.entry.id}`} item={item} ppm={ppm} now={now} timeZone={timeZone} onOpen={onOpen} />
+          <EntryStack key={`stack:${item.blocks[0]!.entry.id}`} item={item} ppm={ppm} now={now} onOpen={onOpen} />
         ),
       )}
       {nowMinute !== null && <NowLine top={nowMinute * ppm} />}

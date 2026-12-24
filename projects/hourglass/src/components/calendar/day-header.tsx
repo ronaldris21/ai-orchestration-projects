@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { calendarHref } from "@/lib/calendar/nav";
 import type { Slot } from "@/lib/calendar/zoom";
-import { formatDuration } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
@@ -37,6 +37,7 @@ function DayName({ date, slot, linked, today }: Pick<Props, "date" | "slot" | "l
 
 /** A day's sticky header: its name (a link to Day view in a week), its total, and a button to add an entry. */
 export function DayHeader({ index, date, slot, linked, today, total, onAdd }: Props) {
+  const fmt = useFormat();
   return (
     <div
       data-testid="calendar-day-header"
@@ -53,7 +54,7 @@ export function DayHeader({ index, date, slot, linked, today, total, onAdd }: Pr
       <p className="col-start-1 row-start-2 truncate text-xs text-muted-foreground @max-[44rem]:col-span-2">
         <span className="@max-[44rem]:sr-only">Total </span>
         <span data-testid="calendar-day-total" className={cn("font-semibold tabular-nums", total > 0 && "text-foreground")}>
-          {formatDuration(total, "full")}
+          {fmt.duration(total)}
         </span>
       </p>
       <Button type="button" variant="outline" size="icon" aria-label={`Add entry on ${LONG_DAY.format(noon(date))}`} title="Add entry" onClick={onAdd} className="col-start-2 row-span-2 row-start-1 @max-[44rem]:row-span-1">

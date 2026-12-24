@@ -40,6 +40,9 @@ export function calendarHref(view: CalendarView, date?: string, slot: Slot = DEF
 
 const label = (date: string, pattern: string) => formatInTimeZone(new Date(`${date}T12:00:00Z`), "UTC", pattern);
 
+/** A civil date in a date-fns pattern, for the calendar's fixed names: month titles and weekday names. */
+export const civilLabel = label;
+
 /** "Mar 9 – 15, 2026", "Mar 30 – Apr 5, 2026", "Dec 28, 2026 – Jan 3, 2027" or, for a day, "Wed, Mar 11, 2026". */
 export function rangeLabel(view: CalendarView, date: string, weekStartsOn: WeekStart): string {
   if (view === "day") return label(date, "EEE, MMM d, yyyy");

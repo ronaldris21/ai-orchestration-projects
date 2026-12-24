@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blockFidelity, cls, median, newDependencies, parseBenchArgs, rawUrl, renderReport, tallyAxe, unionArea, type Metrics } from "./ux-bench";
+import { dataShare, judgeCoverage } from "./ux-bench-pages";
 
 describe("parseBenchArgs", () => {
   it("writes to docs/ux-bench/<label> unless --out says otherwise", () => {
@@ -11,6 +12,32 @@ describe("parseBenchArgs", () => {
     expect(() => parseBenchArgs(["--lable", "x"])).toThrow("unknown argument");
     expect(() => parseBenchArgs(["--label"])).toThrow("needs a value");
     expect(() => parseBenchArgs(["--label", "../x"])).toThrow("label");
+  });
+});
+
+describe("pages coverage", () => {
+  const item = { label: "Website redesign", found: true, cut: false, covered: false, shortened: false, blocked: [] as string[] };
+
+  it("fails when nothing is expected and when nothing is found", () => {
+    expect(judgeCoverage([]).ok).toBe(false);
+    expect(judgeCoverage([{ ...item, found: false }])).toMatchObject({ ok: false, expected: 1, found: 0, problems: ["Website redesign: not found"] });
+  });
+
+  it("counts readable and clickable apart, and a shortened name as readable", () => {
+    expect(judgeCoverage([item, { ...item, shortened: true }])).toMatchObject({ ok: true, readable: 2, clickable: 2, shortened: 1, problems: [] });
+    expect(judgeCoverage([item, { ...item, cut: true }, { ...item, blocked: ["Edit"] }])).toMatchObject({ ok: false, found: 3, readable: 2, clickable: 2 });
+  });
+
+  it("measures the data's share of the first screen, clipped to it", () => {
+    expect(dataShare([{ x: 0, y: 50, width: 100, height: 500 }], { width: 100, height: 100 })).toBe(50);
+  });
+});
+
+describe("parseBenchArgs --only", () => {
+  it("takes calendar or pages and nothing else", () => {
+    expect(parseBenchArgs(["--only", "pages"]).only).toBe("pages");
+    expect(parseBenchArgs([]).only).toBeUndefined();
+    expect(() => parseBenchArgs(["--only", "team"])).toThrow("calendar or pages");
   });
 });
 

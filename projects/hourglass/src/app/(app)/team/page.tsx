@@ -15,7 +15,7 @@ const MEMBER_GRID = "grid-cols-[minmax(0,1fr)_auto] @[880px]:grid-cols-[minmax(0
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-function ListSection({ id, title, total, children }: { id: string; title: string; total: string; children: React.ReactNode }) {
+function ListSection({ id, title, total, mark, children }: { id: string; title: string; total: string; mark?: "data"; children: React.ReactNode }) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between gap-4">
@@ -24,7 +24,7 @@ function ListSection({ id, title, total, children }: { id: string; title: string
         </h2>
         <span className="text-sm text-muted-foreground">{total}</span>
       </div>
-      <div className="@container overflow-hidden rounded-lg border bg-card shadow-xs">{children}</div>
+      <div data-ux={mark} className="@container overflow-hidden rounded-lg border bg-card shadow-xs">{children}</div>
     </section>
   );
 }
@@ -41,7 +41,7 @@ export default async function TeamPage() {
       {ctx.role === "admin" && <p className="-mt-3 text-sm text-muted-foreground">{MEMBER_CHANGE_MESSAGES.admin_peer}</p>}
       {manage && <InviteForm />}
 
-      <ListSection id="members-heading" title="Members" total={count(members.length, "member")}>
+      <ListSection id="members-heading" title="Members" total={count(members.length, "member")} mark="data">
         <div aria-hidden className={`hidden gap-x-4 border-b bg-muted/50 px-4 py-2 text-xs font-medium text-muted-foreground @[880px]:grid ${MEMBER_GRID}`}>
           <span>Name</span>
           <span>Email</span>
@@ -52,7 +52,7 @@ export default async function TeamPage() {
           {members.map((m) => {
             const can = memberActionsFor({ id: ctx.user.id, role: ctx.role }, m);
             return (
-            <li key={m.userId} data-testid="member-row" className={`grid items-center gap-x-4 gap-y-1 px-4 py-3 text-sm ${MEMBER_GRID}`}>
+            <li key={m.userId} data-testid="member-row" data-item-id={m.userId} className={`grid items-center gap-x-4 gap-y-1 px-4 py-3 text-sm ${MEMBER_GRID}`}>
               <span className="min-w-0 truncate font-medium" title={m.name}>
                 {m.name}
                 {m.userId === ctx.user.id && <span className="font-normal text-muted-foreground"> (you)</span>}
@@ -78,7 +78,7 @@ export default async function TeamPage() {
         <ListSection id="invites-heading" title="Pending invites" total={count(invites.length, "invite")}>
           <ul className="divide-y">
             {invites.map((i) => (
-              <li key={i.id} data-testid="invite-row" className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-sm">
+              <li key={i.id} data-testid="invite-row" data-item-id={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-sm">
                 <span className="min-w-0 flex-1 truncate font-medium @[640px]:w-56 @[640px]:flex-none" title={i.email}>
                   {i.email}
                 </span>

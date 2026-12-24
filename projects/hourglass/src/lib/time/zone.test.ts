@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays,
-  dayLabel,
+  createStamper,
   dayRange,
+  localClock,
   localDate,
+  localDateTime,
   RANGE_PRESET_NAMES,
   rangePreset,
   startOfLocalDay,
@@ -241,28 +243,11 @@ describe("rangePreset", () => {
   });
 });
 
-describe("dayLabel", () => {
-  const now = d("2026-12-05T15:00:00Z"); // Saturday
-  const cases: [string, string, string, string][] = [
-    ["same local day", "2026-12-05T01:00:00Z", "UTC", "Today"],
-    ["previous local day", "2026-12-04T23:59:59Z", "UTC", "Yesterday"],
-    ["two days ago", "2026-12-03T12:00:00Z", "UTC", "Thu, Dec 3"],
-    ["future day", "2026-12-07T12:00:00Z", "UTC", "Mon, Dec 7"],
-    ["last year", "2025-12-05T12:00:00Z", "UTC", "Fri, Dec 5"],
-    ["leap day", "2028-02-29T12:00:00Z", "UTC", "Tue, Feb 29"],
-    // 2026-12-05T03:00Z is still Dec 4 in New York, and "now" there is Dec 5 10:00
-    ["local day differs from UTC day", "2026-12-05T03:00:00Z", "America/New_York", "Yesterday"],
-    ["Kolkata: 19:00Z is already tomorrow's date", "2026-12-05T19:00:00Z", "Asia/Kolkata", "Sun, Dec 6"],
-  ];
-  it.each(cases)("%s", (_l, instant, tz, expected) => {
-    expect(dayLabel(d(instant), now, tz)).toBe(expected);
-  });
-
-  it("'now' is judged in the given zone as well", () => {
-    // 2026-12-05T23:30Z is Saturday in New York but already Sunday in Kolkata.
-    const late = d("2026-12-05T23:30:00Z");
-    expect(dayLabel(d("2026-12-05T10:00:00Z"), late, "America/New_York")).toBe("Today");
-    expect(dayLabel(d("2026-12-05T10:00:00Z"), late, "Asia/Kolkata")).toBe("Yesterday");
+describe("localClock and localDateTime, the values of time inputs", () => {
+  it("give the local 24-hour clock in the given zone", () => {
+    expect(localClock(d("2026-12-05T18:05:09Z"), "America/New_York")).toBe("13:05");
+    expect(localClock(d("2026-12-05T05:00:00Z"), "America/New_York")).toBe("00:00");
+    expect(localDateTime(d("2026-12-05T18:05:09Z"), "Asia/Kolkata")).toBe("2026-12-05T23:35:09");
   });
 });
 
@@ -298,5 +283,23 @@ describe("startOfLocalDay: sweep every day of 2026 and 2028 across zones", () =>
         date = next;
       }
     }
+  });
+});
+
+describe("createStamper", () => {
+  it.each(["UTC", "America/Lima", "Asia/Kolkata", "Australia/Lord_Howe", "America/Havana", "Pacific/Chatham"])(
+    "writes YYYY-MM-DD HH:mm as localDate and localClock do in %s, across midnights and clock changes",
+    (zone) => {
+      const stamp = createStamper(zone);
+      // Every 6 h 47 min through a year, so every hour of the day comes up, on both sides of each DST change.
+      for (let ms = Date.parse("2026-01-01T00:00:00Z"); ms < Date.parse("2027-01-01T00:00:00Z"); ms += 24_420_000) {
+        const instant = new Date(ms);
+        expect(stamp(instant)).toBe(`${localDate(instant, zone)} ${localClock(instant, zone)}`);
+      }
+    },
+  );
+
+  it("writes midnight as 00:00, not 24:00", () => {
+    expect(createStamper("Asia/Tokyo")(new Date("2026-12-31T15:00:00Z"))).toBe("2027-01-01 00:00");
   });
 });

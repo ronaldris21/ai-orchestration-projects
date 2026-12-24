@@ -10,11 +10,11 @@ import { usePickState } from "@/components/tracker/use-pick-state";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, Input, Label } from "@/components/ui/input";
+import { useFormat } from "@/lib/format/provider";
 import {
   editManualField,
   endDayOffset,
   formatClock,
-  formatDuration,
   manualEntryRange,
   planManualSubmit,
   spansOverlap,
@@ -33,10 +33,10 @@ type Props = { draft: Draft | null; entries: CalendarEntry[]; timeZone: string; 
 const DEFAULT_START = 9 * 60;
 const DEFAULT_MINUTES = 60;
 
-function draftFields({ minute }: Draft): ManualFields {
+function draftFields({ minute }: Draft, duration: (seconds: number) => string): ManualFields {
   const start = minute ?? DEFAULT_START;
   const end = Math.min(start + DEFAULT_MINUTES, 1439);
-  return { start: formatClock(start), end: formatClock(end), duration: formatDuration((end - start) * 60) };
+  return { start: formatClock(start), end: formatClock(end), duration: duration((end - start) * 60) };
 }
 
 /**
@@ -65,10 +65,10 @@ function TimeField({ id, label, value, onChange, className }: { id: string; labe
   );
 }
 
-type FooterProps = { pending: Pending | null; saving: boolean; timeZone: string; onBack: () => void; onConfirm: () => void; onCancel: () => void };
+type FooterProps = { pending: Pending | null; saving: boolean; onBack: () => void; onConfirm: () => void; onCancel: () => void };
 
-function Footer({ pending, saving, timeZone, onBack, onConfirm, onCancel }: FooterProps) {
-  if (pending?.kind === "concerns") return <EntryConfirm plain concerns={pending.concerns} timeZone={timeZone} disabled={saving} confirmLabel="Save anyway" onFix={onBack} onConfirm={onConfirm} />;
+function Footer({ pending, saving, onBack, onConfirm, onCancel }: FooterProps) {
+  if (pending?.kind === "concerns") return <EntryConfirm plain concerns={pending.concerns} disabled={saving} confirmLabel="Save anyway" onFix={onBack} onConfirm={onConfirm} />;
   if (pending?.kind === "overnight") {
     return (
       <div role="group" aria-label="Confirm overnight entry" className="flex flex-col gap-2">
@@ -100,7 +100,8 @@ function Footer({ pending, saving, timeZone, onBack, onConfirm, onCancel }: Foot
 
 function useDraftForm(draft: Draft, { entries, timeZone, onClose }: Omit<Props, "draft">) {
   const router = useRouter();
-  const [fields, setFields] = useState(() => draftFields(draft));
+  const { durationExact } = useFormat();
+  const [fields, setFields] = useState(() => draftFields(draft, durationExact));
   const [date, setDate] = useState(draft.date);
   const [description, setDescription] = useState("");
   const [edited, setEdited] = useState<ManualField>("start");
@@ -184,7 +185,7 @@ function DraftForm({ draft, entries, timeZone, onClose }: Omit<Props, "draft"> &
       </div>
       {form.future && !form.pending && <p className="text-sm text-warning">This entry starts in the future.</p>}
       <FormError message={form.error} />
-      <Footer pending={form.pending} saving={form.saving} timeZone={timeZone} onBack={form.back} onConfirm={() => void form.submit(form.pending?.kind ?? null)} onCancel={onClose} />
+      <Footer pending={form.pending} saving={form.saving} onBack={form.back} onConfirm={() => void form.submit(form.pending?.kind ?? null)} onCancel={onClose} />
     </form>
   );
 }

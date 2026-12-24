@@ -3,7 +3,8 @@ import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { calendarHref, shiftDate, VIEWS, type CalendarView } from "@/lib/calendar/nav";
 import type { Slot } from "@/lib/calendar/zoom";
-import { formatDuration, type WeekStart } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import type { WeekStart } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { DatePicker } from "./date-picker";
 import { SettingsMenu } from "./settings-menu";
@@ -59,6 +60,7 @@ function Arrows({ view, date, slot }: Pick<Props, "view" | "date" | "slot">) {
 
 /** One row: the Week/Day switch, settings, the date field, previous and next, then the total of what is on screen. */
 export function CalendarToolbar({ view, date, today, weekStartsOn, slot, onSlot, total }: Props) {
+  const fmt = useFormat();
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 md:gap-x-3" data-testid="calendar-toolbar" data-ux="toolbar">
       <h1 className="sr-only text-lg font-semibold tracking-tight lg:not-sr-only lg:mr-1">Calendar</h1>
@@ -71,7 +73,7 @@ export function CalendarToolbar({ view, date, today, weekStartsOn, slot, onSlot,
       <p className="flex basis-full items-baseline justify-end gap-2 text-sm text-muted-foreground md:ml-auto md:basis-auto">
         {UNIT[view] === "week" ? "Week total" : "Day total"}
         <span data-testid="calendar-range-total" className="text-base font-semibold text-foreground tabular-nums">
-          {formatDuration(total, "full")}
+          {fmt.duration(total)}
         </span>
       </p>
     </div>

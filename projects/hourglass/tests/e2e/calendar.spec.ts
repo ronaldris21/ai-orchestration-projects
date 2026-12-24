@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
+import { calendarOpened, shownBox as box } from "./helpers";
 
 // CLK-26: the calendar's week and day view. Most tests look at a fixed past week (Mon 2026-03-09 to Sun 2026-03-15,
 // after the spring-forward change) so the picture never moves; the tests that need "now" use the real clock.
@@ -37,12 +38,6 @@ async function project(db: postgres.Sql, workspace: Workspace, name: string, col
 const column = (page: Page, date: string): Locator => page.locator(`[data-testid="calendar-day-column"][data-date="${date}"]`);
 const header = (page: Page, date: string): Locator => page.locator(`[data-testid="calendar-day-header"][data-date="${date}"]`);
 const block = (page: Page, text: string): Locator => page.getByTestId("calendar-block").filter({ hasText: text });
-
-async function box(l: Locator) {
-  const b = await l.boundingBox();
-  if (!b) throw new Error("not visible");
-  return b;
-}
 
 test("a signed-in user reaches the Calendar from the sidebar: a week grid, no placeholder", async ({ page }) => {
   await page.goto("/tracker");
@@ -85,6 +80,7 @@ test("entries are blocks in the right day column, placed by their start and end 
     { description: "Admin", start: at("2026-03-10", 14), seconds: 3600 },
   ]);
   await page.goto(WEEK);
+  await calendarOpened(page);
 
   const wire = block(page, "Wireframes");
   await expect(column(page, MON).getByTestId("calendar-block")).toHaveCount(1);
@@ -109,6 +105,7 @@ test("a tall block lets a long description wrap over several lines instead of cu
     { description: "Short slot with a long description that cannot fit", start: at("2026-03-10", 9), seconds: 1800 },
   ]);
   await page.goto(WEEK);
+  await calendarOpened(page);
   const tall = block(page, "Quarterly planning").locator("span").first();
   expect((await box(tall)).height).toBeGreaterThan(32);
   expect((await box(tall)).height).toBeLessThanOrEqual(120 - 4 - 16);
@@ -123,6 +120,7 @@ test("overlapping entries sit side by side and share the column's width", async 
     { description: "Charlie", start: at("2026-03-11", 13), seconds: 3600 },
   ]);
   await page.goto(WEEK);
+  await calendarOpened(page);
   const [a, b, c] = await Promise.all(["Alpha", "Bravo", "Charlie"].map((t) => box(block(page, t))));
   const col = await box(column(page, "2026-03-11"));
   expect(a!.x + a!.width).toBeLessThanOrEqual(b!.x + 1);
@@ -134,6 +132,7 @@ test("overlapping entries sit side by side and share the column's width", async 
 test("an entry across midnight is drawn on both days with its duration written once", async ({ page, db, workspace }) => {
   await seed(db, workspace, [{ description: "Late deploy", start: at("2026-03-12", 22), seconds: 3 * 3600 }]);
   await page.goto(WEEK);
+  await calendarOpened(page);
   const thu = column(page, "2026-03-12").getByTestId("calendar-block");
   const fri = column(page, "2026-03-13").getByTestId("calendar-block");
   await expect(thu).toHaveCount(1);
@@ -179,6 +178,7 @@ test("the running timer is drawn up to now with a static edge, and a now line ma
   const midnight = startOfLocalDay(localDate(new Date(), timeZone), timeZone).getTime();
   await seed(db, workspace, [{ description: "Running right now", start: new Date(Math.max(Date.now() - 20 * 60_000, midnight)), seconds: null }]);
   await page.goto("/calendar");
+  await calendarOpened(page);
   const running = page.locator('[data-testid="calendar-block"][data-running="true"]');
   await expect(running).toHaveCount(1);
   await expect(running).toContainText("Running right now");
@@ -303,6 +303,7 @@ test("forged view and date parameters fall back to this week instead of failing"
 test("clicking a block opens the editor: change the description and the block updates; Delete removes it", async ({ page, db, workspace }) => {
   await seed(db, workspace, [{ description: "Before", start: at(MON, 9), seconds: 3600 }]);
   await page.goto(WEEK);
+  await calendarOpened(page);
   await block(page, "Before").click();
   const dialog = page.getByRole("dialog", { name: "Edit entry" });
   await expect(dialog).toBeVisible();
@@ -326,6 +327,7 @@ test("clicking a block opens the editor: change the description and the block up
 test("the editor changes the times and the block moves with them", async ({ page, db, workspace }) => {
   await seed(db, workspace, [{ description: "Move me", start: at(MON, 9), seconds: 3600 }]);
   await page.goto(WEEK);
+  await calendarOpened(page);
   await block(page, "Move me").click();
   const dialog = page.getByRole("dialog", { name: "Edit entry" });
   await dialog.getByTitle("Edit start, end and date").click();
@@ -348,6 +350,7 @@ test("at 375px the week and the day view fit the page; a block can still be open
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(page.locator('[data-ux="date-trigger"]')).toBeVisible();
   }
+  await calendarOpened(page);
   await page.getByTestId("calendar-block").filter({ hasText: "Phone entry" }).click();
   await expect(page.getByRole("dialog", { name: "Edit entry" })).toBeVisible();
   const dialog = await box(page.getByRole("dialog", { name: "Edit entry" }));

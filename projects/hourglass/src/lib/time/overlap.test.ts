@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { manualEntryRange } from "./manual-entry";
 import { describeConcerns, spansOverlap, startsInFuture, summarizeOverlap, type Span } from "./overlap";
+import { createFormatter, DEFAULT_PREFERENCES } from "@/lib/format";
 
 const NY = "America/New_York";
 const at = (iso: string) => new Date(iso);
@@ -107,11 +108,12 @@ describe("startsInFuture", () => {
 });
 
 describe("describeConcerns", () => {
+  const wording = createFormatter({ ...DEFAULT_PREFERENCES, timeZone: NY }).span;
   const entry = (from: string, to: string, description: string) => ({ ...span(from, to), description });
 
   it("names each overlapping entry with a 12-hour clock in the user's zone", () => {
     const overlap = { count: 2, entries: [entry("2026-12-09T12:58Z", "2026-12-09T14:00Z", "Standup"), entry("2026-12-09T15:00Z", "2026-12-09T22:55Z", "")] };
-    expect(describeConcerns({ future: false, overlap }, NY)).toEqual({
+    expect(describeConcerns({ future: false, overlap }, wording)).toEqual({
       notes: ["Overlaps 2 entries"],
       entries: [
         { description: "Standup", range: "7:58 AM – 9:00 AM" },
@@ -123,7 +125,7 @@ describe("describeConcerns", () => {
 
   it("says entry for one, and adds the dates when that entry crosses a local day", () => {
     const overlap = { count: 1, entries: [entry("2026-12-10T03:00Z", "2026-12-10T07:00Z", "Night shift")] };
-    expect(describeConcerns({ future: false, overlap }, NY)).toEqual({
+    expect(describeConcerns({ future: false, overlap }, wording)).toEqual({
       notes: ["Overlaps 1 entry"],
       entries: [{ description: "Night shift", range: "Dec 9, 10:00 PM – Dec 10, 2:00 AM" }],
       more: null,
@@ -132,16 +134,16 @@ describe("describeConcerns", () => {
 
   it("says how many more entries overlap than are named", () => {
     const overlap = { count: 5, entries: [entry("2026-12-09T13:00Z", "2026-12-09T14:00Z", "a"), entry("2026-12-09T14:00Z", "2026-12-09T15:00Z", "b"), entry("2026-12-09T15:00Z", "2026-12-09T16:00Z", "c")] };
-    expect(describeConcerns({ future: false, overlap }, NY).more).toBe("and 2 more");
+    expect(describeConcerns({ future: false, overlap }, wording).more).toBe("and 2 more");
   });
 
   it("puts the future note first and keeps it alone when nothing overlaps", () => {
-    expect(describeConcerns({ future: true, overlap: null }, NY)).toEqual({ notes: ["This entry is in the future"], entries: [], more: null });
+    expect(describeConcerns({ future: true, overlap: null }, wording)).toEqual({ notes: ["This entry is in the future"], entries: [], more: null });
     const overlap = { count: 1, entries: [entry("2026-12-09T13:00Z", "2026-12-09T15:00Z", "x")] };
-    expect(describeConcerns({ future: true, overlap }, NY).notes).toEqual(["This entry is in the future", "Overlaps 1 entry"]);
+    expect(describeConcerns({ future: true, overlap }, wording).notes).toEqual(["This entry is in the future", "Overlaps 1 entry"]);
   });
 
   it("is empty when there is nothing to ask", () => {
-    expect(describeConcerns({ future: false, overlap: null }, NY)).toEqual({ notes: [], entries: [], more: null });
+    expect(describeConcerns({ future: false, overlap: null }, wording)).toEqual({ notes: [], entries: [], more: null });
   });
 });

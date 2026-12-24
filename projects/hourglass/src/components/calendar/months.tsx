@@ -1,12 +1,9 @@
-import { formatInTimeZone } from "date-fns-tz";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { monthStart, monthWeeks } from "@/lib/calendar/nav";
+import { civilLabel as format, monthStart, monthWeeks } from "@/lib/calendar/nav";
 import { addDays, startOfWeekDate, type WeekStart } from "@/lib/time";
 import { cn } from "@/lib/utils";
-
-const format = (date: string, pattern: string) => formatInTimeZone(new Date(`${date}T12:00:00Z`), "UTC", pattern);
 
 /** The day `months` months from `date`, held to the end of a shorter month. */
 function sameDayIn(date: string, months: number): string {

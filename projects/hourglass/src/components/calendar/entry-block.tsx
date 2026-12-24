@@ -1,13 +1,13 @@
-import Link from "next/link";
-import { timeRange } from "@/components/tracker/entry-labels";
-import type { DayBlock, Placed } from "@/lib/calendar/layout";
+import { MIN_BLOCK_PX, type DayBlock, type Placed } from "@/lib/calendar/layout";
+import type { Formatter } from "@/lib/format";
+import { useFormat } from "@/lib/format/provider";
 import { DEFAULT_PROJECT_COLOR, PROJECT_COLOR_INK, toPaletteColor } from "@/lib/project-colors";
-import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { boxStyle } from "./box";
+import { runningRange } from "./calendar-edits";
 import type { CalendarEntry } from "./types";
 
-type Props = { item: Placed<CalendarEntry> & { kind: "entry" }; ppm: number; seconds: number; timeZone: string; columnWidth: number | null; onOpen: (entry: CalendarEntry) => void };
+type Props = { item: Placed<CalendarEntry> & { kind: "entry" }; ppm: number; seconds: number; columnWidth: number | null; onOpen: (entry: CalendarEntry) => void };
 
 /** A lane under this many pixels keeps the title and the duration, and drops the project. */
 const NARROW_LANE_PX = 72;
@@ -23,12 +23,13 @@ const inkOn = (color: string) => PROJECT_COLOR_INK[toPaletteColor(color) ?? DEFA
  * Starts with the words on the block, in order, so the name matches what a sighted user reads. `durationFirst` is for a
  * block that writes the duration before the project: a running one, and one in a narrow lane.
  */
-function describe({ entry, showsDuration }: DayBlock<CalendarEntry>, seconds: number, timeZone: string, durationFirst: boolean): string {
+function describe({ entry, showsDuration }: DayBlock<CalendarEntry>, seconds: number, fmt: Formatter, durationFirst: boolean): string {
   const end = entry.endedAt ?? new Date(entry.startedAt.getTime() + seconds * 1000);
+  const range = entry.endedAt ? fmt.timeRange(entry.startedAt, end).text : runningRange(entry.startedAt, end, fmt);
   const project = entry.project?.name;
-  const duration = [!showsDuration && "Continued", formatDuration(seconds, "full")];
+  const duration = [!showsDuration && "Continued", fmt.duration(seconds)];
   const middle = durationFirst ? [...duration, project] : [project, ...duration];
-  return [entry.description || "No description", ...middle, timeRange(entry.startedAt, end, timeZone).text].filter(Boolean).join(", ");
+  return [entry.description || "No description", ...middle, range].filter(Boolean).join(", ");
 }
 
 const BASE =
@@ -120,12 +121,13 @@ type BlockTextProps = { block: DayBlock<CalendarEntry>; seconds: number; height:
 
 /** The spaces between the spans keep the words apart in the text a screen reader or axe reads off the block. */
 function BlockText({ block, seconds, height, laneWidth }: BlockTextProps) {
-  const text = { block, height, duration: block.showsDuration ? formatDuration(seconds, "full") : "Continued" };
+  const fmt = useFormat();
+  const text = { block, height, duration: block.showsDuration ? fmt.duration(seconds) : "Continued" };
   if (block.running) {
     return (
       <>
         <RunningText {...text} beside={laneWidth >= BESIDE_LANE_PX} />
-        <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-0 bottom-0 h-1 bg-current opacity-60" />
+        <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-1 bottom-0.5 h-1 rounded-full bg-current opacity-60" />
       </>
     );
   }
@@ -135,26 +137,37 @@ function BlockText({ block, seconds, height, laneWidth }: BlockTextProps) {
 /** The lane's width, or a wide one before the column is measured. */
 const laneWidthOf = ({ columns, reservedPx }: Props["item"], columnWidth: number | null) => (columnWidth === null ? BESIDE_LANE_PX : (columnWidth - reservedPx) / columns);
 
-/** An entry's part of one day: a button at its own minutes, colored by its project. A running one links to the tracker. */
-export function EntryBlock({ item, ppm, seconds, timeZone, columnWidth, onOpen }: Props) {
+/** An entry's part of one day: a button at its own minutes, colored by its project. It opens the editor. */
+export function EntryBlock({ item, ppm, seconds, columnWidth, onOpen }: Props) {
   const { block } = item;
   const { entry, running } = block;
   const style = boxStyle(item, ppm);
   // Room a short entry above covers, rounded up to the 4px grid.
   const inset = Math.ceil((item.insetMinutes * ppm) / 4) * 4;
   const laneWidth = laneWidthOf(item, columnWidth);
-  const label = describe(block, seconds, timeZone, running || laneWidth < NARROW_LANE_PX);
-  const common = {
-    "data-testid": "calendar-block",
-    "data-ux": "entry-block",
-    "data-entry-id": entry.id,
-    className: blockClass(block),
-    style: { ...style, ...(inset > 0 && { paddingTop: inset + BLOCK_PADDING_PX }), ...(entry.project && { backgroundColor: entry.project.color, color: inkOn(entry.project.color) }) },
-    children: <BlockText block={block} seconds={seconds} height={style.height - inset} laneWidth={laneWidth} />,
-  };
-  return running ? (
-    <Link href="/tracker" data-running="true" aria-label={`Running timer: ${label}. Open the tracker`} title="Running. Stop it in the tracker." {...common} />
-  ) : (
-    <button type="button" aria-label={label} title={label} onClick={() => onOpen(entry)} {...common} />
+  const label = describe(block, seconds, useFormat(), running || laneWidth < NARROW_LANE_PX);
+  // A block drawn taller than its time would have the now line (z-20) across its title.
+  const overNowLine = running && (item.endMinute - item.startMinute) * ppm < MIN_BLOCK_PX;
+  const button = (
+    <button
+      type="button"
+      data-testid="calendar-block"
+      data-ux="entry-block"
+      data-entry-id={entry.id}
+      data-running={running ? "true" : undefined}
+      aria-label={running ? `Running timer: ${label}. Edit` : label}
+      title={running ? "Running timer. Edit or stop it." : label}
+      onClick={() => onOpen(entry)}
+      className={cn(blockClass(block), running && "relative size-full")}
+      style={{ ...(!running && style), ...(inset > 0 && { paddingTop: inset + BLOCK_PADDING_PX }), ...(entry.project && { backgroundColor: entry.project.color, color: inkOn(entry.project.color) }) }}
+    >
+      <BlockText block={block} seconds={seconds} height={style.height - inset} laneWidth={laneWidth} />
+    </button>
+  );
+  if (!running) return button;
+  return (
+    <div className="absolute" style={{ ...style, zIndex: overNowLine ? 30 : style.zIndex }}>
+      {button}
+    </div>
   );
 }
