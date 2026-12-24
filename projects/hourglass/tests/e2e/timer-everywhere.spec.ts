@@ -1,13 +1,15 @@
 // CLK-300: a running timer is visible, and stoppable, on every page.
 import type { Locator, Page, Request } from "@playwright/test";
+import { formatInTimeZone } from "date-fns-tz";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { shownBox } from "./helpers";
+import { calendarOpened, shownBox } from "./helpers";
 
 // The server's clock can't be faked, so the user's zone is picked to make it about noon there: a timer started an hour
 // ago is on today whatever time of day the run is.
 const offset = 12 - new Date().getUTCHours();
-test.use({ timezoneId: offset >= 0 ? `Etc/GMT-${offset}` : `Etc/GMT+${-offset}` });
+const timeZone = offset >= 0 ? `Etc/GMT-${offset}` : `Etc/GMT+${-offset}`;
+test.use({ timezoneId: timeZone });
 
 const WORK = "Writing the proposal";
 const PAGES = ["/timesheet", "/calendar", "/reports/summary", "/reports/detailed", "/reports/weekly", "/projects", "/clients", "/tags", "/team", "/settings", "/profile"];
@@ -17,6 +19,7 @@ const chipStop = (page: Page) => chip(page).getByRole("button", { name: "Stop ti
 const chipElapsed = (page: Page) => page.getByTestId("header-timer-elapsed");
 const nav = (page: Page, name: string) => page.getByTestId("sidebar").getByRole("link", { name, exact: true }).click();
 const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+const stopCookies = async (page: Page) => (await page.context().cookies()).filter((c) => c.name === "hourglass-stopping");
 const isStop = (r: Request, id: string) => r.method() === "POST" && new RegExp(`^\\["${id}"(,\\d+)?\\]$`).test(r.postData() ?? "");
 
 async function seedRunning(db: postgres.Sql, workspace: Workspace, description = WORK): Promise<string> {
@@ -146,7 +149,7 @@ test("a Stop that does not get through keeps the chip and says so; one already s
   await expect(chip(page)).toContainText(WORK);
   await expect(chipStop(page)).toBeEnabled();
   expect(await isRunning(db, id)).toBe(true);
-  expect((await page.context().cookies()).filter((c) => c.name === "hourglass-stopping")).toEqual([]);
+  expect(await stopCookies(page)).toEqual([]);
 
   await page.unroute("**/tags");
   await db`update time_entries set ended_at = started_at + interval '1 hour', duration_seconds = 3600 where id = ${id}`;
@@ -168,6 +171,78 @@ test("a reload right after Stop does not lose the stop", async ({ page, db, work
   await page.reload();
   await expect.poll(() => isRunning(db, id)).toBe(false);
   await expect(chip(page)).toHaveCount(0);
+});
+
+test("a Stop with the network off is pending, and once the timer shows running again a reload does not stop it", async ({ page, db, workspace }) => {
+  const id = await seedRunning(db, workspace);
+  await page.goto("/tags");
+  await expect(chipStop(page)).toBeEnabled();
+  await page.context().setOffline(true);
+  await chipStop(page).click();
+  await expect(page.getByTestId("header-timer-notice")).toContainText("still pending");
+  await expect(chipStop(page)).toHaveAttribute("aria-busy", "true");
+
+  await page.context().setOffline(false);
+  await expect(page.getByTestId("header-timer-notice")).toContainText("still running");
+  await expect(chipStop(page)).not.toHaveAttribute("aria-busy", "true");
+  expect(await stopCookies(page)).toEqual([]);
+
+  let stops = 0;
+  page.on("request", (r) => void (isStop(r, id) && stops++));
+  await page.reload();
+  await expect(chipStop(page)).toBeEnabled();
+  await expect(chip(page)).toContainText(WORK);
+  expect(stops).toBe(0);
+  expect(await isRunning(db, id)).toBe(true);
+});
+
+test("a Stop that is still pending is sent again by a reload", async ({ page, db, workspace }) => {
+  const id = await seedRunning(db, workspace);
+  await page.goto("/tags");
+  await page.route("**/tags", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await chipStop(page).click();
+  await expect(page.getByTestId("header-timer-notice")).toContainText("still pending");
+  await expect(chipStop(page)).toHaveAttribute("aria-busy", "true");
+  expect(await isRunning(db, id)).toBe(true);
+
+  await page.unroute("**/tags");
+  await page.reload();
+  await expect.poll(() => isRunning(db, id)).toBe(false);
+  await expect(chip(page)).toHaveCount(0);
+});
+
+test("renaming or re-timing the running timer on the calendar shows in the chip and the tab title at once", async ({ page, db, workspace }) => {
+  await seedRunning(db, workspace);
+  await page.goto("/calendar");
+  await calendarOpened(page);
+  await expect(chipElapsed(page)).toHaveText(/^1:00:\d\d$/);
+  await page.locator('[data-testid="calendar-block"][data-running="true"]').click();
+  const dialog = page.getByRole("dialog", { name: "Edit entry" });
+
+  await dialog.getByTitle("Edit description").click();
+  await page.getByLabel("Edit description").fill("Reviewing the draft");
+  await page.keyboard.press("Enter");
+  await expect(chip(page)).toContainText("Reviewing the draft");
+  await expect(page).toHaveTitle(/^▶ 1:00:\d\d · Reviewing the draft$/);
+
+  await dialog.getByTitle("Edit start time").click();
+  const input = dialog.getByLabel("Start time", { exact: true });
+  await input.fill(formatInTimeZone(new Date(Date.now() - 2 * 3_600_000), timeZone, "yyyy-MM-dd'T'HH:mm:ss"));
+  await input.press("Enter");
+  await expect(chipElapsed(page)).toHaveText(/^2:00:\d\d$/);
+  await expect(page).toHaveTitle(/^▶ 2:00:\d\d · Reviewing the draft$/);
+});
+
+test("at 768px a long workspace name leaves Stop in reach", async ({ page, db, workspace }) => {
+  await db`update workspaces set name = ${"Northwind Consulting and Research Partners International"} where id = ${workspace.id}`;
+  await seedRunning(db, workspace);
+  await page.setViewportSize({ width: 768, height: 800 });
+  await page.goto("/tags");
+  const box = await shownBox(chipStop(page));
+  const onTop = await chipStop(page).evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x!, y!)), [box.x + box.width / 2, box.y + box.height / 2]);
+  expect(onTop).toBe(true);
+  await expect(chipElapsed(page)).toBeInViewport({ ratio: 1 });
+  await chipStop(page).click({ trial: true });
 });
 
 /** Whether the focused element, when it is below the timer bar in the page, has any part hidden behind it. */
