@@ -1,0 +1,452 @@
+{
+  "label": "v0-baseline",
+  "capturedAt": "2026-12-24T06:26:20.212Z",
+  "build": {
+    "stale": false
+  },
+  "firstLoadJs": {
+    "kb": 818.8,
+    "gzipKb": 268.3
+  },
+  "newRuntimeDependencies": [],
+  "shots": {
+    "calendar-week@desktop-light": {
+      "status": "ok",
+      "file": "screens/calendar-week-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 20,
+          "targets": [
+            "summary",
+            "a[aria-label=\"Show Monday, December 21\"]",
+            "a[aria-label=\"Show Tuesday, December 22\"]"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "calendar-week@desktop-dark": {
+      "status": "ok",
+      "file": "screens/calendar-week-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 20,
+          "targets": [
+            "summary",
+            "a[aria-label=\"Show Monday, December 21\"]",
+            "a[aria-label=\"Show Tuesday, December 22\"]"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "calendar-week@mobile-light": {
+      "status": "ok",
+      "file": "screens/calendar-week-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 20,
+          "targets": [
+            "summary",
+            "a[aria-label=\"Show Monday, December 21\"]",
+            "a[aria-label=\"Show Tuesday, December 22\"]"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "calendar-week@mobile-dark": {
+      "status": "ok",
+      "file": "screens/calendar-week-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 20,
+          "targets": [
+            "summary",
+            "a[aria-label=\"Show Monday, December 21\"]",
+            "a[aria-label=\"Show Tuesday, December 22\"]"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 14,
+        "total": 14,
+        "unmatched": 0
+      }
+    },
+    "calendar-day@desktop-light": {
+      "status": "ok",
+      "file": "screens/calendar-day-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 4,
+          "targets": [
+            "summary",
+            ".px-px:nth-child(1) > .items-stretch.justify-start.overflow-hidden",
+            ".px-px:nth-child(2) > .items-stretch.justify-start.overflow-hidden"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
+    "calendar-day@desktop-dark": {
+      "status": "ok",
+      "file": "screens/calendar-day-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 4,
+          "targets": [
+            "summary",
+            ".px-px:nth-child(1) > .items-stretch.justify-start.overflow-hidden",
+            ".px-px:nth-child(2) > .items-stretch.justify-start.overflow-hidden"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
+    "calendar-day@mobile-light": {
+      "status": "ok",
+      "file": "screens/calendar-day-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 4,
+          "targets": [
+            "summary",
+            ".px-px:nth-child(1) > .items-stretch.justify-start.overflow-hidden",
+            ".px-px:nth-child(2) > .items-stretch.justify-start.overflow-hidden"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
+    "calendar-day@mobile-dark": {
+      "status": "ok",
+      "file": "screens/calendar-day-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 4,
+          "targets": [
+            "summary",
+            ".px-px:nth-child(1) > .items-stretch.justify-start.overflow-hidden",
+            ".px-px:nth-child(2) > .items-stretch.justify-start.overflow-hidden"
+          ]
+        }
+      ],
+      "smallTargets": 0,
+      "blocks": {
+        "passing": 4,
+        "total": 4,
+        "unmatched": 0
+      }
+    },
+    "picker-open@desktop-light": {
+      "status": "unavailable",
+      "reason": "no dateTrigger control"
+    },
+    "picker-open@desktop-dark": {
+      "status": "unavailable",
+      "reason": "no dateTrigger control"
+    },
+    "picker-open@mobile-light": {
+      "status": "unavailable",
+      "reason": "no dateTrigger control"
+    },
+    "picker-open@mobile-dark": {
+      "status": "unavailable",
+      "reason": "no dateTrigger control"
+    },
+    "zoom-max@desktop-light": {
+      "status": "unavailable",
+      "reason": "no zoomIn control"
+    },
+    "zoom-max@desktop-dark": {
+      "status": "unavailable",
+      "reason": "no zoomIn control"
+    },
+    "zoom-max@mobile-light": {
+      "status": "unavailable",
+      "reason": "no zoomIn control"
+    },
+    "zoom-max@mobile-dark": {
+      "status": "unavailable",
+      "reason": "no zoomIn control"
+    },
+    "zoom-min@desktop-light": {
+      "status": "unavailable",
+      "reason": "no zoomOut control"
+    },
+    "zoom-min@desktop-dark": {
+      "status": "unavailable",
+      "reason": "no zoomOut control"
+    },
+    "zoom-min@mobile-light": {
+      "status": "unavailable",
+      "reason": "no zoomOut control"
+    },
+    "zoom-min@mobile-dark": {
+      "status": "unavailable",
+      "reason": "no zoomOut control"
+    },
+    "tracker@desktop-light": {
+      "status": "ok",
+      "file": "screens/tracker-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "tracker@desktop-dark": {
+      "status": "ok",
+      "file": "screens/tracker-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "tracker@mobile-light": {
+      "status": "ok",
+      "file": "screens/tracker-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "tracker@mobile-dark": {
+      "status": "ok",
+      "file": "screens/tracker-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "reports-summary@desktop-light": {
+      "status": "ok",
+      "file": "screens/reports-summary-desktop-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "reports-summary@desktop-dark": {
+      "status": "ok",
+      "file": "screens/reports-summary-desktop-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "reports-summary@mobile-light": {
+      "status": "ok",
+      "file": "screens/reports-summary-mobile-light.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    },
+    "reports-summary@mobile-dark": {
+      "status": "ok",
+      "file": "screens/reports-summary-mobile-dark.png",
+      "axe": [
+        {
+          "id": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1,
+          "targets": [
+            "summary"
+          ]
+        }
+      ],
+      "smallTargets": 0
+    }
+  },
+  "axe": {
+    "rules": {
+      "critical": 0,
+      "serious": 1,
+      "moderate": 0,
+      "minor": 0
+    },
+    "nodes": {
+      "critical": 0,
+      "serious": 96,
+      "moderate": 0,
+      "minor": 0
+    },
+    "colorContrastNodes": 0,
+    "ruleIds": [
+      "label-content-name-mismatch"
+    ]
+  },
+  "smallTargets": {
+    "desktop": 0,
+    "mobile": 0
+  },
+  "utilizationPct": {
+    "week": 60.7,
+    "day": 60.7,
+    "toolbarFound": true
+  },
+  "styles": {
+    "light": {
+      "fontSizes": 5,
+      "textColors": 8,
+      "backgroundColors": 14
+    },
+    "dark": {
+      "fontSizes": 5,
+      "textColors": 6,
+      "backgroundColors": 14
+    }
+  },
+  "blockFidelity": {
+    "passing": 72,
+    "total": 72,
+    "unmatched": 0
+  },
+  "spacing4px": {
+    "onGrid": 123,
+    "total": 278
+  },
+  "cls": {
+    "load": 0,
+    "f1": null
+  },
+  "pickerVisibleMs": null,
+  "motionMs": {
+    "100": 17,
+    "2000": 1
+  },
+  "alignmentShare": "todo",
+  "f5TabPresses": null,
+  "clicks": {
+    "F1": null,
+    "F2": null,
+    "F3": 4,
+    "F4": null
+  },
+  "flows": {
+    "F1": {
+      "title": "Pick Last week",
+      "status": "unavailable",
+      "reason": "no dateTrigger control"
+    },
+    "F2": {
+      "title": "Zoom in twice, out three times",
+      "status": "unavailable",
+      "reason": "no zoomIn control"
+    },
+    "F3": {
+      "title": "Week, Day, Week, previous, next",
+      "status": "ok",
+      "video": "flows/F3.mp4",
+      "gif": "flows/F3.gif",
+      "clicks": 4
+    },
+    "F4": {
+      "title": "Create an entry from an empty slot",
+      "status": "unavailable",
+      "reason": "clicking or dragging an empty slot opened no dialog"
+    },
+    "F5": {
+      "title": "Keyboard only: open the date field, pick a day, Escape",
+      "status": "unavailable",
+      "reason": "no dateTrigger control"
+    }
+  }
+}
