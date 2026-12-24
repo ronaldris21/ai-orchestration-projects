@@ -18,12 +18,12 @@ const tag = (name: string, weight = 1): TagSpec => ({ key: slug(name), name, wei
 // ---------------------------------------------------------------------------------------------------------------------
 
 const demoProjects: ProjectSpec[] = [
-  { key: "acme-website", name: "Website redesign", clientKey: "acme-rockets", billableByDefault: true, weight: 3, descriptions: ["Homepage wireframes", "Responsive nav", "Pricing page copy review", "Hero illustration handoff", "Accessibility pass", "Launch checklist"] },
+  { key: "acme-website", name: "Website redesign", clientKey: "acme-rockets", billableByDefault: true, weight: 3, rates: [{ minor: 11_000 }, { minor: 12_000, weeksAgo: 4 }], descriptions: ["Homepage wireframes", "Responsive nav", "Pricing page copy review", "Hero illustration handoff", "Accessibility pass", "Launch checklist"] },
   { key: "acme-app", name: "Mobile app", clientKey: "acme-rockets", billableByDefault: true, weight: 2, descriptions: ["Onboarding flow", "Push notification spec", "Crash triage", "Store listing assets", "API contract with backend"] },
   { key: "bluebird-brand", name: "Brand refresh", clientKey: "bluebird-bakery", billableByDefault: true, weight: 1.5, descriptions: ["Logo variations", "Packaging mockups", "Color palette review", "Brand guidelines draft"] },
   { key: "bluebird-shop", name: "Online shop", clientKey: "bluebird-bakery", billableByDefault: true, weight: 2, descriptions: ["Product page template", "Checkout bug", "Inventory sync", "Shipping rules", "Photo retouching"] },
   { key: "cedar-portal", name: "Client portal", clientKey: "cedar-pine-co", billableByDefault: true, weight: 2.5, descriptions: ["Login and roles", "Document upload", "Invoice list", "Email notifications", "QA round 2"] },
-  { key: "cedar-support", name: "Support retainer", clientKey: "cedar-pine-co", billableByDefault: true, weight: 1, descriptions: ["Ticket triage", "Hotfix deploy", "Monthly report", "Dependency updates"] },
+  { key: "cedar-support", name: "Support retainer", clientKey: "cedar-pine-co", billableByDefault: true, weight: 1, rates: [{ minor: 9000 }], descriptions: ["Ticket triage", "Hotfix deploy", "Monthly report", "Dependency updates"] },
   { key: "delta-dashboard", name: "Analytics dashboard", clientKey: "delta-robotics", billableByDefault: true, weight: 2, descriptions: ["Chart components", "Data model review", "Export to CSV", "Performance profiling", "Stakeholder demo prep"] },
   { key: "delta-docs", name: "Docs site", clientKey: "delta-robotics", billableByDefault: false, weight: 1, descriptions: ["API reference pages", "Getting started guide", "Search tuning", "Copy edit"] },
   { key: "internal-ops", name: "Internal ops", clientKey: null, billableByDefault: false, weight: 1.5, descriptions: ["Weekly planning", "Hiring interviews", "Tooling upgrades", "Retro notes", "Expense reports"] },
@@ -34,12 +34,13 @@ export const DEMO_CO: WorkspaceSpec = {
   key: "demo-co",
   name: "Demo Co",
   weeks: 8,
+  rates: [{ minor: 7500 }],
   members: [
     // The demo login. Works a short day on weekends too, so "Yesterday" is never empty.
     { key: "demo", name: "Dana Demo", email: "demo@hourglass.test", role: "owner", timeZone: "America/New_York",
       pattern: { alwaysWorkLastDay: true, evening: { probability: 0.12, startHour: 20, minutes: [30, 90] } },
     },
-    { key: "priya", name: "Priya Nair", email: "priya@demo.hourglass.test", role: "admin", timeZone: "Asia/Kolkata", pattern: { startHour: 10, endHour: 19, lunchHour: 13.25 } },
+    { key: "priya", name: "Priya Nair", email: "priya@demo.hourglass.test", role: "admin", timeZone: "Asia/Kolkata", pattern: { startHour: 10, endHour: 19, lunchHour: 13.25 }, rates: [{ minor: 9500 }] },
     { key: "hannah", name: "Hannah Weber", email: "hannah@demo.hourglass.test", role: "member", timeZone: "Europe/Berlin", projectKeys: ["acme-website", "acme-app", "delta-dashboard", "internal-ops"] },
     { key: "tomas", name: "Tomás Reyes", email: "tomas@demo.hourglass.test", role: "member", timeZone: "America/Bogota", projectKeys: ["bluebird-brand", "bluebird-shop", "cedar-portal", "internal-learning"] },
     { key: "mei", name: "Mei Tanaka", email: "mei@demo.hourglass.test", role: "member", timeZone: "Pacific/Auckland", pattern: { startHour: 8.5, endHour: 17, workdays: [1, 2, 3, 4, 5] } },

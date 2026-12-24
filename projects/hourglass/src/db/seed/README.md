@@ -7,7 +7,7 @@ The DB writers (`write.ts`, `ensure.ts`, `run.ts`; used by `pnpm db:seed` and `p
 import { DEMO_CO, DEV_SPECS, generateWorkspace, generateWorkspaces, summarize } from "@/db/seed";
 
 const rows = generateWorkspace(DEMO_CO, { seed: "dev", now: new Date() });
-// → { key, workspace, users, members, clients, projects, tags, entries, entryTags }
+// → { key, workspace, users, members, clients, projects, tags, entries, entryTags, rates }
 ```
 
 Same `seed` + `now` + `rowIdSeed` + spec → identical rows (ids included). Only the workspace and user ids ignore `rowIdSeed` (and `now`):

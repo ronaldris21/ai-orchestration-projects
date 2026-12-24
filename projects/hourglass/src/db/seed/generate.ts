@@ -25,6 +25,8 @@ import type {
   MemberSpec,
   ProjectRow,
   ProjectSpec,
+  RateRow,
+  RateSpec,
   TagRow,
   UserRow,
   WorkPattern,
@@ -36,6 +38,8 @@ export { DEFAULT_GENERIC_DESCRIPTIONS, DEFAULT_PATTERN } from "./pattern";
 export { validateSeedSpecs, validateWorkspaceSpec } from "./validate";
 
 const LAST_PROTECTED_WORKDAYS = 3;
+/** The start of all time tracking: `EARLIEST_ENTRY_TIME`, which this pure module can't import from the server. */
+const BEGINNING = new Date("2000-01-01T00:00:00Z");
 
 type Draft = { userId: string; startMs: number; endMs: number; focus: readonly ProjectSpec[]; pool: readonly ProjectSpec[] };
 
@@ -269,6 +273,22 @@ function tagLinks(tagPick: Rng, spec: WorkspaceSpec, structure: Structure, entry
   }));
 }
 
+/** The workspace's rates, then each person's, then each project's. Uses no random stream, so no other row changes. */
+function buildRates(spec: WorkspaceSpec, structure: Structure, now: Date): RateRow[] {
+  const { workspaceId, createdAt, users } = structure;
+  const owner = spec.members.findIndex((m) => m.role === "owner");
+  const zone = spec.members[owner].timeZone;
+  const { last } = historyDates(now, spec.weeks, zone);
+  const startOf = (weeksAgo: number | undefined) => (weeksAgo === undefined ? BEGINNING : new Date(zonedInstant(addDays(last, -7 * weeksAgo), 0, zone)));
+  const rows = (rates: readonly RateSpec[] | undefined, projectId: string | null, userId: string | null): RateRow[] =>
+    (rates ?? []).map((r) => ({ workspaceId, projectId, userId, currency: "USD", rateMinor: r.minor, effectiveFrom: startOf(r.weeksAgo), createdBy: users[owner].id, createdAt }));
+  return [
+    ...rows(spec.rates, null, null),
+    ...spec.members.flatMap((m, i) => rows(m.rates, null, users[i].id)),
+    ...spec.projects.flatMap((p, i) => rows(p.rates, structure.projects[i].id, null)),
+  ];
+}
+
 export function generateWorkspace(spec: WorkspaceSpec, opts: GenerateOptions): GeneratedWorkspace {
   const problems = validateWorkspaceSpec(spec);
   if (problems.length > 0) throw new Error(`Invalid workspace spec:\n- ${problems.join("\n- ")}`);
@@ -297,6 +317,7 @@ export function generateWorkspace(spec: WorkspaceSpec, opts: GenerateOptions): G
     tags,
     entries,
     entryTags,
+    rates: buildRates(spec, structure, opts.now),
   };
 }
 

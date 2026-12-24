@@ -44,8 +44,8 @@ const src = join(root, "src");
 const sourceFiles = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
 const sourcesMatching = (pattern: RegExp) => sourceFiles.filter((f) => pattern.test(readFileSync(join(src, f), "utf8"))).sort();
 
-it("only the rate modules touch billable_rates, so no other query can hand a member a rate", () => {
-  expect(sourcesMatching(/\bbillableRates\b|\bbillable_rates\b/)).toEqual(["db/schema/billable-rates.ts", "server/entry-amounts.ts", "server/rates.ts"]);
+it("only the rate modules and the seed writer touch billable_rates, so no other query can hand a member a rate", () => {
+  expect(sourcesMatching(/\bbillableRates\b|\bbillable_rates\b/)).toEqual(["db/schema/billable-rates.ts", "db/seed/write.ts", "server/entry-amounts.ts", "server/rates.ts"]);
 });
 
 /** Any import of the module, however it is written: static, re-export, side effect, dynamic, alias or relative. */

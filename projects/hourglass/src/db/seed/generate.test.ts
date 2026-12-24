@@ -3,6 +3,7 @@ import { generateWorkspace, generateWorkspaces, historyDates, summarize, validat
 import { DEV_SPECS } from "./customers";
 import { BRIGHTLINE_STUDIO, DEMO_CO, KESTREL_ACCOUNTING, NOMAD_DEV } from "./specs";
 import { addDays, localDate, weekdayOf, zonedInstant } from "./tz";
+import { EARLIEST_ENTRY_TIME } from "@/server/time-entry-input";
 import type { EntryRow, GeneratedWorkspace, WorkspaceSpec } from "./types";
 
 // Saturday 2026-12-05 in the evening in New York; Sunday 2026-12-06 in UTC.
@@ -579,6 +580,44 @@ describe("validation", () => {
 
   it("rejects duplicate workspace keys", () => {
     expect(validateSeedSpecs([DEMO_CO, DEMO_CO]).join("\n")).toMatch(/duplicate workspace key/);
+  });
+});
+
+describe("rates", () => {
+  const withoutRates = <T extends object>(spec: T) => ({ ...spec, rates: undefined });
+
+  it("Demo Co has workspace, project and member rates, and they change no other row", () => {
+    const plain = generateWorkspace({ ...withoutRates(DEMO_CO), members: DEMO_CO.members.map(withoutRates), projects: DEMO_CO.projects.map(withoutRates) }, opts);
+    expect({ ...demo, rates: [] }).toEqual(plain);
+
+    const project = (id: string | null) => demo.projects.find((p) => p.id === id)?.name;
+    const email = (id: string | null) => demo.users.find((u) => u.id === id)?.email;
+    // Midnight in the owner's zone (New York), four weeks before the last day of history.
+    const later = new Date("2026-11-06T05:00:00Z");
+    expect(demo.rates.map((r) => [project(r.projectId) ?? email(r.userId) ?? "workspace", r.rateMinor, r.effectiveFrom])).toEqual([
+      ["workspace", 7500, EARLIEST_ENTRY_TIME],
+      ["priya@demo.hourglass.test", 9500, EARLIEST_ENTRY_TIME],
+      ["Website redesign", 11_000, EARLIEST_ENTRY_TIME],
+      ["Website redesign", 12_000, later],
+      ["Support retainer", 9000, EARLIEST_ENTRY_TIME],
+    ]);
+    const ownerId = demo.users[0].id;
+    for (const r of demo.rates) expect(r).toMatchObject({ workspaceId: demo.workspace.id, currency: "USD", createdBy: ownerId });
+  });
+
+  it.each([
+    ["a negative rate", [{ minor: -1 }], /rate must be/],
+    ["a rate over the highest", [{ minor: 1_000_000_001 }], /rate must be/],
+    ["a rate that is not a whole number", [{ minor: 0.5 }], /rate must be/],
+    ["a start in the future", [{ minor: 1, weeksAgo: -1 }], /weeksAgo/],
+    ["two rates from the beginning", [{ minor: 1 }, { minor: 2 }], /same start/],
+    ["two rates with one start", [{ minor: 1, weeksAgo: 2 }, { minor: null, weeksAgo: 2 }], /same start/],
+  ])("refuses %s, in any scope", (_, rates, message) => {
+    const [first, ...members] = DEMO_CO.members;
+    const [site, ...projects] = DEMO_CO.projects;
+    for (const patch of [{ rates }, { members: [{ ...first, rates }, ...members] }, { projects: [{ ...site, rates }, ...projects] }]) {
+      expect(validateWorkspaceSpec({ ...DEMO_CO, ...patch }).join("\n")).toMatch(message);
+    }
   });
 });
 
