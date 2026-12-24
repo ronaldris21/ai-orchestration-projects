@@ -67,7 +67,10 @@ type Props = {
   onPick: (date: string) => void;
 };
 
-/** The month before and the month of the shown range, side by side (one under the other on a phone). */
+/**
+ * The month before and the month of the shown range, side by side. On a phone they stack with the month in use first,
+ * which then carries the only pair of arrows.
+ */
 export function Months({ selected, anchor, today, weekStartsOn, wholeWeek, selectedRef, onPick }: Props) {
   const [focused, setFocused] = useState(anchor);
   const [last, setLast] = useState(() => monthStart(anchor));
@@ -97,17 +100,18 @@ export function Months({ selected, anchor, today, weekStartsOn, wholeWeek, selec
   };
   // The one day the Tab key lands on: the focused day, or the first of the right-hand month after paging away from it.
   const tabbable = months.includes(monthStart(focused)) ? focused : last;
+  const inUse = monthStart(tabbable);
 
   return (
     <div ref={root} onKeyDown={onKeyDown} className="flex flex-col gap-4 p-3 md:flex-row">
       {months.map((month, i) => (
-        <div key={month} className="flex flex-col gap-1">
+        <div key={month} className={cn("flex flex-col gap-1", month === inUse && "max-md:order-first")}>
           <div className="flex h-8 items-center justify-between">
-            <Button type="button" variant="ghost" size="icon" aria-label="Show earlier month" onClick={() => shift(-1)} className={cn(i === 1 && "md:invisible")}>
+            <Button type="button" variant="ghost" size="icon" aria-label="Show earlier month" onClick={() => shift(-1)} className={cn(i === 1 && "md:invisible", month !== inUse && "max-md:invisible")}>
               <ChevronLeft />
             </Button>
             <span className="text-sm font-semibold">{format(month, "MMMM yyyy")}</span>
-            <Button type="button" variant="ghost" size="icon" aria-label="Show later month" onClick={() => shift(1)} className={cn(i === 0 && "md:invisible")}>
+            <Button type="button" variant="ghost" size="icon" aria-label="Show later month" onClick={() => shift(1)} className={cn(i === 0 && "md:invisible", month !== inUse && "max-md:invisible")}>
               <ChevronRight />
             </Button>
           </div>

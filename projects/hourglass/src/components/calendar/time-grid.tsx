@@ -12,7 +12,7 @@ import { localDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { Draft } from "./create-entry-dialog";
 import { DayColumn } from "./day-column";
-import { DayCues } from "./day-cues";
+import { EarlierStrip, LaterStrip } from "./day-cues";
 import { DayHeader } from "./day-header";
 import type { CalendarEntry } from "./types";
 import { useGridViewport } from "./use-grid-viewport";
@@ -148,9 +148,12 @@ export function TimeGrid({ view, days, totals, now, timeZone, slot, onSlot, onOp
   });
   const { placed, spans } = usePlaced(days, ppm, viewport.columnWidth ?? UNMEASURED_WIDTH[view]);
 
+  const cues = days.map(({ date }, i) => ({ date, ...viewport.hidden(i, spans.filter((s) => s.day === i)) }));
+  const cueProps = { columns: cues, columnWidth: viewport.columnWidth ?? 0, onReveal: viewport.reveal };
+
   return (
-    <div className="@container relative flex min-h-64 flex-1 flex-col overflow-hidden rounded-lg border bg-card shadow-xs">
-      <div ref={scroller} onScroll={viewport.onScroll} data-testid="calendar-scroll" data-ux="time-grid" className={cn("group/grid min-h-0 flex-1 overflow-auto", view === "week" && "snap-x snap-mandatory @[44rem]:snap-none")}>
+    <div data-ux="time-grid" className="@container relative flex min-h-64 flex-1 flex-col overflow-hidden rounded-lg border bg-card shadow-xs">
+      <div ref={scroller} onScroll={viewport.onScroll} data-testid="calendar-scroll" className={cn("group/grid min-h-0 flex-1 overflow-auto", view === "week" && "snap-x snap-mandatory @[44rem]:snap-none")}>
         <div className={cn("grid", COLUMNS[view])}>
           <ZoomControls slot={slot} onSlot={onSlot} />
           {days.map(({ date }, i) => (
@@ -174,11 +177,10 @@ export function TimeGrid({ view, days, totals, now, timeZone, slot, onSlot, onOp
               onCreate={onCreate}
             />
           ))}
-          {days.map(({ date }, i) => (
-            <DayCues key={date} index={i} date={date} {...viewport.hidden(spans.filter((s) => s.day === i))} onReveal={viewport.reveal} />
-          ))}
+          <EarlierStrip {...cueProps} />
         </div>
       </div>
+      <LaterStrip {...cueProps} offset={viewport.columnsLeft} />
       {spans.length === 0 && <EmptyOverlay view={view} />}
     </div>
   );

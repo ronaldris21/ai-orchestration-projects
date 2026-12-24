@@ -484,9 +484,9 @@ test("entries out of sight are counted and one click reaches them; the grid is t
   await page.goto(WEEK);
   const scroller = page.getByTestId("calendar-scroll");
   await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(60);
-  await page.getByRole("button", { name: "10 PM, later entry on Monday, March 9" }).click();
+  await page.getByRole("button", { name: "Next 10 PM, later on Monday, March 9" }).click();
   await expect(block(page, "Night")).toBeInViewport();
-  await page.getByRole("button", { name: "1 AM, earlier entry on Monday, March 9" }).click();
+  await page.getByRole("button", { name: "Earlier 1 AM, earlier on Monday, March 9" }).click();
   await expect(block(page, "Early")).toBeInViewport();
   expect(await page.locator("main").evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
 });
@@ -525,7 +525,7 @@ test("a phone's column keeps one entry beside a +N chip that lists the others", 
     { description: "Pairing", start: at(MON, 10), seconds: 5400 },
   ]);
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto(WEEK);
+  await page.goto(`${WEEK}&zoom=120`);
   await expect(block(page, "Homepage build")).toBeVisible();
   await expect(page.getByTestId("calendar-block")).toHaveCount(1);
   const stack = page.getByTestId("calendar-stack");
@@ -534,4 +534,36 @@ test("a phone's column keeps one entry beside a +N chip that lists the others", 
   expect((await box(stack)).width).toBeGreaterThanOrEqual(24);
   await stack.click();
   await expect(page.getByRole("dialog", { name: "+2 more entries" }).getByRole("button")).toHaveCount(2);
+});
+
+test("on a phone, cues belong to the columns on screen and never sit over the gutter", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "Monday night", start: at(MON, 22), seconds: 3600 },
+    { description: "Sunday night", start: at("2026-03-15", 23), seconds: 3600 },
+    { description: "Morning", start: at(MON, 7), seconds: 3600 },
+  ]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(WEEK);
+  const monday = page.getByRole("button", { name: "Next 10 PM, later on Monday, March 9" });
+  const sunday = page.getByRole("button", { name: "Next 11 PM, later on Sunday, March 15" });
+  await expect(monday).toBeVisible();
+  await expect(sunday).toHaveCount(0);
+  const grid = page.getByTestId("calendar-scroll");
+  expect((await box(monday)).x).toBeGreaterThanOrEqual((await box(grid)).x + 64);
+  await grid.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+  await expect(sunday).toBeVisible();
+  await expect(monday).toHaveCount(0);
+});
+
+test("on a phone the picker puts the month in use first, with one pair of arrows", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(WEEK);
+  await trigger(page).click();
+  const dialog = page.getByRole("dialog", { name: "Choose dates" });
+  const march = dialog.getByRole("grid", { name: "March 2026" });
+  expect((await box(march)).y).toBeLessThan((await box(dialog.getByRole("grid", { name: "February 2026" }))).y);
+  await expect(dialog.getByRole("button", { name: "Show earlier month" })).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Show later month" })).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Show earlier month" }).click();
+  await expect(dialog.getByRole("button", { name: "Show earlier month" })).toHaveCount(1);
 });

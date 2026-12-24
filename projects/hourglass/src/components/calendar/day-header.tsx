@@ -43,19 +43,20 @@ export function DayHeader({ index, date, slot, linked, today, total, onAdd }: Pr
       data-ux="day-header"
       data-date={date}
       aria-current={today ? "date" : undefined}
-      className={cn("sticky top-0 z-20 row-start-1 flex h-14 min-w-0 scroll-ml-16 snap-start items-center gap-2 border-r border-b bg-card px-2 last:border-r-0 @max-[44rem]:gap-0 @max-[44rem]:px-1", today && "shadow-[inset_0_2px_0_var(--primary)]")}
+      className={cn("sticky top-0 z-20 row-start-1 grid h-14 min-w-0 scroll-ml-16 snap-start grid-cols-[minmax(0,max-content)_auto] content-center items-center justify-start gap-x-2 border-r border-b bg-card px-2 last:border-r-0 @max-[44rem]:gap-x-1 @max-[44rem]:px-1", today && "shadow-[inset_0_2px_0_var(--primary)]")}
       style={{ gridColumn: index + 2 }}
     >
-      <div className="flex min-w-0 flex-col">
+      <div className="col-start-1 row-start-1 flex min-w-0">
         <DayName date={date} slot={slot} linked={linked} today={today} />
-        <p className="truncate text-xs text-muted-foreground">
-          <span className="@max-[44rem]:sr-only">Total </span>
-          <span data-testid="calendar-day-total" className={cn("font-semibold tabular-nums", total > 0 && "text-foreground")}>
-            {formatDuration(total, "full")}
-          </span>
-        </p>
       </div>
-      <Button type="button" variant="outline" size="icon" aria-label={`Add entry on ${LONG_DAY.format(noon(date))}`} title="Add entry" onClick={onAdd} className="shrink-0">
+      {/* On a narrow column the total gets the whole second line, clear of the button. */}
+      <p className="col-start-1 row-start-2 truncate text-xs text-muted-foreground @max-[44rem]:col-span-2">
+        <span className="@max-[44rem]:sr-only">Total </span>
+        <span data-testid="calendar-day-total" className={cn("font-semibold tabular-nums", total > 0 && "text-foreground")}>
+          {formatDuration(total, "full")}
+        </span>
+      </p>
+      <Button type="button" variant="outline" size="icon" aria-label={`Add entry on ${LONG_DAY.format(noon(date))}`} title="Add entry" onClick={onAdd} className="col-start-2 row-span-2 row-start-1 @max-[44rem]:row-span-1">
         <Plus />
       </Button>
     </div>

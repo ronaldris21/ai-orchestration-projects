@@ -5,36 +5,69 @@ import { cn } from "@/lib/utils";
 import { LONG_DAY, noon } from "./day-header";
 import type { DaySpan } from "./use-grid-viewport";
 
-type CueProps = { date: string; hidden: readonly DaySpan[]; edge: "earlier" | "later"; onReveal: (span: DaySpan) => void };
+/** One day column's entries past the edges of the grid, nearest first. Empty for a column that is not fully on screen. */
+export type ColumnCues = { date: string; above: readonly DaySpan[]; below: readonly DaySpan[] };
 
-/** Sits on the top or bottom edge of one day's column and says how many entries are past it and when the nearest starts. */
-function Cue({ date, hidden, edge, onReveal }: CueProps) {
+type Edge = "earlier" | "later";
+
+/** Under this column width the arrow is dropped and the text set tight, so it fits. */
+const NARROW_CUE_PX = 128;
+
+/** "Next 1 PM" or "Earlier 12 AM" for one entry, "3 more · 9:10 AM" for several. */
+function cueText(hidden: readonly DaySpan[], edge: Edge): string {
+  const count = hidden.reduce((n, s) => n + s.count, 0);
+  const time = clockLabel(Math.floor(hidden[0]!.minute));
+  if (count > 1) return `${count} more · ${time}`;
+  return `${edge === "earlier" ? "Earlier" : "Next"} ${time}`;
+}
+
+type CueProps = { date: string; hidden: readonly DaySpan[]; edge: Edge; columnWidth: number; onReveal: (span: DaySpan) => void };
+
+function Cue({ date, hidden, edge, columnWidth, onReveal }: CueProps) {
   const nearest = hidden[0];
   if (!nearest) return null;
-  const count = hidden.reduce((n, s) => n + s.count, 0);
-  const text = `${count > 1 ? `${count} · ` : ""}${clockLabel(Math.floor(nearest.minute))}`;
-  const label = `${text}, ${edge} ${count === 1 ? "entry" : "entries"} on ${LONG_DAY.format(noon(date))}`;
+  const narrow = columnWidth < NARROW_CUE_PX;
+  const text = cueText(hidden, edge);
+  const label = `${text}, ${edge} on ${LONG_DAY.format(noon(date))}`;
+  const Arrow = edge === "earlier" ? ArrowUp : ArrowDown;
   return (
-    <Button type="button" variant="outline" size="xs" aria-label={label} title={label} onClick={() => onReveal(nearest)} className="pointer-events-auto rounded-full border-primary bg-popover font-semibold text-primary tabular-nums shadow-md">
-      {edge === "earlier" ? <ArrowUp /> : <ArrowDown />}
+    <Button type="button" variant="ghost" size="xs" aria-label={label} title={label} onClick={() => onReveal(nearest)} className={cn("w-full rounded-none px-0 font-semibold text-primary tabular-nums", narrow && "tracking-tighter")}>
+      {!narrow && <Arrow />}
       {text}
     </Button>
   );
 }
 
-type Props = { index: number; date: string; above: readonly DaySpan[]; below: readonly DaySpan[]; onReveal: (span: DaySpan) => void };
+type Props = { columns: readonly ColumnCues[]; columnWidth: number; onReveal: (span: DaySpan) => void };
 
-/** A column's off-screen cues, stuck to the top (under the header) and the bottom of the grid. */
-export function DayCues({ index, date, above, below, onReveal }: Props) {
-  const place = "pointer-events-none sticky z-10 row-start-3 flex min-w-0 justify-center";
+/** The strip under the day headers. It is there only while something is above, and sits in the lead row on open. */
+export function EarlierStrip({ columns, columnWidth, onReveal }: Props) {
+  if (!columns.some((c) => c.above.length > 0)) return null;
+  const cell = "sticky top-14 row-start-2 h-6 self-start border-b bg-card";
   return (
     <>
-      <div className={cn(place, "top-14 self-start pt-1")} style={{ gridColumn: index + 2 }}>
-        <Cue date={date} hidden={above} edge="earlier" onReveal={onReveal} />
-      </div>
-      <div className={cn(place, "bottom-0 self-end pb-1")} style={{ gridColumn: index + 2 }}>
-        <Cue date={date} hidden={below} edge="later" onReveal={onReveal} />
-      </div>
+      <div aria-hidden className={cn(cell, "left-0 z-30 col-start-1 border-r")} />
+      {columns.map((c, i) => (
+        <div key={c.date} className={cn(cell, "z-20 min-w-0 border-r last:border-r-0")} style={{ gridColumn: i + 2 }}>
+          <Cue date={c.date} hidden={c.above} edge="earlier" columnWidth={columnWidth} onReveal={onReveal} />
+        </div>
+      ))}
     </>
+  );
+}
+
+/** The footer under the scroller, lined up with the columns on screen. Its room is always kept, so nothing moves. */
+export function LaterStrip({ columns, columnWidth, onReveal, offset }: Props & { offset: number }) {
+  return (
+    <div className="relative h-7 shrink-0 overflow-hidden border-t bg-card">
+      <div aria-hidden className="absolute inset-y-0 left-0 w-16 border-r" />
+      {columns.map((c, i) =>
+        c.below.length > 0 ? (
+          <div key={c.date} className="absolute inset-y-0 flex items-center" style={{ left: offset + i * columnWidth, width: columnWidth }}>
+            <Cue date={c.date} hidden={c.below} edge="later" columnWidth={columnWidth} onReveal={onReveal} />
+          </div>
+        ) : null,
+      )}
+    </div>
   );
 }

@@ -38,11 +38,11 @@ function useSlotPointer(slot: Slot) {
   return { hover, setHover, minuteAt };
 }
 
-/** Across today's column, over the blocks, edged in the card color so it reads on a project's color too. */
+/** Across today's column, over every block, edged in the card color so it reads on a project's color too. */
 function NowLine({ top }: { top: number }) {
   return (
-    <div data-testid="calendar-now-line" aria-hidden className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-destructive ring-1 ring-card" style={{ top: top - 1 }}>
-      <span className="absolute -top-1 -left-1 size-2.5 rounded-full bg-destructive" />
+    <div data-testid="calendar-now-line" aria-hidden className="pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-destructive ring-1 ring-card" style={{ top: top - 1 }}>
+      <span className="absolute -top-1 left-0 size-2.5 rounded-full bg-destructive" />
     </div>
   );
 }

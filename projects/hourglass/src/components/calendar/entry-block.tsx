@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { timeRange } from "@/components/tracker/entry-labels";
-import { MIN_BLOCK_PX, type DayBlock, type Placed } from "@/lib/calendar/layout";
+import type { DayBlock, Placed } from "@/lib/calendar/layout";
 import { DEFAULT_PROJECT_COLOR, PROJECT_COLOR_INK, toPaletteColor } from "@/lib/project-colors";
 import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,8 @@ type Props = { item: Placed<CalendarEntry> & { kind: "entry" }; ppm: number; sec
 
 /** A lane under this many pixels keeps the title and the duration, and drops the project. */
 const NARROW_LANE_PX = 72;
+/** Under this width a title stays on one line with an ellipsis: wrapping there would leave a word or less per line. */
+const WRAP_LANE_PX = 64;
 /** From this width a running timer's title and elapsed time share a line without cutting the title to nothing. */
 const BESIDE_LANE_PX = 140;
 
@@ -30,7 +32,7 @@ function describe({ entry, showsDuration }: DayBlock<CalendarEntry>, seconds: nu
 }
 
 const BASE =
-  "absolute flex flex-col items-stretch justify-start scroll-mt-14 scroll-ml-16 overflow-hidden rounded-md px-1 py-1 text-left text-xs leading-4 shadow-xs ring-1 ring-card outline-none transition-shadow duration-(--duration-fast) hover:shadow-md focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background";
+  "absolute flex flex-col items-stretch justify-start scroll-mt-20 scroll-ml-16 overflow-hidden rounded-md px-1 py-1 text-left text-xs leading-4 shadow-xs ring-1 ring-card outline-none transition-shadow duration-(--duration-fast) hover:shadow-md focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background";
 
 function blockClass({ entry, continuesFromPrevious, continuesToNext }: DayBlock<CalendarEntry>): string {
   return cn(BASE, !entry.project && "border border-input bg-muted text-foreground", continuesFromPrevious && "rounded-t-none", continuesToNext && "rounded-b-none");
@@ -49,8 +51,8 @@ const RunningDot = () => <span aria-hidden className="mr-1 inline-block size-2 r
 
 const titleOf = (text: string) => text || <span className="italic">(no description)</span>;
 
-/** One line, cut with an ellipsis, or wrapped over `wrapLines` and cut after the last. */
-function Description({ text, wrapLines, running, breakAnywhere }: { text: string; wrapLines: number; running: boolean; breakAnywhere?: boolean }) {
+/** One line, cut with an ellipsis, or wrapped between words over `wrapLines` and cut after the last. */
+function Description({ text, wrapLines, running }: { text: string; wrapLines: number; running: boolean }) {
   const label = (
     <>
       {running && <RunningDot />}
@@ -59,7 +61,7 @@ function Description({ text, wrapLines, running, breakAnywhere }: { text: string
   );
   if (wrapLines === 1) return <span className="shrink-0 truncate font-semibold">{label}</span>;
   return (
-    <span className={cn("shrink-0 font-semibold break-words", breakAnywhere && "hyphens-auto [overflow-wrap:anywhere]")} style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: wrapLines, overflow: "hidden" }}>
+    <span className="shrink-0 font-semibold" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: wrapLines, overflow: "hidden" }}>
       {label}
     </span>
   );
@@ -67,11 +69,11 @@ function Description({ text, wrapLines, running, breakAnywhere }: { text: string
 
 type TextProps = { block: DayBlock<CalendarEntry>; duration: string; height: number };
 
-/** A narrow lane: the title wraps over the block's height, then the whole duration, set tight so it is never cut. */
-function NarrowText({ block, duration, height }: TextProps) {
+/** A narrow lane: the title, then the whole duration, set tight so it is never cut. No word is ever split. */
+function NarrowText({ block, duration, height, wraps }: TextProps & { wraps: boolean }) {
   return (
     <>
-      <Description text={block.entry.description} wrapLines={titleLines(height, 1)} running={false} breakAnywhere />{" "}
+      <Description text={block.entry.description} wrapLines={wraps ? titleLines(height, 1) : 1} running={false} />{" "}
       <span className={cn("shrink-0 tracking-tighter tabular-nums", linesFor(height) === 1 && "sr-only")}>{duration}</span>
     </>
   );
@@ -98,10 +100,10 @@ function RunningText({ block, duration, height, beside }: TextProps & { beside: 
   );
 }
 
-function FullText({ block, duration, height, shared }: TextProps & { shared: boolean }) {
+function FullText({ block, duration, height }: TextProps) {
   const lines = linesFor(height);
   const project = block.entry.project?.name;
-  const wrapLines = lines === 3 && !shared ? titleLines(height, project ? 2 : 1) : 1;
+  const wrapLines = lines === 3 ? titleLines(height, project ? 2 : 1) : 1;
   return (
     <>
       <Description text={block.entry.description} wrapLines={wrapLines} running={false} />{" "}
@@ -114,10 +116,10 @@ function FullText({ block, duration, height, shared }: TextProps & { shared: boo
   );
 }
 
-type BlockTextProps = { block: DayBlock<CalendarEntry>; seconds: number; height: number; shared: boolean; laneWidth: number };
+type BlockTextProps = { block: DayBlock<CalendarEntry>; seconds: number; height: number; laneWidth: number };
 
 /** The spaces between the spans keep the words apart in the text a screen reader or axe reads off the block. */
-function BlockText({ block, seconds, height, shared, laneWidth }: BlockTextProps) {
+function BlockText({ block, seconds, height, laneWidth }: BlockTextProps) {
   const text = { block, height, duration: block.showsDuration ? formatDuration(seconds, "full") : "Continued" };
   if (block.running) {
     return (
@@ -127,7 +129,7 @@ function BlockText({ block, seconds, height, shared, laneWidth }: BlockTextProps
       </>
     );
   }
-  return laneWidth < NARROW_LANE_PX ? <NarrowText {...text} /> : <FullText {...text} shared={shared} />;
+  return laneWidth < NARROW_LANE_PX ? <NarrowText {...text} wraps={laneWidth >= WRAP_LANE_PX} /> : <FullText {...text} />;
 }
 
 /** The lane's width, or a wide one before the column is measured. */
@@ -142,15 +144,13 @@ export function EntryBlock({ item, ppm, seconds, timeZone, columnWidth, onOpen }
   const inset = Math.ceil((item.insetMinutes * ppm) / 4) * 4;
   const laneWidth = laneWidthOf(item, columnWidth);
   const label = describe(block, seconds, timeZone, running || laneWidth < NARROW_LANE_PX);
-  // A timer that just started is drawn taller than its time, so the now line would cross its title: it goes over the line.
-  const overLine = running && (block.endMinute - block.startMinute) * ppm < MIN_BLOCK_PX && { zIndex: 11 };
   const common = {
     "data-testid": "calendar-block",
     "data-ux": "entry-block",
     "data-entry-id": entry.id,
     className: blockClass(block),
-    style: { ...style, ...overLine, ...(inset > 0 && { paddingTop: inset + BLOCK_PADDING_PX }), ...(entry.project && { backgroundColor: entry.project.color, color: inkOn(entry.project.color) }) },
-    children: <BlockText block={block} seconds={seconds} height={style.height - inset} shared={item.columns > 1} laneWidth={laneWidth} />,
+    style: { ...style, ...(inset > 0 && { paddingTop: inset + BLOCK_PADDING_PX }), ...(entry.project && { backgroundColor: entry.project.color, color: inkOn(entry.project.color) }) },
+    children: <BlockText block={block} seconds={seconds} height={style.height - inset} laneWidth={laneWidth} />,
   };
   return running ? (
     <Link href="/tracker" data-running="true" aria-label={`Running timer: ${label}. Open the tracker`} title="Running. Stop it in the tracker." {...common} />
