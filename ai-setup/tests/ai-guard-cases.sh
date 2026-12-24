@@ -832,4 +832,98 @@ mcheck allow "gh pr merge 82"
 plain=$(mktemp -d); git init -q "$plain"
 mcheck allow "gh pr merge 82" "$plain"
 rm -rf "$mrepo" "$plain"
+# In a treehouse repo only ai-slot creates worktrees: every typed `git worktree add` is denied, text that mentions it included.
+wtd=$(cd "$(mktemp -d)" && pwd -P); wmain=$wtd/main; wplain=$wtd/plain; wpool=$wtd/pool; wslot=$wpool/5/repo-5; wnot=$wtd/notrepo
+for d in "$wmain" "$wplain"; do git init -q "$d"; git -C "$d" -c user.email=t@t -c user.name=t commit -qm i --allow-empty; done
+: > "$wmain/treehouse.toml"; git -C "$wmain" worktree add -q --detach "$wslot"; mkdir -p "$wnot"
+# tw <cwd> <CLAUDE_PROJECT_DIR or -> <command>: prints the hook's raw output.
+tw() {
+  local pd=(env -u CLAUDE_PROJECT_DIR)
+  [ "$2" = - ] || pd=(env "CLAUDE_PROJECT_DIR=$2")
+  jq -n --arg c "$3" --arg d "$1" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}' | "${pd[@]}" "$g"
+}
+wrow() { # wrow <allow|deny> <cwd> <project> <command>
+  local got why m=ok
+  got=$(tw "$2" "$3" "$4")
+  why=$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<<"$got"); got=$(jq -r '.hookSpecificOutput.permissionDecision // "allow"' <<<"$got"); got=${got:-allow}
+  [ "$got" = "$1" ] || { m=FAIL; fail=1; }
+  if [ "$got" = deny ] && ! [[ "$why" == *ai-slot* && "$why" == *"Never improvise a worktree"* ]]; then m=FAIL; fail=1; fi
+  printf '%-5s %-6s wt: %.150s\n' "$m" "$got" "${4//$'\n'/ ⏎ }"
+}
+dp() { wrow deny "$wmain" "$wmain" "$1"; }
+dp 'git worktree add /tmp/scratch/clk208 origin/dev'
+dp 'git worktree add -b t/X-1 ../wt origin/dev'
+dp 'git worktree add "$SCRATCH/x"'
+dp 'git -C "$REPO" worktree add ../x'
+dp 'cd "$D" && git worktree add x'
+dp 'ls; git worktree add ../x'
+dp "bash -c 'git worktree add ../x'"
+dp '/usr/bin/git -c a.b=c worktree add ../x'
+dp 'git worktree add ~/x'
+wrow deny "$wslot" "$wmain" 'git worktree add ../../99/x -b t/X origin/dev'
+dp "git worktree add \"$wpool/2/repo-2\""
+dp "git -c alias.w='worktree add' w ../x"
+dp '"$G" worktree add ../x'
+dp 'env -C "$D" git worktree add x'
+dp "git worktree \$'add' x"
+dp 'w=add; git worktree $w x'
+dp 'echo "$(git worktree add ../x)"'
+dp 'echo "git worktree add ../x"'
+dp 'git wor\ktree a"dd" ../x'
+dp $'git worktree \\\n  add ../x'
+dp $'cat <<EOF\ngit worktree add ../x\nEOF'
+wrow deny "$wnot" "$wmain" 'git worktree add ../x'
+wrow deny "$wmain" - 'git worktree add ../x'
+wrow deny "$wslot" - 'git worktree add ../x'
+dp "git --git-dir=\"$wmain/.git\" -C /tmp worktree add /tmp/x"
+dp "git --git-dir=\"$wmain/.git\" -C $wplain worktree add /tmp/x"
+dp "git --work-tree=$wmain -C $wplain worktree add x"
+dp "GIT_DIR=\"$wmain/.git\" git -C $wplain worktree add x"
+dp "git -C $wnot worktree add x"
+dp "git -C $wtd/missing worktree add x"
+dp "cd $wplain && git worktree add x"
+dp "git -C $wplain worktree add x; git worktree add y"
+dp "git -C $wplain worktree add x && git -C $wmain worktree add y"
+wrow deny "$wplain" "$wplain" "git -C $wmain worktree add x"
+wrow deny "$wplain" "$wmain" "git -C $wmain -C . worktree add x"
+wrow allow "$wmain" "$wmain" 'git worktree list'
+wrow allow "$wmain" "$wmain" 'git worktree remove --force /tmp/scratch/clk208'
+wrow allow "$wmain" "$wmain" 'git worktree prune'
+for c in 'git worktree add /tmp/scratch/clk208 origin/dev' 'git worktree add "$SCRATCH/x"' "bash -c 'git worktree add ../x'" 'w=add; git worktree $w x' 'echo "git worktree add ../x"'; do
+  wrow allow "$wplain" "$wplain" "$c"
+done
+wrow allow "$wmain" "$wmain" "git -C $wplain worktree add x"
+wrow allow "$wmain" "$wmain" "git -C \"$wplain\" worktree add x"
+wrow allow "$wmain" "$wmain" "git -C ../plain worktree add x"
+wrow allow "$wmain" "$wmain" 'ai-slot t/X-1 builder'
+wrow allow "$wmain" "$wmain" 'treehouse get --lease -b t/X --lease-holder b'
+wrow allow "$wmain" "$wmain" 'git log --oneline -3'
+wrow allow "$wmain" "$wmain" "jq '.[0]' f"
+# Hook-level malfunctions fail open: stdin that is not JSON, a git that fails.
+got=$(printf 'worktree add {' | "$g" 2>/dev/null); rc=$?
+if [ -z "$got" ] && [ $rc -eq 0 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" allow "malformed JSON"
+gs=$(mktemp -d); printf '#!/usr/bin/env bash\nexit 1\n' > "$gs/git"; chmod +x "$gs/git"
+PATH="$gs:$PATH" wrow allow "$wmain" "$wmain" 'git worktree add ../x'
+# No new git or treehouse process without "worktree"; a denied add costs at most 2 git calls.
+for b in git treehouse; do printf '#!/usr/bin/env bash\necho %s "$*" >> "%s"\nexec "%s" "$@"\n' "$b" "$gs/calls" "$(command -v $b || echo true)" > "$gs/$b"; chmod +x "$gs/$b"; done
+calls() { # calls <max> <command>
+  : > "$gs/calls"; PATH="$gs:$PATH" tw "$wmain" "$wmain" "$2" >/dev/null
+  local n m=ok; n=$(grep -c . "$gs/calls"); [ "$n" -le "$1" ] || { m=FAIL; fail=1; }
+  printf '%-5s %-6s wt: %s\n' "$m" "git=$n" "$2"; }
+calls 0 'pnpm test'
+calls 0 'git -C "$SLOT" status'
+calls 0 "jq '.[0]' f"
+calls 0 'git worktree list'
+calls 2 'git worktree add ../x'
+calls 2 "git -C $wnot worktree add x"
+calls 2 "git -C $wplain worktree add x; git worktree add y; git worktree add z"
+rm -rf "$gs"
+wnow() { jq -n 'now * 1000 | floor'; }
+s0=$(wnow); for i in $(seq 1 100); do tw "$wmain" "$wmain" 'pnpm test && git status' >/dev/null; done; took=$(($(wnow) - s0))
+if [ "$took" -lt 6000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "100 typical commands, mean $((took / 100))ms"
+# A long command is still judged inside the hook's 10 s timeout.
+long=$(for i in $(seq 1 800); do printf 'say "a quoted word" about the worktree list here\n'; done)
+s0=$(wnow); wrow deny "$wmain" "$wmain" "cat > f <<'EOF'"$'\n'"$long"$'\ngit worktree add ../x\nEOF'; took=$(($(wnow) - s0))
+if [ "$took" -lt 6000 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" time "a ${#long}-byte command is judged in ${took}ms"
+rm -rf "$wtd"
 exit $fail
