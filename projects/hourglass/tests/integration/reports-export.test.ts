@@ -3,11 +3,17 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { NextRequest } from "next/server";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { clientOptions } from "@/db/client";
 import * as schema from "@/db/schema";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import type { Context } from "@/server/context";
 
 const current = vi.hoisted(() => ({ ctx: null as Context | null }));
+const database = vi.hoisted(() => ({ slow: null as unknown }));
+vi.mock("@/db/client", async (original) => {
+  const real = await original<typeof import("@/db/client")>();
+  return { ...real, getDb: () => database.slow ?? real.getDb() };
+});
 // A small cap, so the refusal needs 2,001 rows and not 50,001.
 vi.mock("@/lib/reports/csv", async (original) => ({ ...(await original<object>()), MAX_EXPORT_ENTRIES: 2000 }));
 vi.mock("@/server/context", () => ({
@@ -125,13 +131,13 @@ async function world() {
   const [first] = await addEntries(ws, ann.id, [{ at: "2026-11-02T09:00:00Z", seconds: 5400, billable: true, description: "=SUM(A1)\nsecond, line 👍 שלום", projectId: project!.id }]);
   const tagRows = await db.insert(tags).values(["=evil", "design"].map((name) => ({ workspaceId: ws, name }))).returning();
   await db.insert(timeEntryTags).values(tagRows.map((t) => ({ workspaceId: ws, timeEntryId: first!.id, tagId: t.id })));
-  // 120 entries of 36 s (0.01 h) each, so decimal hours add up exactly, and more than one page of the report.
-  await addEntries(ws, ann.id, Array.from({ length: 120 }, (_, i) => ({ at: new Date(Date.parse("2026-11-03T00:00:00Z") + i * 60_000).toISOString(), seconds: 36 })));
+  // 100 entries of 20 minutes: a third of an hour each, which 2 decimals can't add up, and more than one page of the report.
+  await addEntries(ws, ann.id, Array.from({ length: 100 }, (_, i) => ({ at: new Date(Date.parse("2026-11-03T00:00:00Z") + i * 60_000).toISOString(), seconds: 1200 })));
   await addEntries(ws, bob.id, [{ at: "2026-11-04T09:00:00Z", description: "bob's work" }]);
   await addEntries(ws, owner.id, [{ at: "2026-11-09T00:00:00Z", description: "next week" }]);
   await db.insert(timeEntries).values({ workspaceId: ws, userId: owner.id, startedAt: new Date("2026-11-04T09:00:00Z"), description: "running" });
   await addEntries(otherWs, outsider.id, [{ at: "2026-11-03T09:00:00Z", description: "someone else's workspace" }]);
-  return { ws, owner, admin, ann, bob, otherWs, outsider };
+  return { ws, owner, admin, ann, bob, otherWs, outsider, clientId: client!.id, projectId: project!.id };
 }
 
 const DETAILED_HEADER = ["Date", "Start", "End", "User", "Email", "Client", "Project", "Description", "Tags", "Billable", "Duration (h:mm:ss)", "Duration (decimal hours)"];
@@ -153,9 +159,9 @@ describe("CSV export", () => {
     const { report, file } = await detailed();
     expect(file.header).toEqual(DETAILED_HEADER);
     expect(file.rows).toHaveLength(report.count);
-    expect(report.count).toBe(122);
+    expect(report.count).toBe(102);
     expect(sum(file.column("Duration (h:mm:ss)"))).toBe(report.totalSeconds);
-    expect(file.column("Duration (decimal hours)").reduce((n, c) => n + Number(c), 0)).toBeCloseTo(report.totalSeconds / 3600, 6);
+    expect(file.column("Duration (decimal hours)").reduce((n, c) => n + Number(c), 0)).toBeCloseTo(report.totalSeconds / 3600, 2);
     expect(file.filename).toBe("hourglass-detailed-2026-11-02-2026-11-08.csv");
     expect(file.res.headers.get("content-type")).toBe("text/csv; charset=utf-8");
     expect(file.res.headers.get("cache-control")).toBe("private, no-store");
@@ -164,7 +170,7 @@ describe("CSV export", () => {
   it("writes each column, with no stored text able to run as a formula", async () => {
     actAs(w.owner, w.ws);
     const { file } = await detailed();
-    expect(file.rows.at(-1)).toEqual(["2026-11-02", "2026-11-02 09:00", "2026-11-02 10:30", "Ann", w.ann.email, "'@Globex, Inc.", '\'=1+1 "site"', "'=SUM(A1)\nsecond, line 👍 שלום", "'=evil;design", "Yes", "1:30:00", "1.50"]);
+    expect(file.rows.at(-1)).toEqual(["2026-11-02", "2026-11-02 09:00", "2026-11-02 10:30", "Ann", w.ann.email, "'@Globex, Inc.", '\'=1+1 "site"', "'=SUM(A1)\nsecond, line 👍 שלום", "'=evil;design", "Yes", "1:30:00", "1.500000"]);
   });
 
   it("dates entries in the viewer's time zone, in ISO form whatever their display preferences", async () => {
@@ -176,16 +182,56 @@ describe("CSV export", () => {
 
   it("gives a member their own rows and no email column, whatever the URL asks", async () => {
     actAs(w.ann, w.ws);
-    const forged = `&team=${w.bob.id},${w.owner.id},${w.outsider.id}&workspace=${w.otherWs}&user=${w.bob.id}`;
+    const forged = `&workspace=${w.otherWs}&user=${w.bob.id}&userId=${w.owner.id}`;
     const { file } = await detailed(forged);
     expect(file.header).not.toContain("Email");
     expect(new Set(file.column("User"))).toEqual(new Set(["Ann"]));
-    expect(file.rows).toHaveLength(121);
+    expect(file.rows).toHaveLength(101);
 
     for (const report of ["summary&group=user", "weekly&group=user&idle=1"]) {
       const other = await download(`report=${report}&${RANGE}${forged}`);
       const names = other.rows.map((r) => r[0]);
       expect(names).toEqual(["Ann", "Total"]);
+    }
+  });
+
+  // The page drops such an id and shows the filter gone. A file would only be wider than the one asked for.
+  it("refuses a filter id the caller's workspace can't use, instead of writing more than was asked", async () => {
+    const cases = [
+      { who: w.outsider, ws: w.otherWs, filter: `client=${w.clientId}` },
+      { who: w.outsider, ws: w.otherWs, filter: `project=${w.projectId}` },
+      { who: w.admin, ws: w.ws, filter: `team=${w.bob.id},${w.outsider.id}` },
+      { who: w.ann, ws: w.ws, filter: `team=${w.bob.id}` },
+    ];
+    for (const { who, ws, filter } of cases) {
+      actAs(who, ws);
+      for (const report of ["detailed", "summary", "weekly"]) {
+        const res = await request(`report=${report}&${RANGE}&${filter}`);
+        expect(res.status, `${report} ${filter}`).toBe(400);
+        expect(res.headers.get("content-disposition")).toBeNull();
+        expect(await res.text()).toContain("aren't available in this workspace");
+      }
+    }
+  });
+
+  it("says a query that ran out of time did, instead of answering a bare 500", async () => {
+    actAs(w.admin, w.ws);
+    const locker = postgres(inject("databaseUrl"), { max: 1 });
+    const slow = postgres(inject("databaseUrl"), { ...clientOptions({ statementTimeoutMs: 100, idleInTransactionMs: 30_000 }), max: 1 });
+    const logged = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      database.slow = drizzle(slow, { schema });
+      await locker.begin(async (tx) => {
+        await tx`lock table time_entries in access exclusive mode`;
+        const res = await request(`report=detailed&${RANGE}`);
+        expect(res.status).toBe(503);
+        expect(await res.text()).toContain("took too long");
+      });
+      expect(String(logged.mock.calls[0]?.[0])).toContain('"pgCode":"57014"');
+    } finally {
+      database.slow = null;
+      logged.mockRestore();
+      await Promise.all([locker.end(), slow.end()]);
     }
   });
 
@@ -196,9 +242,9 @@ describe("CSV export", () => {
     expect(file.rows).toEqual([]);
   });
 
-  it("applies the URL's filters, and drops another workspace's ids", async () => {
+  it("applies the URL's filters", async () => {
     actAs(w.admin, w.ws);
-    const { file } = await detailed(`&team=${w.bob.id},${w.outsider.id}`);
+    const { file } = await detailed(`&team=${w.bob.id}`);
     expect(file.column("Description")).toEqual(["bob's work"]);
     const billable = await download(`report=detailed&${RANGE}&billable=yes`);
     expect(billable.rows).toHaveLength(1);
@@ -211,15 +257,15 @@ describe("CSV export", () => {
     const file = await download(`report=summary&${RANGE}&group=project&sub=user`);
     expect(file.header).toEqual(["Project", "User", "Duration (h:mm:ss)", "Duration (decimal hours)", "% of total"]);
     expect(file.rows.map((r) => r.slice(0, 3))).toEqual([
-      ["(No project)", "", "2:12:00"],
-      ["(No project)", "Ann", "1:12:00"],
+      ["(No project)", "", "34:20:00"],
+      ["(No project)", "Ann", "33:20:00"],
       ["(No project)", "Bob", "1:00:00"],
       ['\'=1+1 "site" - @Globex, Inc.', "", "1:30:00"],
       ['\'=1+1 "site" - @Globex, Inc.', "Ann", "1:30:00"],
-      ["Total", "", "3:42:00"],
+      ["Total", "", "35:50:00"],
     ]);
     expect(seconds(file.rows.at(-1)![2]!)).toBe(report.value.totalSeconds);
-    expect(file.rows.at(-1)!.slice(3)).toEqual(["3.70", "100.0%"]);
+    expect(file.rows.at(-1)!.slice(3)).toEqual(["35.833333", "100.0%"]);
     expect(file.filename).toBe("hourglass-summary-2026-11-02-2026-11-08.csv");
 
     const flat = await download(`report=summary&${RANGE}&group=client`);
@@ -237,7 +283,7 @@ describe("CSV export", () => {
     expect(file.header[1]).toBe("2026-11-01");
     expect(file.rows.map((r) => r[0])).toEqual([...report.value.rows.map((r) => r.label), "Total"]);
     expect(sum(file.column("Total").slice(0, -1))).toBe(report.value.totalSeconds);
-    expect(file.rows.at(-1)!.slice(1)).toEqual(["", "1:30:00", "1:12:00", "1:00:00", "", "", "", "3:42:00"]);
+    expect(file.rows.at(-1)!.slice(1)).toEqual(["", "1:30:00", "33:20:00", "1:00:00", "", "", "", "35:50:00"]);
     expect(file.filename).toBe("hourglass-weekly-2026-11-01-2026-11-07.csv");
   });
 

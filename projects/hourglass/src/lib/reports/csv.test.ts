@@ -27,6 +27,23 @@ describe("toCsv", () => {
     expect(line('=HYPERLINK("x","y")')).toBe('"\'=HYPERLINK(""x"",""y"")"\r\n');
   });
 
+  // Where ";" is the list separator, a ";" or a line break inside a value starts a new cell, quoted or not.
+  it.each([
+    ["x;=cmd|' /C calc'!A0;y", "x;'=cmd|' /C calc'!A0;y"],
+    ["x\n=cmd|' /C calc'!A0", "\"x\n'=cmd|' /C calc'!A0\""],
+    ["x\r=1+1", "\"x\r'=1+1\""],
+    ["x\r\n+1", "\"x\r\n'+1\""],
+    ["a;@b;-c;\t=d;＝e", "a;'@b;'-c;'\t=d;'＝e"],
+    ['a;"=1+1', '"a;\'""=1+1"'],
+  ])("stops a formula in %j after a list separator or a line break", (cell, written) => {
+    expect(line(cell)).toBe(`${written}\r\n`);
+  });
+
+  it("leaves ordinary multi-line text as it is", () => {
+    const text = "Reviewed the draft.\nSent it back; waiting for Ann (v2 - final).";
+    expect(line(text)).toBe(`"${text}"\r\n`);
+  });
+
   it("leaves a trigger that doesn't start the cell alone", () => {
     expect(line("a=1", "x-y", "me@example.test", "1:30:00", "12.5%")).toBe("a=1,x-y,me@example.test,1:30:00,12.5%\r\n");
   });

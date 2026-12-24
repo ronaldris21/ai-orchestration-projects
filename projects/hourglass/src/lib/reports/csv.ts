@@ -3,11 +3,13 @@
 /** The most entries one export holds: several years of a small team, and well inside the statement limit. */
 export const MAX_EXPORT_ENTRIES = 50_000;
 
-// A spreadsheet runs a cell that starts like this as a formula. Some locales also read the full-width forms.
-const FORMULA_START = /^[=+\-@\t\r\n＝＋－＠]/;
+// A spreadsheet runs a cell that starts like this as a formula; some locales also read the full-width forms. Where ";"
+// is the list separator, a ";" or a line break inside a value starts a cell too, quoted or not. So the two places are the
+// start of the value and after such a break, past any quotes, which an empty quoted part would swallow.
+const FORMULA_START = /^(?=[=+\-@\t\r\n＝＋－＠])|(?<=[;\r\n])(?="*[=+\-@\t＝＋－＠])/g;
 const NEEDS_QUOTES = /[",\r\n]/;
 
-export const guardFormula = (cell: string): string => (FORMULA_START.test(cell) ? `'${cell}` : cell);
+export const guardFormula = (cell: string): string => cell.replace(FORMULA_START, "'");
 
 function field(cell: string): string {
   const safe = guardFormula(cell);
