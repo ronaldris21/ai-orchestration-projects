@@ -1,0 +1,47 @@
+// CLK-311: every seeded calendar entry is drawn, readable and clickable, and every dialog the scenes open fits.
+import type postgres from "postgres";
+import { expect, test, type Workspace } from "../fixtures/account";
+import { runPlanted, runScene, type Scene } from "./run-scenes";
+import { dialogs, options, projects, type Row, scenes } from "./scenes";
+import { cases } from "./ui-check.cases";
+
+test.use({ timezoneId: "UTC" });
+
+/** Inserts every scene's rows once and returns the scenes with the IDs the database gave them. */
+async function seed(db: postgres.Sql, workspace: Workspace): Promise<Scene[]> {
+  const clients = new Map<string, string>();
+  const projectIds = new Map<string, string>();
+  for (const [name, [client, color]] of Object.entries(projects)) {
+    if (!clients.has(client)) clients.set(client, (await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, ${client}) returning id`)[0]!.id);
+    projectIds.set(name, (await db<{ id: string }[]>`insert into projects (workspace_id, client_id, name, color) values (${workspace.id}, ${clients.get(client)!}, ${name}, ${color}) returning id`)[0]!.id);
+  }
+  const ids = new Map<Row, string>();
+  for (const r of new Set(scenes.flatMap((s) => s.rows))) {
+    const start = new Date(`${r.day}T${r.time}:00Z`);
+    const [made] = await db<{ id: string }[]>`insert into time_entries (workspace_id, user_id, description, project_id, started_at, ended_at, duration_seconds)
+      values (${workspace.id}, ${workspace.userId}, ${r.description}, ${r.project ? projectIds.get(r.project)! : null}, ${start}, ${new Date(start.getTime() + r.minutes * 60_000)}, ${r.minutes * 60}) returning id`;
+    ids.set(r, made!.id);
+  }
+  const item = (r: Row) => ({ id: ids.get(r)!, name: r.description, mayGroup: r.mayGroup });
+  return scenes.map(({ name, path, rows }) => ({ name, path, items: rows.map(item), dialogs: dialogs([...rows].sort((a, b) => a.minutes - b.minutes).map(item)) }));
+}
+
+for (const size of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
+  test(`every seeded entry can be found, read and clicked at ${size.width}x${size.height}`, async ({ page, db, workspace }) => {
+    await page.setViewportSize(size);
+    const seeded = await seed(db, workspace);
+    const problems: string[] = [];
+    for (const scene of seeded) problems.push(...(await runScene(page, scene, options)));
+    expect.soft(problems).toEqual([]);
+    // The check still looks at the real screen: a box over one entry is reported, and nothing else.
+    const first = seeded[0]!;
+    expect(await runPlanted(page, first, options)).toEqual([expect.stringContaining(`: ${first.items[0]!.name}: `)]);
+  });
+}
+
+test("the check's own cases: each known-bad page fails with its message, each good page passes", async ({ page }) => {
+  for (const c of cases) {
+    await page.setContent(c.html);
+    expect.soft(await c.run(page), c.name).toEqual(c.expected);
+  }
+});
