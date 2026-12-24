@@ -8,10 +8,10 @@ import { runningRange } from "./calendar-edits";
 import type { CalendarEntry } from "./types";
 import type { RunningActions } from "./use-running-actions";
 
-type Props = { entry: CalendarEntry; timeZone: string; now: Date; serverNow: () => number; actions: RunningActions };
+type Props = { entry: CalendarEntry; timeZone: string; now: Date; actions: RunningActions };
 
 /** The running timer as an entry row: the same fields as a finished one, and a start that can change. It has no end yet. */
-export function RunningRow({ entry, timeZone, now, serverNow, actions }: Props) {
+export function RunningRow({ entry, timeZone, now, actions }: Props) {
   const [editing, setEditing] = useState(false);
   const startButton = useRef<HTMLButtonElement>(null);
   const change = (c: Parameters<RunningActions["change"]>[1]) => void actions.change(entry, c);
@@ -44,7 +44,6 @@ export function RunningRow({ entry, timeZone, now, serverNow, actions }: Props) 
             <StartEditor
               startedAt={entry.startedAt.getTime()}
               timeZone={timeZone}
-              serverNow={serverNow}
               onSave={(startedAt, confirmed) => actions.saveStart(entry.id, startedAt, confirmed)}
               onClose={close}
               className="static mt-0 ml-auto w-full max-w-80 shadow-none"

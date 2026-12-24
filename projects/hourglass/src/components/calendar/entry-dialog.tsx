@@ -16,7 +16,6 @@ type Props = {
   entry: CalendarEntry | null;
   timeZone: string;
   now: Date;
-  serverNow: () => number;
   actions: RowActions;
   running: RunningActions;
   onClose: () => void;
@@ -38,7 +37,7 @@ export function EntryDialog({ entry, ...rest }: Props) {
   );
 }
 
-function Body({ entry, timeZone, now, serverNow, actions, running, onClose }: Props & { entry: CalendarEntry }) {
+function Body({ entry, timeZone, now, actions, running, onClose }: Props & { entry: CalendarEntry }) {
   const finished = isFinished(entry);
   return (
     <>
@@ -47,7 +46,7 @@ function Body({ entry, timeZone, now, serverNow, actions, running, onClose }: Pr
           <EntryRow entry={entry} timeZone={timeZone} actions={actions} showActions={false} />
         </ul>
       ) : (
-        <RunningRow entry={entry} timeZone={timeZone} now={now} serverNow={serverNow} actions={running} />
+        <RunningRow entry={entry} timeZone={timeZone} now={now} actions={running} />
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button

@@ -15,7 +15,8 @@ export type StartAnswer = { error: string } | { concerns: Concerns } | null;
 type Props = {
   startedAt: number;
   timeZone: string;
-  serverNow: () => number;
+  /** The server's clock as this tab estimates it, to refuse a future start before asking. Without it only the server checks. */
+  serverNow?: () => number;
   onSave: (startedAt: Date, confirmed: boolean) => Promise<StartAnswer>;
   onClose: () => void;
   /** Overrides where the card sits; by default it hangs under the timer bar. */
@@ -45,7 +46,7 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose, c
     if (saving || asked) return;
     const at = value ? fromZonedTime(value, timeZone) : null;
     if (!at || Number.isNaN(at.getTime())) return setError("Enter a date and time.");
-    if (at.getTime() > serverNow()) return setError("The start time can't be in the future.");
+    if (serverNow && at.getTime() > serverNow()) return setError("The start time can't be in the future.");
     void save(at, false);
   };
 

@@ -113,7 +113,7 @@ test("a start in the future is refused and Escape closes only the start editor",
   const input = box.getByLabel("Start time", { exact: true });
   await input.fill(formatInTimeZone(ago(-1), timeZone, "yyyy-MM-dd'T'HH:mm:ss"));
   await input.press("Enter");
-  await expect(box.getByRole("alert")).toHaveText("The start time can't be in the future.");
+  await expect(box.getByRole("alert")).toHaveText("A running timer can't start in the future.");
   await input.press("Escape");
   await expect(input).toHaveCount(0);
   await expect(box).toBeVisible();
@@ -147,4 +147,45 @@ test("Open in tracker goes to the tracker, where the timer is running", async ({
   await box.getByRole("link", { name: "Open in tracker" }).click();
   await expect(page).toHaveURL(/\/tracker$/);
   await expect(page.getByTestId("timer-bar")).toHaveAttribute("data-state", "running");
+});
+
+/** The running block's elapsed time in seconds, read from its name (", 2:00:05,"). */
+async function elapsed(page: Page): Promise<number> {
+  const [, h, m, sec] = /, (\d+):(\d\d):(\d\d),/.exec((await running(page).getAttribute("aria-label"))!)!;
+  return Number(h) * 3600 + Number(m) * 60 + Number(sec);
+}
+
+// The router restores a cached page on Back, with the render time it had then: nothing may take that for "now".
+test("after Back, a start inside the time spent away is saved", async ({ page, db, workspace }) => {
+  const id = await seedRunning(db, workspace, "Away and back", ago(2));
+  await page.goto("/calendar");
+  const left = await elapsed(page);
+  await page.getByRole("link", { name: "Time tracker" }).click();
+  await expect(page).toHaveURL(/\/tracker$/);
+  // The restored page has to be older than the start picked below. Only a lower bound: more load just makes it older.
+  await page.waitForTimeout(5000);
+  await page.goBack();
+  // The elapsed time counts the seconds spent away at once, not at the next 30 s tick.
+  await expect.poll(() => elapsed(page)).toBeGreaterThanOrEqual(left + 5);
+  await running(page).click();
+  const box = dialog(page);
+  await box.getByTitle("Edit start time").click();
+  const recent = new Date(Math.floor((Date.now() - 2000) / 1000) * 1000);
+  const input = box.getByLabel("Start time", { exact: true });
+  await input.fill(formatInTimeZone(recent, timeZone, "yyyy-MM-dd'T'HH:mm:ss"));
+  await input.press("Enter");
+  await expect(input).toHaveCount(0);
+  await expect.poll(async () => (await stored(db, id))!.started_at).toEqual(recent);
+});
+
+test("a running block under 24 minutes is drawn over the now line, with its pulsing edge inside the fill", async ({ page, db, workspace }) => {
+  await seedRunning(db, workspace, "Just started", ago(1 / 6));
+  await page.goto("/calendar");
+  const block = (await running(page).boundingBox())!;
+  const edge = (await running(page).getByTestId("calendar-running-edge").boundingBox())!;
+  expect(edge.x - block.x).toBeGreaterThanOrEqual(4);
+  expect(block.y + block.height - (edge.y + edge.height)).toBeGreaterThanOrEqual(2);
+  const zIndex = (el: Element) => Number(getComputedStyle(el).zIndex) || 0;
+  const lineZ = await page.getByTestId("calendar-now-line").evaluate(zIndex);
+  expect(await running(page).locator("..").evaluate(zIndex)).toBeGreaterThan(lineZ);
 });

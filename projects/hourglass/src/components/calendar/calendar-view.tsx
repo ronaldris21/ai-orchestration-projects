@@ -31,7 +31,6 @@ type Props = {
  */
 export function CalendarView({ entries, view, date, dates, now: serverNow, timeZone, weekStartsOn }: Props) {
   const now = useNow(serverNow);
-  const [skewMs] = useState(() => serverNow.getTime() - Date.now());
   const { edits, actions, toasts, dismiss, patch, notify } = useEntryActions();
   const running = useRunningActions({ patch, notify });
   const [openId, setOpenId] = useState<string | null>(null);
@@ -57,7 +56,6 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
         entry={open ?? null}
         timeZone={timeZone}
         now={now}
-        serverNow={() => Date.now() + skewMs}
         actions={actions}
         running={running}
         // A Stop that answers late must not close another entry's dialog.
