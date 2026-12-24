@@ -62,7 +62,8 @@ export function TimesheetCell({ label, position, onKey, ...slot }: Props) {
         onMouseUp={(e) => e.preventDefault()}
         onBlur={() => cell.notice?.kind !== "ask" && cell.commit()}
         onKeyDown={onKeyDown}
-        className="h-8 w-full min-w-20 rounded-md border border-input bg-card px-5 text-center text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-invalid:border-destructive"
+        // Wide enough for h:mm:ss with two hour digits; the save mark may brush the end of such a value while it shows.
+        className="h-8 w-full min-w-23 rounded-md border border-input bg-card px-2 text-center text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-invalid:border-destructive"
       />
       <CellStatusMark status={cell.status} />
       <CellMessage cell={cell} input={input} id={messageId} label={label} />
