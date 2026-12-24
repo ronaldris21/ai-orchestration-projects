@@ -1,5 +1,7 @@
 # UI bake-off, round 1 (2026-12-24, CLK-242)
 
+**Covers round 1 only (one screen, the calendar). Round 2 (Projects, Team and Reports) started on 2026-12-24 and isn't included; its results may change these verdicts.** The variant PRs (#204 to #207, #211) will show round 2 work; the round 1 commits are in `runs.tsv`.
+
 Question: which design tools or habits should `ai-setup` use when agents build UI? Five builders got the same frozen brief (redesign Hourglass's calendar) on the same model. Only the approach differed.
 
 **Answer: add checks, not design tools.** No approach beat a plain builder with a detailed brief. All five designs hid or covered very short entries, and every automatic check passed them.
