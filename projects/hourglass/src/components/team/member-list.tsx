@@ -61,7 +61,7 @@ function Row({ member, asks }: { member: MemberRow; asks: MemberAsks }) {
           </span>
           {member.isYou && <Badge variant="accent">You</Badge>}
         </span>
-        <span className="min-w-0 truncate text-xs text-muted-foreground @[820px]:text-sm" title={member.email}>
+        <span className="min-w-0 text-xs text-muted-foreground wrap-anywhere @[820px]:text-sm">
           {member.email}
         </span>
       </div>
