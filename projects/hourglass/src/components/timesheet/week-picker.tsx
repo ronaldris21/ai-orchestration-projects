@@ -8,13 +8,15 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { shiftDate } from "@/lib/calendar/nav";
 import { isCivilDate } from "@/lib/reports/summary-url";
+import { timesheetHref } from "@/lib/timesheet/sheet";
 import { cn } from "@/lib/utils";
 
-const weekHref = (date: string) => `/timesheet?week=${date}`;
+type Props = { date: string; range: string; memberId?: string };
 
 /** Previous, next and this week, the week shown, and a date field that jumps to any week. The URL is the state. */
-export function WeekPicker({ date, range }: { date: string; range: string }) {
+export function WeekPicker({ date, range, memberId }: Props) {
   const router = useRouter();
+  const weekHref = (day?: string) => timesheetHref(day, memberId);
   const [field, setField] = useState({ week: date, text: date });
   // The field follows the week shown but stays mounted, so typing in it is not cut off by the navigation it causes.
   if (field.week !== date) setField({ week: date, text: date });
@@ -27,7 +29,7 @@ export function WeekPicker({ date, range }: { date: string; range: string }) {
         <Link href={weekHref(shiftDate("week", date, 1))} aria-label="Next week" title="Next week" className={cn(buttonVariants({ variant: "outline", size: "icon" }))}>
           <ChevronRight />
         </Link>
-        <Link href="/timesheet" className={cn(buttonVariants({ variant: "outline" }))}>
+        <Link href={weekHref()} className={cn(buttonVariants({ variant: "outline" }))}>
           This week
         </Link>
       </div>

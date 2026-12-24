@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { AddRow } from "./add-row";
 import { cellId, TimesheetCell } from "./timesheet-cell";
 
-type Props = { dates: string[]; rows: SheetRow[] };
+type Props = { dates: string[]; rows: SheetRow[]; memberId?: string };
 
 const rowName = ({ name, clientName }: SheetProject) => (clientName ? `${name} (${clientName})` : name);
 
@@ -82,7 +82,7 @@ function useRows(rows: SheetRow[], days: number) {
 }
 
 /** The week grid: a row per project, a cell per day, totals on the right and below. */
-export function TimesheetGrid({ dates, rows }: Props) {
+export function TimesheetGrid({ dates, rows, memberId }: Props) {
   const fmt = useFormat();
   const dayHeading = (date: string) => fmt.date(date, { weekday: true });
   const { shown, keep } = useRows(rows, dates.length);
@@ -124,6 +124,7 @@ export function TimesheetGrid({ dates, rows }: Props) {
                     <TimesheetCell
                       date={date}
                       projectId={row.project.id}
+                      memberId={memberId}
                       entries={row.cells[c]!}
                       label={`${rowName(row.project)}, ${dayHeading(date)}`}
                       position={{ row: r, col: c }}
