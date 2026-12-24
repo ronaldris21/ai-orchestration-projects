@@ -218,3 +218,33 @@ describe("saveTimesheetCell", () => {
     for (const input of bad) expect(await saveTimesheetCell(input)).toMatchObject({ ok: false, code: "invalid" });
   });
 });
+
+describe("a cell on a clock-change day holds exactly the typed duration (CLK-321)", () => {
+  const inNewYork = async () => {
+    const me = await makeCaller();
+    me.ctx.user.timezone = "America/New_York";
+    return me;
+  };
+  const stored = async (me: Me) => (await entries(me)).map((r) => [r.startedAt.toISOString(), r.endedAt!.toISOString(), r.durationSeconds]);
+
+  it.each([
+    ["spring", "2026-03-08", "2026-03-08T13:00:00.000Z", "2026-03-09T09:00:00.000Z"],
+    ["autumn", "2026-11-01", "2026-11-01T14:00:00.000Z", "2026-11-02T10:00:00.000Z"],
+  ])("creating, %s", async (_, date, start, end) => {
+    const me = await inNewYork();
+    const p = await makeProject(me);
+    expect(await save(p, "20", seen(), { date })).toMatchObject({ ok: true });
+    expect(await stored(me)).toEqual([[start, end, 72_000]]);
+  });
+
+  it.each([
+    ["spring", "2026-03-08", "2026-03-08T06:00:00.000Z", "2026-03-08T09:00:00.000Z"],
+    ["autumn", "2026-11-01", "2026-11-01T05:30:00.000Z", "2026-11-01T08:30:00.000Z"],
+  ])("changing the only entry over the change, %s", async (_, date, start, end) => {
+    const me = await inNewYork();
+    const p = await makeProject(me);
+    const id = await add(me, start, new Date(Date.parse(start) + 3_600_000).toISOString(), p);
+    expect(await save(p, "3", seen([id], 3600), { date })).toMatchObject({ ok: true });
+    expect(await stored(me)).toEqual([[start, end, 10_800]]);
+  });
+});

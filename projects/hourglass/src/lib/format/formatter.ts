@@ -10,6 +10,7 @@ export type Formatter = {
   /** Always `h:mm:ss`: the running timer, the tab title and the values of duration inputs, which must parse back. */
   durationExact(seconds: number): string;
   time(instant: Date): string;
+  wallClock(clock: string, bare?: boolean): string;
   timeRange(start: Date, end: Date): { text: string; extraDays: number };
   /** A range in words: the times, with the date on both ends when the local days differ. */
   span(start: Date, end: Date): string;
@@ -49,6 +50,7 @@ export function createFormatter({ timeZone, weekStart, dateFormat, timeFormat, d
     duration: (seconds) => formatDuration(seconds, durationFormat),
     durationExact: (seconds) => formatDuration(seconds, "full"),
     time,
+    wallClock: (text, bare) => formatInTimeZone(new Date(`2000-01-01T${text}:00Z`), "UTC", bare && timeFormat !== "24h" ? "h:mm" : clock),
     timeRange(start, end) {
       const days = (Date.parse(localDate(end, timeZone)) - Date.parse(localDate(start, timeZone))) / 86_400_000;
       return { text: `${time(start)} – ${time(end)}`, extraDays: Math.round(days) };

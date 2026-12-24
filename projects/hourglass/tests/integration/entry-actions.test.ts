@@ -223,6 +223,19 @@ describe("duplicate and continue", () => {
     expect(page.value.entries.map((e) => e.id)).toEqual([r.value.entry.id, w.entryId]);
   });
 
+  // CLK-321: America/New_York, 8 Mar 01:00-04:00 (2h) and 1 Nov 00:30-03:00 (3h30).
+  it.each([
+    ["spring", "2026-03-08T06:00:00Z", "2026-03-08T08:00:00Z", "2026-03-08T10:00:00.000Z"],
+    ["autumn", "2026-11-01T04:30:00Z", "2026-11-01T08:00:00Z", "2026-11-01T11:30:00.000Z"],
+  ])("duplicate on a %s clock-change day has the elapsed length of the original", async (_, start, end, copyEnd) => {
+    const w = await world();
+    const seconds = (Date.parse(end) - Date.parse(start)) / 1000;
+    await db.update(timeEntries).set({ startedAt: new Date(start), endedAt: new Date(end), durationSeconds: seconds }).where(eq(timeEntries.id, w.entryId));
+    const r = await actions.duplicateEntryAction(w.entryId);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.entry).toMatchObject({ startedAt: new Date(end), endedAt: new Date(copyEnd), durationSeconds: seconds });
+  });
+
   it("duplicate and a time edit answer the overlap question over the wire, and save with the flag", async () => {
     const w = await world();
     await db.insert(timeEntries).values({ workspaceId: w.wsA, userId: w.bob, description: "Standup", startedAt: new Date("2026-12-01T10:30:00Z"), endedAt: new Date("2026-12-01T11:30:00Z"), durationSeconds: 3600 });

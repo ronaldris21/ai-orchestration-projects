@@ -3,7 +3,9 @@
 import { useRef, useState } from "react";
 import { Input, Label } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { type Concerns, editEntryRange, editedEndOffset, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { type Concerns, editEntryRange, editedEndOffset, occurrenceNotes, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
+import { ClockNotes } from "./clock-notes";
 import { SaveOrConfirm } from "./entry-confirm";
 import type { EntryView } from "./entry-row";
 
@@ -53,6 +55,9 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
   const [saving, setSaving] = useState(false);
   const endRef = useRef<HTMLInputElement>(null);
   const days = editedEndOffset(fields, entry, timeZone);
+  const { wallClock } = useFormat();
+  const preview = editEntryRange(fields, entry, timeZone, wallClock);
+  const skipped = !preview.ok && preview.field ? preview.error : null;
   const set = (key: keyof RangeFields) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null);
     setAsked(null);
@@ -73,7 +78,7 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
       className="flex flex-col gap-3"
       onSubmit={async (e) => {
         e.preventDefault();
-        const range = editEntryRange(fields, entry, timeZone);
+        const range = editEntryRange(fields, entry, timeZone, wallClock);
         if (!range.ok) return setError(range.error);
         await save(range, false);
       }}
@@ -94,11 +99,7 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
           <Input id="entry-edit-end" ref={endRef} autoComplete="off" value={fields.end} onChange={set("end")} aria-invalid={!!error} className={clockInput} />
         </div>
       </div>
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <ClockNotes error={error ?? skipped} notes={preview.ok ? occurrenceNotes([preview.startAt, preview.endAt], timeZone, wallClock) : []} />
       <SaveOrConfirm
         size="sm"
         asked={asked?.concerns ?? null}
