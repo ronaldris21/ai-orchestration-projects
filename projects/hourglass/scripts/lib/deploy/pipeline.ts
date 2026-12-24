@@ -30,7 +30,7 @@ import { DEPLOY_LOCK, type Lock, LockBusyError, acquireLock } from "../lock";
 import {
   backupProduction,
   createRehearsalDb,
-  databaseFacts,
+  boundedFacts,
   productionDb,
   withSql,
   envUrl,
@@ -621,6 +621,8 @@ export type RollbackPlan = {
   eligible: (sha: string) => boolean;
   /** The contract migrations the database has, which the target must fit. Read on every choice (CLK-361). */
   contracts: () => Promise<Contract[]>;
+  /** Whether docker lists the version's image, when `eligible` doesn't already ask. */
+  imaged?: (sha: string) => boolean;
   record: (r: DeployRecord) => void;
   settleMs: number;
   /** What the person saw at the prompt. */
@@ -630,13 +632,13 @@ export type RollbackPlan = {
 const refuseRollback = (why: string) => console.error(maskSecrets(`refusing to roll back: ${why}`));
 
 /** Reads production and picks the target, or prints why not and returns null. */
-async function chooseRollback({ app, to, records, eligible, contracts, confirmed }: RollbackPlan) {
+async function chooseRollback({ app, to, records, eligible, contracts, imaged, confirmed }: RollbackPlan) {
   const read = await readOldApp(app);
   const current = "sha" in read ? read.sha : "";
   const reason = "reason" in read ? read.reason : `no ${app.name} container`;
   let choice: RollbackChoice;
   try {
-    choice = choiceWithin(await contracts(), records(), { current, reason }, to, eligible);
+    choice = choiceWithin(await contracts(), records(), { current, reason }, to, eligible, undefined, imaged);
   } catch (err) {
     choice = { refuse: `the version can't be checked against the database: ${err instanceof Error ? err.message : String(err)}. Nothing was changed.` };
   }
@@ -651,7 +653,7 @@ async function chooseRollback({ app, to, records, eligible, contracts, confirmed
 async function confirmNamedRollback(plan: RollbackPlan): Promise<RollbackPlan["confirmed"]> {
   const chosen = await chooseRollback(plan);
   if (!chosen) return undefined;
-  const recorded = await databaseFacts(productionDb().url).then((f) => f.recorded, () => null);
+  const recorded = await boundedFacts(productionDb().url).then((f) => f.recorded, () => null);
   const journal = JSON.parse(git("show", `${chosen.target}:${join(projectDirOf(chosen.target), "drizzle/meta/_journal.json")}`)) as { entries: unknown[] };
   if (await confirmRollback(rollbackSummary({ ...chosen, recorded, builtFor: journal.entries.length }), terminal())) return chosen;
   console.error("not confirmed. Nothing was changed.");
@@ -669,11 +671,13 @@ export async function rollback({ to }: { to?: string }): Promise<number> {
     return 1;
   }
   // Never roll production onto a commit that isn't on origin/main (e.g. a pre-review branch deploy).
-  const contracts = () => databaseContracts(productionDb().url, "origin/main", (m) => console.log(maskSecrets(`[rollback] ${m}`)));
+  const contracts = () => databaseContracts(productionDb().url, "origin/main", readHistory(), (m) => console.log(maskSecrets(`[rollback] ${m}`)));
   const plan: RollbackPlan = { app: APP["app-prod"], to, records: readHistory, eligible: onOriginMain, contracts, record: appendHistory, settleMs: DEPLOY_SETTLE_MS };
+  // Without `--to` a list that can't be read stops nothing: the images only narrow what a refusal names.
+  const images = await localImages().catch((err: Error) => (to ? refuseRollback(`${err.message}. Nothing was changed.`) : undefined));
+  if (images) plan.imaged = (sha) => images.includes(tagOf(sha));
   if (to) {
-    const images = await localImages().catch((err: Error) => refuseRollback(`${err.message}. Nothing was changed.`));
-    if (images === undefined) return 1;
+    if (!images) return 1;
     plan.eligible = (sha) => onOriginMain(sha) && images.includes(tagOf(sha));
     plan.confirmed = await confirmNamedRollback(plan);
     if (!plan.confirmed) return 1;

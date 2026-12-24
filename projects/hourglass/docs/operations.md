@@ -158,17 +158,20 @@ version). Then a person names the version: `pnpm run pipeline rollback --env pro
 ### Which versions the database supports (CLK-361)
 A migration headed `-- contract: CLK-NN expands-in: <tag>` changes the database so that only a version whose journal holds
 `<tag>` still works on it. Rollback and deploy refuse any other version (`scripts/lib/deploy/contract-floor.ts`). With no
-contract migration, nothing below changes an answer, except that a database that answers without a count stops a rollback.
+contract migration, nothing below changes an answer, except that a rollback stops on a database that answers without a
+count, and on one that can't be asked while `origin/main` lacks the newest production deploy.
 - **Rollback**, plain and `--to`, checks the target against the contracts the production database has: the first N entries
   of `origin/main`'s journal, N being the migrations it records. A `--to` reads them before its prompt and again under
   the lock; a plain rollback reads them under the lock.
   The refusal names the migration and the oldest version allowed. When no earlier version fits, it says to fix forward:
   revert or repair through dev → testing → main and deploy. No list or hint offers a version that would be refused.
-- **The database answers, but with no count** (no migrations table, a count of 0, or a server error: a refused
-  password, a server still starting up, no free connection): the rollback refuses and changes nothing. Check that it is the right database and that the role can read
-  `drizzle.__drizzle_migrations`.
-- **The database does not answer at all** (an outage): every migration on `origin/main` counts, and the rollback says so.
-  It can then refuse a version that would have worked, never accept one that would not.
+- **The database answers, but with no count** (no migrations table, a count of 0, or an error of the server such as a
+  refused password, a missing database or a missing permission): the rollback refuses and changes nothing. Check that it
+  is the right database and that the role can read `drizzle.__drizzle_migrations`.
+- **The database does not answer, or can't serve** (an outage; a server shutting down, crashed, starting up or out of
+  connections; a locked or stuck read, given up after a few seconds): every migration on `origin/main` counts, and the
+  rollback says so. It can then refuse a version that would have worked, never accept one that would not: when
+  `origin/main` lacks the newest production deploy in the records, it refuses and asks for `git fetch origin`.
 - **Deploy to production** checks the running version against every migration of the release, in `preflight` (also
   `pnpm run pipeline preflight`), before the build, the backup and the swap. Its refusal ends with the `rollback --to`
   command that puts a fitting version back first, or, when no deployed version fits, says to fix forward. Only a

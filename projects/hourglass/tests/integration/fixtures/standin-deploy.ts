@@ -68,7 +68,7 @@ const deployStandIn = () => runDeploy(lock, {
 const rollBackStandIn = () => runRollback(lock, {
   app, to: process.env.HOURGLASS_STANDIN_TO || undefined, records,
   eligible: () => true, record, settleMs: 0,
-  contracts: () => databaseContracts(db.url, process.env.HOURGLASS_STANDIN_CONTRACTS_REF || "HEAD", console.log),
+  contracts: () => databaseContracts(db.url, process.env.HOURGLASS_STANDIN_CONTRACTS_REF || "HEAD", records(), console.log),
   confirmed: process.env.HOURGLASS_STANDIN_SAW ? { current: process.env.HOURGLASS_STANDIN_SAW, tested: true } : undefined,
 });
 const code = await (mode === "rollback" ? rollBackStandIn() : deployStandIn());

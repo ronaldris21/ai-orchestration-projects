@@ -5,7 +5,7 @@ import postgres from "postgres";
 import { PROJECT_ROOT } from "../env";
 import { parseHeader } from "../migration-sql";
 import { JOURNAL_PATH, git, parseJournal } from "../migrations";
-import { databaseFacts } from "./database";
+import { boundedFacts, type databaseFacts } from "./database";
 import { type DeployRecord, NAME_ONE, type RollbackChoice, goodDeploy, rollbackChoice, rollbackCommand, sameCommit, tagOf, utcMinute } from "./history";
 import { projectAtRef } from "./project-dir";
 
@@ -44,21 +44,37 @@ export function unmetContract(sha: string, contracts: readonly Contract[], root 
 
 type Sources = { root?: string; facts?: typeof databaseFacts };
 
+/** The server's own errors that mean it is up and can't serve anyone: shutting down, crashed, starting up, no free connection. */
+const NOT_SERVING = new Set(["57P01", "57P02", "57P03", "53300"]);
+
+/** Without a count, `ref` stands for what production ran, so it must have the newest release that could have migrated. */
+function assertRefHasLastDeploy(records: readonly DeployRecord[], ref: string, root: string): void {
+  const last = records.findLast((r) => r.action === "deploy" && (r.result === "ok" || r.failedStep === "prod"));
+  if (!last) return;
+  try {
+    git(root, ["merge-base", "--is-ancestor", last.sha, ref]);
+  } catch {
+    throw new Error(`production was deployed with ${tagOf(last.sha)}, which ${ref} doesn't have: git fetch origin`);
+  }
+}
+
 /**
- * The contracts the database at `url` has, read from `ref`'s journal. An answer with no readable count refuses. With no
- * answer at all, every contract of `ref` counts, so a rollback stays possible in an outage and can only refuse too much.
+ * The contracts the database at `url` has, read from `ref`'s journal. An answer with no readable count refuses. A server
+ * that doesn't answer in time, or can't serve, counts every contract of `ref`, so a rollback stays possible in an outage
+ * and can only refuse too much; a `ref` without the newest release in `records` refuses.
  */
-export async function databaseContracts(url: string, ref: string, log: (m: string) => void, { root = PROJECT_ROOT, facts = databaseFacts }: Sources = {}): Promise<Contract[]> {
+export async function databaseContracts(url: string, ref: string, records: readonly DeployRecord[], log: (m: string) => void, { root = PROJECT_ROOT, facts = boundedFacts }: Sources = {}): Promise<Contract[]> {
   const recorded = await facts(url).then(
     (f) => f.recorded,
     (err: unknown) => {
-      // The server's own error is an answer: it is up, and the count can't be read.
-      if (err instanceof postgres.PostgresError) throw new Error(`the database answers and its migrations can't be read: ${err.message}`);
+      // Any other error of the server is an answer: it is up, and the count can't be read.
+      if (err instanceof postgres.PostgresError && !NOT_SERVING.has(err.code)) throw new Error(`the database answers and its migrations can't be read: ${err.message}`);
       return null;
     },
   );
   if (recorded === 0) throw new Error("the database answers and records no migrations: the wrong database, or a role that can't see them");
   if (recorded !== null) return contractsAt(ref, recorded, root);
+  assertRefHasLastDeploy(records, ref, root);
   log(`the database does not answer, so every migration on ${ref} is counted`);
   return contractsAt(ref, null, root).map((c) => ({ ...c, assumed: true }));
 }
@@ -74,6 +90,7 @@ export function choiceWithin(
   to: string | undefined,
   eligible: (sha: string) => boolean,
   root = PROJECT_ROOT,
+  imaged: (sha: string) => boolean = () => true,
 ): RollbackChoice {
   const choice = rollbackChoice(records, running, to, eligible);
   if (contracts.length === 0) return choice;
@@ -83,16 +100,17 @@ export function choiceWithin(
     if (!seen.has(sha)) seen.set(sha, unmetContract(sha, contracts, root));
     return seen.get(sha)!;
   };
+  // A target that fits needs no other version read: an old one nobody can read must not stop it.
+  if ("target" in choice && !unmet(choice.target)) return choice;
   const allowed = (sha: string) => eligible(sha) && !unmet(sha);
   const fitting = records.filter((r) => goodDeploy(r) && allowed(r.sha));
   const elsewhere = fitting.some((r) => !sameCommit(r.sha, running.current));
   const forward = "No earlier version works with this database: fix forward.";
   if ("target" in choice) {
-    const missing = unmet(choice.target);
-    if (!missing) return choice;
+    const missing = unmet(choice.target)!;
     const where = missing.assumed ? "may be" : "is";
     // The running version as the oldest one means nothing earlier works, even when a newer one does.
-    const [oldest] = fitting;
+    const oldest = fitting.find((r) => imaged(r.sha));
     const floor = oldest && !sameCommit(oldest.sha, running.current) ? `Oldest version allowed: ${tagOf(oldest.sha)}, deployed ${utcMinute(oldest.time)}.` : forward;
     return {
       refuse: `\`${missing.tag}\` (${missing.ticket}) ${where} in the production database and needs a version with \`${missing.expandsIn}\`; ${tagOf(choice.target)} doesn't have it. Nothing was changed. ${floor}`,

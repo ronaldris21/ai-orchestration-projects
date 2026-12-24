@@ -182,6 +182,19 @@ describe("choiceWithin: a rollback keeps to the versions the database supports",
     expect(refusal(within([deployed(1, sha.v0)], down))).toMatch(/fix forward\.$/);
   });
 
+  it("takes a target that fits without reading the older versions", () => {
+    const records = [deployed(1, "0".repeat(40)), ...history().slice(1)];
+    expect(within(records, on(sha.R2))).toMatchObject({ target: sha.R1 });
+    expect(within(records, on(sha.R2), tag(sha.R1))).toMatchObject({ target: sha.R1 });
+  });
+
+  it("names as the oldest version allowed one that has an image", () => {
+    const records = [...history(), deployed(4, sha.R3, sha.R2)];
+    const imaged = (s: string) => s !== sha.R1;
+    const text = refusal(choiceWithin([E], records, on(sha.R3), tag(sha.v0), all, repo, imaged));
+    expect(text).toMatch(new RegExp(`Oldest version allowed: ${tag(sha.R2)}, deployed 2026-12-03 10:00 UTC\\.$`));
+  });
+
   it("gives rollbackChoice's own answer with no contract, and reads no version", () => {
     const records = [deployed(1, "a".repeat(40)), deployed(2, "b".repeat(40), "a".repeat(40))];
     for (const [running, to] of [["b".repeat(40), undefined], ["a".repeat(40), undefined], ["", undefined], ["b".repeat(40), "abcabcabcabc"]] as const) {
@@ -227,7 +240,7 @@ describe("releaseRefusal: a production deploy, before anything changes", () => {
 
 describe("databaseContracts: what the production database says", () => {
   const facts = (answer: () => number) => async () => ({ tables: 1, recorded: answer() });
-  const read = (answer: () => number, said: string[] = []) => databaseContracts("postgres://x", sha.R3, (m) => said.push(m), { root: repo, facts: facts(answer) });
+  const read = (answer: () => number, said: string[] = []) => databaseContracts("postgres://x", sha.R3, history(), (m) => said.push(m), { root: repo, facts: facts(answer) });
   const throwing = (err: Error) => () => {
     throw err;
   };
@@ -245,13 +258,39 @@ describe("databaseContracts: what the production database says", () => {
     await expect(read(throwing(answered))).rejects.toThrow(/answers and its migrations can't be read: permission denied/);
   });
 
+  const serverSays = (code: string) => Object.assign(Object.create(postgres.PostgresError.prototype) as Error, { code, message: `server says ${code}` });
+
+  it.each(["57P01", "57P02", "57P03", "53300"])("counts main when the server is up and can't serve (%s)", async (code) => {
+    await expect(read(throwing(serverSays(code)))).resolves.toEqual([{ ...E, assumed: true }, { ...F, assumed: true }]);
+  });
+
+  it.each(["28P01", "42501"])("still refuses any other answer of the server (%s)", async (code) => {
+    await expect(read(throwing(serverSays(code)))).rejects.toThrow(`answers and its migrations can't be read: server says ${code}`);
+  });
+
   it("counts every migration of main when nothing answers, and says so", async () => {
     const said: string[] = [];
     await expect(read(throwing(new Error("connect ECONNREFUSED")), said)).resolves.toEqual([{ ...E, assumed: true }, { ...F, assumed: true }]);
     expect(said).toEqual([`the database does not answer, so every migration on ${sha.R3} is counted`]);
   });
 
+  const unanswered = (ref: string, records: DeployRecord[]) =>
+    databaseContracts("postgres://x", ref, records, () => {}, { root: repo, facts: facts(throwing(new Error("no answer"))) });
+
+  // R1 as origin/main lists no contract at all, though production ran the release that has one.
+  it.each([
+    ["a good deploy", () => [deployed(1, sha.R1), deployed(2, sha.R2)]],
+    ["a deploy that failed once it could migrate", () => [deployed(1, sha.R1), { ...deployed(2, sha.R2), result: "failed" as const, failedStep: "prod" }]],
+  ])("with no answer, refuses when origin/main lacks the newest release of %s", async (_, records) => {
+    await expect(unanswered(sha.R1, records())).rejects.toThrow(`production was deployed with ${tag(sha.R2)}, which ${sha.R1} doesn't have: git fetch origin`);
+  });
+
+  it("with no answer, a deploy that never reached production's database doesn't count, nor an older one", async () => {
+    const records = [deployed(1, sha.R2), deployed(2, sha.R1), { ...deployed(3, sha.R3), result: "failed" as const, failedStep: "build" }];
+    await expect(unanswered(sha.R1, records)).resolves.toEqual([]);
+  });
+
   it("finds that nothing answers on a closed port", async () => {
-    await expect(databaseContracts("postgres://u:p@127.0.0.1:1/x", sha.R2, () => {}, { root: repo })).resolves.toEqual([{ ...E, assumed: true }]);
+    await expect(databaseContracts("postgres://u:p@127.0.0.1:1/x", sha.R2, history().slice(0, 2), () => {}, { root: repo })).resolves.toEqual([{ ...E, assumed: true }]);
   });
 });
