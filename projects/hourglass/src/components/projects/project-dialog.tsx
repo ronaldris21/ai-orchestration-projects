@@ -191,20 +191,22 @@ function DiscardAsk({ keep, discard }: { keep: () => void; discard: () => void }
   return (
     <div role="alert" className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
       <p className="mr-auto text-sm font-medium">Discard what you changed?</p>
-      <Button
-        type="button"
-        variant="ghost"
-        autoFocus
-        onClick={() => {
-          keep();
-          document.getElementById("project-name")?.focus();
-        }}
-      >
-        Keep editing
-      </Button>
-      <Button type="button" variant="destructive" onClick={discard}>
-        Discard
-      </Button>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          autoFocus
+          onClick={() => {
+            keep();
+            document.getElementById("project-name")?.focus();
+          }}
+        >
+          Keep editing
+        </Button>
+        <Button type="button" variant="destructive" onClick={discard}>
+          Discard
+        </Button>
+      </div>
     </div>
   );
 }

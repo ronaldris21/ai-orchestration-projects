@@ -65,11 +65,11 @@ export function ProjectTable({ projects, sort, onSort, ...row }: Props) {
             <SortButton column="client" sort={sort} onSort={onSort} />
           </TableHead>
           <TableHead className="hidden w-28 px-4 @[580px]:table-cell">Billable</TableHead>
-          <TableHead aria-sort={ariaSort(sort, "tracked")} className="w-28 px-3 text-right">
+          <TableHead aria-sort={ariaSort(sort, "tracked")} className="w-24 px-2 text-right @[580px]:w-28 @[580px]:px-3">
             <SortButton column="tracked" sort={sort} onSort={onSort} />
           </TableHead>
           {row.canManage && (
-            <TableHead className="w-22 px-2 @[580px]:w-24 @[580px]:px-4">
+            <TableHead className="w-20 px-1 @[580px]:w-24 @[580px]:px-4">
               <span className="sr-only">Actions</span>
             </TableHead>
           )}
@@ -94,11 +94,12 @@ function ProjectRow({ project, canManage, showArchivedTag, onEdit, onArchived, o
 
   return (
     <TableRow data-testid="project-row" data-item-id={project.id} aria-busy={pending || undefined}>
-      <TableCell className="px-4 py-1.5">
+      <TableCell className="px-3 py-1.5 @[580px]:px-4">
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
             <span aria-hidden data-testid="project-color" data-color={project.color} className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: project.color }} />
-            <span className="truncate" title={project.name}>
+            {/* A phone gives the name two lines: one is too short to tell projects apart. */}
+            <span className="line-clamp-2 min-w-0 break-words whitespace-normal @[580px]:line-clamp-1" title={project.name}>
               {project.name}
             </span>
             {showArchivedTag && project.archived && <Badge>Archived</Badge>}
@@ -111,11 +112,11 @@ function ProjectRow({ project, canManage, showArchivedTag, onEdit, onArchived, o
       </TableCell>
       <TableCell className="hidden truncate px-4 py-1.5 text-muted-foreground @[580px]:table-cell">{client}</TableCell>
       <TableCell className={cn("hidden px-4 py-1.5 @[580px]:table-cell", !project.billableByDefault && "text-muted-foreground")}>{billable}</TableCell>
-      <TableCell data-testid="project-tracked" className={cn("px-4 py-1.5 text-right tabular-nums", project.trackedSeconds === 0 && "text-muted-foreground")}>
+      <TableCell data-testid="project-tracked" className={cn("px-2 py-1.5 text-right tabular-nums @[580px]:px-4", project.trackedSeconds === 0 && "text-muted-foreground")}>
         {project.trackedSeconds === 0 ? "No time" : fmt.duration(project.trackedSeconds)}
       </TableCell>
       {canManage && (
-        <TableCell className="px-2 py-1.5 @[580px]:px-4">
+        <TableCell className="px-1 py-1.5 @[580px]:px-4">
           <RowActions
             name={project.name}
             archived={project.archived}
