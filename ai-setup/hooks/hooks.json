@@ -35,12 +35,12 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Read|Grep|Bash|Edit|Write|NotebookEdit",
+        "matcher": "Read|Grep|Bash|Edit|Write|NotebookEdit|Skill",
         "hooks": [
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ai-guard\"",
-            "timeout": 10
+            "timeout": 30
           }
         ]
       },

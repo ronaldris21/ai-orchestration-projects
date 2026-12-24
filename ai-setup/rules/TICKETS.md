@@ -21,8 +21,8 @@ parent:                  # epic or parent ticket ID, if this is a subtask or rev
 depends_on:              # [CLK-7] tickets whose code this one needs; empty = can run in parallel
                          # blocked = its work is done or approved but it waits on a depends_on ticket;
                          # the log names the blocker and the status to return to when it lands
-touches:                 # main areas it changes, e.g. src/server/time-entries, drizzle; overlap = don't run in parallel
-risk:                    # high when touches matches config riskPaths (bin/ai-risk); high = plan approved before code
+touches:                 # files it changes, e.g. src/server/tags.ts, docs/; overlap = don't run in parallel
+risk:                    # high when this, touches or the diff matches riskPaths on origin/dev (bin/ai-risk); high = plan approved before code. Without one, ai-assign also refuses an empty or vague touches:
 size-exception:          # reason, if a high-risk diff must exceed 400 non-test lines
 ---
 
