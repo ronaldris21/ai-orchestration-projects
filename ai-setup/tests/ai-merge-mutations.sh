@@ -6,7 +6,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); jobs=${1:-4} only=${2:-.}
 work=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "${work:?}"' EXIT
-cp "$here/ai-merge-cases.sh" "$work/cases.sh"; n=0
+cp "$here/ai-merge-cases.sh" "$work/cases.sh"; cp "$here/_par.sh" "$work/"; n=0
 # cut <check> <perl substitution on the whole file> [file]
 cut_check() {
   [[ "$1" =~ $only ]] || return 0

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # A git read that fails is never "nothing to check": ai-test-edits, ai-stop-gate, ai-sync-tooling.
 # (ai-review-gate, ai-fresh-base and ai-patch-equiv have this in their own cases files.)
+# run-all: alone
 set -uo pipefail
 bin=${1:-$(cd "$(dirname "$0")/.." && pwd)/bin}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
