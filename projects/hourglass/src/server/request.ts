@@ -37,20 +37,18 @@ const PROTOCOL_RELATIVE = /^\/[\/\\]/;
  * to survive, and require the resolved path not to be protocol-relative either.
  */
 export function safeNext(value: unknown, fallback = "/tracker"): string {
-  const sent = nextPath.safeParse(value);
-  if (!sent.success) return fallback;
-  value = sent.data;
-  if (typeof value !== "string" || !value.startsWith("/") || value.includes("\\")) return fallback;
+  const next = nextPath.safeParse(value).data;
+  if (next === undefined || !next.startsWith("/") || next.includes("\\")) return fallback;
   let decoded: string;
   try {
-    decoded = decodeURIComponent(value);
+    decoded = decodeURIComponent(next);
   } catch {
     return fallback;
   }
   if (CONTROL.test(decoded) || PROTOCOL_RELATIVE.test(decoded)) return fallback;
   let url: URL;
   try {
-    url = new URL(value, NEXT_BASE);
+    url = new URL(next, NEXT_BASE);
   } catch {
     return fallback;
   }
@@ -78,7 +76,7 @@ const secretField = z.string().max(FIELD_MAX);
  */
 const REFUSED = " ";
 
-/** A form field, or "" when it is absent. A value that is not a bounded, clean string is never passed on. */
+/** A form field, or "" when it is absent. A refused value reads as REFUSED, or as "" for a secret. */
 export function field(form: FormData, name: string): string {
   const v = form instanceof FormData ? form.get(name) : null;
   if (v === null) return "";

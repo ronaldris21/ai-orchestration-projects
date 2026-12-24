@@ -5,7 +5,8 @@
  *    a "use server" module, every route handler, src/proxy.ts, and every page or layout export that takes `params` or
  *    `searchParams`. A parameter is parsed when a value derived from it is passed to `<zod schema>.parse/safeParse`, or
  *    to a function of ours whose own parameter is parsed (followed into src/server and src/lib, any depth). A parameter
- *    the function never reads needs no parse.
+ *    the function never reads needs no parse. The walk is per parameter, not per field: one parsed field of an object
+ *    satisfies it, so tests/integration/garbage-input.test.ts feeds the fields one by one.
  * 2. Every zod string schema has a `.max`/`.length`, and every date schema has both bounds.
  */
 import { readdirSync } from "node:fs";
@@ -308,13 +309,19 @@ function inlineActions(path: string, file: ts.SourceFile): Problem[] {
   return problems;
 }
 
-export function inputProblems(root: string, virtual: Record<string, string> = {}): Problem[] {
+/** The problems, and the name of every server action that takes an argument (the garbage suite must call each). */
+export function analyzeInputs(root: string, virtual: Record<string, string> = {}): { problems: Problem[]; actions: string[] } {
   const { program, files } = createProgram(root, virtual);
   const analysis = new Analysis(program);
   const checker = program.getTypeChecker();
-  return files.flatMap((name) => {
+  const actions: string[] = [];
+  const problems = files.flatMap((name) => {
     const file = program.getSourceFile(name)!;
     const path = relative(root, name);
+    if (entryKind(path, file) === "action") {
+      actions.push(...analysis.exportsOf(file).flatMap(([action, fn]) => (fn?.parameters.length ? [action] : [])));
+    }
     return [...entryProblems(analysis, path, file), ...inlineActions(path, file), ...schemaProblems(checker, path, file)];
   });
+  return { problems, actions };
 }

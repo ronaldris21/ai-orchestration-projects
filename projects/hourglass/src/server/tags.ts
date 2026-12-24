@@ -4,7 +4,7 @@ import "server-only";
 import { and, asc, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { tags, type Tag, type WorkspaceRole } from "@/db/schema";
-import { NAME_MAX_LENGTH, normalizeName, type NameCheck } from "@/lib/names";
+import { NAME_MAX_LENGTH, type NameCheck } from "@/lib/names";
 import { isUuid, nameContains, parseName, pgErrorCode, PG_UNIQUE_VIOLATION } from "./catalog-common";
 
 export type { Tag };
@@ -24,7 +24,7 @@ export const TAG_NAME_MAX = NAME_MAX_LENGTH;
 export type TagNameCheck = NameCheck;
 
 /** Trims (and collapses inner whitespace in) a tag name and checks it is 1–100 characters. */
-export const normalizeTagName = (raw: unknown): TagNameCheck => normalizeName(raw, "Tag name");
+export const normalizeTagName = (raw: unknown): TagNameCheck => parseName(raw, "Tag name");
 
 export function parseTagStatus(value: unknown): TagStatus {
   return value === "archived" || value === "all" ? value : "active";
@@ -63,7 +63,7 @@ export async function listTags(ctx: TagContext, { status = "active", search }: L
 }
 
 export async function createTag(ctx: TagContext, input: { name: unknown }): Promise<TagResult<Tag>> {
-  const name = parseName(input.name, "Tag name");
+  const name = normalizeTagName(input.name);
   if (!name.ok) return fail("invalid", name.message);
   try {
     const [row] = await getDb().insert(tags).values({ workspaceId: ctx.workspace.id, name: name.name }).returning();
@@ -77,7 +77,7 @@ export async function createTag(ctx: TagContext, input: { name: unknown }): Prom
 export async function renameTag(ctx: TagContext, id: unknown, input: { name: unknown }): Promise<TagResult<Tag>> {
   if (!canManageTags(ctx.role)) return forbidden();
   if (!isUuid(id)) return fail("not_found", NOT_FOUND);
-  const name = parseName(input.name, "Tag name");
+  const name = normalizeTagName(input.name);
   if (!name.ok) return fail("invalid", name.message);
   try {
     const [row] = await getDb().update(tags).set({ name: name.name }).where(scoped(ctx, id)).returning();

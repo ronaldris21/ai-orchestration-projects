@@ -1,19 +1,26 @@
 // CLK-49: every server entry point parses its arguments with zod, and no schema takes an unbounded string or date.
 // The rules are in ./support/input-boundary.ts; the only exemptions are in ./input-boundary.exemptions.ts.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { EXEMPT, TODO } from "./input-boundary.exemptions";
-import { inputProblems } from "./support/input-boundary";
+import { analyzeInputs } from "./support/input-boundary";
 
 const root = join(import.meta.dirname, "../..");
 
 describe("server entry points and their schemas", { timeout: 120_000 }, () => {
-  const problems = inputProblems(root);
+  const { problems, actions } = analyzeInputs(root);
   const listed = new Set([...Object.keys(EXEMPT), ...Object.keys(TODO)]);
 
   it("parse every argument with zod and bound every string and date", () => {
     const open = problems.filter((p) => !listed.has(p.key)).map((p) => `${p.message}   [${p.key}]`);
     expect(open, "parse the argument with a schema from @/lib/input, or bound the schema (docs: CLAUDE.md, Rules and their enforcers)").toEqual([]);
+  });
+
+  it("are all fed the garbage set", () => {
+    const suite = readFileSync(join(root, "tests/integration/garbage-input.test.ts"), "utf8");
+    expect(actions.length).toBeGreaterThan(30);
+    expect(actions.filter((name) => !suite.includes(`.${name}(`)), "add an expectNoServerError line for these to tests/integration/garbage-input.test.ts").toEqual([]);
   });
 
   it("has no exemption or TODO left over from a fixed problem", () => {
@@ -25,7 +32,7 @@ describe("server entry points and their schemas", { timeout: 120_000 }, () => {
 /** The walk itself, over planted files: what it must catch, and what it must let through. */
 describe("the input-boundary walk", { timeout: 120_000 }, () => {
   const action = (body: string) => `"use server";\nimport { z } from "zod";\n${body}`;
-  const found = inputProblems(root, {
+  const found = analyzeInputs(root, {
     "src/app/plant/actions.ts": action(`
       import { createTag } from "@/server/tags";
       const name = z.string().max(10);
@@ -44,7 +51,7 @@ describe("the input-boundary walk", { timeout: 120_000 }, () => {
       import { z } from "zod";
       export const loose = z.object({ name: z.string().trim(), at: z.date().min(new Date(0)), on: z.iso.date(), link: z.url() });
       export const tight = z.object({ name: z.string().max(5), at: z.date().min(new Date(0)).max(new Date(1)), on: z.iso.date().refine(Boolean), id: z.guid() });`,
-  }).filter((p) => p.key.includes("plant"));
+  }).problems.filter((p) => p.key.includes("plant"));
 
   it("catches unparsed arguments of actions, pages and route handlers, and unbounded strings and dates", () => {
     expect(found.map((p) => p.key).sort()).toEqual([

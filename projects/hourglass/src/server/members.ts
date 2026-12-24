@@ -123,7 +123,6 @@ export async function renameWorkspace(db: Db, ctx: TeamContext, rawName: string)
 
 export type InvitePreview = { workspaceName: string; email: string; role: WorkspaceRole };
 
-/** A token as createInvite makes them (base64url), bounded. */
 const inviteToken = z.string().max(128).regex(/^[A-Za-z0-9_-]+$/);
 
 /** What an invite link points at, if it is still valid; null for a malformed, oversized or unknown token. */

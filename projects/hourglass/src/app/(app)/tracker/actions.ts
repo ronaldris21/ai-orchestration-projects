@@ -15,7 +15,6 @@ const toRunning = (e: EntryView): RunningTimer => ({
   ...displayRefs(e),
 });
 
-/** What an id that can't name a timer answers: the same as the id of one that stopped. */
 const NOT_RUNNING = { ok: false, error: "This timer isn't running anymore.", code: "not_found" } as const;
 
 function shape<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U> {
