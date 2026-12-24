@@ -23,6 +23,7 @@ test.describe("in Nadia Studio", () => {
     await expect(invitee.getByRole("heading", { name: "Join Nadia Studio" })).toBeVisible();
     await expect(invitee.getByText("invited to join as an admin")).toBeVisible();
     await expect(invitee.getByRole("link", { name: "Create an account to join" })).toBeVisible();
+    await expect(invitee.getByRole("link", { name: "I already have an account" })).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
     await expect(invitee.getByRole("button", { name: "Accept invite" })).toHaveCount(0);
 
     await signUp(invitee, { name: "Lena Lead", email: inviteeEmail, workspace: "Lena Solo" });
