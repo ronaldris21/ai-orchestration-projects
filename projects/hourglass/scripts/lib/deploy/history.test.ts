@@ -281,6 +281,16 @@ describe("rollbackChoice (CLK-297)", () => {
       expect(rollbackChoice(afterFailedSwap, running(NEW), undefined, all)).toMatchObject({ target: NOW });
     });
 
+    it.each([["went through", "ok", ""], ["failed its smoke", "failed", "smoke"]] as const)("refuses, and never picks an older version, after two --to when the first one %s: away from the new version, then back to it", (_what, result, step) => {
+      const log = [
+        ...good,
+        at(rec("deploy", NEW, "ok", NOW.slice(0, 12)), "2026-12-29T15:10:00.000Z"),
+        at(rec("rollback", NOW, result, NEW.slice(0, 12)), "2026-12-29T15:20:00.000Z", step),
+        at(rec("rollback", NEW, "ok", NOW.slice(0, 12)), "2026-12-29T15:30:00.000Z"),
+      ];
+      expect(rollbackChoice(log, running(NEW), undefined, all)).toEqual({ refuse: expect.any(String) });
+    });
+
     it("works again once a later deploy went through", () => {
       expect(rollbackChoice([...afterFailedSwap, rec("deploy", NEW, "ok", NOW)], running(NEW), undefined, all)).toMatchObject({ target: NOW });
     });

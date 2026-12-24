@@ -48,7 +48,7 @@ export const sameCommit = (a: string, b: string) => a.length > 0 && b.length > 0
 
 /**
  * The commit `pnpm pipeline rollback` returns production to, given the log and what app-prod runs now.
- * It returns what the deploy of the current commit replaced, unless production was rolled back away from that since.
+ * It returns what the deploy of the current commit replaced, or null if production was rolled back away from that since.
  * Otherwise it walks back through successful deploys: the newest successful deploy older than the one that installed the
  * current commit, skipping commits that were rolled back away from. Rolling back twice goes two deploys back,
  * never forth again. Commits that fail `eligible` (in practice: not on origin/main) are skipped too.
@@ -75,7 +75,8 @@ export function rollbackTarget(
   const installed = own.findLast((r) => r.prevSha && !sameCommit(r.prevSha, currentSha));
   const replaced = installed && deploys.find((r) => sameCommit(r.sha, installed.prevSha));
   const left = replaced && records.slice(records.indexOf(installed)).some((r) => r.action === "rollback" && r.result === "ok" && sameCommit(r.prevSha, replaced.sha));
-  if (replaced && !left && eligible(replaced.sha)) return replaced.sha;
+  if (left) return null;
+  if (replaced && eligible(replaced.sha)) return replaced.sha;
   for (let j = (i < 0 ? deploys.length : i) - 1; j >= 0; j--) {
     const sha = deploys[j]!.sha;
     if (!sameCommit(sha, currentSha) && ![...rejected].some((x) => sameCommit(x, sha)) && eligible(sha)) return sha;
