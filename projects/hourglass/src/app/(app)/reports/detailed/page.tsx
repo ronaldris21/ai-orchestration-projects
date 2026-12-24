@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DetailedPager } from "@/components/reports/detailed-pager";
 import { DetailedTable } from "@/components/reports/detailed-table";
+import { ExportLink } from "@/components/reports/export-link";
 import { ReportTotals } from "@/components/reports/report-totals";
 import { SummaryFilters } from "@/components/reports/summary-filters";
 import { SummaryResults, SummaryUpdatingProvider } from "@/components/reports/summary-updating";
@@ -28,7 +29,7 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
     <SummaryUpdatingProvider>
       <PickerCatalogProvider {...catalog}>
         <div className="flex flex-col gap-6">
-          <SummaryFilters params={params} options={options} presets={summaryPresets(zone)} activePreset={matchPreset(params, zone)} grouping={false} />
+          <SummaryFilters params={params} options={options} presets={summaryPresets(zone)} activePreset={matchPreset(params, zone)} grouping={false} action={<ExportLink report="detailed" query={query} />} />
           <SummaryResults>
             <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} fmt={fmt} />
             <div className="flex flex-col gap-3">

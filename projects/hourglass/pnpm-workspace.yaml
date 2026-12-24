@@ -29,6 +29,7 @@ pipelines:
   cd-once: ["pipeline:cd-once"] # = `pnpm run pipeline cd --once`: `pnpm pipeline` treats --once as its own flag
   "cd:install": ["pipeline:cd:install"]
   "cd:uninstall": ["pipeline:cd:uninstall"]
+  nightly: ["pipeline:nightly"] # CLK-246: full CI of the dev tip, run by the launchd agent
   preview: ["pipeline:preview"]
   preview-stop: ["pipeline:preview-stop"] # `pnpm pipeline` rejects flags, so `preview --stop` gets a name
   status: ["pipeline:status"]
