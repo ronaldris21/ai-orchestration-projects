@@ -24,7 +24,7 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
    - **A first production deploy is declared:** `pnpm run pipeline deploy --env production --first-production-deploy`, accepted only with no
      container, no record, an empty database and free addresses. If it stops after its migrations began and before app-prod exists, a retry is refused; the owner recreates that database.
    - **Settings:** a production deploy, any rollback and `preflight` refuse when this checkout's `.env.production` is not the main
-     checkout's (an old copy would bring a rotated secret back). The message has the `cp` line and never a value or a hash.
+     checkout's (an old copy would bring a rotated secret back). A deploy checks it before the deploy tests and again under the lock. The message has the `cp` line and never a value or a hash.
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
 1b. **regression** (CLK-102; every deploy with a testing step, before `test`): the full e2e suite (`tests/e2e` of the
    pinned commit, minus `NOT_IN_RELEASE_GATE` in `tests/e2e/release-gate.ts`) against the release image

@@ -191,7 +191,7 @@ export async function preflightCommand(): Promise<number> {
 
 export type DeployOptions = { env: DeployTarget; allowBranch?: boolean; firstDeploy?: boolean };
 
-/** HEAD with the refusals that need no lock. Prints why and returns null when this commit may not be deployed. */
+/** HEAD with the refusals that need no lock. Prints why and returns null when it may not be deployed. Runs again under the lock: the deploy tests take minutes. */
 function pinRelease(opts: DeployOptions): { sha: string; branch: string; blocked: string | null; target: DeployTarget; want: string } | null {
   const sha = git("rev-parse", "HEAD");
   const branch = git("rev-parse", "--abbrev-ref", "HEAD");
@@ -201,6 +201,11 @@ function pinRelease(opts: DeployOptions): { sha: string; branch: string; blocked
     return null;
   }
   const target = opts.env;
+  const settings = target === "production" ? productionSettingsRefusal() : null;
+  if (settings) {
+    console.error(`refusing to deploy to production: ${settings}. Nothing was changed.`);
+    return null;
+  }
   const want = RELEASE_BRANCH[target];
   const blocked = deployBlockedReason({
     target,
@@ -222,8 +227,7 @@ function pinRelease(opts: DeployOptions): { sha: string; branch: string; blocked
 
 export async function deploy(opts: DeployOptions): Promise<number> {
   const target = opts.env;
-  const refusal =
-    testHookRefusal(testHooksSet(process.env), target, opts.allowBranch === true) ?? (target === "production" ? productionSettingsRefusal() : null);
+  const refusal = testHookRefusal(testHooksSet(process.env), target, opts.allowBranch === true);
   if (refusal) {
     console.error(`refusing to deploy to ${target}: ${refusal}. Nothing was changed.`);
     return 1;
