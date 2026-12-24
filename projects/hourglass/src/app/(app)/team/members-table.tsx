@@ -75,7 +75,7 @@ function Member({ member, workspaceName, notify, focusAfterRemove }: Shared & { 
           </Avatar>
           <div className="flex min-w-0 flex-col">
             <span className="flex min-w-0 items-center gap-2 font-medium">
-              <span className="line-clamp-2 break-words sm:block sm:truncate" title={name}>
+              <span className="line-clamp-2 break-words whitespace-normal sm:block sm:truncate" title={name}>
                 {name}
               </span>
               {you && <Badge>You</Badge>}
