@@ -212,14 +212,17 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   const sendStop = async (press: StopIntent, { unsaved, again }: { unsaved?: string; again?: boolean }) => {
     const { id } = press;
     unconfirmedStop.current = press;
+    stopIntent.set(press);
     const r = await mutate(async () => {
       if (unsaved !== undefined) await updateTimerAction(id, { description: unsaved });
       return again ? stopTimerAction(id, sincePress(press)) : stopTimerAction(id);
     });
-    // No answer at all can just be this page unloading: the intent then stays for the next load.
     if (r.ok || r.code === "not_found") {
       unconfirmedStop.current = null;
       stopIntent.clear();
+    } else {
+      await stopIntent.abandon(press);
+      if (barRef.current.phase === "idle") setOldStillRuns(true);
     }
     if (!r.ok || r.value.discarded) releaseList();
     if (r.ok) notify("info", r.value.discarded ? NOTHING_SAVED : `Saved ${fmt.duration(r.value.durationSeconds ?? 0)}.`);
@@ -237,9 +240,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     setPending("stop");
     setBar({ phase: "idle", draft: EMPTY_DRAFT });
     billableTouched.current = false;
-    const press = { id, clickedAt: clock.now() };
-    stopIntent.set(press);
-    const r = await sendStop(press, { unsaved });
+    const r = await sendStop({ id, clickedAt: clock.now() }, { unsaved });
     setPending(null);
     if (!r.ok) reportAndResync(r);
   };

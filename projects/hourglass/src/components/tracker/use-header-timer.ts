@@ -22,16 +22,13 @@ type Options = {
   /** The timer bar is on this page and owns the timer: nothing is read or shown here. */
   away: boolean;
   clock: Clock;
-  /** Told each time the server says what runs: a render of the layout, or a read. */
-  onAnswer: (snap: TimerSnapshot) => void;
 };
 
 /**
  * The running timer for the header, always as the server last told it: from a render of the layout, then read again on
- * each new page (a navigation doesn't render the layout), when the tab regains focus and when the browser is back
- * online. Never on an interval.
+ * each new page (a navigation doesn't render the layout) and when the tab regains focus. Never on an interval.
  */
-export function useHeaderTimer({ initial, pathname, away, clock, onAnswer }: Options) {
+export function useHeaderTimer({ initial, pathname, away, clock }: Options) {
   const [timer, setTimer] = useState<HeldTimer>(() => hold(initial, clock));
   const [seen, setSeen] = useState({ initial, away });
   if (seen.initial !== initial || seen.away !== away) {
@@ -43,27 +40,19 @@ export function useHeaderTimer({ initial, pathname, away, clock, onAnswer }: Opt
 
   /** Counts reads and renders, so a slow read never replaces a newer answer. */
   const generation = useRef(0);
-  const tell = useRef(onAnswer);
-  useEffect(() => {
-    tell.current = onAnswer;
-  });
   useEffect(() => {
     generation.current++;
-    if (initial) tell.current(initial);
   }, [initial]);
 
-  /** False when the server could not be reached. */
+  /** Null when the server could not be reached. */
   const read = useCallback(async () => {
     const mine = ++generation.current;
     try {
       const snap = await getTimerAction();
-      if (snap && mine === generation.current) {
-        setTimer(hold(snap, clock));
-        tell.current(snap);
-      }
-      return true;
+      if (snap && mine === generation.current) setTimer(hold(snap, clock));
+      return snap ?? null;
     } catch {
-      return false;
+      return null;
     }
   }, [clock]);
 
@@ -81,12 +70,10 @@ export function useHeaderTimer({ initial, pathname, away, clock, onAnswer }: Opt
     };
     document.addEventListener("visibilitychange", onBack);
     window.addEventListener("focus", onBack);
-    window.addEventListener("online", onBack);
     window.addEventListener(TIMER_CHANGED, onBack);
     return () => {
       document.removeEventListener("visibilitychange", onBack);
       window.removeEventListener("focus", onBack);
-      window.removeEventListener("online", onBack);
       window.removeEventListener(TIMER_CHANGED, onBack);
     };
   }, [away, read]);

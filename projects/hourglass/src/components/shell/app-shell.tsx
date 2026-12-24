@@ -21,7 +21,7 @@ type Props = {
   user: { name: string; email: string };
   workspace: Ws;
   workspaces: Ws[];
-  /** Live state for the top bar, on its own row on a narrow screen. Takes no room while it renders nothing. */
+  /** Live state for the top bar, on its own row on a narrow screen, else never squeezed: the workspace name gives way to it. Takes no room while it renders nothing. */
   status?: React.ReactNode;
 };
 
@@ -62,7 +62,7 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
         <div className="ml-4 hidden min-w-0 items-center gap-2 border-l pl-4 text-sm text-muted-foreground sm:flex">
           <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} />
         </div>
-        <div data-slot="header-status" className="order-last w-full min-w-0 empty:hidden md:order-none md:ml-4 md:w-auto md:flex-auto">
+        <div data-slot="header-status" className="order-last w-full min-w-0 empty:hidden md:order-none md:ml-4 md:w-auto md:flex-[1_0_auto]">
           {status}
         </div>
         <div className="ml-auto flex h-[calc(3.5rem-1px)] items-center gap-1">

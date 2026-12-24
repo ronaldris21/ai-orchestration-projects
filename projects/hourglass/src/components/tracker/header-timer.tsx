@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/lib/format/provider";
@@ -24,26 +24,15 @@ export function HeaderTimer({ initial, stopping, clock = systemClock }: Props) {
   const away = pathname === TRACKER;
   const fmt = useFormat();
   const [resume] = useState(() => (!away && stopping && initial?.running?.id === stopping.id ? stopping : null));
-  const { pending, notice, stop, send, answered, forget } = useHeaderStop({ resume, clock });
-  const { timer, drop, read } = useHeaderTimer({ initial, pathname, away, clock, onAnswer: answered });
+  const { timer, drop, read } = useHeaderTimer({ initial, pathname, away, clock });
+  const { pending, notice, stop } = useHeaderStop({ resume, drop, read, clock });
   const elapsed = useElapsedSeconds(timer?.startedAt ?? null, clock);
   const time = fmt.durationExact(elapsed);
   useTabTitle(timer ? timerTitle(time, timer.description) : null);
 
-  // The timer bar reads the same cookie and sends the press itself.
-  useEffect(() => {
-    if (away) void Promise.resolve().then(forget);
-  }, [away, forget]);
-
-  useEffect(() => {
-    if (resume) void Promise.resolve().then(() => send(resume, true, { drop, read }));
-    // Once per page load.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   return (
     <>
-      {timer && <TimerChip time={time} description={timer.description} pending={pending} onStop={() => stop(timer.id, { drop, read })} />}
+      {timer && <TimerChip time={time} description={timer.description} pending={pending} onStop={() => stop(timer.id)} />}
       {notice && <TimerToast kind={notice.kind} text={notice.text} testId="header-timer-notice" />}
     </>
   );
@@ -60,7 +49,7 @@ function TimerChip({ time, description, pending, onStop }: ChipProps) {
       <span data-testid="header-timer-elapsed" className="font-semibold tabular-nums" suppressHydrationWarning>
         {time}
       </span>
-      <span title={label} className="min-w-0 flex-1 truncate text-muted-foreground md:max-w-64 md:flex-initial">
+      <span title={label} className="min-w-0 flex-1 truncate text-muted-foreground md:max-w-32 md:flex-initial lg:max-w-64">
         {label}
       </span>
       <Button size="sm" aria-label="Stop timer" pending={pending} disabled={!ready} onClick={onStop}>

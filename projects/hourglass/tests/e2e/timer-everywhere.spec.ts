@@ -214,6 +214,8 @@ for (const then of ["reloads", "opens the tracker"] as const) {
     await page.context().setOffline(true);
     await chipStop(page).click();
     await settledUnanswered(page);
+    // In the background: the pressing tab reads nothing when the network is back.
+    await page.evaluate(() => Object.defineProperty(document, "visibilityState", { get: () => "hidden" }));
     await other.bringToFront();
     await page.context().setOffline(false);
     await comeBack(other);

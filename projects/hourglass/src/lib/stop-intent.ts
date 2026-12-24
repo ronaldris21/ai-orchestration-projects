@@ -1,6 +1,6 @@
-// A timer the user told to stop, until the server answers. It is kept in a cookie, so that the render of a page loaded
-// in between knows about it: that render can read the database before the stop commits, or the unload can keep the stop
-// from being sent at all.
+// A timer the user told to stop, while the stop is on its way. It is kept in a cookie, so that the render of a page
+// loaded in between knows about it: that render can read the database before the stop commits, or the unload can keep
+// the stop from being sent at all. A send that fails ends the press: nothing sends it later.
 
 /** `clickedAt` is the browser's clock when Stop was pressed. Only the time since then goes to the server, so its skew cancels out. */
 export type StopIntent = { id: string; clickedAt: number };
@@ -20,7 +20,21 @@ const write = (value: string, maxAgeSeconds: number) => {
   document.cookie = `${STOP_INTENT_COOKIE}=${value}; Path=/; Max-Age=${maxAgeSeconds}; SameSite=Lax`;
 };
 
+/** A page cut off by its own reload or navigation is gone before this has passed. */
+const UNLOAD_GRACE_MS = 1_000;
+
 export const stopIntent = {
   set: ({ id, clickedAt }: StopIntent) => write(`${id}.${clickedAt}`, STOP_MAX_AGE_MS / 1000),
   clear: () => write("", 0),
+  /**
+   * For a send that got no answer: forgets the press, unless the failure is this page being unloaded. Then this never
+   * resolves and the next page still has the cookie. Another press, from another tab, is left alone.
+   */
+  abandon: ({ id, clickedAt }: StopIntent) =>
+    new Promise<void>((done) =>
+      setTimeout(() => {
+        if (document.cookie.split("; ").includes(`${STOP_INTENT_COOKIE}=${id}.${clickedAt}`)) write("", 0);
+        done();
+      }, UNLOAD_GRACE_MS),
+    ),
 };

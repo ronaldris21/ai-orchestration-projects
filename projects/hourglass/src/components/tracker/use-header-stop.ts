@@ -1,72 +1,60 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { stopTimerAction } from "@/app/(app)/tracker/actions";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { type StopIntent, stopIntent } from "@/lib/stop-intent";
-import { call, NOTHING_SAVED, STOPPED_ELSEWHERE } from "./call-action";
+import { call, NETWORK_ERROR, NOTHING_SAVED, STOPPED_ELSEWHERE } from "./call-action";
 import type { Clock } from "./use-elapsed";
 
 const NOTICE_MS = 5_000;
-const STILL_PENDING = "Couldn't reach the server. The Stop is still pending.";
-const DID_NOT_STOP = "The Stop didn't get through: your timer is still running.";
+const DID_NOT_STOP = "Couldn't reach the server: the Stop didn't get through and your timer is still running.";
 
 type Notice = { kind: "error" | "info"; text: string };
-type Timer = { drop: (id: string) => void; read: () => Promise<boolean> };
-/** A press the server hasn't answered, and whether it is on its way. */
-type Kept = { press: StopIntent; sending: boolean };
+type Options = {
+  /** A press the last page load left on its way: sent again. */
+  resume: StopIntent | null;
+  drop: (id: string) => void;
+  read: () => Promise<TimerSnapshot | null>;
+  clock: Clock;
+};
 
-/**
- * Stop from the header. A press with no answer stays kept, and looks pending, until the server tells what runs: from
- * then on what the user sees is the truth, so the press is forgotten and nothing sends it later.
- */
-export function useHeaderStop({ resume, clock }: { resume: StopIntent | null; clock: Clock }) {
+/** Stop from the header. A press is over once its send settles, answered or not: see stop-intent.ts. */
+export function useHeaderStop({ resume, drop, read, clock }: Options) {
   const router = useRouter();
   const [pending, setPending] = useState(resume !== null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const kept = useRef<Kept | null>(null);
 
-  const forget = useCallback(() => {
-    kept.current = null;
-    setPending(false);
-  }, []);
-
-  /** To be called with every answer about the running timer. */
-  const answered = useCallback(
-    (snap: TimerSnapshot) => {
-      const k = kept.current;
-      if (!k || k.sending) return;
-      forget();
-      stopIntent.clear();
-      if (snap.running?.id === k.press.id) setNotice({ kind: "error", text: DID_NOT_STOP });
-      else router.refresh();
-    },
-    [forget, router],
-  );
-
-  const send = async (press: StopIntent, again: boolean, { drop, read }: Timer) => {
-    kept.current = { press, sending: true };
+  const send = async (press: StopIntent, again: boolean) => {
+    stopIntent.set(press);
     setPending(true);
     setNotice(null);
     const r = await call(() => (again ? stopTimerAction(press.id, Math.max(0, Math.round(clock.now() - press.clickedAt))) : stopTimerAction(press.id)));
     if (r.ok || r.code === "not_found") {
-      forget();
       stopIntent.clear();
       drop(press.id);
       router.refresh();
       setNotice(stopNotice(r, again));
+      setPending(false);
       return;
     }
-    kept.current = { press, sending: false };
-    setNotice((await read()) ? stopNotice(r, again) : { kind: "error", text: STILL_PENDING });
+    await stopIntent.abandon(press);
+    setPending(false);
+    setNotice({ kind: "error", text: r.error === NETWORK_ERROR ? DID_NOT_STOP : r.error });
+    // Only the answer may have been lost.
+    const seen = await read();
+    if (seen && seen.running?.id !== press.id) {
+      setNotice(null);
+      router.refresh();
+    }
   };
 
-  const stop = (id: string, timer: Timer) => {
-    const press = { id, clickedAt: clock.now() };
-    stopIntent.set(press);
-    void send(press, false, timer);
-  };
+  useEffect(() => {
+    if (resume) void Promise.resolve().then(() => send(resume, true));
+    // Once per page load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!notice) return;
@@ -74,13 +62,13 @@ export function useHeaderStop({ resume, clock }: { resume: StopIntent | null; cl
     return () => clearTimeout(t);
   }, [notice]);
 
-  /** `forget` leaves the cookie: it is for the timer bar, which takes a kept press over. */
-  return { pending, notice, stop, send, answered, forget };
+  const stop = (id: string) => void send({ id, clickedAt: clock.now() }, false);
+
+  return { pending, notice, stop };
 }
 
-/** What to say after a stop. One sent again that finds nothing running already got through the first time. */
+/** What to say after an answered stop. One sent again that finds nothing running already got through the first time. */
 function stopNotice(r: Awaited<ReturnType<typeof stopTimerAction>>, again: boolean): Notice | null {
   if (r.ok) return r.value.discarded ? { kind: "info", text: NOTHING_SAVED } : null;
-  if (r.code !== "not_found") return { kind: "error", text: r.error };
   return again ? null : { kind: "error", text: STOPPED_ELSEWHERE };
 }
