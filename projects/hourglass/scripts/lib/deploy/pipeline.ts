@@ -6,9 +6,8 @@
 // mid-deploy, or edits to the working tree, can't leak in.
 //
 // Each environment runs only the reviewed tip of its branch (TEAM.md → Code flow: ticket → dev → testing → main):
-// `deploy` ships a clean `main` tip that is on origin/main through testing to production; `deploy --env testing`
-// ships a clean `testing` tip that is on origin/testing to testing only. `--allow-branch` ships any other commit to
-// testing only.
+// `deploy --env production` ships a clean `main` tip that is on origin/main through testing to production; `--env testing`
+// ships a clean `testing` tip that is on origin/testing to testing only, and with `--allow-branch` any other commit.
 //
 // Losing the lock or getting a signal stops the run safely (guard.ts): running commands are killed and awaited, then
 // production is swapped back if this run had touched it, and only then is the lock released. Every irreversible step
@@ -156,10 +155,10 @@ async function underDeployLock(fn: (lock: Lock) => Promise<number>): Promise<num
 
 const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right after the named step's work
 
-export type DeployOptions = { env?: DeployTarget; allowBranch?: boolean };
+export type DeployOptions = { env: DeployTarget; allowBranch?: boolean };
 
-export async function deploy(opts: DeployOptions = {}): Promise<number> {
-  const target: DeployTarget = opts.env ?? "production";
+export async function deploy(opts: DeployOptions): Promise<number> {
+  const target = opts.env;
   const refusal = testHookRefusal(testHooksSet(process.env), target, opts.allowBranch === true);
   if (refusal) {
     console.error(`refusing to deploy to ${target}: ${refusal}. Nothing was changed.`);
@@ -177,7 +176,7 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
     console.error(`refusing to deploy: tracked files under ${PROJECT_ROOT} have uncommitted changes`);
     return 1;
   }
-  const target: DeployTarget = opts.env ?? "production";
+  const target = opts.env;
   const want = RELEASE_BRANCH[target];
   const blocked = deployBlockedReason({
     target,
@@ -190,7 +189,7 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
     const hint =
       target === "production" && branch === RELEASE_BRANCH.testing
         ? "`pnpm pipeline deploy-testing` ships the testing branch to testing."
-        : "`pnpm run pipeline deploy --allow-branch` ships it to testing only.";
+        : "`pnpm run pipeline deploy --env testing --allow-branch` ships it to testing only.";
     console.error(`refusing to deploy ${tagOf(sha)} to ${target}: ${blocked}. ${hint}`);
     return 1;
   }

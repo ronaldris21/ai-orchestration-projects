@@ -1,6 +1,6 @@
 // The arguments of every pipeline command that can deploy (CLK-320). Pure: no I/O. scripts/pipeline.ts parses here
 // before any handler runs, and a handler takes the result, never argv.
-import { PAIRS, type CdEnv, type CycleOptions, isCdEnv } from "./cd/plan";
+import { PAIRS, type CdEnv, type CycleOptions } from "./cd/plan";
 import type { DeployTarget } from "./deploy/history";
 
 export type CdArgs = CycleOptions & { once: boolean; unpin?: CdEnv };
@@ -48,55 +48,86 @@ export const COMMANDS: Record<GuardedCommand, { usage: string; options: Record<s
   "cd:uninstall": { usage: "cd:uninstall [--dry-run]", options: INSTALL },
 };
 
-const envArg = (flag: string, value: string) => `${flag} takes one of ${CD_ENVS.join(", ")}, not "${value}"`;
-
-/**
- * `--once`, `--retry`, `--dry-run` (with --once), `--only <env>` (repeatable), `--unpin <env>` (alone). Environment
- * names must be one of the three fixed ones.
- */
-export function parseCdArgs(args: readonly string[]): CdArgs | string {
-  const out: CdArgs = { once: false };
+/** `--name value` only: an unknown option, an extra word, a repeat, a missing or bad value and `=` are all refused. */
+export function parseOptions(args: readonly string[], spec: Record<string, Option>): Map<string, string[]> | string {
+  const out = new Map<string, string[]>();
   for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (a === "--once") out.once = true;
-    else if (a === "--retry") out.retry = true;
-    else if (a === "--dry-run") out.dryRun = true;
-    else if (a === "--only" || a === "--unpin") {
-      const value = args[++i] ?? "";
-      if (!isCdEnv(value)) return envArg(a, value);
-      if (a === "--unpin") out.unpin = value;
-      else out.only = [...(out.only ?? []), value];
-    } else return `unknown argument ${a}`;
+    const arg = args[i]!;
+    const [name = "", ...tail] = arg.split("=");
+    const option = Object.hasOwn(spec, name) ? spec[name] : undefined;
+    if (!option) return `unknown argument ${arg}${arg === "--" ? ': give the options without "--"' : ""}`;
+    if (tail.length) return `${arg} is not accepted: write ${option.kind === "flag" ? name : `${name} ${tail.join("=") || "<value>"}`}`;
+    if (out.has(name) && option.kind !== "values") return `${name} is given more than once`;
+    const values = out.get(name) ?? [];
+    out.set(name, values);
+    if (option.kind === "flag") continue;
+    const value = args[++i] ?? "";
+    const valid = option.accepts instanceof RegExp ? option.accepts.test(value) : option.accepts.includes(value);
+    if (!valid) return `${name} takes ${option.takes}, not "${value}"`;
+    values.push(value);
   }
-  if (out.dryRun && !out.once) return "--dry-run goes with --once: `pnpm run pipeline cd --once --dry-run`";
-  if (out.unpin && (out.once || out.only || out.retry || out.dryRun)) return "--unpin <env> takes no other arguments";
   return out;
 }
 
+/**
+ * `--once`, `--retry`, `--dry-run` (with --once), `--only <env>` (repeatable), `--unpin <env>` (alone). `cd-once` has
+ * `once` already and takes neither `--once` nor `--unpin`.
+ */
+export function parseCdArgs(args: readonly string[], command: "cd" | "cd-once" = "cd"): CdArgs | string {
+  const options = parseOptions(args, COMMANDS[command].options);
+  if (typeof options === "string") return options;
+  const out: CdArgs = { once: command === "cd-once" || options.has("--once") };
+  const only = options.get("--only") as CdEnv[] | undefined;
+  const unpin = options.get("--unpin")?.[0] as CdEnv | undefined;
+  if (options.has("--retry")) out.retry = true;
+  if (options.has("--dry-run")) out.dryRun = true;
+  if (only) out.only = only;
+  if (unpin) out.unpin = unpin;
+  if (out.dryRun && !out.once) return "--dry-run goes with --once: `pnpm run pipeline cd --once --dry-run`";
+  if (unpin && options.size > 1) return "--unpin <env> takes no other arguments";
+  return out;
+}
+
+// Production is always named: there is no default environment.
 function parseDeploy(args: readonly string[]): CommandArgs["deploy"] | string {
-  const i = args.indexOf("--env");
-  const value = i >= 0 ? args[i + 1] : "production";
-  if (value !== "testing" && value !== "production") return `--env must be testing or production, not ${value ?? "(missing)"}`;
-  return { env: value, allowBranch: args.includes("--allow-branch") };
+  const options = parseOptions(args, COMMANDS.deploy.options);
+  if (typeof options === "string") return options;
+  const target = options.get("--env")?.[0] as DeployTarget | undefined;
+  const allowBranch = options.has("--allow-branch");
+  if (!target) {
+    return "--env is missing. `pnpm run pipeline deploy --env production` ships the clean main tip to testing, then to PRODUCTION, which has paying customers. Nothing was done.";
+  }
+  if (allowBranch && target !== "testing") return "--allow-branch goes with --env testing only";
+  return { env: target, allowBranch };
+}
+
+function parseRollback(args: readonly string[]): CommandArgs["rollback"] | string {
+  const options = parseOptions(args, COMMANDS.rollback.options);
+  if (typeof options === "string") return options;
+  if (!options.has("--env")) {
+    return "--env is missing. `pnpm run pipeline rollback --env production` puts the previous release back on PRODUCTION, which has paying customers. Nothing was done.";
+  }
+  return { env: "production" };
 }
 
 function parseDeployDev(args: readonly string[]): CommandArgs["deploy-dev"] | string {
-  const i = args.indexOf("--sha");
-  const want = i >= 0 ? args[i + 1] : "refs/remotes/origin/dev";
-  if (!want || !/^[0-9a-f]{7,40}$|^refs\/remotes\/origin\/dev$/.test(want)) {
-    return "usage: pnpm run pipeline deploy-dev [--sha <commit on origin/dev>]";
-  }
-  return i >= 0 ? { sha: want } : {};
+  const options = parseOptions(args, COMMANDS["deploy-dev"].options);
+  if (typeof options === "string") return options;
+  const sha = options.get("--sha")?.[0];
+  return sha ? { sha } : {};
 }
 
-const parseInstall = (args: readonly string[]) => ({ dryRun: args.includes("--dry-run") });
+const parseInstall = (args: readonly string[]): CommandArgs["cd:install"] | string => {
+  const options = parseOptions(args, INSTALL);
+  return typeof options === "string" ? options : { dryRun: options.has("--dry-run") };
+};
 
 const PARSERS: { [C in GuardedCommand]: (args: readonly string[]) => CommandArgs[C] | string } = {
   deploy: parseDeploy,
-  rollback: () => ({ env: "production" }),
+  rollback: parseRollback,
   "deploy-dev": parseDeployDev,
   cd: parseCdArgs,
-  "cd-once": (args) => parseCdArgs(["--once", ...args]),
+  "cd-once": (args) => parseCdArgs(args, "cd-once"),
   "cd:install": parseInstall,
   "cd:uninstall": parseInstall,
 };
@@ -105,7 +136,8 @@ export const isGuardedCommand = (command: string): command is GuardedCommand => 
 
 /** What the handler gets, or why the command is refused. */
 export function parseCommandArgs<C extends GuardedCommand>(command: C, args: readonly string[]): CommandArgs[C] | string {
-  return PARSERS[command](args);
+  const parsed = PARSERS[command](args);
+  return typeof parsed === "string" ? `${parsed}\nusage: pnpm run pipeline ${COMMANDS[command].usage}` : parsed;
 }
 
 /** The one way from argv to a command that can deploy: a refusal is reported, exits 2 and calls no handler. */

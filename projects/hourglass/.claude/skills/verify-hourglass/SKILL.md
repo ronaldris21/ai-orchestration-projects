@@ -80,7 +80,7 @@ You can also start `pnpm pipeline preview > "$LOG" 2>&1` with the Bash tool's `r
 
 **Attach to testing**: `export HG_URL=http://127.0.0.1:3100`. This is the staging copy of `main`, run by the pipeline in Docker (`app-test`). If it is down, use a preview. Don't start or restart it yourself.
 
-**Attach to production**: `export HG_URL=http://hourglass.localhost:3200`. This is Docker `app-prod`, changed only by `pnpm pipeline deploy`. `hg` only reads here. Read the production rule above before your first command.
+**Attach to production**: `export HG_URL=http://hourglass.localhost:3200`. This is Docker `app-prod`, changed only by `pnpm run pipeline deploy --env production`. `hg` only reads here. Read the production rule above before your first command.
 
 `hg` picks its target in this order: `--url <url>` or `--target <url>` on the command, then `HG_URL`, then `HG_TARGET`, then `http://localhost:3100`. An `HG_URL` left over in your shell beats `HG_TARGET`, so always set `HG_URL`. The host must be `localhost`, `127.0.0.1`, `[::1]` or `hourglass.localhost`. Run `pnpm -s hg doctor` to see which target won and what it allows.
 

@@ -105,7 +105,7 @@ export async function swapBack(target: AppTarget, prev: string, log: (m: string)
     return true;
   } catch (err) {
     const hint = swapFailureHint(err, Number(new URL(target.url).port));
-    const down = hint ? `${hint}: ${target.name} stays down until the port is freed, then re-run the deploy or \`pnpm pipeline rollback\`. ` : "";
+    const down = hint ? `${hint}: ${target.name} stays down until the port is freed, then re-run the deploy or \`pnpm run pipeline rollback --env production\`. ` : "";
     log(`!! swapping ${target.name} back to ${imageRef(prev)} FAILED: ${down}${err instanceof Error ? err.message : String(err)}`);
     return false;
   }

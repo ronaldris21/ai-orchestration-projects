@@ -1,5 +1,5 @@
 // CLK-109 / AC4: the docs say what `pnpm pipeline <name>` really does, and never promise an exit code it does not give.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -25,10 +25,24 @@ describe("pipeline docs", () => {
     for (const text of [claude, operations, scriptsRule]) expect(text).not.toMatch(/silently do nothing/i);
   });
 
-  it("exit 75 is attributed to `pnpm run pipeline deploy`, never to the bare `pnpm pipeline deploy`", () => {
+  it("exit 75 is attributed to `pnpm run pipeline deploy`, never to a named `pnpm pipeline` command", () => {
     expect(operations).not.toMatch(/\(exit 75\)/);
-    expect(operations).toMatch(/exit 75 from `pnpm run pipeline deploy`/);
-    expect(operations).toMatch(/`pnpm pipeline deploy` reports it as exit 1/);
+    expect(operations).toMatch(/exit 75 from `pnpm run pipeline deploy --env production`/);
+    expect(operations).toMatch(/`pnpm pipeline deploy-testing` reports it as exit 1/);
+  });
+
+  // CLK-320: a command without --env is refused, so no live doc may show one. Roadmap and audits are history.
+  it("every `pipeline deploy` and `pipeline rollback` in a live doc names its environment", () => {
+    const docs = (readdirSync(join(root, "docs"), { recursive: true }) as string[])
+      .filter((f) => f.endsWith(".md") && f !== "roadmap.md" && !f.startsWith("audits/"))
+      .map((f) => `docs/${f}`);
+    const live = ["CLAUDE.md", ".claude/skills/verify-hourglass/SKILL.md", "infra/docker-compose.yml", "playwright.smoke.config.ts", ...docs];
+    const unnamed = live.flatMap((file) => {
+      const text = read(file).replace(/\s*\n\s*(?:#|\/\/)?\s*/g, " ");
+      const hits = text.matchAll(/pipeline (?:run )?(?:deploy|rollback)(?![-\w])(?! --env (?:production|testing|<env>)).{0,30}/g);
+      return [...hits].map((m) => `${file}: ${m[0]}`);
+    });
+    expect(unnamed).toEqual([]);
   });
 
   it("the Rules table row and the class registry name the enforcer", () => {
