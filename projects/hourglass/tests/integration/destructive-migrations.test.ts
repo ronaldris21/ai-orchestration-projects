@@ -25,13 +25,15 @@ afterEach(() => {
   r.git("clean", "-q", "-fd");
 });
 
-/** Adds 0001_plant with this SQL to the working tree's journal, as drizzle would. */
-function plant(sql: string) {
-  const journal = readJournal(r.root);
-  journal.entries.push({ idx: 1, version: "7", when: Date.now(), tag: "0001_plant", breakpoints: true });
-  writeFileSync(join(r.root, JOURNAL_PATH), JSON.stringify(journal, null, 2));
-  writeFileSync(join(r.root, "drizzle", "0001_plant.sql"), sql);
-  copyFileSync(join(r.root, "drizzle/meta/0000_snapshot.json"), join(r.root, "drizzle/meta/0001_snapshot.json"));
+const snapshot = (root: string, n: number) => join(root, `drizzle/meta/000${n}_snapshot.json`);
+/** Adds the next migration, `000N_plant`, with this SQL to the working tree's journal, as drizzle would. */
+function plant(sql: string, repo = r) {
+  const journal = readJournal(repo.root);
+  const n = journal.entries.length;
+  journal.entries.push({ idx: n, version: "7", when: Date.now(), tag: `000${n}_plant`, breakpoints: true });
+  writeFileSync(join(repo.root, JOURNAL_PATH), JSON.stringify(journal, null, 2));
+  writeFileSync(join(repo.root, "drizzle", `000${n}_plant.sql`), sql);
+  copyFileSync(snapshot(repo.root, n - 1), snapshot(repo.root, n));
 }
 const tag0 = () => readJournal(r.root).entries[0]!.tag;
 const check = () => destructiveProblems(r.root, "main");
@@ -153,5 +155,128 @@ describe("indexes on an existing table (CLK-70)", () => {
   ])("refuses %s", async (_name, sql, msg) => {
     plant(sql);
     expect((await check()).join()).toMatch(msg);
+  });
+});
+
+// CLK-360: `keeper.name` left the schema on main (0001); its name is still a word under src/, as `other`'s column.
+describe("DROP COLUMN whose name is still used elsewhere (CLK-360)", () => {
+  let c: DrizzleRepo;
+  const file = (path: string, text: string) => writeFileSync(join(c.root, path), text);
+  const schema = (tables: Record<string, string[]>) =>
+    file(
+      "schema.ts",
+      `import { pgTable, text } from "drizzle-orm/pg-core";\n` +
+        Object.entries(tables)
+          .map(([t, cols]) => `export const ${t} = pgTable("${t}", { id: text("id").primaryKey()${cols.map((n) => `, ${n}: text("${n}")`).join("")} });\n`)
+          .join(""),
+    );
+  /** A ref to judge against: main plus one change. */
+  const deployedWith = (ref: string, change: () => void) => {
+    c.git("switch", "-q", "-c", ref, "main");
+    change();
+    c.commit(ref);
+    c.git("switch", "-q", "main");
+  };
+
+  beforeAll(() => {
+    c = createDrizzleRepo("clk360-columns");
+    mkdirSync(join(c.root, "src"));
+    schema({ keeper: ["name", "note", "title"], other: ["name"] });
+    c.generate("init");
+    file("src/people.ts", `export const person = { name: "", note: "", title: "", label: "full name" };\n`);
+    file("src/other.ts", `export const q = "select name from other";\n`);
+    c.commit("keeper declares name and note");
+    c.git("tag", "declared");
+    schema({ keeper: ["title"], other: ["name"] });
+    c.generate("expand");
+    file(`drizzle/${c.tags()[1]}.sql`, `ALTER TABLE "keeper" ALTER COLUMN "title" DROP NOT NULL;`);
+    c.commit("main: the schema no longer declares keeper.name and keeper.note");
+    deployedWith("used", () => file("src/query.ts", `export const q = "select name from keeper";\n`));
+    deployedWith("no-snapshot", () => rmSync(snapshot(c.root, 1)));
+    deployedWith("broken-snapshot", () => writeFileSync(snapshot(c.root, 1), "{"));
+    c.git("switch", "-q", "-c", "feature");
+  });
+  afterAll(() => c.remove());
+  afterEach(() => {
+    c.git("checkout", "-q", "main", "--", ".");
+    c.git("clean", "-q", "-fd");
+  });
+
+  const alter = (cmds: string, table = `"keeper"`) => plant(`-- contract: CLK-2 expands-in: ${c.tags()[0]}\nALTER TABLE ${table} ${cmds};`, c);
+  const problems = async (deployed = "main") => (await destructiveProblems(c.root, deployed)).join("\n");
+
+  it.each([
+    [`"keeper"`, `DROP COLUMN "name"`],
+    [`public.keeper`, `DROP name`],
+    [`"public"."keeper"`, `DROP COLUMN IF EXISTS "name"`],
+    [`"keeper"`, `DROP COLUMN "name", DROP COLUMN "note"`],
+  ])("passes on %s: %s", async (table, cmds) => {
+    alter(cmds, table);
+    expect(await problems()).toBe("");
+  });
+
+  it("still refuses the column of that name in the table that declares it", async () => {
+    alter(`DROP COLUMN "name"`, `"other"`);
+    expect(await problems()).toContain("at this branch, the latest drizzle snapshot still has other.name");
+  });
+  it("judges each column of one statement on its own", async () => {
+    alter(`DROP COLUMN "name", DROP COLUMN "title"`);
+    const p = await destructiveProblems(c.root, "main");
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatch(/`title` is still referenced .*still has keeper\.title/);
+  });
+  it("refuses while this branch's snapshot still has the column", async () => {
+    alter(`DROP COLUMN "name"`);
+    copyFileSync(snapshot(c.root, 0), snapshot(c.root, 2));
+    expect(await problems()).toContain("at this branch, the latest drizzle snapshot still has keeper.name");
+  });
+  it("refuses while the deployed snapshot still has the column", async () => {
+    alter(`DROP COLUMN "name"`);
+    expect(await problems("declared")).toContain("at declared, the latest drizzle snapshot still has keeper.name");
+  });
+  it.each([`export const q = "select name from keeper";`, `export const q = "SELECT NAME FROM KEEPER";`])(
+    "refuses while a file of this branch names both, committed or not: %s",
+    async (text) => {
+      file("src/query.ts", text);
+      alter(`DROP COLUMN "name"`);
+      expect(await problems()).toContain("at this branch, src/query.ts names both `keeper` and `name`");
+    },
+  );
+  it("refuses while a deployed file names both", async () => {
+    alter(`DROP COLUMN "name"`);
+    expect(await problems("used")).toContain("at used, src/query.ts names both `keeper` and `name`");
+  });
+  it.each([
+    ["missing", () => rmSync(snapshot(c.root, 2))],
+    ["not JSON", () => writeFileSync(snapshot(c.root, 2), "{")],
+    ["without tables", () => writeFileSync(snapshot(c.root, 2), "{}")],
+    ["without the table's columns", () => writeFileSync(snapshot(c.root, 2), `{"tables":{"public.keeper":{}}}`)],
+  ])("refuses when this branch's snapshot is %s", async (_how, spoil) => {
+    alter(`DROP COLUMN "name"`);
+    spoil();
+    expect(await problems()).toMatch(/`name` is still referenced .*at this branch, the latest drizzle snapshot (can't be read|doesn't list public\.keeper)/);
+  });
+  it.each(["no-snapshot", "broken-snapshot"])("refuses when the deployed snapshot can't be read: %s", async (ref) => {
+    alter(`DROP COLUMN "name"`);
+    expect(await problems(ref)).toContain(`at ${ref}, the latest drizzle snapshot can't be read`);
+  });
+  it.each([
+    [`audit.keeper`, "audit.keeper"],
+    [`"Keeper"`, "public.Keeper"],
+  ])("refuses a table the snapshot doesn't list: %s", async (table, listed) => {
+    alter(`DROP COLUMN "name"`, table);
+    expect(await problems()).toContain(`the latest drizzle snapshot doesn't list ${listed}`);
+  });
+  it("refuses a name that isn't a word, which the file search can't find", async () => {
+    alter(`DROP COLUMN "full name"`);
+    expect(await problems()).toContain("(as a dropped column: only names of letters, digits and _ can be searched for)");
+  });
+  it.each([
+    ["CASCADE, which drops more than the column", `DROP COLUMN "name" CASCADE`],
+    ["a constraint of the same name in the statement", `DROP COLUMN "name", DROP CONSTRAINT "name"`],
+    ["a constraint alone", `DROP CONSTRAINT "name"`],
+  ])("answers by the name alone for %s", async (_what, cmds) => {
+    alter(cmds);
+    expect(await problems()).toMatch(/is still referenced under src\/ at this branch and main; contract only once no deployed or new code reads it$/m);
   });
 });

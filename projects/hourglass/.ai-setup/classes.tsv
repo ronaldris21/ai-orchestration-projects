@@ -68,7 +68,7 @@ shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/c
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
 sprint-cap-unguarded	-	bin/ai-sprint through bin/ai-assign (tests: ai-setup/tests/ai-sprint-cases.cjs, ai-assign-cases.sh)
 sql-check-false-negative	destructive-sql-miss,contract-check-head-only	none
-sql-check-false-positive	dml-matches-fk-clause	none
+sql-check-false-positive	dml-matches-fk-clause,common-column-name-refused	projects/hourglass/tests/integration/destructive-migrations.test.ts
 sr-only-escapes-scroller	-	none
 stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_SETUP_ROOT/bin/ai-patch-equiv (test: ai-setup/tests/ai-patch-equiv-cases.sh)
 stale-approval-accepted	guard-scope-follows-cwd	$AI_SETUP_ROOT/bin/_ai-lib.sh ai_review_verdict, called by bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
