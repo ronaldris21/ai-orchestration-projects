@@ -3,7 +3,6 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
-import { DEFAULT_PREFERENCES } from "@/lib/format";
 
 const jar = vi.hoisted(() => ({ deleted: [] as { name: string; path?: string }[] }));
 const revoke = vi.hoisted(() => ({ failNext: false }));
@@ -97,7 +96,7 @@ async function signIn(email: string, password = OLD) {
   return {
     token: res.response.token,
     headers,
-    session: { user: { id: got.user.id, name: got.user.name, email: got.user.email, timezone: "UTC", prefs: DEFAULT_PREFERENCES }, sessionId: s.id, activeWorkspaceId: s.activeWorkspaceId ?? null },
+    session: { user: { id: got.user.id, name: got.user.name, email: got.user.email, timezone: "UTC" }, sessionId: s.id, activeWorkspaceId: s.activeWorkspaceId ?? null },
   };
 }
 
