@@ -1,47 +1,45 @@
+"use client";
+
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import Link from "next/link";
-import { buttonVariants } from "@/components/ui/button";
-import { calendarHref, shiftDate, VIEWS, type CalendarView } from "@/lib/calendar/nav";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { shiftDate, type CalendarView } from "@/lib/calendar/nav";
+import type { Slot } from "@/lib/calendar/zoom";
+import { formatDuration, type WeekStart } from "@/lib/time";
+import { DatePicker } from "./date-picker";
+import { ViewSwitch } from "./view-switch";
+import { ZoomControl } from "./zoom-control";
 
-const UNIT: Record<CalendarView, string> = { week: "week", day: "day" };
-const VIEW_LABEL: Record<CalendarView, string> = { week: "Week", day: "Day" };
+type Props = {
+  view: CalendarView;
+  date: string;
+  today: string;
+  weekStartsOn: WeekStart;
+  total: number;
+  slot: Slot;
+  onSlot: (slot: Slot) => void;
+  onGo: (view: CalendarView, date?: string) => void;
+};
 
-type Props = { view: CalendarView; date: string; range: string };
-
-/** Previous, Next and Today, the range they show, and the Day/Week switch. Every control is a link: the URL is the state. */
-export function CalendarToolbar({ view, date, range }: Props) {
-  const unit = UNIT[view];
+/** One row: the view, the zoom and settings, then the range's total, the date field and previous/next. */
+export function CalendarToolbar({ view, date, today, weekStartsOn, total, slot, onSlot, onGo }: Props) {
+  const step = (direction: 1 | -1) => onGo(view, shiftDate(view, date, direction));
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="calendar-toolbar" data-ux="toolbar">
-      <div className="flex items-center gap-1">
-        <Link href={calendarHref(view, shiftDate(view, date, -1))} aria-label={`Previous ${unit}`} title={`Previous ${unit}`} className={cn(buttonVariants({ variant: "outline", size: "icon" }))}>
-          <ChevronLeft />
-        </Link>
-        <Link href={calendarHref(view, shiftDate(view, date, 1))} aria-label={`Next ${unit}`} title={`Next ${unit}`} className={cn(buttonVariants({ variant: "outline", size: "icon" }))}>
-          <ChevronRight />
-        </Link>
-        <Link href={calendarHref(view)} className={cn(buttonVariants({ variant: "outline" }))}>
-          Today
-        </Link>
-      </div>
-      <p data-testid="calendar-range" aria-live="polite" className="min-w-0 text-base font-semibold tabular-nums">
-        {range}
+    <div className="flex h-9 shrink-0 items-center gap-1 sm:gap-2" data-testid="calendar-toolbar" data-ux="toolbar">
+      <h1 className="sr-only lg:not-sr-only lg:mr-2 lg:text-base lg:font-semibold">Calendar</h1>
+      <ViewSwitch view={view} onChange={(to) => onGo(to, date)} />
+      <ZoomControl slot={slot} onChange={onSlot} />
+      <p data-testid="calendar-total" className="ml-auto hidden items-baseline gap-2 text-sm whitespace-nowrap text-muted-foreground md:flex">
+        {view === "week" ? "Week total" : "Day total"}
+        <span className="font-semibold text-foreground tabular-nums">{formatDuration(total, "full")}</span>
       </p>
-      <div role="group" aria-label="View" className="ml-auto flex rounded-md border border-input bg-card p-0.5">
-        {VIEWS.map((v) => (
-          <Link
-            key={v}
-            href={calendarHref(v, date)}
-            aria-current={v === view ? "page" : undefined}
-            className={cn(
-              "inline-flex h-7 items-center rounded-sm px-3 text-sm font-medium outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-              v === view ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-            )}
-          >
-            {VIEW_LABEL[v]}
-          </Link>
-        ))}
+      <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2 max-md:justify-end md:ml-2 md:flex-none">
+        <DatePicker view={view} date={date} today={today} weekStartsOn={weekStartsOn} onGo={onGo} />
+        <Button type="button" variant="outline" size="icon-lg" className="size-9 max-sm:w-8" aria-label={`Previous ${view}`} title={`Previous ${view}`} onClick={() => step(-1)}>
+          <ChevronLeft />
+        </Button>
+        <Button type="button" variant="outline" size="icon-lg" className="size-9 max-sm:w-8" aria-label={`Next ${view}`} title={`Next ${view}`} onClick={() => step(1)}>
+          <ChevronRight />
+        </Button>
       </div>
     </div>
   );

@@ -1,18 +1,20 @@
 "use client";
 
-import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition } from "react";
 import { applyEdits } from "@/components/tracker/entry-edits";
 import { EntryToasts } from "@/components/tracker/entry-toasts";
 import { useEntryActions } from "@/components/tracker/use-entry-actions";
 import { dayTotals, layoutDay } from "@/lib/calendar/layout";
-import { rangeLabel, type CalendarView as View } from "@/lib/calendar/nav";
-import type { WeekStart } from "@/lib/time";
+import { calendarHref, type CalendarView as View } from "@/lib/calendar/nav";
+import { localDate, sumDurations, type WeekStart } from "@/lib/time";
+import { AddEntryDialog } from "./add-entry-dialog";
 import { CalendarToolbar } from "./calendar-toolbar";
 import { EntryDialog } from "./entry-dialog";
 import { TimeGrid, type DayBlocks } from "./time-grid";
-import { isFinished, type CalendarEntry } from "./types";
+import { isFinished, type CalendarEntry, type Draft } from "./types";
 import { useNow } from "./use-now";
+import { setSlot, useZoom } from "./use-zoom";
 
 type Props = {
   entries: CalendarEntry[];
@@ -24,33 +26,59 @@ type Props = {
   weekStartsOn: WeekStart;
 };
 
+/** The URL is the state of view and date: moving is a navigation, and `pending` says the next range is on its way. */
+function useCalendarNavigation() {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  return {
+    pending,
+    go: (view: View, date?: string) => start(() => router.push(calendarHref(view, date), { scroll: false })),
+    refresh: () => start(() => router.refresh()),
+  };
+}
+
 /**
- * The calendar: the toolbar, the grid and the edit dialog. Edits made here (and their Undo toasts) work like the tracker's:
- * they show at once, the day totals follow, and a refused save is taken back.
+ * The calendar: the toolbar, the grid and the two dialogs. Edits made here (and their Undo toasts) work like the tracker's:
+ * they show at once, the totals follow, and a refused save is taken back.
  */
 export function CalendarView({ entries, view, date, dates, now: serverNow, timeZone, weekStartsOn }: Props) {
   const now = useNow(serverNow);
   const { edits, actions, toasts, dismiss } = useEntryActions();
   const [openId, setOpenId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const zoom = useZoom();
+  const navigation = useCalendarNavigation();
   const shown = useMemo<CalendarEntry[]>(() => [...applyEdits(entries.filter(isFinished), edits), ...entries.filter((e) => !isFinished(e))], [entries, edits]);
   const totals = useMemo(() => dayTotals(shown, { timeZone, now }), [shown, timeZone, now]);
+  const total = sumDurations(dates.map((d) => totals.get(d) ?? 0));
   const open = shown.find((e) => e.id === openId);
   const days = useMemo<DayBlocks[]>(() => dates.map((d) => ({ date: d, blocks: layoutDay(shown, d, { timeZone, now }) })), [dates, shown, timeZone, now]);
-  const empty = days.every((d) => d.blocks.length === 0);
+
+  const saved = (on: string) => {
+    setDraft(null);
+    if (dates.includes(on)) navigation.refresh();
+    else navigation.go(view, on);
+  };
+  const openEntry = (e: CalendarEntry) => setOpenId(e.id);
 
   return (
     <>
-      <CalendarToolbar view={view} date={date} range={rangeLabel(view, date, weekStartsOn)} />
-      {empty && (
-        <p data-testid="calendar-empty" role="status" className="text-sm text-muted-foreground">
-          No time tracked this {view}.{" "}
-          <Link href="/tracker" className="rounded-sm font-medium text-primary underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            Track time
-          </Link>
-        </p>
-      )}
-      <TimeGrid view={view} days={days} totals={totals} now={now} timeZone={timeZone} onOpen={(e) => setOpenId(e.id)} />
+      <CalendarToolbar view={view} date={date} today={localDate(now, timeZone)} weekStartsOn={weekStartsOn} total={total} slot={zoom.slot} onSlot={setSlot} onGo={navigation.go} />
+      <TimeGrid
+        view={view}
+        days={days}
+        totals={totals}
+        total={total}
+        slot={zoom.slot}
+        zoomReady={zoom.ready}
+        pending={navigation.pending}
+        now={now}
+        timeZone={timeZone}
+        onOpen={openEntry}
+        onAdd={setDraft}
+      />
       <EntryDialog entry={open && isFinished(open) ? open : null} timeZone={timeZone} actions={actions} onClose={() => setOpenId(null)} />
+      <AddEntryDialog draft={draft} timeZone={timeZone} onClose={() => setDraft(null)} onSaved={saved} />
       <EntryToasts toasts={toasts} onDismiss={dismiss} />
     </>
   );
