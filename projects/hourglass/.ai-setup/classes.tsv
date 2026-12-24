@@ -2,6 +2,12 @@
 stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	bin/ai-fresh-base
 secret-in-output	-	bin/ai-guard (transcript leaks); per-tool scrub tests for artifacts
 merge-without-green-ci	merged-with-red-ci-record	$AI_SETUP_ROOT/bin/ai-review-gate --merge (called by bin/ai-guard on gh pr merge; test: ai-setup/tests/ai-guard-cases.sh)
+merge-bookkeeping-on-failure	post-steps-run-on-failure	$AI_SETUP_ROOT/bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
+merger-lock-not-shared	lock-primitive-not-exclusive	$AI_SETUP_ROOT/bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
+stale-approval-accepted	guard-scope-follows-cwd	$AI_SETUP_ROOT/bin/_ai-lib.sh ai_review_verdict, called by bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
+verify-then-use-toctou	-	$AI_SETUP_ROOT/bin/ai-merge for merges (test: ai-setup/tests/ai-merge-cases.sh)
+live-slot-returned	-	$AI_SETUP_ROOT/bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
+guard-bypass-untested	-	$AI_SETUP_ROOT/tests/ai-merge-mutations.sh for bin/ai-merge
 lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-shape	projects/clockify/eslint.config.mjs
 migration-journal-drift	deployed-migration-edit	projects/clockify/scripts/check-migrations.ts
 unmet-criterion	unproven-criterion	none

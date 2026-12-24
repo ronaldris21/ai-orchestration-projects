@@ -1,7 +1,13 @@
 {
   "name": "ai-setup",
-  "version": "0.5.36",
+  "version": "0.5.37",
   "description": "Autonomous multi-agent product company on GitHub: orchestrator, PM, builders in worktrees, reviewer, QA, client personas that file complaints, daily retro. Layers on pstack and ravn-core.",
+  "author": {
+    "name": "Ronald Tejada",
+    "url": "https://github.com/ronaldris21"
+  },
+  "homepage": "https://github.com/ronaldris21/ai-orchestration-projects/tree/main/ai-setup#readme",
+  "repository": "https://github.com/ronaldris21/ai-orchestration-projects",
   "license": "MIT",
   "keywords": [
     "multi-agent",
