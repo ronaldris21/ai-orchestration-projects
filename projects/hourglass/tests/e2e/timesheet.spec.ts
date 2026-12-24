@@ -46,16 +46,16 @@ test("add a row, type two days, and the totals, a reload and the tracker agree",
   await page.getByRole("button", { name: "Add row" }).click();
   await page.getByRole("option", { name: "Website redesign" }).click();
   await type(page, "Website redesign", 0, "2");
-  await expect(cell(page, "Website redesign", 0)).toHaveValue("2:00");
+  await expect(cell(page, "Website redesign", 0)).toHaveValue("2:00:00");
   await type(page, "Website redesign", 1, "1:30");
-  await expect(total(page)).toHaveText("3:30");
-  await expect(page.getByTestId("timesheet-row-total")).toHaveText("3:30");
-  await expect(page.getByTestId("timesheet-day-total").nth(0)).toHaveText("2:00");
+  await expect(total(page)).toHaveText("3:30:00");
+  await expect(page.getByTestId("timesheet-row-total")).toHaveText("3:30:00");
+  await expect(page.getByTestId("timesheet-day-total").nth(0)).toHaveText("2:00:00");
 
   await page.reload();
-  await expect(cell(page, "Website redesign", 0)).toHaveValue("2:00");
-  await expect(cell(page, "Website redesign", 1)).toHaveValue("1:30");
-  await expect(total(page)).toHaveText("3:30");
+  await expect(cell(page, "Website redesign", 0)).toHaveValue("2:00:00");
+  await expect(cell(page, "Website redesign", 1)).toHaveValue("1:30:00");
+  await expect(total(page)).toHaveText("3:30:00");
   expect((await stored(db, workspace)).map((e) => [e.started_at.getTime(), e.duration_seconds])).toEqual([
     [startOfLocalDay(day(0), timeZone).getTime() + 9 * 3_600_000, 7200],
     [startOfLocalDay(day(1), timeZone).getTime() + 9 * 3_600_000, 5400],
@@ -65,7 +65,42 @@ test("add a row, type two days, and the totals, a reload and the tracker agree",
   await expect(page.getByTestId("entry-row")).toHaveCount(2);
 
   await page.goto(`/reports/summary?from=${day(0)}&to=${day(6)}&group=project`);
-  await expect(page.getByTestId("summary-total")).toContainText("3:30");
+  await expect(page.getByTestId("summary-total")).toContainText("3:30:00");
+  await page.goto(`/reports/weekly?from=${day(0)}&to=${day(6)}`);
+  await expect(page.getByTestId("weekly-total")).toHaveText("3:30:00");
+});
+
+test("the week start, date format, clock and duration format follow the user's preferences", async ({ page, db, workspace }) => {
+  await db`update "user" set week_start = 'sunday', date_format = 'DD/MM/YYYY', time_format = '24h', duration_format = 'decimal' where id = ${workspace.userId}`;
+  const a = await project(db, workspace, "Alpha");
+  const b = await project(db, workspace, "Beta");
+  const sunday = day(-1);
+  await seed(db, workspace, a, sunday, 9, 4835);
+  await seed(db, workspace, b, sunday, 14, 3600, "Client call");
+  await page.goto(week());
+
+  const short = (date: string) => formatInTimeZone(new Date(`${date}T12:00:00Z`), "UTC", "d MMM");
+  const headings = Array.from({ length: 7 }, (_, i) => formatInTimeZone(new Date(`${addDays(sunday, i)}T12:00:00Z`), "UTC", "EEE, d MMM"));
+  await expect(page.getByRole("columnheader")).toHaveText(["Project", ...headings, "Total"]);
+  await expect(page.getByTestId("timesheet-range")).toHaveText(`${short(sunday)} – ${short(addDays(sunday, 6))} ${addDays(sunday, 6).slice(0, 4)}`);
+  const first = page.getByRole("textbox", { name: `Alpha, ${headings[0]}` });
+  await expect(first).toHaveValue("1.34");
+  await expect(page.getByTestId("timesheet-row-total")).toHaveText(["1.34", "1.00"]);
+  await expect(page.getByTestId("timesheet-day-total").nth(0)).toHaveText("2.34");
+  await expect(total(page)).toHaveText("2.34");
+
+  // What the cell shows, typed back, is no change: the seconds stay.
+  await first.fill("1.34");
+  await first.press("Tab");
+  await expect(first).toHaveValue("1.34");
+  await expect(page.getByTestId("cell-saving")).toHaveCount(0);
+  await expect(page.getByTestId("cell-saved")).toHaveCount(0);
+
+  // Six hours from 09:00 runs into the 14:00 entry, and the question says when in the user's clock.
+  await first.fill("6");
+  await first.press("Tab");
+  await expect(page.getByTestId("entry-confirm")).toContainText("14:00 – 15:00");
+  expect((await stored(db, workspace)).map((e) => e.duration_seconds)).toEqual([4835, 3600]);
 });
 
 test("arrows and Enter move between cells like a spreadsheet, and each cell saves when left", async ({ page, db, workspace }) => {
@@ -83,7 +118,7 @@ test("arrows and Enter move between cells like a spreadsheet, and each cell save
   await page.keyboard.type("45m");
   await page.keyboard.press("Enter");
   await expect(cell(page, "Beta", 1)).toBeFocused();
-  await expect(cell(page, "Alpha", 1)).toHaveValue("0:45");
+  await expect(cell(page, "Alpha", 1)).toHaveValue("0:45:00");
   await page.keyboard.press("ArrowUp");
   await expect(cell(page, "Alpha", 1)).toBeFocused();
   await page.keyboard.press("ArrowLeft");
@@ -94,8 +129,8 @@ test("arrows and Enter move between cells like a spreadsheet, and each cell save
   // Escape puts the saved value back and saves nothing.
   await page.keyboard.type("9");
   await page.keyboard.press("Escape");
-  await expect(cell(page, "Alpha", 1)).toHaveValue("0:45");
-  await expect(total(page)).toHaveText("2:45");
+  await expect(cell(page, "Alpha", 1)).toHaveValue("0:45:00");
+  await expect(total(page)).toHaveText("2:45:00");
 });
 
 test("a cell with several entries takes a larger value as one more entry and refuses a smaller one", async ({ page, db, workspace }) => {
@@ -106,12 +141,12 @@ test("a cell with several entries takes a larger value as one more entry and ref
 
   await type(page, "Alpha", 0, "1");
   await expect(page.getByTestId("timesheet-cell-error")).toHaveText("This day has 2 entries, so edit them in the tracker.");
-  await expect(cell(page, "Alpha", 0)).toHaveValue("2:00");
+  await expect(cell(page, "Alpha", 0)).toHaveValue("2:00:00");
   expect(await stored(db, workspace)).toHaveLength(2);
 
   await type(page, "Alpha", 0, "3");
-  await expect(cell(page, "Alpha", 0)).toHaveValue("3:00");
-  await expect(total(page)).toHaveText("3:00");
+  await expect(cell(page, "Alpha", 0)).toHaveValue("3:00:00");
+  await expect(total(page)).toHaveText("3:00:00");
   expect(await stored(db, workspace)).toHaveLength(3);
 });
 
@@ -132,12 +167,12 @@ test("clearing a cell deletes its entry, keeps the row, and Undo brings it back"
 
   await type(page, "Alpha", 0, "");
   await expect(page.getByTestId("entry-toast")).toContainText("Time cleared.");
-  await expect(total(page)).toHaveText("0:00");
+  await expect(total(page)).toHaveText("0:00:00");
   await expect(page.getByTestId("timesheet-row")).toHaveCount(1);
   expect(await stored(db, workspace)).toHaveLength(0);
 
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(cell(page, "Alpha", 0)).toHaveValue("1:00");
+  await expect(cell(page, "Alpha", 0)).toHaveValue("1:00:00");
   expect(await stored(db, workspace)).toHaveLength(1);
 });
 
@@ -153,13 +188,13 @@ test("a change that overlaps another entry asks first: Cancel keeps the old valu
   await expect(question).toContainText("Overlaps 1 entry");
   await expect(question).toContainText("Client call");
   await question.getByRole("button", { name: "Cancel" }).click();
-  await expect(cell(page, "Alpha", 0)).toHaveValue("1:00");
+  await expect(cell(page, "Alpha", 0)).toHaveValue("1:00:00");
   expect((await stored(db, workspace)).map((e) => e.duration_seconds)).toEqual([3600, 3600]);
 
   await type(page, "Alpha", 0, "3");
   await question.getByRole("button", { name: "Save anyway" }).click();
   await expect(cell(page, "Alpha", 0)).toBeFocused();
-  await expect(cell(page, "Alpha", 0)).toHaveValue("3:00");
+  await expect(cell(page, "Alpha", 0)).toHaveValue("3:00:00");
   expect((await stored(db, workspace)).map((e) => e.duration_seconds)).toEqual([10800, 3600]);
 });
 
@@ -197,7 +232,7 @@ test("the week picker moves between weeks and jumps to a date", async ({ page, d
   await expect(page).toHaveURL(new RegExp(`week=${day(-7)}$`));
   await expect(page.getByTestId("timesheet-empty")).toBeVisible();
   await page.getByRole("link", { name: "Next week" }).click();
-  await expect(cell(page, "Alpha", 0)).toHaveValue("1:00");
+  await expect(cell(page, "Alpha", 0)).toHaveValue("1:00:00");
 
   await page.getByLabel("Go to the week of").fill(addDays(day(0), -12));
   await expect(page.getByTestId("timesheet-empty")).toBeVisible();
@@ -265,7 +300,7 @@ test("a question closes when the cell's entries change under it", async ({ page,
   await type(page, "Alpha", 0, "3");
   await type(page, "Alpha", 1, "1");
   release();
-  await expect(cell(page, "Alpha", 0)).toHaveValue("0:30");
+  await expect(cell(page, "Alpha", 0)).toHaveValue("0:30:00");
   await expect(page.getByTestId("entry-confirm")).toHaveCount(0);
 });
 
@@ -364,6 +399,10 @@ test("on a phone the project name stays in view and no focused day hides behind 
     await page.keyboard.press("Shift+Tab");
     await expect.poll(() => gap(offset)).toEqual({ nameAt: true, clear: true });
   }
+  // The longest usual value, h:mm:ss with two hour digits, shows whole even in the narrowest cell.
+  await cell(page, row, 0).fill("10:30:00");
+  expect(await cell(page, row, 0).evaluate((i) => i.scrollWidth - i.clientWidth)).toBeLessThanOrEqual(0);
+  await cell(page, row, 0).press("Escape");
   // A decimal keypad has no ":", "h" or "m".
   await expect(cell(page, row, 0)).not.toHaveAttribute("inputmode", "decimal");
 });

@@ -17,7 +17,6 @@ type Props = CellSlot & {
   entries: CellEntry[];
   label: string;
   position: CellPosition;
-  timeZone: string;
   onDeleted: (undoToken: string) => void;
   /** Moves to another cell for the key, unless `leave` says this one has to be dealt with first. */
   onKey: (e: React.KeyboardEvent<HTMLInputElement>, at: CellPosition, leave: () => boolean) => boolean;
@@ -27,7 +26,7 @@ type Props = CellSlot & {
 export const cellId = ({ row, col }: CellPosition) => `${row}-${col}`;
 
 /** One day of one project: a text field that saves when it is left, with the save's state inside it. */
-export function TimesheetCell({ label, position, timeZone, onKey, ...slot }: Props) {
+export function TimesheetCell({ label, position, onKey, ...slot }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const cell = useCellSave({ ...slot, mayTakeFocus: () => mayTakeFocusFrom(input.current) });
   const messageId = useId();
@@ -66,15 +65,15 @@ export function TimesheetCell({ label, position, timeZone, onKey, ...slot }: Pro
         className="h-8 w-full min-w-20 rounded-md border border-input bg-card px-5 text-center text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-invalid:border-destructive"
       />
       <CellStatusMark status={cell.status} />
-      <CellMessage cell={cell} input={input} id={messageId} timeZone={timeZone} label={label} />
+      <CellMessage cell={cell} input={input} id={messageId} label={label} />
     </div>
   );
 }
 
-type MessageProps = { cell: ReturnType<typeof useCellSave>; input: React.RefObject<HTMLInputElement | null>; id: string; timeZone: string; label: string };
+type MessageProps = { cell: ReturnType<typeof useCellSave>; input: React.RefObject<HTMLInputElement | null>; id: string; label: string };
 
 /** What the cell has to say: a popover over it, and for a closed error the text its mark is described by. */
-function CellMessage({ cell, input, id, timeZone, label }: MessageProps) {
+function CellMessage({ cell, input, id, label }: MessageProps) {
   const { notice, open } = cell;
   const asking = notice?.kind === "ask";
   return (
@@ -99,7 +98,6 @@ function CellMessage({ cell, input, id, timeZone, label }: MessageProps) {
             <Notice
               notice={notice}
               id={id}
-              timeZone={timeZone}
               onBack={() => {
                 cell.revert();
                 input.current?.focus();
@@ -126,11 +124,11 @@ function CellStatusMark({ status }: { status: CellStatus }) {
   );
 }
 
-type NoticeProps = { notice: CellNotice; id: string; timeZone: string; onBack: () => void; onConfirm: () => void };
+type NoticeProps = { notice: CellNotice; id: string; onBack: () => void; onConfirm: () => void };
 
-function Notice({ notice, id, timeZone, onBack, onConfirm }: NoticeProps) {
+function Notice({ notice, id, onBack, onConfirm }: NoticeProps) {
   if (notice.kind === "ask") {
-    return <EntryConfirm plain takeFocus={notice.takeFocus} concerns={notice.concerns} timeZone={timeZone} disabled={false} confirmLabel="Save anyway" backLabel="Cancel" onFix={onBack} onConfirm={onConfirm} />;
+    return <EntryConfirm plain takeFocus={notice.takeFocus} concerns={notice.concerns} disabled={false} confirmLabel="Save anyway" backLabel="Cancel" onFix={onBack} onConfirm={onConfirm} />;
   }
   return (
     <p id={id} role="alert" data-testid="timesheet-cell-error" className="text-sm text-destructive">

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import { saveCellAction } from "@/app/(app)/timesheet/actions";
 import { call } from "@/components/tracker/call-action";
+import { useFormat } from "@/lib/format/provider";
 import type { Concerns } from "@/lib/time";
 import { cellSeconds, cellText, planCellEdit, type CellEntry } from "@/lib/timesheet/cells";
 
@@ -30,7 +31,8 @@ export function useCellSave({ date, projectId, entries, onDeleted, mayTakeFocus 
   /** A message the user closed: it still marks the value it is about, and comes back with the focus. */
   const [hidden, setHidden] = useState(false);
   const busy = useRef(false);
-  const saved = cellText(entries);
+  const format = useFormat();
+  const saved = cellText(entries, format);
   const version = entries.map((e) => `${e.id}:${e.seconds}`).join();
   // The cell's entries changed under what was typed: it is dropped, with a question or a closed message about it.
   if (draft && draft.base !== version) {
@@ -75,7 +77,7 @@ export function useCellSave({ date, projectId, entries, onDeleted, mayTakeFocus 
    */
   const commit = (confirmed = false): boolean => {
     if (busy.current || draft === null) return true;
-    const plan = planCellEdit(entries, draft.text);
+    const plan = planCellEdit(entries, draft.text, format);
     if (plan.kind === "invalid") {
       // Already said: leaving the cell again must not reopen a message the user closed.
       if (notice?.kind !== "error") raise({ kind: "error", message: plan.message });

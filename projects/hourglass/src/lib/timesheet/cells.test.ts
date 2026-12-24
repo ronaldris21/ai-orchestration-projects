@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { cellText, moveCell, placeStart, planCellEdit } from "./cells";
+import { createFormatter, DEFAULT_PREFERENCES, DURATION_FORMATS } from "@/lib/format";
+import type { DurationFormat } from "@/lib/time";
+import { cellText, moveCell, placeStart, planCellEdit, type CellEntry } from "./cells";
 
 const HOUR = 3600;
 const one = [{ id: "a", seconds: 2 * HOUR }];
@@ -9,53 +11,63 @@ const two = [
 ];
 const MANY = "This day has 2 entries, so edit them in the tracker.";
 
+const reading = (durationFormat: DurationFormat) => createFormatter({ ...DEFAULT_PREFERENCES, timeZone: "UTC", durationFormat });
+const plan = (entries: CellEntry[], typed: string, durationFormat: DurationFormat = "compact") => planCellEdit(entries, typed, reading(durationFormat));
+
 describe("planCellEdit", () => {
   it("creates one entry for the typed duration in an empty cell, in every parseDuration form", () => {
-    for (const typed of ["2", "2:00", "2h", "120m", "2.0"]) expect(planCellEdit([], typed)).toEqual({ kind: "create", seconds: 2 * HOUR });
+    for (const typed of ["2", "2:00", "2h", "120m", "2.0"]) expect(plan([], typed)).toEqual({ kind: "create", seconds: 2 * HOUR });
   });
 
   it("changes the duration of the only entry, larger or smaller", () => {
-    expect(planCellEdit(one, "3")).toEqual({ kind: "update", id: "a", seconds: 3 * HOUR });
-    expect(planCellEdit(one, "0:30")).toEqual({ kind: "update", id: "a", seconds: HOUR / 2 });
+    expect(plan(one, "3")).toEqual({ kind: "update", id: "a", seconds: 3 * HOUR });
+    expect(plan(one, "0:30")).toEqual({ kind: "update", id: "a", seconds: HOUR / 2 });
   });
 
   it("adds an entry for the difference when several entries get a larger value", () => {
-    expect(planCellEdit(two, "4")).toEqual({ kind: "create", seconds: 2.5 * HOUR });
+    expect(plan(two, "4")).toEqual({ kind: "create", seconds: 2.5 * HOUR });
   });
 
   it("refuses a smaller value, and clearing, when the cell has several entries", () => {
-    for (const typed of ["1", "", "0"]) expect(planCellEdit(two, typed)).toEqual({ kind: "refuse", message: MANY });
+    for (const typed of ["1", "", "0"]) expect(plan(two, typed)).toEqual({ kind: "refuse", message: MANY });
   });
 
   it("deletes the only entry when the cell is cleared", () => {
-    expect(planCellEdit(one, "")).toEqual({ kind: "delete", id: "a" });
-    expect(planCellEdit(one, "  ")).toEqual({ kind: "delete", id: "a" });
-    expect(planCellEdit(one, "0")).toEqual({ kind: "delete", id: "a" });
+    expect(plan(one, "")).toEqual({ kind: "delete", id: "a" });
+    expect(plan(one, "  ")).toEqual({ kind: "delete", id: "a" });
+    expect(plan(one, "0")).toEqual({ kind: "delete", id: "a" });
   });
 
   it("does nothing for an empty cell left empty, or a value that reads the same as the cell", () => {
-    expect(planCellEdit([], "")).toEqual({ kind: "none" });
-    expect(planCellEdit([], "0")).toEqual({ kind: "none" });
-    expect(planCellEdit(one, "2:00")).toEqual({ kind: "none" });
-    expect(planCellEdit(one, "2")).toEqual({ kind: "none" });
-    expect(planCellEdit(two, "1:30")).toEqual({ kind: "none" });
+    expect(plan([], "")).toEqual({ kind: "none" });
+    expect(plan([], "0")).toEqual({ kind: "none" });
+    expect(plan(one, "2:00")).toEqual({ kind: "none" });
+    expect(plan(one, "2")).toEqual({ kind: "none" });
+    expect(plan(two, "1:30")).toEqual({ kind: "none" });
     // 1:29:45 reads 1:30: leaving it as it reads keeps the seconds.
-    expect(planCellEdit([{ id: "a", seconds: 5385 }], "1:30")).toEqual({ kind: "none" });
+    expect(plan([{ id: "a", seconds: 5385 }], "1:30")).toEqual({ kind: "none" });
+  });
+
+  it("reads the cell in the user's duration format, so what the cell shows changes nothing when typed back", () => {
+    const uneven = [{ id: "a", seconds: 4801 }];
+    for (const format of DURATION_FORMATS) expect(plan(uneven, cellText(uneven, reading(format)), format)).toEqual({ kind: "none" });
+    // 1:20:01 reads 1.33 in decimal: 1:20 reads the same there, and is a change for someone who sees the seconds.
+    expect(plan(uneven, "1:20", "decimal")).toEqual({ kind: "none" });
+    expect(plan(uneven, "1:20", "full")).toEqual({ kind: "update", id: "a", seconds: 4800 });
   });
 
   it("says why a value isn't a duration", () => {
-    expect(planCellEdit(one, "abc")).toEqual({ kind: "invalid", message: "Use a format like 1:30, 1h 30m, 90m or 1.5." });
-    expect(planCellEdit([], "-1")).toEqual({ kind: "invalid", message: "Duration can't be negative." });
+    expect(plan(one, "abc")).toEqual({ kind: "invalid", message: "Use a format like 1:30, 1h 30m, 90m or 1.5." });
+    expect(plan([], "-1")).toEqual({ kind: "invalid", message: "Duration can't be negative." });
   });
 });
 
 describe("cellText", () => {
-  it("is empty without entries, else the total as h:mm", () => {
-    expect(cellText([])).toBe("");
-    expect(cellText(two)).toBe("1:30");
+  it("is empty without entries, else the total in the user's duration format", () => {
+    expect(cellText([], reading("full"))).toBe("");
+    expect(DURATION_FORMATS.map((format) => cellText(two, reading(format)))).toEqual(["1:30:00", "1:30", "1.50"]);
   });
 });
-
 describe("placeStart", () => {
   const zone = "America/New_York";
   const span = (from: string, to: string) => ({ startedAt: new Date(from), endedAt: new Date(to) });

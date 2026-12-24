@@ -3,7 +3,8 @@
  * where the keyboard goes. Pure: the grid runs them to answer at once, and the server runs them again on what it reads.
  */
 import { fromZonedTime } from "date-fns-tz";
-import { formatDuration, localDate, parseDuration, sumDurations, type Span } from "@/lib/time";
+import type { Formatter } from "@/lib/format";
+import { localDate, parseDuration, sumDurations, type Span } from "@/lib/time";
 
 /** A finished entry counted in a cell. */
 export type CellEntry = { id: string; seconds: number };
@@ -21,16 +22,19 @@ export const MAX_CELL_TEXT = 40;
 
 export const cellSeconds = (entries: readonly CellEntry[]): number => sumDurations(entries.map((e) => e.seconds));
 
-/** What a cell reads: nothing without entries, else the total as `h:mm`. */
-export const cellText = (entries: readonly CellEntry[]): string => (entries.length ? formatDuration(cellSeconds(entries), "compact") : "");
+/** How the user reads a duration (their formatter), so a cell reads like the tracker and the reports. */
+export type CellFormat = Pick<Formatter, "duration">;
+
+/** What a cell reads: nothing without entries, else the total. */
+export const cellText = (entries: readonly CellEntry[], { duration }: CellFormat): string => (entries.length ? duration(cellSeconds(entries)) : "");
 
 /** An empty value (or zero) clears the cell. A value that reads the same as the cell changes nothing. */
-export function planCellEdit(entries: readonly CellEntry[], typed: string): CellPlan {
+export function planCellEdit(entries: readonly CellEntry[], typed: string, format: CellFormat): CellPlan {
   const parsed = typed.trim() === "" ? ({ ok: true, seconds: 0 } as const) : parseDuration(typed);
   if (!parsed.ok) return { kind: "invalid", message: parsed.message };
   const { seconds } = parsed;
   const [first, ...more] = entries;
-  if (seconds > 0 && formatDuration(seconds, "compact") === cellText(entries)) return { kind: "none" };
+  if (seconds > 0 && format.duration(seconds) === cellText(entries, format)) return { kind: "none" };
   if (!first) return seconds > 0 ? { kind: "create", seconds } : { kind: "none" };
   if (more.length === 0) return seconds > 0 ? { kind: "update", id: first.id, seconds } : { kind: "delete", id: first.id };
   const extra = seconds - cellSeconds(entries);

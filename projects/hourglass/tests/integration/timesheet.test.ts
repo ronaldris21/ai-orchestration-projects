@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import type { Context } from "@/server/context";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
 
@@ -38,7 +39,7 @@ async function makeCaller(workspace?: string) {
   if (workspace) await db.insert(schema.workspaceMembers).values({ workspaceId, userId, role: "member" });
   const m = await resolveMembership(db, userId, workspaceId);
   if (!m) throw new Error("no membership");
-  const ctx: Context = { user: { id: userId, name: "u", email: "u@example.test", timezone: "UTC" }, workspace: m.workspace, role: m.role, sessionId: "s" };
+  const ctx: Context = { user: { id: userId, name: "u", email: "u@example.test", timezone: "UTC", prefs: DEFAULT_PREFERENCES }, workspace: m.workspace, role: m.role, sessionId: "s" };
   current.ctx = ctx;
   return { userId, workspaceId, ctx };
 }
@@ -182,6 +183,33 @@ describe("saveTimesheetCell", () => {
     expect(await entries(member)).toHaveLength(1);
     // The member's hour does not push the owner's start either.
     expect((await entries(owner)).map((r) => r.startedAt.toISOString())).toEqual(["2026-03-10T09:00:00.000Z"]);
+  });
+
+  it("reads the cell in the caller's duration format, so the value it shows typed back writes nothing", async () => {
+    const me = await makeCaller();
+    const p = await makeProject(me);
+    // 1:20:35: "1.34" in decimal, where typing it back changes nothing; "1:21" compact, where 1.34 h would be 1:20.
+    const id = await add(me, "2026-03-10T09:00:00Z", "2026-03-10T10:20:35Z", p);
+    current.ctx = { ...me.ctx, user: { ...me.ctx.user, prefs: { ...DEFAULT_PREFERENCES, durationFormat: "decimal" } } };
+    expect(await save(p, "1.34", seen([id], 4835))).toMatchObject({ ok: true });
+    expect((await entries(me))[0]!.durationSeconds).toBe(4835);
+    current.ctx = me.ctx;
+    expect(await save(p, "1.34", seen([id], 4835))).toMatchObject({ ok: true });
+    expect((await entries(me))[0]!.durationSeconds).toBe(4824);
+  });
+
+  it("leaves the caller's own entries in another workspace out of the cell", async () => {
+    const me = await makeCaller();
+    const elsewhere = await createWorkspace(db, me.userId, "Elsewhere");
+    const theirs = await add({ userId: me.userId, workspaceId: elsewhere }, "2026-03-10T09:00:00Z", "2026-03-10T10:00:00Z", null);
+    expect(await save(null, "2")).toMatchObject({ ok: true });
+    expect((await entries(me)).map((r) => [r.workspaceId, r.durationSeconds])).toEqual(
+      expect.arrayContaining([
+        [elsewhere, 3600],
+        [me.workspaceId, 7200],
+      ]),
+    );
+    expect(await save(null, "", seen([theirs], 3600))).toMatchObject({ ok: false, code: "conflict" });
   });
 
   it("parses its input before touching anything", async () => {

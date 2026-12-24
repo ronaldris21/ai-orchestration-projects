@@ -5,6 +5,7 @@ import "server-only";
 import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { timeEntries } from "@/db/schema";
+import { createFormatter, displayPrefs } from "@/lib/format";
 import { isCivilDate } from "@/lib/reports/summary-url";
 import { addDays, startOfLocalDay } from "@/lib/time";
 import { cellSeconds, MAX_CELL_TEXT, placeStart, planCellEdit, type CellEntry, type CellPlan } from "@/lib/timesheet/cells";
@@ -88,7 +89,8 @@ export async function saveTimesheetCell(input: unknown): Promise<CellSaved> {
   const parsed = cellInput.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid", error: parsed.error.issues[0]?.message ?? "Invalid input." };
   const cell = parsed.data;
-  const { timezone: timeZone } = (await getContext()).user;
+  const format = createFormatter(displayPrefs((await getContext()).user));
+  const { timeZone } = format;
   const from = startOfLocalDay(cell.date, timeZone);
   const to = startOfLocalDay(addDays(cell.date, 1), timeZone);
   return entryTransaction(async (writes) => {
@@ -99,6 +101,6 @@ export async function saveTimesheetCell(input: unknown): Promise<CellSaved> {
       .filter((e) => e.projectId === cell.projectId && e.startedAt.getTime() >= from.getTime())
       .map(({ id, seconds }) => ({ id, seconds }));
     if (!sameCell(mine, cell.seen)) return { ok: false, code: "conflict", error: STALE } as const;
-    return write(writes, planCellEdit(mine, cell.value), { cell, day, timeZone });
+    return write(writes, planCellEdit(mine, cell.value, format), { cell, day, timeZone });
   });
 }

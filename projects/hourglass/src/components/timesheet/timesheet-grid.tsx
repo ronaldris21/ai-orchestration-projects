@@ -1,6 +1,5 @@
 "use client";
 
-import { formatInTimeZone } from "date-fns-tz";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -10,17 +9,15 @@ import { EntryToasts, useEntryToasts } from "@/components/tracker/entry-toasts";
 import { ProjectDot } from "@/components/tracker/project-dot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDuration } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
 import { moveCell, type CellPosition } from "@/lib/timesheet/cells";
 import { gridRows, rowKey, sheetTotals, type SheetProject, type SheetRow } from "@/lib/timesheet/sheet";
 import { cn } from "@/lib/utils";
 import { AddRow } from "./add-row";
 import { cellId, TimesheetCell } from "./timesheet-cell";
 
-type Props = { dates: string[]; rows: SheetRow[]; timeZone: string };
+type Props = { dates: string[]; rows: SheetRow[] };
 
-const dayHeading = (date: string) => formatInTimeZone(new Date(`${date}T12:00:00Z`), "UTC", "EEE, MMM d");
-const hours = (seconds: number) => formatDuration(seconds, "compact");
 const rowName = ({ name, clientName }: SheetProject) => (clientName ? `${name} (${clientName})` : name);
 
 /**
@@ -84,7 +81,9 @@ function useRows(rows: SheetRow[], days: number) {
 }
 
 /** The week grid: a row per project, a cell per day, totals on the right and below. */
-export function TimesheetGrid({ dates, rows, timeZone }: Props) {
+export function TimesheetGrid({ dates, rows }: Props) {
+  const fmt = useFormat();
+  const dayHeading = (date: string) => fmt.date(date, { weekday: true });
   const { shown, keep } = useRows(rows, dates.length);
   const totals = sheetTotals(shown.map((r) => r.cells), dates.length);
   const { grid, onKey, focusCell } = useCellKeys({ rows: shown.length, cols: dates.length });
@@ -127,14 +126,13 @@ export function TimesheetGrid({ dates, rows, timeZone }: Props) {
                       entries={row.cells[c]!}
                       label={`${rowName(row.project)}, ${dayHeading(date)}`}
                       position={{ row: r, col: c }}
-                      timeZone={timeZone}
                       onDeleted={offerUndo}
                       onKey={onKey}
                     />
                   </TableCell>
                 ))}
                 <TableCell data-testid="timesheet-row-total" className="px-4 py-1.5 text-right font-medium tabular-nums">
-                  {hours(totals.rows[r]!)}
+                  {fmt.duration(totals.rows[r]!)}
                 </TableCell>
               </TableRow>
             ))}
@@ -145,12 +143,12 @@ export function TimesheetGrid({ dates, rows, timeZone }: Props) {
                 Total
               </TableHead>
               {totals.columns.map((seconds, c) => (
-                <TableCell key={dates[c]} data-testid="timesheet-day-total" className="text-center tabular-nums">
-                  {hours(seconds)}
+                <TableCell key={dates[c]} data-testid="timesheet-day-total" className="text-center font-semibold tabular-nums">
+                  {fmt.duration(seconds)}
                 </TableCell>
               ))}
               <TableCell data-testid="timesheet-total" className="px-4 text-right font-semibold tabular-nums">
-                {hours(totals.grand)}
+                {fmt.duration(totals.grand)}
               </TableCell>
             </TableRow>
           </TableFooter>
