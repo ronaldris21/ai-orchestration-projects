@@ -166,7 +166,8 @@ export function TimeGrid({ view, days, totals, today, now, timeZone, busy, onOpe
           busy && "opacity-60",
         )}
       >
-        <div className={cn("grid", COLUMNS[view])}>
+        {/* As wide as its columns, else the sticky corner and hours let go partway along the day strip. */}
+        <div className={cn("grid min-w-max", COLUMNS[view])}>
           <div data-testid="calendar-corner" className="sticky top-0 left-0 z-30 h-14 border-r border-b bg-card" style={{ gridRow: 1, gridColumn: 1 }} />
           {days.map(({ date }, i) => (
             <DayHeader key={date} date={date} column={i + 2} linked={view === "week"} today={date === today} total={totals.get(date) ?? 0} />
