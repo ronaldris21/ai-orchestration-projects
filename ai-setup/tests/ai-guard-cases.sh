@@ -1279,8 +1279,7 @@ cpu_ms() { cj > "$lim/in"; perl -e 'open STDIN, "<", $ARGV[1]; open STDOUT, ">",
 took=$(many 1000 | cpu_ms); ltrue "time: 1000 commands take under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
 text() { { echo 'cat > notes.md <<X'; for ((i = 0; i < 2000; i++)); do echo "- line $i of a PR body, \`code\` & more words; and so on"; done; } | head -c "$1"; }
 took=$(text 60000 | cpu_ms); ltrue "time: a 60 KB heredoc takes under 2 s of CPU (${took} ms)" [ "$took" -lt 2000 ]
-# Size: one cap, 64 KB.
-sized() { { printf 'echo '; head -c $(($1 - 5)) /dev/zero | tr '\0' x; } | cj | "$g"; }
+sized() { { printf 'echo '; head -c $(($1 - 5)) /dev/zero | tr '\0' x; } | cj | "$g"; } # one cap, 64 KB
 lrow allow "65,536 bytes of harmless text" "$(sized 65536)"
 lrow deny  "65,537 bytes, and the reason says how to split it" "$(sized 65537)" "Split the command"
 lrow deny  "an 85 KB PR body" "$(text 85000 | cj | "$g")" "Split the command"

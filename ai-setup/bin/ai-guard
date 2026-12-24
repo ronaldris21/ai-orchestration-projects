@@ -93,9 +93,10 @@ sprint_gate() {
   n=$(jq -r '.tool_input.command // "" | gsub("\\\\\n"; " ") | explode - [34,39,92] | implode | gsub(">[|&]"; ">")' <<<"$input") || deny "$sprint_msg"
   shopt -s nocasematch
   [[ "$n" =~ $sprint_arm_re ]] && deny "$sprint_msg"
+  local segs; segs=$(tr ';&|' '\n\n\n' <<<"$n") || exit 1
   while IFS= read -r seg; do
     [[ "$seg" =~ $sprint_file_re ]] && [[ "$seg" =~ $lg_write_re || "$seg" =~ ">"[[:space:]]*[^[:space:]]*($sprint_file_re) ]] && deny "$sprint_msg"
-  done < <(tr ';&|' '\n\n\n' <<<"$n")
+  done <<<"$segs"
   shopt -u nocasematch
 }
 is_secret_path() { local b; b=$(basename -- "$1") || exit 1; [[ "$b" =~ ^\.env(\.[A-Za-z0-9_-]+)?$ && "$b" != .env.example && "$b" != .env.sample ]]; }
@@ -248,7 +249,7 @@ merge_gate() {
     elif [[ "$m" =~ GH_REPO=([^[:space:]]+) ]]; then rf=${BASH_REMATCH[1]}; args=(-R "${rf//[\"\']/}"); fi
     if [ -n "$words" ]; then while IFS= read -r w; do args+=("$w"); done <<<"$words"; fi
     why=$(cd "$cwd" 2>/dev/null; "$here/ai-review-gate" --merge ${args[@]+"${args[@]}"}) || deny "$why"
-  done <<<"$hits"
+  done <<<"$hits" || exit 1
 }
 # Only treehouse creates slots, inside its own process, so an add typed by an agent is an improvised worktree wherever it
 # points. A text test on purpose: it also denies prose that names the command.
@@ -259,8 +260,7 @@ wt_msg='ai-guard: this repo uses the treehouse pool, so worktrees come only from
 # or the cwd does.
 wt_gate() {
   local cwd=$1 n=$2 hits m d rc trust=1 judged=""
-  hits=$(grep -oE "$wt_hit" <<<"$n"); [ $? -le 1 ] || exit 1
-  [ -n "$hits" ] || return 0
+  hits=$(grep -oE "$wt_hit" <<<"$n"); case $? in 0) ;; 1) return 0 ;; *) exit 1 ;; esac
   # These point git at another repo while -C names a harmless one.
   [[ "$n" == *--git-dir* || "$n" == *--work-tree* || "$n" == *GIT_DIR=* ]] && trust=""
   while IFS= read -r m; do
@@ -277,14 +277,14 @@ wt_gate() {
     for d in "${CLAUDE_PROJECT_DIR:-}" "$cwd"; do
       if [ -n "$d" ] && ai_pool_active "$d"; then deny "$wt_msg"; fi
     done
-  done <<<"$hits"
+  done <<<"$hits" || exit 1
 }
 # judge: prints the hook's answer, or nothing to allow. Any exit but 0 means it could not judge.
 judge() {
-  local fields tool cwd c bytes p dir g odd
+  local fields tool cwd c bytes p dir g odd note="" has_gh=""
   exec 2>/dev/null
-  # @sh quotes each value as one word, so eval only assigns.
-  fields=$(jq -r '.tool_input as $i | [.tool_name, .cwd, $i.command, $i.file_path // $i.notebook_path, $i.path, $i.glob] | map(. // "" | tostring) | @sh "tool=\(.[0]) cwd=\(.[1]) c=\(.[2]) bytes=\(.[2] | utf8bytelength) p=\(.[3] | sub("\n+\\z"; "")) dir=\(.[4]) g=\(.[5]) odd=\(any(.[]; index("\u0000")) or ($i.command | type | . != "string" and . != "null"))"' <<<"$input") && [ -n "$fields" ] || exit 1
+  # @sh quotes each value as one word, so eval only assigns. Trailing line breaks go, as in $( ).
+  fields=$(jq -r '.tool_input as $i | [.tool_name, .cwd, $i.command, $i.file_path // $i.notebook_path, $i.path, $i.glob] | map(. // "" | tostring | sub("(?<!\n)\n+\\z"; "")) | @sh "tool=\(.[0]) cwd=\(.[1]) c=\(.[2]) bytes=\(.[2] | utf8bytelength) p=\(.[3]) dir=\(.[4]) g=\(.[5]) odd=\(any(.[]; index("\u0000")) or ($i.command | type | . != "string" and . != "null"))"' <<<"$input") && [ -n "$fields" ] || exit 1
   eval "$fields" || exit 1
   [ "$odd" = false ] || deny "ai-guard: this input holds a value that the hook can't represent (a NUL, or a command that is not text), so it is refused."
   case "$tool" in
@@ -299,22 +299,20 @@ judge() {
     Bash)
       [ "$bytes" -le 65536 ] || deny "ai-guard: this command is over 64 KB, too long to check. Split the command, or write the text with the Write tool."
       words=$("$here/_ai-guard-words.pl" --judge <<<"$c") || exit 1
-      # The script answers in the order the gates run. On fd 3, so that no tool a gate starts can read the rest.
-      has_gh=""
+      # On fd 3, so that no tool a gate starts can read the rest.
       while IFS= read -r w <&3; do
         case $w in
           gh) has_gh=1; merge_gate "$c" "$cwd" ;;
           worktree$'\t'*) wt_gate "$cwd" "${w#*$'\t'}" ;;
-          sprint) type tr >/dev/null || exit 1; sprint_gate ;;
+          sprint) sprint_gate ;;
           seg$'\t'*) lg_tamper "${w#*$'\t'}" ;;
           deny$'\t'*) deny "${w#*$'\t'}" ;;
           ?*) exit 1 ;;
         esac
-      done 3<<<"$words"
+      done 3<<<"$words" || exit 1
       [ -n "$has_gh" ] || exit 0
       # Leaving draft starts code review: the diff must have had review-and-simplify and a fresh base.
       # `gh pr create|edit` text goes through pr_text_gate.
-      note=""
       hits=$(grep -oE "$gh_cmd_re" <<<"$c"); [ $? -le 1 ] || exit 1
       while IFS= read -r ready; do
         [ -n "$ready" ] || continue
@@ -348,10 +346,11 @@ judge() {
           # An allow that left something unchecked still has to reach the agent.
           [[ "$why" != *"NOT checked"* ]] || note="$note${note:+ }$why"
         done
-      done <<<"$hits"
+      done <<<"$hits" || exit 1
       # The GraphQL mutation leaves draft without `gh pr ready`, so it would skip the gate: it goes through the CLI.
-      if [[ "$c" == *markPullRequestReadyForReview* ]] && grep -oE "${gh_api_re}[^;&|]*" <<<"$c" | grep -q markPullRequestReadyForReview; then
-        deny "ai-guard: marking a PR ready through the GraphQL API skips the ready gate (fresh base, CI record, review line). Run gh pr ready <number> so ai-review-gate can judge it."
+      if [[ "$c" == *markPullRequestReadyForReview* ]]; then
+        hits=$(grep -oE "${gh_api_re}[^;&|]*" <<<"$c"); [ $? -le 1 ] || exit 1
+        [[ "$hits" != *markPullRequestReadyForReview* ]] || deny "ai-guard: marking a PR ready through the GraphQL API skips the ready gate (fresh base, CI record, review line). Run gh pr ready <number> so ai-review-gate can judge it."
       fi
       # Printed last: a deny after it would be a second JSON object on stdout.
       [ -z "$note" ] || jq -n --arg c "$note" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}' || exit 1 ;;

@@ -50,10 +50,9 @@ shapes='58 C
 58 cat > x.sh <<XNCNXNbash x.sh
 58 cat <<X | shNCNX
 58 git commit -m "docs:NCN"'
-: > all
 while read -r _ shape; do
-  for c in "${items[@]}"; do s=${shape//N/$'\n'}; printf '%s\0' "${s%%C*}$c${s#*C}" >> all; done
-done <<<"$shapes"
+  for c in "${items[@]}"; do s=${shape//N/$'\n'}; printf '%s\0' "${s%%C*}$c${s#*C}"; done
+done <<<"$shapes" > all
 jq -cRs --arg d "$d/repo" 'split("\u0000")[:-1][] | gsub("Z"; "\u0000") | {tool_name:"Bash",cwd:$d,tool_input:{command:.}}' < all |
   awk '{ f = NR - 1 ".json"; print > f; close(f) }'
 ls | sed -n 's/\.json$//p' | env -u CLAUDE_PROJECT_DIR -u AI_SETUP_TICKETS PATH="$d/bin:$PATH" xargs -P 6 -n 20 bash -c '
