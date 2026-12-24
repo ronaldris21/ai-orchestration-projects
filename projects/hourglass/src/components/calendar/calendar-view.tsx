@@ -27,10 +27,17 @@ type Props = {
   weekStartsOn: WeekStart;
 };
 
-/** The zoom lives in the URL (`?zoom=15`), written with the History API so zooming asks the server for nothing. */
+/**
+ * The zoom lives in the URL (`?zoom=15`), written with the History API so zooming asks the server for nothing. The state
+ * changes with the press itself: the URL's value only arrives a render later, which would leave a button live at its end.
+ */
 function useSlot() {
-  const slot = parseSlot(useSearchParams().get("zoom"));
+  const fromUrl = parseSlot(useSearchParams().get("zoom"));
+  const [{ slot, seen }, setState] = useState({ slot: fromUrl, seen: fromUrl });
+  // Back and forward change the URL under us.
+  if (seen !== fromUrl) setState({ slot: fromUrl, seen: fromUrl });
   const setSlot = (next: SlotMinutes) => {
+    setState((state) => ({ ...state, slot: next }));
     const url = new URL(window.location.href);
     url.searchParams.set("zoom", String(next));
     window.history.replaceState(null, "", url);

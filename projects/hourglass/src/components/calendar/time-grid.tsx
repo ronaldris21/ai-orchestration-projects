@@ -186,9 +186,12 @@ function Corner({ slot, onSlot, totalSeconds, onAdd }: { slot: SlotMinutes; onSl
       <span aria-live="polite" className="sr-only">
         {slot} minute slots
       </span>
-      <Button size="xs" className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-full focus-visible:left-1 focus-visible:z-40 focus-visible:mt-1" onClick={onAdd}>
-        Add entry
-      </Button>
+      {/* The wrapper is what is hidden: the button keeps its own size, and shows when the keyboard reaches it. */}
+      <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:top-full focus-within:left-1 focus-within:z-40 focus-within:mt-1">
+        <Button size="xs" onClick={onAdd}>
+          Add entry
+        </Button>
+      </div>
     </div>
   );
 }
@@ -222,7 +225,7 @@ function DayName({ date, slot, linked, today }: { date: string; slot: SlotMinute
   const day = Number(date.slice(8));
   const name = (
     <>
-      <span className="text-muted-foreground">{weekday}</span>
+      <span className="text-muted-foreground">{weekday}</span>{" "}
       <span className={cn("font-semibold tabular-nums", today && "rounded-full bg-primary px-1.5 text-primary-foreground")}>{day}</span>
     </>
   );

@@ -235,7 +235,7 @@ test("each week day header links to that day's Day view, and Week returns to the
   await page.goto(WEEK);
   await expect(page.getByTestId("calendar-day-header").getByRole("link")).toHaveCount(7);
   const tuesday = header(page, "2026-03-10").getByRole("link", { name: "Show Tuesday, March 10" });
-  await expect(tuesday).toHaveText("Tue10");
+  await expect(tuesday).toHaveText("Tue 10");
   await expect(tuesday).toHaveAttribute("href", "/calendar?view=day&date=2026-03-10");
   await expect(header(page, "2026-03-10").getByTestId("calendar-day-total")).toHaveText("1:00:00");
 
