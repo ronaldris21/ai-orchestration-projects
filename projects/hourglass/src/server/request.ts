@@ -3,6 +3,7 @@ import "server-only";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { line } from "@/lib/input";
+import { collapseName } from "@/lib/names";
 
 /**
  * The client IP from a trusted reverse proxy, or null when none is configured. X-Forwarded-For is client-controlled
@@ -82,6 +83,25 @@ export function field(form: FormData, name: string): string {
   if (v === null) return "";
   if (SECRET_FIELDS.has(name)) return secretField.safeParse(v).data ?? "";
   return textField.safeParse(v).data ?? REFUSED;
+}
+
+/** A person's or workspace's name. */
+const NAME_MAX = 80;
+const rawName = z.string().max(FIELD_MAX);
+const sizedName = z.string().min(1).max(NAME_MAX);
+const printableName = line(NAME_MAX);
+
+export type NameRead = { ok: true; value: string } | { ok: false; reason: "length" | "control"; error: string };
+
+/**
+ * A person's or workspace's name from a form. Whitespace collapses before the control-character check, so a pasted tab
+ * is a space, not a refusal. `lengthError` is the form's answer to a blank or too long name.
+ */
+export function nameField(form: FormData, key: string, lengthError: string): NameRead {
+  const value = collapseName(rawName.safeParse(form instanceof FormData ? (form.get(key) ?? "") : "").data ?? "");
+  if (!sizedName.safeParse(value).success) return { ok: false, reason: "length", error: lengthError };
+  const printable = printableName.safeParse(value);
+  return printable.success ? { ok: true, value } : { ok: false, reason: "control", error: printable.error.issues[0]!.message };
 }
 
 const timeZoneName = line(64);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { field, isTimeZone, safeNext, trustedClientIp } from "./request";
+import { field, isTimeZone, nameField, safeNext, trustedClientIp } from "./request";
 
 describe("safeNext: open-redirect attempts fall back to /tracker", () => {
   it.each([
@@ -91,5 +91,30 @@ describe("field", () => {
   it("keeps any character in a secret, and reads an oversized secret as empty", () => {
     expect(field(form("pa\tss\u0001word"), "password")).toBe("pa\tss\u0001word");
     expect(field(form("x".repeat(4097)), "password")).toBe("");
+  });
+});
+
+describe("nameField", () => {
+  const read = (value?: string | Blob) => {
+    const data = new FormData();
+    if (value !== undefined) data.set("name", value);
+    return nameField(data, "name", "Enter a name.");
+  };
+
+  it("collapses whitespace, a pasted tab too, and applies the 80 character limit to what is left", () => {
+    expect(read(" Ada \t\r\n Lovelace ")).toEqual({ ok: true, value: "Ada Lovelace" });
+    expect(read(`\t${"a".repeat(80)}\t`)).toEqual({ ok: true, value: "a".repeat(80) });
+  });
+
+  it("answers the caller's message for a blank, too long or non-text name", () => {
+    for (const value of [undefined, " \t ", "a".repeat(81), " ".repeat(5000), new Blob(["x"])]) {
+      expect(read(value)).toEqual({ ok: false, reason: "length", error: "Enter a name." });
+    }
+  });
+
+  it("tells another control character apart", () => {
+    for (const value of ["a\u0000b", "a\u0085b", "\u0007"]) {
+      expect(read(value)).toEqual({ ok: false, reason: "control", error: "Remove the control characters and try again." });
+    }
   });
 });
