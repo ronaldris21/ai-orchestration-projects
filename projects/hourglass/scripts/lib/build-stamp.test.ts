@@ -59,6 +59,10 @@ describe("the standalone build's stamp", () => {
     expect(reasons()).toEqual([]);
   });
 
+  it("passes on the exit status of a failed build, which is what `pnpm build` exits with", () => {
+    expect(stampedBuild(root, fakeBuild(7))).toBe(7);
+  });
+
   it("reuses a build made with uncommitted and untracked files that have not changed since", () => {
     write("src/page.tsx", "two");
     write("src/new.tsx", "new");
