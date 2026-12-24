@@ -8,6 +8,8 @@ import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import type { Context } from "@/server/context";
 
 const current = vi.hoisted(() => ({ ctx: null as Context | null }));
+// A small cap, so the refusal needs 2,001 rows and not 50,001.
+vi.mock("@/lib/reports/csv", async (original) => ({ ...(await original<object>()), MAX_EXPORT_ENTRIES: 2000 }));
 vi.mock("@/server/context", () => ({
   getContext: async () => {
     if (!current.ctx) throw new Error("test forgot to set a caller");
@@ -267,10 +269,10 @@ describe("CSV export size", () => {
     expect(file.rows).toHaveLength(1500);
   });
 
-  it("refuses more than 50,000 entries instead of cutting the file short", async () => {
-    await seeded(50_001);
+  it("refuses more entries than the cap instead of cutting the file short", async () => {
+    await seeded(2001);
     const res = await request("report=detailed&from=2026-01-01&to=2026-12-31");
     expect(res.status).toBe(400);
-    expect(await res.text()).toContain("50,001 entries");
+    expect(await res.text()).toContain("2,001 entries and an export holds up to 2,000");
   });
 });

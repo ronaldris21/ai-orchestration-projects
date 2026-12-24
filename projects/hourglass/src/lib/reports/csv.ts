@@ -1,5 +1,8 @@
 /** RFC 4180 CSV for spreadsheets (CLK-23). The BOM is what makes Excel read the file as UTF-8. */
 
+/** The most entries one export holds: several years of a small team, and well inside the statement limit. */
+export const MAX_EXPORT_ENTRIES = 50_000;
+
 // A spreadsheet runs a cell that starts like this as a formula. Some locales also read the full-width forms.
 const FORMULA_START = /^[=+\-@\t\r\n＝＋－＠]/;
 const NEEDS_QUOTES = /[",\r\n]/;

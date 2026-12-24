@@ -15,6 +15,7 @@ import { getDb } from "@/db/client";
 import { clients, projects, tags, timeEntries, timeEntryTags, user, workspaceMembers } from "@/db/schema";
 import { weekStartsOn } from "@/lib/format";
 import { chartBuckets, type ChartBucket, type ChartUnit } from "@/lib/reports/chart";
+import { MAX_EXPORT_ENTRIES } from "@/lib/reports/csv";
 import {
   ID_FILTERS,
   knownFilters,
@@ -56,8 +57,6 @@ export type DetailedReport = {
   entries: DetailedEntry[];
 };
 export const DETAIL_PAGE_SIZE = 50;
-/** The most entries one export holds: several years of a small team, and well inside the statement limit. */
-export const MAX_EXPORT_ENTRIES = 50_000;
 export type ExportEntry = EntryView & { userName: string; email: string | null };
 /** What a file needs to write the entries, read once with them so its columns can't disagree with its rows. */
 export type DetailedExport = { timeZone: string; showEmail: boolean; entries: ExportEntry[] };
