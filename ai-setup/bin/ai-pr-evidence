@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# ai-pr-evidence <PR>            rewrite the evidence block in the PR body from the CI record and the visual baselines
+# ai-pr-evidence --dry-run <PR>  print that block and change nothing
+# ai-pr-evidence --check <PR>    exit 0 only when the block in the body still describes the PR head
+# Nothing is uploaded: images link files already in git at exact commits. Only the lines from
+# `<!-- ai-pr-evidence:start ... -->` to `<!-- ai-pr-evidence:end -->` are written.
+# kind: stills (a baseline changed) | behaviour (none did, but UI lines matching `interaction` were added) |
+#       equal (UI changed, neither) | none (no UI path changed, or no `evidence` config).
+# Config, from the PR's base branch, else this checkout:
+#   "evidence": {"ui": [path prefixes], "baselines": "<folder>", "interaction": "<regex>", "record": "<optional>"}
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
+die() { echo "ai-pr-evidence: $*" >&2; exit 1; }
+usage="usage: ai-pr-evidence [--dry-run | --check] <PR number>"
+
+mode=write
+case ${1:-} in --dry-run) mode=dry; shift ;; --check) mode=check; shift ;; esac
+[ $# -eq 1 ] && [[ $1 =~ ^[0-9]+$ ]] || die "$usage"
+n=$1
+ai_locate "$PWD" || die "run inside an ai-setup project"
+cd "$AI_ROOT"
+pre=""; [ "$AI_PROJECT_REL" = . ] || pre="$AI_PROJECT_REL/"
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+
+# --- the PR (gh writes hints to stderr, so only stdout is JSON)
+# read_pr <file>: the PR as JSON; an empty or partial reply is an error.
+read_pr() {
+  gh pr view "$n" --json url,state,headRefOid,headRefName,baseRefName,baseRefOid,body >"$1" 2>"$tmp/err" ||
+    die "cannot read PR $n: $(cat "$tmp/err")"
+  [ -s "$1" ] && jq -e '(.url | type == "string") and (.body | type == "string") and
+    (.headRefOid | test("^[0-9a-f]{40}$")) and (.baseRefOid | test("^[0-9a-f]{40}$"))' "$1" >/dev/null 2>&1 ||
+    die "empty or unexpected reply from gh for PR $n"
+}
+read_pr "$tmp/pr.json"
+field() { jq -r ".$1" "$tmp/pr.json"; }
+head=$(field headRefOid); branch=$(field headRefName); base=$(field baseRefName); web=$(field url); web=${web%/pull/*}
+
+have() { git cat-file -e "$1^{commit}" 2>/dev/null; }
+git fetch -q origin "$base" 2>/dev/null || true
+have "$head" || git fetch -q origin "pull/$n/head" 2>/dev/null || true
+have "$head" || die "PR head $head is not in this repo: git fetch origin $branch"
+# An open PR is compared with the base branch as it is now; a merged one with the base it merged into.
+ref=$(field baseRefOid)
+if [ "$(field state)" = OPEN ] && have "origin/$base"; then ref="origin/$base"; fi
+mb=$(git merge-base "$ref" "$head") || die "no merge base between $ref and $head"
+
+# --- what the diff is
+cfg=$(git show "$ref:$pre.ai-setup/config.json" 2>/dev/null | jq -c '.evidence // empty' 2>/dev/null) || cfg=""
+[ -n "$cfg" ] || cfg=$(jq -c '.evidence // empty' "$AI_CONFIG") || die "cannot read $AI_CONFIG"
+kind=none lines=0 bdir="" record_cmd=""
+changes='[]' stills='[]' ui='[]'
+if [ -n "$cfg" ]; then
+  jq -e '(.ui | type == "array" and length > 0) and (.baselines | type == "string" and length > 0) and
+    (.interaction | type == "string" and length > 0)' <<<"$cfg" >/dev/null ||
+    die "config \"evidence\" needs ui (array), baselines and interaction"
+  bdir=$pre$(jq -r '.baselines | rtrimstr("/")' <<<"$cfg")
+  record_cmd=$(jq -r '.record // empty' <<<"$cfg")
+  changes=$(git diff -z --name-status --no-renames "$mb" "$head" -- "${pre:-.}" | jq -Rsc --arg pre "$pre" '
+    split("\u0000")[:-1] as $f | [range(0; $f | length; 2) as $i | {s: $f[$i], p: ($f[$i + 1] | ltrimstr($pre))}]')
+  stills=$(jq -c --argjson c "$cfg" '($c.baselines | rtrimstr("/") + "/") as $d |
+    [.[] | select((.p | startswith($d)) and (.p | test("\\.(png|jpe?g|webp)$")))]' <<<"$changes")
+  ui=$(jq -c --argjson c "$cfg" '[.[] | select((.p as $p | any($c.ui[]; . as $u | $p | startswith($u))) and
+    (.p | test("\\.(test|spec)\\.") | not))]' <<<"$changes")
+  uipaths=()
+  while IFS= read -r p; do uipaths+=(":(literal)$pre$p"); done < <(jq -r '.[].p' <<<"$ui")
+  if [ ${#uipaths[@]} -gt 0 ]; then
+    lines=$(git diff --no-renames --no-ext-diff --no-color -U0 "$mb" "$head" -- "${uipaths[@]}" |
+      jq -Rn --arg re "$(jq -r .interaction <<<"$cfg")" '[inputs
+        | select(startswith("+") and (test("^\\+\\+\\+ (b/|/dev/null)") | not)) | .[1:] | select(test($re))] | length') ||
+      die "evidence.interaction is not a valid regular expression"
+  fi
+  if [ "$stills" != '[]' ]; then kind=stills
+  elif [ "$ui" = '[]' ]; then kind=none
+  elif [ "$lines" -gt 0 ]; then kind=behaviour
+  else kind=equal
+  fi
+fi
+
+# jq: from the body's lines, the line numbers of the two markers. A marker inside a code fence is just text.
+marks='def marks:
+  . as $l | reduce range(0; length) as $i ({fence: null, from: [], to: []};
+    ($l[$i] | rtrimstr("\r")) as $x
+    | ([$x | capture("^ {0,3}(?<run>`{3,}(?=[^`]*$)|~{3,})(?<rest>.*)$")][0]) as $f
+    | .fence as $open
+    | if $open != null then
+        if $f != null and ($f.run | startswith($open)) and ($f.rest | test("^\\s*$")) then .fence = null else . end
+      elif $f != null then .fence = $f.run
+      elif $x | test("^<!-- ai-pr-evidence:start( [^>]*)?-->\\s*$") then .from += [$i]
+      elif $x | test("^<!-- ai-pr-evidence:end -->\\s*$") then .to += [$i]
+      else . end);'
+
+# --- check: the block names this head (or the same patch) and this kind. It never looks for a recording.
+if [ $mode = check ]; then
+  marker=$(jq -r "$marks"'.body | split("\n") | . as $l | marks
+    | if (.from | length) == 1 and (.to | length) == 1 then $l[.from[0]] else empty end' "$tmp/pr.json")
+  [[ $marker =~ sha=([0-9a-f]{40})\ kind=([a-z]+) ]] || die "PR $n has no evidence block: run ai-pr-evidence $n"
+  sha=${BASH_REMATCH[1]}; said=${BASH_REMATCH[2]}
+  [ "$said" = "$kind" ] || die "the block says kind=$said but the diff is kind=$kind: run ai-pr-evidence $n"
+  if [ "$sha" != "$head" ]; then
+    stale="the block is for ${sha:0:12}, the head is ${head:0:12}: run ai-pr-evidence $n"
+    have "$sha" || die "$stale"
+    "$here/ai-patch-equiv" "$sha" "$head" "$ref" >/dev/null 2>&1 || die "$stale"
+    # ai-patch-equiv compares text lines, so a re-taken image is compared here.
+    if [ -n "$bdir" ]; then
+      mine=$({ git diff --name-only --no-renames "$(git merge-base "$ref" "$sha")" "$sha" -- "$bdir"
+               git diff --name-only --no-renames "$mb" "$head" -- "$bdir"; } | sort -u)
+      moved=$(git diff --name-only --no-renames "$sha" "$head" -- "$bdir" | sort -u)
+      [ -z "$(comm -12 <(printf '%s\n' "$mine") <(printf '%s\n' "$moved") | grep . || true)" ] || die "$stale"
+    fi
+  fi
+  echo "ai-pr-evidence: PR $n's block matches ${head:0:12} (kind=$kind)"
+  exit 0
+fi
+
+# --- the CI record: without an ok and clean one for this head there is nothing to show
+record=${AI_SETUP_CI_RECORDS:-$AI_MAIN/$AI_PROJECT_REL/.ai-setup/runs/ci-sha}/$head.json
+jq -e --arg h "$head" '.ok == true and .clean == true and .sha == $h and (.endSha // .sha) == $h and
+  (.stages | length > 0)' "$record" >/dev/null 2>&1 ||
+  die "no ok and clean CI record for $head ($record): run pnpm pipeline ci on the pushed head. Nothing written."
+
+specs=$(jq -c '[.[] | select(.s != "D" and (.p | test("\\.spec\\.[cm]?[jt]sx?$")))]' <<<"$changes")
+case $kind in stills) printed=$stills ;; behaviour) printed=$specs ;; *) printed='[]' ;; esac
+odd=$(jq -r '[.[].p | select(test("[^A-Za-z0-9 ._()/-]"))][0] // empty | @json' <<<"$printed")
+[ -z "$odd" ] || die "file name $odd has characters other than letters, digits, space and ._-/(): rename it. Nothing written."
+
+enc() { jq -rn --arg p "$1" '$p | split("/") | map(@uri) | join("/")'; }
+img() { printf '![%s](%s/blob/%s/%s?raw=true)' "$1" "$web" "$2" "$(enc "$3")"; }
+table_head=$'| Screen | Before | After |\n|---|---|---|'
+screens() {
+  local s p name before after rows=0 total
+  total=$(jq length <<<"$stills")
+  printf '**Screens** that changed, from the visual baselines (before `%s`, after `%s`)\n\n%s\n' \
+    "${mb:0:12}" "${head:0:12}" "$table_head"
+  while IFS=$'\t' read -r s p; do
+    name=${p#"$(jq -r '.baselines | rtrimstr("/")' <<<"$cfg")"/}; name=${name%.*}
+    case $s in A) before=new ;; *) before=$(img before "$mb" "$pre$p") ;; esac
+    case $s in D) after=removed ;; *) after=$(img after "$head" "$pre$p") ;; esac
+    rows=$((rows + 1))
+    if [ $rows = 7 ]; then printf '\n<details><summary>%s more</summary>\n\n%s\n' $((total - 6)) "$table_head"; fi
+    printf '| `%s` | %s | %s |\n' "$name" "$before" "$after"
+  done < <(jq -r '.[] | [.s, .p] | @tsv' <<<"$stills")
+  if [ $rows -gt 6 ]; then printf '\n</details>\n'; fi
+}
+
+gif="" id=""
+if [[ $branch =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]]; then
+  id=${BASH_REMATCH[1]}
+  f=$AI_MAIN/$AI_PROJECT_REL/.ai-setup/.state/evidence/$id-${head:0:12}.gif
+  if [ -f "$f" ]; then gif=${f##*/}; fi
+fi
+
+block() {
+  printf '<!-- ai-pr-evidence:start sha=%s kind=%s -->\n' "$head" "$kind"
+  printf '**CI** passed at `%s`\n\n' "$head"
+  jq -r '.stages[] | "- \(.name): \(if .ok then "ok" else "failed" end), \(.seconds) s"' "$record"
+  printf '\n'
+  case $kind in
+    stills) screens ;;
+    behaviour)
+      names=$(jq -r '[.[] | "`\(.p)`"] | join(", ")' <<<"$specs")
+      printf '**Behaviour changed, no baseline changed.** E2e specs changed: %s\n' "${names:-none}" ;;
+    equal) printf '**0 pixels differ:** UI files changed and no visual baseline did.\n' ;;
+    none)
+      if [ -z "$cfg" ]; then printf 'No visual evidence: the project has no `evidence` config.\n'
+      else printf 'No visual evidence: no UI path changed.\n'; fi ;;
+  esac
+  if [ -n "$gif" ]; then printf '\nRecording (local, not uploaded): `%s`\n' "$gif"; fi
+  printf '<!-- ai-pr-evidence:end -->\n'
+}
+text=$(set -e; block) || die "could not build the block from $record. Nothing written."
+
+suggest() {
+  [ -z "$gif" ] && [ -n "$record_cmd" ] && [ -n "$id" ] && { [ $kind = behaviour ] || [ "$lines" -ge 3 ]; } || return 0
+  echo "ai-pr-evidence: a recording would help here: ai-evidence-gif $id (runs \`$record_cmd\`)"
+}
+if [ $mode = dry ]; then printf '%s\n' "$text"; suggest; exit 0; fi
+
+# --- splice: replace the one marked span, or append it; every other line is kept as it is
+jq -j --arg block "$text" "$marks"'
+  .body as $body | ($body | split("\n")) as $l | ($l | marks) as {$fence, $from, $to}
+  | if ($from | length) == 0 and ($to | length) == 0 and $fence == null then
+      ($body | sub("\\s+$"; "")) as $kept | (if $kept == "" then "" else $kept + "\n\n" end) + $block + "\n"
+    elif ($from | length) == 1 and ($to | length) == 1 and $from[0] < $to[0] then
+      if ($l[$from[0]:$to[0] + 1] | map(rtrimstr("\r")) | join("\n")) == $block then $body
+      else (if $l[$to[0]] | endswith("\r") then $block + "\r" else $block end) as $new
+        | $l[:$from[0]] + ($new | split("\n")) + $l[$to[0] + 1:] | join("\n") end
+    else error("unbalanced markers") end' "$tmp/pr.json" >"$tmp/body" 2>/dev/null ||
+  die "PR $n's body needs one start marker before one end marker, or neither and no open code fence: fix it by hand. Nothing written."
+
+if jq -j .body "$tmp/pr.json" | cmp -s - "$tmp/body"; then
+  echo "ai-pr-evidence: PR $n is already current (kind=$kind, ${head:0:12})"
+else
+  read_pr "$tmp/now.json"
+  [ "$(jq .body "$tmp/now.json")" = "$(jq .body "$tmp/pr.json")" ] ||
+    die "PR $n's body changed while the block was built: run ai-pr-evidence $n again. Nothing written."
+  gh pr edit "$n" --body-file - <"$tmp/body" >/dev/null 2>"$tmp/err" || die "gh pr edit $n failed: $(cat "$tmp/err")"
+  echo "ai-pr-evidence: PR $n updated (kind=$kind, ${head:0:12})"
+fi
+suggest
