@@ -1,10 +1,12 @@
-import { createServer } from "node:net";
+import { once } from "node:events";
+import { type AddressInfo, createServer } from "node:net";
 import { describe, expect, it } from "vitest";
 import { claimPort } from "../../scripts/lib/ports";
 
 // Claims are per-port locks on the testing server, shared by every parallel run. Each test file takes its own block of ports,
-// far from 3300–3399 and keyed by pid, so another run's copy of this test is never a claimant here.
-const BASE = 20_000 + (process.pid % 4_000) * 10;
+// far from 3300–3399 and keyed by pid, so another run's copy of this test is never a claimant here. The blocks stay under
+// 32768, where Linux starts handing out ports on its own (macOS at 49152).
+const BASE = 20_000 + (process.pid % 1_200) * 10;
 const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => BASE + from + i);
 
 describe("claimPort: one claimant per port, from choosing it until release (CLK-90)", () => {
@@ -33,9 +35,11 @@ describe("claimPort: one claimant per port, from choosing it until release (CLK-
   });
 
   it("skips a port that something already answers on, and does not keep its claim", async () => {
-    const [busy, free] = [BASE + 8, BASE + 9];
-    const server = createServer();
-    await new Promise<void>((resolve) => server.listen(busy, "127.0.0.1", resolve));
+    const free = BASE + 9;
+    // The OS picks the busy port, so nothing else holds it. once() rejects with the reason if listen fails.
+    const server = createServer().listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port: busy } = server.address() as AddressInfo;
     try {
       const claim = await claimPort({ ports: [busy, free] });
       expect(claim.port).toBe(free);

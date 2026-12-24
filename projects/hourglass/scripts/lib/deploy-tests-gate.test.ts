@@ -158,8 +158,9 @@ await runLogged("sh", ["-c", "echo $$ > ${pidFile}; exec sleep 60"], ${JSON.stri
     rmSync(dir, { recursive: true, force: true });
   }, 60_000);
 
-  it("is what the inline deploy tests use", () => {
-    expect(readFileSync(join(PROJECT_ROOT, "scripts/lib/deploy-tests-gate.ts"), "utf8")).toMatch(/runLogged\([^;]*group: true/);
+  it("is what the inline deploy tests and the nightly CI use", () => {
+    for (const rel of ["scripts/lib/deploy-tests-gate.ts", "scripts/lib/nightly.ts"])
+      expect(readFileSync(join(PROJECT_ROOT, rel), "utf8"), rel).toMatch(/runLogged\([^;]*group: true/);
   });
 });
 
@@ -176,6 +177,17 @@ describe("the gate is wired in", () => {
     const code = source("scripts/lib/deploy/pipeline.ts");
     expect(gatedBeforeLock(code)).toBe(true);
     expect(gatedBeforeLock(code.replace("await ensureDeployTests(", "await nothing("))).toBe(false);
+  });
+
+  // The inline deploy tests take minutes, and the owner may rotate the secret meanwhile (CLK-297's settings check).
+  it("the production settings are checked before the deploy tests and again under the lock", () => {
+    const code = source("scripts/lib/deploy/pipeline.ts");
+    const body = (start: string, end: string) => code.slice(code.indexOf(start), code.indexOf(end));
+    const deploy = body("export async function deploy(", "async function deployLocked(");
+    const locked = body("async function deployLocked(", "export type ProdTarget");
+    expect(body("function pinRelease(", "export async function deploy(")).toContain("productionSettingsRefusal()");
+    expect(deploy).toMatch(/pinRelease\(opts\)[^]*await ensureDeployTests\(/);
+    expect(locked).toMatch(/pinRelease\(opts\)[^]*runDeploy\(lock/);
   });
 
   it("`pipeline ci` runs the stages of its own decision", () => {

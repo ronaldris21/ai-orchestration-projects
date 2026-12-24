@@ -9,12 +9,14 @@ session=$(printf '%s' "$input" | jq -r '.session_id // "unknown"' 2>/dev/null)
 active=$(printf '%s' "$input" | jq -r '.stop_hook_active // false' 2>/dev/null)
 ai_locate "$cwd" || exit 0
 # Gate only ticket work: the orchestrator's checkout on main/dev/testing holds runtime files, not a change.
-[[ "$(git -C "$cwd" branch --show-current 2>/dev/null)" == t/* ]] || exit 0
+# A git read that fails runs the gate: it can't say there is nothing to check.
+if branch=$(git -C "$cwd" branch --show-current 2>/dev/null); then [[ "$branch" == t/* ]] || exit 0; fi
 gate=$(ai_cfg .stopGate); [ -n "$gate" ] || exit 0
 
-dirty=$(git -C "$AI_ROOT" status --porcelain -- "$AI_PROJECT_REL" 2>/dev/null)
-ahead=$(git -C "$AI_ROOT" log --oneline "main..HEAD" -- "$AI_PROJECT_REL" 2>/dev/null | head -1)
-[ -n "$dirty" ] || [ -n "$ahead" ] || exit 0
+if dirty=$(git -C "$AI_ROOT" status --porcelain -- "$AI_PROJECT_REL" 2>/dev/null) &&
+  ahead=$(git -C "$AI_ROOT" log --oneline "main..HEAD" -- "$AI_PROJECT_REL" 2>/dev/null); then
+  [ -n "$dirty$ahead" ] || exit 0
+fi
 
 state="$AI_MAIN/$AI_PROJECT_REL/.ai-setup/.state"; mkdir -p "$state"
 counter="$state/stop-gate-$session"; count=$(cat "$counter" 2>/dev/null || echo 0)

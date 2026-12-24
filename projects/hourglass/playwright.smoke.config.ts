@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { type LaunchOptions, defineConfig, devices } from "@playwright/test";
 
-// Post-deploy smoke suite (tests/smoke), run by `pnpm pipeline deploy|rollback` against :3100 and :3200.
+// Post-deploy smoke suite (tests/smoke), run by `pipeline deploy --env <env>` and rollback against :3100 and :3200.
 // It is read-only, so it is safe against production. SMOKE_BASE_URL / SMOKE_ENV / SMOKE_VERSION are set by the pipeline.
 const baseURL = process.env.SMOKE_BASE_URL;
 if (!baseURL) throw new Error("SMOKE_BASE_URL is not set: the deploy pipeline runs this suite");

@@ -1,7 +1,8 @@
 import "server-only";
 // Time entries (owner: CLK-4). Every exported function reads the caller from getContext() (the session) and never
 // takes a user or workspace id that decides access. Rules:
-// - A member reads and writes only their own entries; an owner or admin, any entry in their workspace.
+// - A member reads and writes only their own entries; an owner or admin, any entry in their workspace. An owner or admin
+//   adds time for a member only through entryTransaction (CLK-29): the entry is the member's, createdBy the caller.
 // - Nobody reaches another workspace's entries. An id the caller may not touch answers "not found", like a missing one.
 // - Each user has at most one running timer across all their workspaces (partial unique index). Every write that can
 //   create a running entry first takes a per-user transaction advisory lock, so concurrent starts queue up instead of
@@ -19,6 +20,7 @@ import "server-only";
 // - Every write of an entry's start or end (CLK-184, CLK-219, CLK-223: createEntry, updateEntry, updateRunningTimer, and
 //   Duplicate through createEntry) asks first (code "confirm", nothing saved) when the new range overlaps the entry owner's own entries in the workspace
 //   (createEntry also when it starts after now). The same input with `confirmed: true` saves it; overlaps are allowed once confirmed.
+// - A write made of reads and entry writes runs in entryTransaction, whose writes are these same ones.
 import { and, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
@@ -39,7 +41,7 @@ import {
   type Tx,
 } from "./entry-refs";
 import { findConcerns } from "./entry-overlap";
-import { canManageTeam } from "./roles";
+import { canManageTeam, MEMBER_CHANGE_MESSAGES } from "./roles";
 import {
   createEntryInput,
   listEntriesInput,
@@ -57,6 +59,7 @@ import {
   type StartTimerInput,
   type UpdateEntryPatch,
 } from "./time-entry-input";
+import { STOP_MAX_AGE_MS } from "@/lib/stop-intent";
 import { UUID, type Db } from "./workspaces";
 
 export type { EntryView, TimeEntry };
@@ -64,6 +67,8 @@ export type EntryErrorCode = "not_found" | "invalid" | "conflict";
 export type EntryResult<T> =
   | { ok: true; value: T }
   | { ok: false; code: EntryErrorCode; error: string; fieldErrors?: Record<string, string[]> };
+/** A timer whose stop the caller hasn't heard back about, and how long ago Stop was pressed. */
+export type Stopping = { id: string; agoMs: number };
 /** The previous running timer that startTimer stopped, or discarded when it had run for less than a second. */
 export type StoppedTimer = { entry: TimeEntry; discarded: boolean };
 
@@ -164,9 +169,9 @@ async function lockUserTimer(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hourglass.time_entries.running'), hashtext(${userId}))`);
 }
 
-/** The database clock, cut to the whole second. Read after taking the lock, so it never runs behind a queued start. */
-async function dbNow(tx: Executor): Promise<Date> {
-  const rows = await tx.execute<{ now: string | Date }>(sql`select date_trunc('second', clock_timestamp()) as now`);
+/** The database clock `agoMs` ago, cut to the whole second. Read after taking the lock, so it never runs behind a queued start. */
+async function dbNow(tx: Executor, agoMs = 0): Promise<Date> {
+  const rows = await tx.execute<{ now: string | Date }>(sql`select date_trunc('second', clock_timestamp() - ${agoMs}::int * interval '1 millisecond') as now`);
   const v = rows[0]?.now;
   if (v === undefined) throw new Error("clock query returned nothing");
   return new Date(v);
@@ -192,6 +197,27 @@ async function stopRunning(tx: Tx, userId: string, at: Date, workspaceId?: strin
     .returning();
   if (!stopped) throw new Error("running entry vanished while locked");
   return { entry: stopped, discarded: false };
+}
+
+/**
+ * When Stop was pressed, `agoMs` ago, as the database's clock has it. Null when `running` can't end then: the press is
+ * in the future, older than a stop may be sent, or before the entry started.
+ */
+async function pressedAt(tx: Executor, running: TimeEntry, agoMs: number): Promise<Date | null> {
+  if (!(agoMs >= 0 && agoMs <= STOP_MAX_AGE_MS)) return null;
+  const at = await dbNow(tx, Math.round(agoMs));
+  return at >= running.startedAt ? at : null;
+}
+
+/**
+ * Null when what runs is neither what the caller shows (`expectRunning`) nor the timer it is `stopping`. Otherwise
+ * `endsAt` is when the running timer ends, if not at the new one's start.
+ */
+async function asExpected(tx: Tx, me: Caller, { expectRunning, stopping }: { expectRunning?: string | null; stopping?: Stopping | null }): Promise<{ endsAt: Date | null } | null> {
+  if (expectRunning === undefined) return { endsAt: null };
+  const current = await runningHere(tx, me);
+  if (current && current.id === stopping?.id) return { endsAt: await pressedAt(tx, current, stopping.agoMs) };
+  return (current?.id ?? null) === expectRunning ? { endsAt: null } : null;
 }
 
 function isRunningConflict(err: unknown): boolean {
@@ -262,10 +288,14 @@ async function runningHere(tx: Tx, me: Caller): Promise<TimeEntry | null> {
  * `expectRunning` is the id of the timer the client shows as running in this workspace, or null when it shows none.
  * When it is given and the server disagrees (another tab started or stopped a timer), nothing is written and the
  * answer is a conflict, so a stale or repeated click can't stop a timer the user never saw.
+ *
+ * `stopping` names a timer the client told to stop without hearing back. Whether that stop landed or not, this start
+ * goes ahead: finding it still running is not a mismatch. It then ends when Stop was pressed (see `pressedAt`), or like
+ * any running timer at the new start when that time can't be accepted.
  */
 export async function startTimer(
   input: StartTimerInput = {},
-  opts: { expectRunning?: string | null } = {},
+  opts: { expectRunning?: string | null; stopping?: Stopping | null } = {},
 ): Promise<EntryResult<{ entry: TimeEntry; previous: StoppedTimer | null }>> {
   const parsed = startTimerInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
@@ -273,13 +303,12 @@ export async function startTimer(
   const { projectId, tagIds, billable, ...rest } = parsed.data;
   return refGuarded(() =>
     withTimerLock(db, me.user.id, async (tx) => {
-      if (opts.expectRunning !== undefined && ((await runningHere(tx, me))?.id ?? null) !== opts.expectRunning) {
-        return fail("conflict", "A timer is already running.");
-      }
+      const expected = await asExpected(tx, me, opts);
+      if (!expected) return fail("conflict", "A timer is already running.");
       const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
       if (!refs.ok) return refs.result;
       const at = await dbNow(tx);
-      const previous = await stopRunning(tx, me.user.id, at);
+      const previous = await stopRunning(tx, me.user.id, expected.endsAt ?? at);
       const entry = await insertEntry(
         tx,
         { workspaceId: me.workspace.id, userId: me.user.id, createdBy: me.user.id, startedAt: at, projectId, billable: resolveBillable({ explicit: billable, current: false, newProject: refs.project }), ...rest },
@@ -292,17 +321,23 @@ export async function startTimer(
 
 /**
  * Stops the caller's running timer in the current workspace. Not found when none is running. With `id`, stops only
- * that entry: a different running timer is a conflict and stays running.
+ * that entry: a different running timer is a conflict and stays running. With `agoMs` too, the entry ends that long
+ * before now, when Stop was pressed; a time that can't be accepted is a conflict and the timer stays running.
  */
-export async function stopTimer(opts: { id?: string } = {}): Promise<EntryResult<StoppedTimer>> {
+export async function stopTimer(opts: { id?: string; agoMs?: number } = {}): Promise<EntryResult<StoppedTimer>> {
   const { db, me } = await caller();
   return withTimerLock(db, me.user.id, async (tx) => {
+    let pressed: Date | null = null;
     if (opts.id !== undefined) {
       const running = await runningHere(tx, me);
       if (!running) return fail("not_found", "No timer is running.");
       if (running.id !== opts.id) return fail("conflict", "A different timer is running now.");
+      if (opts.agoMs !== undefined) {
+        pressed = await pressedAt(tx, running, opts.agoMs);
+        if (!pressed) return fail("conflict", "That Stop can't be applied anymore. The timer is still running.");
+      }
     }
-    const stopped = await stopRunning(tx, me.user.id, await dbNow(tx), me.workspace.id);
+    const stopped = await stopRunning(tx, me.user.id, pressed ?? (await dbNow(tx)), me.workspace.id);
     return stopped ? ok(stopped) : fail("not_found", "No timer is running.");
   });
 }
@@ -365,31 +400,34 @@ export async function createEntry(input: CreateEntryInput): Promise<EntryResult<
   const parsed = createEntryInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
-  const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = parsed.data;
-  return refTransaction(db, async (tx) => {
-    const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
-    if (!refs.ok) return refs.result;
-    if (!confirmed) {
-      const concerns = await findConcerns(tx, { userId: me.user.id, workspaceId: me.workspace.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(tx));
-      if (concerns.future || concerns.overlap) return needsConfirmation(concerns);
-    }
-    const entry = await insertEntry(
-      tx,
-      {
-        workspaceId: me.workspace.id,
-        userId: me.user.id,
-        createdBy: me.user.id,
-        startedAt: startAt,
-        endedAt: endAt,
-        durationSeconds: secondsBetween(startAt, endAt),
-        projectId,
-        billable: resolveBillable({ explicit: billable, current: false, newProject: refs.project }),
-        ...rest,
-      },
-      tagIds,
-    );
-    return ok(entry);
-  });
+  return refTransaction(db, (tx) => createIn(tx, me, parsed.data));
+}
+
+/** createEntry inside the caller's transaction, for `ownerId`, whom the caller has already been allowed to act for. */
+async function createIn(tx: Tx, me: Caller, data: z.output<typeof createEntryInput>, ownerId = me.user.id): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
+  const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = data;
+  const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
+  if (!refs.ok) return refs.result;
+  if (!confirmed) {
+    const concerns = await findConcerns(tx, { userId: ownerId, workspaceId: me.workspace.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(tx));
+    if (concerns.future || concerns.overlap) return needsConfirmation(concerns);
+  }
+  const entry = await insertEntry(
+    tx,
+    {
+      workspaceId: me.workspace.id,
+      userId: ownerId,
+      createdBy: me.user.id,
+      startedAt: startAt,
+      endedAt: endAt,
+      durationSeconds: secondsBetween(startAt, endAt),
+      projectId,
+      billable: resolveBillable({ explicit: billable, current: false, newProject: refs.project }),
+      ...rest,
+    },
+    tagIds,
+  );
+  return ok(entry);
 }
 
 /**
@@ -404,27 +442,30 @@ export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<
   const parsed = updateEntryPatch.safeParse(patch);
   if (!parsed.success) return invalid(parsed.error);
   const { db, me } = await caller();
-  const { startAt, endAt, projectId, tagIds, billable, confirmed, ...rest } = parsed.data;
-  return refTransaction(db, async (tx) => {
-    const row = await findForUpdate(tx, me, id);
-    if (!row) return fail("not_found", NOT_FOUND);
-    const timing = await planTimes(tx, row, startAt, endAt);
-    if (!timing.ok) return timing.result;
-    if (!confirmed) {
-      const overlap = await overlapAfterMove(tx, row, timing.times);
-      if (overlap) return needsConfirmation({ future: false, overlap });
-    }
-    const plan = await planRefs(tx, me.workspace.id, row, { projectId, tagIds, billable });
-    if (!plan.ok) return plan.result;
-    const [updated] = await tx
-      .update(timeEntries)
-      .set({ ...rest, ...timing.times, ...plan.set })
-      .where(and(eq(timeEntries.id, row.id), eq(timeEntries.workspaceId, me.workspace.id)))
-      .returning();
-    if (!updated) return fail("not_found", NOT_FOUND);
-    if (tagIds) await replaceTags(tx, me.workspace.id, row.id, tagIds);
-    return ok(updated);
-  });
+  return refTransaction(db, (tx) => updateIn(tx, me, id, parsed.data));
+}
+
+/** updateEntry inside the caller's transaction. */
+async function updateIn(tx: Tx, me: Caller, id: string, data: z.output<typeof updateEntryPatch>): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
+  const { startAt, endAt, projectId, tagIds, billable, confirmed, ...rest } = data;
+  const row = await findForUpdate(tx, me, id);
+  if (!row) return fail("not_found", NOT_FOUND);
+  const timing = await planTimes(tx, row, startAt, endAt);
+  if (!timing.ok) return timing.result;
+  if (!confirmed) {
+    const overlap = await overlapAfterMove(tx, row, timing.times);
+    if (overlap) return needsConfirmation({ future: false, overlap });
+  }
+  const plan = await planRefs(tx, me.workspace.id, row, { projectId, tagIds, billable });
+  if (!plan.ok) return plan.result;
+  const [updated] = await tx
+    .update(timeEntries)
+    .set({ ...rest, ...timing.times, ...plan.set })
+    .where(and(eq(timeEntries.id, row.id), eq(timeEntries.workspaceId, me.workspace.id)))
+    .returning();
+  if (!updated) return fail("not_found", NOT_FOUND);
+  if (tagIds) await replaceTags(tx, me.workspace.id, row.id, tagIds);
+  return ok(updated);
 }
 
 /**
@@ -488,17 +529,60 @@ async function writeTombstone(tx: Tx, me: Caller, row: TimeEntry, tagIds: string
 export async function deleteEntry(id: string): Promise<EntryResult<DeletedEntry>> {
   if (!UUID.test(id)) return fail("not_found", NOT_FOUND);
   const { db, me } = await caller();
-  return db.transaction(async (tx) => {
-    const row = await findForUpdate(tx, me, id);
-    if (!row) return fail("not_found", NOT_FOUND);
-    const tagIds = await currentTagIds(tx, me.workspace.id, row.id);
-    await tx.delete(timeEntries).where(eq(timeEntries.id, row.id));
-    const tombstone = await writeTombstone(tx, me, row, tagIds);
-    return ok({ id: row.id, undoToken: tombstone.id, undoExpiresAt: tombstone.expiresAt });
+  return db.transaction((tx) => removeIn(tx, me, id));
+}
+
+/** deleteEntry inside the caller's transaction. */
+async function removeIn(tx: Tx, me: Caller, id: string): Promise<EntryResult<DeletedEntry>> {
+  const row = await findForUpdate(tx, me, id);
+  if (!row) return fail("not_found", NOT_FOUND);
+  const tagIds = await currentTagIds(tx, me.workspace.id, row.id);
+  await tx.delete(timeEntries).where(eq(timeEntries.id, row.id));
+  const tombstone = await writeTombstone(tx, me, row, tagIds);
+  return ok({ id: row.id, undoToken: tombstone.id, undoExpiresAt: tombstone.expiresAt });
+}
+
+/**
+ * The session caller's entry writes, all in one open transaction. Each asks and checks what its stand-alone form does.
+ * `userId` is whose entries these are: the caller, or a teammate the caller may act for. `create` adds to theirs.
+ */
+export type EntryWrites = {
+  tx: Tx;
+  userId: string;
+  workspaceId: string;
+  create: (input: CreateEntryInput) => Promise<EntryResult<TimeEntry> | NeedsConfirmation>;
+  update: (id: string, patch: UpdateEntryPatch) => Promise<EntryResult<TimeEntry> | NeedsConfirmation>;
+  remove: (id: string) => Promise<EntryResult<DeletedEntry>>;
+};
+
+/**
+ * One transaction for a write that reads before it writes (the timesheet cell, CLK-28). The caller is the session's.
+ * `ownerId` names whose entries to write (CLK-29), the caller's own when left out. It is a request, not a permission:
+ * someone the caller may not act for is not found, and `fn` never runs.
+ */
+export async function entryTransaction<R>(fn: (writes: EntryWrites) => Promise<R>, ownerId?: string): Promise<R | EntryResult<never>> {
+  const { db, me } = await caller();
+  const userId = ownerId ?? me.user.id;
+  return refTransaction(db, async (tx) => {
+    if (!(await mayActFor(tx, me, userId))) return fail("not_found", MEMBER_CHANGE_MESSAGES.not_found);
+    return fn({
+      tx,
+      userId,
+      workspaceId: me.workspace.id,
+      create: async (input) => {
+        const parsed = createEntryInput.safeParse(input);
+        return parsed.success ? createIn(tx, me, parsed.data, userId) : invalid(parsed.error);
+      },
+      update: async (id, patch) => {
+        const parsed = updateEntryPatch.safeParse(patch);
+        return parsed.success ? updateIn(tx, me, id, parsed.data) : invalid(parsed.error);
+      },
+      remove: (id) => removeIn(tx, me, id),
+    });
   });
 }
 
-/** Whether the caller may restore an entry that belongs to `ownerId`: an owner or admin, for someone still in the workspace. */
+/** Whether the caller may act on `ownerId`'s entries: their own, or as owner or admin those of someone still in the workspace. */
 async function mayActFor(tx: Tx, me: Caller, ownerId: string): Promise<boolean> {
   if (ownerId === me.user.id) return true;
   if (!canManageTeam(me.role)) return false;

@@ -6,9 +6,8 @@
 // mid-deploy, or edits to the working tree, can't leak in.
 //
 // Each environment runs only the reviewed tip of its branch (TEAM.md → Code flow: ticket → dev → testing → main):
-// `deploy` ships a clean `main` tip that is on origin/main through testing to production; `deploy --env testing`
-// ships a clean `testing` tip that is on origin/testing to testing only. `--allow-branch` ships any other commit to
-// testing only.
+// `deploy --env production` ships a clean `main` tip that is on origin/main through testing to production; `--env testing`
+// ships a clean `testing` tip that is on origin/testing to testing only, and with `--allow-branch` any other commit.
 //
 // Losing the lock or getting a signal stops the run safely (guard.ts): running commands are killed and awaited, then
 // production is swapped back if this run had touched it, and only then is the lock released. Every irreversible step
@@ -21,7 +20,7 @@
 // `pnpm db:migrate` and does not set HOURGLASS_DEPLOY.
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { registerCleanup } from "../cleanup";
 import { DeployTestsFailed, deployTestsDeps, ensureDeployTests } from "../deploy-tests-gate";
@@ -31,7 +30,7 @@ import { DEPLOY_LOCK, type Lock, LockBusyError, acquireLock } from "../lock";
 import {
   backupProduction,
   createRehearsalDb,
-  type DbTarget,
+  databaseFacts,
   productionDb,
   withSql,
   envUrl,
@@ -50,15 +49,15 @@ import { TESTING_SERVER_DB } from "../db-targets";
 import {
   APP,
   type AppTarget,
+  OldAppError,
   assertPortOwned,
   bootCheck,
   buildImage,
+  dockerRead,
   composeArgs,
   imageExists,
   imageRef,
   publicUrlOf,
-  runningImage,
-  shaOfImage,
   smokeTest,
   startThrowawayApp,
   swapApp,
@@ -69,9 +68,12 @@ import {
   waitHealthyAll,
 } from "./docker";
 import { must } from "./exec";
-import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, swapBack } from "./guard";
+import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, notPutBackAdvice, swapBack } from "./guard";
+import { type OldAppDeps, type OldAppTarget, preflightChecks, readOldApp } from "./old-app";
 import { projectDirAt } from "./project-dir";
 import { RegressionError, regressionLine, regressionTest } from "./regression";
+import { confirmRollback, rollbackSummary, terminal } from "./rollback-prompt";
+import { settingsRefusal } from "./settings-file";
 import {
   DEPLOYS_HEADER,
   type DeployAction,
@@ -83,13 +85,16 @@ import {
   countMismatches,
   dataLossProblems,
   formatRecord,
+  restartTarget,
   parseRecords,
   RELEASE_BRANCH,
   deployBlockedReason,
   deployedBy,
   type DeployTarget,
   rehearsalDbName,
-  rollbackTarget,
+  rollbackChoice,
+  namedNote,
+  rollbackEndedAt,
   tagOf,
   testHookRefusal,
   testHooksSet,
@@ -160,18 +165,47 @@ async function underDeployLock(fn: (lock: Lock) => Promise<number>): Promise<num
 
 const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right after the named step's work
 
-export type DeployOptions = { env?: DeployTarget; allowBranch?: boolean };
+const productionSettingsRefusal = () => settingsRefusal(join(PROJECT_ROOT, ".env.production"), join(sharedProjectDir(), ".env.production"));
+const oldAppDeps: OldAppDeps = { commitKnown: (sha) => gitOk("cat-file", "-e", `${sha}^{commit}`) };
+const dirtyTree = () => git("status", "--porcelain", "--untracked-files=no", "--", ".") !== "";
 
-/** HEAD with the refusals that need no lock. Prints why and returns null when this commit may not be deployed. */
+const productionTarget = (firstDeploy: boolean): ProdTarget => ({
+  label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true,
+  firstDeploy, lastServed: restartTarget(readHistory()),
+});
+
+/** `pipeline preflight`: the first checks of a production deploy, on their own. Only reads, and takes no lock. */
+export async function preflightCommand(): Promise<number> {
+  const { log } = makeLogger("preflight");
+  try {
+    const refusal = dirtyTree() ? "tracked files have uncommitted changes" : productionSettingsRefusal();
+    if (refusal) throw new Error(refusal);
+    log(`commit ${git("rev-parse", "HEAD")}`);
+    log(`✔ ${(await preflightChecks(APP["app-test"], productionTarget(false), log, oldAppDeps)).summary}`);
+    return 0;
+  } catch (err) {
+    log(`✘ a production deploy would stop here: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+}
+
+export type DeployOptions = { env: DeployTarget; allowBranch?: boolean; firstDeploy?: boolean };
+
+/** HEAD with the refusals that need no lock. Prints why and returns null when it may not be deployed. Runs again under the lock: the deploy tests take minutes. */
 function pinRelease(opts: DeployOptions): { sha: string; branch: string; blocked: string | null; target: DeployTarget; want: string } | null {
   const sha = git("rev-parse", "HEAD");
   const branch = git("rev-parse", "--abbrev-ref", "HEAD");
-  const dirty = git("status", "--porcelain", "--untracked-files=no", "--", ".") !== "";
+  const dirty = dirtyTree();
   if (dirty) {
     console.error(`refusing to deploy: tracked files under ${PROJECT_ROOT} have uncommitted changes`);
     return null;
   }
-  const target: DeployTarget = opts.env ?? "production";
+  const target = opts.env;
+  const settings = target === "production" ? productionSettingsRefusal() : null;
+  if (settings) {
+    console.error(`refusing to deploy to production: ${settings}. Nothing was changed.`);
+    return null;
+  }
   const want = RELEASE_BRANCH[target];
   const blocked = deployBlockedReason({
     target,
@@ -184,15 +218,15 @@ function pinRelease(opts: DeployOptions): { sha: string; branch: string; blocked
     const hint =
       target === "production" && branch === RELEASE_BRANCH.testing
         ? "`pnpm pipeline deploy-testing` ships the testing branch to testing."
-        : "`pnpm run pipeline deploy --allow-branch` ships it to testing only.";
+        : "`pnpm run pipeline deploy --env testing --allow-branch` ships it to testing only.";
     console.error(`refusing to deploy ${tagOf(sha)} to ${target}: ${blocked}. ${hint}`);
     return null;
   }
   return { sha, branch, blocked, target, want };
 }
 
-export async function deploy(opts: DeployOptions = {}): Promise<number> {
-  const target: DeployTarget = opts.env ?? "production";
+export async function deploy(opts: DeployOptions): Promise<number> {
+  const target = opts.env;
   const refusal = testHookRefusal(testHooksSet(process.env), target, opts.allowBranch === true);
   if (refusal) {
     console.error(`refusing to deploy to ${target}: ${refusal}. Nothing was changed.`);
@@ -229,16 +263,14 @@ async function deployLocked(lock: Lock, opts: DeployOptions & { pinnedSha: strin
     banner: testingOnly ? ` · TESTING ONLY${blocked ? `: ${blocked}` : ` (${want} → testing)`}` : "",
     note: [blocked ? `testing only: ${blocked}` : "", opts.testsNote].filter(Boolean).join("; "),
     testing: { app: APP["app-test"], dbUrl: envUrl("testing") },
-    production: testingOnly
-      ? null
-      : { label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true },
+    production: testingOnly ? null : productionTarget(opts.firstDeploy === true),
     record: appendHistory,
     settleMs: DEPLOY_SETTLE_MS,
   });
 }
 
 /** What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing. */
-export type ProdTarget = { label: string; app: AppTarget; db: DbTarget; backupsDir: string; restoreHint: boolean };
+export type ProdTarget = OldAppTarget & { backupsDir: string; restoreHint: boolean };
 
 export type DeployPlan = {
   sha: string;
@@ -272,13 +304,8 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     if (dbUrl) await withSql(dbUrl, (sql) => sql`select pg_sleep(${Number(SLOW_S)})`);
     else await must("sleep", [SLOW_S]);
   };
-  const prevProd = prod ? shaOfImage(await runningImage(prod.app)) : "";
-  const prevTest = plan.testing ? shaOfImage(await runningImage(plan.testing.app)) : "";
-
-  // Leftovers of crashed runs. A rehearsal copy whose owner is still alive is never touched.
-  const swept = await sweepRehearsalDbs();
-  const sweptContainers = (await sweepRehearsalContainers(swept.live)) + (await sweepRegressionContainers());
-  if (swept.dropped.length || sweptContainers) log(`swept leftovers of crashed runs: ${swept.dropped.length} databases, ${sweptContainers} containers`);
+  let prevProd = "";
+  let prevTest = "";
 
   const work = mkdtempSync(join(tmpdir(), `hourglass-deploy-${tagOf(sha)}-`));
   const unregisterWork = registerCleanup(() => rmSync(work, { recursive: true, force: true }));
@@ -327,6 +354,16 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   };
 
   try {
+    await step("preflight", async () => {
+      const before = await preflightChecks(plan.testing?.app ?? null, prod, log, oldAppDeps);
+      ({ prevProd, prevTest } = before);
+      // Leftovers of crashed runs. A rehearsal copy whose owner is still alive is never touched.
+      const swept = await sweepRehearsalDbs();
+      const sweptContainers = (await sweepRehearsalContainers(swept.live)) + (await sweepRegressionContainers());
+      if (swept.dropped.length || sweptContainers) log(`swept leftovers of crashed runs: ${swept.dropped.length} databases, ${sweptContainers} containers`);
+      return before.summary;
+    }, "pre-build");
+
     await step("build", async () => {
       await slow("build");
       mkdirSync(src);
@@ -411,7 +448,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
           if (health.db !== "ok" || health.version !== tagOf(sha)) throw new Error(`new image unhealthy on the copy: ${JSON.stringify(health)}`);
           const notIdempotent = await backfillRerunProblems(db.url, pending);
           if (notIdempotent.length) throw new Error(notIdempotent.join("; "));
-          const oldApp = await rehearseOldApp(prevProd, db.name, work, prefix, log);
+          const oldApp = await rehearseOldApp(prevProd, prod.firstDeploy, db.name, work, prefix, log);
           return `backup restored into ${db.name} and matches ${prod.label} row for row; +${applied} migrations, re-run no-op, no data lost, new image healthy on the copy; ${oldApp}; dropped`;
         } finally {
           await db.drop();
@@ -454,7 +491,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
     });
     const appInStep = current === "test" ? plan.testing?.app : current === "prod" ? prod?.app : undefined;
     const hint = appInStep ? swapFailureHint(err, Number(new URL(appInStep.url).port)) : null;
-    finish("failed", stopped ? `${stopped} during ${current}` : err instanceof RegressionError ? err.message : (hint ?? ""));
+    finish("failed", stopped ? `${stopped} during ${current}` : err instanceof RegressionError || err instanceof OldAppError ? err.message : (hint ?? ""));
     return 1;
   } finally {
     guard.end();
@@ -465,14 +502,18 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
   return 0;
 }
 
+/** The project's folder at `sha`: it may have been another one then (CLK-53 renamed projects/clockify). */
+function projectDirOf(sha: string): string {
+  const { name } = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { name: string };
+  return projectDirAt(git("rev-parse", "--show-toplevel"), sha, git("rev-parse", "--show-prefix").replace(/\/$/, ""), name);
+}
+
 /** git archive <sha>:<project dir at sha> into work/<name>, symlink this checkout's node_modules; returns the dir. */
 export async function prepareSmokeTree(sha: string, work: string, name: string): Promise<string> {
   const dir = join(work, name);
   mkdirSync(dir);
   const top = git("rev-parse", "--show-toplevel");
-  const { name: pkg } = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8")) as { name: string };
-  // The project may have lived in another folder at `sha` (CLK-53 renamed projects/clockify).
-  const subdir = projectDirAt(top, sha, git("rev-parse", "--show-prefix").replace(/\/$/, ""), pkg);
+  const subdir = projectDirOf(sha);
   const tar = join(work, `${name}.tar`);
   await must("git", ["archive", "--format=tar", `--output=${tar}`, subdir ? `${sha}:${subdir}` : sha], { cwd: top });
   await must("tar", ["-xf", tar, "-C", dir]);
@@ -483,10 +524,11 @@ export async function prepareSmokeTree(sha: string, work: string, name: string):
 /** The database is never restored automatically: expand/contract migrations keep the previous version working. */
 /**
  * Expand → migrate → contract, proven: the image production runs now serves the migrated copy and passes its own
- * commit's smoke suite, writes included, before production is touched. A first deploy has no old app to prove.
+ * commit's smoke suite, writes included, before production is touched. Only a declared first deploy has no old app to prove.
  */
-async function rehearseOldApp(prevSha: string, dbName: string, work: string, echo: string, log: (m: string) => void): Promise<string> {
-  if (!prevSha) return "no image in production yet, so no old app to rehearse";
+export async function rehearseOldApp(prevSha: string, firstDeploy: boolean, dbName: string, work: string, echo: string, log: (m: string) => void): Promise<string> {
+  if (!prevSha && firstDeploy) return "declared first deploy, so no old app to rehearse";
+  if (!prevSha) throw new OldAppError("no old app to rehearse, and nobody declared a first deploy");
   const oldSrc = await prepareSmokeTree(prevSha, work, "old-src");
   const app = await startThrowawayApp(prevSha, dbName, testingDbUrlInNetwork(dbName), "rehearsal");
   try {
@@ -540,39 +582,87 @@ export async function rollbackSteps(target: string, deps: RollbackDeps): Promise
   await deps.smoke(target, tree);
 }
 
-export async function rollback(): Promise<number> {
-  const refusal = testHookRefusal(testHooksSet(process.env), "production", false);
-  if (refusal) {
-    console.error(`refusing to roll back: ${refusal}. Nothing was changed.`);
-    return 1;
+/** What a rollback runs on. The real one is app-prod; tests pass a stand-in. `to`: the commit a person named and confirmed. */
+export type RollbackPlan = {
+  app: AppTarget;
+  to?: string;
+  records: () => DeployRecord[];
+  eligible: (sha: string) => boolean;
+  record: (r: DeployRecord) => void;
+  settleMs: number;
+  /** What the person saw at the prompt. */
+  confirmed?: { current: string; tested: boolean };
+};
+
+const refuseRollback = (why: string) => console.error(maskSecrets(`refusing to roll back: ${why}`));
+
+/** Reads production and picks the target, or prints why not and returns null. */
+async function chooseRollback({ app, to, records, eligible, confirmed }: RollbackPlan) {
+  const read = await readOldApp(app);
+  const current = "sha" in read ? read.sha : "";
+  const reason = "reason" in read ? read.reason : `no ${app.name} container`;
+  const choice = rollbackChoice(records(), { current, reason }, to, eligible);
+  if ("refuse" in choice) return refuseRollback(choice.refuse), null;
+  if (confirmed && (confirmed.current !== current || confirmed.tested !== choice.tested)) {
+    return refuseRollback("production changed since you confirmed. Nothing was changed. Run the command again."), null;
   }
-  return underDeployLock(rollbackLocked);
+  return { current, reason, ...choice };
 }
 
-async function rollbackLocked(lock: Lock): Promise<number> {
-  const current = shaOfImage(await runningImage(APP["app-prod"]));
-  // Never roll production onto a commit that isn't on origin/main (e.g. a pre-review branch deploy).
-  const target = rollbackTarget(readHistory(), current, onOriginMain);
-  const { t0, log, prefix } = makeLogger(`rollback ${current || "none"}`);
-  if (!target) {
-    console.error(
-      `nothing to roll back to: no successful deploy of an origin/main commit older than the running ${current ? imageRef(current) : "(no app-prod)"} in ${paths().deploys}`,
-    );
+/** Shows a person what `--to` would do and waits for a typed yes. Read-only, before the lock. */
+async function confirmNamedRollback(plan: RollbackPlan): Promise<RollbackPlan["confirmed"]> {
+  const chosen = await chooseRollback(plan);
+  if (!chosen) return undefined;
+  const recorded = await databaseFacts(productionDb().url).then((f) => f.recorded, () => null);
+  const journal = JSON.parse(git("show", `${chosen.target}:${join(projectDirOf(chosen.target), "drizzle/meta/_journal.json")}`)) as { entries: unknown[] };
+  if (await confirmRollback(rollbackSummary({ ...chosen, recorded, builtFor: journal.entries.length }), terminal())) return chosen;
+  console.error("not confirmed. Nothing was changed.");
+  return undefined;
+}
+
+export async function rollback({ to }: { to?: string }): Promise<number> {
+  if (to && !terminal().isTTY) {
+    refuseRollback("--to needs a person at a terminal. Nothing was changed.");
+    return 2;
+  }
+  const refusal = testHookRefusal(testHooksSet(process.env), "production", false) ?? productionSettingsRefusal();
+  if (refusal) {
+    refuseRollback(`${refusal}. Nothing was changed.`);
     return 1;
   }
+  // Never roll production onto a commit that isn't on origin/main (e.g. a pre-review branch deploy).
+  const plan: RollbackPlan = { app: APP["app-prod"], to, records: readHistory, eligible: onOriginMain, record: appendHistory, settleMs: DEPLOY_SETTLE_MS };
+  if (to) {
+    const images = await dockerRead(["images", "hourglass", "--format", "{{.Tag}}"]).catch((err: Error) => refuseRollback(`${err.message}. Nothing was changed.`));
+    if (images === undefined) return 1;
+    plan.eligible = (sha) => onOriginMain(sha) && images.split("\n").includes(tagOf(sha));
+    plan.confirmed = await confirmNamedRollback(plan);
+    if (!plan.confirmed) return 1;
+  }
+  return underDeployLock((lock) => runRollback(lock, plan));
+}
+
+/** The rollback itself, under the `deploy` lock. Reads production again: it may have changed since the prompt. */
+export async function runRollback(lock: Lock, plan: RollbackPlan): Promise<number> {
+  const { app, to } = plan;
+  const chosen = await chooseRollback(plan);
+  if (!chosen) return 1;
+  const { current, reason, target } = chosen;
+  const named = to ? namedNote(userInfo().username, tagOf(current) || reason) : "";
+  const { t0, log, prefix } = makeLogger(`rollback ${current || "none"}`);
   let result: DeployRecord["result"] = "failed";
   let failedStep = "";
   let note = "";
   // A stop mid-rollback kills the running command; if the swap had started, app-prod goes back to the image it ran
   // before, and a second `pnpm pipeline rollback` picks the same target.
-  const guard = guardRun(lock, log, { settleMs: DEPLOY_SETTLE_MS });
+  const guard = guardRun(lock, log, { settleMs: plan.settleMs });
   let swapStarted = false;
+  let putBack = false;
   const work = mkdtempSync(join(tmpdir(), "hourglass-rollback-"));
   const unregisterWork = registerCleanup(() => rmSync(work, { recursive: true, force: true }));
   try {
-    log(`app-prod ${imageRef(current)} → ${imageRef(target)}`);
+    log(`${app.name} ${current ? imageRef(current) : `(${reason})`} → ${imageRef(target)}`);
     if (!(await imageExists(imageRef(target)))) throw new Error(`image ${imageRef(target)} no longer exists locally`);
-    const app = APP["app-prod"];
     await rollbackSteps(target, {
       prepareSmokeTree: (sha) => prepareSmokeTree(sha, work, "target-src"),
       checkpoint: () => guard.checkpoint(),
@@ -585,33 +675,23 @@ async function rollbackLocked(lock: Lock): Promise<number> {
     });
     failedStep = "";
     result = "ok";
-    log(`ROLLED BACK app-prod to ${imageRef(target)}; smoke passed on ${APP["app-prod"].publicUrl}. The database was not changed.`);
+    log(`ROLLED BACK ${app.name} to ${imageRef(target)}; smoke passed on ${publicUrlOf(app)}. The database was not changed.`);
     return 0;
   } catch (err) {
     note = guard.stopReason();
     log(`✘ rollback ${note ? `stopped (${note})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
     if (failedStep === "export") log("production was NOT touched and still serves the current image; docs/operations.md, \"A rollback that stops at export\", says what to do.");
-    if (note && swapStarted) await guard.recover(async () => void (await swapBack(APP["app-prod"], current, log, prefix)));
+    if (note && swapStarted && !current) log(`!! ${app.name} may be down, and what it ran before is unknown. next: ${notPutBackAdvice(app.name, target)}`);
+    else if (note && swapStarted) await guard.recover(async () => void (putBack = await swapBack(app, current, log, prefix)));
+    failedStep = rollbackEndedAt(failedStep, swapStarted, putBack);
     return 1;
   } finally {
     guard.end();
     unregisterWork();
     rmSync(work, { recursive: true, force: true });
     const durationS = Math.round((Date.now() - t0) / 1000);
-    appendHistory({ time: new Date(t0).toISOString(), action: "rollback", sha: target, result, durationS, prevSha: current, failedStep, note, branch: RELEASE_BRANCH.production });
+    plan.record({ time: new Date(t0).toISOString(), action: "rollback", sha: target, result, durationS, prevSha: current, failedStep, note: [named, note].filter(Boolean).join("; "), branch: RELEASE_BRANCH.production });
   }
-}
-
-/** Entry for `pnpm pipeline deploy|rollback`. */
-export async function deployCommand(cmd: "deploy" | "rollback", args: readonly string[]): Promise<number> {
-  if (cmd === "rollback") return rollback();
-  const i = args.indexOf("--env");
-  const env = i >= 0 ? args[i + 1] : "production";
-  if (env !== "testing" && env !== "production") {
-    console.error(`--env must be testing or production, not ${env ?? "(missing)"}`);
-    return 2;
-  }
-  return deploy({ env, allowBranch: args.includes("--allow-branch") });
 }
 
 /**
@@ -622,9 +702,10 @@ export async function deployedVersions(): Promise<string[]> {
   const records = readHistory();
   const lines: string[] = [];
   for (const [env, service] of [["testing", "app-test"], ["production", "app-prod"]] as const) {
-    const sha = shaOfImage(await runningImage(APP[service]));
+    const running = await readOldApp(APP[service]);
+    const sha = "sha" in running ? running.sha : "";
     if (!sha) {
-      lines.push(`${env.padEnd(12)} ${service}: not deployed`);
+      lines.push(`${env.padEnd(12)} ${service}: ${"reason" in running ? `unreadable: ${running.reason}` : "not deployed"}`);
       continue;
     }
     const by = deployedBy(records, env, sha);

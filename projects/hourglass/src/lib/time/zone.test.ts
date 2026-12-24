@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays,
+  createStamper,
   dayRange,
   localClock,
   localDate,
@@ -282,5 +283,23 @@ describe("startOfLocalDay: sweep every day of 2026 and 2028 across zones", () =>
         date = next;
       }
     }
+  });
+});
+
+describe("createStamper", () => {
+  it.each(["UTC", "America/Lima", "Asia/Kolkata", "Australia/Lord_Howe", "America/Havana", "Pacific/Chatham"])(
+    "writes YYYY-MM-DD HH:mm as localDate and localClock do in %s, across midnights and clock changes",
+    (zone) => {
+      const stamp = createStamper(zone);
+      // Every 6 h 47 min through a year, so every hour of the day comes up, on both sides of each DST change.
+      for (let ms = Date.parse("2026-01-01T00:00:00Z"); ms < Date.parse("2027-01-01T00:00:00Z"); ms += 24_420_000) {
+        const instant = new Date(ms);
+        expect(stamp(instant)).toBe(`${localDate(instant, zone)} ${localClock(instant, zone)}`);
+      }
+    },
+  );
+
+  it("writes midnight as 00:00, not 24:00", () => {
+    expect(createStamper("Asia/Tokyo")(new Date("2026-12-31T15:00:00Z"))).toBe("2027-01-01 00:00");
   });
 });

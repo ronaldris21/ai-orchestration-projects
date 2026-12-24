@@ -58,7 +58,7 @@ test.describe("in Before Name", () => {
     await expect(page.getByTestId("settings-workspace-name")).toHaveText("Before Name");
     await page.getByRole("button", { name: "Edit" }).click();
     await page.getByLabel("Workspace name").fill("After Name");
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByTestId("settings-workspace-name")).toHaveText("After Name");
     await expect(page.getByTestId("topbar")).toContainText("After Name");
   });

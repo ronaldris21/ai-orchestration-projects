@@ -34,10 +34,12 @@ const auth = await import("@/app/(auth)/actions");
 const clients = await import("@/app/(app)/clients/actions");
 const projects = await import("@/app/(app)/projects/actions");
 const tags = await import("@/app/(app)/tags/actions");
+const timesheet = await import("@/app/(app)/timesheet/actions");
 const timer = await import("@/app/(app)/tracker/actions");
 const rows = await import("@/app/(app)/tracker/entry-actions");
 const list = await import("@/app/(app)/tracker/entry-list-actions");
 const picker = await import("@/app/(app)/tracker/picker-actions");
+const settings = await import("@/app/(app)/settings/actions");
 
 const ids = { user: crypto.randomUUID(), member: crypto.randomUUID(), client: "", project: "", tag: "", entry: "", running: "" };
 const NOT_FOUND = { answers: ["not_found"] };
@@ -84,6 +86,7 @@ async function snapshot() {
     db.select().from(schema.projects).where(inArray(schema.projects.workspaceId, mine)),
     db.select().from(schema.tags).where(inArray(schema.tags.workspaceId, mine)),
     db.select().from(schema.timeEntries).where(inArray(schema.timeEntries.workspaceId, mine)),
+    db.select().from(schema.billableRates).where(inArray(schema.billableRates.workspaceId, mine)),
   ]);
   return [memberships, ...dumps].map((rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort());
 }
@@ -114,6 +117,7 @@ describe("time entry actions", () => {
     await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false, projectId: g }, ids.running));
     await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false, tagIds: [g] }, ids.running));
     await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false }, g));
+    await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false }, null, g));
   });
 
   it("stopTimerAction, updateTimerAction and updateTimerStartAction", async () => {
@@ -187,6 +191,25 @@ describe("catalog actions", () => {
   });
 });
 
+describe("timesheet actions", () => {
+  it("a cell edit", async () => {
+    const seen = { ids: [] as string[], seconds: 0 };
+    const cell = { date: "2026-12-02", projectId: null, value: "1", seen };
+    await expectNoServerError((g) => timesheet.saveCellAction(g));
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, date: g }));
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, projectId: g }));
+    // A string that could be an id names nobody the caller may write for.
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, memberId: g }), { answers: ["invalid", "not_found"] });
+    // An empty value on an empty cell changes nothing.
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, value: g }), { except: ["empty"] });
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, seen: g }));
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, seen: { ...seen, ids: [g] } }));
+    // 42 is a fair number of seconds: it names a cell that has since changed.
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, seen: { ...seen, seconds: g } }), { except: ["wrong type (number)"] });
+    await expectNoServerError((g) => timesheet.saveCellAction({ ...cell, confirmed: g }));
+  });
+});
+
 describe("team, workspace, profile and auth actions", () => {
   it("team", async () => {
     await expectNoServerError((g) => account.inviteMember(undefined, form({ email: g, role: "member" })));
@@ -199,6 +222,20 @@ describe("team, workspace, profile and auth actions", () => {
     await expectNoServerError((g) => account.revokeInviteAction(form({ inviteId: g })), { answers: ["nothing"] });
     await expectNoServerError((g) => account.renameWorkspaceAction(undefined, form({ name: g })), TEXT);
     await expectNoServerError((g) => account.acceptInviteAction(undefined, form({ token: g })));
+  });
+
+  it("rates", async () => {
+    const rate = { workspaceId: current.ctx!.workspace.id, rate: "50", currency: "USD", starts: "date", date: "2026-12-01" };
+    await expectNoServerError((g) => settings.setDefaultRateAction(g));
+    // An empty rate means "no rate".
+    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, rate: g })), { except: ["empty"] });
+    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, currency: g })), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, workspaceId: g })), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, starts: g, date: "" })));
+    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, date: g })));
+    // 42 is a well-formed id that names no rate here.
+    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, rateId: g })), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.removeDefaultRateAction(g), { answers: ["invalid", "conflict"] });
   });
 
   it("workspace and profile", async () => {

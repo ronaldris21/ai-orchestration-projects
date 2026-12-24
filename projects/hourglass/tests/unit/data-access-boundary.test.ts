@@ -39,3 +39,31 @@ it('every module under src/server starts with import "server-only"', () => {
     .filter((f) => !readFileSync(join(dir, f), "utf8").startsWith('import "server-only";'));
   expect(missing, 'add import "server-only"; as the first line').toEqual([]);
 });
+
+const src = join(root, "src");
+const sourceFiles = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
+const sourcesMatching = (pattern: RegExp) => sourceFiles.filter((f) => pattern.test(readFileSync(join(src, f), "utf8"))).sort();
+
+it("only the rate modules and the seed writer touch billable_rates, so no other query can hand a member a rate", () => {
+  expect(sourcesMatching(/\bbillableRates\b|\bbillable_rates\b/)).toEqual(["db/schema/billable-rates.ts", "db/seed/write.ts", "server/entry-amounts.ts", "server/rates.ts"]);
+});
+
+/** Any import of the module, however it is written: static, re-export, side effect, dynamic, alias or relative. */
+const IMPORTS_ENTRY_AMOUNTS = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'`][^"'`\n]*\bentry-amounts(?:\.[jt]s)?["'`]/;
+
+// Its two expressions check no role. A module that imports it takes the currency from readCurrency and is listed here.
+it("nobody imports entry-amounts.ts yet, so no query can hand a member an amount", () => {
+  expect(sourcesMatching(IMPORTS_ENTRY_AMOUNTS)).toEqual([]);
+});
+
+it.each([
+  'import { entryRateMinor } from "@/server/entry-amounts";',
+  'import { entryRateMinor } from "./entry-amounts";',
+  'import * as amounts from "../server/entry-amounts.ts";',
+  'export * from "./entry-amounts";',
+  'import "./entry-amounts";',
+  'const amounts = await import("@/server/entry-amounts");',
+  "const amounts = require('../entry-amounts');",
+])("the import scan sees %s", (code) => {
+  expect(code).toMatch(IMPORTS_ENTRY_AMOUNTS);
+});

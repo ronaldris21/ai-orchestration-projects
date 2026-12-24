@@ -25,10 +25,26 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | function | notes |
 |---|---|
 | `parseClock(text)` | `9`, `09:00`, `900` → minutes since midnight, else `null` |
-| `editManualField(fields, "start" \| "end" \| "duration", value)` | start/end set the duration (an end not after the start is the next day, which Add confirms first; equal is zero), a duration sets the end. An unparsable field changes nothing else |
+| `editManualField(fields, "start" \| "end" \| "duration", value, day?)` | on `day` (`{ date, timeZone }`), start/end set the real elapsed duration (an end not after the start is the next day, which Add confirms first; equal is zero), a duration sets the end. An unparsable field changes nothing else |
 | `endDayOffset(fields)` | the `+1` shown next to an end past midnight |
 | `planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed })` | what Add does (CLK-152): `{ kind: "error" }`, `{ kind: "confirm-overnight", seconds }` for an end earlier than the start on the clock fields (until confirmed; a typed duration is never asked about), or `{ kind: "save", startAt, endAt }` |
-| `manualEntryRange(fields, date, tz)` | `{ ok, startAt, endAt }` (start in `tz`, end = start + duration, exact across DST) or `{ ok: false, error }` |
+| `manualEntryRange(fields, date, tz, { edited, clockText })` | `{ ok, startAt, endAt }` or `{ ok: false, error, field? }`. Typed clocks resolve through `wallInstants` (`wall-time.ts`, CLK-321), never `fromZonedTime`: a start takes the first occurrence, an end the first after it, a skipped time is refused |
+
+## The manual bar's state (`manual-draft.ts`, CLK-220)
+
+`newManualDraft(clock, zero, keptDate?)`, `editManualDraft(draft, { field, value }, clock)`,
+`manualDraftDayOffset(draft, tz)` and `planManualDraft(draft, { timeZone, overnightConfirmed })`; `clock` is `{ now, timeZone }`.
+
+| the user set | what follows |
+|---|---|
+| duration only | ends now; start (and the date, past midnight) counted back from it |
+| start, duration | end = start + duration |
+| end, duration | start = end - duration |
+| start, end | duration = end - start |
+
+A start or end the user set, and a date other than today, are never overwritten. A picked date is the day the entry
+starts. A range counted back from its end is saved as instants, so DST days keep the exact length, and it is never asked
+about as overnight.
 
 ## Overlap and future start (`overlap.ts`, CLK-184)
 
