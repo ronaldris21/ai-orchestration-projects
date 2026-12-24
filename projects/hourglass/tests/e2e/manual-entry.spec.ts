@@ -174,6 +174,7 @@ test("typing a duration moves the end time", async ({ page }) => {
 test("a duration alone ends now: start and end follow it, and Add saves them without asking", async ({ page, db, workspace }) => {
   await page.goto("/tracker");
   await manualMode(page).click();
+  await field(page, "Duration").selectText();
   await field(page, "Duration").pressSequentially("1:30");
   const start = await field(page, "Start time").inputValue();
   const end = await field(page, "End time").inputValue();
