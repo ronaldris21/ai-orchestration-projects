@@ -74,14 +74,14 @@ const ratesInForce = (db: Pick<Tx, "select">, ctx: Context, currency: string, { 
     )
     .orderBy(desc(billableRates.effectiveFrom));
 
-/** Null for a member. A report passes its repeatable-read transaction, so its currency and rows share one snapshot. */
+/** Null for a member. A caller that needs its currency and rows from one snapshot passes its repeatable-read transaction. */
 export async function readCurrency(db: Pick<Tx, "select">, ctx: Context): Promise<string | null> {
   if (!canManageTeam(ctx.role)) return null;
   const [workspace] = await db.select({ currency: workspaces.currency }).from(workspaces).where(eq(workspaces.id, ctx.workspace.id));
   return workspace?.currency ?? null;
 }
 
-/** Null for a member, who never learns a rate or the currency, and for a scope that is not the workspace's. */
+/** Null for a member, who never learns a rate or the currency, and for a project or person not in this workspace. */
 export async function getBilling(ctx: Context, scope: RateScope = null): Promise<Billing | null> {
   const db = getDb();
   const currency = await readCurrency(db, ctx);

@@ -50,7 +50,7 @@ throws on an invalid spec. `summarize(rows)` gives row counts per table and tota
 
 `ensureWorkspaces(db, { specs, seed, now, passwords })` (`ensure.ts`) is insert-only and takes the seed lock (`lock.ts`). Per workspace: **skip** when its
 generated id exists, **blocked** when one of its login emails or user ids is taken (never adopted), otherwise **create** in one transaction (`write.ts`:
-accounts as better-auth stores them, the workspace, members, clients, projects, tags, entries with `projectId`, entry tags). It never updates, deletes or
+accounts as better-auth stores them, the workspace, members, clients, projects, tags, entries with `projectId`, entry tags, billable rates). It never updates, deletes or
 truncates. Every error it throws is a `SeedError` naming only SQLSTATE, constraint and table. `scripts/lib/row-digest.ts` proves a run changed nothing it
 shouldn't (md5 multisets per table).
 
