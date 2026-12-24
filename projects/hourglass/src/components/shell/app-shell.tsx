@@ -18,7 +18,7 @@ type Props = {
   homeHref: string;
   homeLabel: string;
   nav: NavSection[];
-  user: { name: string; email: string };
+  user: { name: string; email: string; initials: string };
   workspace: Ws;
   workspaces: Ws[];
 };

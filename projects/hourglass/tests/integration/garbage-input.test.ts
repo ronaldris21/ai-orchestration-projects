@@ -87,6 +87,7 @@ async function snapshot() {
     db.select().from(schema.tags).where(inArray(schema.tags.workspaceId, mine)),
     db.select().from(schema.timeEntries).where(inArray(schema.timeEntries.workspaceId, mine)),
     db.select().from(schema.billableRates).where(inArray(schema.billableRates.workspaceId, mine)),
+    db.select().from(schema.workspaceCurrencyChanges).where(inArray(schema.workspaceCurrencyChanges.workspaceId, mine)),
   ]);
   return [memberships, ...dumps].map((rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort());
 }
@@ -236,6 +237,15 @@ describe("team, workspace, profile and auth actions", () => {
     // 42 is a well-formed id that names no rate here.
     await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, rateId: g })), { answers: ["invalid", "conflict"] });
     await expectNoServerError((g) => settings.removeDefaultRateAction(g), { answers: ["invalid", "conflict"] });
+  });
+
+  it("currency", async () => {
+    const change = { workspaceId: current.ctx!.workspace.id, from: "USD", to: "EUR", confirmed: true };
+    await expectNoServerError((g) => settings.setCurrencyAction(g));
+    await expectNoServerError((g) => settings.setCurrencyAction({ ...change, to: g }), { answers: ["invalid"] });
+    await expectNoServerError((g) => settings.setCurrencyAction({ ...change, from: g }), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.setCurrencyAction({ ...change, workspaceId: g }), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.setCurrencyAction({ ...change, confirmed: g }), { answers: ["invalid"] });
   });
 
   it("workspace and profile", async () => {

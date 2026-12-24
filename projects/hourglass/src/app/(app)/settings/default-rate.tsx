@@ -10,13 +10,16 @@ import { removeDefaultRateAction, setDefaultRateAction } from "./actions";
 /** `date` is null for a rate that starts at the beginning. `amount` is empty for "no rate". `label` names the amount and its period. */
 type RateRow = { id: number; value: string; amount: string; date: string | null; label: string };
 type Fields = { changing?: RateRow; rate: string; starts: "date" | "beginning"; date: string };
-type Props = { workspaceId: string; currency: string; today: string; hasRates: boolean; rates: RateRow[] };
+/** `kept`: other currencies that have rates, which don't apply now. */
+type Props = { workspaceId: string; currency: string; today: string; hasRates: boolean; rates: RateRow[]; kept: string[] };
+
+const LIST = new Intl.ListFormat("en");
 
 /** The latest rate is filled in, so pressing the button by accident can't stop it: an empty rate means "no rate". */
 const newRate = ({ today, hasRates, rates }: Props): Fields => ({ rate: rates[0]?.value ?? "", starts: hasRates ? "date" : "beginning", date: today });
 
 export function DefaultRate(props: Props) {
-  const { workspaceId, currency, today, rates } = props;
+  const { workspaceId, currency, today, rates, kept } = props;
   const [{ draft, answer }, show] = useState<{ draft?: Fields; answer?: RateResult }>({});
   const [asking, setAsking] = useState<ConfirmRequest | null>(null);
   const [pending, startTransition] = useTransition();
@@ -65,8 +68,7 @@ export function DefaultRate(props: Props) {
           <p role="status" className="text-sm text-success">{answer?.ok && "Rates updated."}</p>
         </div>
       </form>
-      <h3 id="rate-history" className="-mb-2 text-sm font-medium">Rate history</h3>
-      <RateList rates={rates} onChange={edit} onRemove={askRemove} />
+      <RateHistory currency={currency} kept={kept} rates={rates} onChange={edit} onRemove={askRemove} />
       <ConfirmDialog request={asking} onClose={() => setAsking(null)} />
     </div>
   );
@@ -110,8 +112,25 @@ function RateFields({ fields, currency, today, rateRef, answer, onChange }: Rate
   );
 }
 
-function RateList({ rates, onChange, onRemove }: { rates: RateRow[]; onChange: (rate: RateRow) => void; onRemove: (rate: RateRow) => void }) {
-  if (rates.length === 0) return <p className="text-sm text-muted-foreground">No rates yet. Add one to put an amount on billable time.</p>;
+type RateListProps = { rates: RateRow[]; onChange: (rate: RateRow) => void; onRemove: (rate: RateRow) => void };
+
+function RateHistory({ currency, kept, ...list }: Pick<Props, "currency" | "kept"> & RateListProps) {
+  const others = kept.length > 0;
+  return (
+    <>
+      {others && (
+        <p className="text-sm text-muted-foreground">
+          Rates in {LIST.format(kept)} are kept, but don&apos;t apply while the currency is {currency}.
+        </p>
+      )}
+      <h3 id="rate-history" className="-mb-2 text-sm font-medium">Rate history</h3>
+      <RateList {...list} none={others ? `No rates in ${currency} yet.` : "No rates yet."} />
+    </>
+  );
+}
+
+function RateList({ rates, none, onChange, onRemove }: RateListProps & { none: string }) {
+  if (rates.length === 0) return <p className="text-sm text-muted-foreground">{none} Add one to put an amount on billable time.</p>;
   return (
     <ul aria-labelledby="rate-history" className="divide-y rounded-md border">
       {rates.map((rate) => (
