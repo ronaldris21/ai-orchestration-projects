@@ -267,8 +267,11 @@ describe("DROP COLUMN whose name is still used elsewhere (CLK-360)", () => {
     alter(`DROP COLUMN "name"`, table);
     expect(await problems()).toContain(`the latest drizzle snapshot doesn't list ${listed}`);
   });
+  it("refuses a name that isn't a word, which the file search can't find", async () => {
+    alter(`DROP COLUMN "full name"`);
+    expect(await problems()).toContain("(as a dropped column: only names of letters, digits and _ can be searched for)");
+  });
   it.each([
-    ["a name that isn't a word", `DROP COLUMN "full name"`],
     ["CASCADE, which drops more than the column", `DROP COLUMN "name" CASCADE`],
     ["a constraint of the same name in the statement", `DROP COLUMN "name", DROP CONSTRAINT "name"`],
     ["a constraint alone", `DROP CONSTRAINT "name"`],
