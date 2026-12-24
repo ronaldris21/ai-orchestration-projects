@@ -91,7 +91,7 @@ async function inviteField(steps: Steps) {
   const fields = () => [page.getByLabel("Add new member"), page.getByRole("textbox", { name: /e-?mail/i })];
   const shown = await firstVisible(...fields());
   if (shown) return shown;
-  await click(await needOne("Invite button", page.getByRole("button", { name: /invite|add (member|people)/i })));
+  await click(await needOne("Invite button", page.getByRole("button", { name: /^(?!copy|revoke).*invite|add (member|people)/i })));
   await dialogOf(page).or(page.getByRole("textbox", { name: /e-?mail/i })).first().waitFor({ timeout: 3000 }).catch(() => {});
   return needOne("email field for an invite", ...fields());
 }
@@ -101,7 +101,7 @@ async function inviteAndCopy(steps: Ctx) {
   const token = async () => (await db<{ token: string }[]>`select token from workspace_invites where workspace_id = ${workspaceId} and email = ${INVITEE}`)[0]?.token;
   await (await inviteField(steps)).fill(INVITEE);
   const form = (await firstVisible(dialogOf(page))) ?? page.locator("main");
-  await click(await needOne("send invite button", form.getByRole("button", { name: /^(send |create )?invit(e|ation)( member| link)?$|^add( member)?$/i })));
+  await click(await needOne("send invite button", form.getByRole("button", { name: /^(send |create )?invit(e|ation)( member| person| people| link)?$|^add( member)?$/i })));
   await stored(async () => (await token()) !== undefined, "no invite was created").toBe(true);
   await settle(page);
   // Redesigned pages have a Copy link button. Today's shows the link as text that one click selects whole.
