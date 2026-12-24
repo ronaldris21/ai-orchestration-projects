@@ -69,7 +69,7 @@ const emptySlot = (page: Page) =>
     return null;
   }, config.marks);
 
-/** A click on the slot, else a one-hour drag over it: whichever opens a dialog is how this UI creates an entry. */
+/** A click on the slot, else a 60 px drag over it: whichever opens a dialog is how this UI creates an entry. */
 async function openCreate(page: Page, at: { x: number; y: number }) {
   const dialog = page.getByRole("dialog").filter({ visible: true }).first();
   const opened = () => dialog.waitFor({ timeout: 2000 }).then(() => true, () => false);
@@ -160,7 +160,7 @@ async function record(browser: Browser, context: BrowserContextOptions, path: st
   const video = page.video()!;
   await ctx.close();
   const files: Pick<Flow, "video" | "gif"> = {};
-  // A flow that could not start has nothing to watch; a failed one keeps its video to show where it stopped.
+  // An unavailable flow's video is dropped; a failed one keeps it to show where it stopped.
   if (outcome.status !== "unavailable") {
     const webm = join(raw, "flow.webm");
     await video.saveAs(webm);

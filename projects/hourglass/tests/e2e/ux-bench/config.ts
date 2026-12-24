@@ -1,15 +1,17 @@
-// What `pnpm ux-bench` measures in this product: the screens, the controls it drives and the data it starts from. The
-// rest of the harness reads only this, so another product swaps this file and seed.ts.
+// What `pnpm ux-bench` measures in this product: the screens, the controls it drives and the data it starts from.
+// flows.ts also assumes a calendar, so another product swaps this file, seed.ts and flows.ts.
 //
 // Selectors are the contract every UI variant keeps (CLK-242): roles and accessible names, plus a few data-ux marks on
-// things that have no role. A control that is not there makes its screen or flow "unavailable".
+// things where that is not enough. A control that is not there makes its screen or flow "unavailable".
 import { seed } from "./seed";
 
 export type Role = "button" | "link" | "radio" | "tab" | "option" | "gridcell" | "textbox";
 export type Control = { roles: Role[]; name?: string | RegExp; css?: string };
 export type Before = "openPicker" | "zoomIn" | "zoomOut";
-/** `{name}` in a path is filled from what `seed` returns. `calendar` screens count in the axe and utilization KPIs. */
-/** `blocks` screens check that each entry block matches its entry's start and duration. */
+/**
+ * `{name}` in a path is filled from what `seed` returns. `calendar` screens count in the axe and page KPIs; `blocks`
+ * screens check each entry block against its entry's start and duration.
+ */
 export type Screen = { id: string; path: string; before?: Before; calendar?: "week" | "day"; blocks?: true };
 
 const WEEK = "/calendar?view=week&date={monday}";

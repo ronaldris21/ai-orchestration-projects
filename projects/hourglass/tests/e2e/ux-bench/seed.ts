@@ -1,7 +1,7 @@
 // Hourglass's bench workspace: one signed-up owner in UTC, 2 clients, 4 projects, 21 entries over this week and last
 // (three of them overlapping, one of 10 minutes, one of 4 hours, one across midnight) and a running timer. The layout is
 // fixed by weekday and hour; only the dates follow the server's clock, which "today" and "Last week" depend on.
-// Saturday and Sunday stay empty, so there is always a free slot to create in.
+// No seeded past entry falls on Saturday or Sunday, so there is always a free slot to create in.
 import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfWeekDate } from "../../../src/lib/time";
