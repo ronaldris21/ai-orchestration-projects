@@ -460,7 +460,7 @@ for (const theme of THEMES) {
       test(`${name} with two rates (${theme})`, async ({ page, db, workspace }) => {
         await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values
           (${workspace.id}, 'USD', 5000, '2026-01-01Z'), (${workspace.id}, 'USD', 6000, '2026-06-01Z')`;
-        await page.setViewportSize({ width, height: 800 });
+        await page.setViewportSize({ width, height: width === 375 ? 960 : 800 });
         await page.goto("/settings");
         // The start date defaults to today.
         await snap(page, name, theme, [page.getByLabel("Start date")]);
