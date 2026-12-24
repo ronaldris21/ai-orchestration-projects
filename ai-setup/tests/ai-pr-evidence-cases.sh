@@ -150,6 +150,11 @@ for c in none red dirty; do
   eq "$c record: no edit" "$(edits)" 0
 done
 
+record "$h5"; jq '.stages = ["not a stage"]' "$repo/$p/.ai-setup/runs/ci-sha/$h5.json" > "$tmp/rec" && mv "$tmp/rec" "$repo/$p/.ai-setup/runs/ci-sha/$h5.json"
+reset_edits; run 5
+eq "a block that cannot be built: exit 1" "$rc" 1
+eq "a block that cannot be built: no edit" "$(edits)" 0
+
 # --- stale sha, base merged in, re-changed baseline, wrong kind
 G switch -q t/T-1-stills; file src/components/bar.tsx 'export const Bar = () => <div>newer bar</div>;'; G commit -qam more; G switch -q dev
 run --check 1; eq "check: a new patch is stale" "$rc" 1
