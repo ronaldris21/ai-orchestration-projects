@@ -39,6 +39,7 @@ shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/c
 menu-focus-no-ring	focus-fill-only,outline-none-without-ring	projects/hourglass/src/components/focus-ring.test.ts
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
 stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_SETUP_ROOT/bin/ai-patch-equiv (test: ai-setup/tests/ai-patch-equiv-cases.sh)
+gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base (tests: ai-setup/tests/ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh)
 ci-flood-db-test	parallel-ci-starves-machine	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/ci-wiring.test.ts
 orphaned-child-load	-	projects/hourglass/scripts/lib/cleanup.test.ts, projects/hourglass/scripts/lib/nightly.test.ts (a lost nightly lock kills the CI group)
 unbounded-online-guessing	no-per-account-failure-ceiling,guess-rate-regression,mintable-limiter-key,evictable-ceiling	tests/integration/login-ceiling.test.ts (tests 1-4), tests/e2e/auth.spec.ts (stored ceiling block)
@@ -65,6 +66,7 @@ entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross
 component-formats-own-dates	component-formats-own-durations	projects/hourglass/eslint.config.mjs (FORMAT_BOUNDARY_MESSAGE), projects/hourglass/tests/unit/format-boundary.test.ts
 button-variants-without-cn	buttonvariants-without-cn-loses-border	projects/hourglass/eslint.config.mjs, projects/hourglass/tests/unit/button-variants-cn.test.ts
 release-gate-only-failure	spec-not-excluded-from-release-gate,release-export-missing-env	projects/hourglass/tests/unit/e2e-target-setup.test.ts (every spec with its own server or database is in NOT_IN_RELEASE_GATE)
+secret-in-worktree	improvised-worktree,env-copied-to-worktree	bin/ai-doctor (.worktreeinclude selects no secret; test: ai-setup/tests/ai-doctor-cases.sh); bin/ai-guard denies a typed git worktree add in a treehouse repo (test: ai-setup/tests/ai-guard-cases.sh)
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
 deploy-tests-unproven	deploy-path-list-incomplete,deploy-without-deploy-tests,deploy-tests-silent-skip	projects/hourglass/scripts/lib/deploy-test-paths.test.ts, projects/hourglass/scripts/lib/deploy-tests-gate.test.ts, projects/hourglass/scripts/lib/ci-record.test.ts
 local-run-host-load	stop-gate-full-suite,uncapped-local-test-workers	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/test-changed.test.ts (pnpm test:unit: 2 workers outside CI; test:changed runs only related unit tests)
