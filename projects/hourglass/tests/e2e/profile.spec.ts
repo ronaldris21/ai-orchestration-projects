@@ -188,10 +188,11 @@ test.describe("a save that failed says why (CLK-307)", () => {
     const login = await opened;
     await login.getByLabel("Email").fill(account.email);
     await login.getByLabel("Password").fill(PASSWORD);
-    await login.getByRole("button", { name: "Log in" }).click();
+    // Hashing the password can take longer than an assertion's 5 s on a loaded machine: wait for the answers.
+    await submitted(login, () => login.getByRole("button", { name: "Log in" }).click());
     await expect(login.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
 
-    await save(page);
+    await submitted(page, () => save(page));
     await expect(page.getByRole("status")).toHaveText("Profile saved.");
     expect(await weekStart(db, workspace.userId)).toBe("saturday");
   });
