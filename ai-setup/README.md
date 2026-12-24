@@ -207,9 +207,9 @@ Loading a file (`. <file>`, `--env-file`), listing or removing it and writing to
 name a source folder: `grep -rn ".env" .` is refused because it can print a settings file.
 
 The rule does **not** read code given as an argument (`bash -c`, `node -e`, `python3 -c`) or text that the same command
-runs (a heredoc or `echo` piped to a shell, a script it writes and runs). There only the older rule applies: the line
-names `.env` or `.env.<one suffix>` and one of the reading programs. It also does not see names built at run time, a
-script written in an earlier call, or a search or copy of a whole folder.
+runs (a heredoc or `echo` piped to a shell, a script it writes and runs). Treat these as **not covered**: the older
+line rule still refuses some of them, but only for `.env` or `.env.<one suffix>`, and many forms pass it. The rule also
+does not see names built at run time, a script written in an earlier call, or a search or copy of a whole folder.
 
 Node settings, which protect the test-load gate and are refused even where the gate is not installed:
 
