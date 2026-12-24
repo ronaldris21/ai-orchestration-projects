@@ -11,6 +11,7 @@
 # keeps parallel builders from overwriting each other's PR text: `gh pr edit` must name its PR by
 # number, and a `--body-file` on `gh pr create|edit` for a ticket branch (t/<ID>-...) must have the
 # ticket id in its path (`--body` and stdin are exempt).
+# Sprint mode is the owner's: denies Skill args or `ai-sprint on` that arm it and shell or file-tool writes of its state. A script still can.
 # It fails closed: everything after the quick exit runs under one deadline, and a judgment that is cut off or fails
 # refuses the call. hooks.json adds onFailure: "block" for the case where this script itself is cut off or can't start.
 set -u
@@ -18,7 +19,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 input=$(cat)
 # Edit/Write/NotebookEdit only matter here when they name the load-gate state dir: skip jq for every other file.
 pre=${input%%'"tool_input"'*}
-if [[ "$pre" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"(Edit|Write|NotebookEdit)\" ]]; then [[ "$input" == *load-gate* ]] || exit 0; fi
+if [[ "$pre" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"(Edit|Write|NotebookEdit)\" ]]; then [[ "$input" == *load-gate* || "$input" == *[Ss][Pp][Rr][Ii][Nn][Tt].[Jj][Ss][Oo][Nn]* ]] || exit 0; fi
 . "$here/_ai-lib.sh"
 # deny <reason>: cut, because jq gets it as an argument and a long one would not start.
 deny() { jq -n --arg r "${1:0:2000}" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}' || exit 1; exit 0; }
@@ -82,8 +83,23 @@ lg_tamper() {
   if [[ "$seg" == *vitest/node* || "$seg" == *startVitest* || "$seg" == *createVitest* ]] && [[ "$seg" =~ $lg_vitest_re ]]; then deny "$lg_msg_bypass"; fi
   return 0
 }
+sprint_msg='ai-guard: only the owner arms sprint mode or changes its state. Agents may run ai-sprint status|check|off; the sprint skill takes no args, status or off. (Writing about this? Put the text in a file with the Write tool and use -F or --body-file.)'
+sprint_wrap="($lg_kw|$lg_tm|$lg_nice|$lg_run|$lg_decl|$lg_var|(eval|builtin|([^[:space:]]*/)?(env|node|bash|sh|zsh)|-[^[:space:]]+)[[:space:]]+)*"  # what may precede the command word
+sprint_arm_re='(ai-sprint|[:/]sprint)[[:space:]]+on($|[[:space:];&|()<>`])|(^|[[:space:]])on[[:space:]]+[0-9]+[[:space:]]+--until|(^|[;&|(`'$'\n'']|[{][[:space:]])[[:space:]]*'"$sprint_wrap"'([^[:space:]]*ai-sprint|claude[[:space:]][^;&|]*[:/]sprint)[[:space:]]+[$`]'
+sprint_file_re='sprint\.json|\.ai-setup/+\.state(/+\*?)?($|[[:space:];&|()<>])'
+# sprint_gate: judges a shell command without quotes, backslashes and line continuations; may deny.
+sprint_gate() {
+  local n seg
+  n=$(jq -r '.tool_input.command // "" | gsub("\\\\\n"; " ") | explode - [34,39,92] | implode | gsub(">[|&]"; ">")' <<<"$input") || deny "$sprint_msg"
+  shopt -s nocasematch
+  [[ "$n" =~ $sprint_arm_re ]] && deny "$sprint_msg"
+  while IFS= read -r seg; do
+    [[ "$seg" =~ $sprint_file_re ]] && [[ "$seg" =~ $lg_write_re || "$seg" =~ ">"[[:space:]]*[^[:space:]]*($sprint_file_re) ]] && deny "$sprint_msg"
+  done < <(tr ';&|' '\n\n\n' <<<"$n")
+  shopt -u nocasematch
+}
 is_secret_path() { local b; b=$(basename -- "$1") || exit 1; [[ "$b" =~ ^\.env(\.[A-Za-z0-9_-]+)?$ && "$b" != .env.example && "$b" != .env.sample ]]; }
-# pr_text_gate <create|edit> <words after the verb...>; reads $repo (a -R pair for gh) and $cwd, may deny.
+# pr_text_gate <create|edit> <words after the verb...>; reads $repo (a -R pair for gh), may deny.
 pr_text_gate() {
   local verb=$1 n num="" file="" head="" want="" w i id b branch
   shift
@@ -213,11 +229,11 @@ gh_words() {
 # written and never rewrites it, so quoted text cannot hide a later command. Matched where `gh pr ready` is.
 merge_gate() {
   local c=$1 cwd=$2 re off m q words w rf why
-  local n=0 hits
+  local n=0
   local -a args
   local sh_re='(bash|sh|zsh|eval)([[:space:]]+-[A-Za-z]+)*[[:space:]]+(["'"'"'])'
   re=${gh_cmd_re/"(ready|create|edit)"/merge}; re=${re%"([[:space:]][^;&|]*)?"}
-  hits=$(LC_ALL=C grep -obE "$re" <<<"$c"); [ $? -le 1 ] || exit 1
+  local hits; hits=$(LC_ALL=C grep -obE "$re" <<<"$c"); [ $? -le 1 ] || exit 1
   while IFS=: read -r off m; do
     [ -n "$m" ] || continue
     # A merge inside quotes (`bash -c "..."`) or backticks ends at the closing one.
@@ -239,8 +255,8 @@ merge_gate() {
 wt_hit='(^|[^[:alnum:]_.-])(-C[[:space:]]+[^[:space:]$`;&|()<>]+[[:space:]]+)*worktree[[:space:]]+(add([[:space:]]|$)|\$)'
 wt_one_dir='^[^-]?-C[[:space:]]+([^[:space:]]+)[[:space:]]+worktree'
 wt_msg='ai-guard: this repo uses the treehouse pool, so worktrees come only from ai-slot: SLOT=$(ai-slot <branch> <holder>). An existing branch works for review or deploy; detach with git -C "$SLOT" switch --detach <sha>. When the pool is full, ai-slot waits and prints your queue position; exit 75 means log BLOCKED in the ticket and stop (a builder also sets it to blocked). Never improvise a worktree. (Writing about this command? Put the text in a file with the Write tool and use git commit -F or --body-file.)'
-# wt_gate <hook cwd> <command as one line, without quotes and backslashes>: may deny. A literal -C right before `worktree`
-# decides for that add; otherwise the session's project or the cwd does.
+# wt_gate <hook cwd> <bare command>: may deny. A literal -C right before `worktree` decides for that add; otherwise the session's project
+# or the cwd does.
 wt_gate() {
   local cwd=$1 n=$2 hits m d rc trust=1 judged=""
   hits=$(grep -oE "$wt_hit" <<<"$n"); [ $? -le 1 ] || exit 1
@@ -265,35 +281,36 @@ wt_gate() {
 }
 # judge: prints the hook's answer, or nothing to allow. Any exit but 0 means it could not judge.
 judge() {
-  local fields tool cwd c bytes p dir g nul
+  local fields tool cwd c bytes p dir g odd
   exec 2>/dev/null
   # @sh quotes each value as one word, so eval only assigns.
-  fields=$(jq -r '.tool_input as $i | [.tool_name, .cwd, $i.command, $i.file_path // $i.notebook_path, $i.path, $i.glob] | map(. // "" | tostring) | @sh "tool=\(.[0]) cwd=\(.[1]) c=\(.[2]) bytes=\(.[2] | utf8bytelength) p=\(.[3]) dir=\(.[4]) g=\(.[5]) nul=\(any(.[]; index("\u0000")))"' <<<"$input") && [ -n "$fields" ] || exit 1
+  fields=$(jq -r '.tool_input as $i | [.tool_name, .cwd, $i.command, $i.file_path // $i.notebook_path, $i.path, $i.glob] | map(. // "" | tostring) | @sh "tool=\(.[0]) cwd=\(.[1]) c=\(.[2]) bytes=\(.[2] | utf8bytelength) p=\(.[3] | sub("\n+\\z"; "")) dir=\(.[4]) g=\(.[5]) odd=\(any(.[]; index("\u0000")) or ($i.command | type | . != "string" and . != "null"))"' <<<"$input") && [ -n "$fields" ] || exit 1
   eval "$fields" || exit 1
-  [ "$nul" = false ] || deny "ai-guard: this input holds a character that the hook can't represent, so it is refused. Leave the NUL out."
+  [ "$odd" = false ] || deny "ai-guard: this input holds a value that the hook can't represent (a NUL, or a command that is not text), so it is refused."
   case "$tool" in
     Read|Edit|Write|NotebookEdit)
       [ -n "$p" ] && is_secret_path "$p" && [ "$tool" = Read ] && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]."
-      [ "$tool" != Read ] && [ -n "$p" ] && lg_in_state_dir "$p" && deny "$lg_msg_state" ;;
+      [ "$tool" != Read ] && [ -n "$p" ] && lg_in_state_dir "$p" && deny "$lg_msg_state"
+      shopt -s nocasematch; [[ "$tool" != Read && "$p" == *.ai-setup/*.state/*sprint.json ]] && deny "$sprint_msg" ;;
+    Skill)
+      jq -e '.tool_input | (.skill | gsub("\\s"; "") | test("(^|[:/])sprint$"; "i") | not) or ((.args // "") | . == "" or . == "status" or . == "off")' >/dev/null 2>&1 <<<"$input" || deny "$sprint_msg" ;;
     Grep)
       { [ -n "$dir" ] && is_secret_path "$dir"; } || [[ "$g" == .env* && "$g" != .env.example ]] && deny "ai-guard: do not search secret files." ;;
     Bash)
       [ "$bytes" -le 65536 ] || deny "ai-guard: this command is over 64 KB, too long to check. Split the command, or write the text with the Write tool."
       words=$("$here/_ai-guard-words.pl" --judge <<<"$c") || exit 1
-      refusal="" has_gh="" has_wt="" lg_segs=()
-      while IFS= read -r w; do
+      # The script answers in the order the gates run. On fd 3, so that no tool a gate starts can read the rest.
+      has_gh=""
+      while IFS= read -r w <&3; do
         case $w in
-          deny$'\t'*) refusal=${w#*$'\t'} ;;
-          gh) has_gh=1 ;;
-          worktree$'\t'*) has_wt=${w#*$'\t'} ;;
-          seg$'\t'*) lg_segs+=("${w#*$'\t'}") ;;
+          gh) has_gh=1; merge_gate "$c" "$cwd" ;;
+          worktree$'\t'*) wt_gate "$cwd" "${w#*$'\t'}" ;;
+          sprint) type tr >/dev/null || exit 1; sprint_gate ;;
+          seg$'\t'*) lg_tamper "${w#*$'\t'}" ;;
+          deny$'\t'*) deny "${w#*$'\t'}" ;;
           ?*) exit 1 ;;
         esac
-      done <<<"$words"
-      [ -z "$has_gh" ] || merge_gate "$c" "$cwd"
-      [ -z "$has_wt" ] || wt_gate "$cwd" "$has_wt"
-      for w in ${lg_segs[@]+"${lg_segs[@]}"}; do lg_tamper "$w"; done
-      [ -z "$refusal" ] || deny "$refusal"
+      done 3<<<"$words"
       [ -n "$has_gh" ] || exit 0
       # Leaving draft starts code review: the diff must have had review-and-simplify and a fresh base.
       # `gh pr create|edit` text goes through pr_text_gate.
