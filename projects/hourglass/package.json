@@ -30,6 +30,7 @@
     "mem": "tsx scripts/mem-guards.ts",
     "db:rebase-migration": "tsx scripts/rebase-migration.ts",
     "migrations": "tsx scripts/check-migrations.ts",
+    "audit": "tsx scripts/check-audit.ts",
     "measure:migration": "tsx scripts/measure-migration.ts",
     "pipeline": "tsx scripts/pipeline.ts",
     "pipeline:cd": "tsx scripts/pipeline.ts cd",
