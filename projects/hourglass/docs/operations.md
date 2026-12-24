@@ -8,12 +8,14 @@ db-dev and db-test (it hosts the deploy and cd locks and every CI database), and
 
 ## Where production commands run
 **Production is deployed by CD** (`docs/deploy.md`): it runs the deploy below in its own worktree, with its own copy of the
-settings files. A manual deploy, `preflight` or rollback runs in CD's production folder,
-`~/.local/state/hourglass-cd/<repo>-<hash>/worktrees/production/projects/hourglass`. If that folder does not exist,
-`preflight` and a rollback run in CD's testing folder (`.../worktrees/testing/projects/hourglass`), after the `cp` line that
-the refusal prints; a deploy takes only the `origin/main` tip, which that folder is not at. **The owner runs that line, in
-their own terminal**, never an agent. **A rollback is a person's.** A worktree slot needs no `.env.production` for unit or
-integration tests, and `maskSecrets` and `pnpm hg` also read the main checkout's settings files.
+settings files. Start a manual deploy, `preflight` or rollback in CD's production folder,
+`~/.local/state/hourglass-cd/<repo>-<hash>/worktrees/production/projects/hourglass`
+(`$HOURGLASS_CD_HOME/worktrees/...` when that is set). A command runs in the checkout you start it from: none picks the
+folder for you. If that folder does not exist, start `preflight` or a rollback in CD's testing folder
+(`.../worktrees/testing/projects/hourglass`), after the `cp` line that the refusal prints; a deploy takes only the
+`origin/main` tip, which that folder is not at. **The owner runs that line, in their own terminal**, never an agent.
+**A rollback is a person's.** A worktree slot needs no `.env.production` for unit or integration tests, and `maskSecrets`
+and `pnpm hg` also read the main checkout's settings files.
 
 ## Deploy: `pnpm run pipeline deploy --env production` / `pnpm pipeline deploy-testing`
 Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only a clean tree whose HEAD (on the branch
@@ -151,7 +153,7 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
   PR that corrects `scripts/lib/migrate.ts`. `pnpm run pipeline rollback --env production` (app image only) keeps working throughout.
 
 ## Rollback: `pnpm run pipeline rollback --env production`
-A rollback is a person's; it runs in CD's production folder ("Where production commands run").
+A rollback is a person's, started in CD's production folder ("Where production commands run").
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
 skipping commits rolled back away from; after a failed deploy, the image it replaced), checks health and smoke.
 It never touches the database. Running it again goes one more deploy back. It keeps the current compose settings: undo
