@@ -10,8 +10,8 @@ export async function setDefaultRateAction(form: FormData): Promise<RateResult> 
   const fields = form instanceof FormData ? Object.fromEntries(form) : {};
   const input = rateInput.safeParse({ ...fields, from: fields.starts === "beginning" ? "beginning" : fields.date });
   if (!input.success) {
-    const badDate = input.error.issues.some((issue) => issue.path[0] === "from");
-    return { ok: false, code: "invalid", ...(badDate ? { error: "Pick a date from 2000 on.", field: "from" } : { error: "Enter a number like 50 or 50.25.", field: "rate" }) };
+    if (input.error.issues.some((issue) => issue.path[0] === "from")) return { ok: false, code: "invalid", error: "Pick a date from 2000 on.", field: "from" };
+    return { ok: false, code: "invalid", error: "Enter a number like 50 or 50.25.", field: "rate" };
   }
   const result = await setRate(ctx, null, input.data);
   revalidatePath("/settings");

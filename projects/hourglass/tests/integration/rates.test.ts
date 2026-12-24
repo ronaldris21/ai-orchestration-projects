@@ -136,6 +136,22 @@ describe("a rate applies until the next one starts", () => {
     expect(await rates()).toEqual([`5000 @ ${JAN}`, `6500 @ ${JUN}`]);
   });
 
+  it("corrects the rate the caller's list shows on that date, whatever zone it was set in", async () => {
+    // Midnight UTC on 1 June is 09:00 on 1 June in Tokyo.
+    const tokyo = as("admin", { timezone: "Asia/Tokyo" });
+    expect(await add("65", "2026-06-01", tokyo)).toEqual(ok);
+    expect(await rates()).toEqual([`5000 @ ${JAN}`, `6500 @ ${JUN}`]);
+    const moved = await setRate(tokyo, null, { rateId: await idOf(5000), rate: "50", from: "2026-06-01", currency: "USD" });
+    expect(moved).toMatchObject({ code: "invalid", field: "from" });
+  });
+
+  it("corrects either of two rates that start on one day in the caller's zone", async () => {
+    await add("61", "2026-06-01", as("admin", { timezone: "America/New_York" }));
+    expect(await rates()).toEqual([`5000 @ ${JAN}`, `6000 @ ${JUN}`, "6100 @ 2026-06-01T04:00"]);
+    expect(await setRate(as("owner"), null, { rateId: await idOf(6000), rate: "62", from: "2026-06-01", currency: "USD" })).toEqual(ok);
+    expect(await rates()).toEqual([`5000 @ ${JAN}`, `6200 @ ${JUN}`, "6100 @ 2026-06-01T04:00"]);
+  });
+
   it("makes a second admin's change wait for the first, then corrects it", async () => {
     let second: ReturnType<typeof add> | undefined;
     await sql.begin(async (first) => {

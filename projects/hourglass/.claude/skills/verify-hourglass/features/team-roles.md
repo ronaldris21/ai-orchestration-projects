@@ -13,6 +13,7 @@ Each workspace has one owner plus admins and members. Owners and admins invite p
 - `team-admin-self` (as an admin, on their own row) `Step down to member` and `Leave workspace`, each behind a confirmation (`Step down to member?`, `Leave <workspace>?`). An admin sees no Role or Remove control on another admin's row, and the page says `Only the owner can change or remove admins.` **Mutating.**
 - `team-member-view` shows a member the list without invite, role or remove controls. Read-only.
 - `settings-rename` lets an owner or admin rename the workspace at `/settings`. Members see it read-only. **Mutating.**
+- `settings-rate` lets an owner or admin add, change and remove default hourly rates under `Billing` on the same page. A member's page has no `Billing`. **Mutating.**
 
 ## How to get to it (user POV)
 
