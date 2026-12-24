@@ -1,12 +1,12 @@
 {
   "label": "d-critic",
-  "capturedAt": "2026-12-24T08:59:15.661Z",
+  "capturedAt": "2026-12-24T09:46:40.293Z",
   "build": {
     "stale": false
   },
   "firstLoadJs": {
-    "kb": 844.1,
-    "gzipKb": 276.6
+    "kb": 846.3,
+    "gzipKb": 277.1
   },
   "newRuntimeDependencies": [],
   "shots": {
@@ -65,8 +65,8 @@
       ],
       "smallTargets": 0,
       "blocks": {
-        "passing": 11,
-        "total": 11,
+        "passing": 12,
+        "total": 12,
         "unmatched": 0
       }
     },
@@ -85,8 +85,8 @@
       ],
       "smallTargets": 0,
       "blocks": {
-        "passing": 11,
-        "total": 11,
+        "passing": 12,
+        "total": 12,
         "unmatched": 0
       }
     },
@@ -285,8 +285,8 @@
       ],
       "smallTargets": 0,
       "blocks": {
-        "passing": 11,
-        "total": 11,
+        "passing": 12,
+        "total": 12,
         "unmatched": 0
       }
     },
@@ -305,8 +305,8 @@
       ],
       "smallTargets": 0,
       "blocks": {
-        "passing": 11,
-        "total": 11,
+        "passing": 12,
+        "total": 12,
         "unmatched": 0
       }
     },
@@ -365,8 +365,8 @@
       ],
       "smallTargets": 0,
       "blocks": {
-        "passing": 11,
-        "total": 11,
+        "passing": 12,
+        "total": 12,
         "unmatched": 0
       }
     },
@@ -385,8 +385,8 @@
       ],
       "smallTargets": 0,
       "blocks": {
-        "passing": 11,
-        "total": 11,
+        "passing": 12,
+        "total": 12,
         "unmatched": 0
       }
     },
@@ -547,26 +547,25 @@
     "dark": {
       "fontSizes": 4,
       "textColors": 7,
-      "backgroundColors": 13
+      "backgroundColors": 14
     }
   },
   "blockFidelity": {
-    "passing": 166,
-    "total": 166,
+    "passing": 172,
+    "total": 172,
     "unmatched": 0
   },
   "spacing4px": {
-    "onGrid": 200,
-    "total": 201
+    "onGrid": 234,
+    "total": 235
   },
   "cls": {
     "load": 0,
     "f1": 0
   },
-  "pickerVisibleMs": 47.7,
+  "pickerVisibleMs": 48,
   "motionMs": {
     "100": 47,
-    "150": 2,
     "250": 1
   },
   "alignmentShare": "todo",
