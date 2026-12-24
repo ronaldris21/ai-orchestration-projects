@@ -12,9 +12,8 @@ type Props = { teammates: Teammate[]; selected?: string; week: string };
 export function TeammatePicker({ teammates, selected = "", week }: Props) {
   const router = useRouter();
   const [field, setField] = useState({ selected, value: selected });
-  // The field follows the week shown but stays mounted, so arrowing through it doesn't lose the focus.
+  // The field follows the teammate shown but stays mounted, so arrowing through it does not lose the focus.
   if (field.selected !== selected) setField({ selected, value: selected });
-  // Two people with one name are told apart by email.
   const option = ({ name, email }: Teammate) => (teammates.filter((t) => t.name === name).length > 1 ? `${name} (${email})` : name);
   return (
     <div className="flex items-center gap-2">

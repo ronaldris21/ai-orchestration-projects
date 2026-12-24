@@ -147,7 +147,7 @@ export async function saveTimesheetCell(input: unknown): Promise<CellSaved> {
     const timeZone = writes.userId === me.id ? format.timeZone : await zoneOf(writes.tx, writes.userId);
     const from = startOfLocalDay(cell.date, timeZone);
     const to = startOfLocalDay(addDays(cell.date, 1), timeZone);
-    // One cell save of a user's week at a time: two cells of a day saved together must not both start at 09:00.
+    // One cell save per entry owner at a time: two cells of a day saved together must not both start at 09:00.
     await writes.tx.execute(sql`select pg_advisory_xact_lock(hashtext('hourglass.timesheet'), hashtext(${writes.userId}))`);
     const day = await dayEntries(writes, from, to);
     const mine = day
