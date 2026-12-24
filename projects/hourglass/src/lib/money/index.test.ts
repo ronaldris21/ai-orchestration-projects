@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currencyDigits, MAX_RATE_MINOR, minorToDecimal, parseMoney } from ".";
+import { CURRENCIES, currencyDigits, MAX_RATE_MINOR, minorToDecimal, parseMoney } from ".";
 
 const minor = (text: string, currency = "USD") => {
   const parsed = parseMoney(text, currency);
@@ -55,4 +55,25 @@ it.each([
 ])("prints %i minor units of %s as %s, which reads back the same", (amount, currency, decimal) => {
   expect(minorToDecimal(amount, currency)).toBe(decimal);
   expect(minor(decimal, currency)).toBe(amount);
+});
+
+it("offers 154 currencies, sorted, each once, without withdrawn codes, funds or metals", () => {
+  expect(CURRENCIES).toHaveLength(154);
+  expect([...new Set(CURRENCIES)].sort()).toEqual(CURRENCIES);
+  for (const code of CURRENCIES) expect(code).toMatch(/^[A-Z]{3}$/);
+  for (const code of ["HRK", "BGN", "ZWL", "SLL", "CLF", "XDR", "XAU", "XXX", "XTS", "VED"]) expect(CURRENCIES).not.toContain(code);
+});
+
+it("offers every currency with 0 or 3 decimals", () => {
+  const withDigits = (digits: number) => CURRENCIES.filter((code) => currencyDigits(code) === digits).join(" ");
+  expect(withDigits(0)).toBe("BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX VND VUV XAF XOF XPF");
+  expect(withDigits(3)).toBe("BHD IQD JOD KWD LYD OMR TND");
+});
+
+it.each([
+  ["JPY", "Enter a number like 50."],
+  ["USD", "Enter a number like 50 or 50.25."],
+  ["KWD", "Enter a number like 50 or 50.125."],
+])("the hint for unreadable text fits %s", (currency, hint) => {
+  expect(minor("abc", currency)).toBe(hint);
 });
