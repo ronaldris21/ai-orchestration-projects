@@ -48,6 +48,10 @@ it("only the rate modules and the seed writer touch billable_rates, so no other 
   expect(sourcesMatching(/\bbillableRates\b|\bbillable_rates\b/)).toEqual(["db/schema/billable-rates.ts", "db/seed/write.ts", "server/entry-amounts.ts", "server/rates.ts"]);
 });
 
+it("only rates.ts touches workspace_currency_changes", () => {
+  expect(sourcesMatching(/\bworkspaceCurrencyChanges\b|\bworkspace_currency_changes\b/)).toEqual(["db/schema/currency-changes.ts", "server/rates.ts"]);
+});
+
 /** Any import of the module, however it is written: static, re-export, side effect, dynamic, alias or relative. */
 const IMPORTS_ENTRY_AMOUNTS = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'`][^"'`\n]*\bentry-amounts(?:\.[jt]s)?["'`]/;
 

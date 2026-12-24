@@ -535,6 +535,28 @@ for (const theme of THEMES) {
         await expect(page.getByText("Another rate already starts then.")).toBeVisible();
         await snap(page, `${name}-change`, theme);
       });
+
+      test(`${name} asking before a currency change (${theme})`, async ({ page, db, workspace }) => {
+        await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values
+          (${workspace.id}, 'USD', 5000, '2026-01-01Z'), (${workspace.id}, 'USD', 6000, '2026-06-01Z'), (${workspace.id}, 'EUR', 4500, '2026-01-01Z')`;
+        const [project] = await db<{ id: string }[]>`insert into projects (workspace_id, name, color) values (${workspace.id}, 'Website', '#2563eb') returning id`;
+        await db`insert into billable_rates (workspace_id, project_id, currency, rate_minor, effective_from) values (${workspace.id}, ${project!.id}, 'USD', 8000, '2026-01-01Z')`;
+        await page.setViewportSize({ width, height: width === 375 ? 1100 : 800 });
+        await page.goto("/settings");
+        await page.getByLabel("Currency", { exact: true }).selectOption("EUR");
+        await page.getByRole("button", { name: "Update currency" }).click();
+        await expect(page.getByRole("dialog", { name: "Change the currency to EUR?" })).toBeVisible();
+        await snap(page, `${name}-currency-confirm`, theme, [page.getByLabel("Start date")]);
+      });
+
+      test(`${name} with rates kept in another currency (${theme})`, async ({ page, db, workspace }) => {
+        await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values (${workspace.id}, 'USD', 5000, '2026-01-01Z')`;
+        await db`update workspaces set currency = 'EUR' where id = ${workspace.id}`;
+        await page.setViewportSize({ width, height: width === 375 ? 1100 : 800 });
+        await page.goto("/settings");
+        await expect(page.getByText("Rates in USD are kept")).toBeVisible();
+        await snap(page, `${name}-currency-kept`, theme);
+      });
     }
 
     test(`team (${theme})`, async ({ page, db, workspace }) => {

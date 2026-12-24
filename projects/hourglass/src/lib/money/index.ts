@@ -1,5 +1,8 @@
 export const MAX_RATE_MINOR = 1_000_000_000;
 
+/** ISO 4217 codes in use, without funds, metals, test codes and VED. Never remove a code a workspace may have. */
+export const CURRENCIES: readonly string[] = "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG".split(" ");
+
 /**
  * ISO 4217 decimals that are not 2. Pinned, because ICU reports 0 for HUF, COP, IDR, PKR and IQD, and an ICU upgrade
  * could change more. Changing the decimals of a listed or shipped code rescales every amount already stored in it.
@@ -9,15 +12,18 @@ const THREE_DECIMALS = "BHD IQD JOD KWD LYD OMR TND".split(" ");
 
 export const currencyDigits = (code: string): number => (NO_DECIMALS.includes(code) ? 0 : THREE_DECIMALS.includes(code) ? 3 : 2);
 
+/** What the hint for unreadable text suggests, by the currency's decimals. */
+const EXAMPLES: Record<number, string> = { 0: "50", 2: "50 or 50.25", 3: "50 or 50.125" };
+
 export type ParsedMoney = { ok: true; minor: number | null } | { ok: false; error: string };
 
 export function parseMoney(text: string, currency: string): ParsedMoney {
   const value = text.trim();
   if (!value) return { ok: true, minor: null };
   const match = /^([0-9]+)(?:\.([0-9]+))?$/.exec(value);
-  if (!match) return { ok: false, error: "Enter a number like 50 or 50.25." };
-  const [, whole, fraction = ""] = match;
   const digits = currencyDigits(currency);
+  if (!match) return { ok: false, error: `Enter a number like ${EXAMPLES[digits]}.` };
+  const [, whole, fraction = ""] = match;
   if (fraction.length > digits) {
     return { ok: false, error: digits === 0 ? `${currency} amounts have no decimals.` : `Use at most ${digits} decimals for ${currency}.` };
   }
