@@ -176,17 +176,19 @@ const productionTarget = (firstDeploy: boolean): ProdTarget => ({
 });
 
 /** Whether a rollback to `sha` would be accepted: what preflight may name as the version to put back. */
-function fits(sha: string, recorded: number): boolean {
+function fits(sha: string, recorded: number, log: (m: string) => void): boolean {
   try {
     return recorded > 0 && !unmetContract(sha, contractsAt("origin/main", recorded));
-  } catch {
+  } catch (err) {
+    // No command is named either way, so say why: it may only need `git fetch origin`.
+    log(`${tagOf(sha)} can't be checked against the database: ${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
 }
 
 /** A deploy's first checks: what production runs is proven, and it fits every migration of `release` (CLK-361). */
 async function checkedPreflight(testing: AppTarget | null, prod: ProdTarget | null, release: string, log: (m: string) => void) {
-  const before = await preflightChecks(testing, prod, log, { ...oldAppDeps, fits });
+  const before = await preflightChecks(testing, prod, log, { ...oldAppDeps, fits: (sha, recorded) => fits(sha, recorded, log) });
   if (!prod) return before;
   let why: string | null;
   try {

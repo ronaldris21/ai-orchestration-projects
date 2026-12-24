@@ -144,12 +144,13 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
 ## Rollback: `pnpm run pipeline rollback --env production`
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
 skipping commits rolled back away from; after a failed deploy, the image it replaced), checks health and smoke.
-It never touches the database. Running it again goes one more deploy back. It keeps the current compose settings: undo
+It changes nothing in the database; it reads which migrations it has (CLK-361, below). Running it again goes one more deploy back. It keeps the current compose settings: undo
 one through dev → testing → main. Rolling back across CLK-181 has consequences: see "Rolling back across CLK-181".
 
 **It refuses when one step back could be wrong (CLK-297):** production can't be read, or its last swap (a deploy's or a rollback's) failed, so it is
 already on the version you want; or a `--to` moved it since its last good deploy (the refusal prints the line to type for each
 version). Then a person names the version: `pnpm run pipeline rollback --env production --to <sha12>`.
+A target the database doesn't support is refused too, plain or named (CLK-361, below).
 - It needs a terminal (exit 2 without one). It shows what runs, the target and its last deploy, and the database's migrations, says
   `NOT TESTED on this database` when that version never met this schema, and goes on only after you type `production`.
 - It takes any commit with a good production deploy that is on origin/main and still has its image, the running one included (that
@@ -183,7 +184,8 @@ count, and on one that can't be asked while `origin/main` lacks the newest produ
 The deploy stops at `preflight` with the reason, and production is untouched. By reason:
 - **Container missing, or several and none running:** the owner runs `pnpm run pipeline rollback --env production --to <last served>`
   (`deploys.tsv` has it), then deploy as usual. CD stays pinned until `pnpm run pipeline cd --unpin production`. When the
-  message names no command, the database no longer supports that version: tell the owner, change nothing.
+  message names no command, either no version is recorded or the database no longer supports the last served one (a line
+  before it says when that couldn't be checked): tell the owner, change nothing.
 - **`No such image`:** `docker tag <ID from docker inspect -f '{{.Image}}' <container>> hourglass:<sha12>` restores the exact image. If
   the ID is gone, export the commit's project folder with `git archive` and build it with the arguments of `buildImage` (`scripts/lib/deploy/docker.ts`).
 - **A docker error or `no answer in 60 s`:** fix docker and deploy again; through CD, add `--retry`.
