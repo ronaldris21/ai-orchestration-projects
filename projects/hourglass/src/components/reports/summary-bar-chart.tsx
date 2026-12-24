@@ -45,7 +45,7 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
   const shown = active === null ? undefined : buckets[active];
 
   return (
-    <div data-testid="summary-chart" data-unit={unit} className="flex h-52 flex-col gap-2 border-t px-4 pt-3 pb-2">
+    <div data-testid="summary-chart" data-unit={unit} className="flex h-44 flex-col gap-2 border-t px-4 pt-3 pb-1">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h2 className="text-sm font-medium">{title}</h2>
         <ul className="flex gap-4 text-xs text-muted-foreground">
@@ -54,7 +54,7 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
         </ul>
       </div>
       <div className="flex min-h-0 flex-1 gap-4 pr-2">
-        <div aria-hidden className="relative mb-8 w-8 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
+        <div aria-hidden className="relative mb-8 w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
           {ticks.map((t) => (
             <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>
               {tickLabel(t)}
@@ -140,13 +140,25 @@ function Segment({ seconds, top, fill }: { seconds: number; top: number; fill: R
   return <span aria-hidden className="block min-h-0.5 w-3/4 max-w-10 shrink-0" style={{ ...fill, height: `${(seconds / top) * 100}%` }} />;
 }
 
+/** Seven days on a phone have no room for the month under each, so there the day's number stands alone. */
+function DateLabel({ unit, date, count }: { unit: ChartUnit; date: string; count: number }) {
+  const fmt = useFormat();
+  if (unit === "month") return <span className="block leading-3">{monthName(date)}</span>;
+  const tight = unit === "day" && count > 1 && count <= 7;
+  return (
+    <>
+      <span className={cn("block leading-3", tight && "max-sm:hidden")}>{fmt.axisDate(date)}</span>
+      {tight && <span className="block leading-3 sm:hidden">{Number(date.slice(8))}</span>}
+    </>
+  );
+}
+
 /** Every label that fits: each `narrow`th on a phone, each `wide`th from `lg` up. */
 function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket[] }) {
   const narrow = Math.ceil(buckets.length / LABELS_NARROW);
   const wide = Math.ceil(buckets.length / LABELS_WIDE);
-  const fmt = useFormat();
   return (
-    <div aria-hidden className="relative h-8 shrink-0 text-center text-[11px] leading-4 text-muted-foreground">
+    <div aria-hidden className="relative h-8 shrink-0 text-center text-xs text-muted-foreground">
       {buckets.map((b, i) =>
         i % narrow === 0 || i % wide === 0 ? (
           <span
@@ -155,7 +167,7 @@ function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket
             style={{ left: `${((i + 0.5) / buckets.length) * 100}%` }}
           >
             {unit === "day" && buckets.length <= 7 && <span className="block leading-3">{weekdayName(b.from)}</span>}
-            <span className="block leading-3">{unit === "month" ? monthName(b.from) : fmt.axisDate(b.from)}</span>
+            <DateLabel unit={unit} date={b.from} count={buckets.length} />
           </span>
         ) : null,
       )}

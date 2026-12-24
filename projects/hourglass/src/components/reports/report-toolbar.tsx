@@ -43,13 +43,13 @@ function RangeField({ presets, today }: { presets: SummaryPreset[]; today: strin
   const [first, setFirst] = useState<string | null>(null);
   const { from, to } = params;
   const preset = presets.find((p) => p.from === from && p.to === to);
-  const dates = from === to ? fmt.date(from, { year: true }) : `${fmt.date(from)} – ${fmt.date(to, { year: true })}`;
+  const dates = from === to ? fmt.date(from, { year: true }) : `${fmt.date(from, { year: from.slice(0, 4) !== to.slice(0, 4) })} – ${fmt.date(to, { year: true })}`;
 
   return (
     <DatePicker
       label={preset?.label ?? dates}
       textTestId="report-range"
-      className="min-w-0 flex-1 md:w-60 md:flex-none"
+      className="min-w-0 flex-1 md:w-64 md:flex-none"
       anchor={to}
       today={today}
       weekStartsOn={fmt.weekStartsOn}

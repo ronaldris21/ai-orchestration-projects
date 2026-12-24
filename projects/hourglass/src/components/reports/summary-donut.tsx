@@ -93,8 +93,8 @@ function SliceNumber({ item }: { item: Slice }) {
   const [x, y] = [21 + RADIUS * Math.sin(angle), 21 - RADIUS * Math.cos(angle)];
   return (
     <g aria-hidden className="pointer-events-none">
-      <circle cx={x} cy={y} r="1.9" className="fill-card" />
-      <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize="2.4" className="fill-foreground font-semibold">
+      <circle cx={x} cy={y} r="2.1" className="fill-card" />
+      <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize="2.7" className="fill-foreground font-semibold">
         {item.number}
       </text>
     </g>
@@ -112,7 +112,7 @@ function Legend({ items, active, setActive }: Active & { items: Slice[] }) {
           onPointerEnter={() => setActive(i)}
           onPointerLeave={() => setActive(null)}
         >
-          <span className="flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-[11px] leading-none tabular-nums" style={{ borderColor: item.color }}>
+          <span className="flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-xs leading-none tabular-nums" style={{ borderColor: item.color }}>
             {item.number}
           </span>
           <span className="min-w-0 flex-1">

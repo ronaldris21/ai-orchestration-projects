@@ -143,7 +143,7 @@ type ToolbarProps = {
 function ProjectToolbar({ status, filters, client, clients, order, onSort, count }: ToolbarProps) {
   return (
     <CatalogToolbar noun="projects" status={status} filters={filters} extra={<ClientSelect value={client} clients={clients} onChange={(id) => filters.setParams({ client: id || null })} />}>
-      <div className="@container/aside flex w-full items-center justify-between gap-3 @[740px]:w-auto">
+      <div className="flex w-full items-center justify-between gap-3 @[740px]:w-auto">
         <NativeSelect
           aria-label="Sort projects"
           value={`${order.sort}:${order.dir}`}

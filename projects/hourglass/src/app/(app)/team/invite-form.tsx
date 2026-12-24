@@ -39,11 +39,11 @@ export function InviteForm() {
         <Label htmlFor="invite-email" className="sr-only">
           Add new member
         </Label>
-        <Input id="invite-email" name="email" type="email" placeholder="Email to invite" required value={email} onChange={(e) => setEmail(e.target.value)} className="min-w-52 flex-1 md:w-64 md:flex-none" />
+        <Input id="invite-email" name="email" type="email" placeholder="Email to invite" required value={email} onChange={(e) => setEmail(e.target.value)} className="min-w-52 flex-1 max-sm:basis-full md:w-64 md:flex-none" />
         <Label htmlFor="invite-role" className="sr-only">
           Role
         </Label>
-        <NativeSelect id="invite-role" name="role" value={role} onChange={(e) => setRole(e.target.value)} className="w-28">
+        <NativeSelect id="invite-role" name="role" value={role} onChange={(e) => setRole(e.target.value)} className="w-28 max-sm:flex-1">
           <option value="member">Member</option>
           <option value="admin">Admin</option>
         </NativeSelect>

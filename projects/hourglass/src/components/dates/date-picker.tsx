@@ -72,7 +72,9 @@ export function DatePicker({ label, textTestId, className, onClose, presets, onD
 
 /** The year gives way first on a phone; it is still read out and part of the text. */
 function RangeText({ label }: { label: string }) {
-  const [, range = label, year = ""] = /^(.*?)(, \d{4})?$/.exec(label) ?? [];
+  // With two years in it, both stay: they are what tells the ends apart.
+  const years = label.match(/\d{4}/g)?.length;
+  const [, range = label, year = ""] = (years === 1 && /^(.*?)(, \d{4})?$/.exec(label)) || [];
   return (
     <>
       {range}

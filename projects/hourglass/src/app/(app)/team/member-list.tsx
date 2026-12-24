@@ -87,7 +87,7 @@ function Member({ member, ask, viewerRole, workspaceName, onNotice }: Shared & {
       </span>
       <span className="col-start-4 row-span-2 row-start-1 flex justify-end @[640px]:col-start-5 @[640px]:row-span-1">
         {others && can.remove && <RemoveButton member={member} ask={ask} workspaceName={workspaceName} onNotice={onNotice} />}
-        {viewerRole === "admin" && role === "admin" && !you && <span className="text-xs whitespace-nowrap text-muted-foreground max-@[640px]:sr-only">Owner only</span>}
+        {viewerRole === "admin" && role === "admin" && !you && <span className="text-xs whitespace-nowrap text-muted-foreground @max-[640px]:sr-only">Owner only</span>}
       </span>
       {can.self && <SelfActions userId={userId} workspaceName={workspaceName} ask={ask} onNotice={onNotice} />}
     </li>
@@ -116,9 +116,9 @@ function RemoveButton({ member, ask, workspaceName, onNotice }: { member: Member
       ),
     );
   return (
-    <Button type="button" variant="destructive" size="sm" aria-label={`Remove ${name}`} title="Remove from the team" onClick={askRemove} className="max-@[640px]:size-8 max-@[640px]:p-0">
+    <Button type="button" variant="destructive" size="sm" aria-label={`Remove ${name}`} title="Remove from the team" onClick={askRemove} className="@max-[640px]:size-8 @max-[640px]:p-0">
       <UserMinus aria-hidden className="@[640px]:hidden" />
-      <span className="max-@[640px]:sr-only">Remove</span>
+      <span className="@max-[640px]:sr-only">Remove</span>
     </Button>
   );
 }

@@ -31,7 +31,7 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
             <TableHead className={cn(STICKY, BAND_FILL, "min-w-32 px-4 lg:min-w-48")}>{WEEKLY_GROUP_LABELS[group]}</TableHead>
             {report.days.map((day) => (
               <TableHead key={day} className={cn(NUMBER, "w-24")}>
-                {fmt.date(day, { weekday: true })}
+                <DayName text={fmt.date(day, { weekday: true })} />
               </TableHead>
             ))}
             <TableHead className={cn(STICKY_END, BAND_FILL, "px-4 text-right")}>Total</TableHead>
@@ -67,6 +67,17 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
         </TableFooter>
       </Table>
     </div>
+  );
+}
+
+/** "Mon, Nov 23" as one text, broken after the weekday on a phone so more days fit beside the names. */
+function DayName({ text }: { text: string }) {
+  const [weekday, ...date] = text.split(" ");
+  return (
+    <>
+      {weekday} <br className="sm:hidden" />
+      {date.join(" ")}
+    </>
   );
 }
 

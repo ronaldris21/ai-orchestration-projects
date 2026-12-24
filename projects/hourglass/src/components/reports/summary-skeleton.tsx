@@ -10,7 +10,7 @@ const TABLE_ROWS = 6;
 export function ToolbarSkeleton({ weekly = false }: { weekly?: boolean }) {
   return (
     <div data-testid={weekly ? undefined : "summary-filters"} className="flex flex-wrap items-center gap-2">
-      <Skeleton className={cn("h-9", weekly ? "w-full lg:w-80" : "min-w-0 flex-1 md:w-60 md:flex-none")} />
+      <Skeleton className={cn("h-9", weekly ? "w-full lg:w-80" : "min-w-0 flex-1 md:w-64 md:flex-none")} />
       <Skeleton className="h-9 w-24 md:hidden" />
       <div className="hidden min-w-0 flex-1 flex-wrap gap-2 md:flex">
         {FILTERS.map((width, i) => (
@@ -68,7 +68,7 @@ export function SummarySkeleton() {
       <ToolbarSkeleton />
       <div className={SHEET}>
         <HeadSkeleton />
-        <div className="h-52 border-t p-4">
+        <div className="h-44 border-t p-4">
           <Skeleton className="h-full w-full" />
         </div>
       </div>

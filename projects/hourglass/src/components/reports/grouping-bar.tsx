@@ -11,8 +11,8 @@ import { cn } from "@/lib/utils";
 export function GroupingBar() {
   const { params, go } = useReportState();
   return (
-    <div className="flex h-13 items-center gap-x-4 border-b px-3 sm:px-4">
-      <Label htmlFor="group-by" className="shrink-0 text-muted-foreground max-sm:sr-only">
+    <div className="flex h-13 items-center gap-x-2 border-b px-3 sm:gap-x-4 sm:px-4">
+      <Label htmlFor="group-by" className="shrink-0 text-muted-foreground">
         Group by
       </Label>
       <NativeSelect
@@ -51,7 +51,7 @@ export function WeeklyGrouping({ canFilterPeople }: { canFilterPeople: boolean }
   return (
     <>
       <div className="flex items-center gap-2">
-        <span aria-hidden className="text-sm text-muted-foreground max-sm:sr-only">
+        <span aria-hidden className="text-sm text-muted-foreground max-sm:hidden">
           Group by
         </span>
         <div role="group" aria-label="Group by" className="flex gap-0.5 rounded-md bg-muted p-0.5">

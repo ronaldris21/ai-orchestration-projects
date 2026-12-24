@@ -234,7 +234,7 @@ test("detailed: the range and filters stay when switching between any two report
     await expect(filters.getByLabel("Billable")).toHaveValue("yes");
     await expect(filters.getByLabel("Description contains")).toHaveValue("Deploy");
     if (tab === "Weekly") await expect(page.getByTestId("week-label")).toBeVisible();
-    else await expect(page.getByTestId("report-range")).toHaveText(`${fmt.date(monday())} – ${fmt.date(addDays(monday(), 11), { year: true })}`);
+    else await expect(page.getByTestId("report-range")).toHaveText(`${fmt.date(monday(), { year: monday().slice(0, 4) !== addDays(monday(), 11).slice(0, 4) })} – ${fmt.date(addDays(monday(), 11), { year: true })}`);
   }
 });
 

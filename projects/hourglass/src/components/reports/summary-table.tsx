@@ -130,7 +130,7 @@ export function Name({ child }: { child: Pick<SummaryChild, "key" | "label" | "c
 /** The row's share of the total, drawn: the same number as the text above it, so it is not read out. */
 function ShareBar({ share, color }: { share: number; color: string | null }) {
   return (
-    <span aria-hidden className="mt-0.5 flex h-1 w-full overflow-hidden rounded-full bg-muted">
+    <span aria-hidden className="mt-0.5 flex h-1 w-full justify-end overflow-hidden rounded-full bg-muted">
       <span className="h-full rounded-full" style={{ width: `${Math.min(share, 1) * 100}%`, backgroundColor: color ?? "var(--muted-foreground)" }} />
     </span>
   );

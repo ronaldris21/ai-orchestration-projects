@@ -116,4 +116,15 @@ Questions asked of each part: would I have drawn this for any dashboard? Does it
 - Direction says non-project donut slices are foreground mixed into card; brief item 19 asks for more than gray. Brief wins.
 
 ## Critique rounds
-(filled in after the captures)
+### Round 1 (first `pnpm ux-bench` capture)
+| seen in the captures | cause | change |
+|---|---|---|
+| Projects at 1440: the sort select and the count hang off the right edge | their row was a size container of its own, so it collapsed to no width | it is a plain row again |
+| Team at 375: "Remove" printed over its own icon and over the role button | the container query was written `max-@[640px]:`, which Tailwind 4 ignores | `@max-[640px]:` |
+| Summary at 1440: the table header at y=531 (item 15 asks under 520) | chart too tall | 176px chart |
+| Summary at 375: the seven date labels run into each other | 12px labels in 35px slots | the day number alone under the weekday |
+| Axis labels and legend numbers at 11px | below direction's 12px floor | 12px |
+| "Group by" lost its visible label at 375 | hidden to save width | shown; the selects shrink instead |
+| The share bar starts far from the right-aligned number it draws | left-anchored fill | fill ends under the number |
+| Weekly at 375: barely one day fits between the names and the total | day headers on one line | weekday over date |
+| A year-long range reads "Dec 1 – Nov 29" | no year on the first date, and the year hidden on phones | both years when they differ |
