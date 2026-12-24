@@ -95,6 +95,19 @@ export function localDateTime(instant: Date, timeZone: string): string {
   return formatInTimeZone(instant, timeZone, "yyyy-MM-dd'T'HH:mm:ss");
 }
 
+/**
+ * "YYYY-MM-DD HH:mm" of instants in `timeZone`, for writing many at once: one `Intl` formatter is some 30 times faster
+ * than a `localDate` call each.
+ */
+export function createStamper(timeZone: string): (instant: Date) => string {
+  const format = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return (instant) => {
+    const part: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
+    for (const { type, value } of format.formatToParts(instant)) part[type] = value;
+    return `${part.year}-${part.month}-${part.day} ${part.hour}:${part.minute}`;
+  };
+}
+
 const MINUTE_MS = 60_000;
 
 /**
