@@ -10,7 +10,7 @@
 # lines wherever it is (tests and docs included), so a PR of new screenshot baselines gets looked at.
 # A line for an older head still counts when ai-patch-equiv shows the same patch (base merged in).
 # Every ticket PR, qualifying or not, also needs `ai-fresh-base <branch> origin/<base>` to exit 0.
-# A batch PR (branch batch/...) passes with its parts NOT checked, and the gate says so (CLK-276).
+# A batch PR (branch batch/...) passes with its parts NOT checked, and the gate says so.
 # Only gh's stdout is read, and an answer or a git read the gate can't use denies.
 # Every ticket PR also needs, where the project records CI (`<project>/.ai-setup/runs/ci-sha/` exists; override
 # with AI_SETUP_CI_RECORDS), a record for the PR head SHA with ok and clean true (`pnpm pipeline ci` writes it).

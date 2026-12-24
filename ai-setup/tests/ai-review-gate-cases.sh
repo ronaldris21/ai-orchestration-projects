@@ -151,7 +151,7 @@ checkr "ai-risk cannot answer"                                  "gh pr ready 4" 
 cp "$tmp/config.bak" "$tmp/p/.ai-setup/config.json"
 AI_REVIEW_MIN_LINES=lots checkr "a limit that is not a number"  "gh pr ready 1" 'AI_REVIEW_MIN_LINES'
 
-# A batch's parts are not checked here (CLK-276): it passes as before, and says so, to the gate's caller and
+# A batch's parts are not checked here: it passes as before, and says so, to the gate's caller and
 # (through ai-guard's additionalContext) to the agent that ran the command.
 G branch batch/1 dev; G push -q origin batch/1; echo batch/1 > "$tmp/prs/60"
 out=$(cd "$repo" && "$(dirname "$g")/ai-review-gate" 60 2>&1); rc=$?
