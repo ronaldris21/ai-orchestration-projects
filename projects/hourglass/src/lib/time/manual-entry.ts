@@ -85,7 +85,7 @@ export function manualEntryRange(fields: ManualFields, date: string, timeZone: s
 
 export type ManualSubmitInput = {
   fields: ManualFields;
-  /** The field the user changed last: a duration typed on purpose is never questioned. */
+  /** `duration` while the length on show is one the user typed, which is never questioned, else the clock field that set it. */
   edited: ManualField;
   date: string;
   timeZone: string;

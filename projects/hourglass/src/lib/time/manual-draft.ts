@@ -43,15 +43,30 @@ export function editManualDraft(draft: ManualDraft, { field, value }: ManualEdit
 
 /** Fills in what follows from a typed duration: the end after the user's start, else the start before their end or now. */
 function follow(draft: ManualDraft, clock: ManualClock): ManualDraft {
+  if (draft.edited === "duration" && draft.fields.duration === "" && !draft.own.start) return emptied(draft, clock);
   const duration = parseDuration(draft.fields.duration);
   if (draft.edited !== "duration" || !duration.ok) return { ...draft, endsAt: null };
   if (draft.own.start) return { ...draft, fields: editManualField(draft.fields, "duration", draft.fields.duration), endsAt: null };
+  return countBack(draft, duration.seconds, clock);
+}
+
+/** The start, `seconds` before the end. A date the bar works out on the way stops counting as the user's. */
+function countBack(draft: ManualDraft, seconds: number, clock: ManualClock): ManualDraft {
   const pinned = draft.own.date && draft.date !== localDate(clock.now, clock.timeZone);
-  const endsAt = endInstant(draft, duration.seconds, pinned, clock);
+  const endsAt = endInstant(draft, seconds, pinned, clock);
   if (!endsAt) return { ...draft, endsAt };
-  const startAt = new Date(endsAt.getTime() - duration.seconds * 1000);
+  const startAt = new Date(endsAt.getTime() - seconds * 1000);
   const end = draft.own.end ? draft.fields.end : localClock(endsAt, clock.timeZone);
-  return { ...draft, endsAt, date: pinned ? draft.date : localDate(startAt, clock.timeZone), fields: { ...draft.fields, start: localClock(startAt, clock.timeZone), end } };
+  const fields = { ...draft.fields, start: localClock(startAt, clock.timeZone), end };
+  if (pinned) return { ...draft, endsAt, fields };
+  return { ...draft, endsAt, fields, date: localDate(startAt, clock.timeZone), own: { ...draft.own, date: false } };
+}
+
+/** With the duration emptied, what was counted back from it goes back to the untouched now and today. */
+function emptied(draft: ManualDraft, clock: ManualClock): ManualDraft {
+  const blank = newManualDraft(clock, "", draft.own.date ? draft.date : undefined);
+  const end = draft.own.end ? draft.fields.end : blank.fields.end;
+  return { ...draft, date: blank.date, fields: { ...blank.fields, end }, endsAt: null };
 }
 
 /**

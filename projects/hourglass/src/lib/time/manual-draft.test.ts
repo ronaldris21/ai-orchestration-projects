@@ -163,3 +163,18 @@ describe("a date the user picked wins", () => {
     expect(plan(d)).toEqual({ kind: "error", error: "Pick a date." });
   });
 });
+
+describe("a date or start the bar worked out itself is not the user's", () => {
+  it("still ends now when today was picked and an earlier keystroke moved the date", () => {
+    const d = typed(NOON, [["date", "2026-12-04"], ["duration", "9"], ["duration", "90"], ["duration", "90m"]]);
+    expect(shown(d)).toBe("2026-12-04 12:30-14:00 90m");
+  });
+
+  it("goes back to now and today when the duration is emptied", () => {
+    expect(shown(typed("2026-12-04T08:00:00Z", [["duration", "9"], ["duration", ""]]))).toBe("2026-12-04 08:00-08:00 ");
+  });
+
+  it("keeps the end and date the user set when the duration is emptied", () => {
+    expect(shown(typed(NOON, [["date", "2026-12-01"], ["end", "12:00"], ["duration", "1h"], ["duration", ""]]))).toBe("2026-12-01 14:00-12:00 ");
+  });
+});
