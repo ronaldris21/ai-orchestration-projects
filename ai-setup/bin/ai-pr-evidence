@@ -149,7 +149,7 @@ block() {
   if [ -n "$gif" ]; then printf '\nRecording (local, not uploaded): `%s`\n' "$gif"; fi
   printf '<!-- ai-pr-evidence:end -->\n'
 }
-text=$(block)
+text=$(set -e; block) || die "could not build the block from $record. Nothing written."
 
 suggest() {
   [ -z "$gif" ] && [ -n "$record_cmd" ] && [ -n "$id" ] && { [ $kind = behaviour ] || [ "$lines" -ge 3 ]; } || return 0
