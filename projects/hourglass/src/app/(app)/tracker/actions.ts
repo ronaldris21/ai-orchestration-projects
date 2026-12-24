@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { isUuid } from "@/server/catalog-common";
 import { displayRefs } from "@/server/entry-refs";
 import { createEntry, getRunning, startTimer, stopTimer, updateRunningTimer, type EntryResult, type EntryView } from "@/server/time-entries";
 import { toConcernsWire, type Confirmable } from "./concerns-wire";
@@ -14,6 +16,13 @@ const toRunning = (e: EntryView): RunningTimer => ({
   ...displayRefs(e),
 });
 
+const NOT_RUNNING = { ok: false, error: "This timer isn't running anymore.", code: "not_found" } as const;
+
+const timerId = z.guid().nullable().default(null);
+/** How long ago Stop was pressed. The bound is only sanity; what may end an entry is `startTimer`'s and `stopTimer`'s call. */
+const sincePress = z.int().min(0).max(31_536_000_000);
+const startRefs = z.strictObject({ expected: timerId, stopping: z.strictObject({ id: z.guid(), agoMs: sincePress }).nullable().default(null) });
+
 function shape<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U> {
   return r.ok ? { ok: true, value: map(r.value) } : failure(r);
 }
@@ -21,7 +30,7 @@ function shape<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U> 
 /** The running timer a write just returned, read back with its project and tags. Gone when it was stopped in between. */
 async function runningAfter(id: string): Promise<TimerActionResult<RunningTimer>> {
   const view = await getRunning();
-  if (!view || view.id !== id) return { ok: false, error: "This timer isn't running anymore.", code: "not_found" };
+  if (!view || view.id !== id) return NOT_RUNNING;
   return { ok: true, value: toRunning(view) };
 }
 
@@ -30,21 +39,29 @@ export async function getTimerAction(): Promise<TimerSnapshot> {
   return { running: running ? toRunning(running) : null, serverNow: new Date().toISOString() };
 }
 
-/** `expectRunning`: the id of the timer this tab shows as running, or null. A mismatch is a conflict, not a switch. */
+/**
+ * `expectRunning`: the id of the timer this tab shows as running, or null. A mismatch is a conflict, not a switch.
+ * `stopping`: a timer this tab told to stop and hasn't heard back about (see `startTimer`).
+ */
 export async function startTimerAction(
   input: { description: string; billable: boolean; projectId?: string | null; tagIds?: string[] },
   expectRunning: string | null,
+  stopping?: { id: string; agoMs: number } | null,
 ): Promise<TimerActionResult<TimerSnapshot>> {
-  const r = await startTimer(input, { expectRunning: typeof expectRunning === "string" ? expectRunning : null });
+  const refs = startRefs.safeParse({ expected: expectRunning, stopping });
+  if (!refs.success) return { ok: false, error: "Reload the page and try again.", code: "invalid" };
+  const r = await startTimer(input, { expectRunning: refs.data.expected, stopping: refs.data.stopping });
   if (r.ok && r.value.previous) revalidatePath("/tracker");
   if (!r.ok) return failure(r);
   const running = await runningAfter(r.value.entry.id);
   return running.ok ? { ok: true, value: { running: running.value, serverNow: new Date().toISOString() } } : running;
 }
 
-/** Stops the timer with this id only. */
-export async function stopTimerAction(id: string): Promise<TimerActionResult<{ durationSeconds: number | null; discarded: boolean }>> {
-  const r = await stopTimer({ id: String(id) });
+/** Stops the timer with this id only. `agoMs`: how long ago Stop was pressed, when the entry ends then and not now. */
+export async function stopTimerAction(id: string, agoMs?: number): Promise<TimerActionResult<{ durationSeconds: number | null; discarded: boolean }>> {
+  const ago = sincePress.optional().safeParse(agoMs);
+  if (!isUuid(id) || !ago.success) return NOT_RUNNING;
+  const r = await stopTimer({ id, agoMs: ago.data });
   revalidatePath("/tracker");
   return shape(r, (v) => ({ durationSeconds: v.entry.durationSeconds, discarded: v.discarded }));
 }
@@ -53,6 +70,7 @@ export async function updateTimerAction(
   id: string,
   patch: { description?: string; billable?: boolean; projectId?: string | null; tagIds?: string[] },
 ): Promise<TimerActionResult<RunningTimer>> {
+  if (!isUuid(id)) return NOT_RUNNING;
   const r = await updateRunningTimer(id, patch);
   return r.ok ? runningAfter(r.value.id) : failure(r);
 }
@@ -62,6 +80,7 @@ export async function updateTimerAction(
  * (nothing saved) until `confirmed` is true.
  */
 export async function updateTimerStartAction(id: string, startAt: string, confirmed: boolean): Promise<Confirmable<RunningTimer>> {
+  if (!isUuid(id)) return NOT_RUNNING;
   const r = await updateRunningTimer(id, { startAt, confirmed });
   if (!r.ok && r.code === "confirm") return { ok: false, code: "confirm", error: r.error, concerns: toConcernsWire(r.concerns) };
   return r.ok ? runningAfter(r.value.id) : failure(r);

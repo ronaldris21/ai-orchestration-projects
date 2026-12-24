@@ -11,6 +11,7 @@ test.beforeEach(async ({ page }) => {
 
 const SECTIONS = [
   ["Time tracker", "/tracker"],
+  ["Timesheet", "/timesheet"],
   ["Calendar", "/calendar"],
   ["Reports", "/reports/summary"],
   ["Projects", "/projects"],

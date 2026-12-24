@@ -1,6 +1,6 @@
 // better-auth tables (owner: CLK-3). Table and field names are better-auth's defaults so its Drizzle adapter maps them
 // without configuration. Timestamps are timestamptz, per project convention.
-import { boolean, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 const tz = { withTimezone: true } as const;
 const createdAt = () => timestamp("created_at", tz).notNull().defaultNow();
@@ -10,6 +10,11 @@ const updatedAt = () =>
     .defaultNow()
     .$onUpdate(() => new Date());
 
+export const prefWeekStart = pgEnum("pref_week_start", ["monday", "sunday", "saturday"]);
+export const prefDateFormat = pgEnum("pref_date_format", ["MM/DD/YYYY", "DD/MM/YYYY", "YYYY-MM-DD"]);
+export const prefTimeFormat = pgEnum("pref_time_format", ["12h", "24h"]);
+export const prefDurationFormat = pgEnum("pref_duration_format", ["full", "compact", "decimal"]);
+
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -18,6 +23,10 @@ export const user = pgTable("user", {
   image: text("image"),
   /** IANA time zone used to display times, e.g. "America/Chicago". */
   timezone: text("timezone").notNull().default("UTC"),
+  weekStart: prefWeekStart("week_start").notNull().default("monday"),
+  dateFormat: prefDateFormat("date_format").notNull().default("MM/DD/YYYY"),
+  timeFormat: prefTimeFormat("time_format").notNull().default("12h"),
+  durationFormat: prefDurationFormat("duration_format").notNull().default("full"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

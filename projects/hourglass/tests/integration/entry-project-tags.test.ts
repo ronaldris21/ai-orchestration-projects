@@ -5,6 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import * as schema from "@/db/schema";
 import type { Context } from "@/server/context";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
@@ -55,7 +56,7 @@ async function makeUser(label: string) {
 async function actAs(userId: string, workspaceId: string) {
   const m = await resolveMembership(db, userId, workspaceId);
   if (!m || m.workspace.id !== workspaceId) throw new Error("not a member");
-  current.ctx = { user: { id: userId, name: "t", email: "t@example.test", timezone: "UTC" }, workspace: m.workspace, role: m.role, sessionId: "s" };
+  current.ctx = { user: { id: userId, name: "t", email: "t@example.test", timezone: "UTC", prefs: DEFAULT_PREFERENCES }, workspace: m.workspace, role: m.role, sessionId: "s" };
 }
 
 let seq = 0;

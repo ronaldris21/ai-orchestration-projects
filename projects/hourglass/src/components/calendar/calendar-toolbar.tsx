@@ -1,7 +1,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { shiftDate, VIEWS, type CalendarView } from "@/lib/calendar/nav";
-import { formatDuration, type WeekStart } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import type { WeekStart } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { CalendarSettings } from "./calendar-settings";
 import { DatePicker } from "./date-picker";
@@ -41,6 +42,7 @@ function ViewSwitch({ view, date, onGo }: Pick<Props, "view" | "date" | "onGo">)
 
 /** One row: the view switch and the range's total; then settings, the date field and previous and next. */
 export function CalendarToolbar({ view, date, today, weekStartsOn, total, onGo }: Props) {
+  const fmt = useFormat();
   const step = (by: 1 | -1) => {
     const label = `${by < 0 ? "Previous" : "Next"} ${view}`;
     return (
@@ -56,7 +58,7 @@ export function CalendarToolbar({ view, date, today, weekStartsOn, total, onGo }
       <p className="text-sm text-muted-foreground">
         {view === "week" ? "Week total" : "Day total"}{" "}
         <span data-testid="calendar-range-total" className="ml-1 text-base font-semibold text-foreground tabular-nums">
-          {formatDuration(total, "full")}
+          {fmt.duration(total)}
         </span>
       </p>
       <div className="ml-auto flex items-center gap-2 max-sm:w-full">

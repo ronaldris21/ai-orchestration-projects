@@ -23,7 +23,6 @@ export type ColumnProps = {
   width: number;
   slot: number;
   now: Date;
-  timeZone: string;
   onOpen: (entry: CalendarEntry) => void;
   onCreate: (date: string, startMinute: number) => void;
 };
@@ -52,7 +51,7 @@ function NowLine({ top }: { top: number }) {
 }
 
 export function DayColumn(props: ColumnProps) {
-  const { date, column, items, nowMinute, ppm, width, now, timeZone, onOpen, onCreate } = props;
+  const { date, column, items, nowMinute, ppm, width, now, onOpen, onCreate } = props;
   const click = useSlotClick(props);
   const day = formatCivil(date, "EEEE, MMMM d");
   return (
@@ -74,9 +73,9 @@ export function DayColumn(props: ColumnProps) {
       </button>
       {items.map((item) =>
         item.kind === "entry" ? (
-          <EntryBlock key={item.entry.id} block={item} ppm={ppm} width={width / item.columns} now={now} timeZone={timeZone} onOpen={onOpen} />
+          <EntryBlock key={item.entry.id} block={item} ppm={ppm} width={width / item.columns} now={now} onOpen={onOpen} />
         ) : (
-          <StackBlock key={`${item.kind}:${item.parts[0]!.entry.id}`} stack={item} ppm={ppm} width={width / item.columns} now={now} timeZone={timeZone} onOpen={onOpen} />
+          <StackBlock key={`${item.kind}:${item.parts[0]!.entry.id}`} stack={item} ppm={ppm} width={width / item.columns} now={now} onOpen={onOpen} />
         ),
       )}
       {nowMinute !== null && <NowLine top={nowMinute * ppm} />}

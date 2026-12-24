@@ -1,14 +1,19 @@
-import { cn } from "@/lib/utils";
 import { pxPerMinute, type Slot } from "@/lib/calendar/zoom";
+import { useFormat } from "@/lib/format/provider";
+import { cn } from "@/lib/utils";
 
 const DAY_MINUTES = 1440;
 
-function hourText(minute: number): string {
-  const h = Math.floor(minute / 60) % 24;
-  return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
-}
+const pad = (n: number) => String(n).padStart(2, "0");
 
-const subText = (minute: number) => `${Math.floor(minute / 60) % 12 || 12}:${String(minute % 60).padStart(2, "0")}`;
+/** "9 AM" on the hour and "9:15" between, or "09:00" and "09:15" for someone who reads the 24-hour clock. */
+function timeText(minute: number, h24: boolean): string {
+  const h = Math.floor(minute / 60) % 24;
+  const m = pad(minute % 60);
+  if (h24) return `${pad(h)}:${m}`;
+  const hour = h % 12 || 12;
+  return m === "00" ? `${hour} ${h < 12 ? "AM" : "PM"}` : `${hour}:${m}`;
+}
 
 /** The minutes that get a line: every hour, and every slot in between when the slot is under an hour. */
 const lineMinutes = (slot: Slot) => Array.from({ length: DAY_MINUTES / Math.min(slot, 60) + 1 }, (_, i) => i * Math.min(slot, 60));
@@ -16,6 +21,7 @@ const lineMinutes = (slot: Slot) => Array.from({ length: DAY_MINUTES / Math.min(
 /** The times down the left side, stuck there while the days scroll sideways. */
 export function HourGutter({ slot }: { slot: Slot }) {
   const ppm = pxPerMinute(slot);
+  const h24 = useFormat().wallClock("13:00") === "13:00";
   return (
     <div className="sticky left-0 z-10 border-r bg-card" style={{ height: DAY_MINUTES * ppm, gridRow: 2, gridColumn: 1 }} aria-hidden>
       {lineMinutes(slot).map((minute) => {
@@ -27,7 +33,7 @@ export function HourGutter({ slot }: { slot: Slot }) {
             className={cn("absolute right-1 text-xs leading-4 tabular-nums", hour ? "font-medium text-foreground" : "text-muted-foreground", minute === DAY_MINUTES && "-translate-y-full")}
             style={{ top: minute * ppm }}
           >
-            {hour ? hourText(minute) : subText(minute)}
+            {timeText(minute, h24)}
           </span>
         );
       })}

@@ -11,6 +11,7 @@ export type WorkspaceRole = (typeof workspaceRole.enumValues)[number];
 export const workspaces = pgTable("workspaces", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
+  currency: text("currency").notNull().default("USD"),
   createdAt: timestamp("created_at", tz).notNull().defaultNow(),
 });
 

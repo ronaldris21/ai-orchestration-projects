@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import { NO_FILTERS, NONE, type ReportFilterState } from "@/lib/reports/filters";
 import type { Context } from "@/server/context";
 
@@ -105,7 +106,7 @@ beforeAll(async () => {
 });
 
 function as(person: { id: string; name: string }, role: Context["role"], ws = wsA) {
-  current.ctx = { user: { id: person.id, name: person.name, email: "x@example.test", timezone: "UTC" }, workspace: { id: ws, name: "W" }, role, sessionId: "s" };
+  current.ctx = { user: { id: person.id, name: person.name, email: "x@example.test", timezone: "UTC", prefs: DEFAULT_PREFERENCES }, workspace: { id: ws, name: "W" }, role, sessionId: "s" };
 }
 
 /** The report's total, after checking that the chart was filtered the same way. */

@@ -55,6 +55,8 @@ export type RunOptions = {
   echo?: string;
   /** Stops the child when it fires. Default: the bound stop signal, or none inside inRecovery(). */
   signal?: AbortSignal | null;
+  /** Kills the child after this long; its run rejects with a `TimeoutError`. A stop that fires first keeps its own reason. */
+  timeoutMs?: number;
 };
 
 function childEnv(opts: RunOptions): NodeJS.ProcessEnv {
@@ -79,7 +81,8 @@ export class CommandError extends Error {
  * Rejects with the stop signal's reason if the signal fires (the child is killed and awaited first).
  */
 export function run(cmd: string, args: readonly string[], opts: RunOptions = {}): Promise<RunResult> {
-  const signal = opts.signal === undefined ? activeSignal() : opts.signal;
+  const stopSignal = opts.signal === undefined ? activeSignal() : opts.signal;
+  const signal = opts.timeoutMs === undefined ? stopSignal : AbortSignal.any([...(stopSignal ? [stopSignal] : []), AbortSignal.timeout(opts.timeoutMs)]);
   if (signal?.aborted) return Promise.reject(signal.reason);
   let markExited!: () => void;
   const exited = new Promise<void>((r) => (markExited = r));

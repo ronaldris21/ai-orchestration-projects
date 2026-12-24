@@ -186,7 +186,6 @@ export function TimeGrid({ view, days, totals, today, now, timeZone, busy, onOpe
                 width={viewport.columnWidth}
                 slot={slot}
                 now={now}
-                timeZone={timeZone}
                 onOpen={onOpen}
                 onCreate={(d, start) => onCreate(d, start, slot)}
               />

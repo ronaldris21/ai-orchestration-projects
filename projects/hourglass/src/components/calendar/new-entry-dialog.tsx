@@ -9,7 +9,8 @@ import { usePickState } from "@/components/tracker/use-pick-state";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, Input, Label } from "@/components/ui/input";
-import { editManualField, formatClock, formatDuration, manualEntryRange, planManualSubmit, startsInFuture, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { editManualField, formatClock, manualEntryRange, planManualSubmit, startsInFuture, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
 
 export type Draft = { date: string; start: number; minutes: number };
 
@@ -19,10 +20,11 @@ type Ask = { kind: "overnight"; seconds: number } | { kind: "concerns"; concerns
 
 /** The fields, what Save does with them, and the question or error it came back with. */
 function useNewEntry(draft: Draft, timeZone: string, onSaved: () => void) {
+  const fmt = useFormat();
   const [description, setDescription] = useState("");
   const pick = usePickState();
   const [date, setDate] = useState(draft.date);
-  const [fields, setFields] = useState<ManualFields>(() => ({ start: formatClock(draft.start), end: formatClock(draft.start + draft.minutes), duration: formatDuration(draft.minutes * 60) }));
+  const [fields, setFields] = useState<ManualFields>(() => ({ start: formatClock(draft.start), end: formatClock(draft.start + draft.minutes), duration: fmt.durationExact(draft.minutes * 60) }));
   // A prefilled slot counts as a length chosen on purpose, so one that ends at midnight isn't questioned.
   const [edited, setEdited] = useState<ManualField>("duration");
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -110,16 +112,17 @@ function Times({ entry }: { entry: Entry }) {
   );
 }
 
-function Question({ entry, timeZone }: { entry: Entry; timeZone: string }) {
+function Question({ entry }: { entry: Entry }) {
   const { ask, settle, save, saving } = entry;
+  const fmt = useFormat();
   if (!ask) return null;
   if (ask.kind === "concerns") {
-    return <EntryConfirm plain confirmLabel="Add anyway" concerns={ask.concerns} timeZone={timeZone} disabled={saving} onFix={settle} onConfirm={() => void save(true, true)} />;
+    return <EntryConfirm plain confirmLabel="Add anyway" concerns={ask.concerns} disabled={saving} onFix={settle} onConfirm={() => void save(true, true)} />;
   }
   return (
     <div role="group" aria-label="Confirm overnight entry" className="flex flex-wrap items-center justify-between gap-2">
       <p role="alert" className="text-sm">
-        The end is before the start: this entry runs {formatDuration(ask.seconds, "compact")} and ends the next day.
+        The end is before the start: this entry runs {fmt.duration(ask.seconds)} and ends the next day.
       </p>
       <Button type="button" variant="outline" disabled={saving} onClick={() => void save(true, false)}>
         Yes, it ends the next day
@@ -153,7 +156,7 @@ function NewEntryForm({ draft, timeZone, onClose, onSaved }: Props & { draft: Dr
         </p>
       )}
       <FormError message={entry.error} />
-      <Question entry={entry} timeZone={timeZone} />
+      <Question entry={entry} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel

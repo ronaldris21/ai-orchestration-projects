@@ -1,12 +1,12 @@
 "use client";
 
-import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { useRef, useState } from "react";
 import { Input, Label } from "@/components/ui/input";
-import type { Concerns } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { type Concerns, editStartTime, localDateTime, occurrenceNotes } from "@/lib/time";
+import { cn } from "@/lib/utils";
+import { ClockNotes } from "./clock-notes";
 import { SaveOrConfirm } from "./entry-confirm";
-
-const LOCAL_FORMAT = "yyyy-MM-dd'T'HH:mm:ss";
 
 /** What saving a new start came back with: saved (null), a message about the time itself, or the overlap question (CLK-223). */
 export type StartAnswer = { error: string } | { concerns: Concerns } | null;
@@ -14,18 +14,23 @@ export type StartAnswer = { error: string } | { concerns: Concerns } | null;
 type Props = {
   startedAt: number;
   timeZone: string;
-  serverNow: () => number;
+  /** The server's clock as this tab estimates it, to refuse a future start before asking. Without it only the server checks. */
+  serverNow?: () => number;
   onSave: (startedAt: Date, confirmed: boolean) => Promise<StartAnswer>;
   onClose: () => void;
+  /** Overrides where the card sits; by default it hangs under the timer bar. */
+  className?: string;
 };
 
-/** The running timer's start time as a small form under the timer bar. A start that overlaps finished entries asks first. */
-export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }: Props) {
-  const [value, setValue] = useState(() => formatInTimeZone(startedAt, timeZone, LOCAL_FORMAT));
+/** The running timer's start time as a small form (timer bar and calendar dialog). A start that overlaps finished entries asks first. */
+export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose, className }: Props) {
+  const [value, setValue] = useState(() => localDateTime(new Date(startedAt), timeZone));
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ at: Date; concerns: Concerns } | null>(null);
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { wallClock } = useFormat();
+  const typed = editStartTime(value, new Date(startedAt), timeZone, wallClock);
 
   const save = async (at: Date, confirmed: boolean) => {
     setSaving(true);
@@ -40,10 +45,9 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }:
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (saving || asked) return;
-    const at = value ? fromZonedTime(value, timeZone) : null;
-    if (!at || Number.isNaN(at.getTime())) return setError("Enter a date and time.");
-    if (at.getTime() > serverNow()) return setError("The start time can't be in the future.");
-    void save(at, false);
+    if (!typed.ok) return setError(typed.error);
+    if (serverNow && typed.startAt.getTime() > serverNow()) return setError("The start time can't be in the future.");
+    void save(typed.startAt, false);
   };
 
   return (
@@ -51,7 +55,7 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }:
       onSubmit={submit}
       onKeyDown={(e) => e.key === "Escape" && !asked && onClose()}
       aria-label="Edit start time"
-      className="absolute top-full right-0 z-40 mt-2 flex w-[min(18rem,100%)] flex-col gap-3 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md"
+      className={cn("absolute top-full right-0 z-40 mt-2 flex w-[min(18rem,100%)] flex-col gap-3 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md", className)}
     >
       <Label htmlFor="timer-start">Start time</Label>
       <Input
@@ -74,9 +78,9 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }:
           {error}
         </p>
       )}
+      <ClockNotes notes={typed.ok && !error ? occurrenceNotes([typed.startAt], timeZone, wallClock) : []} />
       <SaveOrConfirm
         asked={asked?.concerns ?? null}
-        timeZone={timeZone}
         disabled={saving}
         onCancel={onClose}
         onFix={() => {

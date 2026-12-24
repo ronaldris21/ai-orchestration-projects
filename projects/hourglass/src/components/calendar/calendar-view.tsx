@@ -2,18 +2,19 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { applyEdits } from "@/components/tracker/entry-edits";
 import { EntryToasts } from "@/components/tracker/entry-toasts";
 import { useEntryActions } from "@/components/tracker/use-entry-actions";
 import { dayParts, dayTotals } from "@/lib/calendar/layout";
 import { calendarHref, type CalendarView as View } from "@/lib/calendar/nav";
 import { localDate, type WeekStart } from "@/lib/time";
+import { applyCalendarEdits } from "./calendar-edits";
 import { CalendarToolbar } from "./calendar-toolbar";
 import { EntryDialog } from "./entry-dialog";
 import { NewEntryDialog, type Draft } from "./new-entry-dialog";
 import { TimeGrid } from "./time-grid";
-import { isFinished, type CalendarEntry } from "./types";
+import type { CalendarEntry } from "./types";
 import { useNow } from "./use-now";
+import { useRunningActions } from "./use-running-actions";
 
 type Props = {
   entries: CalendarEntry[];
@@ -41,10 +42,11 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
   const now = useNow(serverNow);
   const today = localDate(now, timeZone);
   const { busy, go, reload } = useGo();
-  const { edits, actions, toasts, dismiss } = useEntryActions();
+  const { edits, actions, toasts, dismiss, patch, notify } = useEntryActions();
+  const running = useRunningActions({ patch, notify });
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const shown = useMemo<CalendarEntry[]>(() => [...applyEdits(entries.filter(isFinished), edits), ...entries.filter((e) => !isFinished(e))], [entries, edits]);
+  const shown = useMemo(() => applyCalendarEdits(entries, edits), [entries, edits]);
   const totals = useMemo(() => dayTotals(shown, { timeZone, now }), [shown, timeZone, now]);
   const days = useMemo(() => dates.map((d) => ({ date: d, parts: dayParts(shown, d, { timeZone, now }) })), [dates, shown, timeZone, now]);
   const open = shown.find((e) => e.id === openId);
@@ -64,7 +66,15 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
         onOpen={(e) => setOpenId(e.id)}
         onCreate={(day, start, minutes) => setDraft({ date: day, start, minutes })}
       />
-      <EntryDialog entry={open && isFinished(open) ? open : null} timeZone={timeZone} actions={actions} onClose={() => setOpenId(null)} />
+      <EntryDialog
+        entry={open ?? null}
+        timeZone={timeZone}
+        now={now}
+        actions={actions}
+        running={running}
+        // A Stop that answers late must not close another entry's dialog.
+        onClose={() => setOpenId((id) => (id === open?.id ? null : id))}
+      />
       <NewEntryDialog
         draft={draft}
         timeZone={timeZone}
