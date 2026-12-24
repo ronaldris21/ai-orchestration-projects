@@ -1,4 +1,5 @@
-import { createServer } from "node:net";
+import { once } from "node:events";
+import { type AddressInfo, createServer } from "node:net";
 import { describe, expect, it } from "vitest";
 import { claimPort } from "../../scripts/lib/ports";
 
@@ -33,9 +34,11 @@ describe("claimPort: one claimant per port, from choosing it until release (CLK-
   });
 
   it("skips a port that something already answers on, and does not keep its claim", async () => {
-    const [busy, free] = [BASE + 8, BASE + 9];
-    const server = createServer();
-    await new Promise<void>((resolve) => server.listen(busy, "127.0.0.1", resolve));
+    const free = BASE + 9;
+    // The OS picks the busy port, so nothing else holds it. once() rejects with the reason if listen fails.
+    const server = createServer().listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port: busy } = server.address() as AddressInfo;
     try {
       const claim = await claimPort({ ports: [busy, free] });
       expect(claim.port).toBe(free);
