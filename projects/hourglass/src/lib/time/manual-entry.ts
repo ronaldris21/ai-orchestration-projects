@@ -1,5 +1,6 @@
-import { fromZonedTime } from "date-fns-tz";
 import { formatDuration, parseDuration } from "./duration";
+import { type ClockText, missingTime, wallInstants } from "./wall-time";
+import { addDays, localClock, localDate } from "./zone";
 
 /** The three linked fields of the manual-entry bar, as the user typed them. */
 export type ManualFields = { start: string; end: string; duration: string };
@@ -26,26 +27,45 @@ export function formatClock(minutes: number): string {
   return `${pad2(Math.floor(wrapped / 60))}:${pad2(wrapped % 60)}`;
 }
 
-/** Minutes from start to end on a clock, an end that is not later counting as the next day. Equal times are an empty span. */
-function spanMinutes(start: number, end: number): number {
-  return end === start ? 0 : (end - start + 1440) % 1440;
+export type ManualDay = { date: string; timeZone: string };
+/** A day without clock changes: plain clock arithmetic. */
+const ANY_DAY: ManualDay = { date: "2000-01-01", timeZone: "UTC" };
+
+/**
+ * The instants two clock times name on `date`. The start takes its first occurrence; the end takes the first one after
+ * the start, on the next day when it reads earlier and that day has none left. Equal times are an empty span.
+ */
+function clockSpan({ date, timeZone }: ManualDay, start: number, end: number, text?: ClockText): ManualRange {
+  const missing = (field: "start" | "end", day: string, minutes: number): ManualRange => ({ ok: false, error: missingTime(day, formatClock(minutes), timeZone, text), field });
+  const [startAt] = wallInstants(date, formatClock(start), timeZone);
+  if (!startAt) return missing("start", date, start);
+  const sameDay = wallInstants(date, formatClock(end), timeZone);
+  const later = sameDay.find((at) => at > startAt);
+  if (later) return { ok: true, startAt, endAt: later };
+  if (end >= start) return sameDay.length ? { ok: true, startAt, endAt: startAt } : missing("end", date, end);
+  const [next] = wallInstants(addDays(date, 1), formatClock(end), timeZone);
+  return next ? { ok: true, startAt, endAt: next } : missing("end", addDays(date, 1), end);
 }
 
 /**
- * The fields after the user edits one: start or end set the duration (an end earlier than the start is the next day),
- * a duration sets the end. A field that doesn't parse yet changes nothing else, so typing never fights the user.
+ * The fields after the user edits one: start or end set the duration to the time that really passes between them on
+ * `day`, a duration sets the clock it ends at. A field that doesn't parse yet, or a time the day skips, changes nothing
+ * else, so typing never fights the user.
  */
-export function editManualField(fields: ManualFields, field: ManualField, value: string): ManualFields {
+export function editManualField(fields: ManualFields, field: ManualField, value: string, day: ManualDay = ANY_DAY): ManualFields {
   const next = { ...fields, [field]: value };
+  const on = isCivilDate(day.date) ? day : ANY_DAY;
   const start = parseClock(next.start);
   if (field === "duration") {
     const duration = parseDuration(value);
-    if (start === null || !duration.ok) return next;
-    return { ...next, end: formatClock(Math.floor((start * 60 + duration.seconds) / 60)) };
+    const [startAt] = start === null ? [] : wallInstants(on.date, formatClock(start), on.timeZone);
+    if (!startAt || !duration.ok) return next;
+    return { ...next, end: localClock(new Date(startAt.getTime() + duration.seconds * 1000), on.timeZone) };
   }
   const end = parseClock(next.end);
   if (start === null || end === null) return next;
-  return { ...next, duration: formatDuration(spanMinutes(start, end) * 60) };
+  const span = clockSpan(on, start, end);
+  return span.ok ? { ...next, duration: formatDuration((span.endAt.getTime() - span.startAt.getTime()) / 1000) } : next;
 }
 
 /** How many days after the entry's date the end falls (`+1` for 22:00 → 01:00). 0 when the fields aren't usable. */
@@ -56,7 +76,9 @@ export function endDayOffset(fields: ManualFields): number {
   return Math.floor((start * 60 + duration.seconds) / DAY_SECONDS);
 }
 
-export type ManualRange = { ok: true; startAt: Date; endAt: Date } | { ok: false; error: string };
+/** `field` names the clock field holding a time the day skips. */
+export type ManualRange = { ok: true; startAt: Date; endAt: Date } | { ok: false; error: string; field?: "start" | "end" };
+export type RangeOptions = { edited?: ManualField; clockText?: ClockText };
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -68,19 +90,39 @@ export function isCivilDate(date: string): boolean {
   return probe.getUTCFullYear() === y && probe.getUTCMonth() === mo - 1 && probe.getUTCDate() === d;
 }
 
-/**
- * The instants to store for the fields on `date` in `timeZone`. The start is the date's local start time and the end is
- * start plus the duration, so the stored length is exactly what the duration says, whatever a DST change does to the clock.
- */
-export function manualEntryRange(fields: ManualFields, date: string, timeZone: string): ManualRange {
+export const EMPTY = "The entry must be longer than zero.";
+
+export function typedSeconds(text: string, date: string): { ok: true; seconds: number } | { ok: false; error: string } {
+  const duration = parseDuration(text);
+  if (!duration.ok) return { ok: false, error: duration.message };
+  if (duration.seconds === 0) return { ok: false, error: EMPTY };
+  return isCivilDate(date) ? duration : { ok: false, error: "Pick a date." };
+}
+
+type Reading = { fields: ManualFields; date: string; start: number; timeZone: string; clockText?: ClockText };
+
+function durationRange({ fields, date, start, timeZone, clockText }: Reading): ManualRange {
+  const length = typedSeconds(fields.duration, date);
+  if (!length.ok) return length;
+  const [startAt] = wallInstants(date, formatClock(start), timeZone);
+  if (!startAt) return { ok: false, error: missingTime(date, formatClock(start), timeZone, clockText), field: "start" };
+  return { ok: true, startAt, endAt: new Date(startAt.getTime() + length.seconds * 1000) };
+}
+
+function typedClocksRange({ fields, date, start, timeZone, clockText }: Reading): ManualRange {
+  const end = parseClock(fields.end);
+  if (end === null) return { ok: false, error: "Enter an end time like 17:00." };
+  if (!isCivilDate(date)) return { ok: false, error: "Pick a date." };
+  const span = clockSpan({ date, timeZone }, start, end, clockText);
+  return span.ok && span.endAt <= span.startAt ? { ok: false, error: EMPTY } : span;
+}
+
+/** A duration the user typed (the default) is stored exactly, from the start. Typed clock fields are both stored as typed. */
+export function manualEntryRange(fields: ManualFields, date: string, timeZone: string, { edited = "duration", clockText }: RangeOptions = {}): ManualRange {
   const start = parseClock(fields.start);
   if (start === null) return { ok: false, error: "Enter a start time like 09:00." };
-  const duration = parseDuration(fields.duration);
-  if (!duration.ok) return { ok: false, error: duration.message };
-  if (duration.seconds === 0) return { ok: false, error: "The entry must be longer than zero." };
-  if (!isCivilDate(date)) return { ok: false, error: "Pick a date." };
-  const startAt = fromZonedTime(`${date}T${formatClock(start)}:00`, timeZone);
-  return { ok: true, startAt, endAt: new Date(startAt.getTime() + duration.seconds * 1000) };
+  const range = edited === "duration" ? durationRange : typedClocksRange;
+  return range({ fields, date, start, timeZone, clockText });
 }
 
 export type ManualSubmitInput = {
@@ -90,24 +132,22 @@ export type ManualSubmitInput = {
   date: string;
   timeZone: string;
   overnightConfirmed: boolean;
+  clockText?: ClockText;
 };
 
 export type ManualSubmit =
-  | { kind: "error"; error: string }
+  | { kind: "error"; error: string; field?: "start" | "end" }
   | { kind: "confirm-overnight"; seconds: number }
   | { kind: "save"; startAt: Date; endAt: Date };
 
 /**
- * What Add does with the fields. An end earlier than the start, typed on the clock fields, is not saved as an overnight
- * entry until the user confirms it. A duration the user typed themselves is deliberate, so it is never asked about.
+ * What Add does with the fields. An end on the next day, typed on the clock fields, is not saved as an overnight entry
+ * until the user confirms it. A duration the user typed themselves is deliberate, so it is never asked about.
  */
-export function planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed }: ManualSubmitInput): ManualSubmit {
-  const range = manualEntryRange(fields, date, timeZone);
-  if (!range.ok) return { kind: "error", error: range.error };
-  const start = parseClock(fields.start);
-  const end = parseClock(fields.end);
-  const endsBeforeStart = start !== null && end !== null && end < start;
-  if (endsBeforeStart && edited !== "duration" && !overnightConfirmed) {
+export function planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed, clockText }: ManualSubmitInput): ManualSubmit {
+  const range = manualEntryRange(fields, date, timeZone, { edited, clockText });
+  if (!range.ok) return { kind: "error", error: range.error, field: range.field };
+  if (edited !== "duration" && localDate(range.endAt, timeZone) > date && !overnightConfirmed) {
     return { kind: "confirm-overnight", seconds: (range.endAt.getTime() - range.startAt.getTime()) / 1000 };
   }
   return { kind: "save", startAt: range.startAt, endAt: range.endAt };
