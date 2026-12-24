@@ -452,7 +452,7 @@ test("a click on the last hour offers the whole hour, ending at midnight", async
   const dialog = page.getByRole("dialog", { name: "Add entry" });
   await expect(dialog.getByLabel("Start")).toHaveValue("23:00");
   await expect(dialog.getByLabel("End")).toHaveValue("00:00");
-  await expect(dialog.getByText("Ends the next day, 1:00 long.")).toBeVisible();
+  await expect(dialog.getByText("Ends the next day, 1:00:00 long.")).toBeVisible();
 });
 
 test("the page itself never scrolls: only the grid does, and it opens on the first entry", async ({ page, db, workspace }) => {
