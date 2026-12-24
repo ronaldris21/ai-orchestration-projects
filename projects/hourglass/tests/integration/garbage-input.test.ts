@@ -1,0 +1,248 @@
+// CLK-49: every server action, fed the standard garbage set, answers a typed refusal and writes nothing.
+import { eq, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import * as schema from "@/db/schema";
+import { DEFAULT_PREFERENCES } from "@/lib/format/preferences";
+import type { Context } from "@/server/context";
+import { listClients } from "@/server/clients";
+import { listProjects } from "@/server/projects";
+import { previewInviteByToken } from "@/server/signup";
+import { listTags } from "@/server/tags";
+import { createWorkspace } from "@/server/workspaces";
+import { DATE_CASES, expectNoServerError, GARBAGE } from "./helpers/garbage-input";
+
+const current = vi.hoisted(() => ({ ctx: null as Context | null }));
+vi.mock("@/server/context", () => ({
+  getContext: async () => current.ctx,
+  getSession: async () => ({ user: current.ctx!.user, sessionId: current.ctx!.sessionId, activeWorkspaceId: current.ctx!.workspace.id }),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ set: () => {}, delete: () => {} }) }));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`redirect ${to}`);
+  },
+}));
+
+const sql = postgres(inject("databaseUrl"), { max: 4, onnotice: () => {} });
+const db = drizzle(sql, { schema });
+
+const account = await import("@/app/(app)/actions");
+const auth = await import("@/app/(auth)/actions");
+const clients = await import("@/app/(app)/clients/actions");
+const projects = await import("@/app/(app)/projects/actions");
+const tags = await import("@/app/(app)/tags/actions");
+const timer = await import("@/app/(app)/tracker/actions");
+const rows = await import("@/app/(app)/tracker/entry-actions");
+const list = await import("@/app/(app)/tracker/entry-list-actions");
+const picker = await import("@/app/(app)/tracker/picker-actions");
+
+const ids = { user: crypto.randomUUID(), member: crypto.randomUUID(), client: "", project: "", tag: "", entry: "", running: "" };
+const NOT_FOUND = { answers: ["not_found"] };
+const PREFS = { week_start: "monday", date_format: "YYYY-MM-DD", time_format: "24h", duration_format: "full" };
+/** Fields that are free text: a date in one is just text. */
+const TEXT = { except: DATE_CASES };
+
+beforeAll(async () => {
+  process.env.DATABASE_URL = inject("databaseUrl");
+  await db.insert(schema.user).values([
+    { id: ids.user, name: "Owner", email: `garbage-${ids.user}@example.test` },
+    { id: ids.member, name: "Member", email: `garbage-${ids.member}@example.test` },
+  ]);
+  const workspaceId = await createWorkspace(db, ids.user, "Garbage Co");
+  await db.insert(schema.workspaceMembers).values({ workspaceId, userId: ids.member, role: "member" });
+  current.ctx = {
+    user: { id: ids.user, name: "Owner", email: `garbage-${ids.user}@example.test`, timezone: "UTC", prefs: DEFAULT_PREFERENCES },
+    workspace: { id: workspaceId, name: "Garbage Co" },
+    role: "owner",
+    sessionId: "s",
+  };
+  const [client] = await db.insert(schema.clients).values({ workspaceId, name: "Client" }).returning();
+  const [project] = await db.insert(schema.projects).values({ workspaceId, name: "Project", color: "#0ea5e9" }).returning();
+  const [tag] = await db.insert(schema.tags).values({ workspaceId, name: "Tag" }).returning();
+  const mine = { workspaceId, userId: ids.user, createdBy: ids.user, billable: false };
+  const [entry] = await db
+    .insert(schema.timeEntries)
+    .values({ ...mine, description: "kept", startedAt: new Date("2026-12-01T09:00:00Z"), endedAt: new Date("2026-12-01T10:00:00Z"), durationSeconds: 3600 })
+    .returning();
+  const [running] = await db.insert(schema.timeEntries).values({ ...mine, description: "running", startedAt: new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000) }).returning();
+  Object.assign(ids, { client: client!.id, project: project!.id, tag: tag!.id, entry: entry!.id, running: running!.id });
+});
+
+/** Everything the garbage could have changed. Scoped to this file's users: the other test files share the database. */
+async function snapshot() {
+  const people = [ids.user, ids.member];
+  const memberships = await db.select().from(schema.workspaceMembers).where(inArray(schema.workspaceMembers.userId, people));
+  const mine = memberships.map((m) => m.workspaceId);
+  const dumps = await Promise.all([
+    db.select().from(schema.user).where(inArray(schema.user.id, people)),
+    db.select().from(schema.workspaces).where(inArray(schema.workspaces.id, mine)),
+    db.select().from(schema.workspaceInvites).where(inArray(schema.workspaceInvites.workspaceId, mine)),
+    db.select().from(schema.clients).where(inArray(schema.clients.workspaceId, mine)),
+    db.select().from(schema.projects).where(inArray(schema.projects.workspaceId, mine)),
+    db.select().from(schema.tags).where(inArray(schema.tags.workspaceId, mine)),
+    db.select().from(schema.timeEntries).where(inArray(schema.timeEntries.workspaceId, mine)),
+  ]);
+  return [memberships, ...dumps].map((rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort());
+}
+
+let before: Awaited<ReturnType<typeof snapshot>>;
+beforeAll(async () => {
+  before = await snapshot();
+});
+afterAll(async () => {
+  await sql.end();
+});
+
+const form = (fields: Record<string, unknown>) => {
+  const data = new FormData();
+  for (const [name, value] of Object.entries(fields)) data.set(name, typeof value === "string" ? value : new Blob([JSON.stringify(value)]));
+  return data;
+};
+
+describe("time entry actions", () => {
+  const START = "2026-12-02T09:00:00Z";
+  const END = "2026-12-02T10:00:00Z";
+  const manual = { description: "d", billable: false, startAt: START, endAt: END };
+
+  it("startTimerAction", async () => {
+    await expectNoServerError((g) => timer.startTimerAction(g, ids.running));
+    await expectNoServerError((g) => timer.startTimerAction({ description: g, billable: false }, ids.running), { except: [...DATE_CASES, "empty"] });
+    await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: g }, ids.running));
+    await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false, projectId: g }, ids.running));
+    await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false, tagIds: [g] }, ids.running));
+    await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false }, g));
+  });
+
+  it("stopTimerAction, updateTimerAction and updateTimerStartAction", async () => {
+    await expectNoServerError((g) => timer.stopTimerAction(g), NOT_FOUND);
+    await expectNoServerError((g) => timer.updateTimerAction(g, { description: "x" }), NOT_FOUND);
+    await expectNoServerError((g) => timer.updateTimerAction(ids.running, g));
+    await expectNoServerError((g) => timer.updateTimerAction(ids.running, { description: g }), { except: [...DATE_CASES, "empty"] });
+    await expectNoServerError((g) => timer.updateTimerStartAction(g, START, true), NOT_FOUND);
+    await expectNoServerError((g) => timer.updateTimerStartAction(ids.running, g, true));
+  });
+
+  it("createEntryAction", async () => {
+    await expectNoServerError((g) => timer.createEntryAction(g));
+    await expectNoServerError((g) => timer.createEntryAction({ ...manual, description: g }), { except: [...DATE_CASES, "empty"] });
+    await expectNoServerError((g) => timer.createEntryAction({ ...manual, startAt: g }));
+    await expectNoServerError((g) => timer.createEntryAction({ ...manual, endAt: g }));
+    await expectNoServerError((g) => timer.createEntryAction({ ...manual, projectId: g }));
+  });
+
+  it("row actions", async () => {
+    await expectNoServerError((g) => rows.updateEntryAction(g, { description: "x" }), NOT_FOUND);
+    await expectNoServerError((g) => rows.updateEntryAction(ids.entry, g));
+    await expectNoServerError((g) => rows.updateEntryAction(ids.entry, { startAt: g }));
+    await expectNoServerError((g) => rows.updateEntryAction(ids.entry, { endAt: g }));
+    await expectNoServerError((g) => rows.updateEntryAction(ids.entry, { description: g }), { except: [...DATE_CASES, "empty"] });
+    await expectNoServerError((g) => rows.deleteEntryAction(g), NOT_FOUND);
+    await expectNoServerError((g) => rows.restoreEntryAction(g), NOT_FOUND);
+    await expectNoServerError((g) => rows.duplicateEntryAction(g), NOT_FOUND);
+    await expectNoServerError((g) => rows.continueEntryAction(g), NOT_FOUND);
+  });
+
+  it("the tracker week param", async () => {
+    await expectNoServerError((g) => list.loadEntryPage(g));
+  });
+});
+
+describe("catalog actions", () => {
+  it("clients", async () => {
+    await expectNoServerError((g) => clients.addClientAction(g), TEXT);
+    await expectNoServerError((g) => clients.renameClientAction(ids.client, g), TEXT);
+    await expectNoServerError((g) => clients.renameClientAction(g, "x"), NOT_FOUND);
+    await expectNoServerError((g) => clients.archiveClientAction(g), NOT_FOUND);
+    await expectNoServerError((g) => clients.restoreClientAction(g), NOT_FOUND);
+    await expectNoServerError((g) => clients.deleteClientAction(g), NOT_FOUND);
+    await expectNoServerError((g) => clients.undoArchiveClientAction(g, []), NOT_FOUND);
+    await expectNoServerError((g) => clients.undoArchiveClientAction(ids.client, g));
+    await expectNoServerError((g) => clients.undoArchiveClientAction(ids.client, [g]));
+  });
+
+  it("projects", async () => {
+    await expectNoServerError((g) => projects.createProjectAction(g));
+    await expectNoServerError((g) => projects.createProjectAction({ name: g }), TEXT);
+    await expectNoServerError((g) => projects.createProjectAction({ name: "n", clientId: g }), { except: ["empty"] });
+    await expectNoServerError((g) => projects.createProjectAction({ name: "n", color: g }));
+    await expectNoServerError((g) => projects.createProjectAction({ name: "n", billableByDefault: g }));
+    await expectNoServerError((g) => projects.updateProjectAction(ids.project, { name: g }), TEXT);
+    await expectNoServerError((g) => projects.updateProjectAction(g, { name: "x" }), NOT_FOUND);
+    await expectNoServerError((g) => projects.archiveProjectAction(g), NOT_FOUND);
+    await expectNoServerError((g) => projects.restoreProjectAction(g), NOT_FOUND);
+    await expectNoServerError((g) => projects.createClientInlineAction(g), TEXT);
+  });
+
+  it("tags and the pickers", async () => {
+    await expectNoServerError((g) => tags.addTagAction(g), TEXT);
+    await expectNoServerError((g) => tags.renameTagAction(ids.tag, g), TEXT);
+    await expectNoServerError((g) => tags.renameTagAction(g, "x"), NOT_FOUND);
+    await expectNoServerError((g) => tags.archiveTagAction(g), NOT_FOUND);
+    await expectNoServerError((g) => tags.restoreTagAction(g), NOT_FOUND);
+    await expectNoServerError((g) => picker.createPickerProjectAction(g), TEXT);
+    await expectNoServerError((g) => picker.createPickerTagAction(g), TEXT);
+  });
+});
+
+describe("team, workspace, profile and auth actions", () => {
+  it("team", async () => {
+    await expectNoServerError((g) => account.inviteMember(undefined, form({ email: g, role: "member" })));
+    // An empty role means "member" (the form's default).
+    await expectNoServerError((g) => account.inviteMember(undefined, form({ email: "new@example.test", role: g })), { except: ["empty"] });
+    await expectNoServerError((g) => account.inviteMember(undefined, g));
+    await expectNoServerError((g) => account.changeMemberRole(undefined, form({ userId: g, role: "admin" })));
+    await expectNoServerError((g) => account.changeMemberRole(undefined, form({ userId: ids.member, role: g })));
+    await expectNoServerError((g) => account.removeMemberAction(undefined, form({ userId: g })));
+    await expectNoServerError((g) => account.revokeInviteAction(form({ inviteId: g })), { answers: ["nothing"] });
+    await expectNoServerError((g) => account.renameWorkspaceAction(undefined, form({ name: g })), TEXT);
+    await expectNoServerError((g) => account.acceptInviteAction(undefined, form({ token: g })));
+  });
+
+  it("workspace and profile", async () => {
+    await expectNoServerError((g) => account.createWorkspaceAction(undefined, form({ name: g })), TEXT);
+    const profile = { name: "n", timezone: "UTC", ...PREFS };
+    await expectNoServerError((g) => account.updateProfile(undefined, form({ ...profile, name: g })), TEXT);
+    for (const field of ["timezone", ...Object.keys(PREFS)]) {
+      await expectNoServerError((g) => account.updateProfile(undefined, form({ ...profile, [field]: g })));
+    }
+    // Switching to a workspace that isn't yours changes nothing and lands on the tracker.
+    await expectNoServerError(
+      (g) => account.switchWorkspace(form({ workspaceId: g })).catch((e: Error) => (e.message === "redirect /tracker" ? undefined : Promise.reject(e))),
+      { answers: ["nothing"] },
+    );
+    await expectNoServerError((g) => account.changePasswordAction(undefined, form({ currentPassword: g, newPassword: "short", confirmPassword: "short" })));
+  });
+
+  it("sign up and log in", async () => {
+    await expectNoServerError((g) => auth.logIn(undefined, form({ email: g, password: "password-1234" })));
+    await expectNoServerError((g) => auth.signUp(undefined, form({ name: g, email: "not-an-address" })));
+    await expectNoServerError((g) => auth.signUp(undefined, form({ name: "n", email: g, password: "password-1234", workspace: "w" })));
+  });
+});
+
+describe("request values that pages read", () => {
+  it("a list search no name can match finds nothing instead of failing", async () => {
+    for (const search of [GARBAGE["NUL byte"], GARBAGE["control characters"], GARBAGE["1 MB string"]]) {
+      expect(await listClients(current.ctx!, { search })).toEqual([]);
+      expect(await listProjects(current.ctx!, { search })).toEqual([]);
+      expect(await listTags(current.ctx!, { search })).toEqual([]);
+    }
+  });
+
+  it("a garbage invite token names no invite", async () => {
+    for (const value of Object.values(GARBAGE)) expect(await previewInviteByToken(value as string)).toBeNull();
+  });
+});
+
+it('a NUL byte in a client name is "invalid", not pgCode 22021', async () => {
+  expect(await clients.addClientAction("Ac\u0000me")).toMatchObject({ ok: false, error: "invalid" });
+});
+
+it("none of it wrote anything", async () => {
+  expect(await snapshot()).toEqual(before);
+  const [row] = await db.select().from(schema.timeEntries).where(eq(schema.timeEntries.id, ids.running));
+  expect(row?.endedAt).toBeNull();
+});

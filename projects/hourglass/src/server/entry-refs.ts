@@ -2,7 +2,7 @@ import "server-only";
 // What a time entry points at: its project and tags (owner: CLK-13). Every function takes the workspace from the
 // caller's session. A project or tag that is missing and one that belongs to another workspace get the same answer, so
 // an id says nothing about other workspaces. The reads and writes here run inside the entry's transaction.
-import { and, eq, getTableColumns, inArray, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, notInArray, sql, type SQL } from "drizzle-orm";
 import { clients, projects, tags, timeEntries, timeEntryTags, type TimeEntry } from "@/db/schema";
 import type { ProjectRef, TagRef } from "@/components/tracker/picker-types";
 import { PG_FOREIGN_KEY_VIOLATION } from "./catalog-common";
@@ -70,17 +70,20 @@ export async function replaceTags(ex: Executor, workspaceId: string, entryId: st
   }
 }
 
+/** Newest start first; entries that start together, oldest created first. The id makes the order total, so pages never overlap. */
+export const NEWEST_FIRST = [desc(timeEntries.startedAt), asc(timeEntries.createdAt), desc(timeEntries.id)];
+
 /**
  * Entries matching `where`, each with its project (and the project's client name) and its tags, in one statement. The
  * joins also require the project and client to be in the entry's own workspace, so a bad row can't show another
- * workspace's names. Tags come from a correlated subquery, so entries never multiply.
+ * workspace's names. Tags come from a correlated subquery, so entries never multiply. `window` reads one page of them.
  */
-export async function loadEntryViews(ex: Executor, where: SQL | undefined, orderBy: SQL[]): Promise<EntryView[]> {
+export async function loadEntryViews(ex: Executor, where: SQL | undefined, orderBy: SQL[], window?: { limit: number; offset: number }): Promise<EntryView[]> {
   const entryTags = sql<EntryTag[]>`coalesce((
     select json_agg(json_build_object('id', t.id, 'name', t.name, 'archived', t.archived_at is not null) order by lower(t.name), t.id)
     from time_entry_tags l join tags t on t.workspace_id = l.workspace_id and t.id = l.tag_id
     where l.time_entry_id = ${timeEntries.id} and l.workspace_id = ${timeEntries.workspaceId}), '[]'::json)`;
-  const rows = await ex
+  const query = ex
     .select({
       entry: getTableColumns(timeEntries),
       project: { id: projects.id, name: projects.name, color: projects.color, archivedAt: projects.archivedAt },
@@ -92,6 +95,7 @@ export async function loadEntryViews(ex: Executor, where: SQL | undefined, order
     .leftJoin(clients, and(eq(clients.id, projects.clientId), eq(clients.workspaceId, projects.workspaceId)))
     .where(where)
     .orderBy(...orderBy);
+  const rows = await (window ? query.limit(window.limit).offset(window.offset) : query);
   return rows.map((r) => ({
     ...r.entry,
     project: r.project ? { id: r.project.id, name: r.project.name, color: r.project.color, clientName: r.clientName, archived: r.project.archivedAt !== null } : null,

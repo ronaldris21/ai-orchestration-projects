@@ -1,3 +1,4 @@
+import type { Formatter } from "@/lib/format";
 import { addDays, startOfWeekDate, type WeekStart } from "@/lib/time";
 
 export type ChartUnit = "day" | "week";
@@ -20,15 +21,11 @@ export function chartBuckets(from: string, to: string, weekStartsOn: WeekStart):
 
 const civil = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...options });
 const WEEKDAY = civil({ weekday: "short" });
-const MONTH_DAY = civil({ month: "short", day: "numeric" });
-const WEEKDAY_MONTH_DAY = civil({ weekday: "short", month: "short", day: "numeric" });
 const at = (date: string) => new Date(`${date}T00:00:00Z`);
 
 export const weekdayName = (date: string) => WEEKDAY.format(at(date));
-export const monthDay = (date: string) => MONTH_DAY.format(at(date));
-
-export function bucketLabel({ from, to }: ChartBucket): string {
-  return from === to ? WEEKDAY_MONTH_DAY.format(at(from)) : `${monthDay(from)} – ${monthDay(to)}`;
+export function bucketLabel({ from, to }: ChartBucket, fmt: Pick<Formatter, "date">): string {
+  return from === to ? fmt.date(from, { weekday: true }) : `${fmt.date(from)} – ${fmt.date(to)}`;
 }
 
 const HOUR = 3600;

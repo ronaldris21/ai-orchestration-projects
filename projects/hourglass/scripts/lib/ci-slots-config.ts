@@ -57,6 +57,25 @@ export function readCiSlots(o: { valvePath?: string; configPath?: string } = {})
   return DEFAULT_CI_SLOTS;
 }
 
-/** Vitest workers for one run: cores - 1 at N = 1 (vitest's own default), a share of the cores otherwise, never below 2. */
-export const ciWorkers = (cores: number = availableParallelism(), slots: number = readCiSlots()): number =>
-  Math.max(2, Math.min(cores - 1, Math.floor(cores / slots)));
+/** Vitest workers outside `pnpm pipeline ci`: many agent sessions share this machine (CLK-243). */
+export const LOCAL_WORKERS = 2;
+
+/**
+ * Vitest workers for one run. `CI_WORKERS` (1 to the core count) wins. Under `pnpm pipeline ci`, which sets `CI=1`:
+ * cores - 1 at N = 1 (vitest's own default), a share of the cores otherwise, never below 2. Else LOCAL_WORKERS.
+ */
+export function ciWorkers(
+  cores: number = availableParallelism(),
+  slots: number = readCiSlots(),
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const override = env.CI_WORKERS;
+  if (override) {
+    if (!/^[1-9]\d*$/.test(override) || Number(override) > cores) {
+      throw new Error(`CI_WORKERS must be an integer from 1 to ${cores}, got ${JSON.stringify(override)}`);
+    }
+    return Number(override);
+  }
+  if (!env.CI || /^(0|false)$/i.test(env.CI)) return LOCAL_WORKERS;
+  return Math.max(2, Math.min(cores - 1, Math.floor(cores / slots)));
+}

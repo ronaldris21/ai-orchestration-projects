@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import * as schema from "@/db/schema";
 import type { Context } from "@/server/context";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
@@ -35,7 +36,7 @@ async function makeCaller(role: "owner" | "member" = "owner") {
   const workspaceId = await createWorkspace(db, userId, "W");
   const m = await resolveMembership(db, userId, workspaceId);
   if (!m) throw new Error("no membership");
-  current.ctx = { user: { id: userId, name: "u", email: "u@example.test", timezone: "UTC" }, workspace: m.workspace, role: role === "owner" ? m.role : "member", sessionId: "s" };
+  current.ctx = { user: { id: userId, name: "u", email: "u@example.test", timezone: "UTC", prefs: DEFAULT_PREFERENCES }, workspace: m.workspace, role: role === "owner" ? m.role : "member", sessionId: "s" };
   return { userId, workspaceId };
 }
 

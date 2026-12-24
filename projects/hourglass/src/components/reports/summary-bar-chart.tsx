@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
-import { axisTicks, bucketLabel, monthDay, tickLabel, weekdayName, type ChartUnit } from "@/lib/reports/chart";
-import { formatDuration } from "@/lib/time";
+import type { Formatter } from "@/lib/format";
+import { useFormat } from "@/lib/format/provider";
+import { axisTicks, bucketLabel, tickLabel, weekdayName, type ChartUnit } from "@/lib/reports/chart";
 import { cn } from "@/lib/utils";
 import type { SummaryBucket } from "@/server/reports";
 
@@ -15,10 +16,10 @@ const NON_BILLABLE_FILL = {
 const LABELS_NARROW = 7;
 const LABELS_WIDE = 16;
 
-const describe = (b: SummaryBucket) => ({
-  total: formatDuration(b.seconds, "full"),
-  billable: formatDuration(b.billableSeconds, "full"),
-  other: formatDuration(b.seconds - b.billableSeconds, "full"),
+const describe = (b: SummaryBucket, fmt: Formatter) => ({
+  total: fmt.duration(b.seconds),
+  billable: fmt.duration(b.billableSeconds),
+  other: fmt.duration(b.seconds - b.billableSeconds),
 });
 
 /** One tab stop for the whole chart; the arrow keys walk the bars. */
@@ -35,6 +36,7 @@ function useRovingBars(count: number) {
 }
 
 export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket[] }) {
+  const fmt = useFormat();
   const [active, setActive] = useState<number | null>(null);
   const { bars, stop, setStop, onKeyDown } = useRovingBars(buckets.length);
   const ticks = axisTicks(buckets.reduce((n, b) => Math.max(n, b.seconds), 0));
@@ -66,7 +68,7 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
             ))}
             <div className="relative flex h-full">
               {buckets.map((b, i) => {
-                const d = describe(b);
+                const d = describe(b, fmt);
                 return (
                   <button
                     key={b.from}
@@ -76,7 +78,7 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
                     type="button"
                     data-testid="chart-bar"
                     tabIndex={i === stop ? 0 : -1}
-                    aria-label={`${bucketLabel(b)}: ${d.total} tracked, ${d.billable} billable, ${d.other} non-billable`}
+                    aria-label={`${bucketLabel(b, fmt)}: ${d.total} tracked, ${d.billable} billable, ${d.other} non-billable`}
                     onPointerEnter={() => setActive(i)}
                     onClick={() => setActive(i)}
                     onFocus={() => {
@@ -107,7 +109,8 @@ export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: S
 
 /** Sits over the bar at `position` (0 to 1) and slides within the plot, so it never leaves the card at either end. */
 function BarTooltip({ bucket, position }: { bucket: SummaryBucket; position: number }) {
-  const d = describe(bucket);
+  const fmt = useFormat();
+  const d = describe(bucket, fmt);
   return (
     <div
       role="tooltip"
@@ -115,7 +118,7 @@ function BarTooltip({ bucket, position }: { bucket: SummaryBucket; position: num
       className="pointer-events-none absolute top-0 z-10 rounded-md border bg-popover px-3 py-2 text-xs whitespace-nowrap text-popover-foreground shadow-md"
       style={{ left: `${position * 100}%`, transform: `translateX(-${position * 100}%)` }}
     >
-      <div className="font-medium">{bucketLabel(bucket)}</div>
+      <div className="font-medium">{bucketLabel(bucket, fmt)}</div>
       <div className="tabular-nums">Total {d.total}</div>
       <div className="text-muted-foreground tabular-nums">Billable {d.billable}</div>
       <div className="text-muted-foreground tabular-nums">Non-billable {d.other}</div>
@@ -141,6 +144,7 @@ function Segment({ seconds, top, fill }: { seconds: number; top: number; fill: R
 function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket[] }) {
   const narrow = Math.ceil(buckets.length / LABELS_NARROW);
   const wide = Math.ceil(buckets.length / LABELS_WIDE);
+  const fmt = useFormat();
   return (
     <div aria-hidden className="relative h-8 shrink-0 text-center text-[11px] leading-4 text-muted-foreground">
       {buckets.map((b, i) =>
@@ -151,7 +155,7 @@ function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket
             style={{ left: `${((i + 0.5) / buckets.length) * 100}%` }}
           >
             {unit === "day" && buckets.length <= 7 && <span className="block leading-3">{weekdayName(b.from)}</span>}
-            <span className="block leading-3">{monthDay(b.from)}</span>
+            <span className="block leading-3">{fmt.axisDate(b.from)}</span>
           </span>
         ) : null,
       )}

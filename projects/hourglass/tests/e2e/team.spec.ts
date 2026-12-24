@@ -1,6 +1,6 @@
 import type { Browser, Page } from "@playwright/test";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
-import { signUp, uniqueEmail } from "./helpers";
+import { signUp, submitted, uniqueEmail } from "./helpers";
 
 test.describe("in Olga Agency", () => {
   test.use({ workspaceName: "Olga Agency" });
@@ -21,7 +21,7 @@ test.describe("in Olga Agency", () => {
     await signUp(max, { name: "Max Member", email: memberEmail, workspace: "Max Solo" });
     await max.goto(link);
     await expect(max.getByRole("heading", { name: "Join Olga Agency" })).toBeVisible();
-    await max.getByRole("button", { name: "Accept invite" }).click();
+    await submitted(max, () => max.getByRole("button", { name: "Accept invite" }).click());
     await expect(max).toHaveURL(/\/tracker$/);
     await expect(max.getByTestId("workspace-name")).toHaveText("Olga Agency");
 
@@ -33,17 +33,18 @@ test.describe("in Olga Agency", () => {
 
     // The switcher lists both workspaces and switches back to his own.
     await max.getByTestId("workspace-switcher").locator("summary").click();
-    await max.getByRole("menuitem", { name: "Max Solo" }).click();
+    await submitted(max, () => max.getByRole("menuitem", { name: "Max Solo" }).click());
     await expect(max.getByTestId("workspace-name")).toHaveText("Max Solo");
 
     // Olga promotes Max to admin, then removes him.
     await page.reload();
     const maxRow = page.getByTestId("member-row").filter({ hasText: "Max Member" });
     await maxRow.getByLabel("Role for Max Member").selectOption("admin");
-    await maxRow.getByRole("button", { name: "Save" }).click();
-    await expect(maxRow).toContainText("Admin");
+    await submitted(page, () => maxRow.getByRole("button", { name: "Save" }).click());
+    // The badge, not the row: the row's role select always holds the text "Admin", saved or not.
+    await expect(maxRow.getByTestId("role-badge")).toHaveText("Admin");
     await maxRow.getByRole("button", { name: "Remove Max Member" }).click();
-    await page.getByRole("dialog", { name: "Remove Max Member?" }).getByRole("button", { name: "Remove member" }).click();
+    await submitted(page, () => page.getByRole("dialog", { name: "Remove Max Member?" }).getByRole("button", { name: "Remove member" }).click());
     await expect(page.getByTestId("member-row")).toHaveCount(1);
 
     await maxContext.close();
