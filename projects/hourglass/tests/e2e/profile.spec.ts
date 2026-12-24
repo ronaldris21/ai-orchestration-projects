@@ -38,6 +38,29 @@ test("a crafted /profile?password=changed link shows no password confirmation", 
   await expect(page.getByText("Password changed.")).toHaveCount(0);
 });
 
+test("a name that starts with an emoji stays whole in the avatars and raises no React error", async ({ page, db, workspace }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  await db`update workspaces set name = '🇲🇽 Studio' where id = ${workspace.id}`;
+
+  await page.goto("/profile");
+  await page.getByLabel("Name", { exact: true }).fill("😀 Smith");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status")).toHaveText("Profile saved.");
+
+  // A hydration mismatch is reported while the client takes over the server's page, so wait for that on each load.
+  for (const path of ["/tracker", "/profile", "/settings"]) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByLabel("Account menu"), path).toHaveText("😀S");
+  }
+  await expect(page.getByText("🇲🇽S", { exact: true }), "the workspace initials on /settings").toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test.describe("display preferences", () => {
   test.use({ timezoneId: "UTC" });
 
