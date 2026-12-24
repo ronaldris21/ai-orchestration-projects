@@ -48,7 +48,7 @@ export function DayHeader({ index, date, slot, linked, today, total, onAdd }: Pr
     >
       <DayName date={date} slot={slot} linked={linked} today={today} />
       <p className="truncate text-xs text-muted-foreground">
-        <span className="max-@[44rem]:sr-only">Total </span>
+        <span className="@max-[44rem]:sr-only">Total </span>
         <span data-testid="calendar-day-total" className={cn("font-semibold tabular-nums", total > 0 && "text-foreground")}>
           {formatDuration(total, "full")}
         </span>

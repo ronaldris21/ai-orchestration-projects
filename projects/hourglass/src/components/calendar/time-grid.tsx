@@ -96,12 +96,12 @@ function ZoomControls({ slot, onSlot }: { slot: Slot; onSlot: (slot: Slot) => vo
   );
 }
 
-/** How many entries are above or below the window. It sits over the hour gutter, so it never covers an entry. */
+/** How many entries are above or below the window. It is a strip of the hour gutter, so it never covers an entry. */
 function Cue({ count, direction, onClick }: { count: number; direction: -1 | 1; onClick: () => void }) {
   if (count === 0) return null;
   const label = `${count} ${direction < 0 ? "earlier" : "later"}`;
   return (
-    <Button type="button" variant="outline" size="sm" aria-label={label} title={label} onClick={onClick} className={cn("absolute left-2 z-30 w-12 gap-1 rounded-full border-primary px-0 text-primary tabular-nums shadow-md", direction < 0 ? "top-16" : "bottom-2")}>
+    <Button type="button" variant="outline" size="sm" aria-label={label} title={label} onClick={onClick} className={cn("absolute left-0 z-30 w-16 gap-1 rounded-none border-0 border-r border-border px-0 font-semibold text-primary tabular-nums", direction < 0 ? "top-14 border-b" : "bottom-0 border-t")}>
       {direction < 0 ? <ArrowUp /> : <ArrowDown />}
       {count}
     </Button>
