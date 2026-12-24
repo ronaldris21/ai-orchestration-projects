@@ -10,6 +10,10 @@
 # lines wherever it is (tests and docs included), so a PR of new screenshot baselines gets looked at.
 # A line for an older head still counts when ai-patch-equiv shows the same patch (base merged in).
 # Every ticket PR, qualifying or not, also needs `ai-fresh-base <branch> origin/<base>` to exit 0.
+# A batch PR (branch batch/...) needs the fresh base and the CI record on its own head, and the plan and review
+# evidence above from every ticket branch merged into it. Its first-parent commits must be two-parent merges, each
+# one clean (ai-patch-equiv) with a ticket branch at the merged commit (or a base commit); else it is denied.
+# Only gh's stdout is read, and an answer or a git read the gate can't use denies.
 # Every ticket PR also needs, where the project records CI (`<project>/.ai-setup/runs/ci-sha/` exists; override
 # with AI_SETUP_CI_RECORDS), a record for the PR head SHA with ok and clean true (`pnpm pipeline ci` writes it).
 # Prints the reason; exit 0 allow, exit 1 deny.
@@ -108,15 +112,27 @@ for a in "$@"; do
   case $a in --undo) allow "--undo is exempt" ;; -R|--repo) skip=1 ;; -*) ;; *) sel=$a ;; esac
 done
 [ -n "$sel" ] || deny "name the PR: gh pr ready <number>."
+[[ "$min" =~ ^[0-9]+$ ]] || deny "AI_REVIEW_MIN_LINES is not a number: $min."
 case $sel in *'$'*|*'`'*) deny "write the PR number literally (gh pr ready 12): this hook cannot expand $sel." ;; esac
 pr=$(gh pr view "$@" --json number,headRefName,headRefOid,baseRefName 2>/dev/null) || deny "cannot resolve PR $sel: $(gh_why "$@")"
-branch=$(jq -r '.headRefName // empty' <<<"$pr" 2>/dev/null); head=$(jq -r '.headRefOid // empty' <<<"$pr" 2>/dev/null); base=$(jq -r '.baseRefName // empty' <<<"$pr" 2>/dev/null)
-[ -n "$branch" ] && [ -n "$head" ] && [ -n "$base" ] || deny "gh returned no branch, head and base for PR $sel, so ready is denied."
-[[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]] || allow "$branch is not a ticket branch"
-id=${BASH_REMATCH[1]}
+# Exactly one object with three usable strings, else deny: every later "nothing to check" comes from these.
+fields=$(jq -rs 'if length == 1 then .[0] else empty end
+  | select((.headRefName | type == "string" and test("^\\S+$")) and (.headRefOid | type == "string" and test("^[0-9a-f]{40}$")) and (.baseRefName | type == "string" and test("^\\S+$")))
+  | "\(.headRefName) \(.headRefOid) \(.baseRefName)"' <<<"$pr" 2>/dev/null)
+read -r branch head base <<<"$fields"
+[ -n "$base" ] || deny "gh pr view $sel answered without a usable headRefName, headRefOid and baseRefName, so ready is denied."
+ticket_re='^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$)'
+id="" refs=()
+if [[ "$branch" == batch/* ]]; then
+  refs=('+refs/heads/t/*:refs/remotes/origin/t/*')   # the parts are recognised by the ticket branches
+elif [[ "$branch" =~ $ticket_re ]]; then
+  id=${BASH_REMATCH[1]}
+else
+  allow "$branch is not a ticket branch"
+fi
 
 git rev-parse --git-dir >/dev/null 2>&1 || deny "run gh pr ready from inside the repository."
-bounded_fetch "$base" "$branch" 2>/dev/null || deny "cannot refresh origin/$base and $branch (remote unreachable or too slow): the base-freshness check would run on stale refs, so ready is denied. Check the network and retry."
+bounded_fetch "$base" "$branch" ${refs[@]+"${refs[@]}"} 2>/dev/null || deny "cannot refresh origin/$base and $branch (remote unreachable or too slow): the base-freshness check would run on stale refs, so ready is denied. Check the network and retry."
 git cat-file -e "$head^{commit}" 2>/dev/null || deny "PR head $head is not in this repo; git fetch origin $branch."
 mb=$(git merge-base "origin/$base" "$head" 2>/dev/null) || deny "no merge base between origin/$base and $head."
 
@@ -131,24 +147,65 @@ esac
 
 tdir=${AI_SETUP_TICKETS:-}
 [ -n "$tdir" ] || { ai_locate "$PWD" && tdir=$AI_TICKETS; } || deny "cannot find the tickets folder; set AI_SETUP_TICKETS."
-ticket=$(ls "$tdir/$id"-*.md "$tdir/$id.md" 2>/dev/null | head -1)
-[ -n "$ticket" ] || deny "no ticket $id in $tdir."
-
 require_ci_record "$(ci_records_dir "$tdir")" "$head" "gh pr ready"
 
-changed=$(git diff --numstat -M "$mb" "$head" | RE="$exempt_re" awk -F'\t' -v bin="$binary_lines" '
-  { p=$3; gsub(/[{][^}]* => /,"",p); gsub(/[}]/,"",p); sub(/^.* => /,"",p)
-    if ($1 == "-") n += bin; else if (p !~ ENVIRON["RE"]) n += $1 + $2 } END { print n+0 }')
-risk=normal
-if grep -qE '^risk:[[:space:]]*high' "$ticket" || [ "$("$here/ai-risk" "$ticket" --diff "$mb..$head" 2>/dev/null | head -1)" = high ]; then risk=high; fi
-[ "$risk" = high ] || [ "$changed" -gt "$min" ] || allow "not required: $changed changed lines outside tests/docs, binary files at $binary_lines each (limit $min), risk normal"
+# require_review <ticket id> <diff base> <tip>: deny unless the ticket has what <diff base>..<tip> needs.
+# Sets $why to the reason it passes.
+require_review() {
+  local id=$1 from=$2 tip=$3 ticket numstat changed risk shas s old newest
+  ticket=$(ls "$tdir/$id"-*.md "$tdir/$id.md" 2>/dev/null | head -1)
+  [ -n "$ticket" ] || deny "no ticket $id in $tdir."
+  numstat=$(git diff --numstat -M "$from" "$tip") || deny "cannot count the changed lines of $id (git diff $from $tip failed), so ready is denied."
+  changed=$(RE="$exempt_re" awk -F'\t' -v bin="$binary_lines" '
+    { p=$3; gsub(/[{][^}]* => /,"",p); gsub(/[}]/,"",p); sub(/^.* => /,"",p)
+      if ($1 == "-") n += bin; else if (p !~ ENVIRON["RE"]) n += $1 + $2 } END { print n+0 }' <<<"$numstat") ||
+    deny "cannot count the changed lines of $id, so ready is denied."
+  risk=$("$here/ai-risk" "$ticket" --diff "$from..$tip" 2>/dev/null | head -1)
+  [ "$risk" = high ] || [ "$risk" = normal ] || deny "ai-risk cannot tell the risk of $id (config.json or git), so ready is denied."
+  if grep -qE '^risk:[[:space:]]*high' "$ticket"; then risk=high; fi
+  [ "$risk" != high ] || ai_plan_approved "$ticket" || deny "$id is risk high without an approved plan: stop and ask the orchestrator for a plan."
+  why="not required: $changed changed lines outside tests/docs, binary files at $binary_lines each (limit $min), risk normal"
+  [ "$risk" = high ] || [ "$changed" -gt "$min" ] || return 0
 
-shas=$(grep -oE 'review-and-simplify:[[:space:]]+[0-9a-f]{12,40}[[:space:]]+(approve|comment|request_changes)[[:space:]]+[0-9]+/[0-9]+' "$ticket" |
-  awk '{ split($4, c, "/"); if (c[1] + 0 <= c[2] + 0) s[++n] = $2 } END { for (i = n; i > 0; i--) print s[i] }')
-for s in $shas; do [[ "$head" == "$s"* ]] && allow "review-and-simplify recorded for ${head:0:12}"; done
-for s in $shas; do
-  old=$(git rev-parse -q --verify "$s^{commit}") || continue
-  "$here/ai-patch-equiv" "$old" "$head" "origin/$base" >/dev/null 2>&1 && allow "review-and-simplify at ${s:0:12} holds: same patch as ${head:0:12}"
-done
-newest=${shas%%$'\n'*}
-deny "$id needs ravn-core:review-and-simplify before review ($changed changed lines outside tests/docs, binary files at $binary_lines each, limit $min; risk $risk).${newest:+ The newest line is for ${newest:0:12}, but the PR head is ${head:0:12} with a different patch.} Run it review-only on the branch, fix the real findings or record why not, push, then append to $ticket: review-and-simplify: ${head:0:12} <approve|comment|request_changes> <fixed>/<total>"
+  shas=$(grep -oE 'review-and-simplify:[[:space:]]+[0-9a-f]{12,40}[[:space:]]+(approve|comment|request_changes)[[:space:]]+[0-9]+/[0-9]+' "$ticket" |
+    awk '{ split($4, c, "/"); if (c[1] + 0 <= c[2] + 0) s[++n] = $2 } END { for (i = n; i > 0; i--) print s[i] }')
+  why="review-and-simplify recorded for ${tip:0:12}"
+  for s in $shas; do [[ "$tip" == "$s"* ]] && return 0; done
+  for s in $shas; do
+    old=$(git rev-parse -q --verify "$s^{commit}") || continue
+    why="review-and-simplify at ${s:0:12} holds: same patch as ${tip:0:12}"
+    "$here/ai-patch-equiv" "$old" "$tip" "origin/$base" >/dev/null 2>&1 && return 0
+  done
+  newest=${shas%%$'\n'*}
+  deny "$id needs ravn-core:review-and-simplify before review ($changed changed lines outside tests/docs, binary files at $binary_lines each, limit $min; risk $risk).${newest:+ The newest line is for ${newest:0:12}, but the head is ${tip:0:12} with a different patch.} Run it review-only on the branch, fix the real findings or record why not, push, then append to $ticket: review-and-simplify: ${tip:0:12} <approve|comment|request_changes> <fixed>/<total>"
+}
+
+if [ -n "$id" ]; then
+  require_review "$id" "$mb" "$head"
+  allow "$why"
+fi
+
+# A batch: every first-parent commit is a clean merge, and every ticket branch merged in has its own evidence.
+commits=$(git rev-list --first-parent --parents "origin/$base..$head") || deny "cannot list the commits of $branch."
+tips=$(git for-each-ref --merged "$head" --no-merged "origin/$base" --format='%(objectname) %(refname:lstrip=3)' refs/remotes/origin/t/) ||
+  deny "cannot list the ticket branches merged into $branch."
+while read -r c p1 p2 extra; do
+  [ -n "$c" ] || continue
+  [ -n "$p2" ] && [ -z "$extra" ] || deny "batch $branch: ${c:0:12} is not a two-parent merge, so it belongs to no part. Rebuild the batch from $base with git merge --no-ff."
+  out=$("$here/ai-patch-equiv" "$p2" "$c" "$p1" 2>&1) || deny "batch $branch: ${c:0:12} is not a clean merge of its part, so its content has no review: ${out//$'\n'/ }"
+  git merge-base --is-ancestor "$p2" "origin/$base" && continue   # the base merged in, not a part
+  awk -v t="$p2" -v re="$ticket_re" '$1 == t && $2 ~ re { found = 1 } END { exit !found }' <<<"$tips" ||
+    deny "batch $branch: no ticket branch is at ${p2:0:12} (merged by ${c:0:12}), so that part can't be checked. Merge the branch's current head."
+done <<<"$commits"
+parts=""
+while read -r tip name; do
+  [[ "$name" =~ $ticket_re ]] || continue
+  part=${BASH_REMATCH[1]}
+  # A part's own diff starts after the base and, for a merged part, after what the batch already held.
+  p1=$(awk -v t="$tip" '$3 == t { print $2; exit }' <<<"$commits")
+  from=$(git merge-base "$tip" "origin/$base" ${p1:+"$p1"}) || deny "batch $branch: no merge base for $name."
+  require_review "$part" "$from" "$tip"
+  parts="$parts $part"
+done <<<"$tips"
+[ -n "$parts" ] || deny "batch $branch has no merged part: its parts can't be worked out."
+allow "batch $branch: every part has what it needs:$parts"

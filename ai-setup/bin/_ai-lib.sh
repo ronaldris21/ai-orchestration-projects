@@ -38,3 +38,6 @@ ai_locate() {
   return 0
 }
 ai_cfg() { jq -r "$1 // empty" "$AI_CONFIG" 2>/dev/null; }
+# ai_plan_approved <ticket file>: a log line `- <date> · <reviewer|orchestrator…> · PLAN APPROVED…` that no later
+# reviewer `PLAN CHANGES` line supersedes. Prose that merely mentions the phrase doesn't count.
+ai_plan_approved() { awk '/^- .*· *(reviewer|orchestrator)[^·]*· *PLAN APPROVED/{ok=1} /^- .*· *reviewer[^·]*· *PLAN CHANGES/{ok=0} END{exit !ok}' "$1"; }
