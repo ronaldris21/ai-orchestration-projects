@@ -1,7 +1,10 @@
 "use client";
 
-import { Check, ChevronDown, LogOut, UserRound } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, LogOut, UserRound } from "lucide-react";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
+import { useActionState } from "react";
+import { useFormStatus } from "react-dom";
 import { logOut } from "@/app/(auth)/actions";
 import { switchWorkspace } from "@/app/(app)/actions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -21,8 +24,49 @@ function closeOnLink(e: React.MouseEvent<HTMLElement>) {
   menu.querySelector("summary")!.focus();
 }
 
+/**
+ * The switch as the navigation sheet sends it, watched: a failure comes back to be shown where the choice was made. A success
+ * redirects, which remakes the shell and closes the sheet with it.
+ */
+export function useWatchedSwitch() {
+  const [failed, action, pending] = useActionState(async (_: boolean, form: FormData) => {
+    try {
+      await switchWorkspace(form);
+    } catch (err) {
+      unstable_rethrow(err);
+      return true;
+    }
+    return false;
+  }, false);
+  return { action, pending, error: failed && !pending ? "Couldn't switch workspace. Try again." : null };
+}
+
+/** `waiting` is given where the switch is watched: the chosen item then shows it is working, and no item sends until the answer. */
+function WorkspaceItem({ name, current, waiting }: { name: string; current: boolean; waiting?: boolean }) {
+  const { pending } = useFormStatus();
+  const working = waiting !== undefined && pending;
+  const Icon = working ? LoaderCircle : Check;
+  return (
+    // aria-disabled, not disabled: the pressed item keeps the focus while it waits and after a failure.
+    <button
+      type="submit"
+      role="menuitem"
+      aria-current={current || undefined}
+      aria-busy={working || undefined}
+      aria-disabled={waiting || undefined}
+      onClick={(e) => waiting && e.preventDefault()}
+      className={cn(menuItem, "aria-disabled:cursor-default aria-disabled:opacity-60 aria-busy:opacity-100")}
+    >
+      <Icon className={cn("size-4 shrink-0", working ? "animate-spin motion-reduce:animate-none" : !current && "invisible")} aria-hidden />
+      <span className="min-w-0 wrap-anywhere">{name}</span>
+    </button>
+  );
+}
+
+type SwitcherProps = { workspace: Ws; workspaces: Ws[]; watched?: ReturnType<typeof useWatchedSwitch> };
+
 /** The workspace name, plus a switcher when the user belongs to more than one workspace. */
-export function WorkspaceSwitcher({ workspace, workspaces, onPick }: { workspace: Ws; workspaces: Ws[]; onPick?: () => void }) {
+export function WorkspaceSwitcher({ workspace, workspaces, watched }: SwitcherProps) {
   if (workspaces.length < 2) {
     return (
       <span data-testid="workspace-name" title={workspace.name} className="truncate font-medium text-foreground">
@@ -42,12 +86,9 @@ export function WorkspaceSwitcher({ workspace, workspaces, onPick }: { workspace
       <div className={menuSurface} role="menu" onClick={closeOnLink}>
         <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Workspaces</p>
         {workspaces.map((w) => (
-          <form key={w.id} action={switchWorkspace} onSubmit={onPick}>
+          <form key={w.id} action={watched?.action ?? switchWorkspace}>
             <input type="hidden" name="workspaceId" value={w.id} />
-            <button type="submit" role="menuitem" aria-current={w.id === workspace.id || undefined} className={menuItem}>
-              <Check className={cn("size-4 shrink-0", w.id !== workspace.id && "invisible")} aria-hidden />
-              <span className="min-w-0 wrap-anywhere">{w.name}</span>
-            </button>
+            <WorkspaceItem name={w.name} current={w.id === workspace.id} waiting={watched?.pending} />
           </form>
         ))}
       </div>

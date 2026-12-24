@@ -4,12 +4,13 @@ import { Menu } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { FormError } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { NavSection } from "./nav";
 import { SidebarNav } from "./sidebar-nav";
 import { ThemeToggle } from "./theme-toggle";
-import { UserMenu, WorkspaceSwitcher } from "./top-bar-menus";
+import { UserMenu, useWatchedSwitch, WorkspaceSwitcher } from "./top-bar-menus";
 
 type Ws = { id: string; name: string };
 type Props = {
@@ -24,6 +25,32 @@ type Props = {
   /** Live state for the top bar, on its own row on a narrow screen, else never squeezed: the workspace name gives way to it. Takes no room while it renders nothing. */
   status?: React.ReactNode;
 };
+
+type NavSheetProps = Pick<Props, "logo" | "nav" | "workspace" | "workspaces"> & { open: boolean; onOpenChange: (open: boolean) => void };
+
+/** The drawer below md. It stays open while a workspace switch is on its way, so that a failure has somewhere to show. */
+function NavSheet({ open, onOpenChange, logo, nav, workspace, workspaces }: NavSheetProps) {
+  const watched = useWatchedSwitch();
+  return (
+    <Sheet open={open} onOpenChange={(next) => (next || !watched.pending) && onOpenChange(next)}>
+      <SheetContent side="left" className="w-64 gap-0 overflow-y-auto bg-sidebar p-0">
+        <div className="flex h-14 shrink-0 items-center border-b px-4">
+          <SheetTitle>{logo}</SheetTitle>
+        </div>
+        {/* Below sm the top bar has no room for the workspace: it is here instead. */}
+        <div className="flex shrink-0 flex-col gap-2 border-b px-3 py-2 sm:hidden">
+          <FormError message={watched.error} />
+          <div className="flex [&>span]:px-2 [&>span]:wrap-anywhere [&>span]:whitespace-normal">
+            <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} watched={watched} />
+          </div>
+        </div>
+        <div inert={watched.pending}>
+          <SidebarNav sections={nav} onNavigate={() => onOpenChange(false)} />
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
 
 /** Full-width top bar, collapsible left sidebar on desktop, slide-out drawer on mobile. Knows nothing about the product: brand and navigation come in as props. */
 export function AppShell({ children, logo, homeHref, homeLabel, nav, user, workspace, workspaces, status }: Props) {
@@ -79,18 +106,7 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
           <SidebarNav sections={nav} collapsed={collapsed} />
         </aside>
 
-        <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="left" className="w-64 gap-0 overflow-y-auto bg-sidebar p-0">
-            <div className="flex h-14 shrink-0 items-center border-b px-4">
-              <SheetTitle>{logo}</SheetTitle>
-            </div>
-            {/* Below sm the top bar has no room for the workspace: it is here instead. */}
-            <div className="flex shrink-0 border-b px-3 py-2 sm:hidden [&>span]:px-2 [&>span]:wrap-anywhere [&>span]:whitespace-normal">
-              <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} onPick={() => setMobileOpen(false)} />
-            </div>
-            <SidebarNav sections={nav} onNavigate={() => setMobileOpen(false)} />
-          </SheetContent>
-        </Sheet>
+        <NavSheet open={mobileOpen} onOpenChange={setMobileOpen} logo={logo} nav={nav} workspace={workspace} workspaces={workspaces} />
 
         <main className="min-w-0 flex-1 overflow-y-auto bg-background">{children}</main>
       </div>

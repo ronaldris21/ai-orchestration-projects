@@ -1,5 +1,5 @@
 // The top bar and the navigation sheet: the workspace switcher on a phone (CLK-118), menus that close (CLK-351).
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
 import { submitted } from "./helpers";
@@ -24,6 +24,26 @@ async function openSheet(page: Page) {
 
 const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
 
+/** Holds the switch posted from /tags until the returned function is called, then ends it as `end` does. */
+async function holdSwitch(page: Page, end: (route: Route) => Promise<void>) {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname === "/tags",
+    async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await held;
+      await end(route);
+    },
+  );
+  return release;
+}
+
+const FAILURES = [
+  ["the server fails", (route: Route) => route.fulfill({ status: 500, contentType: "text/plain", body: "down" })],
+  ["the connection is lost", (route: Route) => route.abort("internetdisconnected")],
+] as const;
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
@@ -40,25 +60,68 @@ test.describe("on a phone", () => {
     expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     expect(await pageWidth(page)).toBeLessThanOrEqual(375);
 
-    // The switch is held at the server: the sheet closes on the choice, not on the answer, and hands the focus back.
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route(
-      (url) => url.pathname === "/tags",
-      async (route) => {
-        if (route.request().method() === "POST") await held;
-        await route.continue();
-      },
-    );
+    // The switch is held at the server: the sheet waits for the answer, with the pressed item working and focused.
+    const answer = await holdSwitch(page, (route) => route.continue());
     await other.click();
-    await expect(sheet).toBeHidden();
-    await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();
-    release();
+    await expect(other).toHaveAttribute("aria-busy", "true");
+    await expect(other).toBeDisabled();
+    await expect(other).toBeFocused();
+    await expect(sheet).toBeVisible();
+    answer();
     await expect(page).toHaveURL(/\/tracker$/);
+    await expect(sheet).toBeHidden();
     const reopened = await openSheet(page);
     await expect(reopened.getByTestId("workspace-name")).toHaveText(LONG_NAME);
     expect(await pageWidth(page)).toBeLessThanOrEqual(375);
   });
+
+  for (const [failure, end] of FAILURES) {
+    test(`a slow switch from the sheet, sent once, says so there when ${failure}`, async ({ page, db, workspace }) => {
+      await onlyWorkspaces(db, workspace, "Second workspace");
+      await page.goto("/tags");
+      const sheet = await openSheet(page);
+      await sheet.getByTestId("workspace-switcher").locator("summary").click();
+      const current = sheet.getByRole("menuitem", { name: workspace.name });
+      const other = sheet.getByRole("menuitem", { name: "Second workspace" });
+      const link = await sheet.getByRole("link", { name: "Settings" }).boundingBox();
+      let posts = 0;
+      page.on("request", (r) => r.method() === "POST" && new URL(r.url()).pathname === "/tags" && posts++);
+
+      const answer = await holdSwitch(page, end);
+      await other.click();
+      await expect(other).toHaveAttribute("aria-busy", "true");
+      await expect(other).toBeDisabled();
+      await expect(current).toBeDisabled();
+      // Neither a second choice nor a way out of the sheet while the switch is on its way.
+      await other.press("Enter");
+      await current.click({ force: true });
+      await page.keyboard.press("Escape");
+      await sheet.getByRole("button", { name: "Close" }).click();
+      await page.mouse.click(link!.x + link!.width - 8, link!.y + link!.height / 2);
+      await expect(sheet).toBeVisible();
+      await expect(page).toHaveURL(/\/tags$/);
+      await expect(sheet.getByRole("alert")).toHaveCount(0);
+
+      await other.focus(); // those attempts moved it: the answer must leave it where it is
+      answer();
+      await expect(sheet.getByRole("alert")).toHaveText("Couldn't switch workspace. Try again.");
+      await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
+      await expect(sheet).toBeVisible();
+      await expect(sheet.getByTestId("workspace-name")).toHaveText(workspace.name);
+      await expect(other).toBeEnabled();
+      await expect(other).not.toHaveAttribute("aria-busy");
+      await expect(other).toBeFocused();
+      expect(posts).toBe(1);
+      expect(await pageWidth(page)).toBeLessThanOrEqual(375);
+
+      // The same item sends it again, and a success closes the sheet.
+      await page.unrouteAll();
+      await other.click();
+      await expect(page).toHaveURL(/\/tracker$/);
+      await expect(sheet).toBeHidden();
+      await expect((await openSheet(page)).getByTestId("workspace-name")).toHaveText("Second workspace");
+    });
+  }
 
   test("with one workspace the sheet shows its whole name and no control", async ({ page, db, workspace }) => {
     await onlyWorkspaces(db, workspace);
