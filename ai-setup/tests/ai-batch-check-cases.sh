@@ -5,6 +5,7 @@
 # A refusal whose steps all write a line (the printf, or a reviewer's log line) is followed, on a copy of the tickets and
 # log.tsv: at most twice and it passes. Other steps (rebuild, approve again) are only matched by their words.
 set -uo pipefail
+# run-all: first
 bin=${1:-$(cd "$(dirname "$0")/../bin" && pwd)}
 tmp=$(mktemp -d); tmp=$(cd "$tmp" && pwd -P); trap 'chmod -R u+rw "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
