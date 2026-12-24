@@ -131,15 +131,17 @@ async function seedCalendarWeek(db: Sql, workspace: Workspace) {
 
 /** CLK-16: the chart labels its days, so the report is shot over one fixed past week (Mon 2026-03-09), never "today". */
 const REPORT_WEEK = "/reports/summary?from=2026-03-09&to=2026-03-15";
-const DETAILED_WEEK = "/reports/detailed?from=2026-03-09&to=2026-03-15";
+/** A past year: the rows then always write their year, so the shot does not change on New Year's Day. */
+const DETAILED_MONDAY = "2025-03-10";
+const DETAILED_WEEK = `/reports/detailed?from=${DETAILED_MONDAY}&to=2025-03-16`;
 
-async function seedReportEntries(db: Sql, workspace: Workspace) {
+async function seedReportEntries(db: Sql, workspace: Workspace, monday = "2026-03-09") {
   const members = await db<{ id: string; name: string }[]>`
     select u.id, u.name from workspace_members m join "user" u on u.id = m.user_id where m.workspace_id = ${workspace.id}`;
   const projects = await db<{ id: string; name: string }[]>`select id, name from projects where workspace_id = ${workspace.id}`;
   const projectId = (name: string) => projects.find((p) => p.name === name)?.id ?? null;
   const entry = (userId: string, day: number, hour: number, seconds: number, project: string | null, description: string, billable: boolean) => {
-    const start = Date.parse(`2026-03-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:00:00Z`);
+    const start = Date.parse(`${monday}T00:00:00Z`) + (day * 24 + hour) * 3_600_000;
     return {
       workspace_id: workspace.id,
       user_id: userId,
@@ -153,11 +155,11 @@ async function seedReportEntries(db: Sql, workspace: Workspace) {
   };
   const ada = members.find((m) => m.name === "Ada Member")?.id ?? workspace.userId;
   await db`insert into time_entries ${db([
-    entry(workspace.userId, 9, 8, 5400, "Website redesign", "Wireframes for the pricing page", true),
-    entry(workspace.userId, 10, 13, 2700, "Quarterly report", "Client call", true),
-    entry(workspace.userId, 11, 15, 7200 + 31, "Brand guidelines", "Brand guideline draft", false),
-    entry(ada, 9, 10, 3600 + 12, "Website redesign", "Homepage build", true),
-    entry(ada, 12, 16, 1500, null, "Admin", false),
+    entry(workspace.userId, 0, 8, 5400, "Website redesign", "Wireframes for the pricing page", true),
+    entry(workspace.userId, 1, 13, 2700, "Quarterly report", "Client call", true),
+    entry(workspace.userId, 2, 15, 7200 + 31, "Brand guidelines", "Brand guideline draft", false),
+    entry(ada, 0, 10, 3600 + 12, "Website redesign", "Homepage build", true),
+    entry(ada, 3, 16, 1500, null, "Admin", false),
   ])}`;
 }
 
@@ -508,7 +510,7 @@ for (const theme of THEMES) {
     test(`reports detailed (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
-      await seedReportEntries(db, workspace);
+      await seedReportEntries(db, workspace, DETAILED_MONDAY);
       await page.goto(DETAILED_WEEK);
       await expect(page.getByTestId("detailed-row")).toHaveCount(5);
       await snap(page, "reports-detailed", theme);
@@ -517,7 +519,7 @@ for (const theme of THEMES) {
     test(`reports detailed at 375 (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
-      await seedReportEntries(db, workspace);
+      await seedReportEntries(db, workspace, DETAILED_MONDAY);
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto(DETAILED_WEEK);
       await expect(page.getByTestId("detailed-row")).toHaveCount(5);

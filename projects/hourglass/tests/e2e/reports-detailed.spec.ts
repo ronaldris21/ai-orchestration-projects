@@ -10,6 +10,12 @@ test.use({ timezoneId: "UTC" });
 const monday = () => addDays(startOfWeekDate(localDate(new Date(), "UTC"), 1), -7);
 const lastWeek = () => `from=${monday()}&to=${addDays(monday(), 6)}`;
 
+/** The row's day as the report writes it: "Thu, Mar 12", with the year when it isn't this one. */
+function dayText(date: string): string {
+  const year = date.slice(0, 4) === localDate(new Date(), "UTC").slice(0, 4) ? undefined : "numeric";
+  return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year, timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+}
+
 type Seed = { userId?: string; day?: number; hour?: number; minutes?: number; description: string; billable?: boolean };
 
 async function seed(db: postgres.Sql, workspace: Workspace, entries: Seed[]) {
@@ -60,7 +66,7 @@ test("detailed: an admin changes a member's duration for last week, and the summ
   await expect(rows(page)).toHaveCount(2);
   await expect(rows(page).first()).toContainText("Ada's build");
   await expect(row(page, "Ada's build").getByTestId("detailed-user")).toHaveText("Ada Member");
-  await expect(row(page, "Ada's build").getByTestId("detailed-date")).toHaveText(addDays(monday(), 2));
+  await expect(row(page, "Ada's build").getByTestId("detailed-date")).toHaveText(dayText(addDays(monday(), 2)));
   await expect(page.getByTestId("detailed-range")).toHaveText("Showing 1–2 of 2");
 
   await page.waitForLoadState("networkidle");
@@ -116,8 +122,30 @@ test("detailed: an edit that overlaps asks in the row before it saves", async ({
   await editDuration(page, "First", "1:30");
   await expect(page.getByTestId("entry-confirm")).toContainText("Overlaps");
   await expect(total(page)).toHaveText("2:00:00");
+  // The question spans the table's own columns: one cell, as wide as the header row.
+  const columns = await page.getByRole("columnheader").count();
+  await expect(page.locator("td[colspan]")).toHaveAttribute("colspan", String(columns));
   await page.getByRole("button", { name: "Save anyway" }).click();
   await expect(total(page)).toHaveText("2:30:00");
+});
+
+test("detailed: at 375 the overlap question and both its answers are on screen together", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "First", hour: 9 },
+    { description: "Second", hour: 10 },
+  ]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, `/reports/detailed?${lastWeek()}`);
+  await editDuration(page, "First", "1:30");
+  const question = page.getByTestId("entry-confirm");
+  await question.scrollIntoViewIfNeeded();
+  // Wherever the table is scrolled sideways, the question stays put.
+  for (const left of [0, 10_000]) {
+    await page.getByTestId("detailed-table").locator('[data-slot="table-container"]').evaluate((el, x) => el.scrollTo({ left: x }), left);
+    await expect(question.getByRole("alert")).toBeInViewport({ ratio: 1 });
+    await expect(question.getByRole("button", { name: "Cancel" })).toBeInViewport({ ratio: 1 });
+    await expect(question.getByRole("button", { name: "Save anyway" })).toBeInViewport({ ratio: 1 });
+  }
 });
 
 test("detailed: a delete takes the row and its time away, and Undo brings both back", async ({ page, db, workspace }) => {
@@ -145,8 +173,23 @@ test("detailed: 50 rows a page, with totals for the whole set and filters that s
   await expect(page.getByTestId("detailed-range")).toHaveText("Showing 1–50 of 60");
   await expect(total(page)).toHaveText("1:00:00");
 
+  // Paging shows the same pending state as a filter change: hold the next page's payload back and look.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname === "/reports/detailed" && url.searchParams.get("page") === "2",
+    async (route) => {
+      if (!route.request().headers()["next-router-prefetch"]) await gate;
+      await route.continue();
+    },
+  );
+  await expect(page.getByRole("link", { name: "Next" })).toHaveAttribute("href", /page=2$/);
   await page.getByRole("link", { name: "Next" }).click();
+  await expect(page.getByTestId("summary-results")).toHaveAttribute("aria-busy", "true");
+  await expect(page.getByText("Updating…")).toBeVisible();
+  release();
   await expect(page.getByTestId("detailed-range")).toHaveText("Showing 51–60 of 60");
+  await expect(page.getByTestId("summary-results")).not.toHaveAttribute("aria-busy", /.*/);
   await expect(rows(page)).toHaveCount(10);
   await expect(rows(page).last()).toContainText("Task 00");
   await expect(total(page)).toHaveText("1:00:00");

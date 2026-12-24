@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addedMessage, dateRangeLabel, timeRange, weekLabel } from "./entry-labels";
+import { addedMessage, dateRangeLabel, entryDate, timeRange, weekLabel } from "./entry-labels";
 
 const tz = "America/New_York";
 const now = new Date("2026-12-05T15:00:00Z");
@@ -65,5 +65,13 @@ describe("addedMessage", () => {
 
   it("gives the date of a future entry", () => {
     expect(addedMessage(3600, at("2026-12-08T14:00:00Z"), now, tz)).toBe("Added 1:00:00 to Tue, Dec 8.");
+  });
+});
+
+describe("entryDate", () => {
+  it("names the day in the viewer's zone, with the year only when it isn't the current one", () => {
+    expect(entryDate(new Date("2026-03-12T12:00:00Z"), now, tz)).toBe("Thu, Mar 12");
+    expect(entryDate(new Date("2026-01-01T03:00:00Z"), now, tz)).toBe("Wed, Dec 31, 2025");
+    expect(entryDate(new Date("2027-01-02T12:00:00Z"), now, tz)).toBe("Sat, Jan 2, 2027");
   });
 });

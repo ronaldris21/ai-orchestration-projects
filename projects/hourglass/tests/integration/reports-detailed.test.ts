@@ -52,7 +52,7 @@ function actAs(person: Person, workspaceId: string) {
   current.ctx = { user: { id: person.id, name: person.name, email: "t@example.test", timezone: "UTC" }, workspace: { id: workspaceId, name: "ws" }, role: person.role, sessionId: "s" };
 }
 
-type Seed = { at: string; seconds?: number; billable?: boolean; description?: string; projectId?: string; createdAt?: Date };
+type Seed = { id?: string; at: string; seconds?: number; billable?: boolean; description?: string; projectId?: string; createdAt?: Date };
 
 async function addEntries(workspaceId: string, userId: string, seeds: Seed[]) {
   return db
@@ -119,6 +119,23 @@ describe("detailed report pages", () => {
     const starts = all.map((e) => e.startedAt.getTime());
     expect(starts).toEqual([...starts].sort((a, b) => b - a));
     expect((await report(2)).entries.map((e) => e.id)).toEqual(pages[1]!.entries.map((e) => e.id));
+  });
+
+  it("break a tie on the start by the older entry first, then the higher id", async () => {
+    actAs(w.owner, w.ws);
+    const range = { from: "2026-10-05", to: "2026-10-11" };
+    const at = "2026-10-06T09:00:00Z";
+    const older = new Date("2026-10-06T10:00:00Z");
+    const newer = new Date("2026-10-06T11:00:00Z");
+    const ids = [1, 2, 3].map(() => crypto.randomUUID()).sort();
+    await addEntries(w.ws, w.owner.id, [
+      { at, description: "newer", createdAt: newer, id: ids[2] },
+      { at, description: "older, low id", createdAt: older, id: ids[0] },
+      { at, description: "older, high id", createdAt: older, id: ids[1] },
+      { at: "2026-10-06T08:00:00Z", description: "started earlier", createdAt: new Date("2026-10-06T08:00:00Z") },
+    ]);
+    const r = await report(1, NO_FILTERS, range);
+    expect(r.entries.map((e) => e.description)).toEqual(["older, high id", "older, low id", "newer", "started earlier"]);
   });
 
   it("show the last page for a number past the end, and refuse one that is not a positive whole number", async () => {
