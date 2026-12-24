@@ -67,7 +67,7 @@ test.describe("signed out, before the scripts load", () => {
 });
 
 test("an owner invites, revokes and changes a role, and the invitee signs up and accepts, each before the scripts load", async ({ page, browser, db, workspace, addMember }) => {
-  const invites = () => db<{ email: string }[]>`select email from invites where workspace_id = ${workspace.id} and accepted_at is null`;
+  const invites = () => db<{ email: string }[]>`select email from workspace_invites where workspace_id = ${workspace.id} and accepted_at is null`;
   const inviteeEmail = uniqueEmail("early-invitee");
 
   const inviteEarly = async (email: string) => {
@@ -238,7 +238,7 @@ for (const referrer of [undefined, "no-referrer"] as const) {
     expect(headers.origin).toMatch(referrer ? /^null$/ : /^http:\/\/[^/]+:\d+$/);
     expect(headers.origin).not.toBe(baseURL);
     expect(status).toBe(500);
-    expect(await db`select 1 from invites where workspace_id = ${workspace.id}`).toHaveLength(0);
+    expect(await db`select 1 from workspace_invites where workspace_id = ${workspace.id}`).toHaveLength(0);
   });
 
   test.describe("signed out", () => {
