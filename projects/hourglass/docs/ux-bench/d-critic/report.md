@@ -6,17 +6,17 @@
 | axe failing nodes (critical / serious / moderate / minor) | 0 / 8 / 0 / 0 |
 | Color-contrast failing nodes | 0 |
 | Targets under 24x24 px, week view (1440 / 375) | 0 / 0 |
-| Content utilization at 1440x900, % (week / day) | 72.8 / 72.8 |
-| Distinct font sizes / text colors / background colors | light 4 / 8 / 13, dark 4 / 7 / 14 |
+| Content utilization at 1440x900, % (week / day) | 73.1 / 73.1 |
+| Distinct font sizes / text colors / background colors | light 4 / 8 / 13, dark 4 / 7 / 13 |
 | CLS (load / F1) | 0 / 0 |
-| Time to open the picker (ms, median of 5) | 48 |
+| Time to open the picker (ms, median of 5) | 49.6 |
 | Tab presses to complete F5 | 18 |
 | Clicks to complete F1 to F4 | F1 2, F2 5, F3 4, F4 2 |
 | Block fidelity, blocks within 2 px | 172 of 172 (1) |
-| Spacing values on the 4 px grid | 0.996 (234 of 235) |
+| Spacing values on the 4 px grid | 0.995 (209 of 210) |
 | Motion durations in use (ms x elements) | 100 x 47, 250 x 1 |
 | Alignment share | todo |
-| Calendar first-load JS, KB (raw / gzip) | 846.3 / 277.1 |
+| Calendar first-load JS, KB (raw / gzip) | 847.2 / 277.3 |
 | New runtime dependencies | 0 |
 
 ### Flows
