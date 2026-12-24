@@ -8,9 +8,9 @@ import { config } from "./config";
 import { toGif, toMp4 } from "./media";
 import { find, need, recordShifts, settle, shifts, Unavailable } from "./page";
 
-type Steps = { page: Page; click: (target: { click: () => Promise<void> }) => Promise<void>; result: Partial<Flow> & { cls?: number } };
+export type Steps = { page: Page; click: (target: { click: () => Promise<void> }) => Promise<void>; result: Partial<Flow> & { cls?: number } };
 
-const PACE_MS = 600;
+export const PACE_MS = 600;
 const NEW_ENTRY = "Created by ux-bench";
 const headers = (page: Page) => page.locator(config.marks.dayHeader).filter({ visible: true });
 const headerText = async (page: Page) => (await headers(page).allInnerTexts()).join("|");
@@ -129,7 +129,9 @@ const FLOWS = [
   { id: "F5", title: "Keyboard only: open the date field, pick a day, Escape", run: keyboard },
 ];
 
-async function record(browser: Browser, context: BrowserContextOptions, path: string, outDir: string, flow: (typeof FLOWS)[number]) {
+export type Recorded = { id: string; title: string; run: (steps: Steps) => Promise<void> };
+
+export async function record(browser: Browser, context: BrowserContextOptions, path: string, outDir: string, flow: Recorded) {
   const size = config.viewports.desktop;
   const raw = join(outDir, "flows", `.${flow.id}`);
   const ctx = await browser.newContext({ ...context, viewport: size, colorScheme: "light", reducedMotion: "no-preference", recordVideo: { dir: raw, size } });
