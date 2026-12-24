@@ -1,7 +1,8 @@
-// The top bar and the navigation sheet: the workspace switcher on a phone (CLK-118).
+// The top bar and the navigation sheet: the workspace switcher on a phone (CLK-118), menus that close (CLK-351).
 import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
+import { submitted } from "./helpers";
 
 const LONG_NAME = "Northwind-Consulting-and-Research-Partners-International-Holdings-Group-Ltd-EU"; // no break opportunity
 
@@ -84,5 +85,47 @@ for (const width of [375, 1440]) {
     await expect(page.getByTestId("topbar").getByRole("button", { name: "Theme" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Help" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Notifications" })).toHaveCount(0);
+  });
+}
+
+// CLK-351: a menu left open covers the page that was opened from it.
+const accountButton = (page: Page) => page.getByLabel("Account menu");
+const profileLink = (page: Page) => page.getByRole("menuitem", { name: "Profile" });
+
+for (const [from, what] of [["/tracker", "another page"], ["/profile", "the page you're already on"]] as const) {
+  test(`the account menu closes when its link opens ${what}`, async ({ page }) => {
+    await page.goto(from);
+    await accountButton(page).click();
+    await profileLink(page).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
+    await expect(profileLink(page)).toBeHidden();
+    await expect(accountButton(page)).toBeFocused();
+  });
+}
+
+test("the account menu closes after its link is chosen with the keyboard, and the focus is on its button", async ({ page }) => {
+  await page.goto("/tracker");
+  await accountButton(page).press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(profileLink(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(profileLink(page)).toBeHidden();
+  await expect(accountButton(page)).toBeFocused();
+});
+
+// The workspace menu has no links: each of its items posts the switch, and the tracker opens in a shell made anew, so
+// there is no button of the old menu to give the focus back to.
+for (const [from, choice] of [["/tags", "another workspace"], ["/tracker", "the workspace you're already in"]] as const) {
+  test(`the workspace menu closes when the tracker opens from it, choosing ${choice}`, async ({ page, db, workspace }) => {
+    await onlyWorkspaces(db, workspace, "Second workspace");
+    const name = choice === "another workspace" ? "Second workspace" : workspace.name;
+    await page.goto(from);
+    const button = page.getByTestId("workspace-switcher").locator("summary");
+    await button.click();
+    await submitted(page, () => page.getByRole("menuitem", { name }).click());
+    await expect(page).toHaveURL(/\/tracker$/);
+    await expect(page.getByTestId("workspace-name")).toHaveText(name);
+    await expect(page.getByRole("menuitem", { name })).toBeHidden();
   });
 }
