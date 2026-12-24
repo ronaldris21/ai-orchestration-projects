@@ -1,0 +1,138 @@
+// CLK-22: the weekly report's grid, week picker, grouping toggle and members without time.
+import type postgres from "postgres";
+import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
+import { expect, test, type Workspace } from "./fixtures/account";
+
+const timeZone = "UTC";
+test.use({ timezoneId: timeZone });
+
+/** A fixed past week (Monday 2026-03-09), so nothing seeded here depends on when the test runs. */
+const WEEK = "/reports/weekly?from=2026-03-09&to=2026-03-15";
+
+type Entry = { userId: string; day: number; hour: number; seconds: number; projectId: string | null };
+
+async function seed(db: postgres.Sql, workspace: Workspace, otherId: string) {
+  const [acme] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, 'Acme Co') returning id`;
+  const [web, admin] = await db<{ id: string }[]>`
+    insert into projects (workspace_id, client_id, name, color) values
+      (${workspace.id}, ${acme!.id}, 'Website redesign', '#2563eb'),
+      (${workspace.id}, null, 'Internal admin', '#ea580c') returning id`;
+  const mine = workspace.userId;
+  const entries: Entry[] = [
+    { userId: mine, day: 9, hour: 9, seconds: 5400, projectId: web!.id },
+    { userId: mine, day: 11, hour: 10, seconds: 3600 + 7, projectId: web!.id },
+    { userId: mine, day: 11, hour: 15, seconds: 900, projectId: admin!.id },
+    { userId: otherId, day: 10, hour: 23, seconds: 7200, projectId: web!.id }, // runs past midnight
+  ];
+  await db`insert into time_entries ${db(
+    entries.map((e) => {
+      const started = new Date(startOfLocalDay(`2026-03-${String(e.day).padStart(2, "0")}`, timeZone).getTime() + e.hour * 3_600_000);
+      return {
+        workspace_id: workspace.id,
+        user_id: e.userId,
+        project_id: e.projectId,
+        started_at: started,
+        ended_at: new Date(started.getTime() + e.seconds * 1000),
+        duration_seconds: e.seconds,
+      };
+    }),
+  )}`;
+}
+
+test("reports weekly: the tab opens this week, empty", async ({ page }) => {
+  await page.goto("/reports/summary");
+  await page.getByRole("link", { name: "Weekly" }).click();
+  await expect(page).toHaveURL(/\/reports\/weekly$/);
+  await expect(page).toHaveTitle("Weekly report · Hourglass");
+  await expect(page.getByRole("link", { name: "Weekly" })).toHaveAttribute("aria-current", "page");
+  const today = localDate(new Date(), timeZone);
+  const monday = startOfWeekDate(today, 1);
+  await expect(page.getByTestId("week-label")).toContainText(addDays(monday, 6).slice(0, 4));
+  await expect(page.getByTestId("weekly-empty")).toContainText("No time tracked in this week");
+  await expect(page.getByTestId("weekly-grid")).toHaveCount(0);
+});
+
+test("reports weekly: cells, row, column and grand totals, and the summary's total for that week", async ({ page, db, workspace, addMember }) => {
+  const ada = await addMember("Ada Member");
+  await seed(db, workspace, ada.userId);
+  await page.goto(WEEK);
+
+  await expect(page.getByTestId("week-label")).toHaveText("Mar 9 – Mar 15, 2026");
+  await expect(page.getByRole("columnheader")).toHaveText(["Project", "Mon, Mar 9", "Tue, Mar 10", "Wed, Mar 11", "Thu, Mar 12", "Fri, Mar 13", "Sat, Mar 14", "Sun, Mar 15", "Total"]);
+  const rows = page.getByTestId("weekly-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).getByRole("rowheader")).toContainText("Internal admin");
+  await expect(rows.nth(0).getByRole("cell")).toHaveText(["", "", "0:15:00", "", "", "", "", "0:15:00"]);
+  await expect(rows.nth(1).getByRole("rowheader")).toContainText("Website redesign");
+  await expect(rows.nth(1).getByRole("rowheader")).toContainText("Acme Co");
+  await expect(rows.nth(1).getByRole("cell")).toHaveText(["1:30:00", "2:00:00", "1:00:07", "", "", "", "", "4:30:07"]);
+  await expect(page.getByTestId("weekly-total-row").getByRole("cell")).toHaveText(["1:30:00", "2:00:00", "1:15:07", "", "", "", "", "4:45:07"]);
+  await expect(page.getByTestId("weekly-total")).toHaveText("4:45:07");
+
+  await page.goto("/reports/summary?from=2026-03-09&to=2026-03-15");
+  await expect(page.getByTestId("summary-total")).toHaveText("4:45:07");
+});
+
+test("reports weekly: previous and next move a week, and a filter stays on", async ({ page, db, workspace, addMember }) => {
+  const ada = await addMember("Ada Member");
+  await seed(db, workspace, ada.userId);
+  await page.goto(WEEK);
+  await page.waitForLoadState("networkidle"); // the controls only work once the page has hydrated
+
+  await page.getByTestId("filter-project").click();
+  await page.getByRole("option", { name: "Internal admin" }).click();
+  await expect(page.getByTestId("weekly-total")).toHaveText("0:15:00");
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Previous week" }).click();
+  await expect(page.getByTestId("week-label")).toHaveText("Mar 2 – Mar 8, 2026");
+  await expect(page.getByTestId("weekly-empty")).toContainText("No time matches these filters");
+  await expect(page).toHaveURL(/from=2026-03-02&to=2026-03-08&group=project&project=/);
+
+  await page.getByRole("button", { name: "Next week" }).click();
+  await page.getByRole("button", { name: "Next week" }).click();
+  await expect(page.getByTestId("week-label")).toHaveText("Mar 16 – Mar 22, 2026");
+  await page.getByRole("button", { name: "Previous week" }).click();
+  await expect(page.getByTestId("weekly-total")).toHaveText("0:15:00");
+});
+
+test("reports weekly: grouping by user turns the rows into people, with members without time on request", async ({ page, db, workspace, addMember }) => {
+  const ada = await addMember("Ada Member");
+  await addMember("Ivy Idle");
+  await seed(db, workspace, ada.userId);
+  await page.goto(WEEK);
+  await page.waitForLoadState("networkidle");
+  const idle = page.getByLabel("Show members without time");
+  await expect(idle).toHaveCount(0);
+
+  await page.getByRole("group", { name: "Group by" }).getByRole("button", { name: "User" }).click();
+  const rows = page.getByTestId("weekly-row");
+  await expect(rows.getByRole("rowheader")).toHaveText(["Ada Member", "E2E Owner"]);
+  await expect(page.getByRole("columnheader").first()).toHaveText("User");
+  await expect(page.getByTestId("weekly-total")).toHaveText("4:45:07");
+
+  await idle.check();
+  await expect(rows.getByRole("rowheader")).toHaveText(["Ada Member", "E2E Owner", "Ivy Idle"]);
+  await expect(rows.nth(2).getByRole("cell")).toHaveText(["", "", "", "", "", "", "", ""]);
+  await expect(page.getByTestId("weekly-total")).toHaveText("4:45:07");
+  await page.reload();
+  await expect(idle).toBeChecked();
+  await expect(rows).toHaveCount(3);
+});
+
+test("reports weekly: a member sees only their own time, whatever the URL asks for", async ({ page, db, workspace, addMember }) => {
+  const ada = await addMember("Ada Member");
+  await seed(db, workspace, ada.userId);
+  await db`update workspace_members set role = 'member' where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
+
+  await page.goto(`${WEEK}&group=user&idle=1&team=${ada.userId}`);
+  const rows = page.getByTestId("weekly-row");
+  await expect(rows.getByRole("rowheader")).toHaveText(["E2E Owner"]);
+  await expect(page.getByTestId("weekly-total")).toHaveText("2:45:07");
+  await expect(page.getByLabel("Show members without time")).toHaveCount(0);
+  await expect(page.getByTestId("filter-team")).toHaveCount(0);
+  await expect(page.getByText("Ada Member")).toHaveCount(0);
+
+  await page.goto(`${WEEK}&team=${ada.userId}`);
+  await expect(page.getByTestId("weekly-total")).toHaveText("2:45:07");
+});
