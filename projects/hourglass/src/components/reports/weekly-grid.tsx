@@ -12,23 +12,35 @@ const NUMBER = "px-2 text-right whitespace-nowrap tabular-nums";
 const ROW_HEADER = "px-4 text-left font-medium";
 // The name column stays put while the days scroll under it, so its cells need an opaque fill that matches their row.
 const STICKY = "sticky left-0 z-10";
+// The week's total stays in view too, at the other edge.
+const STICKY_END = "sticky right-0 z-10 border-l";
 const BAND_FILL = "bg-[color-mix(in_srgb,var(--muted)_50%,var(--card))]";
 const BODY_FILL = "bg-card transition-colors duration-(--duration-fast) group-hover:bg-[color-mix(in_srgb,var(--accent)_50%,var(--card))]";
 
-type Props = { report: WeeklyReport; group: WeeklyGroup; filtered: boolean; fmt: Formatter };
+type Props = { report: WeeklyReport; group: WeeklyGroup; filtered: boolean; fmt: Formatter; controls: React.ReactNode };
 
-export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
-  if (report.rows.length === 0) return <Empty filtered={filtered} />;
+export function WeeklyGrid({ report, group, filtered, fmt, controls }: Props) {
+  return (
+    <div data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2">
+        <p className="flex items-baseline gap-2">
+          <span className="text-xs text-muted-foreground">Total</span>
+          <span data-testid="weekly-total" data-ux="total" className="text-xl font-semibold tabular-nums">
+            {fmt.duration(report.totalSeconds)}
+          </span>
+        </p>
+        {controls}
+      </div>
+      {report.rows.length === 0 ? <Empty filtered={filtered} /> : <Rows report={report} group={group} fmt={fmt} />}
+    </div>
+  );
+}
+
+function Rows({ report, group, fmt }: Pick<Props, "report" | "group" | "fmt">) {
   /** No time is an empty cell, so the days that were worked stand out. */
   const cell = (seconds: number) => (seconds > 0 ? fmt.duration(seconds) : "");
   return (
-    <div data-testid="weekly-grid" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
-      <div className="flex h-14 items-center gap-2 border-b px-4">
-        <span className="text-xs text-muted-foreground">Total</span>
-        <span data-testid="weekly-total" data-ux="total" className="text-xl font-semibold tabular-nums">
-          {fmt.duration(report.totalSeconds)}
-        </span>
-      </div>
+    <div data-testid="weekly-grid">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -38,7 +50,7 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
                 {fmt.date(day, { weekday: true })}
               </TableHead>
             ))}
-            <TableHead className="px-4 text-right">Total</TableHead>
+            <TableHead className={cn(STICKY_END, BAND_FILL, "px-4 text-right")}>Total</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -52,7 +64,7 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
                   {cell(seconds)}
                 </TableCell>
               ))}
-              <TableCell className={`${NUMBER} px-4 font-medium`}>{cell(row.totalSeconds)}</TableCell>
+              <TableCell className={cn(NUMBER, STICKY_END, BODY_FILL, "px-4 font-medium")}>{cell(row.totalSeconds)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -66,7 +78,7 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
                 {cell(seconds)}
               </TableCell>
             ))}
-            <TableCell className={`${NUMBER} px-4`}>{cell(report.totalSeconds)}</TableCell>
+            <TableCell className={cn(NUMBER, STICKY_END, BAND_FILL, "px-4")}>{cell(report.totalSeconds)}</TableCell>
           </TableRow>
         </TableFooter>
       </Table>
@@ -77,7 +89,6 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
 function Empty({ filtered }: { filtered: boolean }) {
   return (
     <EmptyState
-      bordered
       data-testid="weekly-empty"
       title={filtered ? "No time matches these filters" : "No time tracked in this week"}
       description={filtered ? "Change or clear the filters, or pick another week." : "Pick another week, or track time in the Time tracker."}

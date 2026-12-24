@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultRange, matchPreset, summaryPresets } from "./ranges";
+import { defaultRange, matchPreset, shiftRange, summaryPresets } from "./ranges";
 
 const NOW = new Date("2026-12-09T15:00:00Z");
 const ny = { now: NOW, timeZone: "America/New_York", weekStartsOn: 1 } as const;
@@ -33,5 +33,20 @@ describe("defaultRange and matchPreset", () => {
   it("names the preset a range equals, and nothing for a custom range", () => {
     expect(matchPreset({ from: "2026-12-07", to: "2026-12-13" }, ny)).toBe("thisWeek");
     expect(matchPreset({ from: "2026-12-07", to: "2026-12-12" }, ny)).toBeNull();
+  });
+});
+
+describe("shiftRange", () => {
+  it("moves a week by its seven days", () => {
+    expect(shiftRange({ from: "2026-03-09", to: "2026-03-15" }, 1)).toEqual({ from: "2026-03-16", to: "2026-03-22" });
+  });
+
+  it("moves whole months by months, whatever their length", () => {
+    expect(shiftRange({ from: "2026-03-01", to: "2026-03-31" }, -1)).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    expect(shiftRange({ from: "2026-01-01", to: "2026-12-31" }, -1)).toEqual({ from: "2025-01-01", to: "2025-12-31" });
+  });
+
+  it("stops at the supported years", () => {
+    expect(shiftRange({ from: "2000-01-01", to: "2000-01-07" }, -1)).toBeNull();
   });
 });

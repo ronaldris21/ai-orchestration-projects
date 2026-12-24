@@ -1,14 +1,18 @@
+import { BAR_FRAME } from "@/components/layout/page";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 /** The frame of screens that render their own h1 (`sm:p-6`); PageContainer's frame switches at `md`. */
 const SCREEN_FRAME = "mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 sm:p-6";
 const PAGE_CONTAINER_FRAME = "mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6";
+const BAR_PAGE_FRAME = cn("mx-auto flex w-full max-w-6xl flex-col p-4", BAR_FRAME);
+
+const FRAMES = { container: PAGE_CONTAINER_FRAME, screen: SCREEN_FRAME, bar: BAR_PAGE_FRAME };
 
 type PageSkeletonProps = {
   label: string;
-  /** `container` matches PageContainer plus PageHeader (a 40px title row); `screen` matches the screens that render their own h1. */
-  frame?: "container" | "screen";
+  /** `container` matches PageContainer plus PageHeader (a 40px title row), `bar` PageContainer plus PageBar; `screen` matches the screens that render their own h1. */
+  frame?: "container" | "screen" | "bar";
   className?: string;
   children?: React.ReactNode;
 };
@@ -16,8 +20,12 @@ type PageSkeletonProps = {
 /** A screen-sized loading state: the page frame, a title block, then the screen's own blocks. Heights match the loaded page so nothing moves on reveal. */
 export function PageSkeleton({ label, frame = "screen", className, children }: PageSkeletonProps) {
   return (
-    <SkeletonRegion label={label} className={cn(frame === "container" ? PAGE_CONTAINER_FRAME : SCREEN_FRAME, className)}>
-      {frame === "container" ? (
+    <SkeletonRegion label={label} className={cn(FRAMES[frame], className)}>
+      {frame === "bar" ? (
+        <div className="flex h-9 items-center">
+          <Skeleton className="h-5 w-32" />
+        </div>
+      ) : frame === "container" ? (
         <div className="flex min-h-10 items-center">
           <Skeleton className="h-8 w-44" />
         </div>

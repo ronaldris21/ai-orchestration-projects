@@ -64,3 +64,9 @@ export async function logOut(page: Page) {
   await page.getByRole("menuitem", { name: "Log out" }).click();
   await expect(page).toHaveURL(/\/login$/);
 }
+
+/** Picks a preset in the reports' date field (CLK-242 round 2: the field replaced the "Date range" select). */
+export async function pickDatePreset(page: Page, preset: string) {
+  await page.getByLabel("Date range").click();
+  await page.getByRole("dialog", { name: "Select dates" }).getByRole("button", { name: preset, exact: true }).click();
+}

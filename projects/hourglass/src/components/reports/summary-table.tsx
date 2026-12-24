@@ -11,14 +11,22 @@ import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import type { SummaryChild, SummaryGroup, SummaryReport } from "@/server/reports";
 
-type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null; filtered: boolean };
+type Props = {
+  report: SummaryReport;
+  groupLabel: string;
+  subLabel: string | null;
+  filtered: boolean;
+  /** What heads the card: the grouping selects, and the totals when there is no chart to carry them. */
+  header: React.ReactNode;
+};
 
-export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) {
+export function SummaryTable({ report, groupLabel, subLabel, filtered, header }: Props) {
   const fmt = useFormat();
   if (report.groups.length === 0) {
     return (
+      <div data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+        {header}
       <EmptyState
-        bordered
         data-testid="summary-empty"
         title={filtered ? "No time matches these filters" : "No time tracked in this range"}
         description={filtered ? "Change or clear the filters, or pick another date range." : "Pick another date range, or track time in the Time tracker."}
@@ -28,10 +36,12 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) 
           </Link>
         }
       />
+      </div>
     );
   }
   return (
     <div data-testid="summary-table" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+      {header}
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">

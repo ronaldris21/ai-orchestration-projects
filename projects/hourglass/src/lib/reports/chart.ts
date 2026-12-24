@@ -1,17 +1,32 @@
 import type { Formatter } from "@/lib/format";
 import { addDays, startOfWeekDate, type WeekStart } from "@/lib/time";
 
-export type ChartUnit = "day" | "week";
+export type ChartUnit = "day" | "week" | "month";
 /** Inclusive civil dates. A day bucket has `from === to`; a week bucket is clipped to the report's range. */
 export type ChartBucket = { from: string; to: string };
 
 const MAX_DAILY_BARS = 31;
+/** Past this a week per bar is too thin to read: the bars become months. */
+const MAX_WEEKLY_BARS_DAYS = 182;
+
+function chartUnit(from: string, to: string): ChartUnit {
+  if (to < addDays(from, MAX_DAILY_BARS)) return "day";
+  return to < addDays(from, MAX_WEEKLY_BARS_DAYS) ? "week" : "month";
+}
+
+/** The first day of the bucket after the one that holds `day`. */
+function nextBucket(unit: ChartUnit, day: string, weekStartsOn: WeekStart): string {
+  if (unit === "day") return addDays(day, 1);
+  if (unit === "week") return addDays(startOfWeekDate(day, weekStartsOn), 7);
+  const [y, m] = day.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+}
 
 export function chartBuckets(from: string, to: string, weekStartsOn: WeekStart): { unit: ChartUnit; buckets: ChartBucket[] } {
-  const unit: ChartUnit = to < addDays(from, MAX_DAILY_BARS) ? "day" : "week";
+  const unit = chartUnit(from, to);
   const buckets: ChartBucket[] = [];
   for (let day = from; day <= to; ) {
-    const next = unit === "day" ? addDays(day, 1) : addDays(startOfWeekDate(day, weekStartsOn), 7);
+    const next = nextBucket(unit, day, weekStartsOn);
     const last = addDays(next, -1);
     buckets.push({ from: day, to: last < to ? last : to });
     day = next;
@@ -24,6 +39,8 @@ const WEEKDAY = civil({ weekday: "short" });
 const at = (date: string) => new Date(`${date}T00:00:00Z`);
 
 export const weekdayName = (date: string) => WEEKDAY.format(at(date));
+const MONTH = civil({ month: "short" });
+export const monthName = (date: string) => MONTH.format(at(date));
 export function bucketLabel({ from, to }: ChartBucket, fmt: Pick<Formatter, "date">): string {
   return from === to ? fmt.date(from, { weekday: true }) : `${fmt.date(from)} – ${fmt.date(to)}`;
 }
@@ -57,16 +74,14 @@ export function donutSlices(seconds: number[]): { offset: number; share: number 
   });
 }
 
-/** Shades of the text colour, each at 3:1 or better on a card in both themes. */
-const shade = (share: number) => `color-mix(in oklab, var(--foreground) ${share}%, var(--card))`;
-/** For "(No tag)", "(No client)" and the like, so missing data is never the loudest slice. */
-const QUIET = shade(48);
-const SHADES = [75, 95, 60, 85].map(shade);
+/** How many named slices the share chart draws before it folds the rest into one. */
+export const MAX_SLICES = 8;
 
-export function neutralSliceColors(keys: (string | null)[]): string[] {
-  let named = 0;
-  const colors = keys.map((key) => (key === null ? QUIET : SHADES[named++ % SHADES.length]!));
-  // The ring closes: a last slice that would touch a first slice of the same shade takes the next one.
-  if (colors.length > 1 && colors.at(-1) === colors[0]) colors[colors.length - 1] = SHADES[1]!;
-  return colors;
+export type Share = { key: string | null; label: string; seconds: number; color?: string | null; secondary: string | null };
+
+/** The groups the share chart draws: past MAX_SLICES, the rest are one "Other" slice. */
+export function foldShares<T extends Share>(groups: T[]): (T | Share)[] {
+  if (groups.length <= MAX_SLICES) return groups;
+  const rest = groups.slice(MAX_SLICES);
+  return [...groups.slice(0, MAX_SLICES), { key: "other", label: `Other (${rest.length})`, seconds: rest.reduce((n, g) => n + g.seconds, 0), color: null, secondary: null }];
 }

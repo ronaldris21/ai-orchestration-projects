@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFormatter, DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { startOfLocalDay } from "@/lib/time";
-import { axisTicks, bucketLabel, chartBuckets, donutSlices, neutralSliceColors } from "./chart";
+import { axisTicks, bucketLabel, chartBuckets, donutSlices, foldShares } from "./chart";
 
 const HOUR = 3_600_000;
 const hours = (tz: string, from: string, to: string) => (startOfLocalDay(to, tz).getTime() - startOfLocalDay(from, tz).getTime()) / HOUR;
@@ -90,20 +90,27 @@ describe("donutSlices", () => {
   });
 });
 
-describe("neutralSliceColors", () => {
-  const share = (color: string) => Number(/var\(--foreground\) (\d+)%/.exec(color)![1]);
 
-  it("gives the \"no value\" slice the quietest shade, wherever it sorts, and never that shade to a real group", () => {
-    for (const keys of [[null, "a", "b"], ["a", null, "b"], ["a", "b", "c", "d", "e", null]]) {
-      const shades = neutralSliceColors(keys).map(share);
-      shades.forEach((shade, i) => expect(shade === Math.min(...shades)).toBe(keys[i] === null));
-    }
+describe("chartBuckets over more than half a year", () => {
+  it("draws a bar per month, clipped to the range", () => {
+    const { unit, buckets } = chartBuckets("2025-12-15", "2026-11-29", 1);
+    expect(unit).toBe("month");
+    expect(buckets).toHaveLength(12);
+    expect(buckets[0]).toEqual({ from: "2025-12-15", to: "2025-12-31" });
+    expect(buckets.at(-1)).toEqual({ from: "2026-11-01", to: "2026-11-29" });
+  });
+});
+
+describe("foldShares", () => {
+  const groups = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${i}`, label: `G${i}`, seconds: 10, secondary: null }));
+
+  it("leaves up to eight groups alone", () => {
+    expect(foldShares(groups(8))).toHaveLength(8);
   });
 
-  it.each([2, 4, 5, 6, 9, 11])("never gives two touching slices of a ring of %i the same shade", (count) => {
-    for (const nullAt of [-1, 0, 1, count - 1]) {
-      const colors = neutralSliceColors(Array.from({ length: count }, (_, i) => (i === nullAt ? null : `k${i}`)));
-      colors.forEach((color, i) => expect(color).not.toBe(colors[(i + 1) % count]));
-    }
+  it("folds the ninth and later into Other, keeping their time", () => {
+    const folded = foldShares(groups(11));
+    expect(folded).toHaveLength(9);
+    expect(folded.at(-1)).toMatchObject({ label: "Other (3)", seconds: 30 });
   });
 });

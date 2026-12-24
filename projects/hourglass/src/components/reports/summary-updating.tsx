@@ -46,7 +46,7 @@ export function SummaryResults({ children }: { children: React.ReactNode }) {
     <div
       data-testid="summary-results"
       aria-busy={pending || undefined}
-      className={cn("flex flex-col gap-6 transition-opacity duration-(--duration-base)", visible && "opacity-60")}
+      className={cn("flex flex-col gap-3 transition-opacity duration-(--duration-base)", visible && "opacity-60")}
     >
       {children}
     </div>
@@ -58,7 +58,8 @@ export function UpdatingIndicator() {
   const { visible } = useSummaryUpdating();
   return (
     <>
-      <div className={cn("flex h-4 items-center gap-2 text-xs text-muted-foreground lg:absolute lg:-top-5 lg:right-0", !visible && "invisible")} aria-hidden>
+      {/* Beside the date field from `lg`; below it just under that row. It never takes room, so nothing moves. */}
+      <div className={cn("absolute top-full right-0 z-10 flex items-center gap-2 rounded-md bg-background text-xs whitespace-nowrap text-muted-foreground lg:top-1/2 lg:right-full lg:mr-3 lg:-translate-y-1/2", !visible && "invisible")} aria-hidden>
         <LoaderCircle data-slot="spinner" className="size-4 animate-spin motion-reduce:animate-none" />
         Updating…
       </div>

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
+import { SliceTextures, textureFill } from "@/components/reports/slice-textures";
 import { useFormat } from "@/lib/format/provider";
-import { donutSlices, neutralSliceColors } from "@/lib/reports/chart";
+import { donutSlices, foldShares } from "@/lib/reports/chart";
 import { formatPercent } from "@/lib/reports/percent";
 import type { Group } from "@/lib/reports/summary-url";
 import { cn } from "@/lib/utils";
@@ -15,18 +16,27 @@ const GAP = 0.5;
 
 type Props = { groups: SummaryGroup[]; totalSeconds: number; grouping: Group };
 
+/** A project keeps its own colour; other groups take the chart palette in order. Missing and folded groups are grey. */
+function sliceColor(grouping: Group, group: { key: string | null; color?: string | null }, i: number): string {
+  if (group.key === null || group.key === "other") return "var(--muted-foreground)";
+  if (grouping === "project") return group.color ?? "var(--muted-foreground)";
+  return `var(--chart-${(i % 5) + 1})`;
+}
+
 export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
   const fmt = useFormat();
+  // Kept to word characters: the ids are read back through url(#…).
+  const id = useId().replace(/\W/g, "");
   const [active, setActive] = useState<number | null>(null);
-  const slices = donutSlices(groups.map((g) => g.seconds));
-  const neutrals = neutralSliceColors(groups.map((g) => g.key));
+  const shares = foldShares(groups);
+  const slices = donutSlices(shares.map((g) => g.seconds));
   /** The ring is then shared out by the rows' sum, while each percentage stays a share of the real total. */
   const overlapping = grouping === "tag" && groups.reduce((n, g) => n + g.seconds, 0) > totalSeconds;
-  const items = groups.map((g, i) => ({
+  const items = shares.map((g, i) => ({
     key: g.key === null ? "none" : `key:${g.key}`,
     name: g.label,
     client: g.secondary,
-    color: grouping === "project" ? (g.color ?? "var(--muted-foreground)") : neutrals[i]!,
+    color: sliceColor(grouping, g, i),
     duration: fmt.duration(g.seconds),
     percent: formatPercent(g.seconds, totalSeconds),
     ...slices[i]!,
@@ -41,6 +51,7 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
       </div>
       <div className="relative mx-auto size-48" onPointerLeave={() => setActive(null)}>
         <svg role="img" aria-label={`Share of time by ${GROUP_NAMES[grouping]}`} viewBox="0 0 42 42" className="size-full -rotate-90">
+          <SliceTextures id={id} colors={items.map((item) => item.color)} />
           {items.map((item, i) => (
             <circle
               key={item.key}
@@ -52,7 +63,7 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
               strokeWidth={active === i ? 7 : 6}
               strokeDasharray={`${items.length > 1 ? Math.max(item.share - GAP, item.share / 2) : item.share} 100`}
               strokeDashoffset={-item.offset}
-              style={{ stroke: item.color }}
+              stroke={textureFill(id, i)}
               onPointerEnter={() => setActive(i)}
               onClick={() => setActive(i)}
             />
@@ -69,7 +80,9 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
             onPointerEnter={() => setActive(i)}
             onPointerLeave={() => setActive(null)}
           >
-            <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
+            <svg aria-hidden viewBox="0 0 4 4" className="size-3 shrink-0 rounded-xs">
+              <rect width="4" height="4" fill={textureFill(id, i)} />
+            </svg>
             <span className="min-w-0 flex-1">
               <span className="block truncate" title={item.name}>
                 {item.name}

@@ -2,13 +2,16 @@ import type { Metadata } from "next";
 import { DetailedPager } from "@/components/reports/detailed-pager";
 import { DetailedTable } from "@/components/reports/detailed-table";
 import { ExportLink } from "@/components/reports/export-link";
+import { RangeField } from "@/components/reports/date-field";
+import { ReportStateProvider } from "@/components/reports/report-state";
+import { ReportToolbar } from "@/components/reports/report-toolbar";
 import { ReportTotals } from "@/components/reports/report-totals";
-import { SummaryFilters } from "@/components/reports/summary-filters";
 import { SummaryResults, SummaryUpdatingProvider } from "@/components/reports/summary-updating";
 import { PickerCatalogProvider } from "@/components/tracker/picker-catalog";
 import { isFiltered, knownFilters } from "@/lib/reports/filters";
-import { matchPreset, summaryPresets } from "@/lib/reports/ranges";
+import { summaryPresets } from "@/lib/reports/ranges";
 import { parsePage, serializeSummaryParams } from "@/lib/reports/summary-url";
+import { localDate } from "@/lib/time";
 import { loadPickerCatalog } from "@/server/picker-catalog";
 import { getDetailedReport, getReportFilterOptions } from "@/server/reports";
 import { openReport, type ReportSearchParams } from "../open-report";
@@ -27,19 +30,27 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
 
   return (
     <SummaryUpdatingProvider>
-      <PickerCatalogProvider {...catalog}>
-        <div className="flex flex-col gap-6">
-          <SummaryFilters params={params} options={options} presets={summaryPresets(zone)} activePreset={matchPreset(params, zone)} grouping={false} action={<ExportLink report="detailed" query={query} />} />
-          <SummaryResults>
-            <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} fmt={fmt} />
-            <div className="flex flex-col gap-3">
-              <DetailedTable entries={report.entries} now={zone.now} timeZone={fmt.timeZone} showUser={options.team !== null} filtered={isFiltered(params.filters)} />
-              <DetailedPager page={report.page} pageCount={report.pageCount} pageSize={report.pageSize} count={report.count} query={query} />
-            </div>
-          </SummaryResults>
-          <p className="text-xs text-muted-foreground">A running timer isn&apos;t included until you stop it.</p>
-        </div>
-      </PickerCatalogProvider>
+      <ReportStateProvider served={params}>
+        <PickerCatalogProvider {...catalog}>
+          <div className="flex flex-col gap-3">
+            <ReportToolbar options={options} date={<RangeField presets={summaryPresets(zone)} today={localDate(zone.now, zone.timeZone)} />} action={<ExportLink report="detailed" query={query} />} />
+            <SummaryResults>
+              <div className="flex flex-col gap-3">
+                <DetailedTable
+                  entries={report.entries}
+                  now={zone.now}
+                  timeZone={fmt.timeZone}
+                  showUser={options.team !== null}
+                  filtered={isFiltered(params.filters)}
+                  header={<ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} fmt={fmt} />}
+                />
+                <DetailedPager page={report.page} pageCount={report.pageCount} pageSize={report.pageSize} count={report.count} query={query} />
+              </div>
+            </SummaryResults>
+            <p className="text-xs text-muted-foreground">A running timer isn&apos;t included until you stop it.</p>
+          </div>
+        </PickerCatalogProvider>
+      </ReportStateProvider>
     </SummaryUpdatingProvider>
   );
 }
