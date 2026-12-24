@@ -314,6 +314,16 @@ test("after Load more reached the end and its only entry is deleted, an older en
   await expect(page.getByTestId("entry-list-end")).toBeVisible();
 });
 
+test("Load more that finds nothing left ends the list, even when the page was served with older entries", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ start: at(addDays(localDate(new Date(), timeZone), -20), 9), seconds: 600, description: "Gone elsewhere" }]);
+  await page.goto("/tracker");
+  await expect(nothingLately(page)).toBeVisible();
+  await db`delete from time_entries where workspace_id = ${workspace.id}`;
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(emptyCard(page)).toContainText("No time tracked yet");
+  await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+});
+
 test("500 entries in one week render, with the week total equal to the sum of the rows", async ({ page, db, workspace }) => {
   const thisWeek = startOfWeekDate(localDate(new Date(), timeZone), 1);
   await seed(
