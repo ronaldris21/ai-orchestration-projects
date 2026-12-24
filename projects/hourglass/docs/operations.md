@@ -566,13 +566,17 @@ answers them without applying `headers()`. They render no document, and the targ
 | `Content-Security-Policy` | `frame-ancestors 'none'` |
 | `X-Frame-Options` | `DENY` |
 | `X-Content-Type-Options` | `nosniff` |
-| `Referrer-Policy` | `no-referrer` |
+| `Referrer-Policy` | `same-origin` |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()` |
 
 `Permissions-Policy` turns each listed feature off for our pages and anything they embed, because the app uses none of them
 (`interest-cohort` opts out of ad cohorts). A feature that needs one removes it from the list in the same PR and changes the
 value in `tests/permissions-policy.ts`. The unit test, `tests/e2e/security-headers.spec.ts` and the deploy smoke
 (`tests/smoke/headers.spec.ts`) fail when the header is missing or differs.
+
+`Referrer-Policy: same-origin` (CLK-374) sends the address of the page to this app only: another site gets no `Referer`,
+and `Origin: null` on a form posted to it. Do not tighten it to `no-referrer`: the browser then sends `Origin: null` on a
+form it posts to this app itself, before the scripts have loaded, and Next refuses the server action with a 500.
 
 ## Script CSP (CLK-97, CLK-168)
 

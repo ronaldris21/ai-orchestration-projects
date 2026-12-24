@@ -22,6 +22,7 @@ deploy-tests-unproven	deploy-path-list-incomplete,deploy-without-deploy-tests,de
 detached-branch-recorded-as-	-	none
 doc-drift-from-dependency	-	none
 double-submit-toggle	-	none
+early-form-post-refused	early-click-500,origin-null-on-native-post	projects/hourglass/tests/e2e/early-form-post.spec.ts, projects/hourglass/tests/e2e/security-headers.spec.ts
 entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross-workspace	projects/hourglass/tests/integration/entry-actions.test.ts, projects/hourglass/src/server/entry-copy.ts
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
 gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base, ai-risk, ai-batch-check (tests: ai-setup/tests/ai-batch-check-cases.sh, ai-hook-mix-cases.sh, ai-guard-cases.sh, ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh, ai-risk-cases.sh)
