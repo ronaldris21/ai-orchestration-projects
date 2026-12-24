@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# ai-review-gate <gh pr ready args>   (ai-guard calls it on every `gh pr ready`)
+# ai-review-gate <gh pr ready args>           (ai-guard calls it on every `gh pr ready`)
+# ai-review-gate --merge <gh pr merge args>   (ai-guard calls it on every `gh pr merge`)
+# Merge, any PR: the head (a literal --match-head-commit, else `gh pr view --json headRefOid`) needs an ok, clean
+# CI record where the project records CI (below); a head that cannot be resolved is denied.
 # A ticket PR (branch t/<ID>-...) whose diff qualifies may leave draft only when the ticket
 # log has `review-and-simplify: <PR head sha12> <approve|comment|request_changes> <fixed>/<total>`.
 # Qualifies: the ticket says `risk: high`, ai-risk on the diff prints high, or more than
-# AI_REVIEW_MIN_LINES (50) lines changed outside tests, docs and lockfiles.
+# AI_REVIEW_MIN_LINES (50) lines changed outside tests, docs and lockfiles. Each changed binary file counts as 10
+# lines wherever it is (tests and docs included), so a PR of new screenshot baselines gets looked at.
 # A line for an older head still counts when ai-patch-equiv shows the same patch (base merged in).
 # Every ticket PR, qualifying or not, also needs `ai-fresh-base <branch> origin/<base>` to exit 0.
+# A batch PR (branch batch/...) passes with its parts NOT checked, and the gate says so.
+# Only gh's stdout is read, and an answer or a git read the gate can't use denies.
 # Every ticket PR also needs, where the project records CI (`<project>/.ai-setup/runs/ci-sha/` exists; override
 # with AI_SETUP_CI_RECORDS), a record for the PR head SHA with ok and clean true (`pnpm pipeline ci` writes it).
 # Prints the reason; exit 0 allow, exit 1 deny.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
 min=${AI_REVIEW_MIN_LINES:-50}
+binary_lines=10
 exempt_re='(^|/)(docs?|tests?|__tests__|e2e|spec|fixtures?)/|\.(md|mdx|rst)$|\.(test|spec)\.[A-Za-z0-9]+$|(^|/)test_[^/]*\.py$|_test\.(go|py)$|(^|/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$'
 allow() { echo "ai-review-gate: $*"; exit 0; }
 deny() { echo "ai-review-gate: $*"; exit 1; }
@@ -28,20 +35,96 @@ bounded_fetch() {
   return $rc
 }
 
+# ci_records_dir [tickets dir]: where the project at $PWD records CI (found through its .ai-setup/config.json).
+ci_records_dir() {
+  if [ -n "${AI_SETUP_CI_RECORDS:-}" ]; then echo "$AI_SETUP_CI_RECORDS"
+  elif ai_locate "$PWD"; then echo "$AI_MAIN/$AI_PROJECT_REL/.ai-setup/runs/ci-sha"
+  elif [ -n "${1:-}" ]; then echo "$(dirname "$1")/runs/ci-sha"
+  fi
+}
+# require_ci_record <records dir> <head sha> <next command>: the record lookup shared by ready and merge.
+# A project without the folder records no CI, so there is nothing to require.
+require_ci_record() {
+  local rec=$1/$2.json short=${2:0:12} found
+  [ -d "$1" ] || return 0
+  [ -f "$rec" ] || deny "no CI record for $short (looked for $rec, found no file): run pnpm pipeline ci on the pushed head, then $3. A later commit, a base merge included, needs its own run."
+  jq -e '.ok == true and .clean == true and ((.endSha // .sha) == .sha)' "$rec" >/dev/null 2>&1 && return 0
+  found=$(jq -r '"ok=\(.ok) clean=\(.clean) sha=\(.sha) endSha=\(.endSha) failed stages: \([.stages[]? | select(.ok != true) | .name] | join(", "))"' "$rec" 2>/dev/null) || found="unreadable JSON"
+  deny "the CI record for $short is not ok and clean ($rec has $found): fix, push, re-run pnpm pipeline ci, then $3."
+}
+# has_project <dir>: the repository holding <dir> has at least one ai-setup project.
+has_project() {
+  local main
+  main=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  main=$(dirname "$main")
+  [ -f "$main/.ai-setup/config.json" ] || ls "$main"/projects/*/.ai-setup/config.json >/dev/null 2>&1
+}
+# Read gh's stdout only: in agent sessions it writes hints to stderr, which would break the JSON. A second call, made
+# only when the first fails, fetches the error text.
+gh_why() { gh pr view "$@" --json number 2>&1 >/dev/null; }
+merge_gate() {
+  local a want="" match="" head="" out dir
+  local -a repo=() sels=()
+  for a in "$@"; do
+    if [ -n "$want" ]; then
+      case $want in match) match=$a ;; repo) repo=(-R "$a") ;; esac
+      want=""; continue
+    fi
+    case $a in
+      --disable-auto|--help|-h) allow "$a merges nothing" ;;
+      --match-head-commit) want=match ;;
+      --match-head-commit=*) match=${a#*=} ;;
+      -R|--repo) want=repo ;;
+      --repo=*) repo=(-R "${a#*=}") ;;
+      -R?*) repo=(-R "${a#-R}") ;;
+      -b|--body|-F|--body-file|-t|--subject|-A|--author-email) want=skip ;;
+      -*) ;;
+      *) sels+=("$a") ;;
+    esac
+  done
+  # gh refuses the merge unless --match-head-commit is the head, so a literal SHA is the head without a lookup.
+  if [[ "$match" =~ ^[0-9a-fA-F]+$ ]]; then
+    head=$match
+  else
+    local how="cannot resolve the PR head from --match-head-commit or gh pr view --json headRefOid, so the merge is denied. Pass --match-head-commit <full sha>."
+    [ ${#sels[@]} -le 1 ] || deny "$how More than one PR selector: ${sels[*]}."
+    case ${sels[0]:-} in *'$'*|*'`'*) deny "$how This hook cannot expand ${sels[0]}: write the PR number literally." ;; esac
+    out=$(gh pr view ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"} --json headRefOid 2>/dev/null) ||
+      deny "$how gh said: $(gh_why ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"})"
+    head=$(jq -r '.headRefOid // empty' <<<"$out" 2>/dev/null)
+    [[ "$head" =~ ^[0-9a-f]{40}$ ]] || deny "$how gh returned no head SHA."
+  fi
+  dir=$(ci_records_dir "${AI_SETUP_TICKETS:-}")
+  if [ -z "$dir" ]; then
+    has_project "$PWD" || allow "no ai-setup project here"
+    deny "cannot tell which project's CI record to read for ${head:0:12}: run gh pr merge from inside the project folder, or set AI_SETUP_PROJECT."
+  fi
+  require_ci_record "$dir" "$head" "gh pr merge"
+  allow "CI record for ${head:0:12} is ok and clean, or the project records no CI"
+}
+[ "${1:-}" != --merge ] || { shift; merge_gate "$@"; }
+
 sel="" skip=""
 for a in "$@"; do
   [ -n "$skip" ] && { skip=""; continue; }
   case $a in --undo) allow "--undo is exempt" ;; -R|--repo) skip=1 ;; -*) ;; *) sel=$a ;; esac
 done
 [ -n "$sel" ] || deny "name the PR: gh pr ready <number>."
+[[ "$min" =~ ^[0-9]+$ ]] || deny "AI_REVIEW_MIN_LINES is not a number: $min."
 case $sel in *'$'*|*'`'*) deny "write the PR number literally (gh pr ready 12): this hook cannot expand $sel." ;; esac
-pr=$(gh pr view "$@" --json number,headRefName,headRefOid,baseRefName 2>&1) || deny "cannot resolve PR $sel: $pr"
-branch=$(jq -r .headRefName <<<"$pr"); head=$(jq -r .headRefOid <<<"$pr"); base=$(jq -r .baseRefName <<<"$pr")
+pr=$(gh pr view "$@" --json number,headRefName,headRefOid,baseRefName 2>/dev/null) || deny "cannot resolve PR $sel: $(gh_why "$@")"
+# Exactly one object with three usable strings, else deny: every later "nothing to check" comes from these.
+fields=$(jq -rs 'if length == 1 then .[0] else empty end
+  | select((.headRefName | type == "string" and test("^\\S+$")) and (.headRefOid | type == "string" and test("^[0-9a-f]{40}$")) and (.baseRefName | type == "string" and test("^\\S+$")))
+  | "\(.headRefName) \(.headRefOid) \(.baseRefName)"' <<<"$pr" 2>/dev/null)
+read -r branch head base <<<"$fields"
+[ -n "$base" ] || deny "gh pr view $sel answered without a usable headRefName, headRefOid and baseRefName, so ready is denied."
+[[ "$branch" != batch/* ]] || allow "$branch is a batch: its parts were NOT checked. Check each ticket's review-and-simplify line by hand before it goes on."
 [[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]] || allow "$branch is not a ticket branch"
 id=${BASH_REMATCH[1]}
 
 git rev-parse --git-dir >/dev/null 2>&1 || deny "run gh pr ready from inside the repository."
-bounded_fetch "$base" "$branch" 2>/dev/null || deny "cannot refresh origin/$base and $branch (remote unreachable or too slow): the base-freshness check would run on stale refs, so ready is denied. Check the network and retry."
+bounded_fetch "$base" "$branch" 2>/dev/null || deny "cannot refresh origin/$base and $branch (remote unreachable, too slow, or a ref lock): the base-freshness check would run on stale refs, so ready is denied. Check the network and retry."
 git cat-file -e "$head^{commit}" 2>/dev/null || deny "PR head $head is not in this repo; git fetch origin $branch."
 mb=$(git merge-base "origin/$base" "$head" 2>/dev/null) || deny "no merge base between origin/$base and $head."
 
@@ -59,23 +142,17 @@ tdir=${AI_SETUP_TICKETS:-}
 ticket=$(ls "$tdir/$id"-*.md "$tdir/$id.md" 2>/dev/null | head -1)
 [ -n "$ticket" ] || deny "no ticket $id in $tdir."
 
-ci_dir=${AI_SETUP_CI_RECORDS:-}
-if [ -z "$ci_dir" ]; then
-  if ai_locate "$PWD"; then ci_dir=$AI_MAIN/$AI_PROJECT_REL/.ai-setup/runs/ci-sha; else ci_dir=$(dirname "$tdir")/runs/ci-sha; fi
-fi
-if [ -d "$ci_dir" ]; then
-  rec=$ci_dir/$head.json
-  [ -f "$rec" ] || deny "no CI record for ${head:0:12} in $ci_dir: run pnpm pipeline ci on the pushed head ($branch), then gh pr ready. A later commit, a base merge included, needs its own run."
-  jq -e '.ok == true and (.clean != false) and ((.endSha // .sha) == .sha)' "$rec" >/dev/null 2>&1 ||
-    deny "the CI record for ${head:0:12} is not ok and clean (failed stages: $(jq -r '[.stages[]? | select(.ok != true) | .name] | join(", ")' "$rec" 2>/dev/null)): fix, push, re-run pnpm pipeline ci, then gh pr ready."
-fi
+require_ci_record "$(ci_records_dir "$tdir")" "$head" "gh pr ready"
 
-changed=$(git diff --numstat -M "$mb" "$head" | RE="$exempt_re" awk -F'\t' '
+numstat=$(git diff --numstat -M "$mb" "$head") || deny "cannot count the changed lines of $id (git diff $mb $head failed), so ready is denied."
+changed=$(RE="$exempt_re" awk -F'\t' -v bin="$binary_lines" '
   { p=$3; gsub(/[{][^}]* => /,"",p); gsub(/[}]/,"",p); sub(/^.* => /,"",p)
-    if ($1 != "-" && p !~ ENVIRON["RE"]) n += $1 + $2 } END { print n+0 }')
-risk=normal
-if grep -qE '^risk:[[:space:]]*high' "$ticket" || [ "$("$here/ai-risk" "$ticket" --diff "$mb..$head" 2>/dev/null | head -1)" = high ]; then risk=high; fi
-[ "$risk" = high ] || [ "$changed" -gt "$min" ] || allow "not required: $changed changed lines outside tests/docs (limit $min), risk normal"
+    if ($1 == "-") n += bin; else if (p !~ ENVIRON["RE"]) n += $1 + $2 } END { print n+0 }' <<<"$numstat") ||
+  deny "cannot count the changed lines of $id, so ready is denied."
+risk=$("$here/ai-risk" "$ticket" --diff "$mb..$head" 2>/dev/null | head -1)
+[ "$risk" = high ] || [ "$risk" = normal ] || deny "ai-risk cannot tell the risk of $id (config.json or git), so ready is denied."
+if grep -qE '^risk:[[:space:]]*high' "$ticket"; then risk=high; fi
+[ "$risk" = high ] || [ "$changed" -gt "$min" ] || allow "not required: $changed changed lines outside tests/docs, binary files at $binary_lines each (limit $min), risk normal"
 
 shas=$(grep -oE 'review-and-simplify:[[:space:]]+[0-9a-f]{12,40}[[:space:]]+(approve|comment|request_changes)[[:space:]]+[0-9]+/[0-9]+' "$ticket" |
   awk '{ split($4, c, "/"); if (c[1] + 0 <= c[2] + 0) s[++n] = $2 } END { for (i = n; i > 0; i--) print s[i] }')
@@ -85,4 +162,4 @@ for s in $shas; do
   "$here/ai-patch-equiv" "$old" "$head" "origin/$base" >/dev/null 2>&1 && allow "review-and-simplify at ${s:0:12} holds: same patch as ${head:0:12}"
 done
 newest=${shas%%$'\n'*}
-deny "$id needs ravn-core:review-and-simplify before review ($changed changed lines outside tests/docs, limit $min; risk $risk).${newest:+ The newest line is for ${newest:0:12}, but the PR head is ${head:0:12} with a different patch.} Run it review-only on the branch, fix the real findings or record why not, push, then append to $ticket: review-and-simplify: ${head:0:12} <approve|comment|request_changes> <fixed>/<total>"
+deny "$id needs ravn-core:review-and-simplify before review ($changed changed lines outside tests/docs, binary files at $binary_lines each, limit $min; risk $risk).${newest:+ The newest line is for ${newest:0:12}, but the PR head is ${head:0:12} with a different patch.} Run it review-only on the branch, fix the real findings or record why not, push, then append to $ticket: review-and-simplify: ${head:0:12} <approve|comment|request_changes> <fixed>/<total>"

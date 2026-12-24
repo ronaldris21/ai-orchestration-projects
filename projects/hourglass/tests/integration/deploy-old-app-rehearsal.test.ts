@@ -138,7 +138,8 @@ it.skipIf(!ready)("a migration the running app can't write under: the rehearsal'
   writeFileSync(join(PROJECT_ROOT, "test-results", "deploy-old-app-rehearsal.log"), out); // evidence for the ticket
   expect(code).not.toBe(0);
   // The copy migrated (migrate succeeded), the new image booted on it, then the old app failed its own smoke.
-  expect(out).toMatch(/old app hourglass:[0-9a-f]{12} up on the migrated copy/);
+  // The image "production" runs, although the planted commit's image, built by this deploy, is newer (CLK-235).
+  expect(out).toContain(`old app ${imageRef(head)} up on the migrated copy`);
   expect(out).toContain("fails its smoke on the migrated schema");
   expect(out).toContain("the running app still signs up, tracks time");
   expect(out).not.toContain("▶ prod");
