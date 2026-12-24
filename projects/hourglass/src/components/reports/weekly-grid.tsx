@@ -8,6 +8,8 @@ import { WEEKLY_GROUP_LABELS, type WeeklyGroup } from "@/lib/reports/weekly-url"
 import { cn } from "@/lib/utils";
 import type { WeeklyReport } from "@/server/reports";
 
+// The names give room to the days on a phone, so there they take a second line before they are cut.
+const PHONE_NAMES = "max-sm:px-3 max-sm:[&_[title]]:line-clamp-2 max-sm:[&_[title]]:break-words max-sm:[&_[title]]:whitespace-normal";
 const NUMBER = "px-2 text-right whitespace-nowrap tabular-nums";
 const ROW_HEADER = "px-4 text-left font-medium";
 // The name column stays put while the days scroll under it, so its cells need an opaque fill that matches their row.
@@ -40,7 +42,7 @@ export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
         <TableBody>
           {report.rows.map((row) => (
             <TableRow key={row.key ?? "none"} data-testid="weekly-row" className="group">
-              <th scope="row" className={cn(ROW_HEADER, STICKY, BODY_FILL, "w-full max-w-0 min-w-28 lg:min-w-48")}>
+              <th scope="row" className={cn(ROW_HEADER, STICKY, BODY_FILL, PHONE_NAMES, "w-full max-w-0 min-w-28 lg:min-w-48")}>
                 <Name child={row} />
               </th>
               {row.days.map((seconds, i) => (
