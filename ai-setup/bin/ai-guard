@@ -265,11 +265,12 @@ wt_gate() {
 }
 # judge: prints the hook's answer, or nothing to allow. Any exit but 0 means it could not judge.
 judge() {
-  local fields tool cwd c bytes p dir g
+  local fields tool cwd c bytes p dir g nul
   exec 2>/dev/null
   # @sh quotes each value as one word, so eval only assigns.
-  fields=$(jq -r '.tool_input as $i | @sh "tool=\(.tool_name // "" | tostring) cwd=\(.cwd // "" | tostring) c=\($i.command // "" | tostring) bytes=\($i.command // "" | tostring | utf8bytelength) p=\($i.file_path // $i.notebook_path // "" | tostring) dir=\($i.path // "" | tostring) g=\($i.glob // "" | tostring)"' <<<"$input") && [ -n "$fields" ] || exit 1
-  eval "$fields"
+  fields=$(jq -r '.tool_input as $i | [.tool_name, .cwd, $i.command, $i.file_path // $i.notebook_path, $i.path, $i.glob] | map(. // "" | tostring) | @sh "tool=\(.[0]) cwd=\(.[1]) c=\(.[2]) bytes=\(.[2] | utf8bytelength) p=\(.[3]) dir=\(.[4]) g=\(.[5]) nul=\(any(.[]; index("\u0000")))"' <<<"$input") && [ -n "$fields" ] || exit 1
+  eval "$fields" || exit 1
+  [ "$nul" = false ] || deny "ai-guard: this input holds a character that the hook can't represent, so it is refused. Leave the NUL out."
   case "$tool" in
     Read|Edit|Write|NotebookEdit)
       [ -n "$p" ] && is_secret_path "$p" && [ "$tool" = Read ] && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]."

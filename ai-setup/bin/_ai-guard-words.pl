@@ -14,9 +14,7 @@ my $command = do { local $/; <STDIN> } // die "no command\n";
 (my $bare = $command) =~ tr/\n"'\\/ /d;
 print "worktree\t$bare\n" if index($bare, 'worktree') >= 0;
 print "gh\n" if $command =~ /pr["']?[\s\x80-\xff]+["']?(?:ready|create|edit|merge)|markPullRequestReadyForReview/;
-for my $seg (split /[;&|`\n]|\$\(|[<>]\(/, $command) {
-  print "seg\t$seg\n" if $seg =~ /ai-setup|env|exec|vitest|node[-_]options/i;
-}
+/ai-setup|env|exec|vitest|node[-_]options/i and print "seg\t$_\n" for split /[;&|`\n]|\$\(|[<>]\(/, $command;
 
 # Writing a file (redirect target) is not a leak: drop `> file` before matching. A pipeline stays whole; the commands of
 # a list are judged on their own, so `rm <secret>; git log | tail` is not taken for a reader of the secret.
