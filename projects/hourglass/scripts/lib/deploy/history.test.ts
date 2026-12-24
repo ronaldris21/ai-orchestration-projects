@@ -17,6 +17,7 @@ import {
   testHooksSet,
   deployedBy,
   rehearsalDbName,
+  rollbackChoice,
   rollbackTarget,
   sameCommit,
 } from "./history";
@@ -151,6 +152,124 @@ describe("rollbackTarget", () => {
   it("is null with no older deploy, or when the running commit isn't in the log", () => {
     expect(rollbackTarget([rec("deploy", A, "ok")], A)).toBeNull();
     expect(rollbackTarget([rec("deploy", A, "ok"), rec("deploy", B, "ok")], C)).toBeNull();
+  });
+
+  it("a rollback that restarted the running commit doesn't hide that commit from later rollbacks (CLK-297)", () => {
+    const log = [rec("deploy", A, "ok"), rec("rollback", A, "ok", A.slice(0, 12)), rec("deploy", B, "ok", A)];
+    expect(rollbackTarget(log, B)).toBe(A);
+  });
+
+  it("a deploy that stopped at preflight changes nothing", () => {
+    const log = [rec("deploy", A, "ok"), rec("deploy", B, "ok", A), { ...rec("deploy", C, "failed"), failedStep: "preflight" }];
+    expect(rollbackTarget(log, B)).toBe(A);
+  });
+});
+
+describe("rollbackChoice (CLK-297)", () => {
+  // Production's real history: 30d2dd7, e3083a6, 4a3e4df.
+  const OLD = "30d2dd7ec22172b22758b57b36fde1502425a053";
+  const MID = "e3083a6e6ffcb2f2485fb5f5f36af8dcf0c23630";
+  const NOW = "4a3e4dfab2b972197c6d83fc1e372c7ac2c378d2";
+  const NEW = "f".repeat(40);
+  const at = (r: DeployRecord, time: string, failedStep = ""): DeployRecord => ({ ...r, time, failedStep });
+  const good = [
+    at(rec("deploy", OLD, "ok"), "2026-12-06T10:03:49.756Z"),
+    at(rec("deploy", MID, "ok", OLD), "2026-12-06T13:16:14.504Z"),
+    at(rec("deploy", NOW, "failed", MID), "2026-12-06T17:18:26.954Z", "build"),
+    at(rec("deploy", NOW, "ok", MID), "2026-12-06T17:56:21.843Z"),
+  ];
+  const failedSwap = at(rec("deploy", NEW, "failed", NOW.slice(0, 12)), "2026-12-29T15:10:00.000Z", "prod");
+  const afterFailedSwap = [...good, failedSwap];
+  const running = (sha: string) => ({ sha: sha.slice(0, 12) });
+  const all = () => true;
+  const COMMAND = "pnpm run pipeline rollback --env production --to 4a3e4dfab2b9";
+
+  describe("plain", () => {
+    it("goes to the previous good deploy", () => {
+      expect(rollbackChoice(good, running(NOW), undefined, all)).toMatchObject({ target: MID });
+    });
+
+    it.each([
+      ["the swap was put back, or never finished", afterFailedSwap],
+      ["and a retry then stopped at preflight", [...afterFailedSwap, at(rec("deploy", NEW, "failed"), "2026-12-29T15:20:00.000Z", "preflight")]],
+      ["and a rollback then failed", [...afterFailedSwap, at(rec("rollback", MID, "failed", NOW), "2026-12-29T15:20:00.000Z", "swap")]],
+      ["and testing got a deploy", [...afterFailedSwap, at(rec("test-deploy", A, "ok"), "2026-12-29T15:20:00.000Z")]],
+    ])("refuses after a failed production swap: %s", (_what, log) => {
+      expect(rollbackChoice(log, running(NOW), undefined, all)).toEqual({
+        refuse: `production is already on, or was being put back to, 4a3e4dfab2b9. To restart it: ${COMMAND}`,
+      });
+    });
+
+    it("still goes back when the failed deploy's own commit is what runs", () => {
+      expect(rollbackChoice(afterFailedSwap, running(NEW), undefined, all)).toMatchObject({ target: NOW.slice(0, 12) });
+    });
+
+    it("works again once a later deploy went through", () => {
+      expect(rollbackChoice([...afterFailedSwap, rec("deploy", NEW, "ok", NOW)], running(NEW), undefined, all)).toMatchObject({ target: NOW });
+    });
+
+    it.each([
+      ["the read failed", { reason: "docker ps exited with 1: gone" }, /^cannot tell what production runs: docker ps exited with 1: gone\./],
+      ["there is no container", { reason: "no app-prod container" }, /^cannot tell what production runs: no app-prod container\./],
+    ])("refuses when %s, and names the command for a person", (_what, read, reason) => {
+      const choice = rollbackChoice(good, read, undefined, all);
+      expect(choice).toEqual({ refuse: expect.stringMatching(reason) });
+      expect(choice).toEqual({ refuse: expect.stringContaining(COMMAND) });
+    });
+
+    it("names no command when nothing was ever deployed", () => {
+      expect(rollbackChoice([], { reason: "no app-prod container" }, undefined, all)).toEqual({ refuse: expect.not.stringContaining("--to") });
+    });
+
+    it("says when there is nothing older", () => {
+      expect(rollbackChoice(good.slice(0, 1), running(OLD), undefined, all)).toEqual({ refuse: expect.stringMatching(/^nothing to roll back to/) });
+    });
+  });
+
+  describe("--to", () => {
+    const LIST = [
+      "It would accept:",
+      "  4a3e4dfab2b9  deployed 2026-12-06 17:56 UTC",
+      "  e3083a6e6ffc  deployed 2026-12-06 13:16 UTC",
+      "  30d2dd7ec221  deployed 2026-12-06 10:03 UTC",
+    ].join("\n");
+
+    it("a commit production never ran: refused with the last three it would take (runbook step A3, word for word)", () => {
+      const older = at(rec("deploy", A, "ok"), "2026-12-05T10:00:00.000Z");
+      expect(rollbackChoice([older, ...good, at(rec("rollback", MID, "ok", NOW), "2026-12-07T10:00:00.000Z")], running(NOW), "000000000000", all)).toEqual({
+        refuse: `production never ran 000000000000. Nothing was changed.\n${LIST}`,
+      });
+    });
+
+    it("a commit whose only deploy failed is refused too", () => {
+      expect(rollbackChoice(afterFailedSwap, running(NOW), NEW, all)).toEqual({ refuse: expect.stringMatching(/^production never ran f{12}\./) });
+    });
+
+    it("a commit that can't be used (not on origin/main, or no image) is refused, and isn't in the list", () => {
+      const choice = rollbackChoice(good, running(NOW), MID.slice(0, 12), (sha) => sha !== MID);
+      expect(choice).toEqual({ refuse: expect.stringMatching(/^e3083a6e6ffc is not on origin\/main, or docker lists no image of it\. Nothing was changed\./) });
+      expect(choice).toEqual({ refuse: expect.not.stringContaining("e3083a6e6ffc  deployed") });
+    });
+
+    it("with nothing to accept there is no list", () => {
+      expect(rollbackChoice([], running(NOW), "000000000000", all)).toEqual({ refuse: "production never ran 000000000000. Nothing was changed." });
+    });
+
+    it.each([
+      ["an unreadable container", { reason: "docker hung" }],
+      ["no container", { reason: "no app-prod container" }],
+      ["the same commit running, which restarts it", running(NOW)],
+    ])("takes a good deploy with %s", (_what, read) => {
+      expect(rollbackChoice(afterFailedSwap, read, NOW.slice(0, 12), all)).toEqual({ target: NOW, deployedAt: "2026-12-06T17:56:21.843Z", tested: true });
+    });
+
+    it("`tested`: the running commit, the last served one and the one the newest swap replaced; nothing older", () => {
+      const tested = (log: DeployRecord[], now: string, to: string) => rollbackChoice(log, running(now), to, all);
+      expect(tested(good, NOW, MID)).toMatchObject({ tested: true });
+      expect(tested(good, NOW, OLD)).toMatchObject({ tested: false });
+      expect(tested(afterFailedSwap, NEW, NOW)).toMatchObject({ tested: true });
+      expect(tested(afterFailedSwap, NOW, MID)).toMatchObject({ tested: false });
+    });
   });
 });
 

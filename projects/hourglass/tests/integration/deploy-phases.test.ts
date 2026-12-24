@@ -5,7 +5,7 @@
 // The container is removed on exit or signal. Needs Docker and an existing hourglass image to start from.
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
@@ -88,7 +88,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function spawnDeploy(mode: "testing" | "production" | "full", env: Record<string, string>, dbName = db.name) {
+  function spawnDeploy(mode: "testing" | "production" | "full" | "rollback", env: Record<string, string>, dbName = db.name) {
     const child = spawn(
       process.execPath,
       ["--import", "tsx", join(process.cwd(), "tests/integration/fixtures/standin-deploy.ts"), dbName, join(dir, "backups"), join(dir, "deploys.tsv"), app.name, String(app.port), mode, lockName],
@@ -288,6 +288,33 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
         expect(shaOfImage(await runningImage(app))).toBe(prev);
       } finally {
         await empty.drop();
+        await restoreStandIn();
+      }
+    }, 900_000);
+  });
+
+  describe("a rollback stays possible when the container is gone (CLK-297)", () => {
+    const prevRow = () => ["2026-12-06T17:56:21.843Z", "deploy", prev, "ok", "60", "-", "-", "-", "main"].join("\t");
+
+    it("AC5: a plain rollback refuses and names --to; --to puts the named image back and records who and why", async () => {
+      appendFileSync(join(dir, "deploys.tsv"), `${prevRow()}\n`);
+      removeContainer();
+      try {
+        const before = lastRecord();
+        const plain = spawnDeploy("rollback", {});
+        expect(await plain.exit).toBe(1);
+        expect(plain.out()).toContain(`pnpm run pipeline rollback --env production --to ${prev}`);
+        expect(lastRecord()).toBe(before);
+        expect(await runningImage(app)).toBeNull();
+
+        const named = spawnDeploy("rollback", { HOURGLASS_STANDIN_TO: prev });
+        const code = await named.exit;
+        console.log(named.out());
+        expect(code).toBe(0);
+        expect(shaOfImage(await runningImage(app))).toBe(prev);
+        await waitHealthy(app.url, prev, 5_000);
+        expect(lastRecord()).toMatch(new RegExp(`\\trollback\\t${prev}\\tok\\t\\d+\\t-\\t-\\toperator \\S+ named the target; running image: no ${app.name} container\\t`));
+      } finally {
         await restoreStandIn();
       }
     }, 900_000);

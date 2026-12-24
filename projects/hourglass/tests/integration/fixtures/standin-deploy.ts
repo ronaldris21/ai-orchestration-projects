@@ -7,13 +7,14 @@
 // the backup), argv[8]: the lock name, which must match ^deploy-test-. The regression step runs the single spec
 // tests/e2e/health.spec.ts unless the case sets HOURGLASS_DEPLOY_REGRESSION_SPEC itself. HOURGLASS_STANDIN_TESTING_DB_QUERY
 // is appended to the testing step's database URL (the test step's guard case; use ?port=1, never the production port).
+// argv[7] "rollback": the steps of `pipeline rollback` on the stand-in, with HOURGLASS_STANDIN_TO as its --to and argv[4] as the history.
 // HOURGLASS_STANDIN_FIRST_DEPLOY=1 declares a first production deploy.
 import { execFileSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { testingDbUrl, testingDbUrlInNetwork } from "../../../scripts/lib/deploy/database";
 import { type AppTarget, assertStandalone } from "../../../scripts/lib/deploy/docker";
-import { formatRecord } from "../../../scripts/lib/deploy/history";
-import { runDeploy } from "../../../scripts/lib/deploy/pipeline";
+import { formatRecord, parseRecords } from "../../../scripts/lib/deploy/history";
+import { runDeploy, runRollback } from "../../../scripts/lib/deploy/pipeline";
 import { LockBusyError, acquireLock } from "../../../scripts/lib/lock";
 
 const [dbName = "", backupsDir = "", recordFile = "", name = "", port = "", mode = "production", lockName = ""] = process.argv.slice(2);
@@ -44,7 +45,8 @@ const asTesting = mode === "testing";
 const withTesting = asTesting || mode === "full";
 process.env.HOURGLASS_DEPLOY_REGRESSION_SPEC ||= "tests/e2e/health.spec.ts";
 const db = { url: testingDbUrl(dbName), container: "db-test" as const, dbName };
-const code = await runDeploy(lock, {
+const record = (r: Parameters<typeof formatRecord>[0]) => appendFileSync(recordFile, `${formatRecord(r)}\n`);
+const deployStandIn = () => runDeploy(lock, {
   sha,
   branch: "stand-in",
   action: asTesting ? "test-deploy" : "deploy",
@@ -55,8 +57,13 @@ const code = await runDeploy(lock, {
     label: "stand-in production", app, db, backupsDir, restoreHint: false,
     firstDeploy: process.env.HOURGLASS_STANDIN_FIRST_DEPLOY === "1", lastServed: "",
   },
-  record: (r) => appendFileSync(recordFile, `${formatRecord(r)}\n`),
+  record,
   settleMs: 0, // the private deploy-test-* lock has no earlier holder to wait for (guard.test.ts proves the wait itself)
 });
+const rollBackStandIn = () => runRollback(lock, {
+  app, to: process.env.HOURGLASS_STANDIN_TO || undefined, records: () => parseRecords(readFileSync(recordFile, "utf8")),
+  eligible: () => true, record, settleMs: 0,
+});
+const code = await (mode === "rollback" ? rollBackStandIn() : deployStandIn());
 await lock.release();
 process.exit(code);

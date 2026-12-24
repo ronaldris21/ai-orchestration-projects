@@ -49,9 +49,9 @@ export const readImageCases: ReadImageCase[] = [
   { name: "declared a first deploy, but a container is there", containers: one, firstDeploy: true, read: RUNNING, prove: /runs hourglass:a{12}: drop --first-production-deploy/ },
   { name: "no container, nothing else either: the message names the flag", containers: [], tables: 0, recorded: 0, read: "", prove: /no app-ci-\S+ container.*--first-production-deploy/ },
   { name: "no container, but the database has tables", containers: [], read: "", prove: TELL_OWNER },
-  { name: "no container, but a deploy is on record", containers: [], tables: 0, recorded: 0, lastServed: OTHER.padEnd(40, "0"), read: "", prove: /last served hourglass:b{12}.*tell the owner, change nothing$/ },
+  { name: "no container, but a deploy is on record", containers: [], tables: 0, recorded: 0, lastServed: OTHER.padEnd(40, "0"), read: "", prove: /last served hourglass:b{12}.*The owner runs, in a terminal: pnpm run pipeline rollback --env production --to b{12}$/ },
   { name: "declared, no container, no record, empty database", containers: [], tables: 0, recorded: 0, firstDeploy: true, read: "", prove: { sha: "", recorded: 0 } },
   { name: "declared, but the database has tables", containers: [], firstDeploy: true, read: "", prove: TELL_OWNER },
-  { name: "declared, but a deploy is on record", containers: [], tables: 0, recorded: 0, firstDeploy: true, lastServed: OTHER, read: "", prove: TELL_OWNER },
+  { name: "declared, but a deploy is on record", containers: [], tables: 0, recorded: 0, firstDeploy: true, lastServed: OTHER, read: "", prove: /rollback --env production --to b{12}$/ },
   { name: "declared, but something answers on the address", containers: [], tables: 0, recorded: 0, firstDeploy: true, squatted: "ipv4", read: "", prove: /something answers on 127\.0\.0\.1:\d+/ },
 ];
