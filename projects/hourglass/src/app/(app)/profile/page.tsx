@@ -16,7 +16,7 @@ export default async function ProfilePage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold tracking-tight">Profile</h1>
-      <ProfileForm name={user.name} email={user.email} timezone={user.timezone} zones={zones} />
+      <ProfileForm name={user.name} email={user.email} timezone={user.timezone} zones={zones} prefs={user.prefs} />
       <PasswordForm changed={changed} />
       <OtherDevicesForm />
     </div>

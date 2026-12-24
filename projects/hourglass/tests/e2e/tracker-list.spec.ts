@@ -173,3 +173,25 @@ test("500 entries in one week render, with the week total equal to the sum of th
   await expect(page.getByTestId("week-total").first()).toHaveText("8:20:00");
   await expect(page.getByTestId("entry-day")).toHaveCount(7);
 });
+
+test("changing the week start moves an entry between This week and Last week", async ({ page, db, workspace }) => {
+  const today = localDate(new Date(), timeZone);
+  const sundayToday = startOfWeekDate(today, 0) === today;
+  // Off Sunday, last Sunday is "Last week" under Monday and "This week" under Sunday. On a Sunday, the Monday before is
+  // "This week" under Monday and "Last week" under Saturday.
+  const day = sundayToday ? addDays(today, -6) : startOfWeekDate(today, 0);
+  const [before, chosen, after] = sundayToday ? ["This week", "saturday", "Last week"] : ["Last week", "sunday", "This week"];
+  await seed(db, workspace, [{ start: at(day, 12), seconds: 600, description: "Weekend work" }]);
+  await page.goto("/tracker");
+  const week = page.getByTestId("entry-week").filter({ hasText: "Weekend work" });
+  await expect(week.getByRole("heading", { level: 2 })).toHaveText(before);
+
+  await page.getByLabel("Account menu").click();
+  await page.locator('a[href="/profile"]').click();
+  await page.getByLabel("Week starts on").selectOption(chosen);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status")).toHaveText("Profile saved.");
+
+  await page.getByRole("link", { name: "Time tracker" }).click();
+  await expect(week.getByRole("heading", { level: 2 })).toHaveText(after);
+});

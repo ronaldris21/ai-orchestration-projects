@@ -14,6 +14,9 @@
 // production is swapped back if this run had touched it, and only then is the lock released. Every irreversible step
 // is preceded by `lock.assertHeld()`.
 //
+// A deploy also needs the deploy test chain to have passed on its tree (../deploy-tests-gate.ts). That gate runs before
+// the lock, so it never holds up a rollback.
+//
 // The pipeline migrates by calling runMigrations directly, after the backup and the rehearsal. It does not go through
 // `pnpm db:migrate` and does not set HOURGLASS_DEPLOY.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -21,6 +24,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readd
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { registerCleanup } from "../cleanup";
+import { DeployTestsFailed, deployTestsDeps, ensureDeployTests } from "../deploy-tests-gate";
 import { PROJECT_ROOT, maskSecrets } from "../env";
 import type { ApplyOptions } from "../migrate";
 import { DEPLOY_LOCK, type Lock, LockBusyError, acquireLock } from "../lock";
@@ -158,24 +162,14 @@ const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right af
 
 export type DeployOptions = { env?: DeployTarget; allowBranch?: boolean };
 
-export async function deploy(opts: DeployOptions = {}): Promise<number> {
-  const target: DeployTarget = opts.env ?? "production";
-  const refusal = testHookRefusal(testHooksSet(process.env), target, opts.allowBranch === true);
-  if (refusal) {
-    console.error(`refusing to deploy to ${target}: ${refusal}. Nothing was changed.`);
-    return 1;
-  }
-  return underDeployLock((lock) => deployLocked(lock, opts));
-}
-
-async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
-  // 0. Pin the commit. Everything below uses `sha`, never HEAD or main again.
+/** HEAD with the refusals that need no lock. Prints why and returns null when this commit may not be deployed. */
+function pinRelease(opts: DeployOptions): { sha: string; branch: string; blocked: string | null; target: DeployTarget; want: string } | null {
   const sha = git("rev-parse", "HEAD");
   const branch = git("rev-parse", "--abbrev-ref", "HEAD");
   const dirty = git("status", "--porcelain", "--untracked-files=no", "--", ".") !== "";
   if (dirty) {
     console.error(`refusing to deploy: tracked files under ${PROJECT_ROOT} have uncommitted changes`);
-    return 1;
+    return null;
   }
   const target: DeployTarget = opts.env ?? "production";
   const want = RELEASE_BRANCH[target];
@@ -192,15 +186,48 @@ async function deployLocked(lock: Lock, opts: DeployOptions): Promise<number> {
         ? "`pnpm pipeline deploy-testing` ships the testing branch to testing."
         : "`pnpm run pipeline deploy --allow-branch` ships it to testing only.";
     console.error(`refusing to deploy ${tagOf(sha)} to ${target}: ${blocked}. ${hint}`);
+    return null;
+  }
+  return { sha, branch, blocked, target, want };
+}
+
+export async function deploy(opts: DeployOptions = {}): Promise<number> {
+  const target: DeployTarget = opts.env ?? "production";
+  const refusal = testHookRefusal(testHooksSet(process.env), target, opts.allowBranch === true);
+  if (refusal) {
+    console.error(`refusing to deploy to ${target}: ${refusal}. Nothing was changed.`);
     return 1;
   }
+  const release = pinRelease(opts);
+  if (!release) return 1;
+  let proof: string;
+  try {
+    proof = await ensureDeployTests(release.sha, deployTestsDeps(makeLogger(`deploy ${tagOf(release.sha)}`).log));
+  } catch (err) {
+    if (!(err instanceof DeployTestsFailed)) throw err;
+    console.error(`refusing to deploy ${tagOf(release.sha)}: ${err.message}. Nothing was changed.`);
+    return 1;
+  }
+  return underDeployLock((lock) => deployLocked(lock, { ...opts, pinnedSha: release.sha, testsNote: `deploy tests: ${proof}` }));
+}
+
+async function deployLocked(lock: Lock, opts: DeployOptions & { pinnedSha: string; testsNote: string }): Promise<number> {
+  // 0. Pin the commit. Everything below uses `sha`, never HEAD or main again.
+  const head = git("rev-parse", "HEAD");
+  if (head !== opts.pinnedSha) {
+    console.error(`refusing to deploy: HEAD moved during the deploy tests (${tagOf(opts.pinnedSha)} → ${tagOf(head)})`);
+    return 1;
+  }
+  const release = pinRelease(opts);
+  if (!release) return 1;
+  const { sha, branch, blocked, target, want } = release;
   const testingOnly = target === "testing" || blocked !== null;
   return runDeploy(lock, {
     sha,
     branch,
     action: testingOnly ? "test-deploy" : "deploy",
     banner: testingOnly ? ` · TESTING ONLY${blocked ? `: ${blocked}` : ` (${want} → testing)`}` : "",
-    note: blocked ? `testing only: ${blocked}` : "",
+    note: [blocked ? `testing only: ${blocked}` : "", opts.testsNote].filter(Boolean).join("; "),
     testing: { app: APP["app-test"], dbUrl: envUrl("testing") },
     production: testingOnly
       ? null

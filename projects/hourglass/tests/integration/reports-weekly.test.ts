@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { NO_FILTERS, type ReportFilterState } from "@/lib/reports/filters";
 import type { Context } from "@/server/context";
 
@@ -99,8 +100,8 @@ afterAll(async () => {
   await sql.end();
 });
 
-function as(person: Person, role: Context["role"], timezone = "UTC") {
-  current.ctx = { user: { id: person.id, name: person.name, email: "x@example.test", timezone }, workspace: { id: wsA, name: "A" }, role, sessionId: "s" };
+function as(person: Person, role: Context["role"], timezone = "UTC", weekStart: Preferences["weekStart"] = "monday") {
+  current.ctx = { user: { id: person.id, name: person.name, email: "x@example.test", timezone, prefs: { ...DEFAULT_PREFERENCES, weekStart } }, workspace: { id: wsA, name: "A" }, role, sessionId: "s" };
 }
 
 async function weekly(options: { day?: string; group?: "project" | "user"; idle?: boolean; filters?: Partial<ReportFilterState> } = {}) {
@@ -147,6 +148,22 @@ describe("getWeeklyReport", () => {
     expect(report.dayTotals).toEqual([3, 3600, 8, 0, 16, 0, 96]);
     const before = await weekly({ day: "2026-10-26" });
     expect(before.dayTotals).toEqual([0, 0, 0, 0, 0, 0, 128]);
+  });
+
+  it("starts the week on the caller's week start, across both daylight saving changes", async () => {
+    // In New York 2026-03-08 has 23 hours and 2026-11-01 has 25. Both are Sundays.
+    await seed(owner, "2026-03-08T04:59:00Z", 1); // Saturday 23:59, the week before
+    await seed(owner, "2026-03-08T05:00:00Z", 2); // Sunday 00:00
+    await seed(owner, "2026-03-09T04:30:00Z", 4); // Monday 00:30, still Sunday if the day were taken as 24 hours
+    await seed(owner, "2026-03-15T03:59:00Z", 8); // Saturday 23:59
+    await seed(owner, "2026-03-15T04:00:00Z", 16); // Sunday 00:00, the week after
+    as(owner, "owner", "America/New_York", "sunday");
+    const spring = await weekly({ day: "2026-03-11" });
+    expect(spring.days).toEqual(["2026-03-08", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12", "2026-03-13", "2026-03-14"]);
+    expect(spring.dayTotals).toEqual([2, 4, 0, 0, 0, 0, 8]);
+    const autumn = await weekly();
+    expect([autumn.days[0], autumn.days[6]]).toEqual(["2026-11-01", "2026-11-07"]);
+    expect(autumn.dayTotals).toEqual([128, 3, 3600, 8, 0, 16, 0]);
   });
 
   it.each<[string, Partial<ReportFilterState>]>([
