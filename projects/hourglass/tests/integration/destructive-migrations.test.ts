@@ -170,7 +170,7 @@ describe("DROP COLUMN whose name is still used elsewhere (CLK-360)", () => {
           .map(([t, cols]) => `export const ${t} = pgTable("${t}", { id: text("id").primaryKey()${cols.map((n) => `, ${n}: text("${n}")`).join("")} });\n`)
           .join(""),
     );
-  /** A ref that production could run: main plus one change. */
+  /** A ref to judge against: main plus one change. */
   const deployedWith = (ref: string, change: () => void) => {
     c.git("switch", "-q", "-c", ref, "main");
     change();
