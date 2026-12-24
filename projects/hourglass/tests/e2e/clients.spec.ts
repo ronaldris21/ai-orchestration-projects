@@ -463,6 +463,7 @@ test.describe("Clients page", () => {
     const opened = page.waitForEvent("popup");
     await kept.getByRole("link", { name: "Log in in a new tab" }).click();
     const login = await opened;
+    await login.waitForLoadState();
     await login.getByLabel("Email").fill(account.email);
     await login.getByLabel("Password").fill(ACCOUNT_PASSWORD);
     await submitted(login, () => login.getByRole("button", { name: "Log in" }).click());

@@ -41,8 +41,9 @@ function useKeyboardFocus(): () => Focus {
   const input = useRef({ presses: 0, keyboard: false });
   useEffect(() => {
     const note = (e: Event) => {
-      if (e.type === "click") return void ((e as MouseEvent).detail === 0 && (input.current.keyboard = true));
-      input.current = { presses: input.current.presses + 1, keyboard: e.type === "keydown" };
+      // A click with no pointer behind it is a screen reader's. Any other click follows a press already counted.
+      if (e.type !== "click") input.current = { presses: input.current.presses + 1, keyboard: e.type === "keydown" };
+      else if ((e as MouseEvent).detail === 0) input.current.keyboard = true;
     };
     const types = ["keydown", "pointerdown", "click"];
     for (const type of types) document.addEventListener(type, note, true);
