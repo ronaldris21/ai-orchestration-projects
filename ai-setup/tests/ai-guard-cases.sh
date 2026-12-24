@@ -1114,6 +1114,7 @@ for b in jq perl; do
   script "$b" 'exit 1'; lrow deny "$b exits 1" "$(broken)" "could not check"
   rm "$lim/bin/$b"; ln -s "$(command -v $b)" "$lim/bin/$b"
 done
+rm "$lim/bin/grep"; printf 'gh pr merge 5 --merge' | cj > "$lim/in"; lrow deny "a gate whose grep is missing" "$(broken)" "could not check"
 for j in 'worktree add {' ''; do lrow deny "input that is not JSON: '$j'" "$(printf %s "$j" | "$g" 2>/dev/null)" "could not check"; done
 
 # A reason too long for one argument still refuses.
@@ -1125,5 +1126,6 @@ ltrue "a 1.2 MB reason is cut to under 4 KB (${#out})" [ "${#out}" -gt 0 -a "${#
 # Text that the same call runs. Refused before these limits existed too: the rows keep it so.
 lrow deny "a script written and run in one call" "$(printf 'cat > x.sh <<X\ncat %s.dev\nX\nbash x.sh' "$E" | cj | "$g")" "would print or copy"
 lrow deny "a heredoc piped to a shell" "$(printf 'cat <<X | sh\ncat %s.dev\nX' "$E" | cj | "$g")" "would print or copy"
+lrow deny "a no-break space after the name" "$(printf 'cat %s\302\240x' "$E" | cj | "$g")" "would print or copy"
 rm -rf "${lim:?}"
 exit $fail

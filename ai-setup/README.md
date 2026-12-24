@@ -19,7 +19,7 @@ To install the plugin:
 
 - Claude Code, signed in. Run `claude update` first.
 - `git` 2.38 or later, `bash`, `curl`.
-- `jq`. Without it the safety hook allows every call.
+- `jq` and `perl` (macOS has it). Without them the safety hook refuses every shell command.
 - `node`, for the gate that stops heavy test runs on a busy machine.
 
 To run the team on a project, also:
@@ -184,6 +184,10 @@ All of this applies **in every repository**, with or without ai-setup. A refusal
 `ai-review-gate:`. The hook reads the command's text, so a command that only quotes one of these can be refused too.
 It is not a sandbox: it stops common mistakes, not a determined command.
 
+It fails closed. It needs `jq` and `perl`. When it takes over 20 seconds, or one of its tools is missing or fails, the
+call is refused. If the hook itself is cut off or can't start, `onFailure: "block"` in `hooks.json` refuses the call from
+Claude Code 2.1.295 on; an older version ignores that field and lets the call through.
+
 Secrets. The names covered are `.env`, and `.env` with a single suffix, such as `.env.local` or `.env.production`
 (`.env.example` and `.env.sample` are allowed). Do not rely on this guard as your only protection for secrets.
 
@@ -203,6 +207,8 @@ Node settings, which protect the test-load gate and are refused even where the g
 - Writing to `~/.local/state/ai-setup/load-gate/`, or running a command on `~/.local/state/ai-setup/` that could change
   it, `cd` included.
 
+Size: any shell command over 64 KB. Split it, or write the text with the Write tool.
+
 Worktrees:
 
 - `git worktree add`, in a repository that uses [treehouse](https://github.com/kunchenguid/treehouse) for its worktrees.
@@ -211,7 +217,7 @@ GitHub CLI:
 
 - `gh pr merge` when the hook cannot find the PR's head commit: the PR is a variable (`gh pr merge "$PR"`), or `gh` is
   missing, not signed in or finds no PR, or the command names more than one. `--match-head-commit <full sha>` avoids the lookup.
-- More than four `gh pr merge` in one command, a command over 64 KB that has one, or one with an unclosed `$(`.
+- More than four `gh pr merge` in one command, or one with an unclosed `$(`.
 - `gh pr ready` without a PR written out (bare, or `gh pr ready "$PR"`), or when `gh` cannot find it. `--undo` is
   allowed.
 - `gh pr ready` for **any branch named `t/<ID>-...`**, such as `t/ABC-1-fix`, in a repository without ai-setup.
