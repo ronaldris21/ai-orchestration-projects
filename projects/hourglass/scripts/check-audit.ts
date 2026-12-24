@@ -5,10 +5,10 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { auditProblems } from "./lib/audit";
-import { PROJECT_ROOT } from "./lib/env";
+import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 
 function fail(message: string): never {
-  console.error(`audit: ${message}`);
+  console.error(maskSecrets(`audit: ${message}`));
   process.exit(1);
 }
 
@@ -28,6 +28,6 @@ function readReport(): string {
 }
 
 const { problems, notes } = auditProblems(readReport(), readFileSync(join(PROJECT_ROOT, "audit-allow.json"), "utf8"), new Date());
-for (const note of notes) console.log(`audit: note: ${note}`);
+for (const note of notes) console.log(maskSecrets(`audit: note: ${note}`));
 if (problems.length) fail(`${problems.join("\n")}\nTriage: docs/operations.md, "Dependency advisories".`);
 console.log("audit ok");
