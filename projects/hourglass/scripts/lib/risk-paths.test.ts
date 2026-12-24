@@ -121,7 +121,6 @@ const HARMLESS: Record<string, string[]> = {
     "scripts/lib/ports.ts",
     "scripts/lib/preview.ts",
     "scripts/lib/quality.ts",
-    "scripts/lib/release-env.ts",
     "scripts/lib/server.ts",
     "scripts/lib/test-changed.ts",
     "scripts/lib/test-pools.ts",
@@ -137,12 +136,14 @@ const HARMLESS: Record<string, string[]> = {
     "scripts/lib/health-status.ts",
     "scripts/lib/row-digest.ts",
   ],
-  "Shared readers of settings and processes, each with callers' tests": [
-    "scripts/lib/app-urls.ts",
-    "scripts/lib/env.ts",
+  "Shared readers of settings, each with its callers' tests": ["scripts/lib/app-urls.ts", "scripts/lib/env.ts"],
+  "Says which pids are alive or ours, for locks and previews: it has its own tests, and lock.ts and db.ts are listed": [
     "scripts/lib/proc.ts",
   ],
-  "Development deploys, worktrees and the launch agent; production's order is in plan.ts and run.ts, which are listed": [
+  "Variables kept from the release gate's tests: the e2e setup also refuses to run if one gets through": [
+    "scripts/lib/release-env.ts",
+  ],
+  "The dev deploy, worktrees, shared I/O and the launch agent; the order of deploys is in plan.ts and run.ts, which are listed": [
     "scripts/lib/cd/develop.ts",
     "scripts/lib/cd/exec.ts",
     "scripts/lib/cd/launchd.ts",
@@ -151,7 +152,7 @@ const HARMLESS: Record<string, string[]> = {
   "Keeps `cd` waiting after it loses its lock: it has its own tests, and lock.ts, which decides who holds it, is listed": [
     "scripts/lib/cd/retake.ts",
   ],
-  "Drives a browser; what it may write to is in policy.ts, which is listed": [
+  "Drives a browser and applies policy.ts, which is listed and decides what it may write to": [
     "scripts/hg.ts",
     "scripts/hg/args.ts",
     "scripts/hg/driver.ts",
@@ -179,7 +180,8 @@ function problems({ riskPaths, pending, harmless }: Lists, files: string[]): str
   const exists = (path: string) => (path.endsWith("/") ? files.some((f) => f.startsWith(path)) : files.includes(path));
   const found: string[] = [];
   for (const entry of riskPaths) {
-    // A prefix, as ai-risk matches it: `src/db/schema` covers the folder of that name.
+    // A prefix (`src/db/schema` covers that folder), from the start of the path. ai-risk also matches after a `/`,
+    // which here would let a namesake elsewhere hide a renamed file.
     const matches = files.some((f) => f.startsWith(entry));
     const ticket = pending[entry];
     if (ticket === undefined && !matches) found.push(`${entry}: matches no file; fix or remove this riskPaths entry`);
