@@ -515,7 +515,7 @@ for (const theme of THEMES) {
       await snap(page, "clients-archive-toast", theme);
       await page.context().setOffline(true);
       await page.getByTestId("client-toast").getByRole("button", { name: "Undo" }).click();
-      await expect(page.getByTestId("client-toast")).toContainText("Couldn't undo archiving Acme Co");
+      await expect(page.getByTestId("client-toast")).toContainText("Couldn't confirm the Undo of archiving Acme Co");
       await page.mouse.move(0, 0);
       await snap(page, "clients-undo-offline", theme);
     });

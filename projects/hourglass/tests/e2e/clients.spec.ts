@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
 
@@ -25,6 +25,45 @@ async function archiveFromMenu(page: Page, name: string) {
   await page.getByRole("button", { name: `More actions for ${name}` }).click();
   await page.getByRole("menuitem", { name: "Archive" }).click();
 }
+
+async function archiveByKeyboard(page: Page, name: string) {
+  await page.getByRole("button", { name: `More actions for ${name}` }).press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Archive" })).toBeFocused();
+  await page.keyboard.press("Enter");
+}
+
+const toastSaying = (page: Page, text: string) => page.getByTestId("client-toast").filter({ hasText: text });
+const undoIn = (toast: Locator) => toast.getByRole("button", { name: "Undo" });
+
+/** Runs `handle` on every server action the Clients page sends from here on; everything else goes through. */
+async function onActions(page: Page, handle: (route: Route) => Promise<unknown>) {
+  await page.route("**/clients*", (route) => (route.request().method() === "POST" ? handle(route) : route.fallback()));
+}
+
+/** Holds the server actions back until the returned function is called. */
+async function holdActions(page: Page): Promise<() => void> {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await onActions(page, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
+
+/** The next server action reaches the server, and its answer is lost on the way back. */
+async function loseNextAnswer(page: Page) {
+  let lost = false;
+  await onActions(page, async (route) => {
+    if (lost) return route.continue();
+    lost = true;
+    await route.fetch();
+    await route.abort();
+  });
+}
+
+const UNDO_UNCONFIRMED = (name: string) => `Couldn't confirm the Undo of archiving ${name}: no answer from the server.`;
+const WENT_WRONG = "something went wrong. Reload the page, and sign in again if asked.";
 
 /** Uncaught errors and unhandled rejections of the page, collected from now on. */
 function pageErrors(page: Page): string[] {
@@ -234,7 +273,7 @@ test.describe("Clients page", () => {
 
     await page.context().setOffline(true);
     await toast.getByRole("button", { name: "Undo" }).click();
-    await expect(toast).toContainText("Couldn't undo archiving Globex: no answer from the server.");
+    await expect(toast).toContainText(UNDO_UNCONFIRMED("Globex"));
     await page.clock.runFor(60_000);
     await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
     await expect(toast.getByRole("button", { name: "Dismiss" })).toBeVisible();
@@ -257,12 +296,12 @@ test.describe("Clients page", () => {
     await page.context().setOffline(true);
     await archiveFromMenu(page, "Solo");
     const toast = page.getByTestId("client-toast");
-    await expect(toast).toContainText("Couldn't archive Solo: no answer from the server.");
+    await expect(toast).toContainText("Couldn't confirm that Solo was archived: no answer from the server.");
 
     await archiveFromMenu(page, "Globex");
     const dialog = page.getByRole("dialog", { name: 'Archive "Globex"?' });
     await dialog.getByRole("button", { name: "Archive client and projects" }).click();
-    await expect(dialog.getByTestId("archive-client-error")).toContainText("Couldn't archive Globex: no answer from the server.");
+    await expect(dialog.getByTestId("archive-client-error")).toContainText("Couldn't confirm that Globex was archived: no answer from the server.");
     expect(await isArchived(db, solo)).toBe(false);
 
     await page.context().setOffline(false);
@@ -272,7 +311,7 @@ test.describe("Clients page", () => {
     await page.context().setOffline(true);
     await page.getByRole("button", { name: "More actions for Solo" }).click();
     await page.getByRole("menuitem", { name: "Restore" }).click();
-    await expect(toast).toContainText("Couldn't restore Solo: no answer from the server.");
+    await expect(toast).toContainText("Couldn't confirm that Solo was restored: no answer from the server.");
     expect(errors).toEqual([]);
   });
 
@@ -356,6 +395,143 @@ test.describe("Clients page", () => {
     await page.getByRole("menuitem", { name: "Restore" }).click();
     const toast = page.getByTestId("client-toast");
     await expect(toast).toHaveText("Solo restored.");
+  });
+
+  for (const [doing, act] of [
+    ["typing", (page: Page) => page.getByLabel("New client name").pressSequentially("Blue")],
+    ["clicking", (page: Page) => page.getByLabel("New client name").click()],
+  ] as const) {
+    test(`an answer that arrives after ${doing} leaves focus where it is (CLK-170)`, async ({ page, db, workspace }) => {
+      const id = await seedClient(db, workspace, "Solo");
+      await page.goto("/clients");
+      const release = await holdActions(page);
+      await archiveByKeyboard(page, "Solo");
+      await act(page);
+      release();
+      await expect(toastSaying(page, "Archived Solo.")).toBeVisible();
+      await expect(page.getByTestId("clients-empty")).toBeVisible();
+      await expect(page.getByLabel("New client name")).toBeFocused();
+      await page.keyboard.press("Space");
+      expect(await isArchived(db, id)).toBe(true);
+    });
+  }
+
+  test("a second Undo refused after a lost answer says the first may have gone through (CLK-170)", async ({ page, db, workspace }) => {
+    const id = await seedClient(db, workspace, "Solo");
+    await page.goto("/clients");
+    await archiveFromMenu(page, "Solo");
+    await expect(toastSaying(page, "Archived Solo.")).toBeVisible();
+    await loseNextAnswer(page);
+    await undoIn(toastSaying(page, "Archived Solo.")).click();
+    const kept = toastSaying(page, UNDO_UNCONFIRMED("Solo"));
+    await expect(kept).toBeVisible();
+    expect(await isArchived(db, id)).toBe(false);
+
+    await undoIn(kept).click();
+    await expect(toastSaying(page, "The earlier Undo of archiving Solo may have gone through: check the list.")).toBeVisible();
+    await expect(page.getByTestId("client-toast")).not.toContainText("Nothing was restored");
+    await expect(page.getByTestId("client-row")).toContainText("Solo");
+  });
+
+  test("an archive whose answer is lost is worded as unconfirmed (CLK-170)", async ({ page, db, workspace }) => {
+    const id = await seedClient(db, workspace, "Solo");
+    await page.goto("/clients");
+    await loseNextAnswer(page);
+    await archiveFromMenu(page, "Solo");
+    await expect(page.getByTestId("client-toast")).toContainText("Couldn't confirm that Solo was archived");
+    expect(await isArchived(db, id)).toBe(true);
+  });
+
+  test("signed out in another tab: Undo, archive and restore do not blame the connection (CLK-170)", async ({ page, db, workspace }) => {
+    await seedClient(db, workspace, "Solo");
+    await seedClient(db, workspace, "Other");
+    await page.goto("/clients");
+    await archiveFromMenu(page, "Solo");
+    const offer = toastSaying(page, "Archived Solo.");
+    await expect(offer).toBeVisible();
+    await page.context().clearCookies();
+
+    await undoIn(offer).click();
+    await expect(toastSaying(page, `Couldn't confirm the Undo of archiving Solo: ${WENT_WRONG}`)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+    await archiveFromMenu(page, "Other");
+    await expect(page.getByTestId("client-toast")).toContainText(`Couldn't confirm that Other was archived: ${WENT_WRONG}`);
+    await expect(page.getByTestId("client-toast")).not.toContainText("connection");
+  });
+
+  test("a server error and a tab left open across a deploy say to reload, not to check the connection (CLK-170)", async ({ page, db, workspace }) => {
+    const id = await seedClient(db, workspace, "Solo");
+    await page.goto("/clients");
+    // Only this test's workspace: the database is shared with the tests running beside this one.
+    const name = `fail_${workspace.id.replaceAll("-", "")}`;
+    await db.unsafe(`create function ${name}() returns trigger language plpgsql as $$ begin if new.workspace_id = '${workspace.id}' then raise exception 'forced'; end if; return new; end $$`);
+    await db.unsafe(`create trigger ${name} before update on clients for each row execute function ${name}()`);
+    try {
+      await archiveFromMenu(page, "Solo");
+      await expect(page.getByTestId("client-toast")).toContainText(`Couldn't confirm that Solo was archived: ${WENT_WRONG}`);
+    } finally {
+      await db.unsafe(`drop trigger ${name} on clients`);
+      await db.unsafe(`drop function ${name}()`);
+    }
+
+    await page.goto("/clients");
+    await onActions(page, (route) => route.continue({ headers: { ...route.request().headers(), "next-action": "0".repeat(42) } }));
+    await archiveFromMenu(page, "Solo");
+    await expect(page.getByTestId("client-toast")).toContainText(`Couldn't confirm that Solo was archived: ${WENT_WRONG}`);
+    expect(await isArchived(db, id)).toBe(false);
+  });
+
+  test("a notice without an Undo leaves a kept Undo alone, and Escape dismisses it (CLK-170)", async ({ page, db, workspace }) => {
+    const solo = await seedClient(db, workspace, "Solo");
+    await seedClient(db, workspace, "Other");
+    await page.clock.install();
+    await page.goto("/clients");
+    await archiveFromMenu(page, "Solo");
+    await expect(toastSaying(page, "Archived Solo.")).toBeVisible();
+    await page.context().setOffline(true);
+    await undoIn(toastSaying(page, "Archived Solo.")).click();
+    const kept = toastSaying(page, UNDO_UNCONFIRMED("Solo"));
+    await expect(kept).toBeVisible();
+
+    await archiveFromMenu(page, "Other");
+    await expect(toastSaying(page, "Couldn't confirm that Other was archived")).toBeVisible();
+    await page.clock.runFor(60_000);
+    await expect(toastSaying(page, "Other")).toHaveCount(0);
+    await expect(undoIn(kept)).toBeVisible();
+
+    await page.context().setOffline(false);
+    await undoIn(kept).press("Escape");
+    await expect(page.getByTestId("client-toast")).toHaveCount(0);
+    expect(await isArchived(db, solo)).toBe(true);
+  });
+
+  test("a later archive offers its Undo beside a kept one, and both work (CLK-170)", async ({ page, db, workspace }) => {
+    const solo = await seedClient(db, workspace, "Solo");
+    const other = await seedClient(db, workspace, "Other");
+    await page.goto("/clients");
+    await archiveFromMenu(page, "Solo");
+    await expect(toastSaying(page, "Archived Solo.")).toBeVisible();
+    await loseNextAnswer(page);
+    await undoIn(toastSaying(page, "Archived Solo.")).click();
+    const kept = toastSaying(page, UNDO_UNCONFIRMED("Solo"));
+    await expect(kept).toBeVisible();
+    // The lost Undo did restore Solo: archive it again by hand, so that both have something to undo.
+    await db`update clients set archived_at = null where id = ${solo}`;
+
+    await archiveFromMenu(page, "Other");
+    await undoIn(toastSaying(page, "Archived Other.")).click();
+    await expect(toastSaying(page, "Restored Other.")).toBeVisible();
+    await expect(undoIn(kept)).toBeVisible();
+    expect(await isArchived(db, other)).toBe(false);
+  });
+
+  test("after an Undo by keyboard, focus lands on the restored client's row (CLK-170)", async ({ page, db, workspace }) => {
+    await seedClient(db, workspace, "Solo");
+    await page.goto("/clients");
+    await archiveByKeyboard(page, "Solo");
+    await expect(undoIn(page.getByTestId("client-toast"))).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "More actions for Solo" })).toBeFocused();
   });
 
   test("changing the status filter right after typing a search keeps both (CLK-37)", async ({ page }) => {
