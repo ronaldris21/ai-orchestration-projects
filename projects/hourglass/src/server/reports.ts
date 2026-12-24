@@ -12,6 +12,7 @@ import { cache } from "react";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { clients, projects, tags, timeEntries, timeEntryTags, user, workspaceMembers } from "@/db/schema";
+import { weekStartsOn } from "@/lib/format";
 import { chartBuckets, type ChartBucket, type ChartUnit } from "@/lib/reports/chart";
 import {
   ID_FILTERS,
@@ -26,7 +27,7 @@ import {
 import { GROUPS, isCivilDate, SUB_GROUPS, type Group, type SubGroup } from "@/lib/reports/summary-url";
 import { WEEKLY_GROUPS, type WeeklyGroup } from "@/lib/reports/weekly-url";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
-import { addDays, DEFAULT_WEEK_STARTS_ON, startOfLocalDay, startOfWeekDate } from "@/lib/time";
+import { addDays, startOfLocalDay, startOfWeekDate } from "@/lib/time";
 import { listClients } from "./clients";
 import { getContext, type Context } from "./context";
 import { listProjects } from "./projects";
@@ -363,7 +364,7 @@ export async function getWeeklyReport(input: WeeklyInput): Promise<ReportResult<
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
   const { day, group, idle, filters } = parsed.data;
   const me = await getContext();
-  const first = startOfWeekDate(day, DEFAULT_WEEK_STARTS_ON);
+  const first = startOfWeekDate(day, weekStartsOn(me.user.prefs.weekStart));
   const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
   const where = await buildEntryFilter(me, { from: days[0]!, to: days[6]!, filters });
   const starts = days.map((d) => startOfLocalDay(d, me.user.timezone).toISOString());
@@ -378,7 +379,7 @@ export async function getSummaryChart(input: EntryQuery): Promise<ReportResult<S
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
   const { from, to } = parsed.data;
   const me = await getContext();
-  const { unit, buckets } = chartBuckets(from, to, DEFAULT_WEEK_STARTS_ON);
+  const { unit, buckets } = chartBuckets(from, to, weekStartsOn(me.user.prefs.weekStart));
   const starts = buckets.map((b) => startOfLocalDay(b.from, me.user.timezone).toISOString());
 
   const rows = await getDb()

@@ -5,7 +5,7 @@ import { ReportFilters } from "@/components/reports/report-filters";
 import { useSummaryNavigation } from "@/components/reports/summary-filters";
 import { UpdatingIndicator } from "@/components/reports/summary-updating";
 import { Button } from "@/components/ui/button";
-import { bucketLabel } from "@/lib/reports/chart";
+import { useFormat } from "@/lib/format/provider";
 import type { ReportFilterOptions } from "@/lib/reports/filters";
 import { isCivilDate } from "@/lib/reports/summary-url";
 import { serializeWeeklyParams, WEEKLY_GROUP_LABELS, WEEKLY_GROUPS, type WeeklyGroup, type WeeklyParams } from "@/lib/reports/weekly-url";
@@ -62,14 +62,18 @@ function GroupToggle({ group, onChange }: { group: WeeklyGroup; onChange: (group
 }
 
 function WeekPicker({ from, to, onChange }: { from: string; to: string; onChange: (from: string) => void }) {
+  const fmt = useFormat();
   const [previous, next] = [addDays(from, -7), addDays(from, 7)];
+  // Two text nodes, split before ", yyyy": the browser shapes each on its own, and the baselines have this split.
+  const [last, year] = fmt.date(to, { year: true }).split(/(?=,)/);
   return (
     <div role="group" aria-label="Week" className="flex w-full items-center justify-between gap-1 lg:ml-auto lg:w-auto">
       <Button variant="outline" size="icon" className="size-9" aria-label="Previous week" disabled={!isCivilDate(previous)} onClick={() => onChange(previous)}>
         <ChevronLeft />
       </Button>
       <span data-testid="week-label" aria-live="polite" className="min-w-48 text-center text-sm font-medium tabular-nums">
-        {bucketLabel({ from, to })}, {to.slice(0, 4)}
+        {`${fmt.date(from)} – ${last}`}
+        {year}
       </span>
       <Button variant="outline" size="icon" className="size-9" aria-label="Next week" disabled={!isCivilDate(next)} onClick={() => onChange(next)}>
         <ChevronRight />

@@ -3,9 +3,8 @@ import { Name } from "@/components/reports/summary-table";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { bucketLabel } from "@/lib/reports/chart";
+import type { Formatter } from "@/lib/format";
 import { WEEKLY_GROUP_LABELS, type WeeklyGroup } from "@/lib/reports/weekly-url";
-import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { WeeklyReport } from "@/server/reports";
 
@@ -16,19 +15,18 @@ const STICKY = "sticky left-0 z-10";
 const BAND_FILL = "bg-[color-mix(in_srgb,var(--muted)_50%,var(--card))]";
 const BODY_FILL = "bg-card transition-colors duration-(--duration-fast) group-hover:bg-[color-mix(in_srgb,var(--accent)_50%,var(--card))]";
 
-/** No time is an empty cell, so the days that were worked stand out. */
-const cell = (seconds: number) => (seconds > 0 ? formatDuration(seconds, "full") : "");
+type Props = { report: WeeklyReport; group: WeeklyGroup; filtered: boolean; fmt: Formatter };
 
-type Props = { report: WeeklyReport; group: WeeklyGroup; filtered: boolean };
-
-export function WeeklyGrid({ report, group, filtered }: Props) {
+export function WeeklyGrid({ report, group, filtered, fmt }: Props) {
   if (report.rows.length === 0) return <Empty filtered={filtered} />;
+  /** No time is an empty cell, so the days that were worked stand out. */
+  const cell = (seconds: number) => (seconds > 0 ? fmt.duration(seconds) : "");
   return (
     <div data-testid="weekly-grid" className="overflow-hidden rounded-lg border bg-card shadow-xs">
       <div className="flex h-14 items-center gap-2 border-b px-4">
         <span className="text-xs text-muted-foreground">Total</span>
         <span data-testid="weekly-total" className="text-xl font-semibold tabular-nums">
-          {formatDuration(report.totalSeconds, "full")}
+          {fmt.duration(report.totalSeconds)}
         </span>
       </div>
       <Table>
@@ -37,7 +35,7 @@ export function WeeklyGrid({ report, group, filtered }: Props) {
             <TableHead className={cn(STICKY, BAND_FILL, "min-w-36 px-4 lg:min-w-48")}>{WEEKLY_GROUP_LABELS[group]}</TableHead>
             {report.days.map((day) => (
               <TableHead key={day} className={cn(NUMBER, "w-24")}>
-                {bucketLabel({ from: day, to: day })}
+                {fmt.date(day, { weekday: true })}
               </TableHead>
             ))}
             <TableHead className="px-4 text-right">Total</TableHead>

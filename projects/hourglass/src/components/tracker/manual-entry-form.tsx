@@ -1,10 +1,11 @@
 "use client";
 
-import { formatInTimeZone } from "date-fns-tz";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { editManualField, endDayOffset, formatClock, formatDuration, localDate, parseClock, parseDuration, planManualSubmit, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
+import type { Formatter } from "@/lib/format";
+import { useFormat } from "@/lib/format/provider";
+import { editManualField, endDayOffset, formatClock, localClock, localDate, parseClock, parseDuration, planManualSubmit, type Concerns, type ManualField, type ManualFields } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
@@ -18,9 +19,9 @@ type Notify = (kind: "error" | "info", text: string) => void;
 
 const inputClass = "h-10 px-2 text-center tabular-nums";
 
-function nowFields(timeZone: string): ManualFields {
-  const now = formatInTimeZone(new Date(), timeZone, "HH:mm");
-  return { start: now, end: now, duration: formatDuration(0) };
+function nowFields(timeZone: string, fmt: Formatter): ManualFields {
+  const now = localClock(new Date(), timeZone);
+  return { start: now, end: now, duration: fmt.durationExact(0) };
 }
 
 /** What Add is waiting on: the overnight question (CLK-152) or the overlap and future question (CLK-184). */
@@ -30,7 +31,8 @@ type Pending = { kind: "overnight"; seconds: number } | { kind: "concerns"; conc
 export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify: Notify }) {
   const [description, setDescription] = useState("");
   const { picked, pick, toggleBillable, reset } = usePickState();
-  const [fields, setFields] = useState(() => nowFields(timeZone));
+  const fmt = useFormat();
+  const [fields, setFields] = useState(() => nowFields(timeZone, fmt));
   const [date, setDate] = useState(() => localDate(new Date(), timeZone));
   const [saving, setSaving] = useState(false);
   const [edited, setEdited] = useState<ManualField>("start");
@@ -57,9 +59,9 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
     if (!r.ok) return notify("error", r.error);
     setDescription("");
     reset();
-    setFields(nowFields(timeZone));
+    setFields(nowFields(timeZone, fmt));
     setEdited("start");
-    notify("info", addedMessage(r.seconds, startAt, new Date(), timeZone));
+    notify("info", addedMessage(r.seconds, startAt, new Date(), fmt));
   };
 
   const editDate = (value: string) => {
@@ -103,19 +105,19 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
       <div className="mx-1 hidden h-8 w-px bg-border @[980px]:block" />
       <ManualTimes fields={fields} offset={offset} edit={edit} tidy={tidy} endRef={endRef} />
       <Input type="date" aria-label="Date" value={date} onChange={(e) => editDate(e.target.value)} className={cn(inputClass, "w-36")} />
-      <DurationField value={fields.duration} onChange={edit("duration")} onTidy={() => setFields((prev) => tidyDuration(prev))} />
+      <DurationField value={fields.duration} onChange={edit("duration")} onTidy={() => setFields((prev) => tidyDuration(prev, fmt))} />
       <Button type="submit" size="lg" disabled={saving} className="flex-1 @[980px]:w-24 @[980px]:flex-none">
         Add
       </Button>
       {pending?.kind === "overnight" && <OvernightConfirm seconds={pending.seconds} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true)} />}
-      {pending?.kind === "concerns" && <EntryConfirm floating confirmLabel="Add anyway" concerns={pending.concerns} timeZone={timeZone} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true, true)} />}
+      {pending?.kind === "concerns" && <EntryConfirm floating confirmLabel="Add anyway" concerns={pending.concerns} disabled={saving} onFix={fixTimes} onConfirm={() => void submit(true, true)} />}
     </form>
   );
 }
 
-function tidyDuration(fields: ManualFields): ManualFields {
+function tidyDuration(fields: ManualFields, fmt: Formatter): ManualFields {
   const parsed = parseDuration(fields.duration);
-  return parsed.ok ? { ...fields, duration: formatDuration(parsed.seconds) } : fields;
+  return parsed.ok ? { ...fields, duration: fmt.durationExact(parsed.seconds) } : fields;
 }
 
 function DurationField({ value, onChange, onTidy }: { value: string; onChange: React.ChangeEventHandler<HTMLInputElement>; onTidy: () => void }) {

@@ -7,7 +7,7 @@ import { SummaryResults, SummaryUpdatingProvider } from "@/components/reports/su
 import { isFiltered, knownFilters, parseReportFilters } from "@/lib/reports/filters";
 import { defaultRange, matchPreset, summaryPresets } from "@/lib/reports/ranges";
 import { parseSummaryParams } from "@/lib/reports/summary-url";
-import { DEFAULT_WEEK_STARTS_ON, formatDuration } from "@/lib/time";
+import { createFormatter, displayPrefs } from "@/lib/format";
 import { getContext } from "@/server/context";
 import { getReportFilterOptions, getSummaryChart, getSummaryReport } from "@/server/reports";
 
@@ -18,7 +18,8 @@ const LABELS = { project: "Project", client: "Client", user: "User", tag: "Tag",
 
 export default async function Page({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await getContext();
-  const zone = { now: new Date(), timeZone: ctx.user.timezone, weekStartsOn: DEFAULT_WEEK_STARTS_ON };
+  const fmt = createFormatter(displayPrefs(ctx.user));
+  const zone = { now: new Date(), timeZone: fmt.timeZone, weekStartsOn: fmt.weekStartsOn };
   const raw = await searchParams;
   const asked = { ...parseSummaryParams(raw, defaultRange(zone)), filters: parseReportFilters(raw) };
   const [options, result, chart] = await Promise.all([getReportFilterOptions(), getSummaryReport(asked), getSummaryChart(asked)]);
@@ -40,13 +41,13 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
             <div>
               <dt className="text-xs text-muted-foreground">Total</dt>
               <dd data-testid="summary-total" className="text-xl font-semibold tabular-nums">
-                {formatDuration(report.totalSeconds, "full")}
+                {fmt.duration(report.totalSeconds)}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Billable</dt>
               <dd data-testid="summary-billable" className="text-xl font-semibold tabular-nums">
-                {formatDuration(report.billableSeconds, "full")}
+                {fmt.duration(report.billableSeconds)}
               </dd>
             </div>
           </dl>

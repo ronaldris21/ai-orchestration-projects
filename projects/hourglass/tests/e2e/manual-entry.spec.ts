@@ -63,7 +63,7 @@ test("an end earlier than the start asks first; yes saves 22:00-01:00 as 3h, sho
   await add(page).click();
 
   await expect(confirm(page)).toContainText("End time is before start time");
-  await expect(confirm(page)).toContainText("3:00 long");
+  await expect(confirm(page)).toContainText("3:00:00 long");
   await expect(page.getByTestId("entry-row")).toHaveCount(0);
   await confirmYes(page).click();
 
@@ -86,7 +86,7 @@ test("15:00-14:00 shows the 23:00 length, saves nothing, and never reaches the s
   await fillTimes(page, "15:00", "14:00");
   await add(page).click();
   await expect(confirm(page)).toContainText("End time is before start time");
-  await expect(confirm(page)).toContainText("23:00 long");
+  await expect(confirm(page)).toContainText("23:00:00 long");
   await expect(page.getByTestId("entry-row")).toHaveCount(1);
   await expect(page.getByTestId("week-total")).toHaveText("1:00:00");
   expect(posts.length).toBe(before);
@@ -120,7 +120,7 @@ test("editing a time after the question withdraws it, so an old yes can't save a
   await field(page, "End time").fill("13:00");
   await expect(confirm(page)).toHaveCount(0);
   await add(page).click();
-  await expect(confirm(page)).toContainText("22:00 long");
+  await expect(confirm(page)).toContainText("22:00:00 long");
   await expect(page.getByTestId("entry-row")).toHaveCount(0);
 });
 
