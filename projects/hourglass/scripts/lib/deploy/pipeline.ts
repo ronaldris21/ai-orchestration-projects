@@ -43,6 +43,7 @@ import {
   tableCounts,
   testingDbUrlInNetwork,
 } from "./database";
+import { type Contract, choiceWithin, contractsAt, databaseContracts, releaseRefusal, unmetContract } from "./contract-floor";
 import { applyLiveMemory } from "./db-container";
 import { assertDbTarget } from "../../../src/db/target-guard";
 import { TESTING_SERVER_DB } from "../db-targets";
@@ -92,7 +93,7 @@ import {
   deployedBy,
   type DeployTarget,
   rehearsalDbName,
-  rollbackChoice,
+  type RollbackChoice,
   namedNote,
   rollbackEndedAt,
   tagOf,
@@ -171,8 +172,35 @@ const dirtyTree = () => git("status", "--porcelain", "--untracked-files=no", "--
 
 const productionTarget = (firstDeploy: boolean): ProdTarget => ({
   label: "production", app: APP["app-prod"], db: productionDb(), backupsDir: paths().backups, restoreHint: true,
-  firstDeploy, lastServed: restartTarget(readHistory()),
+  firstDeploy, lastServed: restartTarget(readHistory()), records: readHistory, eligible: onOriginMain,
 });
+
+/** Whether a rollback to `sha` would be accepted: what preflight may name as the version to put back. */
+function fits(sha: string, recorded: number): boolean {
+  try {
+    return recorded > 0 && !unmetContract(sha, contractsAt("origin/main", recorded));
+  } catch {
+    return false;
+  }
+}
+
+/** A deploy's first checks: what production runs is proven, and it fits every migration of `release` (CLK-361). */
+async function checkedPreflight(testing: AppTarget | null, prod: ProdTarget | null, release: string, log: (m: string) => void) {
+  const before = await preflightChecks(testing, prod, log, { ...oldAppDeps, fits });
+  if (!prod) return before;
+  let why: string | null;
+  try {
+    const images = await localImages();
+    const eligible = (sha: string) => prod.eligible(sha) && images.includes(tagOf(sha));
+    why = releaseRefusal({ release, running: before.prevProd, firstDeploy: prod.firstDeploy, records: prod.records(), eligible });
+  } catch (err) {
+    why = `the running version can't be checked against the release: ${err instanceof Error ? err.message : String(err)}. Nothing was changed.`;
+  }
+  if (why) throw new OldAppError(why);
+  return before;
+}
+
+const localImages = async () => (await dockerRead(["images", "hourglass", "--format", "{{.Tag}}"])).split("\n");
 
 /** `pipeline preflight`: the first checks of a production deploy, on their own. Only reads, and takes no lock. */
 export async function preflightCommand(): Promise<number> {
@@ -181,7 +209,7 @@ export async function preflightCommand(): Promise<number> {
     const refusal = dirtyTree() ? "tracked files have uncommitted changes" : productionSettingsRefusal();
     if (refusal) throw new Error(refusal);
     log(`commit ${git("rev-parse", "HEAD")}`);
-    log(`✔ ${(await preflightChecks(APP["app-test"], productionTarget(false), log, oldAppDeps)).summary}`);
+    log(`✔ ${(await checkedPreflight(APP["app-test"], productionTarget(false), git("rev-parse", "HEAD"), log)).summary}`);
     return 0;
   } catch (err) {
     log(`✘ a production deploy would stop here: ${err instanceof Error ? err.message : String(err)}`);
@@ -270,7 +298,13 @@ async function deployLocked(lock: Lock, opts: DeployOptions & { pinnedSha: strin
 }
 
 /** What the deploy treats as production. The real one is app-prod on db-prod; tests pass a stand-in on testing. */
-export type ProdTarget = OldAppTarget & { backupsDir: string; restoreHint: boolean };
+export type ProdTarget = OldAppTarget & {
+  backupsDir: string;
+  restoreHint: boolean;
+  /** The deploy records, and the versions a `--to` may take: what a refused release can offer to put back. */
+  records: () => DeployRecord[];
+  eligible: (sha: string) => boolean;
+};
 
 export type DeployPlan = {
   sha: string;
@@ -355,7 +389,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
 
   try {
     await step("preflight", async () => {
-      const before = await preflightChecks(plan.testing?.app ?? null, prod, log, oldAppDeps);
+      const before = await checkedPreflight(plan.testing?.app ?? null, prod, sha, log);
       ({ prevProd, prevTest } = before);
       // Leftovers of crashed runs. A rehearsal copy whose owner is still alive is never touched.
       const swept = await sweepRehearsalDbs();
@@ -588,6 +622,8 @@ export type RollbackPlan = {
   to?: string;
   records: () => DeployRecord[];
   eligible: (sha: string) => boolean;
+  /** The contract migrations the database has, which the target must fit. Read on every choice (CLK-361). */
+  contracts: () => Promise<Contract[]>;
   record: (r: DeployRecord) => void;
   settleMs: number;
   /** What the person saw at the prompt. */
@@ -597,11 +633,16 @@ export type RollbackPlan = {
 const refuseRollback = (why: string) => console.error(maskSecrets(`refusing to roll back: ${why}`));
 
 /** Reads production and picks the target, or prints why not and returns null. */
-async function chooseRollback({ app, to, records, eligible, confirmed }: RollbackPlan) {
+async function chooseRollback({ app, to, records, eligible, contracts, confirmed }: RollbackPlan) {
   const read = await readOldApp(app);
   const current = "sha" in read ? read.sha : "";
   const reason = "reason" in read ? read.reason : `no ${app.name} container`;
-  const choice = rollbackChoice(records(), { current, reason }, to, eligible);
+  let choice: RollbackChoice;
+  try {
+    choice = choiceWithin(await contracts(), records(), { current, reason }, to, eligible);
+  } catch (err) {
+    choice = { refuse: `the version can't be checked against the database: ${err instanceof Error ? err.message : String(err)}. Nothing was changed.` };
+  }
   if ("refuse" in choice) return refuseRollback(choice.refuse), null;
   if (confirmed && (confirmed.current !== current || confirmed.tested !== choice.tested)) {
     return refuseRollback("production changed since you confirmed. Nothing was changed. Run the command again."), null;
@@ -631,11 +672,12 @@ export async function rollback({ to }: { to?: string }): Promise<number> {
     return 1;
   }
   // Never roll production onto a commit that isn't on origin/main (e.g. a pre-review branch deploy).
-  const plan: RollbackPlan = { app: APP["app-prod"], to, records: readHistory, eligible: onOriginMain, record: appendHistory, settleMs: DEPLOY_SETTLE_MS };
+  const contracts = () => databaseContracts(productionDb().url, "origin/main", (m) => console.log(maskSecrets(`[rollback] ${m}`)));
+  const plan: RollbackPlan = { app: APP["app-prod"], to, records: readHistory, eligible: onOriginMain, contracts, record: appendHistory, settleMs: DEPLOY_SETTLE_MS };
   if (to) {
-    const images = await dockerRead(["images", "hourglass", "--format", "{{.Tag}}"]).catch((err: Error) => refuseRollback(`${err.message}. Nothing was changed.`));
+    const images = await localImages().catch((err: Error) => refuseRollback(`${err.message}. Nothing was changed.`));
     if (images === undefined) return 1;
-    plan.eligible = (sha) => onOriginMain(sha) && images.split("\n").includes(tagOf(sha));
+    plan.eligible = (sha) => onOriginMain(sha) && images.includes(tagOf(sha));
     plan.confirmed = await confirmNamedRollback(plan);
     if (!plan.confirmed) return 1;
   }

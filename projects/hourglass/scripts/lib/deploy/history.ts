@@ -210,6 +210,9 @@ export const rollbackCommand = (sha: string) => `pnpm run pipeline rollback --en
 
 export type RollbackChoice = { target: string; deployedAt: string; tested: boolean } | { refuse: string };
 
+/** The hint of a refusal that has no version to list. contract-floor.ts drops it when no version works at all. */
+export const NAME_ONE = ` A person can name one: ${rollbackCommand("<sha12>")}`;
+
 /**
  * Where a rollback goes, or why it refuses. Plain: `rollbackTarget`, unless nobody can tell what production runs or its
  * newest swap failed or a `--to` moved it since its last good deploy: then a person names the target with `to`. `to` takes any commit
@@ -220,7 +223,8 @@ export function rollbackChoice(records: readonly DeployRecord[], { current, reas
   const swap = records.findLast((r) => servesProduction(r) && (r.result === "ok" || (r.action === "deploy" && r.failedStep === "prod")));
   if (to) return namedTarget(records, to, eligible, [current, served, swap?.prevSha ?? ""]);
   if (!current) {
-    const next = served && ` Once docker answers, the owner runs, in a terminal: ${rollbackCommand(restartTarget(records))}`;
+    const back = restartTarget(records);
+    const next = served && eligible(back) ? ` Once docker answers, the owner runs, in a terminal: ${rollbackCommand(back)}` : "";
     return { refuse: `cannot tell what production runs: ${reason}. Nothing was changed.${next}` };
   }
   const failedDeploy = swap?.result === "failed" && !sameCommit(swap.sha, current) && sameCommit(swap.prevSha, current);
@@ -237,7 +241,7 @@ export function rollbackChoice(records: readonly DeployRecord[], { current, reas
   if (others.length && movedByName(records)) return { refuse: `a --to moved production since its last good deploy, so a plain rollback could pick the wrong version. ${byName(others)}` };
   const target = rollbackTarget(records, current, eligible);
   if (!target && older.length) return { refuse: `no version is certain to be the right one before ${tagOf(current)}. ${byName(older)}` };
-  return target ? { target, deployedAt: "", tested: true } : { refuse: `nothing to roll back to: no successful deploy of an origin/main commit older than the running ${tagOf(current)}. A person can name one: ${rollbackCommand("<sha12>")}` };
+  return target ? { target, deployedAt: "", tested: true } : { refuse: `nothing to roll back to: no successful deploy of an origin/main commit older than the running ${tagOf(current)}.${NAME_ONE}` };
 }
 
 /** The newest good production deploy of each commit, newest first. */

@@ -9,9 +9,11 @@
 // is appended to the testing step's database URL (the test step's guard case; use ?port=1, never the production port).
 // argv[7] "rollback": the steps of `pipeline rollback` on the stand-in, with HOURGLASS_STANDIN_TO as its --to, HOURGLASS_STANDIN_SAW as the commit
 // the person saw running at the prompt, and argv[4] as the history.
-// HOURGLASS_STANDIN_FIRST_DEPLOY=1 declares a first production deploy.
+// HOURGLASS_STANDIN_FIRST_DEPLOY=1 declares a first production deploy. HOURGLASS_STANDIN_SHA deploys that commit instead of
+// HEAD; HOURGLASS_STANDIN_CONTRACTS_REF is the journal a rollback reads the stand-in database's contracts from (CLK-361).
 import { execFileSync } from "node:child_process";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { databaseContracts } from "../../../scripts/lib/deploy/contract-floor";
 import { testingDbUrl, testingDbUrlInNetwork } from "../../../scripts/lib/deploy/database";
 import { type AppTarget, assertStandalone } from "../../../scripts/lib/deploy/docker";
 import { formatRecord, parseRecords } from "../../../scripts/lib/deploy/history";
@@ -33,7 +35,7 @@ if (!/^ci_\d{13}_[0-9a-f]{6}$/.test(dbName)) throw new Error(`refusing stand-in 
 
 if (!/^deploy-test-/.test(lockName)) throw new Error(`refusing lock name "${lockName}": stand-in deploys only take deploy-test-* locks`);
 
-const sha = execFileSync("git", ["rev-parse", "HEAD"]).toString().trim();
+const sha = process.env.HOURGLASS_STANDIN_SHA || execFileSync("git", ["rev-parse", "HEAD"]).toString().trim();
 let lock;
 try {
   lock = await acquireLock(lockName, { checkBudgetMs: 120_000 });
@@ -47,6 +49,7 @@ const withTesting = asTesting || mode === "full";
 process.env.HOURGLASS_DEPLOY_REGRESSION_SPEC ||= "tests/e2e/health.spec.ts";
 const db = { url: testingDbUrl(dbName), container: "db-test" as const, dbName };
 const record = (r: Parameters<typeof formatRecord>[0]) => appendFileSync(recordFile, `${formatRecord(r)}\n`);
+const records = () => (existsSync(recordFile) ? parseRecords(readFileSync(recordFile, "utf8")) : []);
 const deployStandIn = () => runDeploy(lock, {
   sha,
   branch: "stand-in",
@@ -57,13 +60,15 @@ const deployStandIn = () => runDeploy(lock, {
   production: asTesting ? null : {
     label: "stand-in production", app, db, backupsDir, restoreHint: false,
     firstDeploy: process.env.HOURGLASS_STANDIN_FIRST_DEPLOY === "1", lastServed: "",
+    records, eligible: () => true,
   },
   record,
   settleMs: 0, // the private deploy-test-* lock has no earlier holder to wait for (guard.test.ts proves the wait itself)
 });
 const rollBackStandIn = () => runRollback(lock, {
-  app, to: process.env.HOURGLASS_STANDIN_TO || undefined, records: () => parseRecords(readFileSync(recordFile, "utf8")),
+  app, to: process.env.HOURGLASS_STANDIN_TO || undefined, records,
   eligible: () => true, record, settleMs: 0,
+  contracts: () => databaseContracts(db.url, process.env.HOURGLASS_STANDIN_CONTRACTS_REF || "HEAD", console.log),
   confirmed: process.env.HOURGLASS_STANDIN_SAW ? { current: process.env.HOURGLASS_STANDIN_SAW, tested: true } : undefined,
 });
 const code = await (mode === "rollback" ? rollBackStandIn() : deployStandIn());
