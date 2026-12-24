@@ -4,7 +4,7 @@
 # command, run from anywhere in the repository. Nothing is recorded until GitHub reports the PR as MERGED.
 #   1 CI record for the PR head: ai-ci-record (ok, clean, sha and endSha are that commit)
 #   2 PR head == tip of the remote branch; ai-fresh-base exits 0 and the head contains the base tip (a docs-only gap
-#     is refused too, so the tree that lands is the tree CI tested); ai-risk agrees with the ticket's risk
+#     is refused too, so the tree that lands is the tree CI tested); ai-risk lets it through (a high-risk diff needs PLAN APPROVED)
 #   3 ticket in-review or verified; the newest reviewer line in its log is `REVIEW APPROVED @ <approvedSha>`
 #     (ai_review_verdict in _ai-lib.sh); and the head still carries that patch (ai-patch-equiv)
 #   4 ai-review-gate in both modes, for drafts and non-drafts. The PR is read again before it leaves draft and right
