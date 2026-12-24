@@ -3,9 +3,9 @@ import "server-only";
 import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import { billableRates, projects, workspaceMembers, workspaces } from "@/db/schema";
+import { billableRates, projects, workspaceCurrencyChanges, workspaceMembers, workspaces } from "@/db/schema";
 import { line } from "@/lib/input";
-import { parseMoney } from "@/lib/money";
+import { CURRENCIES, parseMoney } from "@/lib/money";
 import { addDays, localDate, startOfLocalDay } from "@/lib/time";
 import type { Context } from "./context";
 import type { Tx } from "./entry-refs";
@@ -14,12 +14,19 @@ import { EARLIEST_ENTRY_TIME } from "./time-entry-input";
 
 /** Applies until the next one's `from`. `minor` is null for "no rate". */
 export type Rate = { id: number; minor: number | null; from: Date };
-/** `rates`: the asked scope's own, in force, in the current currency, latest start first. `hasRates`: any scope has one. */
-export type Billing = { currency: string; rates: Rate[]; hasRates: boolean };
+/**
+ * `rates`: the asked scope's own, in force, in the current currency, latest start first. `hasRates`: any scope has one.
+ * `kept`: other currencies with a numbered rate in force, in any scope, sorted by code.
+ */
+export type Billing = { currency: string; rates: Rate[]; hasRates: boolean; kept: string[] };
 export const rateScopeInput = z.union([z.strictObject({ projectId: z.guid() }), z.strictObject({ userId: line(100) })]).nullable();
 /** A project, a person, or null for the workspace. */
 export type RateScope = z.infer<typeof rateScopeInput>;
 export type RateResult = { ok: true } | { ok: false; code: "forbidden" | "invalid" | "conflict" | "not_found"; error: string; field?: "rate" | "from" };
+
+/** `from`: the currency the page showed. */
+export const currencyChangeInput = z.strictObject({ workspaceId: line(36), from: line(3), to: line(3), confirmed: z.boolean() });
+export type CurrencyResult = { ok: true } | { ok: false; code: "forbidden" | "invalid" | "conflict" | "confirm"; error: string };
 
 type Refusal = Extract<RateResult, { ok: false }>;
 const refuse = (code: Refusal["code"], error: string, field?: Refusal["field"]): Refusal => ({ ok: false, code, error, field });
@@ -74,6 +81,27 @@ const ratesInForce = (db: Pick<Tx, "select">, ctx: Context, currency: string, { 
     )
     .orderBy(desc(billableRates.effectiveFrom));
 
+/** Rates with a number, in force, in one currency. */
+type RateCounts = { workspace: number; project: number; member: number };
+const NO_RATES: RateCounts = { workspace: 0, project: 0, member: 0 };
+const total = ({ workspace, project, member }: RateCounts): number => workspace + project + member;
+
+/** A currency with any rate in force is a key, also when all of them are empty ("no rate"), which are never counted. */
+async function countRates(db: Pick<Tx, "select">, ctx: Context): Promise<Map<string, RateCounts>> {
+  const numbered = (scope: SQL) => sql`count(${billableRates.rateMinor}) filter (where ${scope})`.mapWith(Number);
+  const rows = await db
+    .select({
+      currency: billableRates.currency,
+      workspace: numbered(sql`num_nonnulls(${billableRates.projectId}, ${billableRates.userId}) = 0`),
+      project: numbered(sql`${billableRates.projectId} is not null`),
+      member: numbered(sql`${billableRates.userId} is not null`),
+    })
+    .from(billableRates)
+    .where(and(eq(billableRates.workspaceId, ctx.workspace.id), isNull(billableRates.replacedAt)))
+    .groupBy(billableRates.currency);
+  return new Map(rows.map(({ currency, ...counts }) => [currency, counts]));
+}
+
 /** Null for a member. A caller that needs its currency and rows from one snapshot passes its repeatable-read transaction. */
 export async function readCurrency(db: Pick<Tx, "select">, ctx: Context): Promise<string | null> {
   if (!canManageTeam(ctx.role)) return null;
@@ -89,13 +117,16 @@ export async function getBilling(ctx: Context, scope: RateScope = null): Promise
   const target = await findTarget(db, ctx, scope);
   if ("ok" in target) return null;
   const rates = await ratesInForce(db, ctx, currency, target);
-  const anyRate = await db.select({ id: billableRates.id }).from(billableRates).where(inForce(ctx, currency)).limit(1);
-  return { currency, rates, hasRates: anyRate.length > 0 };
+  const counts = await countRates(db, ctx);
+  const kept = [...counts].filter(([code, inCode]) => code !== currency && total(inCode) > 0).map(([code]) => code);
+  return { currency, rates, hasRates: counts.has(currency), kept: kept.sort() };
 }
 
-/** Runs a manager's change with the workspace row locked, so changes to its rates run one at a time. NO KEY UPDATE lets a new entry's foreign-key check on the row through. */
-async function change(ctx: Context, run: (tx: Tx, currency: string) => Promise<RateResult>): Promise<RateResult> {
-  const forbidden = refuse("forbidden", "Only owners and admins can change workspace settings.");
+type Forbidden = { ok: false; code: "forbidden"; error: string };
+
+/** Runs a manager's change with the workspace row locked, so changes to its rates and currency run one at a time. NO KEY UPDATE lets a new entry's foreign-key check on the row through. */
+async function change<T>(ctx: Context, run: (tx: Tx, currency: string) => Promise<T>): Promise<T | Forbidden> {
+  const forbidden: Forbidden = { ok: false, code: "forbidden", error: "Only owners and admins can change workspace settings." };
   if (!canManageTeam(ctx.role)) return forbidden;
   return getDb().transaction(async (tx) => {
     const [workspace] = await tx.select({ currency: workspaces.currency }).from(workspaces).where(eq(workspaces.id, ctx.workspace.id)).for("no key update");
@@ -152,6 +183,56 @@ export async function removeRate(ctx: Context, scope: RateScope, rateId: number)
     const rate = (await ratesInForce(tx, ctx, currency, target)).find(({ id }) => id === rateId);
     if (!rate) return refuse("conflict", RATE_CHANGED);
     await markReplaced(tx, ctx, rate);
+    return { ok: true };
+  });
+}
+
+const rateCount = (n: number): string => `${n} ${n === 1 ? "rate" : "rates"}`;
+const scopeCount = (n: number, one: string, many: string): string | false => n > 0 && `${n} for ${n === 1 ? one : many}`;
+
+function stopSentence(from: string, stops: RateCounts): string | false {
+  const n = total(stops);
+  const scopes = [scopeCount(stops.workspace, "the workspace", "the workspace"), scopeCount(stops.project, "a project", "projects"), scopeCount(stops.member, "a person", "people")];
+  return n > 0 && `${rateCount(n)} in ${from} ${n === 1 ? "stops" : "stop"} applying: ${scopes.filter(Boolean).join(", ")}.`;
+}
+
+function applySentences(to: string, stops: RateCounts, applies: RateCounts): (string | false)[] {
+  const n = total(applies);
+  if (n === 0) return [`Time has no amount until you set a rate in ${to}.`];
+  return [
+    `${rateCount(n)} in ${to} ${n === 1 ? "applies" : "apply"} again.`,
+    `Time without a ${to} rate has no amount.`,
+    stops.project + stops.member > 0 && applies.workspace > 0 && `Projects and people without a ${to} rate use the workspace's ${to} rate.`,
+  ];
+}
+
+/** What a change does to amounts, for the person to confirm. */
+const currencyQuestion = (from: string, to: string, stops: RateCounts, applies: RateCounts): string =>
+  [
+    stopSentence(from, stops),
+    ...applySentences(to, stops, applies),
+    "Amounts on time already tracked change too, so they may differ from reports you have sent. Nothing is converted.",
+    total(stops) > 0 && `Changing back to ${from} brings its rates back.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+const refuseChange = (code: "invalid" | "conflict" | "confirm", error: string): CurrencyResult => ({ ok: false, code, error });
+
+/** Changes which rates apply, to past time too: it converts and edits none. Asks first when a rate with a number is involved. */
+export async function setCurrency(ctx: Context, { workspaceId, from, to, confirmed }: z.infer<typeof currencyChangeInput>): Promise<CurrencyResult> {
+  return change(ctx, async (tx, currency): Promise<CurrencyResult> => {
+    if (workspaceId !== ctx.workspace.id) return refuseChange("conflict", `You're now in ${ctx.workspace.name}, so the currency wasn't changed. Reload the page to see that workspace's settings.`);
+    if (from !== currency) return refuseChange("conflict", `The currency was already changed to ${currency}. Reload the page.`);
+    if (!CURRENCIES.includes(to)) return refuseChange("invalid", "Pick a currency from the list.");
+    if (to === currency) return { ok: true };
+    if (!confirmed) {
+      const counts = await countRates(tx, ctx);
+      const [stops, applies] = [counts.get(currency) ?? NO_RATES, counts.get(to) ?? NO_RATES];
+      if (total(stops) + total(applies) > 0) return refuseChange("confirm", currencyQuestion(currency, to, stops, applies));
+    }
+    await tx.insert(workspaceCurrencyChanges).values({ workspaceId: ctx.workspace.id, fromCurrency: currency, toCurrency: to, changedBy: ctx.user.id });
+    await tx.update(workspaces).set({ currency: to }).where(eq(workspaces.id, ctx.workspace.id));
     return { ok: true };
   });
 }

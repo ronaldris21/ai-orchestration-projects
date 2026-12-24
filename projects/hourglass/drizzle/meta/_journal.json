@@ -92,6 +92,13 @@
       "when": 1798107938889,
       "tag": "0012_billable_rates",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798131885067,
+      "tag": "0013_currency_changes",
+      "breakpoints": true
     }
   ]
 }
