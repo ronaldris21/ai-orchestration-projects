@@ -81,7 +81,7 @@ beforeAll(async () => {
     .returning({ id: schema.projects.id });
   [web, internal] = projects.map((p) => p.id) as [string, string];
 
-  // Each duration is its own power of two, so a sum names exactly the entries in it.
+  // Each duration is a power of two, or an hour that the others can't add up to, so a sum names exactly the entries in it.
   await seed(owner, "2026-11-02T09:00:00Z", 1, web, true);
   await seed(owner, "2026-11-02T13:00:00Z", 2, web);
   await seed(ann, "2026-11-03T23:30:00Z", 3600, web, true); // ends on Wednesday

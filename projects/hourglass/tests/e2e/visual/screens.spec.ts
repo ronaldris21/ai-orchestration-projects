@@ -532,6 +532,18 @@ for (const theme of THEMES) {
       await snap(page, "reports-weekly-375", theme);
     });
 
+    // The name column is opaque over the days that scroll under it, in the header, a hovered row and the totals.
+    test(`reports weekly, 375, scrolled to the last day (${theme})`, async ({ page, db, workspace }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.goto(WEEKLY_WEEK);
+      await page.getByTestId("weekly-grid").locator('[data-slot="table-container"]').evaluate((el) => (el.scrollLeft = el.scrollWidth));
+      await page.getByTestId("weekly-row").nth(1).hover();
+      await snap(page, "reports-weekly-375-scrolled", theme);
+    });
+
     test(`reports weekly, empty (${theme})`, async ({ page }) => {
       await page.goto(WEEKLY_WEEK);
       await snap(page, "reports-weekly-empty", theme);
