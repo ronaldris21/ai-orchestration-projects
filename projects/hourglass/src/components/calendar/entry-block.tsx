@@ -71,10 +71,7 @@ function BlockText({ block, seconds, height }: { block: DayBlock<CalendarEntry>;
       <span className={cn("sticky top-14 flex min-w-0 flex-col", height >= MIN_BLOCK_PX + 4 ? "py-0.5" : "py-1")}>
         <Description text={entry.description} wrapLines={lines === 3 ? descriptionLines(height, !!projectName) : 1} />
         {lines === 3 && projectName && <span className="truncate">{projectName}</span>}
-        <span className={cn("truncate tabular-nums", lines === 1 && "sr-only")}>
-          {lines === 2 && projectName ? `${projectName} · ` : ""}
-          {duration}
-        </span>
+        <span className={cn("truncate tabular-nums", lines === 1 && "sr-only")}>{lines === 2 ? [projectName, duration].filter(Boolean).join(" · ") : duration}</span>
       </span>
       {running && <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-1 bottom-0.5 h-1 rounded-full bg-current" />}
     </>

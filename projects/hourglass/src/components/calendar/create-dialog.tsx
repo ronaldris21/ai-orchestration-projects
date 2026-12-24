@@ -81,20 +81,7 @@ function CreateForm({ slot, now, timeZone, onClose, onSaved }: Props & { slot: S
         <BarPickers project={picked.project} tags={picked.tags} onProject={(project) => pick({ project })} onTags={(tags) => pick({ tags })} />
         <BillableToggle billable={picked.billable} onToggle={toggleBillable} />
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1.4fr_1fr_1fr]">
-        <Label className="col-span-2 flex flex-col gap-2 sm:col-span-1">
-          Date
-          <Input type="date" required value={date} onChange={edit(setDate)} />
-        </Label>
-        <Label className="flex flex-col gap-2">
-          Start
-          <Input type="time" required value={start} onChange={edit(setStart)} className="tabular-nums" />
-        </Label>
-        <Label className="flex flex-col gap-2">
-          End
-          <Input type="time" required value={end} onChange={edit(setEnd)} className="tabular-nums" />
-        </Label>
-      </div>
+      <WhenFields date={date} start={start} end={end} onDate={edit(setDate)} onStart={edit(setStart)} onEnd={edit(setEnd)} />
       {(overnight || future) && (
         <p className="text-xs text-muted-foreground">
           {overnight && `Ends the next day, ${fmt.duration(plan.seconds)} long. `}
@@ -115,5 +102,26 @@ function CreateForm({ slot, now, timeZone, onClose, onSaved }: Props & { slot: S
         </div>
       )}
     </form>
+  );
+}
+
+type Change = (e: React.ChangeEvent<HTMLInputElement>) => void;
+
+function WhenFields({ date, start, end, onDate, onStart, onEnd }: { date: string; start: string; end: string; onDate: Change; onStart: Change; onEnd: Change }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1.4fr_1fr_1fr]">
+      <Label className="col-span-2 flex flex-col gap-2 sm:col-span-1">
+        Date
+        <Input type="date" required value={date} onChange={onDate} />
+      </Label>
+      <Label className="flex flex-col gap-2">
+        Start
+        <Input type="time" required value={start} onChange={onStart} className="tabular-nums" />
+      </Label>
+      <Label className="flex flex-col gap-2">
+        End
+        <Input type="time" required value={end} onChange={onEnd} className="tabular-nums" />
+      </Label>
+    </div>
   );
 }

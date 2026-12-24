@@ -55,6 +55,14 @@ export function ProjectDialog({ open, onOpenChange, clients, project, onSaved, r
   );
 }
 
+type Draft = { values: ProjectFormValues; project: EditableProject | undefined; newClient: string };
+
+/** Tells the dialog whether closing would lose something. */
+function useReportDirty({ values, project, newClient }: Draft, onDirty: (dirty: boolean) => void) {
+  const dirty = newClient.trim() !== "" || JSON.stringify(values) !== JSON.stringify(initialValues(project));
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+}
+
 function initialValues(project: EditableProject | undefined): ProjectFormValues {
   return project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm();
 }
@@ -72,8 +80,7 @@ function ProjectForm({ clients: initialClients, project, onDirty, onCancel, onDo
   const [values, setValues] = useState<ProjectFormValues>(() => initialValues(project));
   const [creatingClient, setCreatingClient] = useState(false);
   const [newClient, setNewClient] = useState("");
-  const dirty = newClient.trim() !== "" || JSON.stringify(values) !== JSON.stringify(initialValues(project));
-  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useReportDirty({ values, project, newClient }, onDirty);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
 
