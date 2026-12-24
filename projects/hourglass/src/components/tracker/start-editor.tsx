@@ -4,6 +4,7 @@ import { fromZonedTime } from "date-fns-tz";
 import { useRef, useState } from "react";
 import { Input, Label } from "@/components/ui/input";
 import { type Concerns, localDateTime } from "@/lib/time";
+import { cn } from "@/lib/utils";
 import { SaveOrConfirm } from "./entry-confirm";
 
 /** What saving a new start came back with: saved (null), a message about the time itself, or the overlap question (CLK-223). */
@@ -12,13 +13,16 @@ export type StartAnswer = { error: string } | { concerns: Concerns } | null;
 type Props = {
   startedAt: number;
   timeZone: string;
-  serverNow: () => number;
+  /** The server's clock as this tab estimates it, to refuse a future start before asking. Without it only the server checks. */
+  serverNow?: () => number;
   onSave: (startedAt: Date, confirmed: boolean) => Promise<StartAnswer>;
   onClose: () => void;
+  /** Overrides where the card sits; by default it hangs under the timer bar. */
+  className?: string;
 };
 
-/** The running timer's start time as a small form under the timer bar. A start that overlaps finished entries asks first. */
-export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }: Props) {
+/** The running timer's start time as a small form (timer bar and calendar dialog). A start that overlaps finished entries asks first. */
+export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose, className }: Props) {
   const [value, setValue] = useState(() => localDateTime(new Date(startedAt), timeZone));
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ at: Date; concerns: Concerns } | null>(null);
@@ -40,7 +44,7 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }:
     if (saving || asked) return;
     const at = value ? fromZonedTime(value, timeZone) : null;
     if (!at || Number.isNaN(at.getTime())) return setError("Enter a date and time.");
-    if (at.getTime() > serverNow()) return setError("The start time can't be in the future.");
+    if (serverNow && at.getTime() > serverNow()) return setError("The start time can't be in the future.");
     void save(at, false);
   };
 
@@ -49,7 +53,7 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose }:
       onSubmit={submit}
       onKeyDown={(e) => e.key === "Escape" && !asked && onClose()}
       aria-label="Edit start time"
-      className="absolute top-full right-0 z-40 mt-2 flex w-[min(18rem,100%)] flex-col gap-3 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md"
+      className={cn("absolute top-full right-0 z-40 mt-2 flex w-[min(18rem,100%)] flex-col gap-3 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md", className)}
     >
       <Label htmlFor="timer-start">Start time</Label>
       <Input
