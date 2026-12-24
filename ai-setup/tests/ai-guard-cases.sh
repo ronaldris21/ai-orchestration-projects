@@ -184,6 +184,30 @@ if true; then ai-sprint $MODE 8; fi
 for n in 8; do ai-sprint $MODE $n; done
 @deny
 claude -p "/ai-setup:sprint $ARGS"
+# the wrappers lg_tamper already knows may stand before the script
+@deny
+M=on; eval "ai-sprint $M 8 --until 2999-01-01"
+@deny
+timeout 60 ai-sprint $MODE 8
+@deny
+while ai-sprint $MODE 8; do break; done
+@deny
+! ai-sprint $MODE 8
+@deny
+echo 8 | xargs ai-sprint $MODE
+@deny
+X1=1 ai-sprint $MODE 8
+@deny
+/usr/bin/env node ai-setup/bin/ai-sprint $MODE 8
+@deny
+timeout 600 claude -p "/ai-setup:sprint $ARGS"
+# a wrapper before another command does not make the script its command word
+@allow
+timeout 5 grep -rn ai-sprint $AI_SETUP_TICKETS
+@allow
+if grep -q ai-sprint $f; then echo yes; fi
+@allow
+ls $D | xargs grep -l ai-sprint $E
 # `on <n> --until` is refused wherever it stands: --until is mandatory
 @deny
 S=ai-setup/bin/ai-sprint; "$S" on 8 --until 2999-01-01

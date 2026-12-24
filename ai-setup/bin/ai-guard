@@ -82,7 +82,8 @@ lg_tamper() {
   return 0
 }
 sprint_msg='ai-guard: only the owner arms sprint mode or changes its state. Agents may run ai-sprint status|check|off; the sprint skill takes no args, status or off. (Writing about this? Put the text in a file with the Write tool and use -F or --body-file.)'
-sprint_arm_re='(ai-sprint|[:/]sprint)[[:space:]]+on($|[[:space:];&|()<>`])|(^|[[:space:]])on[[:space:]]+[0-9]+[[:space:]]+--until|(^|[;&|(`'$'\n'']|[{][[:space:]])[[:space:]]*(((if|then|do|else|node|bash|sh|zsh|env|exec|command|time|sudo|nohup|-[A-Za-z]+|[A-Za-z_]+=[^[:space:]]*)[[:space:]]+)*[^[:space:]]*ai-sprint|claude[[:space:]][^;&|]*[:/]sprint)[[:space:]]+[$`]'
+sprint_wrap="($lg_kw|$lg_tm|$lg_nice|$lg_run|$lg_decl|$lg_var|(eval|builtin|([^[:space:]]*/)?(env|node|bash|sh|zsh)|-[^[:space:]]+)[[:space:]]+)*"  # what may precede the command word
+sprint_arm_re='(ai-sprint|[:/]sprint)[[:space:]]+on($|[[:space:];&|()<>`])|(^|[[:space:]])on[[:space:]]+[0-9]+[[:space:]]+--until|(^|[;&|(`'$'\n'']|[{][[:space:]])[[:space:]]*'"$sprint_wrap"'([^[:space:]]*ai-sprint|claude[[:space:]][^;&|]*[:/]sprint)[[:space:]]+[$`]'
 sprint_file_re='sprint\.json|\.ai-setup/+\.state(/+\*?)?($|[[:space:];&|()<>])'
 # sprint_gate: judges a shell command without quotes, backslashes and line continuations; may deny.
 sprint_gate() {
