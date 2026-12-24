@@ -33,7 +33,7 @@ function revoke({ id, email }: InviteView, from: HTMLElement, { ask, done }: Pic
 export function PendingInvites({ invites, ask, done }: Props) {
   return (
     <section aria-labelledby="invites-heading" className="flex flex-col gap-2">
-      <h2 id="invites-heading" className="text-sm font-semibold">
+      <h2 id="invites-heading" className="text-base font-semibold">
         Pending invites
       </h2>
       <ul className="divide-y overflow-hidden rounded-lg border bg-card shadow-xs">

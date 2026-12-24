@@ -18,11 +18,11 @@ export function PageHeader({ title, actions }: { title: string; actions?: React.
 /** The frame of a list or report page: the calendar's spacing, so the data starts high. */
 export const BAR_FRAME = "relative gap-3 md:p-4";
 
-/** The title row of a list or report page, the calendar toolbar's height: the h1, then what belongs beside it. */
+/** The title row of a list or report page, one row high: the h1, then what belongs beside it. */
 export function PageBar({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
     <div className="flex h-9 shrink-0 items-center gap-3">
-      <h1 className="text-base font-semibold">{title}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       {children}
     </div>
   );

@@ -46,7 +46,7 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
   return (
     <div data-testid="summary-donut" className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 shadow-xs">
       <div className="flex flex-col gap-1">
-        <h2 className="text-sm font-medium">By {GROUP_NAMES[grouping]}</h2>
+        <h2 className="text-base font-semibold">By {GROUP_NAMES[grouping]}</h2>
         {overlapping && <p className="text-xs text-muted-foreground">Tags overlap. Slices compare tags; % is of total time.</p>}
       </div>
       <div className="relative mx-auto size-48" onPointerLeave={() => setActive(null)}>

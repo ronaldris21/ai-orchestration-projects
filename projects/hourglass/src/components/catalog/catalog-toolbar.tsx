@@ -28,7 +28,8 @@ export function CatalogToolbar({ noun, status, filters, children, extra }: Props
             aria-label={`Filter ${noun} by status`}
             value={status}
             onChange={(e) => filters.setStatus(e.target.value as ArchiveStatus)}
-            className="w-full @[480px]:w-36"
+            // With a second filter beside it, a phone gives the two one row.
+            className={extra ? "w-[calc(50%-0.375rem)] @[480px]:w-36" : "w-full @[480px]:w-36"}
           >
             {(Object.keys(STATUS_LABELS) as ArchiveStatus[]).map((s) => (
               <option key={s} value={s}>

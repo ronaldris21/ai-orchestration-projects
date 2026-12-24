@@ -36,7 +36,7 @@ function matchText(count: number, filtered: boolean) {
 
 function ClientFilter({ client, clients, filters }: { client: string; clients: ClientOption[]; filters: ListFilters }) {
   return (
-    <NativeSelect aria-label="Filter projects by client" value={client} onChange={(e) => filters.setParams({ client: e.target.value || null })} className="w-full @[480px]:w-44">
+    <NativeSelect aria-label="Filter projects by client" value={client} onChange={(e) => filters.setParams({ client: e.target.value || null })} className="w-[calc(50%-0.375rem)] @[480px]:w-44">
       <option value="">All clients</option>
       <option value={NO_CLIENT}>No client</option>
       {clients.map((c) => (
@@ -96,12 +96,15 @@ export function ProjectsView({ projects, clients, status, search, client, sort, 
   return (
     <PageContainer className={BAR_FRAME}>
       <PageBar title="Projects">
-        <p role="status" data-testid="project-count" className="min-w-0 truncate text-sm text-muted-foreground tabular-nums">
+        <p role="status" data-testid="project-count" className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
           {matchText(projects.length, filtered)}
         </p>
         {canManage && (
           <Button className="ml-auto" onClick={openCreate}>
-            <Plus /> Create project
+            <Plus />
+            <span>
+              Create<span className="max-sm:sr-only"> project</span>
+            </span>
           </Button>
         )}
       </PageBar>

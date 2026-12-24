@@ -41,7 +41,7 @@ export function TeamBoard({ workspaceName, manage, members, invites }: Props) {
     <>
       <section aria-labelledby="members-heading" className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="members-heading" ref={heading} tabIndex={-1} className="rounded-sm text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <h2 id="members-heading" ref={heading} tabIndex={-1} className="rounded-sm text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Members
           </h2>
           {members.length >= SEARCH_FROM && (

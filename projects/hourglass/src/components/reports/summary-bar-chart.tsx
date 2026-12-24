@@ -50,7 +50,7 @@ export function SummaryBarChart({ unit, buckets, totals }: { unit: ChartUnit; bu
     <div data-testid="summary-chart" data-unit={unit} className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs">
       {totals}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h2 className="text-sm font-medium">{title}</h2>
+        <h2 className="text-base font-semibold">{title}</h2>
         <ul className="flex gap-4 text-xs text-muted-foreground">
           <Legend label="Billable" fill={BILLABLE_FILL} />
           <Legend label="Non-billable" fill={NON_BILLABLE_FILL} />

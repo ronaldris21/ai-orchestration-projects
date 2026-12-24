@@ -106,7 +106,11 @@ export function RangeField({ presets, today }: Props) {
   const fmt = useFormat();
   const { params, go } = useReportState();
   const { open, setOpen, grids, active, list } = useDateField(presets, (p) => p.from === params.from && p.to === params.to);
-  const range = fmt.dateRange(params.from, params.to, new Date(`${today}T12:00:00Z`));
+  // A range across two years names both: "Dec 1 – Nov 29" alone reads backwards.
+  const range =
+    params.from.slice(0, 4) === params.to.slice(0, 4)
+      ? fmt.dateRange(params.from, params.to, new Date(`${today}T12:00:00Z`))
+      : `${fmt.date(params.from, { year: true })} – ${fmt.date(params.to, { year: true })}`;
   const shown = active?.label ?? range;
   const apply = (from: string, to: string) => go({ ...params, from, to });
 

@@ -138,7 +138,7 @@ function RemoveButton({ member, workspaceName, ask, done }: RowProps) {
 /** Why a manager has no control on a row. */
 function reason({ member, manage }: RowProps): string | null {
   if (!manage || member.can.changeRole || member.can.remove) return null;
-  return member.role === "owner" ? "Can't be changed" : "Managed by the owner";
+  return member.role === "owner" ? "Can't be changed or removed" : "Managed by the owner";
 }
 
 export function MemberRow(props: RowProps) {

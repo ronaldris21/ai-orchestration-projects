@@ -8,7 +8,7 @@ export default function Loading() {
         <Skeleton className="h-[152px] rounded-lg @[640px]:h-[60px]" />
       </div>
       <div className="flex flex-col gap-2">
-        <Skeleton className="h-5 w-24" />
+        <Skeleton className="h-6 w-24" />
         <ListCardSkeleton rows={3} />
       </div>
     </PageSkeleton>
