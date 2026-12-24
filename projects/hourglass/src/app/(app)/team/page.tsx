@@ -96,12 +96,14 @@ export default async function TeamPage() {
                 >
                   /invite/{i.token}
                 </code>
-                {!i.valid && <KeepInvite inviteId={i.id} />}
                 <RevokeInvite inviteId={i.id} />
                 {!i.valid && (
-                  <p className="order-last w-full text-xs text-destructive">
-                    Not valid. {i.senderName === null ? "We don’t know who sent it." : `Sent by ${i.senderName}, who can no longer invite people.`}
-                  </p>
+                  <div className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-2">
+                    <p className="text-xs text-destructive">
+                      Not valid. {i.senderName === null ? "We don’t know who sent it." : `Sent by ${i.senderName}, who can no longer invite people.`}
+                    </p>
+                    <KeepInvite inviteId={i.id} />
+                  </div>
                 )}
               </li>
             ))}
