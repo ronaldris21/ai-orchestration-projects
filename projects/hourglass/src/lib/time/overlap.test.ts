@@ -132,6 +132,17 @@ describe("describeConcerns", () => {
     });
   });
 
+  it("words a running entry as its start to now, never by the instant the check ran (CLK-296)", () => {
+    const running = (from: string, to: string) => ({ ...entry(from, to, "x"), running: true });
+    // Started seconds ago, and started the evening before.
+    const overlap = { count: 2, entries: [running("2026-12-09T12:58:00Z", "2026-12-09T12:58:20Z"), running("2026-12-09T03:00:00Z", "2026-12-09T12:58:20Z")] };
+    const ranges = (timeFormat: "12h" | "24h") =>
+      describeConcerns({ future: false, overlap }, createFormatter({ ...DEFAULT_PREFERENCES, timeZone: NY, timeFormat }).span).entries.map((e) => e.range);
+
+    expect(ranges("12h")).toEqual(["7:58 AM – now", "Dec 8, 10:00 PM – now"]);
+    expect(ranges("24h")).toEqual(["07:58 – now", "Dec 8, 22:00 – now"]);
+  });
+
   it("says how many more entries overlap than are named", () => {
     const overlap = { count: 5, entries: [entry("2026-12-09T13:00Z", "2026-12-09T14:00Z", "a"), entry("2026-12-09T14:00Z", "2026-12-09T15:00Z", "b"), entry("2026-12-09T15:00Z", "2026-12-09T16:00Z", "c")] };
     expect(describeConcerns({ future: false, overlap }, wording).more).toBe("and 2 more");
