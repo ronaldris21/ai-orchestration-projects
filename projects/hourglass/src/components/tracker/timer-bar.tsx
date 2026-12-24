@@ -2,7 +2,7 @@
 
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getTimerAction, startTimerAction, stopTimerAction, updateTimerAction, updateTimerStartAction } from "@/app/(app)/tracker/actions";
 import { type Confirmable, fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import type { RunningTimer, TimerActionResult, TimerSnapshot } from "@/app/(app)/tracker/timer-types";
@@ -19,6 +19,7 @@ import { ModeSwitch } from "./mode-switch";
 import { applyPick, type PickChange } from "./picker-options";
 import type { ProjectRef, TagRef } from "./picker-types";
 import { StartEditor, type StartAnswer } from "./start-editor";
+import { stopIntent } from "./stop-intent";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
 import { useTimerRunning } from "./timer-running";
 import { useTrackerMode } from "./use-tracker-mode";
@@ -33,49 +34,28 @@ type Timer = { id: string | null; description: string; billable: boolean; starte
 type Bar = { phase: "idle"; draft: Draft } | { phase: "running"; timer: Timer };
 type Toast = { kind: "error" | "info"; text: string; key: number };
 
-const STOPPING_KEY = "hourglass:stopping";
-const STOPPING_RETRY_MS = 400;
-const STOPPING_GIVE_UP_MS = 15_000;
-
-/** A stop that was in flight when the page unloaded leaves its timer id here, so the next load can wait for the server to catch up. */
-const stoppingMarker = {
-  read: (): { id: string; at: number } | null => {
-    try {
-      const v = JSON.parse(sessionStorage.getItem(STOPPING_KEY) ?? "null");
-      return v && typeof v.id === "string" && typeof v.at === "number" ? v : null;
-    } catch {
-      return null;
-    }
-  },
-  set: (id: string) => {
-    try {
-      sessionStorage.setItem(STOPPING_KEY, JSON.stringify({ id, at: Date.now() }));
-    } catch {}
-  },
-  clear: () => {
-    try {
-      sessionStorage.removeItem(STOPPING_KEY);
-    } catch {}
-  },
-};
-
 const EMPTY_DRAFT: Draft = { description: "", billable: false, project: null, tags: [] };
 const sameRefs = (a: Refs, b: Refs) => a.project?.id === b.project?.id && a.tags.length === b.tags.length && a.tags.every((t) => b.tags.some((o) => o.id === t.id));
 const fromServer = (r: RunningTimer): Timer => ({ ...r, startedAt: Date.parse(r.startedAt) });
 
-type Props = { initial: TimerSnapshot; timeZone: string; userId: string; clock?: Clock };
+/** `stopping` is the id of a timer this browser told to stop without hearing back (see stop-intent.ts). */
+type Props = { initial: TimerSnapshot; stopping?: string; timeZone: string; userId: string; clock?: Clock };
 
-export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Props) {
+export function TimerBar({ initial, stopping, timeZone, userId, clock = systemClock }: Props) {
   const [mode, setMode] = useTrackerMode(userId);
   const manual = mode === "manual";
+  const [resumeStop] = useState(() => (initial.running && initial.running.id === stopping ? stopping : null));
   const [bar, setBar] = useState<Bar>(() =>
-    initial.running ? { phase: "running", timer: fromServer(initial.running) } : { phase: "idle", draft: EMPTY_DRAFT },
+    initial.running && !resumeStop ? { phase: "running", timer: fromServer(initial.running) } : { phase: "idle", draft: EMPTY_DRAFT },
   );
+  // False in the server's HTML: until then a click on Start or Stop would be lost.
+  const ready = useSyncExternalStore(subscribeNever, () => true, () => false);
   const [serverMinusClientMs, setServerMinusClientMs] = useState(() => Date.parse(initial.serverNow) - clock.now());
   const [toast, setToast] = useState<Toast | null>(null);
   const [editingStart, setEditingStart] = useState(false);
   const router = useRouter();
   const fmt = useFormat();
+  const { setRunning, release: releaseList } = useTimerRunning();
 
   const [pending, setPending] = useState<"start" | "stop" | null>(null);
 
@@ -88,6 +68,10 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
   const descriptionUnsaved = useRef(false);
   const billableTouched = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const inputRef = useRef<HTMLInputElement>(null);
+  /** The timer whose stop the server hasn't confirmed: the next Start switches from it. */
+  const unconfirmedStop = useRef<string | null>(null);
+  const resumedStop = useRef<Promise<void>>(undefined);
 
   const notify = useCallback((kind: Toast["kind"], text: string) => setToast({ kind, text, key: Date.now() }), []);
 
@@ -107,6 +91,8 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
   const adopt = useCallback(
     (snap: TimerSnapshot) => {
       setServerMinusClientMs(Date.parse(snap.serverNow) - clock.now());
+      if (snap.running && snap.running.id === unconfirmedStop.current) stopIntent.clear(); // the user sees it running again
+      unconfirmedStop.current = null;
       if (!snap.running && barRef.current.phase === "running") router.refresh();
       setBar((prev) => {
         if (!snap.running) {
@@ -133,35 +119,6 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     }
     if (snap && inflight.current === 0 && seen === mutationGeneration.current) adopt(snap);
   }, [adopt]);
-
-  useEffect(() => {
-    const marker = stoppingMarker.read();
-    if (!marker) return;
-    if (!initial.running || initial.running.id !== marker.id) return stoppingMarker.clear();
-    let cancelled = false;
-    void (async () => {
-      while (!cancelled && Date.now() - marker.at < STOPPING_GIVE_UP_MS) {
-        await new Promise((r) => setTimeout(r, STOPPING_RETRY_MS));
-        let snap: TimerSnapshot;
-        try {
-          snap = await getTimerAction();
-        } catch {
-          continue;
-        }
-        if (cancelled || snap.running?.id === marker.id) continue;
-        stoppingMarker.clear();
-        if (inflight.current === 0) adopt(snap);
-        router.refresh();
-        return;
-      }
-      if (!cancelled) stoppingMarker.clear();
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // Runs once per page load: `initial` is the server render this load started from.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     const onVisible = () => {
@@ -207,7 +164,11 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     setPending("start");
     setBar({ phase: "running", timer: { id: null, ...draft, startedAt: clock.now() + serverMinusClientMs } });
     descriptionUnsaved.current = false;
-    const r = await mutate(() => startTimerAction({ description: draft.description, billable: draft.billable, projectId: project?.id ?? null, tagIds: tags.map((t) => t.id) }, null));
+    const input = { description: draft.description, billable: draft.billable, projectId: project?.id ?? null, tagIds: tags.map((t) => t.id) };
+    const r = await mutate(async () => {
+      await resumedStop.current;
+      return startTimerAction(input, unconfirmedStop.current);
+    });
     setPending(null);
     if (!r.ok) {
       setBar((prev) => (prev.phase === "running" && prev.timer.id === null ? { phase: "idle", draft: { description: prev.timer.description, billable: prev.timer.billable, project: prev.timer.project, tags: prev.timer.tags } } : prev));
@@ -239,6 +200,22 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     }
   };
 
+  const sendStop = async (id: string, unsaved?: string) => {
+    unconfirmedStop.current = id;
+    const r = await mutate(async () => {
+      if (unsaved !== undefined) await updateTimerAction(id, { description: unsaved });
+      return stopTimerAction(id);
+    });
+    // No answer at all can just be this page unloading: the intent then stays for the next load.
+    if (r.ok || r.code === "not_found") {
+      unconfirmedStop.current = null;
+      stopIntent.clear();
+    }
+    if (!r.ok || r.value.discarded) releaseList();
+    if (r.ok) notify("info", r.value.discarded ? NOTHING_SAVED : `Saved ${fmt.duration(r.value.durationSeconds ?? 0)}.`);
+    return r;
+  };
+
   const stop = async () => {
     const b = barRef.current;
     if (pending || b.phase !== "running" || !b.timer.id) return;
@@ -250,26 +227,26 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     setPending("stop");
     setBar({ phase: "idle", draft: EMPTY_DRAFT });
     billableTouched.current = false;
-    stoppingMarker.set(id);
-    const r = await mutate(async () => {
-      if (unsaved !== undefined) await updateTimerAction(id, { description: unsaved });
-      return stopTimerAction(id);
-    });
+    stopIntent.set(id);
+    const r = await sendStop(id, unsaved);
     setPending(null);
-    if (!r.ok || r.value.discarded) releaseList();
-    // A network failure may just be this page unloading mid-request: keep the marker so the next load waits for the server.
-    if (r.ok || r.code === "not_found") stoppingMarker.clear();
-    if (r.ok) {
-      notify("info", r.value.discarded ? NOTHING_SAVED : `Saved ${fmt.duration(r.value.durationSeconds ?? 0)}.`);
-    } else if (r.code === "not_found" || r.code === "conflict") {
-      notify("error", r.code === "not_found" ? STOPPED_ELSEWHERE : r.error);
-      void refresh();
-    } else {
-      setBar((prev) => (prev.phase === "idle" ? { phase: "running", timer: b.timer } : prev));
-      notify("error", r.error);
-      void refresh();
-    }
+    if (r.ok) return;
+    if (r.code === "invalid") setBar((prev) => (prev.phase === "idle" ? { phase: "running", timer: b.timer } : prev));
+    reportAndResync(r);
   };
+
+  // The server rendered the bar idle for a stop it may not have: send it again. It names the timer, so it can stop
+  // nothing else, and one that already got through answers not_found.
+  const resumeStopOnLoad = async (id: string) => {
+    const r = await sendStop(id);
+    if (!r.ok && r.code !== "not_found") reportAndResync(r);
+  };
+
+  useEffect(() => {
+    if (resumeStop) resumedStop.current = Promise.resolve(resumeStop).then(resumeStopOnLoad);
+    // Once per page load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const editDescription = (description: string) => {
     setBar((prev) => (prev.phase === "idle" ? { ...prev, draft: { ...prev.draft, description } } : { ...prev, timer: { ...prev.timer, description } }));
@@ -327,10 +304,17 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
 
   const running = bar.phase === "running" ? bar.timer : null;
   const elapsed = useElapsedSeconds(running ? running.startedAt - serverMinusClientMs : null, clock);
-  const { setRunning, release: releaseList } = useTimerRunning();
   const isRunning = running !== null;
   useEffect(() => setRunning(isRunning), [isRunning, setRunning]);
   const { description, billable, project, tags } = bar.phase === "running" ? bar.timer : bar.draft;
+
+  // Typed into the server's HTML before React was listening: React would overwrite it on its next render.
+  useLayoutEffect(() => {
+    const typed = inputRef.current?.value;
+    if (typed !== undefined && typed !== description) editDescription(typed);
+    // Once, at hydration.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useTabTitle(running ? `▶ ${fmt.durationExact(elapsed)} · ${running.description || "(no description)"}` : null);
 
@@ -349,6 +333,7 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
           ) : (
             <>
               <Input
+                ref={inputRef}
                 type="text"
                 aria-label="Description"
                 placeholder="What are you working on?"
@@ -387,12 +372,12 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
                 )}
               </div>
               {running ? (
-                <Button size="lg" pending={pending !== null} disabled={!running.id} onClick={() => void stop()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
+                <Button size="lg" pending={pending !== null} disabled={!ready || !running.id} onClick={() => void stop()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
                   <span aria-hidden className="size-2 rounded-full bg-primary-foreground" />
                   Stop
                 </Button>
               ) : (
-                <Button size="lg" pending={pending !== null} onClick={() => void start()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
+                <Button size="lg" pending={pending !== null} disabled={!ready} onClick={() => void start()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
                   Start
                 </Button>
               )}
@@ -429,6 +414,8 @@ export function TimerBar({ initial, timeZone, userId, clock = systemClock }: Pro
     </section>
   );
 }
+
+const subscribeNever = () => () => {};
 
 function useTabTitle(title: string | null) {
   const original = useRef<string | null>(null);

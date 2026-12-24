@@ -77,7 +77,9 @@ for (const arrives of ["never", "late"] as const) {
     await confirmedRunning(page);
     await expect(description(page)).toHaveValue(NEW);
     expect(await summary(db, workspace)).toEqual(oneRunningAfterTheOld);
-    expect(await response!.text()).toContain('data-testid="timer-bar" data-state="idle"');
+    const served = await response!.text();
+    expect(served).toContain('data-testid="timer-bar" data-state="idle"');
+    expect(served).not.toContain("Your timer is running");
     expect((await frames(page)).filter((f) => f.startsWith("running:") && f !== `running:${NEW}`)).toEqual([]);
     await expect(page.getByTestId("timer-toast")).not.toContainText("already stopped");
 

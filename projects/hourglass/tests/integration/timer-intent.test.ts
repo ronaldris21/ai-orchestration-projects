@@ -195,3 +195,31 @@ describe("updateRunningTimer checks before it writes", () => {
     }
   });
 });
+
+// CLK-93: a reloaded page sends its stop again, and the first one may still arrive, before or after the Start that follows.
+describe("a stop sent again after a reload", () => {
+  it("ends the timer once when both copies arrive together, and the Start after them runs alone", async () => {
+    const { u, tabA, tabB } = await freelancer("stop-twice");
+    const first = unwrap(await as(tabA, () => te.startTimer({ description: "first" }, { expectRunning: null }))).entry;
+    await backdate(first.id, 60);
+    current.ctx = tabB;
+    const answers = await Promise.all([te.stopTimer({ id: first.id }), te.stopTimer({ id: first.id })]);
+    expect(answers.map((a) => (a.ok ? "stopped" : a.code)).sort()).toEqual(["not_found", "stopped"]);
+
+    unwrap(await as(tabB, () => te.startTimer({ description: "second" }, { expectRunning: null })));
+    expect((await runningOf(u)).map((e) => e.description)).toEqual(["second"]);
+    expect(await entriesOf(u)).toHaveLength(2);
+  });
+
+  it("can't touch the new timer when the first copy arrives after a Start that switched from the old one", async () => {
+    const { u, tabA } = await freelancer("stop-late");
+    const first = unwrap(await as(tabA, () => te.startTimer({ description: "first" }, { expectRunning: null }))).entry;
+    await backdate(first.id, 60);
+    const second = unwrap(await as(tabA, () => te.startTimer({ description: "second" }, { expectRunning: first.id }))).entry;
+
+    expect(await as(tabA, () => te.stopTimer({ id: first.id }))).toMatchObject({ ok: false, code: "conflict" });
+    const [ended] = (await entriesOf(u)).filter((e) => e.id === first.id);
+    expect(ended!.endedAt).toEqual(second.startedAt);
+    expect((await runningOf(u)).map((e) => e.id)).toEqual([second.id]);
+  });
+});
