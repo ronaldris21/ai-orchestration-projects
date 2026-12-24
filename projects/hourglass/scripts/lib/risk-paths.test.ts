@@ -34,6 +34,10 @@ const HARMLESS: Record<string, string[]> = {
     "src/server/team.ts",
     "src/server/time-entries.ts",
     "src/server/time-entry-input.ts",
+    "src/server/timesheet.ts",
+  ],
+  "Formats the rows the report queries return, which scope them by role; reports-export tests cover a member's file and formulas": [
+    "src/server/export/",
   ],
   "Holds the login limiter's counts: it has its own tests, and the limits are in rate-limit.ts, which is listed": [
     "src/server/expiring-store.ts",
@@ -57,12 +61,13 @@ const HARMLESS: Record<string, string[]> = {
     "src/app/(app)/clients/",
     "src/app/(app)/profile/",
     "src/app/(app)/projects/",
-    "src/app/(app)/reports/",
     "src/app/(app)/settings/",
     "src/app/(app)/tags/",
     "src/app/(app)/team/",
+    "src/app/(app)/timesheet/",
     "src/app/(app)/tracker/",
   ],
+  "Report screens; the export route inside, which hands a team's data out as a file, is listed": ["src/app/(app)/reports/"],
   "Formatting, validation and UI helpers, covered by unit and e2e tests": [
     "src/lib/calendar/",
     "src/lib/csp.ts",
@@ -76,6 +81,7 @@ const HARMLESS: Record<string, string[]> = {
     "src/lib/text.ts",
     "src/lib/theme.ts",
     "src/lib/time/",
+    "src/lib/timesheet/",
     "src/lib/too-many-attempts.ts",
     "src/lib/utils.ts",
   ],
@@ -95,6 +101,7 @@ const HARMLESS: Record<string, string[]> = {
     "scripts/sql/",
     "scripts/lib/ci-stages.ts",
   ],
+  "The nightly CI of dev: a mistake is a missed or false report; the CI record and the worktree it uses are listed": ["scripts/lib/nightly.ts"],
   "Builds, tests and previews on throwaway databases: a mistake is a red or odd run": [
     "scripts/build.ts",
     "scripts/check-audit.ts",
@@ -143,23 +150,19 @@ const HARMLESS: Record<string, string[]> = {
   "Variables kept from the release gate's tests: the e2e setup also refuses to run if one gets through": [
     "scripts/lib/release-env.ts",
   ],
-  "The dev deploy, worktrees, shared I/O and the launch agent; the order of deploys is in plan.ts and run.ts, which are listed": [
+  "The dev deploy and the launch agent; what a production deploy runs from, and in what order, is in files that are listed": [
     "scripts/lib/cd/develop.ts",
-    "scripts/lib/cd/exec.ts",
     "scripts/lib/cd/launchd.ts",
-    "scripts/lib/cd/worktree.ts",
   ],
   "Keeps `cd` waiting after it loses its lock: it has its own tests, and lock.ts, which decides who holds it, is listed": [
     "scripts/lib/cd/retake.ts",
   ],
-  "Drives a browser and applies policy.ts, which is listed and decides what it may write to": [
+  "Arguments, output and session handling around hg; what it may write to is decided and enforced in files that are listed": [
     "scripts/hg.ts",
     "scripts/hg/args.ts",
-    "scripts/hg/driver.ts",
     "scripts/hg/fields.ts",
     "scripts/hg/output.ts",
     "scripts/hg/personas.ts",
-    "scripts/hg/proxy.ts",
     "scripts/hg/secrets.ts",
     "scripts/hg/session-lock.ts",
     "scripts/hg/settle.ts",
@@ -173,6 +176,8 @@ interface Lists {
 }
 
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+const CONFIG = ".ai-setup/config.json";
+const UNDECIDED = `add it to riskPaths in ${CONFIG} if an average change there, gone wrong, costs money, someone else's data, sessions, production data or a deploy, or lets a change through a gate, else to HARMLESS in this test with that reason`;
 const toolingEntry = (entry: string) => entry.startsWith("ai-setup/");
 
 /** What is wrong with the lists, given the tracked files (project-relative, or repo-relative outside `projects/`). */
@@ -184,7 +189,7 @@ function problems({ riskPaths, pending, harmless }: Lists, files: string[]): str
     // which here would let a namesake elsewhere hide a renamed file.
     const matches = files.some((f) => f.startsWith(entry));
     const ticket = pending[entry];
-    if (ticket === undefined && !matches) found.push(`${entry}: matches no file; fix or remove this riskPaths entry`);
+    if (ticket === undefined && !matches) found.push(`${entry}: matches no file; fix or remove this riskPaths entry in ${CONFIG}`);
     if (ticket !== undefined && matches && !toolingEntry(entry)) found.push(`${entry}: exists now, so remove it from PENDING (${ticket})`);
   }
 
@@ -201,7 +206,7 @@ function problems({ riskPaths, pending, harmless }: Lists, files: string[]): str
     }
   for (const child of [...beside].sort())
     if (!decided.has(child) && !riskPaths.some((e) => child.startsWith(e)))
-      found.push(`${child}: add it to riskPaths, or to HARMLESS with a reason`);
+      found.push(`${child}: ${UNDECIDED}`);
 
   for (const name of decided) if (!exists(name)) found.push(`${name}: HARMLESS names no file; remove the row`);
   return found;
@@ -219,7 +224,7 @@ function trackedFiles(): string[] {
 const config = JSON.parse(readFileSync(join(PROJECT_ROOT, ".ai-setup/config.json"), "utf8")) as { riskPaths: string[] };
 
 describe("riskPaths", () => {
-  it("names the sign-in, sign-up and CI files CLK-305 added", () => {
+  it("names the sign-in, sign-up, CI, export and deploy files CLK-305 added", () => {
     expect(config.riskPaths).toEqual(
       expect.arrayContaining([
         "src/server/request.ts",
@@ -229,6 +234,12 @@ describe("riskPaths", () => {
         "src/lib/login-input.ts",
         "src/app/(auth)/actions.ts",
         ".github/",
+        "src/server/credential-stamp.ts",
+        "src/app/(app)/reports/export/route.ts",
+        "scripts/lib/cd/worktree.ts",
+        "scripts/lib/cd/exec.ts",
+        "scripts/hg/proxy.ts",
+        "scripts/hg/driver.ts",
       ]),
     );
   });
@@ -243,7 +254,7 @@ describe("riskPaths", () => {
     harmless: { "a reason": ["src/server/tags.ts", "src/server/pages/"] },
   };
   const tree = ["drizzle/0001.sql", "src/server/sessions.ts", "src/server/sessions.test.ts", "src/server/tags.ts", "src/server/pages/a.tsx"];
-  const unknown = (name: string) => `${name}: add it to riskPaths, or to HARMLESS with a reason`;
+  const unknown = (name: string) => `${name}: ${UNDECIDED}`;
 
   it("passes a list that fits its files, a tooling file that arrived early included", () => {
     expect(problems(lists, tree)).toEqual([]);
@@ -251,12 +262,12 @@ describe("riskPaths", () => {
   });
 
   it.each([
-    ["a misspelled entry", { ...lists, riskPaths: [...lists.riskPaths, "drizle/"] }, tree, ["drizle/: matches no file; fix or remove this riskPaths entry"]],
+    ["a misspelled entry", { ...lists, riskPaths: [...lists.riskPaths, "drizle/"] }, tree, ["drizle/: matches no file; fix or remove this riskPaths entry in .ai-setup/config.json"]],
     [
       "a renamed listed file, twice",
       lists,
       tree.map((f) => (f === "src/server/sessions.ts" ? "src/server/login-sessions.ts" : f)),
-      ["src/server/sessions.ts: matches no file; fix or remove this riskPaths entry", unknown("src/server/login-sessions.ts")],
+      ["src/server/sessions.ts: matches no file; fix or remove this riskPaths entry in .ai-setup/config.json", unknown("src/server/login-sessions.ts")],
     ],
     ["a new file beside a listed one", lists, [...tree, "src/server/password-reset.ts"], [unknown("src/server/password-reset.ts")]],
     ["a new folder beside a listed one", lists, [...tree, "src/server/billing/charge.ts"], [unknown("src/server/billing/")]],
