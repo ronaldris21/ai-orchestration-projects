@@ -38,6 +38,7 @@ server-error-leaks-data	log-leak,error-message-in-log	projects/hourglass/tests/e
 shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/components/shell/boundary.test.ts
 menu-focus-no-ring	focus-fill-only,outline-none-without-ring	projects/hourglass/src/components/focus-ring.test.ts
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
+stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_SETUP_ROOT/bin/ai-patch-equiv (test: ai-setup/tests/ai-patch-equiv-cases.sh)
 ci-flood-db-test	parallel-ci-starves-machine	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/ci-wiring.test.ts
 orphaned-child-load	-	projects/hourglass/scripts/lib/cleanup.test.ts
 unbounded-online-guessing	no-per-account-failure-ceiling,guess-rate-regression,mintable-limiter-key,evictable-ceiling	tests/integration/login-ceiling.test.ts (tests 1-4), tests/e2e/auth.spec.ts (stored ceiling block)
@@ -70,3 +71,5 @@ local-run-host-load	stop-gate-full-suite,uncapped-local-test-workers,run-beside-
 vulnerable-dependency	dependency-advisory,lockfile-cve-regression	projects/hourglass/scripts/check-audit.ts (the audit stage of pnpm pipeline ci), projects/hourglass/scripts/lib/audit.test.ts (override floors)
 hook-fails-closed	-	ai-setup/tests/ai-load-gate-unit.cjs ("never refused" rows: pipeline runs, unreadable process table)
 wait-clears-in-handoff-gap	-	ai-setup/tests/ai-load-gate-unit.cjs (waitClear: clear, held, clear, clear)
+ci-reuse-without-green-record	-	$AI_SETUP_ROOT/bin/ai-ci-record (QA and release PRs; test: ai-setup/tests/ai-ci-record-cases.sh)
+live-worker-undercounted	-	bin/ai-assign (test: ai-setup/tests/ai-assign-cases.sh)
