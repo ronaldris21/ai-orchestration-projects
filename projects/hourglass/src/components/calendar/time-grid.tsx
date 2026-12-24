@@ -8,14 +8,12 @@ import { layoutDay, minuteOfDay, openingMinute, type DayItem } from "@/lib/calen
 import { calendarHref, SLOT_MINUTES, type CalendarView, type SlotMinutes } from "@/lib/calendar/nav";
 import { entryDurationSeconds, formatDuration, localDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { EntryBlock, MIN_BLOCK_PX, SLOT_PX } from "./entry-block";
+import { EntryBlock, HEADER_PX, MIN_BLOCK_PX, SLOT_PX } from "./entry-block";
 import { EntryGroup } from "./entry-group";
 import { IconTip } from "./icon-tip";
 import { OffscreenCues } from "./offscreen-cues";
 import type { CalendarEntry } from "./types";
 
-/** The height of the sticky day headers. */
-export const HEADER_PX = 56;
 /** A side-by-side lane narrower than this can't be read, so the rest are listed in a chip. */
 const MIN_LANE_PX = 48;
 const DAY_MINUTES = 1440;
@@ -295,7 +293,8 @@ function DayColumn({ index, date, items, today, last, nowMinute, now, timeZone, 
     const snap = Math.min(slot, 60);
     const minute = (e.clientY - e.currentTarget.getBoundingClientRect().top) / pxPerMinute;
     const start = Math.max(0, Math.min(DAY_MINUTES - snap, Math.floor(minute / snap) * snap));
-    onCreate(date, start, Math.min(Math.max(snap, 15), DAY_MINUTES - 1 - start));
+    // A slot that ends at midnight ends on the next day, which the form says.
+    onCreate(date, start, Math.max(snap, 15));
   };
   return (
     <div

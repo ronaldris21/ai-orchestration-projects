@@ -11,6 +11,8 @@ import type { CalendarEntry } from "./types";
 export const SLOT_PX = 60;
 /** The smallest a block is drawn: one line of text and a target (WCAG 2.5.8). */
 export const MIN_BLOCK_PX = 24;
+/** The height of the sticky day headers; a tall block's text stays below them (`top-14`). */
+export const HEADER_PX = 56;
 
 /** The text color that reads on a project's color (measured for the palette in project-colors.ts). */
 const inkOn = (color: string) => PROJECT_COLOR_INK[toPaletteColor(color) ?? DEFAULT_PROJECT_COLOR];

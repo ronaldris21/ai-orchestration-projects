@@ -4,8 +4,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { offscreen, type DayItem } from "@/lib/calendar/layout";
-import { MIN_BLOCK_PX } from "./entry-block";
-import { HEADER_PX } from "./time-grid";
+import { HEADER_PX, MIN_BLOCK_PX } from "./entry-block";
 import type { CalendarEntry } from "./types";
 
 type Props = { scroller: React.RefObject<HTMLDivElement | null>; items: DayItem<CalendarEntry>[]; pxPerMinute: number };

@@ -23,9 +23,9 @@ type Props = {
 const toDay = (civil: string) => parseISO(civil);
 const toCivil = (day: Date) => format(day, "yyyy-MM-dd");
 
-/** The date field and its popover: shortcuts beside two months. In Week view a click picks the whole week. */
 const DAY_NAME = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 
+/** The date field and its popover: shortcuts beside two months. In Week view a click picks the whole week. */
 export function DateRangePicker({ view, date, today, weekStartsOn, onPick }: Props) {
   const [open, setOpen] = useState(false);
   const active = activePreset(view, date, today, weekStartsOn);

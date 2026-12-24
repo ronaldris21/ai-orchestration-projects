@@ -445,6 +445,15 @@ test("a click on an empty slot opens a form for that time, and Save adds the ent
   expect(row).toEqual({ started_at: at(MON, 9), duration_seconds: 3600 });
 });
 
+test("a click on the last hour offers the whole hour, ending at midnight", async ({ page }) => {
+  await page.goto(WEEK);
+  await column(page, MON).click({ position: { x: 20, y: 23 * 60 + 20 } });
+  const dialog = page.getByRole("dialog", { name: "Add entry" });
+  await expect(dialog.getByLabel("Start")).toHaveValue("23:00");
+  await expect(dialog.getByLabel("End")).toHaveValue("00:00");
+  await expect(dialog.getByText("Ends the next day, 1:00 long.")).toBeVisible();
+});
+
 test("the page itself never scrolls: only the grid does, and it opens on the first entry", async ({ page, db, workspace }) => {
   await seed(db, workspace, [
     { description: "Early", start: at(MON, 5), seconds: 3600 },
