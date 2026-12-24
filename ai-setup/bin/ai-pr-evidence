@@ -23,11 +23,15 @@ pre=""; [ "$AI_PROJECT_REL" = . ] || pre="$AI_PROJECT_REL/"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 # --- the PR (gh writes hints to stderr, so only stdout is JSON)
-gh pr view "$n" --json url,state,headRefOid,headRefName,baseRefName,baseRefOid,body >"$tmp/pr.json" 2>"$tmp/err" ||
-  die "cannot read PR $n: $(cat "$tmp/err")"
-[ -s "$tmp/pr.json" ] && jq -e '(.url | type == "string") and (.body | type == "string") and
-  (.headRefOid | test("^[0-9a-f]{40}$")) and (.baseRefOid | test("^[0-9a-f]{40}$"))' "$tmp/pr.json" >/dev/null 2>&1 ||
-  die "empty or unexpected reply from gh for PR $n"
+# read_pr <file>: the PR as JSON; an empty or partial reply is an error.
+read_pr() {
+  gh pr view "$n" --json url,state,headRefOid,headRefName,baseRefName,baseRefOid,body >"$1" 2>"$tmp/err" ||
+    die "cannot read PR $n: $(cat "$tmp/err")"
+  [ -s "$1" ] && jq -e '(.url | type == "string") and (.body | type == "string") and
+    (.headRefOid | test("^[0-9a-f]{40}$")) and (.baseRefOid | test("^[0-9a-f]{40}$"))' "$1" >/dev/null 2>&1 ||
+    die "empty or unexpected reply from gh for PR $n"
+}
+read_pr "$tmp/pr.json"
 field() { jq -r ".$1" "$tmp/pr.json"; }
 head=$(field headRefOid); branch=$(field headRefName); base=$(field baseRefName); web=$(field url); web=${web%/pull/*}
 
@@ -72,14 +76,23 @@ if [ -n "$cfg" ]; then
   fi
 fi
 
-start_re='^<!-- ai-pr-evidence:start( [^>]*)?-->\s*$'
-end_re='^<!-- ai-pr-evidence:end -->\s*$'
+# jq: from the body's lines, the line numbers of the two markers. A marker inside a code fence is just text.
+marks='def marks:
+  . as $l | reduce range(0; length) as $i ({fence: null, from: [], to: []};
+    ($l[$i] | rtrimstr("\r")) as $x
+    | ([$x | capture("^ {0,3}(?<run>`{3,}|~{3,})(?<rest>.*)$")][0]) as $f
+    | .fence as $open
+    | if $open != null then
+        if $f != null and ($f.run | startswith($open)) and ($f.rest | test("^\\s*$")) then .fence = null else . end
+      elif $f != null then .fence = $f.run
+      elif $x | test("^<!-- ai-pr-evidence:start( [^>]*)?-->\\s*$") then .from += [$i]
+      elif $x | test("^<!-- ai-pr-evidence:end -->\\s*$") then .to += [$i]
+      else . end);'
 
 # --- check: the block names this head (or the same patch) and this kind. It never looks for a recording.
 if [ $mode = check ]; then
-  marker=$(jq -r --arg s "$start_re" --arg e "$end_re" '.body | split("\n") |
-    if ([.[] | select(test($s))] | length) == 1 and ([.[] | select(test($e))] | length) == 1
-    then .[] | select(test($s)) else empty end' "$tmp/pr.json")
+  marker=$(jq -r "$marks"'.body | split("\n") | . as $l | marks
+    | if (.from | length) == 1 and (.to | length) == 1 then $l[.from[0]] else empty end' "$tmp/pr.json")
   [[ $marker =~ sha=([0-9a-f]{40})\ kind=([a-z]+) ]] || die "PR $n has no evidence block: run ai-pr-evidence $n"
   sha=${BASH_REMATCH[1]}; said=${BASH_REMATCH[2]}
   [ "$said" = "$kind" ] || die "the block says kind=$said but the diff is kind=$kind: run ai-pr-evidence $n"
@@ -105,6 +118,11 @@ jq -e --arg h "$head" '.ok == true and .clean == true and .sha == $h and (.endSh
   (.stages | length > 0)' "$record" >/dev/null 2>&1 ||
   die "no ok and clean CI record for $head ($record): run pnpm pipeline ci on the pushed head. Nothing written."
 
+specs=$(jq -c '[.[] | select(.s != "D" and (.p | test("\\.spec\\.[cm]?[jt]sx?$")))]' <<<"$changes")
+case $kind in stills) printed=$stills ;; behaviour) printed=$specs ;; *) printed='[]' ;; esac
+odd=$(jq -r '[.[].p | select(test("[^A-Za-z0-9 ._()/-]"))][0] // empty | @json' <<<"$printed")
+[ -z "$odd" ] || die "file name $odd has characters other than letters, digits, space and ._-/(): rename it. Nothing written."
+
 enc() { jq -rn --arg p "$1" '$p | split("/") | map(@uri) | join("/")'; }
 img() { printf '![%s](%s/blob/%s/%s?raw=true)' "$1" "$web" "$2" "$(enc "$3")"; }
 table_head=$'| Screen | Before | After |\n|---|---|---|'
@@ -114,7 +132,7 @@ screens() {
   printf '**Screens** that changed, from the visual baselines (before `%s`, after `%s`)\n\n%s\n' \
     "${mb:0:12}" "${head:0:12}" "$table_head"
   while IFS=$'\t' read -r s p; do
-    name=${p#"$(jq -r '.baselines | rtrimstr("/")' <<<"$cfg")"/}; name=${name%.*}; name=${name//|/\\|}
+    name=${p#"$(jq -r '.baselines | rtrimstr("/")' <<<"$cfg")"/}; name=${name%.*}
     case $s in A) before=new ;; *) before=$(img before "$mb" "$pre$p") ;; esac
     case $s in D) after=removed ;; *) after=$(img after "$head" "$pre$p") ;; esac
     rows=$((rows + 1))
@@ -139,8 +157,8 @@ block() {
   case $kind in
     stills) screens ;;
     behaviour)
-      specs=$(jq -r '[.[] | select(.s != "D" and (.p | test("\\.spec\\.[cm]?[jt]sx?$"))) | "`\(.p)`"] | join(", ")' <<<"$changes")
-      printf '**Behaviour changed, no baseline changed.** E2e specs changed: %s\n' "${specs:-none}" ;;
+      names=$(jq -r '[.[] | "`\(.p)`"] | join(", ")' <<<"$specs")
+      printf '**Behaviour changed, no baseline changed.** E2e specs changed: %s\n' "${names:-none}" ;;
     equal) printf '**0 pixels differ:** UI files changed and no visual baseline did.\n' ;;
     none)
       if [ -z "$cfg" ]; then printf 'No visual evidence: the project has no `evidence` config.\n'
@@ -158,22 +176,23 @@ suggest() {
 if [ $mode = dry ]; then printf '%s\n' "$text"; suggest; exit 0; fi
 
 # --- splice: replace the one marked span, or append it; every other line is kept as it is
-jq -j --arg s "$start_re" --arg e "$end_re" --arg block "$text" '
-  .body as $body | ($body | split("\n")) as $l
-  | [$l | to_entries[] | select(.value | test($s)) | .key] as $from
-  | [$l | to_entries[] | select(.value | test($e)) | .key] as $to
-  | if ($from | length) == 0 and ($to | length) == 0 then
+jq -j --arg block "$text" "$marks"'
+  .body as $body | ($body | split("\n")) as $l | ($l | marks) as {$fence, $from, $to}
+  | if ($from | length) == 0 and ($to | length) == 0 and $fence == null then
       ($body | sub("\\s+$"; "")) as $kept | (if $kept == "" then "" else $kept + "\n\n" end) + $block + "\n"
     elif ($from | length) == 1 and ($to | length) == 1 and $from[0] < $to[0] then
       if ($l[$from[0]:$to[0] + 1] | map(rtrimstr("\r")) | join("\n")) == $block then $body
       else (if $l[$to[0]] | endswith("\r") then $block + "\r" else $block end) as $new
         | $l[:$from[0]] + ($new | split("\n")) + $l[$to[0] + 1:] | join("\n") end
     else error("unbalanced markers") end' "$tmp/pr.json" >"$tmp/body" 2>/dev/null ||
-  die "PR $n's body does not have exactly one start and one end marker: fix it by hand. Nothing written."
+  die "PR $n's body needs one start marker before one end marker, or neither and no open code fence: fix it by hand. Nothing written."
 
 if jq -j .body "$tmp/pr.json" | cmp -s - "$tmp/body"; then
   echo "ai-pr-evidence: PR $n is already current (kind=$kind, ${head:0:12})"
 else
+  read_pr "$tmp/now.json"
+  [ "$(jq .body "$tmp/now.json")" = "$(jq .body "$tmp/pr.json")" ] ||
+    die "PR $n's body changed while the block was built: run ai-pr-evidence $n again. Nothing written."
   gh pr edit "$n" --body-file - <"$tmp/body" >/dev/null 2>"$tmp/err" || die "gh pr edit $n failed: $(cat "$tmp/err")"
   echo "ai-pr-evidence: PR $n updated (kind=$kind, ${head:0:12})"
 fi
