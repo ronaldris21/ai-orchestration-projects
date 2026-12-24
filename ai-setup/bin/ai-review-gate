@@ -14,7 +14,8 @@
 # Only gh's stdout is read, and an answer or a git read the gate can't use denies.
 # Every ticket PR also needs, where the project records CI (`<project>/.ai-setup/runs/ci-sha/` exists; override
 # with AI_SETUP_CI_RECORDS), a record for the PR head SHA with ok and clean true (`pnpm pipeline ci` writes it).
-# A head that changes ai-setup/ also needs, at ready and at merge, a green record of tests/run-all.sh for that commit.
+# A head that changes ai-setup/ also needs a green record of tests/run-all.sh for that commit: at every merge, and at
+# ready for a ticket branch.
 # Prints the reason; exit 0 allow, exit 1 deny.
 set -uo pipefail
 # The gate judges the repository it runs in; these would point it at another one.
@@ -25,8 +26,8 @@ binary_lines=10
 exempt_re='(^|/)(docs?|tests?|__tests__|e2e|spec|fixtures?)/|\.(md|mdx|rst)$|\.(test|spec)\.[A-Za-z0-9]+$|(^|/)test_[^/]*\.py$|_test\.(go|py)$|(^|/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$'
 allow() { echo "ai-review-gate: $*"; exit 0; }
 deny() { echo "ai-review-gate: $*"; exit 1; }
-# git fetch that cannot hang the hook (30 s timeout): no prompts, a stalled-transfer limit and a hard cap of 6 s that the
-# environment can lower but not raise.
+# git fetch that cannot hang the hook (which times out at 30 s): no prompts, a stalled-transfer limit and a hard cap of
+# 6 s that the environment can lower but not raise.
 bounded_fetch() {
   local p w secs=6
   [[ ${AI_GATE_FETCH_SECS:-} =~ ^[1-5]$ ]] && secs=$AI_GATE_FETCH_SECS

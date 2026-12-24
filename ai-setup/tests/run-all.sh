@@ -39,14 +39,14 @@ for f in "$here"/*-cases.sh; do
   # Called directly, not in $( ), so that the trap sees AI_DEADLINE_GROUPS.
   ai_deadline "$limit" env -i HOME="$d/home" TMPDIR="$d/tmp" LANG=en_US.UTF-8 PATH="$d/shims:$PATH" bash "$f" > "$d/out"
   rc=$? secs=$((SECONDS - start)) mark=FAIL reason=""
+  passed=$(LC_ALL=C grep -c '^ok' "$d/out")
   if [ "$rc" = 137 ] && [ "$secs" -ge "$limit" ]; then reason="killed after $limit s"
   elif [ "$rc" -gt 128 ] && sig=$(kill -l $((rc - 128)) 2>/dev/null); then mark=KILL reason="interrupted by SIG$sig (exit $rc), stopped from outside: run it again"
   elif [ "$rc" != 0 ]; then reason="exit $rc"
   elif LC_ALL=C grep -q '^FAIL' "$d/out"; then reason="printed FAIL"
-  elif ! LC_ALL=C grep -q '^ok' "$d/out"; then reason="printed no ok line"
+  elif [ "$passed" = 0 ]; then reason="printed no ok line"
   fi
   [ ! -s "$d/calls" ] || reason="${reason:+$reason; }called a real tool: $(head -3 "$d/calls" | cut -c1-80 | tr '\n' ' ')"
-  passed=$(LC_ALL=C grep -c '^ok' "$d/out")
   ok=true; [ -z "$reason" ] || ok=false
   if $ok; then echo "ok    $name (${secs} s, $passed cases)"
   else

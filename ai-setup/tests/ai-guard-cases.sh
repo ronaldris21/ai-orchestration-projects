@@ -700,6 +700,11 @@ G remote remove origin
 tmerge deny  "ai-setup/ here but no origin/* ref: even a product head needs a record" "$ph"
 G remote add origin "$trepo/origin.git"; G fetch -q origin
 
+# A revert of tooling that dev does not have yet matches the dev base, but it still changes main.
+G switch -q main; echo later >> "$r/ai-setup/bin/tool"; G commit -qam later; G push -q origin main
+rv=$(head_of t/T-8-revert main projects/demo/app); G revert -n HEAD~1 >/dev/null; G commit -qm revert; rv=$(G rev-parse HEAD); G switch -q main
+tmerge deny  "a revert of tooling that is on main and not on dev" "$rv"
+
 # A head that is not in this repository yet is fetched, then judged; unfetchable is denied.
 git clone -q "$trepo/origin.git" "$trepo/other"
 O() { git -C "$trepo/other" -c user.email=t@t -c user.name=t "$@"; }

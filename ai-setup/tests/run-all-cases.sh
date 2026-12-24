@@ -49,7 +49,7 @@ ok "$([ $rc = 1 ] && [[ "$out" == *"killed after 2 s"* ]] && is '[.suites[].ok] 
 ok "$(gone "$tmp/hang.pid" && echo 1)" "the hanging suite's child is killed" "$out"
 suite a "sleep 30 & echo \$! > $tmp/left.pid; echo 'ok    a'"; commit; run
 ok "$([ $rc = 0 ] && gone "$tmp/left.pid" && echo 1)" "a child left by a suite that ended normally is killed" "rc=$rc $out"
-suite a "sleep 30 & echo \$! > $tmp/term.pid; echo 'ok    a'; wait"; commit; rm -f "$recs/$sha.json"
+suite a "sleep 30 & echo \$! > $tmp/term.pid; echo 'ok    a'; wait"
 sed -i.bak 's/^limit=2$/limit=60/' "$t/run-all.sh" && rm "$t/run-all.sh.bak"; commit
 ( cd "$p" && exec "$t/run-all.sh" >/dev/null 2>&1 ) & rp=$!
 for _ in $(seq 100); do [ -s "$tmp/term.pid" ] && break; sleep 0.1; done
@@ -58,7 +58,7 @@ ok "$([ $rc = 130 ] && [ ! -e "$recs/$sha.json" ] && gone "$tmp/term.pid" && ech
 
 # --- a suite stopped from outside (another process, by its pid) is interrupted: never green, not a failed case
 for sig in TERM:143 KILL:137; do
-  fresh; suite a "trap true EXIT; echo 'ok    a'; sleep 30 & echo \$! > $tmp/out$n.child; echo \$\$ > $tmp/out$n.pid; wait"; suite b 'echo "ok    b"'; commit
+  fresh; suite a "trap true EXIT; echo 'ok    a'; sleep 30 & echo \$! > $tmp/out$n.child; echo \$\$ > $tmp/out$n.pid; wait"; suite b 'echo "ok    b"'
   sed -i.bak 's/^limit=2$/limit=60/' "$t/run-all.sh" && rm "$t/run-all.sh.bak"; commit
   ( cd "$p" && exec "$t/run-all.sh" >"$tmp/out$n.log" 2>&1 ) & rp=$!
   for _ in $(seq 100); do [ -s "$tmp/out$n.pid" ] && break; sleep 0.1; done

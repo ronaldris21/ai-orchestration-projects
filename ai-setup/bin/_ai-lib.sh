@@ -50,12 +50,16 @@ ai_has_tooling() { local ref c t
   done
   return 1
 }
-# ai_tooling_changed <commit>: 1 only when its ai-setup/ is what it was where it left one of the bases.
-ai_tooling_changed() { local ref mb
+# ai_tooling_changed <commit>: 1 only when its ai-setup/ is what it was where it left one of the bases. A merge base that
+# another one contains does not count: a commit that reverts newer tooling looks unchanged against it.
+ai_tooling_changed() { local ref mb bases=""
   for ref in origin/HEAD origin/dev origin/main; do
-    mb=$(git merge-base "$ref" "$1" 2>/dev/null) || continue
-    git diff-tree --quiet "$mb" "$1" -- ':(top)ai-setup' 2>/dev/null && return 1
+    mb=$(git merge-base "$ref" "$1" 2>/dev/null) ||
+      { git rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1; [ $? -eq 1 ] && continue; return 0; }
+    bases="$bases $mb"
   done
+  [ -n "$bases" ] && bases=$(git merge-base --independent $bases 2>/dev/null) || return 0
+  for mb in $bases; do git diff-tree --quiet "$mb" "$1" -- ':(top)ai-setup' 2>/dev/null && return 1; done
   return 0
 }
 # ai_tooling_record <sha>: the record's path, always in the main checkout, whatever the environment says.

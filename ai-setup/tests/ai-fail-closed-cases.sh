@@ -47,7 +47,7 @@ edits nz "a range git cannot read"                       .   weak   nosuch...HEA
 FAIL_GIT=diff edits nz "git diff fails"                  .   weak   dev...HEAD
 
 # --- ai-stop-gate: with a failing gate command, exit 2 means the gate ran; exit 0 means it was skipped.
-project() { git init -q -b "$2" "$1"; mkdir -p "$1/.ai-setup"; echo '{"stopGate":"false"}' > "$1/.ai-setup/config.json"
+project() { git init -q -b "$2" "$1"; mkdir -p "$1/.ai-setup"; echo '{"stopGate":"false","maxLoadAvg":100000}' > "$1/.ai-setup/config.json"
   printf '.ai-setup/.state/\n' > "$1/.gitignore"; git -C "$1" add -A; git -C "$1" commit -qm base; git -C "$1" switch -q -c t/T-1-x; }
 stop() { local want=$1 label=$2 dir=$3 out rc
   out=$(jq -n --arg d "$dir" '{cwd:$d,session_id:"s"}' | "$bin/ai-stop-gate" 2>&1); rc=$?
