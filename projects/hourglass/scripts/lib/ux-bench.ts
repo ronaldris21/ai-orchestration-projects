@@ -6,7 +6,7 @@ export type AxeFinding = { id: string; impact: string; nodes: number; targets?: 
 export type AxeTally = { rules: Record<Impact, number>; nodes: Record<Impact, number>; colorContrastNodes: number; ruleIds: string[] };
 export type Status = "ok" | "unavailable" | "failed";
 export type Fidelity = { passing: number; total: number; unmatched: number };
-export type Shot = { status: Status; reason?: string; file?: string; smallTargets?: number; axe?: AxeFinding[]; blocks?: Fidelity | null };
+export type Shot = { status: Status; reason?: string; file?: string; smallTargets?: number; hiddenText?: { texts: number; cut: number; covered: string[] }; axe?: AxeFinding[]; blocks?: Fidelity | null };
 export type Flow = { title: string; status: Status; reason?: string; clicks?: number; tabs?: number; video?: string; gif?: string };
 export type StyleCounts = { fontSizes: number; textColors: number; backgroundColors: number };
 
