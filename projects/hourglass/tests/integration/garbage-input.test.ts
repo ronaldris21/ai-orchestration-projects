@@ -1,5 +1,5 @@
 // CLK-49: every server action, fed the standard garbage set, answers a typed refusal and writes nothing.
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
@@ -69,11 +69,21 @@ beforeAll(async () => {
   Object.assign(ids, { client: client!.id, project: project!.id, tag: tag!.id, entry: entry!.id, running: running!.id });
 });
 
-/** Everything the garbage could have changed, as one comparable value. */
+/** Everything the garbage could have changed. Scoped to this file's users: the other test files share the database. */
 async function snapshot() {
-  const tables = [schema.user, schema.workspaces, schema.workspaceMembers, schema.workspaceInvites, schema.clients, schema.projects, schema.tags, schema.timeEntries];
-  const dumps = await Promise.all(tables.map((t) => db.select().from(t as typeof schema.tags)));
-  return dumps.map((d) => d.map((row) => JSON.stringify(row)).sort());
+  const people = [ids.user, ids.member];
+  const memberships = await db.select().from(schema.workspaceMembers).where(inArray(schema.workspaceMembers.userId, people));
+  const mine = memberships.map((m) => m.workspaceId);
+  const dumps = await Promise.all([
+    db.select().from(schema.user).where(inArray(schema.user.id, people)),
+    db.select().from(schema.workspaces).where(inArray(schema.workspaces.id, mine)),
+    db.select().from(schema.workspaceInvites).where(inArray(schema.workspaceInvites.workspaceId, mine)),
+    db.select().from(schema.clients).where(inArray(schema.clients.workspaceId, mine)),
+    db.select().from(schema.projects).where(inArray(schema.projects.workspaceId, mine)),
+    db.select().from(schema.tags).where(inArray(schema.tags.workspaceId, mine)),
+    db.select().from(schema.timeEntries).where(inArray(schema.timeEntries.workspaceId, mine)),
+  ]);
+  return [memberships, ...dumps].map((rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort());
 }
 
 let before: Awaited<ReturnType<typeof snapshot>>;
