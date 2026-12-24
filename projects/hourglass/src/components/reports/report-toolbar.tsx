@@ -49,7 +49,7 @@ function RangeField({ presets, today }: { presets: SummaryPreset[]; today: strin
     <DatePicker
       label={preset?.label ?? dates}
       textTestId="report-range"
-      className="min-w-0 flex-1 md:w-64 md:flex-none"
+      className="min-w-0 flex-1 md:w-72 md:flex-none"
       anchor={to}
       today={today}
       weekStartsOn={fmt.weekStartsOn}

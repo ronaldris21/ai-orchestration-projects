@@ -128,3 +128,12 @@ Questions asked of each part: would I have drawn this for any dashboard? Does it
 | The share bar starts far from the right-aligned number it draws | left-anchored fill | fill ends under the number |
 | Weekly at 375: barely one day fits between the names and the total | day headers on one line | weekday over date |
 | A year-long range reads "Dec 1 – Nov 29" | no year on the first date, and the year hidden on phones | both years when they differ |
+
+### Round 2 (second capture)
+| seen in the captures | cause | change |
+|---|---|---|
+| Share bars under "% of total" read as stray dots | each bar was a share of the total, and most rows are under 12% of it | drawn against the largest row, which fills the bar, as in Projects |
+| The year's date range is cut off in the date field | field too narrow for two years | wider field |
+| Weekly at 375: the first day's figure is cut by the Total column | 96px day columns | 64px on phones, so two whole days fit |
+
+Stopped after two rounds, as the arm's process sets.

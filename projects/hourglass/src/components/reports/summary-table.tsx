@@ -30,6 +30,7 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) 
       />
     );
   }
+  const largest = Math.max(1, ...report.groups.map((g) => g.seconds));
   return (
     <div data-testid="summary-table" data-ux="data">
       <Table>
@@ -42,7 +43,7 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) 
         </TableHeader>
         <TableBody>
           {report.groups.map((group) => (
-            <GroupRows key={rowKey(group)} group={group} totalSeconds={report.totalSeconds} />
+            <GroupRows key={rowKey(group)} group={group} totalSeconds={report.totalSeconds} largest={largest} />
           ))}
         </TableBody>
         <TableFooter>
@@ -62,7 +63,7 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) 
 /** A description can be any text, so a real key never collides with the "no value" row. */
 const rowKey = (row: SummaryChild) => (row.key === null ? "none" : `key:${row.key}`);
 
-function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds: number }) {
+function GroupRows({ group, totalSeconds, largest }: { group: SummaryGroup; totalSeconds: number; largest: number }) {
   const [open, setOpen] = useState(false);
   const expandable = group.children.length > 0;
   return (
@@ -85,7 +86,7 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
             </span>
           )}
         </TableCell>
-        <Numbers child={group} totalSeconds={totalSeconds} className="font-medium" />
+        <Numbers child={group} totalSeconds={totalSeconds} largest={largest} className="font-medium" />
       </TableRow>
       {open &&
         group.children.map((child) => (
@@ -95,7 +96,7 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
                 <Name child={child} />
               </span>
             </TableCell>
-            <Numbers child={child} totalSeconds={totalSeconds} className="text-muted-foreground" />
+            <Numbers child={child} totalSeconds={totalSeconds} largest={largest} className="text-muted-foreground" />
           </TableRow>
         ))}
     </>
@@ -127,7 +128,7 @@ export function Name({ child }: { child: Pick<SummaryChild, "key" | "label" | "c
   );
 }
 
-/** The row's share of the total, drawn: the same number as the text above it, so it is not read out. */
+/** How the row compares with the largest, which fills the bar. The numbers say the same, so it is not read out. */
 function ShareBar({ share, color }: { share: number; color: string | null }) {
   return (
     <span aria-hidden className="mt-0.5 flex h-1 w-full justify-end overflow-hidden rounded-full bg-muted">
@@ -136,7 +137,7 @@ function ShareBar({ share, color }: { share: number; color: string | null }) {
   );
 }
 
-function Numbers({ child, totalSeconds, className }: { child: SummaryChild; totalSeconds: number; className?: string }) {
+function Numbers({ child, totalSeconds, largest, className }: { child: SummaryChild; totalSeconds: number; largest: number; className?: string }) {
   const fmt = useFormat();
   return (
     <>
@@ -145,7 +146,7 @@ function Numbers({ child, totalSeconds, className }: { child: SummaryChild; tota
       </TableCell>
       <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)}>
         {formatPercent(child.seconds, totalSeconds)}
-        <ShareBar share={totalSeconds > 0 ? child.seconds / totalSeconds : 0} color={child.color} />
+        <ShareBar share={child.seconds / largest} color={child.color} />
       </TableCell>
     </>
   );
