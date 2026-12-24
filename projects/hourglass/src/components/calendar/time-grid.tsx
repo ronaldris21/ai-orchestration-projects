@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { minuteOfDay, type DayBlock } from "@/lib/calendar/layout";
 import type { CalendarView } from "@/lib/calendar/nav";
 import { offScreen, openMinute } from "@/lib/calendar/viewport";
@@ -48,7 +49,8 @@ export function TimeGrid({ view, days, totals, total, slot, zoomReady, pending, 
   const { ref, scale, seen, onScroll, scrollTo } = useGridScroll({
     openKey: `${view}:${days[0]!.date}:${zoomReady}`,
     rowScale: pxPerMinute(slot),
-    openMinute: openMinute(blocks, focusDay >= 0 ? nowMinute : null),
+    // On a grid line, so the top time label is not cut in half.
+    openMinute: Math.floor(openMinute(blocks, focusDay >= 0 ? nowMinute : null) / slot) * slot,
     focusDay,
     days: days.length,
   });
@@ -64,6 +66,8 @@ export function TimeGrid({ view, days, totals, total, slot, zoomReady, pending, 
         data-testid="calendar-scroll"
         data-ux="time-grid"
         aria-busy={pending || undefined}
+        // Blocks' words stick under the header, and under the "earlier" cue while it is there.
+        style={{ "--stick": off.above > 0 ? "5.75rem" : "3.75rem" } as CSSProperties}
         className="@container absolute inset-0 snap-x snap-mandatory scroll-pt-14 scroll-pl-14 overflow-auto rounded-lg border bg-card shadow-xs"
       >
         <div

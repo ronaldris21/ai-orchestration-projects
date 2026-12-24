@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import type { Spot } from "@/lib/calendar/viewport";
 
 /** The sticky header's height: what it covers of the scrolled grid. */
 export const HEADER_PX = 56;
@@ -19,6 +20,17 @@ type Options = {
 export type Seen = { top: number; bottom: number; width: number };
 
 const headersOf = (el: HTMLElement) => el.querySelectorAll<HTMLElement>('[data-ux="day-header"]');
+
+/** The sideways position that has day column `day` on screen: the current one when it already is. */
+function leftShowing(el: HTMLElement, day: number): number {
+  const headers = headersOf(el);
+  const header = headers[day];
+  if (!header) return el.scrollLeft;
+  const left = header.offsetLeft - headers[0]!.offsetLeft;
+  const room = el.clientWidth - headers[0]!.offsetLeft;
+  const seen = left >= el.scrollLeft && left + header.offsetWidth <= el.scrollLeft + room;
+  return seen ? el.scrollLeft : left;
+}
 
 /**
  * The grid's scrolling: it opens at `openMinute` (and, on a narrow screen, at today), keeps the middle minute in place when
@@ -70,10 +82,12 @@ export function useGridScroll({ openKey, rowScale, openMinute, focusDay, days }:
     return () => observer.disconnect();
   }, [measure]);
 
-  /** Brings `minute` just under the header. */
-  const scrollTo = (minute: number) => {
+  /** Brings a block's start just under the header, and its day onto a narrow screen. */
+  const scrollTo = ({ day, minute }: Spot) => {
+    const el = ref.current;
+    if (!el) return;
     const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    ref.current?.scrollTo({ top: minute * scale, behavior: smooth ? "smooth" : "auto" });
+    el.scrollTo({ top: minute * scale, left: leftShowing(el, day), behavior: smooth ? "smooth" : "auto" });
   };
 
   return { ref, scale, seen, onScroll: measure, scrollTo };

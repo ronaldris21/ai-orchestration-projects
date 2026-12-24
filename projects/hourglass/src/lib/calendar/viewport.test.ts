@@ -25,7 +25,7 @@ describe("offScreen", () => {
   const days = [[block(0, 60), block(540, 600)], [block(1200, 1260), block(1300, 1310)]];
 
   it("counts the blocks wholly above and below, and finds the nearest of each", () => {
-    expect(offScreen(days, 500, 1000, 24)).toEqual({ above: 1, below: 2, nextAbove: 0, nextBelow: 1200 });
+    expect(offScreen(days, 500, 1000, 24)).toEqual({ above: 1, below: 2, nextAbove: { day: 0, minute: 0 }, nextBelow: { day: 1, minute: 1200 } });
   });
 
   it("counts a short block as visible while its drawn box is", () => {

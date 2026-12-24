@@ -38,7 +38,7 @@ function Description({ text, lines }: { text: string; lines: number }) {
   const label = text || <span className="italic">(no description)</span>;
   if (lines === 1) return <span className="truncate font-semibold">{label}</span>;
   return (
-    <span className="line-clamp-(--lines) shrink-0 overflow-hidden font-semibold text-ellipsis hyphens-auto wrap-break-word" style={{ "--lines": lines } as CSSProperties}>
+    <span className="line-clamp-(--lines) shrink-0 overflow-hidden font-semibold text-ellipsis hyphens-auto" style={{ "--lines": lines } as CSSProperties}>
       {label}
     </span>
   );
@@ -68,7 +68,7 @@ function BlockText({ block, height, width, now }: { block: Drawn<CalendarEntry>;
   const narrow = width < NARROW_PX;
   const titleLines = narrow ? room : lines === 3 ? Math.max(1, room - (project ? 2 : 1)) : 1;
   return (
-    <span className="sticky top-15 flex min-w-0 flex-col">
+    <span className="sticky top-(--stick) flex min-w-0 flex-col">
       <Description text={entry.description} lines={titleLines} />{" "}
       {lines === 3 && project && <span className="truncate">{project}</span>}{" "}
       {lines > 1 && <Detail project={lines === 2 ? project : undefined} duration={duration} />}

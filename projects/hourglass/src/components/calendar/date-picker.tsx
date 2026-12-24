@@ -15,6 +15,9 @@ const monthName = (month: string) => MONTH_NAME.format(new Date(`${month}-01T12:
 
 type Props = { view: CalendarView; date: string; today: string; weekStartsOn: WeekStart; onGo: (view: CalendarView, date?: string) => void };
 
+/** The field's words on a phone, without weekday or year: "Dec 22", "Dec 28 – Jan 3". */
+const compact = (label: string) => label.replace(/^\w{3}, /, "").replace(/, \d{4}/g, "");
+
 function Presets({ active, onPick }: { active: PresetId | null; onPick: (id: PresetId) => void }) {
   return (
     <div className="flex flex-wrap gap-1 border-b p-2 sm:w-32 sm:flex-col sm:flex-nowrap sm:border-r sm:border-b-0">
@@ -60,9 +63,10 @@ function Months({ view, date, today, weekStartsOn, onPick, initial }: MonthsProp
     if (!to) return;
     e.preventDefault();
     setFocus(to);
-    // Page only when the target is outside the two months on screen.
+    // Page only when the target is outside the months on screen: a phone shows one, a wider window the one before too.
+    const lead = window.matchMedia("(min-width: 40rem)").matches ? 1 : 0;
     if (monthOf(to) > month) setMonth(monthOf(to));
-    if (monthOf(to) < addMonth(month, -1)) setMonth(addMonth(monthOf(to), 1));
+    if (monthOf(to) < addMonth(month, -lead)) setMonth(addMonth(monthOf(to), lead));
     requestAnimationFrame(() => initial.current?.querySelector<HTMLButtonElement>(`[data-date="${to}"]`)?.focus());
   };
   const week = startOfWeekDate(date, weekStartsOn);
@@ -107,7 +111,7 @@ export function DatePicker({ view, date, today, weekStartsOn, onGo }: Props) {
         <span data-testid="calendar-range" aria-live="polite" className="hidden truncate sm:inline">
           {full}
         </span>
-        <span className="truncate sm:hidden">{full.replace(/, \d{4}$/, "")}</span>
+        <span className="truncate sm:hidden">{compact(full)}</span>
         {/* A preset's name alone gives no month anywhere on the page. */}
         {preset && " "}
         {preset && <span className="hidden font-normal whitespace-nowrap text-muted-foreground xl:inline">{range}</span>}

@@ -14,17 +14,15 @@ export function openMinute(days: readonly (readonly DayBlock<BlockEntry>[])[], n
   return starts.length ? Math.max(0, Math.min(...starts)) : DEFAULT_OPEN_MINUTE;
 }
 
-export type OffScreen = { above: number; below: number; nextAbove: number; nextBelow: number };
+export type OffScreen = { above: number; below: number; nextAbove: Spot; nextBelow: Spot };
+/** Where a block starts: the index of its day column and its minute. */
+export type Spot = { day: number; minute: number };
 
 /** Blocks wholly above or below the minutes on screen, and where the nearest of each starts. */
 export function offScreen(days: readonly (readonly DayBlock<BlockEntry>[])[], top: number, bottom: number, minMinutes: number): OffScreen {
-  const blocks = days.flat();
-  const above = blocks.filter((b) => Math.max(b.endMinute, b.startMinute + minMinutes) <= top).map((b) => b.startMinute);
-  const below = blocks.filter((b) => b.startMinute >= bottom).map((b) => b.startMinute);
-  return {
-    above: above.length,
-    below: below.length,
-    nextAbove: above.length ? Math.max(...above) : 0,
-    nextBelow: below.length ? Math.min(...below) : 0,
-  };
+  const blocks = days.flatMap((list, day) => list.map((b) => ({ day, minute: b.startMinute, end: Math.max(b.endMinute, b.startMinute + minMinutes) })));
+  const above = blocks.filter((b) => b.end <= top).sort((a, b) => b.minute - a.minute);
+  const below = blocks.filter((b) => b.minute >= bottom).sort((a, b) => a.minute - b.minute);
+  const spot = (b: (typeof blocks)[number] | undefined): Spot => ({ day: b?.day ?? 0, minute: b?.minute ?? 0 });
+  return { above: above.length, below: below.length, nextAbove: spot(above[0]), nextBelow: spot(below[0]) };
 }
