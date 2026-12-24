@@ -264,6 +264,34 @@ test("a tracker Stop with no answer is not sent when another tab reloads", async
   await expectStillRunning(other, db, id);
 });
 
+// Back renders the tracker from what the router kept, which still names the press.
+test("a Stop sent again after a reload that got no answer is not sent by Back to the tracker", async ({ page, db, workspace }) => {
+  const id = await seedRunning(db, workspace);
+  let sent = 0;
+  await page.goto("/tracker");
+  await page.route("**/tracker", (route) => {
+    if (!isStop(route.request(), id)) return route.continue();
+    sent++;
+    // The first dies with the page, the second is lost, any later one would get through.
+    return sent === 1 ? undefined : sent === 2 ? route.abort() : route.continue();
+  });
+  const bar = page.getByTestId("timer-bar");
+  await bar.getByRole("button", { name: "Stop" }).click();
+  await expect.poll(() => sent).toBe(1);
+  await page.reload();
+  await expect(page.getByTestId("timer-toast")).toContainText("Couldn't reach the server");
+  await expect(bar).toHaveAttribute("data-state", "running");
+
+  await nav(page, "Tags");
+  await expect(page).toHaveURL(/\/tags/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/tracker/);
+  await expect(bar).toHaveAttribute("data-state", "running");
+  await expect(bar).toHaveAttribute("aria-busy", "false");
+  expect(sent).toBe(2);
+  expect(await isRunning(db, id)).toBe(true);
+});
+
 test("renaming or re-timing the running timer on the calendar shows in the chip and the tab title at once", async ({ page, db, workspace }) => {
   await seedRunning(db, workspace);
   await page.goto("/calendar");

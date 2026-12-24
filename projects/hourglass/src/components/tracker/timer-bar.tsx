@@ -47,7 +47,7 @@ type Props = { initial: TimerSnapshot; stopping?: StopIntent; timeZone: string; 
 export function TimerBar({ initial, stopping, timeZone, userId, clock = systemClock }: Props) {
   const [mode, setMode] = useTrackerMode(userId);
   const manual = mode === "manual";
-  const [resumeStop] = useState(() => (stopping && initial.running?.id === stopping.id ? stopping : null));
+  const [resumeStop] = useState(() => (stopping && initial.running?.id === stopping.id && !stopIntent.isAbandoned(stopping) ? stopping : null));
   const [bar, setBar] = useState<Bar>(() =>
     initial.running && !resumeStop ? { phase: "running", timer: fromServer(initial.running) } : { phase: "idle", draft: EMPTY_DRAFT },
   );
@@ -222,7 +222,8 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
       stopIntent.clear();
     } else {
       await stopIntent.abandon(press);
-      if (barRef.current.phase === "idle") setOldStillRuns(true);
+      // Still the press the bar waits on: nothing was started or stopped meanwhile.
+      if (barRef.current.phase === "idle" && unconfirmedStop.current === press) setOldStillRuns(true);
     }
     if (!r.ok || r.value.discarded) releaseList();
     if (r.ok) notify("info", r.value.discarded ? NOTHING_SAVED : `Saved ${fmt.duration(r.value.durationSeconds ?? 0)}.`);

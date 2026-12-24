@@ -23,17 +23,24 @@ const write = (value: string, maxAgeSeconds: number) => {
 /** A page cut off by its own reload or navigation is gone before this has passed. */
 const UNLOAD_GRACE_MS = 1_000;
 
+const key = ({ id, clickedAt }: StopIntent) => `${id}.${clickedAt}`;
+
+/** Presses this page gave up on. A render it kept can still name one, as when the user goes back to the tracker. */
+const abandoned = new Set<string>();
+
 export const stopIntent = {
-  set: ({ id, clickedAt }: StopIntent) => write(`${id}.${clickedAt}`, STOP_MAX_AGE_MS / 1000),
+  isAbandoned: (press: StopIntent) => abandoned.has(key(press)),
+  set: (press: StopIntent) => write(key(press), STOP_MAX_AGE_MS / 1000),
   clear: () => write("", 0),
   /**
    * For a send that got no answer: forgets the press, unless the failure is this page being unloaded. Then this never
    * resolves and the next page still has the cookie. Another press, from another tab, is left alone.
    */
-  abandon: ({ id, clickedAt }: StopIntent) =>
+  abandon: (press: StopIntent) =>
     new Promise<void>((done) =>
       setTimeout(() => {
-        if (document.cookie.split("; ").includes(`${STOP_INTENT_COOKIE}=${id}.${clickedAt}`)) write("", 0);
+        abandoned.add(key(press));
+        if (document.cookie.split("; ").includes(`${STOP_INTENT_COOKIE}=${key(press)}`)) write("", 0);
         done();
       }, UNLOAD_GRACE_MS),
     ),
