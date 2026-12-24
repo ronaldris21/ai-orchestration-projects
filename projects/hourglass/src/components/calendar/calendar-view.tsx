@@ -1,14 +1,16 @@
 "use client";
 
-import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { applyEdits } from "@/components/tracker/entry-edits";
 import { EntryToasts } from "@/components/tracker/entry-toasts";
 import { useEntryActions } from "@/components/tracker/use-entry-actions";
 import { dayTotals, layoutDay } from "@/lib/calendar/layout";
-import { rangeLabel, type CalendarView as View } from "@/lib/calendar/nav";
-import type { WeekStart } from "@/lib/time";
+import type { CalendarView as View } from "@/lib/calendar/nav";
+import { DEFAULT_SLOT, parseSlot, type Slot } from "@/lib/calendar/zoom";
+import { localDate, sumDurations, type WeekStart } from "@/lib/time";
 import { CalendarToolbar } from "./calendar-toolbar";
+import { CreateEntryDialog, type Draft } from "./create-entry-dialog";
 import { EntryDialog } from "./entry-dialog";
 import { TimeGrid, type DayBlocks } from "./time-grid";
 import { isFinished, type CalendarEntry } from "./types";
@@ -25,32 +27,45 @@ type Props = {
 };
 
 /**
- * The calendar: the toolbar, the grid and the edit dialog. Edits made here (and their Undo toasts) work like the tracker's:
+ * The zoom level lives in the URL (`?zoom=15`), rewritten in place: changing it asks the server for nothing. The router
+ * reads that change a moment later, so the pressed value is held until then and a second quick press steps on from it.
+ */
+function useSlot(): [Slot, (slot: Slot) => void] {
+  const fromUrl = parseSlot(useSearchParams().get("zoom"));
+  const [pressed, setPressed] = useState<Slot | null>(null);
+  if (pressed !== null && pressed === fromUrl) setPressed(null);
+  const setSlot = (next: Slot) => {
+    setPressed(next);
+    const url = new URL(window.location.href);
+    if (next === DEFAULT_SLOT) url.searchParams.delete("zoom");
+    else url.searchParams.set("zoom", String(next));
+    window.history.replaceState(null, "", url);
+  };
+  return [pressed ?? fromUrl, setSlot];
+}
+
+/**
+ * The calendar: the toolbar, the grid and the two dialogs. Edits made here (and their Undo toasts) work like the tracker's:
  * they show at once, the day totals follow, and a refused save is taken back.
  */
 export function CalendarView({ entries, view, date, dates, now: serverNow, timeZone, weekStartsOn }: Props) {
   const now = useNow(serverNow);
   const { edits, actions, toasts, dismiss } = useEntryActions();
   const [openId, setOpenId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [slot, setSlot] = useSlot();
   const shown = useMemo<CalendarEntry[]>(() => [...applyEdits(entries.filter(isFinished), edits), ...entries.filter((e) => !isFinished(e))], [entries, edits]);
   const totals = useMemo(() => dayTotals(shown, { timeZone, now }), [shown, timeZone, now]);
   const open = shown.find((e) => e.id === openId);
   const days = useMemo<DayBlocks[]>(() => dates.map((d) => ({ date: d, blocks: layoutDay(shown, d, { timeZone, now }) })), [dates, shown, timeZone, now]);
-  const empty = days.every((d) => d.blocks.length === 0);
+  const total = sumDurations(dates.map((d) => totals.get(d) ?? 0));
 
   return (
     <>
-      <CalendarToolbar view={view} date={date} range={rangeLabel(view, date, weekStartsOn)} />
-      {empty && (
-        <p data-testid="calendar-empty" role="status" className="text-sm text-muted-foreground">
-          No time tracked this {view}.{" "}
-          <Link href="/tracker" className="rounded-sm font-medium text-primary underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            Track time
-          </Link>
-        </p>
-      )}
-      <TimeGrid view={view} days={days} totals={totals} now={now} timeZone={timeZone} onOpen={(e) => setOpenId(e.id)} />
+      <CalendarToolbar view={view} date={date} today={localDate(now, timeZone)} weekStartsOn={weekStartsOn} slot={slot} onSlot={setSlot} total={total} />
+      <TimeGrid view={view} days={days} totals={totals} now={now} timeZone={timeZone} slot={slot} onSlot={setSlot} onOpen={(e) => setOpenId(e.id)} onCreate={setDraft} />
       <EntryDialog entry={open && isFinished(open) ? open : null} timeZone={timeZone} actions={actions} onClose={() => setOpenId(null)} />
+      <CreateEntryDialog draft={draft} entries={shown} timeZone={timeZone} onClose={() => setDraft(null)} />
       <EntryToasts toasts={toasts} onDismiss={dismiss} />
     </>
   );

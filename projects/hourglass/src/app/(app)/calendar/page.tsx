@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { CalendarView } from "@/components/calendar/calendar-view";
-import { PageContainer, PageHeader } from "@/components/layout/page";
 import { PickerCatalogProvider } from "@/components/tracker/picker-catalog";
 import { parseCalendarParams, visibleDates } from "@/lib/calendar/nav";
 import { addDays, DEFAULT_WEEK_STARTS_ON, startOfLocalDay } from "@/lib/time";
@@ -22,11 +21,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
   const [entries, catalog] = await Promise.all([listCalendarEntries(range), loadPickerCatalog(ctx)]);
   if (!entries.ok) throw new Error(`calendar entries: ${entries.error}`);
   return (
-    <PageContainer>
-      <PageHeader title="Calendar" />
+    // Fills the window under the top bar: the grid is the only thing that scrolls.
+    <div className="flex h-full min-h-0 flex-col gap-3 p-3 md:p-4">
       <PickerCatalogProvider {...catalog}>
         <CalendarView entries={entries.value} view={view} date={date} dates={dates} now={now} timeZone={timeZone} weekStartsOn={DEFAULT_WEEK_STARTS_ON} />
       </PickerCatalogProvider>
-    </PageContainer>
+    </div>
   );
 }

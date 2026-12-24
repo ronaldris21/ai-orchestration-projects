@@ -34,8 +34,10 @@ export type DayBlock<T extends BlockEntry> = {
   showsDuration: boolean;
 };
 
-/** The shortest a block is drawn (one pixel per minute, so 24px: room for a line of text). Layout treats shorter entries as this tall. */
-export const MIN_BLOCK_MINUTES = 24;
+/** The shortest a block is drawn, in pixels: room for one line of text, and the smallest target WCAG 2.5.8 allows. */
+export const MIN_BLOCK_PX = 24;
+/** The narrowest a lane beside another entry may get, in pixels. */
+export const MIN_LANE_PX = 48;
 
 const DAY_MINUTES = 1440;
 
@@ -74,40 +76,126 @@ function partOnDay<T extends BlockEntry>(entry: T, date: string, { timeZone, now
   };
 }
 
-const drawnEnd = (p: { startMinute: number; endMinute: number }) => Math.max(p.endMinute, p.startMinute + MIN_BLOCK_MINUTES);
-
-/**
- * Splits parts into groups that overlap (directly or through a chain), then gives each part the first column of its group
- * that is free at its start. Every part of a group shares the group's column count, so widths line up.
- */
-function assignColumns<T extends BlockEntry>(parts: Part<T>[]): DayBlock<T>[] {
-  const sorted = [...parts].sort((a, b) => a.startMinute - b.startMinute || drawnEnd(b) - drawnEnd(a) || a.entry.id.localeCompare(b.entry.id));
-  const out: DayBlock<T>[] = [];
-  let group: DayBlock<T>[] = [];
-  let columnEnds: number[] = [];
-  let groupEnd = -Infinity;
-  const close = () => {
-    for (const b of group) b.columns = columnEnds.length;
-    out.push(...group);
-    group = [];
-    columnEnds = [];
-  };
+/** Runs of parts whose times intersect, directly or through a chain. Parts that only touch are in different runs. */
+function clusters<P extends { startMinute: number; endMinute: number }>(sorted: readonly P[]): P[][] {
+  const out: P[][] = [];
+  let end = -Infinity;
   for (const part of sorted) {
-    if (part.startMinute >= groupEnd) close();
-    let column = columnEnds.findIndex((end) => end <= part.startMinute);
-    if (column === -1) column = columnEnds.length;
-    columnEnds[column] = drawnEnd(part);
-    groupEnd = Math.max(groupEnd, drawnEnd(part));
-    group.push({ ...part, column, columns: 1 });
+    if (part.startMinute >= end) out.push([]);
+    out[out.length - 1]!.push(part);
+    end = Math.max(end, part.endMinute);
   }
-  close();
   return out;
 }
+
+/** Gives each part of a cluster the first column that is free at its start. The whole cluster shares the column count. */
+function assignColumns<T extends BlockEntry>(cluster: Part<T>[]): DayBlock<T>[] {
+  const ends: number[] = [];
+  const placed = cluster.map((part) => {
+    let column = ends.findIndex((end) => end <= part.startMinute);
+    if (column === -1) column = ends.length;
+    ends[column] = part.endMinute;
+    return { ...part, column };
+  });
+  return placed.map((p) => ({ ...p, columns: ends.length }));
+}
+
+const byStart = <T extends BlockEntry>(a: Part<T>, b: Part<T>) => a.startMinute - b.startMinute || b.endMinute - a.endMinute || a.entry.id.localeCompare(b.entry.id);
 
 /** The blocks of the local day `date` ("YYYY-MM-DD"): every entry that has time on it, clipped to the day, in column order. */
 export function layoutDay<T extends BlockEntry>(entries: readonly T[], date: string, options: Options): DayBlock<T>[] {
   const parts = entries.flatMap((e) => partOnDay(e, date, options) ?? []);
-  return assignColumns(parts);
+  return clusters(parts.sort(byStart)).flatMap(assignColumns);
+}
+
+/** One thing drawn in a day column: an entry's block, or a stack standing for entries there is no room to draw one by one. */
+export type Placed<T extends BlockEntry> = {
+  startMinute: number;
+  endMinute: number;
+  column: number;
+  columns: number;
+  /** Minutes at the top of the box that a short neighbour above covers: the text starts below them. */
+  insetMinutes: number;
+} & ({ kind: "entry"; block: DayBlock<T> } | { kind: "stack"; reason: "short" | "lanes"; blocks: DayBlock<T>[] });
+
+type ArrangeOptions = {
+  /** How many minutes MIN_BLOCK_PX is at the current zoom: a shorter entry is drawn this tall. */
+  minMinutes: number;
+  /** How many lanes of MIN_LANE_PX fit in the column. */
+  maxLanes: number;
+};
+
+/** Where a box ends on screen: a short one is drawn down to the minimum height. */
+const drawnEnd = (p: { startMinute: number; endMinute: number }, minMinutes: number) => Math.max(p.endMinute, p.startMinute + minMinutes);
+
+const span = (blocks: readonly { startMinute: number; endMinute: number }[]) => ({
+  startMinute: Math.min(...blocks.map((b) => b.startMinute)),
+  endMinute: Math.max(...blocks.map((b) => b.endMinute)),
+});
+
+const asEntry = <T extends BlockEntry>(block: DayBlock<T>, columns: number): Placed<T> => ({
+  kind: "entry",
+  block,
+  startMinute: block.startMinute,
+  endMinute: block.endMinute,
+  column: block.column,
+  columns,
+  insetMinutes: 0,
+});
+
+const blocksOf = <T extends BlockEntry>(item: Placed<T>): DayBlock<T>[] => (item.kind === "entry" ? [item.block] : item.blocks);
+
+/** A cluster wider than the column can show keeps the first lanes and turns the rest into one "+N" stack in the last. */
+function fitLanes<T extends BlockEntry>(cluster: DayBlock<T>[], maxLanes: number): Placed<T>[] {
+  const lanes = cluster[0]!.columns;
+  if (lanes <= maxLanes) return cluster.map((b) => asEntry(b, lanes));
+  const kept = maxLanes - 1;
+  const hidden = cluster.filter((b) => b.column >= kept);
+  return [
+    ...cluster.filter((b) => b.column < kept).map((b) => asEntry(b, maxLanes)),
+    { kind: "stack", reason: "lanes", blocks: hidden, ...span(hidden), column: kept, columns: maxLanes, insetMinutes: 0 },
+  ];
+}
+
+type Unit<T extends BlockEntry> = { items: Placed<T>[]; bottom: number; short: boolean };
+
+const unitOf = <T extends BlockEntry>(items: Placed<T>[], minMinutes: number): Unit<T> => ({
+  items,
+  bottom: Math.max(...items.map((i) => drawnEnd(i, minMinutes))),
+  short: items.every((i) => i.endMinute - i.startMinute < minMinutes),
+});
+
+/**
+ * Puts `next` below `above` when the minimum height of a short entry reaches into it, although their times do not
+ * intersect. A box with room to spare starts its text lower; when both are too short for that, they become one stack.
+ * Returns the merged stack, or null when `next` stays its own unit.
+ */
+function settle<T extends BlockEntry>(above: Unit<T>, next: Placed<T>[], minMinutes: number): Unit<T> | null {
+  const covered = next.filter((i) => i.startMinute < above.bottom);
+  if (covered.length === 0) return null;
+  if (covered.every((i) => drawnEnd(i, minMinutes) - above.bottom >= minMinutes)) {
+    for (const item of covered) item.insetMinutes = above.bottom - item.startMinute;
+    return null;
+  }
+  if (!above.short) return null;
+  const blocks = [...above.items, ...next].flatMap(blocksOf);
+  return unitOf([{ kind: "stack", reason: "short", blocks, ...span(blocks), column: 0, columns: 1, insetMinutes: 0 }], minMinutes);
+}
+
+/**
+ * What to draw for a day's blocks at one zoom level and column width. Positions and heights stay the entry's own times;
+ * only entries with no room (too many lanes, or short ones back to back) are gathered into a stack that opens a list.
+ */
+export function arrange<T extends BlockEntry>(blocks: readonly DayBlock<T>[], { minMinutes, maxLanes }: ArrangeOptions): Placed<T>[] {
+  const units: Unit<T>[] = [];
+  for (const cluster of clusters(blocks)) {
+    const items = fitLanes(cluster, Math.max(1, maxLanes));
+    const above = units[units.length - 1];
+    const merged = above && settle(above, items, minMinutes);
+    if (merged) units[units.length - 1] = merged;
+    else units.push(unitOf(items, minMinutes));
+  }
+  return units.flatMap((u) => u.items);
 }
 
 /**

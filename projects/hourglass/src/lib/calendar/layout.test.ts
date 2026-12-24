@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupEntriesByWeekAndDay } from "../time/group";
-import { dayTotals, layoutDay, MIN_BLOCK_MINUTES, type BlockEntry } from "./layout";
+import { arrange, dayTotals, layoutDay, MIN_BLOCK_PX, type BlockEntry } from "./layout";
 
 const NOW = new Date("2026-03-11T12:00:00Z");
 const opts = (timeZone = "UTC", now = NOW) => ({ timeZone, now });
@@ -79,13 +79,69 @@ describe("layoutDay: overlapping entries sit side by side", () => {
     ]);
   });
 
-  it("treats a short entry as tall as its block is drawn, so it does not hide behind its neighbour", () => {
+  // CLK-242 brief 1: "Overlap lanes apply only to entries whose intervals truly intersect".
+  it("gives a short entry no lane of its own when the next one does not intersect it", () => {
     const a = entry("2026-03-11T09:00:00Z", "2026-03-11T09:05:00Z");
     const b = entry("2026-03-11T09:10:00Z", "2026-03-11T09:40:00Z");
-    const c = entry("2026-03-11T09:00:00Z", "2026-03-11T09:00:00Z");
-    expect(MIN_BLOCK_MINUTES).toBeGreaterThan(10);
-    expect(layoutDay([a, b], "2026-03-11", opts()).map((x) => x.columns)).toEqual([2, 2]);
-    expect(layoutDay([c], "2026-03-11", opts())).toHaveLength(1);
+    expect(layoutDay([a, b], "2026-03-11", opts()).map((x) => x.columns)).toEqual([1, 1]);
+    expect(layoutDay([entry("2026-03-11T09:00:00Z", "2026-03-11T09:00:00Z")], "2026-03-11", opts())).toHaveLength(1);
+  });
+});
+
+/** Entries of 2026-03-11 given as "HH:mm-HH:mm", arranged at one minute per pixel unless said otherwise. */
+function arranged(times: string[], options: { minMinutes?: number; maxLanes?: number } = {}) {
+  const list = times.map((t) => {
+    const [from, to] = t.split("-");
+    return entry(`2026-03-11T${from}:00Z`, `2026-03-11T${to}:00Z`);
+  });
+  return arrange(layoutDay(list, "2026-03-11", opts()), { minMinutes: MIN_BLOCK_PX, maxLanes: 6, ...options });
+}
+
+const shape = (items: ReturnType<typeof arranged>) => items.map((i) => [i.kind, i.startMinute, i.endMinute, i.column, i.columns, i.insetMinutes]);
+
+describe("arrange: what is drawn", () => {
+  it("keeps every entry at its own times", () => {
+    expect(shape(arranged(["09:00-10:00", "10:00-10:10", "11:00-12:00"]))).toEqual([
+      ["entry", 540, 600, 0, 1, 0],
+      ["entry", 600, 610, 0, 1, 0],
+      ["entry", 660, 720, 0, 1, 0],
+    ]);
+  });
+
+  it("starts a long entry's text below the short one that reaches into it, without moving its box", () => {
+    expect(shape(arranged(["02:00-02:10", "02:10-03:00"]))).toEqual([
+      ["entry", 120, 130, 0, 1, 0],
+      ["entry", 130, 180, 0, 1, 14],
+    ]);
+  });
+
+  it("gathers back-to-back entries too short to draw apart into one stack, not into lanes", () => {
+    const items = arranged(["02:00-02:10", "02:10-02:15", "02:15-02:16"]);
+    expect(shape(items)).toEqual([["stack", 120, 136, 0, 1, 0]]);
+    expect(items[0]).toMatchObject({ reason: "short" });
+    expect(items[0]!.kind === "stack" && items[0]!.blocks).toHaveLength(3);
+  });
+
+  it("draws them apart again when zoomed in", () => {
+    expect(arranged(["02:00-02:10", "02:10-02:15", "02:15-02:20"], { minMinutes: 2 }).map((i) => i.kind)).toEqual(["entry", "entry", "entry"]);
+  });
+
+  it("turns the lanes a column cannot hold into one +N stack in the last lane", () => {
+    const items = arranged(["09:00-10:00", "09:05-10:05", "09:10-10:10", "09:15-10:30"], { maxLanes: 3 });
+    expect(shape(items)).toEqual([
+      ["entry", 540, 600, 0, 3, 0],
+      ["entry", 545, 605, 1, 3, 0],
+      ["stack", 550, 630, 2, 3, 0],
+    ]);
+    expect(items[2]!.kind === "stack" && items[2]!.blocks).toHaveLength(2);
+  });
+
+  it("shows only the stack when not even one lane fits beside it", () => {
+    expect(shape(arranged(["09:00-10:00", "09:30-10:30"], { maxLanes: 1 }))).toEqual([["stack", 540, 630, 0, 1, 0]]);
+  });
+
+  it("leaves a cluster of four in four lanes when the column is wide enough", () => {
+    expect(arranged(["09:00-10:00", "09:05-10:05", "09:10-10:10", "09:15-10:15"]).map((i) => i.columns)).toEqual([4, 4, 4, 4]);
   });
 });
 
