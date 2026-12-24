@@ -23,7 +23,7 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) 
         title={filtered ? "No time matches these filters" : "No time tracked in this range"}
         description={filtered ? "Change or clear the filters, or pick another date range." : "Pick another date range, or track time in the Time tracker."}
         action={
-          <Link href="/tracker" className={buttonVariants({ variant: "outline" })}>
+          <Link href="/tracker" className={cn(buttonVariants({ variant: "outline" }))}>
             Open Time tracker
           </Link>
         }

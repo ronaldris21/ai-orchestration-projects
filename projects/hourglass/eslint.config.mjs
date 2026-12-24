@@ -20,6 +20,18 @@ export const QUALITY_RULES = {
   "max-params": ["warn", 4],
 };
 
+// CLK-234: a local rule, because a second `no-restricted-syntax` block would replace the data-access one.
+const hourglassPlugin = {
+  rules: {
+    "button-variants-in-cn": {
+      create: (context) => ({
+        "CallExpression[callee.name='buttonVariants']:not(CallExpression[callee.name='cn'] > CallExpression)": (node) =>
+          context.report({ node, message: "Write cn(buttonVariants(...)): without cn() the outline variant loses its border." }),
+      }),
+    },
+  },
+};
+
 const qualityBlock = process.env.QUALITY === "1"
   ? [{ files: ["src/**/*.{ts,tsx}"], ignores: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"], rules: QUALITY_RULES }]
   : [];
@@ -44,6 +56,7 @@ const eslintConfig = defineConfig([
     rules: { "no-restricted-imports": ["error", { patterns: dbImportPatterns, paths: ownFormatting }] },
   },
   { files: ["src/**/*.{ts,tsx}"], rules: { "no-console": "error" } },
+  { files: ["src/**/*.{ts,tsx}"], plugins: { hourglass: hourglassPlugin }, rules: { "hourglass/button-variants-in-cn": "error" } },
   { files: ["src/instrumentation.ts", "src/lib/error-log.ts", "src/**/*.test.{ts,tsx}"], rules: { "no-console": "off" } },
   {
     files: ["tests/e2e/**/*.ts"],

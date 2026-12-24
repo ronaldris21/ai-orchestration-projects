@@ -188,6 +188,7 @@ test("reports: the empty range offers the Time tracker", async ({ page }) => {
   await expect(empty).toContainText("Pick another date range, or track time in the Time tracker.");
   const action = empty.getByRole("link", { name: "Open Time tracker" });
   await expect(action).toHaveAttribute("href", "/tracker");
+  await expect(action).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
   await action.click();
   await expect(page).toHaveURL(/\/tracker$/);
 });
