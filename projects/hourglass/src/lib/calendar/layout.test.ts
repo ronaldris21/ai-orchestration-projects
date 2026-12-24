@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupEntriesByWeekAndDay } from "../time/group";
-import { dayTotals, layoutDay, MIN_BLOCK_MINUTES, type BlockEntry } from "./layout";
+import { dayTotals, layoutDay, type BlockEntry } from "./layout";
 
 const NOW = new Date("2026-03-11T12:00:00Z");
 const opts = (timeZone = "UTC", now = NOW) => ({ timeZone, now });
@@ -79,13 +79,18 @@ describe("layoutDay: overlapping entries sit side by side", () => {
     ]);
   });
 
-  it("treats a short entry as tall as its block is drawn, so it does not hide behind its neighbour", () => {
+  it("lets back-to-back entries share a column, however short they are (CLK-236)", () => {
     const a = entry("2026-03-11T09:00:00Z", "2026-03-11T09:05:00Z");
     const b = entry("2026-03-11T09:10:00Z", "2026-03-11T09:40:00Z");
-    const c = entry("2026-03-11T09:00:00Z", "2026-03-11T09:00:00Z");
-    expect(MIN_BLOCK_MINUTES).toBeGreaterThan(10);
-    expect(layoutDay([a, b], "2026-03-11", opts()).map((x) => x.columns)).toEqual([2, 2]);
-    expect(layoutDay([c], "2026-03-11", opts())).toHaveLength(1);
+    const c = entry("2026-03-11T09:05:00Z", "2026-03-11T09:10:00Z");
+    const z = entry("2026-03-11T13:00:00Z", "2026-03-11T13:00:00Z");
+    expect(layoutDay([a, b, c], "2026-03-11", opts()).map((x) => x.columns)).toEqual([1, 1, 1]);
+    expect(layoutDay([z], "2026-03-11", opts())).toHaveLength(1);
+  });
+
+  it("puts two zero-length entries of the same instant side by side", () => {
+    const e = [entry("2026-03-11T09:00:00Z", "2026-03-11T09:00:00Z"), entry("2026-03-11T09:00:00Z", "2026-03-11T09:00:00Z")];
+    expect(layoutDay(e, "2026-03-11", opts()).map((x) => x.columns)).toEqual([2, 2]);
   });
 });
 

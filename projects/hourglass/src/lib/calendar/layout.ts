@@ -34,9 +34,6 @@ export type DayBlock<T extends BlockEntry> = {
   showsDuration: boolean;
 };
 
-/** The shortest a block is drawn (one pixel per minute, so 24px: room for a line of text). Layout treats shorter entries as this tall. */
-export const MIN_BLOCK_MINUTES = 24;
-
 const DAY_MINUTES = 1440;
 
 type Options = { timeZone: string; now: Date };
@@ -74,14 +71,17 @@ function partOnDay<T extends BlockEntry>(entry: T, date: string, { timeZone, now
   };
 }
 
-const drawnEnd = (p: { startMinute: number; endMinute: number }) => Math.max(p.endMinute, p.startMinute + MIN_BLOCK_MINUTES);
+/** A zero-length entry still takes an instant, so two logged at the same second sit side by side. */
+const INSTANT = 1 / 60;
+const laneEnd = (p: { startMinute: number; endMinute: number }) => Math.max(p.endMinute, p.startMinute + INSTANT);
 
 /**
- * Splits parts into groups that overlap (directly or through a chain), then gives each part the first column of its group
- * that is free at its start. Every part of a group shares the group's column count, so widths line up.
+ * Splits parts into groups that truly overlap (directly or through a chain), then gives each part the first column of its
+ * group that is free at its start. Entries that only touch never make a group, however short they are (CLK-236). Every
+ * part of a group shares the group's column count, so widths line up.
  */
 function assignColumns<T extends BlockEntry>(parts: Part<T>[]): DayBlock<T>[] {
-  const sorted = [...parts].sort((a, b) => a.startMinute - b.startMinute || drawnEnd(b) - drawnEnd(a) || a.entry.id.localeCompare(b.entry.id));
+  const sorted = [...parts].sort((a, b) => a.startMinute - b.startMinute || laneEnd(b) - laneEnd(a) || a.entry.id.localeCompare(b.entry.id));
   const out: DayBlock<T>[] = [];
   let group: DayBlock<T>[] = [];
   let columnEnds: number[] = [];
@@ -96,8 +96,8 @@ function assignColumns<T extends BlockEntry>(parts: Part<T>[]): DayBlock<T>[] {
     if (part.startMinute >= groupEnd) close();
     let column = columnEnds.findIndex((end) => end <= part.startMinute);
     if (column === -1) column = columnEnds.length;
-    columnEnds[column] = drawnEnd(part);
-    groupEnd = Math.max(groupEnd, drawnEnd(part));
+    columnEnds[column] = laneEnd(part);
+    groupEnd = Math.max(groupEnd, laneEnd(part));
     group.push({ ...part, column, columns: 1 });
   }
   close();
