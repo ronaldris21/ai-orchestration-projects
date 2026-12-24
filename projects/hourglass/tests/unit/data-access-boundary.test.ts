@@ -39,3 +39,11 @@ it('every module under src/server starts with import "server-only"', () => {
     .filter((f) => !readFileSync(join(dir, f), "utf8").startsWith('import "server-only";'));
   expect(missing, 'add import "server-only"; as the first line').toEqual([]);
 });
+
+it("only the rates module touches billable_rates, so no other query can hand a member a rate", () => {
+  const src = join(root, "src");
+  const users = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+    .filter((f) => /\bbillableRates\b|\bbillable_rates\b/.test(readFileSync(join(src, f), "utf8")));
+  expect(users.sort()).toEqual(["db/schema/billable-rates.ts", "server/rates.ts"]);
+});

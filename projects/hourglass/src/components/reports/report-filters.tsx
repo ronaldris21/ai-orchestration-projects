@@ -21,10 +21,10 @@ const MENUS: { key: IdFilter; label: string; search: string; none?: string }[] =
   { key: "tag", label: "Tag", search: "Search tags", none: "(No tag)" },
 ];
 
-type Props = { filters: ReportFilterState; options: ReportFilterOptions; onChange: (filters: ReportFilterState) => void };
+type Props = { filters: ReportFilterState; options: ReportFilterOptions; onChange: (filters: ReportFilterState) => void; action?: React.ReactNode };
 
 /** The filter bar every report shares. It holds no report state: the page keeps the filters in the URL. */
-export function ReportFilters({ filters, options, onChange }: Props) {
+export function ReportFilters({ filters, options, onChange, action }: Props) {
   return (
     <div role="group" aria-label="Filters" data-testid="report-filters" className="flex flex-wrap items-center gap-2">
       {MENUS.map((menu) => {
@@ -46,6 +46,7 @@ export function ReportFilters({ filters, options, onChange }: Props) {
           Clear filters
         </Button>
       )}
+      {action}
     </div>
   );
 }

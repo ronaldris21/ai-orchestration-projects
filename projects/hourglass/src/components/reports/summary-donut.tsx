@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useFormat } from "@/lib/format/provider";
 import { donutSlices, neutralSliceColors } from "@/lib/reports/chart";
 import { formatPercent } from "@/lib/reports/percent";
 import type { Group } from "@/lib/reports/summary-url";
-import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { SummaryGroup } from "@/server/reports";
 
@@ -16,6 +16,7 @@ const GAP = 0.5;
 type Props = { groups: SummaryGroup[]; totalSeconds: number; grouping: Group };
 
 export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
+  const fmt = useFormat();
   const [active, setActive] = useState<number | null>(null);
   const slices = donutSlices(groups.map((g) => g.seconds));
   const neutrals = neutralSliceColors(groups.map((g) => g.key));
@@ -26,7 +27,7 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
     name: g.label,
     client: g.secondary,
     color: grouping === "project" ? (g.color ?? "var(--muted-foreground)") : neutrals[i]!,
-    duration: formatDuration(g.seconds, "full"),
+    duration: fmt.duration(g.seconds),
     percent: formatPercent(g.seconds, totalSeconds),
     ...slices[i]!,
   }));
@@ -57,7 +58,7 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
             />
           ))}
         </svg>
-        <Center item={shown} total={formatDuration(totalSeconds, "full")} />
+        <Center item={shown} total={fmt.duration(totalSeconds)} />
       </div>
       <ul aria-label="Chart legend" tabIndex={0} className="max-h-60 overflow-y-auto rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {items.map((item, i) => (

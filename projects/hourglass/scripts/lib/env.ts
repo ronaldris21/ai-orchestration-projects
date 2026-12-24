@@ -48,7 +48,7 @@ export function loadAppEnv(fallback: AppEnv = "development"): AppEnv {
  */
 export function migrationBlockedReason(env: AppEnv, vars: Record<string, string | undefined>): string | null {
   if (env === "production" && vars.HOURGLASS_DEPLOY !== "1") {
-    return "refusing to migrate production outside the deploy pipeline (pnpm pipeline deploy)";
+    return "refusing to migrate production outside the deploy pipeline (pnpm run pipeline deploy --env production)";
   }
   return null;
 }

@@ -2,8 +2,8 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { addDays, dayLabel, formatDuration, groupEntriesByWeekAndDay, type DayGroup, type WeekStart } from "@/lib/time";
-import { dateRangeLabel, weekLabel } from "./entry-labels";
+import { useFormat } from "@/lib/format/provider";
+import { addDays, groupEntriesByWeekAndDay, type DayGroup } from "@/lib/time";
 import { applyEdits } from "./entry-edits";
 import { EntryRow, type EntryView } from "./entry-row";
 import { EntryToasts } from "./entry-toasts";
@@ -16,11 +16,11 @@ type Props = {
   firstPage: Page;
   loadOlder: (before: string) => Promise<{ ok: true; value: Page } | { ok: false }>;
   now: Date;
-  timeZone: string;
-  weekStartsOn: WeekStart;
 };
 
-export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsOn }: Props) {
+export function EntryListView({ firstPage, loadOlder, now }: Props) {
+  const fmt = useFormat();
+  const { timeZone, weekStartsOn } = fmt;
   const [older, setOlder] = useState<Page & { emptyRange?: string }>({ entries: [], from: firstPage.from, hasOlder: firstPage.hasOlder });
   const [loading, startLoading] = useTransition();
   const { showRunning, running, release } = useTimerRunning();
@@ -47,7 +47,7 @@ export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsO
         entries: [...prev.entries, ...page.entries],
         from: page.from,
         hasOlder: page.hasOlder,
-        emptyRange: page.entries.length ? undefined : dateRangeLabel(page.from, addDays(before, -1), now, timeZone),
+        emptyRange: page.entries.length ? undefined : fmt.dateRange(page.from, addDays(before, -1), now),
       }));
     });
   }
@@ -73,9 +73,9 @@ export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsO
           {weeks.map((week) => (
             <div key={week.weekStartDate} data-testid="entry-week" className="flex flex-col gap-3">
               <div className="flex items-baseline justify-between">
-                <h2 className="text-base font-semibold">{weekLabel(week.weekStartDate, now, timeZone, weekStartsOn)}</h2>
+                <h2 className="text-base font-semibold">{fmt.weekLabel(week.weekStartDate, now)}</h2>
                 <p className="text-sm text-muted-foreground">
-                  Week total <span data-testid="week-total" className="ml-1 text-sm font-semibold text-foreground tabular-nums">{formatDuration(week.totalSeconds, "full")}</span>
+                  Week total <span data-testid="week-total" className="ml-1 text-sm font-semibold text-foreground tabular-nums">{fmt.duration(week.totalSeconds)}</span>
                 </p>
               </div>
               {week.days.map((day) => (
@@ -101,12 +101,13 @@ export function EntryListView({ firstPage, loadOlder, now, timeZone, weekStartsO
 }
 
 function DayCard({ day, now, timeZone, actions }: { day: DayGroup<EntryView>; now: Date; timeZone: string; actions: RowActions }) {
+  const fmt = useFormat();
   return (
     <article data-testid="entry-day" className="overflow-hidden rounded-lg border bg-card shadow-xs [contain-intrinsic-size:auto_12rem] [content-visibility:auto]">
       <header className="flex h-10 items-center justify-between border-b bg-muted/50 px-4">
-        <h3 className="text-sm font-medium">{dayLabel(day.start, now, timeZone)}</h3>
+        <h3 className="text-sm font-medium">{fmt.dayLabel(day.start, now)}</h3>
         <p className="text-xs text-muted-foreground">
-          Total <span data-testid="day-total" className="ml-1 text-sm font-semibold text-foreground tabular-nums">{formatDuration(day.totalSeconds, "full")}</span>
+          Total <span data-testid="day-total" className="ml-1 text-sm font-semibold text-foreground tabular-nums">{fmt.duration(day.totalSeconds)}</span>
         </p>
       </header>
       <ul className="@container divide-y">

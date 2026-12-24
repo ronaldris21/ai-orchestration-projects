@@ -7,13 +7,14 @@ import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatPercent } from "@/lib/reports/percent";
-import { formatDuration } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import type { SummaryChild, SummaryGroup, SummaryReport } from "@/server/reports";
 
 type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null; filtered: boolean };
 
 export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) {
+  const fmt = useFormat();
   if (report.groups.length === 0) {
     return (
       <EmptyState
@@ -48,7 +49,7 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) 
           <TableRow data-testid="summary-total-row" className="hover:bg-transparent">
             <TableCell className="px-3 sm:px-4">Total</TableCell>
             <TableCell className="px-3 text-right whitespace-nowrap tabular-nums sm:px-4" data-testid="summary-total-row-duration">
-              {formatDuration(report.totalSeconds, "full")}
+              {fmt.duration(report.totalSeconds)}
             </TableCell>
             <TableCell className="px-3 text-right whitespace-nowrap tabular-nums sm:px-4">{formatPercent(report.totalSeconds, report.totalSeconds)}</TableCell>
           </TableRow>
@@ -101,7 +102,7 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
   );
 }
 
-function Name({ child }: { child: SummaryChild }) {
+export function Name({ child }: { child: Pick<SummaryChild, "key" | "label" | "color" | "secondary"> }) {
   return (
     <span className="flex min-w-0 flex-col items-start sm:flex-row sm:items-center sm:gap-2">
       <span className="flex max-w-full min-w-0 items-center gap-2">
@@ -127,10 +128,11 @@ function Name({ child }: { child: SummaryChild }) {
 }
 
 function Numbers({ child, totalSeconds, className }: { child: SummaryChild; totalSeconds: number; className?: string }) {
+  const fmt = useFormat();
   return (
     <>
       <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)} data-testid="summary-duration">
-        {formatDuration(child.seconds, "full")}
+        {fmt.duration(child.seconds)}
       </TableCell>
       <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)}>{formatPercent(child.seconds, totalSeconds)}</TableCell>
     </>

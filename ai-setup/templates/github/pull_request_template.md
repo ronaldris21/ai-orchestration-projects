@@ -6,15 +6,17 @@
 <!-- 2–4 lines -->
 
 **Acceptance criteria**
-- [ ] <criterion>: <evidence: test name / command output / screenshot>
+- [ ] <criterion>: <evidence: test name / command output>
 
-**References**
-| Reference (expected) | Ours (actual) |
-|---|---|
-| ![](docs/reference/<area>-<screen>.png) | ![](docs/screenshots/<ticket>/<screen>.png) |
+**Reference**
+<!-- UI copied from a reference: link its `docs/reference/` image; otherwise delete this section -->
 
 **Evidence**
-<!-- `pnpm pipeline ci` stage summary with timings; migration notes if any -->
+<!-- `ai-pr-evidence <PR>` fills the lines below (CI stages, before/after images). Commit no PR screenshots. -->
+<!-- ai-pr-evidence:start -->
+<!-- ai-pr-evidence:end -->
+
+**Merge danger:** one-way | two-way door, and what it could affect
 
 **Risks**
-<!-- what could break, or "none found" + how you checked -->
+<!-- migration notes; what could break, or "none found" + how you checked -->

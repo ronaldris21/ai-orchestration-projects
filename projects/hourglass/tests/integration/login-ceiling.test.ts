@@ -95,13 +95,22 @@ function startOwner(g: Guard, email: string, at: number) {
   return { reached: reached.promise, finish: (signedIn = true) => (gate.resolve(signedIn), outcome) };
 }
 
-/** `n` failed attempts, each from its own trusted IP so only the account ceiling can refuse them. Sixteen at a time, far under the in-flight cap, so the setup costs n/16 round trips of waiting, not n. */
+/**
+ * `n` counted failures, each from its own trusted IP so only the account ceiling could refuse one. Sixteen at a time, far
+ * under the in-flight cap. A batch is held in `signIn` until all of it has passed the ceiling's read: a failure that
+ * committed before a batch-mate's read would be counted twice (row and in flight) and refuse that attempt near 100.
+ */
 async function failFromIps(g: Guard, email: string, n: number, at: number, ipBase = 0): Promise<Outcome[]> {
   const out: Outcome[] = [];
   for (let i = 0; i < n; i += 16) {
-    const batch = Array.from({ length: Math.min(16, n - i) }, (_, j) => g.run(ipFor(ipBase + i + j), email, wrong, at));
+    const size = Math.min(16, n - i);
+    const attempts = park(size);
+    const batch = Array.from({ length: size }, (_, j) => attempts.track(g.run(ipFor(ipBase + i + j), email, attempts.signIn, at)));
+    await attempts.arrived;
+    attempts.release();
     out.push(...(await Promise.all(batch)));
   }
+  expect(out.filter(rejected)).toHaveLength(n);
   return out;
 }
 
@@ -152,9 +161,14 @@ describe("the ceiling lives in Postgres", () => {
     const victim = fresh("victim");
     const g = createLoginGuard({ delayEntries: 10 });
     await failFromIps(g, victim, 100, t0);
-    for (let i = 0; i < 500; i++) {
-      const filler = fresh("filler");
-      for (let j = 0; j < 7; j++) await g.run(ipFor(100_000 + i * 7 + j), filler, wrong, t0 + 10 * SEC);
+    // Four emails at a time (28 attempts, under the in-flight cap): the fillers don't depend on each other, and one at a
+    // time makes the test's duration 7,000 database round trips in a row.
+    for (let i = 0; i < 500; i += 4) {
+      const attempts = Array.from({ length: 4 }, (_, k) => {
+        const filler = fresh("filler");
+        return Array.from({ length: 7 }, (_, j) => g.run(ipFor(100_000 + (i + k) * 7 + j), filler, wrong, t0 + 10 * SEC));
+      }).flat();
+      expect((await Promise.all(attempts)).filter(rejected)).toHaveLength(28);
     }
     expect(retry(await g.run(null, victim, right, t0 + 20 * SEC))).toBe(880);
     expect(retry(await g.run(null, victim, right, t0 + 15 * MIN - 1))).toBe(1);

@@ -1,5 +1,5 @@
 # Hourglass (Clockify-style) local environments. The databases always run. The app containers for testing and
-# production are built and swapped by `pnpm pipeline deploy` (docs/operations.md). They sit behind the `app` profile,
+# production are built and swapped by `pnpm run pipeline deploy --env production` (docs/operations.md). They sit behind the `app` profile,
 # so a plain `docker compose up -d` never touches them; only the pipeline recreates them, with an explicit tag.
 name: clockify
 # Memory guards (CLK-68, docs/operations.md): dev/test get a hard cap (swap = 2x), app-prod a reservation and a negative

@@ -94,14 +94,37 @@ describe("readCiSlots precedence: valve file, then the running worktree's config
 });
 
 describe("ciWorkers", () => {
-  it("N = 1 keeps vitest's default (cores - 1), never below 2", () => {
-    expect(ciWorkers(10, 1)).toBe(9);
-    expect(ciWorkers(2, 1)).toBe(2);
+  const underPipeline = { CI: "1" };
+
+  it("under the pipeline, N = 1 keeps vitest's default (cores - 1), never below 2", () => {
+    expect(ciWorkers(10, 1, underPipeline)).toBe(9);
+    expect(ciWorkers(2, 1, underPipeline)).toBe(2);
   });
 
-  it("shares the cores between slots, never below 2", () => {
-    expect(ciWorkers(10, 2)).toBe(5);
-    expect(ciWorkers(10, 16)).toBe(2);
+  it("under the pipeline, shares the cores between slots, never below 2", () => {
+    expect(ciWorkers(10, 2, underPipeline)).toBe(5);
+    expect(ciWorkers(10, 16, underPipeline)).toBe(2);
+  });
+
+  it("is 2 outside the pipeline, whatever the cores and slots (CLK-243)", () => {
+    for (const env of [{}, { CI: "" }, { CI: "0" }, { CI: "false" }]) {
+      expect(ciWorkers(10, 1, env), JSON.stringify(env)).toBe(2);
+      expect(ciWorkers(64, 1, env), JSON.stringify(env)).toBe(2);
+    }
+  });
+
+  it("CI_WORKERS overrides the count in and outside the pipeline; an empty one is unset", () => {
+    expect(ciWorkers(10, 1, { CI_WORKERS: "1" })).toBe(1);
+    expect(ciWorkers(10, 1, { CI_WORKERS: "10" })).toBe(10);
+    expect(ciWorkers(10, 1, { ...underPipeline, CI_WORKERS: "3" })).toBe(3);
+    expect(ciWorkers(10, 1, { CI_WORKERS: "" })).toBe(2);
+    expect(ciWorkers(10, 1, { ...underPipeline, CI_WORKERS: "" })).toBe(9);
+  });
+
+  it("rejects a CI_WORKERS that is not an integer from 1 to the core count", () => {
+    for (const bad of ["0", "11", "-1", "2.5", "1e1", " 2", "all"]) {
+      expect(() => ciWorkers(10, 1, { CI_WORKERS: bad }), bad).toThrow(/CI_WORKERS must be an integer from 1 to 10/);
+    }
   });
 
   it("vitest.config.ts caps the workers at ciWorkers()", () => {
