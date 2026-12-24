@@ -533,6 +533,35 @@ value in `tests/permissions-policy.ts`. The unit test, `tests/e2e/security-heade
 - **New inline scripts:** Base UI components such as `Tabs.Indicator` or `Slider.Thumb` render an inline script before hydration, and the root layout's `<CSPProvider nonce>` gives it the nonce. `next/script` needs the nonce the same way. Without it the collector fails CI.
 - **Rollback drill (CLK-168 AC4)** ran once on testing and is logged on the ticket: throwaway branch with `testing: "report-only"`, `pnpm run pipeline deploy --allow-branch`, the smoke passed expecting report-only, the tip's smoke failed against it with a mode mismatch, then `pnpm pipeline deploy-testing` restored the tip. Before it, `pnpm pipeline status` must show `cd: none live` or a run that doesn't target testing: a CD run redeploys the testing tip within 60 s and would void the drill.
 
+## Dependency advisories (CLK-249)
+The `audit` stage of `pnpm pipeline ci` (right after `migrations`, so every PR and release head runs it) makes one
+uncached `pnpm audit --json` call. By hand: `pnpm run audit` (`pnpm audit` without `run` is pnpm's own command).
+
+| advisory | the stage |
+|---|---|
+| high or critical, anywhere | fails; `audit-allow.json` can't clear it |
+| moderate in the runtime tree (`pnpm audit --prod`) | fails unless `audit-allow.json` lists it |
+| anything else (dev-only moderate, low, info) | prints a note |
+
+It also fails when the registry can't be asked (pnpm retries for about a minute first): run it again later. No flag
+skips it.
+
+A new advisory turns every branch red. Triage it in this order:
+1. **Fix**: upgrade the dependency that brings it in, one package or family per commit (TEAM.md, "Sprint start:
+   dependency review"). next, react, better-auth, drizzle and postgres are critical dependencies: get the owner's yes.
+2. **Override**: when the parent pins a vulnerable version, add a scoped `parent>child: <range>` under `overrides` in
+   `pnpm-workspace.yaml` with the GHSA in a comment. Run `pnpm install --lockfile-only`, read
+   `git diff pnpm-lock.yaml` (only the override's own effect may move), then `pnpm install --frozen-lockfile` and prove
+   the parent still works.
+3. **Allow** (runtime moderate only): add an entry to `audit-allow.json`, all five fields required. `expires` is at most
+   90 days out; after that day the stage fails until the entry is fixed or renewed with a new reason.
+
+```json
+[{ "ghsa": "GHSA-xxxx-xxxx-xxxx", "package": "name", "reason": "why it can't hurt us", "ticket": "CLK-123", "expires": "2027-01-31" }]
+```
+
+Overrides that set a floor (`vite`, core-utils' `esbuild`) are also held by `scripts/lib/audit.test.ts`.
+
 ## Look around
 - `pnpm pipeline status`: containers, health, and which commit and branch app-test and app-prod run (with where that
   commit stands on `origin/<branch>`). `column -t -s $'\t' .ai-setup/deploys.tsv`: history, with the branch per run.
