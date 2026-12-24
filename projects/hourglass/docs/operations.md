@@ -14,7 +14,7 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 
 **Strict options (CLK-320).** Production is always named: `deploy` and `rollback` without `--env` refuse and print the
 command. They, `deploy-dev`, `cd`, `cd-once`, `cd:install` and `cd:uninstall` exit 2 before doing anything on an unknown
-option, an extra word, a repeat, a missing or bad value, `=` or `--` (`scripts/lib/command-args.ts`). Options are written
+option, an extra word, a repeat (only `--only` may repeat), a missing or bad value, `=` or `--` (`scripts/lib/command-args.ts`). Options are written
 `--name value`.
 
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
