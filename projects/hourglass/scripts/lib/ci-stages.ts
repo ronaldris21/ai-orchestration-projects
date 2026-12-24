@@ -5,6 +5,7 @@
  */
 export const CI_STAGES = [
   "migrations",
+  "audit",
   "typecheck",
   "lint",
   "quality",

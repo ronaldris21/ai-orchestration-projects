@@ -1,0 +1,153 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { auditProblems } from "./audit";
+import { PROJECT_ROOT } from "./env";
+
+const NOW = new Date("2026-12-24T12:00:00Z");
+
+type Severity = "info" | "low" | "moderate" | "high" | "critical";
+const advisory = (severity: Severity, dev: boolean[] = [true], module_name = "left-pad") => ({
+  github_advisory_id: "GHSA-aaaa-bbbb-cccc",
+  module_name,
+  severity,
+  findings: dev.map((d) => ({ version: "1.0.0", dev: d })),
+});
+const report = (...advisories: ReturnType<typeof advisory>[]) => JSON.stringify({ advisories: Object.fromEntries(advisories.entries()) });
+const entry = { ghsa: "GHSA-aaaa-bbbb-cccc", package: "left-pad", reason: "not reachable", ticket: "CLK-249", expires: "2027-01-31" };
+const problems = (reportText: string, allow: unknown = []) => auditProblems(reportText, JSON.stringify(allow), NOW).problems;
+
+describe("auditProblems: severity and reach", () => {
+  it("passes an empty report", () => expect(problems(report())).toEqual([]));
+
+  it.each(["high", "critical"] as const)("fails on a dev-only %s advisory and names it", (severity) => {
+    const [problem] = problems(report(advisory(severity)));
+    expect(problem).toContain("left-pad@1.0.0");
+    expect(problem).toContain("GHSA-aaaa-bbbb-cccc");
+    expect(problem).toContain(severity);
+  });
+
+  it.each(["high", "critical"] as const)("does not let the allow list clear a %s advisory", (severity) => {
+    expect(problems(report(advisory(severity, [false])), [entry])).toHaveLength(1);
+  });
+
+  it("fails on a runtime moderate advisory, also when one of several paths is dev-only", () => {
+    expect(problems(report(advisory("moderate", [false])))).toHaveLength(1);
+    expect(problems(report(advisory("moderate", [true, false])))).toHaveLength(1);
+  });
+
+  it("passes dev-only moderate and runtime low advisories, and notes them", () => {
+    const result = auditProblems(report(advisory("moderate"), advisory("low", [false])), "[]", NOW);
+    expect(result.problems).toEqual([]);
+    expect(result.notes).toHaveLength(2);
+  });
+});
+
+describe("auditProblems: audit-allow.json", () => {
+  const runtime = report(advisory("moderate", [false]));
+
+  it("clears a runtime moderate advisory with a matching entry", () => expect(problems(runtime, [entry])).toEqual([]));
+
+  it("needs both the GHSA id and the package to match", () => {
+    expect(problems(runtime, [{ ...entry, package: "other" }])).toHaveLength(1);
+    expect(problems(runtime, [{ ...entry, ghsa: "GHSA-dddd-eeee-ffff" }])).toHaveLength(1);
+  });
+
+  it.each(["ghsa", "package", "reason", "ticket", "expires"] as const)("rejects an entry without %s", (field) => {
+    expect(problems(report(), [{ ...entry, [field]: undefined }]).join("\n")).toContain(field);
+  });
+
+  it("rejects an empty reason, an impossible date and an unknown field", () => {
+    expect(problems(report(), [{ ...entry, reason: "  " }])).not.toEqual([]);
+    expect(problems(report(), [{ ...entry, expires: "2027-02-30" }])).not.toEqual([]);
+    expect(problems(report(), [{ ...entry, expiry: "2027-01-31" }])).not.toEqual([]);
+  });
+
+  it("fails an expired entry, even when no advisory needs it", () => {
+    expect(problems(report(), [{ ...entry, expires: "2026-12-23" }]).join("\n")).toContain("expired");
+    expect(problems(report(), [{ ...entry, expires: "2026-12-24" }])).toEqual([]);
+  });
+
+  it("fails an expiry more than 90 days out", () => {
+    expect(problems(report(), [{ ...entry, expires: "2027-03-24" }])).toEqual([]);
+    expect(problems(report(), [{ ...entry, expires: "2027-03-25" }]).join("\n")).toContain("90 days");
+  });
+
+  it("fails on a file that is not JSON", () => {
+    expect(auditProblems(report(), "[", NOW).problems.join("\n")).toContain("audit-allow.json");
+  });
+});
+
+describe("auditProblems: an audit that did not happen never passes", () => {
+  it("reports the registry error", () => {
+    const failed = JSON.stringify({ error: { code: "ERR_PNPM_AUDIT_BAD_RESPONSE", message: "Failed to request the audit endpoint" } });
+    expect(problems(failed).join("\n")).toContain("Failed to request the audit endpoint");
+  });
+
+  it.each(["", "Service Unavailable", "{}", '{"advisories":[]}', report(advisory("severe" as Severity))])("fails on %j", (text) => {
+    expect(problems(text).join("\n")).toContain("nothing was checked");
+  });
+});
+
+describe("the audit stage script", () => {
+  const dir = mkdtempSync(join(tmpdir(), "audit-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  const stage = (env: Record<string, string>) =>
+    spawnSync(process.execPath, ["--import", "tsx", "scripts/check-audit.ts"], {
+      cwd: PROJECT_ROOT, env: { ...process.env, CI: "", ...env }, encoding: "utf8", timeout: 60_000,
+    });
+  const fixture = (name: string, text: string) => {
+    writeFileSync(join(dir, name), text);
+    return join(dir, name);
+  };
+
+  it("exits 1 on a planted high advisory and 0 without it", () => {
+    const planted = stage({ AUDIT_JSON: fixture("planted.json", report(advisory("high"))) });
+    expect(planted.status).toBe(1);
+    expect(planted.stderr).toContain("GHSA-aaaa-bbbb-cccc");
+    expect(stage({ AUDIT_JSON: fixture("clean.json", report()) }).status).toBe(0);
+  });
+
+  it("refuses AUDIT_JSON in CI, so a fixture can't stand in for the registry", () => {
+    const run = stage({ CI: "1", AUDIT_JSON: fixture("clean.json", report()) });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("AUDIT_JSON");
+  });
+
+  it("exits 1 with the reason when the registry is unreachable", () => {
+    const run = stage({ PNPM_CONFIG_REGISTRY: "http://127.0.0.1:9/", PNPM_CONFIG_FETCH_RETRIES: "0" });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("127.0.0.1:9");
+    expect(run.stderr).toContain("nothing was checked");
+  });
+});
+
+describe("dependency floors (CLK-249)", () => {
+  const read = (file: string) => readFileSync(join(PROJECT_ROOT, file), "utf8");
+  const workspace = parse(read("pnpm-workspace.yaml")) as Record<string, unknown> & { overrides: Record<string, string> };
+  const locked = (name: string) =>
+    [...read("pnpm-lock.yaml").matchAll(new RegExp(`^  ${name}@(\\d+)\\.(\\d+)\\.(\\d+)`, "gm"))].map((m) => m.slice(1).map(Number));
+  const atLeast = (version: number[], floor: number[]) => {
+    const at = version.findIndex((part, i) => part !== floor[i]);
+    return at === -1 || version[at]! > floor[at]!;
+  };
+
+  it("keeps the overrides that set the floors", () => {
+    expect(workspace.overrides).toMatchObject({ vite: ">=8.3.7", "@esbuild-kit/core-utils>esbuild": "^0.25.0" });
+  });
+
+  it.each([["vite", [8, 3, 7]], ["esbuild", [0, 25, 0]]] as const)("locks no %s below its floor", (name, floor) => {
+    const versions = locked(name);
+    expect(versions.length).toBeGreaterThan(0);
+    for (const version of versions) expect(atLeast(version, [...floor]), version.join(".")).toBe(true);
+  });
+
+  it("keeps audit-allow.json the only way to silence an advisory", () => {
+    expect(workspace).not.toHaveProperty("auditConfig");
+    expect(workspace).not.toHaveProperty("auditLevel");
+  });
+});
