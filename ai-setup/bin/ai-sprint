@@ -232,7 +232,7 @@ const normalCap = (state) => Math.min(maxBuilders(), state.normal);
 // A touches: line as a list, split as ai_touches does: `a, b`, `a b` and `[a, b]` are the same, and a note in ( ) is not a path.
 const listed = (value) => value.replace(/ \([^)]*\)/g, "").trim().replace(/^\[(.*)\]$/, "$1").split(/[\s,]+/).filter(Boolean);
 // The listed paths that can collide with another ticket's.
-const touched = (paths) => paths.map((p) => p.replace(/^projects\/[^/]+\//, "")).filter((p) => !IGNORED.test(p))
+const touched = (paths) => paths.map((p) => p.replace(/^(\.\/)*(projects\/[^/]+\/)?/, "")).filter((p) => !IGNORED.test(p))
   .map((p) => p.split("*")[0].replace(/\/+$/, "")).filter((p) => p && !IGNORED.test(p));
 const overlap = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 // Why a new ticket must wait while the sprint cap applies.

@@ -394,6 +394,12 @@ t("touches: paths separated by spaces are read, as ai-assign reads them", () => 
   p.ticket("N-1", { touches: "src/b/x.ts" });
   exits(p.run(["cap", "N-1"]), 1, /overlaps W-1/);
 });
+t("touches: a leading ./ is not part of the path, as in ai-assign", () => {
+  const p = armed();
+  p.ticket("W-1", { status: "in-progress", touches: "src/b.ts" });
+  p.ticket("N-1", { touches: "./src/b.ts" });
+  exits(p.run(["cap", "N-1"]), 1, /overlaps W-1/);
+});
 t("the sprint cap refuses a ready ticket whose touches overlap one in progress", () => {
   const busy = "projects/demo/src/server/reports (new, big), src/app/(app)/reports, scripts/lib/*, docs/a.md, tests/e2e, package.json";
   const overlap = ["src/server/reports/x.ts", "src/server", "projects/demo/src/app/(app)/reports/summary", "scripts/lib/ci.ts"];

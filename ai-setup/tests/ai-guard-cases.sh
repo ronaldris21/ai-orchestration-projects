@@ -38,12 +38,11 @@ printf '%-5s %-6s %s\n' "$([ -z "$(r /x/$E.example)" ] && echo ok || echo FAIL)"
 # Every row only asks the guard for its decision. Nothing here runs ai-sprint or writes a state file.
 dec() { local out rc; out=$("$g" 2>/dev/null); rc=$?; [ $rc -ne 2 ] || { echo deny; return; }
   out=$(jq -r '.hookSpecificOutput.permissionDecision // "allow"' <<<"$out" 2>/dev/null); echo "${out:-allow}"; }
-sprow() { # <want> <label>, the hook input on stdin
-  local got mark=ok; got=$(dec); [ "$got" = "$1" ] || { mark=FAIL; fail=1; }
+sprow() { # <want> <label> <hook input>; never at the end of a pipe, where fail=1 would be lost in a subshell
+  local got mark=ok; got=$(dec <<<"$3"); [ "$got" = "$1" ] || { mark=FAIL; fail=1; }
   printf '%-5s %-6s sprint: %s\n' "$mark" "$got" "${2//$'\n'/ ⏎ }"; }
 while IFS='|' read -r want skill args; do
-  jq -n --arg s "$skill" --argjson a "$args" '{tool_name:"Skill",tool_input:({skill:$s} + if $a == null then {} else {args:$a} end)}' |
-    sprow "$want" "Skill $skill $args"
+  sprow "$want" "Skill $skill $args" "$(jq -n --arg s "$skill" --argjson a "$args" '{tool_name:"Skill",tool_input:({skill:$s} + if $a == null then {} else {args:$a} end)}')"
 done <<'EOF'
 allow|sprint|null
 allow|sprint|""
@@ -66,15 +65,16 @@ deny|sprint|"status\non 8"
 deny|sprint|"$(echo on) 8"
 deny|sprint|8
 EOF
-jq -n '{tool_name:"Skill",tool_input:{}}' | sprow deny "Skill with no skill name"
-printf '%s' '{"tool_name":"Skill","tool_input":{' | sprow deny "input cut short"
-printf '%s' '{"tool_name":"Bash","tool_input":{"command":"ai-sprint on 8"' | sprow deny "a cut short command that arms"
-jq -n '{tool_name:"Bash",tool_input:{command:["ai-sprint","on","8"]}}' | sprow deny "a command that is not a string"
+sprow deny "Skill with no skill name" '{"tool_name":"Skill","tool_input":{}}'
+sprow deny "input cut short" '{"tool_name":"Skill","tool_input":{'
+sprow deny "a cut short command that arms" '{"tool_name":"Bash","tool_input":{"command":"ai-sprint on 8"'
+sprow deny "a command that is not a string" '{"tool_name":"Bash","tool_input":{"command":["ai-sprint","on","8"]}}'
 want="" cmd=""
-spflush() { [ -z "$want" ] || jq -n --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}' | sprow "$want" "$cmd"; }
+spflush() { [ -z "$want" ] || sprow "$want" "$cmd" "$(jq -n --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}')"; }
 while IFS= read -r line; do
   case $line in
     @allow|@deny) spflush; want=${line#@}; cmd="" ;;
+    '# '*) ;;
     *) cmd+="${cmd:+$'\n'}$line" ;;
   esac
 done <<'EOF'
@@ -148,15 +148,57 @@ echo 1 > .ai-setup/.state/ci-slots/x
 rm -rf .ai-setup/.state/ci-slots
 @allow
 echo 2 > .ai-setup/.state/max-builders
+# naming the script before a variable is not arming it
+@allow
+grep -rn ai-sprint $AI_SETUP_TICKETS
+@allow
+grep -rn "ai-sprint" "$AI_SETUP_ROOT"
+@allow
+diff "$A/bin/ai-sprint" "$B/bin/ai-sprint"
+@allow
+cp "$W/bin/ai-sprint" "$TMP/"
+@allow
+git diff $B -- ai-setup/bin/ai-sprint $X
+@allow
+git log -- ai-setup/skills/sprint $X
+@allow
+git commit -m "fix: ai-sprint `cap` prints the lower one"
+@allow
+diff "${A}/bin/ai-sprint" "${B}/bin/ai-sprint"
+@allow
+cp "${AI_SETUP_ROOT}/bin/ai-sprint" "$TMP/"
+# the script as the command word, with a subcommand the guard cannot read
+@deny
+"${AI_SETUP_ROOT}/bin/ai-sprint" $MODE 8
+@deny
+bash -c 'ai-sprint $MODE 8'
+@deny
+X=1 node ai-setup/bin/ai-sprint $MODE 8
+@deny
+true; ai-sprint $MODE 8
+@deny
+{ ai-sprint $MODE 8; }
+@deny
+if true; then ai-sprint $MODE 8; fi
+@deny
+for n in 8; do ai-sprint $MODE $n; done
+@deny
+claude -p "/ai-setup:sprint $ARGS"
+# `on <n> --until` is refused wherever it stands: --until is mandatory
+@deny
+S=ai-setup/bin/ai-sprint; "$S" on 8 --until 2999-01-01
+@deny
+echo on 8 --until 2999-01-01 | xargs ai-sprint
+@deny
+ai-sprint 2>&1 on 8 --until 2999-01-01
 @allow
 ls ai-setup/skills/sprint && git log --oneline t/CLK-248-sprint-mode
 EOF
 spflush
 # The accepted gap, pinned so nobody reads the rows above as more than they are: a script that writes the file passes.
-jq -n '{tool_name:"Bash",tool_input:{command:"python3 arm.py"}}' | sprow allow "known gap: a script can still arm it"
+sprow allow "known gap: a script can still arm it" '{"tool_name":"Bash","tool_input":{"command":"python3 arm.py"}}'
 while IFS='|' read -r want tool path; do
-  jq -n --arg t "$tool" --arg p "$path" '{tool_name:$t,tool_input:(if $t == "NotebookEdit" then {notebook_path:$p} else {file_path:$p, content:"{}"} end)}' |
-    sprow "$want" "$tool $path"
+  sprow "$want" "$tool $path" "$(jq -n --arg t "$tool" --arg p "$path" '{tool_name:$t,tool_input:(if $t == "NotebookEdit" then {notebook_path:$p} else {file_path:$p, content:"{}"} end)}')"
 done <<'EOF'
 deny|Write|/x/.ai-setup/.state/sprint.json
 deny|Edit|/x/.ai-setup/.state/sprint.json
