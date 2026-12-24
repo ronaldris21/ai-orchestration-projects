@@ -14,7 +14,7 @@ function DayName({ date, linked, today }: { date: string; linked: boolean; today
   const name = (
     <>
       <span className="text-muted-foreground">{weekday}</span>{" "}
-      <span className={cn("font-semibold tabular-nums", today && "rounded-full bg-primary px-2 text-primary-foreground")}>{day}</span>
+      <span className={cn("font-semibold tabular-nums", today && "rounded-full bg-primary px-1 text-primary-foreground sm:px-2")}>{day}</span>
     </>
   );
   if (!linked) return <p className="flex items-center gap-1 text-sm">{name}</p>;
@@ -40,7 +40,7 @@ export function DayHeader({ date, column, linked, today, last, total, onAdd }: P
       data-date={date}
       aria-current={today ? "date" : undefined}
       style={{ gridColumn: column, gridRow: 1 }}
-      className={cn("sticky top-0 z-20 flex h-14 snap-start items-center gap-1 border-b bg-card px-2", !last && "border-r", today && "shadow-[inset_0_2px_0_var(--primary)]")}
+      className={cn("sticky top-0 z-20 flex h-14 snap-start items-center gap-1 border-b bg-card px-1 sm:px-2", !last && "border-r", today && "shadow-[inset_0_2px_0_var(--primary)]")}
     >
       <div className="flex min-w-0 flex-1 flex-col">
         <DayName date={date} linked={linked} today={today} />

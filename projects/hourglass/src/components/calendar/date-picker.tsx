@@ -109,6 +109,7 @@ export function DatePicker({ view, date, today, weekStartsOn, onGo }: Props) {
         </span>
         <span className="truncate sm:hidden">{full.replace(/, \d{4}$/, "")}</span>
         {/* A preset's name alone gives no month anywhere on the page. */}
+        {preset && " "}
         {preset && <span className="hidden font-normal whitespace-nowrap text-muted-foreground xl:inline">{range}</span>}
       </PopoverTrigger>
       <PopoverContent
