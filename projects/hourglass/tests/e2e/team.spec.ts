@@ -89,14 +89,20 @@ test("CLK-43: after a role change the role select and the badge agree, with and 
   await expect(select).toHaveValue("admin");
 });
 
+/** Invites someone from this person's Team page and returns the link. */
+async function invitePerson(page: Page, email: string) {
+  await page.getByLabel("Add new member").fill(email);
+  await submitted(page, () => page.getByRole("button", { name: "Invite" }).click());
+  await expect(page.getByTestId("invite-row").filter({ hasText: email })).toBeVisible();
+  return (await page.getByTestId("invite-link").textContent())?.trim() ?? "";
+}
+
 /** The owner (on `owner`) invites a new person as an admin; they sign up, accept in their own browser and open the Team page. */
 async function joinAsAdmin(browser: Browser, owner: Page, name: string) {
   const email = uniqueEmail("adm");
   await owner.goto("/team");
-  await owner.getByLabel("Add new member").fill(email);
   await owner.getByLabel("Role", { exact: true }).selectOption("admin");
-  await owner.getByRole("button", { name: "Invite" }).click();
-  const link = (await owner.getByTestId("invite-link").textContent())?.trim() ?? "";
+  const link = await invitePerson(owner, email);
   const context = await browser.newContext(SIGNED_OUT);
   const page = await context.newPage();
   await signUp(page, { name, email, workspace: `${name} Solo` });
@@ -153,5 +159,60 @@ test("CLK-190: an admin can step down to member and, promoted again, leave the w
 
   await page.reload();
   await expect(page.getByTestId("member-row").filter({ hasText: "Stella Step" })).toHaveCount(0);
+  await context.close();
+});
+
+test("CLK-357: a removed admin's invites are marked not valid, and a kept one works with the link already sent", async ({ page, browser }) => {
+  const { page: admin, context } = await joinAsAdmin(browser, page, "Ira Inviter");
+  const [first, second] = [uniqueEmail("kept"), uniqueEmail("left")];
+  const link = await invitePerson(admin, first);
+  await invitePerson(admin, second);
+
+  // Stepping down and leaving say what stops working. Both are cancelled here.
+  const own = admin.getByTestId("member-row").filter({ hasText: "Ira Inviter" });
+  const mine = "2 pending invites you sent stop working until an owner or admin keeps them.";
+  for (const [control, title] of [["Step down to member", "Step down to member?"], ["Leave workspace", /^Leave /]] as const) {
+    await own.getByRole("button", { name: control }).click();
+    const dialog = admin.getByRole("dialog", { name: title });
+    await expect(dialog).toContainText(mine);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+
+  await page.goto("/team");
+  const rows = page.getByTestId("invite-row");
+  const kept = rows.filter({ hasText: first });
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Keep invite" })).toHaveCount(0);
+  await expect(page.getByText("Not valid.")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Remove Ira Inviter" }).click();
+  const remove = page.getByRole("dialog", { name: "Remove Ira Inviter?" });
+  await expect(remove).toContainText("2 pending invites they sent stop working until an owner or admin keeps them.");
+  await submitted(page, () => remove.getByRole("button", { name: "Remove member" }).click());
+  const mark = "Not valid. Sent by Ira Inviter, who can no longer invite people.";
+  await expect(kept).toContainText(mark);
+  await expect(rows.filter({ hasText: second })).toContainText(mark);
+
+  const inviteeContext = await browser.newContext(SIGNED_OUT);
+  const invitee = await inviteeContext.newPage();
+  await invitee.goto(link);
+  await expect(invitee.getByRole("heading", { name: "Invite not available" })).toBeVisible();
+  await expect(invitee.getByText("Ask your workspace admin for a new one.")).toBeVisible();
+
+  await submitted(page, () => kept.getByRole("button", { name: "Keep invite" }).click());
+  await expect(kept).not.toContainText("Not valid.");
+  await expect(kept.getByRole("button", { name: "Keep invite" })).toHaveCount(0);
+  await expect(rows.filter({ hasText: second })).toContainText(mark);
+
+  await signUp(invitee, { name: "Nia Newcomer", email: first, workspace: "Nia Solo" });
+  await invitee.goto(link);
+  await invitee.getByRole("button", { name: "Accept invite" }).click();
+  await expect(invitee).toHaveURL(/\/tracker$/);
+  await page.reload();
+  await expect(page.getByTestId("member-row").filter({ hasText: "Nia Newcomer" })).toBeVisible();
+  await expect(rows).toHaveCount(1);
+
+  await inviteeContext.close();
   await context.close();
 });

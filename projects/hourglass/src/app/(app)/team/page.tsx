@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { getContext } from "@/server/context";
 import { canManageTeam, MEMBER_CHANGE_MESSAGES, memberActionsFor } from "@/server/roles";
 import { getTeam } from "@/server/team";
-import { InviteForm, MemberActions, RevokeInvite } from "./team-forms";
+import { InviteForm, KeepInvite, MemberActions, RevokeInvite } from "./team-forms";
 
 export const metadata: Metadata = { title: "Team" };
 
@@ -26,6 +26,16 @@ function ListSection({ id, title, total, children }: { id: string; title: string
       </div>
       <div className="@container overflow-hidden rounded-lg border bg-card shadow-xs">{children}</div>
     </section>
+  );
+}
+
+/** The mark on an invite whose sender may no longer invite, with the way to keep it. It takes the row's last line. */
+function NotValid({ inviteId, senderName }: { inviteId: string; senderName: string | null }) {
+  return (
+    <div className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-2">
+      <p className="text-xs text-destructive">Not valid. {senderName === null ? "We don’t know who sent it." : `Sent by ${senderName}, who can no longer invite people.`}</p>
+      <KeepInvite inviteId={inviteId} />
+    </div>
   );
 }
 
@@ -65,7 +75,14 @@ export default async function TeamPage() {
               </Badge>
               {(can.changeRole || can.remove) && m.role !== "owner" && (
                 <div className="col-span-2 row-start-3 pt-1 @[880px]:col-span-1 @[880px]:col-start-4 @[880px]:row-start-1 @[880px]:pt-0">
-                  <MemberActions userId={m.userId} name={m.name} role={m.role} self={can.self} workspaceName={ctx.workspace.name} />
+                  <MemberActions
+                    userId={m.userId}
+                    name={m.name}
+                    role={m.role}
+                    self={can.self}
+                    workspaceName={ctx.workspace.name}
+                    sentInvites={invites.filter((i) => i.valid && i.senderId === m.userId).length}
+                  />
                 </div>
               )}
             </li>
@@ -90,6 +107,7 @@ export default async function TeamPage() {
                   /invite/{i.token}
                 </code>
                 <RevokeInvite inviteId={i.id} />
+                {!i.valid && <NotValid inviteId={i.id} senderName={i.senderName} />}
               </li>
             ))}
           </ul>

@@ -1,9 +1,9 @@
 "use client";
 
 import { CircleCheck } from "lucide-react";
-import { useActionState, useState, useSyncExternalStore } from "react";
+import { useActionState, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { useFormStatus } from "react-dom";
-import { changeMemberRole, inviteMember, removeMemberAction, revokeInviteAction } from "@/app/(app)/actions";
+import { changeMemberRole, inviteMember, keepInviteAction, removeMemberAction, revokeInviteAction } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
@@ -53,7 +53,14 @@ export function InviteForm() {
   );
 }
 
-type MemberProps = { userId: string; name: string; role: "admin" | "member"; self: boolean; workspaceName: string };
+type MemberProps = { userId: string; name: string; role: "admin" | "member"; self: boolean; workspaceName: string; sentInvites: number };
+
+/** What a dialog adds when this person's pending invites will stop working. */
+function invitesThatStop(count: number, sender: "you" | "they"): string {
+  if (count === 0) return "";
+  if (count === 1) return ` 1 pending invite ${sender} sent stops working until an owner or admin keeps it.`;
+  return ` ${count} pending invites ${sender} sent stop working until an owner or admin keeps them.`;
+}
 
 type MemberAct = (form: FormData) => Promise<{ error?: string } | undefined>;
 
@@ -73,7 +80,7 @@ export function MemberActions(props: MemberProps) {
   return props.self ? <SelfActions {...props} /> : <OtherMemberActions {...props} />;
 }
 
-function SelfActions({ userId, workspaceName }: MemberProps) {
+function SelfActions({ userId, workspaceName, sentInvites }: MemberProps) {
   const [asking, setAsking] = useState<ConfirmRequest | null>(null);
   const stepDown: MemberAct = (form) => {
     form.set("role", "member");
@@ -91,7 +98,7 @@ function SelfActions({ userId, workspaceName }: MemberProps) {
               userId,
               {
                 title: "Step down to member?",
-                description: "You'll no longer be able to manage the team. The owner or an admin can make you an admin again.",
+                description: `You'll no longer be able to manage the team. The owner or an admin can make you an admin again.${invitesThatStop(sentInvites, "you")}`,
                 confirmLabel: "Step down",
               },
               stepDown,
@@ -111,7 +118,7 @@ function SelfActions({ userId, workspaceName }: MemberProps) {
               userId,
               {
                 title: `Leave ${workspaceName}?`,
-                description: "You'll lose access to its time entries and reports until someone invites you again.",
+                description: `You'll lose access to its time entries and reports until someone invites you again.${invitesThatStop(sentInvites, "you")}`,
                 confirmLabel: "Leave workspace",
               },
               (form) => removeMemberAction(undefined, form),
@@ -126,7 +133,7 @@ function SelfActions({ userId, workspaceName }: MemberProps) {
   );
 }
 
-function OtherMemberActions({ userId, name, role, workspaceName }: MemberProps) {
+function OtherMemberActions({ userId, name, role, workspaceName, sentInvites }: MemberProps) {
   const [roleState, roleAction, rolePending] = useActionState(changeMemberRole, undefined);
   const [changed, setChanged] = useState(false);
   const [asking, setAsking] = useState<ConfirmRequest | null>(null);
@@ -137,7 +144,7 @@ function OtherMemberActions({ userId, name, role, workspaceName }: MemberProps) 
         userId,
         {
           title: `Remove ${name}?`,
-          description: `They will lose access to ${workspaceName}. You can invite them again later.`,
+          description: `They will lose access to ${workspaceName}. You can invite them again later.${invitesThatStop(sentInvites, "they")}`,
           confirmLabel: "Remove member",
         },
         (form) => removeMemberAction(undefined, form),
@@ -179,20 +186,37 @@ function OtherMemberActions({ userId, name, role, workspaceName }: MemberProps) 
   );
 }
 
-function RevokeButton() {
+function InviteButton({ variant, children }: Pick<ComponentProps<typeof Button>, "variant" | "children">) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant="destructive" size="sm" pending={pending}>
-      Revoke
+    <Button type="submit" variant={variant} size="sm" pending={pending}>
+      {children}
     </Button>
+  );
+}
+
+/** One button that runs an action on one pending invite. */
+function InviteAction({ inviteId, action, ...button }: { inviteId: string; action: (form: FormData) => Promise<void> } & ComponentProps<typeof InviteButton>) {
+  return (
+    <form action={action}>
+      <input type="hidden" name="inviteId" value={inviteId} />
+      <InviteButton {...button} />
+    </form>
+  );
+}
+
+export function KeepInvite({ inviteId }: { inviteId: string }) {
+  return (
+    <InviteAction inviteId={inviteId} action={keepInviteAction} variant="outline">
+      Keep invite
+    </InviteAction>
   );
 }
 
 export function RevokeInvite({ inviteId }: { inviteId: string }) {
   return (
-    <form action={revokeInviteAction}>
-      <input type="hidden" name="inviteId" value={inviteId} />
-      <RevokeButton />
-    </form>
+    <InviteAction inviteId={inviteId} action={revokeInviteAction} variant="destructive">
+      Revoke
+    </InviteAction>
   );
 }
