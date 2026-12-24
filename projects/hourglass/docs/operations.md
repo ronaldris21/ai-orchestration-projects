@@ -1,18 +1,30 @@
 # Operations: deploys, backups, restores, rollbacks
 
-Production (`http://hourglass.localhost:3200`, `db-prod`) holds customer data. It changes only through `pnpm pipeline deploy` and
-`pnpm pipeline rollback`. Code: `scripts/lib/deploy/`. Containers: `infra/docker-compose.yml` (`app-test`, `app-prod`
+Production (`http://hourglass.localhost:3200`, `db-prod`) holds customer data. It changes only through `pnpm run pipeline deploy --env production` and
+`pnpm run pipeline rollback --env production`. Code: `scripts/lib/deploy/`. Containers: `infra/docker-compose.yml` (`app-test`, `app-prod`
 sit behind the `app` profile, so a plain `docker compose up -d` never recreates them). **Never run a plain
 `docker compose up -d`: compose recreates every database whose settings differ from that checkout's file. That is
 db-dev and db-test (it hosts the deploy and cd locks and every CI database), and db-prod too once CLK-101 changes its block.**
 
-## Deploy: `pnpm pipeline deploy` / `pnpm pipeline deploy-testing`
+## Deploy: `pnpm run pipeline deploy --env production` / `pnpm pipeline deploy-testing`
 Branch flow (TEAM.md): ticket → `dev` → `testing` → `main`. Each env takes only a clean tree whose HEAD (on the branch
 or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `origin/testing` tip (`deploy-testing`, steps
-1–2, including 1b). `--allow-branch` ships any other commit to **testing only**. `pnpm pipeline <name>` takes **no arguments**
-(pnpm 12 rejects them), so with flags write `pnpm run pipeline deploy --env testing [--allow-branch]`.
+1–2, including 1b). `--env testing --allow-branch` ships any other commit to **testing only**. `pnpm pipeline <name>` takes
+**no arguments** (pnpm 12 rejects them), so write `pnpm run pipeline deploy --env production` or `pnpm run pipeline deploy --env testing`.
+
+**Strict options (CLK-320).** Production is always named: `deploy` and `rollback` without `--env` refuse and print the
+command. They, `deploy-dev`, `cd`, `cd-once`, `cd:install` and `cd:uninstall` exit 2 before doing anything on an unknown
+option, an extra word, a repeat (only `--only` may repeat), a missing or bad value, `=` or `--` (`scripts/lib/command-args.ts`). Options are written
+`--name value`.
 
 0. **deploy tests** (CLK-246; before the lock): the deploy test chain must have passed on the tree being deployed, see "Deploy tests".
+0b. **preflight** (CLK-297): stop before anything changes unless the deploy knows which commit app-prod runs, with its image and
+   commit here, its database holding recorded migrations, and `[::1]:3200` ours or free. An unreadable app-test only warns.
+   `pnpm run pipeline preflight` runs the same checks from any clean checkout, read-only and without the lock. Docker reads stop after 60 s.
+   - **A first production deploy is declared:** `pnpm run pipeline deploy --env production --first-production-deploy`, accepted only with no
+     container, no record, an empty database and free addresses. If it stops after its migrations began and before app-prod exists, a retry is refused; the owner recreates that database.
+   - **Settings:** a production deploy, any rollback and `preflight` refuse when this checkout's `.env.production` is not the main
+     checkout's (an old copy would bring a rotated secret back). The message has the `cp` line and never a value or a hash.
 1. **build**: `git archive <sha>` → `docker build -t hourglass:<sha12>`. Reuses the image if that commit was built before.
 1b. **regression** (CLK-102; every deploy with a testing step, before `test`): the full e2e suite (`tests/e2e` of the
    pinned commit, minus `NOT_IN_RELEASE_GATE` in `tests/e2e/release-gate.ts`) against the release image
@@ -62,7 +74,7 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
 ## Race safety
 - `deploy` and `rollback` hold one exclusive lock, `deploy` (`scripts/lib/lock.ts`: a Postgres advisory lock on the
   testing server, exactly one holder, freed when the holder exits or dies). A second run exits at once with
-  `deploy in progress by <pid> since <time>` (exit 75 from `pnpm run pipeline deploy`; `pnpm pipeline deploy` reports it as exit 1) and changes nothing.
+  `deploy in progress by <pid> since <time>` (exit 75 from `pnpm run pipeline deploy --env production`; `pnpm pipeline deploy-testing` reports it as exit 1) and changes nothing.
 - A dropped lock connection loses the lock at once and fires `lock.signal`. A lock check that gets no answer stays
   unknown for up to 10 s (one query, 3 growing windows, never re-sent) before the lock counts as lost, so a silent loss
   is noticed within about 22 s (2 x 10 s + the 2 s heartbeat). The loss message says `timeout-exhausted`,
@@ -126,13 +138,30 @@ or detached) is exactly the `origin/main` tip (`deploy`, steps 1–5) or the `or
   Drizzle's `migrate()`, which reads our `__drizzle_migrations` rows correctly. After the first concurrent migration
   deploys, Drizzle's `migrate()` fails on every fresh database (CI throwaway DBs, previews, e2e) with "cannot run inside a
   transaction block", and deleting the migration is refused (`deployed-edit`). So a runner bug is fixed forward with a
-  PR that corrects `scripts/lib/migrate.ts`. `pnpm pipeline rollback` (app image only) keeps working throughout.
+  PR that corrects `scripts/lib/migrate.ts`. `pnpm run pipeline rollback --env production` (app image only) keeps working throughout.
 
-## Rollback: `pnpm pipeline rollback`
+## Rollback: `pnpm run pipeline rollback --env production`
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
 skipping commits rolled back away from; after a failed deploy, the image it replaced), checks health and smoke.
 It never touches the database. Running it again goes one more deploy back. It keeps the current compose settings: undo
 one through dev → testing → main. Rolling back across CLK-181 has consequences: see "Rolling back across CLK-181".
+
+**It refuses when one step back could be wrong (CLK-297):** production can't be read, or its last swap (a deploy's or a rollback's) failed, so it is
+already on the version you want; or a `--to` moved it since its last good deploy (the refusal prints the line to type for each
+version). Then a person names the version: `pnpm run pipeline rollback --env production --to <sha12>`.
+- It needs a terminal (exit 2 without one). It shows what runs, the target and its last deploy, and the database's migrations, says
+  `NOT TESTED on this database` when that version never met this schema, and goes on only after you type `production`.
+- It takes any commit with a good production deploy that is on origin/main and still has its image, the running one included (that
+  restarts it). For any other it lists the last three it would take. Same lock, checks, smoke and record as a plain rollback.
+
+### When the deploy can't tell what production runs
+The deploy stops at `preflight` with the reason, and production is untouched. By reason:
+- **Container missing, or several and none running:** the owner runs `pnpm run pipeline rollback --env production --to <last served>`
+  (`deploys.tsv` has it), then deploy as usual. CD stays pinned until `pnpm run pipeline cd --unpin production`.
+- **`No such image`:** `docker tag <ID from docker inspect -f '{{.Image}}' <container>> hourglass:<sha12>` restores the exact image. If
+  the ID is gone, export the commit's project folder with `git archive` and build it with the arguments of `buildImage` (`scripts/lib/deploy/docker.ts`).
+- **A docker error or `no answer in 60 s`:** fix docker and deploy again; through CD, add `--retry`.
+- **Anything else, or `deploys.tsv` is lost:** tell the owner, change nothing. The backup file names carry the deployed commits.
 
 ## Production URL and sessions (CLK-181)
 Browsers scope cookies by host name and never by port (RFC 6265 section 8.5). Every environment used to answer on
@@ -181,7 +210,7 @@ previews, other projects) and any of them could overwrite it. Production now has
   which another process can take `127.0.0.1:3200` or `[::1]:3200`. Docker then refuses to start our container and the run ends
   `DEPLOY FAILED <tag> at prod: [::1]:3200 is held by another process (lsof -nP -iTCP:3200 -sTCP:LISTEN)`. The swap-back
   meets the same error, so production stays **down** and the holder answers on that family until it is stopped. Recover:
-  `lsof -nP -iTCP:3200 -sTCP:LISTEN`, stop that process, then `pnpm pipeline rollback` or run the deploy again. CLK-101
+  `lsof -nP -iTCP:3200 -sTCP:LISTEN`, stop that process, then the owner runs the `--to` command from the log's `!! next:` line, or run the deploy again. CLK-101
   closes the window with Lima's long-lived listeners.
 - **Use production in a browser profile of its own.** A malicious local server (an unreviewed preview branch, another
   project's server) can still send a browser to `http://hourglass.localhost:<its port>/`, receive production's cookie there
@@ -226,7 +255,7 @@ To see it for yourself, compare `docker compose -f infra/docker-compose.yml conf
 hash only. After CLK-101's cutover the secret lives in the runner's env; rotate it there with CLK-101's documented command.
 
 Paste the `ROTATED ...` line into the cutover file and tell the orchestrator. Only then does it merge `testing` to `main`. CD
-deploys within 60 s, or run `pnpm run pipeline deploy`. Then check:
+deploys within 60 s, or run `pnpm run pipeline deploy --env production`. Then check:
 - `http://127.0.0.1:3200` lands on `http://hourglass.localhost:3200/login`;
 - logging in works;
 - an old session no longer works (your own browser was logged out);
@@ -240,7 +269,7 @@ again at the cutover.
 
 **Recovery: rotation missed or late** (the cutover deployed without it, or a hotfix applied it early):
 1. Run the rotation now.
-2. Recreate app-prod on the same commit: `pnpm run pipeline deploy` from the clean `main` tip. CD makes one attempt per
+2. Recreate app-prod on the same commit: `pnpm run pipeline deploy --env production` from the clean `main` tip. CD makes one attempt per
    commit, so it won't redo it. The image is reused; backup and rehearsal run again, which is harmless. `--force-recreate`
    recreates app-prod although only the env file changed.
 3. Check that `docker inspect -f '{{.State.StartedAt}}' clockify-app-prod-1` is later than the rotation, and that an old
@@ -260,7 +289,7 @@ Until then, tokens issued before the cutover stay valid, and everyone logs in on
 **Irreversible:** the forced re-login, and the secret rotation (the old secret is discarded on purpose; nobody keeps a backup).
 
 ### Rolling back across CLK-181
-`pnpm pipeline rollback` uses the compose file of the checkout that runs it (the new one) with the old image, so the old
+`pnpm run pipeline rollback --env production` uses the compose file of the checkout that runs it (the new one) with the old image, so the old
 image runs with `APP_URL` = `hourglass.localhost:3200`, the new secret and both port bindings. It has no gate and no 307: it
 serves under any `Host`.
 - **Users on the name stay isolated.** Their cookie is `hourglass.session_token`, host-only on `hourglass.localhost`. They log in
@@ -547,7 +576,7 @@ value in `tests/permissions-policy.ts`. The unit test, `tests/e2e/security-heade
 ## Script CSP (CLK-97, CLK-168)
 
 - `src/proxy.ts` makes a 128-bit nonce per request and sets `script-src 'self' 'nonce-<n>' 'strict-dynamic'; object-src 'none'; base-uri 'none'; report-uri /api/csp-report` (policy in `src/lib/csp.ts`). Next reads the nonce from the forwarded request header and puts it on its scripts; the root layout reads `x-nonce` for the theme script and hands it to Base UI's `<CSPProvider nonce>`. There is no `'unsafe-inline'`, and only development adds `'unsafe-eval'`. Every page renders per request, so none is prerendered or cached.
-- **Mode, per environment.** `CSP_MODE_BY_ENV` in `src/lib/csp.ts` maps the container's `APP_ENV` (from committed compose `environment:`) to a mode. It lives in the image, so `pnpm pipeline rollback` restores the previous mode with the previous code. Today `development`, `testing`, `e2e`, `preview` and `ci-standin` (the throwaway stand-ins of the deploy integration tests) enforce; `production` and `rehearsal` (the production image on a production copy) are report-only until CLK-168b flips `PRODUCTION_CSP` to `"enforce"` (one line). An unknown or unset `APP_ENV` enforces. `next dev` (`NODE_ENV=development`, `pnpm dev`) stays report-only, because Next's dev overlay is untested under enforce; app-dev is a production build and enforces.
+- **Mode, per environment.** `CSP_MODE_BY_ENV` in `src/lib/csp.ts` maps the container's `APP_ENV` (from committed compose `environment:`) to a mode. It lives in the image, so `pnpm run pipeline rollback --env production` restores the previous mode with the previous code. Today `development`, `testing`, `e2e`, `preview` and `ci-standin` (the throwaway stand-ins of the deploy integration tests) enforce; `production` and `rehearsal` (the production image on a production copy) are report-only until CLK-168b flips `PRODUCTION_CSP` to `"enforce"` (one line). An unknown or unset `APP_ENV` enforces. `next dev` (`NODE_ENV=development`, `pnpm dev`) stays report-only, because Next's dev overlay is untested under enforce; app-dev is a production build and enforces.
   - Enforce sends `Content-Security-Policy` with `frame-ancestors 'none'` (it replaces CLK-84's header of the same name). Report-only sends `Content-Security-Policy-Report-Only` without `frame-ancestors` (browsers ignore it there); CLK-84's `next.config.ts` header still covers framing, and the paths the matcher skips.
   - `HOURGLASS_CSP=enforce|report-only` is the explicit override (exact values only). Only the throwaway servers set it: `startStandalone` and the release gate's container, both from `E2E_SERVER_SETTINGS` (`scripts/lib/e2e-server.ts`, CLK-180). It is never set in a compose file, a Dockerfile `ENV` or an `.env.*` file. `tests/unit/compose-logging.test.ts` checks compose, `scripts/lib/dockerfile-env.test.ts` pins the image's runtime `ENV` to `IMAGE_RUNTIME_ENV`, and the deploy smoke catches an env file.
 - **The smoke asserts the real mode.** `tests/smoke/csp.spec.ts` compares `GET /login` on the wire (`headersArray()`, so a doubled header shows) with `expectedCspMode(SMOKE_ENV)` from the same commit as the image (`scripts/lib/csp-smoke.ts`): header names and counts, the nonce on every `<script>`, `frame-ancestors`, `report-uri`. A mismatch fails the deploy's smoke and the deploy swaps back. It also checks that `/icon.svg` (matcher-skipped) still has CLK-84's `frame-ancestors 'none'`. Rollback smokes from the target commit's own tree (below), so a rollback across the flip expects the target's mode.
@@ -558,11 +587,11 @@ value in `tests/permissions-policy.ts`. The unit test, `tests/e2e/security-heade
 - **The soak** (`pnpm csp:report`, `scripts/lib/csp-soak.ts`). It reads `docker logs --timestamps` of `app-test` or `app-prod`, groups first-party lines and counts extension noise separately, writes `.ai-setup/runs/csp-soak/<env>-<container12>.json` (overwritten per container) and prints coverage over every snapshot of that env. Coverage starts at the first line still in the log (json-file rotation drops the oldest), summed over containers. Exit 1 unless this snapshot is clean: no first-party line, `droppedGlobal` 0, probe ok when `--probe` was given. Run it with `--probe` right before every production deploy (the container's logs go with it) and once at the end.
   - **Gate for CLK-168b**, written as `CSP SOAK OK` by QA with the snapshot paths: production coverage of at least 24 h with every snapshot probed; 0 first-party lines, or each group explained in the log as not ours; `droppedGlobal` 0 in every snapshot (otherwise find the flood source and restart the soak); and testing under enforce over the same period (one QA regression pass clean, and `pnpm csp:report --env testing` clean). Zero reports can also mean no traffic: the full e2e under enforce on the release image and QA's regression on testing are the primary evidence for our own pages, and the soak adds real browsers and extensions.
   - After the flip (CLK-168b): `pnpm csp:report --env production --probe` at +1 h and +24 h, with 0 first-party `enforce` lines.
-- **A page broken under enforce:** `pnpm pipeline rollback` (production) or deploy the previous commit (testing, app-dev), or revert the change. The previous image carries the previous mode. No data is involved. A first-party enforce violation on production that blocks a core flow is `sev: 1`: roll back first, investigate second.
-- **A rollback that stops at `export`.** `pnpm pipeline rollback` first exports the target commit's tree (`prepareSmokeTree`) so it can run that commit's own smoke suite, and only then swaps. If it stops at `export`, production was not touched and still serves the current image. Free disk (old `hourglass:*` images, `.ai-setup/runs/`), or run `git fetch origin` if the target's objects are missing (the target is on origin/main), then run `pnpm pipeline rollback` again. There is no flag that skips the target-tree smoke.
+- **A page broken under enforce:** `pnpm run pipeline rollback --env production` (production) or deploy the previous commit (testing, app-dev), or revert the change. The previous image carries the previous mode. No data is involved. A first-party enforce violation on production that blocks a core flow is `sev: 1`: roll back first, investigate second.
+- **A rollback that stops at `export`.** `pnpm run pipeline rollback --env production` first exports the target commit's tree (`prepareSmokeTree`) so it can run that commit's own smoke suite, and only then swaps. If it stops at `export`, production was not touched and still serves the current image. Free disk (old `hourglass:*` images, `.ai-setup/runs/`), or run `git fetch origin` if the target's objects are missing (the target is on origin/main), then run `pnpm run pipeline rollback --env production` again. There is no flag that skips the target-tree smoke.
 - **Skipped paths:** the proxy matcher skips only `_next/static`, `_next/image`, `favicon.ico`, `icon.svg` and `api/csp-report`. Any other path, including a dynamic segment that ends in an extension such as `/invite/x.png`, goes through the proxy and gets the nonce CSP (an unauthenticated `/foo.png` redirects to `/login`). The skipped paths get only CLK-84's header.
 - **New inline scripts:** Base UI components such as `Tabs.Indicator` or `Slider.Thumb` render an inline script before hydration, and the root layout's `<CSPProvider nonce>` gives it the nonce. `next/script` needs the nonce the same way. Without it the collector fails CI.
-- **Rollback drill (CLK-168 AC4)** ran once on testing and is logged on the ticket: throwaway branch with `testing: "report-only"`, `pnpm run pipeline deploy --allow-branch`, the smoke passed expecting report-only, the tip's smoke failed against it with a mode mismatch, then `pnpm pipeline deploy-testing` restored the tip. Before it, `pnpm pipeline status` must show `cd: none live` or a run that doesn't target testing: a CD run redeploys the testing tip within 60 s and would void the drill.
+- **Rollback drill (CLK-168 AC4)** ran once on testing and is logged on the ticket: throwaway branch with `testing: "report-only"`, `pnpm run pipeline deploy --env testing --allow-branch`, the smoke passed expecting report-only, the tip's smoke failed against it with a mode mismatch, then `pnpm pipeline deploy-testing` restored the tip. Before it, `pnpm pipeline status` must show `cd: none live` or a run that doesn't target testing: a CD run redeploys the testing tip within 60 s and would void the drill.
 
 ## Dependency advisories (CLK-249)
 The `audit` stage of `pnpm pipeline ci` (right after `migrations`, so every PR and release head runs it) makes one

@@ -30,6 +30,7 @@
     "scripts/hg/driver.ts",
     "scripts/lib/deploy/",
     "scripts/lib/deploy-tests-gate.ts",
+    "scripts/lib/command-args.ts",
     "scripts/lib/cd/plan.ts",
     "scripts/lib/cd/run.ts",
     "scripts/lib/cd/worktree.ts",

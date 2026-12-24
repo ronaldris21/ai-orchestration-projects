@@ -42,6 +42,7 @@
     "pipeline:preview": "tsx scripts/pipeline.ts preview",
     "pipeline:preview-stop": "tsx scripts/pipeline.ts preview --stop",
     "pipeline:status": "tsx scripts/pipeline.ts status",
+    "pipeline:preflight": "tsx scripts/pipeline.ts preflight",
     "pipeline:deploy": "tsx scripts/pipeline.ts deploy",
     "pipeline:deploy-testing": "tsx scripts/pipeline.ts deploy --env testing",
     "pipeline:rollback": "tsx scripts/pipeline.ts rollback"

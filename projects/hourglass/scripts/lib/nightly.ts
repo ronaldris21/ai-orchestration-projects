@@ -173,5 +173,5 @@ export async function nightlyCommand(args: readonly string[], deps: NightlyDeps 
 }
 
 export const nightlyInstall = (args: readonly string[]): Promise<number> =>
-  installAgent({ label: NIGHTLY_LABEL, command: "nightly", schedule: { calendar: NIGHTLY_AT }, runsDir: nightlyRunsDir(sharedProjectDir()) }, args);
-export const nightlyUninstall = (args: readonly string[]): Promise<number> => uninstallAgent(NIGHTLY_LABEL, args);
+  installAgent({ label: NIGHTLY_LABEL, command: "nightly", schedule: { calendar: NIGHTLY_AT }, runsDir: nightlyRunsDir(sharedProjectDir()) }, { dryRun: args.includes("--dry-run") });
+export const nightlyUninstall = (args: readonly string[]): Promise<number> => uninstallAgent(NIGHTLY_LABEL, { dryRun: args.includes("--dry-run") });

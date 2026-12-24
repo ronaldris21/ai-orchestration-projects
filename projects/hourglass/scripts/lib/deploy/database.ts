@@ -201,14 +201,22 @@ export async function sweepRehearsalDbs(alive: (o: DbOwner) => boolean = (o) => 
 
 export async function migrationState(url: string, migrationsFolder: string): Promise<{ recorded: number; inJournal: number }> {
   const journal = JSON.parse(readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8")) as { entries: unknown[] };
-  const recorded = await withSql(url, async (sql) => {
-    const [t] = await sql<{ t: string | null }[]>`select to_regclass('drizzle.__drizzle_migrations')::text as t`;
-    if (!t?.t) return 0;
-    const [row] = await sql<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations`;
-    return row?.n ?? 0;
-  });
+  const { recorded } = await databaseFacts(url);
   return { recorded, inJournal: journal.entries.length };
 }
+
+/** How many user tables a database has and how many migrations it records. From pg_class: information_schema hides tables this role can't use. */
+export const databaseFacts = (url: string): Promise<{ tables: number; recorded: number }> =>
+  withSql(url, (db) =>
+    db.begin("read only", async (sql) => {
+      const [t] = await sql<{ n: number; recorded: string | null }[]>`
+        select count(*)::int as n, to_regclass('drizzle.__drizzle_migrations')::text as recorded
+        from pg_class c join pg_namespace s on s.oid = c.relnamespace
+        where c.relkind in ('r', 'p', 'm', 'f') and s.nspname <> 'information_schema' and s.nspname !~ '^pg_'`;
+      const [row] = t?.recorded ? await sql<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations` : [];
+      return { tables: t!.n, recorded: row?.n ?? 0 };
+    }),
+  );
 
 export { runMigrations };
 

@@ -8,6 +8,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { CdArgs, CommandArgs } from "../command-args";
 import { PROJECT_ROOT, maskSecrets } from "../env";
 import { type Lock, LockBusyError, acquireLock, lockSessionName } from "../lock";
 import { HOST, pidAlive } from "../proc";
@@ -18,14 +19,12 @@ import {
   type CdRecord,
   type CycleDeps,
   type CdEnv,
-  type CycleOptions,
   DEPLOYS_HEADER,
   type DeployOutcome,
   PAIRS,
   type Pair,
   cdLiveLine,
   formatCdRecord,
-  isCdEnv,
   lastAttempt,
   pairFor,
   pinFor,
@@ -119,33 +118,6 @@ const realDeps = (lock?: Lock): CycleDeps => ({
   now: Date.now,
 });
 
-export type CdArgs = CycleOptions & { once: boolean; unpin?: CdEnv };
-
-const envArg = (flag: string, env: string) => `${flag} takes one of ${PAIRS.map((p) => p.env).join(", ")}, not "${env}"`;
-
-/**
- * `--once`, `--retry`, `--dry-run` (with --once), `--only <env>` (repeatable), `--unpin <env>` (alone). Environment
- * names must be one of the three fixed ones.
- */
-export function parseCdArgs(args: readonly string[]): CdArgs | string {
-  const out: CdArgs = { once: false };
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (a === "--once") out.once = true;
-    else if (a === "--retry") out.retry = true;
-    else if (a === "--dry-run") out.dryRun = true;
-    else if (a === "--only" || a === "--unpin") {
-      const env = args[++i] ?? "";
-      if (!isCdEnv(env)) return envArg(a, env);
-      if (a === "--unpin") out.unpin = env;
-      else out.only = [...(out.only ?? []), env];
-    } else return `unknown argument ${a}`;
-  }
-  if (out.dryRun && !out.once) return "--dry-run goes with --once: `pnpm run pipeline cd --once --dry-run`";
-  if (out.unpin && (out.once || out.only || out.retry || out.dryRun)) return "--unpin <env> takes no other arguments";
-  return out;
-}
-
 /**
  * `--unpin <env>`: a human releases the env after a rollback. It appends an `unpinned` row; from then on CD ignores the
  * env's earlier rollbacks and failed attempts, so the next pass may deploy the branch tip again. No lock: a running
@@ -222,12 +194,7 @@ async function underCdLock(fn: (lock: Lock) => Promise<number>, live: Pick<CdLiv
 }
 
 /** Entry for `pnpm pipeline cd` (loop) and `pnpm pipeline cd-once` / `pnpm run pipeline cd --once`. */
-export async function cdCommand(args: readonly string[]): Promise<number> {
-  const parsed = parseCdArgs(args);
-  if (typeof parsed === "string") {
-    console.error(parsed);
-    return 2;
-  }
+export async function cdCommand(parsed: CdArgs): Promise<number> {
   mkdirSync(cdPaths().runs, { recursive: true });
   if (parsed.unpin) return unpin(parsed.unpin);
   if (parsed.dryRun) {
@@ -266,13 +233,7 @@ export async function cdCommand(args: readonly string[]): Promise<number> {
  * `pnpm run pipeline deploy-dev [--sha <commit>]`: the manual development deploy, the same steps CD runs. The commit
  * must be on origin/dev (default: its tip). It holds the cd lock, so it never races the loop.
  */
-export async function deployDevCommand(args: readonly string[]): Promise<number> {
-  const i = args.indexOf("--sha");
-  const want = i >= 0 ? args[i + 1] : "refs/remotes/origin/dev";
-  if (!want || !/^[0-9a-f]{7,40}$|^refs\/remotes\/origin\/dev$/.test(want)) {
-    console.error("usage: pnpm run pipeline deploy-dev [--sha <commit on origin/dev>]");
-    return 2;
-  }
+export async function deployDevCommand({ sha: want = "refs/remotes/origin/dev" }: CommandArgs["deploy-dev"]): Promise<number> {
   mkdirSync(cdPaths().runs, { recursive: true });
   return underCdLock(async (lock) => {
     await realDeps().fetch();
