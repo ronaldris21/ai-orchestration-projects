@@ -26,6 +26,7 @@ const HARMLESS: Record<string, string[]> = {
     "src/server/entry-refs.ts",
     "src/server/entry-row.ts",
     "src/server/picker-catalog.ts",
+    "src/server/project-time.ts",
     "src/server/projects.ts",
     "src/server/reports.ts",
     "src/server/tags.ts",

@@ -9,6 +9,8 @@ export type ListFilters = {
   setQuery: (value: string) => void;
   setStatus: (status: ArchiveStatus) => void;
   clearSearch: () => void;
+  /** Sets or removes other keys of the URL (a list's sort, say), keeping the status and the search. */
+  setParams: (next: Record<string, string | null>) => void;
 };
 
 /**
@@ -23,8 +25,12 @@ export function useListFilters(search: string): ListFilters {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  function navigate(next: { status?: ArchiveStatus; q?: string }) {
+  function navigate(next: { status?: ArchiveStatus; q?: string; other?: Record<string, string | null> }) {
     const sp = new URLSearchParams(window.location.search);
+    for (const [key, value] of Object.entries(next.other ?? {})) {
+      if (value === null) sp.delete(key);
+      else sp.set(key, value);
+    }
     if (next.status !== undefined) {
       if (next.status === "active") sp.delete("status");
       else sp.set("status", next.status);
@@ -48,6 +54,10 @@ export function useListFilters(search: string): ListFilters {
     setStatus(status) {
       clearTimeout(timer.current);
       navigate({ status, q: query });
+    },
+    setParams(next) {
+      clearTimeout(timer.current);
+      navigate({ other: next, q: query });
     },
     clearSearch() {
       clearTimeout(timer.current);

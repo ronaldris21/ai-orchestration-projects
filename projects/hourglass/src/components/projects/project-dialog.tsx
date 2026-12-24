@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { createClientInlineAction, createProjectAction, updateProjectAction } from "@/app/(app)/projects/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -21,29 +21,79 @@ type Props = {
   clients: ClientOption[];
   /** Present when editing; absent when creating. */
   project?: EditableProject;
+  onSaved: (name: string, created: boolean) => void;
 };
 
 /** Create / edit project dialog: name, client (with inline "+ Create client"), 12-color palette, billable by default. */
-export function ProjectDialog({ open, onOpenChange, clients, project }: Props) {
+export function ProjectDialog({ open, onOpenChange, clients, project, onSaved }: Props) {
+  const dirty = useRef(false);
+  const [asking, setAsking] = useState(false);
+  const close = () => {
+    dirty.current = false;
+    setAsking(false);
+    onOpenChange(false);
+  };
+  // Escape, a click outside and the corner button ask before typed text is thrown away. Cancel says it outright.
+  const change = (next: boolean) => {
+    if (next) return onOpenChange(true);
+    if (dirty.current) return setAsking(true);
+    close();
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
         {/* Remount the form for each opening so it starts from the project's current values. */}
-        {open && <ProjectForm key={project?.id ?? "new"} clients={clients} project={project} onDone={() => onOpenChange(false)} />}
+        {open && (
+          <ProjectForm
+            key={project?.id ?? "new"}
+            clients={clients}
+            project={project}
+            onDone={close}
+            onSaved={onSaved}
+            onDirty={(value) => {
+              dirty.current = value;
+            }}
+            discard={asking ? { keep: () => setAsking(false), discard: close } : null}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ProjectForm({ clients: initialClients, project, onDone }: { clients: ClientOption[]; project?: EditableProject; onDone: () => void }) {
+type FormProps = {
+  clients: ClientOption[];
+  project?: EditableProject;
+  onDone: () => void;
+  onSaved: Props["onSaved"];
+  onDirty: (dirty: boolean) => void;
+  /** Set while the person is being asked whether to throw their changes away. */
+  discard: { keep: () => void; discard: () => void } | null;
+};
+
+const startValues = (project?: EditableProject): ProjectFormValues =>
+  project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm();
+
+const isChanged = (now: ProjectFormValues, then: ProjectFormValues, newClient: string) =>
+  newClient.trim() !== "" || (Object.keys(then) as (keyof ProjectFormValues)[]).some((key) => now[key] !== then[key]);
+
+/** Tells the dialog whether closing it would lose anything. */
+function useReportDirty(changed: boolean, onDirty: (dirty: boolean) => void) {
+  // A block body: an effect must return nothing or its cleanup.
+  useEffect(() => {
+    onDirty(changed);
+  }, [changed, onDirty]);
+}
+
+function ProjectForm({ clients: initialClients, project, onDone, onSaved, onDirty, discard }: FormProps) {
   const [clients, setClients] = useState(initialClients);
-  const [values, setValues] = useState<ProjectFormValues>(() =>
-    project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm(),
-  );
+  const [initial] = useState(() => startValues(project));
+  const [values, setValues] = useState<ProjectFormValues>(initial);
   const [creatingClient, setCreatingClient] = useState(false);
   const [newClient, setNewClient] = useState("");
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
+  useReportDirty(isChanged(values, initial, newClient), onDirty);
 
   // An edited project's client may be archived (not in the offered list); keep it selectable so saving doesn't drop it.
   const options = project?.clientId && !clients.some((c) => c.id === project.clientId) ? [...clients, { id: project.clientId, name: "(archived client)" }] : clients;
@@ -87,8 +137,9 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
     }
     startTransition(async () => {
       const r = project ? await updateProjectAction(project.id, check.value) : await createProjectAction(check.value);
-      if (r.ok) onDone();
-      else setError({ message: r.message });
+      if (!r.ok) return setError({ message: r.message });
+      onSaved(check.value.name, !project);
+      onDone();
     });
   }
 
@@ -116,15 +167,45 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
       <FormError message={error?.message} testId="project-form-error" id={ERROR_ID} />
 
-      <div className="flex justify-end gap-2 border-t pt-4">
-        <Button type="button" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-        <Button type="submit" pending={pending}>
-          {project ? "Save" : "Create"}
-        </Button>
-      </div>
+      <FormFooter discard={discard} onCancel={onDone} submitLabel={project ? "Save" : "Create"} pending={pending} />
     </form>
+  );
+}
+
+/** Cancel and submit, or, while the person is asked about their changes, keep and discard. */
+function FormFooter({ discard, onCancel, submitLabel, pending }: { discard: FormProps["discard"]; onCancel: () => void; submitLabel: string; pending: boolean }) {
+  if (discard) return <DiscardAsk {...discard} />;
+  return (
+    <div className="flex justify-end gap-2 border-t pt-4">
+      <Button type="button" variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button type="submit" pending={pending}>
+        {submitLabel}
+      </Button>
+    </div>
+  );
+}
+
+function DiscardAsk({ keep, discard }: { keep: () => void; discard: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+      <p className="mr-auto text-sm font-medium">Discard what you changed?</p>
+      <Button
+        type="button"
+        variant="ghost"
+        autoFocus
+        onClick={() => {
+          keep();
+          document.getElementById("project-name")?.focus();
+        }}
+      >
+        Keep editing
+      </Button>
+      <Button type="button" variant="destructive" onClick={discard}>
+        Discard
+      </Button>
+    </div>
   );
 }
 

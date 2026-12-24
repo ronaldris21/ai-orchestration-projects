@@ -20,6 +20,12 @@ export type Result<T> = { ok: true; value: T } | Failure;
 export type ArchiveStatus = "active" | "archived" | "all";
 export type ListOptions = { status?: ArchiveStatus; search?: string };
 
+/** A catalog list page's `?status=` and `?q=`, with anything unknown read as the default. */
+export function parseListParams(raw: Record<string, string | string[] | undefined>): { status: ArchiveStatus; search: string } {
+  const status = raw.status === "archived" || raw.status === "all" ? raw.status : "active";
+  return { status, search: typeof raw.q === "string" ? raw.q : "" };
+}
+
 export function fail(error: FailureCode, message: string): Failure {
   return { ok: false, error, message };
 }

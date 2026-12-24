@@ -2,7 +2,7 @@ import { ListCardSkeleton, PageSkeleton, ToolbarSkeleton } from "@/components/la
 
 export default function Loading() {
   return (
-    <PageSkeleton label="Loading projects" frame="container">
+    <PageSkeleton label="Loading projects" frame="bar">
       <ToolbarSkeleton withAdd={false} />
       <ListCardSkeleton />
     </PageSkeleton>
