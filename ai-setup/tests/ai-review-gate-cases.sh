@@ -162,18 +162,31 @@ stub 'echo high; exit 1'; checkr "ai-risk says high and fails"   "gh pr ready 4"
 g=$real_g
 AI_REVIEW_MIN_LINES=lots checkr "a limit that is not a number"  "gh pr ready 1" 'AI_REVIEW_MIN_LINES'
 
-# A batch's parts are not checked here: it passes as before, and says so, to the gate's caller and
+# A batch's parts are not checked here but at the merge: it passes, and says so with the command to run, to the gate's caller and
 # (through ai-guard's additionalContext) to the agent that ran the command.
 G branch batch/1 dev; G push -q origin batch/1; echo batch/1 > "$tmp/prs/60"
 out=$(cd "$repo" && "$(dirname "$g")/ai-review-gate" 60 2>&1); rc=$?
-if [ $rc -eq 0 ] && [[ "$out" == *"batch/1 is a batch: its parts were NOT checked"*"by hand"* ]]; then echo "ok    batch: passes and says its parts were not checked"
+if [ $rc -eq 0 ] && [[ "$out" == *"batch/1 is a batch: its parts are NOT checked here but at the merge"*"/ai-batch-check $(G rev-parse batch/1)"* ]]; then echo "ok    batch: passes and says its parts were not checked"
 else echo "FAIL  batch: passes and says its parts were not checked (exit $rc: $out)"; fail=1; fi
 check allow "batch: ai-guard lets it through"                      "gh pr ready 60"
 out=$(jq -n --arg d "$repo" '{tool_name:"Bash",tool_input:{command:"gh pr ready 60"},cwd:$d}' | "$g" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
-if [[ "$out" == *"parts were NOT checked"* ]]; then echo "ok    batch: the agent is told through ai-guard"
+if [[ "$out" == *"parts are NOT checked"* ]]; then echo "ok    batch: the agent is told through ai-guard"
 else echo "FAIL  batch: the agent is told through ai-guard (got: $out)"; fail=1; fi
 pr 41 t/T-41-big src/p41.ts:60; ticket T-41
 checkr "hint on stderr, unreviewed ticket PR: judged as that ticket"  "gh pr ready 41" 'T-41 needs ravn-core:review-and-simplify'
+
+# A letter after the number (CLK-276): its own ticket when there is one, else the ticket without it (ai_ticket_of). A
+# branch like this was "not a ticket branch" before, so nothing in it was checked.
+pr 42 t/T-41b-two src/p42.ts:60
+checkr "lettered branch, only T-41 exists: T-41's review line is needed" "gh pr ready 42" 'T-41 needs ravn-core:review-and-simplify'
+logline T-41 "$(sha12 t/T-41b-two) approve 0/0"; check allow "with the line in T-41"                "gh pr ready 42"
+pr 43 t/T-42a-own src/p43.ts:60; ticket T-42; ticket T-42a
+logline T-42 "$(sha12 t/T-42a-own) approve 0/0"; check deny  "T-42a exists: a line in T-42 does not count" "gh pr ready 43"
+logline T-42a "$(sha12 t/T-42a-own) approve 0/0"; check allow "with the line in T-42a"              "gh pr ready 43"
+pr 44 t/T-43a-none src/p44.ts:60
+checkr "neither T-43a nor T-43 exists" "gh pr ready 44" 'no ticket T-43a'
+pr 45 t/T-44b-plan src/p45.ts:5; ticket T-44 $'risk: high\n'; logline T-44 "$(sha12 t/T-44b-plan) approve 0/0"
+checkr "lettered, T-44 is high risk without an approved plan" "gh pr ready 45" 'risk high without an approved plan'
 
 # CI record: where the project records CI (<project>/.ai-setup/runs/ci-sha exists), the PR head needs an ok, clean record.
 ci=$repo/p/.ai-setup/runs/ci-sha; mkdir -p "$ci"
