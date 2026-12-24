@@ -85,7 +85,7 @@ async function expectUnconfirmed(sheet: Locator) {
   await expect(sheet.getByRole("alert")).toHaveText(UNCONFIRMED);
   await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
   await expect(sheet.getByRole("button", { name: "Reload" })).toBeInViewport({ ratio: 1 });
-  await expect(sheet.locator(":focus")).toHaveText(UNCONFIRMED); // on the message: a key pressed now reloads nothing
+  await expect(sheet.getByRole("button", { name: "Reload" })).not.toBeFocused(); // a key pressed now reloads nothing
   await expect(sheet.getByTestId("workspace-name")).toHaveCount(0);
   await expect(sheet.getByTestId("workspace-switcher")).toHaveCount(0);
   await expect(sheet.getByRole("status")).toHaveCount(0);
@@ -191,6 +191,7 @@ test.describe("on a phone", () => {
     await expect(sheet).toBeHidden();
     await page.clock.runFor(10_000);
     await expectUnconfirmed(sheet);
+    await expect(sheet.locator(":focus")).toHaveText(UNCONFIRMED); // the sheet opened by itself: on its message
     await sheet.getByRole("button", { name: "Reload" }).click();
     await expect(sheet).toBeHidden();
     await expect(page.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();

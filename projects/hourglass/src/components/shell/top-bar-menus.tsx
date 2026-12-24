@@ -32,21 +32,17 @@ const saidNo = (err: unknown) => err instanceof Error && err.constructor === Err
 
 /**
  * The switch, watched. A "no" can be sent again. No answer, or none yet after ten seconds, leaves the workspace unknown:
- * only a reload tells. `onProblem` runs at either, so the caller can show itself.
+ * only a reload tells.
  */
-export function useWatchedSwitch(onProblem: () => void) {
+export function useWatchedSwitch() {
   const [late, setLate] = useState(false);
   const [failed, action, pending] = useActionState(async (_: "refused" | "unconfirmed" | null, form: FormData) => {
     // Not a race: nothing this action returns is rendered until the router has its answer.
-    const slow = setTimeout(() => {
-      setLate(true);
-      onProblem();
-    }, ANSWER_MS);
+    const slow = setTimeout(() => setLate(true), ANSWER_MS);
     try {
       await switchWorkspace(form);
     } catch (err) {
       unstable_rethrow(err);
-      onProblem();
       return saidNo(err) ? "refused" : "unconfirmed";
     } finally {
       clearTimeout(slow);

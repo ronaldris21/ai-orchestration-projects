@@ -2,7 +2,7 @@
 
 import { Menu } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -28,16 +28,28 @@ type Props = {
 
 type NavSheetProps = Pick<Props, "logo" | "nav" | "workspace" | "workspaces"> & { open: boolean; onOpenChange: (open: boolean) => void };
 
-type SheetWorkspaceProps = Pick<Props, "workspace" | "workspaces"> & { watched: ReturnType<typeof useWatchedSwitch> };
+const TYPED_IN = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
+/** A field or a dialog is in use: a sheet opening over it would take its keys. */
+const inUse = () => document.activeElement?.matches(TYPED_IN) || document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]') !== null;
+
+type SheetWorkspaceProps = Pick<Props, "workspace" | "workspaces"> & {
+  watched: ReturnType<typeof useWatchedSwitch>;
+  message: React.Ref<HTMLDivElement>;
+};
 
 /** Below sm the top bar has no room for the workspace: it is here instead. A switch's failure shows at any width. */
-function SheetWorkspace({ workspace, workspaces, watched }: SheetWorkspaceProps) {
+function SheetWorkspace({ workspace, workspaces, watched, message }: SheetWorkspaceProps) {
   return (
     <div className={cn("flex shrink-0 flex-col gap-2 border-b px-3 py-2", !watched.error && "sm:hidden")}>
-      <FormError message={watched.error} />
+      {watched.error && (
+        <div ref={message} tabIndex={-1} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <FormError message={watched.error} />
+        </div>
+      )}
       {watched.unconfirmed ? (
         // No name and no check mark: either could be the wrong workspace.
-        <Button variant="outline" autoFocus onClick={() => window.location.reload()}>
+        <Button variant="outline" onClick={() => window.location.reload()}>
           Reload
         </Button>
       ) : (
@@ -56,16 +68,21 @@ function SheetWorkspace({ workspace, workspaces, watched }: SheetWorkspaceProps)
   );
 }
 
-/** The drawer below md. A switch that fails, or gets no answer, is shown in it: it opens again if it was closed. */
+/** The drawer below md. A switch that fails, or gets no answer, is shown in it: it opens again if it was closed and nothing is in use. */
 function NavSheet({ open, onOpenChange, logo, nav, workspace, workspaces }: NavSheetProps) {
-  const watched = useWatchedSwitch(() => onOpenChange(true));
+  const watched = useWatchedSwitch();
+  const message = useRef<HTMLDivElement>(null);
+  // Somebody busy elsewhere is left alone: the message waits here until they open the menu.
+  useEffect(() => {
+    if (watched.error && !inUse()) onOpenChange(true);
+  }, [watched.error, onOpenChange]);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="left" className="w-64 gap-0 overflow-y-auto bg-sidebar p-0">
+      <SheetContent side="left" initialFocus={message} className="w-64 gap-0 overflow-y-auto bg-sidebar p-0">
         <div className="flex h-14 shrink-0 items-center border-b px-4">
           <SheetTitle>{logo}</SheetTitle>
         </div>
-        <SheetWorkspace workspace={workspace} workspaces={workspaces} watched={watched} />
+        <SheetWorkspace workspace={workspace} workspaces={workspaces} watched={watched} message={message} />
         <SidebarNav sections={nav} onNavigate={() => onOpenChange(false)} />
       </SheetContent>
     </Sheet>
