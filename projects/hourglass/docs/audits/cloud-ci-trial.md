@@ -4,7 +4,7 @@
 
 **NO-GO**, measured 2026-12-24: 7 commits, 2 attempts each, 14 attempts, all on `ubuntu-24.04` (4 vCPU).
 typecheck, lint, quality, unit and build agreed with the local record wherever one exists. integration and e2e did not: on the 5 green commits integration failed 6 of 10 attempts and e2e 10 of 10.
-Speed and queue are fine: p50 271 s per run (range 236-303), queue p90 3 s.
+Speed and queue are fine: p50 271 s per run (range 236-303), queue p90 3 s over 112 jobs.
 Moving only the five agreeing stages would not reach the 30% slot-time bar: local slot time falls about 5% (13% on an app-only PR), because build has to stay local for the visual stage.
 The merge gate is unchanged. Do not file the 20-PR ticket until section 3 is fixed and the trial is repeated.
 
@@ -123,7 +123,7 @@ The trial's workflow never starts for one. A fork PR can still add its own `pull
 - **Caches:** its writes are scoped to `refs/pull/<n>/merge` and only re-runs of that PR can restore them, so it can't poison ours. It can read the base branch's caches and push old ones out of the 10 GB limit. We have none.
 - **Artifacts:** it can upload files that appear on our run pages. Never trust or link one.
 - **Token and secrets:** read-only token, no secrets (the repo has 0).
-- **Approval today is `first_time_contributors`:** anyone with one merged PR or commit runs without asking. An `if:` in our workflow does not stop a fork, which can delete it. Only the repository setting does. Filed for the owner: `human-required/open/20261224-0850-approve-outside-prs-for-actions.md`.
+- **Approval today is `first_time_contributors`:** anyone with one merged PR or commit runs without asking. An `if:` in our workflow does not stop a fork, which can delete it. Only the repository setting does. The orchestrator filed the ask for the owner (`human-required/`, item `20261224-0850-approve-outside-prs-for-actions`, not part of this PR).
 
 ## 8. Go or no-go per stage
 
@@ -134,9 +134,9 @@ A stage is GO when (a) every attempt on the green commits agrees with the local 
 | typecheck, lint, quality, build | yes | yes | n/a, same output | no control makes them fail | GO, with that gap |
 | unit | yes | yes | yes | yes: `2685cf9` failed the same test both times | GO |
 | integration (partial) | no | no | yes | no control covers it | **NO-GO** |
-| e2e | no | no | yes | yes: `dcf7b8c` failed the same three tests both times | **NO-GO** |
+| e2e | no | no | yes | yes: the three `manual-entry` tests failed both times, among 4 and 5 failures | **NO-GO** |
 
-Overall: **NO-GO**. Met: total p50 4.5 min (bar 10), queue p90 3 s (bar 60). Failed: two stages are not GO, and local slot time falls about 5%, not 30%.
+Overall: **NO-GO**. Met: total p50 4.5 min (bar 10), queue p90 3 s per job (bar 60). Failed: two stages are not GO, and local slot time falls about 5%, not 30%.
 
 Recommendation, in order:
 1. CLK-239 (the `reports-states` and `login-ceiling` races) is on dev now; the repeat will show whether it is enough.
