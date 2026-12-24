@@ -18,6 +18,15 @@ export async function shownBox(locator: Locator) {
 }
 
 /**
+ * Waits until the calendar's grid is at its opening position, 07:00. TimeGrid puts it there in a layout effect, so from
+ * then on the page is shown and hydrated: a click is heard, the grid no longer moves between two box reads, and
+ * Playwright has no reason to scroll to a morning block itself.
+ */
+export async function calendarOpened(page: Page) {
+  await expect(page.getByTestId("calendar-scroll")).toHaveJSProperty("scrollTop", 420);
+}
+
+/**
  * Runs `submit`, a click that posts a server action, and returns once the server has answered. What follows then doesn't
  * time the action itself, which on a loaded machine can alone take longer than an assertion's 5 s. A click before
  * hydration posts the form as a navigation, so that counts too. A call without arguments (body `[]`) is not a submit:
