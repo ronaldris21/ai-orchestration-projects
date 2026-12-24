@@ -137,6 +137,14 @@ function BlockText({ block, seconds, height, laneWidth }: BlockTextProps) {
 /** The lane's width, or a wide one before the column is measured. */
 const laneWidthOf = ({ columns, reservedPx }: Props["item"], columnWidth: number | null) => (columnWidth === null ? BESIDE_LANE_PX : (columnWidth - reservedPx) / columns);
 
+/** A running block's accessible name and tooltip say that the timer is still on. */
+const nameOf = (label: string, running: boolean) =>
+  running ? { "data-running": "true", "aria-label": `Running timer: ${label}. Edit`, title: "Running timer. Edit or stop it." } : { "aria-label": label, title: label };
+
+function fillOf({ project }: CalendarEntry, inset: number): React.CSSProperties {
+  return { ...(inset > 0 && { paddingTop: inset + BLOCK_PADDING_PX }), ...(project && { backgroundColor: project.color, color: inkOn(project.color) }) };
+}
+
 /** An entry's part of one day: a button at its own minutes, colored by its project. It opens the editor. */
 export function EntryBlock({ item, ppm, seconds, columnWidth, onOpen }: Props) {
   const { block } = item;
@@ -154,12 +162,10 @@ export function EntryBlock({ item, ppm, seconds, columnWidth, onOpen }: Props) {
       data-testid="calendar-block"
       data-ux="entry-block"
       data-entry-id={entry.id}
-      data-running={running ? "true" : undefined}
-      aria-label={running ? `Running timer: ${label}. Edit` : label}
-      title={running ? "Running timer. Edit or stop it." : label}
+      {...nameOf(label, running)}
       onClick={() => onOpen(entry)}
       className={cn(blockClass(block), running && "relative size-full")}
-      style={{ ...(!running && style), ...(inset > 0 && { paddingTop: inset + BLOCK_PADDING_PX }), ...(entry.project && { backgroundColor: entry.project.color, color: inkOn(entry.project.color) }) }}
+      style={{ ...(!running && style), ...fillOf(entry, inset) }}
     >
       <BlockText block={block} seconds={seconds} height={style.height - inset} laneWidth={laneWidth} />
     </button>

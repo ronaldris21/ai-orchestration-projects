@@ -52,9 +52,9 @@ function Day({ date, selected, today, focusable, wholeWeek, buttonRef, onPick }:
   );
 }
 
-type Props = {
-  /** The dates on screen in the calendar. */
-  selected: readonly string[];
+export type MonthsProps = {
+  /** Whether a date is one of those shown. */
+  isSelected: (date: string) => boolean;
   anchor: string;
   today: string;
   weekStartsOn: WeekStart;
@@ -68,7 +68,7 @@ type Props = {
  * The month before and the month of the shown range, side by side. On a phone they stack with the month in use first,
  * which then carries the only pair of arrows.
  */
-export function Months({ selected, anchor, today, weekStartsOn, wholeWeek, selectedRef, onPick }: Props) {
+export function Months({ isSelected, anchor, today, weekStartsOn, wholeWeek, selectedRef, onPick }: MonthsProps) {
   const [focused, setFocused] = useState(anchor);
   const [last, setLast] = useState(() => monthStart(anchor));
   const root = useRef<HTMLDivElement>(null);
@@ -130,7 +130,7 @@ export function Months({ selected, anchor, today, weekStartsOn, wholeWeek, selec
                       <Day
                         key={day}
                         date={day}
-                        selected={selected.includes(day)}
+                        selected={isSelected(day)}
                         today={day === today}
                         focusable={day === tabbable}
                         wholeWeek={wholeWeek}

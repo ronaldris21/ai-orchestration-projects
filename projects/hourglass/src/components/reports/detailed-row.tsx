@@ -10,6 +10,12 @@ import { TagPicker } from "@/components/tracker/tag-picker";
 import type { RowActions } from "@/components/tracker/use-entry-actions";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/lib/format/provider";
+import { cn } from "@/lib/utils";
+
+// Stacked: description and duration, then project and menu, then time, tags and billable.
+const ROW =
+  "grid grid-cols-[minmax(0,1fr)_minmax(0,auto)_auto] items-center gap-x-1 px-2 py-2 [grid-template-areas:'desc_desc_dur'_'proj_proj_menu'_'time_tags_bill'_'user_user_user'] @[900px]:table-row @[900px]:p-0";
+const CELL = "block p-0.5 @[900px]:table-cell @[900px]:p-2";
 
 /** `userName` is null when the table has no User column: a member only ever sees their own time. */
 type Props = { entry: EntryView; userName: string | null; now: Date; timeZone: string; actions: RowActions };
@@ -19,33 +25,33 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
   const fmt = useFormat();
   return (
     <>
-      <TableRow data-testid="detailed-row" data-item-id={entry.id}>
-        <TableCell className="w-full pl-4">
-          <div className="grid grid-cols-[minmax(10rem,1fr)]">
+      <TableRow data-testid="detailed-row" data-item-id={entry.id} className={ROW}>
+        <TableCell className={cn(CELL, "min-w-0 [grid-area:desc] @[900px]:w-full @[900px]:pl-4")}>
+          <div className="grid grid-cols-[minmax(0,1fr)] @[900px]:grid-cols-[minmax(10rem,1fr)]">
             <DescriptionField entry={entry} editing={editing} className="w-full truncate text-left" inputClassName="w-full" />
           </div>
         </TableCell>
-        <TableCell>
-          <div className="w-60">
+        <TableCell className={cn(CELL, "min-w-0 [grid-area:proj]")}>
+          <div className="@[900px]:w-60">
             <ProjectPicker variant="row" value={entry.project} onChange={(project: ProjectOption | null) => editing.pick({ project })} />
           </div>
         </TableCell>
-        <TableCell>
-          <div className="w-28">
+        <TableCell className={cn(CELL, "min-w-0 [grid-area:tags]")}>
+          <div className="@[900px]:w-28">
             <TagPicker variant="row" value={entry.tags} onChange={(tags) => editing.pick({ tags })} />
           </div>
         </TableCell>
         {userName !== null && (
-          <TableCell data-testid="detailed-user">
-            <div className="max-w-28 truncate" title={userName}>
+          <TableCell data-testid="detailed-user" className={cn(CELL, "min-w-0 text-xs text-muted-foreground [grid-area:user] @[900px]:text-sm @[900px]:text-foreground")}>
+            <div className="truncate @[900px]:max-w-28" title={userName}>
               {userName}
             </div>
           </TableCell>
         )}
-        <TableCell>
+        <TableCell className={cn(CELL, "justify-self-end [grid-area:bill]")}>
           <BillableMark billable={entry.billable} onToggle={editing.toggleBillable} />
         </TableCell>
-        <TableCell className="py-1">
+        <TableCell className={cn(CELL, "[grid-area:time] @[900px]:py-1")}>
           <TimesField
             entry={entry}
             timeZone={timeZone}
@@ -57,16 +63,16 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
             }
           />
         </TableCell>
-        <TableCell className="text-right">
+        <TableCell className={cn(CELL, "justify-self-end text-right [grid-area:dur]")}>
           <DurationField entry={entry} editing={editing} />
         </TableCell>
-        <TableCell>
+        <TableCell className={cn(CELL, "justify-self-end [grid-area:menu]")}>
           <EntryMenu onDelete={() => actions.remove(entry)} />
         </TableCell>
       </TableRow>
       {(editing.ask || editing.error) && (
-        <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={userName === null ? 7 : 8} className="px-4 whitespace-normal">
+        <TableRow className="block hover:bg-transparent @[900px]:table-row">
+          <TableCell colSpan={userName === null ? 7 : 8} className="block px-4 whitespace-normal @[900px]:table-cell">
             {/* The cell is as wide as the table, which scrolls sideways: the notice stays in view and narrower than the screen. */}
             <div className="sticky left-4 w-[min(28rem,calc(100vw-4rem))]">
               <EntryNotices editing={editing} />

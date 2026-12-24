@@ -11,12 +11,21 @@ import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import type { SummaryChild, SummaryGroup, SummaryReport } from "@/server/reports";
 
-type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null; filtered: boolean };
+type Props = {
+  report: SummaryReport;
+  groupLabel: string;
+  subLabel: string | null;
+  filtered: boolean;
+  /** The grouping selects, which stay when there is nothing to group. */
+  grouping: React.ReactNode;
+};
 
-export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) {
+export function SummaryTable({ report, groupLabel, subLabel, filtered, grouping }: Props) {
   const fmt = useFormat();
   if (report.groups.length === 0) {
     return (
+      <div className="flex flex-col gap-3">
+        {grouping}
       <EmptyState
         bordered
         data-testid="summary-empty"
@@ -28,10 +37,12 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) 
           </Link>
         }
       />
+      </div>
     );
   }
   return (
     <div data-testid="summary-table" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+      <div className="border-b px-3 py-2 sm:px-4">{grouping}</div>
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">

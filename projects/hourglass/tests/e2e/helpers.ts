@@ -64,3 +64,27 @@ export async function logOut(page: Page) {
   await page.getByRole("menuitem", { name: "Log out" }).click();
   await expect(page).toHaveURL(/\/login$/);
 }
+
+/** The reports' one date control. It carries the dates it holds as data-from, data-to and data-preset. */
+export const dateField = (page: Page) => page.locator('[data-ux="date-trigger"]');
+
+/** Opens the date control and takes a preset, such as "Last week". */
+export async function pickPreset(page: Page, preset: string) {
+  await dateField(page).click();
+  await page.getByRole("dialog", { name: "Choose dates" }).getByRole("button", { name: preset, exact: true }).click();
+}
+
+/** Opens the date control and picks a first and a last day, paging the months to reach them. */
+export async function pickRange(page: Page, from: string, to: string) {
+  await dateField(page).click();
+  const dialog = page.getByRole("dialog", { name: "Choose dates" });
+  for (const date of [from, to]) {
+    const day = dialog.locator(`[data-date="${date}"]`);
+    for (let months = 0; months < 120 && !(await day.isVisible()); months++) {
+      const shown = await dialog.locator("[data-date]").first().getAttribute("data-date");
+      await dialog.getByRole("button", { name: date < shown! ? "Show earlier month" : "Show later month" }).click();
+    }
+    await day.click();
+  }
+  await expect(dialog).toBeHidden();
+}
