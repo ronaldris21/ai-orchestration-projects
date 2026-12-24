@@ -3,6 +3,7 @@ import "server-only";
 // getContext(), i.e. the session) and only ever reads or writes rows of ctx.workspace.id.
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 import { user, workspaceInvites, workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
 import type { Tx } from "./entry-refs";
 import { canManageTeam, isAssignableRole, MEMBER_CHANGE_MESSAGES, memberChangeDenied, type MemberChangeError } from "./roles";
@@ -122,8 +123,12 @@ export async function renameWorkspace(db: Db, ctx: TeamContext, rawName: string)
 
 export type InvitePreview = { workspaceName: string; email: string; role: WorkspaceRole };
 
-/** What an invite link points at, if it is still valid. */
+/** A token as createInvite makes them (base64url), bounded. */
+const inviteToken = z.string().max(128).regex(/^[A-Za-z0-9_-]+$/);
+
+/** What an invite link points at, if it is still valid; null for a malformed, oversized or unknown token. */
 export async function previewInvite(db: Db, token: string): Promise<InvitePreview | null> {
+  if (!inviteToken.safeParse(token).success) return null;
   const [row] = await db
     .select({ workspaceName: workspaces.name, email: workspaceInvites.email, role: workspaceInvites.role })
     .from(workspaceInvites)

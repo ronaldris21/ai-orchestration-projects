@@ -1,6 +1,8 @@
 import "server-only";
 // Small helpers for server actions: client IP, safe redirect targets, form field reads.
 import { headers } from "next/headers";
+import { z } from "zod";
+import { line } from "@/lib/input";
 
 /**
  * The client IP from a trusted reverse proxy, or null when none is configured. X-Forwarded-For is client-controlled
@@ -24,6 +26,7 @@ export async function clientIp(): Promise<string | null> {
 
 const NEXT_BASE = "http://hourglass.invalid";
 const CONTROL = /[\u0000-\u001f\u007f]/;
+const nextPath = line(2048);
 /** "//host" or "/\\host": a browser reads either as a link to another host. */
 const PROTOCOL_RELATIVE = /^\/[\/\\]/;
 
@@ -34,8 +37,10 @@ const PROTOCOL_RELATIVE = /^\/[\/\\]/;
  * to survive, and require the resolved path not to be protocol-relative either.
  */
 export function safeNext(value: unknown, fallback = "/tracker"): string {
-  if (typeof value !== "string" || !value.startsWith("/") || value.length > 2048) return fallback;
-  if (CONTROL.test(value) || value.includes("\\")) return fallback;
+  const sent = nextPath.safeParse(value);
+  if (!sent.success) return fallback;
+  value = sent.data;
+  if (typeof value !== "string" || !value.startsWith("/") || value.includes("\\")) return fallback;
   let decoded: string;
   try {
     decoded = decodeURIComponent(value);
@@ -62,14 +67,30 @@ export function safeNext(value: unknown, fallback = "/tracker"): string {
   return url.pathname + url.search + url.hash;
 }
 
+/** Secrets are hashed, never stored as text, so any character is allowed: refusing one could lock an account out. */
+const SECRET_FIELDS = new Set(["password", "currentPassword", "newPassword", "confirmPassword"]);
+const FIELD_MAX = 4096;
+const textField = line(FIELD_MAX);
+const secretField = z.string().max(FIELD_MAX);
+/**
+ * What a refused text field reads as. Every caller trims or allow-lists its field, so this gets that caller's own
+ * "invalid" answer; "" would instead pick up an `|| default` such as the invite form's "member".
+ */
+const REFUSED = " ";
+
+/** A form field, or "" when it is absent. A value that is not a bounded, clean string is never passed on. */
 export function field(form: FormData, name: string): string {
-  const v = form.get(name);
-  return typeof v === "string" ? v : "";
+  const v = form instanceof FormData ? form.get(name) : null;
+  if (v === null) return "";
+  if (SECRET_FIELDS.has(name)) return secretField.safeParse(v).data ?? "";
+  return textField.safeParse(v).data ?? REFUSED;
 }
+
+const timeZoneName = line(64);
 
 /** True for an IANA zone the runtime knows (e.g. "America/Chicago", "UTC"). */
 export function isTimeZone(value: string): boolean {
-  if (!value || value.length > 64) return false;
+  if (!value || !timeZoneName.safeParse(value).success) return false;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value });
     return true;

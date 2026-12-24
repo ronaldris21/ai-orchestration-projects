@@ -1,13 +1,15 @@
 import "server-only";
-import { and, asc, eq, ilike, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { z } from "zod";
 import { getDb } from "@/db/client";
 import { clients, projects, type Client } from "@/db/schema";
-import { escapeLike, normalizeName } from "@/lib/names";
+import { normalizeName } from "@/lib/names";
 import {
   canManageCatalog,
   fail,
   forbidden,
   isUuid,
+  nameContains,
   pgErrorCode,
   PG_FOREIGN_KEY_VIOLATION,
   PG_UNIQUE_VIOLATION,
@@ -34,7 +36,7 @@ export async function listClients(ctx: WorkspaceContext, { status = "active", se
   if (status === "active") where.push(isNull(clients.archivedAt));
   if (status === "archived") where.push(isNotNull(clients.archivedAt));
   const q = search?.trim();
-  if (q) where.push(ilike(clients.name, `%${escapeLike(q)}%`));
+  if (q) where.push(nameContains(clients.name, q));
   return getDb()
     .select()
     .from(clients)
@@ -77,6 +79,7 @@ export async function renameClient(ctx: WorkspaceContext, id: string, input: { n
 
 /** Most projects one Undo can restore: bounds the id list a caller can send. */
 const MAX_UNDO_PROJECTS = 1000;
+const undoProjects = z.array(z.guid()).max(MAX_UNDO_PROJECTS);
 
 export type ArchivedClient = { client: Client; projectIds: string[] };
 
@@ -119,17 +122,16 @@ export async function restoreClient(ctx: WorkspaceContext, id: string): Promise<
 export async function undoArchiveClient(ctx: WorkspaceContext, id: string, projectIds: unknown): Promise<Result<Client>> {
   if (!canManageCatalog(ctx.role)) return forbidden();
   if (!isUuid(id)) return fail("not_found", NOT_FOUND);
-  if (!Array.isArray(projectIds) || projectIds.length > MAX_UNDO_PROJECTS || !projectIds.every(isUuid)) {
-    return fail("invalid", "Those projects can't be restored");
-  }
+  const sent = undoProjects.safeParse(projectIds);
+  if (!sent.success) return fail("invalid", "Those projects can't be restored");
   return getDb().transaction(async (tx) => {
     const [client] = await tx.update(clients).set({ archivedAt: null }).where(scoped(ctx, id)).returning();
     if (!client) return fail("not_found", NOT_FOUND);
-    if (projectIds.length > 0) {
+    if (sent.data.length > 0) {
       await tx
         .update(projects)
         .set({ archivedAt: null })
-        .where(and(eq(projects.workspaceId, ctx.workspace.id), eq(projects.clientId, id), inArray(projects.id, projectIds)));
+        .where(and(eq(projects.workspaceId, ctx.workspace.id), eq(projects.clientId, id), inArray(projects.id, sent.data)));
     }
     return { ok: true as const, value: client };
   });

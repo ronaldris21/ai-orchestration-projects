@@ -1,14 +1,15 @@
 import "server-only";
-import { and, asc, eq, ilike, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { clients, projects, type Project } from "@/db/schema";
-import { escapeLike, normalizeName } from "@/lib/names";
+import { normalizeName } from "@/lib/names";
 import { DEFAULT_PROJECT_COLOR, toPaletteColor } from "@/lib/project-colors";
 import {
   canManageCatalog,
   fail,
   forbidden,
   isUuid,
+  nameContains,
   pgErrorCode,
   PG_FOREIGN_KEY_VIOLATION,
   PG_RESTRICT_VIOLATION,
@@ -50,7 +51,7 @@ export async function listProjects(
   if (status === "active") where.push(isNull(projects.archivedAt));
   if (status === "archived") where.push(isNotNull(projects.archivedAt));
   const q = search?.trim();
-  if (q) where.push(ilike(projects.name, `%${escapeLike(q)}%`));
+  if (q) where.push(nameContains(projects.name, q));
   if (clientId === null) where.push(isNull(projects.clientId));
   else if (clientId !== undefined) {
     if (!isUuid(clientId)) return [];

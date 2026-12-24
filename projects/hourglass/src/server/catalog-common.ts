@@ -2,8 +2,10 @@ import "server-only";
 // Shared pieces of the clients and projects modules: the caller's workspace context, write permission, result type
 // and the mapping from Postgres constraint errors to user-facing failures.
 
+import { ilike, sql, type Column, type SQL } from "drizzle-orm";
+import { z } from "zod";
 import type { WorkspaceRole } from "@/db/schema";
-import { UUID } from "./workspaces";
+import { escapeLike, nameText } from "@/lib/names";
 
 export type Role = WorkspaceRole;
 
@@ -32,7 +34,12 @@ export function forbidden(): Failure {
 
 /** A malformed id can't name a row, so callers treat it as not found instead of letting Postgres raise 22P02. */
 export function isUuid(value: unknown): value is string {
-  return typeof value === "string" && UUID.test(value);
+  return z.guid().safeParse(value).success;
+}
+
+/** The list search: names containing `q`. Text no name can hold (too long, a control character) matches no row. */
+export function nameContains(column: Column, q: string): SQL {
+  return nameText.safeParse(q).success ? ilike(column, `%${escapeLike(q)}%`) : sql`false`;
 }
 
 /** Postgres SQLSTATE of an error, looking through Drizzle's query-error wrapper. */
