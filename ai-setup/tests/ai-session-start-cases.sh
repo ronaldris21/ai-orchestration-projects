@@ -35,6 +35,9 @@ done
 echo nope > "$r/.ai-setup/.state/sprint.json"; run "$r"
 if [ "$lines" = 1 ] && grep -q 'cannot read' <<<"$out"; then ok "unreadable state: one line that says so"; else no "unreadable state: one line that says so" "$out"; fi
 
+rm "$r/.ai-setup/.state/sprint.json"; mkdir "$r/.ai-setup/.state/sprint.json"; run "$r"
+if [ "$lines" = 1 ] && grep -q 'cannot read' <<<"$out"; then ok "a directory in place of the state file: the line says so"; else no "a directory in place of the state file: the line says so" "$out"; fi
+
 printf '#!/bin/sh\nexit 1\n' > "$tmp/node/node"; run "$r"
 if [ "$lines" = 1 ] && grep -q 'status failed' <<<"$out"; then ok "ai-sprint failing: the line still appears"; else no "ai-sprint failing: the line still appears" "$out"; fi
 exit $fail

@@ -31,4 +31,4 @@ No hook denies it yet: an agent that runs `ai-sprint on` arms it (the owner is n
 - `devHealthUrl` is in the main checkout's config; without it the dev URL check is off.
 
 ## What the protection does not cover
-`AI_SETUP_*`, `GIT_*` and `NODE_OPTIONS` do not change the cap `ai-assign` uses. A direct `ai-sprint check` still honours `NODE_OPTIONS`, and a faked `PATH` is not covered.
+`ai-assign` starts `ai-sprint` with only `PATH`, `HOME` and `AI_SETUP_NTFY_TOPIC`, so `NODE_*` and proxy variables do not reach it, and both read state, tickets and config from the main checkout whatever `AI_SETUP_*` and `GIT_*` say. Not covered: a faked `PATH`; and a direct `ai-sprint check` or `status`, including the SessionStart line, still honours `NODE_OPTIONS` and `NODE_USE_ENV_PROXY`.

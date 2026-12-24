@@ -128,8 +128,9 @@ refused "an unreadable slot shows idle unknown" 'T-9 +builder-t9 +ready +idle un
 # sprint mode: ai-assign asks ai-sprint for the cap. Node gets the host stub from a wrapper first in PATH.
 cp "$here/ai-sprint" "$tmp/tool/" 2>/dev/null || true
 mkdir "$tmp/node"
-printf '#!/bin/sh\necho "$2" >> "%s"\nexec "%s" --require "%s" "$@"\n' "$tmp/node/calls" "$(command -v node)" \
-  "$(cd "$(dirname "$0")" && pwd)/sprint-host-stub.cjs" > "$tmp/node/node"
+realnode=$(command -v node); echo '{}' > "$tmp/node/fake.json"
+printf '#!/bin/sh\necho "$2" >> "%s"\n/usr/bin/env > "%s"\nSPRINT_FAKE="%s" exec "%s" --require "%s" "$@"\n' "$tmp/node/calls" \
+  "$tmp/node/env" "$tmp/node/fake.json" "$realnode" "$(cd "$(dirname "$0")" && pwd)/sprint-host-stub.cjs" > "$tmp/node/node"
 chmod +x "$tmp/node/node"
 export PATH="$tmp/node:$PATH"
 arm() { # arm <builders> <normal> [endedAt as JSON]: a fake origin/dev and an armed state file in the case repo
@@ -163,6 +164,46 @@ refused "sprint: NODE_OPTIONS cannot fake the cap" 'T-9'
 fresh 1; arm 8 1; printf '#!/bin/sh\nexit 0\n' > "$tmp/node/silent"; cp "$tmp/node/node" "$tmp/node/real"; cp "$tmp/node/silent" "$tmp/node/node"; chmod +x "$tmp/node/node"; run "$bin" T-1 b1
 refused "sprint: no number from ai-sprint assigns nothing" 'no builder cap'
 cp "$tmp/node/real" "$tmp/node/node"
+some() { mv "$r/.ai-setup/tickets/T-1-x.md" "$r/.ai-setup/tickets/T-1-some-x.md"; } # asked as T-1-some: a prefix of the file, not an ID
+unknown() { # unknown <name> <ID asked> <file that must stay ready>
+  if [ "$rc" != 0 ] && grep -qx 'status: ready' "$r/.ai-setup/tickets/$3" && says "no ticket $2 "; then ok "$1"; else no "$1 (rc $rc: $out)"; fi
+}
+fresh 1; touches T-1 src/a; some; t T-9 in-progress 1; touches T-9 src/a; arm 8 1; run "$bin" T-1-some b1
+unknown "sprint: a prefix of a ticket's file name is not its ID" T-1-some T-1-some-x.md
+fresh 5; some; run "$bin" T-1-some b1
+unknown "a prefix of a ticket's file name is not its ID, with no sprint too" T-1-some T-1-some-x.md
+fresh 5; t T-10 ready; rm "$r/.ai-setup/tickets/T-1-x.md"; run "$bin" T-1 b1
+unknown "T-1 does not resolve to T-10" T-1 T-10-x.md
+fresh 10; t T-9 in-progress 1; arm 8 1; echo '{"builders":8,"normal":1,"armedAt":"2026-01-01T00:00:00Z","until":"2999-01-01T00:00:00Z","devSha":"'"$(git -C "$r" rev-parse origin/dev)"'"}' > "$r/.ai-setup/.state/sprint.json"
+run "$bin" T-1 b1
+refused "sprint: a state without endedAt and tripped gives the normal cap" 'cap 1'
+fresh 10; mkdir -p "$r/.ai-setup/.state/sprint.json"; run "$bin" T-1 b1
+refused "sprint: a directory in place of the state file assigns nothing" 'cannot read'
+
+# The dev URL lags: a fake dev server serves the old commit, and a fake proxy would answer with the tip.
+serve='const s=require("http").createServer((q,r)=>r.end(JSON.stringify({version:process.argv[1]})));
+s.on("connect",(q,c)=>{c.write("HTTP/1.1 200 OK\r\n\r\n");s.emit("connection",c)});s.listen(0,"127.0.0.1",()=>console.log(s.address().port))'
+port_of() { local i; for i in $(seq 100); do [ ! -s "$1" ] || { cat "$1"; return 0; }; sleep 0.1; done; return 1; }
+fresh 1; touches T-1 src/a; t T-9 in-progress 1; arm 8 1
+old=$(git -C "$r" rev-parse origin/dev)
+new=$(GIT_COMMITTER_DATE="@$(($(date +%s) - 3600)) +0000" git -C "$r" -c user.name=t -c user.email=t@example.test commit-tree "$(git -C "$r" mktree </dev/null)" -p "$old" -m next)
+git -C "$r" update-ref refs/remotes/origin/dev "$new"
+"$realnode" -e "$serve" "$old" > "$tmp/dev.port" & pids=$!
+"$realnode" -e "$serve" "$new" > "$tmp/proxy.port" & pids="$pids $!"
+trap 'kill $pids 2>/dev/null; rm -rf "$tmp"' EXIT
+dev=$(port_of "$tmp/dev.port"); proxy=$(port_of "$tmp/proxy.port")
+echo "{\"maxBuilders\":1,\"devHealthUrl\":\"http://127.0.0.1:$dev/health\"}" > "$r/.ai-setup/config.json"
+echo '{"realFetch":true}' > "$tmp/node/fake.json"
+run "$bin" T-1 b1
+refused "sprint: a lagging dev URL gives the normal cap" 'dev URL'
+NODE_USE_ENV_PROXY=1 HTTP_PROXY="http://127.0.0.1:$proxy" http_proxy="http://127.0.0.1:$proxy" NO_PROXY= no_proxy= run "$bin" T-1 b1
+refused "sprint: proxy variables cannot answer for the dev URL" 'dev URL'
+AI_SETUP_NTFY_TOPIC=t1 AI_SETUP_TICKETS="$tmp/decoy" NODE_EXTRA_CA_CERTS=/x run "$bin" T-1 b1
+if grep -qx 'AI_SETUP_NTFY_TOPIC=t1' "$tmp/node/env" && ! grep -Eq '^(AI_SETUP_TICKETS|NODE_|GIT_|HTTP_PROXY|http_proxy)' "$tmp/node/env"; then
+  ok "sprint: ai-sprint starts with PATH, HOME and the notification topic only"
+else no "sprint: ai-sprint starts with PATH, HOME and the notification topic only ($(cut -d= -f1 "$tmp/node/env" | tr '\n' ' '))"; fi
+echo '{}' > "$tmp/node/fake.json"
+
 fresh 1 pool; touches T-1 src/a; t T-9 in-review; touches T-9 src/a; leases "$(lease t/T-9-x builder-t9)"; arm 8 1; run "$pooled" T-1 b1
 assigned "sprint: the pool count uses the sprint cap, and an in-review ticket does not overlap"
 

@@ -26,7 +26,7 @@ echo "AI_SETUP_TICKETS=$AI_TICKETS ($(grep -l '^status: ready' "$AI_TICKETS"/*.m
 echo "AI_SETUP_COMPLAINTS=$AI_COMPLAINTS ($(count "$AI_COMPLAINTS/inbox") in inbox)"
 echo "AI_SETUP_HUMAN=$AI_HUMAN ($(count "$AI_HUMAN/open") open asks for the user)"
 echo "Branch: ${branch:-detached}"
-if [ -f "$AI_MAIN/$AI_PROJECT_REL/.ai-setup/.state/sprint.json" ]; then
+if [ -e "$AI_MAIN/$AI_PROJECT_REL/.ai-setup/.state/sprint.json" ]; then
   sprint=$(cd "$AI_PROJECT_DIR" && "$here/ai-sprint" status 2>/dev/null) || sprint="sprint mode: a state file exists, but ai-sprint status failed"
   echo "${sprint%%$'\n'*}"
 fi

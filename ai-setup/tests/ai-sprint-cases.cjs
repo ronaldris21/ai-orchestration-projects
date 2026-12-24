@@ -414,6 +414,53 @@ t("a verdict line is read in every form reviewers write it", () => {
     assert.equal(exits(p.run(["cap", "R-0"]), 0).out, "8", approved);
   }
 });
+// touches: lines as real tickets write them, project folder renamed.
+const LINES = {
+  guard: "[ai-setup/bin/ai-guard, ai-setup/tests/ai-guard-cases.sh, ai-setup/hooks/hooks.json, ai-setup/.claude-plugin/plugin.json]",
+  server: "[scripts/lib/e2e-server.test.ts, scripts/lib/e2e-server.ts]",
+  hg: "[ai-setup/agents/client.md, ai-setup/rules, projects/demo/scripts/hg.ts, projects/demo/scripts/hg]",
+  plain: "ai-setup/bin/ai-guard, ai-setup/hooks/hooks.json, ai-setup/tests/ai-guard-cases.sh",
+  invite: "src/components/reports/summary-table.tsx, src/app/invite/[token]/page.tsx, src/components/ui, tests/unit",
+};
+t("touches: in brackets is the same list, first and last path included", () => {
+  const pairs = [
+    [LINES.guard, LINES.plain], [LINES.plain, LINES.guard], [LINES.guard, "ai-setup/bin/ai-guard"],
+    [LINES.server, "scripts/lib/e2e-server.test.ts"], [LINES.server, "scripts/lib/e2e-server.ts"],
+    [LINES.hg, "scripts/hg/settle.ts"], [LINES.hg, "[ai-setup/rules]"], [LINES.invite, "src/app/invite/[token]"],
+  ];
+  for (const [busy, mine] of pairs) {
+    const p = armed();
+    p.ticket("W-1", { status: "in-progress", touches: busy });
+    p.ticket("N-1", { touches: mine });
+    exits(p.run(["cap", "N-1"]), 1, /overlaps W-1/);
+  }
+});
+t("an empty list, [] or [ ], is an empty touches: line", () => {
+  for (const touches of ["[]", "[ ]", ""]) {
+    const p = armed();
+    p.ticket("N-1", { touches });
+    exits(p.run(["cap", "N-1"]), 1, /empty touches/);
+  }
+});
+t("an ID that names no ticket exactly is refused", () => {
+  const p = armed();
+  p.ticket("N-1");
+  for (const id of ["N-9", "N-1-x", "N", "n-1"]) exits(p.run(["cap", id]), 1, /no ticket/);
+  exits(p.run(["cap", "N-1"]), 0);
+});
+t("a state file without endedAt or tripped is damaged: the normal cap", () => {
+  for (const key of ["endedAt", "tripped"]) {
+    const p = armed({ maxBuilders: 10 });
+    const state = p.state();
+    delete state[key];
+    fs.writeFileSync(p.stateFile, JSON.stringify(state));
+    exits(p.run(["check"]), 1, /lacks endedAt or tripped/);
+    assert.equal(exits(p.run(["cap", "R-0"]), 0).out, "3");
+    assert.match(p.run(["status"]).out, /^sprint mode damaged: cap 3 /);
+    exits(on(p), 0);
+    assert.equal(p.state().normal, 3);
+  }
+});
 t("at the normal cap no sprint refusal applies", () => {
   const p = armed({}, { endedAt: iso(NOW) });
   p.ticket("N-1", { touches: "" });

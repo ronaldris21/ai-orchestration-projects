@@ -10,7 +10,7 @@ const read = fs.readFileSync.bind(fs);
 const file = process.env.SPRINT_FAKE;
 const fake = {
   now: null, load: 1, cpus: 8, totalmem: 16 * 2 ** 30, platform: "darwin",
-  swap: "total = 2048.00M  used = 100.00M  free = 1948.00M  (encrypted)", meminfo: null, health: null,
+  swap: "total = 2048.00M  used = 100.00M  free = 1948.00M  (encrypted)", meminfo: null, health: null, realFetch: false,
   ...(file ? JSON.parse(read(file, "utf8")) : {}),
 };
 
@@ -19,7 +19,7 @@ os.loadavg = () => [fake.load, 0, 0];
 os.cpus = () => Array(fake.cpus).fill({});
 os.totalmem = () => fake.totalmem;
 Object.defineProperty(process, "platform", { value: fake.platform });
-globalThis.fetch = async () => {
+if (!fake.realFetch) globalThis.fetch = async () => {
   if (fake.health === null) throw new Error("no answer");
   return { json: async () => ({ version: fake.health }) };
 };

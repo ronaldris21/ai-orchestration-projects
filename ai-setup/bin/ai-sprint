@@ -64,7 +64,7 @@ function tickets() {
     const reviews = [...text.matchAll(/^- (\S+(?: \d\d:\d\d(?:Z| UTC)?)?)[ ·]+(?:orchestrator \()?reviewer.*?\bREVIEW (APPROVED|CHANGES)\b/gm)]
       .map(([, at, verdict]) => ({ at, verdict }));
     return { id: /^([A-Za-z]+-\d+[a-z]?)[-.]/.exec(name)?.[1] ?? name.slice(0, -3), status: field("status").split(/\s/)[0],
-      sev: field("sev").split(/\s/)[0], touches: field("touches"), reviews };
+      sev: field("sev").split(/\s/)[0], touches: listed(field("touches")), reviews };
   });
 }
 const openSev1 = (all) => all.filter((t) => t.sev === "1" && !CLOSED.includes(t.status)).map((t) => t.id);
@@ -203,12 +203,13 @@ function notify(title, message) {
 
 // Why the state file no longer raises the cap, whatever the signals say.
 function dormant(state) {
+  if (state.endedAt === undefined || state.tripped === undefined) return ["damaged", "the state file lacks endedAt or tripped; the owner runs on again"];
   if (state.endedAt) return ["ended", `off since ${state.endedAt}`];
   if (state.tripped) return ["TRIPPED", `${state.tripped.detail} (at ${state.tripped.at})`];
   if (Date.now() > Date.parse(state.until)) return ["expired", `${state.until} has passed`];
   return null;
 }
-/** label: off, unreadable, ended, TRIPPED, expired, lowered or on. Writes only when `record`. */
+/** label: off, unreadable, damaged, ended, TRIPPED, expired, lowered or on. Writes only when `record`. */
 async function evaluate(record) {
   const state = readState();
   if (!state) return { label: "off", reason: "sprint mode is off", info: [] };
@@ -227,19 +228,19 @@ async function evaluate(record) {
 }
 const normalCap = (state) => Math.min(maxBuilders(), state.normal);
 
-// The paths a ticket will change, as far as its touches: line says.
-function touched(value) {
-  return value.replace(/ \([^)]*\)/g, "").split(",")
-    .map((p) => p.trim().replace(/^projects\/[^/]+\//, "")).filter((p) => !IGNORED.test(p))
-    .map((p) => p.split("*")[0].replace(/\/+$/, "")).filter((p) => p && !IGNORED.test(p));
-}
+// A touches: line as a list: `a, b` and `[a, b]` are the same, and a note in ( ) is not a path.
+const listed = (value) => value.replace(/ \([^)]*\)/g, "").trim().replace(/^\[(.*)\]$/, "$1").split(",").map((p) => p.trim()).filter(Boolean);
+// The listed paths that can collide with another ticket's.
+const touched = (paths) => paths.map((p) => p.replace(/^projects\/[^/]+\//, "")).filter((p) => !IGNORED.test(p))
+  .map((p) => p.split("*")[0].replace(/\/+$/, "")).filter((p) => p && !IGNORED.test(p));
 const overlap = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 // Why a new ticket must wait while the sprint cap applies.
 function refusal(id, builders) {
   const all = tickets();
-  const ticket = all.find((t) => t.id.toLowerCase() === id.toLowerCase());
-  if (ticket?.status !== "ready") return null; // a fix round is never held back by the backlog it clears
-  if (!ticket.touches) return `${id} has an empty touches: line, so overlap cannot be checked`;
+  const ticket = all.find((t) => t.id === id); // the file name's whole ID, as ai-assign resolves it
+  if (!ticket) return `no ticket ${id}, so its touches: line cannot be checked`;
+  if (ticket.status !== "ready") return null; // a fix round is never held back by the backlog it clears
+  if (!ticket.touches.length) return `${id} has an empty touches: line, so overlap cannot be checked`;
   const mine = touched(ticket.touches);
   for (const other of all.filter((t) => t.status === "in-progress" && t !== ticket)) {
     const shared = touched(other.touches).find((p) => mine.some((m) => overlap(m, p)));
