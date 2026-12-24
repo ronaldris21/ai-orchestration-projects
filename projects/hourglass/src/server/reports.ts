@@ -56,6 +56,9 @@ export type DetailedReport = {
   entries: DetailedEntry[];
 };
 export const DETAIL_PAGE_SIZE = 50;
+/** The most entries one export holds: several years of a small team, and well inside the statement limit. */
+export const MAX_EXPORT_ENTRIES = 50_000;
+export type ExportEntry = EntryView & { userName: string; email: string | null };
 
 export const MISSING_LABELS = {
   project: "(No project)",
@@ -102,7 +105,7 @@ const rangeInput = z.object({
 const inOrder = (v: { from: string; to: string }) => v.from <= v.to;
 const OUT_OF_ORDER = "The start date must not be after the end date.";
 
-const chartInput = rangeInput.refine(inOrder, OUT_OF_ORDER);
+const orderedRangeInput = rangeInput.refine(inOrder, OUT_OF_ORDER);
 const summaryInput = rangeInput
   .extend({ group: z.enum(GROUPS), sub: z.enum(SUB_GROUPS).nullable() })
   .refine(inOrder, OUT_OF_ORDER)
@@ -393,7 +396,7 @@ export async function getWeeklyReport(input: WeeklyInput): Promise<ReportResult<
 
 /** Time per local day of the range, or per week over 31 days, with empty buckets kept. */
 export async function getSummaryChart(input: EntryQuery): Promise<ReportResult<SummaryChart>> {
-  const parsed = chartInput.safeParse(input);
+  const parsed = orderedRangeInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
   const { from, to } = parsed.data;
   const me = await getContext();
@@ -447,4 +450,35 @@ export async function getDetailedReport(input: EntryQuery & { page: number }): P
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
   return { ok: true, value: report };
+}
+
+/** Every entry behind the detailed report, in its order. Past the limit it is refused: a cut file wouldn't add up. */
+export async function getDetailedExport(input: EntryQuery): Promise<ReportResult<ExportEntry[]>> {
+  const parsed = orderedRangeInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
+  const me = await getContext();
+  const where = await buildEntryFilter(me, parsed.data);
+  const emails = canManageTeam(me.role);
+
+  return getDb().transaction(
+    async (tx): Promise<ReportResult<ExportEntry[]>> => {
+      const [sums] = await tx.select({ count: sql<string>`count(*)` }).from(timeEntries).where(where);
+      const count = Number(sums?.count ?? 0);
+      if (count > MAX_EXPORT_ENTRIES) {
+        const [has, holds] = [count, MAX_EXPORT_ENTRIES].map((n) => n.toLocaleString("en-US"));
+        return { ok: false, error: `This report has ${has} entries and an export holds up to ${holds}. Choose a shorter date range or add filters.` };
+      }
+      const rows = await loadEntryViews(tx, where, NEWEST_FIRST);
+      const ids = [...new Set(rows.map((row) => row.userId))];
+      const people = await tx.select({ id: user.id, name: user.name, email: user.email }).from(user).where(inArray(user.id, ids));
+      const byId = new Map(people.map((p) => [p.id, p]));
+      const entries = rows.flatMap((row) => {
+        const view = finishedRow(row);
+        const person = byId.get(row.userId);
+        return view ? [{ ...view, userName: person?.name ?? MISSING_LABELS.user, email: emails ? (person?.email ?? null) : null }] : [];
+      });
+      return { ok: true, value: entries };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
