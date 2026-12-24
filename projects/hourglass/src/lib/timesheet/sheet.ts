@@ -18,6 +18,12 @@ const byName = ({ project: a }: SheetRow, { project: b }: SheetRow): number =>
 
 const emptyCells = (days: number): CellEntry[][] => Array.from({ length: days }, () => []);
 
+/** The timesheet's URL: a week (this one when left out) of a teammate (the caller's own when `memberId` is empty). */
+export function timesheetHref(week?: string, memberId?: string): string {
+  const query = new URLSearchParams({ ...(week ? { week } : {}), ...(memberId ? { member: memberId } : {}) }).toString();
+  return query ? `/timesheet?${query}` : "/timesheet";
+}
+
 /** The rows of the projects tracked to in `dates`, by name, "No project" last. A running timer gets its row but counts nothing. */
 export function buildSheet(entries: readonly SheetEntry[], dates: readonly string[], timeZone: string): SheetRow[] {
   const rows = new Map<string, SheetRow>();
