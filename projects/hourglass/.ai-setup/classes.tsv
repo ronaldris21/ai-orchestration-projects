@@ -63,3 +63,4 @@ release-gate-env-drift	ci-vs-release-config,regression-env-mismatch	projects/hou
 ci-reuse-without-green-record	-	$AI_SETUP_ROOT/bin/ai-ci-record (QA and release PRs; test: ai-setup/tests/ai-ci-record-cases.sh)
 live-worker-undercounted	-	bin/ai-assign (test: ai-setup/tests/ai-assign-cases.sh)
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
+tooling-tests-not-run	tooling-change-merged-untested	$AI_SETUP_ROOT/bin/ai-review-gate (requires ai-setup/tests/run-all.sh's record at ready and merge; bin/ai-sync-tooling runs it before its push; tests: ai-setup/tests/ai-guard-cases.sh, run-all-cases.sh, ai-fail-closed-cases.sh)

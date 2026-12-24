@@ -174,7 +174,8 @@ if says 'cannot fetch dev'; then no "a fetch that works says nothing"; else ok "
 remote; git -C "$r" remote set-url origin "$tmp/missing.git"; run "$bin" T-1 b1
 assigned "offline: says so and grades with the last fetch" 'cannot fetch dev.*last fetched'
 remote; mkdir -p "$tmp/slow"; cp "$here/ai-assign" "$here/ai-risk" "$here/_ai-lib.sh" "$tmp/slow/"
-sed -i.bak 's/AI_GATE_FETCH_SECS:-6/AI_GATE_FETCH_SECS:-1/' "$tmp/slow/_ai-lib.sh"
+sed -i.bak 's/^  local p w secs=6$/  local p w secs=1/' "$tmp/slow/_ai-lib.sh"
+grep -qx '  local p w secs=1' "$tmp/slow/_ai-lib.sh" || no "the time limit to shorten is no longer in _ai-lib.sh"
 printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != fetch ] || exec sleep 20; done\nexec %s "$@"\n' "$(command -v git)" > "$tmp/slow/git"; chmod +x "$tmp/slow/git"
 start=$SECONDS; PATH="$tmp/slow:$PATH" AI_GATE_FETCH_SECS=30 run "$tmp/slow/ai-assign" T-1 b1
 assigned "a fetch that hangs is cut off, and it still grades" 'cannot fetch dev'

@@ -243,6 +243,15 @@ fresh; gate_says merge 'echo "ai-review-gate: CI record for 000000000000 is ok a
 for h in "ai-ci-record:CI record" "ai-fresh-base:fresh base" "ai-risk:fresh base" "ai-patch-equiv:approval" "ai-review-gate:merge gate" "_ai-lib.sh:lock"; do
   fresh; dev_moves docs/a.md; merge_dev; own_bin; gone "$bin/${h%%:*}"; refused "${h%%:*} is missing" "${h#*:}" 0; done
 
+# --- A head that changes ai-setup/ also needs run-all.sh's record: ai-merge's gate calls are where that is asked.
+tooled() { fresh; mkdir -p "$slot/ai-setup/bin"; echo x > "$slot/ai-setup/bin/x"; push tooling; reapprove; touch "$FAKE/draft"; }
+toolrec() { mkdir -p "$ai/runs/tooling-sha"
+  jq -n --arg s "$H" '{sha:$s,endSha:$s,clean:true,ok:true,suites:[{name:"a-cases.sh",ok:true}]}' | jq "${1:-.}" > "$ai/runs/tooling-sha/$H.json"; }
+tooled; refused "tooling: no test record" "merge gate: .*run-all.sh" 0
+yes_no "tooling: that draft is not marked ready" [ "$(readies)" = 0 ]
+tooled; toolrec '.ok = false'; refused "tooling: a record that is not green" "merge gate: .*not green" 0
+tooled; toolrec; run; landed "tooling: with a green record it lands"
+
 # --- The PR changes while it is judged
 fresh; gate_says ready 'git -C "$FAKE/repo" commit -q --allow-empty -m race; git -C "$FAKE/repo" push -q origin dev'; refused "the base moves while the checks run" "fresh base: .*moved during the checks" 0
 fresh; touch "$FAKE/draft"; gate_says ready 'out=$("$(dirname "$0")/real-gate" "$@"); echo main > "$FAKE/base"; echo "$out"; exit 0'; refused "retargeted before it leaves draft" "ready gate: .*into main" 0

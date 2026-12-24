@@ -14,8 +14,12 @@
 # Only gh's stdout is read, and an answer or a git read the gate can't use denies.
 # Every ticket PR also needs, where the project records CI (`<project>/.ai-setup/runs/ci-sha/` exists; override
 # with AI_SETUP_CI_RECORDS), a record for the PR head SHA with ok and clean true (`pnpm pipeline ci` writes it).
+# A head that changes ai-setup/ also needs a green record of tests/run-all.sh for that commit: at every merge, and at
+# ready for a ticket branch.
 # Prints the reason; exit 0 allow, exit 1 deny.
 set -uo pipefail
+# The gate judges the repository it runs in; these would point it at another one.
+unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
 here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
 min=${AI_REVIEW_MIN_LINES:-50}
 binary_lines=10
@@ -29,10 +33,25 @@ ci_records_dir() {
   elif [ -n "${1:-}" ]; then echo "$(dirname "$1")/runs/ci-sha"
   fi
 }
-# require_ci_record <records dir> <head sha> <next command>: the record lookup shared by ready and merge.
-# A project without the folder records no CI, so there is nothing to require.
+# require_tooling_record <head sha> <next command>: nothing to require unless the head changes ai-setup/.
+require_tooling_record() {
+  local rec short=${1:0:12} found how
+  ai_has_tooling "$1" || return 0
+  git cat-file -e "$1^{commit}" 2>/dev/null || { bounded_fetch "$1" && git cat-file -e "$1^{commit}" 2>/dev/null; } ||
+    deny "$short is not in this repository and could not be fetched, so the gate can't tell whether it changes ai-setup/: check the network, git fetch origin, then $2."
+  ai_tooling_changed "$1" || return 0
+  how="Check that commit out in a clean slot, run ai-setup/tests/run-all.sh from the project folder (merge the base first if the script is missing), then $2."
+  rec=$(ai_tooling_record "$1") && [ -f "$rec" ] || deny "$short changes ai-setup/ and has no record of its tests${rec:+ (looked for $rec)}. $how"
+  jq -es --arg h "$1" 'length == 1 and (.[0] | .ok == true and .clean == true and .sha == $h and .endSha == $h
+    and (.suites | type == "array" and length > 0 and all(.[]; .ok == true)))' "$rec" >/dev/null 2>&1 && return 0
+  found=$(jq -r '"ok=\(.ok) clean=\(.clean) sha=\(.sha) endSha=\(.endSha) suites not passed: \([.suites[]? | select(.ok != true) | "\(.name) (\(.reason))"] | join(", "))"' "$rec" 2>/dev/null) || found="unreadable JSON"
+  deny "the tooling test record for $short is not green ($rec has $found). $how"
+}
+# require_ci_record <records dir> <head sha> <next command>: the record lookups shared by ready and merge.
+# A project without the folder records no CI, so there is no CI record to require.
 require_ci_record() {
   local rec=$1/$2.json short=${2:0:12} found
+  require_tooling_record "$2" "$3"
   [ -d "$1" ] || return 0
   [ -f "$rec" ] || deny "no CI record for $short (looked for $rec, found no file): run pnpm pipeline ci on the pushed head, then $3. A later commit, a base merge included, needs its own run."
   jq -e '.ok == true and .clean == true and ((.endSha // .sha) == .sha)' "$rec" >/dev/null 2>&1 && return 0

@@ -49,8 +49,11 @@ FAIL_GIT=diff edits nz "git diff fails"                  .   weak   dev...HEAD
 # --- ai-stop-gate: with a failing gate command, exit 2 means the gate ran; exit 0 means it was skipped.
 project() { git init -q -b "$2" "$1"; mkdir -p "$1/.ai-setup"; echo '{"stopGate":"false"}' > "$1/.ai-setup/config.json"
   printf '.ai-setup/.state/\n' > "$1/.gitignore"; git -C "$1" add -A; git -C "$1" commit -qm base; git -C "$1" switch -q -c t/T-1-x; }
+# These rows are about the gate's git reads, so the machine must not decide them: ai-stop-gate skips the gate under load or
+# while a full CI runs. A state folder of its own turns the load gate off (the host's limit would override a project's).
+mkdir -p "$tmp/state/ai-setup/load-gate"; : > "$tmp/state/ai-setup/load-gate/disabled"
 stop() { local want=$1 label=$2 dir=$3 out rc
-  out=$(jq -n --arg d "$dir" '{cwd:$d,session_id:"s"}' | "$bin/ai-stop-gate" 2>&1); rc=$?
+  out=$(jq -n --arg d "$dir" '{cwd:$d,session_id:"s"}' | XDG_STATE_HOME="$tmp/state" "$bin/ai-stop-gate" 2>&1); rc=$?
   ok "$([ $rc -eq "$want" ] && echo 1)" "stop-gate: $label" "rc=$rc $out"; rm -rf "$dir/.ai-setup/.state"; }
 project "$tmp/clean" main; project "$tmp/nomain" dev
 stop 0 "clean, nothing ahead of main: skipped"                        "$tmp/clean"
@@ -72,7 +75,8 @@ FAIL_GIT=diff sync "git diff fails: nothing is pushed or merged"
 
 # A script or hook that is new in the sync and matches no riskPaths entry is named, on stdout and in the PR body.
 w=$tmp/warn; git init -q --bare "$tmp/warn.git"; git init -q -b main "$w"; git -C "$w" remote add origin "$tmp/warn.git"
-mkdir -p "$w/.ai-setup" "$w/ai-setup/bin" "$w/ai-setup/hooks"
+mkdir -p "$w/.ai-setup" "$w/ai-setup/bin" "$w/ai-setup/hooks" "$w/ai-setup/tests"
+printf '#!/bin/sh\nexit 0\n' > "$w/ai-setup/tests/run-all.sh"; chmod +x "$w/ai-setup/tests/run-all.sh"
 echo '{"riskPaths":["ai-setup/bin/listed"]}' > "$w/.ai-setup/config.json"; echo old > "$w/ai-setup/bin/edited"
 git -C "$w" add -A; git -C "$w" commit -qm base; git -C "$w" push -q origin main main:dev
 echo new > "$w/ai-setup/bin/edited"; echo x > "$w/ai-setup/bin/listed"; echo x > "$w/ai-setup/bin/fresh"; echo x > "$w/ai-setup/hooks/extra"
@@ -82,5 +86,25 @@ line=$(grep 'not in riskPaths' <<<"$out")
 ok "$([ $rc -eq 0 ] && [[ "$line" == *ai-setup/bin/fresh* && "$line" == *ai-setup/hooks/extra* ]] && echo 1)" "sync-tooling: names new unlisted scripts and hooks" "rc=$rc $out"
 ok "$([ -n "$line" ] && [[ "$line" != *bin/listed* && "$line" != *bin/edited* ]] && echo 1)" "sync-tooling: not a listed one, nor an edited one" "$line"
 ok "$(grep -q 'ai-setup/bin/fresh' "$tmp/gh.log" && echo 1)" "sync-tooling: the PR body says it too" "$(cat "$tmp/gh.log")"
+
+# The tooling tests run on the merged tree before anything is pushed.
+s=$tmp/sync2; git init -q --bare "$tmp/origin2.git"; git init -q -b main "$s"; git -C "$s" remote add origin "$tmp/origin2.git"
+mkdir -p "$s/projects/demo/.ai-setup" "$s/ai-setup/tests"; echo '{}' > "$s/projects/demo/.ai-setup/config.json"; echo base > "$s/README.md"
+git -C "$s" add -A; git -C "$s" commit -qm base; git -C "$s" push -q origin main main:dev
+# tooling <exit code|none>: main gets a tooling commit whose run-all.sh exits that way (none: no script).
+tooling() { mkdir -p "$s/ai-setup/tests"; echo "$1" > "$s/ai-setup/t"
+  [ "$1" = none ] || { printf '#!/bin/sh\npwd >> "%s/runall.log"\nexit %s\n' "$tmp" "$1" > "$s/ai-setup/tests/run-all.sh"; chmod +x "$s/ai-setup/tests/run-all.sh"; }
+  git -C "$s" add -A; git -C "$s" commit -qm "tooling $1"; git -C "$s" push -q origin main; }
+synced() { : > "$tmp/gh.log"; : > "$tmp/runall.log"; out=$(cd "$s" && "$bin/ai-sync-tooling" dev 2>&1); rc=$?
+  pushed=$(git -C "$tmp/origin2.git" for-each-ref --format='%(refname:short)' 'refs/heads/t/*')
+  git -C "$s" worktree prune; git -C "$s" for-each-ref --format='%(refname:short)' 'refs/heads/t/*' | xargs -n1 git -C "$s" branch -qD 2>/dev/null; }
+for code in none 1 2; do
+  tooling "$code"; synced
+  ok "$([ $rc -ne 0 ] && [ ! -s "$tmp/gh.log" ] && [ -z "$pushed" ] && [[ "$out" == *"tooling tests did not pass"* ]] && echo 1)" \
+    "sync-tooling: run-all.sh $code: nothing is pushed and gh is not called" "rc=$rc gh=$(cat "$tmp/gh.log") pushed=$pushed $out"
+done
+tooling 0; synced
+ok "$([ $rc = 0 ] && grep -q 'pr merge' "$tmp/gh.log" && [ -n "$pushed" ] && [[ "$(cat "$tmp/runall.log")" == */slot/projects/demo ]] && echo 1)" \
+  "sync-tooling: green tests in the slot's project folder, then pushed and merged" "rc=$rc ran=$(cat "$tmp/runall.log") $out"
 
 exit $fail
