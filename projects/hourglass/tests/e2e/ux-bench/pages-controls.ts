@@ -18,7 +18,7 @@ export async function needOne(what: string, ...candidates: Locator[]): Promise<L
   return found;
 }
 
-export const dialogOf = (page: Page) => page.getByRole("dialog").filter({ visible: true }).first();
+export const dialogOf = (page: Page) => page.getByRole("dialog").or(page.getByRole("alertdialog")).filter({ visible: true }).first();
 
 const CREATE_PROJECT = /^(create|new|add)( a)? project$/i;
 export const createProject = (page: Page) => needOne("Create project button", page.getByRole("button", { name: CREATE_PROJECT }), page.getByRole("link", { name: CREATE_PROJECT }));

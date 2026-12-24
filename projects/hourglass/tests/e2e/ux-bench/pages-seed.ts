@@ -36,7 +36,7 @@ const PEOPLE: [name: string, role: Role, email?: string][] = [
 
 const CLIENTS = ["Acme Co", "Globex", "Initech", "Umbrella Labs", "Soylent Foods", "Stark Industries"];
 const COLORS = ["#2563eb", "#db2777", "#16a34a", "#ea580c", "#9333ea", "#0891b2"];
-export const LONG_PROJECT = "Customer onboarding redesign for the northern region, second phase with accessibility and docs review";
+export const LONG_PROJECT = "Customer onboarding redesign for the northern region, second phase with accessibility and doc review";
 
 type ProjectSpec = [name: string, client: number | null, flags?: "archived" | "untimed"];
 const PROJECTS: ProjectSpec[] = [
@@ -170,7 +170,6 @@ async function mainWorkspace(db: postgres.Sql, owner: Person, memberId: string) 
     members: people.map((p) => ({ id: p.id, label: p.name, role: p.role })),
     invites,
     weekEntries: written.filter((e) => weekTexts.has(e.description)).map((e) => ({ id: e.id, label: e.description })),
-    entryCount: written.length,
   };
 }
 
