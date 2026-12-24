@@ -1,13 +1,14 @@
 "use server";
 
 import { isAPIError } from "better-auth/api";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { isValidEmail, parseLoginInput, PASSWORD_MAX } from "@/lib/login-input";
 import { tooMany } from "@/lib/too-many-attempts";
 import { getAuth } from "@/server/auth";
+import { credentialStamp, discardSession, revokeIfCredentialChanged, sessionCookieName } from "@/server/credential-stamp";
 import { checkLogin, checkSignup } from "@/server/rate-limit";
-import { clientIp, field, isTimeZone, safeNext } from "@/server/request";
+import { clientIp, field, isTimeZone, nameField, safeNext } from "@/server/request";
 import { invitedEmailFor, registerAccount } from "@/server/signup";
 
 export type FormState = { error?: string } | undefined;
@@ -16,22 +17,23 @@ export type FormState = { error?: string } | undefined;
 const BAD_LOGIN = "Invalid email or password.";
 
 export async function signUp(_prev: FormState, form: FormData): Promise<FormState> {
-  const name = field(form, "name").trim();
+  const name = nameField(form, "name", "Enter your name (up to 80 characters).");
   const email = field(form, "email").trim().toLowerCase();
   const password = field(form, "password");
-  const workspaceName = field(form, "workspace").trim();
+  const workspace = nameField(form, "workspace", "Name your workspace (up to 80 characters).");
   const tz = field(form, "timezone");
   const timezone = isTimeZone(tz) ? tz : "UTC";
   const invite = field(form, "invite");
 
-  if (!name || name.length > 80) return { error: "Enter your name (up to 80 characters)." };
+  if (!name.ok) return { error: name.error };
   if (!isValidEmail(email)) return { error: "Enter a valid email address." };
   if (password.length < 8 || password.length > PASSWORD_MAX) return { error: "Use a password of 8 to 128 characters." };
-  if (!invite && (!workspaceName || workspaceName.length > 80)) return { error: "Name your workspace (up to 80 characters)." };
+  if (!invite && !workspace.ok) return { error: workspace.error };
   const verdict = checkSignup(email, Date.now(), await invitedEmailFor(invite));
   if (!verdict.ok) return { error: tooMany("sign-up attempts", verdict.retryAfter) };
 
-  const created = await registerAccount({ name, email, password, timezone, workspaceName: invite ? null : workspaceName });
+  const workspaceName = !invite && workspace.ok ? workspace.value : null;
+  const created = await registerAccount({ name: name.value, email, password, timezone, workspaceName });
   // Don't confirm whether the address already has an account.
   if (!created.ok) return { error: "We couldn't create an account with those details. If you already have one, log in instead." };
   // Someone joining through an invite link accepts it next; everyone else now owns their new workspace.
@@ -51,15 +53,34 @@ export async function logIn(_prev: FormState, form: FormData): Promise<FormState
   return { error: "retryAfter" in outcome ? tooMany("failed attempts", outcome.retryAfter) : BAD_LOGIN };
 }
 
-/** True when better-auth signed the user in, false when it refused the credentials; anything else is a real failure. */
+/**
+ * True when better-auth signed the user in, false when it refused the credentials; anything else is a real failure.
+ * A password change that committed while the login was verifying revokes the new session and counts as a refusal.
+ */
 async function credentialsAccepted(email: string, password: string): Promise<boolean> {
+  const stamp = await credentialStamp(email);
+  let token: string;
   try {
-    await getAuth().api.signInEmail({ body: { email, password }, headers: await headers() });
-    return true;
+    ({ token } = await getAuth().api.signInEmail({ body: { email, password }, headers: await headers() }));
   } catch (err) {
     if (isAPIError(err)) return false;
     throw err;
   }
+  let revoked: boolean;
+  try {
+    revoked = await revokeIfCredentialChanged(token, stamp);
+  } catch (err) {
+    await discardSession(token);
+    await clearSessionCookie().catch(() => undefined);
+    throw err;
+  }
+  if (revoked) await clearSessionCookie();
+  return !revoked;
+}
+
+async function clearSessionCookie(): Promise<void> {
+  const name = await sessionCookieName();
+  (await cookies()).delete({ name, path: "/", secure: name.startsWith("__Secure-") });
 }
 
 export async function logOut(): Promise<void> {

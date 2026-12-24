@@ -1,12 +1,13 @@
-import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+import { formatInTimeZone } from "date-fns-tz";
 import { parseDuration } from "./duration";
 import { formatClock, parseClock } from "./manual-entry";
-import { addDays, localDate } from "./zone";
+import { type ClockText, missingTime, wallInstants } from "./wall-time";
+import { addDays, localDate, localDateTime } from "./zone";
 
 /** The fields of an entry's time editor, as the user types them: the start's local date and two local clocks. */
 export type RangeFields = { date: string; start: string; end: string };
 export type EntrySpan = { startedAt: Date; endedAt: Date };
-export type TimeEdit = { ok: true; startAt: Date; endAt: Date } | { ok: false; error: string };
+export type TimeEdit = { ok: true; startAt: Date; endAt: Date } | { ok: false; error: string; field?: "start" | "end" };
 
 const fail = (error: string): TimeEdit => ({ ok: false, error });
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -31,24 +32,23 @@ const sameClock = (text: string, original: Date, timeZone: string): boolean => {
   return minutes !== null && formatClock(minutes) === formatInTimeZone(original, timeZone, "HH:mm");
 };
 
-/** `:ss` of the local clock when `text` still reads as the minute `original` is in, else `:00`: an untouched field keeps its seconds. */
-const seconds = (text: string, original: Date, timeZone: string): string => (sameClock(text, original, timeZone) ? formatInTimeZone(original, timeZone, "ss") : "00");
-
-function instantOf(date: string, text: string, original: Date, timeZone: string): Date | null {
-  const minutes = parseClock(text);
-  if (minutes === null) return null;
-  return fromZonedTime(`${date}T${formatClock(minutes)}:${seconds(text, original, timeZone)}`, timeZone);
-}
+type Named = { date: string; minutes: number; text: string; original: Date; after?: Date };
 
 /**
- * Where the end falls, relative to `fields.date`. An End the user left alone keeps the entry's saved day offset (so a
- * 25 or 49 hour entry survives a save or a date change). An End the user typed is re-derived: it is read on the
- * start's date, so an end that is not after the start is an error and the next day is never assumed.
+ * A time left alone on its own day keeps the saved instant, second occurrence included. Else a time that happens twice
+ * takes the first occurrence after `after`, else the first. Undefined when the day skips it.
  */
-function endInstant(fields: RangeFields, original: EntrySpan, timeZone: string): { endAt: Date | null; days: number } {
-  const days = sameClock(fields.end, original.endedAt, timeZone) ? savedOffset(original, timeZone) : 0;
-  return { endAt: instantOf(addDays(fields.date, days), fields.end, original.endedAt, timeZone), days };
+function instantOf({ date, minutes, text, original, after }: Named, timeZone: string): Date | undefined {
+  const untouched = sameClock(text, original, timeZone);
+  if (untouched && date === localDate(original, timeZone)) return original;
+  const seconds = untouched ? formatInTimeZone(original, timeZone, "ss") : "00";
+  const both = wallInstants(date, `${formatClock(minutes)}:${seconds}`, timeZone);
+  return both.find((at) => after && at > after) ?? both[0];
 }
+
+/** How many days after `fields.date` the end is read. An End the user left alone keeps the saved day offset (so a 25 or 49 hour entry survives a save or a date change); a typed one is on the start's date. */
+const endDays = (fields: RangeFields, original: EntrySpan, timeZone: string): number =>
+  sameClock(fields.end, original.endedAt, timeZone) ? savedOffset(original, timeZone) : 0;
 
 const clockMinutes = (date: Date, timeZone: string): number => parseClock(formatInTimeZone(date, timeZone, "HH:mm")) ?? 0;
 
@@ -60,9 +60,15 @@ function stretchesPastADay(fields: RangeFields, days: number, original: EntrySpa
   return was < 1440 && now >= 1440;
 }
 
+function orderProblem(startAt: Date, endAt: Date): string | null {
+  const years = [startAt, endAt].map((d) => d.getUTCFullYear());
+  if (Math.min(...years) < EARLIEST_YEAR || Math.max(...years) > LATEST_YEAR) return "Times must be between the years 2000 and 2099.";
+  return endAt.getTime() <= startAt.getTime() ? END_BEFORE_START : null;
+}
+
 /** How many days after `fields.date` the saved end falls (the editor's "+N" hint); 0 for a typed end or fields that do not parse. */
 export function editedEndOffset(fields: RangeFields, original: EntrySpan, timeZone: string): number {
-  return DATE.test(fields.date) ? endInstant(fields, original, timeZone).days : 0;
+  return DATE.test(fields.date) ? endDays(fields, original, timeZone) : 0;
 }
 
 /**
@@ -70,17 +76,32 @@ export function editedEndOffset(fields: RangeFields, original: EntrySpan, timeZo
  * not the number of hours between the old instants. An end that is not after the start is an error: the editor never
  * guesses a next day. A start change never turns an entry under 24 hours into one of 24 hours or more.
  */
-export function editEntryRange(fields: RangeFields, original: EntrySpan, timeZone: string): TimeEdit {
+export function editEntryRange(fields: RangeFields, original: EntrySpan, timeZone: string, clockText?: ClockText): TimeEdit {
   if (!DATE.test(fields.date) || addDays(fields.date, 0) !== fields.date) return fail("Pick a date.");
-  const startAt = instantOf(fields.date, fields.start, original.startedAt, timeZone);
-  if (!startAt) return fail("Enter a start time like 09:00.");
-  const { endAt, days } = endInstant(fields, original, timeZone);
-  if (!endAt) return fail("Enter an end time like 17:00.");
-  const years = [startAt, endAt].map((d) => d.getUTCFullYear());
-  if (Math.min(...years) < EARLIEST_YEAR || Math.max(...years) > LATEST_YEAR) return fail("Times must be between the years 2000 and 2099.");
-  if (endAt.getTime() <= startAt.getTime()) return fail(END_BEFORE_START);
+  const missing = (field: "start" | "end", date: string, minutes: number): TimeEdit => ({ ok: false, error: missingTime(date, formatClock(minutes), timeZone, clockText), field });
+  const start = parseClock(fields.start);
+  if (start === null) return fail("Enter a start time like 09:00.");
+  const startAt = instantOf({ date: fields.date, minutes: start, text: fields.start, original: original.startedAt }, timeZone);
+  if (!startAt) return missing("start", fields.date, start);
+  const end = parseClock(fields.end);
+  if (end === null) return fail("Enter an end time like 17:00.");
+  const days = endDays(fields, original, timeZone);
+  const endDate = addDays(fields.date, days);
+  const endAt = instantOf({ date: endDate, minutes: end, text: fields.end, original: original.endedAt, after: startAt }, timeZone);
+  if (!endAt) return missing("end", endDate, end);
+  const problem = orderProblem(startAt, endAt);
+  if (problem) return fail(problem);
   if (stretchesPastADay(fields, days, original, timeZone)) return fail(STRETCHES);
   return { ok: true, startAt, endAt };
+}
+
+/** The running timer's new start, from a `datetime-local` value. Left alone it keeps its instant; a doubled time takes the first occurrence. */
+export function editStartTime(value: string, original: Date, timeZone: string, clockText?: ClockText): { ok: true; startAt: Date } | { ok: false; error: string } {
+  if (value === localDateTime(original, timeZone)) return { ok: true, startAt: original };
+  const [date = "", clock = ""] = value.split("T");
+  if (Number.isNaN(Date.parse(`${date}T${clock}Z`))) return { ok: false, error: "Enter a date and time." };
+  const [startAt] = wallInstants(date, clock, timeZone);
+  return startAt ? { ok: true, startAt } : { ok: false, error: missingTime(date, clock, timeZone, clockText) };
 }
 
 /** A typed duration (any `parseDuration` form) keeps the start and moves the end. */

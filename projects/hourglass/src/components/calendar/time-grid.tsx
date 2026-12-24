@@ -6,7 +6,8 @@ import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "reac
 import { Button } from "@/components/ui/button";
 import { layoutDay, minuteOfDay, openingMinute, type DayItem } from "@/lib/calendar/layout";
 import { calendarHref, SLOT_MINUTES, type CalendarView, type SlotMinutes } from "@/lib/calendar/nav";
-import { entryDurationSeconds, formatDuration, localDate } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { entryDurationSeconds, localDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { EntryBlock, HEADER_PX, MIN_BLOCK_PX, SLOT_PX } from "./entry-block";
 import { EntryGroup } from "./entry-group";
@@ -75,6 +76,8 @@ function useGridScroll(rangeKey: string, pxPerMinute: number, opening: () => { m
     // Only a narrow screen scrolls sideways: show the day before today, today and the day after.
     const column = el.querySelector<HTMLElement>("[data-ux=day-header]")?.offsetWidth ?? 0;
     el.scrollLeft = Math.max(0, dayIndex - 1) * column;
+    // From here the page is hydrated and the grid stays put: what a browser test waits for.
+    el.dataset.opened = rangeKey;
     remember();
   });
   useLayoutEffect(() => {
@@ -136,7 +139,6 @@ export function TimeGrid({ view, dates, entries, totals, totalSeconds, now, time
               last={i === days.length - 1}
               nowMinute={nowMinute}
               now={now}
-              timeZone={timeZone}
               slot={slot}
               onOpen={onOpen}
               onCreate={onCreate}
@@ -164,6 +166,7 @@ function EmptyRange({ view }: { view: CalendarView }) {
 }
 
 function Corner({ slot, onSlot, totalSeconds, onAdd }: { slot: SlotMinutes; onSlot: (slot: SlotMinutes) => void; totalSeconds: number; onAdd: () => void }) {
+  const fmt = useFormat();
   const at = SLOT_MINUTES.indexOf(slot);
   const steps = [
     { name: "Zoom out", next: SLOT_MINUTES[at + 1], Icon: Minus },
@@ -180,7 +183,7 @@ function Corner({ slot, onSlot, totalSeconds, onAdd }: { slot: SlotMinutes; onSl
           </IconTip>
         ))}
       </div>
-      <span className="text-xs font-semibold tabular-nums sm:hidden">{formatDuration(totalSeconds, "full")}</span>
+      <span className="text-xs font-semibold tabular-nums sm:hidden">{fmt.duration(totalSeconds)}</span>
       <span aria-live="polite" className="sr-only">
         {slot} minute slots
       </span>
@@ -197,6 +200,7 @@ function Corner({ slot, onSlot, totalSeconds, onAdd }: { slot: SlotMinutes; onSl
 type HeaderProps = { ref?: React.Ref<HTMLDivElement>; date: string; slot: SlotMinutes; linked: boolean; today: boolean; last: boolean; total: number };
 
 function DayHeader({ ref, date, slot, linked, today, last, total }: HeaderProps) {
+  const fmt = useFormat();
   return (
     <div
       ref={ref}
@@ -211,7 +215,7 @@ function DayHeader({ ref, date, slot, linked, today, last, total }: HeaderProps)
       <p className="truncate text-xs text-muted-foreground">
         <span className="sr-only">Total </span>
         <span data-testid="calendar-day-total" className={cn("tabular-nums", total > 0 && "font-semibold text-foreground")}>
-          {formatDuration(total, "full")}
+          {fmt.duration(total)}
         </span>
       </p>
     </div>
@@ -283,9 +287,9 @@ type ColumnProps = {
   today: boolean;
   last: boolean;
   nowMinute: number;
-} & Pick<Props, "now" | "timeZone" | "slot" | "onOpen" | "onCreate">;
+} & Pick<Props, "now" | "slot" | "onOpen" | "onCreate">;
 
-function DayColumn({ index, date, items, today, last, nowMinute, now, timeZone, slot, onOpen, onCreate }: ColumnProps) {
+function DayColumn({ index, date, items, today, last, nowMinute, now, slot, onOpen, onCreate }: ColumnProps) {
   const pxPerMinute = SLOT_PX / slot;
   // A click on empty grid starts an entry at the slot under the pointer (at most an hour wide, so 2-hour zoom stays precise).
   const createAt = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -308,14 +312,14 @@ function DayColumn({ index, date, items, today, last, nowMinute, now, timeZone, 
     >
       {today && <NowLine top={nowMinute * pxPerMinute} />}
       {items.map((item) => (
-        <Placed key={item.kind === "entry" ? `${item.entry.id}:${date}` : `${item.reason}:${item.parts[0]!.entry.id}`} item={item} now={now} timeZone={timeZone} pxPerMinute={pxPerMinute} onOpen={onOpen} />
+        <Placed key={item.kind === "entry" ? `${item.entry.id}:${date}` : `${item.reason}:${item.parts[0]!.entry.id}`} item={item} now={now} pxPerMinute={pxPerMinute} onOpen={onOpen} />
       ))}
     </div>
   );
 }
 
 /** An item in its place: top and height are its minutes; only the 24px minimum makes a box taller than its time. */
-function Placed({ item, now, timeZone, pxPerMinute, onOpen }: { item: DayItem<CalendarEntry>; now: Date; timeZone: string; pxPerMinute: number; onOpen: (entry: CalendarEntry) => void }) {
+function Placed({ item, now, pxPerMinute, onOpen }: { item: DayItem<CalendarEntry>; now: Date; pxPerMinute: number; onOpen: (entry: CalendarEntry) => void }) {
   const real = (item.endMinute - item.startMinute) * pxPerMinute;
   const height = Math.max(real, MIN_BLOCK_PX);
   const covered = item.coveredMinutes * pxPerMinute;
@@ -332,9 +336,9 @@ function Placed({ item, now, timeZone, pxPerMinute, onOpen }: { item: DayItem<Ca
       }}
     >
       {item.kind === "entry" ? (
-        <EntryBlock block={item} seconds={item.entry.durationSeconds ?? entryDurationSeconds(item.entry, now)} timeZone={timeZone} height={height} covered={covered} onOpen={onOpen} />
+        <EntryBlock block={item} seconds={item.entry.durationSeconds ?? entryDurationSeconds(item.entry, now)} height={height} covered={covered} onOpen={onOpen} />
       ) : (
-        <EntryGroup group={item} now={now} timeZone={timeZone} height={height} covered={covered} onOpen={onOpen} />
+        <EntryGroup group={item} now={now} height={height} covered={covered} onOpen={onOpen} />
       )}
     </div>
   );

@@ -10,7 +10,8 @@ import { usePickState } from "@/components/tracker/use-pick-state";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, Input, Label } from "@/components/ui/input";
-import { editManualField, formatClock, formatDuration, planManualSubmit, type Concerns } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import { editManualField, formatClock, planManualSubmit, type Concerns } from "@/lib/time";
 
 /** Where the new entry starts: a local date, the minute of that day and how long it runs. */
 export type Slot = { date: string; startMinute: number; minutes: number };
@@ -38,6 +39,7 @@ function CreateForm({ slot, now, timeZone, onClose, onSaved }: Props & { slot: S
   const [saving, setSaving] = useState(false);
   const [asked, setAsked] = useState<Concerns | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const fmt = useFormat();
   // The duration follows the two clock fields, as in the tracker's manual form.
   const fields = editManualField({ start, end, duration: "" }, "end", end);
   const plan = planManualSubmit({ fields, edited: "end", date, timeZone, overnightConfirmed: false });
@@ -95,13 +97,13 @@ function CreateForm({ slot, now, timeZone, onClose, onSaved }: Props & { slot: S
       </div>
       {(overnight || future) && (
         <p className="text-xs text-muted-foreground">
-          {overnight && `Ends the next day, ${formatDuration(plan.seconds, "compact")} long. `}
+          {overnight && `Ends the next day, ${fmt.duration(plan.seconds)} long. `}
           {future && "Starts in the future."}
         </p>
       )}
       <FormError message={error} />
       {asked ? (
-        <EntryConfirm plain concerns={asked} timeZone={timeZone} disabled={saving} confirmLabel="Add anyway" onFix={() => setAsked(null)} onConfirm={() => void save(true)} />
+        <EntryConfirm plain concerns={asked} disabled={saving} confirmLabel="Add anyway" onFix={() => setAsked(null)} onConfirm={() => void save(true)} />
       ) : (
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>

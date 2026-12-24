@@ -5,7 +5,8 @@ import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { calendarHref, shiftDate, VIEWS, type CalendarView, type SlotMinutes } from "@/lib/calendar/nav";
-import { formatDuration, type WeekStart } from "@/lib/time";
+import { useFormat } from "@/lib/format/provider";
+import type { WeekStart } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { DateRangePicker } from "./date-range-picker";
 import { IconTip } from "./icon-tip";
@@ -26,6 +27,7 @@ type Props = {
 
 /** One row: the Week/Day switch, settings, the date field, previous and next, and the total of what is shown. */
 export function CalendarToolbar({ view, date, today, weekStartsOn, slot, totalSeconds, onPick, onSlot }: Props) {
+  const fmt = useFormat();
   const steps = [
     { name: `Previous ${view}`, by: -1, Icon: ChevronLeft },
     { name: `Next ${view}`, by: 1, Icon: ChevronRight },
@@ -53,7 +55,7 @@ export function CalendarToolbar({ view, date, today, weekStartsOn, slot, totalSe
       <p className="ml-auto hidden items-baseline gap-2 text-sm whitespace-nowrap text-muted-foreground sm:flex">
         {VIEW_LABEL[view]} total
         <span data-testid="calendar-total" className="text-base font-semibold text-foreground tabular-nums">
-          {formatDuration(totalSeconds, "full")}
+          {fmt.duration(totalSeconds)}
         </span>
       </p>
     </div>

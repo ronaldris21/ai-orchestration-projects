@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import * as schema from "@/db/schema";
 import type { Context } from "@/server/context";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
@@ -40,7 +41,7 @@ async function makeUser(label: string) {
 async function actAs(userId: string, workspaceId: string) {
   const m = await resolveMembership(db, userId, workspaceId);
   if (!m || m.workspace.id !== workspaceId) throw new Error("not a member");
-  current.ctx = { user: { id: userId, name: "t", email: "t@example.test", timezone: "UTC" }, workspace: m.workspace, role: m.role, sessionId: "s" };
+  current.ctx = { user: { id: userId, name: "t", email: "t@example.test", timezone: "UTC", prefs: DEFAULT_PREFERENCES }, workspace: m.workspace, role: m.role, sessionId: "s" };
 }
 
 /** Alice owns workspace A; Bob and Eve are members of A; Carol owns workspace B and Bob is a member of B too. */
@@ -220,6 +221,19 @@ describe("duplicate and continue", () => {
     const page = await import("@/app/(app)/tracker/entry-list-actions").then((m) => m.loadEntryPage("2026-12-02"));
     if (!page.ok) throw new Error(page.error);
     expect(page.value.entries.map((e) => e.id)).toEqual([r.value.entry.id, w.entryId]);
+  });
+
+  // CLK-321: America/New_York, 8 Mar 01:00-04:00 (2h) and 1 Nov 00:30-03:00 (3h30).
+  it.each([
+    ["spring", "2026-03-08T06:00:00Z", "2026-03-08T08:00:00Z", "2026-03-08T10:00:00.000Z"],
+    ["autumn", "2026-11-01T04:30:00Z", "2026-11-01T08:00:00Z", "2026-11-01T11:30:00.000Z"],
+  ])("duplicate on a %s clock-change day has the elapsed length of the original", async (_, start, end, copyEnd) => {
+    const w = await world();
+    const seconds = (Date.parse(end) - Date.parse(start)) / 1000;
+    await db.update(timeEntries).set({ startedAt: new Date(start), endedAt: new Date(end), durationSeconds: seconds }).where(eq(timeEntries.id, w.entryId));
+    const r = await actions.duplicateEntryAction(w.entryId);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.entry).toMatchObject({ startedAt: new Date(end), endedAt: new Date(copyEnd), durationSeconds: seconds });
   });
 
   it("duplicate and a time edit answer the overlap question over the wire, and save with the flag", async () => {

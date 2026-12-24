@@ -2,20 +2,21 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import { applyEdits } from "@/components/tracker/entry-edits";
 import { EntryToasts } from "@/components/tracker/entry-toasts";
 import { useEntryActions } from "@/components/tracker/use-entry-actions";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { dayTotals } from "@/lib/calendar/layout";
 import { calendarHref, parseSlot, type CalendarView as View, type SlotMinutes } from "@/lib/calendar/nav";
 import { localDate, type WeekStart } from "@/lib/time";
+import { applyCalendarEdits } from "./calendar-edits";
 import { CalendarToolbar } from "./calendar-toolbar";
 import { CreateDialog, type Slot } from "./create-dialog";
 import { SLOT_PX } from "./entry-block";
 import { EntryDialog } from "./entry-dialog";
 import { TimeGrid } from "./time-grid";
-import { isFinished, type CalendarEntry } from "./types";
+import type { CalendarEntry } from "./types";
 import { useNow } from "./use-now";
+import { useRunningActions } from "./use-running-actions";
 
 type Props = {
   entries: CalendarEntry[];
@@ -56,10 +57,11 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
   const router = useRouter();
   const [slot, setSlot] = useSlot();
   const now = useNow(serverNow, tickFor(slot));
-  const { edits, actions, toasts, dismiss } = useEntryActions();
+  const { edits, actions, toasts, dismiss, patch, notify } = useEntryActions();
+  const running = useRunningActions({ patch, notify });
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState<Slot | null>(null);
-  const shown = useMemo<CalendarEntry[]>(() => [...applyEdits(entries.filter(isFinished), edits), ...entries.filter((e) => !isFinished(e))], [entries, edits]);
+  const shown = useMemo(() => applyCalendarEdits(entries, edits), [entries, edits]);
   const totals = useMemo(() => dayTotals(shown, { timeZone, now }), [shown, timeZone, now]);
   const totalSeconds = dates.reduce((sum, d) => sum + (totals.get(d) ?? 0), 0);
   const open = shown.find((e) => e.id === openId);
@@ -89,7 +91,15 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
         onOpen={(e) => setOpenId(e.id)}
         onCreate={(day, startMinute, minutes) => setCreating({ date: day, startMinute, minutes })}
       />
-      <EntryDialog entry={open && isFinished(open) ? open : null} timeZone={timeZone} actions={actions} onClose={() => setOpenId(null)} />
+      <EntryDialog
+        entry={open ?? null}
+        timeZone={timeZone}
+        now={now}
+        actions={actions}
+        running={running}
+        // A Stop that answers late must not close another entry's dialog.
+        onClose={() => setOpenId((id) => (id === open?.id ? null : id))}
+      />
       <CreateDialog
         slot={creating}
         now={now}

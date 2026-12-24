@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { EntryView } from "@/components/tracker/entry-row";
+import { isUuid } from "@/server/catalog-common";
 import { continueEntry, duplicateEntry } from "@/server/entry-copy";
 import { finishedRow } from "@/server/entry-row";
 import { deleteEntry, restoreEntry, updateEntry, type EntryResult, type NeedsConfirmation } from "@/server/time-entries";
@@ -21,6 +22,10 @@ function settleAsking<T, U>(r: EntryResult<T> | NeedsConfirmation, map: (v: T) =
   return settle(r, map);
 }
 
+/** What an id that can't name an entry, or an undo token, answers: the same as one that is gone. */
+const NO_ENTRY = { ok: false, code: "not_found", error: "Time entry not found." } as const;
+const NO_UNDO = { ok: false, code: "not_found", error: "This delete can no longer be undone." } as const;
+
 /**
  * What a row edit may send: times are ISO strings with an offset. `billable` goes only when the user toggled it;
  * otherwise a newly set project decides. `confirmed` answers the overlap question of a start or end change. Anything
@@ -29,17 +34,20 @@ function settleAsking<T, U>(r: EntryResult<T> | NeedsConfirmation, map: (v: T) =
 export type EntryEdit = { description?: string; billable?: boolean; startAt?: string; endAt?: string; projectId?: string | null; tagIds?: string[]; confirmed?: boolean };
 
 export async function updateEntryAction(id: unknown, patch: EntryEdit): Promise<Confirmable<{ billable: boolean }>> {
+  if (!isUuid(id)) return NO_ENTRY;
   const input = patch && typeof patch === "object" ? patch : {};
   const { description, billable, startAt, endAt, projectId, tagIds, confirmed } = input;
-  return settleAsking(await updateEntry(String(id), { description, billable, startAt, endAt, projectId, tagIds, confirmed }), (e) => ({ billable: e.billable }));
+  return settleAsking(await updateEntry(id, { description, billable, startAt, endAt, projectId, tagIds, confirmed }), (e) => ({ billable: e.billable }));
 }
 
 export async function deleteEntryAction(id: unknown): Promise<TimerActionResult<{ undoToken: string }>> {
-  return settle(await deleteEntry(String(id)), (d) => ({ undoToken: d.undoToken }));
+  if (!isUuid(id)) return NO_ENTRY;
+  return settle(await deleteEntry(id), (d) => ({ undoToken: d.undoToken }));
 }
 
 /** `undoToken` is the only input: the server restores what it kept. */
 export async function restoreEntryAction(undoToken: unknown): Promise<TimerActionResult<{ id: string }>> {
+  if (!isUuid(undoToken)) return NO_UNDO;
   return settle(await restoreEntry(undoToken), (e) => ({ id: e.id }));
 }
 

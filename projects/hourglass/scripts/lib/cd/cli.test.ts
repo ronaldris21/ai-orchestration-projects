@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { parseCdArgs } from "../command-args";
 import { EPHEMERAL, LABEL, launchdPlist } from "./launchd";
-import { parseCdArgs } from "./run";
 
 describe("parseCdArgs", () => {
   it("reads --once, --retry and repeated --only", () => {

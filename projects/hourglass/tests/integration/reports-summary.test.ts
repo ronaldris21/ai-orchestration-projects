@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import * as schema from "@/db/schema";
 import { startOfLocalDay } from "@/lib/time";
 import type { Context } from "@/server/context";
@@ -90,7 +91,7 @@ async function seed(rows: Seed[]) {
 }
 
 function as(person: Person, workspaceId: string, role: Context["role"]) {
-  current.ctx = { user: { id: person.id, name: person.name, email: "x@example.test", timezone: TZ }, workspace: { id: workspaceId, name: "W" }, role, sessionId: "s" };
+  current.ctx = { user: { id: person.id, name: person.name, email: "x@example.test", timezone: TZ, prefs: DEFAULT_PREFERENCES }, workspace: { id: workspaceId, name: "W" }, role, sessionId: "s" };
 }
 
 async function report(input: Partial<Parameters<typeof getSummaryReport>[0]> = {}) {
@@ -383,6 +384,18 @@ describe("getSummaryChart", () => {
     expect(sumOf(c.buckets)).toBe((await report({ from: "2026-03-04", to: "2026-04-07" })).totalSeconds);
     as(w.ann, w.wsA, "member");
     expect(sumOf((await chart("2026-03-04", "2026-04-07")).buckets)).toBe(300);
+  });
+
+  it("starts its weeks on the caller's week start", async () => {
+    const w = await makeWorld();
+    as(w.owner, w.wsA, "owner");
+    current.ctx!.user.prefs = { ...DEFAULT_PREFERENCES, weekStart: "sunday" };
+    // 2026-03-04 is a Wednesday, so the first bucket is clipped and the next starts on Sunday the 8th.
+    const c = await chart("2026-03-04", "2026-04-07");
+    expect(c.buckets.slice(0, 2).map((b) => [b.from, b.to])).toEqual([
+      ["2026-03-04", "2026-03-07"],
+      ["2026-03-08", "2026-03-14"],
+    ]);
   });
 
   it("rejects a bad range", async () => {

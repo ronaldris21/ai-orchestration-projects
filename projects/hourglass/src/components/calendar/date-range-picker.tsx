@@ -1,7 +1,7 @@
 "use client";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import { format, parseISO, subMonths } from "date-fns";
+import { parseISO, subMonths } from "date-fns";
 import { CalendarDays } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,8 @@ type Props = {
 
 // react-day-picker works on the browser's Date objects: a civil date is that day's local midnight, whatever the user's zone setting.
 const toDay = (civil: string) => parseISO(civil);
-const toCivil = (day: Date) => format(day, "yyyy-MM-dd");
+const pad = (n: number) => String(n).padStart(2, "0");
+const toCivil = (day: Date) => `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
 
 const DAY_NAME = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 
