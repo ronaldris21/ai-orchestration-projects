@@ -10,6 +10,7 @@ import {
   countMismatches,
   dataLossProblems,
   formatRecord,
+  lastServed,
   parseRecords,
   deployBlockedReason,
   testHookRefusal,
@@ -150,6 +151,15 @@ describe("rollbackTarget", () => {
   it("is null with no older deploy, or when the running commit isn't in the log", () => {
     expect(rollbackTarget([rec("deploy", A, "ok")], A)).toBeNull();
     expect(rollbackTarget([rec("deploy", A, "ok"), rec("deploy", B, "ok")], C)).toBeNull();
+  });
+});
+
+describe("lastServed", () => {
+  it("is the newest good deploy or rollback, whatever failed or went to testing after it", () => {
+    const log = [rec("deploy", A, "ok"), rec("deploy", B, "ok", A), rec("rollback", A, "ok", B), rec("deploy", C, "failed", A), rec("test-deploy", C, "ok"), rec("rollback", B, "failed", A)];
+    expect(lastServed(log)).toBe(log[2]);
+    expect(lastServed(log.slice(0, 2))).toBe(log[1]);
+    expect(lastServed([rec("deploy", A, "failed")])).toBeNull();
   });
 });
 

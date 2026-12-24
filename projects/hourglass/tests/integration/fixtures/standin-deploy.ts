@@ -7,6 +7,7 @@
 // the backup), argv[8]: the lock name, which must match ^deploy-test-. The regression step runs the single spec
 // tests/e2e/health.spec.ts unless the case sets HOURGLASS_DEPLOY_REGRESSION_SPEC itself. HOURGLASS_STANDIN_TESTING_DB_QUERY
 // is appended to the testing step's database URL (the test step's guard case; use ?port=1, never the production port).
+// HOURGLASS_STANDIN_FIRST_DEPLOY=1 declares a first production deploy; HOURGLASS_STANDIN_LAST_SERVED is the commit the records say it served.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { testingDbUrl, testingDbUrlInNetwork } from "../../../scripts/lib/deploy/database";
@@ -50,7 +51,10 @@ const code = await runDeploy(lock, {
   banner: ` · STAND-IN ${asTesting ? "testing" : "production"}: ${name} on :${port} + ${dbName}`,
   note: "stand-in",
   testing: withTesting ? { app, dbUrl: `${db.url}${process.env.HOURGLASS_STANDIN_TESTING_DB_QUERY ?? ""}` } : null,
-  production: asTesting ? null : { label: "stand-in production", app, db, backupsDir, restoreHint: false },
+  production: asTesting ? null : {
+    label: "stand-in production", app, db, backupsDir, restoreHint: false,
+    firstDeploy: process.env.HOURGLASS_STANDIN_FIRST_DEPLOY === "1", lastServed: process.env.HOURGLASS_STANDIN_LAST_SERVED ?? "",
+  },
   record: (r) => appendFileSync(recordFile, `${formatRecord(r)}\n`),
   settleMs: 0, // the private deploy-test-* lock has no earlier holder to wait for (guard.test.ts proves the wait itself)
 });

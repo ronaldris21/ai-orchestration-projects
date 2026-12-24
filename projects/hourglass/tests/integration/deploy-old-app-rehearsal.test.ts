@@ -18,6 +18,7 @@ import { createRehearsalDb, runMigrations, testingDbUrl, testingDbUrlInNetwork }
 import { rehearsalDbName } from "../../scripts/lib/deploy/history";
 import { type AppTarget, assertStandalone, buildImage, imageRef, runningImage, shaOfImage, smokeTest, startThrowawayApp, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { PROJECT_ROOT } from "../../scripts/lib/env";
+import { prepareSmokeTree } from "../../scripts/lib/deploy/pipeline";
 import { type Lock } from "../../scripts/lib/lock";
 import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
@@ -107,7 +108,7 @@ it.skipIf(!ready)("the plant is expand-shaped: pnpm migrations' classifier allow
   expect((await classifySql(PLANT)).map((s) => s.verdict)).toEqual(["expand", "expand"]);
 });
 
-it.skipIf(!ready)("control: the same image and write smoke pass on a copy migrated without the plant", async () => {
+it.skipIf(!ready)("control: the same image and write smoke pass on a copy migrated without the plant, and a smoke that skips a test does not count (CLK-297)", async () => {
   const copy = await createRehearsalDb(rehearsalDbName(head));
   try {
     await runMigrations(copy.url);
@@ -115,6 +116,9 @@ it.skipIf(!ready)("control: the same image and write smoke pass on a copy migrat
     try {
       await waitHealthy(old.url, head, 60_000);
       await smokeTest(old.url, "rehearsal", head, "  control: ", PROJECT_ROOT, true);
+      const skipping = await prepareSmokeTree(head, work, "skip-src");
+      writeFileSync(join(skipping, "tests", "smoke", "planted.spec.ts"), 'import { test } from "@playwright/test";\ntest.skip("planted", () => {});\n');
+      await expect(smokeTest(old.url, "rehearsal", head, "  planted skip: ", skipping, true)).rejects.toThrow(/skipped a test/);
     } finally {
       await old.stop();
     }

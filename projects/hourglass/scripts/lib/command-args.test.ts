@@ -9,11 +9,13 @@ type Row = { command: GuardedCommand; args: string[]; label: string };
 const row = (command: GuardedCommand, ...args: string[]): Row => ({ command, args, label: [command, ...args.map((a) => a || '""')].join(" ") });
 
 const VALID: [Row, object][] = [
-  [row("deploy", "--env", "production"), { env: "production", allowBranch: false }],
-  [row("deploy", "--env", "testing"), { env: "testing", allowBranch: false }],
-  [row("deploy", "--env", "testing", "--allow-branch"), { env: "testing", allowBranch: true }],
-  [row("deploy", "--allow-branch", "--env", "testing"), { env: "testing", allowBranch: true }],
+  [row("deploy", "--env", "production"), { env: "production", allowBranch: false, firstDeploy: false }],
+  [row("deploy", "--env", "production", "--first-production-deploy"), { env: "production", allowBranch: false, firstDeploy: true }],
+  [row("deploy", "--env", "testing"), { env: "testing", allowBranch: false, firstDeploy: false }],
+  [row("deploy", "--env", "testing", "--allow-branch"), { env: "testing", allowBranch: true, firstDeploy: false }],
+  [row("deploy", "--allow-branch", "--env", "testing"), { env: "testing", allowBranch: true, firstDeploy: false }],
   [row("rollback", "--env", "production"), { env: "production" }],
+  [row("preflight"), {}],
   [row("deploy-dev"), {}],
   [row("deploy-dev", "--sha", "0123abc"), { sha: "0123abc" }],
   [row("deploy-dev", "--sha", "refs/remotes/origin/dev"), { sha: "refs/remotes/origin/dev" }],
@@ -82,6 +84,9 @@ const REPORTED: Refused[] = [
   refused("--dry-run", "deploy", "--dry-run"),
   refused("--env", "deploy", "--allow-branch"),
   refused("--allow-branch", "deploy", "--env", "production", "--allow-branch"),
+  refused("--first-production-deploy", "deploy", "--env", "testing", "--first-production-deploy"),
+  refused("--env", "deploy", "--first-production-deploy"),
+  refused("--env", "preflight", "--env", "production"),
   refused("testing", "rollback", "--env", "testing"),
   refused("--dryrun", "cd:install", "--dryrun"),
   refused("--once", "cd-once", "--once"),
@@ -140,6 +145,7 @@ const fakes = () => {
   return {
     deploy: fake(),
     rollback: fake(),
+    preflight: fake(),
     "deploy-dev": fake(),
     cd: fake(),
     "cd-once": fake(),
@@ -168,6 +174,6 @@ describe("runGuarded", () => {
     const source = readFileSync(join(import.meta.dirname, "..", "pipeline.ts"), "utf8");
     expect(source).toContain("runGuarded(command, process.argv.slice(3), guarded, refuse)");
     expect(source.match(/process\.argv(\.slice\(3\)|\[2\])?/g)).toEqual(["process.argv[2]", "process.argv.slice(3)", "process.argv.slice(3)"]);
-    expect(source).not.toMatch(/\b(cdCommand|cdInstall|cdUninstall|deployDevCommand|deploy|rollback)\(/);
+    expect(source).not.toMatch(/\b(cdCommand|cdInstall|cdUninstall|deployDevCommand|deploy|rollback|preflightCommand)\(/);
   });
 });
