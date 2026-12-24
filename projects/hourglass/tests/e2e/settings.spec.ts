@@ -7,7 +7,7 @@ test("owner renames the workspace and the new name shows in the settings and the
 
   await page.getByRole("button", { name: "Edit" }).click();
   await page.getByLabel("Workspace name").fill("  Renamed Studio ");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByTestId("settings-workspace-name")).toHaveText("Renamed Studio");
   await expect(page.getByTestId("workspace-name")).toHaveText("Renamed Studio");
 
@@ -20,7 +20,7 @@ test("a blank workspace name is rejected with an error and the name stays as it 
   await page.goto("/settings");
   await page.getByRole("button", { name: "Edit" }).click();
   await page.getByLabel("Workspace name").fill("   ");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Workspace name must be 1–80 characters.")).toBeVisible();
 
   await page.getByRole("button", { name: "Cancel" }).click();
