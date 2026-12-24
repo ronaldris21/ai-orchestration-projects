@@ -225,7 +225,7 @@ describe("a stop sent again after a reload", () => {
 });
 
 describe("a Start that names a stop it hasn't heard back about", () => {
-  const start = (ctx: Context, description: string, stopping: string) => as(ctx, () => te.startTimer({ description }, { expectRunning: null, stopping }));
+  const start = (ctx: Context, description: string, stopping: string) => as(ctx, () => te.startTimer({ description }, { expectRunning: null, stopping: { id: stopping, agoMs: 0 } }));
 
   it("runs whether or not that stop landed", async () => {
     for (const landed of [true, false]) {
@@ -248,5 +248,48 @@ describe("a Start that names a stop it hasn't heard back about", () => {
 
     expect(await start(tabA, "second", first.id)).toMatchObject({ ok: false, code: "conflict" });
     expect((await runningOf(u)).map((e) => e.id)).toEqual([other.id]);
+  });
+});
+
+describe("a stop that names when it was pressed", () => {
+  const MINUTE = 60_000;
+  async function ranForTenMinutes(label: string) {
+    const who = await freelancer(label);
+    const first = unwrap(await as(who.tabA, () => te.startTimer({ description: "first" }, { expectRunning: null }))).entry;
+    await backdate(first.id, 600);
+    return { ...who, first };
+  }
+  const secondsOfFirst = async (userId: string) => (await entriesOf(userId)).find((e) => e.description === "first")!.durationSeconds;
+
+  it("ends the entry at the press, not when the request arrives", async () => {
+    const { u, tabA, first } = await ranForTenMinutes("pressed");
+    unwrap(await as(tabA, () => te.stopTimer({ id: first.id, agoMs: 2 * MINUTE })));
+    expect(await secondsOfFirst(u)).toBeGreaterThanOrEqual(478);
+    expect(await secondsOfFirst(u)).toBeLessThanOrEqual(481);
+  });
+
+  it("ends it there too when the Start that replaces it arrives first", async () => {
+    const { u, tabA, first } = await ranForTenMinutes("pressed-start");
+    const second = unwrap(await as(tabA, () => te.startTimer({ description: "second" }, { expectRunning: null, stopping: { id: first.id, agoMs: 2 * MINUTE } }))).entry;
+    expect(await secondsOfFirst(u)).toBeLessThanOrEqual(481);
+    expect((await runningOf(u)).map((e) => e.id)).toEqual([second.id]);
+    const [ended] = (await entriesOf(u)).filter((e) => e.id === first.id);
+    expect(second.startedAt.getTime() - ended!.endedAt!.getTime()).toBeGreaterThanOrEqual(2 * MINUTE - 1000);
+  });
+
+  it.each([
+    ["older than a stop may be sent", 6 * MINUTE],
+    ["before the entry started", 11 * MINUTE],
+  ])("refuses a press %s and leaves the timer running", async (_, agoMs) => {
+    const { u, tabA, first } = await ranForTenMinutes(`refused-${agoMs}`);
+    expect(await as(tabA, () => te.stopTimer({ id: first.id, agoMs }))).toMatchObject({ ok: false, code: "conflict" });
+    expect((await runningOf(u)).map((e) => e.id)).toEqual([first.id]);
+  });
+
+  it("switches at the new start when the press a Start names is out of those limits", async () => {
+    const { u, tabA, first } = await ranForTenMinutes("refused-start");
+    const second = unwrap(await as(tabA, () => te.startTimer({ description: "second" }, { expectRunning: null, stopping: { id: first.id, agoMs: 6 * MINUTE } }))).entry;
+    const [ended] = (await entriesOf(u)).filter((e) => e.id === first.id);
+    expect(ended!.endedAt).toEqual(second.startedAt);
   });
 });

@@ -71,6 +71,27 @@ async function recordFrames(page: Page) {
 
 const frames = (page: Page) => page.evaluate(() => (window as unknown as { timerFrames: string[] }).timerFrames);
 
+const dbClock = async (db: postgres.Sql) => (await db<{ now: Date }[]>`select clock_timestamp() as now`)[0]!.now.getTime();
+
+/** Holds the scripts of every page loaded from now until the returned function is called: a slow load. */
+async function holdScripts(page: Page) {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  await page.route("**/_next/static/**/*.js", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
+
+/** Returns once the database's clock is `ms` past `from`, so that what arrives now arrives that much after it. */
+const serverTimePasses = (db: postgres.Sql, from: number, ms: number) => expect.poll(async () => (await dbClock(db)) - from, { timeout: ms * 3 }).toBeGreaterThan(ms);
+
+/** Focus makes the bar read the server, as coming back to the tab does. */
+const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+const stillRunning = (page: Page) => page.getByTestId("timer-still-running");
+
 for (const arrives of ["never", "late"] as const) {
   test(`stop, reload, Start at once: a new timer runs, when the stop reaches the server ${arrives} (CLK-93)`, async ({ page, db, workspace }) => {
     await recordFrames(page);
@@ -176,4 +197,78 @@ test("a Stop that failed while the page stayed open is not sent again by a reloa
   await confirmedRunning(page);
   await expect(description(page)).toHaveValue(OLD);
   expect(await summary(db, workspace)).toEqual([{ description: OLD, running: true }]);
+});
+
+for (const next of ["resent stop", "Start"] as const) {
+  test(`a slow reload: the ${next} ends the entry when Stop was pressed, not when it arrives (CLK-93)`, async ({ page, db, workspace }) => {
+    const id = await startOld(page, db, workspace);
+    let sent = 0;
+    // The first stop dies with the page; with a Start, the resent one never gets through either.
+    await onStop(page, id, (route) => (++sent === 1 ? undefined : route.abort()), next === "Start" ? 2 : 1);
+    const before = await dbClock(db);
+    await stopButton(page).click();
+    await expect.poll(() => sent).toBe(1);
+    const after = await dbClock(db);
+
+    const release = await holdScripts(page);
+    await page.reload({ waitUntil: "commit" });
+    await expect(startButton(page)).toBeDisabled();
+    await serverTimePasses(db, after, 5_000);
+    release();
+    if (next === "Start") {
+      await description(page).fill(NEW);
+      await startButton(page).click();
+      await confirmedRunning(page);
+    } else await expect(page.getByTestId("timer-toast")).toContainText("Saved");
+
+    const [old] = await db<{ ended: Date }[]>`select ended_at as ended from time_entries where id = ${id}`;
+    expect(old!.ended.getTime()).toBeGreaterThan(before - 1_500);
+    expect(old!.ended.getTime()).toBeLessThan(after + 1_500);
+  });
+}
+
+test("the resent stop fails over typed text: it stays, the bar says the old timer runs, and nothing is saved onto it (CLK-93)", async ({ page, db, workspace }) => {
+  const id = await startOld(page, db, workspace);
+  let sent = 0;
+  let resent: Route | undefined;
+  await onStop(page, id, (route) => void (++sent === 2 && (resent = route)), 2);
+  await stopButton(page).click();
+  await expect.poll(() => sent).toBe(1);
+
+  await page.reload({ waitUntil: "commit" });
+  await description(page).fill("Started right");
+  await bar(page).getByRole("button", { name: "Billable" }).click();
+  await expect.poll(() => sent).toBe(2);
+  await resent!.abort();
+
+  await expect(stillRunning(page)).toContainText("still running");
+  await description(page).fill(NEW);
+  await comeBack(page);
+  await description(page).blur();
+  await expect(description(page)).toHaveValue(NEW);
+  await expect(bar(page).getByRole("button", { name: "Billable" })).toHaveAttribute("aria-pressed", "true");
+  expect(await summary(db, workspace)).toEqual([{ description: OLD, running: true }]);
+
+  await startButton(page).click();
+  await confirmedRunning(page);
+  await expect(stillRunning(page)).toHaveCount(0);
+  expect(await summary(db, workspace)).toEqual(oneRunningAfterTheOld);
+  await expectOldTimeKept(db, workspace);
+});
+
+test("an offline Stop: what is typed stays once the server is reached again, and the old timer is named as running (CLK-93)", async ({ page, db, workspace }) => {
+  await startOld(page, db, workspace);
+  await page.route("**/tracker", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await stopButton(page).click();
+  await expect(page.getByTestId("timer-toast")).toContainText("Couldn't reach the server");
+  await description(page).fill(NEW);
+  await page.unroute("**/tracker");
+  await comeBack(page);
+
+  await expect(stillRunning(page)).toContainText("still running");
+  await expect(description(page)).toHaveValue(NEW);
+  await startButton(page).click();
+  await confirmedRunning(page);
+  expect(await summary(db, workspace)).toEqual(oneRunningAfterTheOld);
+  await expectOldTimeKept(db, workspace);
 });
