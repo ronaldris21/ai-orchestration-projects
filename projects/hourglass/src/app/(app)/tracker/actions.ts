@@ -19,7 +19,9 @@ const toRunning = (e: EntryView): RunningTimer => ({
 const NOT_RUNNING = { ok: false, error: "This timer isn't running anymore.", code: "not_found" } as const;
 
 const timerId = z.guid().nullable().default(null);
-const startRefs = z.strictObject({ expected: timerId, stopping: timerId });
+/** How long ago Stop was pressed. The bound is only sanity; what may end an entry is `startTimer`'s and `stopTimer`'s call. */
+const sincePress = z.int().min(0).max(31_536_000_000);
+const startRefs = z.strictObject({ expected: timerId, stopping: z.strictObject({ id: z.guid(), agoMs: sincePress }).nullable().default(null) });
 
 function shape<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U> {
   return r.ok ? { ok: true, value: map(r.value) } : failure(r);
@@ -39,12 +41,12 @@ export async function getTimerAction(): Promise<TimerSnapshot> {
 
 /**
  * `expectRunning`: the id of the timer this tab shows as running, or null. A mismatch is a conflict, not a switch.
- * `stopping`: the id of a timer this tab told to stop and hasn't heard back about (see `startTimer`).
+ * `stopping`: a timer this tab told to stop and hasn't heard back about (see `startTimer`).
  */
 export async function startTimerAction(
   input: { description: string; billable: boolean; projectId?: string | null; tagIds?: string[] },
   expectRunning: string | null,
-  stopping?: string | null,
+  stopping?: { id: string; agoMs: number } | null,
 ): Promise<TimerActionResult<TimerSnapshot>> {
   const refs = startRefs.safeParse({ expected: expectRunning, stopping });
   if (!refs.success) return { ok: false, error: "Reload the page and try again.", code: "invalid" };
@@ -55,10 +57,11 @@ export async function startTimerAction(
   return running.ok ? { ok: true, value: { running: running.value, serverNow: new Date().toISOString() } } : running;
 }
 
-/** Stops the timer with this id only. */
-export async function stopTimerAction(id: string): Promise<TimerActionResult<{ durationSeconds: number | null; discarded: boolean }>> {
-  if (!isUuid(id)) return NOT_RUNNING;
-  const r = await stopTimer({ id });
+/** Stops the timer with this id only. `agoMs`: how long ago Stop was pressed, when the entry ends then and not now. */
+export async function stopTimerAction(id: string, agoMs?: number): Promise<TimerActionResult<{ durationSeconds: number | null; discarded: boolean }>> {
+  const ago = sincePress.optional().safeParse(agoMs);
+  if (!isUuid(id) || !ago.success) return NOT_RUNNING;
+  const r = await stopTimer({ id, agoMs: ago.data });
   revalidatePath("/tracker");
   return shape(r, (v) => ({ durationSeconds: v.entry.durationSeconds, discarded: v.discarded }));
 }

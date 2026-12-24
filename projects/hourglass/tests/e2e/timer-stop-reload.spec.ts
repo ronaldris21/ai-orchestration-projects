@@ -49,7 +49,8 @@ async function startOld(page: Page, db: postgres.Sql, workspace: Workspace): Pro
   return row!.id;
 }
 
-const isStopOf = (r: Request, id: string) => r.method() === "POST" && r.postData() === JSON.stringify([id]);
+/** A stop of `id`: the first send names the timer, one sent again also says how long ago Stop was pressed. */
+const isStopOf = (r: Request, id: string) => r.method() === "POST" && new RegExp(`^\\["${id}"(,\\d+)?\\]$`).test(r.postData() ?? "");
 
 /** Handles the first `times` stop requests for `id` with `handle`; everything else goes to the server. */
 async function onStop(page: Page, id: string, handle: (route: Route) => unknown, times = 1) {

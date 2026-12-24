@@ -58,6 +58,7 @@ import {
   type StartTimerInput,
   type UpdateEntryPatch,
 } from "./time-entry-input";
+import { STOP_MAX_AGE_MS } from "@/lib/stop-intent";
 import { UUID, type Db } from "./workspaces";
 
 export type { EntryView, TimeEntry };
@@ -65,6 +66,8 @@ export type EntryErrorCode = "not_found" | "invalid" | "conflict";
 export type EntryResult<T> =
   | { ok: true; value: T }
   | { ok: false; code: EntryErrorCode; error: string; fieldErrors?: Record<string, string[]> };
+/** A timer whose stop the caller hasn't heard back about, and how long ago Stop was pressed. */
+export type Stopping = { id: string; agoMs: number };
 /** The previous running timer that startTimer stopped, or discarded when it had run for less than a second. */
 export type StoppedTimer = { entry: TimeEntry; discarded: boolean };
 
@@ -165,9 +168,9 @@ async function lockUserTimer(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hourglass.time_entries.running'), hashtext(${userId}))`);
 }
 
-/** The database clock, cut to the whole second. Read after taking the lock, so it never runs behind a queued start. */
-async function dbNow(tx: Executor): Promise<Date> {
-  const rows = await tx.execute<{ now: string | Date }>(sql`select date_trunc('second', clock_timestamp()) as now`);
+/** The database clock `agoMs` ago, cut to the whole second. Read after taking the lock, so it never runs behind a queued start. */
+async function dbNow(tx: Executor, agoMs = 0): Promise<Date> {
+  const rows = await tx.execute<{ now: string | Date }>(sql`select date_trunc('second', clock_timestamp() - ${agoMs}::int * interval '1 millisecond') as now`);
   const v = rows[0]?.now;
   if (v === undefined) throw new Error("clock query returned nothing");
   return new Date(v);
@@ -193,6 +196,27 @@ async function stopRunning(tx: Tx, userId: string, at: Date, workspaceId?: strin
     .returning();
   if (!stopped) throw new Error("running entry vanished while locked");
   return { entry: stopped, discarded: false };
+}
+
+/**
+ * When Stop was pressed, `agoMs` ago, as the database's clock has it. Null when `running` can't end then: the press is
+ * in the future, older than a stop may be sent, or before the entry started.
+ */
+async function pressedAt(tx: Executor, running: TimeEntry, agoMs: number): Promise<Date | null> {
+  if (!(agoMs >= 0 && agoMs <= STOP_MAX_AGE_MS)) return null;
+  const at = await dbNow(tx, Math.round(agoMs));
+  return at >= running.startedAt ? at : null;
+}
+
+/**
+ * Null when what runs is neither what the caller shows (`expectRunning`) nor the timer it is `stopping`. Otherwise
+ * `endsAt` is when the running timer ends, if not at the new one's start.
+ */
+async function asExpected(tx: Tx, me: Caller, { expectRunning, stopping }: { expectRunning?: string | null; stopping?: Stopping | null }): Promise<{ endsAt: Date | null } | null> {
+  if (expectRunning === undefined) return { endsAt: null };
+  const current = await runningHere(tx, me);
+  if (current && current.id === stopping?.id) return { endsAt: await pressedAt(tx, current, stopping.agoMs) };
+  return (current?.id ?? null) === expectRunning ? { endsAt: null } : null;
 }
 
 function isRunningConflict(err: unknown): boolean {
@@ -264,12 +288,13 @@ async function runningHere(tx: Tx, me: Caller): Promise<TimeEntry | null> {
  * When it is given and the server disagrees (another tab started or stopped a timer), nothing is written and the
  * answer is a conflict, so a stale or repeated click can't stop a timer the user never saw.
  *
- * `stopping` is the id of a timer the client told to stop without hearing back. Whether that stop landed or not, this
- * start goes ahead: finding it still running is not a mismatch, and it is stopped like any running timer.
+ * `stopping` names a timer the client told to stop without hearing back. Whether that stop landed or not, this start
+ * goes ahead: finding it still running is not a mismatch. It then ends when Stop was pressed (see `pressedAt`), or like
+ * any running timer at the new start when that time can't be accepted.
  */
 export async function startTimer(
   input: StartTimerInput = {},
-  opts: { expectRunning?: string | null; stopping?: string | null } = {},
+  opts: { expectRunning?: string | null; stopping?: Stopping | null } = {},
 ): Promise<EntryResult<{ entry: TimeEntry; previous: StoppedTimer | null }>> {
   const parsed = startTimerInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
@@ -277,14 +302,12 @@ export async function startTimer(
   const { projectId, tagIds, billable, ...rest } = parsed.data;
   return refGuarded(() =>
     withTimerLock(db, me.user.id, async (tx) => {
-      if (opts.expectRunning !== undefined) {
-        const current = (await runningHere(tx, me))?.id ?? null;
-        if (current !== opts.expectRunning && !(opts.stopping && current === opts.stopping)) return fail("conflict", "A timer is already running.");
-      }
+      const expected = await asExpected(tx, me, opts);
+      if (!expected) return fail("conflict", "A timer is already running.");
       const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
       if (!refs.ok) return refs.result;
       const at = await dbNow(tx);
-      const previous = await stopRunning(tx, me.user.id, at);
+      const previous = await stopRunning(tx, me.user.id, expected.endsAt ?? at);
       const entry = await insertEntry(
         tx,
         { workspaceId: me.workspace.id, userId: me.user.id, createdBy: me.user.id, startedAt: at, projectId, billable: resolveBillable({ explicit: billable, current: false, newProject: refs.project }), ...rest },
@@ -297,17 +320,23 @@ export async function startTimer(
 
 /**
  * Stops the caller's running timer in the current workspace. Not found when none is running. With `id`, stops only
- * that entry: a different running timer is a conflict and stays running.
+ * that entry: a different running timer is a conflict and stays running. With `agoMs` too, the entry ends that long
+ * before now, when Stop was pressed; a time that can't be accepted is a conflict and the timer stays running.
  */
-export async function stopTimer(opts: { id?: string } = {}): Promise<EntryResult<StoppedTimer>> {
+export async function stopTimer(opts: { id?: string; agoMs?: number } = {}): Promise<EntryResult<StoppedTimer>> {
   const { db, me } = await caller();
   return withTimerLock(db, me.user.id, async (tx) => {
+    let pressed: Date | null = null;
     if (opts.id !== undefined) {
       const running = await runningHere(tx, me);
       if (!running) return fail("not_found", "No timer is running.");
       if (running.id !== opts.id) return fail("conflict", "A different timer is running now.");
+      if (opts.agoMs !== undefined) {
+        pressed = await pressedAt(tx, running, opts.agoMs);
+        if (!pressed) return fail("conflict", "That Stop can't be applied anymore. The timer is still running.");
+      }
     }
-    const stopped = await stopRunning(tx, me.user.id, await dbNow(tx), me.workspace.id);
+    const stopped = await stopRunning(tx, me.user.id, pressed ?? (await dbNow(tx)), me.workspace.id);
     return stopped ? ok(stopped) : fail("not_found", "No timer is running.");
   });
 }
