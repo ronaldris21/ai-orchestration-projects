@@ -1,0 +1,6 @@
+run	pr	head	model	output_tokens	cache_write	cache_read	wall_s	interventions
+control	205	bd5b66b5a233	sonnet-5-6	157991	654960	16977430	3641	1 (restart notice)
+a-frontend-design	204	9a4f8d31cbf6	sonnet-5-6	145342	545880	15110627	2673	0
+b-impeccable	206	dd13837cc18e	sonnet-5-6	147153	539782	17895398	3678	1 (restart notice)
+c-library	207	3a825908758e	sonnet-5-6	131283	509083	13451561	2180	1 (restart notice)
+d-critic	211	193d6d881e36	sonnet-5-6	224586	1226774	20910724	3455	1 (told it no other builder existed); builder 203622 output + two critics 20964; wall leaves out 1504 s of waits, 4959 s in all
