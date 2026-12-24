@@ -131,17 +131,36 @@ const LOADING_SCREENS = [
   { name: "profile", path: "/profile", from: "/settings" },
 ] as const;
 
-async function snapLoading(page: Page, screen: (typeof LOADING_SCREENS)[number], theme: string) {
+type LoadingScreen = (typeof LOADING_SCREENS)[number];
+
+/**
+ * Next prefetches a link in two requests: the route tree (`next-router-segment-prefetch`), then the data that carries the
+ * loading boundary. Only after the second has finished does a click show that boundary; before, it shows the nearest one
+ * the router already has. This resolves when the second request for `path` (or a redirect target under it) is done.
+ */
+async function loadingBoundaryPrefetched(page: Page, path: string) {
+  await page.waitForResponse((res) => {
+    const headers = res.request().headers();
+    const pathname = new URL(res.url()).pathname;
+    const own = pathname === path || pathname.startsWith(`${path}/`);
+    return own && headers["rsc"] === "1" && Boolean(headers["next-router-prefetch"]) && !headers["next-router-segment-prefetch"];
+  });
+}
+
+async function snapLoading(page: Page, screen: LoadingScreen, theme: string) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
+  const prefetched = loadingBoundaryPrefetched(page, screen.path);
   await page.goto(screen.from);
   if (screen.path === "/profile") {
-    // The Profile link sits in the closed account menu, which the router only prefetches once it has been shown.
+    // The Profile link sits in the closed account menu, which the router only prefetches while it is shown.
     const menu = page.getByLabel("Account menu");
     await menu.click();
     await expect(page.locator(`a[href="${screen.path}"]`)).toBeVisible();
+    await prefetched;
     await menu.click();
   }
+  await prefetched;
   await settle(page);
   await page.route(
     (url) => url.pathname === screen.path,
