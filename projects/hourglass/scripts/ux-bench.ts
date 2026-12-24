@@ -4,7 +4,7 @@
 // point at the commit that holds them.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { FFMPEG, standInForPlaywrightFfmpeg } from "../tests/e2e/ux-bench/media";
 import { registerCleanup } from "./lib/cleanup";
@@ -50,7 +50,9 @@ function buildIsStale(): boolean {
 }
 
 const args = parseBenchArgs(process.argv.slice(2));
-const outDir = join(PROJECT_ROOT, args.out);
+const outDir = resolve(PROJECT_ROOT, args.out);
+// report.md links its images at a commit, so they have to be in the repository.
+if (relative(PROJECT_ROOT, outDir).startsWith("..")) throw new Error(`--out must be inside ${PROJECT_ROOT}`);
 const metricsFile = join(outDir, "metrics.json");
 
 if (args.reportOnly) {
@@ -78,6 +80,7 @@ const { config } = await import("../tests/e2e/ux-bench/config");
 const { runBench } = await import("../tests/e2e/ux-bench/bench");
 
 const db = await createMigratedThrowawayDb("ci");
+let broken: string[] = [];
 try {
   const server = await startStandalone({ databaseUrl: db.url, ...CI_E2E_SERVER, quiet: true });
   try {
@@ -92,6 +95,7 @@ try {
     };
     writeFileSync(metricsFile, `${JSON.stringify(metrics, null, 2)}\n`);
     writeReport(outDir, metrics);
+    broken = Object.entries(metrics.shots).filter(([, shot]) => shot.status === "failed").map(([key]) => key);
     console.log(`ux-bench: wrote ${args.out}`);
   } finally {
     await server.stop();
@@ -100,4 +104,6 @@ try {
   await db.drop();
   removeStandIn();
 }
-process.exit(0);
+// A screen that failed (not one that is unavailable) is missing from the totals, so the run is not a result.
+if (broken.length) console.error(`ux-bench: ${broken.length} shot(s) failed, the KPIs are incomplete: ${broken.join(", ")}`);
+process.exit(broken.length ? 1 : 0);

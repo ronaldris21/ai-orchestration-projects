@@ -11,6 +11,7 @@ import { find, need, recordShifts, settle, shifts, Unavailable } from "./page";
 type Steps = { page: Page; click: (target: { click: () => Promise<void> }) => Promise<void>; result: Partial<Flow> & { cls?: number } };
 
 const PACE_MS = 600;
+const NEW_ENTRY = "Created by ux-bench";
 const headers = (page: Page) => page.locator(config.marks.dayHeader).filter({ visible: true });
 const headerText = async (page: Page) => (await headers(page).allInnerTexts()).join("|");
 const changed = (page: Page, before: string) => expect.poll(() => headerText(page), { message: "the grid did not move" }).not.toBe(before);
@@ -88,9 +89,11 @@ async function create({ page, click }: Steps) {
   let dialog = page.locator("body");
   await click({ click: async () => void (dialog = await openCreate(page, slot)) });
   const description = (await find(dialog, "description")) ?? dialog.getByRole("textbox").first();
-  await description.fill("Created by ux-bench");
+  await description.fill(NEW_ENTRY);
   await click(await need(dialog, "save"));
-  await expect(page.locator(config.marks.entry).filter({ hasText: "Created by ux-bench" }), "the new entry is not on the grid").toHaveCount(1);
+  const entry = page.locator(config.marks.entry);
+  const created = entry.filter({ hasText: NEW_ENTRY }).or(entry.and(page.locator(`[aria-label*="${NEW_ENTRY}"]`)));
+  await expect(created, "the new entry is not on the grid").toHaveCount(1);
 }
 
 /** Presses Tab until the focused element is inside `selector`; returns the presses, or fails after `limit`. */

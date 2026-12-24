@@ -29,7 +29,7 @@ async function capture(page: Page, screen: Screen, key: string, outDir: string):
   const file = `screens/${key.replace("@", "-")}.png`;
   await page.screenshot({ path: join(outDir, file), animations: "disabled", caret: "hide" });
   const { violations } = await new AxeBuilder({ page }).analyze();
-  const axe = violations.map((v) => ({ id: v.id, impact: v.impact ?? "minor", nodes: v.nodes.length, targets: v.nodes.slice(-3).map((n) => n.target.join(" ")) }));
+  const axe = violations.map((v) => ({ id: v.id, impact: v.impact ?? "minor", nodes: v.nodes.length, targets: v.nodes.slice(0, 3).map((n) => n.target.join(" ")) }));
   return { status: "ok", file, axe, smallTargets: await smallTargets(page) };
 }
 
