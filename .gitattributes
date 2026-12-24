@@ -1,0 +1,3 @@
+# Two PRs that each append a finding class merge without a conflict in a local `git merge`.
+# GitHub's own merge ignores this: merge the base into the branch and push.
+projects/*/.ai-setup/classes.tsv merge=union
