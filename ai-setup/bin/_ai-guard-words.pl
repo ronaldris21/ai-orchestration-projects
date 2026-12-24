@@ -24,6 +24,7 @@ sub braces {
   my @done; my @todo = (shift);
   while (@todo) {
     my $w = shift @todo;
+    $w =~ s/\{([a-z0-9])\.\.([a-z0-9])\}/'{' . join(',', $1 .. $2) . '}'/gie;
     if (length $w < 4096 && $w =~ /\A(.*?)(?<!\$)\{([^{}]*,[^{}]*)\}(.*)\z/s) {
       my ($a, $list, $z) = ($1, $2, $3);
       push @todo, map { "$a$_$z" } split /,/, $list, -1;
@@ -140,12 +141,17 @@ sub split_script {
   my ($s, $closer) = @_;
   die "nested too deeply\n" if ++$nested > 60;
   my (@script, @pipe, @docs, $word, $to, $heredoc);
-  my ($cmd, $open) = ({}, 0);
+  my ($cmd, $open, $case) = ({}, 0, 0);
   my $add = sub { $word = ($word // '') . $_[0] };
   my $end_word = sub {
     return unless defined $word;
     if ($heredoc) { push @docs, { end => $word, cmd => $cmd, %$heredoc }; $heredoc = undef }
-    elsif (!defined $to) { push @{ $cmd->{w} }, $word }
+    elsif (!defined $to) {
+      # The `)` of a `case` pattern doesn't close a substitution.
+      if ($word eq 'case' && (!$cmd->{w} || $cmd->{w}[-1] =~ /\A(?:do|then|else)\z/)) { $case++ }
+      elsif ($word eq 'esac' && $case) { $case-- }
+      push @{ $cmd->{w} }, $word;
+    }
     elsif ($to eq 'in') { push @{ $cmd->{in} }, $word }
     ($word, $to) = (undef, undef);
   };
@@ -197,10 +203,10 @@ sub split_script {
     }
     elsif ($$s =~ /\G&/gc) { $end_pipe->() }
     elsif ($$s =~ /\G\(/gc) { $end_cmd->(); $open++ }
-    elsif ($$s =~ /\G\)/gc) { last if $closer eq ')' && !$open; $open-- if $open; $end_cmd->() }
+    elsif ($$s =~ /\G\)/gc) { $end_word->(); last if $closer eq ')' && !$open && !$case; $open-- if $open; $end_cmd->() }
     elsif ($$s =~ /\G\$\(/gc) { $inner->(); $add->('$()') }
     elsif ($$s =~ /\G`/gc) { $tick->(); $add->('$()') }
-    elsif ($$s =~ /\G\$'((?:[^'\\]|\\.)*)'?/gcs) { (my $in = $1) =~ s/\\(.)/$1/gs; $add->($in) }
+    elsif ($$s =~ /\G\$'((?:[^'\\]|\\.)*)'?/gcs) { (my $in = $1) =~ s/\\(?:x([0-9A-Fa-f]{1,2})|([0-7]{1,3})|(.))/defined $1 ? chr hex $1 : defined $2 ? chr oct $2 : $3/ges; $add->($in) }
     elsif ($$s =~ /\G'([^']*)'?/gc) { $add->($1) }
     elsif ($$s =~ /\G\$?"/gc) {
       $add->('');
@@ -273,14 +279,20 @@ sub names {
   my ($w, $all) = @_;
   my $at = command_at($w);
   my $first = $at < 0 ? '' : base($w->[$at]);
-  return () if !$all && $first =~ /\A(?:echo|printf|gh)\z/;
+  # gh's words are text, apart from a file it uploads or reads.
+  my $sends = $first eq 'gh' && "@$w" =~ /(?:gist create|release upload) /;
+  return () if !$all && $first =~ /\A(?:echo|printf)\z/;
+  if (!$all && $first eq 'gh' && !$sends) {
+    for (grep { $w->[$_] =~ /\A(?:-F|--body-file|--notes-file)\z/ } 0 .. $#$w - 1) { my $n = secret_name($w->[ $_ + 1 ], 1); return ($n) if defined $n }
+    return ();
+  }
   my (%skip, $reads, $git);
   for (@$w) {
     my $x = base($_);
     $git = 1 if $x eq 'git';
     $reads = 1 if $reader{$x} || ($git && $git_reader{$x});
   }
-  return () unless $reads || $all;
+  return () unless $reads || $all || $sends;
   my $tools = 0;
   for my $i (0 .. $#$w) {
     my $x = $w->[$i];
