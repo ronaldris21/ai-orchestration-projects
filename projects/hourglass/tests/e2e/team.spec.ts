@@ -1,6 +1,13 @@
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
 import { signUp, submitted, uniqueEmail } from "./helpers";
+
+async function chooseRole(page: Page, row: Locator, name: string, role: "Admin" | "Member") {
+  await row.getByLabel(`Role for ${name}`).click();
+  await page.getByRole("menuitemradio", { name: new RegExp(`^${role}`) }).click();
+}
+
+const confirmRole = (page: Page) => page.getByRole("dialog").getByRole("button", { name: "Change role" }).click();
 
 test.describe("in Olga Agency", () => {
   test.use({ workspaceName: "Olga Agency" });
@@ -39,9 +46,9 @@ test.describe("in Olga Agency", () => {
     // Olga promotes Max to admin, then removes him.
     await page.reload();
     const maxRow = page.getByTestId("member-row").filter({ hasText: "Max Member" });
-    await maxRow.getByLabel("Role for Max Member").selectOption("admin");
-    await submitted(page, () => maxRow.getByRole("button", { name: "Save" }).click());
-    // The badge, not the row: the row's role select always holds the text "Admin", saved or not.
+    await chooseRole(page, maxRow, "Max Member", "Admin");
+    await submitted(page, () => confirmRole(page));
+    // The badge inside the role control holds the saved role.
     await expect(maxRow.getByTestId("role-badge")).toHaveText("Admin");
     await maxRow.getByRole("button", { name: "Remove Max Member" }).click();
     await submitted(page, () => page.getByRole("dialog", { name: "Remove Max Member?" }).getByRole("button", { name: "Remove member" }).click());
@@ -69,24 +76,24 @@ test("CLK-43: after a role change the role select and the badge agree, with and 
   await addMember("Sam Member");
   await page.goto("/team");
   const row = page.getByTestId("member-row").filter({ hasText: "Sam Member" });
-  const select = row.getByLabel("Role for Sam Member");
+  const control = row.getByLabel("Role for Sam Member");
   const badge = row.getByTestId("role-badge");
   await expect(badge).toHaveText("Member");
-  await expect(select).toHaveValue("member");
+  await expect(control).toHaveAccessibleName("Role for Sam Member: Member");
 
   // Twice in a row with no reload, then once more after a reload.
-  for (const [value, label] of [["admin", "Admin"], ["member", "Member"], ["admin", "Admin"], ["member", "Member"]] as const) {
-    await select.selectOption(value);
-    await row.getByRole("button", { name: "Save" }).click();
+  for (const label of ["Admin", "Member", "Admin", "Member"] as const) {
+    await chooseRole(page, row, "Sam Member", label);
+    await confirmRole(page);
     await expect(badge).toHaveText(label);
-    await expect(select).toHaveValue(value);
+    await expect(control).toHaveAccessibleName(`Role for Sam Member: ${label}`);
   }
-  await row.getByLabel("Role for Sam Member").selectOption("admin");
-  await row.getByRole("button", { name: "Save" }).click();
+  await chooseRole(page, row, "Sam Member", "Admin");
+  await confirmRole(page);
   await expect(badge).toHaveText("Admin");
   await page.reload();
   await expect(badge).toHaveText("Admin");
-  await expect(select).toHaveValue("admin");
+  await expect(control).toHaveAccessibleName("Role for Sam Member: Admin");
 });
 
 /** The owner (on `owner`) invites a new person as an admin; they sign up, accept in their own browser and open the Team page. */
@@ -141,8 +148,8 @@ test("CLK-190: an admin can step down to member and, promoted again, leave the w
 
   await page.reload();
   const ownerRow = page.getByTestId("member-row").filter({ hasText: "Stella Step" });
-  await ownerRow.getByLabel("Role for Stella Step").selectOption("admin");
-  await ownerRow.getByRole("button", { name: "Save" }).click();
+  await chooseRole(page, ownerRow, "Stella Step", "Admin");
+  await confirmRole(page);
   await expect(ownerRow.getByTestId("role-badge")).toHaveText("Admin");
 
   await admin.reload();

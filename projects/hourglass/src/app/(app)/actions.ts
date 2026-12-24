@@ -17,6 +17,7 @@ import {
 } from "@/server/account";
 import { usesSecureCookies } from "@/server/auth";
 import { getContext, getSession } from "@/server/context";
+import { canManageTeam } from "@/server/roles";
 import { clientIp, field, isTimeZone, nameField } from "@/server/request";
 import { changeMyPassword, logOutOtherDevices, type PasswordChangeError } from "@/server/sessions";
 import {
@@ -142,10 +143,12 @@ export async function removeMemberAction(_prev: ActionState, form: FormData): Pr
   return { ok: "Member removed." };
 }
 
-export async function revokeInviteAction(form: FormData): Promise<void> {
+export async function revokeInviteAction(form: FormData): Promise<ActionState> {
   const ctx = await getContext();
-  await revokeWorkspaceInvite(ctx, field(form, "inviteId"));
+  const res = await revokeWorkspaceInvite(ctx, field(form, "inviteId"));
   revalidatePath("/team");
+  // A manager's miss means the invite is already gone, which is what was asked; only a lost permission is a refusal.
+  if (!res.ok && !canManageTeam(ctx.role)) return { error: res.error };
 }
 
 export async function renameWorkspaceAction(_prev: ActionState, form: FormData): Promise<ActionState> {
