@@ -1,5 +1,5 @@
-// CLK-159, the billable rule on the server: a project's billable default applies only when a project is picked on an
-// entry that had none; every other project change keeps the flag; a `billable` the client sends always wins.
+// CLK-159, the billable rule on the server: picking a project on an entry that has none can turn `$` on, when the project
+// is billable by default. No project change turns it off, and a `billable` the client sends always wins.
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -16,11 +16,13 @@ vi.mock("@/server/context", () => ({
     return current.ctx;
   },
 }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 const url = inject("databaseUrl");
 process.env.DATABASE_URL = url;
 const te = await import("@/server/time-entries");
 const { continueEntry, duplicateEntry } = await import("@/server/entry-copy");
+const { updateEntryAction } = await import("@/app/(app)/tracker/entry-actions");
 const { entryAmountMinor } = await import("@/server/entry-amounts");
 const { getDb } = await import("@/db/client");
 
@@ -42,15 +44,24 @@ async function newProject(billableByDefault: boolean) {
   return row!.id;
 }
 
+async function makeUser() {
+  const id = crypto.randomUUID();
+  await db.insert(schema.user).values({ id, name: "Flag", email: `flag-${id.slice(0, 8)}@example.test` });
+  return id;
+}
+
+async function actAs(id: string) {
+  const m = await resolveMembership(db, id, workspaceId);
+  current.ctx = { user: { id, name: "t", email: "t@example.test", timezone: "UTC", prefs: DEFAULT_PREFERENCES }, workspace: m!.workspace, role: m!.role, sessionId: "s" };
+}
+
 beforeAll(async () => {
-  userId = crypto.randomUUID();
-  await db.insert(schema.user).values({ id: userId, name: "Flag", email: `flag-${userId.slice(0, 8)}@example.test` });
+  userId = await makeUser();
 });
 beforeEach(async () => {
   await sql`delete from time_entries where user_id = ${userId}`;
   workspaceId = await createWorkspace(db, userId, "Flag Co");
-  const m = await resolveMembership(db, userId, workspaceId);
-  current.ctx = { user: { id: userId, name: "t", email: "t@example.test", timezone: "UTC", prefs: DEFAULT_PREFERENCES }, workspace: m!.workspace, role: m!.role, sessionId: "s" };
+  await actAs(userId);
   billed = await newProject(true);
   unbilled = await newProject(false);
 });
@@ -87,25 +98,43 @@ describe.each(KINDS)("billable rule on $kind", ({ make, change }) => {
     expect(await moved(await made(billed), unbilled)).toBe(true);
   });
 
-  it("a non-billable entry moved to a billable project stays non-billable", async () => {
+  it("a non-billable entry that has a project is not turned on by another one", async () => {
     expect(await moved(await made(unbilled), billed)).toBe(false);
   });
 
-  it("clearing the project keeps the flag", async () => {
-    expect(await moved(await made(billed), null)).toBe(true);
+  it("clearing a billable entry's project keeps $, and so does picking a non-billable one after", async () => {
+    const id = await made(billed);
+    expect(await moved(id, null)).toBe(true);
+    expect(await moved(id, unbilled)).toBe(true);
   });
 
-  it("a project picked on an entry that had none applies its default when billable isn't sent", async () => {
+  it("a project billable by default turns $ on for an entry that has none", async () => {
     expect(await moved(await made(null), billed)).toBe(true);
-    const cleared = await made(billed);
+    const cleared = await made(unbilled);
     await moved(cleared, null);
-    expect(await moved(cleared, unbilled)).toBe(false);
+    expect(await moved(cleared, billed)).toBe(true);
+  });
+
+  it("a project with no billable default never turns $ off on an entry that has none", async () => {
+    expect(await moved(await made(null, true), unbilled)).toBe(true);
   });
 
   it("a billable sent by the client wins, with and without a project before", async () => {
-    expect(await moved(await made(null, true), unbilled, true)).toBe(true);
+    expect(await moved(await made(null, true), unbilled, false)).toBe(false);
     expect(await moved(await made(null), billed, false)).toBe(false);
     expect(await moved(await made(billed), unbilled, false)).toBe(false);
+    expect(await moved(await made(unbilled), billed, true)).toBe(true);
+  });
+});
+
+describe("billable rule when an admin edits a member's entry (detailed report)", () => {
+  it("assigning a project with no billable default keeps the member's $ on", async () => {
+    const member = await makeUser();
+    await db.insert(schema.workspaceMembers).values({ workspaceId, userId: member, role: "member" });
+    await actAs(member);
+    const { id } = unwrap(await te.createEntry({ ...hour, billable: true }));
+    await actAs(userId);
+    expect(await updateEntryAction(id, { projectId: unbilled })).toEqual({ ok: true, value: { billable: true } });
   });
 });
 

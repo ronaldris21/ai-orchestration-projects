@@ -2,8 +2,8 @@ import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
 
-// CLK-159. The rule: a project's billable default applies only when a project is picked on an entry or draft that had
-// none and the user has not toggled `$` on it. Every other project change keeps the flag.
+// CLK-159. The rule: picking a project on an entry or draft that has none can turn `$` on, when the project is billable
+// by default. Nothing but the person's own click turns `$` off.
 
 const BILLED = "Retainer";
 const UNBILLED = "Internal admin";
@@ -97,28 +97,48 @@ test("an untouched running timer with no project takes the picked project's defa
   await expectFlag(db, workspace, timerBar(page), BILLED, true);
 });
 
-// Both ways: toggled once (on), and toggled back off, which looks like an untouched entry to anyone who didn't watch.
-for (const { name, toggles, project, billable } of [
-  { name: "toggled on", toggles: [true], project: UNBILLED, billable: true },
-  { name: "toggled on and off again", toggles: [true, false], project: BILLED, billable: false },
-]) {
-  test(`a running timer's $ ${name} is unchanged after a reload and a project pick`, async ({ page, db, workspace }) => {
-    await page.goto("/tracker");
-    await startTimer(page);
-    await toggleAndSave(page, db, workspace, timerBar(page), toggles);
-    await page.reload();
-    await pick(page, timerBar(page), project);
-    await expectFlag(db, workspace, timerBar(page), project, billable);
-  });
+test("a $ clicked on a running timer is unchanged after a reload and a project pick", async ({ page, db, workspace }) => {
+  await page.goto("/tracker");
+  await startTimer(page);
+  await toggle(page, timerBar(page), true);
+  await expect.poll(saved(db, workspace)).toEqual({ project: null, billable: true });
+  await page.reload();
+  await pick(page, timerBar(page), UNBILLED);
+  await expectFlag(db, workspace, timerBar(page), UNBILLED, true);
+});
 
-  test(`an entry row's $ ${name} is unchanged after a reload and a project pick`, async ({ page, db, workspace }) => {
-    await seedEntry(db, workspace, null, false);
-    await page.goto("/tracker");
-    await toggleAndSave(page, db, workspace, entryRow(page), toggles);
-    await page.reload();
-    await pick(page, entryRow(page), project);
-    await expectFlag(db, workspace, entryRow(page), project, billable);
-  });
+test("clearing a billable entry's project keeps $, and so does a non-billable project after it", async ({ page, db, workspace }) => {
+  await seedEntry(db, workspace, BILLED, true);
+  await page.goto("/tracker");
+  await entryRow(page).getByTestId("project-picker").click();
+  await page.getByRole("option", { name: "No project", exact: true }).click();
+  await expect.poll(saved(db, workspace)).toEqual({ project: null, billable: true });
+  await page.reload();
+  await pick(page, entryRow(page), UNBILLED);
+  await expectFlag(db, workspace, entryRow(page), UNBILLED, true);
+});
+
+// Two tabs: `$` is clicked on in one, then the other, which still shows it off, picks a project.
+for (const project of [BILLED, UNBILLED]) {
+  for (const { surface, scope } of [
+    { surface: "an entry row", scope: entryRow },
+    { surface: "the timer bar", scope: timerBar },
+  ]) {
+    test(`a pick of ${project} in a stale tab keeps the $ clicked on in another: ${surface}`, async ({ page, context, db, workspace }) => {
+      if (scope === entryRow) await seedEntry(db, workspace, null, false);
+      await page.goto("/tracker");
+      if (scope === timerBar) await startTimer(page);
+      const stale = await context.newPage();
+      await stale.clock.install(); // its 5 s check for the running timer never fires
+      await stale.goto("/tracker");
+      await expect(dollar(scope(stale))).toHaveAttribute("aria-pressed", "false");
+      await toggle(page, scope(page), true);
+      await expect.poll(saved(db, workspace)).toEqual({ project: null, billable: true });
+      await expect(dollar(scope(stale))).toHaveAttribute("aria-pressed", "false");
+      await pick(stale, scope(stale), project);
+      await expectFlag(db, workspace, scope(stale), project, true);
+    });
+  }
 }
 
 test("a draft's toggled $ is kept after the bar has checked for a running timer", async ({ page, db, workspace }) => {
@@ -136,29 +156,17 @@ test("a draft's toggled $ is kept after the bar has checked for a running timer"
   await expectFlag(db, workspace, bar, BILLED, false);
 });
 
-test("a $ toggled in the manual form stays on the saved entry through a project pick", async ({ page, db, workspace }) => {
+test("in the manual form, a click on $ holds over a later project pick", async ({ page, db, workspace }) => {
   await page.goto("/tracker");
   await page.getByRole("button", { name: "Manual mode" }).click();
   const bar = timerBar(page);
   await bar.getByLabel("Description").fill("Late invoice");
   await toggle(page, bar, true);
+  await toggle(page, bar, false);
+  await pick(page, bar, BILLED);
+  await expect(dollar(bar)).toHaveAttribute("aria-pressed", "false");
   await bar.getByLabel("Start time").fill("00:00");
   await bar.getByLabel("End time").fill("00:01");
   await bar.getByRole("button", { name: "Add" }).click();
-  await expect(entryRow(page)).toContainText("Late invoice");
-  await page.reload();
-  await pick(page, entryRow(page), UNBILLED);
-  await expectFlag(db, workspace, entryRow(page), UNBILLED, true);
-});
-
-test("a toggled $ goes with the timer that Continue starts", async ({ page, db, workspace }) => {
-  await seedEntry(db, workspace, null, false);
-  await page.goto("/tracker");
-  await toggle(page, entryRow(page), true);
-  await expect.poll(saved(db, workspace)).toEqual({ project: null, billable: true });
-  await entryRow(page).getByRole("button", { name: "Continue" }).click();
-  const bar = timerBar(page);
-  await expect(bar.getByRole("button", { name: /^Stop/ })).toBeEnabled();
-  await pick(page, bar, UNBILLED);
-  await expectFlag(db, workspace, bar, UNBILLED, true);
+  await expect.poll(saved(db, workspace)).toEqual({ project: BILLED, billable: false });
 });
