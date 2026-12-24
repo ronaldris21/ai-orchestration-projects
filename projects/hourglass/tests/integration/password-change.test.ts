@@ -3,6 +3,7 @@ import { count, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { DEFAULT_PREFERENCES } from "@/lib/format";
 import * as schema from "@/db/schema";
 import type { Session } from "@/server/context";
 
@@ -68,7 +69,7 @@ async function signIn(email: string, password = OLD): Promise<Device> {
   const got = await getAuth().api.getSession({ headers });
   if (!got) throw new Error("no session");
   const s = got.session as typeof got.session & { activeWorkspaceId?: string | null };
-  return { headers, session: { user: { id: got.user.id, name: got.user.name, email: got.user.email, timezone: "UTC" }, sessionId: s.id, activeWorkspaceId: s.activeWorkspaceId ?? null } };
+  return { headers, session: { user: { id: got.user.id, name: got.user.name, email: got.user.email, timezone: "UTC", prefs: DEFAULT_PREFERENCES }, sessionId: s.id, activeWorkspaceId: s.activeWorkspaceId ?? null } };
 }
 
 const tokens = async (userId: string) => (await db.select({ token: schema.session.token }).from(schema.session).where(eq(schema.session.userId, userId))).map((r) => r.token);
