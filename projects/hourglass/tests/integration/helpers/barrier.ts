@@ -3,8 +3,7 @@ import type postgres from "postgres";
 import { vi } from "vitest";
 
 function signal() {
-  let fire!: () => void;
-  const fired = new Promise<void>((resolve) => (fire = resolve));
+  const { promise: fired, resolve: fire } = Promise.withResolvers<void>();
   return { fire, fired };
 }
 
@@ -42,12 +41,9 @@ export async function holdRow(sql: postgres.Sql, table: "account" | "session", i
   await conn`begin`;
   const [row] = await conn<{ pid: number }[]>`select pg_backend_pid() as pid from ${conn(table)} where id = ${id} for update`;
   if (!row) throw new Error(`no ${table} row ${id}`);
-  let held = true;
   return {
     pid: row.pid,
     release: async () => {
-      if (!held) return;
-      held = false;
       await conn`rollback`;
       conn.release();
     },

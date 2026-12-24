@@ -1,5 +1,6 @@
 // Password changes that overlap another change, a login, a refresh or a log-out. Every ordering is forced with a barrier.
 import { createHash } from "node:crypto";
+import type { BetterAuthOptions } from "better-auth";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -60,7 +61,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  await sql.end();
+  await sql.end({ timeout: 5 });
 });
 
 const OLD = "correct horse battery";
@@ -255,7 +256,7 @@ describe("a password change and the other sessions", () => {
   it("T5: a session refresh queued behind the change does not bring the session back", async () => {
     const { email, userId } = await account();
     const [a, other] = [await signIn(email), await signIn(email)];
-    await sql`update session set expires_at = ${new Date(Date.now() + 27 * DAY)} where id = ${other.session.sessionId}`;
+    await sql`update session set expires_at = ${new Date(Date.now() + 27 * DAY).toISOString()} where id = ${other.session.sessionId}`;
     const held = await holdRow(sql, "session", other.session.sessionId);
     const changing = change(a, FIRST);
     await untilBlockedBy(sql, held.pid, 1);
@@ -351,9 +352,10 @@ describe("changePasswordAction", () => {
 
 describe("T12: what the endpoint relies on in better-auth", () => {
   it("sessions are never cached outside the session table", async () => {
-    const { options } = await getAuth().$context;
-    expect(options.session, "a cached session outlives its row: see src/server/auth-password.ts").not.toHaveProperty("cookieCache");
-    expect(options, "a cached session outlives its row: see src/server/auth-password.ts").not.toHaveProperty("secondaryStorage");
+    const options: BetterAuthOptions = (await getAuth().$context).options;
+    const why = "a cached session outlives its row: see src/server/auth-password.ts";
+    expect(options.session?.cookieCache, why).toBeUndefined();
+    expect(options.secondaryStorage, why).toBeUndefined();
   });
 
   it.each(["http://localhost:3397", "https://hourglass.example.test"])("the new cookie matches the library's own and works, served at %s", async (url) => {
