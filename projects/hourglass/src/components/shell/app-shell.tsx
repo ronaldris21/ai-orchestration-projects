@@ -59,10 +59,10 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
         >
           {logo}
         </Link>
-        <div className="ml-4 hidden items-center gap-2 border-l pl-4 text-sm text-muted-foreground sm:flex">
+        <div className="ml-4 hidden min-w-0 items-center gap-2 border-l pl-4 text-sm text-muted-foreground sm:flex">
           <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} />
         </div>
-        <div data-slot="header-status" className="order-last w-full min-w-0 empty:hidden md:order-none md:ml-4 md:w-auto md:flex-1">
+        <div data-slot="header-status" className="order-last w-full min-w-0 empty:hidden md:order-none md:ml-4 md:w-auto md:flex-auto">
           {status}
         </div>
         <div className="ml-auto flex h-[calc(3.5rem-1px)] items-center gap-1">

@@ -233,17 +233,33 @@ test("renaming or re-timing the running timer on the calendar shows in the chip 
   await expect(page).toHaveTitle(/^▶ 2:00:\d\d · Reviewing the draft$/);
 });
 
-test("at 768px a long workspace name leaves Stop in reach", async ({ page, db, workspace }) => {
-  await db`update workspaces set name = ${"Northwind Consulting and Research Partners International"} where id = ${workspace.id}`;
-  await seedRunning(db, workspace);
-  await page.setViewportSize({ width: 768, height: 800 });
-  await page.goto("/tags");
-  const box = await shownBox(chipStop(page));
-  const onTop = await chipStop(page).evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x!, y!)), [box.x + box.width / 2, box.y + box.height / 2]);
-  expect(onTop).toBe(true);
-  await expect(chipElapsed(page)).toBeInViewport({ ratio: 1 });
-  await chipStop(page).click({ trial: true });
-});
+const LONG_NAME = "Northwind Consulting and Research Partners International";
+
+for (const others of [0, 1]) {
+  // With a second workspace the name is a menu button.
+  test(`at 768px a long workspace name leaves Stop in reach, ${others ? "in the switcher" : "as plain text"}`, async ({ page, db, workspace }) => {
+    await db`delete from workspace_members where user_id = ${workspace.userId} and workspace_id <> ${workspace.id}`;
+    for (let i = 0; i < others; i++) {
+      const [other] = await db<{ id: string }[]>`insert into workspaces (name) values (${"Second workspace"}) returning id`;
+      await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
+    }
+    await db`update workspaces set name = ${LONG_NAME} where id = ${workspace.id}`;
+    await seedRunning(db, workspace);
+    await page.setViewportSize({ width: 768, height: 800 });
+    await page.goto("/tags");
+
+    const box = await shownBox(chipStop(page));
+    const onTop = await chipStop(page).evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x!, y!)), [box.x + box.width / 2, box.y + box.height / 2]);
+    expect(onTop).toBe(true);
+    await expect(chipElapsed(page)).toBeInViewport({ ratio: 1 });
+    await chipStop(page).click({ trial: true });
+    expect((await shownBox(page.getByTestId("workspace-name"))).width).toBeGreaterThan(80);
+    if (others) {
+      await page.getByTestId("workspace-switcher").locator("summary").click();
+      await expect(page.getByRole("menuitem", { name: "Second workspace" })).toBeInViewport({ ratio: 1 });
+    }
+  });
+}
 
 /** Whether the focused element, when it is below the timer bar in the page, has any part hidden behind it. */
 const focusCovered = (page: Page) =>
