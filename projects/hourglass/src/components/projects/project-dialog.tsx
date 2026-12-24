@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { createClientInlineAction, createProjectAction, updateProjectAction } from "@/app/(app)/projects/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -21,25 +21,73 @@ type Props = {
   clients: ClientOption[];
   /** Present when editing; absent when creating. */
   project?: EditableProject;
+  onSaved: (message: string) => void;
+  /** Where focus goes when the dialog closes, when the control that opened it may be gone. */
+  finalFocus?: () => HTMLElement | null;
 };
 
 /** Create / edit project dialog: name, client (with inline "+ Create client"), 12-color palette, billable by default. */
-export function ProjectDialog({ open, onOpenChange, clients, project }: Props) {
+export function ProjectDialog({ open, onOpenChange, clients, project, onSaved, finalFocus }: Props) {
+  const dirty = useRef(false);
+  const [asking, setAsking] = useState(false);
+  function close() {
+    dirty.current = false;
+    setAsking(false);
+    onOpenChange(false);
+  }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
+    <Dialog
+      open={open}
+      onOpenChange={(next, details) => {
+        if (next) return onOpenChange(true);
+        if (!dirty.current) return close();
+        // Escape, the backdrop and the corner button never drop what was typed without asking; a second Escape keeps it.
+        details.cancel();
+        setAsking((was) => !(was && details.reason === "escape-key"));
+      }}
+    >
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto" finalFocus={finalFocus}>
         {/* Remount the form for each opening so it starts from the project's current values. */}
-        {open && <ProjectForm key={project?.id ?? "new"} clients={clients} project={project} onDone={() => onOpenChange(false)} />}
+        {open && (
+          <ProjectForm
+            key={project?.id ?? "new"}
+            clients={clients}
+            project={project}
+            onDirty={(value) => (dirty.current = value)}
+            asking={asking}
+            onKeep={() => setAsking(false)}
+            onCancel={close}
+            onSaved={(message) => {
+              close();
+              onSaved(message);
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ProjectForm({ clients: initialClients, project, onDone }: { clients: ClientOption[]; project?: EditableProject; onDone: () => void }) {
+type FormProps = {
+  clients: ClientOption[];
+  project?: EditableProject;
+  onDirty: (dirty: boolean) => void;
+  /** The person tried to leave with something typed. */
+  asking: boolean;
+  onKeep: () => void;
+  onCancel: () => void;
+  onSaved: (message: string) => void;
+};
+
+const startValues = (project?: EditableProject): ProjectFormValues =>
+  project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm();
+
+const changed = (a: ProjectFormValues, b: ProjectFormValues) => (Object.keys(b) as (keyof ProjectFormValues)[]).some((k) => a[k] !== b[k]);
+
+function ProjectForm({ clients: initialClients, project, onDirty, asking, onKeep, onCancel, onSaved }: FormProps) {
   const [clients, setClients] = useState(initialClients);
-  const [values, setValues] = useState<ProjectFormValues>(() =>
-    project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm(),
-  );
+  const [values, setValues] = useState<ProjectFormValues>(() => startValues(project));
+  const nameRef = useRef<HTMLInputElement>(null);
   const [creatingClient, setCreatingClient] = useState(false);
   const [newClient, setNewClient] = useState("");
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
@@ -49,19 +97,22 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
   const options = project?.clientId && !clients.some((c) => c.id === project.clientId) ? [...clients, { id: project.clientId, name: "(archived client)" }] : clients;
 
   function set<K extends keyof ProjectFormValues>(key: K, value: ProjectFormValues[K]) {
-    setValues((v) => ({ ...v, [key]: value }));
+    const next = { ...values, [key]: value };
+    setValues(next);
     setError(null);
+    onDirty(changed(next, startValues(project)) || newClient.trim() !== "");
   }
 
   function pickClient(value: string) {
-    if (value === NEW_CLIENT) return setCreatingClient(true);
-    setCreatingClient(false);
+    setCreatingClient(value === NEW_CLIENT);
+    if (value === NEW_CLIENT) return;
     set("clientId", value);
   }
 
   function changeNewClient(value: string) {
     setNewClient(value);
     setError(null);
+    if (value.trim()) onDirty(true);
   }
 
   function addClient() {
@@ -87,7 +138,7 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
     }
     startTransition(async () => {
       const r = project ? await updateProjectAction(project.id, check.value) : await createProjectAction(check.value);
-      if (r.ok) onDone();
+      if (r.ok) onSaved(`“${check.value.name}” ${project ? "saved" : "created"}.`);
       else setError({ message: r.message });
     });
   }
@@ -98,15 +149,10 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="project-name">Project name</Label>
-        <Input id="project-name" autoFocus placeholder="Enter project name" value={values.name} onChange={(e) => set("name", e.target.value)} {...problemOf(error, "name")} />
+        <Input id="project-name" ref={nameRef} autoFocus placeholder="Enter project name" value={values.name} onChange={(e) => set("name", e.target.value)} {...problemOf(error, "name")} />
       </div>
 
-      <ClientField
-        value={creatingClient ? NEW_CLIENT : values.clientId}
-        options={options}
-        onPick={pickClient}
-        {...problemOf(error, "client")}
-      />
+      <ClientField value={creatingClient ? NEW_CLIENT : values.clientId} options={options} onPick={pickClient} {...problemOf(error, "client")} />
 
       {creatingClient && <NewClientPanel name={newClient} onChange={changeNewClient} onAdd={addClient} busy={pending} />}
 
@@ -116,15 +162,46 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
       <FormError message={error?.message} testId="project-form-error" id={ERROR_ID} />
 
+      <Footer
+        asking={asking}
+        submitLabel={project ? "Save" : "Create"}
+        pending={pending}
+        onKeep={() => {
+          onKeep();
+          nameRef.current?.focus();
+        }}
+        onCancel={onCancel}
+      />
+    </form>
+  );
+}
+
+type FooterProps = { asking: boolean; submitLabel: string; pending: boolean; onKeep: () => void; onCancel: () => void };
+
+/** Cancel and submit, or the question that takes their place when something typed is about to be lost. */
+function Footer({ asking, submitLabel, pending, onKeep, onCancel }: FooterProps) {
+  if (!asking) {
+    return (
       <div className="flex justify-end gap-2 border-t pt-4">
-        <Button type="button" variant="ghost" onClick={onDone}>
+        <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" pending={pending}>
-          {project ? "Save" : "Create"}
+          {submitLabel}
         </Button>
       </div>
-    </form>
+    );
+  }
+  return (
+    <div role="alertdialog" aria-label="Discard what you typed?" className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+      <p className="mr-auto text-sm font-medium">Discard what you typed?</p>
+      <Button type="button" variant="outline" autoFocus onClick={onKeep}>
+        Keep editing
+      </Button>
+      <Button type="button" variant="destructive-solid" onClick={onCancel}>
+        Discard
+      </Button>
+    </div>
   );
 }
 

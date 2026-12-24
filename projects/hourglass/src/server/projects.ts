@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { clients, projects, type Project } from "@/db/schema";
+import { clients, projects, timeEntries, type Project } from "@/db/schema";
 import { DEFAULT_PROJECT_COLOR, toPaletteColor } from "@/lib/project-colors";
 import {
   canManageCatalog,
@@ -64,6 +64,21 @@ export async function listProjects(
     .where(and(...where))
     .orderBy(asc(sql`lower(${projects.name})`), asc(projects.id));
   return rows.map((r) => ({ ...r.project, clientName: r.clientName }));
+}
+
+/**
+ * Stopped time per project over all time, in one query for the whole list. Owners and admins get the workspace's time;
+ * a member gets only their own, so no one learns another person's hours from this list.
+ */
+export async function trackedSecondsByProject(ctx: WorkspaceContext & { user: { id: string } }): Promise<Map<string, number>> {
+  const where: SQL[] = [eq(timeEntries.workspaceId, ctx.workspace.id), isNotNull(timeEntries.projectId), isNotNull(timeEntries.endedAt)];
+  if (!canManageCatalog(ctx.role)) where.push(eq(timeEntries.userId, ctx.user.id));
+  const rows = await getDb()
+    .select({ projectId: timeEntries.projectId, seconds: sql<string>`coalesce(sum(${timeEntries.durationSeconds}), 0)` })
+    .from(timeEntries)
+    .where(and(...where))
+    .groupBy(timeEntries.projectId);
+  return new Map(rows.map((r) => [r.projectId!, Number(r.seconds)]));
 }
 
 export async function getProject(ctx: WorkspaceContext, id: string): Promise<Project | null> {
