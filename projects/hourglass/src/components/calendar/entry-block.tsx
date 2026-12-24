@@ -61,7 +61,7 @@ function BlockText({ block, seconds, height }: { block: DayBlock<CalendarEntry>;
         {lines === 2 && projectName ? `${projectName} · ` : ""}
         {duration}
       </span>
-      {running && <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-0 bottom-0 h-1 bg-current motion-safe:animate-pulse" />}
+      {running && <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-1 bottom-0.5 h-1 rounded-full bg-current motion-safe:animate-pulse" />}
     </>
   );
 }
@@ -78,8 +78,10 @@ export function EntryBlock({ block, seconds, timeZone, onOpen }: Props) {
     style: entry.project ? { backgroundColor: entry.project.color, color: inkOn(entry.project.color) } : undefined,
     children: <BlockText block={block} seconds={seconds} height={height} />,
   };
+  // A block drawn taller than its time would have the now line (z-10) across its title.
+  const overNowLine = running && block.endMinute - block.startMinute < MIN_BLOCK_MINUTES && "z-20";
   return (
-    <div className="absolute px-px" style={{ top: block.startMinute * MINUTE_PX, height, left: `${(block.column / block.columns) * 100}%`, width: `${100 / block.columns}%` }}>
+    <div className={cn("absolute px-px", overNowLine)} style={{ top: block.startMinute * MINUTE_PX, height, left: `${(block.column / block.columns) * 100}%`, width: `${100 / block.columns}%` }}>
       <button
         type="button"
         data-running={running ? "true" : undefined}
