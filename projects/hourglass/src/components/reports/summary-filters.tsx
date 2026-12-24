@@ -17,20 +17,20 @@ type Props = { params: SummaryParams; options: ReportFilterOptions; presets: Sum
 
 /** The controls' state. The served params catch up after a navigation; two quick changes (From, then To) must build on
  * each other, not on the stale page. */
-function useSummaryNavigation(served: SummaryParams) {
+export function useSummaryNavigation<T extends SummaryParams>(served: T, serialize: (params: T) => string = serializeSummaryParams) {
   const router = useRouter();
   const pathname = usePathname();
   const { startTransition } = useSummaryUpdating();
-  const servedKey = serializeSummaryParams(served);
+  const servedKey = serialize(served);
   const [seenKey, setSeenKey] = useState(servedKey);
   const [params, setParams] = useState(served);
   if (servedKey !== seenKey) {
     setSeenKey(servedKey);
     setParams(served);
   }
-  function go(next: SummaryParams) {
+  function go(next: T) {
     setParams(next);
-    startTransition(() => router.replace(`${pathname}?${serializeSummaryParams(next)}`));
+    startTransition(() => router.replace(`${pathname}?${serialize(next)}`));
   }
   return { params, go };
 }
