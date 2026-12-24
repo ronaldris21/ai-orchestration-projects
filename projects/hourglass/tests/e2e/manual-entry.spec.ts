@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { addDays, localDate } from "../../src/lib/time";
+import { addDays, localClock, localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, test } from "./fixtures/account";
 
 // Signed in as the worker's shared account in a fresh workspace (fixtures/account.ts). The server clock can't be faked,
@@ -169,6 +169,57 @@ test("typing a duration moves the end time", async ({ page }) => {
   await field(page, "Start time").fill("08:00");
   await field(page, "Duration").fill("2h15m");
   await expect(field(page, "End time")).toHaveValue("10:15");
+});
+
+test("a duration alone ends now: start and end follow it, and Add saves them without asking", async ({ page, db, workspace }) => {
+  await page.goto("/tracker");
+  await manualMode(page).click();
+  await field(page, "Duration").pressSequentially("1:30");
+  const start = await field(page, "Start time").inputValue();
+  const end = await field(page, "End time").inputValue();
+  const date = await field(page, "Date").inputValue();
+  await add(page).click();
+
+  await expect(page.getByTestId("entry-row")).toContainText("1:30:00");
+  await expect(entryConfirm(page)).toHaveCount(0);
+  const [saved] = await db<{ startedAt: Date; endedAt: Date; seconds: number; age: number }[]>`
+    select started_at as "startedAt", ended_at as "endedAt", duration_seconds as seconds, extract(epoch from clock_timestamp() - ended_at)::float8 as age
+    from time_entries where workspace_id = ${workspace.id}`;
+  expect(saved!.seconds).toBe(5400);
+  expect(saved!.age).toBeGreaterThanOrEqual(0);
+  expect(saved!.age).toBeLessThan(180);
+  expect([localDate(saved!.startedAt, timeZone), localClock(saved!.startedAt, timeZone), localClock(saved!.endedAt, timeZone)]).toEqual([date, start, end]);
+});
+
+test("a duration longer than the time since midnight starts yesterday, shows +1, and saves without asking", async ({ page }) => {
+  const today = yesterday();
+  await page.clock.setFixedTime(new Date(startOfLocalDay(today, timeZone).getTime() + 20 * 60_000));
+  await page.goto("/tracker");
+  await manualMode(page).click();
+  await field(page, "Duration").fill("1:30");
+
+  await expect(field(page, "Date")).toHaveValue(addDays(today, -1));
+  await expect(field(page, "Start time")).toHaveValue("22:50");
+  await expect(field(page, "End time")).toHaveValue("00:20");
+  await expect(bar(page).getByTestId("end-day-offset")).toHaveText("+1");
+  await add(page).click();
+  await expect(page.getByTestId("entry-row")).toContainText("1:30:00");
+  await expect(confirm(page)).toHaveCount(0);
+  await expect(field(page, "Date")).toHaveValue(today);
+});
+
+test("an end and a date the user set stay put: the duration moves the start back from that end", async ({ page }) => {
+  await page.goto("/tracker");
+  await manualMode(page).click();
+  await field(page, "Date").fill(yesterday());
+  await field(page, "End time").fill("12:00");
+  await field(page, "Duration").fill("45m");
+
+  await expect(field(page, "Start time")).toHaveValue("11:15");
+  await expect(field(page, "End time")).toHaveValue("12:00");
+  await expect(field(page, "Date")).toHaveValue(yesterday());
+  await add(page).click();
+  await expect(page.getByTestId("entry-row")).toContainText("0:45:00");
 });
 
 test("an entry with no length is refused with a message and nothing is saved", async ({ page }) => {

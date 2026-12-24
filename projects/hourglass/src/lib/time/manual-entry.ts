@@ -60,7 +60,7 @@ export type ManualRange = { ok: true; startAt: Date; endAt: Date } | { ok: false
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-function isCivilDate(date: string): boolean {
+export function isCivilDate(date: string): boolean {
   const m = DATE.exec(date);
   if (!m) return false;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
