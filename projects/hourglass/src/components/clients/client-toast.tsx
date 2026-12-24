@@ -62,6 +62,11 @@ function useFocusOnce(wanted: boolean, held: boolean) {
   return ref;
 }
 
+function ToastIcon({ kind }: { kind: ClientToastData["kind"] }) {
+  const Icon = kind === "error" ? CircleAlert : CircleCheck;
+  return <Icon className={`mt-0.5 size-4 shrink-0 ${kind === "error" ? "text-destructive" : "text-success"}`} aria-hidden />;
+}
+
 /** A sentence plus, optionally, an Undo button or a link. Its time stops while it is under the pointer or has focus. */
 function ClientToast({ toast, held, onDismiss }: Props & { toast: ClientToastData }) {
   const [hovered, setHovered] = useState(false);
@@ -81,11 +86,7 @@ function ClientToast({ toast, held, onDismiss }: Props & { toast: ClientToastDat
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setFocused(false)}
       className="flex max-w-sm items-start gap-3 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md"
     >
-      {toast.kind === "error" ? (
-        <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
-      ) : (
-        <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
-      )}
+      <ToastIcon kind={toast.kind} />
       <div className="flex flex-col items-start gap-1">
         <p id={textId}>{toast.text}</p>
         {toast.link && (

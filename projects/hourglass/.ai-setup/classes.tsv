@@ -63,6 +63,7 @@ session-cookie-cross-port	cookie-shared-across-localhost-ports,env-serves-foreig
 settle-wait-from-own-config	deploy-settle-from-run-options	tests/unit/no-real-deploy-lock.test.ts (N2: only DEPLOY_SETTLE_MS; N3: acquireLock(DEPLOY_LOCK) with no options), scripts/lib/deploy/guard.test.ts (G4/G5)
 shared-default-session	-	none
 shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/components/shell/boundary.test.ts
+silent-network-failure	offline-action-no-message	projects/hourglass/tests/e2e/clients.spec.ts (Undo, archive and restore without a connection: a message, no uncaught error, Undo kept)
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
 sprint-cap-unguarded	-	bin/ai-sprint through bin/ai-assign (tests: ai-setup/tests/ai-sprint-cases.cjs, ai-assign-cases.sh)
 sql-check-false-negative	destructive-sql-miss,contract-check-head-only	none
