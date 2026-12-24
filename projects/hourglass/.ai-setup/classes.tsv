@@ -1,88 +1,90 @@
 # class	aliases	enforcer
-stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	bin/ai-fresh-base
-secret-in-output	-	bin/ai-guard (transcript leaks); per-tool scrub tests for artifacts
-merge-without-green-ci	merged-with-red-ci-record	$AI_SETUP_ROOT/bin/ai-review-gate --merge (called by bin/ai-guard on gh pr merge; test: ai-setup/tests/ai-guard-cases.sh)
-merge-bookkeeping-on-failure	post-steps-run-on-failure	$AI_SETUP_ROOT/bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
-merger-lock-not-shared	lock-primitive-not-exclusive	$AI_SETUP_ROOT/bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
-stale-approval-accepted	guard-scope-follows-cwd	$AI_SETUP_ROOT/bin/_ai-lib.sh ai_review_verdict, called by bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
-verify-then-use-toctou	-	$AI_SETUP_ROOT/bin/ai-merge for merges (test: ai-setup/tests/ai-merge-cases.sh)
-live-slot-returned	-	$AI_SETUP_ROOT/bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
-guard-bypass-untested	-	$AI_SETUP_ROOT/tests/ai-merge-mutations.sh for bin/ai-merge
-lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-shape	projects/clockify/eslint.config.mjs
-migration-journal-drift	deployed-migration-edit	projects/clockify/scripts/check-migrations.ts
-unmet-criterion	unproven-criterion	none
-url-allowlist-bypass	redirect-bypasses-route-allowlist	none
-unbounded-input	-	projects/hourglass/tests/unit/input-boundary.test.ts, projects/hourglass/tests/integration/garbage-input.test.ts
-cd-undoes-rollback	-	none
-nested-files-unchecked	-	none
-doc-drift-from-dependency	-	none
-write-then-reject	-	none
-validate-before-auth	-	none
-unscoped-stale-mutation	-	none
-stale-url-read	-	none
-sr-only-escapes-scroller	-	none
-shared-default-session	-	none
-interrupt-recovery-race	-	none
-guard-spec-mismatch	-	none
-double-submit-toggle	-	none
-detached-branch-recorded-as-	-	none
-sql-check-false-positive	dml-matches-fk-clause	none
-sql-check-false-negative	destructive-sql-miss,contract-check-head-only	none
-prod-isolation-gap	smoke-writes-leak-to-prod,rehearsal-env-unpinned	none
-ci-shares-deploy-lock	-	tests/unit/no-real-deploy-lock.test.ts
-old-tree-path-moved	prev-commit-subdir-missing	none
-unawaited-write-reports-ok	settle-race-false-ok	scripts/hg/settle.test.ts
-test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
-local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
-prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/unit/compose-memory.test.ts + pnpm mem check
-compose-recreates-prod	plain-compose-up,compose-down-prod	tests/unit/compose-db-prod-pin.test.ts (db-prod's whole effective block, parsed in-process), tests/unit/deploy-compose-path.test.ts (the real swap/runningImage/swapBack/applyLiveMemory against a recording docker stub that refuses down/stop/restart/kill/rm, up without --no-deps, a foreign compose file and unissued container IDs), tests/unit/compose-memory.test.ts (memory fields); agent isolation: capability boundary, human-required/done/20261206-1835-agent-docker-sandbox.md
-compose-config-in-ci	agent-runs-compose-config,env-interpolated-by-ci	tests/unit/no-compose-config.test.ts, tests/unit/helpers/compose-yaml.ts
-visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
-risk-unflagged	riskpath-without-plan	projects/hourglass/scripts/lib/risk-paths.test.ts (the list), bin/ai-risk --diff (reviewer step 2)
-guessed-port	port-bind-race,check-then-use-port	tests/unit/no-guessed-ports.test.ts
-server-error-leaks-data	log-leak,error-message-in-log	projects/hourglass/tests/e2e/error-logging.spec.ts (e2e log guard), projects/hourglass/eslint.config.mjs (no-console)
-shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/components/shell/boundary.test.ts
-menu-focus-no-ring	focus-fill-only,outline-none-without-ring	projects/hourglass/src/components/focus-ring.test.ts
-skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
-stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_SETUP_ROOT/bin/ai-patch-equiv (test: ai-setup/tests/ai-patch-equiv-cases.sh)
-gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base, ai-risk (tests: ai-setup/tests/ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh, ai-risk-cases.sh)
-ci-flood-db-test	parallel-ci-starves-machine	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/ci-wiring.test.ts
-orphaned-child-load	-	projects/hourglass/scripts/lib/cleanup.test.ts, projects/hourglass/scripts/lib/nightly.test.ts (a lost nightly lock kills the CI group)
-unbounded-online-guessing	no-per-account-failure-ceiling,guess-rate-regression,mintable-limiter-key,evictable-ceiling	tests/integration/login-ceiling.test.ts (tests 1-4), tests/e2e/auth.spec.ts (stored ceiling block)
-budget-bound-undercounted	connection-ceiling-misses-source,derived-limit-no-floor	tests/integration/login-ceiling.test.ts (test 14), src/server/rate-limit.test.ts (U-cap)
+# one row per class, in LC_ALL=C order, so two PRs rarely add in the same place; after an edit: LC_ALL=C sort -o classes.tsv classes.tsv
 account-existence-oracle	success-reset-observable,shared-lane-reset,restore-moves-eviction-order,undo-entangles-ceiling-window	tests/integration/login-ceiling.test.ts (tests 8, 13, 13b, 13c, 13d), src/server/rate-limit.test.ts (U-evict, U-trace)
-settle-wait-from-own-config	deploy-settle-from-run-options	tests/unit/no-real-deploy-lock.test.ts (N2: only DEPLOY_SETTLE_MS; N3: acquireLock(DEPLOY_LOCK) with no options), scripts/lib/deploy/guard.test.ts (G4/G5)
-ambient-env-skips-gate	env-interpolated-into-gate,gate-fails-open-on-unset-env	projects/hourglass/tests/unit/reserved-email-env.test.ts (compose literals), projects/hourglass/tests/integration/reserved-email.test.ts (unset APP_ENV refuses)
-pipeline-silent-noop	pnpm-pipeline-nothing-to-run	projects/hourglass/tests/unit/pipeline-entry.test.ts
-client-supplied-insert	undo-trusts-client-snapshot,restore-forged-row	projects/hourglass/tests/integration/entry-undo.test.ts (token-only restore, one test per guard), projects/hourglass/src/db/schema/time-entry-tombstones.test.ts (tombstone mirrors time_entries)
-db-url-parser-differential	db-url-redirect-by-client	projects/hourglass/src/db/target-guard.ts (`dbTargetProblem`, one table of redirecting URLs at both layers in projects/hourglass/scripts/lib/db-targets.test.ts and projects/hourglass/tests/unit/e2e-target-setup.test.ts), projects/hourglass/tests/unit/no-prod-port-in-connecting-tests.test.ts
-count-only-integrity-proof	-	projects/hourglass/scripts/lib/row-digest.ts; tests/integration/seed-customers.test.ts
-tombstone-purge-bypassed	scheduled-purge-scoped-to-workspace,purge-needs-update-grant,purge-stamps-fresh-on-backlog	projects/hourglass/tests/integration/tombstone-purge.test.ts (cross-workspace purge, least-privilege role, lock timeout), projects/hourglass/src/server/tombstone-purge.test.ts (lastDrainedAt on more:true and busy), projects/hourglass/tests/e2e/health.spec.ts
-script-inline-injection	un-nonced-script,csp-collector-bypassed,unsafe-inline-added	projects/hourglass/tests/e2e/csp.spec.ts, projects/hourglass/tests/e2e/fixtures/csp.ts, projects/hourglass/eslint.config.mjs, projects/hourglass/src/lib/csp.test.ts
-ambient-env-skips-gate	inherited-ci-priority,env-leaks-into-test-waiter	projects/hourglass/scripts/lib/ci-queue.test.ts (stubs CI_PRIORITY=release around every queue test), projects/hourglass/tests/integration/ci-slots.test.ts and fixtures/ci-slot-run.ts (every waiter names its class)
-page-redirect-under-loading	streamed-200-redirect,loading-tsx-redirect	projects/hourglass/scripts/lib/quality.test.ts (pageRedirectProblems, run by pnpm quality)
-loopback-self-connect	pg-protocol-error-invalid-length,localhost-dual-stack-dial,tcp-self-connect	projects/hourglass/scripts/lib/env.ts (loopbackDatabaseUrl), projects/hourglass/tests/integration/db-url-loopback.test.ts, projects/hourglass/tests/unit/loopback-self-connect.test.ts
-release-gate-env-drift	ci-vs-release-config,regression-env-mismatch	projects/hourglass/scripts/lib/e2e-server.test.ts (pnpm test:unit: CI e2e server vs release-gate container settings)
-host-overload-test-run	host-load-gate,ci-timeout-from-load	bin/ai-load-gate (NODE_OPTIONS preload via ai-session-start) + bin/ai-guard (tamper); tests/ai-load-gate-cases.sh
-ticket-id-collision	duplicate-ticket-id,highest-plus-one-id	ai-setup/bin/ai-next-id (locked allocation), ai-setup/bin/ai-ticket-guard (hook), ai-setup/tests/ai-next-id-cases.sh
-session-cookie-cross-port	cookie-shared-across-localhost-ports,env-serves-foreign-host	projects/hourglass/src/lib/host-gate.test.ts, projects/hourglass/tests/e2e/host-gate.spec.ts, projects/hourglass/tests/e2e/session-isolation.spec.ts, projects/hourglass/tests/unit/compose-app-urls.test.ts, projects/hourglass/tests/integration/deploy-port-squat.test.ts
-csp-mode-drift	csp-mode-mismatch,csp-flip-both-envs,rollback-smoke-wrong-tree	projects/hourglass/tests/smoke/csp.spec.ts, projects/hourglass/scripts/lib/csp-smoke.test.ts (cspModeProblems), projects/hourglass/scripts/lib/deploy/rollback.test.ts
-image-env-drift	dockerfile-env-app-setting,compose-csp-setting	projects/hourglass/scripts/lib/dockerfile-env.test.ts, projects/hourglass/tests/unit/compose-logging.test.ts
-entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross-workspace	projects/hourglass/tests/integration/entry-actions.test.ts, projects/hourglass/src/server/entry-copy.ts
-component-formats-own-dates	component-formats-own-durations	projects/hourglass/eslint.config.mjs (FORMAT_BOUNDARY_MESSAGE), projects/hourglass/tests/unit/format-boundary.test.ts
+ambient-env-skips-gate	env-interpolated-into-gate,gate-fails-open-on-unset-env,inherited-ci-priority,env-leaks-into-test-waiter	projects/hourglass/tests/unit/reserved-email-env.test.ts (compose literals), projects/hourglass/tests/integration/reserved-email.test.ts (unset APP_ENV refuses); projects/hourglass/scripts/lib/ci-queue.test.ts (stubs CI_PRIORITY=release around every queue test), projects/hourglass/tests/integration/ci-slots.test.ts and fixtures/ci-slot-run.ts (every waiter names its class)
+budget-bound-undercounted	connection-ceiling-misses-source,derived-limit-no-floor	tests/integration/login-ceiling.test.ts (test 14), src/server/rate-limit.test.ts (U-cap)
 button-variants-without-cn	buttonvariants-without-cn-loses-border	projects/hourglass/eslint.config.mjs, projects/hourglass/tests/unit/button-variants-cn.test.ts
-release-gate-only-failure	spec-not-excluded-from-release-gate,release-export-missing-env	projects/hourglass/tests/unit/e2e-target-setup.test.ts (every spec with its own server or database is in NOT_IN_RELEASE_GATE)
-secret-in-worktree	improvised-worktree,env-copied-to-worktree	bin/ai-doctor (.worktreeinclude selects no secret; test: ai-setup/tests/ai-doctor-cases.sh); bin/ai-guard denies a typed git worktree add in a treehouse repo (test: ai-setup/tests/ai-guard-cases.sh)
-foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
-deploy-tests-unproven	deploy-path-list-incomplete,deploy-without-deploy-tests,deploy-tests-silent-skip	projects/hourglass/scripts/lib/deploy-test-paths.test.ts, projects/hourglass/scripts/lib/deploy-tests-gate.test.ts, projects/hourglass/scripts/lib/ci-record.test.ts
-local-run-host-load	stop-gate-full-suite,uncapped-local-test-workers,run-beside-ci	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/test-changed.test.ts (pnpm test:unit: 2 workers outside CI; test:changed runs only related unit tests); $AI_SETUP_ROOT/lib/load-gate/ holds heavy runs while a full CI runs (ai-setup/tests/ai-load-gate-cases.sh)
-vulnerable-dependency	dependency-advisory,lockfile-cve-regression	projects/hourglass/scripts/check-audit.ts (the audit stage of pnpm pipeline ci), projects/hourglass/scripts/lib/audit.test.ts (override floors)
-hook-fails-closed	-	ai-setup/tests/ai-load-gate-unit.cjs ("never refused" rows: pipeline runs, unreadable process table)
-wait-clears-in-handoff-gap	-	ai-setup/tests/ai-load-gate-unit.cjs (waitClear: clear, held, clear, clear)
+cd-undoes-rollback	-	none
+ci-flood-db-test	parallel-ci-starves-machine	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/ci-wiring.test.ts
 ci-reuse-without-green-record	-	$AI_SETUP_ROOT/bin/ai-ci-record (QA and release PRs; test: ai-setup/tests/ai-ci-record-cases.sh)
-live-worker-undercounted	-	bin/ai-assign (test: ai-setup/tests/ai-assign-cases.sh)
-nightly-silent-failure	failure-with-no-complaint,lock-false-loss-under-load	projects/hourglass/scripts/lib/nightly.test.ts (a night that cannot take the lock or loses it writes its row and complaint; the lock has no heartbeat check)
+ci-shares-deploy-lock	-	tests/unit/no-real-deploy-lock.test.ts
+class-registry-order	duplicate-class-row,unsorted-class-row	$AI_SETUP_ROOT/bin/ai-classes (test: ai-setup/tests/ai-classes-cases.sh), projects/hourglass/tests/unit/classes-registry.test.ts
+client-supplied-insert	undo-trusts-client-snapshot,restore-forged-row	projects/hourglass/tests/integration/entry-undo.test.ts (token-only restore, one test per guard), projects/hourglass/src/db/schema/time-entry-tombstones.test.ts (tombstone mirrors time_entries)
+component-formats-own-dates	component-formats-own-durations	projects/hourglass/eslint.config.mjs (FORMAT_BOUNDARY_MESSAGE), projects/hourglass/tests/unit/format-boundary.test.ts
+compose-config-in-ci	agent-runs-compose-config,env-interpolated-by-ci	tests/unit/no-compose-config.test.ts, tests/unit/helpers/compose-yaml.ts
+compose-recreates-prod	plain-compose-up,compose-down-prod	tests/unit/compose-db-prod-pin.test.ts (db-prod's whole effective block, parsed in-process), tests/unit/deploy-compose-path.test.ts (the real swap/runningImage/swapBack/applyLiveMemory against a recording docker stub that refuses down/stop/restart/kill/rm, up without --no-deps, a foreign compose file and unissued container IDs), tests/unit/compose-memory.test.ts (memory fields); agent isolation: capability boundary, human-required/done/20261206-1835-agent-docker-sandbox.md
+count-only-integrity-proof	-	projects/hourglass/scripts/lib/row-digest.ts; tests/integration/seed-customers.test.ts
 credential-writer-unlisted	password-update-outside-one-path,auth-library-upgraded-unreviewed	projects/hourglass/tests/unit/password-writers.test.ts, projects/hourglass/tests/integration/password-change-order.test.ts (T12)
-lenient-deploy-options	ignored-argument-defaults-to-production	projects/hourglass/scripts/lib/command-args.test.ts
+csp-mode-drift	csp-mode-mismatch,csp-flip-both-envs,rollback-smoke-wrong-tree	projects/hourglass/tests/smoke/csp.spec.ts, projects/hourglass/scripts/lib/csp-smoke.test.ts (cspModeProblems), projects/hourglass/scripts/lib/deploy/rollback.test.ts
+db-url-parser-differential	db-url-redirect-by-client	projects/hourglass/src/db/target-guard.ts (`dbTargetProblem`, one table of redirecting URLs at both layers in projects/hourglass/scripts/lib/db-targets.test.ts and projects/hourglass/tests/unit/e2e-target-setup.test.ts), projects/hourglass/tests/unit/no-prod-port-in-connecting-tests.test.ts
 deploy-safety-step-silent-skip	docker-error-read-as-absent,rehearsal-skipped-silently	projects/hourglass/tests/unit/deploy-compose-path.test.ts (every state docker can be in), projects/hourglass/tests/integration/deploy-phases.test.ts (stops at preflight, no backup)
+deploy-tests-unproven	deploy-path-list-incomplete,deploy-without-deploy-tests,deploy-tests-silent-skip	projects/hourglass/scripts/lib/deploy-test-paths.test.ts, projects/hourglass/scripts/lib/deploy-tests-gate.test.ts, projects/hourglass/scripts/lib/ci-record.test.ts
+detached-branch-recorded-as-	-	none
+doc-drift-from-dependency	-	none
+double-submit-toggle	-	none
+entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross-workspace	projects/hourglass/tests/integration/entry-actions.test.ts, projects/hourglass/src/server/entry-copy.ts
+foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
+gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base, ai-risk (tests: ai-setup/tests/ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh, ai-risk-cases.sh)
+guard-bypass-untested	-	$AI_SETUP_ROOT/tests/ai-merge-mutations.sh for bin/ai-merge
+guard-spec-mismatch	-	none
+guessed-port	port-bind-race,check-then-use-port	tests/unit/no-guessed-ports.test.ts
+hook-fails-closed	-	ai-setup/tests/ai-load-gate-unit.cjs ("never refused" rows: pipeline runs, unreadable process table)
+host-overload-test-run	host-load-gate,ci-timeout-from-load	bin/ai-load-gate (NODE_OPTIONS preload via ai-session-start) + bin/ai-guard (tamper); tests/ai-load-gate-cases.sh
+image-env-drift	dockerfile-env-app-setting,compose-csp-setting	projects/hourglass/scripts/lib/dockerfile-env.test.ts, projects/hourglass/tests/unit/compose-logging.test.ts
+interrupt-recovery-race	-	none
+lenient-deploy-options	ignored-argument-defaults-to-production	projects/hourglass/scripts/lib/command-args.test.ts
+lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-shape	projects/clockify/eslint.config.mjs
+live-slot-returned	-	$AI_SETUP_ROOT/bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
+live-worker-undercounted	-	bin/ai-assign (test: ai-setup/tests/ai-assign-cases.sh)
+local-listener-no-origin-check	dns-rebinding,unauthenticated-local-port	none
+local-run-host-load	stop-gate-full-suite,uncapped-local-test-workers,run-beside-ci	projects/hourglass/scripts/lib/ci-slots.test.ts, projects/hourglass/scripts/lib/test-changed.test.ts (pnpm test:unit: 2 workers outside CI; test:changed runs only related unit tests); $AI_SETUP_ROOT/lib/load-gate/ holds heavy runs while a full CI runs (ai-setup/tests/ai-load-gate-cases.sh)
+loopback-self-connect	pg-protocol-error-invalid-length,localhost-dual-stack-dial,tcp-self-connect	projects/hourglass/scripts/lib/env.ts (loopbackDatabaseUrl), projects/hourglass/tests/integration/db-url-loopback.test.ts, projects/hourglass/tests/unit/loopback-self-connect.test.ts
+menu-focus-no-ring	focus-fill-only,outline-none-without-ring	projects/hourglass/src/components/focus-ring.test.ts
+merge-bookkeeping-on-failure	post-steps-run-on-failure	$AI_SETUP_ROOT/bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
+merge-without-green-ci	merged-with-red-ci-record	$AI_SETUP_ROOT/bin/ai-review-gate --merge (called by bin/ai-guard on gh pr merge; test: ai-setup/tests/ai-guard-cases.sh)
+merger-lock-not-shared	lock-primitive-not-exclusive	$AI_SETUP_ROOT/bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
+migration-journal-drift	deployed-migration-edit	projects/clockify/scripts/check-migrations.ts
+nested-files-unchecked	-	none
+nightly-silent-failure	failure-with-no-complaint,lock-false-loss-under-load	projects/hourglass/scripts/lib/nightly.test.ts (a night that cannot take the lock or loses it writes its row and complaint; the lock has no heartbeat check)
+old-tree-path-moved	prev-commit-subdir-missing	none
+orphaned-child-load	-	projects/hourglass/scripts/lib/cleanup.test.ts, projects/hourglass/scripts/lib/nightly.test.ts (a lost nightly lock kills the CI group)
+page-redirect-under-loading	streamed-200-redirect,loading-tsx-redirect	projects/hourglass/scripts/lib/quality.test.ts (pageRedirectProblems, run by pnpm quality)
+pipeline-silent-noop	pnpm-pipeline-nothing-to-run	projects/hourglass/tests/unit/pipeline-entry.test.ts
+prod-isolation-gap	smoke-writes-leak-to-prod,rehearsal-env-unpinned	none
+prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/unit/compose-memory.test.ts + pnpm mem check
+release-gate-env-drift	ci-vs-release-config,regression-env-mismatch	projects/hourglass/scripts/lib/e2e-server.test.ts (pnpm test:unit: CI e2e server vs release-gate container settings)
+release-gate-only-failure	spec-not-excluded-from-release-gate,release-export-missing-env	projects/hourglass/tests/unit/e2e-target-setup.test.ts (every spec with its own server or database is in NOT_IN_RELEASE_GATE)
+risk-unflagged	riskpath-without-plan	projects/hourglass/scripts/lib/risk-paths.test.ts (the list), bin/ai-risk --diff (reviewer step 2)
+script-inline-injection	un-nonced-script,csp-collector-bypassed,unsafe-inline-added	projects/hourglass/tests/e2e/csp.spec.ts, projects/hourglass/tests/e2e/fixtures/csp.ts, projects/hourglass/eslint.config.mjs, projects/hourglass/src/lib/csp.test.ts
+secret-in-output	-	bin/ai-guard (transcript leaks); per-tool scrub tests for artifacts
+secret-in-worktree	improvised-worktree,env-copied-to-worktree	bin/ai-doctor (.worktreeinclude selects no secret; test: ai-setup/tests/ai-doctor-cases.sh); bin/ai-guard denies a typed git worktree add in a treehouse repo (test: ai-setup/tests/ai-guard-cases.sh)
+server-error-leaks-data	log-leak,error-message-in-log	projects/hourglass/tests/e2e/error-logging.spec.ts (e2e log guard), projects/hourglass/eslint.config.mjs (no-console)
+session-cookie-cross-port	cookie-shared-across-localhost-ports,env-serves-foreign-host	projects/hourglass/src/lib/host-gate.test.ts, projects/hourglass/tests/e2e/host-gate.spec.ts, projects/hourglass/tests/e2e/session-isolation.spec.ts, projects/hourglass/tests/unit/compose-app-urls.test.ts, projects/hourglass/tests/integration/deploy-port-squat.test.ts
+settle-wait-from-own-config	deploy-settle-from-run-options	tests/unit/no-real-deploy-lock.test.ts (N2: only DEPLOY_SETTLE_MS; N3: acquireLock(DEPLOY_LOCK) with no options), scripts/lib/deploy/guard.test.ts (G4/G5)
+shared-default-session	-	none
+shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/components/shell/boundary.test.ts
+skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
+sprint-cap-unguarded	-	bin/ai-sprint through bin/ai-assign (tests: ai-setup/tests/ai-sprint-cases.cjs, ai-assign-cases.sh)
+sql-check-false-negative	destructive-sql-miss,contract-check-head-only	none
+sql-check-false-positive	dml-matches-fk-clause	none
+sr-only-escapes-scroller	-	none
+stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_SETUP_ROOT/bin/ai-patch-equiv (test: ai-setup/tests/ai-patch-equiv-cases.sh)
+stale-approval-accepted	guard-scope-follows-cwd	$AI_SETUP_ROOT/bin/_ai-lib.sh ai_review_verdict, called by bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
+stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	bin/ai-fresh-base
+stale-url-read	-	none
+test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
+ticket-id-collision	duplicate-ticket-id,highest-plus-one-id	ai-setup/bin/ai-next-id (locked allocation), ai-setup/bin/ai-ticket-guard (hook), ai-setup/tests/ai-next-id-cases.sh
+tombstone-purge-bypassed	scheduled-purge-scoped-to-workspace,purge-needs-update-grant,purge-stamps-fresh-on-backlog	projects/hourglass/tests/integration/tombstone-purge.test.ts (cross-workspace purge, least-privilege role, lock timeout), projects/hourglass/src/server/tombstone-purge.test.ts (lastDrainedAt on more:true and busy), projects/hourglass/tests/e2e/health.spec.ts
 tooling-tests-not-run	tooling-change-merged-untested	$AI_SETUP_ROOT/bin/ai-review-gate (requires ai-setup/tests/run-all.sh's record at ready and merge; bin/ai-sync-tooling runs it before its push; tests: ai-setup/tests/ai-guard-cases.sh, run-all-cases.sh, ai-fail-closed-cases.sh)
+unawaited-write-reports-ok	settle-race-false-ok	scripts/hg/settle.test.ts
+unbounded-input	-	projects/hourglass/tests/unit/input-boundary.test.ts, projects/hourglass/tests/integration/garbage-input.test.ts
+unbounded-online-guessing	no-per-account-failure-ceiling,guess-rate-regression,mintable-limiter-key,evictable-ceiling	tests/integration/login-ceiling.test.ts (tests 1-4), tests/e2e/auth.spec.ts (stored ceiling block)
+unmet-criterion	unproven-criterion	none
+unscoped-stale-mutation	-	none
+url-allowlist-bypass	redirect-bypasses-route-allowlist	none
+validate-before-auth	-	none
+verify-then-use-toctou	-	$AI_SETUP_ROOT/bin/ai-merge for merges (test: ai-setup/tests/ai-merge-cases.sh)
+visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
+vulnerable-dependency	dependency-advisory,lockfile-cve-regression	projects/hourglass/scripts/check-audit.ts (the audit stage of pnpm pipeline ci), projects/hourglass/scripts/lib/audit.test.ts (override floors)
+wait-clears-in-handoff-gap	-	ai-setup/tests/ai-load-gate-unit.cjs (waitClear: clear, held, clear, clear)
+write-then-reject	-	none

@@ -23,11 +23,18 @@ case "$1 $2" in
     mode view-fails-after-merge && [ -f "$FAKE/merged" ] && exit 1
     mode stale-head && head=$(git -C "$o" rev-parse "refs/heads/$branch~1")
     mode merge-commit-elsewhere && [ -f "$FAKE/merged" ] && echo "$(git -C "$o" rev-parse "$(cat "$FAKE/merged")^2")" > "$FAKE/elsewhere"
+    if [ -f "$FAKE/tried" ]; then
+      mode view-fails-after-try && exit 1
+      mode view-empty-after-try && exit 0
+      mode view-garbage-after-try && { echo "not json"; exit 0; }
+    fi
     state=OPEN m="" at=""; [ ! -f "$FAKE/merged" ] || { state=MERGED; m=$(cat "$FAKE/merged"); at=$(cat "$FAKE/merged-at"); }; mode closed && state=CLOSED
+    mode closed-after-try && [ -f "$FAKE/tried" ] && state=CLOSED
     jq -n --arg s "$state" --arg b "$branch" --arg h "$head" --arg m "$m" --arg at "$at" --arg base "$base" --argjson n "$3" --argjson d "$([ -f "$FAKE/draft" ] && echo true || echo false)" \
       '{number:$n,state:$s,isDraft:$d,headRefName:$b,headRefOid:$h,baseRefName:$base,mergeCommit:(if $m == "" then null else {oid:$m} end),mergedAt:(if $at == "" then null else $at end)}' ;;
   "pr ready") mode ready-fails && exit 1; mv "$FAKE/draft" "$FAKE/was-draft"; mode retarget-on-ready && echo main > "$FAKE/base"; exit 0 ;;
   "pr merge")
+    touch "$FAKE/tried"
     if mode merge-hangs; then touch "$FAKE/hanging"; until [ -f "$FAKE/go" ] || [ ! -d "$FAKE" ]; do /bin/sleep 0.1; done; [ ! -f "$FAKE/abort" ] || exit 1; fi
     mode merge-fails && { echo "GraphQL: Pull Request is not mergeable" >&2; exit 1; }
     mode merge-queued && exit 0
@@ -299,6 +306,28 @@ refused "the merge commit is not on the base" "fetch: cannot find the merge comm
 fresh; mode ticket-appended; run
 yes_no "an entry appended during the update is not lost" [ "$rc $(grep -c 'late entry' "$ticket") $(grep -c 'status: in-review' "$ticket")" = "1 1 1" ]
 mode; run; landed "the rerun keeps it and finishes"
+
+# --- The pin: gone only when gh failed and GitHub still shows the PR open
+pin() { [ -e "$ai/.state/merge.pin-7" ]; }
+no_pin() { ! pin; }
+fresh; mkdir -p "$ai/.state"; echo other > "$ai/.state/merge.pin-8"; echo other > "$ai/.state/merge.pin-70"
+mode merge-fails; refused "a refused merge with the PR open is reported as before" "merge: .*is still OPEN" 1
+yes_no "that refused merge leaves no pin" no_pin
+yes_no "other PRs' pins stay" [ "$(cat "$ai/.state/merge.pin-8" "$ai/.state/merge.pin-70" | tr '\n' ' ')" = "other other " ]
+for m in fails empty garbage; do
+  fresh; mode merge-fails "view-$m-after-try"; refused "gh view $m after a failed merge: not confirmed" "confirm" 1
+  yes_no "gh view $m: the pin stays" pin
+done
+fresh; mode merge-fails closed-after-try; refused "a failed merge, then the PR shows closed" "merge: .*is still CLOSED" 1
+yes_no "closed is not open: the pin stays" pin
+fresh; mode merge-queued; run; yes_no "gh succeeds and the PR stays open: the merge can still land, the pin stays" pin
+fresh; mode merge-answer-lost view-fails-after-merge; refused "a merge GitHub took, with the reply and the reads lost" "confirm" 1
+yes_no "that merge keeps its pin" pin
+mode; echo main > "$FAKE/base"; refused "and the rerun still compares what landed with what was checked" "same PR: .*into main" 1
+refused_then_pushed() { fresh; mode merge-fails; run; mode; : > "$FAKE/calls"; echo more >> "$sp/src/a.ts"; push more; }
+refused_then_pushed; reapprove; by_hand; run; landed "merge refused, PR landed by hand at a new head: the rerun bookkeeps it"
+refused_then_pushed; reapprove; record "$H" .ok=false; by_hand; refused "the same with a red record on the landed head" "CI record" 1
+refused_then_pushed; by_hand; refused "the same without an approval of the landed head" "approval" 1
 
 # --- Slots
 fresh; slots '.[0].processes=[{"pid":1,"name":"node"}]'; run; kept "a slot with a live process is kept" "process may be running"

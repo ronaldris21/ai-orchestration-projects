@@ -77,13 +77,18 @@ check 1 "reviewed line moved to another file"                . 'app/src/b\.ts' "
 from t-sql; edit db/q.sql '/^-- drop guard$/d'; commit
 check 1 "removed line that starts with -- (SQL comment)"     . 'db/q\.sql' "$old" "$(head_sha)" dev
 
-# The three excludes mean the root paths, from any folder.
-from t-excl; echo more >> "$repo/pnpm-lock.yaml"; echo 'row new' >> "$repo/.ai-setup/classes.tsv"
-echo '{"a":1}' > "$repo/drizzle/meta/_journal.json"; commit
-check 0 "only excluded files changed"                        . '' "$old" "$(head_sha)" dev
-check 0 "only excluded files changed, from a subfolder"      app '' "$old" "$(head_sha)" dev
+# Nothing is excluded: a change to any of the three paths the script once skipped needs a new look.
+from t-rootlock; echo more >> "$repo/pnpm-lock.yaml"; commit
+check 1 "root lockfile changed"                              . 'pnpm-lock\.yaml' "$old" "$(head_sha)" dev
+from t-config; echo '{"riskPaths":[]}' > "$repo/.ai-setup/config.json"; commit
+check 1 "root .ai-setup/ config added"                       app '\.ai-setup/config\.json' "$old" "$(head_sha)" dev
+from t-journal; echo '{"a":1}' > "$repo/drizzle/meta/_journal.json"; commit
+check 1 "root drizzle/meta changed"                          . 'drizzle/meta/_journal\.json' "$old" "$(head_sha)" dev
 from t-nestedlock; echo more >> "$repo/app/pnpm-lock.yaml"; commit
-check 1 "a nested lockfile is not excluded, from its folder" app 'app/pnpm-lock\.yaml' "$old" "$(head_sha)" dev
+check 1 "a nested lockfile, from its folder"                 app 'app/pnpm-lock\.yaml' "$old" "$(head_sha)" dev
+export GIT_LITERAL_PATHSPECS=1
+check 1 "GIT_LITERAL_PATHSPECS=1: a changed file"            . 'README\.md' "$old" "$(G rev-parse t-sub)" dev
+unset GIT_LITERAL_PATHSPECS
 
 # It cannot tell: never "equivalent".
 from t-bad; echo sneaked >> "$repo/README.md"; commit; bad=$(head_sha)
@@ -106,18 +111,24 @@ n=\$((\$(cat "$tmp/calls" 2>/dev/null || echo 0) + 1)); echo "\$n" > "$tmp/calls
 exec "$real" "\$@"
 EOF
 chmod +x "$tmp/shim/git"
-from t-shim; G commit -q --amend -m shim; h=$(head_sha)
-nth=1
-while [ $nth -le 20 ]; do
-  rm -f "$tmp/calls"
-  out=$(cd "$repo" && PATH="$tmp/shim:$PATH" FAIL_NTH=$nth "$s" "$old" "$h" dev 2>&1); rc=$?
-  [[ "$out" == *"injected failure"* ]] || break
-  cmd=$(sed -n 's/.*injected failure in git \([a-z-]*\).*/\1/p' <<<"$out" | head -1)
-  if [ $rc -ne 0 ] && [[ "$out" != *patch-equivalent:* ]]; then echo "ok    nz git call $nth ($cmd) fails"
-  else echo "FAIL  nz git call $nth ($cmd) fails (exit $rc)"; fail=1; fi
-  nth=$((nth + 1))
-done
-[ $nth -gt 1 ] || { echo "FAIL  no git failure was injected"; fail=1; }
+# inject <label> <reviewed> <head> <base>: an equivalent head, with each git call failed in turn.
+inject() {
+  local nth=1 out rc cmd
+  while [ $nth -le 60 ]; do
+    rm -f "$tmp/calls"
+    out=$(cd "$repo" && PATH="$tmp/shim:$PATH" FAIL_NTH=$nth "$s" "$2" "$3" "$4" 2>&1); rc=$?
+    [[ "$out" == *"injected failure"* ]] || break
+    cmd=$(sed -n 's/.*injected failure in git \([a-z-]*\).*/\1/p' <<<"$out" | head -1)
+    if [ $rc -ne 0 ] && [[ "$out" != *patch-equivalent:* ]]; then echo "ok    nz $1: git call $nth ($cmd) fails"
+    else echo "FAIL  nz $1: git call $nth ($cmd) fails (exit $rc)"; fail=1; fi
+    nth=$((nth + 1))
+  done
+  # The last run failed nothing: it must pass, and have made no call that was never failed.
+  if [ $nth -gt 1 ] && [ $rc = 0 ] && [ "$(cat "$tmp/calls")" -eq $((nth - 1)) ]; then echo "ok    0  $1: all $((nth - 1)) git calls were failed once"
+  else echo "FAIL  0  $1: the injection stopped at call $nth of $(cat "$tmp/calls") (exit $rc)"; fail=1; fi
+}
+from t-shim; G commit -q --amend -m shim
+inject "same tree" "$old" "$(head_sha)" dev
 
 # The base moves: only base changes on top of the reviewed SHA stay equivalent.
 G switch -q dev
@@ -135,12 +146,12 @@ check 1 "base merge plus a PNG edit the PR never had"        . 'app/shared\.png'
 G switch -q -C merged-dropped "$merged"; png app/shared.png one; commit
 check 1 "base merge that drops a base PNG change"            . 'app/shared\.png' "$old" "$(head_sha)" dev
 
-# Conflicts: a hand resolution is unreviewed, unless only excluded files conflicted.
+# Conflicts: a hand resolution is unreviewed.
 G switch -q -C excl-conflict dev; echo 'row other' >> "$repo/.ai-setup/classes.tsv"; commit
 base_excl=$(head_sha)
 from resolved-excl; G merge -q --no-edit "$base_excl" >/dev/null 2>&1
 printf 'row base\nrow pr\nrow other\n' > "$repo/.ai-setup/classes.tsv"; commit
-check 0 "conflict only in an excluded file"                  . '' "$old" "$(head_sha)" "$base_excl"
+check 1 "root .ai-setup/ conflict resolved by hand"          . 'conflict.\.ai-setup/classes\.tsv' "$old" "$(head_sha)" "$base_excl"
 G switch -q -C png-conflict dev; png app/logo.png base-version; commit; base_png=$(head_sha)
 from resolved-png; G merge -q --no-edit "$base_png" >/dev/null 2>&1
 G checkout -q "$old" -- app/logo.png; commit
@@ -150,12 +161,48 @@ from resolved-del; G merge -q --no-edit "$base_del" >/dev/null 2>&1
 G add app/logo.png; G commit -qm resolved
 check 1 "modify/delete conflict resolved by keeping the file" . 'app/logo\.png' "$old" "$(head_sha)" "$base_del"
 
-# merge-tree prints conflicted paths relative to the current folder: the excludes must still mean the root.
+# Conflicted paths are named from the root, whatever folder it runs from.
 check 1 "PNG conflict, from its folder, names the full path" app 'conflict.app/logo\.png' "$old" "$(G rev-parse resolved-png)" "$base_png"
 from nested-reviewed; echo more >> "$repo/app/pnpm-lock.yaml"; commit; nested=$(head_sha)
 G switch -q -C lock-conflict dev; G rm -q app/pnpm-lock.yaml; commit; base_lock=$(head_sha)
 G switch -q -C resolved-lock "$nested"; G merge -q --no-edit "$base_lock" >/dev/null 2>&1
 G add app/pnpm-lock.yaml; G commit -qm resolved
 check 1 "nested lockfile conflict, from its folder"          app 'app/pnpm-lock\.yaml' "$nested" "$(head_sha)" "$base_lock"
+
+# A class registry at the root .ai-setup/, one row per class in order: rows added in different places
+# merge by themselves, and any other edit of a row after the review needs a new look.
+reg=.ai-setup/classes.tsv
+rows() { printf '%s\n' '# class' "$@" > "$repo/$reg"; }
+G switch -q -C r0 dev; rows a c e g i k; commit registry
+# side <branch> <row>...: a branch from the registry commit with these rows; prints its SHA.
+side() { local n=$1; shift; G switch -q -C "$n" r0; rows "$@"; commit "$n"; head_sha; }
+# merged_into <branch> <reviewed> <base>: the reviewed branch after `git merge <base>`; prints the head.
+merged_into() { G switch -q -C "$1" "$2"; G merge -q --no-edit "$3" >/dev/null 2>&1 || echo "FAIL  0  setup: no clean merge for $1" >&2; head_sha; }
+# by_hand <branch> <reviewed> <base> <row>...: the same merge, whatever it says, then these rows.
+by_hand() { local n=$1 r=$2 b=$3; shift 3; G switch -q -C "$n" "$r"; G merge -q --no-commit "$b" >/dev/null 2>&1; rows "$@"; commit "$n"; head_sha; }
+
+pr=$(side r-pr a b c e g i k); base=$(side r-base a c e g i j k)
+m=$(merged_into r-merged "$pr" "$base")
+check 0 "registry: both add a row in place"                  . '' "$pr" "$m" "$base"
+pr_edit=$(side r-pr-edit a c2 e g i k); h=$(merged_into r-edit-merged "$pr_edit" "$base")
+check 0 "registry: the PR edits a row, the base adds one"    . '' "$pr_edit" "$h" "$base"
+
+h=$(by_hand r-own "$pr" "$base" a b2 c e g i j k)
+check 1 "registry: the PR's row changed"                     . 'classes\.tsv' "$pr" "$h" "$base"
+h=$(by_hand r-drop "$pr" "$base" a c e g i j k)
+check 1 "registry: the PR's row dropped"                     . 'classes\.tsv' "$pr" "$h" "$base"
+h=$(by_hand r-basedrop "$pr" "$base" a b c e g i k)
+check 1 "registry: the base's row dropped"                   . 'classes\.tsv' "$pr" "$h" "$base"
+pr_del=$(side r-pr-del a c g i k); beside=$(side r-base-beside a c e f g i k)
+h=$(by_hand r-undo-beside "$pr_del" "$beside" a c e f g i k)
+check 1 "registry: the PR's deletion undone beside a base row" . 'classes\.tsv' "$pr_del" "$h" "$beside"
+h=$(by_hand r-undo-far "$pr_del" "$base" a c e g i j k)
+check 1 "registry: the PR's deletion undone elsewhere"       . 'classes\.tsv' "$pr_del" "$h" "$base"
+base_del=$(side r-base-del a c e i k)
+h=$(by_hand r-undo-base "$pr" "$base_del" a b c e g i k)
+check 1 "registry: the base's deletion undone"               . 'classes\.tsv' "$pr" "$h" "$base_del"
+gap=$(side r-base-gap a b9 c e g i k)
+h=$(by_hand r-gap "$pr" "$gap" a b b9 c e g i k)
+check 1 "registry: a same-gap conflict resolved by hand"     . 'conflict.\.ai-setup/classes\.tsv' "$pr" "$h" "$gap"
 
 exit $fail
