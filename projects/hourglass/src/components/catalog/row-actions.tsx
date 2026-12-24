@@ -3,6 +3,7 @@
 import { MoreVertical, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 
 type Props = {
   name: string;
@@ -18,15 +19,17 @@ type Props = {
   /** Archived rows offer Delete when this is given. */
   onDelete?: () => void;
   pencilRef?: React.Ref<HTMLButtonElement>;
+  /** Extra classes for the pencil, e.g. to leave it to the menu where the row is narrow. */
+  pencilClassName?: string;
   moreRef?: React.Ref<HTMLButtonElement>;
 };
 
 /** The right-hand end of a catalog row: a pencil for the common edit and a three-dot menu for the rest. */
-export function RowActions({ name, archived, editing, editLabel, onEdit, editInMenu, onArchive, onRestore, onDelete, pencilRef, moreRef }: Props) {
+export function RowActions({ name, archived, editing, editLabel, onEdit, editInMenu, onArchive, onRestore, onDelete, pencilRef, pencilClassName, moreRef }: Props) {
   return (
     <div className="flex items-center justify-end gap-2">
       {!editing && !archived && (
-        <Button ref={pencilRef} variant="ghost" size="icon" aria-label={`${editLabel} ${name}`} onClick={onEdit} className="text-muted-foreground hover:text-foreground">
+        <Button ref={pencilRef} variant="ghost" size="icon" aria-label={`${editLabel} ${name}`} onClick={onEdit} className={cn("text-muted-foreground hover:text-foreground", pencilClassName)}>
           <Pencil />
         </Button>
       )}

@@ -14,10 +14,12 @@ type Props = {
   filters: ListFilters;
   /** The add form, when the viewer can add. It sits last in tab order and on the right when the toolbar is one row. */
   children?: React.ReactNode;
+  /** More controls that narrow or order the list, between the status filter and the search. */
+  extra?: React.ReactNode;
 };
 
 /** Status filter, search and (optionally) an add form. Re-flows on its own width, not the window's. */
-export function CatalogToolbar({ noun, status, filters, children }: Props) {
+export function CatalogToolbar({ noun, status, filters, children, extra }: Props) {
   return (
     <div data-ux="page-toolbar" className="@container">
       <div className="flex flex-wrap items-start gap-3 @[740px]:flex-nowrap">
@@ -34,6 +36,7 @@ export function CatalogToolbar({ noun, status, filters, children }: Props) {
               </option>
             ))}
           </NativeSelect>
+          {extra}
           <div className="relative min-w-60 flex-1 basis-60 @[740px]:max-w-72">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input type="search" aria-label={`Search ${noun}`} placeholder="Search by name" value={filters.query} onChange={(e) => filters.setQuery(e.target.value)} className="pl-9" />

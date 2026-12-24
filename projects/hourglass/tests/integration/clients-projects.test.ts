@@ -19,7 +19,7 @@ const {
   restoreClient,
   undoArchiveClient,
 } = clientsMod;
-const { archiveProject, createProject, deleteProject, getProject, listProjects, restoreProject, updateProject } =
+const { archiveProject, createProject, deleteProject, getProject, listProjects, restoreProject, trackedByProject, updateProject } =
   projectsMod;
 
 const sql = postgres(url, { max: 2, onnotice: () => {} });
@@ -360,5 +360,46 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
     expect(counts[other.id]).toBe(1);
     expect(Object.values(counts).every((n) => n > 0)).toBe(true);
     expect(await activeProjectCounts(ctx(wsB, "member"))).not.toHaveProperty(client.id);
+  });
+});
+
+describe("tracked time per project (CLK-242)", () => {
+  async function newUser(workspaceId: string, label: string): Promise<string> {
+    const id = `tracked-${label}-${workspaceId}`;
+    await sql`insert into "user" (id, name, email) values (${id}, ${label}, ${`${id}@example.test`})`;
+    await sql`insert into workspace_members (workspace_id, user_id, role) values (${workspaceId}, ${id}, 'member')`;
+    return id;
+  }
+  async function entry(workspaceId: string, userId: string, projectId: string | null, seconds: number | null) {
+    const started = new Date("2026-01-05T09:00:00Z");
+    const ended = seconds === null ? null : new Date(started.getTime() + seconds * 1000);
+    await sql`insert into time_entries (workspace_id, user_id, project_id, started_at, ended_at, duration_seconds)
+      values (${workspaceId}, ${userId}, ${projectId}, ${started}, ${ended}, ${seconds})`;
+  }
+
+  it("sums stopped entries over all time: the workspace's for owners and admins, their own for members", async () => {
+    const ws = await newWorkspace("Tracked");
+    const other = await newWorkspace("Tracked elsewhere");
+    const me = await newUser(ws, "me");
+    const you = await newUser(ws, "you");
+    const stranger = await newUser(other, "stranger");
+    const web = unwrap(await createProject(ctx(ws), { name: "Web" }));
+    const app = unwrap(await createProject(ctx(ws), { name: "App" }));
+    const idle = unwrap(await createProject(ctx(ws), { name: "Idle" }));
+    const theirs = unwrap(await createProject(ctx(other), { name: "Theirs" }));
+    await entry(ws, me, web.id, 3600);
+    await entry(ws, me, web.id, 60);
+    await entry(ws, you, web.id, 30);
+    await entry(ws, you, app.id, 900);
+    await entry(ws, you, null, 500);
+    await entry(ws, me, app.id, null); // running: not counted
+    await entry(other, stranger, theirs.id, 7200);
+
+    const as = (role: Role, userId: string) => ({ ...ctx(ws, role), user: { id: userId } });
+    for (const role of ["owner", "admin"] as const) {
+      expect(Object.fromEntries(await trackedByProject(as(role, me)))).toEqual({ [web.id]: 3690, [app.id]: 900 });
+    }
+    expect(Object.fromEntries(await trackedByProject(as("member", me)))).toEqual({ [web.id]: 3660 });
+    expect((await trackedByProject(as("member", me))).has(idle.id)).toBe(false);
   });
 });

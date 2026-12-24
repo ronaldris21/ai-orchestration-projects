@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { createClientInlineAction, createProjectAction, updateProjectAction } from "@/app/(app)/projects/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -21,35 +21,88 @@ type Props = {
   clients: ClientOption[];
   /** Present when editing; absent when creating. */
   project?: EditableProject;
+  /** Where focus goes when the dialog closes: what opened it may be gone by then (a menu item). */
+  returnFocus?: React.RefObject<HTMLElement | null>;
+  onSaved?: (name: string, created: boolean) => void;
 };
 
 /** Create / edit project dialog: name, client (with inline "+ Create client"), 12-color palette, billable by default. */
-export function ProjectDialog({ open, onOpenChange, clients, project }: Props) {
+export function ProjectDialog({ open, onOpenChange, clients, project, returnFocus, onSaved }: Props) {
+  // Whether the form holds something typed or changed, and whether we are asking before throwing it away.
+  const dirty = useRef(false);
+  const [asking, setAsking] = useState(false);
+
+  function close() {
+    dirty.current = false;
+    setAsking(false);
+    onOpenChange(false);
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
+    <Dialog
+      open={open}
+      onOpenChange={(next, details) => {
+        if (next) return onOpenChange(true);
+        // Escape, a click outside and the close button never drop a draft without asking.
+        if (dirty.current) {
+          details.cancel();
+          return setAsking(true);
+        }
+        close();
+      }}
+    >
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto" finalFocus={returnFocus}>
         {/* Remount the form for each opening so it starts from the project's current values. */}
-        {open && <ProjectForm key={project?.id ?? "new"} clients={clients} project={project} onDone={() => onOpenChange(false)} />}
+        {open && (
+          <ProjectForm
+            key={project?.id ?? "new"}
+            clients={clients}
+            project={project}
+            onDone={close}
+            onSaved={onSaved}
+            onDirty={(value) => (dirty.current = value)}
+            asking={asking}
+            onKeepEditing={() => setAsking(false)}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ProjectForm({ clients: initialClients, project, onDone }: { clients: ClientOption[]; project?: EditableProject; onDone: () => void }) {
+type FormProps = {
+  clients: ClientOption[];
+  project?: EditableProject;
+  onDone: () => void;
+  onSaved?: (name: string, created: boolean) => void;
+  onDirty: (dirty: boolean) => void;
+  asking: boolean;
+  onKeepEditing: () => void;
+};
+
+function ProjectForm({ clients: initialClients, project, onDone, onSaved, onDirty, asking, onKeepEditing }: FormProps) {
   const [clients, setClients] = useState(initialClients);
-  const [values, setValues] = useState<ProjectFormValues>(() =>
+  const [initial] = useState<ProjectFormValues>(() =>
     project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm(),
   );
+  const [values, setValues] = useState(initial);
+  const nameRef = useRef<HTMLInputElement>(null);
   const [creatingClient, setCreatingClient] = useState(false);
   const [newClient, setNewClient] = useState("");
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
 
+  function markDirty(next: ProjectFormValues, typedClient: string) {
+    onDirty(typedClient.trim() !== "" || (Object.keys(initial) as (keyof ProjectFormValues)[]).some((key) => next[key] !== initial[key]));
+  }
+
   // An edited project's client may be archived (not in the offered list); keep it selectable so saving doesn't drop it.
   const options = project?.clientId && !clients.some((c) => c.id === project.clientId) ? [...clients, { id: project.clientId, name: "(archived client)" }] : clients;
 
   function set<K extends keyof ProjectFormValues>(key: K, value: ProjectFormValues[K]) {
-    setValues((v) => ({ ...v, [key]: value }));
+    const next = { ...values, [key]: value };
+    setValues(next);
+    markDirty(next, newClient);
     setError(null);
   }
 
@@ -61,6 +114,7 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
   function changeNewClient(value: string) {
     setNewClient(value);
+    markDirty(values, value);
     setError(null);
   }
 
@@ -72,7 +126,8 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
         return;
       }
       setClients((cs) => [...cs, r.value].sort((a, b) => a.name.localeCompare(b.name)));
-      set("clientId", r.value.id);
+      setValues((v) => ({ ...v, clientId: r.value.id }));
+      onDirty(true);
       setCreatingClient(false);
       setNewClient("");
     });
@@ -87,8 +142,10 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
     }
     startTransition(async () => {
       const r = project ? await updateProjectAction(project.id, check.value) : await createProjectAction(check.value);
-      if (r.ok) onDone();
-      else setError({ message: r.message });
+      if (r.ok) {
+        onSaved?.(check.value.name, !project);
+        onDone();
+      } else setError({ message: r.message });
     });
   }
 
@@ -98,7 +155,7 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="project-name">Project name</Label>
-        <Input id="project-name" autoFocus placeholder="Enter project name" value={values.name} onChange={(e) => set("name", e.target.value)} {...problemOf(error, "name")} />
+        <Input ref={nameRef} id="project-name" autoFocus placeholder="Enter project name" value={values.name} onChange={(e) => set("name", e.target.value)} {...problemOf(error, "name")} />
       </div>
 
       <ClientField
@@ -116,15 +173,40 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
       <FormError message={error?.message} testId="project-form-error" id={ERROR_ID} />
 
-      <div className="flex justify-end gap-2 border-t pt-4">
-        <Button type="button" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-        <Button type="submit" pending={pending}>
-          {project ? "Save" : "Create"}
-        </Button>
-      </div>
+      {asking ? (
+        <DiscardQuestion
+          onKeep={() => {
+            onKeepEditing();
+            nameRef.current?.focus();
+          }}
+          onDiscard={onDone}
+        />
+      ) : (
+        <div className="flex justify-end gap-2 border-t pt-4">
+          <Button type="button" variant="ghost" onClick={onDone}>
+            Cancel
+          </Button>
+          <Button type="submit" pending={pending}>
+            {project ? "Save" : "Create"}
+          </Button>
+        </div>
+      )}
     </form>
+  );
+}
+
+/** Asked in place of the footer when the dialog is dismissed with a draft in it. Focus starts on the safe answer. */
+function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+  return (
+    <div role="alertdialog" aria-label="Discard your changes?" className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+      <p className="mr-auto text-sm font-medium">Discard your changes?</p>
+      <Button type="button" variant="ghost" autoFocus onClick={onKeep}>
+        Keep editing
+      </Button>
+      <Button type="button" variant="destructive" onClick={onDiscard}>
+        Discard
+      </Button>
+    </div>
   );
 }
 

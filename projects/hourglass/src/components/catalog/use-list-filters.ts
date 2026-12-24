@@ -9,6 +9,10 @@ export type ListFilters = {
   setQuery: (value: string) => void;
   setStatus: (status: ArchiveStatus) => void;
   clearSearch: () => void;
+  /** Sets (or, when empty, removes) other keys of the list's URL, keeping the status and the search. */
+  setParams: (params: Record<string, string>) => void;
+  /** Removes the search and the named keys. */
+  clearAll: (keys: readonly string[]) => void;
 };
 
 /**
@@ -23,7 +27,7 @@ export function useListFilters(search: string): ListFilters {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  function navigate(next: { status?: ArchiveStatus; q?: string }) {
+  function navigate(next: { status?: ArchiveStatus; q?: string }, params: Record<string, string> = {}) {
     const sp = new URLSearchParams(window.location.search);
     if (next.status !== undefined) {
       if (next.status === "active") sp.delete("status");
@@ -32,6 +36,10 @@ export function useListFilters(search: string): ListFilters {
     if (next.q !== undefined) {
       if (next.q.trim()) sp.set("q", next.q.trim());
       else sp.delete("q");
+    }
+    for (const [key, value] of Object.entries(params)) {
+      if (value) sp.set(key, value);
+      else sp.delete(key);
     }
     const qs = sp.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
@@ -53,6 +61,15 @@ export function useListFilters(search: string): ListFilters {
       clearTimeout(timer.current);
       setQueryState("");
       navigate({ q: "" });
+    },
+    setParams(params) {
+      clearTimeout(timer.current);
+      navigate({ q: query }, params);
+    },
+    clearAll(keys) {
+      clearTimeout(timer.current);
+      setQueryState("");
+      navigate({ q: "" }, Object.fromEntries(keys.map((key) => [key, ""])));
     },
   };
 }
