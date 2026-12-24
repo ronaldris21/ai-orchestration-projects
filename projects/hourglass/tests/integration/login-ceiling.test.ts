@@ -314,11 +314,10 @@ describe("what a stranger can see (tests 11, 12)", () => {
   }, BACKSTOP_MS);
 
   it("12. a malformed email like x!1@y.test is invalid and adds no row", async () => {
-    const before = (await sql<{ n: number }[]>`select count(*)::int as n from login_attempts`)[0]!.n;
     const g = createLoginGuard();
     expect(await g.run(null, "x!1@y.test", wrong, t0)).toEqual({ ok: false, invalid: true });
     expect(await g.run(null, "x!1@y.test", right, t0)).toEqual({ ok: false, invalid: true });
-    expect((await sql<{ n: number }[]>`select count(*)::int as n from login_attempts`)[0]!.n).toBe(before);
+    expect(await count([acctKey("x!1@y.test")])).toBe(0);
   });
 });
 

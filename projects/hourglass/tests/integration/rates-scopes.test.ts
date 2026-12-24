@@ -68,7 +68,11 @@ async function rates(scope: RateScope, ctx = owner()) {
   return billing!.rates.map((r) => `${r.minor} @ ${r.from.toISOString().slice(0, 10)}`).reverse();
 }
 const idOf = async (scope: RateScope, minor: number, ctx = owner()) => (await getBilling(ctx, scope))!.rates.find((r) => r.minor === minor)!.id;
-const dump = () => sql`select * from billable_rates order by id`;
+/** Every rate in this file's workspaces; other files write rates to the same database at the same time. */
+const dump = () => sql`
+  select * from billable_rates
+  where workspace_id in (select workspace_id from workspace_members where user_id in ${sql(Object.values(people))})
+  order by id`;
 
 const ok = { ok: true };
 const projectNotFound = { ok: false, code: "not_found", error: "Project not found.", field: undefined };

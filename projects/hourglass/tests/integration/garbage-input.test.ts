@@ -161,6 +161,7 @@ describe("catalog actions", () => {
     await expectNoServerError((g) => clients.renameClientAction(ids.client, g), TEXT);
     await expectNoServerError((g) => clients.renameClientAction(g, "x"), NOT_FOUND);
     await expectNoServerError((g) => clients.archiveClientAction(g), NOT_FOUND);
+    await expectNoServerError((g) => clients.archiveClientAction(ids.client, g));
     await expectNoServerError((g) => clients.restoreClientAction(g), NOT_FOUND);
     await expectNoServerError((g) => clients.deleteClientAction(g), NOT_FOUND);
     await expectNoServerError((g) => clients.undoArchiveClientAction(g, []), NOT_FOUND);

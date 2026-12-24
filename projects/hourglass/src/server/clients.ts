@@ -1,8 +1,9 @@
 import "server-only";
-import { and, asc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, isNotNull, isNull, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { clients, projects, type Client } from "@/db/schema";
+import { line } from "@/lib/input";
 import {
   canManageCatalog,
   fail,
@@ -13,10 +14,12 @@ import {
   pgErrorCode,
   PG_FOREIGN_KEY_VIOLATION,
   PG_UNIQUE_VIOLATION,
+  type Failure,
   type ListOptions,
   type Result,
   type WorkspaceContext,
 } from "./catalog-common";
+import type { Tx } from "./entry-refs";
 
 export type { Client };
 
@@ -77,11 +80,14 @@ export async function renameClient(ctx: WorkspaceContext, id: string, input: { n
   }
 }
 
-/** Most projects one Undo can restore: bounds the id list a caller can send. */
-const MAX_UNDO_PROJECTS = 1000;
-const undoProjects = z.array(z.guid()).max(MAX_UNDO_PROJECTS);
+/** A count of projects as a caller states it: what their screen showed, never what gets written. */
+const projectCount = z.number().int().min(0).max(1_000_000);
+const undoClaim = z.object({ stamp: line(40), count: projectCount });
+const UNDO_STALE = "This archive can no longer be undone because the client has changed since. Nothing was restored.";
 
-export type ArchivedClient = { client: Client; projectIds: string[] };
+export type ArchivedClient = { client: Client; stamp: string; projectIds: string[] };
+/** `activeProjects` is the live count, set when the archive was refused because the caller's count was out of date. */
+export type ArchiveRefusal = Failure & { activeProjects?: number };
 
 /** Active projects per client of the caller's workspace (clients with none are absent). Every role may read. */
 export async function activeProjectCounts(ctx: WorkspaceContext): Promise<Record<string, number>> {
@@ -93,20 +99,69 @@ export async function activeProjectCounts(ctx: WorkspaceContext): Promise<Record
   return Object.fromEntries(rows.map((r) => [r.clientId!, r.n]));
 }
 
-/** Archives the client and, in the same transaction, its active projects. Reports which projects it archived, so Undo can restore exactly those. */
-export async function archiveClient(ctx: WorkspaceContext, id: string): Promise<Result<ArchivedClient>> {
+/**
+ * An archive stamp as text with every microsecond Postgres holds, whatever the session's settings. A JS Date keeps
+ * milliseconds only, so a stamp is handed out and compared as text.
+ */
+function stampText(column: AnyColumn): SQL<string> {
+  return sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+}
+
+/** Thrown inside a transaction to roll it back and answer with the refusal. */
+class Refused extends Error {
+  constructor(readonly refusal: ArchiveRefusal) {
+    super("refused");
+  }
+}
+
+async function unlessRefused<T>(work: (tx: Tx) => Promise<T>): Promise<{ ok: true; value: T } | ArchiveRefusal> {
+  try {
+    return { ok: true, value: await getDb().transaction(work) };
+  } catch (e) {
+    if (e instanceof Refused) return e.refusal;
+    throw e;
+  }
+}
+
+/** Why a conditional update of one client matched no row: it isn't the caller's, or it isn't in the state asked for. */
+async function unmatched(tx: Tx, ctx: WorkspaceContext, id: string, stale: (name: string) => string): Promise<Refused> {
+  const [row] = await tx.select({ name: clients.name }).from(clients).where(scoped(ctx, id));
+  return new Refused(row ? fail("invalid", stale(row.name)) : fail("not_found", NOT_FOUND));
+}
+
+/**
+ * Archives an active client and, in the same transaction, its active projects, all with one stamp. An archived client
+ * keeps its stamp. `expectedProjects`, when sent, is the count the caller saw: a different live count archives nothing.
+ */
+export async function archiveClient(
+  ctx: WorkspaceContext,
+  id: string,
+  expectedProjects?: unknown,
+): Promise<{ ok: true; value: ArchivedClient } | ArchiveRefusal> {
   if (!canManageCatalog(ctx.role)) return forbidden();
   if (!isUuid(id)) return fail("not_found", NOT_FOUND);
-  return getDb().transaction(async (tx) => {
-    const now = new Date();
-    const [client] = await tx.update(clients).set({ archivedAt: now }).where(scoped(ctx, id)).returning();
-    if (!client) return fail("not_found", NOT_FOUND);
+  const expected = projectCount.optional().safeParse(expectedProjects);
+  if (!expected.success) return fail("invalid", "That project count isn't valid");
+  return unlessRefused(async (tx) => {
+    // One conditional UPDATE, so of two callers at once only one stamps the client.
+    const [row] = await tx
+      .update(clients)
+      .set({ archivedAt: sql`now()` })
+      .where(and(scoped(ctx, id), isNull(clients.archivedAt)))
+      .returning({ ...getTableColumns(clients), stamp: stampText(clients.archivedAt) });
+    if (!row) throw await unmatched(tx, ctx, id, (name) => `"${name}" is already archived`);
+    const { stamp, ...client } = row;
     const archived = await tx
       .update(projects)
-      .set({ archivedAt: now })
+      .set({ archivedAt: sql`now()` })
       .where(and(eq(projects.workspaceId, ctx.workspace.id), eq(projects.clientId, id), isNull(projects.archivedAt)))
       .returning({ id: projects.id });
-    return { ok: true as const, value: { client, projectIds: archived.map((p) => p.id) } };
+    const n = archived.length;
+    if (expected.data !== undefined && expected.data !== n) {
+      const message = `"${client.name}" now has ${n} active project${n === 1 ? "" : "s"}. Check the number and confirm again.`;
+      throw new Refused({ ...fail("invalid", message), activeProjects: n });
+    }
+    return { client, stamp, projectIds: archived.map((p) => p.id) };
   });
 }
 
@@ -118,22 +173,34 @@ export async function restoreClient(ctx: WorkspaceContext, id: string): Promise<
   return row ? { ok: true, value: row } : fail("not_found", NOT_FOUND);
 }
 
-/** Undo of `archiveClient`: restores the client and the named projects, but only ones that belong to it in this workspace. */
-export async function undoArchiveClient(ctx: WorkspaceContext, id: string, projectIds: unknown): Promise<Result<Client>> {
+/**
+ * Undo of one `archiveClient`. The caller's `stamp` and `count` are claims: the client must still carry that stamp, only
+ * its projects with the same stamp are restored, and more of them than `count` means the claim is not about this archive.
+ */
+export async function undoArchiveClient(
+  ctx: WorkspaceContext,
+  id: string,
+  claim: unknown,
+): Promise<Result<{ client: Client; restored: number }>> {
   if (!canManageCatalog(ctx.role)) return forbidden();
   if (!isUuid(id)) return fail("not_found", NOT_FOUND);
-  const sent = undoProjects.safeParse(projectIds);
-  if (!sent.success) return fail("invalid", "Those projects can't be restored");
-  return getDb().transaction(async (tx) => {
-    const [client] = await tx.update(clients).set({ archivedAt: null }).where(scoped(ctx, id)).returning();
-    if (!client) return fail("not_found", NOT_FOUND);
-    if (sent.data.length > 0) {
-      await tx
-        .update(projects)
-        .set({ archivedAt: null })
-        .where(and(eq(projects.workspaceId, ctx.workspace.id), eq(projects.clientId, id), inArray(projects.id, sent.data)));
-    }
-    return { ok: true as const, value: client };
+  const sent = undoClaim.safeParse(claim);
+  if (!sent.success) return fail("invalid", UNDO_STALE);
+  const { stamp, count } = sent.data;
+  return unlessRefused(async (tx) => {
+    const [client] = await tx
+      .update(clients)
+      .set({ archivedAt: null })
+      .where(and(scoped(ctx, id), eq(stampText(clients.archivedAt), stamp)))
+      .returning();
+    if (!client) throw await unmatched(tx, ctx, id, () => UNDO_STALE);
+    const restored = await tx
+      .update(projects)
+      .set({ archivedAt: null })
+      .where(and(eq(projects.workspaceId, ctx.workspace.id), eq(projects.clientId, id), eq(stampText(projects.archivedAt), stamp)))
+      .returning({ id: projects.id });
+    if (restored.length > count) throw new Refused(fail("invalid", UNDO_STALE));
+    return { client, restored: restored.length };
   });
 }
 
