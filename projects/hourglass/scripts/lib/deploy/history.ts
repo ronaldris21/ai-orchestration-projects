@@ -233,7 +233,7 @@ export function rollbackChoice(records: readonly DeployRecord[], { current, reas
   const others = ran.filter((r) => !sameCommit(r.sha, current) && eligible(r.sha));
   const older = others.filter((r) => ran.indexOf(r) > ran.findIndex((x) => sameCommit(x.sha, current)));
   const byName = (list: DeployRecord[]) =>
-    `Nothing was changed. A person names the version, in a terminal:${list.slice(0, 3).map((r) => `\n  deployed ${utcMinute(r.time)}: ${rollbackCommand(r.sha)}`).join("")}`;
+    `Nothing was changed. A person names the version, in a terminal:${list.map((r) => `\n  deployed ${utcMinute(r.time)}: ${rollbackCommand(r.sha)}`).join("")}`;
   if (others.length && movedByName(records)) return { refuse: `a --to moved production since its last good deploy, so a plain rollback could pick the wrong version. ${byName(others)}` };
   const target = rollbackTarget(records, current, eligible);
   if (!target && older.length) return { refuse: `no version is certain to be the right one before ${tagOf(current)}. ${byName(older)}` };

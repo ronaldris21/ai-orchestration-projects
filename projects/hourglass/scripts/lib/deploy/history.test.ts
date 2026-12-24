@@ -316,6 +316,12 @@ describe("rollbackChoice (CLK-297)", () => {
         expect(rollbackChoice([...afterFailedSwap, named(NOW, prev)], running(NOW), undefined, all)).toEqual(refusal(older));
       });
 
+      it("names every version, also the oldest of many", () => {
+        const more = [1, 2, 3].map((n) => at(rec("deploy", String(n).repeat(40), "ok"), `2026-12-1${n}T10:00:00.000Z`));
+        const choice = rollbackChoice([...good, ...more, named(MID, "")], running(MID), undefined, all);
+        for (const sha of [OLD, NOW, ...more.map((r) => r.sha)]) expect(choice).toEqual({ refuse: expect.stringContaining(`--to ${sha.slice(0, 12)}`) });
+      });
+
       it("offers only what --to accepts", () => {
         expect(rollbackChoice([...afterFailedSwap, named(NOW, "")], running(NOW), undefined, (sha) => sha !== MID)).toEqual(refusal(line(OLD, "2026-12-06 10:03")));
       });
