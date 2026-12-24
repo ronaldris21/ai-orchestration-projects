@@ -48,3 +48,14 @@ describe("stage children run as process groups that the run's cleanup kills", ()
     expect(body).toContain("killGroupOnCleanup(child)");
   });
 });
+
+describe("the load gate's CI rule sees a running pipeline by its stage child", () => {
+  it("ci starts each stage as `pnpm run <stage>`", () => {
+    expect(bodyOf("runCi")).toContain('runCaptured("pnpm", ["run", stage]');
+  });
+
+  it("a deploy that runs its own test stage starts it the same way", () => {
+    const gate = readFileSync(join(import.meta.dirname, "deploy-tests-gate.ts"), "utf8");
+    expect(gate).toContain('runLogged("pnpm", ["run", DEPLOY_STAGE]');
+  });
+});

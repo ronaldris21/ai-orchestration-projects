@@ -174,8 +174,8 @@ ai-setup projects (a `.ai-setup/config.json`).
 |---|---|---|
 | PreToolUse (Read, Grep, Bash, Edit, Write, NotebookEdit) | `bin/ai-guard`, every repository | [Refuses some tool calls](#what-ai-guard-refuses) |
 | PreToolUse (Write) | `bin/ai-ticket-guard`, every repository | Refuses a new file in a `tickets/` folder whose ticket ID is already taken |
-| SessionStart | `bin/ai-session-start` | Tells the agent where the rules and tickets are, sets `AI_SETUP_*` variables, and adds the test-load gate to `NODE_OPTIONS`, which refuses Vitest and Playwright runs while the machine is busy |
-| Stop | `bin/ai-stop-gate` | On a `t/` branch with changes, **runs the `stopGate` shell command from the project's `.ai-setup/config.json`**. Only open repositories you trust |
+| SessionStart | `bin/ai-session-start` | Tells the agent where the rules and tickets are, sets `AI_SETUP_*` variables, warns when the installed plugin is older than the checkout's `ai-setup`, and adds the test-load gate to `NODE_OPTIONS`. The gate refuses heavy test runs and `next build` while a full CI runs, and test runs while the machine is over its load threshold. `bin/ai-load-gate --wait` waits for both |
+| Stop | `bin/ai-stop-gate` | On a `t/` branch with changes, **runs the `stopGate` shell command from the project's `.ai-setup/config.json`**. Only open repositories you trust. Blocks up to 3 times on failure, and skips the run while a full CI runs or the machine is over its load threshold |
 | Notification | `bin/ai-notify-hook` | macOS notification when an agent waits on a prompt, and a push through ntfy.sh if a topic is set |
 
 ### What `ai-guard` refuses
@@ -202,6 +202,10 @@ Node settings, which protect the test-load gate and are refused even where the g
 - Inline code (`node -e`, and the same for `tsx`, `bun` or `deno`) that starts Vitest through its API.
 - Writing to `~/.local/state/ai-setup/load-gate/`, or running a command on `~/.local/state/ai-setup/` that could change
   it, `cd` included.
+
+Worktrees:
+
+- `git worktree add`, in a repository that uses [treehouse](https://github.com/kunchenguid/treehouse) for its worktrees.
 
 GitHub CLI:
 

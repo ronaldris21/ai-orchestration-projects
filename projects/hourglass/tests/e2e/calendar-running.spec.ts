@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { formatInTimeZone } from "date-fns-tz";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
+import { calendarOpened, shownBox } from "./helpers";
 
 // CLK-229: the running block opens the edit dialog, with Stop and "Open in tracker".
 // The server's clock can't be faked, so the user's zone is picked to make it about noon there: a timer started a few
@@ -33,6 +34,7 @@ const dialog = (page: Page) => page.getByRole("dialog", { name: "Edit entry" });
 
 async function openRunning(page: Page) {
   await page.goto("/calendar");
+  await calendarOpened(page);
   await running(page).click();
   await expect(dialog(page)).toBeVisible();
   return dialog(page);
@@ -41,6 +43,7 @@ async function openRunning(page: Page) {
 test("Enter on the focused running block opens the editor: no end time; Delete, Stop timer and the tracker link", async ({ page, db, workspace }) => {
   await seedRunning(db, workspace, "Deep work", ago(2));
   await page.goto("/calendar");
+  await calendarOpened(page);
   await expect(running(page)).toHaveAccessibleName(/^Running timer: Deep work, .+ – now\. Edit$/);
   await running(page).focus();
   await page.keyboard.press("Enter");
@@ -181,8 +184,9 @@ test("after Back, a start inside the time spent away is saved", async ({ page, d
 test("a running block under 24 minutes is drawn over the now line, with its pulsing edge inside the fill", async ({ page, db, workspace }) => {
   await seedRunning(db, workspace, "Just started", ago(1 / 6));
   await page.goto("/calendar");
-  const block = (await running(page).boundingBox())!;
-  const edge = (await running(page).getByTestId("calendar-running-edge").boundingBox())!;
+  await calendarOpened(page);
+  const block = await shownBox(running(page));
+  const edge = await shownBox(running(page).getByTestId("calendar-running-edge"));
   expect(edge.x - block.x).toBeGreaterThanOrEqual(4);
   expect(block.y + block.height - (edge.y + edge.height)).toBeGreaterThanOrEqual(2);
   const zIndex = (el: Element) => Number(getComputedStyle(el).zIndex) || 0;
@@ -195,6 +199,7 @@ test("the running block and its dialog follow the user's time format", async ({ 
   const start = ago(2);
   await seedRunning(db, workspace, "Clock style", start);
   await page.goto("/calendar");
+  await calendarOpened(page);
   const range = `${formatInTimeZone(start, timeZone, "HH:mm")} – now`;
   await expect(running(page)).toHaveAttribute("aria-label", new RegExp(`, ${range}\\. Edit$`));
   await running(page).click();
