@@ -213,3 +213,22 @@ test("detailed: a member sees only their own entries and no User column, even wi
   await expect(page.getByTestId("filter-team")).toHaveCount(0);
   await expect(total(page)).toHaveText("1:00:00");
 });
+
+test("detailed: the range and filters stay when switching between any two report tabs", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ description: "Deploy", billable: true }]);
+  // Longer than a week, so the weekly report (which shows the week of `from`) must not narrow what the others get back.
+  const range = `from=${monday()}&to=${addDays(monday(), 11)}`;
+  await open(page, `/reports/summary?${range}&group=project&billable=yes&description=Deploy`);
+  const tabs = page.getByRole("navigation", { name: "Report type" });
+  const filters = page.getByTestId("report-filters");
+  // Every ordered pair of the three reports, as one walk.
+  for (const tab of ["Detailed", "Weekly", "Summary", "Weekly", "Detailed", "Summary"]) {
+    await tabs.getByRole("link", { name: tab }).click();
+    await expect(tabs.getByRole("link", { name: tab })).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveURL(new RegExp(`/reports/${tab.toLowerCase()}\\?${range}&group=project&billable=yes&description=Deploy$`));
+    await expect(filters.getByLabel("Billable")).toHaveValue("yes");
+    await expect(filters.getByLabel("Description contains")).toHaveValue("Deploy");
+    if (tab === "Weekly") await expect(page.getByTestId("week-label")).toBeVisible();
+    else await expect(page.getByLabel("To", { exact: true })).toHaveValue(addDays(monday(), 11));
+  }
+});

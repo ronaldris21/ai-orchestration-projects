@@ -28,12 +28,7 @@ function ControlsSkeleton({ fields }: { fields: typeof FIELDS }) {
             </div>
           ))}
         </div>
-        <div className="flex flex-wrap gap-2">
-          {FILTERS.map((width, i) => (
-            <Skeleton key={i} className={cn("h-9", width)} />
-          ))}
-        </div>
-        <div className="h-4 lg:hidden" />
+        <FilterBarSkeleton />
       </div>
       <div data-testid="summary-totals" className="flex flex-wrap gap-x-12 gap-y-4 rounded-lg border bg-card p-4 shadow-xs">
         {[0, 1].map((i) => (
@@ -89,5 +84,18 @@ export function SummarySkeleton() {
         </div>
       </div>
     </SkeletonRegion>
+  );
+}
+
+export function FilterBarSkeleton() {
+  return (
+    <>
+      <div className="flex flex-wrap gap-2">
+        {FILTERS.map((width, i) => (
+          <Skeleton key={i} className={cn("h-9", width)} />
+        ))}
+      </div>
+      <div className="h-4 lg:hidden" />
+    </>
   );
 }

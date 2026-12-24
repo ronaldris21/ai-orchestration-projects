@@ -7,9 +7,10 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { label: "Summary", href: "/reports/summary" },
   { label: "Detailed", href: "/reports/detailed" },
+  { label: "Weekly", href: "/reports/weekly" },
 ];
 
-/** The report types. Weekly joins in M2. A tab keeps the range and filters of the report on screen, from its first page. */
+/** The report types. A tab keeps the range and filters of the report on screen, from its first page. */
 export function ReportTabs() {
   const pathname = usePathname();
   const state = new URLSearchParams(useSearchParams());

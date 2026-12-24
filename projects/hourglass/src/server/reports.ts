@@ -25,8 +25,9 @@ import {
   type ReportFilterState,
 } from "@/lib/reports/filters";
 import { GROUPS, isCivilDate, MAX_PAGE, SUB_GROUPS, type Group, type SubGroup } from "@/lib/reports/summary-url";
+import { WEEKLY_GROUPS, type WeeklyGroup } from "@/lib/reports/weekly-url";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
-import { addDays, DEFAULT_WEEK_STARTS_ON, startOfLocalDay } from "@/lib/time";
+import { addDays, DEFAULT_WEEK_STARTS_ON, startOfLocalDay, startOfWeekDate } from "@/lib/time";
 import { listClients } from "./clients";
 import { getContext, type Context } from "./context";
 import { loadEntryViews, NEWEST_FIRST } from "./entry-refs";
@@ -251,6 +252,14 @@ const BILLABLE = sql<string>`coalesce(sum(${timeEntries.durationSeconds}) filter
 
 type Reader = Pick<ReturnType<typeof getDb>, "select">;
 
+/** How a report joins an entry to the names it groups by. */
+const ENTRY_PROJECT = and(eq(projects.workspaceId, timeEntries.workspaceId), eq(projects.id, timeEntries.projectId));
+const PROJECT_CLIENT = and(eq(clients.workspaceId, projects.workspaceId), eq(clients.id, projects.clientId));
+const ENTRY_USER = eq(user.id, timeEntries.userId);
+
+/** The 1-based position, in `starts` (ascending instants), of the bucket an entry starts in. */
+const startBucket = (starts: string[]) => sql<number>`width_bucket(${timeEntries.startedAt}, ${`{${starts.join(",")}}`}::timestamptz[])`;
+
 async function sumRows(db: Reader, where: SQL | undefined, group: SubGroup | null, sub: SubGroup | null): Promise<Row[]> {
   const g = group ? DIMENSIONS[group] : NO_DIMENSION;
   const s = sub ? DIMENSIONS[sub] : NO_DIMENSION;
@@ -268,9 +277,9 @@ async function sumRows(db: Reader, where: SQL | undefined, group: SubGroup | nul
       billable: BILLABLE,
     })
     .from(timeEntries)
-    .leftJoin(projects, and(eq(projects.workspaceId, timeEntries.workspaceId), eq(projects.id, timeEntries.projectId)))
-    .leftJoin(clients, and(eq(clients.workspaceId, projects.workspaceId), eq(clients.id, projects.clientId)))
-    .innerJoin(user, eq(user.id, timeEntries.userId))
+    .leftJoin(projects, ENTRY_PROJECT)
+    .leftJoin(clients, PROJECT_CLIENT)
+    .innerJoin(user, ENTRY_USER)
     .$dynamic();
   if (group === "tag" || sub === "tag") {
     query = query
@@ -306,6 +315,81 @@ export async function getSummaryReport(input: SummaryInput): Promise<ReportResul
   return { ok: true, value: report };
 }
 
+/** One row of the weekly grid: a project or a person, with seconds per day of the week. */
+export type WeeklyRow = { key: string | null; label: string; color: string | null; secondary: string | null; days: number[]; totalSeconds: number };
+export type WeeklyReport = { days: string[]; rows: WeeklyRow[]; dayTotals: number[]; totalSeconds: number };
+export type WeeklyInput = { day: string; group: WeeklyGroup; idle: boolean; filters?: ReportFilterState };
+
+const weeklyInput = z.object({
+  day: z.string().refine(isCivilDate, "The week is not a valid date."),
+  group: z.enum(WEEKLY_GROUPS),
+  idle: z.boolean(),
+  filters: filtersInput.default(NO_FILTERS),
+});
+
+type WeeklyCell = Level & { day: number; seconds: string };
+
+async function weeklyCells(where: SQL | undefined, group: WeeklyGroup, starts: string[]): Promise<WeeklyCell[]> {
+  const dimension = DIMENSIONS[group];
+  return getDb()
+    .select({ ...dimension, day: startBucket(starts), seconds: SECONDS })
+    .from(timeEntries)
+    .leftJoin(projects, ENTRY_PROJECT)
+    .leftJoin(clients, PROJECT_CLIENT)
+    .innerJoin(user, ENTRY_USER)
+    .where(where)
+    .groupBy(sql.raw("1, 2, 3, 4, 5"));
+}
+
+/** The workspace's current members, narrowed by the team filter: the people a week may have no time from. */
+async function teamMembers(me: Context, filters: ReportFilterState): Promise<Level[]> {
+  const { team } = knownFilters(filters, await filterOptions(me));
+  const rows = await getDb()
+    .select({ key: user.id, label: user.name })
+    .from(workspaceMembers)
+    .innerJoin(user, eq(user.id, workspaceMembers.userId))
+    .where(and(eq(workspaceMembers.workspaceId, me.workspace.id), team.length ? inArray(user.id, team) : undefined));
+  return rows.map((row) => ({ ...row, color: null, secondary: null }));
+}
+
+/** Rows by name, and every total added up from the same cells, so the grid can't disagree with itself. */
+function toGrid(days: string[], group: WeeklyGroup, cells: WeeklyCell[], listed: Level[]): WeeklyReport {
+  const rows = new Map<string, WeeklyRow>();
+  const rowFor = (level: Level) => {
+    const id = level.key ?? "";
+    const { key, label, color, secondary } = toChild(level, group, 0, 0);
+    const row = rows.get(id) ?? { key, label, color, secondary, days: days.map(() => 0), totalSeconds: 0 };
+    rows.set(id, row);
+    return row;
+  };
+  listed.forEach(rowFor);
+  for (const c of cells) {
+    const row = rowFor(c);
+    row.days[Number(c.day) - 1]! += Number(c.seconds);
+    row.totalSeconds += Number(c.seconds);
+  }
+  const sorted = [...rows.values()].sort(
+    (a, b) => a.label.localeCompare(b.label) || (a.secondary ?? "").localeCompare(b.secondary ?? "") || (a.key ?? "").localeCompare(b.key ?? ""),
+  );
+  const dayTotals = days.map((_, i) => sorted.reduce((n, row) => n + row.days[i]!, 0));
+  return { days, rows: sorted, dayTotals, totalSeconds: dayTotals.reduce((n, s) => n + s, 0) };
+}
+
+/** The week holding `day`, in the caller's time zone, as a grid. `idle` adds members without time, for owners and admins. */
+export async function getWeeklyReport(input: WeeklyInput): Promise<ReportResult<WeeklyReport>> {
+  const parsed = weeklyInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
+  const { day, group, idle, filters } = parsed.data;
+  const me = await getContext();
+  const first = startOfWeekDate(day, DEFAULT_WEEK_STARTS_ON);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
+  const where = await buildEntryFilter(me, { from: days[0]!, to: days[6]!, filters });
+  const starts = days.map((d) => startOfLocalDay(d, me.user.timezone).toISOString());
+  const listsMembers = idle && group === "user" && canManageTeam(me.role);
+  const [cells, listed] = await Promise.all([weeklyCells(where, group, starts), listsMembers ? teamMembers(me, filters) : []]);
+  return { ok: true, value: toGrid(days, group, cells, listed) };
+}
+
 /** Time per local day of the range, or per week over 31 days, with empty buckets kept. */
 export async function getSummaryChart(input: EntryQuery): Promise<ReportResult<SummaryChart>> {
   const parsed = chartInput.safeParse(input);
@@ -317,7 +401,7 @@ export async function getSummaryChart(input: EntryQuery): Promise<ReportResult<S
 
   const rows = await getDb()
     .select({
-      bucket: sql<number>`width_bucket(${timeEntries.startedAt}, ${`{${starts.join(",")}}`}::timestamptz[])`,
+      bucket: startBucket(starts),
       seconds: SECONDS,
       billable: BILLABLE,
     })
