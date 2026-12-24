@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
 import { useDraftGuard } from "@/components/ui/use-draft-guard";
-import { safely } from "@/lib/safe-action";
+import { safely } from "@/components/catalog/safe-action";
 import { ColorSwatches } from "./color-swatches";
 import { emptyProjectForm, validateProjectForm, type ProjectFormValues } from "./project-form";
 

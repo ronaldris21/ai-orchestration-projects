@@ -5,7 +5,7 @@ import type { ListFilters } from "@/components/catalog/use-list-filters";
 import { NativeSelect } from "@/components/ui/input";
 import { PageToolbar } from "@/components/ui/page-toolbar";
 import { SearchInput } from "@/components/ui/search-input";
-import { parseSort, sortParams, type ProjectSort } from "@/lib/projects-list";
+import { parseSort, sortParams, type ProjectSort } from "@/components/projects/projects-list";
 import type { ArchiveStatus } from "@/server/catalog-common";
 
 export type ProjectQuery = { status: ArchiveStatus; search: string; client: string; sort: ProjectSort };

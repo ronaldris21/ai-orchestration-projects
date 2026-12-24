@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { safely } from "@/lib/safe-action";
+import { safely } from "@/components/catalog/safe-action";
 
 type Result = { ok: true } | { ok: false; message: string };
 

@@ -8,7 +8,7 @@ import { PageContainer, PageHeader } from "@/components/layout/page";
 import { EntryToasts, useEntryToasts } from "@/components/tracker/entry-toasts";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { sortParams, sortProjects } from "@/lib/projects-list";
+import { sortParams, sortProjects } from "@/components/projects/projects-list";
 import { ProjectDialog, type EditableProject } from "./project-dialog";
 import { ProjectsTable, type ProjectRowData } from "./projects-table";
 import { ProjectsToolbar, type FilterClient, type ProjectQuery } from "./projects-toolbar";

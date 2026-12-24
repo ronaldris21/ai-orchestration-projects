@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { archiveProjectAction, restoreProjectAction } from "@/app/(app)/projects/actions";
 import type { EntryToast } from "@/components/tracker/entry-toasts";
-import { safely } from "@/lib/safe-action";
+import { safely } from "@/components/catalog/safe-action";
 
 type Project = { id: string; name: string };
 type Notify = (toast: Omit<EntryToast, "key">) => void;
@@ -34,7 +34,10 @@ export function useProjectArchive(projects: readonly Project[], notify: Notify) 
     const at = projects.findIndex((p) => p.id === project.id);
     leaving.current = { id: project.id, next: (projects[at + 1] ?? projects[at - 1])?.id };
     const result = await safely(() => archiveProjectAction(project.id));
-    if (!result.ok) return result;
+    if (!result.ok) {
+      leaving.current = null;
+      return result;
+    }
     const undo = () =>
       void restore(project).then((r) => {
         if (!r.ok) notify({ kind: "error", text: r.message });

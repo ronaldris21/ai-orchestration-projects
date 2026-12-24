@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { WeekStart } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 /** What the calendar shows as picked, in civil dates, and what a click there picks. */
@@ -16,6 +15,9 @@ export type DateSelection =
   | { mode: "day"; day: string }
   | { mode: "week"; from: string; to: string }
   | { mode: "range"; from: string; to: string };
+
+/** 0 is Sunday. */
+type WeekStart = NonNullable<React.ComponentProps<typeof Calendar>["weekStartsOn"]>;
 
 type Props = {
   selection: DateSelection;
@@ -104,7 +106,7 @@ function Days({ selection, today, weekStartsOn, onPick }: DaysProps) {
     // "March 11", not "March 11th": the name has to hold the number on the button (WCAG 2.5.3).
     labels: { labelDayButton: (day: Date) => DAY_NAME.format(day) },
     numberOfMonths: 2,
-    // The month on screen is on the right, with the one before it on the left: a time tracker looks back.
+    // The month on screen is on the right, with the one before it on the left: a date field mostly looks back.
     defaultMonth: subMonths(toDay(selection.mode === "day" ? selection.day : selection.to), 1),
     startMonth: new Date(2000, 0),
     endMonth: new Date(2100, 11),

@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { FieldError } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/lib/format/provider";
-import { nextSort, type ProjectSort, type SortKey } from "@/lib/projects-list";
+import { nextSort, type ProjectSort, type SortKey } from "@/components/projects/projects-list";
 import { cn } from "@/lib/utils";
 import type { EditableProject } from "./project-dialog";
 

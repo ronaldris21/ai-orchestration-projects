@@ -6,7 +6,7 @@ import { CatalogCard } from "@/components/catalog/catalog-card";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { safely, UNREACHABLE } from "@/lib/safe-action";
+import { safely, UNREACHABLE } from "@/components/catalog/safe-action";
 import { CopyLinkButton } from "./copy-link-button";
 import { ROLE_LABEL, type WorkspaceRole } from "./roles";
 import type { Notify } from "./team-view";

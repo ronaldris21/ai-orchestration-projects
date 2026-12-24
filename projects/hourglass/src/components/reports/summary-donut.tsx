@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormat } from "@/lib/format/provider";
-import { categoricalSliceColors, donutSlices, foldGroups } from "@/lib/reports/chart";
+import { categoricalSliceColors, donutSlices, foldGroups, MAX_SLICES, OTHER_SLICE } from "@/lib/reports/chart";
 import { formatPercent } from "@/lib/reports/percent";
 import type { Group } from "@/lib/reports/summary-url";
 import { cn } from "@/lib/utils";
@@ -27,7 +27,7 @@ export function SummaryDonut({ groups, totalSeconds, grouping }: Props) {
     key: g.key === null ? `none:${g.label}` : `key:${g.key}`,
     name: g.label,
     client: g.secondary,
-    color: grouping === "project" ? (g.color ?? "var(--muted-foreground)") : hues[i]!,
+    color: i === MAX_SLICES ? OTHER_SLICE : grouping === "project" ? (g.color ?? "var(--muted-foreground)") : hues[i]!,
     duration: fmt.duration(g.seconds),
     percent: formatPercent(g.seconds, totalSeconds),
     ...slices[i]!,

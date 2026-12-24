@@ -89,6 +89,8 @@ export function foldGroups<T extends { seconds: number }>(groups: readonly T[], 
 const HUES = [0, 6, 2, 8, 4, 9, 7, 11].map((i) => PROJECT_COLORS[i]!);
 /** For "(No tag)", "(No client)", "Other" and the like, so missing data is never the loudest slice. */
 export const QUIET_SLICE = "var(--muted-foreground)";
+/** "Other" differs from the missing-value slice, which can sit right beside it. */
+export const OTHER_SLICE = "color-mix(in oklab, var(--foreground) 80%, var(--card))";
 
 export function categoricalSliceColors(keys: (string | null)[]): string[] {
   let named = 0;

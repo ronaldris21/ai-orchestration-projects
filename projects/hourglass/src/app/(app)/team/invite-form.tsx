@@ -5,7 +5,7 @@ import { useState, useSyncExternalStore, useTransition } from "react";
 import { inviteMember, type ActionState } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
-import { UNREACHABLE } from "@/lib/safe-action";
+import { UNREACHABLE } from "@/components/catalog/safe-action";
 import { CopyLinkButton } from "./copy-link-button";
 import { ROLE_HELP } from "./roles";
 

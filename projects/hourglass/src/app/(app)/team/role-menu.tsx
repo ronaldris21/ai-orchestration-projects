@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { safely, UNREACHABLE } from "@/lib/safe-action";
+import { safely, UNREACHABLE } from "@/components/catalog/safe-action";
 import { ROLE_BADGE, ROLE_HELP, ROLE_LABEL } from "./roles";
 import type { Notify } from "./team-view";
 
