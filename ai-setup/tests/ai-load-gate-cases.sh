@@ -2,7 +2,11 @@
 # Cases for the host-load gate (class host-overload-test-run): real node processes against a fixture project
 # whose paths contain a space. Prints ok/FAIL per case and exits 1 on any FAIL. Unit cases: ai-load-gate-unit.cjs.
 # `--proof <project-dir>` is the pre-merge proof: it installs the preload into an isolated state dir with a threshold
-# that always refuses, runs the project's `pnpm pipeline ci` under it, and exits with its status.
+# that always refuses, runs the project's `pnpm pipeline ci` under it, and exits with its status, or 1 when one of
+# that CI's own runs was denied. It prints a second preload, with its own event log, for probes from another shell.
+# The cases run a copy of bin/ and lib/ whose `ps` hides real pipelines, so a CI on this machine changes nothing.
+# Deploy, rollback and CD are never run, not even against the fixture: scripts/standin.mjs is started as
+# `standin.mjs as <args>` and the fake `ps` shows its row as `scripts/pipeline.ts <args>`.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 bin=$root/bin/ai-load-gate
@@ -11,14 +15,20 @@ trap 'rm -rf "$tmp"' EXIT
 
 if [ "${1:-}" = "--proof" ]; then
   project=$(cd "${2:?usage: $0 --proof <project-dir>}" && pwd)
-  XDG_STATE_HOME=$tmp/state "$bin" --node-options >"$tmp/nopt" || exit 1
-  mkdir -p "$tmp/state/ai-setup/load-gate"
-  echo '{"maxLoadAvg":0.0001}' > "$tmp/state/ai-setup/load-gate/config.json"
+  for s in state outside; do
+    XDG_STATE_HOME=$tmp/$s "$bin" --node-options >"$tmp/$s.nopt" || exit 1
+    echo '{"maxLoadAvg":0.0001}' > "$tmp/$s/ai-setup/load-gate/config.json"
+  done
+  cp "$tmp/state.nopt" "$tmp/nopt"
+  echo "proof: probes from a second shell, while this CI is past its queue: cd \"$project\" && NODE_OPTIONS='$(cat "$tmp/outside.nopt")' <command>"
   echo "proof: threshold forced to 0.0001 through the host override in $tmp/state; NODE_OPTIONS=$(cat "$tmp/nopt")"
   cd "$project" && NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$(cat "$tmp/nopt")" XDG_STATE_HOME=$tmp/state pnpm pipeline ci
   code=$?
   echo "proof: pnpm pipeline ci exited $code; load-gate events:"
   cat "$tmp/state/ai-setup/load-gate/events.jsonl" 2>/dev/null || echo "(none)"
+  if grep -q '"event":"deny"' "$tmp/state/ai-setup/load-gate/events.jsonl" 2>/dev/null; then echo "proof: FAIL, a run of this CI was denied"; code=1; fi
+  echo "proof: second-shell events:"
+  cat "$tmp/outside/ai-setup/load-gate/events.jsonl" 2>/dev/null || echo "(none)"
   exit $code
 fi
 
@@ -27,6 +37,18 @@ row() { if [ "$1" = 0 ]; then printf 'ok    %s\n' "$2"; else printf 'FAIL  %s\n'
 has() { case "$1" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
 
 node "$here/ai-load-gate-unit.cjs" "$root" || fail=1
+
+grep -q '^const PS = "/bin/ps";' "$root/lib/load-gate/core.cjs"; row $? "the process table is read with an absolute ps, so PATH can't swap it"
+mkdir -p "$tmp/setup" && cp -R "$root/bin" "$root/lib" "$tmp/setup/"
+cat > "$tmp/fake-ps" <<EOF
+#!/bin/sh
+[ -e "$tmp/ps-broken" ] && exit 1
+/bin/ps "\$@" | /usr/bin/awk -v mine="$tmp" '/scripts\\/pipeline\\.ts/ { next } /scripts\\/pipeline\\.mjs (ci|deploy|cd|preview) (hold|queued)/ && !index(\$0, mine) { next } index(\$0, mine) { sub(/scripts\\/standin\\.mjs as /, "scripts/pipeline.ts ") } { print }'
+EOF
+chmod +x "$tmp/fake-ps"
+root=$tmp/setup bin=$tmp/setup/bin/ai-load-gate
+sed "s|^const PS = \"/bin/ps\";|const PS = \"$tmp/fake-ps\";|" "$root/lib/load-gate/core.cjs" > "$tmp/core" && mv "$tmp/core" "$root/lib/load-gate/core.cjs"
+grep -qF "$tmp/fake-ps" "$root/lib/load-gate/core.cjs"; row $? "cases use the fake process table"
 
 proj="$tmp/my project"; home="$tmp/my state"; sdir="$home/ai-setup/load-gate"
 mkfix() {
@@ -40,13 +62,30 @@ mkfix() {
   printf '#!/usr/bin/env node\nconsole.log("PW RAN " + process.argv.slice(2).join(" "));\n' > "$d/node_modules/@playwright/test/cli.js"
   printf '{"name":"notarunner","version":"0.0.0"}\n' > "$d/node_modules/notarunner/package.json"
   printf '#!/usr/bin/env node\nconsole.log("NOT A RUNNER");\n' > "$d/node_modules/notarunner/bin.js"
+  mkdir -p "$d/node_modules/next/dist/bin" "$d/src"
+  printf '{"name":"next","version":"0.0.0","bin":{"next":"./dist/bin/next"}}\n' > "$d/node_modules/next/package.json"
+  printf '#!/usr/bin/env node\nconsole.log("NEXT RAN " + process.argv.slice(2).join(" "));\n' > "$d/node_modules/next/dist/bin/next"
+  chmod +x "$d/node_modules/next/dist/bin/next"
+  ln -sf ../next/dist/bin/next "$d/node_modules/.bin/next"
+  touch "$d/src/a.test.ts" "$d/src/b.test.ts" "$d/s"
   chmod +x "$d"/node_modules/vitest/*.mjs "$d/node_modules/@playwright/test/cli.js" "$d/node_modules/notarunner/bin.js"
   ln -sf ../vitest/vitest.mjs "$d/node_modules/.bin/vitest"
   ln -sf ../@playwright/test/cli.js "$d/node_modules/.bin/playwright"
   ln -sf node_modules/vitest/vitest.mjs "$d/link.mjs"
   printf '#!/bin/sh\nnode node_modules/vitest/vitest.mjs run\n' > "$d/run.sh"
-  printf '{"name":"fixture","private":true,"scripts":{"test":"vitest run","t":"vitest run","test:unit":"vitest run","u":"sh -c '"'"'node node_modules/vitest/vitest.mjs'"'"'","pipeline":"node scripts/pipeline.mjs"}}\n' > "$d/package.json"
-  printf 'import { spawnSync } from "node:child_process";\nconst r = process.argv[2] === "deploy" ? spawnSync("node_modules/.bin/playwright", ["test"], { stdio: "inherit" }) : spawnSync("pnpm", ["test"], { stdio: "inherit" });\nprocess.exit(r.status ?? 1);\n' > "$d/scripts/pipeline.mjs"
+  printf '{"name":"fixture","private":true,"scripts":{"test":"vitest run","t":"vitest run","test:unit":"vitest run","u":"sh -c '"'"'node node_modules/vitest/vitest.mjs'"'"'","pipeline":"node scripts/pipeline.mjs","hold":"sleep 300","build":"next build"}}\n' > "$d/package.json"
+  cat > "$d/scripts/pipeline.mjs" <<'JS'
+import { spawnSync } from "node:child_process";
+const [cmd, mode] = process.argv.slice(2);
+if (mode === "queued") await new Promise((r) => setTimeout(r, 300000));
+process.exit(spawnSync("pnpm", mode === "hold" ? ["run", "hold"] : ["test"], { stdio: "inherit" }).status ?? 1);
+JS
+  cat > "$d/scripts/standin.mjs" <<'JS'
+import { spawnSync } from "node:child_process";
+const args = process.argv.slice(3);
+const [bin, rest] = args.includes("hold") ? ["pnpm", ["run", "hold"]] : args[0] === "deploy" ? ["node_modules/.bin/playwright", ["test"]] : ["pnpm", ["test"]];
+process.exit(spawnSync(bin, rest, { stdio: "inherit" }).status ?? 1);
+JS
   printf 'import { spawnSync } from "node:child_process";\nprocess.exit(spawnSync("pnpm", ["test"], { stdio: "inherit" }).status ?? 1);\n' > "$d/scripts/other.mjs"
 }
 setcfg() { # setcfg <dir> <maxLoadAvg> [stopGate]
@@ -108,10 +147,10 @@ ran "below the threshold: pnpm exec playwright test" "pnpm exec playwright test"
 setcfg "$proj" "$deny"
 ran "CI slot: node scripts/pipeline.mjs ci" "node scripts/pipeline.mjs ci" "VITEST RAN"
 ran "CI slot: pnpm run pipeline ci" "pnpm run pipeline ci" "VITEST RAN"
-ran "CI slot: pnpm run pipeline deploy (playwright smoke)" "pnpm run pipeline deploy" "PW RAN"
+ran "CI slot: a deploy's row (playwright smoke)" "node scripts/standin.mjs as deploy --env testing '$tmp'" "PW RAN"
 refused "pipeline preview is not a CI subcommand" "node scripts/pipeline.mjs preview"
 refused "a script named other.mjs ci" "node scripts/other.mjs ci"
-refused "a shell wrapper that only mentions the CI path" "bash -c 'echo scripts/pipeline.ts ci; npx vitest run'"
+refused "a shell wrapper that only mentions the CI path" "bash -c 'echo scripts/pipeline.mjs ci; npx vitest run'"
 
 # Non-test commands and info flags add nothing to stdout or stderr, even with the gate set to refuse everything.
 quiet "node -e" "node -e 'console.log(1)'" 1
@@ -181,6 +220,117 @@ stop; [ "$code" = 2 ] && has "$err" "stop gate failed"; row $? "stop gate: a fai
 rm -rf "$repo/.ai-setup/.state"
 setcfg "$repo" "$allow" "pnpm test"
 stop; [ "$code" = 0 ]; row $? "stop gate: a passing gate under the threshold passes" "code=$code err=$err"
+
+# A running CI (class local-run-host-load): a pipeline process with a stage child. Every process started here is ours.
+holds=""
+descendants() { local p; for p in $(pgrep -P "$1"); do descendants "$p"; echo "$p"; done; }
+stop_hold() { local kids; kids=$(descendants "$1"); kill "$1" $kids 2>/dev/null; wait "$1" 2>/dev/null; }
+trap 'for h in $holds; do stop_hold "$h"; done; rm -rf "$tmp"' EXIT
+start_pipeline() { # start_pipeline <ci|deploy|cd|preview> <hold|queued>: sets hold; with hold, waits for the stage child
+  local script="scripts/pipeline.mjs"
+  [ "$1" = deploy ] && script="scripts/standin.mjs as"
+  (cd "$proj" && exec env -u NODE_OPTIONS node $script "$1" "$2" "$tmp") >"$tmp/hold.log" 2>&1 &
+  hold=$!; holds="$holds $hold"
+  [ "$2" = hold ] || { sleep 0.3; return 0; }
+  local i c
+  for i in $(seq 200); do
+    for c in $(pgrep -P "$hold"); do /bin/ps -ww -o command= -p "$c" | grep -q ' run hold$' && return 0; done
+    sleep 0.1
+  done
+  row 1 "fixture pipeline $1 $2 started its stage" "$(cat "$tmp/hold.log")"
+}
+held() { # held <label> <cmd>: refused because a CI is running
+  x "$2"; local ok=0
+  [ "$code" = 75 ] && has "$err" "ai-load-gate: refused" && has "$err" "a full CI is running" && ! has "$out" "RAN" || ok=1
+  row $ok "held (75): $1" "$(detail)"
+}
+never_held() { # never_held <state>
+  ran "never held, $1: pipeline ci" "node scripts/pipeline.mjs ci" "VITEST RAN"
+  ran "never held, $1: pnpm run pipeline ci" "pnpm run pipeline ci" "VITEST RAN"
+  local args marker
+  while IFS='|' read -r args marker; do ran "never held, $1: a $args row" "node scripts/standin.mjs as $args '$tmp'" "$marker"; done <<'EOF'
+deploy --env testing|PW RAN
+rollback|VITEST RAN
+cd|VITEST RAN
+cd --once|VITEST RAN
+EOF
+}
+unit='node node_modules/vitest/vitest.mjs run --project unit src/a.test.ts'
+rm -f "$sdir/events.jsonl"
+
+setcfg "$proj" "$allow"
+start_pipeline ci hold
+never_held "while another CI runs"
+[ ! -e "$sdir/events.jsonl" ]; row $? "never held: CI, deploy, rollback and CD wrote no event" "$(cat "$sdir/events.jsonl" 2>/dev/null)"
+while IFS='|' read -r label cmd; do held "$label" "$cmd"; done <<'EOF'
+pnpm test|pnpm test
+renamed vitest|node node_modules/vitest/renamed.mjs run
+playwright test|pnpm exec playwright test
+pnpm build (next build)|pnpm build
+next build with a flag first|./node_modules/.bin/next --no-lint build
+two unit files|node node_modules/vitest/vitest.mjs run --project unit src/a.test.ts src/b.test.ts
+one file of another project|node node_modules/vitest/vitest.mjs run --project integration src/a.test.ts
+a filter that is no file|node node_modules/vitest/vitest.mjs run foo
+a filter that is a file without .test.|node node_modules/vitest/vitest.mjs run --project unit s
+related|node node_modules/vitest/vitest.mjs related src/a.test.ts
+CI=1|CI=1 pnpm test
+CI_WORKERS=1|CI_WORKERS=1 pnpm test
+CI_PRIORITY=release|CI_PRIORITY=release pnpm test
+XDG_STATE_HOME moved|XDG_STATE_HOME=/tmp/x pnpm test
+EOF
+mkdir -p "$tmp/hijack" && printf '#!/bin/sh\nexit 0\n' > "$tmp/hijack/ps" && chmod +x "$tmp/hijack/ps"
+held "a PATH whose ps prints nothing" "PATH='$tmp/hijack':\$PATH pnpm test"
+for c in 'node node_modules/vitest/vitest.mjs run' './node_modules/.bin/vitest run' 'node node_modules/@playwright/test/cli.js test' './node_modules/.bin/next build'; do
+  x "NODE_CHANNEL_FD=1 $c | cat"; ok=0; has "$err" "ai-load-gate: refused" && ! has "$out" "RAN" || ok=1; row $ok "held with NODE_CHANNEL_FD=1: $c" "$(detail)"
+done
+ran "one unit file" "$unit" "VITEST RAN"
+ran "one unit file with --maxWorkers=2" "$unit --maxWorkers=2" "VITEST RAN"
+ran "next dev is not a build" "./node_modules/.bin/next dev" "NEXT RAN dev"
+x "pnpm test"
+ok=0; has "$err" "pid $hold," && has "$err" "now in hold for " && has "$err" ", up " && has "$err" "ai-load-gate\" --wait" || ok=1; row $ok "the refusal names the pid, age, stage and the wait command" "$(detail)"
+grep -q '"event":"deny".*"reason":"ci"' "$sdir/events.jsonl" 2>/dev/null; row $? "events.jsonl has a deny line with reason ci"
+out=$(cd "$proj" && XDG_STATE_HOME="$home" "$bin" --check 2>"$tmp/err"); code=$?
+[ "$code" = 75 ] && has "$out" "a full CI is running"; row $? "--check exits 75 while a CI runs" "code=$code out=$out"
+mkdir -p "$sdir"; touch "$sdir/disabled"; ran "kill switch during a CI" "pnpm test" "VITEST RAN"; rm -f "$sdir/disabled"
+setcfg "$repo" "$allow" "touch gate-ran"; rm -rf "$repo/gate-ran" "$repo/.ai-setup/.state"
+t0=$SECONDS; stop; took=$((SECONDS - t0))
+[ "$code" = 0 ] && [ "$took" -lt 5 ] && has "$err" "a full CI is running" && [ ! -e "$repo/gate-ran" ]; row $? "stop gate: skips during a CI without waiting or running the gate" "code=$code took=${took}s err=$err"
+setcfg "$proj" "$deny"
+ran "one unit file over the load limit while a CI runs" "$unit" "VITEST RAN"
+never_held "over the load limit while another CI runs"
+touch "$tmp/ps-broken"; setcfg "$proj" "$allow"
+never_held "with a failing ps"
+x "node scripts/standin.mjs as deploy --env testing '$tmp'"; has "$err" "ai-load-gate: warning: cannot read process table; allowing"; row $? "a failing ps is loud" "$(detail)"
+ran "a failing ps: an outside run is allowed, not guessed" "pnpm test" "VITEST RAN"
+rm -f "$tmp/ps-broken"
+held "ps works again" "pnpm test"
+# --wait: held at first, then the CI ends and two clear polls 20 s apart release it.
+(cd "$proj" && XDG_STATE_HOME="$home" exec "$bin" --wait) >"$tmp/wait.log" 2>&1 &
+waiter=$!; t0=$SECONDS
+sleep 2; stop_hold "$hold"
+wait "$waiter"; code=$?; took=$((SECONDS - t0))
+[ "$code" = 0 ] && [ "$took" -ge 20 ] && head -1 "$tmp/wait.log" | grep -q 'waiting since 2.*a full CI is running' && grep -q 'clear' "$tmp/wait.log"
+row $? "--wait says since when and for what, and exits 0 after the CI ends" "code=$code took=${took}s log=$(cat "$tmp/wait.log")"
+
+setcfg "$proj" "$deny"
+refused "one unit file over the load limit with no CI" "$unit"
+setcfg "$proj" "$allow"
+start_pipeline deploy hold
+held "a deploy running its own test stage holds others" "pnpm test"
+stop_hold "$hold"
+for pair in "ci queued" "cd hold" "preview hold"; do
+  start_pipeline ${pair% *} ${pair#* }
+  ran "pipeline $pair holds nothing: pnpm test" "pnpm test" "VITEST RAN"
+  ran "pipeline $pair holds nothing: pnpm build" "pnpm build" "NEXT RAN build"
+  stop_hold "$hold"
+done
+start_pipeline ci hold
+held "before the crash" "pnpm test"
+kids=$(descendants "$hold"); kill -9 "$hold"; wait "$hold" 2>/dev/null
+alive=1; for k in $kids; do kill -0 "$k" 2>/dev/null && alive=0; done
+row $alive "crash: the CI's stage child outlives it"
+ran "crash: a killed CI holds nothing" "pnpm test" "VITEST RAN"
+kill $kids 2>/dev/null
 
 # Overhead of the preload on a plain node call (informational): 40 interleaved pairs, medians.
 node - "$path" <<'JS'
