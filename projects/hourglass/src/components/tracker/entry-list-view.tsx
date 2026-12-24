@@ -18,10 +18,22 @@ type Props = {
   now: Date;
 };
 
+/** Where paging stands: a page, and the range it was asked for when that came back empty. */
+type Paging = Page & { emptyRange?: string };
+/** Load more's last answer, with the first page that was on screen when it was asked for. */
+type Answer = Paging & { under: Page };
+
+/**
+ * The page that says where paging stands: Load more's last answer, else the first page. The first page takes over again
+ * once the answer reached the end, nothing is left to show and a refresh has brought a newer first page than the one the
+ * answer was asked under: an older entry may have been added since.
+ */
+const pagingAt = (first: Page, last: Answer | undefined, shown: number): Paging => (last && (last.hasOlder || shown > 0 || last.under === first) ? last : first);
+
 export function EntryListView({ firstPage, loadOlder, now }: Props) {
   const fmt = useFormat();
   const { timeZone, weekStartsOn } = fmt;
-  const [older, setOlder] = useState<Page & { emptyRange?: string }>({ entries: [], from: firstPage.from, hasOlder: firstPage.hasOlder });
+  const [older, setOlder] = useState<{ entries: EntryView[]; last?: Answer }>({ entries: [] });
   const [loading, startLoading] = useTransition();
   const { showRunning, running, release } = useTimerRunning();
   const runningRef = useRef(running);
@@ -36,23 +48,22 @@ export function EntryListView({ firstPage, loadOlder, now }: Props) {
     () => groupEntriesByWeekAndDay(applyEdits([...firstPage.entries, ...older.entries], edits), { timeZone, weekStartsOn, now }),
     [firstPage.entries, older.entries, edits, timeZone, weekStartsOn, now],
   );
+  const { from, hasOlder, emptyRange } = pagingAt(firstPage, older.last, weeks.length);
 
   function loadMore() {
-    const before = older.from;
+    const before = from;
     startLoading(async () => {
       const result = await loadOlder(before);
       if (!result.ok) return;
       const page = result.value;
       setOlder((prev) => ({
         entries: [...prev.entries, ...page.entries],
-        from: page.from,
-        hasOlder: page.hasOlder,
-        emptyRange: page.entries.length ? undefined : fmt.dateRange(page.from, addDays(before, -1), now),
+        last: { ...page, under: firstPage, emptyRange: page.entries.length ? undefined : fmt.dateRange(page.from, addDays(before, -1), now) },
       }));
     });
   }
 
-  const empty = weeks.length === 0 && !older.hasOlder;
+  const empty = weeks.length === 0 && !hasOlder;
 
   return (
     <>
@@ -83,8 +94,8 @@ export function EntryListView({ firstPage, loadOlder, now }: Props) {
               ))}
             </div>
           ))}
-          {older.emptyRange && <p className="text-center text-sm text-muted-foreground" role="status">Nothing tracked {older.emptyRange}.</p>}
-          {older.hasOlder ? (
+          {emptyRange && <p className="text-center text-sm text-muted-foreground" role="status">Nothing tracked {emptyRange}.</p>}
+          {hasOlder ? (
             <div className="flex justify-center">
               <Button variant="outline" onClick={loadMore} disabled={loading}>
                 {loading ? "Loading…" : "Load more"}

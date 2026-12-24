@@ -21,7 +21,12 @@ const NOW = new Date("2026-12-24T12:00:00Z");
 const people = { owner: crypto.randomUUID(), admin: crypto.randomUUID(), member: crypto.randomUUID() };
 let workspaceId: string;
 
-const newWorkspace = async () => (await sql<{ id: string }[]>`insert into workspaces (name) values ('Rates Co') returning id`)[0]!.id;
+/** `people` are its members, each in the role they are named for. */
+async function newWorkspace() {
+  const [{ id }] = await sql<{ id: string }[]>`insert into workspaces (name) values ('Rates Co') returning id`;
+  for (const [role, userId] of Object.entries(people)) await sql`insert into workspace_members (workspace_id, user_id, role) values (${id}, ${userId}, ${role})`;
+  return id;
+}
 
 function as(role: Context["role"], { timezone = "UTC", workspace = workspaceId } = {}): Context {
   return {

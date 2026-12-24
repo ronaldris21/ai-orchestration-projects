@@ -25,7 +25,12 @@ const people = { owner: crypto.randomUUID(), admin: crypto.randomUUID(), member:
 let workspaceId: string;
 let projectId: string;
 
-const newWorkspace = async () => (await sql<{ id: string }[]>`insert into workspaces (name) values ('Currency Co') returning id`)[0]!.id;
+/** `people` are its members, each in the role they are named for. */
+async function newWorkspace() {
+  const [{ id }] = await sql<{ id: string }[]>`insert into workspaces (name) values ('Currency Co') returning id`;
+  for (const [role, userId] of Object.entries(people)) await sql`insert into workspace_members (workspace_id, user_id, role) values (${id}, ${userId}, ${role})`;
+  return id;
+}
 const newProject = async () =>
   (await sql<{ id: string }[]>`insert into projects (workspace_id, name, color) values (${workspaceId}, ${crypto.randomUUID()}, '#0ea5e9') returning id`)[0]!.id;
 

@@ -12,8 +12,9 @@ import "server-only";
 // - No entry is longer than 999 hours, running or stopped. A timer left running past that is stopped at its 999-hour
 //   mark, so a stop can never store more (the database checks it as well).
 // - An entry may have a project and tags (CLK-13, src/server/entry-refs.ts). A write checks them inside its transaction:
-//   they must belong to the caller's workspace and, when newly set, not be archived. Setting a project the entry
-//   didn't have takes the project's billable default unless the caller sent `billable`.
+//   they must belong to the caller's workspace and, when newly set, not be archived.
+// - Billable (CLK-159): a project picked on a new entry, or on one that had none, turns `billable` on when the project
+//   is billable by default. No project change turns it off, and a `billable` the caller sends always wins.
 // - Undo (CLK-128): deleteEntry keeps the deleted row in time_entry_tombstones and returns that row's id as the undo
 //   token. restoreEntry takes only the token and re-inserts what the server kept, never anything the client sends.
 //   Expired tombstones are purged by src/server/tombstone-purge.ts, never in a user's transaction.
@@ -113,7 +114,8 @@ async function checkRefs(tx: Tx, workspaceId: string, want: { projectId?: string
 
 /**
  * Checks an update of an entry that is locked as `row`, and returns the columns to set. A project that equals the
- * entry's current one is not a change: it is neither checked for archiving nor does it touch `billable`.
+ * entry's current one is not a change, so it isn't checked for archiving. A billable default reaches only an entry that
+ * had no project.
  */
 async function planRefs(
   tx: Tx,
@@ -125,7 +127,8 @@ async function planRefs(
   const keepTags = patch.tagIds === undefined ? [] : await currentTagIds(tx, workspaceId, row.id);
   const check = await checkRefs(tx, workspaceId, { projectId: changed ? patch.projectId : undefined, tagIds: patch.tagIds }, { projectId: row.projectId, tagIds: keepTags });
   if (!check.ok) return check;
-  const billable = resolveBillable({ explicit: patch.billable, current: row.billable, newProject: check.project });
+  const newProject = row.projectId === null ? check.project : null;
+  const billable = resolveBillable({ explicit: patch.billable, current: row.billable, newProject });
   return { ok: true, set: { billable, ...(changed ? { projectId: patch.projectId } : {}) } };
 }
 

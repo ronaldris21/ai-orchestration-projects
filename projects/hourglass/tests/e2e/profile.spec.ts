@@ -186,9 +186,11 @@ test.describe("a save that failed says why (CLK-307)", () => {
     const opened = page.waitForEvent("popup");
     await page.getByRole("link", { name: "Log in in a new tab" }).click();
     const login = await opened;
+    // A click before the page is hydrated posts the form natively, which login answers with a 500 (no-referrer sends
+    // `Origin: null`): a bug with its own ticket. So wait until the scripts are in and have run.
+    await login.waitForLoadState("networkidle");
     await login.getByLabel("Email").fill(account.email);
     await login.getByLabel("Password").fill(PASSWORD);
-    // Hashing the password can take longer than an assertion's 5 s on a loaded machine: wait for the answers.
     await submitted(login, () => login.getByRole("button", { name: "Log in" }).click());
     await expect(login.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
 
