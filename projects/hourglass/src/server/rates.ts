@@ -3,7 +3,7 @@ import "server-only";
 import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import { billableRates, workspaces } from "@/db/schema";
+import { billableRates, projects, workspaceMembers, workspaces } from "@/db/schema";
 import { line } from "@/lib/input";
 import { parseMoney } from "@/lib/money";
 import { addDays, localDate, startOfLocalDay } from "@/lib/time";
@@ -14,11 +14,12 @@ import { EARLIEST_ENTRY_TIME } from "./time-entry-input";
 
 /** Applies until the next one's `from`. `minor` is null for "no rate". */
 export type Rate = { id: number; minor: number | null; from: Date };
-/** `rates`: the workspace's own, in force, in its current currency, latest start first. `hasRates`: any scope has one. */
+/** `rates`: the asked scope's own, in force, in the current currency, latest start first. `hasRates`: any scope has one. */
 export type Billing = { currency: string; rates: Rate[]; hasRates: boolean };
-/** The workspace. CLK-291 adds a project and a person. */
-export type RateScope = null;
-export type RateResult = { ok: true } | { ok: false; code: "forbidden" | "invalid" | "conflict"; error: string; field?: "rate" | "from" };
+export const rateScopeInput = z.union([z.strictObject({ projectId: z.guid() }), z.strictObject({ userId: line(100) })]).nullable();
+/** A project, a person, or null for the workspace. */
+export type RateScope = z.infer<typeof rateScopeInput>;
+export type RateResult = { ok: true } | { ok: false; code: "forbidden" | "invalid" | "conflict" | "not_found"; error: string; field?: "rate" | "from" };
 
 type Refusal = Extract<RateResult, { ok: false }>;
 const refuse = (code: Refusal["code"], error: string, field?: Refusal["field"]): Refusal => ({ ok: false, code, error, field });
@@ -39,23 +40,58 @@ type RateInput = z.infer<typeof rateInput>;
 const inForce = (ctx: Context, currency: string): SQL | undefined =>
   and(eq(billableRates.workspaceId, ctx.workspace.id), eq(billableRates.currency, currency), isNull(billableRates.replacedAt));
 
-/** The workspace's own rates in force, latest start first. */
-const ratesInForce = (db: Pick<Tx, "select">, ctx: Context, currency: string): Promise<Rate[]> =>
+/** The two scope columns of a rate's row. */
+type Target = { projectId: string | null; userId: string | null };
+const WORKSPACE: Target = { projectId: null, userId: null };
+
+/**
+ * The columns of a caller's scope, once its project or person is found in the session's workspace: the database checks
+ * neither. A malformed, missing and foreign id get one answer. `lock` keeps the row until the transaction ends.
+ */
+async function findTarget(db: Pick<Tx, "select">, ctx: Context, input: RateScope, { lock = false } = {}): Promise<Target | Refusal> {
+  const missing = refuse("not_found", Object.hasOwn(Object(input), "projectId") ? "Project not found." : "Member not found.");
+  const { success, data: scope } = rateScopeInput.safeParse(input);
+  if (!success) return missing;
+  if (!scope) return WORKSPACE;
+  const query =
+    "projectId" in scope
+      ? db.select({ id: projects.id }).from(projects).where(and(eq(projects.id, scope.projectId), eq(projects.workspaceId, ctx.workspace.id)))
+      : db.select({ id: workspaceMembers.userId }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, ctx.workspace.id), eq(workspaceMembers.userId, scope.userId)));
+  const found = await (lock ? query.for("key share") : query);
+  return found.length > 0 ? { ...WORKSPACE, ...scope } : missing;
+}
+
+/** One scope's own rates in force, latest start first. */
+const ratesInForce = (db: Pick<Tx, "select">, ctx: Context, currency: string, { projectId, userId }: Target): Promise<Rate[]> =>
   db
     .select({ id: billableRates.id, minor: billableRates.rateMinor, from: billableRates.effectiveFrom })
     .from(billableRates)
-    .where(and(inForce(ctx, currency), isNull(billableRates.projectId), isNull(billableRates.userId)))
+    .where(
+      and(
+        inForce(ctx, currency),
+        projectId === null ? isNull(billableRates.projectId) : eq(billableRates.projectId, projectId),
+        userId === null ? isNull(billableRates.userId) : eq(billableRates.userId, userId),
+      ),
+    )
     .orderBy(desc(billableRates.effectiveFrom));
 
-/** Null for a member, who never learns a rate or the currency. */
-export async function getBilling(ctx: Context): Promise<Billing | null> {
+/** Null for a member. Takes the caller's transaction, so a report reads its currency and rows in one snapshot. */
+export async function readCurrency(db: Pick<Tx, "select">, ctx: Context): Promise<string | null> {
   if (!canManageTeam(ctx.role)) return null;
-  const db = getDb();
   const [workspace] = await db.select({ currency: workspaces.currency }).from(workspaces).where(eq(workspaces.id, ctx.workspace.id));
-  if (!workspace) return null;
-  const rates = await ratesInForce(db, ctx, workspace.currency);
-  const anyRate = await db.select({ id: billableRates.id }).from(billableRates).where(inForce(ctx, workspace.currency)).limit(1);
-  return { currency: workspace.currency, rates, hasRates: anyRate.length > 0 };
+  return workspace?.currency ?? null;
+}
+
+/** Null for a member, who never learns a rate or the currency, and for a scope that is not the workspace's. */
+export async function getBilling(ctx: Context, scope: RateScope = null): Promise<Billing | null> {
+  const db = getDb();
+  const currency = await readCurrency(db, ctx);
+  if (currency === null) return null;
+  const target = await findTarget(db, ctx, scope);
+  if ("ok" in target) return null;
+  const rates = await ratesInForce(db, ctx, currency, target);
+  const anyRate = await db.select({ id: billableRates.id }).from(billableRates).where(inForce(ctx, currency)).limit(1);
+  return { currency, rates, hasRates: anyRate.length > 0 };
 }
 
 /** Runs a manager's change with the workspace row locked, so changes to its rates run one at a time. NO KEY UPDATE lets a new entry's foreign-key check on the row through. */
@@ -94,23 +130,27 @@ function place(rates: Rate[], { rateId, from }: RateInput, zone: string): { star
 }
 
 /** Without `rateId`: adds a rate, or corrects the one with the same start. With it: corrects or moves that rate. */
-export async function setRate(ctx: Context, _scope: RateScope, input: RateInput): Promise<RateResult> {
+export async function setRate(ctx: Context, scope: RateScope, input: RateInput): Promise<RateResult> {
   return change(ctx, async (tx, currency) => {
     if (input.workspaceId !== ctx.workspace.id) return refuse("conflict", `You're now in ${ctx.workspace.name}, so this rate wasn't saved. Reload the page to see that workspace's rates.`);
     if (input.currency !== currency) return refuse("conflict", "The currency changed. Reload and check the rate.");
+    const target = await findTarget(tx, ctx, scope, { lock: true });
+    if ("ok" in target) return target;
     const rate = parseMoney(input.rate, currency);
     if (!rate.ok) return refuse("invalid", rate.error, "rate");
-    const placed = place(await ratesInForce(tx, ctx, currency), input, ctx.user.timezone);
+    const placed = place(await ratesInForce(tx, ctx, currency, target), input, ctx.user.timezone);
     if ("ok" in placed) return placed;
     if (placed.replaces) await markReplaced(tx, ctx, placed.replaces);
-    await tx.insert(billableRates).values({ workspaceId: ctx.workspace.id, currency, rateMinor: rate.minor, effectiveFrom: placed.start, createdBy: ctx.user.id });
+    await tx.insert(billableRates).values({ ...target, workspaceId: ctx.workspace.id, currency, rateMinor: rate.minor, effectiveFrom: placed.start, createdBy: ctx.user.id });
     return { ok: true };
   });
 }
 
-export async function removeRate(ctx: Context, _scope: RateScope, rateId: number): Promise<RateResult> {
+export async function removeRate(ctx: Context, scope: RateScope, rateId: number): Promise<RateResult> {
   return change(ctx, async (tx, currency) => {
-    const rate = (await ratesInForce(tx, ctx, currency)).find(({ id }) => id === rateId);
+    const target = await findTarget(tx, ctx, scope, { lock: true });
+    if ("ok" in target) return target;
+    const rate = (await ratesInForce(tx, ctx, currency, target)).find(({ id }) => id === rateId);
     if (!rate) return refuse("conflict", RATE_CHANGED);
     await markReplaced(tx, ctx, rate);
     return { ok: true };
