@@ -165,6 +165,26 @@ describe("rollbackTarget", () => {
   });
 });
 
+describe("rollbackTarget after a rollback to a named version (CLK-297)", () => {
+  const D = "d".repeat(40);
+  const base = [rec("deploy", A, "ok"), rec("deploy", B, "ok", A), rec("deploy", C, "ok", B)];
+
+  it("goes to what the running deploy replaced, even if that was rolled back once and then named again", () => {
+    const log = [...base, rec("rollback", B, "ok", C.slice(0, 12)), rec("rollback", C, "ok", B.slice(0, 12)), rec("deploy", D, "ok", C.slice(0, 12))];
+    expect(rollbackTarget(log, D)).toBe(C);
+  });
+
+  it("doesn't go to a version that the named rollback skipped", () => {
+    const log = [...base, rec("rollback", A, "ok", C.slice(0, 12)), rec("deploy", D, "ok", A.slice(0, 12))];
+    expect(rollbackTarget(log, D)).toBe(A);
+  });
+
+  it("finds nothing, rather than guess, when every older version was rolled back away from", () => {
+    const log = [...base, rec("rollback", B, "ok", C), rec("rollback", A, "ok", B), rec("rollback", C, "ok", A)];
+    expect(rollbackTarget(log, C)).toBeNull();
+  });
+});
+
 describe("rollbackChoice (CLK-297)", () => {
   // Production's real history: 30d2dd7, e3083a6, 4a3e4df.
   const OLD = "30d2dd7ec22172b22758b57b36fde1502425a053";
@@ -180,7 +200,8 @@ describe("rollbackChoice (CLK-297)", () => {
   ];
   const failedSwap = at(rec("deploy", NEW, "failed", NOW.slice(0, 12)), "2026-12-29T15:10:00.000Z", "prod");
   const afterFailedSwap = [...good, failedSwap];
-  const running = (sha: string) => ({ sha: sha.slice(0, 12) });
+  const running = (sha: string) => ({ current: sha.slice(0, 12), reason: "" });
+  const unknown = (reason: string) => ({ current: "", reason });
   const all = () => true;
   const COMMAND = "pnpm run pipeline rollback --env production --to 4a3e4dfab2b9";
 
@@ -209,8 +230,8 @@ describe("rollbackChoice (CLK-297)", () => {
     });
 
     it.each([
-      ["the read failed", { reason: "docker ps exited with 1: gone" }, /^cannot tell what production runs: docker ps exited with 1: gone\./],
-      ["there is no container", { reason: "no app-prod container" }, /^cannot tell what production runs: no app-prod container\./],
+      ["the read failed", unknown("docker ps exited with 1: gone"), /^cannot tell what production runs: docker ps exited with 1: gone\./],
+      ["there is no container", unknown("no app-prod container"), /^cannot tell what production runs: no app-prod container\./],
     ])("refuses when %s, and names the command for a person", (_what, read, reason) => {
       const choice = rollbackChoice(good, read, undefined, all);
       expect(choice).toEqual({ refuse: expect.stringMatching(reason) });
@@ -218,11 +239,11 @@ describe("rollbackChoice (CLK-297)", () => {
     });
 
     it("names no command when nothing was ever deployed", () => {
-      expect(rollbackChoice([], { reason: "no app-prod container" }, undefined, all)).toEqual({ refuse: expect.not.stringContaining("--to") });
+      expect(rollbackChoice([], unknown("no app-prod container"), undefined, all)).toEqual({ refuse: expect.not.stringContaining("--to") });
     });
 
     it("says when there is nothing older", () => {
-      expect(rollbackChoice(good.slice(0, 1), running(OLD), undefined, all)).toEqual({ refuse: expect.stringMatching(/^nothing to roll back to/) });
+      expect(rollbackChoice(good.slice(0, 1), running(OLD), undefined, all)).toEqual({ refuse: expect.stringMatching(/^nothing to roll back to.*--to <sha12>$/) });
     });
   });
 
@@ -256,8 +277,8 @@ describe("rollbackChoice (CLK-297)", () => {
     });
 
     it.each([
-      ["an unreadable container", { reason: "docker hung" }],
-      ["no container", { reason: "no app-prod container" }],
+      ["an unreadable container", unknown("docker hung")],
+      ["no container", unknown("no app-prod container")],
       ["the same commit running, which restarts it", running(NOW)],
     ])("takes a good deploy with %s", (_what, read) => {
       expect(rollbackChoice(afterFailedSwap, read, NOW.slice(0, 12), all)).toEqual({ target: NOW, deployedAt: "2026-12-06T17:56:21.843Z", tested: true });

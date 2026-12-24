@@ -48,7 +48,8 @@ export const sameCommit = (a: string, b: string) => a.length > 0 && b.length > 0
 
 /**
  * The commit `pnpm pipeline rollback` returns production to, given the log and what app-prod runs now.
- * It walks back through successful deploys: the newest successful deploy older than the one that installed the
+ * It returns what the deploy of the current commit replaced, unless production was rolled back away from that since.
+ * Otherwise it walks back through successful deploys: the newest successful deploy older than the one that installed the
  * current commit, skipping commits that were rolled back away from. Rolling back twice goes two deploys back,
  * never forth again. Commits that fail `eligible` (in practice: not on origin/main) are skipped too.
  * If app-prod was left on the image of a deploy that failed (e.g. killed mid-swap), it returns the image that deploy
@@ -74,6 +75,12 @@ export function rollbackTarget(
     if (!failed) return null;
     if (failed.prevSha && !sameCommit(failed.prevSha, currentSha) && eligible(failed.prevSha)) return failed.prevSha;
     i = deploys.length;
+  } else {
+    const installed = deploys[i]!;
+    const left = records.slice(records.indexOf(installed)).some((r) => r.action === "rollback" && r.result === "ok" && sameCommit(r.prevSha, installed.prevSha));
+    if (installed.prevSha && !left && !sameCommit(installed.prevSha, currentSha) && eligible(installed.prevSha)) {
+      return deploys.find((r) => sameCommit(r.sha, installed.prevSha))?.sha ?? installed.prevSha;
+    }
   }
   for (let j = i - 1; j >= 0; j--) {
     const sha = deploys[j]!.sha;
@@ -196,20 +203,19 @@ export type RollbackChoice = { target: string; deployedAt: string; tested: boole
  * newest swap failed: then one step back is one too many, and a person names the target with `to`. `to` takes any commit
  * with a good production deploy that is `eligible`; `tested` says whether it ever met today's schema.
  */
-export function rollbackChoice(records: readonly DeployRecord[], read: { sha: string } | { reason: string }, to: string | undefined, eligible: (sha: string) => boolean): RollbackChoice {
+export function rollbackChoice(records: readonly DeployRecord[], { current, reason }: { current: string; reason: string }, to: string | undefined, eligible: (sha: string) => boolean): RollbackChoice {
   const served = lastServed(records)?.sha ?? "";
   const swap = records.findLast((r) => servesProduction(r) && (r.result === "ok" || (r.action === "deploy" && r.failedStep === "prod")));
-  const current = "sha" in read ? read.sha : "";
   if (to) return namedTarget(records, to, eligible, [current, served, swap?.prevSha ?? ""]);
-  if ("reason" in read) {
+  if (!current) {
     const next = served && ` Once docker answers, the owner runs, in a terminal: ${rollbackCommand(served)}`;
-    return { refuse: `cannot tell what production runs: ${read.reason}. Nothing was changed.${next}` };
+    return { refuse: `cannot tell what production runs: ${reason}. Nothing was changed.${next}` };
   }
   if (swap?.result === "failed" && sameCommit(swap.prevSha, current)) {
     return { refuse: `production is already on, or was being put back to, ${tagOf(current)}. To restart it: ${rollbackCommand(current)}` };
   }
   const target = rollbackTarget(records, current, eligible);
-  return target ? { target, deployedAt: "", tested: true } : { refuse: `nothing to roll back to: no successful deploy of an origin/main commit older than the running ${tagOf(current)}` };
+  return target ? { target, deployedAt: "", tested: true } : { refuse: `nothing to roll back to: no successful deploy of an origin/main commit older than the running ${tagOf(current)}. A person can name one: ${rollbackCommand("<sha12>")}` };
 }
 
 function namedTarget(records: readonly DeployRecord[], to: string, eligible: (sha: string) => boolean, tested: readonly string[]): RollbackChoice {

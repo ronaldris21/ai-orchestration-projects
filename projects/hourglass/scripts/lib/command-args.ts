@@ -113,8 +113,7 @@ function parseRollback(args: readonly string[]): CommandArgs["rollback"] | strin
   if (!options.has("--env")) {
     return "--env is missing. `pnpm run pipeline rollback --env production` puts the previous release back on PRODUCTION, which has paying customers. Nothing was done.";
   }
-  const to = options.get("--to")?.[0];
-  return to ? { env: "production", to } : { env: "production" };
+  return { env: "production", to: options.get("--to")?.[0] };
 }
 
 function parseDeployDev(args: readonly string[]): CommandArgs["deploy-dev"] | string {

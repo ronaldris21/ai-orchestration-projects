@@ -307,6 +307,12 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
         expect(lastRecord()).toBe(before);
         expect(await runningImage(app)).toBeNull();
 
+        const stale = spawnDeploy("rollback", { HOURGLASS_STANDIN_TO: prev, HOURGLASS_STANDIN_SAW: head12 });
+        expect(await stale.exit).toBe(1);
+        expect(stale.out()).toContain("production changed since you confirmed");
+        expect(lastRecord()).toBe(before);
+        expect(await runningImage(app)).toBeNull();
+
         const named = spawnDeploy("rollback", { HOURGLASS_STANDIN_TO: prev });
         const code = await named.exit;
         console.log(named.out());

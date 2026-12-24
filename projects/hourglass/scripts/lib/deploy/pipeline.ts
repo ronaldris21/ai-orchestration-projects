@@ -64,7 +64,7 @@ import {
   waitHealthyAll,
 } from "./docker";
 import { must } from "./exec";
-import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, swapBack } from "./guard";
+import { type CheckpointKind, DEPLOY_SETTLE_MS, guardRun, notPutBackAdvice, swapBack } from "./guard";
 import { type OldAppDeps, type OldAppTarget, preflightChecks, readOldApp } from "./old-app";
 import { projectDirAt } from "./project-dir";
 import { RegressionError, regressionLine, regressionTest } from "./regression";
@@ -557,45 +557,54 @@ export type RollbackPlan = {
   eligible: (sha: string) => boolean;
   record: (r: DeployRecord) => void;
   settleMs: number;
+  /** What the person saw at the prompt. */
+  confirmed?: { current: string; tested: boolean };
 };
 
-async function chooseRollback({ app, to, records, eligible }: RollbackPlan) {
+const refuseRollback = (why: string) => console.error(maskSecrets(`refusing to roll back: ${why}`));
+
+/** Reads production and picks the target, or prints why not and returns null. */
+async function chooseRollback({ app, to, records, eligible, confirmed }: RollbackPlan) {
   const read = await readOldApp(app);
   const current = "sha" in read ? read.sha : "";
   const reason = "reason" in read ? read.reason : `no ${app.name} container`;
-  return { current, reason, choice: rollbackChoice(records(), current ? { sha: current } : { reason }, to, eligible) };
+  const choice = rollbackChoice(records(), { current, reason }, to, eligible);
+  if ("refuse" in choice) return refuseRollback(choice.refuse), null;
+  if (confirmed && (confirmed.current !== current || confirmed.tested !== choice.tested)) {
+    return refuseRollback("production changed since you confirmed. Nothing was changed. Run the command again."), null;
+  }
+  return { current, reason, ...choice };
 }
 
 /** Shows a person what `--to` would do and waits for a typed yes. Read-only, before the lock. */
-async function namedRollbackApproved(plan: RollbackPlan): Promise<boolean> {
-  const { current, reason, choice } = await chooseRollback(plan);
-  if ("refuse" in choice) {
-    console.error(`refusing to roll back: ${choice.refuse}`);
-    return false;
-  }
+async function confirmNamedRollback(plan: RollbackPlan): Promise<RollbackPlan["confirmed"]> {
+  const chosen = await chooseRollback(plan);
+  if (!chosen) return undefined;
   const recorded = await databaseFacts(productionDb().url).then((f) => f.recorded, () => null);
-  const journal = JSON.parse(git("show", `${choice.target}:${join(projectDirOf(choice.target), "drizzle/meta/_journal.json")}`)) as { entries: unknown[] };
-  if (await confirmRollback(rollbackSummary({ current, reason, ...choice, recorded, builtFor: journal.entries.length }), terminal())) return true;
+  const journal = JSON.parse(git("show", `${chosen.target}:${join(projectDirOf(chosen.target), "drizzle/meta/_journal.json")}`)) as { entries: unknown[] };
+  if (await confirmRollback(rollbackSummary({ ...chosen, recorded, builtFor: journal.entries.length }), terminal())) return chosen;
   console.error("not confirmed. Nothing was changed.");
-  return false;
+  return undefined;
 }
 
 export async function rollback({ to }: { to?: string }): Promise<number> {
   if (to && !terminal().isTTY) {
-    console.error("refusing to roll back: --to needs a person at a terminal. Nothing was changed.");
+    refuseRollback("--to needs a person at a terminal. Nothing was changed.");
     return 2;
   }
   const refusal = testHookRefusal(testHooksSet(process.env), "production", false) ?? productionSettingsRefusal();
   if (refusal) {
-    console.error(`refusing to roll back: ${refusal}. Nothing was changed.`);
+    refuseRollback(`${refusal}. Nothing was changed.`);
     return 1;
   }
   // Never roll production onto a commit that isn't on origin/main (e.g. a pre-review branch deploy).
   const plan: RollbackPlan = { app: APP["app-prod"], to, records: readHistory, eligible: onOriginMain, record: appendHistory, settleMs: DEPLOY_SETTLE_MS };
   if (to) {
-    const images = (await dockerRead(["images", "hourglass", "--format", "{{.Tag}}"]).catch(() => "")).split("\n");
-    plan.eligible = (sha) => onOriginMain(sha) && images.includes(tagOf(sha));
-    if (!(await namedRollbackApproved(plan))) return 1;
+    const images = await dockerRead(["images", "hourglass", "--format", "{{.Tag}}"]).catch((err: Error) => refuseRollback(`${err.message}. Nothing was changed.`));
+    if (images === undefined) return 1;
+    plan.eligible = (sha) => onOriginMain(sha) && images.split("\n").includes(tagOf(sha));
+    plan.confirmed = await confirmNamedRollback(plan);
+    if (!plan.confirmed) return 1;
   }
   return underDeployLock((lock) => runRollback(lock, plan));
 }
@@ -603,12 +612,9 @@ export async function rollback({ to }: { to?: string }): Promise<number> {
 /** The rollback itself, under the `deploy` lock. Reads production again: it may have changed since the prompt. */
 export async function runRollback(lock: Lock, plan: RollbackPlan): Promise<number> {
   const { app, to } = plan;
-  const { current, reason, choice } = await chooseRollback(plan);
-  if ("refuse" in choice) {
-    console.error(`refusing to roll back: ${choice.refuse}`);
-    return 1;
-  }
-  const { target } = choice;
+  const chosen = await chooseRollback(plan);
+  if (!chosen) return 1;
+  const { current, reason, target } = chosen;
   const named = to ? `operator ${userInfo().username} named the target; running image: ${tagOf(current) || reason}` : "";
   const { t0, log, prefix } = makeLogger(`rollback ${current || "none"}`);
   let result: DeployRecord["result"] = "failed";
@@ -641,7 +647,8 @@ export async function runRollback(lock: Lock, plan: RollbackPlan): Promise<numbe
     note = guard.stopReason();
     log(`✘ rollback ${note ? `stopped (${note})` : "failed"}: ${err instanceof Error ? err.message : String(err)}`);
     if (failedStep === "export") log("production was NOT touched and still serves the current image; docs/operations.md, \"A rollback that stops at export\", says what to do.");
-    if (note && swapStarted) await guard.recover(async () => void (await swapBack(app, current, log, prefix)));
+    if (note && swapStarted && !current) log(`!! ${app.name} may be down, and what it ran before is unknown. next: ${notPutBackAdvice(app.name, target)}`);
+    else if (note && swapStarted) await guard.recover(async () => void (await swapBack(app, current, log, prefix)));
     return 1;
   } finally {
     guard.end();

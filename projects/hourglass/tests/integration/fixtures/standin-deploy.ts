@@ -7,7 +7,8 @@
 // the backup), argv[8]: the lock name, which must match ^deploy-test-. The regression step runs the single spec
 // tests/e2e/health.spec.ts unless the case sets HOURGLASS_DEPLOY_REGRESSION_SPEC itself. HOURGLASS_STANDIN_TESTING_DB_QUERY
 // is appended to the testing step's database URL (the test step's guard case; use ?port=1, never the production port).
-// argv[7] "rollback": the steps of `pipeline rollback` on the stand-in, with HOURGLASS_STANDIN_TO as its --to and argv[4] as the history.
+// argv[7] "rollback": the steps of `pipeline rollback` on the stand-in, with HOURGLASS_STANDIN_TO as its --to, HOURGLASS_STANDIN_SAW as the commit
+// the person saw running at the prompt, and argv[4] as the history.
 // HOURGLASS_STANDIN_FIRST_DEPLOY=1 declares a first production deploy.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -63,6 +64,7 @@ const deployStandIn = () => runDeploy(lock, {
 const rollBackStandIn = () => runRollback(lock, {
   app, to: process.env.HOURGLASS_STANDIN_TO || undefined, records: () => parseRecords(readFileSync(recordFile, "utf8")),
   eligible: () => true, record, settleMs: 0,
+  confirmed: process.env.HOURGLASS_STANDIN_SAW ? { current: process.env.HOURGLASS_STANDIN_SAW, tested: true } : undefined,
 });
 const code = await (mode === "rollback" ? rollBackStandIn() : deployStandIn());
 await lock.release();
