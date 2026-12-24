@@ -6,6 +6,7 @@ import { linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSyn
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
+import { needsBuild } from "./build-stamp";
 import { isShuttingDown, killGroupOnCleanup, registerCleanup } from "./cleanup";
 import { createMigratedThrowawayDb, sweepOrphanDbs, THROWAWAY_NAME } from "./db";
 import { PROJECT_ROOT, maskSecrets } from "./env";
@@ -182,7 +183,7 @@ export async function runPreview(opts: RunPreviewOptions = {}): Promise<number> 
     replaceRecord(path, rec);
   };
   try {
-    if (opts.build !== false) {
+    if (opts.build !== false && needsBuild(root)) {
       const code = await build(root, opts.quiet ?? false);
       if (code !== 0) {
         console.error(`preview stopped: build failed (exit ${code})`);

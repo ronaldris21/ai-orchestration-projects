@@ -136,6 +136,9 @@ const HARMLESS: Record<string, string[]> = {
     "scripts/lib/test-pools.ts",
     "scripts/lib/visual.ts",
   ],
+  "Says whether a local run may reuse a build; CI builds before its browser tests, so a mistake gets past no gate. Its own tests": [
+    "scripts/lib/build-stamp.ts",
+  ],
   "Reports and measurements": [
     "scripts/csp-report.ts",
     "scripts/measure-migration.ts",

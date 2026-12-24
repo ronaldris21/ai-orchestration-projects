@@ -1,12 +1,12 @@
 // pnpm test:e2e — Playwright against the production build on a free 33xx port with its own throwaway database.
-// Builds first if there is no build yet. Extra args go to `playwright test`.
+// Builds first unless the build there is of what is checked out (lib/build-stamp.ts). Extra args go to `playwright test`.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import postgres from "postgres";
 import { CREDENTIAL_ID_SUFFIX } from "../src/db/seed/ids";
+import { needsBuild } from "./lib/build-stamp";
 import { createMigratedThrowawayDb } from "./lib/db";
 import { PROJECT_ROOT } from "./lib/env";
-import { STANDALONE_SERVER, startStandalone } from "./lib/server";
+import { startStandalone } from "./lib/server";
 import { CI_E2E_SERVER } from "./lib/e2e-server";
 
 /**
@@ -27,7 +27,7 @@ async function reportSignUps(url: string) {
   }
 }
 
-if (!existsSync(STANDALONE_SERVER)) {
+if (needsBuild(PROJECT_ROOT)) {
   const build = spawnSync("pnpm", ["build"], { cwd: PROJECT_ROOT, stdio: "inherit" });
   if (build.status !== 0) process.exit(build.status ?? 1);
 }
