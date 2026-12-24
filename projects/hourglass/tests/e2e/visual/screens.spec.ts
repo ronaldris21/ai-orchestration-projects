@@ -446,6 +446,21 @@ for (const theme of THEMES) {
       await snap(page, "timesheet-week-375", theme);
     });
 
+    // CLK-300: the shell with a running timer. The same screen without one is the timesheet shot above.
+    for (const [name, width, height] of [["shell-timer", 1440, 800], ["shell-timer-375", 375, 812]] as const) {
+      test(`shell with a running timer, ${width} (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await seedCalendarWeek(db, workspace);
+        await db`insert into time_entries (workspace_id, user_id, description, started_at)
+          values (${workspace.id}, ${workspace.userId}, 'Homepage hero and navigation, first review round', date_trunc('second', now()) - interval '1 hour')`;
+        await page.setViewportSize({ width, height });
+        await page.goto("/timesheet?week=2026-03-11");
+        await expect(page.getByTestId("timesheet-row")).toHaveCount(5);
+        await expect(page.getByRole("button", { name: "Stop timer" })).toBeEnabled();
+        await snap(page, name, theme, [page.getByTestId("header-timer-elapsed")]);
+      });
+    }
+
     test(`timesheet, empty week (${theme})`, async ({ page }) => {
       await page.goto("/timesheet?week=2026-03-11");
       await expect(page.getByTestId("timesheet-empty")).toBeVisible();
