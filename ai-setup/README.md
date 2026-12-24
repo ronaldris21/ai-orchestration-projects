@@ -33,6 +33,9 @@ Written and used on macOS. Desktop notifications are macOS only. Linux and Windo
 
 ## Install
 
+No install, check, update or remove command on this page has been run on a clean machine yet; they were checked
+against the Claude Code documentation and each marketplace's `marketplace.json` instead.
+
 Pick a scope for each plugin:
 
 - **user**: on for you, in every repository on this machine.
@@ -96,7 +99,7 @@ claude plugin marketplace add ravnhq/ravn-core --scope project
 claude plugin install ravn-core@ravn --scope project
 ```
 
-pstack and ravn-core have their own code and hooks. Read them before you install.
+pstack and ravn-core bring their own code, and ravn-core adds hooks. Read both before you install.
 
 ### Without pstack or ravn-core
 
@@ -151,7 +154,7 @@ claude plugin uninstall ai-setup@ai-setup --scope project  # project scope; chan
 claude plugin marketplace remove ai-setup                  # every scope, and uninstalls its plugins
 ```
 
-To turn a project's plugin off for yourself only: `claude plugin disable ai-setup@ai-setup --scope local`.
+To turn the plugin off without removing it, see [Turn it off](#turn-it-off).
 For the others, the names are `pstack@cursor-plugins` (marketplace `cursor-plugins`) and `ravn-core@ravn`
 (marketplace `ravn`).
 
@@ -169,13 +172,62 @@ ai-setup projects (a `.ai-setup/config.json`).
 
 | Hook | Runs | What it does |
 |---|---|---|
-| PreToolUse (Read, Grep, Bash, Edit, Write, NotebookEdit) | `bin/ai-guard`, every repository | Refuses reading or printing `.env*` files (`.env.example` is allowed), `docker compose config`, and commands that switch off the test-load gate. It checks `gh pr ready` on a `t/<ID>-...` branch with `bin/ai-review-gate`, so **in a repository without ai-setup that command is denied for such a branch**. In ai-setup repositories it also checks `gh pr merge`. Refuses `gh pr edit` without a PR number, a ticket branch's `--body-file` without the ticket ID in its path, and marking a PR ready through the GraphQL API |
+| PreToolUse (Read, Grep, Bash, Edit, Write, NotebookEdit) | `bin/ai-guard`, every repository | [Refuses some tool calls](#what-ai-guard-refuses) |
 | PreToolUse (Write) | `bin/ai-ticket-guard`, every repository | Refuses a new file in a `tickets/` folder whose ticket ID is already taken |
 | SessionStart | `bin/ai-session-start` | Tells the agent where the rules and tickets are, sets `AI_SETUP_*` variables, and adds the test-load gate to `NODE_OPTIONS`, which refuses Vitest and Playwright runs while the machine is busy |
 | Stop | `bin/ai-stop-gate` | On a `t/` branch with changes, **runs the `stopGate` shell command from the project's `.ai-setup/config.json`**. Only open repositories you trust |
 | Notification | `bin/ai-notify-hook` | macOS notification when an agent waits on a prompt, and a push through ntfy.sh if a topic is set |
 
-A guard is not a sandbox. It stops common mistakes, not a determined command.
+### What `ai-guard` refuses
+
+All of this applies **in every repository**, with or without ai-setup. A refusal starts with `ai-guard:` or
+`ai-review-gate:`. The hook reads the command's text, so a command that only quotes one of these can be refused too.
+It is not a sandbox: it stops common mistakes, not a determined command.
+
+Secrets (`.env.example` and `.env.sample` are allowed):
+
+- Reading or searching a `.env` or `.env.*` file.
+- A shell command that names one and also has `cat`, `head`, `tail`, `less`, `more`, `bat`, `grep`, `rg`, `awk`, `sed`,
+  `cut`, `sort`, `strings`, `xxd`, `od`, `base64`, `diff`, `scp`, `curl`, `nl`, `open` or `code` in it. That includes
+  `grep -n .env .gitignore`.
+- `docker compose config`.
+
+Node settings, which protect the test-load gate and are refused even where the gate is not installed:
+
+- Setting `NODE_OPTIONS` without keeping its value. `NODE_OPTIONS=--max-old-space-size=4096 npm run build` is refused;
+  `NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096" npm run build` is allowed.
+- `unset NODE_OPTIONS`, `env -i`, `env -u NODE_OPTIONS` and `exec -a`.
+- The `--node-options` flag and `npm_config_node_options`.
+- Inline code (`node -e`, and the same for `tsx`, `bun` or `deno`) that starts Vitest through its API.
+- Writing to `~/.local/state/ai-setup/load-gate/`, or running a command on `~/.local/state/ai-setup/` that could change
+  it, `cd` included.
+
+GitHub CLI:
+
+- `gh pr merge` when the hook cannot find the PR's head commit: the PR is a variable (`gh pr merge "$PR"`), or `gh` is
+  missing, not signed in or finds no PR, or the command names more than one. `--match-head-commit <full sha>` avoids the lookup.
+- More than four `gh pr merge` in one command, a command over 64 KB that has one, or one with an unclosed `$(`.
+- `gh pr ready` without a PR written out (bare, or `gh pr ready "$PR"`), or when `gh` cannot find it. `--undo` is
+  allowed.
+- `gh pr ready` for **any branch named `t/<ID>-...`**, such as `t/ABC-1-fix`, in a repository without ai-setup.
+- `gh pr edit` without a PR number, including by branch name.
+- `--body-file` on `gh pr edit` when the PR is a variable or `gh` cannot find it.
+- `--body-file` on `gh pr create` or `gh pr edit` for a `t/<ID>-...` branch, when the file's path lacks the ID.
+- `gh api` calls that use `markPullRequestReadyForReview`.
+
+In ai-setup repositories, `gh pr ready` and `gh pr merge` also need what [`rules/TEAM.md`](rules/TEAM.md) asks for, such
+as a green CI record.
+
+### Turn it off
+
+If a hook gets in your way, turn the whole plugin off; there is no switch for one hook. Then start a new session.
+
+```bash
+claude plugin disable ai-setup@ai-setup --scope local  # this repository, only for you
+claude plugin disable ai-setup@ai-setup --scope user   # the install for your user
+```
+
+`claude plugin enable` with the same arguments turns it back on.
 
 ### Network
 
@@ -193,7 +245,7 @@ A guard is not a sandbox. It stops common mistakes, not a determined command.
 - In the project: `.ai-setup/` (tickets, complaints, run logs, state) and `human-required/`. The hooks create these
   folders.
 - `/ai-setup:kickoff` adds `CLAUDE.md`, `.ai-setup/config.json`, `.worktreeinclude`, `.gitignore` lines and
-  `.claude/rules/` files.
+  `.claude/rules/` files, and changes `.claude/settings.json` by installing plugins at project scope.
 - Builders create git worktrees, commits and branches.
 
 `templates/claude-settings.json` is an example and is not applied for you. If you copy it, `pnpm`, `git push`, `gh api`
