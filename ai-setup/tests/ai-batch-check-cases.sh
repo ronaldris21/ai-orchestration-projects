@@ -2,7 +2,8 @@
 # ai-batch-check: every commit of a batch that is on none of origin/dev, origin/testing and origin/main is in a part a
 # ticket's approval covers, is a clean merge, or is named in full by a reviewer's line in log.tsv.
 # A throwaway repo with an origin, its tickets and log.tsv, and the real verdict parser. No network, no gh.
-# Every refusal that prints a step is followed, on a copy of the tickets and log.tsv: at most twice and it passes.
+# A refusal whose steps all write a line (the printf, or a reviewer's log line) is followed, on a copy of the tickets and
+# log.tsv: at most twice and it passes. Other steps (rebuild, approve again) are only matched by their words.
 set -uo pipefail
 bin=${1:-$(cd "$(dirname "$0")/../bin" && pwd)}
 tmp=$(mktemp -d); tmp=$(cd "$tmp" && pwd -P); trap 'chmod -R u+rw "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
@@ -105,6 +106,9 @@ merged() { batch; merge t/CLK-1; }
 one; approve CLK-1; c a 2 'feat(CLK-1): after the review'; merged
 chk 1 "a commit pushed after the approval" "refused $(s12 t/CLK-1) (CLK-1)" "no approval of CLK-1 covers it"
 lacks "  the approved commit is not refused" "refused ${a:0:12}"
+one; approve CLK-1; onbase dev; c a 2 'feat(CLK-1): follow-up'; merged
+chk 1 "new work on a ticket whose approved commit is already on a base asks for its review" "no approval of CLK-1 covers it" "logs in CLK-1: REVIEW APPROVED"
+lacks "  and not for an edit line" "BATCH EDITS APPROVED @ %s"
 one; tlog CLK-1 builder "REVIEW APPROVED @ $a"; merged
 chk 1 "an approval by a builder" "(CLK-1)"
 new; tick CLK-1 changes-requested; g switch -c t/CLK-1; c a 1 'feat(CLK-1): a'; approve CLK-1; merged
@@ -256,6 +260,8 @@ chk 1 "REVIEW APPROVED, then a reviewer note" "note: withdrawn"
 # --- nothing new ---
 one; g switch dev; g switch -c batch/9
 chk 0 "a release head that a batch branch also points at" "already on origin/dev, origin/testing or origin/main"
+mk; g branch origin/dev HEAD; chk 1 "a local branch called origin/dev at the batch head hides nothing" "a merge changed by hand"
+mk; g tag origin/main HEAD; chk 1 "a tag called origin/main at the batch head hides nothing" "a merge changed by hand"
 
 # --- 5: what cannot be read is never "nothing to check" ---
 # cant <label>: exit 2 here, and a deny through the merge gate.
