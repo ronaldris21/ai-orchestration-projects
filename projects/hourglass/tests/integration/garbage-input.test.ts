@@ -38,6 +38,7 @@ const timer = await import("@/app/(app)/tracker/actions");
 const rows = await import("@/app/(app)/tracker/entry-actions");
 const list = await import("@/app/(app)/tracker/entry-list-actions");
 const picker = await import("@/app/(app)/tracker/picker-actions");
+const settings = await import("@/app/(app)/settings/actions");
 
 const ids = { user: crypto.randomUUID(), member: crypto.randomUUID(), client: "", project: "", tag: "", entry: "", running: "" };
 const NOT_FOUND = { answers: ["not_found"] };
@@ -84,6 +85,7 @@ async function snapshot() {
     db.select().from(schema.projects).where(inArray(schema.projects.workspaceId, mine)),
     db.select().from(schema.tags).where(inArray(schema.tags.workspaceId, mine)),
     db.select().from(schema.timeEntries).where(inArray(schema.timeEntries.workspaceId, mine)),
+    db.select().from(schema.billableRates).where(inArray(schema.billableRates.workspaceId, mine)),
   ]);
   return [memberships, ...dumps].map((rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort());
 }
@@ -199,6 +201,22 @@ describe("team, workspace, profile and auth actions", () => {
     await expectNoServerError((g) => account.revokeInviteAction(form({ inviteId: g })), { answers: ["nothing"] });
     await expectNoServerError((g) => account.renameWorkspaceAction(undefined, form({ name: g })), TEXT);
     await expectNoServerError((g) => account.acceptInviteAction(undefined, form({ token: g })));
+  });
+
+  it("rates and currency", async () => {
+    const rate = { rate: "50", currency: "USD", starts: "date", date: "2026-12-01" };
+    await expectNoServerError((g) => settings.setDefaultRateAction(g));
+    // An empty rate means "no rate".
+    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, rate: g })), { except: ["empty"] });
+    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, currency: g })), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, starts: g, date: "" })));
+    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, date: g })));
+    // 42 is a well-formed id that names no rate here.
+    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, rateId: g })), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.removeDefaultRateAction(g));
+    await expectNoServerError((g) => settings.removeDefaultRateAction(form({ rateId: g })), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.setCurrencyAction(g));
+    await expectNoServerError((g) => settings.setCurrencyAction(form({ currency: g, confirmed: "yes" })));
   });
 
   it("workspace and profile", async () => {
