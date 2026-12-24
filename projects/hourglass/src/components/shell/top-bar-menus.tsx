@@ -16,16 +16,18 @@ const summaryRing =
 export function WorkspaceSwitcher({ workspace, workspaces }: { workspace: Ws; workspaces: Ws[] }) {
   if (workspaces.length < 2) {
     return (
-      <span data-testid="workspace-name" className="font-medium text-foreground">
+      <span data-testid="workspace-name" title={workspace.name} className="truncate font-medium text-foreground">
         {workspace.name}
       </span>
     );
   }
   return (
-    <details className="relative" data-testid="workspace-switcher">
+    <details className="relative min-w-0" data-testid="workspace-switcher">
       <summary className={`flex h-8 cursor-pointer list-none items-center gap-1 rounded-md px-2 font-medium text-foreground hover:bg-accent hover:text-accent-foreground ${summaryRing} [&::-webkit-details-marker]:hidden`}>
-        <span data-testid="workspace-name">{workspace.name}</span>
-        <ChevronDown className="size-4" aria-hidden />
+        <span data-testid="workspace-name" title={workspace.name} className="truncate">
+          {workspace.name}
+        </span>
+        <ChevronDown className="size-4 shrink-0" aria-hidden />
         <span className="sr-only">Switch workspace</span>
       </summary>
       <div className={menuSurface} role="menu">

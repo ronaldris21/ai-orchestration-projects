@@ -1,6 +1,5 @@
 "use client";
 
-import { CircleAlert, CircleCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getTimerAction, startTimerAction, stopTimerAction, updateTimerAction, updateTimerStartAction } from "@/app/(app)/tracker/actions";
@@ -22,6 +21,9 @@ import type { ProjectRef, TagRef } from "./picker-types";
 import { StartEditor, type StartAnswer } from "./start-editor";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
 import { useTimerRunning } from "./timer-running";
+import { TimerToast } from "./timer-toast";
+import { useStickyBar } from "./use-sticky-bar";
+import { timerTitle, useTabTitle } from "./use-tab-title";
 import { useTrackerMode } from "./use-tracker-mode";
 
 const POLL_MS = 5_000;
@@ -45,7 +47,7 @@ type Props = { initial: TimerSnapshot; stopping?: StopIntent; timeZone: string; 
 export function TimerBar({ initial, stopping, timeZone, userId, clock = systemClock }: Props) {
   const [mode, setMode] = useTrackerMode(userId);
   const manual = mode === "manual";
-  const [resumeStop] = useState(() => (stopping && initial.running?.id === stopping.id ? stopping : null));
+  const [resumeStop] = useState(() => (stopping && initial.running?.id === stopping.id && !stopIntent.isAbandoned(stopping) ? stopping : null));
   const [bar, setBar] = useState<Bar>(() =>
     initial.running && !resumeStop ? { phase: "running", timer: fromServer(initial.running) } : { phase: "idle", draft: EMPTY_DRAFT },
   );
@@ -210,14 +212,18 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   const sendStop = async (press: StopIntent, { unsaved, again }: { unsaved?: string; again?: boolean }) => {
     const { id } = press;
     unconfirmedStop.current = press;
+    stopIntent.set(press);
     const r = await mutate(async () => {
       if (unsaved !== undefined) await updateTimerAction(id, { description: unsaved });
       return again ? stopTimerAction(id, sincePress(press)) : stopTimerAction(id);
     });
-    // No answer at all can just be this page unloading: the intent then stays for the next load.
     if (r.ok || r.code === "not_found") {
       unconfirmedStop.current = null;
       stopIntent.clear();
+    } else {
+      await stopIntent.abandon(press);
+      // Still the press the bar waits on: nothing was started or stopped meanwhile.
+      if (barRef.current.phase === "idle" && unconfirmedStop.current === press) setOldStillRuns(true);
     }
     if (!r.ok || r.value.discarded) releaseList();
     if (r.ok) notify("info", r.value.discarded ? NOTHING_SAVED : `Saved ${fmt.duration(r.value.durationSeconds ?? 0)}.`);
@@ -235,9 +241,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     setPending("stop");
     setBar({ phase: "idle", draft: EMPTY_DRAFT });
     billableTouched.current = false;
-    const press = { id, clickedAt: clock.now() };
-    stopIntent.set(press);
-    const r = await sendStop(press, { unsaved });
+    const r = await sendStop({ id, clickedAt: clock.now() }, { unsaved });
     setPending(null);
     if (!r.ok) reportAndResync(r);
   };
@@ -323,7 +327,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useTabTitle(running ? `▶ ${fmt.durationExact(elapsed)} · ${running.description || "(no description)"}` : null);
+  useTabTitle(running ? timerTitle(fmt.durationExact(elapsed), running.description) : null);
 
   useEffect(() => {
     if (!toast) return;
@@ -331,8 +335,10 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     return () => clearTimeout(t);
   }, [toast]);
 
+  const stickyRef = useStickyBar();
+
   return (
-    <section aria-label="Timer" aria-busy={pending !== null} data-testid="timer-bar" data-state={bar.phase} className="relative">
+    <section ref={stickyRef} aria-label="Timer" aria-busy={pending !== null} data-testid="timer-bar" data-state={bar.phase} className="sticky top-0 z-20 -mx-1 -my-2 bg-background px-1 py-2 [&~*_*]:scroll-mt-(--sticky-bar)">
       <div className="@container relative">
         <div className={cn("flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-xs", manual ? "@[980px]:h-16 @[980px]:flex-nowrap @[980px]:px-3" : "@[640px]:h-16 @[640px]:flex-nowrap @[640px]:px-3")}>
           {manual ? (
@@ -409,43 +415,9 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
         </p>
       )}
       {manual && running && <ManualRunningStrip elapsed={elapsed} pending={pending !== null} canStop={!!running.id} onStop={() => void stop()} />}
-      {toast && (
-        <div
-          key={toast.key}
-          role={toast.kind === "error" ? "alert" : "status"}
-          data-testid="timer-toast"
-          className="fixed right-4 bottom-4 z-50 flex max-w-sm items-start gap-3 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md"
-        >
-          {toast.kind === "error" ? (
-            <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
-          ) : (
-            <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
-          )}
-          {toast.text}
-        </div>
-      )}
+      {toast && <TimerToast key={toast.key} kind={toast.kind} text={toast.text} />}
     </section>
   );
 }
 
 const subscribeNever = () => () => {};
-
-function useTabTitle(title: string | null) {
-  const original = useRef<string | null>(null);
-  useEffect(() => {
-    if (title === null) return;
-    if (original.current === null) original.current = document.title;
-    document.title = title;
-  }, [title]);
-  useEffect(() => {
-    if (title !== null || original.current === null) return;
-    document.title = original.current;
-    original.current = null;
-  }, [title]);
-  useEffect(
-    () => () => {
-      if (original.current !== null) document.title = original.current;
-    },
-    [],
-  );
-}

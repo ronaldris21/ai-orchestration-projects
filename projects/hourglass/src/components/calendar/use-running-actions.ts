@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { stopTimerAction, updateTimerAction, updateTimerStartAction } from "@/app/(app)/tracker/actions";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
-import { call, NOTHING_SAVED, STOPPED_ELSEWHERE } from "@/components/tracker/call-action";
+import { announceTimerChange, call, NOTHING_SAVED, STOPPED_ELSEWHERE } from "@/components/tracker/call-action";
 import type { StartAnswer } from "@/components/tracker/start-editor";
 import { before, type RowChange, type useEntryActions } from "@/components/tracker/use-entry-actions";
 import type { CalendarEntry } from "./types";
@@ -37,6 +37,7 @@ export function useRunningActions({ patch, notify }: Overlay): RunningActions {
           patch(entry.id, before(entry, view));
           return fail(r);
         }
+        announceTimerChange();
         // A new project may set the billable mark; an answer that agrees with what was sent must not undo a later click.
         if (r.value.billable !== (view.billable ?? entry.billable)) patch(entry.id, { billable: r.value.billable });
       },
@@ -45,6 +46,7 @@ export function useRunningActions({ patch, notify }: Overlay): RunningActions {
         const r = await call(() => updateTimerStartAction(id, startedAt.toISOString(), confirmed));
         if (r.ok) {
           patch(id, { startedAt: new Date(r.value.startedAt) });
+          announceTimerChange();
           return null;
         }
         if (r.code === "confirm") return { concerns: fromConcernsWire(r.concerns) };
