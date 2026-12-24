@@ -22,6 +22,7 @@ import type { ProjectRef, TagRef } from "./picker-types";
 import { StartEditor, type StartAnswer } from "./start-editor";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
 import { useTimerRunning } from "./timer-running";
+import { useStickyBar } from "./use-sticky-bar";
 import { useTrackerMode } from "./use-tracker-mode";
 
 const POLL_MS = 5_000;
@@ -331,8 +332,10 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     return () => clearTimeout(t);
   }, [toast]);
 
+  const stickyRef = useStickyBar();
+
   return (
-    <section aria-label="Timer" aria-busy={pending !== null} data-testid="timer-bar" data-state={bar.phase} className="relative">
+    <section ref={stickyRef} aria-label="Timer" aria-busy={pending !== null} data-testid="timer-bar" data-state={bar.phase} className="sticky top-0 z-20 -mx-1 -my-2 bg-background px-1 py-2 [&~*_*]:scroll-mt-(--sticky-bar)">
       <div className="@container relative">
         <div className={cn("flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-xs", manual ? "@[980px]:h-16 @[980px]:flex-nowrap @[980px]:px-3" : "@[640px]:h-16 @[640px]:flex-nowrap @[640px]:px-3")}>
           {manual ? (
