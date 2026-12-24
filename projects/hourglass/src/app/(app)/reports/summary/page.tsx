@@ -1,26 +1,21 @@
 import type { Metadata } from "next";
+import { ReportTotals } from "@/components/reports/report-totals";
 import { SummaryBarChart } from "@/components/reports/summary-bar-chart";
 import { SummaryDonut } from "@/components/reports/summary-donut";
 import { SummaryFilters } from "@/components/reports/summary-filters";
 import { SummaryTable } from "@/components/reports/summary-table";
 import { SummaryResults, SummaryUpdatingProvider } from "@/components/reports/summary-updating";
-import { isFiltered, knownFilters, parseReportFilters } from "@/lib/reports/filters";
-import { defaultRange, matchPreset, summaryPresets } from "@/lib/reports/ranges";
-import { parseSummaryParams } from "@/lib/reports/summary-url";
-import { DEFAULT_WEEK_STARTS_ON, formatDuration } from "@/lib/time";
-import { getContext } from "@/server/context";
+import { isFiltered, knownFilters } from "@/lib/reports/filters";
+import { matchPreset, summaryPresets } from "@/lib/reports/ranges";
 import { getReportFilterOptions, getSummaryChart, getSummaryReport } from "@/server/reports";
+import { openReport, type ReportSearchParams } from "../open-report";
 
 export const metadata: Metadata = { title: "Summary report" };
 
-type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const LABELS = { project: "Project", client: "Client", user: "User", tag: "Tag", description: "Description" } as const;
 
-export default async function Page({ searchParams }: { searchParams: SearchParams }) {
-  const ctx = await getContext();
-  const zone = { now: new Date(), timeZone: ctx.user.timezone, weekStartsOn: DEFAULT_WEEK_STARTS_ON };
-  const raw = await searchParams;
-  const asked = { ...parseSummaryParams(raw, defaultRange(zone)), filters: parseReportFilters(raw) };
+export default async function Page({ searchParams }: { searchParams: ReportSearchParams }) {
+  const { zone, asked } = await openReport(searchParams);
   const [options, result, chart] = await Promise.all([getReportFilterOptions(), getSummaryReport(asked), getSummaryChart(asked)]);
   // The controls show what the report applied, so ids the server dropped are left out of them.
   const params = { ...asked, filters: knownFilters(asked.filters, options) };
@@ -36,20 +31,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
       <div className="flex flex-col gap-6">
         <SummaryFilters params={params} options={options} presets={summaryPresets(zone)} activePreset={matchPreset(params, zone)} />
         <SummaryResults>
-          <dl data-testid="summary-totals" className="flex flex-wrap gap-x-12 gap-y-4 rounded-lg border bg-card p-4 shadow-xs">
-            <div>
-              <dt className="text-xs text-muted-foreground">Total</dt>
-              <dd data-testid="summary-total" className="text-xl font-semibold tabular-nums">
-                {formatDuration(report.totalSeconds, "full")}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Billable</dt>
-              <dd data-testid="summary-billable" className="text-xl font-semibold tabular-nums">
-                {formatDuration(report.billableSeconds, "full")}
-              </dd>
-            </div>
-          </dl>
+          <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} />
           {report.groups.length === 0 ? (
             table
           ) : (

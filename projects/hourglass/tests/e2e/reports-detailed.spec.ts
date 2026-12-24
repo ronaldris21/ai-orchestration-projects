@@ -76,7 +76,7 @@ test("detailed: an admin changes a member's duration for last week, and the summ
 });
 
 test("detailed: description, project, tags, billable and times are edited in place and saved", async ({ page, db, workspace }) => {
-  await db`insert into projects (workspace_id, name, color) values (${workspace.id}, 'Website redesign', '#2563eb')`;
+  await db`insert into projects (workspace_id, name, color, billable_by_default) values (${workspace.id}, 'Website redesign', '#2563eb', false)`;
   await db`insert into tags (workspace_id, name) values (${workspace.id}, 'design')`;
   await seed(db, workspace, [{ description: "Draft" }]);
   await open(page, `/reports/detailed?${lastWeek()}`);
@@ -88,7 +88,7 @@ test("detailed: description, project, tags, billable and times are edited in pla
   await entry.getByTestId("project-picker").click();
   await page.getByRole("option", { name: "Website redesign" }).click();
   await entry.getByTestId("tag-picker").click();
-  await page.getByRole("option", { name: "design" }).click();
+  await page.getByRole("option", { name: "design", exact: true }).click();
   await page.keyboard.press("Escape");
   await entry.getByRole("button", { name: "Billable" }).click();
   await expect(page.getByTestId("summary-billable")).toHaveText("1:00:00");
@@ -97,6 +97,7 @@ test("detailed: description, project, tags, billable and times are edited in pla
   await editor.getByLabel("End time").fill("11:30");
   await editor.getByLabel("End time").press("Enter");
   await expect(total(page)).toHaveText("2:30:00");
+  await expect(page.getByTestId("summary-billable")).toHaveText("2:30:00");
 
   await page.reload();
   await expect(entry).toContainText("Final copy");
@@ -150,7 +151,7 @@ test("detailed: 50 rows a page, with totals for the whole set and filters that s
   await expect(rows(page).last()).toContainText("Task 00");
   await expect(total(page)).toHaveText("1:00:00");
 
-  await page.getByLabel("Billable", { exact: true }).selectOption("yes");
+  await page.getByTestId("report-filters").getByLabel("Billable").selectOption("yes");
   await expect(page.getByTestId("detailed-range")).toHaveText("Showing 1–50 of 55");
   await expect(page).not.toHaveURL(/page=/);
   await page.getByRole("link", { name: "Summary" }).click();
