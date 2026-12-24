@@ -19,7 +19,7 @@ here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
 die() { echo "ai-batch-check: cannot tell: $*" >&2; exit 2; }
 ai_locate "$PWD" || die "no project here: run it from inside the project folder"
 head=$(git rev-parse -q --verify "${1:-}^{commit}") || die "no commit ${1:-}: git fetch origin, then pass its full SHA"
-log=$(git -c log.showSignature=false log --topo-order --format='%H%x09%P%x09%s' "$head" --not origin/dev origin/testing origin/main --) ||
+log=$(git -c log.showSignature=false log --topo-order --format='%H%x09%P%x09%s' "$head" --not refs/remotes/origin/{dev,testing,main} --) ||
   die "git log failed: origin/dev, origin/testing and origin/main must all be here (git fetch origin)"
 [ -n "$log" ] || { echo "ai-batch-check: every commit is already on origin/dev, origin/testing or origin/main"; exit 0; }
 labels=$(awk -F'\t' -v OFS='\t' '
@@ -114,7 +114,9 @@ while IFS=$'\t' read -r c id parents why sha; do
   fi
   reason=$(awk -F'\t' -v id="$id" '$1 == id { print $2 }' <<<"$reasons")
   case $why in    # an approval on another line of commits must keep standing, so that commit gets an edit line
-    absent) ! git merge-base --is-ancestor "$c" "$sha" 2>/dev/null || why=newer ;;
+    absent)                                   # after the approved commit (it is on a base): new work, so the ticket reviews it
+      if git merge-base --is-ancestor "$c" "$sha" 2>/dev/null; then why=newer
+      elif git merge-base --is-ancestor "$sha" "$c" 2>/dev/null; then why=none; fi ;;
     below) ! git merge-base --is-ancestor "$sha" "$c" || why=none ;;
   esac
   case $id:$why in
