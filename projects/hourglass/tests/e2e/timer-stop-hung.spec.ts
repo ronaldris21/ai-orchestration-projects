@@ -142,3 +142,26 @@ test("a Stop waiting behind a description save with no answer does not end the t
   await expect(stopButton(page)).toBeEnabled();
   expect(await entries(db, workspace)).toEqual([{ description: "Renamed just before Stop", ended: null }]);
 });
+
+test("header: going to another page right after Stop does not get the delivered Stop called failed", async ({ page, db, workspace }) => {
+  const id = await seedRunning(db, workspace);
+  await page.goto("/tags");
+  const stop = await hold(page, (r) => isStop(r, id));
+  await chipStop(page).click();
+  await stop.sent();
+  // Delivered, and its answer not yet back when the user moves on.
+  await stop.held.route!.fetch();
+  const readOnArrival = page.waitForResponse((r) => isRead(r.request()));
+  await page.getByTestId("sidebar").getByRole("link", { name: "Projects", exact: true }).click();
+  await expect(page).toHaveURL(/\/projects/);
+  await readOnArrival;
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="header-timer-notice"]')) Object.assign(window, { saidFailed: true });
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  // The limit passes, and the header reads the timer once more.
+  await (await page.waitForRequest(isRead, GAVE_UP)).response();
+  await expect(chip(page)).toHaveCount(0);
+  expect(await page.evaluate(() => "saidFailed" in window)).toBe(false);
+});

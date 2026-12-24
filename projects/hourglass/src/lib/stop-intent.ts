@@ -87,5 +87,8 @@ export async function withinStopLimit<T>(limit: AbortController, send: () => Pro
 /**
  * Next.js runs a tab's server actions one at a time, so one with no answer holds up every later one, a second press
  * included. A history entry rewritten in place drops the one in front and the rest move on. Nothing is fetched.
+ * A navigation away from the page the press was made on has already done that, and what waits now is the new page's.
  */
-export const dropUnansweredAction = () => window.history.replaceState(null, "", window.location.href);
+export function dropUnansweredAction(pressedOn: string) {
+  if (window.location.pathname === pressedOn) window.history.replaceState(null, "", window.location.href);
+}

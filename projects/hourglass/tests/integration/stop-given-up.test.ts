@@ -32,7 +32,7 @@ async function running() {
   const workspaceId = await createWorkspace(db, userId, "W");
   const m = (await resolveMembership(db, userId, workspaceId))!;
   request.ctx = { user: { id: userId, name: "u", email: "u@example.test", timezone: "UTC", prefs: DEFAULT_PREFERENCES }, workspace: m.workspace, role: m.role, sessionId: "s" };
-  const [entry] = await db.insert(schema.timeEntries).values({ workspaceId, userId, startedAt: new Date(Date.now() - 60_000) }).returning();
+  const [entry] = await db.insert(schema.timeEntries).values({ workspaceId, userId, startedAt: new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000) }).returning();
   return entry!.id;
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readStopIntent, STOP_ANSWER_LIMIT_MS, withinStopLimit } from "./stop-intent";
+import { dropUnansweredAction, readStopIntent, STOP_ANSWER_LIMIT_MS, withinStopLimit } from "./stop-intent";
 
 describe("readStopIntent", () => {
   it("reads the timer and the press", () => {
@@ -32,5 +32,18 @@ describe("withinStopLimit", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(settled).toHaveBeenCalledOnce();
     expect(limit.signal.aborted).toBe(true);
+  });
+});
+
+describe("dropUnansweredAction", () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("rewrites the history entry only on the page the press was made on", () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal("window", { location: { pathname: "/projects", href: "http://app/projects" }, history: { replaceState } });
+    dropUnansweredAction("/tags");
+    expect(replaceState).not.toHaveBeenCalled();
+    dropUnansweredAction("/projects");
+    expect(replaceState).toHaveBeenCalledWith(null, "", "http://app/projects");
   });
 });
