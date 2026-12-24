@@ -1,0 +1,7 @@
+run	pr	head	model	output_tokens	cache_write	cache_read	wall_s	interventions
+control	205	860cb8c760fc	sonnet-5-6	217942	935880	35714488	5482	2 (late instructions, shared test fix)
+b-impeccable	206	7b530ef3480f	sonnet-5-6	199252	897768	44478259	6936	2 (late instructions, shared test fix)
+a-frontend-design	204	9595aabdad77	sonnet-5-6	212348	975260	39799392	7005	2 (late instructions, shared test fix)
+c-library	207	fe6e832a6427	sonnet-5-6	216247	1802776	36728521	6128	1 (shared test fix)
+d-critic	211	907ce47bc02b	sonnet-5-6	283377	1133511	36914692	4945	0 (critic rounds are the method)
+d-critic (2 critics)	211		sonnet-5-6	18809	224855	323952	127	
