@@ -126,12 +126,69 @@ test("a settings page left open saves and removes nothing after switching worksp
   expect([...rows]).toEqual([{ workspace_id: workspace.id, rate_minor: 4000, replaced_at: null }]);
 });
 
+test("an owner cancels, then confirms a change to EUR, sees no EUR rates and the kept USD ones, and changes back", async ({ page, db, workspace }) => {
+  await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values (${workspace.id}, 'USD', 5000, '2000-01-01Z')`;
+  const stored = async () => (await db`select currency from workspaces where id = ${workspace.id}`)[0]!.currency;
+  await page.goto("/settings");
+  const currency = page.getByLabel("Currency", { exact: true });
+  const update = page.getByRole("button", { name: "Update currency" });
+  const rates = page.getByRole("list", { name: "Rate history" }).getByRole("listitem");
+  await expect(currency).toHaveValue("USD");
+
+  await currency.selectOption("EUR");
+  await update.click();
+  const dialog = page.getByRole("dialog", { name: "Change the currency to EUR?" });
+  await expect(dialog).toContainText(
+    "1 rate in USD stops applying: 1 for the workspace. Time has no amount until you set a rate in EUR. Amounts on time already tracked change too, so they may differ from reports you have sent. Nothing is converted. Changing back to USD brings its rates back.",
+  );
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(currency).toHaveValue("USD");
+  await expect(rates).toContainText(["50.00 USD per hour, from the beginning"]);
+  expect(await stored()).toBe("USD");
+
+  await currency.selectOption("EUR");
+  await update.click();
+  await dialog.getByRole("button", { name: "Change to EUR" }).click();
+  await expect(page.getByText("Currency updated to EUR.")).toBeVisible();
+  await expect(currency).toHaveValue("EUR");
+  await expect(page.getByLabel("Default hourly rate (EUR)")).toHaveValue("");
+  await expect(page.getByText("No rates in EUR yet.")).toBeVisible();
+  await expect(page.getByText("Rates in USD are kept, but don't apply while the currency is EUR.")).toBeVisible();
+  await page.reload();
+  await expect(currency).toHaveValue("EUR");
+
+  await currency.selectOption("USD");
+  await update.click();
+  const back = page.getByRole("dialog", { name: "Change the currency to USD?" });
+  await expect(back).toContainText("1 rate in USD applies again. Time without a USD rate has no amount.");
+  await back.getByRole("button", { name: "Change to USD" }).click();
+  await expect(rates).toContainText(["50.00 USD per hour, from the beginning"]);
+  await expect(page.getByText("are kept, but")).toHaveCount(0);
+  expect(await stored()).toBe("USD");
+});
+
+test("a half-typed rate is cleared when the currency changes", async ({ page, db, workspace }) => {
+  await page.goto("/settings");
+  await page.getByLabel("Default hourly rate (USD)").fill("50");
+  await page.getByLabel("Currency", { exact: true }).selectOption("JPY");
+  // Neither currency has a rate, so nothing is asked.
+  await page.getByRole("button", { name: "Update currency" }).click();
+  await expect(page.getByText("Currency updated to JPY.")).toBeVisible();
+  await expect(page.getByLabel("Default hourly rate (JPY)")).toHaveValue("");
+  const [rates] = await db`select count(*)::int as n from billable_rates where workspace_id = ${workspace.id}`;
+  expect(rates!.n).toBe(0);
+});
+
 test("a member's settings page carries no rate and no currency", async ({ page, db, workspace }) => {
   await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values (${workspace.id}, 'USD', 1234567, '2026-01-01Z')`;
   const html = async () => (await page.goto("/settings"))!.text();
-  expect(await html()).toContain("12345.67");
+  const owners = await html();
+  expect(owners).toContain("12345.67");
+  expect(owners).toContain("EUR · Euro");
   await db`update workspace_members set role = 'member' where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
   const seen = await html();
   expect(seen).toContain(workspace.name);
   expect(seen).not.toMatch(/12345\.67|1234567|USD|Billing|hourly rate/i);
+  // Case sensitive: a time zone named Europe is not a currency.
+  expect(seen).not.toMatch(/EUR|Update currency|id="currency"/);
 });

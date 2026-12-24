@@ -128,8 +128,8 @@ describe("a scope has its own rates", () => {
 
   it("getBilling returns only the asked scope's rates, and null for another workspace's project", async () => {
     await add(theProject(), "80");
-    expect(await getBilling(owner())).toEqual({ currency: "USD", rates: [], hasRates: true });
-    expect(await getBilling(owner(), theMember())).toEqual({ currency: "USD", rates: [], hasRates: true });
+    expect(await getBilling(owner())).toEqual({ currency: "USD", rates: [], hasRates: true, kept: [] });
+    expect(await getBilling(owner(), theMember())).toEqual({ currency: "USD", rates: [], hasRates: true, kept: [] });
     expect((await getBilling(owner(), theProject()))!.rates.map((r) => r.minor)).toEqual([8000]);
     const other = await elsewhere();
     await add({ projectId: other.projectId }, "70", "2026-01-01", other.owner);

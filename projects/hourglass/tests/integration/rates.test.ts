@@ -216,7 +216,7 @@ describe("a rate belongs to the currency it was typed in", () => {
 
   it("stops applying in another currency and comes back with the first one", async () => {
     await setCurrency("EUR");
-    expect(await getBilling(as("owner"))).toEqual({ currency: "EUR", rates: [], hasRates: false });
+    expect(await getBilling(as("owner"))).toEqual({ currency: "EUR", rates: [], hasRates: false, kept: ["USD"] });
     await setCurrency("USD");
     expect(await rates()).toEqual([`5000 @ ${JAN}`, `6000 @ ${JUN}`]);
   });
@@ -289,7 +289,7 @@ describe("who can see and change rates", () => {
   it("hides one workspace's rates from another, and refuses its rate id", async () => {
     const [before, id] = [await state(), await idOf(5000)];
     const other = as("owner", { workspace: await newWorkspace() });
-    expect(await getBilling(other)).toEqual({ currency: "USD", rates: [], hasRates: false });
+    expect(await getBilling(other)).toEqual({ currency: "USD", rates: [], hasRates: false, kept: [] });
     expect(await setRate(other, null, { workspaceId: other.workspace.id, rateId: id, rate: "1", from: "2026-01-01", currency: "USD" })).toMatchObject({ code: "conflict" });
     expect(await removeRate(other, null, id)).toMatchObject({ code: "conflict" });
     expect(await setRate(other, null, { workspaceId: other.workspace.id, rate: "1", from: "2026-01-01", currency: "USD" })).toEqual(ok);
