@@ -38,9 +38,6 @@ ai_locate() {
   return 0
 }
 ai_cfg() { jq -r "$1 // empty" "$AI_CONFIG" 2>/dev/null; }
-# ai_plan_approved <ticket file>: a log line `- <date> · <reviewer|orchestrator…> · PLAN APPROVED…` that no later
-# reviewer `PLAN CHANGES` line supersedes. Prose that merely mentions the phrase doesn't count.
-ai_plan_approved() { awk '/^- .*· *(reviewer|orchestrator)[^·]*· *PLAN APPROVED/{ok=1} /^- .*· *reviewer[^·]*· *PLAN CHANGES/{ok=0} END{exit !ok}' "$1"; }
 
 # Who is building (ai-assign's maxBuilders). Every input is an argument, never an environment variable.
 ai_ticket_file() { find "$1" -maxdepth 1 -iname "$2-*.md" 2>/dev/null | head -1; }
