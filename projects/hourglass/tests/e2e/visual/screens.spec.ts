@@ -76,29 +76,87 @@ async function catalogIds(db: Sql, workspace: Workspace, table: "projects" | "ta
   return Object.fromEntries(rows.map((r) => [r.name, r.id]));
 }
 
-async function seedReportEntries(db: Sql, workspace: Workspace) {
+/** Tags an existing entry with existing tags, by name. */
+async function tagEntry(db: Sql, workspace: Workspace, description: string, tagNames: string[]) {
+  const tagIds = await catalogIds(db, workspace, "tags");
+  const [entry] = await db<{ id: string }[]>`select id from time_entries where workspace_id = ${workspace.id} and description = ${description}`;
+  await db`insert into time_entry_tags ${db(tagNames.map((name) => ({ time_entry_id: entry!.id, tag_id: tagIds[name]!, workspace_id: workspace.id })))}`;
+}
+
+/** CLK-205: long project and client names, the case the entry row's project slot exists for. */
+async function seedLongProjectEntries(db: Sql, workspace: Workspace) {
   const today = new Date().toISOString().slice(0, 10);
+  const rows = [
+    ["Team sync", "Menu and signage", "Harbor Coffee", "#2563eb"],
+    ["Homepage hero and navigation, first review round", "Website redesign", "Linden Hotel Group", "#db2777"],
+    ["Booth layout", "Trade show kit", "Verde Outdoor", "#16a34a"],
+    ["Annual report", "Menu and signage", "Harbor Coffee Roasters and Provisions Limited", "#ea580c"],
+  ] as const;
+  for (const [i, [description, project, client, color]] of rows.entries()) {
+    const [c] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, ${client}) returning id`;
+    const [p] = await db<{ id: string }[]>`insert into projects (workspace_id, client_id, name, color) values (${workspace.id}, ${c!.id}, ${project}, ${color}) returning id`;
+    const start = new Date(`${today}T0${rows.length - i}:00:00Z`);
+    await db`insert into time_entries (workspace_id, user_id, description, project_id, started_at, ended_at, duration_seconds)
+      values (${workspace.id}, ${workspace.userId}, ${description}, ${p!.id}, ${start}, ${new Date(start.getTime() + 1_800_000)}, 1800)`;
+  }
+}
+
+/** CLK-26: one fixed past week (Mon 2026-03-09), so no "today" column or now line moves the shot. Hours are UTC, the owner's zone. */
+async function seedCalendarWeek(db: Sql, workspace: Workspace) {
+  const ids = await catalogIds(db, workspace);
+  const entry = (date: string, hour: number, minute: number, minutes: number, description: string, project: string | null) => {
+    const start = new Date(`${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00Z`);
+    return {
+      workspace_id: workspace.id,
+      user_id: workspace.userId,
+      description,
+      project_id: project ? ids[project]! : null,
+      started_at: start,
+      ended_at: new Date(start.getTime() + minutes * 60_000),
+      duration_seconds: minutes * 60,
+    };
+  };
+  await db`insert into time_entries ${db([
+    entry("2026-03-09", 9, 0, 90, "Wireframes for the pricing page", "Website redesign"),
+    entry("2026-03-09", 13, 0, 45, "Client call", "Quarterly report"),
+    entry("2026-03-09", 15, 0, 120, "Brand guideline draft", "Brand guidelines"),
+    entry("2026-03-10", 8, 30, 15, "Standup", null),
+    entry("2026-03-10", 9, 0, 240, "Homepage build", "Website redesign"),
+    entry("2026-03-10", 9, 30, 60, "Review thread with design", "Brand guidelines"),
+    entry("2026-03-11", 10, 0, 480, "Quarterly report, data pass", "Quarterly report"),
+    entry("2026-03-11", 13, 0, 60, "Lunch and admin", "Internal admin"),
+    entry("2026-03-12", 22, 0, 180, "Late deploy", "Website redesign"),
+  ])}`;
+}
+
+/** CLK-16: the chart labels its days, so the report is shot over one fixed past week (Mon 2026-03-09), never "today". */
+const REPORT_WEEK = "/reports/summary?from=2026-03-09&to=2026-03-15";
+
+async function seedReportEntries(db: Sql, workspace: Workspace) {
   const members = await db<{ id: string; name: string }[]>`
     select u.id, u.name from workspace_members m join "user" u on u.id = m.user_id where m.workspace_id = ${workspace.id}`;
   const projects = await db<{ id: string; name: string }[]>`select id, name from projects where workspace_id = ${workspace.id}`;
   const projectId = (name: string) => projects.find((p) => p.name === name)?.id ?? null;
-  const entry = (userId: string, hour: number, seconds: number, project: string | null, description: string, billable: boolean) => ({
-    workspace_id: workspace.id,
-    user_id: userId,
-    project_id: project ? projectId(project) : null,
-    description,
-    billable,
-    started_at: new Date(`${today}T${String(hour).padStart(2, "0")}:00:00Z`),
-    ended_at: new Date(Date.parse(`${today}T${String(hour).padStart(2, "0")}:00:00Z`) + seconds * 1000),
-    duration_seconds: seconds,
-  });
+  const entry = (userId: string, day: number, hour: number, seconds: number, project: string | null, description: string, billable: boolean) => {
+    const start = Date.parse(`2026-03-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:00:00Z`);
+    return {
+      workspace_id: workspace.id,
+      user_id: userId,
+      project_id: project ? projectId(project) : null,
+      description,
+      billable,
+      started_at: new Date(start),
+      ended_at: new Date(start + seconds * 1000),
+      duration_seconds: seconds,
+    };
+  };
   const ada = members.find((m) => m.name === "Ada Member")?.id ?? workspace.userId;
   await db`insert into time_entries ${db([
-    entry(workspace.userId, 8, 5400, "Website redesign", "Wireframes for the pricing page", true),
-    entry(workspace.userId, 13, 2700, "Quarterly report", "Client call", true),
-    entry(workspace.userId, 15, 7200 + 31, "Brand guidelines", "Brand guideline draft", false),
-    entry(ada, 10, 3600 + 12, "Website redesign", "Homepage build", true),
-    entry(ada, 16, 1500, null, "Admin", false),
+    entry(workspace.userId, 9, 8, 5400, "Website redesign", "Wireframes for the pricing page", true),
+    entry(workspace.userId, 10, 13, 2700, "Quarterly report", "Client call", true),
+    entry(workspace.userId, 11, 15, 7200 + 31, "Brand guidelines", "Brand guideline draft", false),
+    entry(ada, 9, 10, 3600 + 12, "Website redesign", "Homepage build", true),
+    entry(ada, 12, 16, 1500, null, "Admin", false),
   ])}`;
 }
 
@@ -121,27 +179,50 @@ async function snap(page: Page, name: string, theme: string, mask: Locator[] = [
 
 // Route-level loading skeletons (CLK-116): the page's own request is held after the router has prefetched the loading
 // boundary, so the skeleton stays on screen for the shot. Each starts from another screen and follows a link to this one.
+// `boundary` is the loading.tsx the shot is meant to show and `label` its SkeletonRegion label: the shot only counts when
+// that boundary (not the generic `src/app/(app)/loading.tsx`) is on screen (CLK-213).
 const LOADING_SCREENS = [
-  { name: "tracker", path: "/tracker", from: "/profile" },
-  { name: "clients", path: "/clients", from: "/profile" },
-  { name: "projects", path: "/projects", from: "/profile" },
-  { name: "tags", path: "/tags", from: "/profile" },
-  { name: "team", path: "/team", from: "/profile" },
-  { name: "settings", path: "/settings", from: "/profile" },
-  { name: "profile", path: "/profile", from: "/settings" },
+  { name: "tracker", path: "/tracker", from: "/profile", boundary: "src/app/(app)/tracker/loading.tsx", label: "Loading the time tracker" },
+  { name: "clients", path: "/clients", from: "/profile", boundary: "src/app/(app)/clients/loading.tsx", label: "Loading clients" },
+  { name: "projects", path: "/projects", from: "/profile", boundary: "src/app/(app)/projects/loading.tsx", label: "Loading projects" },
+  { name: "tags", path: "/tags", from: "/profile", boundary: "src/app/(app)/tags/loading.tsx", label: "Loading tags" },
+  { name: "team", path: "/team", from: "/profile", boundary: "src/app/(app)/team/loading.tsx", label: "Loading the team" },
+  { name: "reports", path: "/reports", from: "/profile", boundary: "src/app/(app)/reports/loading.tsx", label: "Loading report" },
+  { name: "calendar", path: "/calendar", from: "/profile", boundary: "src/app/(app)/calendar/loading.tsx", label: "Loading the calendar" },
+  { name: "settings", path: "/settings", from: "/profile", boundary: "src/app/(app)/settings/loading.tsx", label: "Loading settings" },
+  { name: "profile", path: "/profile", from: "/settings", boundary: "src/app/(app)/profile/loading.tsx", label: "Loading your profile" },
 ] as const;
 
-async function snapLoading(page: Page, screen: (typeof LOADING_SCREENS)[number], theme: string) {
+type LoadingScreen = (typeof LOADING_SCREENS)[number];
+
+/**
+ * Next prefetches a link in two requests: the route tree (`next-router-segment-prefetch`), then the data that carries the
+ * loading boundary. Only after the second has finished does a click show that boundary; before, it shows the nearest one
+ * the router already has. This resolves when the second request for `path` (or a redirect target under it) is done.
+ */
+async function loadingBoundaryPrefetched(page: Page, path: string) {
+  await page.waitForResponse((res) => {
+    const headers = res.request().headers();
+    const pathname = new URL(res.url()).pathname;
+    const own = pathname === path || pathname.startsWith(`${path}/`);
+    return own && headers["rsc"] === "1" && Boolean(headers["next-router-prefetch"]) && !headers["next-router-segment-prefetch"];
+  });
+}
+
+async function snapLoading(page: Page, screen: LoadingScreen, theme: string) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
+  const prefetched = loadingBoundaryPrefetched(page, screen.path);
   await page.goto(screen.from);
   if (screen.path === "/profile") {
-    // The Profile link sits in the closed account menu, which the router only prefetches once it has been shown.
+    // The Profile link sits in the closed account menu, which the router only prefetches while it is shown.
     const menu = page.getByLabel("Account menu");
     await menu.click();
     await expect(page.locator(`a[href="${screen.path}"]`)).toBeVisible();
+    await prefetched;
     await menu.click();
   }
+  await prefetched;
   await settle(page);
   await page.route(
     (url) => url.pathname === screen.path,
@@ -155,6 +236,7 @@ async function snapLoading(page: Page, screen: (typeof LOADING_SCREENS)[number],
   // A link click event, so the account menu (which holds the Profile link) stays closed in the shot.
   await page.locator(`a[href="${screen.path}"]`).first().dispatchEvent("click");
   await expect(page.getByTestId("loading-skeleton")).toBeVisible();
+  await expect(page.getByTestId("loading-skeleton"), `the shot must show ${screen.boundary}`).toContainText(screen.label);
   await page.evaluate(() => document.fonts.ready);
   await expect(page).toHaveScreenshot(`loading-${screen.name}-${theme}.png`, { fullPage: true });
   release();
@@ -179,6 +261,22 @@ for (const theme of THEMES) {
       await seedEntries(db, workspace);
       await page.goto("/tracker");
       await snap(page, "tracker-entries", theme);
+    });
+
+    test(`tracker with long project and client names (${theme})`, async ({ page, db, workspace }) => {
+      await seedLongProjectEntries(db, workspace);
+      await page.goto("/tracker");
+      await snap(page, "tracker-long-projects", theme);
+    });
+
+    test(`tracker rows at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await seedLongProjectEntries(db, workspace);
+      await tagEntry(db, workspace, "Homepage hero and navigation, first review round", ["design", "meeting"]);
+      await page.setViewportSize({ width: 375, height: 1500 });
+      await page.goto("/tracker");
+      await snap(page, "tracker-rows-375", theme);
     });
 
     test(`tracker with a running timer (${theme})`, async ({ page, db, workspace }) => {
@@ -223,6 +321,19 @@ for (const theme of THEMES) {
       await snap(page, "tracker-manual", theme);
     });
 
+    test(`tracker manual mode with a running timer (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByLabel("Description").fill("Review the pricing page copy");
+      await page.getByRole("button", { name: "Start" }).click();
+      await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+      await page.getByRole("button", { name: "Manual mode" }).click();
+      const bar = page.getByTestId("timer-bar");
+      await expect(bar.getByTestId("timer-running-strip")).toBeVisible();
+      await snap(page, "tracker-manual-running", theme, [bar.getByTestId("timer-elapsed"), bar.getByLabel("Date", { exact: true }), bar.getByLabel("Start time"), bar.getByLabel("End time")]);
+    });
+
     test(`tracker manual mode asking about an overnight entry (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedEntries(db, workspace);
@@ -236,6 +347,75 @@ for (const theme of THEMES) {
       await bar.getByRole("button", { name: "Add", exact: true }).click();
       await expect(bar.getByTestId("overnight-confirm")).toBeVisible();
       await snap(page, "tracker-manual-overnight", theme);
+    });
+
+    test(`tracker manual mode asking about an overlapping entry (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByRole("button", { name: "Manual mode" }).click();
+      const bar = page.getByTestId("timer-bar");
+      await bar.getByLabel("Description").fill("Client call");
+      await bar.getByLabel("Start time").fill("00:00");
+      await bar.getByLabel("End time").fill("23:30");
+      await bar.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(bar.getByTestId("entry-confirm")).toContainText("Overlaps 3 entries");
+      // The Date input shows today, so it is masked: the shot must not change with the day it is taken.
+      await snap(page, "tracker-manual-overlap", theme, [bar.getByLabel("Date", { exact: true })]);
+    });
+
+    test(`calendar week (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.goto("/calendar?view=week&date=2026-03-11");
+      await expect(page.getByTestId("calendar-block")).toHaveCount(10);
+      await snap(page, "calendar-week", theme);
+    });
+
+    test(`calendar week with the editor open (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.goto("/calendar?view=week&date=2026-03-11");
+      await page.getByTestId("calendar-block").filter({ hasText: "Homepage build" }).click();
+      await expect(page.getByRole("dialog", { name: "Edit entry" })).toBeVisible();
+      await snap(page, "calendar-edit", theme);
+    });
+
+    test(`calendar day at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/calendar?view=day&date=2026-03-10");
+      await expect(page.getByTestId("calendar-block")).toHaveCount(3);
+      await snap(page, "calendar-day-375", theme);
+    });
+
+    test(`calendar week at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedCalendarWeek(db, workspace);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/calendar?view=week&date=2026-03-11");
+      await expect(page.getByTestId("calendar-block").first()).toBeVisible();
+      await snap(page, "calendar-week-375", theme);
+    });
+
+    test(`calendar, empty week (${theme})`, async ({ page }) => {
+      await page.goto("/calendar?view=week&date=2026-03-11");
+      await expect(page.getByTestId("calendar-empty")).toBeVisible();
+      await snap(page, "calendar-empty", theme);
+    });
+
+    test(`tracker row time editor asking about an overlapping entry (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedEntries(db, workspace);
+      await page.goto("/tracker");
+      await page.getByTestId("entry-row").filter({ hasText: "Client call" }).getByTitle("Edit start, end and date").click();
+      const editor = page.getByLabel("Edit time");
+      await editor.getByLabel("Start time").fill("10:00");
+      await editor.getByLabel("End time").fill("16:00");
+      await editor.getByLabel("End time").press("Enter");
+      await expect(editor.getByTestId("entry-confirm")).toContainText("Overlaps 2 entries");
+      await snap(page, "tracker-row-overlap", theme, [editor.getByLabel("Date", { exact: true })]);
     });
 
     test(`clients (${theme})`, async ({ page, db, workspace }) => {
@@ -279,20 +459,43 @@ for (const theme of THEMES) {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
       await seedReportEntries(db, workspace);
-      await page.goto("/reports/summary");
-      await snap(page, "reports-summary", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+      await page.goto(REPORT_WEEK);
+      await snap(page, "reports-summary", theme);
+    });
+
+    test(`reports summary at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto(REPORT_WEEK);
+      await snap(page, "reports-summary-375", theme);
     });
 
     test(`reports summary by client and user, expanded (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
       await seedReportEntries(db, workspace);
-      await page.goto("/reports/summary");
+      await page.goto(REPORT_WEEK);
       await page.getByLabel("Group by").selectOption("client");
       await page.getByLabel("Then by").selectOption("user");
       await page.getByRole("button", { name: "Acme Co" }).click();
       await expect(page.getByTestId("summary-child-row")).toHaveCount(2);
-      await snap(page, "reports-summary-nested", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+      await snap(page, "reports-summary-nested", theme);
+    });
+
+    test(`reports summary, filtered with the client menu open (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace);
+      await page.goto(REPORT_WEEK);
+      await page.getByLabel("Billable", { exact: true }).selectOption("yes");
+      await expect(page).toHaveURL(/billable=yes/);
+      await page.getByTestId("filter-client").click();
+      await page.getByRole("option", { name: "Acme Co" }).click();
+      await expect(page).toHaveURL(/client=/);
+      await expect(page.getByRole("button", { name: "Client, 1 selected" })).toBeVisible();
+      await snap(page, "reports-summary-filtered", theme);
     });
 
     test(`reports summary, empty (${theme})`, async ({ page }) => {
@@ -303,6 +506,34 @@ for (const theme of THEMES) {
     test(`profile (${theme})`, async ({ page }) => {
       await page.goto("/profile");
       await snap(page, "profile", theme);
+    });
+
+    // System pages (CLK-207). The unknown URL is the root not-found, with no shell around it.
+    test(`not found, root, 1440 (${theme})`, async ({ page }) => {
+      await page.goto("/this-page-does-not-exist");
+      await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+      await snap(page, "not-found-root", theme);
+    });
+
+    test(`not found, root, 375 (${theme})`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/this-page-does-not-exist");
+      await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+      await snap(page, "not-found-root-375", theme);
+    });
+
+    test(`app page error inside the shell (${theme})`, async ({ page, db }) => {
+      // A real server error: the tracker's query fails while the shell's own queries still work. The table is put back before the next test.
+      await db.unsafe('alter table "time_entries" rename to "time_entries_gone"');
+      try {
+        await page.goto("/tracker");
+        await expect(page.getByTestId("error-digest")).toBeVisible();
+        // The digest differs on every run and so does its width: pin it to a fixed string for the shot.
+        await page.getByTestId("error-digest").evaluate((el) => (el.textContent = "1234567890"));
+        await snap(page, "app-error", theme);
+      } finally {
+        await db.unsafe('alter table "time_entries_gone" rename to "time_entries"');
+      }
     });
 
     for (const screen of LOADING_SCREENS) {

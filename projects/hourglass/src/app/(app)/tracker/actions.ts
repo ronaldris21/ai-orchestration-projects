@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { displayRefs } from "@/server/entry-refs";
 import { createEntry, getRunning, startTimer, stopTimer, updateRunningTimer, type EntryResult, type EntryView } from "@/server/time-entries";
-import type { RunningTimer, TimerActionResult, TimerSnapshot } from "./timer-types";
+import { toConcernsWire, type Confirmable } from "./concerns-wire";
+import { failure, type RunningTimer, type TimerActionResult, type TimerSnapshot } from "./timer-types";
 
 const toRunning = (e: EntryView): RunningTimer => ({
   id: e.id,
@@ -12,10 +13,6 @@ const toRunning = (e: EntryView): RunningTimer => ({
   startedAt: e.startedAt.toISOString(),
   ...displayRefs(e),
 });
-
-type Failed = Extract<EntryResult<unknown>, { ok: false }>;
-
-const failure = (r: Failed): TimerActionResult<never> => ({ ok: false, error: r.error, code: r.code, field: r.fieldErrors ? Object.keys(r.fieldErrors)[0] : undefined });
 
 function shape<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U> {
   return r.ok ? { ok: true, value: map(r.value) } : failure(r);
@@ -54,13 +51,26 @@ export async function stopTimerAction(id: string): Promise<TimerActionResult<{ d
 
 export async function updateTimerAction(
   id: string,
-  patch: { description?: string; billable?: boolean; startAt?: string; projectId?: string | null; tagIds?: string[] },
+  patch: { description?: string; billable?: boolean; projectId?: string | null; tagIds?: string[] },
 ): Promise<TimerActionResult<RunningTimer>> {
   const r = await updateRunningTimer(id, patch);
   return r.ok ? runningAfter(r.value.id) : failure(r);
 }
 
-/** Manual mode: adds a finished entry for the caller. Times are ISO strings with an offset; the server checks every field. */
+/**
+ * Moves the running timer's start. A start that moves over the caller's other entries comes back as `code: "confirm"`
+ * (nothing saved) until `confirmed` is true.
+ */
+export async function updateTimerStartAction(id: string, startAt: string, confirmed: boolean): Promise<Confirmable<RunningTimer>> {
+  const r = await updateRunningTimer(id, { startAt, confirmed });
+  if (!r.ok && r.code === "confirm") return { ok: false, code: "confirm", error: r.error, concerns: toConcernsWire(r.concerns) };
+  return r.ok ? runningAfter(r.value.id) : failure(r);
+}
+
+/**
+ * Manual mode: adds a finished entry for the caller. Times are ISO strings with an offset; the server checks every field.
+ * An overlap with the caller's entries or a start in the future comes back as `code: "confirm"` until `confirmed` is true.
+ */
 export async function createEntryAction(input: {
   description: string;
   billable: boolean;
@@ -68,8 +78,10 @@ export async function createEntryAction(input: {
   endAt: string;
   projectId?: string | null;
   tagIds?: string[];
-}): Promise<TimerActionResult<{ durationSeconds: number }>> {
+  confirmed?: boolean;
+}): Promise<Confirmable<{ durationSeconds: number }>> {
   const r = await createEntry(input);
+  if (!r.ok && r.code === "confirm") return { ok: false, code: "confirm", error: r.error, concerns: toConcernsWire(r.concerns) };
   if (r.ok) revalidatePath("/tracker");
   return shape(r, (entry) => ({ durationSeconds: entry.durationSeconds ?? 0 }));
 }

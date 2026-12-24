@@ -2,9 +2,9 @@ import "server-only";
 // Input validation for src/server/time-entries.ts (owner: CLK-4). Pure: no database, no request context, so the rules
 // are unit-tested on their own. Every timestamp is cut to the whole second, which keeps duration_seconds exact.
 import { z } from "zod";
-import { stripBidiControls } from "@/lib/text";
+import { MAX_DESCRIPTION_LENGTH, stripBidiControls } from "@/lib/text";
 
-export const MAX_DESCRIPTION_LENGTH = 3000;
+export { MAX_DESCRIPTION_LENGTH };
 export const MAX_ENTRY_SECONDS = 999 * 60 * 60;
 /** Entry times must fall in [EARLIEST_ENTRY_TIME, LATEST_ENTRY_TIME). The database checks the floor too. */
 export const EARLIEST_ENTRY_TIME = new Date("2000-01-01T00:00:00Z");
@@ -93,6 +93,8 @@ export const createEntryInput = z
     billable: z.boolean().optional(),
     projectId: projectId.default(null),
     tagIds: tagIds.default([]),
+    /** The caller has seen the overlap or future-start question (CLK-184) and wants the entry saved as it is. */
+    confirmed: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if (!isDate(v.startAt) || !isDate(v.endAt)) return; // a field already failed; zod still runs the refinement
@@ -107,14 +109,16 @@ const patchFields = {
   projectId: projectId.optional(),
   tagIds: tagIds.optional(),
 };
-const hasChange = (v: object) => Object.values(v).some((x) => x !== undefined);
+const hasChange = (v: object) => Object.entries(v).some(([key, value]) => key !== "confirmed" && value !== undefined);
 const NOTHING_TO_UPDATE = { message: "Nothing to update." };
+/** The caller's yes to the overlap question (CLK-219, CLK-223); it changes nothing by itself. */
+const confirmed = z.boolean().optional();
 
 /** Only the fields that change. The start/end pair is checked against the stored row in updateEntry. */
-export const updateEntryPatch = z.strictObject({ ...patchFields, endAt: entryInstant.optional() }).refine(hasChange, NOTHING_TO_UPDATE);
+export const updateEntryPatch = z.strictObject({ ...patchFields, endAt: entryInstant.optional(), confirmed }).refine(hasChange, NOTHING_TO_UPDATE);
 
 /** The fields of a running timer its owner may change from the timer bar. No end time: stopping goes through stopTimer. */
-export const runningTimerPatch = z.strictObject(patchFields).refine(hasChange, NOTHING_TO_UPDATE);
+export const runningTimerPatch = z.strictObject({ ...patchFields, confirmed }).refine(hasChange, NOTHING_TO_UPDATE);
 
 export const listEntriesInput = z
   .strictObject({

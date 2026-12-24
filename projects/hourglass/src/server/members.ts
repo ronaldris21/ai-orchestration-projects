@@ -2,9 +2,10 @@ import "server-only";
 // Team management: members, roles, invites, workspace name. Every function takes the caller's context (from
 // getContext(), i.e. the session) and only ever reads or writes rows of ctx.workspace.id.
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { user, workspaceInvites, workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
-import { canManageTeam, isAssignableRole, memberChangeDenied } from "./roles";
+import type { Tx } from "./entry-refs";
+import { canManageTeam, isAssignableRole, MEMBER_CHANGE_MESSAGES, memberChangeDenied, type MemberChangeError } from "./roles";
 import { refuseReservedEmail } from "./reserved-email";
 import { UUID, type Db } from "./workspaces";
 
@@ -74,37 +75,42 @@ export async function revokeInvite(db: Db, ctx: TeamContext, inviteId: string): 
   return ok(undefined);
 }
 
-async function targetRole(db: Db, ctx: TeamContext, targetId: string): Promise<WorkspaceRole | null> {
-  const [row] = await db
-    .select({ role: workspaceMembers.role })
+export type MemberChangeResult = { ok: true; value: undefined } | { ok: false; code: MemberChangeError; error: string };
+
+const refuse = (code: MemberChangeError): MemberChangeResult => ({ ok: false, code, error: MEMBER_CHANGE_MESSAGES[code] });
+
+/** Locks the actor's and target's membership rows (ordered by user_id, so crossing changes queue) and returns their current roles. */
+async function lockPair(tx: Tx, workspaceId: string, actorId: string, targetId: string) {
+  const rows = await tx
+    .select({ userId: workspaceMembers.userId, role: workspaceMembers.role })
     .from(workspaceMembers)
-    .where(and(eq(workspaceMembers.workspaceId, ctx.workspace.id), eq(workspaceMembers.userId, targetId)))
-    .limit(1);
-  return row?.role ?? null;
+    .where(and(eq(workspaceMembers.workspaceId, workspaceId), inArray(workspaceMembers.userId, [actorId, targetId])))
+    .orderBy(asc(workspaceMembers.userId))
+    .for("update");
+  const roleOf = (id: string) => rows.find((r) => r.userId === id)?.role ?? null;
+  return { actorRole: roleOf(actorId), targetRole: roleOf(targetId) };
 }
 
-export async function changeRole(db: Db, ctx: TeamContext, targetId: string, newRole: unknown): Promise<Result> {
-  if (!canManageTeam(ctx.role)) return fail("Only owners and admins can manage the team.");
-  const current = await targetRole(db, ctx, targetId);
-  if (!current) return fail("Member not found.");
-  const denied = memberChangeDenied({ kind: "role", actorId: ctx.user.id, actorRole: ctx.role, targetId, targetRole: current, newRole: newRole as WorkspaceRole });
-  if (denied) return fail(denied);
-  await db
-    .update(workspaceMembers)
-    .set({ role: newRole as WorkspaceRole })
-    .where(and(eq(workspaceMembers.workspaceId, ctx.workspace.id), eq(workspaceMembers.userId, targetId)));
-  return ok(undefined);
+/** Checks the rule against the locked rows and applies the write in the same transaction. */
+async function applyMemberChange(db: Db, ctx: TeamContext, targetId: string, change: { kind: "role"; newRole: unknown } | { kind: "remove" }): Promise<MemberChangeResult> {
+  if (!canManageTeam(ctx.role)) return refuse("forbidden");
+  if (!targetId) return refuse("not_found");
+  return db.transaction(async (tx) => {
+    const { actorRole, targetRole } = await lockPair(tx, ctx.workspace.id, ctx.user.id, targetId);
+    if (!targetRole) return refuse("not_found");
+    if (!actorRole) return refuse("forbidden");
+    const denied = memberChangeDenied({ ...change, actorId: ctx.user.id, actorRole, targetId, targetRole });
+    if (denied) return refuse(denied);
+    const row = and(eq(workspaceMembers.workspaceId, ctx.workspace.id), eq(workspaceMembers.userId, targetId));
+    if (change.kind === "remove") await tx.delete(workspaceMembers).where(row);
+    else if (change.newRole !== targetRole) await tx.update(workspaceMembers).set({ role: change.newRole as WorkspaceRole }).where(row);
+    return { ok: true, value: undefined };
+  });
 }
 
-export async function removeMember(db: Db, ctx: TeamContext, targetId: string): Promise<Result> {
-  if (!canManageTeam(ctx.role)) return fail("Only owners and admins can manage the team.");
-  const current = await targetRole(db, ctx, targetId);
-  if (!current) return fail("Member not found.");
-  const denied = memberChangeDenied({ kind: "remove", actorId: ctx.user.id, actorRole: ctx.role, targetId, targetRole: current });
-  if (denied) return fail(denied);
-  await db.delete(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, ctx.workspace.id), eq(workspaceMembers.userId, targetId)));
-  return ok(undefined);
-}
+export const changeRole = (db: Db, ctx: TeamContext, targetId: string, newRole: unknown) => applyMemberChange(db, ctx, targetId, { kind: "role", newRole });
+
+export const removeMember = (db: Db, ctx: TeamContext, targetId: string) => applyMemberChange(db, ctx, targetId, { kind: "remove" });
 
 export async function renameWorkspace(db: Db, ctx: TeamContext, rawName: string): Promise<Result> {
   if (!canManageTeam(ctx.role)) return fail("Only owners and admins can change workspace settings.");

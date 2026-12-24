@@ -1,12 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type CdBranch,
+  type CdLiveRun,
   type CdRecord,
   type CycleDeps,
   DEPLOYS_HEADER,
   type DeployOutcome,
   PAIRS,
   type Pair,
+  cdLiveLine,
   decide,
   formatCdRecord,
   pairFor,
@@ -210,15 +212,17 @@ describe("deploys.tsv rows", () => {
 });
 
 /** A scripted world: origin tips, what each port serves, and a deployer that can be told to fail. */
-function world(opts: { tips: Partial<Record<CdBranch, string>>; served: Record<number, string | null>; outcome?: (p: Pair) => DeployOutcome }) {
+function world(opts: { tips: Partial<Record<CdBranch, string>>; served: Record<number, string | null>; outcome?: (p: Pair) => DeployOutcome; assertHeld?: () => Promise<void> }) {
   const records: CdRecord[] = [];
   const deploys: string[] = [];
   const notes: string[] = [];
   const logs: string[] = [];
+  const tipCalls: string[] = [];
   let fetches = 0;
   const deps: CycleDeps = {
     fetch: async () => void fetches++,
-    tip: async (b) => opts.tips[b] ?? null,
+    tip: async (b) => (tipCalls.push(b), opts.tips[b] ?? null),
+    assertHeld: opts.assertHeld ?? (async () => {}),
     served: async (p) => opts.served[p.port] ?? null,
     records: () => records,
     record: (r) => void records.push(r),
@@ -232,7 +236,7 @@ function world(opts: { tips: Partial<Record<CdBranch, string>>; served: Record<n
     log: (m) => void logs.push(m),
     now: () => Date.parse("2026-12-05T23:30:00Z"),
   };
-  return { deps, records, deploys, notes, logs, fetches: () => fetches };
+  return { deps, records, deploys, notes, logs, tipCalls, fetches: () => fetches };
 }
 
 describe("runCycle", () => {
@@ -332,6 +336,55 @@ describe("runCycle", () => {
   });
 });
 
+describe("runCycle with the cd lock lost (CLK-233)", () => {
+  const lostError = () => new Error('lock "cd" was lost (connection-closed): the holding connection closed');
+
+  it("T9: asks the lock before a deploy; if it is lost, nothing is deployed, recorded or looked at after it", async () => {
+    const w = world({
+      tips: { testing: B, dev: C },
+      served: { 3100: A, 3000: A },
+      assertHeld: async () => {
+        throw lostError();
+      },
+    });
+    const entries = await runCycle(w.deps, { only: ["testing", "development"] });
+    expect(w.deploys).toEqual([]);
+    expect(w.records).toEqual([]);
+    expect(w.notes).toEqual([]);
+    expect(w.tipCalls).toEqual(["testing"]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.outcome).toMatchObject({ result: "lost", note: expect.stringContaining("was lost") });
+    expect(w.logs.some((l) => /testing .*cd lock lost before deploy; not an attempt/.test(l))).toBe(true);
+  });
+
+  it("does not ask the lock when nothing needs a deploy", async () => {
+    const asked = vi.fn(async () => {});
+    const w = world({ tips: { dev: A }, served: { 3000: A }, assertHeld: asked });
+    await runCycle(w.deps, { only: ["development"] });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("a deploy that reports the lock lost mid-way is not recorded, not verified, and ends the pass", async () => {
+    const w = world({ tips: { testing: B, dev: C }, served: { 3100: A, 3000: A }, outcome: (p) => (p.env === "testing" ? { result: "lost", failedStep: "swap", note: "lost" } : { result: "ok" }) });
+    const entries = await runCycle(w.deps, { only: ["testing", "development"] });
+    expect(w.deploys).toEqual(["testing@bbbbbbbbbbbb"]);
+    expect(w.records).toEqual([]);
+    expect(w.notes).toEqual([]);
+    expect(entries).toHaveLength(1);
+    expect(w.logs.some((l) => /testing .*cd lock lost during deploy at swap; not an attempt, next pass retries/.test(l))).toBe(true);
+  });
+
+  it("a lost deploy leaves the tip deployable: the next pass tries it again", async () => {
+    let lose = true;
+    const w = world({ tips: { dev: B }, served: { 3000: A }, outcome: () => (lose ? { result: "lost" } : { result: "ok" }) });
+    await runCycle(w.deps, { only: ["development"] });
+    lose = false;
+    await runCycle(w.deps, { only: ["development"] });
+    expect(w.deploys).toEqual(["development@bbbbbbbbbbbb", "development@bbbbbbbbbbbb"]);
+    expect(w.records.map((r) => r.result)).toEqual(["ok"]);
+  });
+});
+
 describe("runCycle after a rollback", () => {
   const rolledBack = rec({ action: "cd-production", branch: "main", sha: B.slice(0, 12), prevSha: A.slice(0, 12), result: "rolledback" });
 
@@ -386,6 +439,22 @@ describe("statusLine", () => {
     const rollback = rec({ action: "cd-production", branch: "main", sha: B.slice(0, 12), prevSha: A.slice(0, 12), result: "rolledback", time: "2026-12-06T08:00:00.000Z" });
     expect(statusLine({ pair: pairFor("production"), tip: B, served: A.slice(0, 12), behind: 1, pin: { rollback, reason: "", noticed: true } })).toMatch(
       /BEHIND by 1 commit · PINNED after rollback bbbbbbbbbbbb → aaaaaaaaaaaa \(2026-12-06 08:00Z\); --unpin production to release$/,
+    );
+  });
+});
+
+describe("cdLiveLine", () => {
+  const run: CdLiveRun = { pid: 123, host: "h", mode: "loop", targets: ["development"], startedAt: "2026-12-10T03:00:00.000Z" };
+
+  it("says none live for no run, and for a run whose pid is dead", () => {
+    expect(cdLiveLine(null, true)).toBe("cd: none live");
+    expect(cdLiveLine(run, false)).toBe("cd: none live");
+  });
+
+  it("names the mode, pid, start and targets of a live run", () => {
+    expect(cdLiveLine(run, true)).toBe("cd: loop pid 123 since 2026-12-10T03:00:00.000Z → development");
+    expect(cdLiveLine({ ...run, mode: "once", targets: ["production", "testing", "development"] }, true)).toBe(
+      "cd: once pid 123 since 2026-12-10T03:00:00.000Z → production, testing, development",
     );
   });
 });

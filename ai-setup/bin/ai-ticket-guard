@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# PreToolUse hook (matcher Write): deny creating a ticket file whose ID another ticket file already holds.
+# Enforcer for class ticket-id-collision. Not a sandbox: a shell redirect can still write a file, so
+# bin/ai-ticket-check <dir> (run by the orchestrator each pass and at session start) reports duplicates on disk.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+input=$(cat)
+[[ "$input" == *tickets/* ]] || exit 0
+p=$(jq -r 'select(.tool_name == "Write") | .tool_input.file_path // empty' <<<"$input")
+[ -n "$p" ] || exit 0
+# Fail open: deny only when the check ran and said "taken" (exit 1, with a reason). A crash, a missing tool
+# or a non-executable check must never block a Write.
+why=$("$here/ai-ticket-check" --new "$p" 2>/dev/null); rc=$?
+[ "$rc" -eq 1 ] && [ -n "$why" ] || exit 0
+jq -n --arg r "$why" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'

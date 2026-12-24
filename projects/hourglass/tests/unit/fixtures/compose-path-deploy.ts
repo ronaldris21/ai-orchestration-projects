@@ -44,7 +44,7 @@ async function healthServer(): Promise<{ url: string; close: () => void }> {
 }
 
 function target(url: string): ComposeTarget {
-  return { kind: "compose", name: app, tagVar: "HGCI_TAG", url, env: "ci-standin", compose: { file, project } };
+  return { kind: "compose", name: app, tagVar: "HGCI_TAG", url, publicUrl: url, probeUrls: [url], env: "ci-standin", compose: { file, project } };
 }
 
 const log = (m: string) => console.log(`  log: ${m}`);

@@ -12,7 +12,7 @@ const SELF = "tests/unit/no-real-deploy-lock.test.ts";
 const PRODUCTION_ACQUIRER = "scripts/lib/deploy/pipeline.ts";
 const DEFINITION = "scripts/lib/lock.ts";
 
-const FIXED_NAME = /\b(?:acquireLock|withLock)\(\s*(["'`])(?<name>(?:(?!\1)[^$])*)\1/g;
+const FIXED_NAME = /\b(?:acquireLock|withLock|withLockRetry)\(\s*(["'`])(?<name>(?:(?!\1)[^$])*)\1/g;
 const SOURCE_EXT = /\.[cm]?[jt]sx?$/;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const ALLOWED_LITERALS: Record<string, string[]> = {
@@ -86,7 +86,7 @@ describe("tests never take the real deploy lock", () => {
   });
 
   it("the non-test scan flags a literal in scripts/ but not an allowed one, a template, or a test file", () => {
-    for (const sample of ['await acquireLock("deploy");', "await withLock('deploy', fn);", "await acquireLock(`deploy`);", 'await acquireLock("some-fixed-name");'])
+    for (const sample of ['await acquireLock("deploy");', "await withLock('deploy', fn);", "await acquireLock(`deploy`);", 'await acquireLock("some-fixed-name");', 'await withLockRetry("some-fixed-name", 1, fn);'])
       expect(sourceViolations("scripts/lib/e2e-stage.ts", sample), sample).toHaveLength(1);
     expect(sourceViolations("scripts/lib/cd/run.ts", 'await acquireLock("cd");')).toEqual([]);
     expect(sourceViolations("scripts/lib/cd/run.ts", 'await acquireLock("deploy");')).toHaveLength(1);

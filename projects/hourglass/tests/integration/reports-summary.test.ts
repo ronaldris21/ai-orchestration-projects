@@ -1,3 +1,4 @@
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
@@ -13,7 +14,7 @@ vi.mock("@/server/context", () => ({
   },
 }));
 
-const { getSummaryReport } = await import("@/server/reports");
+const { getSummaryChart, getSummaryReport } = await import("@/server/reports");
 
 const sql = postgres(inject("databaseUrl"), { max: 4, onnotice: () => {} });
 const db = drizzle(sql, { schema });
@@ -201,7 +202,59 @@ describe("getSummaryReport", () => {
     as(w.owner, w.wsA, "owner");
     expect((await getSummaryReport({ from: "2026-11-08", to: "2026-11-02", group: "project", sub: null })).ok).toBe(false);
     expect((await getSummaryReport({ from: "nope", to: "2026-11-02", group: "project", sub: null })).ok).toBe(false);
-    expect((await getSummaryReport({ from: "2026-11-02", to: "2026-11-08", group: "tag" as never, sub: null })).ok).toBe(false);
+    expect((await getSummaryReport({ from: "2026-11-02", to: "2026-11-08", group: "task" as never, sub: null })).ok).toBe(false);
+  });
+});
+
+describe("project rows carry their client", () => {
+  it("names each project's client, (No client) for a clientless project, nothing for entries with no project", async () => {
+    const w = await makeWorld();
+    await seed([
+      { ws: w.wsA, user: w.ann.id, at: "2026-11-02T15:00:00Z", seconds: 600, project: w.projects.web },
+      { ws: w.wsA, user: w.ann.id, at: "2026-11-03T15:00:00Z", seconds: 500, project: w.projects.internal },
+      { ws: w.wsA, user: w.ann.id, at: "2026-11-04T15:00:00Z", seconds: 400, project: null },
+    ]);
+    as(w.owner, w.wsA, "owner");
+    const r = await report();
+    expect(r.groups.map((g) => [g.label, g.secondary])).toEqual([
+      ["Website", "Acme"],
+      ["Internal", "(No client)"],
+      ["(No project)", null],
+    ]);
+    const nested = await report({ group: "user", sub: "project" });
+    expect(nested.groups[0]!.children.map((c) => [c.label, c.secondary])).toEqual([
+      ["Website", "Acme"],
+      ["Internal", "(No client)"],
+      ["(No project)", null],
+    ]);
+    expect((await report({ group: "client" })).groups.every((g) => g.secondary === null)).toBe(true);
+    const underClient = await report({ group: "client", sub: "project" });
+    expect(underClient.groups.flatMap((g) => g.children).map((c) => c.secondary)).toEqual([null, null, null]);
+  });
+
+  it("keeps same-named projects of different clients as separate rows, sorted by project then client on equal time", async () => {
+    const w = await makeWorld();
+    const [zed, abe] = await db
+      .insert(schema.clients)
+      .values([{ workspaceId: w.wsA, name: "Zed Ltd" }, { workspaceId: w.wsA, name: "Abe Inc" }])
+      .returning({ id: schema.clients.id });
+    const [pZed, pAbe, pNone] = await db
+      .insert(schema.projects)
+      .values([
+        { workspaceId: w.wsA, clientId: zed!.id, name: "Bookkeeping", color: "#2563eb" },
+        { workspaceId: w.wsA, clientId: abe!.id, name: "Bookkeeping", color: "#2563eb" },
+        { workspaceId: w.wsA, clientId: null, name: "Bookkeeping", color: "#2563eb" },
+      ])
+      .returning({ id: schema.projects.id });
+    await seed([pZed, pAbe, pNone].map((p, i) => ({ ws: w.wsA, user: w.ann.id, at: `2026-11-0${2 + i}T15:00:00Z`, seconds: 1000, project: p!.id })));
+    as(w.owner, w.wsA, "owner");
+    const r = await report();
+    expect(r.groups.map((g) => [g.label, g.secondary, g.seconds])).toEqual([
+      ["Bookkeeping", "(No client)", 1000],
+      ["Bookkeeping", "Abe Inc", 1000],
+      ["Bookkeeping", "Zed Ltd", 1000],
+    ]);
+    expect(r.totalSeconds).toBe(3000);
   });
 });
 
@@ -219,6 +272,123 @@ describe("the range follows the viewer's time zone", () => {
     const r = await report({ from: "2026-11-02", to: last, group: "project", sub: "description" });
     expect(r.groups[0]!.children.map((c) => c.label).sort()).toEqual(["first day", "late"]);
     expect(r.totalSeconds).toBe(660);
+  });
+});
+
+async function tag(w: World, ws: string, entryDescription: string, names: string[]) {
+  const [entry] = await db.select({ id: schema.timeEntries.id }).from(schema.timeEntries).where(and(eq(schema.timeEntries.workspaceId, ws), eq(schema.timeEntries.description, entryDescription)));
+  for (const name of names) {
+    const [existing] = await db.select({ id: schema.tags.id }).from(schema.tags).where(and(eq(schema.tags.workspaceId, ws), eq(schema.tags.name, name)));
+    const tagId = existing?.id ?? (await db.insert(schema.tags).values({ workspaceId: ws, name }).returning({ id: schema.tags.id }))[0]!.id;
+    await db.insert(schema.timeEntryTags).values({ workspaceId: ws, timeEntryId: entry!.id, tagId });
+  }
+}
+
+describe("group by tag", () => {
+  let w: World;
+  beforeAll(async () => {
+    w = await makeWorld();
+    await seed([
+      { ws: w.wsA, user: w.ann.id, at: "2026-11-02T15:00:00Z", seconds: 3600, project: w.projects.web, billable: true, description: "two tags" },
+      { ws: w.wsA, user: w.ann.id, at: "2026-11-03T15:00:00Z", seconds: 1800, project: w.projects.web, description: "one tag" },
+      { ws: w.wsA, user: w.bob.id, at: "2026-11-04T15:00:00Z", seconds: 600, project: w.projects.brand, description: "no tags" },
+    ]);
+    await tag(w, w.wsA, "two tags", ["design", "meeting"]);
+    await tag(w, w.wsA, "one tag", ["design"]);
+  });
+
+  it("counts an entry in each of its tags' rows, names untagged time (No tag), and keeps the real total", async () => {
+    as(w.owner, w.wsA, "owner");
+    const r = await report({ group: "tag" });
+    expect(r.groups.map((g) => [g.label, g.seconds, g.billableSeconds])).toEqual([
+      ["design", 5400, 3600],
+      ["meeting", 3600, 3600],
+      ["(No tag)", 600, 0],
+    ]);
+    expect(r.totalSeconds).toBe(6000);
+    expect(r.billableSeconds).toBe(3600);
+    expect(sumOf(r.groups)).toBeGreaterThan(r.totalSeconds);
+  });
+
+  it("keeps each group's own total real when the second level is tag", async () => {
+    as(w.owner, w.wsA, "owner");
+    const r = await report({ group: "project", sub: "tag" });
+    const web = r.groups.find((g) => g.label === "Website")!;
+    expect([web.seconds, web.billableSeconds]).toEqual([5400, 3600]);
+    expect(web.children.map((c) => [c.label, c.seconds])).toEqual([
+      ["design", 5400],
+      ["meeting", 3600],
+    ]);
+    expect([r.totalSeconds, r.billableSeconds]).toEqual([6000, 3600]);
+  });
+
+  it("nests a second level under tags", async () => {
+    as(w.owner, w.wsA, "owner");
+    const r = await report({ group: "tag", sub: "user" });
+    expect(r.groups.map((g) => [g.label, g.children.map((c) => c.label)])).toEqual([
+      ["design", ["Ann"]],
+      ["meeting", ["Ann"]],
+      ["(No tag)", ["Bob"]],
+    ]);
+    expect(r.totalSeconds).toBe(6000);
+  });
+
+  it("shows a member only their own tagged time", async () => {
+    as(w.bob, w.wsA, "member");
+    const r = await report({ group: "tag" });
+    expect(r.groups.map((g) => [g.label, g.seconds])).toEqual([["(No tag)", 600]]);
+    expect(r.totalSeconds).toBe(600);
+  });
+});
+
+describe("getSummaryChart", () => {
+  async function chart(from: string, to: string) {
+    const r = await getSummaryChart({ from, to });
+    if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
+    return r.value;
+  }
+
+  it("puts each entry on its local day across a DST change, and keeps empty days", async () => {
+    const w = await makeWorld();
+    // New York springs forward on 2026-03-08: that day is 23 hours long.
+    const local = (date: string, minutes: number) => new Date(startOfLocalDay(date, TZ).getTime() + minutes * 60_000).toISOString();
+    await seed([
+      { ws: w.wsA, user: w.ann.id, at: local("2026-03-08", 0), seconds: 60, billable: true },
+      { ws: w.wsA, user: w.ann.id, at: local("2026-03-08", 22 * 60 + 30), seconds: 120 },
+      { ws: w.wsA, user: w.ann.id, at: local("2026-03-09", 10), seconds: 300, billable: true },
+      { ws: w.wsB, user: w.outsider.id, at: local("2026-03-07", 600), seconds: 999 },
+    ]);
+    as(w.owner, w.wsA, "owner");
+    const c = await chart("2026-03-07", "2026-03-10");
+    expect(c.unit).toBe("day");
+    expect(c.buckets.map((b) => [b.from, b.seconds, b.billableSeconds])).toEqual([
+      ["2026-03-07", 0, 0],
+      ["2026-03-08", 180, 60],
+      ["2026-03-09", 300, 300],
+      ["2026-03-10", 0, 0],
+    ]);
+  });
+
+  it("sums by week over 31 days, matching the report's total, and scopes a member to their own entries", async () => {
+    const w = await makeWorld();
+    await seed([
+      { ws: w.wsA, user: w.ann.id, at: "2026-03-04T15:00:00Z", seconds: 100 },
+      { ws: w.wsA, user: w.ann.id, at: "2026-03-09T15:00:00Z", seconds: 200 },
+      { ws: w.wsA, user: w.bob.id, at: "2026-04-07T15:00:00Z", seconds: 400 },
+    ]);
+    as(w.owner, w.wsA, "owner");
+    const c = await chart("2026-03-04", "2026-04-07");
+    expect(c.unit).toBe("week");
+    expect(c.buckets.map((b) => b.seconds)).toEqual([100, 200, 0, 0, 0, 400]);
+    expect(sumOf(c.buckets)).toBe((await report({ from: "2026-03-04", to: "2026-04-07" })).totalSeconds);
+    as(w.ann, w.wsA, "member");
+    expect(sumOf((await chart("2026-03-04", "2026-04-07")).buckets)).toBe(300);
+  });
+
+  it("rejects a bad range", async () => {
+    const w = await makeWorld();
+    as(w.owner, w.wsA, "owner");
+    expect((await getSummaryChart({ from: "2026-11-08", to: "2026-11-02" })).ok).toBe(false);
   });
 });
 

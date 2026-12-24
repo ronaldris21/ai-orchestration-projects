@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateRangeLabel, timeRange, weekLabel } from "./entry-labels";
+import { addedMessage, dateRangeLabel, timeRange, weekLabel } from "./entry-labels";
 
 const tz = "America/New_York";
 const now = new Date("2026-12-05T15:00:00Z");
@@ -38,5 +38,32 @@ describe("timeRange", () => {
     expect(timeRange(new Date("2026-12-05T03:00:00Z"), new Date("2026-12-05T06:00:00Z"), tz)).toEqual({ text: "10:00 PM – 1:00 AM", extraDays: 1 });
     expect(timeRange(new Date("2026-12-05T03:00:00Z"), new Date("2026-12-05T06:00:00Z"), "UTC").extraDays).toBe(0);
     expect(timeRange(new Date("2026-12-01T12:00:00Z"), new Date("2026-12-03T12:00:00Z"), tz).extraDays).toBe(2);
+  });
+});
+
+describe("addedMessage", () => {
+  const at = (iso: string) => new Date(iso);
+
+  it("says 'today' for an entry on the current local day", () => {
+    expect(addedMessage(2700, at("2026-12-05T14:00:00Z"), now, tz)).toBe("Added 0:45:00 to today.");
+  });
+
+  it("says 'yesterday' for the previous local day, judged in the user's zone", () => {
+    expect(addedMessage(5400, at("2026-12-04T14:00:00Z"), now, tz)).toBe("Added 1:30:00 to yesterday.");
+    expect(addedMessage(5400, at("2026-12-05T03:00:00Z"), now, tz)).toBe("Added 1:30:00 to yesterday.");
+  });
+
+  it("names the weekday of an entry from the last week", () => {
+    expect(addedMessage(3600, at("2026-12-01T14:00:00Z"), now, tz)).toBe("Added 1:00:00 to Tuesday.");
+    expect(addedMessage(3600, at("2026-11-29T14:00:00Z"), now, tz)).toBe("Added 1:00:00 to Sunday.");
+  });
+
+  it("gives the date of an older entry, where a weekday name would be ambiguous", () => {
+    expect(addedMessage(3600, at("2026-11-24T14:00:00Z"), now, tz)).toBe("Added 1:00:00 to Tue, Nov 24.");
+    expect(addedMessage(3600, at("2025-12-02T14:00:00Z"), now, tz)).toBe("Added 1:00:00 to Tue, Dec 2, 2025.");
+  });
+
+  it("gives the date of a future entry", () => {
+    expect(addedMessage(3600, at("2026-12-08T14:00:00Z"), now, tz)).toBe("Added 1:00:00 to Tue, Dec 8.");
   });
 });

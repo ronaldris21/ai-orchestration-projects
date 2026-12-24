@@ -1,12 +1,13 @@
 import { addDays } from "@/lib/time";
+import { reportFilterQuery, type ReportFilterState } from "./filters";
 
-export const GROUPS = ["project", "client", "user"] as const;
-export const SUB_GROUPS = ["project", "client", "user", "description"] as const;
+export const GROUPS = ["project", "client", "user", "tag"] as const;
+export const SUB_GROUPS = ["project", "client", "user", "tag", "description"] as const;
 export type Group = (typeof GROUPS)[number];
 export type SubGroup = (typeof SUB_GROUPS)[number];
 
 /** `from` and `to` are inclusive civil dates ("YYYY-MM-DD") in the viewer's time zone. */
-export type SummaryParams = { from: string; to: string; group: Group; sub: SubGroup | null };
+export type SummaryParams = { from: string; to: string; group: Group; sub: SubGroup | null; filters?: ReportFilterState };
 export type DateRange = Pick<SummaryParams, "from" | "to">;
 
 type RawParams = Record<string, string | string[] | undefined>;
@@ -33,8 +34,9 @@ export function parseSummaryParams(raw: RawParams, defaults: DateRange): Summary
   return { ...(validRange ? { from, to } : defaults), group, sub: sub === group ? null : sub };
 }
 
-export function serializeSummaryParams({ from, to, group, sub }: SummaryParams): string {
+export function serializeSummaryParams({ from, to, group, sub, filters }: SummaryParams): string {
   const query = new URLSearchParams({ from, to, group });
   if (sub) query.set("sub", sub);
-  return query.toString();
+  const filtered = filters ? reportFilterQuery(filters) : "";
+  return filtered ? `${query}&${filtered}` : query.toString();
 }

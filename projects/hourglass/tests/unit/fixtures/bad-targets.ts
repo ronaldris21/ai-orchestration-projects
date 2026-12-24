@@ -2,7 +2,7 @@
 import { join } from "node:path";
 import { COMPOSE_FILE, type ComposeTarget, REAL_COMPOSE } from "../../../scripts/lib/deploy/docker";
 
-const base = { url: "http://127.0.0.1:1", env: "ci-standin" };
+const base = { url: "http://127.0.0.1:1", publicUrl: "http://127.0.0.1:1", probeUrls: ["http://127.0.0.1:1"], env: "ci-standin" };
 
 export function standIn(dir: string, over: Partial<ComposeTarget> = {}): ComposeTarget {
   return { kind: "compose", name: "app-ci-abc", tagVar: "HGCI_TAG", ...base, compose: { file: join(dir, "compose.yml"), project: "hgci-0123abcd" }, ...over };

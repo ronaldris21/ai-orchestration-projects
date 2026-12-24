@@ -22,7 +22,7 @@ export async function somethingListens(port: number): Promise<boolean> {
       const s = connect({ host, port });
       s.setTimeout(300);
       s.once("connect", () => (s.destroy(), resolve(true)));
-      s.once("timeout", () => (s.destroy(), resolve(false)));
+      s.once("timeout", () => setImmediate(() => (s.destroy(), resolve(false))));
       s.once("error", () => resolve(false));
     });
   const [v4, v6] = await Promise.all([probe("127.0.0.1"), probe("::1")]);

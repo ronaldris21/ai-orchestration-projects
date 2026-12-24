@@ -90,7 +90,8 @@ async function twoWorkspaces() {
   return { alice, bob, wsA, wsB, projA: await makeProject(wsA), projB: await makeProject(wsB), tagA: await makeTag(wsA, "a"), tagB: await makeTag(wsB, "b") };
 }
 
-const times = { startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T10:00:00Z" };
+// confirmed: these tests add the same range repeatedly, which createEntry would otherwise ask about (CLK-184).
+const times = { startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T10:00:00Z", confirmed: true };
 const linksOf = async (entryId: string) => (await db.select().from(timeEntryTags).where(eq(timeEntryTags.timeEntryId, entryId))).map((l) => l.tagId).sort();
 
 describe("workspace isolation of the project and tag references (IDOR)", () => {

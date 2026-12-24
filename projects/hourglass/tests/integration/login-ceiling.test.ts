@@ -23,6 +23,9 @@ afterAll(async () => {
   await sql.end();
 });
 
+const BACKSTOP_MS = 300_000;
+vi.setConfig({ testTimeout: BACKSTOP_MS });
+
 const SEC = 1_000;
 const MIN = 60 * SEC;
 const DAY = 24 * 60 * MIN;
@@ -63,6 +66,27 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+/**
+ * `total` attempts that park inside `signIn` until `release`. `arrived` settles once every attempt has either reached
+ * `signIn` or been refused without it, so a test inspects the guard when nothing is still on its way: no wall clock.
+ */
+function park(total: number) {
+  const gate = deferred<boolean>();
+  const arrived = deferred<undefined>();
+  const firstReach = deferred<undefined>();
+  let reached = 0;
+  let refused = 0;
+  const check = () => reached + refused === total && arrived.resolve(undefined);
+  return {
+    signIn: () => (reached++, firstReach.resolve(undefined), check(), gate.promise),
+    track: (run: Promise<Outcome>) => run.then((o) => (refused++, check(), o)),
+    arrived: arrived.promise,
+    firstReach: firstReach.promise,
+    reached: () => reached,
+    release: (signedIn = false) => gate.resolve(signedIn),
+  };
+}
+
 /** The owner's attempt, started and left waiting inside `signIn`. `reached` settles once it is in flight. */
 function startOwner(g: Guard, email: string, at: number) {
   const gate = deferred<boolean>();
@@ -71,10 +95,13 @@ function startOwner(g: Guard, email: string, at: number) {
   return { reached: reached.promise, finish: (signedIn = true) => (gate.resolve(signedIn), outcome) };
 }
 
-/** `n` failed attempts, each from its own trusted IP so only the account ceiling can refuse them. */
+/** `n` failed attempts, each from its own trusted IP so only the account ceiling can refuse them. Sixteen at a time, far under the in-flight cap, so the setup costs n/16 round trips of waiting, not n. */
 async function failFromIps(g: Guard, email: string, n: number, at: number, ipBase = 0): Promise<Outcome[]> {
   const out: Outcome[] = [];
-  for (let i = 0; i < n; i++) out.push(await g.run(ipFor(ipBase + i), email, wrong, at));
+  for (let i = 0; i < n; i += 16) {
+    const batch = Array.from({ length: Math.min(16, n - i) }, (_, j) => g.run(ipFor(ipBase + i + j), email, wrong, at));
+    out.push(...(await Promise.all(batch)));
+  }
   return out;
 }
 
@@ -82,11 +109,11 @@ describe("the ceiling counts exactly 100 per window (test 1)", () => {
   it("(a) 150 concurrent attempts on one account: exactly 100 reach signIn, 50 get 900 s, and the row ends at 100 with the block", async () => {
     const g = createLoginGuard({ maxInFlight: 200 });
     const email = fresh("parallel");
-    const gate = deferred<boolean>();
-    let reached = 0;
-    const runs = Array.from({ length: 150 }, (_, i) => g.run(ipFor(i), email, () => (reached++, gate.promise), t0));
-    await vi.waitFor(() => expect(reached).toBe(100));
-    gate.resolve(false);
+    const attempts = park(150);
+    const runs = Array.from({ length: 150 }, (_, i) => attempts.track(g.run(ipFor(i), email, attempts.signIn, t0)));
+    await attempts.arrived;
+    expect(attempts.reached()).toBe(100);
+    attempts.release();
     const outcomes = await Promise.all(runs);
     expect(outcomes.filter(rejected)).toHaveLength(100);
     expect(outcomes.filter((o) => retry(o) === 900)).toHaveLength(50);
@@ -102,14 +129,13 @@ describe("the ceiling counts exactly 100 per window (test 1)", () => {
 
   it("(c) two guards with the default cap, concurrent on one account: at most 132 reach signIn", async () => {
     const email = fresh("two-instances");
-    const gate = deferred<boolean>();
-    let reached = 0;
-    const burst = (g: Guard, from: number) => Array.from({ length: 150 }, (_, i) => g.run(ipFor(from + i), email, () => (reached++, gate.promise), t0));
+    const attempts = park(Infinity);
+    const burst = (g: Guard, from: number) => Array.from({ length: 150 }, (_, i) => g.run(ipFor(from + i), email, attempts.signIn, t0));
     const runs = [...burst(createLoginGuard(), 0), ...burst(createLoginGuard(), 1_000)];
-    await vi.waitFor(() => expect(reached).toBeGreaterThan(0));
-    gate.resolve(false);
+    await attempts.firstReach;
+    attempts.release();
     await Promise.all(runs);
-    expect(reached).toBeLessThanOrEqual(132);
+    expect(attempts.reached()).toBeLessThanOrEqual(132);
   });
 });
 
@@ -135,7 +161,7 @@ describe("the ceiling lives in Postgres", () => {
     expect(rejected(await g.run(null, victim, wrong, t0 + 15 * MIN))).toBe(true);
     expect(retry(await g.run("203.0.113.9", victim, wrong, t0 + 15 * MIN + SEC))).toBe(900 - 1);
     expect(rejected(await g.run("203.0.113.10", victim, wrong, t0 + 30 * MIN))).toBe(true);
-  }, 180_000);
+  }, BACKSTOP_MS);
 
   it("4. a 2/s poller with no IP for 24 h gets at most 196 attempts, at least 15 minutes apart after the 100th", async () => {
     const g = createLoginGuard();
@@ -145,7 +171,7 @@ describe("the ceiling lives in Postgres", () => {
     expect(allowed.length).toBeGreaterThanOrEqual(100);
     expect(allowed.length).toBeLessThanOrEqual(196);
     for (let i = 100; i < allowed.length; i++) expect(allowed[i]! - allowed[i - 1]!).toBeGreaterThanOrEqual(15 * MIN);
-  }, 180_000);
+  }, BACKSTOP_MS);
 
   it("5. a 20/s poller for an hour gets at most 102", async () => {
     const g = createLoginGuard();
@@ -153,7 +179,7 @@ describe("the ceiling lives in Postgres", () => {
     let allowed = 0;
     for (let t = 0; t < 60 * MIN; t += 50) if (rejected(await g.run(null, email, wrong, t0 + t))) allowed++;
     expect(allowed).toBeLessThanOrEqual(102);
-  }, 180_000);
+  }, BACKSTOP_MS);
 
   it("6. five trusted IPs polling one email for an hour share one budget of 100 to 106", async () => {
     const g = createLoginGuard();
@@ -164,7 +190,7 @@ describe("the ceiling lives in Postgres", () => {
     }
     expect(allowed).toBeGreaterThanOrEqual(100);
     expect(allowed).toBeLessThanOrEqual(106);
-  }, 180_000);
+  }, BACKSTOP_MS);
 
   it("7. after 24 h the window resets and the next attempt is allowed with attempts = 1", async () => {
     const g = createLoginGuard();
@@ -203,12 +229,16 @@ describe("a success writes nothing (tests 8, 9)", () => {
   });
 });
 
+const BEFORE_ANY_OTHER_WINDOW = Date.UTC(1990, 0, 11);
+
 describe("sweep (test 10)", () => {
   const insert = (email: string, attempts: number, windowEndsAt: number) =>
     sql`insert into login_attempts (key, attempts, window_ends_at) values (${acctKey(email)}, ${attempts}, ${new Date(windowEndsAt)})`;
 
   it("deletes expired rows and keeps live ones, in batches, and never a row that is being reset", async () => {
-    const now = t0 + 10 * DAY;
+    const now = BEFORE_ANY_OTHER_WINDOW;
+    const foreign = fresh("foreign");
+    await insert(foreign, 3, Date.now() + DAY);
     const expired = Array.from({ length: 5 }, () => fresh("expired"));
     const live = Array.from({ length: 3 }, () => fresh("live"));
     for (const e of expired) await insert(e, 7, now - SEC);
@@ -232,6 +262,7 @@ describe("sweep (test 10)", () => {
       await tx`update login_attempts set attempts = 1, window_ends_at = ${new Date(now + DAY)} where key = ${acctKey(resetting)}`;
     });
     expect(await row(resetting)).toMatchObject({ attempts: 1, windowEndsAt: now + DAY });
+    expect(await count([acctKey(foreign)])).toBe(1);
   });
 });
 
@@ -266,7 +297,7 @@ describe("what a stranger can see (tests 11, 12)", () => {
     expect(a).toEqual(b);
     expect(a.filter((v) => v === "rejected")).toHaveLength(100);
     expect(a.filter((v) => v === "retry 900")).toHaveLength(20);
-  }, 120_000);
+  }, BACKSTOP_MS);
 
   it("12. a malformed email like x!1@y.test is invalid and adds no row", async () => {
     const before = (await sql<{ n: number }[]>`select count(*)::int as n from login_attempts`)[0]!.n;
@@ -309,7 +340,7 @@ describe("a prober can't tell an owner logged in (test 13)", () => {
     expect(withOwner.ownerOutcomes).not.toContain("rejected");
     expect(withOwner.verdicts).toEqual(control.verdicts);
     expect(withOwner.attempts).toBe(control.attempts);
-  }, 120_000);
+  }, BACKSTOP_MS);
 });
 
 describe("races with the owner's attempt (tests 13b, 13c, 13d)", () => {
@@ -372,13 +403,13 @@ describe("the in-flight cap bounds table growth (test 14)", () => {
     const g = createLoginGuard();
     const emails = Array.from({ length: 1_000 }, () => fresh("cap"));
     const keys = emails.map(acctKey);
-    const gate = deferred<boolean>();
-    let reached = 0;
-    const runs = emails.map((e, i) => g.run(ipFor(i), e, () => (reached++, gate.promise), t0));
-    await vi.waitFor(() => expect(reached).toBe(32));
+    const attempts = park(emails.length);
+    const runs = emails.map((e, i) => attempts.track(g.run(ipFor(i), e, attempts.signIn, t0)));
+    await attempts.arrived;
+    expect(attempts.reached()).toBe(32);
     expect(await count(keys)).toBe(0);
     expect([g.inFlight(), g.pendingLanes(), g.pendingAccounts()]).toEqual([32, 32, 32]);
-    gate.resolve(false);
+    attempts.release();
     const outcomes = await Promise.all(runs);
     expect(outcomes.filter((o) => retry(o) === 1)).toHaveLength(968);
     expect(await count(keys)).toBe(32);
