@@ -158,9 +158,8 @@ await runLogged("sh", ["-c", "echo $$ > ${pidFile}; exec sleep 60"], ${JSON.stri
     rmSync(dir, { recursive: true, force: true });
   }, 60_000);
 
-  it("is what the inline deploy tests and the nightly CI use", () => {
-    for (const rel of ["scripts/lib/deploy-tests-gate.ts", "scripts/lib/nightly.ts"])
-      expect(readFileSync(join(PROJECT_ROOT, rel), "utf8"), rel).toMatch(/runLogged\([^;]*group: true/);
+  it("is what the inline deploy tests use", () => {
+    expect(readFileSync(join(PROJECT_ROOT, "scripts/lib/deploy-tests-gate.ts"), "utf8")).toMatch(/runLogged\([^;]*group: true/);
   });
 });
 

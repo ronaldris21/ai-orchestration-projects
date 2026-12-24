@@ -1,4 +1,4 @@
-// pnpm pipeline <ci | preview | status | deploy | rollback | cd | nightly> — the project's only CI/CD entry point. No external CI yet
+// pnpm pipeline <ci | preview | status | deploy | rollback | cd> — the project's only CI/CD entry point. No external CI yet
 // (docs/deploy.md maps each local piece to its external equivalent).
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -19,7 +19,6 @@ import { deployCommand, deployedVersions } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
 import { purgeLabel } from "./lib/health-status";
 import { LockBusyError, withLock } from "./lib/lock";
-import { nightlyCommand, nightlyInstall, nightlyUninstall } from "./lib/nightly";
 import { previewCommand } from "./lib/preview";
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
@@ -229,15 +228,11 @@ const handlers: Record<string, () => Promise<number>> = {
   // CLK-2: scripts/lib/deploy/pipeline.ts (docs/operations.md). Both hold the exclusive deploy lock.
   deploy: () => deployCommand("deploy", process.argv.slice(3)),
   rollback: () => deployCommand("rollback", process.argv.slice(3)),
-  // CLK-246: scripts/lib/nightly.ts (docs/operations.md, "Deploy tests").
-  nightly: () => nightlyCommand(process.argv.slice(3)),
-  "nightly:install": () => nightlyInstall(process.argv.slice(3)),
-  "nightly:uninstall": () => nightlyUninstall(process.argv.slice(3)),
 };
 
 const handler = command ? handlers[command] : undefined;
 if (!handler) {
-  console.error("usage: pnpm pipeline <ci | preview | status | deploy | rollback | cd | cd-once | cd:install | cd:uninstall | deploy-dev | nightly | nightly:install | nightly:uninstall>");
+  console.error("usage: pnpm pipeline <ci | preview | status | deploy | rollback | cd | cd-once | cd:install | cd:uninstall | deploy-dev>");
   process.exit(2);
 }
 try {

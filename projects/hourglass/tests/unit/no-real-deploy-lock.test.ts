@@ -18,7 +18,6 @@ const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const ALLOWED_LITERALS: Record<string, string[]> = {
   "scripts/lib/cd/run.ts": ["cd"],
   "scripts/pipeline.ts": ["testing-db-sweep"],
-  "scripts/lib/nightly.ts": ["nightly"], // CLK-246: one nightly at a time, never the deploy lock
 };
 const CONSTANT = /\bDEPLOY_LOCK\b/g;
 const TEST_SEAM = /\bacquireLockForTest\b/g;

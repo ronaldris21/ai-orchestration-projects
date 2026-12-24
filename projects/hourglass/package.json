@@ -36,7 +36,6 @@
     "pipeline:cd:install": "tsx scripts/pipeline.ts cd:install",
     "pipeline:cd:uninstall": "tsx scripts/pipeline.ts cd:uninstall",
     "pipeline:ci": "tsx scripts/pipeline.ts ci",
-    "pipeline:nightly": "tsx scripts/pipeline.ts nightly",
     "pipeline:preview": "tsx scripts/pipeline.ts preview",
     "pipeline:preview-stop": "tsx scripts/pipeline.ts preview --stop",
     "pipeline:status": "tsx scripts/pipeline.ts status",

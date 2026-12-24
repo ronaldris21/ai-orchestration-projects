@@ -39,7 +39,7 @@ export default defineConfig({
         },
       },
       integrationProject("integration", { include: ["tests/integration/**/*.test.ts"], exclude: [...configDefaults.exclude, ...DEPLOY_TEST_FILES] }),
-      // CLK-246: `pnpm pipeline ci` runs this one only when a deploy path changed; every deploy and the nightly run it.
+      // CLK-246: `pnpm pipeline ci` runs this one only when a deploy path changed; every deploy runs it.
       integrationProject("integration-deploy", { include: [...DEPLOY_TEST_FILES] }),
     ],
   },

@@ -1,7 +1,6 @@
 // `pnpm pipeline cd:install | cd:uninstall`: a per-user macOS launchd agent that keeps `pnpm pipeline cd` running
-// across logins and reboots. The nightly agent (../nightly.ts) installs through the same code. `--dry-run` writes and
-// lints the plist and prints the launchctl commands without running them. Installing is the user's call: the
-// orchestrator asks first.
+// across logins and reboots. `--dry-run` writes and lints the plist and prints the launchctl commands without running
+// them. Installing is the user's call: the orchestrator asks first.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
@@ -11,39 +10,13 @@ import { cdPaths } from "./exec";
 
 export const LABEL = "dev.hourglass.cd";
 
-/** Kept running (the cd loop), or started once a day at a local time (the nightly). */
-export type Schedule = { keepAlive: true } | { calendar: { Hour: number; Minute: number } };
-
-export type PlistInput = { label: string; node: string; tsxCli: string; root: string; path: string; logFile: string; command?: string; schedule?: Schedule };
+export type PlistInput = { label: string; node: string; tsxCli: string; root: string; path: string; logFile: string };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** A calendar job is not kept alive or run at load, and has no Background type, which would throttle a CI run into timeouts. */
-function scheduleXml(s: Schedule): string {
-  if ("calendar" in s) {
-    return `  <key>RunAtLoad</key>
-  <false/>
-  <key>StartCalendarInterval</key>
-  <dict>
-    <key>Hour</key>
-    <integer>${s.calendar.Hour}</integer>
-    <key>Minute</key>
-    <integer>${s.calendar.Minute}</integer>
-  </dict>`;
-  }
-  return `  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <true/>
-  <key>ThrottleInterval</key>
-  <integer>60</integer>
-  <key>ProcessType</key>
-  <string>Background</string>`;
-}
-
 /** The agent definition. KeepAlive restarts the loop if it exits (a crash, or exit 75 when another cd loop holds the lock); ThrottleInterval spaces restarts. */
 export function launchdPlist(p: PlistInput): string {
-  const args = [p.node, p.tsxCli, "scripts/pipeline.ts", p.command ?? "cd"].map((a) => `    <string>${esc(a)}</string>`).join("\n");
+  const args = [p.node, p.tsxCli, "scripts/pipeline.ts", "cd"].map((a) => `    <string>${esc(a)}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -61,7 +34,14 @@ ${args}
     <key>PATH</key>
     <string>${esc(p.path)}</string>
   </dict>
-${scheduleXml(p.schedule ?? { keepAlive: true })}
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
   <key>StandardOutPath</key>
   <string>${esc(p.logFile)}</string>
   <key>StandardErrorPath</key>
@@ -79,28 +59,23 @@ const which = (cmd: string) => {
   return r.status === 0 ? r.stdout.trim() : "";
 };
 
-export type Agent = { label: string; command: string; schedule: Schedule; runsDir: string };
-
-function plistInput(agent: Agent): PlistInput {
+function plistInput(): PlistInput {
   const tsxCli = join(PROJECT_ROOT, "node_modules", "tsx", "dist", "cli.mjs");
   if (!existsSync(tsxCli)) throw new Error(`missing ${tsxCli}: run pnpm install first`);
-  // launchd starts with a bare PATH: give it the directories of the tools the agents run (node, pnpm, git, docker).
+  // launchd starts with a bare PATH: give it the directories of the tools CD runs (node, pnpm, git, docker).
   const dirs = [dirname(process.execPath), ...["pnpm", "git", "docker"].map(which).filter(Boolean).map((p) => dirname(p)), "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
   return {
-    label: agent.label,
+    label: LABEL,
     node: process.execPath,
     tsxCli,
     root: PROJECT_ROOT,
     path: [...new Set(dirs)].join(":"),
-    logFile: join(agent.runsDir, "launchd.log"),
-    command: agent.command,
-    schedule: agent.schedule,
+    logFile: join(cdPaths().runs, "launchd.log"),
   };
 }
 
-const plistPath = (label: string) => join(homedir(), "Library", "LaunchAgents", `${label}.plist`);
+const plistPath = () => join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
 const domain = () => `gui/${userInfo().uid}`;
-const isLoaded = (label: string) => spawnSync("launchctl", ["print", `${domain()}/${label}`], { stdio: "ignore" }).status === 0;
 
 function show(cmd: string[], dryRun: boolean): number {
   console.log(`${dryRun ? "would run" : "running"}: ${cmd.join(" ")}`);
@@ -108,40 +83,37 @@ function show(cmd: string[], dryRun: boolean): number {
   return spawnSync(cmd[0]!, cmd.slice(1), { stdio: "inherit" }).status ?? 1;
 }
 
-export async function installAgent(agent: Agent, args: readonly string[]): Promise<number> {
+export async function cdInstall(args: readonly string[]): Promise<number> {
   const dryRun = args.includes("--dry-run");
-  const input = plistInput(agent);
+  const input = plistInput();
   if (!dryRun && EPHEMERAL.some((re) => re.test(`${input.root}/`))) {
     console.error(`refusing to install from ${input.root}: a worktree slot can be reset to another branch. Run it from the main checkout.`);
     return 1;
   }
-  const target = dryRun ? join(agent.runsDir, `${agent.label}.plist`) : plistPath(agent.label);
+  const target = dryRun ? join(cdPaths().runs, `${LABEL}.plist`) : plistPath();
   mkdirSync(dirname(target), { recursive: true });
   mkdirSync(dirname(input.logFile), { recursive: true });
   writeFileSync(target, launchdPlist(input));
   execFileSync("plutil", ["-lint", target], { stdio: "inherit" });
-  console.log(`${dryRun ? "dry run: wrote" : "wrote"} ${target}\n  runs: ${input.node} ${input.tsxCli} scripts/pipeline.ts ${agent.command}\n  in:   ${input.root}\n  log:  ${input.logFile}`);
-  if (isLoaded(agent.label)) show(["launchctl", "bootout", `${domain()}/${agent.label}`], dryRun);
-  const code = show(["launchctl", "bootstrap", domain(), dryRun ? plistPath(agent.label) : target], dryRun);
-  if (!dryRun && code === 0) console.log(`installed. Check it with: launchctl print ${domain()}/${agent.label}  ·  tail -f ${input.logFile}`);
+  console.log(`${dryRun ? "dry run: wrote" : "wrote"} ${target}\n  runs: ${input.node} ${input.tsxCli} scripts/pipeline.ts cd\n  in:   ${input.root}\n  log:  ${input.logFile}`);
+  const loaded = spawnSync("launchctl", ["print", `${domain()}/${LABEL}`], { stdio: "ignore" }).status === 0;
+  if (loaded) show(["launchctl", "bootout", `${domain()}/${LABEL}`], dryRun);
+  const code = show(["launchctl", "bootstrap", domain(), dryRun ? plistPath() : target], dryRun);
+  if (!dryRun && code === 0) console.log(`installed. Check it with: launchctl print ${domain()}/${LABEL}  ·  tail -f ${input.logFile}`);
   return code;
 }
 
-export async function uninstallAgent(label: string, args: readonly string[]): Promise<number> {
+export async function cdUninstall(args: readonly string[]): Promise<number> {
   const dryRun = args.includes("--dry-run");
-  const loaded = isLoaded(label);
-  console.log(`${label} is ${loaded ? "loaded" : "not loaded"} in ${domain()}; plist ${existsSync(plistPath(label)) ? "present" : "absent"} at ${plistPath(label)}`);
+  const loaded = spawnSync("launchctl", ["print", `${domain()}/${LABEL}`], { stdio: "ignore" }).status === 0;
+  console.log(`${LABEL} is ${loaded ? "loaded" : "not loaded"} in ${domain()}; plist ${existsSync(plistPath()) ? "present" : "absent"} at ${plistPath()}`);
   if (loaded) {
-    const code = show(["launchctl", "bootout", `${domain()}/${label}`], dryRun);
+    const code = show(["launchctl", "bootout", `${domain()}/${LABEL}`], dryRun);
     if (code !== 0) return code;
   }
-  if (existsSync(plistPath(label))) {
-    console.log(`${dryRun ? "would remove" : "removing"} ${plistPath(label)}`);
-    if (!dryRun) rmSync(plistPath(label));
+  if (existsSync(plistPath())) {
+    console.log(`${dryRun ? "would remove" : "removing"} ${plistPath()}`);
+    if (!dryRun) rmSync(plistPath());
   }
   return 0;
 }
-
-export const cdInstall = (args: readonly string[]): Promise<number> =>
-  installAgent({ label: LABEL, command: "cd", schedule: { keepAlive: true }, runsDir: cdPaths().runs }, args);
-export const cdUninstall = (args: readonly string[]): Promise<number> => uninstallAgent(LABEL, args);
