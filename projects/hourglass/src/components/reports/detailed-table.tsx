@@ -17,7 +17,7 @@ type Props = { entries: DetailedEntry[]; now: Date; timeZone: string; showUser: 
 function NoEntries({ filtered }: { filtered: boolean }) {
   return (
     <EmptyState
-      bordered
+      className="border-t"
       data-testid="detailed-empty"
       title={filtered ? "No time matches these filters" : "No time tracked in this range"}
       description={filtered ? "Change or clear the filters, or pick another date range." : "Pick another date range, or track time in the Time tracker."}
@@ -43,9 +43,10 @@ export function DetailedTable({ entries, now, timeZone, showUser, filtered }: Pr
       {shown.length === 0 ? (
         <NoEntries filtered={filtered} />
       ) : (
-        <div data-testid="detailed-table" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
-          <Table>
-            <TableHeader>
+        <div data-testid="detailed-table" data-ux="data" className="@container border-t">
+          {/* Below 760px of the sheet's width each row is a small block, so nothing has to be scrolled to sideways. */}
+          <Table role="table" className="@max-[760px]:block">
+            <TableHeader className="@max-[760px]:hidden">
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-4">Description</TableHead>
                 <TableHead>Project · Client</TableHead>
@@ -59,7 +60,7 @@ export function DetailedTable({ entries, now, timeZone, showUser, filtered }: Pr
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody role="rowgroup" className="@max-[760px]:block">
               {shown.map((entry) => (
                 <DetailedRow key={entry.id} entry={entry} userName={showUser ? (userNames.get(entry.id) ?? null) : null} now={now} timeZone={timeZone} actions={actions} />
               ))}

@@ -52,9 +52,9 @@ function ExportButton({ href }: { href: string }) {
   const Icon = busy ? LoaderCircle : Download;
   return (
     <>
-      <a href={href} onClick={exportFile} aria-busy={busy || undefined} aria-disabled={busy || undefined} className={cn(buttonVariants({ variant: "outline" }), "ml-auto")}>
+      <a href={href} onClick={exportFile} aria-busy={busy || undefined} aria-disabled={busy || undefined} title="Export CSV" className={cn(buttonVariants({ variant: "outline" }), "max-sm:size-9 max-sm:p-0")}>
         <Icon aria-hidden className={cn(busy && "animate-spin motion-reduce:animate-none")} />
-        Export CSV
+        <span className="max-sm:sr-only">Export CSV</span>
       </a>
       {failure && (
         <p role="alert" className="basis-full text-right text-xs text-destructive">

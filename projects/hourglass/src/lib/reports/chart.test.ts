@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFormatter, DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { startOfLocalDay } from "@/lib/time";
-import { axisTicks, bucketLabel, chartBuckets, donutSlices, neutralSliceColors } from "./chart";
+import { axisTicks, bucketLabel, chartBuckets, donutSlices, foldOther, sliceColors } from "./chart";
 
 const HOUR = 3_600_000;
 const hours = (tz: string, from: string, to: string) => (startOfLocalDay(to, tz).getTime() - startOfLocalDay(from, tz).getTime()) / HOUR;
@@ -90,20 +90,45 @@ describe("donutSlices", () => {
   });
 });
 
-describe("neutralSliceColors", () => {
-  const share = (color: string) => Number(/var\(--foreground\) (\d+)%/.exec(color)![1]);
-
-  it("gives the \"no value\" slice the quietest shade, wherever it sorts, and never that shade to a real group", () => {
+describe("sliceColors", () => {
+  it("gives a slice without a name the quiet colour, wherever it sorts, and never that colour to a named group", () => {
     for (const keys of [[null, "a", "b"], ["a", null, "b"], ["a", "b", "c", "d", "e", null]]) {
-      const shades = neutralSliceColors(keys).map(share);
-      shades.forEach((shade, i) => expect(shade === Math.min(...shades)).toBe(keys[i] === null));
+      const colors = sliceColors(keys);
+      colors.forEach((color, i) => expect(color === "var(--muted-foreground)").toBe(keys[i] === null));
     }
   });
 
-  it.each([2, 4, 5, 6, 9, 11])("never gives two touching slices of a ring of %i the same shade", (count) => {
-    for (const nullAt of [-1, 0, 1, count - 1]) {
-      const colors = neutralSliceColors(Array.from({ length: count }, (_, i) => (i === nullAt ? null : `k${i}`)));
-      colors.forEach((color, i) => expect(color).not.toBe(colors[(i + 1) % count]));
-    }
+  it("separates the named slices by hue, and never repeats a colour among eight of them", () => {
+    const colors = sliceColors(["a", "b", "c", "d", "e", "f", "g", "h"]);
+    expect(new Set(colors).size).toBe(8);
+    expect(colors.slice(0, 5).every((c) => c.startsWith("var(--chart-"))).toBe(true);
+  });
+});
+
+describe("foldOther", () => {
+  const groups = (...seconds: number[]) => seconds.map((s, i) => ({ id: i, seconds: s }));
+
+  it("leaves eight groups or fewer alone", () => {
+    const eight = groups(1, 2, 3, 4, 5, 6, 7, 8);
+    expect(foldOther(eight)).toEqual({ shown: eight, rest: [] });
+  });
+
+  it("folds all but the eight largest, keeping the report's order", () => {
+    const { shown, rest } = foldOther(groups(1, 90, 80, 70, 2, 60, 50, 40, 30, 20));
+    expect(shown.map((g) => g.seconds)).toEqual([90, 80, 70, 60, 50, 40, 30, 20]);
+    expect(rest.map((g) => g.seconds)).toEqual([1, 2]);
+  });
+});
+
+describe("month buckets", () => {
+  it("switches to months past half a year, clipping the ends to the range", () => {
+    expect(chartBuckets("2026-01-01", "2026-07-02", 1).unit).toBe("week");
+    const { unit, buckets } = chartBuckets("2025-12-15", "2026-11-29", 1);
+    expect(unit).toBe("month");
+    expect(buckets).toHaveLength(12);
+    expect(buckets[0]).toEqual({ from: "2025-12-15", to: "2025-12-31" });
+    expect(buckets[2]).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    expect(buckets.at(-1)).toEqual({ from: "2026-11-01", to: "2026-11-29" });
+    expect(bucketLabel(buckets[2]!, fmt(), unit)).toBe("Feb 2026");
   });
 });

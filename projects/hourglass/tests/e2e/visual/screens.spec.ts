@@ -572,7 +572,7 @@ for (const theme of THEMES) {
 
     test(`reports summary, empty (${theme})`, async ({ page }) => {
       await page.goto("/reports/summary");
-      await snap(page, "reports-summary-empty", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+      await snap(page, "reports-summary-empty", theme, [page.getByTestId("report-range")]);
     });
 
     test(`reports detailed (${theme})`, async ({ page, db, workspace }) => {

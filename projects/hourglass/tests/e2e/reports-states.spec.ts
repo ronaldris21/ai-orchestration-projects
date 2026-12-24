@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { shownBox } from "./helpers";
+import { pickDatePreset, shownBox } from "./helpers";
 
 const timeZone = "UTC";
 test.use({ timezoneId: timeZone });
@@ -108,7 +108,7 @@ test("reports: a slow filter change dims the results after 200ms, says it is upd
   await expect(page.getByText("Updating…")).toBeHidden();
 
   const release = await holdRsc(page, (pathname) => pathname === "/reports/summary");
-  await page.getByLabel("Date range").selectOption("lastWeek");
+  await pickDatePreset(page, "Last week");
 
   await expect(results).toHaveAttribute("aria-busy", "true");
   await expect(page.getByRole("form", { name: "Report options" })).not.toHaveAttribute("aria-busy", /.*/);
@@ -145,8 +145,10 @@ test("reports: nothing is drawn while a filter change answers within 200ms", asy
     setInterval(look, 10);
   });
   const release = await holdRsc(page, (pathname) => pathname === "/reports/summary");
+  // Open the field while the clock still runs; picking the preset is what starts the wait being measured.
+  await page.getByRole("button", { name: /^Date range:/ }).click();
   await page.clock.pauseAt(Date.now() + 60_000);
-  await page.getByLabel("Date range").selectOption("lastWeek");
+  await page.getByRole("group", { name: "Presets" }).getByRole("button", { name: "Last week", exact: true }).click();
   await expect(page.getByTestId("summary-results")).toHaveAttribute("aria-busy", "true");
   await page.clock.runFor(199);
   release();
@@ -155,34 +157,53 @@ test("reports: nothing is drawn while a filter change answers within 200ms", asy
   expect(await page.evaluate(() => (window as unknown as { __sawUpdating: boolean }).__sawUpdating)).toBe(false);
 });
 
-for (const width of [375, 768]) {
-  test(`reports: at ${width} the filter bar is a two-column grid with every control filling its cell`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto("/reports/summary");
-    const form = await shownBox(page.getByRole("form", { name: "Report options" }));
-    const field = (label: string) => shownBox(page.getByLabel(label));
-    const [range, from, to, group, sub] = await Promise.all(["Date range", "From", "To", "Group by", "Then by"].map(field));
-    expect(range!.width).toBeCloseTo(form.width, 0);
-    expect(from!.y).toBeCloseTo(to!.y, 0);
-    expect(group!.y).toBeCloseTo(sub!.y, 0);
-    expect(from!.y).toBeGreaterThan(range!.y + range!.height);
-    expect(group!.y).toBeGreaterThan(from!.y + from!.height);
-    expect(from!.x).toBeCloseTo(range!.x, 0);
-    expect(group!.x).toBeCloseTo(range!.x, 0);
-    expect(from!.width).toBeCloseTo(to!.width, 0);
-    expect(group!.width).toBeCloseTo(sub!.width, 0);
-    expect(from!.width).toBeCloseTo(group!.width, 0);
-    expect(from!.width * 2 + (to!.x - (from!.x + from!.width))).toBeCloseTo(form.width, 0);
-    expect(to!.x + to!.width).toBeCloseTo(form.x + form.width, 0);
-  });
-}
+test("reports: at 375 the date and a Filters button share a row, and the opened filters are a two-column grid", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto("/reports/summary");
+  await page.waitForLoadState("networkidle");
+  const form = await shownBox(page.getByRole("form", { name: "Report options" }));
+  const range = await shownBox(page.getByRole("button", { name: /^Date range:/ }));
+  const trigger = page.getByRole("button", { name: /^Filters/ });
+  const more = await shownBox(trigger);
+  expect(more.y).toBeCloseTo(range.y, 0);
+  expect(range.x).toBeCloseTo(form.x, 0);
+  expect(more.x + more.width).toBeCloseTo(form.x + form.width, 0);
+  const filters = page.getByTestId("report-filters");
+  await expect(filters).toBeHidden();
 
-test("reports: at 1440 the filter bar is one row", async ({ page }) => {
+  await trigger.click();
+  const cells = await Promise.all(
+    [filters.getByTestId("filter-team"), filters.getByTestId("filter-client"), filters.getByTestId("filter-project"), filters.getByTestId("filter-tag"), filters.getByLabel("Billable"), filters.getByLabel("Description contains")].map(shownBox),
+  );
+  for (let i = 0; i < cells.length; i += 2) {
+    const [left, right] = [cells[i]!, cells[i + 1]!];
+    expect(left.y).toBeCloseTo(right.y, 0);
+    expect(left.x).toBeCloseTo(form.x, 0);
+    expect(right.x + right.width).toBeCloseTo(form.x + form.width, 0);
+    expect(left.width).toBeCloseTo(right.width, 0);
+    expect(left.width).toBeCloseTo(cells[0]!.width, 0);
+  }
+});
+
+test("reports: at 768 the filters are on the page, with no button to open them and nothing sticking out", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.goto("/reports/summary");
+  await expect(page.getByTestId("report-filters").getByTestId("filter-client")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Filters/ })).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(768);
+});
+
+test("reports: at 1440 the controls are one row and the grouping sits with the table", async ({ page, db, workspace }) => {
+  await seedReport(db, workspace);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/reports/summary");
-  const tops = await Promise.all(["Date range", "From", "To", "Group by", "Then by"].map(async (label) => (await shownBox(page.getByLabel(label))).y));
+  const filters = page.getByTestId("report-filters");
+  const row = [page.getByRole("button", { name: /^Date range:/ }), filters.getByTestId("filter-team"), filters.getByTestId("filter-tag"), filters.getByLabel("Billable"), filters.getByLabel("Description contains")];
+  const tops = await Promise.all(row.map(async (control) => (await shownBox(control)).y));
   for (const top of tops) expect(top).toBeCloseTo(tops[0]!, 0);
-  expect((await shownBox(page.getByLabel("From"))).width).toBeCloseTo(160, 0);
+  const [group, sub, table] = await Promise.all([page.getByLabel("Group by"), page.getByLabel("Then by"), page.getByTestId("summary-table")].map(shownBox));
+  expect(group!.y).toBeCloseTo(sub!.y, 0);
+  expect(table!.y - (group!.y + group!.height)).toBeLessThan(16);
 });
 
 test("reports: the empty range offers the Time tracker", async ({ page }) => {

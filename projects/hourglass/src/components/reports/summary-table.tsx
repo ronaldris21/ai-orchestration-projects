@@ -31,7 +31,7 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) 
     );
   }
   return (
-    <div data-testid="summary-table" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+    <div data-testid="summary-table" data-ux="data">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -127,6 +127,15 @@ export function Name({ child }: { child: Pick<SummaryChild, "key" | "label" | "c
   );
 }
 
+/** The row's share of the total, drawn: the same number as the text above it, so it is not read out. */
+function ShareBar({ share, color }: { share: number; color: string | null }) {
+  return (
+    <span aria-hidden className="mt-0.5 flex h-1 w-full overflow-hidden rounded-full bg-muted">
+      <span className="h-full rounded-full" style={{ width: `${Math.min(share, 1) * 100}%`, backgroundColor: color ?? "var(--muted-foreground)" }} />
+    </span>
+  );
+}
+
 function Numbers({ child, totalSeconds, className }: { child: SummaryChild; totalSeconds: number; className?: string }) {
   const fmt = useFormat();
   return (
@@ -134,7 +143,10 @@ function Numbers({ child, totalSeconds, className }: { child: SummaryChild; tota
       <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)} data-testid="summary-duration">
         {fmt.duration(child.seconds)}
       </TableCell>
-      <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)}>{formatPercent(child.seconds, totalSeconds)}</TableCell>
+      <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)}>
+        {formatPercent(child.seconds, totalSeconds)}
+        <ShareBar share={totalSeconds > 0 ? child.seconds / totalSeconds : 0} color={child.color} />
+      </TableCell>
     </>
   );
 }

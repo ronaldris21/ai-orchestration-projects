@@ -1,6 +1,7 @@
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
+import { pickDatePreset, pickDates } from "./helpers";
 
 // The server's clock can't be faked, so the user lives where today isn't Monday (the week start) and yesterday falls
 // in "This week". Honolulu and Kiritimati are 24 hours apart, so they are never both on Monday.
@@ -52,7 +53,7 @@ test("reports: the sidebar link lands on the Summary tab", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Weekly" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Reports" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("summary-empty")).toBeVisible();
-  await expect(page.getByLabel("Date range")).toHaveValue("thisWeek");
+  await expect(page.getByTestId("report-range")).toHaveText("This week");
 });
 
 test("reports: /reports redirects to /reports/summary", async ({ page }) => {
@@ -82,7 +83,7 @@ test("reports: this week by project adds up to the tracker's week total, to the 
   expect(trackerTotal).toBe("1:40:19");
 
   await page.goto("/reports/summary");
-  await expect(page.getByLabel("Date range")).toHaveValue("thisWeek");
+  await expect(page.getByTestId("report-range")).toHaveText("This week");
   await expect(page.getByTestId("summary-total")).toHaveText(trackerTotal);
   await expect(page.getByTestId("summary-billable")).toHaveText("1:00:07");
   const rows = page.getByTestId("summary-group-row");
@@ -139,16 +140,15 @@ test("reports: a custom range from the URL and from the pickers shows the same r
   ]);
   await page.goto("/reports/summary?from=2026-03-09&to=2026-03-12&group=project");
   await expect(page.getByTestId("summary-total")).toHaveText("2:30:00");
-  await expect(page.getByLabel("Date range")).toHaveValue("custom");
+  await expect(page.getByTestId("report-range")).toHaveText("Mar 9 – Mar 12, 2026");
 
   await page.goto("/reports/summary");
   await page.waitForLoadState("networkidle"); // the controls only work once the page has hydrated
-  await page.getByLabel("From").fill("2026-03-09");
-  await page.getByLabel("To").fill("2026-03-13");
+  await pickDates(page, "2026-03-09", "2026-03-13");
   await expect(page).toHaveURL(/from=2026-03-09&to=2026-03-13&group=project/);
   await expect(page.getByTestId("summary-total")).toHaveText("2:45:00");
 
-  await page.getByLabel("Date range").selectOption("lastMonth");
+  await pickDatePreset(page, "Last month");
   await expect(page).toHaveURL(/from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}&group=project/);
 });
 

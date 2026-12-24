@@ -67,3 +67,21 @@ export async function logOut(page: Page) {
   await page.getByRole("menuitem", { name: "Log out" }).click();
   await expect(page).toHaveURL(/\/login$/);
 }
+
+/** The reports' date field (brief 2 item 16): one of its presets. */
+export async function pickDatePreset(page: Page, name: string) {
+  await page.getByRole("button", { name: /^Date range:/ }).click();
+  await page.getByRole("group", { name: "Presets" }).getByRole("button", { name, exact: true }).click();
+}
+
+const DAY_NAME = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+
+/** A first and a last day ("YYYY-MM-DD", both in the past) on the same field, turning back to their months. */
+export async function pickDates(page: Page, from: string, to: string) {
+  await page.getByRole("button", { name: /^Date range:/ }).click();
+  for (const date of [from, to]) {
+    const day = page.getByRole("button", { name: DAY_NAME.format(new Date(`${date}T12:00:00Z`)), exact: true });
+    for (let turns = 0; turns < 36 && (await day.count()) === 0; turns++) await page.getByRole("button", { name: "Previous month" }).click();
+    await day.click();
+  }
+}

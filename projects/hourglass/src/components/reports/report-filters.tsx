@@ -1,12 +1,13 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { PickerPanel, type PanelRow } from "@/components/tracker/picker-panel";
 import { ProjectDot } from "@/components/tracker/project-dot";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { activeFilters } from "@/lib/reports/filter-chips";
 import { isFiltered, NO_FILTERS, NONE, type FilterOption, type IdFilter, type ReportFilterOptions, type ReportFilterState } from "@/lib/reports/filters";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { cn } from "@/lib/utils";
@@ -21,33 +22,62 @@ const MENUS: { key: IdFilter; label: string; search: string; none?: string }[] =
   { key: "tag", label: "Tag", search: "Search tags", none: "(No tag)" },
 ];
 
-type Props = { filters: ReportFilterState; options: ReportFilterOptions; onChange: (filters: ReportFilterState) => void; action?: React.ReactNode };
+type Props = { filters: ReportFilterState; options: ReportFilterOptions; onChange: (filters: ReportFilterState) => void };
 
-/** The filter bar every report shares. It holds no report state: the page keeps the filters in the URL. */
-export function ReportFilters({ filters, options, onChange, action }: Props) {
+/**
+ * The filters every report shares, in the toolbar's own row, then what is on, each removable. Under 768px the controls
+ * fold behind one button. It holds no report state: the page keeps the filters in the URL.
+ */
+export function ReportFilters({ filters, options, onChange }: Props) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const chips = activeFilters(filters, options);
   return (
-    <div role="group" aria-label="Filters" data-testid="report-filters" className="flex flex-wrap items-center gap-2">
-      {MENUS.map((menu) => {
-        const offered = options[menu.key];
-        return offered && <FilterMenu key={menu.key} menu={menu} options={offered} chosen={filters[menu.key]} onChange={(ids) => onChange({ ...filters, [menu.key]: ids })} />;
-      })}
-      <NativeSelect
-        aria-label="Billable"
-        value={filters.billable === null ? "" : filters.billable ? "yes" : "no"}
-        onChange={(e) => onChange({ ...filters, billable: e.target.value === "" ? null : e.target.value === "yes" })}
+    <>
+      <Button variant="outline" data-ux="filters-trigger" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)} className="md:hidden">
+        <SlidersHorizontal aria-hidden />
+        {chips.length ? `Filters (${chips.length})` : "Filters"}
+      </Button>
+      <div
+        id={id}
+        role="group"
+        aria-label="Filters"
+        data-testid="report-filters"
+        className={cn("md:flex md:min-w-0 md:flex-1 md:flex-wrap md:items-center md:gap-2", open ? "grid basis-full grid-cols-2 gap-2" : "hidden")}
       >
-        <option value="">All entries</option>
-        <option value="yes">Billable</option>
-        <option value="no">Non-billable</option>
-      </NativeSelect>
-      <DescriptionFilter value={filters.description} onCommit={(description) => onChange({ ...filters, description })} />
+        {MENUS.map((menu) => {
+          const offered = options[menu.key];
+          return offered && <FilterMenu key={menu.key} menu={menu} options={offered} chosen={filters[menu.key]} onChange={(ids) => onChange({ ...filters, [menu.key]: ids })} />;
+        })}
+        <NativeSelect
+          aria-label="Billable"
+          value={filters.billable === null ? "" : filters.billable ? "yes" : "no"}
+          onChange={(e) => onChange({ ...filters, billable: e.target.value === "" ? null : e.target.value === "yes" })}
+        >
+          <option value="">All entries</option>
+          <option value="yes">Billable</option>
+          <option value="no">Non-billable</option>
+        </NativeSelect>
+        <DescriptionFilter value={filters.description} onCommit={(description) => onChange({ ...filters, description })} />
+      </div>
       {isFiltered(filters) && (
-        <Button variant="ghost" onClick={() => onChange(NO_FILTERS)}>
-          Clear filters
-        </Button>
+        <div className="flex basis-full flex-wrap items-center gap-2">
+          <ul aria-label="Active filters" className="contents">
+            {chips.map((chip) => (
+              <li key={chip.key} className="flex max-w-full items-center gap-1 rounded-full border bg-card py-0.5 pr-0.5 pl-2.5 text-xs">
+                <span className="truncate">{chip.text}</span>
+                <Button type="button" variant="ghost" size="icon-xs" className="rounded-full" aria-label={`Remove ${chip.text}`} onClick={() => onChange(chip.without)}>
+                  <X aria-hidden />
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <Button type="button" variant="link" size="sm" onClick={() => onChange(NO_FILTERS)}>
+            Clear filters
+          </Button>
+        </div>
       )}
-      {action}
-    </div>
+    </>
   );
 }
 
@@ -56,7 +86,7 @@ type MenuProps = { menu: (typeof MENUS)[number]; options: FilterOption[]; chosen
 function FilterMenu({ menu, options, chosen, onChange }: MenuProps) {
   return (
     <Popover>
-      <PopoverTrigger data-testid={`filter-${menu.key}`} aria-label={chosen.length ? `${menu.label}, ${chosen.length} selected` : menu.label} className={cn(buttonVariants({ variant: "outline" }))}>
+      <PopoverTrigger data-testid={`filter-${menu.key}`} aria-label={chosen.length ? `${menu.label}, ${chosen.length} selected` : menu.label} className={cn(buttonVariants({ variant: "outline" }), "max-md:justify-between")}>
         {menu.label}
         {chosen.length > 0 && <span className="rounded-full bg-primary px-1.5 text-xs leading-5 text-primary-foreground tabular-nums">{chosen.length}</span>}
         <ChevronDown aria-hidden className="size-4 text-muted-foreground" />
@@ -130,7 +160,7 @@ function DescriptionFilter({ value, onCommit }: { value: string; onCommit: (valu
         if (e.key === "Enter" && !e.nativeEvent.isComposing) commit(draft);
       }}
       onBlur={() => commit(draft)}
-      className="min-w-60 flex-1 lg:max-w-80"
+      className="min-w-0 md:w-auto md:min-w-44 md:flex-1 lg:max-w-72"
     />
   );
 }
