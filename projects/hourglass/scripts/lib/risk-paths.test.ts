@@ -1,0 +1,271 @@
+// CLK-305. `riskPaths` decides which tickets need an approved plan before code. It stays right only while every entry
+// names a real file and every file or folder that appears beside a listed one gets a decision, so both fail here.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { PROJECT_ROOT } from "./env";
+
+/** Entries with no file yet, each with the ticket that adds it. An `ai-setup/` row may outlive that: the file arrives by tooling sync. */
+const PENDING: Record<string, string> = {
+  ".github/": "CLK-251",
+  "src/lib/money": "CLK-24",
+  "src/server/rates.ts": "CLK-24",
+  "src/server/entry-amounts.ts": "CLK-24",
+  "ai-setup/bin/ai-merge": "CLK-241",
+  "ai-setup/bin/ai-ci-record": "CLK-244",
+};
+
+/** Beside a listed file, and not listed: a normal review and CI catch an average mistake here. A folder ends in `/`. */
+const HARMLESS: Record<string, string[]> = {
+  "Reads and writes rows of the session's own workspace; integration tests cover who sees which rows": [
+    "src/server/calendar-entries.ts",
+    "src/server/catalog-common.ts",
+    "src/server/clients.ts",
+    "src/server/entry-copy.ts",
+    "src/server/entry-history.ts",
+    "src/server/entry-overlap.ts",
+    "src/server/entry-refs.ts",
+    "src/server/entry-row.ts",
+    "src/server/picker-catalog.ts",
+    "src/server/projects.ts",
+    "src/server/reports.ts",
+    "src/server/tags.ts",
+    "src/server/team.ts",
+    "src/server/time-entries.ts",
+    "src/server/time-entry-input.ts",
+  ],
+  "Holds the login limiter's counts: it has its own tests, and the limits are in rate-limit.ts, which is listed": [
+    "src/server/expiring-store.ts",
+  ],
+  "Worst case is a failed smoke or extra sign-ups; unit-tested": ["src/server/reserved-email.ts", "src/lib/rate-limit-profile.ts"],
+  "Logs and health: a mistake shows, and changes no data": [
+    "src/server/csp-report.ts",
+    "src/server/error-context.ts",
+    "src/server/health.ts",
+    "src/lib/error-log.ts",
+  ],
+  "Screens, forms and layout; every page checks the session again": [
+    "src/app/(auth)/layout.tsx",
+    "src/app/(auth)/login/",
+    "src/app/(auth)/signup/",
+    "src/app/(app)/error.tsx",
+    "src/app/(app)/layout.tsx",
+    "src/app/(app)/loading.tsx",
+    "src/app/(app)/not-found.tsx",
+    "src/app/(app)/calendar/",
+    "src/app/(app)/clients/",
+    "src/app/(app)/profile/",
+    "src/app/(app)/projects/",
+    "src/app/(app)/reports/",
+    "src/app/(app)/settings/",
+    "src/app/(app)/tags/",
+    "src/app/(app)/team/",
+    "src/app/(app)/tracker/",
+  ],
+  "Formatting, validation and UI helpers, covered by unit and e2e tests": [
+    "src/lib/calendar/",
+    "src/lib/csp.ts",
+    "src/lib/format/",
+    "src/lib/initials.ts",
+    "src/lib/input.ts",
+    "src/lib/names.ts",
+    "src/lib/password-changed.ts",
+    "src/lib/project-colors.ts",
+    "src/lib/reports/",
+    "src/lib/text.ts",
+    "src/lib/theme.ts",
+    "src/lib/time/",
+    "src/lib/too-many-attempts.ts",
+    "src/lib/utils.ts",
+  ],
+  "A retention number; the DELETE that uses it is in tombstone-purge.ts, which is listed": ["src/lib/tombstone-retention.ts"],
+  "Connection limits: a mistake is a slow or refused query, not lost data": ["src/db/client.ts"],
+  "Development data and seeded logins; what keeps them off other databases is listed": [
+    "src/db/seed/",
+    "scripts/seed.ts",
+    "scripts/personas-init.ts",
+    "scripts/lib/personas.ts",
+  ],
+  "Thin commands around listed files, or stages that a test pins": [
+    "scripts/check-migrations.ts",
+    "scripts/migrate.ts",
+    "scripts/pipeline.ts",
+    "scripts/rebase-migration.ts",
+    "scripts/sql/",
+    "scripts/lib/ci-stages.ts",
+  ],
+  "Builds, tests and previews on throwaway databases: a mistake is a red or odd run": [
+    "scripts/build.ts",
+    "scripts/check-audit.ts",
+    "scripts/check-quality.ts",
+    "scripts/deploy-tests-preflight.ts",
+    "scripts/e2e.ts",
+    "scripts/prove-error-log.ts",
+    "scripts/test-changed.ts",
+    "scripts/visual.ts",
+    "scripts/lib/audit-run.ts",
+    "scripts/lib/audit.ts",
+    "scripts/lib/browser.ts",
+    "scripts/lib/ci-args.ts",
+    "scripts/lib/ci-queue.ts",
+    "scripts/lib/ci-slots-config.ts",
+    "scripts/lib/ci-slots.ts",
+    "scripts/lib/cleanup.ts",
+    "scripts/lib/deploy-test-paths.ts",
+    "scripts/lib/dockerfile-env.ts",
+    "scripts/lib/e2e-callers.ts",
+    "scripts/lib/e2e-server.ts",
+    "scripts/lib/fake-lock-session.ts",
+    "scripts/lib/force-error.ts",
+    "scripts/lib/ports.ts",
+    "scripts/lib/preview.ts",
+    "scripts/lib/quality.ts",
+    "scripts/lib/release-env.ts",
+    "scripts/lib/server.ts",
+    "scripts/lib/test-changed.ts",
+    "scripts/lib/test-pools.ts",
+    "scripts/lib/visual.ts",
+  ],
+  "Reports and measurements": [
+    "scripts/csp-report.ts",
+    "scripts/measure-migration.ts",
+    "scripts/mem-guards.ts",
+    "scripts/sample-connections.ts",
+    "scripts/lib/csp-smoke.ts",
+    "scripts/lib/csp-soak.ts",
+    "scripts/lib/health-status.ts",
+    "scripts/lib/row-digest.ts",
+  ],
+  "Shared readers of settings and processes, each with callers' tests": [
+    "scripts/lib/app-urls.ts",
+    "scripts/lib/env.ts",
+    "scripts/lib/proc.ts",
+  ],
+  "Development deploys, worktrees and the launch agent; production's order is in plan.ts and run.ts, which are listed": [
+    "scripts/lib/cd/develop.ts",
+    "scripts/lib/cd/exec.ts",
+    "scripts/lib/cd/launchd.ts",
+    "scripts/lib/cd/worktree.ts",
+  ],
+  "Keeps `cd` waiting after it loses its lock: it has its own tests, and lock.ts, which decides who holds it, is listed": [
+    "scripts/lib/cd/retake.ts",
+  ],
+  "Drives a browser; what it may write to is in policy.ts, which is listed": [
+    "scripts/hg.ts",
+    "scripts/hg/args.ts",
+    "scripts/hg/driver.ts",
+    "scripts/hg/fields.ts",
+    "scripts/hg/output.ts",
+    "scripts/hg/personas.ts",
+    "scripts/hg/proxy.ts",
+    "scripts/hg/secrets.ts",
+    "scripts/hg/session-lock.ts",
+    "scripts/hg/settle.ts",
+  ],
+};
+
+interface Lists {
+  riskPaths: string[];
+  pending: Record<string, string>;
+  harmless: Record<string, string[]>;
+}
+
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+const toolingEntry = (entry: string) => entry.startsWith("ai-setup/");
+
+/** What is wrong with the lists, given the tracked files (project-relative, or repo-relative outside `projects/`). */
+function problems({ riskPaths, pending, harmless }: Lists, files: string[]): string[] {
+  const exists = (path: string) => (path.endsWith("/") ? files.some((f) => f.startsWith(path)) : files.includes(path));
+  const found: string[] = [];
+  for (const entry of riskPaths) {
+    // A prefix, as ai-risk matches it: `src/db/schema` covers the folder of that name.
+    const matches = files.some((f) => f.startsWith(entry));
+    const ticket = pending[entry];
+    if (ticket === undefined && !matches) found.push(`${entry}: matches no file; fix or remove this riskPaths entry`);
+    if (ticket !== undefined && matches && !toolingEntry(entry)) found.push(`${entry}: exists now, so remove it from PENDING (${ticket})`);
+  }
+
+  // The folders come from the list itself, so none can be forgotten. A folder entry covers all it holds.
+  const folders = new Set(riskPaths.filter((e) => !toolingEntry(e) && !e.endsWith("/")).map((e) => dirname(e)));
+  const decided = new Set(Object.values(harmless).flat());
+  const beside = new Set<string>();
+  for (const folder of folders)
+    for (const file of files) {
+      if (!file.startsWith(`${folder}/`) || TEST_FILE.test(file)) continue;
+      const [first = "", ...deeper] = file.slice(folder.length + 1).split("/");
+      const child = deeper.length ? `${folder}/${first}/` : file;
+      if (!folders.has(child.replace(/\/$/, ""))) beside.add(child);
+    }
+  for (const child of [...beside].sort())
+    if (!decided.has(child) && !riskPaths.some((e) => child.startsWith(e)))
+      found.push(`${child}: add it to riskPaths, or to HARMLESS with a reason`);
+
+  for (const name of decided) if (!exists(name)) found.push(`${name}: HARMLESS names no file; remove the row`);
+  return found;
+}
+
+/** What git tracks, spelled as ai-risk sees a changed path: this project's files without the `projects/<name>/`. */
+function trackedFiles(): string[] {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: PROJECT_ROOT, encoding: "utf8", maxBuffer: 1 << 26 });
+  const prefix = git("rev-parse", "--show-prefix").trim();
+  return git("ls-files", "-z", "--full-name", ":/")
+    .split("\0")
+    .flatMap((f) => (f.startsWith(prefix) ? [f.slice(prefix.length)] : f === "" || f.startsWith("projects/") ? [] : [f]));
+}
+
+const config = JSON.parse(readFileSync(join(PROJECT_ROOT, ".ai-setup/config.json"), "utf8")) as { riskPaths: string[] };
+
+describe("riskPaths", () => {
+  it("names the sign-in, sign-up and CI files CLK-305 added", () => {
+    expect(config.riskPaths).toEqual(
+      expect.arrayContaining([
+        "src/server/request.ts",
+        "src/server/sessions.ts",
+        "src/server/signup.ts",
+        "src/server/rate-limit.ts",
+        "src/lib/login-input.ts",
+        "src/app/(auth)/actions.ts",
+        ".github/",
+      ]),
+    );
+  });
+
+  it("matches the tracked files, with a decision for everything beside a listed one", () => {
+    expect(problems({ riskPaths: config.riskPaths, pending: PENDING, harmless: HARMLESS }, trackedFiles())).toEqual([]);
+  });
+
+  const lists: Lists = {
+    riskPaths: ["src/server/sessions.ts", "src/server/rates.ts", "drizzle/", "ai-setup/bin/ai-merge"],
+    pending: { "src/server/rates.ts": "CLK-24", "ai-setup/bin/ai-merge": "CLK-241" },
+    harmless: { "a reason": ["src/server/tags.ts", "src/server/pages/"] },
+  };
+  const tree = ["drizzle/0001.sql", "src/server/sessions.ts", "src/server/sessions.test.ts", "src/server/tags.ts", "src/server/pages/a.tsx"];
+  const unknown = (name: string) => `${name}: add it to riskPaths, or to HARMLESS with a reason`;
+
+  it("passes a list that fits its files, a tooling file that arrived early included", () => {
+    expect(problems(lists, tree)).toEqual([]);
+    expect(problems(lists, [...tree, "ai-setup/bin/ai-merge"])).toEqual([]);
+  });
+
+  it.each([
+    ["a misspelled entry", { ...lists, riskPaths: [...lists.riskPaths, "drizle/"] }, tree, ["drizle/: matches no file; fix or remove this riskPaths entry"]],
+    [
+      "a renamed listed file, twice",
+      lists,
+      tree.map((f) => (f === "src/server/sessions.ts" ? "src/server/login-sessions.ts" : f)),
+      ["src/server/sessions.ts: matches no file; fix or remove this riskPaths entry", unknown("src/server/login-sessions.ts")],
+    ],
+    ["a new file beside a listed one", lists, [...tree, "src/server/password-reset.ts"], [unknown("src/server/password-reset.ts")]],
+    ["a new folder beside a listed one", lists, [...tree, "src/server/billing/charge.ts"], [unknown("src/server/billing/")]],
+    ["a harmless name with no file", lists, tree.filter((f) => f !== "src/server/tags.ts"), ["src/server/tags.ts: HARMLESS names no file; remove the row"]],
+    [
+      "a pending product entry whose file exists",
+      lists,
+      [...tree, "src/server/rates.ts"],
+      ["src/server/rates.ts: exists now, so remove it from PENDING (CLK-24)"],
+    ],
+  ])("fails on %s", (_name, planted, files, expected) => {
+    expect(problems(planted, files)).toEqual(expected);
+  });
+});
