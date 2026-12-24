@@ -74,6 +74,24 @@ rm "$tmp/prs/garbage"
 check allow "gh pr ready inside a commit message"                    "git commit -m 'run gh pr ready 5 later'"
 check allow "other gh pr commands"                                   "gh pr view 5"
 
+# Binary files (screenshot baselines) count toward the size threshold, 10 lines each, wherever they are.
+png() { mkdir -p "$(dirname "$repo/$1")"; { printf '\x89PNG\r\n\x1a\n\0\0\0'; printf '%s %s' "$1" "$2"; } > "$repo/$1"; }
+# binpr <n> <branch> <count> [code lines]: a PR adding <count> baselines, plus code lines.
+binpr() { local n=$1 b=$2 i; G switch -q -c "$b" dev
+  for i in $(seq "$3"); do png "tests/e2e/__screenshots__/$n-$i.png" one; done
+  [ -z "${4:-}" ] || lines "src/bin$n.ts" "$4"
+  G add -A; G commit -qm "$b"; G push -q origin "$b"; echo "$b" > "$tmp/prs/$n"; G switch -q dev; }
+binpr 31 t/T-31-shots 6;        ticket T-31
+binpr 32 t/T-32-fewshots 5;     ticket T-32
+binpr 33 t/T-33-mixed 2 35;     ticket T-33
+check deny  "6 binary files only (60)"                               "gh pr ready 31"
+check allow "5 binary files only (50, not over the limit)"           "gh pr ready 32"
+check deny  "2 binary files plus 35 code lines (55)"                 "gh pr ready 33"
+logline T-31 "$(sha12 t/T-31-shots) approve 0/0"
+check allow "binary diff with a line for the head"                   "gh pr ready 31"
+G switch -q t/T-31-shots; png tests/e2e/__screenshots__/31-1.png two; G commit -qam reshoot; G push -q origin t/T-31-shots; G switch -q dev
+check deny  "only a baseline changed after the line (not patch-equivalent)" "gh pr ready 31"
+
 # Base freshness: the gate also requires ai-fresh-base <head branch> origin/<base> to exit 0.
 logline T-10 "$(sha12 t/T-10-unplanned) approve 0/0"
 check deny  "unplanned risk high, review line present (ai-fresh-base exit 3)"             "gh pr ready 10"
