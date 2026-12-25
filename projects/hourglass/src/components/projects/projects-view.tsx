@@ -121,8 +121,8 @@ function ProjectRow({ project, canManage, showArchivedTag, onEdit }: { project: 
             editLabel="Edit"
             onEdit={onEdit}
             editInMenu
-            onArchive={() => run(() => archiveProjectAction(project.id))}
-            onRestore={() => run(() => restoreProjectAction(project.id))}
+            onArchive={() => run({ tried: `archive ${project.name}`, done: `${project.name} was archived` }, () => archiveProjectAction(project.id))}
+            onRestore={() => run({ tried: `restore ${project.name}`, done: `${project.name} was restored` }, () => restoreProjectAction(project.id))}
           />
         </TableCell>
       )}
