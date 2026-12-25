@@ -78,12 +78,12 @@ function Selects({ filter, order, clients, filters }: Pick<Props, "filter" | "or
   );
 }
 
-/** One row on a desktop: search, filters, how many match, Create. On a phone the filters take a second row. */
+/** One row on a desktop: title with how many match, search, filters, Create. On a phone the title and the filters take rows of their own. */
 export function ProjectsToolbar(props: Props) {
   const { filter, filters, count, canManage, onCreate, searchRef, createRef, bare } = props;
   if (bare) return <PageToolbar title="Projects" />;
   return (
-    <PageToolbar title="Projects">
+    <PageToolbar title="Projects" count={count}>
       <div className="relative min-w-0 flex-1 basis-40 md:max-w-56">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input ref={searchRef} type="search" aria-label="Search projects" placeholder="Search by name" value={filters.query} onChange={(e) => filters.setQuery(e.target.value)} className="pl-9" />
@@ -94,7 +94,8 @@ export function ProjectsToolbar(props: Props) {
         </Button>
       )}
       <Selects {...props} />
-      <p aria-live="polite" className="basis-full text-xs text-muted-foreground tabular-nums md:basis-auto md:text-sm">
+      {/* The title shows the number; this says it, and whether it is a filtered one, when it changes. */}
+      <p aria-live="polite" className="sr-only">
         {countLabel(count, Boolean(filter.search.trim() || filter.client))}
       </p>
       {!canManage && <p className="basis-full text-xs text-muted-foreground">Only workspace owners and admins can create or change projects. Tracked shows your own time.</p>}

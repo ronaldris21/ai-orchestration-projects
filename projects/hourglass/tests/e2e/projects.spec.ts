@@ -117,3 +117,13 @@ test("archiving under All never pulls focus from where the person went next (CLK
   await expect(search).toBeFocused();
   await expect(search).toHaveValue("Beta");
 });
+
+test("a phone shows the page's title with its count", async ({ page, db, workspace }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await seedProjects(db, workspace, "Alpha audit", "Beta build");
+  await page.goto("/projects");
+  const title = page.getByRole("heading", { level: 1 });
+  await expect(title).toHaveText("Projects · 2");
+  // A title only for screen readers is a 1px box, which still counts as visible.
+  expect((await title.boundingBox())!.height).toBeGreaterThan(20);
+});
