@@ -52,6 +52,19 @@ test("the end of an entry past midnight is changed without a question, and only 
   await expect.poll(() => storedRange(db, id)).toEqual([at("22:00", 3), at("01:30", 2)]);
 });
 
+test("an end that would make an entry past midnight far longer is asked about; No keeps the text and saves nothing", async ({ page, db, workspace }) => {
+  const id = await openEditor(page, db, workspace, at("23:00", 3), at("01:00", 2));
+  const sent = actions(page);
+  await field(page, "End time").fill("22:00");
+  await save(page);
+  await expect(question(page)).toContainText("23:00:00 long and ends the next day");
+  await no(page).click();
+  await expect(question(page)).toHaveCount(0);
+  await expect(field(page, "End time")).toHaveValue("22:00");
+  expect(sent).toEqual([]);
+  expect(await storedRange(db, id)).toEqual([at("23:00", 3), at("01:00", 2)]);
+});
+
 test("the same with a changed date: the end stays past midnight, on the new date", async ({ page, db, workspace }) => {
   const id = await openEditor(page, db, workspace, at("23:00", 3), at("01:00", 2));
   await field(page, "Date").fill(day(4));

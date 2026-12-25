@@ -227,7 +227,21 @@ describe("a typed end past midnight (CLK-432)", () => {
     expect(typed(evening, { end: "01:30" }).range.endAt).toEqual(at("2026-11-01T05:30:00Z"));
   });
 
-  it("asks about an entry already past midnight when the typed end would make it a day or more", () => {
+  it("asks about an entry already past midnight when the typed end makes it 12 hours or longer, and longer", () => {
+    expect(typed(night, { end: "10:59" }).asked).toBeNull();
+    expect(typed(night, { end: "11:00" }).asked).toBe(12 * 3600);
+    expect(typed(night, { end: "22:00" }).asked).toBe(23 * 3600); // a slip for a time before the start
+  });
+
+  it("asks nothing when a long entry past midnight gets no longer", () => {
+    // New York: 20:00 to 10:00 (+1), 14 hours.
+    const long = span("2026-12-10T01:00:00Z", "2026-12-10T15:00:00Z");
+    expect(typed(long, { end: "09:00" }).asked).toBeNull();
+    expect(typed(long, { start: "19:00", end: "09:00" }).asked).toBeNull(); // still 14 hours
+    expect(typed(long, { end: "11:00" }).asked).toBe(15 * 3600);
+  });
+
+  it("asks when the typed end would make such an entry a day or more", () => {
     // Only the 25 hour night can do that: 23:00 to 22:30 the next day is 24 h 30 m.
     const through = span("2026-11-01T03:00:00Z", "2026-11-01T06:00:00Z");
     const { range, asked } = typed(through, { end: "22:30" });
