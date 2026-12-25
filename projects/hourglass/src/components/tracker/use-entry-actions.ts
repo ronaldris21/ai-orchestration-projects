@@ -1,16 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { type Dispatch, useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import { continueEntryAction, deleteEntryAction, duplicateEntryAction, restoreEntryAction, updateEntryAction, type EntryEdit } from "@/app/(app)/tracker/entry-actions";
-import type { Concerns } from "@/lib/time";
+import { type Concerns, spanView } from "@/lib/time";
+import type { ShownTimes } from "@/server/time-entries";
 import { announceTimerChange, call } from "./call-action";
-import { editsReducer, NO_EDITS } from "./entry-edits";
+import { type EditAction, editsReducer, NO_EDITS } from "./entry-edits";
 import { useEntryToasts } from "./entry-toasts";
 import type { EntryView } from "./entry-row";
 
-/** One edit of a row: what the row shows at once, and what the server is asked to save. */
-export type RowChange = { view: Partial<EntryView>; server: EntryEdit };
+/**
+ * One edit of a row: what the row shows at once, and what the server is asked to save. `typed` is text whose editor has
+ * closed by the time the server answers: a conflict repeats it, so that it is not lost.
+ */
+export type RowChange = { view: Partial<EntryView>; server: EntryEdit; typed?: string };
 
 /**
  * `change` and `duplicate` answer the overlap question (CLK-219): the concerns when the server wants a yes first (nothing
@@ -31,9 +35,22 @@ export const before = (entry: Partial<Record<keyof EntryView, unknown>>, view: P
 const changesTimes = ({ startAt, endAt }: EntryEdit) => startAt !== undefined || endAt !== undefined;
 
 /**
+ * What a refused `change` does to its row, and the text that tells it. A row on screen holds itself while an editor is open
+ * (CLK-413), so it takes the times the entry has now at once. No `entry` with them: that is for this tab's own edits, and
+ * keeps on screen a row the list no longer has.
+ */
+function refused(dispatch: Dispatch<EditAction>, entry: EntryView, { view, server, typed }: RowChange, r: { error: string; current?: ShownTimes }): string {
+  if (!changesTimes(server)) dispatch({ type: "revert", id: entry.id, view });
+  const { current } = r;
+  if (current?.endAt) dispatch({ type: "patch", id: entry.id, patch: spanView(current.startAt, current.endAt) });
+  return current && typed !== undefined ? `${r.error} You typed "${typed}".` : r.error;
+}
+
+/**
  * The entry list's edits and the row actions that make them. Every action shows its result before the server answers
  * and takes it back with a toast when the server refuses; a change of start or end waits for the answer instead, because
- * the server may ask first. Day and week totals follow because they are computed from the edited entries.
+ * the server may ask first. Each such change says which times the row showed; when the entry has others by now, the row
+ * takes them and nothing is saved (CLK-422). Day and week totals follow because they are computed from the edited entries.
  */
 export function useEntryActions() {
   const [edits, dispatch] = useReducer(editsReducer, NO_EDITS);
@@ -54,14 +71,14 @@ export function useEntryActions() {
   const actions = useMemo<RowActions>(() => {
     const fail = (text: string) => push({ kind: "error", text });
     return {
-      change: async (entry, { view, server }, confirmed = false, onRefused) => {
+      change: async (entry, { view, server, typed }, confirmed = false, onRefused) => {
         const timed = changesTimes(server);
         if (!timed) dispatch({ type: "patch", id: entry.id, patch: view, entry });
-        const r = await call(() => updateEntryAction(entry.id, timed ? { ...server, confirmed } : server));
+        const expected = { startAt: entry.startedAt.toISOString(), endAt: entry.endedAt.toISOString() };
+        const r = await call(() => updateEntryAction(entry.id, timed ? { ...server, confirmed, expected } : server));
         if (!r.ok) {
           if (r.code === "confirm") return fromConcernsWire(r.concerns);
-          if (!timed) dispatch({ type: "revert", id: entry.id, view });
-          fail(r.error);
+          fail(refused(dispatch, entry, { view, server, typed }, r));
           onRefused?.();
           return null;
         }

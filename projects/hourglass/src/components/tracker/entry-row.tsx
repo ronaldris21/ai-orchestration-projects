@@ -4,7 +4,7 @@ import { Play } from "lucide-react";
 import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/lib/format/provider";
-import { type Concerns, editEntryDuration, type EntrySpan, type MovedTimes } from "@/lib/time";
+import { type Concerns, editEntryDuration, type EntrySpan, type MovedTimes, spanView } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { EntryConfirm } from "./entry-confirm";
 import { BillableMark, DescriptionField, EntryFields, fieldEdits } from "./entry-fields";
@@ -31,10 +31,8 @@ export { BillableMark, DescriptionField };
 
 /** The change that saves a new start, end or both: only a time that is given is sent. The row shows the pair and its length at once. */
 function timesChange(entry: EntrySpan, { startAt, endAt }: MovedTimes): RowChange {
-  const startedAt = startAt ?? entry.startedAt;
-  const endedAt = endAt ?? entry.endedAt;
   return {
-    view: { startedAt, endedAt, durationSeconds: Math.round((endedAt.getTime() - startedAt.getTime()) / 1000) },
+    view: spanView(startAt ?? entry.startedAt, endAt ?? entry.endedAt),
     server: { startAt: startAt?.toISOString(), endAt: endAt?.toISOString() },
   };
 }
@@ -79,7 +77,7 @@ export function useEntryEditing(entry: EntryView, actions: RowActions) {
   const saveDuration = (text: string): string | null => {
     const edit = editEntryDuration(entry, text);
     if (!edit.ok) return edit.error;
-    void askAbout("Save anyway", (confirmed) => actions.change(entry, timesChange(entry, edit), confirmed))(false);
+    void askAbout("Save anyway", (confirmed) => actions.change(entry, { ...timesChange(entry, edit), typed: text }, confirmed))(false);
     return null;
   };
   return { error, setError, ask, setAsk, asking, askAbout, ...fields, saveDuration };

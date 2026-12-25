@@ -63,7 +63,7 @@ const CASES: [string, (a: Actions) => Promise<unknown>][] = [
   ["startTimerAction", (a) => a.startTimerAction({ description: "sneaky", billable: true }, null)],
   ["POST /tracker/stop", async () => (await import("@/app/(app)/tracker/stop/route")).POST(stopRequest({ id: victim.entryId, agoMs: 0, sentAt: Date.now() }))],
   ["updateTimerAction", (a) => a.updateTimerAction(victim.entryId, { description: "sneaky", billable: true })],
-  ["updateTimerStartAction", (a) => a.updateTimerStartAction(victim.entryId, new Date(Date.now() - 3_600_000).toISOString(), true)],
+  ["updateTimerStartAction", (a) => a.updateTimerStartAction(victim.entryId, new Date(Date.now() - 3_600_000).toISOString(), true, new Date())],
 ];
 
 describe("tracker actions without a valid session", () => {

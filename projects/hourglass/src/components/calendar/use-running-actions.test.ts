@@ -19,7 +19,7 @@ const heard = vi.fn();
 const page = { patch: vi.fn(), notify: vi.fn(), say: vi.fn(), close: vi.fn() };
 const actions = () => renderHook(() => useRunningActions(page)).result.current;
 const rename = () => actions().change(entry, { view: { description: "New" }, server: { description: "New" } });
-const retime = () => actions().saveStart("a", new Date(timer.startedAt), false);
+const retime = () => actions().saveStart("a", new Date(timer.startedAt), false, new Date(timer.startedAt));
 
 beforeEach(() => {
   heard.mockReset();

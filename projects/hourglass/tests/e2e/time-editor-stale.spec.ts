@@ -114,7 +114,7 @@ test("the day offset, the refusal and the overlap question use the newest times 
   await expect.poll(() => storedRange(db, id)).toEqual([at("08:00"), at("12:30")]);
 });
 
-test("a typed time that the server's newer date would stretch to days is refused, and stays typed (CLK-418)", async ({ page, db, workspace }) => {
+test("a typed end over an entry moved elsewhere to another date is refused, and stays typed (CLK-418, CLK-422)", async ({ page, db, workspace }) => {
   const id = await openEditor(page, db, workspace);
   await field(page, "End time").fill("10:30");
   await save(page);
@@ -126,7 +126,7 @@ test("a typed time that the server's newer date would stretch to days is refused
   await theRow(page).getByTitle("Edit start, end and date").click();
   await field(page, "End time").fill("11:00");
   await save(page);
-  await expect(page.getByTestId("entry-toast")).toContainText("This entry changed somewhere else. Reload and try again.");
+  await expect(page.getByTestId("entry-toast")).toContainText("This entry's times changed somewhere else");
   await expect(field(page, "End time")).toHaveValue("11:00");
   expect(await stored(db, id)).toEqual(moved);
 });

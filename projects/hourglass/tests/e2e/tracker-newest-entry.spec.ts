@@ -305,8 +305,10 @@ test.describe("a row with something open in it, against an entry that moved or w
     await expect(typed).toHaveValue(value);
 
     await page.getByRole("dialog", { name: "Edit time" }).getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByTestId("entry-toast")).toContainText("This entry changed somewhere else.");
+    await expect(page.getByTestId("entry-toast")).toContainText("This entry's times changed somewhere else");
     await expect(typed).toHaveValue(value);
+    // The open editor has where the entry is now, though the list no longer holds it (CLK-422).
+    await expect(page.getByRole("dialog", { name: "Edit time" }).getByLabel("Date")).toHaveValue(noon(40).toISOString().slice(0, 10));
     expect(await range(db, id)).toEqual([noon(40), new Date(noon(40).getTime() + HOUR)]);
 
     await page.keyboard.press("Escape");

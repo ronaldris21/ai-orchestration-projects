@@ -15,7 +15,7 @@ import type { CalendarEntry } from "./types";
 
 export type RunningActions = {
   change: (entry: CalendarEntry, change: RowChange) => Promise<void>;
-  saveStart: (id: string, startedAt: Date, confirmed: boolean) => Promise<StartAnswer>;
+  saveStart: (id: string, startedAt: Date, confirmed: boolean, shownStart: Date) => Promise<StartAnswer>;
   /** True when the server stopped the timer. */
   stop: (id: string) => Promise<boolean>;
 };
@@ -47,14 +47,19 @@ export function useRunningActions({ patch, notify, say, close }: Overlay): Runni
         if (r.value.billable !== (view.billable ?? entry.billable)) patch(entry.id, { billable: r.value.billable });
       },
 
-      saveStart: async (id, startedAt, confirmed) => {
-        const r = await timerEdit(call(() => updateTimerStartAction(id, startedAt.toISOString(), confirmed)));
+      saveStart: async (id, startedAt, confirmed, shownStart) => {
+        const r = await timerEdit(call(() => updateTimerStartAction(id, startedAt.toISOString(), confirmed, shownStart)));
         if (r.ok) {
           patch(id, { startedAt: new Date(r.value.startedAt) });
           announceTimerChange();
           return null;
         }
         if (r.code === "confirm") return { concerns: fromConcernsWire(r.concerns) };
+        if (r.current) {
+          patch(id, { startedAt: r.current.startAt });
+          announceTimerChange();
+          return { changedTo: r.current.startAt };
+        }
         if (r.field === "startAt") return { error: r.error };
         fail(r);
         return null;
