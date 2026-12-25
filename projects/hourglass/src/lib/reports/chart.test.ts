@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFormatter, DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { startOfLocalDay } from "@/lib/time";
@@ -241,5 +243,55 @@ describe("no two slices that could be taken for one another", () => {
     const [first, second] = ring(["shared", "shared", "other"], [2, 2, 96]);
     expect([first!.hatched, second!.hatched]).toEqual([false, false]);
     expect(Math.abs(second!.angle - first!.angle)).toBeGreaterThanOrEqual(OUTSIDE_GAP - 1e-9);
+  });
+});
+
+/** OKLab: what `color-mix(in oklab, …)` mixes in, and what the theme's `oklch` tokens are a polar form of. */
+type Lab = [number, number, number];
+
+const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
+
+function themeToken(selector: ":root" | ".dark") {
+  const block = new RegExp(`${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`).exec(css)![1]!;
+  return (name: string): Lab => {
+    const [, l, c, h] = new RegExp(`--${name}:\\s*oklch\\(([\\d.]+) ([\\d.]+) ([\\d.]+)\\)`).exec(block)!;
+    const hue = (Number(h) * Math.PI) / 180;
+    return [Number(l), Number(c) * Math.cos(hue), Number(c) * Math.sin(hue)];
+  };
+}
+
+/** A slice's CSS colour, `var(--x)` or a mix of two of them, as it is painted. */
+function painted(color: string, token: (name: string) => Lab): Lab {
+  const single = /^var\(--([\w-]+)\)$/.exec(color);
+  if (single) return token(single[1]!);
+  const [, first, percent, second] = /^color-mix\(in oklab, var\(--([\w-]+)\) (\d+)%, var\(--([\w-]+)\)\)$/.exec(color)!;
+  const share = Number(percent) / 100;
+  const other = token(second!);
+  return token(first!).map((v, i) => v * share + other[i]! * (1 - share)) as Lab;
+}
+
+function luminance([L, a, b]: Lab): number {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const clip = (x: number) => Math.min(1, Math.max(0, x));
+  return (
+    0.2126 * clip(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s) +
+    0.7152 * clip(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s) +
+    0.0722 * clip(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)
+  );
+}
+
+// The ring is a graphic on a card: WCAG asks 3:1 of each slice. The project's own colours are the palette's business.
+describe.each([
+  ["light", ":root"],
+  ["dark", ".dark"],
+] as const)("the slice colours the app picks, in the %s theme", (_name, selector) => {
+  const token = themeToken(selector);
+  const picked = [...sliceColors(["a", "b", "c", "d", "e", "f", "g", "h", null]), OTHER_SLICE];
+
+  it.each(picked)("%s is at least 3:1 on the card", (color) => {
+    const [light, dark] = [luminance(painted(color, token)), luminance(token("card"))].sort((x, y) => y - x);
+    expect((light! + 0.05) / (dark! + 0.05)).toBeGreaterThanOrEqual(3);
   });
 });

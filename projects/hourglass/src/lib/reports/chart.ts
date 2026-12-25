@@ -122,8 +122,8 @@ export function otherRow(rest: readonly { seconds: number }[], grouping: Group):
 export const THIN_UNDER = 6;
 /** Degrees between two numbers outside the ring, so that they don't touch. */
 export const OUTSIDE_GAP = 12;
-/** The folded slice: lighter than the quiet one of "(No project)", so the folded and the unnamed are told apart. */
-export const OTHER_SLICE = "color-mix(in oklab, var(--muted-foreground) 45%, var(--card))";
+/** The folded slice: fainter than the quiet one of "(No project)", so the two are told apart, and still 3:1 on the card. */
+export const OTHER_SLICE = "color-mix(in oklab, var(--muted-foreground) 70%, var(--card))";
 
 /** The angles, in ring order, moved until neighbours are `gap` degrees apart, each bunch centred on where it was. */
 function spread(wanted: number[], gap: number): number[] {
