@@ -4,8 +4,8 @@ import { useEffect, useRef } from "react";
 import { archiveProjectAction, restoreProjectAction } from "@/app/(app)/projects/actions";
 import { useEntryToasts } from "@/components/tracker/entry-toasts";
 import { actionFailure, failureText } from "@/lib/action-failure";
-import type { ArchiveStatus } from "@/server/catalog-common";
 import type { ProjectRowData } from "./projects-table";
+import type { ProjectFilter } from "./projects-toolbar";
 
 /** A row that has to leave the list, or come back to it, before focus goes to `focus`'s menu (else the fallback). */
 type Move = { gone?: string; shown?: string; focus?: string };
@@ -26,8 +26,11 @@ const movedOn = (from: Element | null) => ![null, document.body, from].includes(
  * Where focus goes once a row has left or come back. A move happens only if the person has not moved focus themselves:
  * it is on nothing (its element went with the change) or still where it was at the press.
  */
-function useFocusAfter(projects: ProjectRowData[], fallback: React.RefObject<HTMLElement | null>) {
+function useFocusAfter(projects: ProjectRowData[], fallback: React.RefObject<HTMLElement | null>, { status, search, client }: ProjectFilter) {
   const wanted = useRef<Wanted | null>(null);
+  // Another filter or search lists other rows, so a request from before it would act long after its press. This effect
+  // is declared first, to run before the move below.
+  useEffect(() => void (wanted.current = null), [status, search, client]);
 
   useEffect(() => {
     const next = wanted.current;
@@ -51,9 +54,10 @@ function useFocusAfter(projects: ProjectRowData[], fallback: React.RefObject<HTM
  * Archive and restore with what they leave behind: a message saying what happened (with Undo for an archive) and focus
  * on something that is still on the screen once the row has left or come back.
  */
-export function useProjectChanges(projects: ProjectRowData[], fallback: React.RefObject<HTMLElement | null>, status: ArchiveStatus) {
+export function useProjectChanges(projects: ProjectRowData[], fallback: React.RefObject<HTMLElement | null>, filter: ProjectFilter) {
+  const { status } = filter;
   const { toasts, push, dismiss } = useEntryToasts();
-  const ask = useFocusAfter(projects, fallback);
+  const ask = useFocusAfter(projects, fallback, filter);
   // Undo is pressed later than the render that offered it, so it reads the filter from here.
   const view = useRef(status);
   useEffect(() => void (view.current = status), [status]);

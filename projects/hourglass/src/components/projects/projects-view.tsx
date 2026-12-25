@@ -88,7 +88,7 @@ export function ProjectsView({ projects, clients, filter, order, canManage, noth
   const filters = useListFilters(filter.search);
   const dialog = useProjectDialog();
   const searchRef = useRef<HTMLInputElement>(null);
-  const changes = useProjectChanges(projects, searchRef, filter.status);
+  const changes = useProjectChanges(projects, searchRef, filter);
   useFocusOnFirst(nothingYet, dialog.createRef);
 
   return (

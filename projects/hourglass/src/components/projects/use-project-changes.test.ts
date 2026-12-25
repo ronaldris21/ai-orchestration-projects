@@ -46,15 +46,16 @@ function onPage(status: ArchiveStatus) {
     }
   };
   draw([alpha, beta]);
-  const hook = renderHook(({ rows, view }) => useProjectChanges(rows, { current: search }, view), { initialProps: { rows: [alpha, beta], view: status } });
+  const filter = (view: ArchiveStatus, q = "") => ({ status: view, search: q, client: "" });
+  const hook = renderHook(({ rows, view }) => useProjectChanges(rows, { current: search }, view), { initialProps: { rows: [alpha, beta], view: filter(status) } });
   return {
     changes: () => hook.result.current,
     search,
     menu: (p: ProjectRowData) => list.querySelector<HTMLButtonElement>(`[data-item-id="${p.id}"] button`)!,
-    /** The server's next answer: these rows, under this status filter. */
-    reload(rows: ProjectRowData[], view: ArchiveStatus = status) {
+    /** The server's next answer: these rows, under this status filter and search. */
+    reload(rows: ProjectRowData[], view: ArchiveStatus = status, q = "") {
       draw(rows);
-      hook.rerender({ rows: [...rows], view });
+      hook.rerender({ rows: [...rows], view: filter(view, q) });
     },
   };
 }
@@ -138,6 +139,15 @@ describe("useProjectChanges: Undo", () => {
     await press(page);
     expect(page.changes().toasts.at(-1)).toMatchObject({ kind: "error" });
     expect(page.changes().toasts.at(-1)!.undo).toBeUndefined();
+  });
+
+  it("moves no focus later when its row stayed filtered out and the search is then cleared", async () => {
+    const page = onPage("active");
+    act(() => page.changes().archived(alpha));
+    page.reload([], "active", "zzz");
+    await press(page);
+    page.reload([alpha, beta]); // "Clear search"
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("says an Undo that got no answer may have gone through, in the words of the other lists", async () => {
