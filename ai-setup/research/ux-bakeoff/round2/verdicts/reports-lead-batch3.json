@@ -1,0 +1,160 @@
+{
+ "judge": "lead/reports/batch3",
+ "page": "reports",
+ "results": [
+  {
+   "id": "680",
+   "evidence": {
+    "hierarchy": "1-summary-week: RIGHT stacks Total and Billable as two equal figures in their own strip and adds share bars in the % column, so the biggest project reads at once; LEFT shows Billable small and has no bars.",
+    "grouping": "1-summary-week and 7-weekly: RIGHT's filter row stops short of the card edge and its Group by sits against Total; LEFT's filter row, export and cards share one right edge, though RIGHT puts Export on the data it exports. Balanced.",
+    "density": "9-phone: RIGHT fits date and Filters on one row and Group by/Then by on one row, so table rows start higher and Detailed shows more than three entries; LEFT uses two control rows plus a gap and shows under three.",
+    "states": "9-phone: LEFT's day labels run into each other (Nov 23Nov 24Nov 25) and Detailed durations float mid-card; RIGHT shortens labels to Mon 23 and right-aligns durations, though its Weekly names wrap to three lines.",
+    "readability": "4-by-client and 1-summary-week: RIGHT's numbered rings match the donut numbers and the bars show share; LEFT separates dot and number and greys out user names in 6-detailed.",
+    "overall": "RIGHT gives clearer totals and share bars and has a phone layout without colliding labels, which outweighs its untidy filter-row edge."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT gives clearer totals and share bars and has a phone layout without colliding labels, which outweighs its untidy filter-row edge.",
+   "worst_left": "On the phone the chart's day labels collide into one unreadable string and Detailed durations are not aligned to the card edge.",
+   "worst_right": "The filter row ends short of the card edge, and phone Weekly squeezes project names into three-line wraps."
+  },
+  {
+   "id": "175",
+   "evidence": {
+    "hierarchy": "1-summary-week: LEFT puts the bar chart and project donut side by side at the top, so both when and where are answered before the table; RIGHT puts the donut beside the table, lower down.",
+    "grouping": "1-summary-week: LEFT's chart title and donut title sit on a different inset from the totals and the donut legend is cut mid-row; RIGHT keeps one inset per card, but the client line under a wrapped name falls back under the dot.",
+    "density": "6-detailed: RIGHT starts the table higher and shows about one more entry, and gives the chart full width; LEFT spends more on header spacing and squeezes the donut card.",
+    "states": "2-summary-month: LEFT's date labels collide from Nov 11 on; RIGHT stays spaced and wraps the long project name in full. In 9-phone RIGHT shows every day, client and full user name, with one tag icon touching a name.",
+    "readability": "1-summary-week: LEFT's donut legend cuts even short names (Warehous..., Reminder te...) and slices the sixth row; RIGHT shows them in full. 7-weekly LEFT also cuts the year in the date button.",
+    "overall": "RIGHT survives a month range and long names cleanly, while LEFT ships colliding axis labels and a sliced legend."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "right",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT survives a month range and long names cleanly, while LEFT ships colliding axis labels and a sliced legend.",
+   "worst_left": "The month chart's date labels run together and the donut legend is cut off mid-row.",
+   "worst_right": "The client line under a wrapped project name is misaligned under the dot, and the phone drops the page title."
+  },
+  {
+   "id": "628",
+   "evidence": {
+    "hierarchy": "1-summary-week: RIGHT shows time per day and the project donut side by side above the table, so where the time went is seen first; LEFT's donut is lower, beside the table.",
+    "grouping": "1-summary-week: LEFT's filter row, export and cards share both edges and insets; RIGHT's chart title sits on a different inset from the totals and its donut legend is sliced by the card.",
+    "density": "1-summary-week: LEFT gives the chart full width and a complete column for the donut; RIGHT gains a wide table but leaves it mostly empty between name and duration. 9-phone favors RIGHT, so overall balanced.",
+    "states": "9-phone: RIGHT has thinned day labels, one control row and right-aligned durations; LEFT's day labels collide, durations float mid-card and there is an empty gap under the buttons. RIGHT's 2-summary-month labels collide, so each side breaks once.",
+    "readability": "2-summary-month and 1-summary-week: LEFT's dates are spaced and legend names mostly readable; RIGHT's dates run together from Nov 11 and the legend cuts Warehous..., Reminder te...",
+    "overall": "LEFT's desktop reports stay clean at week, month and year, while RIGHT breaks its chart axis and legend on the main screen."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "left",
+    "density": "tie",
+    "states": "tie",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT's desktop reports stay clean at week, month and year, while RIGHT breaks its chart axis and legend on the main screen.",
+   "worst_left": "On the phone the day labels collide and Detailed durations are out of line with the card edge.",
+   "worst_right": "On a month range the date labels run together and the donut legend is cut off mid-row."
+  },
+  {
+   "id": "367",
+   "evidence": {
+    "hierarchy": "1-summary-week: both lead with the same total and billable line above the same chart and table; neither gets the eye to the answer sooner.",
+    "grouping": "10-changing-the-dates and 5-empty: RIGHT keeps date and step arrows in the same corner on every tab and holds the empty state in one card; LEFT adds arrows only on Weekly and leaves totals and Group by loose on the background when empty.",
+    "density": "9-phone: LEFT's Detailed cards show about four and a half entries with full names against RIGHT's under three; on desktop they are equal.",
+    "states": "5-empty: RIGHT's date button says Jan 1 - Jan 7 without 2024, which is misleading; LEFT shows the year. LEFT also wraps the long project name in full and shows every day on the phone, though a tag icon touches a user name.",
+    "readability": "1-summary-week: LEFT's numbered slices map to numbered legend rows; RIGHT's dots, checks and stripes are busy, and the tiny legend swatches do not look like their slices.",
+    "overall": "LEFT's charts and long names can be read without guessing and its phone list is much denser; RIGHT's patterned donut is noisy and its date hides the year."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "right",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT's charts and long names can be read without guessing and its phone list is much denser; RIGHT's patterned donut is noisy and its date hides the year.",
+   "worst_left": "Client text under wrapped names is misaligned, and totals and Group by float without a card in the empty state.",
+   "worst_right": "The donut's mixed patterns are visually noisy and hard to match to the legend, and a 2024 range shows no year."
+  },
+  {
+   "id": "769",
+   "evidence": {
+    "hierarchy": "1-summary-week: same layout, but RIGHT's total, chart and table are washed out so the menu is stronger than the answer; LEFT's figures stand out.",
+    "grouping": "1-summary-week: positions, spacing and control placement are the same on both sides.",
+    "density": "6-detailed: same rows and same space on both sides.",
+    "states": "8-dark and 5-empty: RIGHT's dimmed content looks disabled, and in dark the secondary text nearly disappears; LEFT keeps normal contrast.",
+    "readability": "6-detailed: RIGHT's times, clients and column headers are pale grey on white; LEFT's are clearly legible.",
+    "overall": "The layouts are the same, but RIGHT's whole page is faded and looks disabled or still loading."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "The layouts are the same, but RIGHT's whole page is faded and looks disabled or still loading.",
+   "worst_left": "The filter row ends short of the card edge, and phone Weekly wraps names to three lines.",
+   "worst_right": "All page content is faded to low contrast, so data and controls look disabled."
+  },
+  {
+   "id": "886",
+   "evidence": {
+    "hierarchy": "1-summary-week: total, chart and table shows the same content, position and styling on both sides.",
+    "grouping": "7-weekly: header, date arrows, filters and Group by shows the same content, position and styling on both sides.",
+    "density": "6-detailed: the list shows the same content, position and styling on both sides.",
+    "states": "5-empty, 8-dark and 9-phone: each state shows the same content, position and styling on both sides.",
+    "readability": "4-by-client: the patterned donut and legend shows the same content, position and styling on both sides.",
+    "overall": "I found no visible design difference between the two sides in any image."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "tie"
+   },
+   "why": "I found no visible design difference between the two sides in any image.",
+   "worst_left": "The donut's mixed patterns are noisy and hard to match to the small legend swatches.",
+   "worst_right": "The donut's mixed patterns are noisy and hard to match to the small legend swatches."
+  },
+  {
+   "id": "240",
+   "evidence": {
+    "hierarchy": "1-summary-week: LEFT shows the project donut at the top beside the chart; RIGHT gives Total and Billable equal weight and puts share bars in the table. Both reach the answer quickly in different ways.",
+    "grouping": "1-summary-week: LEFT's chart and donut titles use a different inset from the totals and the legend is sliced; RIGHT's insets are consistent and Export sits on the data, though its filter row ends short of the card edge.",
+    "density": "9-phone: RIGHT fits Group by and Then by on one row and shows more table; on desktop LEFT's full-width table leaves a wide empty gap between name and duration while its legend is squeezed.",
+    "states": "2-summary-month: LEFT's date labels collide from Nov 11 on; RIGHT stays spaced. 9-phone: RIGHT labels every day and shows full user names, though Weekly names wrap to three lines.",
+    "readability": "1-summary-week and 7-weekly: LEFT cuts short legend names (Warehous..., Reminder te...) and the year in the week button; RIGHT shows most names, the full date and share bars.",
+    "overall": "RIGHT stays readable at week, month and year and adds useful share bars, while LEFT's top row is too cramped for real data."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "right",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT stays readable at week, month and year and adds useful share bars, while LEFT's top row is too cramped for real data.",
+   "worst_left": "The month chart's date labels run together and the donut legend is cut off mid-row.",
+   "worst_right": "The filter row ends short of the card edge, and phone Weekly squeezes names into three-line wraps."
+  }
+ ]
+}

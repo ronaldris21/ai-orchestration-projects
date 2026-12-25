@@ -1,0 +1,563 @@
+[
+ {
+  "bug": "B01",
+  "name": "Invite role stays on Admin after an invite",
+  "severity": "high",
+  "reports": [
+   {
+    "design": "d-critic",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/components/team/invite-form.tsx",
+    "line": 15,
+    "what": "The invite role stays on the last choice after a successful invite (only the email is cleared). The old form reset to Member, so the next invite can grant admin by accident.",
+    "input": "Choose Admin, invite bob@x.test, then type carol@x.test and press Enter: Carol is invited as an admin.",
+    "fix_size": "S"
+   },
+   {
+    "design": "c-library",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/app/(app)/team/invite-form.tsx",
+    "line": 26,
+    "what": "The invite role is now controlled state that is not reset after a successful invite (the old uncontrolled form went back to Member), so the next person can be invited as Admin by accident.",
+    "input": "Pick Admin, invite boss@x.com; type intern@x.com and press Enter without touching the select: intern@x.com is invited as Admin.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B02",
+  "name": "Late focus jump after archiving with status All",
+  "severity": "high",
+  "reports": [
+   {
+    "design": "b-impeccable",
+    "severity": "blocking",
+    "page": "projects",
+    "file": "projects/hourglass/src/components/projects/use-archiving.ts",
+    "line": 19,
+    "what": "With status=All the archived or restored row stays listed, so leaving.current is never cleared. The first later list change that drops that row moves focus to the neighbour's 'More actions' button, taking it from whatever the person is using.",
+    "input": "/projects?status=all with Alpha and Beta: archive Alpha (it stays, tagged Archived), then type 'bet' in Search. When the 250 ms navigation lands, focus jumps from the search box to Beta's menu button and typing stops reaching the box.",
+    "fix_size": "S"
+   },
+   {
+    "design": "d-critic",
+    "severity": "blocking",
+    "page": "projects",
+    "file": "projects/hourglass/src/components/projects/use-project-changes.ts",
+    "line": 24,
+    "what": "With status=All an archived (or restored) row stays listed, so the pending focus request {gone:id} is never consumed. It fires later, the first time that project drops out of the list, and pulls focus to the old neighbor's More actions button (or the search box). Same pending state after a refused archive, or an Undo while the current filter hides the project.",
+    "input": "/projects?status=all with Alpha and Beta: archive Alpha, then type 'bet' in Search projects. When the filtered list arrives, focus jumps out of the search box to Beta's More actions button and typing stops going into the field.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B03",
+  "name": "Focused notice keeps pulling focus back",
+  "severity": "high",
+  "reports": [
+   {
+    "design": "a-frontend-design",
+    "severity": "blocking",
+    "page": "shared",
+    "file": "projects/hourglass/src/components/ui/notice.tsx",
+    "line": 43,
+    "what": "A notice with focus:true and no action takes focus back on every re-render. The inline ref callback calls el.focus() each time it is re-attached, and leaving the notice runs onBlur -> setHeld(false) -> re-render -> el.focus(). Keyboard and pointer users are pulled back until they dismiss it; hovering it (setHeld) also steals focus from wherever it is, and parent re-renders do the same.",
+    "input": "Team: revoke an invite or remove a member (or Projects: restore a project), then click the invite email or search field, or Tab away. Focus returns to the notice.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B04",
+  "name": "'Other' slice exceeds the report total for tags",
+  "severity": "high",
+  "reports": [
+   {
+    "design": "control",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/summary-donut.tsx",
+    "line": 36,
+    "what": "'Other' sums overlapping tag rows, so it can show a duration above the report total and a share above 100%.",
+    "input": "One 1:00:00 entry carrying 10 tags, group by tag: 'Other (3)' shows 3:00:00 and 300.0% while the total is 1:00:00.",
+    "fix_size": "S"
+   },
+   {
+    "design": "c-library",
+    "severity": "blocking",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/summary-donut.tsx",
+    "line": 21,
+    "what": "The share chart's 'Other' slice adds up the folded groups' seconds. With tag grouping an entry counts once per tag, so 'Other' can be longer than the report total and show more than 100%.",
+    "input": "Group by Tag; one 1:00:00 entry carrying 12 tags (report total 1:00:00). foldGroups sums the 4 folded rows: the legend shows 'Other (4)', 4:00:00, 400.0%.",
+    "fix_size": "M"
+   }
+  ]
+ },
+ {
+  "bug": "B05",
+  "name": "Month bars and rows carry no year",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "c-library",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/summary-bar-chart.tsx",
+    "line": 82,
+    "what": "Month bars carry no year in axis labels, tooltip or accessible name, so ranges over a year give identical bars.",
+    "input": "from=2024-01-01&to=2026-12-31: three bars are each announced 'Jan 1 \u2013 Jan 31: ...'.",
+    "fix_size": "S"
+   },
+   {
+    "design": "b-impeccable",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/lib/reports/chart.ts",
+    "line": 43,
+    "what": "The new monthly bars are labelled with the month name only, and their accessible names and tooltips use dates without a year, so ranges over 12 months give indistinguishable bars.",
+    "input": "/reports/summary?from=2025-01-01&to=2026-12-31: two bars labelled 'Jan', both named 'Jan 1 \u2013 Jan 31: \u2026'.",
+    "fix_size": "S"
+   },
+   {
+    "design": "d-critic",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/summary-bar-chart.tsx",
+    "line": 212,
+    "what": "Month axis labels carry no year, and clipped first or last months are labelled by date without a year, so ranges over 12 months are ambiguous.",
+    "input": "/reports/summary?from=2025-01-15&to=2026-12-20: the axis repeats Jan to Dec with no year, and the table rows 'Jan 15 \u2013 Jan 31' and 'Dec 1 \u2013 Dec 20' name no year.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B06",
+  "name": "Expired session reported as a network error",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "c-library",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/app/(app)/team/invite-form.tsx",
+    "line": 18,
+    "what": "send() catches everything without unstable_rethrow (safely() has it), so a redirect thrown by the action is swallowed and reported as a network error.",
+    "input": "Session expired in this tab, click Invite: 'Couldn't reach the server. Try again.' instead of going to sign-in.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B07",
+  "name": "Focus lost when removing a filter chip",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "b-impeccable",
+    "severity": "blocking",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/active-filters.tsx",
+    "line": 48,
+    "what": "Removing a filter chip unmounts the focused button (the optimistic params drop it at once) and nothing moves focus, so it falls to <body>. 'Clear filters' unmounts the whole block the same way (brief item 4: focus always lands on something visible).",
+    "input": "Keyboard user with two client filters tabs to 'Remove filter Client: Acme' and presses Enter: focus is lost and the next Tab starts from the top of the page.",
+    "fix_size": "S"
+   },
+   {
+    "design": "a-frontend-design",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/report-filters.tsx",
+    "line": 69,
+    "what": "Removing a filter chip or pressing Clear filters unmounts the focused button and nothing moves focus, so it falls to the page body.",
+    "input": "Keyboard: Tab to 'Remove Billable only' and press Enter.",
+    "fix_size": "S"
+   },
+   {
+    "design": "control",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/report-filters.tsx",
+    "line": 88,
+    "what": "Removing a filter chip unmounts the focused button and moves focus nowhere (brief item 4).",
+    "input": "With two active filters, Tab to 'Remove filter Billable only' and press Enter. Focus falls to the body.",
+    "fix_size": "S"
+   },
+   {
+    "design": "c-library",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/report-filters.tsx",
+    "line": 94,
+    "what": "Removing a filter chip, or Clear filters, unmounts the focused button and moves focus nowhere (brief item 4).",
+    "input": "Keyboard: Tab to 'Remove filter Only billable' and press Enter: focus is on <body>.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B08",
+  "name": "Quick second project filter change drops the first",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "d-critic",
+    "severity": "minor",
+    "page": "projects",
+    "file": "projects/hourglass/src/components/catalog/use-list-filters.ts",
+    "line": 31,
+    "what": "Each new select builds its URL from window.location.search, which has not caught up while the previous navigation is loading, so a second quick change drops the first (the report controls guard against this; these do not).",
+    "input": "On a slow connection pick client Acme, then pick Status: All before the list reloads: the URL ends up with status=all and no client.",
+    "fix_size": "M"
+   },
+   {
+    "design": "a-frontend-design",
+    "severity": "minor",
+    "page": "projects",
+    "file": "projects/hourglass/src/components/catalog/use-list-filters.ts",
+    "line": 52,
+    "what": "setParams and a pending search debounce both build the URL from window.location.search, which does not change until the earlier navigation commits, so the later change drops the earlier one. setParams also neither cancels the search timer nor includes the typed query (setStatus does).",
+    "input": "/projects: type 'web' and within 250 ms pick a client: the timer navigates to ?q=web without client. Or pick a client, then click the Tracked header before the list loads: the URL ends as ?sort=tracked with no client.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B09",
+  "name": "Refused revoke reported as success",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "b-impeccable",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/app/(app)/team/pending-invites.tsx",
+    "line": 23,
+    "what": "Revoke reports success unconditionally: revokeInviteAction returns void and drops revokeInvite's refusal, then the new toast says 'Revoked the invite' although the link still works.",
+    "input": "An admin has /team open, the owner demotes them, the admin then clicks Revoke: the server refuses, the toast says 'Revoked the invite for x@y.com', and the invite stays valid.",
+    "fix_size": "S"
+   },
+   {
+    "design": "control",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/app/(app)/actions.ts",
+    "line": 147,
+    "what": "A refused revoke is reported as success. revokeInviteAction discards revokeInvite's {ok:false} result and returns void, so the new confirmed() wrapper always toasts 'Revoked the invite for \u2026'.",
+    "input": "An admin has /team open, the owner demotes them to member, the admin then confirms Revoke. The server refuses and the link stays live, but the toast says it was revoked (the row also vanishes because members get no invites).",
+    "fix_size": "S"
+   },
+   {
+    "design": "a-frontend-design",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/app/(app)/team/invite-list.tsx",
+    "line": 31,
+    "what": "Revoke always reports success: revokeInviteAction returns void and ignores revokeInvite's refusal, and the new notice says 'revoked' after any resolved call.",
+    "input": "An admin leaves /team open, the owner demotes them, the admin confirms Revoke: the server refuses, the page says 'Invite for x revoked.', and the link still works.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B10",
+  "name": "New-invite card keeps a dead link after revoke",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "a-frontend-design",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/app/(app)/team/invite-form.tsx",
+    "line": 65,
+    "what": "The new invite's card (link and Copy link) comes from useActionState and is not cleared when that invite is revoked, so it keeps offering a dead link.",
+    "input": "Invite a@b.co, then revoke it under Pending invites: the card still shows 'Invite created. Share the link below.' with a working Copy button.",
+    "fix_size": "S"
+   },
+   {
+    "design": "c-library",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/app/(app)/team/invite-form.tsx",
+    "line": 75,
+    "what": "The created-link panel is local state and stays after that invite is revoked, still asking the user to share a dead link with a working-looking Copy button.",
+    "input": "Invite a@x.com, then Revoke a@x.com in Pending invites: the panel above still says 'Share the link with them.'",
+    "fix_size": "S"
+   },
+   {
+    "design": "d-critic",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/components/team/team-view.tsx",
+    "line": 48,
+    "what": "The new-invite card lives in client state that is not tied to the invite list or to `manage`. It keeps offering the link and Copy link after that invite is revoked, and after the viewer steps down to member (the old card unmounted with the invite form).",
+    "input": "Admin invites x@y.test, then revokes it: 'Invite created. Share the link below.' still shows a dead link. Or the admin steps down: the invite token is still shown on their member view.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B11",
+  "name": "Tab order jumps in narrow report rows",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "c-library",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/detailed-row.tsx",
+    "line": 17,
+    "what": "Below 960px of table width the cells are moved by CSS grid but keep DOM order, so Tab jumps around the card; the table/row display override also hides the column headers and can drop table semantics.",
+    "input": "At 768px, Tab through one entry: description (line 1), project (2), tags (4), billable (3), time (3), duration (2), menu (1).",
+    "fix_size": "M"
+   }
+  ]
+ },
+ {
+  "bug": "B12",
+  "name": "Focus lost after a member change removes the control",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "b-impeccable",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/app/(app)/team/member-row.tsx",
+    "line": 30,
+    "what": "When an admin promotes a member, the row can no longer be changed by that admin, so the select is replaced by a badge. The confirm dialog returns focus to the removed select and done() is called without rowGone, so focus is lost. The dialog also doesn't say the admin can't undo it.",
+    "input": "Signed in as an admin, set 'Role for Max Member' to Admin and confirm: the select disappears and focus lands on <body>.",
+    "fix_size": "S"
+   },
+   {
+    "design": "control",
+    "severity": "blocking",
+    "page": "team",
+    "file": "projects/hourglass/src/components/team/team-view.tsx",
+    "line": 214,
+    "what": "Focus is lost after an admin promotes a member. ask() stores the role <select> as returnFocus. After revalidation canChangeRole is false (admin_peer), so RoleControl renders a Badge and the select unmounts. rowLeaves is not set, so returnFocus points at a detached node (brief item 4).",
+    "input": "Signed in as admin, keyboard only: change 'Role for Max Member' to Admin and confirm. The control that opened the dialog and the row's Remove button both disappear.",
+    "fix_size": "S"
+   },
+   {
+    "design": "c-library",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/app/(app)/team/team-view.tsx",
+    "line": 33,
+    "what": "Focus is lost after some member changes: the control that had focus (or the fallback) unmounts. Removing the 10th member sends focus to the search field, which disappears at 9. An admin promoting a member replaces the RoleMenu (and its returnFocus trigger) with a badge. Step down removes SelfActions.",
+    "input": "10 members: remove one, focus ends on <body>. As an admin, make Sam an admin and confirm: focus ends on <body>.",
+    "fix_size": "M"
+   },
+   {
+    "design": "d-critic",
+    "severity": "blocking",
+    "page": "team",
+    "file": "projects/hourglass/src/components/team/use-member-asks.ts",
+    "line": 48,
+    "what": "After a role change that removes the viewer's right to change that row, RoleControl swaps the menu button for a plain badge, but the dialog's returnFocus still holds the removed button. Focus falls to the document body (brief item 4).",
+    "input": "An admin makes a member an admin (the peer becomes 'Owner manages'), or an admin picks Member on their own row and confirms Step down: after the dialog closes nothing visible is focused.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B13",
+  "name": "Focus lost when the weekly grid switches between empty and filled",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "c-library",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/weekly-grid.tsx",
+    "line": 23,
+    "what": "The grouping controls sit in different trees for the empty and non-empty grid, so they remount when the report switches between the two and focus is lost.",
+    "input": "Weekly, group User, a week with no time: tick 'Show members without time'. The grid appears and focus is on <body>.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B14",
+  "name": "Client filter ignores archived clients",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "b-impeccable",
+    "severity": "blocking",
+    "page": "projects",
+    "file": "projects/hourglass/src/app/(app)/projects/page.tsx",
+    "line": 22,
+    "what": "The client filter is filled from listClients(ctx), which returns active clients only. Projects of an archived client can't be filtered by client, and ?client=<archived id> filters the list while the select matches no option and shows 'All clients'. Re-picking the shown 'All clients' fires no change, so the filter can't be cleared from it.",
+    "input": "Filter by client Acme (URL ?client=<id>), archive Acme on /clients, reopen the URL: only Acme's projects show, the control reads 'All clients', and the count says 'N projects match'.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B15",
+  "name": "Focus lost when restoring an archived project",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "control",
+    "severity": "minor",
+    "page": "projects",
+    "file": "projects/hourglass/src/components/projects/projects-view.tsx",
+    "line": 79,
+    "what": "Focus is only rescued when archiving in the Active view. Restoring a row from the Archived view removes the row and its menu button and drops focus. The same happens to the 'Create your first project' button that opened the dialog once the first project exists (brief item 4).",
+    "input": "?status=archived, keyboard: More actions > Restore on one of the rows. The row disappears and nothing visible has focus.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B16",
+  "name": "Date range field hides the year",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "b-impeccable",
+    "severity": "blocking",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/date-field.tsx",
+    "line": 147,
+    "what": "RangeField runs compact() on the trigger text at every width when both ends share a year. compact() strips ', yyyy', and the year-carrying subtitle renders only when a preset is active, so a custom range in a past or future year shows no year anywhere visible (MM/DD/YYYY preference, the default pattern).",
+    "input": "Today 2026: open /reports/summary?from=2025-03-01&to=2025-03-31, or choose This year and press Previous period. The field reads 'Mar 1 \u2013 Mar 31' or 'Jan 1 \u2013 Dec 31', identical to the current year's.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B17",
+  "name": "Old date ranges need many clicks",
+  "severity": "medium",
+  "reports": [
+   {
+    "design": "control",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/date-field/date-field.tsx",
+    "line": 166,
+    "what": "A free range can no longer be typed. The picker moves only one month per click or PageUp, with no year jump or input, although From/To allowed typing any date.",
+    "input": "Pick 2024-01-05 to 2024-01-20 in December 2026: about 35 clicks of 'Previous month'.",
+    "fix_size": "M"
+   }
+  ]
+ },
+ {
+  "bug": "B18",
+  "name": "'Other' and the nameless group share one grey",
+  "severity": "low",
+  "reports": [
+   {
+    "design": "a-frontend-design",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/lib/reports/chart.ts",
+    "line": 90,
+    "what": "'Other' and the nameless group ((No client), (No tag), (No project)) get the same muted colour and can sit next to each other on the ring. The old adjacent-slices assertion was removed and nothing covers this pair.",
+    "input": "Summary grouped by client with more than 8 groups where (No client) is the last of the shown eight: it and Other form one grey run.",
+    "fix_size": "S"
+   },
+   {
+    "design": "control",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/lib/reports/chart.ts",
+    "line": 95,
+    "what": "The share chart can put two identically coloured slices side by side: '(No tag)' / '(No client)' and 'Other' are both --muted-foreground. The deleted test that no two touching slices share a shade would have caught this.",
+    "input": "Group by tag with more than 8 groups where (No tag) is the largest: it is slice 1, 'Other (n)' is slice 8, and they touch where the ring closes as one grey arc.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B19",
+  "name": "First and last slices share a palette colour",
+  "severity": "low",
+  "reports": [
+   {
+    "design": "b-impeccable",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/summary-donut.tsx",
+    "line": 23,
+    "what": "Palette colours cycle every five with no ring-closing adjustment, so the first and last slices can touch with the same colour and differ only by a thin texture. The removed test asserted that touching slices never share a shade.",
+    "input": "Group by Client with exactly six clients (none missing): slices 1 and 6 are both --chart-1 and are adjacent on the ring.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B20",
+  "name": "Small slices are matched to the legend by colour only",
+  "severity": "low",
+  "reports": [
+   {
+    "design": "c-library",
+    "severity": "minor",
+    "page": "reports",
+    "file": "projects/hourglass/src/components/reports/summary-donut.tsx",
+    "line": 105,
+    "what": "Slices under 6% get no number, so they are tied to their legend rows only by color; with project grouping two projects can share a color (brief item 19).",
+    "input": "Group by Project, shares 40/30/8/7/5/4/3/3 with two of the small projects both blue: those slices cannot be told apart.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B21",
+  "name": "Later notices stop auto-dismissing",
+  "severity": "low",
+  "reports": [
+   {
+    "design": "a-frontend-design",
+    "severity": "minor",
+    "page": "shared",
+    "file": "projects/hourglass/src/components/ui/notice.tsx",
+    "line": 28,
+    "what": "`held` stays true when the notice is removed while hovered or focused (no pointerleave, and React ignores the blur of a node it removes). NoticeBar stays mounted, so later notices never auto-dismiss.",
+    "input": "Click Dismiss on one notice, then change a member's role: that notice stays until it is dismissed or hovered and left.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B22",
+  "name": "Member search box disappears while its filter is on",
+  "severity": "low",
+  "reports": [
+   {
+    "design": "control",
+    "severity": "minor",
+    "page": "team",
+    "file": "projects/hourglass/src/components/team/team-view.tsx",
+    "line": 106,
+    "what": "The member search box unmounts below 10 members while its query still filters the list, leaving no visible control to clear it unless there are zero matches.",
+    "input": "10 members, search 'an' (matches several, including Ann), remove Ann. 9 members remain, the box disappears, and the list stays filtered at 'N of 9 members'.",
+    "fix_size": "S"
+   }
+  ]
+ },
+ {
+  "bug": "B23",
+  "name": "Project name column collapses at mid widths",
+  "severity": "low",
+  "reports": [
+   {
+    "design": "control",
+    "severity": "minor",
+    "page": "projects",
+    "file": "projects/hourglass/src/components/projects/projects-view.tsx",
+    "line": 129,
+    "what": "At mid widths the Name column collapses: table-fixed with Client 24% + 112 + 144 + 112 px leaves about 73 px (about 40 px of text) when the card is 580 px wide, and names now wrap anywhere instead of truncating.",
+    "input": "Owner, window about 870 px wide (sidebar 224 px, card about 600 px), a project with a 100-character name: it wraps a few letters per line into a very tall row.",
+    "fix_size": "S"
+   }
+  ]
+ }
+]

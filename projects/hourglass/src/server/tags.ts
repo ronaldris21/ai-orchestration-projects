@@ -1,11 +1,12 @@
 import "server-only";
 // Tags of the caller's workspace. Every function takes the context from getContext() (the session) and only reads or
 // writes rows of ctx.workspace.id; ids and names from the client are re-validated here.
-import { and, asc, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { tags, type Tag, type WorkspaceRole } from "@/db/schema";
 import { NAME_MAX_LENGTH, type NameCheck } from "@/lib/names";
-import { isUuid, nameContains, parseName, pgErrorCode, PG_UNIQUE_VIOLATION } from "./catalog-common";
+import { catalogFilter, isUuid, parseName, pgErrorCode, PG_UNIQUE_VIOLATION } from "./catalog-common";
+import { readPage, sortName, type Page } from "./paging";
 
 export type { Tag };
 
@@ -47,17 +48,21 @@ function scoped(ctx: TagContext, id: string): SQL {
 }
 
 /** Tags of the caller's workspace, sorted by name, filtered by archive status and a case-insensitive name search. */
-export async function listTags(ctx: TagContext, { status = "active", search }: ListTagsOptions = {}): Promise<Tag[]> {
-  const where: SQL[] = [eq(tags.workspaceId, ctx.workspace.id)];
-  if (status === "active") where.push(isNull(tags.archivedAt));
-  if (status === "archived") where.push(isNotNull(tags.archivedAt));
-  const q = search?.trim();
-  if (q) where.push(nameContains(tags.name, q));
+export async function listTags(ctx: TagContext, options: ListTagsOptions = {}): Promise<Tag[]> {
   return getDb()
     .select()
     .from(tags)
-    .where(and(...where))
+    .where(and(...catalogFilter(tags, ctx, options)))
     .orderBy(asc(sql`lower(${tags.name})`), asc(tags.id));
+}
+
+/** One page of the Tags list. Every role may read. */
+export function pageTags(ctx: TagContext, q: ListTagsOptions & { page: number }): Promise<Page<Tag>> {
+  const where = and(...catalogFilter(tags, ctx, q));
+  return readPage(getDb(), q.page, {
+    count: (tx) => tx.$count(tags, where),
+    rows: (tx, { limit, offset }) => tx.select().from(tags).where(where).orderBy(asc(sortName(tags.name)), asc(tags.id)).limit(limit).offset(offset),
+  });
 }
 
 export async function createTag(ctx: TagContext, input: { name: unknown }): Promise<TagResult<Tag>> {

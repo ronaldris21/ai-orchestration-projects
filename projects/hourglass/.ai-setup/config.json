@@ -51,6 +51,7 @@
     "src/app/(app)/tracker/stop/",
     "src/lib/host-gate.ts",
     "src/lib/app-origin.ts",
+    "src/lib/shown-workspace.ts",
     "src/server/context",
     "src/server/workspaces.ts",
     "src/server/account.ts",

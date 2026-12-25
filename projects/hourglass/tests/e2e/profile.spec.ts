@@ -253,3 +253,18 @@ test.describe("display preferences", () => {
     expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
   });
 });
+
+test("a dropdown draws its own arrow, a click on it lands in the field, and forced colors gets the browser's arrow back", async ({ page }) => {
+  await page.goto("/profile");
+  const zone = page.getByLabel("Time zone");
+  await expect(zone).toHaveCSS("appearance", "none");
+  await expect(zone).toHaveCSS("background-image", /^url\("data:image\/svg\+xml/);
+
+  const box = (await zone.boundingBox())!;
+  await zone.click({ position: { x: box.width - 8, y: box.height / 2 } });
+  await expect(zone).toBeFocused();
+
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(zone).toHaveCSS("appearance", "auto");
+  await expect(zone).toHaveCSS("background-image", "none");
+});

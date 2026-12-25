@@ -165,6 +165,7 @@ describe("time entry actions", () => {
 
   it("the tracker week param", async () => {
     await expectNoServerError((g) => list.loadEntryPage(g));
+    await expectNoServerError((g) => list.loadEntriesSince(g));
   });
 });
 

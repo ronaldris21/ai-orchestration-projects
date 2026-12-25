@@ -1,0 +1,1214 @@
+{
+ "controls": [
+  {
+   "judge": "lead/team/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead/team/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead/team/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead/team/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "lead/team/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead/team/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user/team/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user/team/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user/team/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user/team/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user/team/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user/team/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access/team/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access/team/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access/team/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access/team/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access/team/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access/team/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  }
+ ],
+ "result": {
+  "hierarchy": {
+   "alpha": 0.06,
+   "flipped": "12/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 8.5,
+     "strength": 2.08,
+     "won": 6,
+     "tied": 5,
+     "lost": 1,
+     "vsControl": {
+      "p": 0.86,
+      "ci95": [
+       0.7,
+       0.96
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 4.5,
+     "strength": 0.65,
+     "won": 1,
+     "tied": 7,
+     "lost": 4,
+     "vsControl": {
+      "p": 0.65,
+      "ci95": [
+       0.45,
+       0.84
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 9.5,
+     "strength": 2.88,
+     "won": 7,
+     "tied": 5,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.89,
+      "ci95": [
+       0.76,
+       0.97
+      ]
+     }
+    },
+    "control": {
+     "borda": 2.5,
+     "strength": 0.35,
+     "won": 0,
+     "tied": 5,
+     "lost": 7,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 5,
+     "strength": 0.75,
+     "won": 2,
+     "tied": 6,
+     "lost": 4,
+     "vsControl": {
+      "p": 0.68,
+      "ci95": [
+       0.47,
+       0.86
+      ]
+     }
+    }
+   }
+  },
+  "grouping": {
+   "alpha": 0.12,
+   "flipped": "9/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 5,
+     "strength": 0.74,
+     "won": 3,
+     "tied": 4,
+     "lost": 5,
+     "vsControl": {
+      "p": 0.26,
+      "ci95": [
+       0.1,
+       0.46
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 2,
+     "strength": 0.28,
+     "won": 0,
+     "tied": 4,
+     "lost": 8,
+     "vsControl": {
+      "p": 0.11,
+      "ci95": [
+       0.03,
+       0.28
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 10,
+     "strength": 3.61,
+     "won": 8,
+     "tied": 4,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.63,
+      "ci95": [
+       0.38,
+       0.85
+      ]
+     }
+    },
+    "control": {
+     "borda": 8.5,
+     "strength": 2.14,
+     "won": 6,
+     "tied": 5,
+     "lost": 1,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 4.5,
+     "strength": 0.63,
+     "won": 2,
+     "tied": 5,
+     "lost": 5,
+     "vsControl": {
+      "p": 0.23,
+      "ci95": [
+       0.08,
+       0.45
+      ]
+     }
+    }
+   }
+  },
+  "density": {
+   "alpha": 0.41,
+   "flipped": "6/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 8,
+     "strength": 2.19,
+     "won": 6,
+     "tied": 4,
+     "lost": 2,
+     "vsControl": {
+      "p": 0.96,
+      "ci95": [
+       0.89,
+       0.99
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 3.5,
+     "strength": 0.43,
+     "won": 2,
+     "tied": 3,
+     "lost": 7,
+     "vsControl": {
+      "p": 0.81,
+      "ci95": [
+       0.56,
+       0.93
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 7.5,
+     "strength": 1.84,
+     "won": 5,
+     "tied": 5,
+     "lost": 2,
+     "vsControl": {
+      "p": 0.95,
+      "ci95": [
+       0.88,
+       0.98
+      ]
+     }
+    },
+    "control": {
+     "borda": 0.5,
+     "strength": 0.1,
+     "won": 0,
+     "tied": 1,
+     "lost": 11,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 10.5,
+     "strength": 5.71,
+     "won": 9,
+     "tied": 3,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.98,
+      "ci95": [
+       0.95,
+       1
+      ]
+     }
+    }
+   }
+  },
+  "states": {
+   "alpha": 0.61,
+   "flipped": "5/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 0,
+     "strength": 0.05,
+     "won": 0,
+     "tied": 0,
+     "lost": 12,
+     "vsControl": {
+      "p": 0.02,
+      "ci95": [
+       0.01,
+       0.07
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 8.5,
+     "strength": 3.1,
+     "won": 6,
+     "tied": 5,
+     "lost": 1,
+     "vsControl": {
+      "p": 0.59,
+      "ci95": [
+       0.46,
+       0.78
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 3.5,
+     "strength": 0.43,
+     "won": 3,
+     "tied": 1,
+     "lost": 8,
+     "vsControl": {
+      "p": 0.17,
+      "ci95": [
+       0.06,
+       0.33
+      ]
+     }
+    },
+    "control": {
+     "borda": 7.5,
+     "strength": 2.14,
+     "won": 5,
+     "tied": 5,
+     "lost": 2,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 10.5,
+     "strength": 6.99,
+     "won": 9,
+     "tied": 3,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.77,
+      "ci95": [
+       0.57,
+       0.91
+      ]
+     }
+    }
+   }
+  },
+  "readability": {
+   "alpha": 0.39,
+   "flipped": "9/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 0,
+     "strength": 0.07,
+     "won": 0,
+     "tied": 0,
+     "lost": 12,
+     "vsControl": {
+      "p": 0.02,
+      "ci95": [
+       0.01,
+       0.04
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 6.5,
+     "strength": 1.42,
+     "won": 5,
+     "tied": 3,
+     "lost": 4,
+     "vsControl": {
+      "p": 0.31,
+      "ci95": [
+       0.14,
+       0.57
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 6,
+     "strength": 1.21,
+     "won": 3,
+     "tied": 6,
+     "lost": 3,
+     "vsControl": {
+      "p": 0.28,
+      "ci95": [
+       0.11,
+       0.45
+      ]
+     }
+    },
+    "control": {
+     "borda": 9,
+     "strength": 3.16,
+     "won": 6,
+     "tied": 6,
+     "lost": 0,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 8.5,
+     "strength": 2.67,
+     "won": 6,
+     "tied": 5,
+     "lost": 1,
+     "vsControl": {
+      "p": 0.46,
+      "ci95": [
+       0.27,
+       0.66
+      ]
+     }
+    }
+   }
+  },
+  "overall": {
+   "alpha": 0.02,
+   "flipped": "7/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 1,
+     "strength": 0.18,
+     "won": 0,
+     "tied": 2,
+     "lost": 10,
+     "vsControl": {
+      "p": 0.13,
+      "ci95": [
+       0.04,
+       0.27
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 5.5,
+     "strength": 0.91,
+     "won": 4,
+     "tied": 3,
+     "lost": 5,
+     "vsControl": {
+      "p": 0.43,
+      "ci95": [
+       0.18,
+       0.69
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 7.5,
+     "strength": 1.63,
+     "won": 6,
+     "tied": 3,
+     "lost": 3,
+     "vsControl": {
+      "p": 0.57,
+      "ci95": [
+       0.29,
+       0.83
+      ]
+     }
+    },
+    "control": {
+     "borda": 6.5,
+     "strength": 1.22,
+     "won": 4,
+     "tied": 5,
+     "lost": 3,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 9.5,
+     "strength": 3.08,
+     "won": 9,
+     "tied": 1,
+     "lost": 2,
+     "vsControl": {
+      "p": 0.72,
+      "ci95": [
+       0.46,
+       0.93
+      ]
+     }
+    }
+   }
+  }
+ },
+ "notes": [
+  {
+   "judge": "lead/team/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT reads as a proper table with roles you can scan and keeps names whole on phones, where RIGHT makes people indistinguishable.",
+   "flaws": {
+    "c-library": "Remove is an unlabeled red icon on every row, which has to be guessed.",
+    "a-frontend-design": "On phones names are cut to 'Agency Perso...', so you can't tell whose role you are changing or who you are removing."
+   }
+  },
+  {
+   "judge": "lead/team/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT keeps its columns straight, shows long names whole and fits far more people, especially on phones.",
+   "flaws": {
+    "b-impeccable": "The owner row's email and role don't line up with the rows below, in the first row of the list.",
+    "d-critic": "The title is crammed onto the invite line and the search placeholder is cut to 'Search by name or em'."
+   }
+  },
+  {
+   "judge": "lead/team/batch1",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "LEFT is tidier on desktop, but RIGHT is safer to ship because names, roles and the remove action stay readable on every screen.",
+   "flaws": {
+    "a-frontend-design": "On phones names are cut so short that people can't be told apart next to role and remove controls.",
+    "b-impeccable": "The owner row's email and badge are out of line with the rest of the list."
+   }
+  },
+  {
+   "judge": "lead/team/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "right",
+   "why": "A close call: RIGHT's denser table with scannable role badges does the main job faster, though LEFT treats long names better.",
+   "flaws": {
+    "control": "Tall two-line rows and a stacked invite form push people down, and on phones Remove is stranded on its own line.",
+    "c-library": "Remove is an unlabeled red icon and phone emails are cut short."
+   }
+  },
+  {
+   "judge": "lead/team/batch1",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT's aligned table with column heads and uncut names looks more trustworthy, even though RIGHT fits more people.",
+   "flaws": {
+    "control": "Two-line rows are tall, and on phones Remove drops onto its own line and emails break as 't / est'.",
+    "b-impeccable": "The owner row doesn't line up with the other rows, and the long name and email are cut."
+   }
+  },
+  {
+   "judge": "lead/team/batch2",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT is an aligned, calm table where roles read at a glance; RIGHT wins on phones but its owner row is visibly out of line and its controls dominate.",
+   "flaws": {
+    "c-library": "On phones emails are cut in almost every row and the member count floats alone in a band of empty space.",
+    "b-impeccable": "The owner row's email and role badge don't line up with the rows below, in a list with no column headers."
+   }
+  },
+  {
+   "judge": "lead/team/batch2",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT shows far more of the team and the pending invites at once and has the stronger phone layout, which outweighs its cramped header row.",
+   "flaws": {
+    "d-critic": "The header row is squeezed: a small title runs into the invite label and the search placeholder is cut off.",
+    "control": "On phones every member takes two bands because Remove sits on its own line, so only about four people fit."
+   }
+  },
+  {
+   "judge": "lead/team/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "LEFT has the better desktop header, but on phones it hides who each row is beside a remove button, so RIGHT is the safer one to ship.",
+   "flaws": {
+    "a-frontend-design": "On phones names are cut so short that all the 'Agency Person' rows look the same next to a red remove icon.",
+    "d-critic": "The title, invite form and search are crammed into one row and the search placeholder is clipped."
+   }
+  },
+  {
+   "judge": "lead/team/batch2",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT is less compact but every name, email and role stays readable everywhere, while RIGHT's phone list can't tell people apart.",
+   "flaws": {
+    "control": "Too much space goes to the header and tall rows, so pending invites fall well below the fold and phones show about four people.",
+    "a-frontend-design": "On phones names and emails are truncated until the rows look identical, right beside a remove icon."
+   }
+  },
+  {
+   "judge": "lead/team/batch2",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT has the clearer structure and role display on desktop, where team admin mostly happens, though RIGHT handles phones and long names better.",
+   "flaws": {
+    "c-library": "On phones most emails are cut off and short names wrap, with wasted space around the member count.",
+    "d-critic": "The title, invite form and clipped search are crowded into one row, with no column headers below."
+   }
+  },
+  {
+   "judge": "lead/team/batch3",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "RIGHT is tidier on desktop, but on a phone it hides who each person is next to a remove button, which is worse than LEFT's misaligned owner row.",
+   "flaws": {
+    "b-impeccable": "The owner row's email and role don't line up with the rows below.",
+    "a-frontend-design": "Phone names and emails are cut so short that different people look identical."
+   }
+  },
+  {
+   "judge": "lead/team/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT reads as a proper table where roles can be scanned and people stay identifiable on a phone.",
+   "flaws": {
+    "a-frontend-design": "On phones, names are cut until different people look the same.",
+    "c-library": "Remove is an unlabelled red icon, less clear than the word."
+   }
+  },
+  {
+   "judge": "lead/team/batch3",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT is less compact, but its columns line up and it copes with the long name, while LEFT's first row looks broken on every admin view.",
+   "flaws": {
+    "b-impeccable": "The owner row's email and role don't line up with the rest of the list.",
+    "control": "On phones Remove drops to its own line, making each row tall and loose."
+   }
+  },
+  {
+   "judge": "lead/team/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT gives the page to the people, keeps columns straight and handles the long name, despite a cramped header.",
+   "flaws": {
+    "d-critic": "The header is squeezed: the search placeholder is cut off and phones lose the page title.",
+    "b-impeccable": "The owner row's email and role don't line up with the rows below."
+   }
+  },
+  {
+   "judge": "lead/team/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT answers who is here and what they may do faster, with more people on screen and roles that can be scanned.",
+   "flaws": {
+    "c-library": "The long name and most phone emails are cut off.",
+    "control": "Tall rows and a stacked header push people down, and phone rows waste a line on Remove."
+   }
+  },
+  {
+   "judge": "lead/team/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "RIGHT looks calmer on desktop, but its phone list makes people indistinguishable right next to role and remove controls, while LEFT keeps every person identifiable.",
+   "flaws": {
+    "d-critic": "Cramped header: title, invite form and search on one line, with the search placeholder clipped to 'Search by name or em'.",
+    "a-frontend-design": "Phone names and emails truncated so hard that all 27 rows read 'Agency Perso...'."
+   }
+  },
+  {
+   "judge": "lead/team/batch4",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT costs more space but is labelled, explains the roles and survives long names and phones, where LEFT hides who each row is.",
+   "flaws": {
+    "a-frontend-design": "Phone truncation makes different people look identical next to role and remove controls.",
+    "control": "Tall chrome above the list, and on phones a separate Remove line per person that nearly doubles row height."
+   }
+  },
+  {
+   "judge": "lead/team/batch4",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows far more of the team at once, quiets the remove action and has the better admin phone list, which outweighs LEFT's tidier header.",
+   "flaws": {
+    "control": "Too much space before and between people, with a loud red Remove repeated on every row and on its own line on phones.",
+    "d-critic": "Cramped header with a clipped search placeholder, and a toast that covers the Copied button in the invite flow."
+   }
+  },
+  {
+   "judge": "lead/team/batch4",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT is the more finished table on desktop, where team admin mostly happens: roles scan at a glance and columns line up, though LEFT is better on phones.",
+   "flaws": {
+    "d-critic": "Cramped header with title, form and clipped search on one line, above a heavy column of outlined role dropdowns.",
+    "c-library": "Phone layout wraps short names and truncates every email while leaving unused width around the role column."
+   }
+  },
+  {
+   "judge": "lead/team/batch4",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT is a properly aligned table with scannable roles, while LEFT's shifted owner row looks like a bug in the first row a customer sees.",
+   "flaws": {
+    "b-impeccable": "The owner row's email and role don't line up with the rows below.",
+    "c-library": "Phone table wraps short names and truncates every email, and remove is an unlabelled red icon."
+   }
+  },
+  {
+   "judge": "user/team/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "Left shows roles at a glance and keeps names readable on the phone, where right cuts them off.",
+   "flaws": {
+    "c-library": "Remove is a red icon with no word, repeated on every row",
+    "a-frontend-design": "Phone names are cut so short that 27 people look the same"
+   }
+  },
+  {
+   "judge": "user/team/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "Right lines up properly, shows full names and gets me to the people faster.",
+   "flaws": {
+    "b-impeccable": "The owner row doesn't line up with the rows below it",
+    "d-critic": "The search hint is cut to 'Search by name or em' and the copied message covers the new invite's row"
+   }
+  },
+  {
+   "judge": "user/team/batch1",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "Right explains the roles and always shows who I'm about to change, though left is neater on desktop.",
+   "flaws": {
+    "a-frontend-design": "Phone names and emails are cut off, and remove becomes a bare icon there",
+    "b-impeccable": "The owner row's email and badge don't line up with the rest of the list"
+   }
+  },
+  {
+   "judge": "user/team/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "Left is longer, but it says plainly what each control does and never hides a name.",
+   "flaws": {
+    "control": "Tall rows push the last people and the pending invites below the fold, more so on the phone",
+    "c-library": "Removing someone is an unlabelled red icon on every row"
+   }
+  },
+  {
+   "judge": "user/team/batch1",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "Left lines up and shows full names, while right's crooked first row looks like a mistake on the main screen.",
+   "flaws": {
+    "control": "On the phone, Remove sits alone on its own line and makes each row tall",
+    "b-impeccable": "The owner row's email and badge are out of line with every other row"
+   }
+  },
+  {
+   "judge": "user/team/batch2",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "On the desktop, where I'd do this, LEFT answers who is here and what they may do faster and looks finished, despite a weaker phone view.",
+   "flaws": {
+    "c-library": "On phones names wrap and every email is cut off, and removal is an unlabelled red icon.",
+    "b-impeccable": "The owner row doesn't line up with the other rows, and a red Remove shouts on every line."
+   }
+  },
+  {
+   "judge": "user/team/batch2",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT gets me to the people and pending invites with much less scrolling, and its quiet Remove doesn't shout.",
+   "flaws": {
+    "d-critic": "The title, invite form and search are crammed in one line with the search hint cut off, and the copied toast covers the Copied button.",
+    "control": "Too much space goes to the form and tall rows, and on phones Remove takes an extra line for each person."
+   }
+  },
+  {
+   "judge": "user/team/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "LEFT's desktop header is tidier, but its phone list hides who each person is, which is risky when changing roles or removing people.",
+   "flaws": {
+    "a-frontend-design": "On phones names are cut so agency people can't be told apart next to a red remove icon.",
+    "d-critic": "The top row crams title, invite and a cut-off search box together, and the copied toast hides the button just pressed."
+   }
+  },
+  {
+   "judge": "user/team/batch2",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT needs more scrolling but never leaves me guessing who a person is or what a role means.",
+   "flaws": {
+    "control": "Tall rows and a big form push the last people and all pending invites off the first screen; on phones Remove takes its own line.",
+    "a-frontend-design": "Phone names and emails are cut so short that different people can't be told apart."
+   }
+  },
+  {
+   "judge": "user/team/batch2",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "It's close, but RIGHT lets me see everybody and the invites sooner, says Remove in words and works much better on a phone.",
+   "flaws": {
+    "c-library": "Removing someone is an unlabelled red icon, and phone emails are always cut off.",
+    "d-critic": "The crammed top row has a cut-off search hint, and the copied toast covers the Copied button."
+   }
+  },
+  {
+   "judge": "user/team/batch3",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT gets me to the people faster in a cleaner, aligned list and explains the admin role better, though its phone names are cut off.",
+   "flaws": {
+    "b-impeccable": "The owner row does not line up with the rest of the list, under a tall stack of invite form, help text and heading.",
+    "a-frontend-design": "On a phone names are cut to 'Agency Perso...', so you can't tell people apart."
+   }
+  },
+  {
+   "judge": "user/team/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT makes changing a role or removing someone obvious without guessing at icons, and gets to the list sooner.",
+   "flaws": {
+    "a-frontend-design": "On a phone names are cut off, so numbered or similar names look the same.",
+    "c-library": "Remove is an unlabelled red icon on every row, and the role control looks like a plain badge."
+   }
+  },
+  {
+   "judge": "user/team/batch3",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "Both do the same jobs, but LEFT shows the whole team without scrolling and works better on a phone.",
+   "flaws": {
+    "b-impeccable": "The owner row's email and badge don't line up with the other rows.",
+    "control": "Tall rows and a tall header push people and all pending invites off the first screen, and Remove floats alone on phones."
+   }
+  },
+  {
+   "judge": "user/team/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT shows the whole team and the pending invites on one screen in straight columns, with whole names.",
+   "flaws": {
+    "d-critic": "The header is squeezed: the search hint is cut to 'Search by name or em' and the explanation of roles sits at the very bottom.",
+    "b-impeccable": "The owner row doesn't line up with the others, and a tall header delays the list."
+   }
+  },
+  {
+   "judge": "user/team/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT lets me see the whole team and spot the admins at a glance, which outweighs its unlabelled remove icon.",
+   "flaws": {
+    "c-library": "Remove is only a small red icon with no word.",
+    "control": "Tall rows and a tall header push the last people and all invites off screen, and phones give Remove a whole line."
+   }
+  },
+  {
+   "judge": "user/team/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT lets me identify every person on any screen, while RIGHT's phone list hides the part of the name that matters.",
+   "flaws": {
+    "d-critic": "Cramped toolbar with a clipped search hint ('Search by name or em'), and the copy toast covers the Copied button.",
+    "a-frontend-design": "Phone list cuts names to 'Agency Perso...', next to a red remove icon."
+   }
+  },
+  {
+   "judge": "user/team/batch4",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT takes more room but always tells me who is who and what each role may do, including on a phone.",
+   "flaws": {
+    "a-frontend-design": "Phone list cuts names so people can't be told apart beside a red remove icon.",
+    "control": "Tall phone rows with Remove stranded on its own line, and a bulky invite block above the list."
+   }
+  },
+  {
+   "judge": "user/team/batch4",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT gets me to the person I need faster on desktop and phone, and the quiet Remove is less alarming.",
+   "flaws": {
+    "control": "Long run of controls before the list, and phone rows stretched by a stranded Remove.",
+    "d-critic": "Toolbar is squeezed, the search hint is clipped, and the copy toast covers the Copied button."
+   }
+  },
+  {
+   "judge": "user/team/batch4",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "RIGHT looks tidier on desktop, but LEFT leaves nothing to guess when removing someone or checking an email, and works better on a phone.",
+   "flaws": {
+    "d-critic": "Squeezed toolbar with a clipped search hint, and a copy toast that covers the Copied button.",
+    "c-library": "Remove is only a red icon with no words, and phone rows cut every email."
+   }
+  },
+  {
+   "judge": "user/team/batch4",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "right",
+   "why": "On a computer, where I'd manage a team, RIGHT is quicker to scan and looks finished, though LEFT is better on a phone.",
+   "flaws": {
+    "b-impeccable": "The owner row is out of line with every other row.",
+    "c-library": "Phone list wraps short names and cuts every email, and remove is an unlabelled icon."
+   }
+  },
+  {
+   "judge": "access/team/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT stays identifiable on a phone, while RIGHT truncates names until rows look alike.",
+   "flaws": {
+    "c-library": "Remove is only a small red person icon with no text.",
+    "a-frontend-design": "6-phone truncates names and emails so members cannot be identified, a serious risk before removing someone."
+   }
+  },
+  {
+   "judge": "access/team/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT signals Remove and explains its states, while RIGHT greys out destructive actions and cuts the search placeholder.",
+   "flaws": {
+    "b-impeccable": "Desktop truncates the long name, and phone rows are very tall.",
+    "d-critic": "Remove and Revoke look like inert grey text, and on phone removal is hidden behind a small kebab."
+   }
+  },
+  {
+   "judge": "access/team/batch1",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT keeps names whole and actions labelled on a phone, where LEFT makes members indistinguishable.",
+   "flaws": {
+    "a-frontend-design": "6-phone truncates names and emails so badly that the wrong person could be removed.",
+    "b-impeccable": "Tall phone rows and a large invite block push the list far down."
+   }
+  },
+  {
+   "judge": "access/team/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows full identities and labelled actions, which outweighs RIGHT's tighter table.",
+   "flaws": {
+    "control": "Two-line rows and a lone Remove line on phone make the list long, with small email text.",
+    "c-library": "Icon-only remove and truncated names and emails."
+   }
+  },
+  {
+   "judge": "access/team/batch1",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "tie",
+   "why": "Neither is clearly better: LEFT shows everything in full, RIGHT is tighter on desktop and explains more.",
+   "flaws": {
+    "control": "Name, Role and Remove are spread far apart and the alone state gives no guidance.",
+    "b-impeccable": "Desktop truncates the long name and email, and phone rows are very tall."
+   }
+  },
+  {
+   "judge": "access/team/batch2",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT keeps emails readable on a phone and names its destructive and role controls, which LEFT leaves to small icons.",
+   "flaws": {
+    "c-library": "Removal is an unlabeled small red icon and phone emails are cut off, so similar people are hard to tell apart.",
+    "b-impeccable": "Tall phone rows, and small gray helper text such as 'Can't be changed or removed'."
+   }
+  },
+  {
+   "judge": "access/team/batch2",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT has labeled controls, a visible Remove on phones and no clipped text, despite its small email type.",
+   "flaws": {
+    "d-critic": "Phone view hides removal behind a small kebab and drops the page title; desktop search placeholder is clipped.",
+    "control": "Emails are tiny gray text under each name, and the sparse wide rows push pending invites far down."
+   }
+  },
+  {
+   "judge": "access/team/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "LEFT's phone view cannot identify people, which outweighs its clearer heading and red Remove.",
+   "flaws": {
+    "a-frontend-design": "Phone names and emails are truncated until rows are indistinguishable, next to an icon-only remove button.",
+    "d-critic": "Remove is gray like ordinary text and on phones sits behind a small three-dot target; search placeholder is clipped."
+   }
+  },
+  {
+   "judge": "access/team/batch2",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT stays identifiable on phones and with long names, which RIGHT does not.",
+   "flaws": {
+    "control": "Very small gray email lines and tall sparse rows.",
+    "a-frontend-design": "Phone names and emails are cut off so people cannot be told apart, with only an icon to remove them."
+   }
+  },
+  {
+   "judge": "access/team/batch2",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT reads more reliably: names and emails are not cut off and its role controls look like controls.",
+   "flaws": {
+    "c-library": "Unlabeled icon removal and truncated phone emails.",
+    "d-critic": "Gray Remove does not signal danger, phone removal hides behind a small kebab, and the search placeholder is clipped."
+   }
+  },
+  {
+   "judge": "access/team/batch3",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT stays identifiable on a phone, while RIGHT truncates the names needed to change or remove the right person.",
+   "flaws": {
+    "b-impeccable": "Phone rows are tall, so few people fit per screen (6-phone).",
+    "a-frontend-design": "Phone truncates names to 'Agency Perso...' next to an icon-only remove button (6-phone)."
+   }
+  },
+  {
+   "judge": "access/team/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT keeps full names on a phone and labels its columns.",
+   "flaws": {
+    "a-frontend-design": "Phone truncates names so rows are indistinguishable (6-phone).",
+    "c-library": "Remove is a small unlabeled red icon and phone emails are cut short (6-phone)."
+   }
+  },
+  {
+   "judge": "access/team/batch3",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT is easier to scan, with larger email text and controls kept together.",
+   "flaws": {
+    "b-impeccable": "Long name and email are cut off on desktop (1-list).",
+    "control": "Small emails, and on phone they break mid-word with Remove orphaned below (6-phone)."
+   }
+  },
+  {
+   "judge": "access/team/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT is clearer about what each control does and has no clipped text on desktop.",
+   "flaws": {
+    "d-critic": "Clipped search placeholder and grey Remove that does not look like an action (1-list).",
+    "b-impeccable": "Long name and email are truncated on desktop (1-list)."
+   }
+  },
+  {
+   "judge": "access/team/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT scans better and fits more of the team, though its icon-only remove is weaker than a worded one.",
+   "flaws": {
+    "c-library": "Remove is a small unlabeled red icon, and phone emails are cut short (6-phone).",
+    "control": "Small emails that break mid-word on phone, with Remove orphaned below the avatar (6-phone)."
+   }
+  },
+  {
+   "judge": "access/team/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT keeps every name and email readable, including on phone, where RIGHT truncates them before a role change or removal.",
+   "flaws": {
+    "d-critic": "Search placeholder is cut to 'Search by name or em' on desktop, and Remove is gray with no danger cue.",
+    "a-frontend-design": "On phone names and emails are cut off ('Agency Perso...'), and removal is an unlabeled icon."
+   }
+  },
+  {
+   "judge": "access/team/batch4",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT never hides who a person is, while LEFT's phone list is unusable for telling 27 people apart.",
+   "flaws": {
+    "a-frontend-design": "Phone truncates names and emails, so a removal or role change can hit the wrong person.",
+    "control": "Phone rows are tall with a detached Remove line, and emails are small gray text."
+   }
+  },
+  {
+   "judge": "access/team/batch4",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows more of the team and its pending invites with full names and emails, especially on phone.",
+   "flaws": {
+    "control": "On phone each member takes a second line just for Remove, so only a few people fit.",
+    "d-critic": "Search placeholder is cut off on desktop, and the gray Remove reads like plain text."
+   }
+  },
+  {
+   "judge": "access/team/batch4",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows full identities and clearly worded, boxed role controls, where RIGHT truncates and relies on small icons.",
+   "flaws": {
+    "d-critic": "Search placeholder is cut off and Remove is gray with no danger cue.",
+    "c-library": "Phone emails are truncated and removal is a small unlabeled red icon."
+   }
+  },
+  {
+   "judge": "access/team/batch4",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT explains its states and labels its actions, and on phone it does not cut emails.",
+   "flaws": {
+    "b-impeccable": "Long name and email are truncated on desktop, and phone rows are very tall.",
+    "c-library": "Phone emails are cut off and names wrap awkwardly beside the You pill, with icon-only removal."
+   }
+  }
+ ]
+}

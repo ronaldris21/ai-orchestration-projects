@@ -32,6 +32,7 @@ ok() { if [ "$1" = 1 ]; then printf 'ok    %s\n' "$2"; else printf 'FAIL  %s: %s
 # --- ai-test-edits
 e=$tmp/edits; git init -q -b dev "$e"; mkdir -p "$e/tests" "$e/src"
 printf 'expect(1).toBe(1)\nx\n' > "$e/tests/a.test.ts"; cp "$e/tests/a.test.ts" "$e/tests/b c.test.ts"; echo y > "$e/src/y.ts"
+{ seq -f 'const value%g = compute()' 1 20; echo 'expect(value1).toBe(1)'; } > "$e/tests/long.test.ts"   # long enough to pair as a rename
 git -C "$e" add -A; git -C "$e" commit -qm base
 git -C "$e" switch -q -c weak; echo x > "$e/tests/a.test.ts"; git -C "$e" commit -qam weak
 git -C "$e" switch -q -c spaced dev; echo x > "$e/tests/b c.test.ts"; git -C "$e" commit -qam weak
@@ -46,6 +47,16 @@ edits 1  "the same, run from a subfolder"                src weak   dev...HEAD
 edits 1  "a removed assertion in a path with a space"    .   spaced dev...HEAD
 edits nz "a range git cannot read"                       .   weak   nosuch...HEAD
 FAIL_GIT=diff edits nz "git diff fails"                  .   weak   dev...HEAD
+# A moved test is listed by its old name: rename detection would leave it out of both the deleted and the modified list.
+# moved <branch> <new path> [line to drop]
+moved() { git -C "$e" switch -q -c "$1" dev; git -C "$e" mv tests/long.test.ts "$2"
+  [ -z "${3:-}" ] || { grep -vF "$3" "$e/$2" > "$tmp/kept"; cp "$tmp/kept" "$e/$2"; }
+  git -C "$e" add -A; git -C "$e" commit -qm "$1"; }
+listed() { local label=$1 br=$2 out rc; git -C "$e" switch -q "$br"; out=$(cd "$e" && "$bin/ai-test-edits" dev...HEAD 2>&1); rc=$?
+  ok "$([ $rc -eq 1 ] && [[ "$out" == *"deleted test files:"*"  tests/long.test.ts"* ]] && echo 1)" "test-edits: $label" "rc=$rc $out"; }
+moved renamed-weak tests/other.test.ts 'expect('; listed "a renamed test with a removed assertion" renamed-weak
+moved renamed tests/other.test.ts;                listed "a renamed test" renamed
+moved moved-out src/long.ts;                      listed "a test moved out of the test paths" moved-out
 
 # --- ai-stop-gate: with a failing gate command, exit 2 means the gate ran; exit 0 means it was skipped.
 project() { git init -q -b "$2" "$1"; mkdir -p "$1/.ai-setup"; echo '{"stopGate":"false"}' > "$1/.ai-setup/config.json"
@@ -107,5 +118,13 @@ done
 tooling 0; synced
 ok "$([ $rc = 0 ] && grep -q 'pr merge' "$tmp/gh.log" && [ -n "$pushed" ] && [[ "$(cat "$tmp/runall.log")" == */slot/projects/demo ]] && echo 1)" \
   "sync-tooling: green tests in the slot's project folder, then pushed and merged" "rc=$rc ran=$(cat "$tmp/runall.log") $out"
+git -C "$s" push -q origin --delete $pushed
+# main moves product code into a tooling path: the path it left is product code.
+mkdir -p "$s/src"; echo 'export const app = 1' > "$s/src/app.ts"
+git -C "$s" add -A; git -C "$s" commit -qm code; git -C "$s" push -q origin main; git -C "$s" push -q -f origin main:dev
+git -C "$s" mv src/app.ts ai-setup/app.ts; git -C "$s" commit -qm "code into tooling"; git -C "$s" push -q origin main
+synced
+ok "$([ $rc -ne 0 ] && [ ! -s "$tmp/gh.log" ] && [ -z "$pushed" ] && [[ "$out" == *"non-tooling changes"*"src/app.ts"* ]] && echo 1)" \
+  "sync-tooling: product code moved into a tooling path is not tooling-only" "rc=$rc gh=$(cat "$tmp/gh.log") pushed=$pushed $out"
 
 exit $fail
