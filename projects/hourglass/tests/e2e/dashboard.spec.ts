@@ -143,7 +143,11 @@ test("my week: the week start, dates and durations follow the profile", async ({
 });
 
 async function noSidewaysScroll(page: Page) {
-  const boxes = await page.evaluate(() => [document.documentElement, document.querySelector("main")!].map((el) => ({ tag: el.tagName, over: el.scrollWidth - el.clientWidth })));
+  // The tables too: they are not named scroll regions, so a column pushed out of one could not be reached by keyboard.
+  const boxes = await page.evaluate(() =>
+    [document.documentElement, document.querySelector("main")!, ...document.querySelectorAll("main [data-slot=table-container]")].map((el) => ({ tag: el.tagName, over: el.scrollWidth - el.clientWidth })),
+  );
+  expect(boxes.length).toBe(4);
   for (const { tag, over } of boxes) expect(over, `<${tag.toLowerCase()}> scrolls sideways`).toBeLessThanOrEqual(0);
 }
 
@@ -175,15 +179,16 @@ for (const size of [
     // This week's page is loaded, so the seeded week is moved onto it.
     const shift = (Date.parse(startOfWeekDate(localDate(new Date(), timeZone), 1)) - Date.parse(MONDAY)) / 1000;
     await db`update time_entries set started_at = started_at + make_interval(secs => ${shift}), ended_at = ended_at + make_interval(secs => ${shift}) where workspace_id = ${workspace.id}`;
-    await page.setViewportSize(size);
-    const prefetched = page.waitForResponse((r) => r.request().headers()["next-router-prefetch"] !== undefined && r.url().includes("/dashboard"));
+    // The router prefetches the sidebar's link while the sidebar shows, so the narrow size is set after that.
+    const prefetched = page.waitForResponse((r) => {
+      const headers = r.request().headers();
+      return new URL(r.url()).pathname === "/dashboard" && Boolean(headers["next-router-prefetch"]) && !headers["next-router-segment-prefetch"];
+    });
     await page.goto("/tracker");
+    await prefetched;
     await page.waitForLoadState("networkidle");
     await expect(page.getByTestId("timer-bar")).toBeVisible();
-    await page.evaluate(() => (window as unknown as { next: { router: { prefetch(href: string): void } } }).next.router.prefetch("/dashboard"));
-    await prefetched;
-    // eslint-disable-next-line no-restricted-properties -- the router stores a prefetch after its response, with no sign the page shows
-    await page.waitForTimeout(300);
+    await page.setViewportSize(size);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     await page.route(
@@ -195,7 +200,7 @@ for (const size of [
         await route.continue().catch(() => {});
       },
     );
-    await page.evaluate(() => (window as unknown as { next: { router: { push(href: string): void } } }).next.router.push("/dashboard"));
+    await page.locator('a[href="/dashboard"]').first().dispatchEvent("click");
 
     const skeleton = page.getByTestId("loading-skeleton");
     await expect(skeleton).toContainText("Loading your week");
