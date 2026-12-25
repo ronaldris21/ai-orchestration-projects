@@ -1,4 +1,5 @@
 // CLK-311: every seeded calendar entry is drawn, readable and clickable, and every dialog the scenes open fits.
+import type { BrowserContext, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "../fixtures/account";
 import { runPlanted, runScene, type Scene } from "./run-scenes";
@@ -26,22 +27,44 @@ async function seed(db: postgres.Sql, workspace: Workspace): Promise<Scene[]> {
   return scenes.map(({ name, path, rows }) => ({ name, path, items: rows.map(item), dialogs: dialogs([...rows].sort((a, b) => a.minutes - b.minutes).map(item)) }));
 }
 
+/** Runs each job in a page of the context, `lanes` at a time, so their waits overlap. Results keep the order of the jobs. */
+async function inPages<T>(context: BrowserContext, lanes: number, jobs: ((page: Page) => Promise<T>)[]): Promise<T[]> {
+  const results: T[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: lanes }, async () => {
+    const page = await context.newPage();
+    while (next < jobs.length) {
+      const i = next++;
+      results[i] = await jobs[i]!(page);
+    }
+    await page.close();
+  }));
+  return results;
+}
+
 for (const size of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
-  test(`every seeded entry can be found, read and clicked at ${size.width}x${size.height}`, async ({ page, db, workspace }) => {
-    await page.setViewportSize(size);
+  test(`every seeded entry can be found, read and clicked at ${size.width}x${size.height}`, async ({ context, db, workspace }) => {
     const seeded = await seed(db, workspace);
-    const problems: string[] = [];
-    for (const scene of seeded) problems.push(...(await runScene(page, scene, options)));
-    expect.soft(problems).toEqual([]);
-    // The check still looks at the real screen: a box over one entry is reported, and nothing else.
+    const sized = (job: (page: Page) => Promise<string[]>) => async (page: Page) => {
+      await page.setViewportSize(size);
+      return job(page);
+    };
+    // The scenes only read, each in a week or a view of its own. The first job proves the check still looks at the real
+    // screen: a box over one entry is reported, and nothing else.
     const first = seeded[0]!;
-    expect(await runPlanted(page, first, options)).toEqual([expect.stringContaining(`: ${first.items[0]!.name}: `)]);
+    const [planted, ...problems] = await inPages(context, 4, [
+      sized((page) => runPlanted(page, first, options)),
+      ...seeded.map((scene) => sized((page) => runScene(page, scene, options))),
+    ]);
+    expect.soft(problems.flat()).toEqual([]);
+    expect(planted).toEqual([expect.stringContaining(`: ${first.items[0]!.name}: `)]);
   });
 }
 
-test("the check's own cases: each known-bad page fails with its message, each good page passes", async ({ page }) => {
-  for (const c of cases) {
+test("the check's own cases: each known-bad page fails with its message, each good page passes", async ({ context }) => {
+  const results = await inPages(context, 4, cases.map((c) => async (page: Page) => {
     await page.setContent(c.html);
-    expect.soft(await c.run(page), c.name).toEqual(c.expected);
-  }
+    return c.run(page);
+  }));
+  cases.forEach((c, i) => expect.soft(results[i], c.name).toEqual(c.expected));
 });
