@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { dateField, pickPreset } from "./helpers";
+import { dateField, pickPreset, shownBox } from "./helpers";
 
 test.use({ timezoneId: "UTC" });
 
@@ -147,6 +147,44 @@ test("detailed: at 375 the overlap question and both its answers are on screen t
     await expect(question.getByRole("button", { name: "Cancel" })).toBeInViewport({ ratio: 1 });
     await expect(question.getByRole("button", { name: "Save anyway" })).toBeInViewport({ ratio: 1 });
   }
+});
+
+test("detailed: at 375 Tab goes through a row as it reads, and the tags cover nobody's name", async ({ page, db, workspace, addMember }) => {
+  await db`update workspace_members set role = 'admin' where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
+  const name = "Mireille Dubois-Laurent de la Fontaine";
+  const member = await addMember(name);
+  await db`insert into projects (workspace_id, name, color) values (${workspace.id}, 'Website redesign', '#2563eb')`;
+  await seed(db, workspace, [{ userId: member.userId, description: "Draft" }]);
+  const [tag] = await db<{ id: string }[]>`insert into tags (workspace_id, name) values (${workspace.id}, 'design') returning id`;
+  await db`insert into time_entry_tags (time_entry_id, tag_id, workspace_id) select id, ${tag!.id}, ${workspace.id} from time_entries where workspace_id = ${workspace.id}`;
+  await db`update time_entries set project_id = (select id from projects where workspace_id = ${workspace.id}) where workspace_id = ${workspace.id}`;
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, `/reports/detailed?${lastWeek()}`);
+  const entry = rows(page).first();
+
+  const controls = await entry.locator("button:visible").count();
+  const seen: { x: number; y: number }[] = [];
+  await entry.locator("button:visible").first().focus();
+  for (let i = 0; i < controls; i++) {
+    seen.push(
+      await page.evaluate(() => {
+        const box = document.activeElement!.getBoundingClientRect();
+        return { x: box.x, y: box.y + box.height / 2 };
+      }),
+    );
+    await page.keyboard.press("Tab");
+  }
+  // Each stop is further along its line, or on a line below: lines are over 16px apart, controls of one line are not.
+  for (const [i, next] of seen.slice(1).entries()) {
+    const at = seen[i]!;
+    const sameLine = Math.abs(next.y - at.y) < 16;
+    expect(sameLine ? next.x > at.x : next.y > at.y, `stop ${i + 1} after stop ${i}: ${JSON.stringify([at, next])}`).toBe(true);
+  }
+
+  const [who, tags] = await Promise.all([entry.locator('[data-testid="detailed-date"] + span'), entry.getByTestId("tag-picker")].map(shownBox));
+  const apart = who!.x + who!.width <= tags!.x || tags!.x + tags!.width <= who!.x || who!.y + who!.height <= tags!.y || tags!.y + tags!.height <= who!.y;
+  expect(apart, JSON.stringify({ who, tags })).toBe(true);
+  expect(who!.x + who!.width).toBeLessThanOrEqual(375);
 });
 
 test("detailed: a delete takes the row and its time away, and Undo brings both back", async ({ page, db, workspace }) => {
