@@ -89,3 +89,37 @@ export async function logOut(page: Page) {
   await page.getByRole("menuitem", { name: "Log out" }).click();
   await expect(page).toHaveURL(/\/login$/);
 }
+
+/** The one date control, of the page on screen. */
+export const dateField = (page: Page) => page.getByTestId("date-trigger");
+
+const chooseDates = (page: Page) => page.getByRole("dialog", { name: "Choose dates" });
+
+/** Opens the date control and takes a preset, such as "Last week". */
+export async function pickPreset(page: Page, preset: string) {
+  await dateField(page).click();
+  await chooseDates(page).getByRole("button", { name: preset, exact: true }).click();
+}
+
+/** Opens the date control and picks a first and a last day, paging the months to reach them. */
+export async function pickRange(page: Page, from: string, to: string) {
+  await dateField(page).click();
+  const dialog = chooseDates(page);
+  for (const date of [from, to]) {
+    const day = dialog.locator(`[data-date="${date}"]`);
+    for (let months = 0; months < 120 && !(await day.isVisible()); months++) {
+      const shown = await dialog.locator("[data-date]").first().getAttribute("data-date");
+      await dialog.getByRole("button", { name: date < shown! ? "Show earlier month" : "Show later month" }).click();
+    }
+    await day.click();
+  }
+  await expect(dialog).toBeHidden();
+}
+
+/** Opens the date control and types the dates into its fields, by label, then Enter. */
+export async function typeDates(page: Page, dates: Record<string, string>) {
+  await dateField(page).click();
+  const dialog = chooseDates(page);
+  for (const [label, date] of Object.entries(dates)) await dialog.getByLabel(label, { exact: true }).fill(date);
+  await dialog.getByLabel(Object.keys(dates).at(-1)!, { exact: true }).press("Enter");
+}
