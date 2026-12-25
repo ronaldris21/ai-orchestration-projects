@@ -3,6 +3,10 @@
 #                                         (the directory and its archive/); exit 1 if any.
 # ai-ticket-check --new <file-path>    -> exit 1 with a reason when <file-path> would create a second file for
 #                                         an ID another file already holds. Overwriting an existing file is fine.
+# ai-ticket-check --scenes <ticket>    -> exit 1 with what to write when a `ui: true` ticket's "## Scenes" does not
+#                                         answer every key, or when `ui:` does not fit the UI paths in `touches:`
+#                                         (config "evidence".ui, as ai-pr-evidence reads it). Always checks: the
+#                                         "uiScenes" switch is read by ai-assign and ai-dispatch (ai_scenes_gate).
 # IDs come from ai-next-id, which reserves <ID>-<slug>.md; write the ticket over that path.
 # An archived file whose name has "-superseded-" (an old plan or draft kept for reference) does not hold its ID.
 # Bash 3.2+ and POSIX tools only; exit 0 clean, 1 refused or duplicates, anything else is a failure of the check itself.
@@ -25,6 +29,79 @@ if [ "${1:-}" = "--new" ]; then
   [ -z "$held" ] && exit 0
   echo "ai-ticket-check: $id is already used by$held. Take an ID with: \"\${AI_SETUP_ROOT}/bin/ai-next-id\" \"\$AI_SETUP_TICKETS\" <slug> and write the ticket to the path it prints."
   exit 1
+fi
+if [ "${1:-}" = "--scenes" ]; then
+  f="${2:?usage: ai-ticket-check --scenes <ticket-file>}"
+  . "$(dirname "$0")/_ai-lib.sh"; . "$(dirname "$0")/_ai-ui.sh"
+  keys='empty typical packed short-beside-long several-short overlap longest-text last-valid-slot in-progress growth past-year no-permission second-submit refused keyboard'
+  template='${AI_SETUP_ROOT}/templates/ui-scenes.md'
+  say() { echo "ai-ticket-check: ${f##*/}: $*"; }
+  broken() { say "$*" >&2; exit 2; }
+  refuse() { say "$*"; exit 1; }
+  [ -f "$f" ] && text=$(tr -d '\r' < "$f") || broken "cannot read the ticket file"
+  front=$(awk 'NR==1 && $0!="---"{exit} NR>1 && $0=="---"{closed=1; exit} NR>1{print} END{exit !closed}' <<<"$text") \
+    || broken "no frontmatter between two --- lines"
+  line=$(sed -n 's/^ui:[[:space:]]*//p' <<<"$front" | head -1)
+  [[ "$line" =~ ^([a-z]*)(.*)$ ]]; ui=${BASH_REMATCH[1]}; why=${BASH_REMATCH[2]}
+  case $ui in true|false) ;; *) [ -z "$line" ] || refuse "ui: must be true or false, not '$line'" ;; esac
+  if [ "$ui" != true ]; then
+    ai_locate "$(dirname "$f")" || broken "not inside an ai-setup project, so its UI paths are unknown"
+    pre=""; [ "$AI_PROJECT_REL" = . ] || pre="$AI_PROJECT_REL/"
+    cfg=$(cd "$AI_ROOT" && ai_evidence origin/dev "$pre" "$AI_CONFIG") || broken "cannot read $AI_CONFIG"
+    paths=""; [ -z "$cfg" ] || paths=$(jq -r '.ui // [] | .[]' <<<"$cfg") || broken "evidence.ui in config.json is not a list of paths"
+    hit=""
+    while IFS= read -r item; do
+      case $item in *.test.*|*.spec.*) continue ;; esac
+      bare=${item#./}; bare=${bare#"$pre"}
+      case $pre in "${bare%/}/"*) bare="" ;; esac # the project folder, or a folder that holds it
+      bare=${bare%%[*\{]*}
+      while IFS= read -r u; do
+        [ -n "$u" ] || continue
+        [ -n "$bare" ] || hit=$item
+        case $bare in "$u"*) hit=$item ;; esac
+        case $u in "${bare%/}/"*) hit=$item ;; esac
+      done <<<"$paths"
+    done < <(ai_touches <(printf '%s\n' "$front"))
+    if [ -n "$hit" ]; then
+      [ -n "$ui" ] || refuse "touches: holds a UI path ($hit) and there is no ui: line. Add \"ui: true\" to the frontmatter and fill in \"## Scenes\" (paste $template), or add \"ui: false  # <why nothing on screen changes>\"."
+      [[ "$(sed 's/<[^>]*>//g' <<<"$why")" =~ [[:alnum:]] ]] || refuse "ui: false, but touches: holds a UI path ($hit). Give the reason on the same line, as \"ui: false  # <why nothing on screen changes>\" in your own words, or set ui: true and fill in \"## Scenes\"."
+    fi
+    exit 0
+  fi
+  # Only plain text answers: what a code fence or an HTML comment holds is skipped, so the pasted template stays empty.
+  out=$(awk -v keys="$keys" '
+    function add(list, x) { return list (list == "" ? "" : ", ") x }
+    BEGIN { n = split(keys, k, " "); for (i = 1; i <= n; i++) known[k[i]] = 1 }
+    {
+      line = $0
+      if (comment) { p = index(line, "-->"); if (!p) next; line = substr(line, p + 3); comment = 0 }
+      else if (fence != "") { if (line ~ ("^[ \t]*" fence "+[ \t]*$")) fence = ""; next }
+      else if (match(line, /^[ \t]*(```+|~~~+)/)) { fence = substr(line, RSTART, RLENGTH); sub(/^[ \t]*/, "", fence); next }
+      while ((p = index(line, "<!--"))) {
+        rest = substr(line, p + 4); e = index(rest, "-->")
+        if (!e) { line = substr(line, 1, p - 1); comment = 1; break }
+        line = substr(line, 1, p - 1) substr(rest, e + 3)
+      }
+      if (line ~ /^##? /) { inside = (line ~ /^## +Scenes([ \t].*)?$/); if (inside) section = 1; next }
+      if (!inside || line !~ /^[-*] +[A-Za-z][A-Za-z0-9_-]*:/) next
+      sub(/^[-*] +/, "", line); c = index(line, ":")
+      key = substr(line, 1, c - 1); val = substr(line, c + 1); sub(/^[ \t]+/, "", val)
+      if (!(key in known)) { unknown = add(unknown, key); next }
+      seen[key] = 1
+      ok = sub(/^(test|n\/a):/, "", val); gsub(/<[^>]*>/, "", val) # a <placeholder> is not an answer
+      if (!ok || val !~ /[[:alnum:]]/) bad[key] = 1
+    }
+    END {
+      if (!section) { print "no section"; exit }
+      for (i = 1; i <= n; i++) if (!(k[i] in seen)) missing = add(missing, k[i]); else if (k[i] in bad) empty = add(empty, k[i])
+      if (missing != "") print "  missing (add a line): " missing
+      if (empty != "") print "  empty (write test: or n/a: and your own words after it, not a <placeholder>): " empty
+      if (unknown != "") print "  unknown (not a key; fix or delete the line): " unknown
+    }' <<<"$text") || broken "could not read the ## Scenes section"
+  [ -n "$out" ] || exit 0
+  [ "$out" != "no section" ] || refuse "ui: true needs a \"## Scenes\" section. Paste $template into the ticket and answer each line with \"test: <data or test name>\" or \"n/a: <reason>\". Keys: ${keys// /, }."
+  refuse "\"## Scenes\" is not complete. Write each line as \"- <key>: test: <data or test name>\" or \"- <key>: n/a: <reason>\" ($template).
+$out"
 fi
 dir="${1:?usage: ai-ticket-check <tickets-dir>}"
 dups=$(for f in "$dir"/*.md "$dir"/archive/*.md; do [ -e "$f" ] && holds "$f" && echo "$(id_of "$f") ${f##*/}"; done \

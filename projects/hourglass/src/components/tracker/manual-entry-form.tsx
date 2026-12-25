@@ -17,7 +17,7 @@ import { usePickState } from "./use-pick-state";
 
 type Notify = (kind: "error" | "info", text: string) => void;
 
-const inputClass = "h-10 px-2 text-center tabular-nums";
+const inputClass = "h-10 shrink-0 px-2 text-center tabular-nums";
 
 /** What Add is waiting on: the overnight question (CLK-152) or the overlap and future question (CLK-184). */
 type Pending = { kind: "overnight"; seconds: number } | { kind: "concerns"; concerns: Concerns };
@@ -85,15 +85,15 @@ export function ManualEntryForm({ timeZone, notify }: { timeZone: string; notify
         placeholder="What did you work on?"
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        className="h-10 min-w-60 flex-1 basis-full @[980px]:w-auto @[980px]:basis-auto"
+        className="h-10 min-w-60 flex-1 basis-full @[1100px]:w-auto @[1100px]:min-w-40 @[1100px]:basis-auto"
       />
       <BarPickers project={picked.project} tags={picked.tags} onProject={(project) => pick({ project })} onTags={(tags) => pick({ tags })} />
       <BillableToggle billable={picked.billable} onToggle={toggleBillable} />
-      <div className="mx-1 hidden h-8 w-px bg-border @[980px]:block" />
+      <div className="mx-1 hidden h-8 w-px bg-border @[1100px]:block" />
       <ManualTimes fields={fields} offset={offset} invalid={clocks.field} edit={edit} tidy={(field) => reformat(tidyClock(field))} endRef={endRef} />
       <Input type="date" aria-label="Date" value={manualDraftDate(draft, timeZone)} onChange={edit("date")} className={cn(inputClass, "w-36")} />
       <DurationField value={fields.duration} onChange={edit("duration")} onTidy={reformat((prev) => tidyDuration(prev, fmt.durationExact))} />
-      <Button type="submit" size="lg" disabled={saving} className="flex-1 @[980px]:w-24 @[980px]:flex-none">
+      <Button type="submit" size="lg" disabled={saving} className="flex-1 @[1100px]:w-24 @[1100px]:flex-none">
         Add
       </Button>
       {!pending && <ClockNotes error={clocks.error} notes={clocks.notes} className="absolute top-full right-0 z-30 mt-2 w-max max-w-full rounded-md border bg-popover px-3 py-1.5 shadow-md" />}

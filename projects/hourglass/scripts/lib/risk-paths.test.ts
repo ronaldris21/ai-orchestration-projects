@@ -134,6 +134,7 @@ const HARMLESS: Record<string, string[]> = {
     "scripts/lib/e2e-server.ts",
     "scripts/lib/fake-lock-session.ts",
     "scripts/lib/force-error.ts",
+    "scripts/lib/last-failed.ts",
     "scripts/lib/ports.ts",
     "scripts/lib/preview.ts",
     "scripts/lib/quality.ts",

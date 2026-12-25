@@ -13,7 +13,7 @@ ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; fail=1; }
 
 # Pool cases run a copy of the scripts with the one treehouse path pointed at a fake; no real lease is ever read.
-mkdir "$tmp/tool"; cp "$here/ai-assign" "$here/ai-risk" "$here/_ai-lib.sh" "$tmp/tool/"
+mkdir "$tmp/tool"; cp "$here/ai-assign" "$here/ai-risk" "$here/_ai-lib.sh" "$here/_ai-ui.sh" "$tmp/tool/"
 sed -i.bak "s#\"\$home/.local/bin/treehouse\"#\"$tmp/tool/treehouse\"#" "$tmp/tool/ai-assign"
 if grep -q 'local/bin/treehouse' "$tmp/tool/ai-assign"; then echo "FAIL the copy still names the real treehouse"; exit 1; fi
 pooled="$tmp/tool/ai-assign"
@@ -244,12 +244,36 @@ fresh 1; printf -- '---\nstatus: ready\nassignee:\ntouches: src/server\n---\n- 2
 run "$bin" T-1 b1; assigned "an approved plan is enough, however vague touches: is"
 
 # ai-risk that cannot answer is not "normal"
-mkdir "$tmp/stub"; cp "$here/ai-assign" "$here/_ai-lib.sh" "$tmp/stub/"
+mkdir "$tmp/stub"; cp "$here/ai-assign" "$here/_ai-lib.sh" "$here/_ai-ui.sh" "$tmp/stub/"
 stub() { printf '#!/bin/sh\n%s\n' "$1" > "$tmp/stub/ai-risk"; chmod +x "$tmp/stub/ai-risk"; }
 for body in 'exit 0' 'exit 1' 'echo maybe'; do
   stub "$body"; fresh 1; run "$tmp/stub/ai-assign" T-1 b1; refused "ai-risk '$body' refuses" 'ai-risk gave no verdict'
 done
 rm "$tmp/stub/ai-risk"; fresh 1; run "$tmp/stub/ai-assign" T-1 b1; refused "no ai-risk at all refuses" 'ai-risk gave no verdict'
+
+# "uiScenes": true: a ready ticket must have its ## Scenes answered; work already under way is never stopped
+ui() { # ui <status> [uiScenes JSON, or "none" for no key] [body]
+  fresh 1; [ "${2:-true}" = none ] || jq -c --argjson v "${2:-true}" '.uiScenes = $v' "$r/.ai-setup/config.json" > "$r/c" && [ "${2:-true}" = none ] || mv "$r/c" "$r/.ai-setup/config.json"
+  printf -- '---\nstatus: %s\nui: true\nassignee:\ntouches: src/a.ts\n---\n%b' "$1" "${3:-}" > "$r/.ai-setup/tickets/T-1-x.md"; }
+all() { local k; printf '## Scenes\\n'; for k in empty typical packed short-beside-long several-short overlap longest-text last-valid-slot \
+  in-progress growth past-year no-permission second-submit refused keyboard; do printf -- '- %s: test: x\\n' "$k"; done; }
+ui ready; run "$bin" T-1 b1; refused "a ready ui: true ticket without ## Scenes is not assigned" 'needs a "## Scenes" section' 'T-1 is not assigned'
+ui ready true "$(all)"; run "$bin" T-1 b1; assigned "a ready ui: true ticket with every scene answered"
+for s in changes-requested blocked; do ui "$s"; run "$bin" T-1 b1; assigned "a $s ticket is not checked for scenes"; done
+ui ready none; run "$bin" T-1 b1; assigned "no uiScenes key: a ready ui: true ticket is assigned as before"
+ui ready false; run "$bin" T-1 b1; assigned "uiScenes false: assigned as before"
+for v in '"true"' 1 null; do
+  ui ready "$v" "$(all)"; run "$bin" T-1 b1; refused "uiScenes $v refuses and says what to write" '"uiScenes" .* must be true or false'
+done
+ui ready; echo nope > "$r/.ai-setup/config.json"; printf -- '- x · reviewer · PLAN APPROVED\n' >> "$r/.ai-setup/tickets/T-1-x.md"
+run "$bin" T-1 b1; refused "an unreadable config cannot say the gate is off" 'cannot read .*config.json'
+stubbed() { printf '#!/bin/sh\n%s\n' "$1" > "$tmp/stub/ai-ticket-check"; }
+stub 'echo normal'
+for body in 'exit 2' 'exit 127'; do
+  stubbed "$body"; ui ready; run "$tmp/stub/ai-assign" T-1 b1; refused "a scenes check that fails ('$body') refuses" 'T-1 is not assigned'
+done
+rm "$tmp/stub/ai-ticket-check"; ui ready; run "$tmp/stub/ai-assign" T-1 b1; refused "no scenes check at all refuses" 'T-1 is not assigned'
+ui ready none; run "$tmp/stub/ai-assign" T-1 b1; assigned "with the gate off the check is not even run"
 
 # the list on dev is fetched before grading, from the tickets' repository wherever ai-assign is started
 remote() { # a fresh repo with a real origin, then a newer list pushed to dev from elsewhere
@@ -261,7 +285,7 @@ remote; run "$bin" T-1 b1; refused "dev is fetched first, so a new entry counts"
 if says 'cannot fetch dev'; then no "a fetch that works says nothing"; else ok "a fetch that works says nothing"; fi
 remote; git -C "$r" remote set-url origin "$tmp/missing.git"; run "$bin" T-1 b1
 assigned "offline: says so and grades with the last fetch" 'cannot fetch dev.*last fetched'
-remote; mkdir -p "$tmp/slow"; cp "$here/ai-assign" "$here/ai-risk" "$here/_ai-lib.sh" "$tmp/slow/"
+remote; mkdir -p "$tmp/slow"; cp "$here/ai-assign" "$here/ai-risk" "$here/_ai-lib.sh" "$here/_ai-ui.sh" "$tmp/slow/"
 sed -i.bak 's/^  local p w secs=6$/  local p w secs=1/' "$tmp/slow/_ai-lib.sh"
 grep -qx '  local p w secs=1' "$tmp/slow/_ai-lib.sh" || no "the time limit to shorten is no longer in _ai-lib.sh"
 printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != fetch ] || exec sleep 20; done\nexec %s "$@"\n' "$(command -v git)" > "$tmp/slow/git"; chmod +x "$tmp/slow/git"

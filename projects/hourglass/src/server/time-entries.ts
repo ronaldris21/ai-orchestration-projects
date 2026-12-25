@@ -18,6 +18,8 @@ import "server-only";
 // - Undo (CLK-128): deleteEntry keeps the deleted row in time_entry_tombstones and returns that row's id as the undo
 //   token. restoreEntry takes only the token and re-inserts what the server kept, never anything the client sends.
 //   Expired tombstones are purged by src/server/tombstone-purge.ts, never in a user's transaction.
+// - A new entry may name its own id (CLK-423). A send whose id is already stored for this owner and workspace, with the
+//   same times, is a repeat: success with that entry, nothing written or asked. Any other use of a taken id is refused.
 // - Every write of an entry's start or end (CLK-184, CLK-219, CLK-223: createEntry, updateEntry, updateRunningTimer, and
 //   Duplicate through createEntry) asks first (code "confirm", nothing saved) when the new range overlaps the entry owner's own entries in the workspace
 //   (createEntry also when it starts after now). The same input with `confirmed: true` saves it; overlaps are allowed once confirmed.
@@ -137,10 +139,10 @@ function refTransaction<R>(db: Db, fn: (tx: Tx) => Promise<R>): Promise<R | Entr
   return refGuarded(() => db.transaction(fn));
 }
 
-/** Inserts a new entry and its tag links; the caller has checked the project and tags. */
-async function insertEntry(tx: Tx, values: typeof timeEntries.$inferInsert, tagIds: readonly string[]): Promise<TimeEntry> {
-  const [entry] = await tx.insert(timeEntries).values(values).returning();
-  if (!entry) throw new Error("time entry insert returned nothing");
+/** Inserts a new entry and its tag links; the caller has checked the project and tags. Null when `values.id` is taken. */
+async function insertEntry(tx: Tx, values: typeof timeEntries.$inferInsert, tagIds: readonly string[]): Promise<TimeEntry | null> {
+  const [entry] = await tx.insert(timeEntries).values(values).onConflictDoNothing({ target: timeEntries.id }).returning();
+  if (!entry) return null;
   if (tagIds.length) await replaceTags(tx, values.workspaceId, entry.id, tagIds);
   return entry;
 }
@@ -317,6 +319,7 @@ export async function startTimer(
         { workspaceId: me.workspace.id, userId: me.user.id, createdBy: me.user.id, startedAt: at, projectId, billable: resolveBillable({ explicit: billable, current: false, newProject: refs.project }), ...rest },
         tagIds,
       );
+      if (!entry) throw new Error("time entry insert returned nothing");
       return ok({ entry, previous });
     }),
   );
@@ -430,13 +433,32 @@ export async function createEntry(input: CreateEntryInput): Promise<EntryResult<
   return refTransaction(db, (tx) => createIn(tx, me, parsed.data));
 }
 
+const ID_TAKEN = "This entry wasn't added. Press again to add it.";
+
+/**
+ * The answer to an add whose `id` `ownerId` already has in this workspace, or null when there is no such entry. No other
+ * row is ever read, so an id that is someone else's is only found out by the insert.
+ */
+async function addedBefore(tx: Tx, me: Caller, ownerId: string, { id, startAt, endAt }: { id?: string; startAt: Date; endAt: Date }): Promise<EntryResult<TimeEntry> | null> {
+  if (!id) return null;
+  const [row] = await tx
+    .select()
+    .from(timeEntries)
+    .where(and(eq(timeEntries.id, id), eq(timeEntries.workspaceId, me.workspace.id), eq(timeEntries.userId, ownerId)))
+    .limit(1);
+  if (!row) return null;
+  return row.startedAt.getTime() === startAt.getTime() && row.endedAt?.getTime() === endAt.getTime() ? ok(row) : fail("conflict", ID_TAKEN);
+}
+
 /** createEntry inside the caller's transaction, for `ownerId`, whom the caller has already been allowed to act for. */
 async function createIn(tx: Tx, me: Caller, data: z.output<typeof createEntryInput>, ownerId = me.user.id): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
   const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = data;
+  const before = await addedBefore(tx, me, ownerId, data);
+  if (before) return before;
   const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
   if (!refs.ok) return refs.result;
   if (!confirmed) {
-    const concerns = await findConcerns(tx, { userId: ownerId, workspaceId: me.workspace.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(tx));
+    const concerns = await findConcerns(tx, { userId: ownerId, workspaceId: me.workspace.id, excludeId: data.id }, { startedAt: startAt, endedAt: endAt }, await dbNow(tx));
     if (concerns.future || concerns.overlap) return needsConfirmation(concerns);
   }
   const entry = await insertEntry(
@@ -454,7 +476,8 @@ async function createIn(tx: Tx, me: Caller, data: z.output<typeof createEntryInp
     },
     tagIds,
   );
-  return ok(entry);
+  // Not inserted: the id was taken while this send ran, by the first send of the same add or by someone else's entry.
+  return entry ? ok(entry) : ((await addedBefore(tx, me, ownerId, data)) ?? fail("conflict", ID_TAKEN));
 }
 
 /**
