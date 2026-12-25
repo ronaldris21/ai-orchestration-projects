@@ -99,14 +99,16 @@ export function editEntryRange(fields: RangeFields, original: EntrySpan, timeZon
 export type MovedTimes = { startAt?: Date; endAt?: Date };
 
 /**
- * `range` without the times the entry already has, or null when it has both. A range of a day or more (a 25 hour day
- * typed from its first hour to its last) is sent whole: the server refuses one side that makes one (CLK-418).
+ * `range` without the times the entry already has, or null when it has both. A range that becomes a day or more (a 25
+ * hour day typed from its first hour to its last) is sent whole: the server refuses one side that makes one (CLK-418).
+ * An entry that already is that long sends only what moved, as any other.
  */
 export function movedTimes({ startAt, endAt }: { startAt: Date; endAt: Date }, entry: EntrySpan): MovedTimes | null {
   const movedStart = startAt.getTime() !== entry.startedAt.getTime();
   const movedEnd = endAt.getTime() !== entry.endedAt.getTime();
   if (!movedStart && !movedEnd) return null;
-  if (endAt.getTime() - startAt.getTime() >= 86_400_000) return { startAt, endAt };
+  const becomesADay = endAt.getTime() - startAt.getTime() >= 86_400_000 && entry.endedAt.getTime() - entry.startedAt.getTime() < 86_400_000;
+  if (becomesADay) return { startAt, endAt };
   return { ...(movedStart && { startAt }), ...(movedEnd && { endAt }) };
 }
 
