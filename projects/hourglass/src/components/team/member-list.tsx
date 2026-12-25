@@ -49,7 +49,7 @@ function Row({ member, asks }: { member: MemberRow; asks: MemberAsks }) {
         <AvatarFallback className="text-xs font-medium">{member.initials}</AvatarFallback>
       </Avatar>
       <div className="flex min-w-0 flex-1 flex-col @[820px]:grid @[820px]:grid-cols-2 @[820px]:items-center @[820px]:gap-4">
-        <span className="flex min-w-0 items-center gap-2 font-medium">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 font-medium">
           <span className="min-w-0 break-words">
             {member.name}
           </span>

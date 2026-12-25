@@ -19,7 +19,7 @@ export function TeamTabs({ current, counts }: { current: TeamTab; counts: Record
             href={href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-sm px-3 text-sm font-medium whitespace-nowrap outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+              "inline-flex h-7 items-center gap-1.5 rounded-sm px-2 text-sm sm:px-3 font-medium whitespace-nowrap outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
               active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
             )}
           >
