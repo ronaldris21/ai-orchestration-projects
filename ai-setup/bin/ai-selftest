@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# ai-selftest [--no-suites] [plugin folder]
+# Checks a plugin folder, by default the one this script is in: script syntax, JSON files, `claude plugin validate
+# --strict`, a version raise since origin/main, home folder paths and project names, and the case suites
+# (tests/run-all.sh, on a copy in a throwaway repository, so no gate record is written). It changes nothing in the
+# folder it checks or in your settings, needs no network and never opens a .env file.
+# One line per check: PASS, FAIL (a problem) or SKIP (not checked), the last two with what to do.
+# Exit: 0 every check passed; 1 a problem; 2 no problem, but something was not checked; 64 wrong use.
+set -uo pipefail
+unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE BASH_ENV ENV AI_SETUP_PROJECT
+export GIT_OPTIONAL_LOCKS=0
+usage="usage: ai-selftest [--no-suites] [plugin folder]"
+suites=1
+if [ "${1:-}" = --no-suites ]; then suites=0; shift; fi
+if [ $# -gt 1 ] || [[ "${1:-}" == -* ]]; then echo "$usage" >&2; exit 64; fi
+here=$(cd "$(dirname "$0")" && pwd -P) || exit 2
+. "$here/_ai-lib.sh" || { echo "ai-selftest: cannot read $here/_ai-lib.sh: install the plugin again" >&2; exit 2; }
+if ! plugin=$(cd "${1:-$here/..}" 2>/dev/null && pwd -P) || [ ! -f "$plugin/.claude-plugin/plugin.json" ]; then
+  echo "ai-selftest: ${1:-$here/..} is not a plugin folder (no .claude-plugin/plugin.json)" >&2; echo "$usage" >&2; exit 64
+fi
+work=$(mktemp -d) && work=$(cd "$work" && pwd -P) || { echo "ai-selftest: cannot make a temporary folder: check TMPDIR" >&2; exit 2; }
+trap 'rm -rf "${work:?}"' EXIT
+trap 'exit 130' INT TERM HUP
+
+fails=0 skips=0
+pass() { echo "PASS  $1"; }
+# fail <check> <what to do> [details]
+fail() { fails=$((fails + 1)); echo "FAIL  $1"; echo "      do: $2"; [ -z "${3:-}" ] || printf '%s\n' "$3" | head -30 | sed 's/^/      /'; }
+# skip <check> <why> <what to do> [details]
+skip() { skips=$((skips + 1)); echo "SKIP  $1: not checked, $2"; echo "      do: $3"; [ -z "${4:-}" ] || printf '%s\n' "$4" | head -30 | sed 's/^/      /'; }
+# need <check> <tool...>: false, and the check is skipped, when a tool is missing.
+need() {
+  local label=$1 tool; shift
+  for tool; do
+    command -v "$tool" >/dev/null 2>&1 || { skip "$label" "$tool is not installed" "install $tool, then run ai-selftest again"; return 1; }
+  done
+}
+
+# The checkout that tracks the plugin; empty for a copy that git does not track, such as an installed one.
+root=""
+if git -C "$plugin" ls-files --error-unmatch -- .claude-plugin/plugin.json >/dev/null 2>&1; then
+  root=$(git -C "$plugin" rev-parse --show-toplevel 2>/dev/null) || root=""
+fi
+market=""
+[ -z "$root" ] || [ "$root" = "$plugin" ] || [ ! -f "$root/.claude-plugin/marketplace.json" ] || market=$root/.claude-plugin/marketplace.json
+
+# The plugin's files, relative to it: not its research material, its dependencies or any .env file.
+files=""
+listed=true
+files=$(cd "$plugin" && find . -mindepth 1 \( -name '.env*' -o -name .git -o -name node_modules -o -path ./research \) -prune -o -type f -print) || listed=false
+files=$(printf '%s\n' "$files" | sed 's|^\./||' | LC_ALL=C sort)
+# under <folder...>: the files in them.
+under() { local d; for d; do printf '%s\n' "$files" | grep "^$d/"; done; }
+
+shell="" node=""
+while IFS= read -r f; do
+  [ -z "$f" ] || [ -r "$plugin/$f" ] || listed=false
+  case "$f" in
+    '') ;;
+    *.sh) shell+="$f"$'\n' ;;
+    *.js|*.cjs|*.mjs) node+="$f"$'\n' ;;
+    *)
+      first=""
+      [ ! -r "$plugin/$f" ] || IFS= read -r first < "$plugin/$f"
+      case "$first" in '#!'*node*) node+="$f"$'\n' ;; '#!'*sh*) shell+="$f"$'\n' ;; esac ;;
+  esac
+done <<<"$files"
+
+# syntax <check> <files> <checker...>
+syntax() {
+  local label=$1 list=$2 f out bad="" count=0; shift 2
+  $listed || { skip "$label" "some file or folder of the plugin cannot be read" "make $plugin readable"; return; }
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    count=$((count + 1))
+    out=$(cd "$plugin" && "$@" "$f" 2>&1) || bad+="$out"$'\n'
+  done <<<"$list"
+  if [ "$count" = 0 ]; then skip "$label" "there is no such script" "install the plugin again"
+  elif [ -z "$bad" ]; then pass "$label ($count files)"
+  else fail "$label" "fix the lines below" "$bad"; fi
+}
+syntax "shell syntax" "$shell" "$BASH" -n
+if need "node syntax" node; then syntax "node syntax" "$node" node --check; fi
+
+json() {
+  local label="JSON files" f bad="" count=0
+  need "$label" jq || return
+  $listed || { skip "$label" "some file or folder of the plugin cannot be read" "make $plugin readable"; return; }
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    count=$((count + 1))
+    jq -es 'length == 1' "$f" >/dev/null 2>&1 || bad+="$f"$'\n'
+  done < <(under .claude-plugin hooks templates | grep '\.json$' | while IFS= read -r f; do echo "$plugin/$f"; done; [ -z "$market" ] || echo "$market")
+  if [ "$count" = 0 ]; then skip "$label" "none was found" "install the plugin again"
+  elif [ -z "$bad" ]; then pass "$label ($count files)"
+  else fail "$label" "fix these files: each must hold one JSON value" "$bad"; fi
+}
+json
+
+# claude_quiet <args...>: claude with a config folder of its own, so that nothing of yours is read or written, and with
+# updates, telemetry and error reports off.
+claude_quiet() {
+  ai_deadline 60 env HOME="$work/claude" CLAUDE_CONFIG_DIR="$work/claude" DISABLE_AUTOUPDATER=1 \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 claude "$@"
+}
+validate() {
+  local label="claude plugin validate --strict" target out bad="" unknown="" help
+  need "$label" claude || return
+  mkdir -p "$work/claude" || { skip "$label" "no temporary folder" "check TMPDIR"; return; }
+  help=$(claude_quiet plugin validate --help)
+  [[ "$help" == *--strict* ]] || { skip "$label" "this claude has no such command" "run claude update" "$help"; return; }
+  for target in "$plugin" ${market:+"$root"}; do
+    if out=$(claude_quiet plugin validate --strict "$target"); then :
+    elif [[ "$out" == *"Validation failed"* ]]; then bad+="$out"$'\n'
+    else unknown+="$out"$'\n'; fi
+  done
+  if [ -n "$bad" ]; then fail "$label" "fix what claude names below" "$bad"
+  elif [ -n "$unknown" ]; then skip "$label" "claude gave no verdict" "run claude plugin validate --strict on the folder yourself" "$unknown"
+  else pass "$label"; fi
+}
+validate
+
+# Installed copies update only when the version changes. origin/main is read as last fetched.
+version() {
+  local label="version raised since origin/main" prefix theirs mine rc others
+  need "$label" git jq || return
+  [ -n "$root" ] || { skip "$label" "git does not track this copy (an installed one)" "run it in a clone of the plugin's repository"; return; }
+  git -C "$plugin" rev-parse -q --verify 'origin/main^{commit}' >/dev/null ||
+    { skip "$label" "there is no origin/main here" "run git fetch origin main"; return; }
+  prefix=$(git -C "$plugin" rev-parse --show-prefix) &&
+    theirs=$(git -C "$plugin" show "origin/main:${prefix}.claude-plugin/plugin.json" 2>/dev/null) &&
+    theirs=$(jq -r '.version // empty' <<<"$theirs") ||
+    { skip "$label" "origin/main holds no readable version of this plugin" "nothing, if the plugin is new; else run git fetch origin main"; return; }
+  mine=$(jq -r '.version // empty' "$plugin/.claude-plugin/plugin.json" 2>/dev/null)
+  git -C "$plugin" diff --quiet origin/main -- . ':(exclude,glob)**/.env*'; rc=$?
+  others=$(git -C "$plugin" ls-files --others --exclude-standard -- . ':(exclude,glob)**/.env*') && [ "$rc" -le 1 ] ||
+    { skip "$label" "git could not compare the files" "run git status in $plugin"; return; }
+  if [ "$rc" = 0 ] && [ -z "$others" ]; then pass "$label (no plugin file differs)"
+  elif [ -n "$mine" ] && [ "$mine" != "$theirs" ]; then pass "$label ($theirs there, $mine here)"
+  else fail "$label" "raise \"version\" in .claude-plugin/plugin.json: files differ, and at version ${mine:-none} no installed copy updates"; fi
+}
+version
+
+# lib/selftest-allow.tsv: <file> <tab> <text the line holds> <tab> <why it may stay>. A line without all three excuses
+# nothing and is a problem itself.
+allow=$plugin/lib/selftest-allow.tsv
+[ -f "$allow" ] || allow=/dev/null
+# unexcused: of the "file:line:text" hits on stdin, those that no allowlist line excuses.
+unexcused() {
+  LC_ALL=C awk -v allow="$allow" '
+    BEGIN { while ((getline l < allow) > 0) if (l !~ /^#/ && split(l, c, "\t") == 3 && c[1] != "" && c[2] != "" && c[3] != "") { n++; file[n] = c[1]; text[n] = c[2] } }
+    { f = $0; sub(/:.*/, "", f); line = $0; sub(/^[^:]*:[0-9]*:/, "", line)
+      for (i = 1; i <= n; i++) if (f == file[i] && index(line, text[i])) next
+      print }'
+}
+# hits <grep options...>: "file:line:text" for each match in the folders that must work anywhere. Fails when a file
+# cannot be read.
+hits() {
+  local f rc
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    (cd "$plugin" && grep -nH "$@" -- "$f"); rc=$?
+    [ "$rc" -le 1 ] || return 1
+  done < <(under bin hooks agents skills templates)
+}
+paths() {
+  local label="local paths" found bad
+  $listed && found=$(hits -E '/(Users|home)/') || { skip "$label" "some file cannot be read" "make $plugin readable"; return; }
+  [ -z "$found" ] || found=$(unexcused <<<"$found")
+  bad=$(LC_ALL=C awk '!/^#/ && !/^$/ && (split($0, c, "\t") != 3 || c[1] == "" || c[2] == "" || c[3] == "") { print "allowlist line without file, text and reason: " $0 }' "$allow")
+  if [ -z "$found$bad" ]; then pass "$label"
+  else fail "$label" "use a variable or a relative path, or add a line with its reason to lib/selftest-allow.tsv" "$found${found:+${bad:+$'\n'}}$bad"; fi
+}
+paths
+
+names() {
+  local label="project names" d found args=()
+  [ -n "$root" ] || { skip "$label" "git does not track this copy, so there is no projects/ folder to read" "run it in a clone of the plugin's repository"; return; }
+  for d in "$root"/projects/*/; do [ ! -d "$d" ] || args+=(-e "$(basename "$d")"); done
+  [ ${#args[@]} -gt 0 ] || { skip "$label" "this repository has no folder under projects/" "nothing, if it holds no project"; return; }
+  $listed && found=$(hits -iwF "${args[@]}") || { skip "$label" "some file cannot be read" "make $plugin readable"; return; }
+  [ -z "$found" ] || found=$(unexcused <<<"$found")
+  if [ -z "$found" ]; then pass "$label"
+  else fail "$label" "move it to the project's folder, or add a line with its reason to lib/selftest-allow.tsv" "$found"; fi
+}
+names
+
+# The suites run from a copy in a repository made here: run-all.sh wants a clean checkout and a project folder, and
+# writes its record there.
+cases() {
+  local label="case suites" repo=$work/repo out rc
+  [ "$suites" = 1 ] || { skip "$label" "--no-suites was given" "run ai-selftest without it"; return; }
+  [ -f "$plugin/tests/run-all.sh" ] || { skip "$label" "this copy has no tests/run-all.sh" "install the plugin again"; return; }
+  need "$label" git jq node tar || return
+  $listed || { skip "$label" "some file or folder of the plugin cannot be read" "make $plugin readable"; return; }
+  echo "ai-selftest: running the case suites, which takes several minutes" >&2
+  out=$(
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+    mkdir -p "$repo/ai-setup" "$repo/project/.ai-setup" &&
+      (cd "$plugin" && printf '%s\n' "$files" | tar -cf - -T -) | tar -xf - -C "$repo/ai-setup" &&
+      echo '{}' > "$repo/project/.ai-setup/config.json" &&
+      printf '.ai-setup/runs/\n.ai-setup/tickets/\n.ai-setup/complaints/\n' > "$repo/project/.gitignore" &&
+      git -C "$repo" init -q && git -C "$repo" add -A -f &&
+      git -C "$repo" -c user.name=ai-selftest -c user.email=ai-selftest@localhost -c commit.gpgsign=false \
+        -c core.hooksPath=/dev/null commit -qm copy || { echo "cannot make the copy"; exit 2; }
+    cd "$repo/project" && "$BASH" -p "$repo/ai-setup/tests/run-all.sh" 2>&1
+  )
+  rc=$?
+  if [ "$rc" = 0 ]; then pass "$label ($(sed -n 's/^run-all: ok=true, \([0-9]* suites\).*/\1/p' <<<"$out"))"
+  elif [ "$rc" = 1 ] && grep -q '^FAIL' <<<"$out"; then
+    fail "$label" "fix what the FAIL lines name" "$(grep -E '^(FAIL|KILL|      )' <<<"$out")"
+  elif [ "$rc" = 1 ] && grep -q '^KILL' <<<"$out"; then
+    skip "$label" "a suite was stopped from outside before it had a result" "run ai-selftest again" "$(grep '^KILL' <<<"$out")"
+  else
+    skip "$label" "the runner did not finish (exit $rc)" "run ai-selftest again" "$(tail -15 <<<"$out")"
+  fi
+}
+cases
+
+echo "ai-selftest: $fails problem(s), $skips not checked"
+[ "$fails" = 0 ] || exit 1
+[ "$skips" = 0 ] || exit 2

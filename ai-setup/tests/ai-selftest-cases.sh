@@ -55,6 +55,7 @@ n=0 rc=0 out=""
 # fresh: a new copy of the fixture in $r (repository) and $q (plugin), and the stub answering as usual.
 fresh() { n=$((n + 1)); r=$tmp/r$n; q=$r/plug; cp -R "$f" "$r"; echo pass > "$tmp/stub/mode"; : > "$tmp/stub/log"; }
 # run [args...] <plugin folder>; `quick` leaves the suites out.
+settle() { git -C "$r" add -A; git -C "$r" commit -qm s; git -C "$r" update-ref refs/remotes/origin/main HEAD; }
 run() { out=$(PATH="${path:-$tmp/stub:$PATH}" "$s" "$@" 2>&1); rc=$?; }
 quick() { run --no-suites "${1:-$q}"; }
 line() { grep -E "^$1  $2" <<<"$out" >/dev/null; }
@@ -62,13 +63,13 @@ advice() { grep -A1 -E "^$1  $2" <<<"$out" | grep -q '^      do: .'; }
 # bad <check> <label>: that check is a problem with advice, and the run exits 1.
 bad() { ok "$([ $rc = 1 ] && line FAIL "$1" && ! line PASS "$1" && advice FAIL "$1" && echo 1)" "$2"; }
 # unchecked <check> <label> [exit]: that check is not checked with advice, never PASS.
-unchecked() { ok "$([ $rc = "${3:-2}" ] && line SKIP "$1: not checked" && ! line PASS "$1" && advice SKIP "$1" && echo 1)" "$2"; }
+unchecked() { ok "$([ $rc = "${3:-2}" ] && line SKIP "$1[^:]*: not checked" && ! line PASS "$1" && advice SKIP "$1" && echo 1)" "$2"; }
 
 # --- a sound plugin
 fresh; run "$q"
 ok "$([ $rc = 0 ] && [ "$(grep -c '^PASS' <<<"$out")" = 8 ] && ! grep -qE '^(FAIL|SKIP)' <<<"$out" && echo 1)" "a sound plugin: 8 PASS lines and exit 0"
 ok "$([ "$(grep -c 'validate --strict' "$tmp/stub/log")" = 2 ] && grep -q "validate --strict $r config=" "$tmp/stub/log" && echo 1)" "claude validates the plugin and the marketplace"
-ok "$(! grep -v "config=$tmp.*ai-selftest" "$tmp/stub/log" | grep -q . && ! grep -q "home=$HOME " "$tmp/stub/log" && ! grep -q 'quiet=unset' "$tmp/stub/log" && echo 1)" "claude gets a throwaway config folder and no non-essential traffic"
+ok "$([ -s "$tmp/stub/log" ] && ! grep -vE ' config=(.*)/claude home=(.*)/claude quiet=1$' "$tmp/stub/log" | grep -q . && ! grep -qF "home=$HOME " "$tmp/stub/log" && echo 1)" "claude gets a throwaway config folder and no non-essential traffic"
 fresh; mkdir "$r/t"; before=$(cd "$r" && find . -type f -not -path './.git/*' -exec cksum {} + | LC_ALL=C sort)
 out=$(TMPDIR="$r/t" PATH="$tmp/stub:$PATH" "$s" "$q" 2>&1); rc=$?
 ok "$([ $rc = 0 ] && [ "$(cd "$r" && find . -type f -not -path './.git/*' -exec cksum {} + | LC_ALL=C sort)" = "$before" ] && [ -z "$(ls -A "$r/t")" ] && [ ! -e "$r/human-required" ] && [ -z "$(git -C "$r" status --porcelain)" ] && echo 1)" "nothing is written into the checkout, and the temp folder is removed"
@@ -86,6 +87,10 @@ fresh; printf 'const = ;\n' > "$q/lib/core.cjs"; quick
 bad 'node syntax' "a node module that node cannot parse"
 fresh; printf '#!/usr/bin/env node\n}{\n' > "$q/bin/nodetool"; quick
 bad 'node syntax' "a node script without an extension"
+
+fresh; rm -rf "$r/.git"; chmod 000 "$q/bin/tool"; run "$q"
+unchecked 'shell syntax' "a script that cannot be read"
+ok "$(line SKIP 'case suites: not checked' && ! line PASS 'JSON files' && echo 1)" "nor are the other checks that need every file"
 
 # --- JSON
 for x in "templates/config.json {bad" "hooks/hooks.json " "templates/config.json 1,2"; do
@@ -154,19 +159,19 @@ unchecked 'project names' "a repository without projects/"
 fresh; printf 'echo "ok    two"\necho "FAIL  two is broken"\nexit 1\n' > "$q/tests/two-cases.sh"; run "$q"
 bad 'case suites' "a failing suite"
 ok "$([[ "$out" == *"two is broken"* ]] && echo 1)" "and its FAIL line is shown"
-fresh; printf 'echo "ok    two"\nkill -TERM $$\n' > "$q/tests/two-cases.sh"; run "$q"
+fresh; printf 'echo "ok    two"\nkill -TERM $$\n' > "$q/tests/two-cases.sh"; settle; run "$q"
 unchecked 'case suites' "a suite stopped from outside has no result"
 fresh; printf 'echo "ok    two"\nkill -TERM $$\n' > "$q/tests/two-cases.sh"; echo 'echo "FAIL  three"' > "$q/tests/three-cases.sh"; run "$q"
 bad 'case suites' "a stopped suite does not hide a failed one"
-fresh; echo 'exit 9' > "$q/tests/run-all.sh"; run "$q"
+fresh; echo 'exit 9' > "$q/tests/run-all.sh"; settle; run "$q"
 unchecked 'case suites' "a runner that cannot start"
-fresh; rm "$q/tests/run-all.sh"; run "$q"
+fresh; rm "$q/tests/run-all.sh"; settle; run "$q"
 unchecked 'case suites' "a folder without run-all.sh"
 fresh; quick
 unchecked 'case suites' "--no-suites"
 fresh; path=$tmp/farm; rm "$tmp/farm/jq"; run "$q"
 unchecked 'JSON files' "no jq: JSON files are not checked"
-ok "$(line SKIP 'case suites: not checked' && line SKIP 'version: not checked' && echo 1)" "no jq: nor the suites and the version"
+ok "$(line SKIP 'case suites: not checked' && line SKIP 'version[^:]*: not checked' && echo 1)" "no jq: nor the suites and the version"
 ln -s "$(command -v jq)" "$tmp/farm/jq"; rm "$tmp/farm/node"; run "$q"
 unchecked 'node syntax' "no node: node syntax is not checked"
 ok "$(line SKIP 'case suites: not checked' && echo 1)" "no node: nor the suites"
