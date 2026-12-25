@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { actionFailure, failureText } from "@/lib/action-failure";
+import { attempt } from "@/lib/action-failure";
 
 type Result = { ok: true } | { ok: false; message: string };
 
@@ -18,7 +18,7 @@ export function useRowAction() {
 
   function run(words: ActionWords, action: () => Promise<Result>, onOk?: () => void) {
     startTransition(async () => {
-      const r = await action().catch(async (e: unknown): Promise<Result> => ({ ok: false, message: failureText(await actionFailure(e), words) }));
+      const r = await attempt(action, words, (message): Result => ({ ok: false, message }));
       if (r.ok) {
         setError(null);
         onOk?.();
