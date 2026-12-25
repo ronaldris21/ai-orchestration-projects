@@ -143,16 +143,20 @@ export async function removeMemberAction(_prev: ActionState, form: FormData): Pr
   return { ok: "Member removed." };
 }
 
-export async function revokeInviteAction(form: FormData): Promise<void> {
+export async function revokeInviteAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const ctx = await getContext();
-  await revokeWorkspaceInvite(ctx, field(form, "inviteId"));
+  const res = await revokeWorkspaceInvite(ctx, field(form, "inviteId"));
+  if (!res.ok) return { error: res.error };
   revalidatePath("/team");
+  return { ok: "Invite revoked." };
 }
 
-export async function keepInviteAction(form: FormData): Promise<void> {
+export async function keepInviteAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const ctx = await getContext();
-  await keepWorkspaceInvite(ctx, field(form, "inviteId"));
+  const res = await keepWorkspaceInvite(ctx, field(form, "inviteId"));
+  if (!res.ok) return { error: res.error };
   revalidatePath("/team");
+  return { ok: "Invite kept." };
 }
 
 export async function renameWorkspaceAction(_prev: ActionState, form: FormData): Promise<ActionState> {

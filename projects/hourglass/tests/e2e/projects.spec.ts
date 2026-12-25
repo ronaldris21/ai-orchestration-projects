@@ -78,8 +78,9 @@ test("a member sees projects read-only, with no Create button", async ({ page, b
 
   const memberEmail = uniqueEmail("mia");
   await page.goto("/team");
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
   await page.getByLabel("Add new member").fill(memberEmail);
-  await page.getByRole("button", { name: "Invite" }).click();
+  await page.getByRole("button", { name: "Create invite" }).click();
   const link = (await page.getByTestId("invite-link").textContent())?.trim() ?? "";
 
   const memberContext = await browser.newContext(SIGNED_OUT);
