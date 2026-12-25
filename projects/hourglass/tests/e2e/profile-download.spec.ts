@@ -96,9 +96,18 @@ test("download: a signed-out visitor gets no file, even replaying the request th
   }
   await stranger.close();
 
-  // A session that ended since the page loaded: no file, and the card says how to come back.
+  // A session that ended since the page loaded: no file. The server no longer knows it, so it sends the page to sign in.
   let downloads = 0;
   page.on("download", () => (downloads += 1));
+  await page.context().addCookies([{ ...session, value: "forged" }]);
+  await button.click();
+  await expect(page).toHaveURL(/\/login/);
+  expect(downloads).toBe(0);
+
+  // With no cookie at all the request never reaches the action: the card says how to come back.
+  await page.context().addCookies([session]);
+  await page.goto("/profile");
+  await page.waitForLoadState("networkidle");
   await page.context().clearCookies();
   await button.click();
   await expect(page.getByTestId("form-error")).toHaveText("Couldn't download your time entries: you are signed out. Log in in a new tab, then try again.");

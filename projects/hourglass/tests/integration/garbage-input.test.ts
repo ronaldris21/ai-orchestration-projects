@@ -267,7 +267,8 @@ describe("team, workspace, profile and auth actions", () => {
   });
 
   it("the profile's download takes no argument", async () => {
-    await expectNoServerError(() => mine.downloadMyEntries());
+    // Nothing to refuse: whatever it is handed, it answers with the caller's own file (and writes nothing, checked below).
+    await expectNoServerError(() => mine.downloadMyEntries(), { answers: ["ok"] });
   });
 
   it("sign up and log in", async () => {
