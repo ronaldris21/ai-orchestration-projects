@@ -1,0 +1,1214 @@
+{
+ "controls": [
+  {
+   "judge": "lead/projects/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead/projects/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead/projects/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead/projects/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "lead/projects/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead/projects/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user/projects/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user/projects/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user/projects/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user/projects/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user/projects/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user/projects/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access/projects/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access/projects/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access/projects/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access/projects/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access/projects/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access/projects/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  }
+ ],
+ "result": {
+  "hierarchy": {
+   "alpha": 0.05,
+   "flipped": "9/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 3,
+     "strength": 0.42,
+     "won": 1,
+     "tied": 4,
+     "lost": 7,
+     "vsControl": {
+      "p": 0.33,
+      "ci95": [
+       0.14,
+       0.55
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 8,
+     "strength": 1.74,
+     "won": 5,
+     "tied": 6,
+     "lost": 1,
+     "vsControl": {
+      "p": 0.67,
+      "ci95": [
+       0.47,
+       0.84
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 4.5,
+     "strength": 0.66,
+     "won": 1,
+     "tied": 7,
+     "lost": 4,
+     "vsControl": {
+      "p": 0.43,
+      "ci95": [
+       0.19,
+       0.65
+      ]
+     }
+    },
+    "control": {
+     "borda": 5.5,
+     "strength": 0.87,
+     "won": 2,
+     "tied": 7,
+     "lost": 3,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 9,
+     "strength": 2.35,
+     "won": 6,
+     "tied": 6,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.73,
+      "ci95": [
+       0.56,
+       0.89
+      ]
+     }
+    }
+   }
+  },
+  "grouping": {
+   "alpha": 0.19,
+   "flipped": "11/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 2.5,
+     "strength": 0.34,
+     "won": 0,
+     "tied": 5,
+     "lost": 7,
+     "vsControl": {
+      "p": 0.32,
+      "ci95": [
+       0.12,
+       0.54
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 5.5,
+     "strength": 0.85,
+     "won": 1,
+     "tied": 9,
+     "lost": 2,
+     "vsControl": {
+      "p": 0.54,
+      "ci95": [
+       0.37,
+       0.72
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 6.5,
+     "strength": 1.13,
+     "won": 4,
+     "tied": 5,
+     "lost": 3,
+     "vsControl": {
+      "p": 0.61,
+      "ci95": [
+       0.37,
+       0.8
+      ]
+     }
+    },
+    "control": {
+     "borda": 5,
+     "strength": 0.73,
+     "won": 2,
+     "tied": 6,
+     "lost": 4,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 10.5,
+     "strength": 4.18,
+     "won": 9,
+     "tied": 3,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.85,
+      "ci95": [
+       0.68,
+       0.96
+      ]
+     }
+    }
+   }
+  },
+  "density": {
+   "alpha": 0.47,
+   "flipped": "3/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 2.5,
+     "strength": 0.25,
+     "won": 0,
+     "tied": 5,
+     "lost": 7,
+     "vsControl": {
+      "p": 0.5,
+      "ci95": [
+       0.32,
+       0.68
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 7.5,
+     "strength": 1.44,
+     "won": 6,
+     "tied": 3,
+     "lost": 3,
+     "vsControl": {
+      "p": 0.85,
+      "ci95": [
+       0.69,
+       0.96
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 5.5,
+     "strength": 0.71,
+     "won": 4,
+     "tied": 3,
+     "lost": 5,
+     "vsControl": {
+      "p": 0.74,
+      "ci95": [
+       0.51,
+       0.89
+      ]
+     }
+    },
+    "control": {
+     "borda": 2.5,
+     "strength": 0.25,
+     "won": 0,
+     "tied": 5,
+     "lost": 7,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 12,
+     "strength": 15.11,
+     "won": 12,
+     "tied": 0,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.98,
+      "ci95": [
+       0.96,
+       0.99
+      ]
+     }
+    }
+   }
+  },
+  "states": {
+   "alpha": 0.73,
+   "flipped": "1/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 5.5,
+     "strength": 0.83,
+     "won": 5,
+     "tied": 1,
+     "lost": 6,
+     "vsControl": {
+      "p": 0.13,
+      "ci95": [
+       0.06,
+       0.29
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 3.5,
+     "strength": 0.33,
+     "won": 3,
+     "tied": 1,
+     "lost": 8,
+     "vsControl": {
+      "p": 0.06,
+      "ci95": [
+       0.02,
+       0.13
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 0,
+     "strength": 0.04,
+     "won": 0,
+     "tied": 0,
+     "lost": 12,
+     "vsControl": {
+      "p": 0.01,
+      "ci95": [
+       0,
+       0.02
+      ]
+     }
+    },
+    "control": {
+     "borda": 9.5,
+     "strength": 5.62,
+     "won": 9,
+     "tied": 1,
+     "lost": 2,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 11.5,
+     "strength": 17.35,
+     "won": 11,
+     "tied": 1,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.76,
+      "ci95": [
+       0.44,
+       0.9
+      ]
+     }
+    }
+   }
+  },
+  "readability": {
+   "alpha": 0.77,
+   "flipped": "4/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 5,
+     "strength": 0.64,
+     "won": 4,
+     "tied": 2,
+     "lost": 6,
+     "vsControl": {
+      "p": 0.08,
+      "ci95": [
+       0.05,
+       0.15
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 3.5,
+     "strength": 0.34,
+     "won": 2,
+     "tied": 3,
+     "lost": 7,
+     "vsControl": {
+      "p": 0.04,
+      "ci95": [
+       0.02,
+       0.07
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 0.5,
+     "strength": 0.08,
+     "won": 0,
+     "tied": 1,
+     "lost": 11,
+     "vsControl": {
+      "p": 0.01,
+      "ci95": [
+       0,
+       0.03
+      ]
+     }
+    },
+    "control": {
+     "borda": 10.5,
+     "strength": 7.69,
+     "won": 9,
+     "tied": 3,
+     "lost": 0,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 10.5,
+     "strength": 7.69,
+     "won": 9,
+     "tied": 3,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.5,
+      "ci95": [
+       0.41,
+       0.58
+      ]
+     }
+    }
+   }
+  },
+  "overall": {
+   "alpha": 0.58,
+   "flipped": "3/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 3.5,
+     "strength": 0.34,
+     "won": 3,
+     "tied": 1,
+     "lost": 8,
+     "vsControl": {
+      "p": 0.14,
+      "ci95": [
+       0.04,
+       0.34
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 6,
+     "strength": 0.92,
+     "won": 5,
+     "tied": 2,
+     "lost": 5,
+     "vsControl": {
+      "p": 0.31,
+      "ci95": [
+       0.12,
+       0.53
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 0.5,
+     "strength": 0.08,
+     "won": 0,
+     "tied": 1,
+     "lost": 11,
+     "vsControl": {
+      "p": 0.04,
+      "ci95": [
+       0.01,
+       0.1
+      ]
+     }
+    },
+    "control": {
+     "borda": 8,
+     "strength": 2.04,
+     "won": 7,
+     "tied": 2,
+     "lost": 3,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 12,
+     "strength": 19.7,
+     "won": 12,
+     "tied": 0,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.91,
+      "ci95": [
+       0.77,
+       0.95
+      ]
+     }
+    }
+   }
+  }
+ },
+ "notes": [
+  {
+   "judge": "lead/projects/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT copes better with long names and phones and shows relative time, which outweighs LEFT's tidier desktop table.",
+   "flaws": {
+    "c-library": "On phones the client and sort selects are clipped to 'All clien' and 'Name /', and long names are cut after about 16 characters.",
+    "a-frontend-design": "One 372-hour project reduces every other bar to a dot, and the Tracked header does not line up with its figures."
+   }
+  },
+  {
+   "judge": "lead/projects/batch1",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "Desktop is close, but LEFT is tighter and its phone controls are intact while RIGHT's are clipped.",
+   "flaws": {
+    "b-impeccable": "The phone table header crams 'Name' and 'Client' together over a stacked cell, and Tracked is misaligned.",
+    "c-library": "Phone filter and sort selects are too narrow for their labels ('All clien', 'Name /')."
+   }
+  },
+  {
+   "judge": "lead/projects/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT gets to the projects sooner, aligns its columns and handles no-match better, especially on a phone.",
+   "flaws": {
+    "d-critic": "The long client name is cut to 'Municipal Water Authority of the L...' even in a row that already has two lines.",
+    "control": "On phones four rows of controls plus the count push the list down to nearly half of the screen."
+   }
+  },
+  {
+   "judge": "lead/projects/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows more data, keeps long names whole and has the clearer no-match state.",
+   "flaws": {
+    "b-impeccable": "Long project names are cut on desktop and phone, and billable status is cut off in many phone rows.",
+    "d-critic": "The phone view has no page title, and the long client name is still cut on desktop."
+   }
+  },
+  {
+   "judge": "lead/projects/batch1",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT gives more room to projects and holds up with long names and phone widths, where LEFT clips labels and data.",
+   "flaws": {
+    "c-library": "Phone selects are clipped to 'All clien' and 'Name /', and the long project name is cut after about 16 characters.",
+    "d-critic": "The phone view drops the page title, and one very long name takes five lines."
+   }
+  },
+  {
+   "judge": "lead/projects/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT gets to the projects sooner on every screen, keeps long names whole and shows what can be sorted, while LEFT spends space on bars one large project makes useless.",
+   "flaws": {
+    "a-frontend-design": "The tracked bars collapse to stubs beside one 372-hour project, yet take the width that would have shown the full long name.",
+    "d-critic": "The title and all controls are squeezed into one line, so the page title is weak and disappears on phones."
+   }
+  },
+  {
+   "judge": "lead/projects/batch2",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT shows every name in full and a clean time column, which matters more than LEFT's bars that fail as soon as one project is large.",
+   "flaws": {
+    "a-frontend-design": "The bars are near-empty for all but one project and push long names and clients into truncation.",
+    "control": "On phones four rows of controls plus a count line push the first project to almost half way down the screen."
+   }
+  },
+  {
+   "judge": "lead/projects/batch2",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "RIGHT is the tighter layout, but its chopped phone dropdowns and cut names look broken with real data, while LEFT reads correctly everywhere.",
+   "flaws": {
+    "control": "Phone controls take four rows plus a count line, so the list starts almost half way down.",
+    "c-library": "On phones the three filter dropdowns are too narrow for their own labels and long project names are cut to two words."
+   }
+  },
+  {
+   "judge": "lead/projects/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT reaches the projects much sooner, especially on phones, and stays even and calm; cutting an occasional very long name is the smaller cost.",
+   "flaws": {
+    "b-impeccable": "Long project names are cut to one line on desktop, which hides the phase number that identifies the project.",
+    "control": "The phone view spends almost half the screen on stacked controls and wrapped sub-lines before showing a few projects."
+   }
+  },
+  {
+   "judge": "lead/projects/batch2",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT gives the same facts in a calmer table that starts higher on desktop and phone, without bars that stop working with real data.",
+   "flaws": {
+    "a-frontend-design": "The tracked bars are slivers for all but one project and have no header, so they add noise rather than comparison.",
+    "b-impeccable": "The long project name is cut to one line on desktop, and the phone header crams Name and Client together over a single column."
+   }
+  },
+  {
+   "judge": "lead/projects/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT's table is cleaner, better aligned and shows what can be sorted, while LEFT's bars stop meaning anything as soon as one project is large.",
+   "flaws": {
+    "a-frontend-design": "The unlabelled bars collapse to dots next to one 372-hour project, so a whole column carries no information.",
+    "c-library": "On the phone the client and sort filters are clipped to 'All clie' and 'Name', so you can't read what they are set to."
+   }
+  },
+  {
+   "judge": "lead/projects/batch3",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows more projects, keeps the full long name and stays legible on the phone, where RIGHT clips its filters and names.",
+   "flaws": {
+    "d-critic": "The page title is small next to the controls on desktop and missing on the phone.",
+    "c-library": "On the phone the client and sort filters are clipped to unreadable stubs and the long project becomes 'Regional reporti...'."
+   }
+  },
+  {
+   "judge": "lead/projects/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT puts more projects on screen, especially on the phone, and gives the no-match state real actions.",
+   "flaws": {
+    "control": "On the phone, five stacked rows of title and controls push the first project almost halfway down the screen.",
+    "d-critic": "The long client name is always cut with an ellipsis, and the title disappears on the phone."
+   }
+  },
+  {
+   "judge": "lead/projects/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT keeps long names and billable status readable at every size and gives the no-match state clear next steps.",
+   "flaws": {
+    "d-critic": "The title is small beside the controls and missing on the phone.",
+    "b-impeccable": "The phone table header shows a stray 'Client' column with nothing under it, while names and billable status are cut to make room for the pencil."
+   }
+  },
+  {
+   "judge": "lead/projects/batch3",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "The desktop tables are close, but RIGHT is a little tighter and its phone filters are readable where LEFT's are visibly clipped.",
+   "flaws": {
+    "c-library": "On the phone the client and sort filters are clipped to 'All clie' and 'Name', which looks broken.",
+    "b-impeccable": "The phone table header shows 'Client' beside 'Name' with no column under it, and there is no visible way to know other columns sort."
+   }
+  },
+  {
+   "judge": "lead/projects/batch4",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT shows full names and clear hours with ugly data, while RIGHT spends that width on bars that one outlier makes useless.",
+   "flaws": {
+    "control": "On phones four stacked control rows and a count push the first project far down, and rows vary in height.",
+    "a-frontend-design": "The bars take width from names yet show only dots in 1-list because one project dwarfs the rest."
+   }
+  },
+  {
+   "judge": "lead/projects/batch4",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT is tighter and calmer and gets to the projects sooner, while RIGHT's bars add noise with uneven data.",
+   "flaws": {
+    "b-impeccable": "The long project name is cut to one line on desktop, losing the ending that identifies the phase.",
+    "a-frontend-design": "Twelve of thirteen bars in 1-list are near-empty tracks, and they squeeze the name and client columns."
+   }
+  },
+  {
+   "judge": "lead/projects/batch4",
+   "left": "c-library",
+   "right": "control",
+   "overall": "right",
+   "why": "A close call: RIGHT keeps every name and filter label readable, while LEFT ships clipped phone filters and cut names.",
+   "flaws": {
+    "c-library": "On phones the three selects are squeezed until their labels are cut off mid-word.",
+    "control": "On phones four stacked control rows and a count take almost half the screen before the first project."
+   }
+  },
+  {
+   "judge": "lead/projects/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "A close call: RIGHT is more compact, but LEFT keeps long project and client names fully readable and the hours clearer.",
+   "flaws": {
+    "control": "On phones four control rows plus a count push the list down, and wrapped lines make rows uneven.",
+    "b-impeccable": "Long project and client names are cut on desktop, and most phone sublines lose their billable status."
+   }
+  },
+  {
+   "judge": "lead/projects/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT gets to the data fastest and handles long names, no match and phones better than RIGHT.",
+   "flaws": {
+    "d-critic": "The page title is small beside the search box and disappears on phones.",
+    "a-frontend-design": "The bars collapse to dots next to the 372-hour project while taking width from names that are then cut."
+   }
+  },
+  {
+   "judge": "user/projects/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT answers where the time went faster and keeps names and phone filters readable, though it is a close call because one huge project makes the bars useless.",
+   "flaws": {
+    "c-library": "On a phone the client and sort filters are cut off so I can't read what they are set to.",
+    "a-frontend-design": "One very large project squashes every other bar to a dot, so the bar column is wasted space in the main list."
+   }
+  },
+  {
+   "judge": "user/projects/batch1",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "The desktop lists are nearly equal, but LEFT is tighter and its phone filters are readable while RIGHT's are cut off.",
+   "flaws": {
+    "b-impeccable": "There is no visible hint that I can sort by tracked time, and the phone has no sort control.",
+    "c-library": "Phone filters are cut off mid-word, so I can't tell what they are set to."
+   }
+  },
+  {
+   "judge": "user/projects/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT gets me to my projects faster, especially on a phone, and flags non-billable work.",
+   "flaws": {
+    "d-critic": "The long client name is still cut off, and the phone has no page title.",
+    "control": "On a phone four rows of controls push the project list halfway down the screen."
+   }
+  },
+  {
+   "judge": "user/projects/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows more projects, reads fully on a phone and makes non-billable projects and sorting easy to spot.",
+   "flaws": {
+    "b-impeccable": "On a phone the billable status is cut off, which is what I need when billing.",
+    "d-critic": "On a phone one very long project name takes five lines, and there is no page title."
+   }
+  },
+  {
+   "judge": "user/projects/batch1",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows more of my projects and nothing important is cut off on a phone.",
+   "flaws": {
+    "c-library": "Phone filters and billable status are cut off mid-word.",
+    "d-critic": "On a phone one very long project name takes five lines, and there is no page title."
+   }
+  },
+  {
+   "judge": "user/projects/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT gets me to a project and its hours sooner, shows the full name and gives usable ways out of an empty search.",
+   "flaws": {
+    "a-frontend-design": "Bars are almost empty for every project but one, while the long project name is cut off just before 'phase 3b'.",
+    "d-critic": "The phone view drops the page title, and the one-row toolbar is a little crowded."
+   }
+  },
+  {
+   "judge": "user/projects/batch2",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT shows full project and client names and clear hours, while LEFT spends that width on bars that mostly say nothing.",
+   "flaws": {
+    "a-frontend-design": "The bar column is meaningless with one large project and squeezes the names until they are cut.",
+    "control": "On the phone the filters, sort and search take four rows, and long names make rows very tall."
+   }
+  },
+  {
+   "judge": "user/projects/batch2",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "RIGHT is tighter and easier to sort, but LEFT lets me read every name and filter, which matters when I choose what to bill.",
+   "flaws": {
+    "control": "The phone view spends four rows on controls before the first project.",
+    "c-library": "Phone filters are clipped to 'All clier' and 'Name A', and long names lose the part that tells them apart."
+   }
+  },
+  {
+   "judge": "user/projects/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "right",
+   "why": "LEFT is more compact, but RIGHT lets me tell long-named projects apart and read billable status and hours without guessing.",
+   "flaws": {
+    "b-impeccable": "Long names are cut before 'phase 3b', and phone rows cut 'Billable' and 'Non-billable' as well.",
+    "control": "The phone view stacks filters, sort, search and count before the first project."
+   }
+  },
+  {
+   "judge": "user/projects/batch2",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT is a calmer, tighter list that shows the same hours without bars that say little when one project dominates.",
+   "flaws": {
+    "a-frontend-design": "Bars are slivers for 11 of 13 projects and take width from project and client names.",
+    "b-impeccable": "Long names are cut to one line, and the phone header lists 'Client' over a column that isn't there."
+   }
+  },
+  {
+   "judge": "user/projects/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT is readable on both desktop and phone and shows relative time, while RIGHT's phone filters look broken; it is close because RIGHT's desktop table is cleaner and visibly sortable.",
+   "flaws": {
+    "a-frontend-design": "In 1-list the bars are useless stubs because one project has 372 hours, and they take room from the names.",
+    "c-library": "On the phone the client and sort filters are clipped to 'All clier' and 'Name A'."
+   }
+  },
+  {
+   "judge": "user/projects/batch3",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT gets me to my projects faster, shows full names, flags the non-billable ones and works properly on a phone.",
+   "flaws": {
+    "d-critic": "On the phone the page title is gone and the longest name takes five lines.",
+    "c-library": "On the phone the filter labels are clipped to 'All clier' and 'Name A'."
+   }
+  },
+  {
+   "judge": "user/projects/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT is quicker for finding a project, especially on a phone, and has the more helpful no-match screen.",
+   "flaws": {
+    "control": "On the phone filters, sort, search and count push the first project almost halfway down the screen.",
+    "d-critic": "Long client names are cut ('Municipal Water Authority of the L...')."
+   }
+  },
+  {
+   "judge": "user/projects/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT shows more of my projects, with full names and clear billable status, and helps more when a search finds nothing.",
+   "flaws": {
+    "d-critic": "On the phone there is no page title and the longest name takes five lines.",
+    "b-impeccable": "Long names are cut, and on the phone even the billable status is cut off for many projects."
+   }
+  },
+  {
+   "judge": "user/projects/batch3",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT is tidier and works on a phone, while LEFT's clipped phone filters look like a bug; it is close because LEFT shows I can sort by time tracked.",
+   "flaws": {
+    "c-library": "On the phone the client and sort filters are clipped to 'All clier' and 'Name A'.",
+    "b-impeccable": "Nothing shows that Tracked can be sorted, and the phone table heading reads 'Name Client' over one column."
+   }
+  },
+  {
+   "judge": "user/projects/batch4",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT lets me read every name and hour on the desktop list without noise, which outweighs its longer phone header.",
+   "flaws": {
+    "control": "On the phone, four rows of controls plus a count push the list down and leave about 7 projects visible.",
+    "a-frontend-design": "Bars take a wide column, are useless with one big project, and cause the project and client names to be cut."
+   }
+  },
+  {
+   "judge": "user/projects/batch4",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT gets me to names and hours faster and shows more rows, while RIGHT's bars mostly say nothing in the ordinary list.",
+   "flaws": {
+    "b-impeccable": "The long project name is cut to one line, so 'phase 3b' is lost.",
+    "a-frontend-design": "Bars reduced to dots by one 372-hour project use up width that names need."
+   }
+  },
+  {
+   "judge": "user/projects/batch4",
+   "left": "c-library",
+   "right": "control",
+   "overall": "right",
+   "why": "It is close, but RIGHT never hides a name or a filter value, while LEFT's clipped phone filters look like a bug.",
+   "flaws": {
+    "c-library": "On the phone the three filters are clipped to 'All clier' and 'Name /', so I must guess what they do.",
+    "control": "On the phone, the stacked controls and count push the list down so few projects show."
+   }
+  },
+  {
+   "judge": "user/projects/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "It is close: RIGHT shows more projects sooner on every screen, and its cut names affect only the rare very long ones.",
+   "flaws": {
+    "control": "On the phone, four stacked rows and a count line come before the first project.",
+    "b-impeccable": "Long project and client names are cut to one line, losing the part that tells phases apart."
+   }
+  },
+  {
+   "judge": "user/projects/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT shows more projects, flags non-billable work and helps me recover from a wrong search or archive.",
+   "flaws": {
+    "d-critic": "The phone view drops the page title, and a very long name takes five lines there.",
+    "a-frontend-design": "Bars shrink to dots because of one 372-hour project, and they cost width that names need."
+   }
+  },
+  {
+   "judge": "access/projects/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "The right's phone layout is legible where the left clips filter labels, though the right gives up visible desktop sorting.",
+   "flaws": {
+    "c-library": "Phone filter labels clipped ('All clie', 'Name /').",
+    "a-frontend-design": "Desktop Client and Tracked headers show no way to sort; the long name still ends in an ellipsis."
+   }
+  },
+  {
+   "judge": "access/projects/batch1",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "The left has no clipped phone controls, and the right's desktop sort cues do not make up for unreadable filter labels.",
+   "flaws": {
+    "b-impeccable": "Desktop Client and Tracked headers show no sort cue; long name is truncated.",
+    "c-library": "Phone filter labels clipped ('All clie', 'Name /')."
+   }
+  },
+  {
+   "judge": "access/projects/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "The left is denser, has clearer empty-state actions and visible sorting, with no real loss in legibility.",
+   "flaws": {
+    "d-critic": "Read-only note is small grey text and the long client name is truncated on desktop.",
+    "control": "Phone controls push the list far down and 'Clear search' does not look like a button."
+   }
+  },
+  {
+   "judge": "access/projects/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "The right shows long names and billing status without cutting them and makes empty-state actions obvious.",
+   "flaws": {
+    "b-impeccable": "Phone meta line truncates billing status ('Non-billa...') and the long name.",
+    "d-critic": "Read-only note is small grey text and the long client name is still truncated."
+   }
+  },
+  {
+   "judge": "access/projects/batch1",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "The right is readable on a phone and shows names and status whole, while the left clips its filter labels.",
+   "flaws": {
+    "c-library": "Phone filter labels clipped ('All clie', 'Name /') and billing status truncated.",
+    "d-critic": "Read-only note is small grey text and the long client name is truncated on desktop."
+   }
+  },
+  {
+   "judge": "access/projects/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows long names whole, marks non-billable clearly, offers Undo and a visible clear action.",
+   "flaws": {
+    "a-frontend-design": "Long project name truncated on desktop and phone, with unlabelled sliver bars beside it.",
+    "d-critic": "Phone drops the 'Projects' heading, so the page starts on a search box with no title."
+   }
+  },
+  {
+   "judge": "access/projects/batch2",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT never hides a name or client and labels a member's time where it is read.",
+   "flaws": {
+    "a-frontend-design": "Project and client names truncated on desktop and phone.",
+    "control": "Phone stacks three full rows of controls and wraps subtitles, pushing data far down."
+   }
+  },
+  {
+   "judge": "access/projects/batch2",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT keeps names, filters and the member's 'Your time' legible, while RIGHT clips them, badly on phone.",
+   "flaws": {
+    "control": "Phone stacks full-width controls, so the list starts low and long rows get tall.",
+    "c-library": "Phone filter selects are cut off ('All clier', 'Name A') and the long project name is unreadable."
+   }
+  },
+  {
+   "judge": "access/projects/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT keeps names, clients and billable status readable on every screen.",
+   "flaws": {
+    "b-impeccable": "Phone rows truncate billable status ('Billa...', 'Non-billa...').",
+    "control": "Phone spends the top of the screen on stacked controls."
+   }
+  },
+  {
+   "judge": "access/projects/batch2",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT shows more of long names and keeps billable status readable on phone.",
+   "flaws": {
+    "a-frontend-design": "Unlabelled bars that are invisible slivers beside the outlier, and long names still end in '...'.",
+    "b-impeccable": "Phone truncates billable status and long names to fit an extra edit icon."
+   }
+  },
+  {
+   "judge": "access/projects/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT keeps phone filters and row details readable; desktop is nearly the same.",
+   "flaws": {
+    "a-frontend-design": "Tracked bars are tiny color slivers that carry almost no information when one project dominates (1-list, 6-dark); 8-find frame 1 shows 'Fleet' typed with the list unfiltered.",
+    "c-library": "Phone filter selects are cut off to 'All clier' and 'Name A' (7-phone)."
+   }
+  },
+  {
+   "judge": "access/projects/batch3",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT reads fully on phone, fits more rows and gives clear recovery actions on no match.",
+   "flaws": {
+    "d-critic": "Phone drops the visible 'Projects' title, and the member note is very small grey text.",
+    "c-library": "Phone filters read 'All clier' and 'Name A' and row meta is cut (7-phone)."
+   }
+  },
+  {
+   "judge": "access/projects/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows more projects sooner, especially on phone, and its no-match actions look clickable.",
+   "flaws": {
+    "control": "Phone controls push the list far down, and 'Clear search' looks like plain text (7-phone, 4-no-match).",
+    "d-critic": "Client names are cut with an ellipsis, and the phone page loses its 'Projects' title."
+   }
+  },
+  {
+   "judge": "access/projects/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT keeps names and billable status readable, above all on phone.",
+   "flaws": {
+    "d-critic": "Phone has no 'Projects' title, and the member note is very small (3-plain-member).",
+    "b-impeccable": "Phone rows truncate client and billable status next to the extra pencil button (7-phone)."
+   }
+  },
+  {
+   "judge": "access/projects/batch3",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT's phone filters are readable while LEFT's are clipped.",
+   "flaws": {
+    "c-library": "Phone filter selects are cut to 'All clier' and 'Name A' (7-phone).",
+    "b-impeccable": "Phone rows truncate billable status, and the create button shrinks to '+ Create'."
+   }
+  },
+  {
+   "judge": "access/projects/batch4",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT shows every name and billable status without truncation, which matters more than RIGHT's mostly tiny bars.",
+   "flaws": {
+    "control": "Phone stacks a full-width sort select, search and count, pushing the list down and wrapping 'Billable' onto its own line.",
+    "a-frontend-design": "Long project and client names and phone billable status are cut off."
+   }
+  },
+  {
+   "judge": "access/projects/batch4",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT loses less text, especially on phone, and its bars help compare hours in the large list.",
+   "flaws": {
+    "b-impeccable": "Phone rows clip billable status and long names are cut to a single line on desktop.",
+    "a-frontend-design": "Bars are invisible slivers next to the 372-hour outlier, and long names and phone meta still truncate."
+   }
+  },
+  {
+   "judge": "access/projects/batch4",
+   "left": "c-library",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT shows full names and readable phone filters, while LEFT's phone selects are cut off.",
+   "flaws": {
+    "c-library": "Phone filter and sort selects are clipped to 'All clie' and 'Name /'.",
+    "control": "Phone filters, sort, search and count stack into four rows that push the list down."
+   }
+  },
+  {
+   "judge": "access/projects/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT keeps names and billable status readable on desktop and phone.",
+   "flaws": {
+    "control": "Phone filters, sort, search and count take four rows before the list.",
+    "b-impeccable": "Long names and phone billable status are cut off."
+   }
+  },
+  {
+   "judge": "access/projects/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT shows more rows and fuller text with clearer recovery actions.",
+   "flaws": {
+    "d-critic": "Phone has no 'Projects' page heading, search is cramped, and the member note is very small.",
+    "a-frontend-design": "Long names, client names and phone billable status are truncated."
+   }
+  }
+ ]
+}

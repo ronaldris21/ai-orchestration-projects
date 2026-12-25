@@ -45,8 +45,9 @@ fi
 if git merge-base --is-ancestor "$base" "$head"; then echo "fresh: $head contains $base"; exit 0; fi
 missing=$(git rev-list --count "$head..$base") || cant "cannot compare $head with $base"
 mb=$(git merge-base "$head" "$base") || cant "no merge base between $head and $base"
-theirs=$(git diff --name-only "$mb" "$base") || cant "git diff $mb $base failed"
-ours=$(git diff --name-only "$mb" "$head") || cant "git diff $mb $head failed"
+# --no-renames: code moved into a docs or tooling path still counts by the path it left.
+theirs=$(git diff --no-renames --name-only "$mb" "$base") || cant "git diff $mb $base failed"
+ours=$(git diff --no-renames --name-only "$mb" "$head") || cant "git diff $mb $head failed"
 code=$(grep -vE "$AI_TOOLING_RE" <<<"$theirs" || true)
 if [ -z "$code" ]; then echo "fresh enough: $missing base commit(s) behind, docs/tooling-only"; exit 0; fi
 mine=$(grep -vE "$AI_TOOLING_RE" <<<"$ours" || true)
