@@ -83,6 +83,7 @@ stale-role-check	role-read-before-lock,request-role-trusted-in-write	projects/ho
 stale-url-read	-	none
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 ticket-id-collision	duplicate-ticket-id,highest-plus-one-id	ai-setup/bin/ai-next-id (locked allocation), ai-setup/bin/ai-ticket-guard (hook), ai-setup/tests/ai-next-id-cases.sh
+time-column-type-drift	timestamp-without-time-zone,non-integer-seconds	projects/hourglass/tests/integration/schema-workspace-id.test.ts
 tombstone-purge-bypassed	scheduled-purge-scoped-to-workspace,purge-needs-update-grant,purge-stamps-fresh-on-backlog	projects/hourglass/tests/integration/tombstone-purge.test.ts (cross-workspace purge, least-privilege role, lock timeout), projects/hourglass/src/server/tombstone-purge.test.ts (lastDrainedAt on more:true and busy), projects/hourglass/tests/e2e/health.spec.ts
 tooling-tests-not-run	tooling-change-merged-untested	$AI_SETUP_ROOT/bin/ai-review-gate (requires ai-setup/tests/run-all.sh's record at ready and merge; bin/ai-sync-tooling runs it before its push; tests: ai-setup/tests/ai-guard-cases.sh, run-all-cases.sh, ai-fail-closed-cases.sh)
 unauthenticated-action	server-action-without-session	projects/hourglass/tests/unit/action-auth.test.ts
