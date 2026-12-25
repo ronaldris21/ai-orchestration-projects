@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ai-risk <ticket file or ID> [--diff <git-range>]
-# An ID (CLK-12) names the one <ID>-*.md or <ID>.md in AI_SETUP_TICKETS.
+# An ID (CLK-12) names the one <ID>-*.md or <ID>.md in AI_SETUP_TICKETS, in any mix of upper and lower case.
 # Prints one word, "high" or "normal", and for "high" the reason on stderr. High when the ticket says `risk: high`, when
 # its `touches:` or a path changed in <git-range> (e.g. origin/dev...HEAD, in the current repository) matches an entry of
 # "riskPaths", or when the list or the diff cannot be read. The list is config.json as on origin/dev (_ai-lib.sh), so
@@ -21,11 +21,14 @@ esac
 if [[ $ticket =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+[A-Za-z]?$ ]]; then
   id=$ticket; ticket=""; tdir=${AI_SETUP_TICKETS:-}
   [ -n "$tdir" ] || die "ai-risk: set AI_SETUP_TICKETS to look up $id, or pass the ticket file"
-  for f in "$tdir/$id"-*.md "$tdir/$id.md"; do
+  # Both names are globs ([m]d), so nocaseglob reads them alike: a literal $id.md would follow the file system's case rule.
+  shopt -s nocaseglob
+  for f in "$tdir/$id"-*.md "$tdir/$id".[m]d; do
     [ -f "$f" ] || continue
     [ -z "$ticket" ] || die "ai-risk: $id is ambiguous: $ticket and $f"
     ticket=$f
   done
+  shopt -u nocaseglob
   [ -n "$ticket" ] || die "ai-risk: no ticket $id in $tdir"
 fi
 [ -f "$ticket" ] && [ -r "$ticket" ] || die "ai-risk: no ticket file $ticket that can be read"
