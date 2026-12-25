@@ -1,6 +1,7 @@
 import type { Browser, Locator, Page } from "@playwright/test";
-import { expect, SIGNED_OUT, test } from "./fixtures/account";
-import { signUp, submitted, uniqueEmail } from "./helpers";
+import { ACCOUNT_NAME, expect, SIGNED_OUT, test } from "./fixtures/account";
+import { shownBox, signUp, submitted, uniqueEmail } from "./helpers";
+import { closeInvite, createInvite, inviteButton, inviteDialog, invitePerson, tab } from "./team-steps";
 
 /** Opens a person's role menu and picks a role, up to the question that asks before it changes. */
 async function pickRole(row: Locator, name: string, role: "Admin" | "Member") {
@@ -18,10 +19,9 @@ test.describe("in Olga Agency", () => {
     const memberEmail = uniqueEmail("max");
 
     await page.goto("/team");
-    await page.getByLabel("Add new member").fill(memberEmail);
-    await page.getByRole("button", { name: "Invite" }).click();
-    const link = (await page.getByTestId("invite-link").textContent())?.trim() ?? "";
+    const link = await invitePerson(page, memberEmail);
     expect(link).toMatch(/\/invite\/[\w-]+$/);
+    await tab(page, "Pending invites").click();
     await expect(page.getByTestId("invite-row")).toContainText(memberEmail);
     // On a phone, revoking waits behind the row's menu, as removing a member does.
     const wide = page.viewportSize()!;
@@ -45,8 +45,13 @@ test.describe("in Olga Agency", () => {
     // As a member in Olga's workspace: sees the team, but no management controls.
     await max.goto("/team");
     await expect(max.getByTestId("member-row")).toHaveCount(2);
-    await expect(max.getByLabel("Add new member")).toHaveCount(0);
+    await expect(inviteButton(max)).toHaveCount(0);
+    await expect(max.getByRole("navigation", { name: "Team lists" })).toHaveCount(0);
     await expect(max.getByRole("button", { name: /Remove/ })).toHaveCount(0);
+    // The invites' address gives a member the members.
+    await max.goto("/team?tab=invites");
+    await expect(max.getByTestId("member-row")).toHaveCount(2);
+    await expect(max.getByRole("heading", { name: "Pending invites" })).toHaveCount(0);
 
     // The switcher lists both workspaces and switches back to his own.
     await max.getByTestId("workspace-switcher").locator("summary").click();
@@ -54,7 +59,7 @@ test.describe("in Olga Agency", () => {
     await expect(max.getByTestId("workspace-name")).toHaveText("Max Solo");
 
     // Olga promotes Max to admin, then removes him.
-    await page.reload();
+    await page.goto("/team");
     const maxRow = page.getByTestId("member-row").filter({ hasText: "Max Member" });
     await pickRole(maxRow, "Max Member", "Admin");
     await submitted(page, () => confirmRole(page, "Make admin"));
@@ -114,20 +119,11 @@ test("CLK-43: after a role change the role control and the badge agree, with and
   await expect(control).toHaveAccessibleName("Role for Sam Member: Admin");
 });
 
-/** Invites someone from this person's Team page and returns the link. */
-async function invitePerson(page: Page, email: string) {
-  await page.getByLabel("Add new member").fill(email);
-  await submitted(page, () => page.getByRole("button", { name: "Invite" }).click());
-  await expect(page.getByTestId("invite-row").filter({ hasText: email })).toBeVisible();
-  return (await page.getByTestId("invite-link").textContent())?.trim() ?? "";
-}
-
 /** The owner (on `owner`) invites a new person as an admin; they sign up, accept in their own browser and open the Team page. */
 async function joinAsAdmin(browser: Browser, owner: Page, name: string) {
   const email = uniqueEmail("adm");
   await owner.goto("/team");
-  await owner.getByLabel("Role", { exact: true }).selectOption("admin");
-  const link = await invitePerson(owner, email);
+  const link = await invitePerson(owner, email, "admin");
   const context = await browser.newContext(SIGNED_OUT);
   const page = await context.newPage();
   await signUp(page, { name, email, workspace: `${name} Solo` });
@@ -168,7 +164,7 @@ test("CLK-190: an admin can step down to member and, promoted again, leave the w
   await pickRole(row, "Stella Step", "Member");
   await admin.getByRole("dialog", { name: "Step down to member?" }).getByRole("button", { name: "Step down" }).click();
   await expect(row.getByTestId("role-badge")).toHaveText("Member");
-  await expect(admin.getByLabel("Add new member")).toHaveCount(0);
+  await expect(inviteButton(admin)).toHaveCount(0);
 
   await page.reload();
   const ownerRow = page.getByTestId("member-row").filter({ hasText: "Stella Step" });
@@ -196,25 +192,31 @@ test("CLK-357: a removed admin's invites are marked not valid, and a kept one wo
   // Stepping down and leaving say what stops working. Both are cancelled here.
   const own = admin.getByTestId("member-row").filter({ hasText: "Ira Inviter" });
   const mine = "2 pending invites you sent stop working until an owner or admin keeps them.";
-  for (const [control, title] of [["Step down to member", "Step down to member?"], ["Leave workspace", /^Leave /]] as const) {
-    await own.getByRole("button", { name: control }).click();
+  const questions: [() => Promise<void>, string | RegExp][] = [
+    [() => pickRole(own, "Ira Inviter", "Member"), "Step down to member?"],
+    [() => own.getByRole("button", { name: "Leave workspace" }).click(), /^Leave /],
+  ];
+  for (const [ask, title] of questions) {
+    await ask();
     const dialog = admin.getByRole("dialog", { name: title });
     await expect(dialog).toContainText(mine);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
   }
 
-  await page.goto("/team");
+  await page.goto("/team?tab=invites");
   const rows = page.getByTestId("invite-row");
   const kept = rows.filter({ hasText: first });
   await expect(rows).toHaveCount(2);
   await expect(page.getByRole("button", { name: "Keep invite" })).toHaveCount(0);
   await expect(page.getByText("Not valid.")).toHaveCount(0);
 
+  await tab(page, "Members").click();
   await page.getByRole("button", { name: "Remove Ira Inviter" }).click();
   const remove = page.getByRole("dialog", { name: "Remove Ira Inviter?" });
   await expect(remove).toContainText("2 pending invites they sent stop working until an owner or admin keeps them.");
   await submitted(page, () => remove.getByRole("button", { name: "Remove member" }).click());
+  await tab(page, "Pending invites").click();
   const mark = "Not valid. Sent by Ira Inviter, who can no longer invite people.";
   await expect(kept).toContainText(mark);
   await expect(rows.filter({ hasText: second })).toContainText(mark);
@@ -228,6 +230,7 @@ test("CLK-357: a removed admin's invites are marked not valid, and a kept one wo
   await submitted(page, () => kept.getByRole("button", { name: "Keep invite" }).click());
   await expect(kept).not.toContainText("Not valid.");
   await expect(kept.getByRole("button", { name: "Keep invite" })).toHaveCount(0);
+  await expect(kept.getByRole("button", { name: "Copy link" })).toBeFocused();
   await expect(rows.filter({ hasText: second })).toContainText(mark);
 
   await signUp(invitee, { name: "Nia Newcomer", email: first, workspace: "Nia Solo" });
@@ -235,9 +238,134 @@ test("CLK-357: a removed admin's invites are marked not valid, and a kept one wo
   await invitee.getByRole("button", { name: "Accept invite" }).click();
   await expect(invitee).toHaveURL(/\/tracker$/);
   await page.reload();
-  await expect(page.getByTestId("member-row").filter({ hasText: "Nia Newcomer" })).toBeVisible();
   await expect(rows).toHaveCount(1);
+  await tab(page, "Members").click();
+  await expect(page.getByTestId("member-row").filter({ hasText: "Nia Newcomer" })).toBeVisible();
 
   await inviteeContext.close();
   await context.close();
+});
+
+test("the tabs carry the counts and keep the address, and each list has its own search and empty state", async ({ page, addMember }) => {
+  await addMember("Sam Member");
+  await addMember("Ivy Idle");
+  await page.goto("/team");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Team · 3");
+  await expect(tab(page, "Members")).toHaveText("Members 3");
+  await expect(tab(page, "Members")).toHaveAttribute("aria-current", "page");
+  await expect(tab(page, "Pending invites")).toHaveText("Pending invites 0");
+
+  await tab(page, "Pending invites").click();
+  await expect(page).toHaveURL(/\/team\?tab=invites$/);
+  await expect(tab(page, "Pending invites")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("No pending invites", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("member-row")).toHaveCount(0);
+
+  const [wanted, other] = [uniqueEmail("wanted"), uniqueEmail("other")];
+  await invitePerson(page, wanted);
+  await invitePerson(page, other);
+  await expect(tab(page, "Pending invites")).toHaveText("Pending invites 2");
+  await page.getByRole("searchbox", { name: "Search invites" }).fill(wanted);
+  await expect(page.getByTestId("invite-row")).toHaveCount(1);
+  await expect(page.getByText("1 of 2 invites")).toBeVisible();
+
+  await tab(page, "Members").click();
+  const search = page.getByRole("searchbox", { name: "Search members" });
+  await expect(search).toHaveValue("");
+  await expect(page.getByTestId("member-row")).toHaveCount(3);
+  await search.fill("zzz");
+  await expect(page.getByText('No members match "zzz"')).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page.getByTestId("member-row")).toHaveCount(3);
+  await expect(search).toBeFocused();
+
+  await page.goto("/team?tab=invites");
+  await expect(page.getByTestId("invite-row")).toHaveCount(2);
+});
+
+test("B01: after an admin is invited, the next invite starts as Member", async ({ page }) => {
+  await page.goto("/team");
+  await createInvite(page, uniqueEmail("boss"), "admin");
+  const dialog = inviteDialog(page);
+  await dialog.getByRole("button", { name: "Invite another" }).click();
+  await expect(dialog.getByLabel("Role", { exact: true })).toHaveValue("member");
+  await expect(dialog.getByLabel("Add new member")).toHaveValue("");
+
+  await closeInvite(page);
+  await expect(inviteButton(page)).toBeFocused();
+  await expect(tab(page, "Pending invites")).toHaveText("Pending invites 1");
+});
+
+test("B10: a revoked invite leaves no link behind", async ({ page }) => {
+  const email = uniqueEmail("gone");
+  await page.goto("/team");
+  await invitePerson(page, email);
+  // By the tab, not by address: whatever the page kept of the invite is still there to show.
+  await tab(page, "Pending invites").click();
+  await page.getByRole("button", { name: `Revoke the invite for ${email}` }).click();
+  await submitted(page, () => page.getByRole("dialog").getByRole("button", { name: "Revoke invite" }).click());
+  await expect(page.getByTestId("invite-row")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Pending invites" })).toBeFocused();
+  await expect(page.getByTestId("invite-link")).toHaveCount(0);
+  await inviteButton(page).click();
+  await expect(inviteDialog(page).getByLabel("Add new member")).toHaveValue("");
+  await expect(page.getByTestId("invite-link")).toHaveCount(0);
+});
+
+test("B09: a revoke the server refuses says so, and the invite stays", async ({ page, db, workspace }) => {
+  const email = uniqueEmail("kept");
+  await page.goto("/team");
+  await invitePerson(page, email);
+  await tab(page, "Pending invites").click();
+  await expect(page.getByTestId("invite-row")).toHaveCount(1);
+  // The role is taken away behind the open page, as another owner or admin would.
+  await db`update workspace_members set role = 'member' where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
+
+  await page.getByRole("button", { name: `Revoke the invite for ${email}` }).click();
+  const dialog = page.getByRole("dialog");
+  await submitted(page, () => dialog.getByRole("button", { name: "Revoke invite" }).click());
+  await expect(dialog.getByRole("alert")).toHaveText("Only owners and admins can revoke invites.");
+  await expect(page.getByTestId("entry-toast")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("invite-row")).toContainText(email);
+  expect(await db`select 1 from workspace_invites where workspace_id = ${workspace.id}`).toHaveLength(1);
+});
+
+test("B12: after stepping down, focus is on the Members heading", async ({ page, db, workspace }) => {
+  await db`update workspace_members set role = 'admin' where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
+  await page.goto("/team");
+  const own = page.getByTestId("member-row").filter({ hasText: ACCOUNT_NAME });
+  await pickRole(own, ACCOUNT_NAME, "Member");
+  await submitted(page, () => page.getByRole("dialog", { name: "Step down to member?" }).getByRole("button", { name: "Step down" }).click());
+  await expect(own.getByTestId("role-badge")).toHaveText("Member");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeFocused();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, permissions: ["clipboard-read", "clipboard-write"] });
+
+  test("the title and count show, inviting is a sheet on the bottom edge, and Copied covers no button", async ({ page }) => {
+    await page.goto("/team");
+    const title = page.getByRole("heading", { level: 1 });
+    await expect(title).toHaveText("Team · 1");
+    // A title for screen readers only is a box one pixel wide.
+    expect((await shownBox(title)).width).toBeGreaterThan(40);
+
+    await createInvite(page, uniqueEmail("phone"));
+    const dialog = inviteDialog(page);
+    await expect
+      .poll(async () => {
+        const box = await shownBox(dialog);
+        return [box.x, box.width, box.y + box.height].map(Math.round);
+      })
+      .toEqual([0, 375, 812]);
+
+    const link = (await dialog.getByTestId("invite-link").innerText()).trim();
+    await dialog.getByRole("button", { name: "Copy link" }).click();
+    await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
+    await expect(dialog.getByRole("status").filter({ hasText: "Link copied" })).toHaveCount(1);
+    await expect(page.getByTestId("entry-toast")).toHaveCount(0);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  });
 });

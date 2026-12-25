@@ -632,9 +632,10 @@ test.describe("Clients page", () => {
     // Invite a member through the Team page and accept from a fresh browser context.
     const memberEmail = `${unique("member")}@example.test`;
     await page.goto("/team");
+    await page.getByRole("button", { name: "Invite", exact: true }).click();
     await page.getByLabel("Add new member").fill(memberEmail);
     await page.getByLabel("Role", { exact: true }).selectOption("member");
-    await page.getByRole("button", { name: "Invite" }).click();
+    await page.getByRole("button", { name: "Create invite" }).click();
     const link = (await page.getByTestId("invite-link").textContent())?.trim();
     expect(link).toMatch(/\/invite\//);
     const token = link!.split("/invite/")[1]!;

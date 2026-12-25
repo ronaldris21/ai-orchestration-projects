@@ -5,7 +5,8 @@ import type { AddressInfo } from "node:net";
 import type { Locator, Page, Request } from "@playwright/test";
 import { PASSWORD_CHANGED_MESSAGE } from "../../src/lib/password-changed";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
-import { PASSWORD, submitted, uniqueEmail } from "./helpers";
+import { logIn, PASSWORD, submitted, uniqueEmail } from "./helpers";
+import { createInvite, invitePerson } from "./team-steps";
 
 const SCRIPTS = /\/_next\/static\/.*\.js/;
 
@@ -63,32 +64,30 @@ test.describe("signed out, before the scripts load", () => {
   });
 });
 
-test("an owner invites, revokes and changes a role, and the invitee signs up and accepts, each before the scripts load", async ({ page, browser, db, workspace, addMember }) => {
+// The Team page's buttons open dialogs and menus, so they answer once the scripts have loaded; the invitee's do not wait.
+test("an owner invites, revokes and changes a role, and the invitee signs up and accepts before the scripts load", async ({ page, browser, db, workspace, addMember }) => {
   const invites = () => db<{ email: string }[]>`select email from workspace_invites where workspace_id = ${workspace.id} and accepted_at is null`;
   const inviteeEmail = uniqueEmail("early-invitee");
+  const revokedEmail = uniqueEmail("revoked");
 
-  const inviteEarly = async (email: string) => {
-    await openEarly(page, "/team");
-    await page.getByLabel("Add new member").fill(email);
-    expect(await postedByTheBrowser(page, page.getByRole("button", { name: "Invite" }))).toBe(200);
-    await expect(page.getByTestId("invite-link")).toContainText("/invite/");
-    return (await page.getByTestId("invite-link").innerText()).split("/invite/")[1]!.trim();
-  };
-
-  await inviteEarly(uniqueEmail("revoked"));
-  await openEarly(page, "/team");
-  expect(await postedByTheBrowser(page, page.getByRole("button", { name: "Revoke" }))).toBe(200);
+  await page.goto("/team");
+  await invitePerson(page, revokedEmail);
+  await page.goto("/team?tab=invites");
+  await page.getByRole("button", { name: `Revoke the invite for ${revokedEmail}` }).click();
+  await submitted(page, () => page.getByRole("dialog").getByRole("button", { name: "Revoke invite" }).click());
   await expect(page.getByTestId("invite-row")).toHaveCount(0);
   expect(await invites()).toHaveLength(0);
 
   await addMember("Max Member");
-  await openEarly(page, "/team");
+  await page.goto("/team");
   const max = page.getByTestId("member-row").filter({ hasText: "Max Member" });
-  await max.getByLabel("Role for Max Member").selectOption("admin");
-  expect(await postedByTheBrowser(page, max.getByRole("button", { name: "Save" }))).toBe(200);
+  await max.getByLabel("Role for Max Member").click();
+  await page.getByRole("menuitemradio", { name: "Admin" }).click();
+  await submitted(page, () => page.getByRole("dialog").getByRole("button", { name: "Make admin" }).click());
   await expect(max.getByTestId("role-badge")).toHaveText("Admin");
 
-  const token = await inviteEarly(inviteeEmail);
+  const link = await createInvite(page, inviteeEmail);
+  const token = link.split("/invite/")[1]!;
   const context = await browser.newContext(SIGNED_OUT);
   const invitee = await context.newPage();
   // Sign-up wraps its action (it adds the time zone), so React keeps the press and sends it once the scripts arrive.
@@ -237,17 +236,28 @@ const otherSite = (baseURL: string) => (new URL(baseURL).hostname === "localhost
 for (const referrer of [undefined, "no-referrer"] as const) {
   const hidden = referrer ? " that hides its origin" : "";
 
-  test(`another port's page${hidden} can't post an invite, although the session cookie goes with it`, async ({ page, baseURL, db, workspace }) => {
-    await openEarly(page, "/team");
-    const form = page.locator("form").filter({ has: page.getByLabel("Add new member") });
-    const fields = [...(await actionFields(form)), ["email", uniqueEmail("forged")], ["role", "admin"]] as const;
-    const { request, status } = await postFrom(page, new URL(baseURL!).hostname, `${baseURL}/team`, [...fields], referrer);
+  test(`another port's page${hidden} can't log out other devices, although the session cookie goes with it`, async ({ page, browser, baseURL, db, account }) => {
+    // A second device, so that there is a session to lose: with one, a post that got through would change nothing.
+    const otherDevice = await browser.newContext(SIGNED_OUT);
+    const other = await otherDevice.newPage();
+    await other.goto("/login");
+    await logIn(other, account.email);
+    await expect(other).toHaveURL(/\/tracker$/);
+    const sessions = async () => (await db<{ id: string }[]>`select id from session where user_id = ${account.userId} order by id`).map((s) => s.id);
+    const before = await sessions();
+    expect(before.length).toBeGreaterThanOrEqual(2);
+
+    await openEarly(page, "/profile");
+    const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Log out other devices" }) });
+    const fields = await actionFields(form);
+    const { request, status } = await postFrom(page, new URL(baseURL!).hostname, `${baseURL}/profile`, fields, referrer);
     const headers = await request.allHeaders();
     expect(headers.cookie).toContain("session_token");
     expect(headers.origin).toMatch(referrer ? /^null$/ : /^http:\/\/[^/]+:\d+$/);
     expect(headers.origin).not.toBe(baseURL);
     expect(status).toBe(500);
-    expect(await db`select 1 from workspace_invites where workspace_id = ${workspace.id}`).toHaveLength(0);
+    expect(await sessions()).toEqual(before);
+    await otherDevice.close();
   });
 
   test.describe("signed out", () => {
