@@ -158,19 +158,27 @@ export async function archiveClient(
       .returning({ id: projects.id });
     const n = archived.length;
     if (expected.data !== undefined && expected.data !== n) {
-      const message = `"${client.name}" now has ${n} active project${n === 1 ? "" : "s"}. Check the number and confirm again.`;
+      const message = `"${client.name}" now has ${n || "no"} active project${n === 1 ? "" : "s"}. Check the number and confirm again.`;
       throw new Refused({ ...fail("invalid", message), activeProjects: n });
     }
     return { client, stamp, projectIds: archived.map((p) => p.id) };
   });
 }
 
-/** Restores a client alone. Its projects stay archived: restoring them is a separate choice. */
-export async function restoreClient(ctx: WorkspaceContext, id: string): Promise<Result<Client>> {
+/**
+ * Restores a client alone. Its projects stay archived: restoring them is a separate choice. `archivedProjects` is how
+ * many of them there are.
+ */
+export async function restoreClient(ctx: WorkspaceContext, id: string): Promise<Result<Client & { archivedProjects: number }>> {
   if (!canManageCatalog(ctx.role)) return forbidden();
   if (!isUuid(id)) return fail("not_found", NOT_FOUND);
   const [row] = await getDb().update(clients).set({ archivedAt: null }).where(scoped(ctx, id)).returning();
-  return row ? { ok: true, value: row } : fail("not_found", NOT_FOUND);
+  if (!row) return fail("not_found", NOT_FOUND);
+  const [left] = await getDb()
+    .select({ n: sql<number>`count(*)::int` })
+    .from(projects)
+    .where(and(eq(projects.workspaceId, ctx.workspace.id), eq(projects.clientId, id), isNotNull(projects.archivedAt)));
+  return { ok: true, value: { ...row, archivedProjects: left!.n } };
 }
 
 /**

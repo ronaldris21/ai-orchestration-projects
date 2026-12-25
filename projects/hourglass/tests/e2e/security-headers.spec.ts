@@ -9,7 +9,8 @@ import { expect, SIGNED_OUT, test } from "./fixtures/account";
 const SECURITY_HEADERS = {
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
+  // CLK-374: not "no-referrer", which makes the browser post a form with "Origin: null" and Next refuse the action.
+  "referrer-policy": "same-origin",
   "permissions-policy": PERMISSIONS_POLICY,
 };
 
@@ -36,7 +37,7 @@ test.describe("signed out", () => {
     expectSecurityHeaders(res.headers());
   });
 
-  test("the proxy's redirects, 404s, static files and the paths it skips send the Permissions-Policy (CLK-204)", async ({ request }) => {
+  test("the proxy's redirects, 404s, static files and the paths it skips send the headers (CLK-204, CLK-106)", async ({ request }) => {
     const login = await (await request.get("/login")).text();
     const chunk = /\/_next\/static\/[^"\\]+\.js/.exec(login)?.[0];
     expect(chunk, "the login page links a static chunk").toBeDefined();
@@ -51,7 +52,10 @@ test.describe("signed out", () => {
     for (const { path, status } of responses) {
       const res = await request.get(path, { maxRedirects: 0 });
       expect(res.status(), path).toBe(status);
-      expect(res.headers()["permissions-policy"], path).toBe(PERMISSIONS_POLICY);
+      // CLK-106: all of them, not only CLK-204's. The script nonce is for pages the proxy renders, not for these.
+      expect(res.headers(), path).toMatchObject(SECURITY_HEADERS);
+      expect(parseCsp(res.headers()["content-security-policy"] ?? "").get("frame-ancestors"), path).toEqual(["'none'"]);
+      expect(res.headers()["x-powered-by"], path).toBeUndefined();
     }
   });
 

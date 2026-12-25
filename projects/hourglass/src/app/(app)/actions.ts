@@ -21,6 +21,7 @@ import { clientIp, field, isTimeZone, nameField } from "@/server/request";
 import { changeMyPassword, logOutOtherDevices, type PasswordChangeError } from "@/server/sessions";
 import {
   inviteToWorkspace,
+  keepWorkspaceInvite,
   removeFromWorkspace,
   renameCurrentWorkspace,
   revokeWorkspaceInvite,
@@ -145,6 +146,12 @@ export async function removeMemberAction(_prev: ActionState, form: FormData): Pr
 export async function revokeInviteAction(form: FormData): Promise<void> {
   const ctx = await getContext();
   await revokeWorkspaceInvite(ctx, field(form, "inviteId"));
+  revalidatePath("/team");
+}
+
+export async function keepInviteAction(form: FormData): Promise<void> {
+  const ctx = await getContext();
+  await keepWorkspaceInvite(ctx, field(form, "inviteId"));
   revalidatePath("/team");
 }
 

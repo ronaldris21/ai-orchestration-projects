@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
+{ # one block to the last line: a half-written copy (a pull in progress) is a syntax error, exit 2, which denies
 # ai-review-gate <gh pr ready args>           (ai-guard calls it on every `gh pr ready`)
 # ai-review-gate --merge <gh pr merge args>   (ai-guard calls it on every `gh pr merge`)
 # Merge, any PR: the head (a literal --match-head-commit, else `gh pr view --json headRefOid`) needs an ok, clean
 # CI record where the project records CI (below); a head that cannot be resolved is denied.
+# Merge, a batch head (a batch/* ref at it, here or on origin): --match-head-commit must hold the SHA itself, and
+# ai-batch-check must cover every new commit within 10 s. When origin can't be fetched, a project with any trace of
+# batches is denied.
 # A ticket PR (branch t/<ID>-...) whose diff qualifies may leave draft only when the ticket
 # log has `review-and-simplify: <PR head sha12> <approve|comment|request_changes> <fixed>/<total>`.
 # Qualifies: ai-risk prints high (the diff, `touches:` or the ticket's `risk: high`), or more than
@@ -10,7 +14,7 @@
 # lines wherever it is (tests and docs included), so a PR of new screenshot baselines gets looked at.
 # A line for an older head still counts when ai-patch-equiv shows the same patch (base merged in).
 # Every ticket PR, qualifying or not, also needs `ai-fresh-base <branch> origin/<base>` to exit 0.
-# A batch PR (branch batch/...) passes with its parts NOT checked, and the gate says so.
+# A batch PR (branch batch/...) passes ready with its parts NOT checked here but at the merge, and the gate says so.
 # Only gh's stdout is read, and an answer or a git read the gate can't use denies.
 # Every ticket PR also needs, where the project records CI (`<project>/.ai-setup/runs/ci-sha/` exists; override
 # with AI_SETUP_CI_RECORDS), a record for the PR head SHA with ok and clean true (`pnpm pipeline ci` writes it).
@@ -21,10 +25,12 @@ set -uo pipefail
 # The gate judges the repository it runs in; these would point it at another one.
 unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
 here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
+# A library that did not load whole (a pull in progress) must deny, not skip the checks that use it.
+declare -F ai_deadline >/dev/null || { echo "ai-review-gate: _ai-lib.sh is missing or half-written (a pull in progress?), so this is denied: retry."; exit 1; }
 min=${AI_REVIEW_MIN_LINES:-50}
 binary_lines=10
 exempt_re='(^|/)(docs?|tests?|__tests__|e2e|spec|fixtures?)/|\.(md|mdx|rst)$|\.(test|spec)\.[A-Za-z0-9]+$|(^|/)test_[^/]*\.py$|_test\.(go|py)$|(^|/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$'
-allow() { echo "ai-review-gate: $*"; exit 0; }
+allow() { echo "ai-review-gate: $*${judged:-}"; exit 0; }
 deny() { echo "ai-review-gate: $*"; exit 1; }
 # ci_records_dir [tickets dir]: where the project at $PWD records CI (found through its .ai-setup/config.json).
 ci_records_dir() {
@@ -69,7 +75,8 @@ has_project() {
 # only when the first fails, fetches the error text.
 gh_why() { gh pr view "$@" --json number 2>&1 >/dev/null; }
 merge_gate() {
-  local a want="" match="" head="" out dir
+  local a want="" match="" head="" name="" out dir
+  local judged=" (batch heads checked)"   # ai-guard allows a merge on this ending only: an older or empty gate lacks it
   local -a repo=() sels=()
   for a in "$@"; do
     if [ -n "$want" ]; then
@@ -95,10 +102,11 @@ merge_gate() {
     local how="cannot resolve the PR head from --match-head-commit or gh pr view --json headRefOid, so the merge is denied. Pass --match-head-commit <full sha>."
     [ ${#sels[@]} -le 1 ] || deny "$how More than one PR selector: ${sels[*]}."
     case ${sels[0]:-} in *'$'*|*'`'*) deny "$how This hook cannot expand ${sels[0]}: write the PR number literally." ;; esac
-    out=$(gh pr view ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"} --json headRefOid 2>/dev/null) ||
+    out=$(gh pr view ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"} --json headRefOid,headRefName 2>/dev/null) ||
       deny "$how gh said: $(gh_why ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"})"
-    head=$(jq -r '.headRefOid // empty' <<<"$out" 2>/dev/null)
+    read -r head name <<<"$(jq -r '"\(.headRefOid // "") \(.headRefName // "")"' <<<"$out" 2>/dev/null)"
     [[ "$head" =~ ^[0-9a-f]{40}$ ]] || deny "$how gh returned no head SHA."
+    [ -n "$name" ] || deny "$how gh returned no head branch."
   fi
   dir=$(ci_records_dir "${AI_SETUP_TICKETS:-}")
   if [ -z "$dir" ]; then
@@ -106,6 +114,28 @@ merge_gate() {
     deny "cannot tell which project's CI record to read for ${head:0:12}: run gh pr merge from inside the project folder, or set AI_SETUP_PROJECT."
   fi
   require_ci_record "$dir" "$head" "gh pr merge"
+  # Is the head a batch? Only a batch/* ref says so, and it may be on origin only, so no ref here means one fetch.
+  local at="" known pin="${head:0:12} is a batch, and it could move after this check. Write the SHA itself, not a variable or a \$( ): --match-head-commit $head"
+  [[ "$name" != batch/* ]] || deny "$pin"   # name is set only when no literal SHA was given
+  batch_refs() { git for-each-ref "$@" --format='%(refname)' refs/heads/batch refs/remotes/origin/batch 2>/dev/null; }
+  if [ -z "$(batch_refs --points-at "$head")" ] && ! bounded_fetch "$head" '+refs/heads/batch/*:refs/remotes/origin/batch/*'; then
+    known=$(batch_refs) || deny "cannot read the branches here: run gh pr merge from inside the repository."
+    # Batch branches may be deleted after the merge; the merge commits still name them.
+    [ -n "$known" ] || known=$(git log -1 --format=%H --merges --grep='batch/' --remotes=origin 2>/dev/null) ||
+      deny "origin could not be fetched and its history here cannot be read, so the gate can't tell whether ${head:0:12} is a batch: check the network, git fetch origin, then retry."
+    [ -z "$known" ] || deny "origin could not be fetched, so the gate can't tell whether ${head:0:12} is a batch: check the network, git fetch origin, then retry."
+  else
+    at=$(batch_refs --points-at "$head") || deny "cannot read the branches at ${head:0:12}: git fetch origin, then retry."
+  fi
+  if [ -n "$at" ]; then
+    [ "$match" = "$head" ] || deny "$pin"
+    out=$(ai_deadline 10 "$here/ai-batch-check" "$head"); case $? in
+      0) [[ "${out##*$'\n'}" == "ai-batch-check: passed "* ]] ||
+           deny "ai-batch-check gave no verdict (empty or half-written, a pull in progress?), so the merge is denied: retry." ;;
+      137) deny "the check of the batch's commits ran out of time after 10 s: retry when the machine is less busy." ;;
+      *) deny "${out:-ai-batch-check failed without a message (a pull in progress?): retry.}" ;;
+    esac
+  fi
   allow "CI record for ${head:0:12} is ok and clean, or the project records no CI"
 }
 [ "${1:-}" != --merge ] || { shift; merge_gate "$@"; }
@@ -125,8 +155,8 @@ fields=$(jq -rs 'if length == 1 then .[0] else empty end
   | "\(.headRefName) \(.headRefOid) \(.baseRefName)"' <<<"$pr" 2>/dev/null)
 read -r branch head base <<<"$fields"
 [ -n "$base" ] || deny "gh pr view $sel answered without a usable headRefName, headRefOid and baseRefName, so ready is denied."
-[[ "$branch" != batch/* ]] || allow "$branch is a batch: its parts were NOT checked. Check each ticket's review-and-simplify line by hand before it goes on."
-[[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]] || allow "$branch is not a ticket branch"
+[[ "$branch" != batch/* ]] || allow "$branch is a batch: its parts are NOT checked here but at the merge. Run $here/ai-batch-check $head now, before CI."
+[[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+([A-Za-z][A-Za-z0-9]*)?)(-|$) ]] || allow "$branch is not a ticket branch"
 id=${BASH_REMATCH[1]}
 
 git rev-parse --git-dir >/dev/null 2>&1 || deny "run gh pr ready from inside the repository."
@@ -146,6 +176,7 @@ esac
 
 tdir=${AI_SETUP_TICKETS:-}
 [ -n "$tdir" ] || { ai_locate "$PWD" && tdir=$AI_TICKETS; } || deny "cannot find the tickets folder; set AI_SETUP_TICKETS."
+id=$(ai_ticket_of "$tdir" "$id")
 ticket=$(ls "$tdir/$id"-*.md "$tdir/$id.md" 2>/dev/null | head -1)
 [ -n "$ticket" ] || deny "no ticket $id in $tdir."
 
@@ -169,3 +200,4 @@ for s in $shas; do
 done
 newest=${shas%%$'\n'*}
 deny "$id needs ravn-core:review-and-simplify before review ($changed changed lines outside tests/docs, binary files at $binary_lines each, limit $min; risk $risk).${newest:+ The newest line is for ${newest:0:12}, but the PR head is ${head:0:12} with a different patch.} Run it review-only on the branch, fix the real findings or record why not, push, then append to $ticket: review-and-simplify: ${head:0:12} <approve|comment|request_changes> <fixed>/<total>"
+}

@@ -5,7 +5,7 @@ import { afterAll, describe, expect, inject, it } from "vitest";
 import { DEFAULT_PREFERENCES } from "@/lib/format/preferences";
 import type { Context } from "@/server/context";
 import type { RateScope } from "@/server/rates";
-import { untilBlockedBy } from "./helpers/barrier";
+import { untilBlockedBy, whileHeld } from "./helpers/barrier";
 
 const url = inject("databaseUrl");
 process.env.DATABASE_URL = url;
@@ -60,27 +60,6 @@ const state = async (ws: string) => ({
 const rolesOf = async (ws: string) => new Map((await sql<{ user_id: string; role: Role }[]>`select user_id, role from workspace_members where workspace_id = ${ws}`).map((r) => [r.user_id, r.role]));
 const memberRow = (ws: string, userId: string) => sql`select 1 from workspace_members where workspace_id = ${ws} and user_id = ${userId} for update nowait`;
 
-/**
- * Runs `hold` in an open transaction, starts `change`, and once the change waits for that transaction runs
- * `whileWaiting`, then commits. The change is kept outside the callback: returned from it, it would wait for itself.
- */
-async function whileHeld<T>(
-  hold: (tx: postgres.TransactionSql) => Promise<unknown>,
-  change: () => Promise<T>,
-  whileWaiting?: (changePid: number) => Promise<void>,
-): Promise<T> {
-  let pending: Promise<T> | undefined;
-  await sql.begin(async (holder) => {
-    await hold(holder);
-    const [me] = await holder<{ pid: number }[]>`select pg_backend_pid() as pid`;
-    pending = change();
-    pending.catch(() => {}); // awaited below
-    const [changePid] = await untilBlockedBy(sql, me!.pid, 1);
-    await whileWaiting?.(changePid!);
-  });
-  return pending!;
-}
-
 const holdWorkspace = (ws: string) => (tx: postgres.TransactionSql) => tx`select 1 from workspaces where id = ${ws} for no key update`;
 const holdMember = (ws: string, userId: string) => (tx: postgres.TransactionSql) => tx`select 1 from workspace_members where workspace_id = ${ws} and user_id = ${userId} for update`;
 
@@ -106,7 +85,7 @@ describe.each(LOSSES)("a change that waited for the workspace, once the caller $
   it.each(CHANGES)("is refused and writes nothing: $name", async ({ run, refused }) => {
     const fx = await fixture();
     const before = await state(fx.ws);
-    const answer = await whileHeld(holdWorkspace(fx.ws), () => run(fx), async () => {
+    const answer = await whileHeld(sql, holdWorkspace(fx.ws), () => run(fx), async () => {
       expect(await lose(fx)).toEqual({ ok: true, value: undefined });
     });
     expect(answer).toEqual(refused);
@@ -120,6 +99,7 @@ describe("the caller's role and a role change at the same moment", () => {
     const fx = await fixture();
     const before = await state(fx.ws);
     const answer = await whileHeld(
+      sql,
       (tx) => tx`update workspace_members set role = 'member' where workspace_id = ${fx.ws} and user_id = ${fx.ids.admin}`,
       () => add(fx, null),
     );
@@ -131,6 +111,7 @@ describe("the caller's role and a role change at the same moment", () => {
     const fx = await fixture();
     let demotion: ReturnType<typeof changeRole> | undefined;
     const answer = await whileHeld(
+      sql,
       (tx) => tx`select 1 from projects where id = ${fx.projectId} for update`,
       () => add(fx, { projectId: fx.projectId }),
       async (changePid) => {
@@ -158,7 +139,7 @@ describe("the caller's role and a role change at the same moment", () => {
   // Both directions: locking one person's row first, whichever it is, passes one of these two and fails the other.
   it("a rate for the owner locks the owner's and the admin's membership in user_id order, owner first", async () => {
     const fx = await fixture();
-    const answer = await whileHeld(holdMember(fx.ws, fx.ids.admin), () => add(fx, { userId: fx.ids.owner }), async () => {
+    const answer = await whileHeld(sql, holdMember(fx.ws, fx.ids.admin), () => add(fx, { userId: fx.ids.owner }), async () => {
       await expect(memberRow(fx.ws, fx.ids.owner)).rejects.toMatchObject({ code: "55P03" });
     });
     expect(answer).toEqual({ ok: true });
@@ -166,7 +147,7 @@ describe("the caller's role and a role change at the same moment", () => {
 
   it("a rate for the owner locks the owner's and the admin's membership in user_id order, admin first", async () => {
     const fx = await fixture({ ownerFirst: false });
-    const answer = await whileHeld(holdMember(fx.ws, fx.ids.admin), () => add(fx, { userId: fx.ids.owner }), async () => {
+    const answer = await whileHeld(sql, holdMember(fx.ws, fx.ids.admin), () => add(fx, { userId: fx.ids.owner }), async () => {
       await expect(memberRow(fx.ws, fx.ids.owner)).resolves.toHaveLength(1);
     });
     expect(answer).toEqual({ ok: true });
@@ -175,6 +156,7 @@ describe("the caller's role and a role change at the same moment", () => {
   it("a rename of a workspace that is being deleted is refused", async () => {
     const fx = await fixture();
     const answer = await whileHeld(
+      sql,
       (tx) => tx`delete from workspaces where id = ${fx.ws}`,
       () => renameWorkspace(getDb(), fx.owner, "Renamed"),
     );

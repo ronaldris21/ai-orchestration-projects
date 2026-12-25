@@ -65,6 +65,7 @@
     "ai-setup/bin/ai-guard",
     "ai-setup/bin/ai-review-gate",
     "ai-setup/bin/ai-merge",
+    "ai-setup/bin/ai-batch-check",
     "ai-setup/bin/ai-patch-equiv",
     "ai-setup/bin/ai-fresh-base",
     "ai-setup/bin/ai-ci-record",

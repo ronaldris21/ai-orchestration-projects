@@ -66,3 +66,26 @@ export async function untilBlockedBy(sql: postgres.Sql, pid: number, count: numb
   }
   throw new Error(`fewer than ${count} backends waited on ${pid} within ${GIVE_UP_MS} ms`);
 }
+
+/**
+ * Runs `hold` in an open transaction, starts `change`, and once the change waits for that transaction runs
+ * `whileWaiting`, then commits. `whileWaiting` may use the holder's transaction. The change is kept outside the
+ * callback: returned from it, it would wait for itself.
+ */
+export async function whileHeld<T>(
+  sql: postgres.Sql,
+  hold: (tx: postgres.TransactionSql) => Promise<unknown>,
+  change: () => Promise<T>,
+  whileWaiting?: (changePid: number, holder: postgres.TransactionSql) => Promise<void>,
+): Promise<T> {
+  let pending: Promise<T> | undefined;
+  await sql.begin(async (holder) => {
+    await hold(holder);
+    const [me] = await holder<{ pid: number }[]>`select pg_backend_pid() as pid`;
+    pending = change();
+    pending.catch(() => {}); // awaited below
+    const [changePid] = await untilBlockedBy(sql, me!.pid, 1);
+    await whileWaiting?.(changePid!, holder);
+  });
+  return pending!;
+}
