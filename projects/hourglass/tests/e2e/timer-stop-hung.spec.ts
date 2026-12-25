@@ -254,7 +254,7 @@ test("a description typed after a failed Stop, and refused because another tab s
   await description(page).fill("Typed after it");
   await description(page).blur();
   await save.sent();
-  await db`update time_entries set ended_at = now(), duration_seconds = 60 where id = ${id}`;
+  await db`update time_entries set ended_at = started_at + interval '1 minute', duration_seconds = 60 where id = ${id}`;
   await save.held.route!.continue();
   await expect(toast(page)).toContainText("already stopped");
 });
