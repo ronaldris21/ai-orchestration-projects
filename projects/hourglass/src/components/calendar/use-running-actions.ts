@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { updateTimerAction, updateTimerStartAction } from "@/app/(app)/tracker/actions";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import { announceTimerChange, call, NOTHING_SAVED, STOPPED_ELSEWHERE } from "@/components/tracker/call-action";
-import { sendStop } from "@/components/tracker/send-stop";
+import { sendStop, timerEdit } from "@/components/tracker/send-stop";
 import type { StartAnswer } from "@/components/tracker/start-editor";
 import { systemClock } from "@/components/tracker/use-elapsed";
 import { before, type RowChange, type useEntryActions } from "@/components/tracker/use-entry-actions";
@@ -34,7 +34,7 @@ export function useRunningActions({ patch, notify }: Overlay): RunningActions {
     return {
       change: async (entry, { view, server }) => {
         patch(entry.id, view);
-        const r = await call(() => updateTimerAction(entry.id, server));
+        const r = await timerEdit(call(() => updateTimerAction(entry.id, server)));
         if (!r.ok) {
           patch(entry.id, before(entry, view));
           return fail(r);
@@ -45,7 +45,7 @@ export function useRunningActions({ patch, notify }: Overlay): RunningActions {
       },
 
       saveStart: async (id, startedAt, confirmed) => {
-        const r = await call(() => updateTimerStartAction(id, startedAt.toISOString(), confirmed));
+        const r = await timerEdit(call(() => updateTimerStartAction(id, startedAt.toISOString(), confirmed)));
         if (r.ok) {
           patch(id, { startedAt: new Date(r.value.startedAt) });
           announceTimerChange();
