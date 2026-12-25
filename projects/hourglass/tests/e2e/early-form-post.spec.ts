@@ -182,7 +182,8 @@ test("switching workspace and saving the profile work when pressed before the sc
 });
 
 test.describe("on their own account, before the scripts load", () => {
-  test.use(SIGNED_OUT);
+  // Not UTC: an account made by an early press must still get the browser's own zone (CLK-401).
+  test.use({ ...SIGNED_OUT, timezoneId: "America/Chicago" });
 
   test("sign-up, password, sessions, log out, log in and the welcome page each work or say why not", async ({ page, db }) => {
     const email = uniqueEmail("early");
@@ -191,11 +192,31 @@ test.describe("on their own account, before the scripts load", () => {
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(PASSWORD);
     await page.getByLabel("Workspace name").fill("Early Studio");
+    // The one post is held, so the form is still on screen when the scripts have run.
+    let posts = 0;
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(
+      (url) => url.pathname === "/signup",
+      async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        posts++;
+        await answered;
+        await route.continue();
+      },
+    );
+    // Pressed twice: an impatient visitor still makes one account (CLK-401).
+    await page.getByRole("button", { name: "Create account" }).click();
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page.getByTestId("late-scripts")).toHaveCount(1);
     await submitted(page, async () => {
-      await page.getByRole("button", { name: "Create account" }).click();
       loadScripts();
+      await expect(page.getByTestId("late-scripts")).toHaveCount(0);
+      answer();
     });
     await expect(page.getByTestId("workspace-name")).toHaveText("Early Studio");
+    expect(posts).toBe(1);
+    expect([...(await db`select timezone from "user" where email = ${email}`)]).toEqual([{ timezone: "America/Chicago" }]);
     const newPassword = "battery-staple-43";
     const leaveEveryWorkspace = () => db`delete from workspace_members where user_id = (select id from "user" where email = ${email})`;
 

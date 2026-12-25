@@ -964,6 +964,8 @@ for (const theme of THEMES) {
 
       test(`signup (${theme})`, async ({ page }) => {
         await page.goto("/signup");
+        // The shot jumps animations to their end: taken before the scripts run, it would show the late-scripts sentence.
+        await expect(page.getByTestId("late-scripts")).toHaveCount(0);
         await snap(page, "signup", theme);
       });
 
