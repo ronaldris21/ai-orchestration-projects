@@ -631,19 +631,33 @@ for (const theme of THEMES) {
       });
     }
 
-    test(`team (${theme})`, async ({ page, db, workspace }) => {
-      await seedTeam(db, workspace);
-      await page.goto("/team");
-      await snap(page, "team", theme);
-    });
+    // Desktop at the config's size, and a phone: the toolbar wraps, the rows stack and the dialog is a sheet.
+    for (const [suffix, size] of [["", null], ["-375", { width: 375, height: 812 }]] as const) {
+      test(`team${suffix} (${theme})`, async ({ page, db, workspace }) => {
+        await seedTeam(db, workspace);
+        if (size) await page.setViewportSize(size);
+        await page.goto("/team");
+        await snap(page, `team${suffix}`, theme);
+      });
 
-    test(`team with invites (${theme})`, async ({ page, db, workspace }) => {
-      await seedTeam(db, workspace);
-      await seedTeamInvites(db, workspace);
-      await page.goto("/team?tab=invites");
-      await expect(page.getByTestId("invite-row")).toHaveCount(2);
-      await snap(page, "team-invites", theme);
-    });
+      test(`team with invites${suffix} (${theme})`, async ({ page, db, workspace }) => {
+        await seedTeam(db, workspace);
+        await seedTeamInvites(db, workspace);
+        if (size) await page.setViewportSize(size);
+        await page.goto("/team?tab=invites");
+        await expect(page.getByTestId("invite-row")).toHaveCount(2);
+        await snap(page, `team-invites${suffix}`, theme);
+      });
+
+      test(`team invite dialog${suffix} (${theme})`, async ({ page, db, workspace }) => {
+        await seedTeam(db, workspace);
+        if (size) await page.setViewportSize(size);
+        await page.goto("/team");
+        await page.getByRole("button", { name: "Invite", exact: true }).click();
+        await expect(page.getByRole("dialog", { name: "Invite a member" })).toBeVisible();
+        await snap(page, `team-invite-dialog${suffix}`, theme);
+      });
+    }
 
     test(`reports summary (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
