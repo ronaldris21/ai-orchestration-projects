@@ -133,11 +133,12 @@ on t/D-2 t/D-1; G merge -q --no-edit "$m2" >/dev/null; row allow "the same with 
 G switch -q dev; G reset -q --hard "$old"; pub dev
 
 # --- after a release into main there are several merge bases
-on t/P-2 "$m2^"; echo late > "$r/projects/demo/late"; G add -A; GIT_COMMITTER_DATE="2100-01-01T00:00:00Z" G commit -qm late   # newer than main's commits, on old tooling
+on t/P-2 "$m2^"; echo late > "$r/projects/demo/late"; G add -A; GIT_COMMITTER_DATE="2099-01-01T00:00:00Z" G commit -qm late   # newer than main's commits, on old tooling; git takes no year past 2099
 on testing testing; G merge -q --no-ff --no-edit t/P-2; echo rel > "$r/projects/demo/rel"; c rel >/dev/null; G merge -q --no-edit main; pub testing
 row allow "release head that took main in" testing "$(G rev-parse HEAD)"
 on main main; G merge -q --no-ff --no-edit testing; pub main
 on dev dev; G merge -q --no-ff --no-edit t/P-2; pub dev
+is "the fixture: after the release, main and dev have two merge bases" 2 "$(G merge-base --all origin/main dev | grep -c .)"
 on t/C-3 dev; G merge -q --no-edit "$m3"; row allow "after a release: a sync made just before it" dev "$(G rev-parse HEAD)"
 on dev dev; G merge -q --no-edit "$m3"; pub dev
 on t/C-1 dev; echo w > "$r/projects/demo/w"; h=$(c w);                row allow "after a release: product PR" dev "$h"
