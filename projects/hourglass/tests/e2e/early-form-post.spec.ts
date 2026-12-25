@@ -142,17 +142,21 @@ test("an owner changes the currency and saves a rate, each pressed before the sc
 });
 
 // The list pages' add form is a client function for the same reason (CLK-397).
-test("a client added with a press before the scripts load is sent once they arrive", async ({ page, db, workspace }) => {
-  const loadScripts = await openEarly(page, "/clients");
-  await page.getByLabel("New client name").fill("Early Client");
-  await submitted(page, async () => {
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    loadScripts();
-  });
-  await expect(page.getByTestId("client-row")).toContainText(["Early Client"]);
-  await expect(page).toHaveURL(/\/clients$/);
-  const rows = await db`select name from clients where workspace_id = ${workspace.id}`;
-  expect([...rows]).toEqual([{ name: "Early Client" }]);
+test("a client and a tag added with a press before the scripts load are each sent once they arrive", async ({ page, db, workspace }) => {
+  const added = async (path: string, noun: "client" | "tag", name: string) => {
+    const loadScripts = await openEarly(page, path);
+    await page.getByLabel(`New ${noun} name`).fill(name);
+    await submitted(page, async () => {
+      await page.getByRole("button", { name: "Add", exact: true }).click();
+      loadScripts();
+    });
+    await expect(page.getByTestId(`${noun}-row`)).toContainText([name]);
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+  };
+  await added("/clients", "client", "Early Client");
+  await added("/tags", "tag", "Early Tag");
+  const rows = await db`select name from clients where workspace_id = ${workspace.id} union all select name from tags where workspace_id = ${workspace.id}`;
+  expect(rows.map((r) => r.name).sort()).toEqual(["Early Client", "Early Tag"]);
 });
 
 test("switching workspace and saving the profile work when pressed before the scripts load", async ({ page, db, workspace }) => {
