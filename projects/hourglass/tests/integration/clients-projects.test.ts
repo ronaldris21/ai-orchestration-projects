@@ -8,6 +8,7 @@ process.env.DATABASE_URL = url;
 // Imported after DATABASE_URL is set: the modules' pooled client reads it on first use.
 const clientsMod = await import("@/server/clients");
 const projectsMod = await import("@/server/projects");
+const { pageProjects } = await import("@/server/project-page");
 const {
   activeProjectCounts,
   archiveClient,
@@ -19,7 +20,7 @@ const {
   restoreClient,
   undoArchiveClient,
 } = clientsMod;
-const { archiveProject, createProject, deleteProject, getProject, listProjects, restoreProject, trackedSecondsByProject, updateProject } =
+const { archiveProject, createProject, deleteProject, getProject, listProjects, restoreProject, updateProject } =
   projectsMod;
 
 const sql = postgres(url, { max: 2, onnotice: () => {} });
@@ -558,9 +559,13 @@ describe("tracked time per project", () => {
     await log(ws, "tracked-member", idle.id, null);
     await log(other, "tracked-outsider", theirs.id, 700);
 
-    const as = (role: Role, id: string) => trackedSecondsByProject({ ...ctx(ws, role), user: { id } });
-    expect([...(await as("owner", "tracked-owner"))]).toEqual([[worked.id, 3690]]);
-    expect([...(await as("admin", "nobody"))]).toEqual([[worked.id, 3690]]);
-    expect([...(await as("member", "tracked-member"))]).toEqual([[worked.id, 90]]);
+    /** The projects with time, as the list shows them to this person. */
+    const as = async (role: Role, id: string) => {
+      const { rows } = await pageProjects({ ...ctx(ws, role), user: { id } }, { sort: "name", dir: "asc", page: 1 });
+      return rows.filter((p) => p.trackedSeconds > 0).map((p) => [p.id, p.trackedSeconds]);
+    };
+    expect(await as("owner", "tracked-owner")).toEqual([[worked.id, 3690]]);
+    expect(await as("admin", "nobody")).toEqual([[worked.id, 3690]]);
+    expect(await as("member", "tracked-member")).toEqual([[worked.id, 90]]);
   });
 });
