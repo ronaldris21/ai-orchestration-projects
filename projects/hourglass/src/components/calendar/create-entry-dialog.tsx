@@ -28,7 +28,15 @@ import type { CalendarEntry } from "./types";
 /** A new entry about to be typed: its day, and the minute clicked (null when it came from the day's + button). */
 export type Draft = { date: string; minute: number | null };
 
-type Props = { draft: Draft | null; entries: CalendarEntry[]; timeZone: string; onClose: () => void };
+type Props = {
+  draft: Draft | null;
+  entries: CalendarEntry[];
+  timeZone: string;
+  /** Names the draft it is done with, so that a late answer can't close another one. */
+  onClose: (draft: Draft) => void;
+};
+
+type FormProps = Omit<Props, "draft" | "onClose"> & { draft: Draft; saving: boolean; onSaving: (saving: boolean) => void; onClose: () => void };
 
 const DEFAULT_START = 9 * 60;
 const DEFAULT_MINUTES = 60;
@@ -88,7 +96,7 @@ function Footer({ pending, saving, onBack, onConfirm, onCancel }: FooterProps) {
   }
   return (
     <div className="flex justify-end gap-2">
-      <Button type="button" variant="ghost" onClick={onCancel}>
+      <Button type="button" variant="ghost" disabled={saving} onClick={onCancel}>
         Cancel
       </Button>
       <Button type="submit" pending={saving}>
@@ -98,7 +106,7 @@ function Footer({ pending, saving, onBack, onConfirm, onCancel }: FooterProps) {
   );
 }
 
-function useDraftForm(draft: Draft, { entries, timeZone, onClose }: Omit<Props, "draft">) {
+function useDraftForm({ draft, entries, timeZone, saving, onSaving, onClose }: FormProps) {
   const router = useRouter();
   const { durationExact } = useFormat();
   const [fields, setFields] = useState(() => draftFields(draft, durationExact));
@@ -107,7 +115,6 @@ function useDraftForm(draft: Draft, { entries, timeZone, onClose }: Omit<Props, 
   const [edited, setEdited] = useState<ManualField>("start");
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const picks = usePickState();
   const check = preconfirmed(fields, date, timeZone, entries);
 
@@ -117,10 +124,10 @@ function useDraftForm(draft: Draft, { entries, timeZone, onClose }: Omit<Props, 
     if (plan.kind === "error") return setError(plan.error);
     setError(null);
     if (plan.kind === "confirm-overnight") return setPending({ kind: "overnight" });
-    setSaving(true);
+    onSaving(true);
     const { billable, project, tags } = picks.picked;
     const r = await createManualEntry({ description: description.trim(), billable, project, tags, startAt: plan.startAt, endAt: plan.endAt, confirmed: answered === "concerns" || check.confirmed });
-    setSaving(false);
+    onSaving(false);
     if ("concerns" in r) return setPending({ kind: "concerns", concerns: r.concerns });
     if (!r.ok) return setError(r.error);
     router.refresh();
@@ -137,7 +144,6 @@ function useDraftForm(draft: Draft, { entries, timeZone, onClose }: Omit<Props, 
     description,
     pending,
     error,
-    saving,
     picks,
     future: check.future,
     submit,
@@ -155,8 +161,8 @@ function useDraftForm(draft: Draft, { entries, timeZone, onClose }: Omit<Props, 
   };
 }
 
-function DraftForm({ draft, entries, timeZone, onClose }: Omit<Props, "draft"> & { draft: Draft }) {
-  const form = useDraftForm(draft, { entries, timeZone, onClose });
+function DraftForm(props: FormProps) {
+  const form = useDraftForm(props);
   const offset = endDayOffset(form.fields);
   return (
     <form
@@ -185,18 +191,22 @@ function DraftForm({ draft, entries, timeZone, onClose }: Omit<Props, "draft"> &
       </div>
       {form.future && !form.pending && <p className="text-sm text-warning">This entry starts in the future.</p>}
       <FormError message={form.error} />
-      <Footer pending={form.pending} saving={form.saving} onBack={form.back} onConfirm={() => void form.submit(form.pending?.kind ?? null)} onCancel={onClose} />
+      <Footer pending={form.pending} saving={props.saving} onBack={form.back} onConfirm={() => void form.submit(form.pending?.kind ?? null)} onCancel={props.onClose} />
     </form>
   );
 }
 
-/** A click on empty time (or a day's +) opens this: the fields of a manual entry, prefilled with that moment. */
-export function CreateEntryDialog({ draft, ...props }: Props) {
+/**
+ * A click on empty time (or a day's +) opens this: the fields of a manual entry, prefilled with that moment. Like the
+ * confirm dialog it stays open while it saves, so that a refusal has a place to show and nothing typed is lost.
+ */
+export function CreateEntryDialog({ draft, onClose, ...props }: Props) {
+  const [saving, setSaving] = useState(false);
   return (
-    <Dialog open={draft !== null} onOpenChange={(open) => !open && props.onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+    <Dialog open={draft !== null} onOpenChange={(open) => !open && draft && !saving && onClose(draft)}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" aria-busy={saving || undefined}>
         <DialogTitle>Add entry</DialogTitle>
-        {draft && <DraftForm draft={draft} {...props} />}
+        {draft && <DraftForm draft={draft} saving={saving} onSaving={setSaving} onClose={() => onClose(draft)} {...props} />}
       </DialogContent>
     </Dialog>
   );

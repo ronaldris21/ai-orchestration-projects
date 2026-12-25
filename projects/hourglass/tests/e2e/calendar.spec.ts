@@ -457,6 +457,32 @@ test("an overlap is asked about before the new entry is saved, and a day's + but
   await expect(column(page, MON).getByTestId("calendar-block")).toHaveCount(2);
 });
 
+test("the new entry's dialog stays open while it saves: a refusal shows there, with what was typed", async ({ page }) => {
+  await page.goto(WEEK);
+  await calendarOpened(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/calendar*", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await held;
+    await route.abort();
+  });
+  await page.getByRole("button", { name: "Add entry on Monday, March 9" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add entry" });
+  await dialog.getByLabel("Description").fill("Typed with care");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByRole("button", { name: "Save" })).toHaveAttribute("aria-busy", "true");
+  await page.keyboard.press("Escape");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await expect(dialog).toBeVisible();
+  release();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByLabel("Description")).toHaveValue("Typed with care");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
 test("back-to-back short entries become one stack that opens each of them; no lane is invented", async ({ page, db, workspace }) => {
   await seed(db, workspace, [
     { description: "First ping", start: at(MON, 2), seconds: 600 },
@@ -538,6 +564,12 @@ test("at 375px today stays in view while zooming and after a reload at another z
 });
 
 const cutOff = (el: Element) => el.scrollWidth > el.clientWidth + 1;
+/** Pixels between the drawn text and the room inside the chip's border: under 0 the number is cut. */
+const spare = (el: Element) => {
+  const text = document.createRange();
+  text.selectNodeContents(el);
+  return el.clientWidth - text.getBoundingClientRect().width;
+};
 
 test("a phone's column draws three overlapping entries; their names say what a thin lane has no room for", async ({ page, db, workspace }) => {
   await seed(db, workspace, [
@@ -575,7 +607,7 @@ test("with five entries at once a phone keeps the longest and lists the others w
   const chip = await box(stack);
   expect(chip.width).toBeGreaterThanOrEqual(24);
   expect(chip.height).toBeGreaterThanOrEqual(24);
-  expect(await stack.locator("span").evaluate(cutOff)).toBe(false);
+  expect(await stack.evaluate(spare)).toBeGreaterThanOrEqual(0);
 
   await stack.click();
   const list = page.getByRole("dialog", { name: "+3 more entries" });
@@ -585,6 +617,20 @@ test("with five entries at once a phone keeps the longest and lists the others w
   expect(await name.evaluate(cutOff)).toBe(false);
   await list.getByRole("button", { name: /Status page updates/ }).click();
   await expect(page.getByRole("dialog", { name: "Edit entry" })).toBeVisible();
+});
+
+test("the +N chip draws a number of two digits whole", async ({ page, db, workspace }) => {
+  // A phone keeps two lanes. "+88" is the widest number of two digits.
+  const atOnce = (date: string, count: number) => Array.from({ length: count }, (_, i) => ({ description: `At once ${i}`, start: at(date, 9), seconds: 3600 }));
+  await seed(db, workspace, [...atOnce(MON, 22), ...atOnce("2026-03-10", 90)]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(WEEK);
+  await calendarOpened(page);
+  for (const [date, text] of [[MON, "+20"], ["2026-03-10", "+88"]] as const) {
+    const chip = column(page, date).getByTestId("calendar-stack");
+    await expect(chip).toHaveText(text);
+    expect(await chip.evaluate(spare)).toBeGreaterThanOrEqual(0);
+  }
 });
 
 test("a short entry covers no text: a longer one starts its title below it, one without room sits beside it", async ({ page, db, workspace }) => {
