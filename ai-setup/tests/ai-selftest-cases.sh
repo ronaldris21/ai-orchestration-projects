@@ -97,7 +97,7 @@ bad 'node syntax' "a node module that node cannot parse"
 fresh; printf '#!/usr/bin/env node\n}{\n' > "$q/bin/nodetool"; quick
 bad 'node syntax' "a node script without an extension"
 
-fresh; rm -rf "$r/.git"; chmod 000 "$q/bin/tool"; run "$q"
+fresh; rm -rf "$r/.git"; chmod 000 "$q/bin/nodetool"; run "$q"
 unchecked 'shell syntax' "a script that cannot be read"
 ok "$(line SKIP 'case suites: not checked' && ! line PASS 'JSON files' && echo 1)" "nor are the other checks that need every file"
 
