@@ -74,10 +74,10 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
     return texts.filter((t) => t.text && shown(t.holder));
   };
   const judge = async (el: Element) => {
-    // A group row is judged by the element holding its name: a hit on something around it (a stretched link) is still the row.
+    // A group row is judged by the element holding its name: a hit on the link or button stretched over it is still the row.
     const own = (x: number, y: number) => {
       const hit = document.elementFromPoint(x, y);
-      return el.contains(hit) || (!click && !!hit?.contains(el));
+      return el.contains(hit) || (!click && !!hit?.matches("a[href],button,label,[role=button],[role=link],[role=menuitem],[role=option]") && hit.contains(el));
     };
     // A sticky header or a floating button may cover one position. Only a problem in every position counts.
     const reached: number[] = [];
@@ -145,12 +145,9 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
       const box = e.getBoundingClientRect();
       return shown(e) && box.width > 1 && box.height > 1;
     });
-    const problems = new Set<string>();
-    for (const el of elements) {
-      const problem = await judge(el);
-      if (problem) problems.add(problem);
-    }
-    found.push({ id, drawn: elements.length > 0, problem: [...problems].join("; ") });
+    const problems: string[] = [];
+    for (const el of elements) problems.push(await judge(el));
+    found.push({ id, drawn: elements.length > 0, problem: [...new Set(problems.filter(Boolean))].join("; ") });
   }
   return found;
 }
@@ -201,7 +198,12 @@ async function openGroups(page: Page, scene: string, { groups, groupPanel, wait 
   const panel = page.locator(groupPanel).filter({ visible: true }).first();
   for (let i = 0, count = await buttons.count(); i < count; i++) {
     const label = `${scene}: group "${(await buttons.nth(i).innerText()).split("\n")[0]}"`;
+    // A person must be able to scroll to the button: Playwright's click would scroll even a box that hides its overflow.
+    await buttons.nth(i).evaluate((button) => button.setAttribute("data-ui-check-group", ""));
+    const [button] = await page.evaluate(inspect, { items: [{ id: "", name: "" }], attr: "data-ui-check-group", click: true });
+    await buttons.nth(i).evaluate((button) => button.removeAttribute("data-ui-check-group"));
     try {
+      if (button!.problem.includes("only 0% clickable")) throw new Error("out of reach");
       await buttons.nth(i).click({ timeout: wait });
       await panel.waitFor({ timeout: wait });
     } catch {

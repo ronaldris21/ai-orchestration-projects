@@ -16,7 +16,8 @@ and say so.
 
 `tests/e2e/ui-check/ui-check.spec.ts`, at each viewport size (`seed` inserts with `returning id`):
 ```ts
-const [problems, seeded]: [string[], Seeded[]] = [[], await seed(scenes)];
+const problems: string[] = [];
+const seeded = await seed(scenes); // your insert: each scene with its items, and `shortestFirst`, the same sorted
 for (const s of seeded) {
   const shortest = shortestItemDialog('[role="dialog"]', options.itemAttr, s.shortestFirst);
   problems.push(...(await runScene(page, { ...s, dialogs: [shortest] }, options))); // add every other dialog it opens
