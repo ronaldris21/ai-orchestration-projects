@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { archiveProjectAction, restoreProjectAction } from "@/app/(app)/projects/actions";
 import { useListFocus } from "@/components/catalog/use-list-focus";
 import { useEntryToasts } from "@/components/tracker/entry-toasts";
-import { actionFailure, failureText } from "@/lib/action-failure";
+import { failureText, orFailure } from "@/lib/action-failure";
 import type { ProjectRowData } from "./projects-table";
 import type { ProjectFilter } from "./projects-toolbar";
 
@@ -25,7 +25,7 @@ export function useProjectChanges(projects: ProjectRowData[], fallback: React.Re
   async function undo(project: ProjectRowData) {
     // The pressed Undo goes with its message. In the Archived view the row it restores then leaves the list.
     const request = view.current === "archived" ? focus.leaving(project.id) : focus.returning(project.id);
-    const r = await restoreProjectAction(project.id).catch(actionFailure);
+    const r = await orFailure(() => restoreProjectAction(project.id));
     if (typeof r === "string") {
       request.cancel();
       const text = failureText(r, { tried: `undo archiving ${project.name}`, done: `archiving ${project.name} was undone` });
