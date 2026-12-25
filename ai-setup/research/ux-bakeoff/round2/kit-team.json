@@ -1,0 +1,40 @@
+{
+ "scenes": [
+  [
+   "1-list",
+   "team-default-desktop-light"
+  ],
+  [
+   "2-27-people",
+   "team-large-desktop-light"
+  ],
+  [
+   "3-plain-member",
+   "team-member-desktop-light"
+  ],
+  [
+   "4-alone",
+   "team-alone-desktop-light"
+  ],
+  [
+   "5-dark",
+   "team-default-desktop-dark"
+  ]
+ ],
+ "phone": [
+  "team-default-mobile-light",
+  "team-large-mobile-light",
+  "team-member-mobile-light",
+  "team-alone-mobile-light"
+ ],
+ "strips": [
+  [
+   "inviting",
+   "T1"
+  ],
+  [
+   "changing-a-role",
+   "T2"
+  ]
+ ]
+}

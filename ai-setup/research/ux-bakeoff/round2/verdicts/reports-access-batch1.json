@@ -1,0 +1,160 @@
+{
+ "judge": "access/reports/batch1",
+ "page": "reports",
+ "results": [
+  {
+   "id": "622",
+   "evidence": {
+    "hierarchy": "1-summary-week: RIGHT title, Total 74:45:00 and project rows are dark; LEFT's are washed to grey, so the answer does not stand out.",
+    "grouping": "1, 6, 7: layout, spacing and control placement are the same on both sides.",
+    "density": "2, 3, 6: same rows and panels on both sides.",
+    "states": "8-dark and 9-phone: LEFT bars, donut and secondary text are dim against the background; RIGHT stays clear.",
+    "readability": "6-detailed and 4-by-client: LEFT times, client names, percentages and column heads are very faint; RIGHT reads without effort.",
+    "overall": "All images: the same design, with RIGHT at usable contrast."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT is the same layout at readable contrast, while LEFT fades text, charts and controls.",
+   "worst_left": "Low contrast everywhere, worst on client names, percentages, inactive tabs and dark-mode text.",
+   "worst_right": "Donut legend and table truncate long project names, and client names and percentages are small light grey."
+  },
+  {
+   "id": "436",
+   "evidence": {
+    "hierarchy": "1-summary-week: LEFT's full-width chart under Total is read at once; RIGHT splits the eye between a squeezed chart and a cramped donut.",
+    "grouping": "1 and 5: LEFT keeps title, tabs and filters in one tight block; RIGHT strands the tabs at the far right, away from the title.",
+    "density": "1-3: RIGHT's side donut legend is clipped mid-row at item 6; LEFT shows the whole legend and full names.",
+    "states": "2 and 9-phone: RIGHT month-axis dates run together and the date field, user and client names truncate; LEFT wraps long names and shows them on phone.",
+    "readability": "1-4: RIGHT legend reads 'Warehous...', 'Kite Logist...', 'Reminder te...'; LEFT shows full names and has Show as table.",
+    "overall": "LEFT has no clipped legend or colliding axis labels."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT keeps chart labels and names readable, where RIGHT clips and truncates them.",
+   "worst_left": "Long project name wraps to three lines and makes table rows uneven.",
+   "worst_right": "Donut squeezed beside the chart with a clipped, truncated legend and colliding month-axis dates."
+  },
+  {
+   "id": "930",
+   "evidence": {
+    "hierarchy": "1-summary-week: same Total, chart and table in the same places.",
+    "grouping": "1, 6, 7: same header rows, filters and Group by controls.",
+    "density": "2-4: same table and patterned donut.",
+    "states": "5, 8, 9: empty, dark and phone views match.",
+    "readability": "1-4, 9: same text sizes, truncations and patterns.",
+    "overall": "All ten images show no visible difference beyond a pixel or so of offset."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "tie"
+   },
+   "why": "The two sides are visually identical.",
+   "worst_left": "Donut patterns are hard to match to the small legend swatches, and phone weekly hides all but one day column.",
+   "worst_right": "Donut patterns are hard to match to the small legend swatches, and phone weekly hides all but one day column."
+  },
+  {
+   "id": "798",
+   "evidence": {
+    "hierarchy": "1-summary-week: LEFT shows Total then a full-width chart; RIGHT divides attention with a squeezed donut panel.",
+    "grouping": "1: LEFT tabs sit beside the title; RIGHT tabs float at the far right.",
+    "density": "1-3: RIGHT donut legend is cut off mid-row at item 6; LEFT shows it below a larger donut and adds percent bars.",
+    "states": "2 and 9-phone: RIGHT month-axis dates collide and the date field, user and client names truncate more; LEFT phone shows full user names.",
+    "readability": "1-4: RIGHT legend names shrink to 'Warehous...' and 'Reminder t...'; LEFT keeps more of each name.",
+    "overall": "LEFT avoids the clipped legend and unreadable month axis."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT is legible in the chart and legend where RIGHT clips and collides.",
+   "worst_left": "Phone weekly clips a time value ('2:38:0') at the column edge and wraps project names onto three lines.",
+   "worst_right": "Month chart date labels run into each other and the donut legend is clipped."
+  },
+  {
+   "id": "640",
+   "evidence": {
+    "hierarchy": "1: LEFT Total and Billable are both large and labelled; RIGHT's Billable is small and light.",
+    "grouping": "1 and 6: RIGHT tabs sit far right, detached from the title; LEFT tabs are beside it.",
+    "density": "1-4: both use the same chart, table and donut; neither wastes notably more space.",
+    "states": "9-phone: RIGHT x-axis dates run together ('Nov 23Nov 24Nov 25'); LEFT's are clean. RIGHT's filter sheet has larger targets.",
+    "readability": "6-detailed: RIGHT greys user names; 1-4: LEFT's ringed numbers tie legend to donut better than RIGHT's tiny numbers.",
+    "overall": "LEFT has the cleaner phone chart and stronger text."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT reads more surely, above all on the phone chart.",
+   "worst_left": "Phone weekly cuts a time value at the column edge ('2:38:0').",
+   "worst_right": "Phone chart date labels overlap into one unreadable string."
+  },
+  {
+   "id": "899",
+   "evidence": {
+    "hierarchy": "1: both lead with the same large Total above a full-width chart.",
+    "grouping": "1: RIGHT puts the date range with the other filters; LEFT splits it off to the title row.",
+    "density": "1-3: LEFT fits one more row, RIGHT shows full long names; about even.",
+    "states": "9-phone: RIGHT shows client and user in Detailed and two day columns with a pinned Total; LEFT drops the client, truncates the user and shows 'T' for Tuesday.",
+    "readability": "1-4: RIGHT's numbered donut slices match the legend and long names wrap; LEFT relies on patterns matched to tiny swatches.",
+    "overall": "RIGHT is easier to read on donut, long names and phone, and offers the chart as a table."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "right",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT identifies slices and names with less guessing and keeps more on the phone.",
+   "worst_left": "Donut patterns are busy and hard to match to tiny legend swatches, and phone Detailed omits the client.",
+   "worst_right": "Wrapped long names make uneven rows, and Group by labels are lighter grey."
+  },
+  {
+   "id": "962",
+   "evidence": {
+    "hierarchy": "1: RIGHT's full-width chart follows Total directly; LEFT squeezes it beside a donut panel.",
+    "grouping": "1-4: LEFT splits chart and donut into mismatched boxes; RIGHT keeps the donut beside its table.",
+    "density": "1-3: LEFT legend is clipped mid-row at item 6; RIGHT shows the legend whole down the column.",
+    "states": "2, 7, 9: LEFT month-axis dates collide and the date field truncates; RIGHT is clean on desktop, though its phone axis dates collide.",
+    "readability": "1-4: LEFT legend shows 'Warehous...' and 'Reminder te...'; RIGHT keeps more of each name, though user names in 6 are greyer.",
+    "overall": "RIGHT's desktop charts and legend are legible where LEFT's are not."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "right",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT avoids the clipped legend and crowded axis on the main views.",
+   "worst_left": "Cramped donut panel with clipped, truncated legend and colliding dates.",
+   "worst_right": "Phone chart date labels overlap into one unreadable string."
+  }
+ ]
+}

@@ -1,0 +1,1184 @@
+{
+ "controls": [
+  {
+   "judge": "access/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "lead/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "lead/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  }
+ ],
+ "result": {
+  "hierarchy": {
+   "alpha": 0.37,
+   "flipped": "7/30",
+   "arms": {
+    "a-frontend-design": {
+     "strength": 16.88,
+     "won": 12,
+     "tied": 0,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.96,
+      "ci95": [
+       0.91,
+       0.98
+      ]
+     }
+    },
+    "b-impeccable": {
+     "strength": 1.84,
+     "won": 7,
+     "tied": 2,
+     "lost": 3,
+     "vsControl": {
+      "p": 0.72,
+      "ci95": [
+       0.53,
+       0.89
+      ]
+     }
+    },
+    "c-library": {
+     "strength": 0.29,
+     "won": 1,
+     "tied": 4,
+     "lost": 7,
+     "vsControl": {
+      "p": 0.29,
+      "ci95": [
+       0.11,
+       0.47
+      ]
+     }
+    },
+    "control": {
+     "strength": 0.71,
+     "won": 3,
+     "tied": 5,
+     "lost": 4,
+     "vsControl": null
+    },
+    "d-critic": {
+     "strength": 0.16,
+     "won": 0,
+     "tied": 3,
+     "lost": 9,
+     "vsControl": {
+      "p": 0.18,
+      "ci95": [
+       0.06,
+       0.35
+      ]
+     }
+    }
+   }
+  },
+  "grouping": {
+   "alpha": 0.17,
+   "flipped": "12/30",
+   "arms": {
+    "a-frontend-design": {
+     "strength": 1.61,
+     "won": 4,
+     "tied": 7,
+     "lost": 1,
+     "vsControl": {
+      "p": 0.46,
+      "ci95": [
+       0.26,
+       0.68
+      ]
+     }
+    },
+    "b-impeccable": {
+     "strength": 2.57,
+     "won": 6,
+     "tied": 6,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.58,
+      "ci95": [
+       0.36,
+       0.78
+      ]
+     }
+    },
+    "c-library": {
+     "strength": 0.23,
+     "won": 0,
+     "tied": 3,
+     "lost": 9,
+     "vsControl": {
+      "p": 0.11,
+      "ci95": [
+       0.03,
+       0.25
+      ]
+     }
+    },
+    "control": {
+     "strength": 1.87,
+     "won": 5,
+     "tied": 6,
+     "lost": 1,
+     "vsControl": null
+    },
+    "d-critic": {
+     "strength": 0.56,
+     "won": 2,
+     "tied": 4,
+     "lost": 6,
+     "vsControl": {
+      "p": 0.23,
+      "ci95": [
+       0.09,
+       0.44
+      ]
+     }
+    }
+   }
+  },
+  "density": {
+   "alpha": 0.74,
+   "flipped": "8/30",
+   "arms": {
+    "a-frontend-design": {
+     "strength": 3.73,
+     "won": 7,
+     "tied": 5,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.72,
+      "ci95": [
+       0.56,
+       0.86
+      ]
+     }
+    },
+    "b-impeccable": {
+     "strength": 1.93,
+     "won": 3,
+     "tied": 9,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.58,
+      "ci95": [
+       0.49,
+       0.7
+      ]
+     }
+    },
+    "c-library": {
+     "strength": 1.42,
+     "won": 3,
+     "tied": 7,
+     "lost": 2,
+     "vsControl": {
+      "p": 0.5,
+      "ci95": [
+       0.38,
+       0.61
+      ]
+     }
+    },
+    "control": {
+     "strength": 1.42,
+     "won": 3,
+     "tied": 7,
+     "lost": 2,
+     "vsControl": null
+    },
+    "d-critic": {
+     "strength": 0.07,
+     "won": 0,
+     "tied": 0,
+     "lost": 12,
+     "vsControl": {
+      "p": 0.05,
+      "ci95": [
+       0.03,
+       0.09
+      ]
+     }
+    }
+   }
+  },
+  "states": {
+   "alpha": 0.7,
+   "flipped": "7/30",
+   "arms": {
+    "a-frontend-design": {
+     "strength": 0.35,
+     "won": 0,
+     "tied": 6,
+     "lost": 6,
+     "vsControl": {
+      "p": 0.07,
+      "ci95": [
+       0.02,
+       0.14
+      ]
+     }
+    },
+    "b-impeccable": {
+     "strength": 3.29,
+     "won": 8,
+     "tied": 3,
+     "lost": 1,
+     "vsControl": {
+      "p": 0.4,
+      "ci95": [
+       0.18,
+       0.65
+      ]
+     }
+    },
+    "c-library": {
+     "strength": 0.35,
+     "won": 0,
+     "tied": 6,
+     "lost": 6,
+     "vsControl": {
+      "p": 0.07,
+      "ci95": [
+       0.02,
+       0.14
+      ]
+     }
+    },
+    "control": {
+     "strength": 5.01,
+     "won": 9,
+     "tied": 3,
+     "lost": 0,
+     "vsControl": null
+    },
+    "d-critic": {
+     "strength": 0.49,
+     "won": 0,
+     "tied": 8,
+     "lost": 4,
+     "vsControl": {
+      "p": 0.09,
+      "ci95": [
+       0.03,
+       0.22
+      ]
+     }
+    }
+   }
+  },
+  "readability": {
+   "alpha": 0.51,
+   "flipped": "8/30",
+   "arms": {
+    "a-frontend-design": {
+     "strength": 4.12,
+     "won": 8,
+     "tied": 4,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.5,
+      "ci95": [
+       0.21,
+       0.73
+      ]
+     }
+    },
+    "b-impeccable": {
+     "strength": 0.42,
+     "won": 1,
+     "tied": 5,
+     "lost": 6,
+     "vsControl": {
+      "p": 0.09,
+      "ci95": [
+       0.04,
+       0.18
+      ]
+     }
+    },
+    "c-library": {
+     "strength": 0.24,
+     "won": 0,
+     "tied": 4,
+     "lost": 8,
+     "vsControl": {
+      "p": 0.06,
+      "ci95": [
+       0.02,
+       0.14
+      ]
+     }
+    },
+    "control": {
+     "strength": 4.12,
+     "won": 9,
+     "tied": 2,
+     "lost": 1,
+     "vsControl": null
+    },
+    "d-critic": {
+     "strength": 0.59,
+     "won": 2,
+     "tied": 5,
+     "lost": 5,
+     "vsControl": {
+      "p": 0.12,
+      "ci95": [
+       0.05,
+       0.25
+      ]
+     }
+    }
+   }
+  },
+  "overall": {
+   "alpha": 0.29,
+   "flipped": "6/30",
+   "arms": {
+    "a-frontend-design": {
+     "strength": 2.12,
+     "won": 6,
+     "tied": 4,
+     "lost": 2,
+     "vsControl": {
+      "p": 0.33,
+      "ci95": [
+       0.07,
+       0.65
+      ]
+     }
+    },
+    "b-impeccable": {
+     "strength": 1.79,
+     "won": 6,
+     "tied": 3,
+     "lost": 3,
+     "vsControl": {
+      "p": 0.29,
+      "ci95": [
+       0.09,
+       0.62
+      ]
+     }
+    },
+    "c-library": {
+     "strength": 0.11,
+     "won": 0,
+     "tied": 1,
+     "lost": 11,
+     "vsControl": {
+      "p": 0.03,
+      "ci95": [
+       0,
+       0.09
+      ]
+     }
+    },
+    "control": {
+     "strength": 4.31,
+     "won": 9,
+     "tied": 2,
+     "lost": 1,
+     "vsControl": null
+    },
+    "d-critic": {
+     "strength": 0.55,
+     "won": 3,
+     "tied": 2,
+     "lost": 7,
+     "vsControl": {
+      "p": 0.11,
+      "ci95": [
+       0.03,
+       0.27
+      ]
+     }
+    }
+   }
+  }
+ },
+ "notes": [
+  {
+   "judge": "access/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows when and how long more directly and its dialog is not cut off.",
+   "flaws": {
+    "control": "Day view replaces the project name with the time range on mid-height entries (e.g. 'Logo review'), leaving project to color alone.",
+    "c-library": "The End time field overflows the add-entry dialog and is cut off."
+   }
+  },
+  {
+   "judge": "access/batch1",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT carries more readable information per entry, though its clipped short entries should be fixed first.",
+   "flaws": {
+    "a-frontend-design": "Text of short entries is cut off by the following block (day view, week view and phone).",
+    "control": "Titles truncate to 'Hom...', 'Pairi...', and short entries show no time range."
+   }
+  },
+  {
+   "judge": "access/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT is calmer and fits more of the day, though its + targets are very small.",
+   "flaws": {
+    "b-impeccable": "Tiny + add targets in day headers, and a cramped phone toolbar with a clipped fourth day and 'W..'/'B..' project stubs.",
+    "d-critic": "The bottom of the day is cut off and dashed half-hour lines plus large + buttons add clutter."
+   }
+  },
+  {
+   "judge": "access/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT gives much more readable entry information, despite clipping the shortest entries.",
+   "flaws": {
+    "c-library": "The End time field overflows the add-entry dialog, and words break mid-word in narrow blocks.",
+    "a-frontend-design": "Short entries have their text sliced by the next block."
+   }
+  },
+  {
+   "judge": "access/batch1",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT reads better and is calmer, though its short-entry clipping needs a fix.",
+   "flaws": {
+    "a-frontend-design": "Short entries ('Fix the footer link', 'Check-in') have text cut in half.",
+    "d-critic": "Bottom of the day cut off and heavy truncation in narrow blocks."
+   }
+  },
+  {
+   "judge": "access/batch2",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT reads more cleanly and its add dialog fits, while RIGHT clips a form field.",
+   "flaws": {
+    "d-critic": "On the phone a real entry is hidden behind a blank '+1' box (image 7).",
+    "c-library": "Add entry dialog overflows: the End field is cut at the right edge (image 8)."
+   }
+  },
+  {
+   "judge": "access/batch2",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT has the clearer time cues and an add dialog that is not clipped.",
+   "flaws": {
+    "b-impeccable": "The add '+' in day headers is tiny and faint, a small hard-to-see target (image 1).",
+    "c-library": "Add entry dialog clips the End time field (image 8)."
+   }
+  },
+  {
+   "judge": "access/batch2",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT tells what, when and how long far better, though it lacks a visible add button.",
+   "flaws": {
+    "control": "No visible add-entry control in the day headers, so adding depends on knowing to click the grid (images 1, 5).",
+    "d-critic": "On the phone an entry is replaced by an unlabelled '+1' box (image 7)."
+   }
+  },
+  {
+   "judge": "access/batch2",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "RIGHT carries more information, but visibly cut-off text on short entries is not shippable.",
+   "flaws": {
+    "b-impeccable": "Week and day views give no start or end times, and the '+' targets are tiny and faint (images 1, 4).",
+    "a-frontend-design": "Short entries have their text sliced in half (images 3, 4, 7); the day color bars rely on color alone."
+   }
+  },
+  {
+   "judge": "access/batch2",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT answers when and how long better and holds up on a phone, a narrow win since it shows no add button.",
+   "flaws": {
+    "control": "No visible add-entry control, and durations switch format ('1:30' beside '1:30:00') (images 1, 3).",
+    "b-impeccable": "Short entries show neither time nor duration (image 4)."
+   }
+  },
+  {
+   "judge": "access/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT gets the nod for large add targets and a phone view with no sliced columns, despite a busier header.",
+   "flaws": {
+    "d-critic": "Heavy boxed '+' buttons and extra bands crowd the header, and the 7 AM label and last entry are clipped under its edges (images 3, 4).",
+    "b-impeccable": "Phone view slices the next day column mid-text and its '+' and zoom targets are tiny (image 7)."
+   }
+  },
+  {
+   "judge": "access/batch3",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT never slices an entry's text, which matters more than RIGHT's extra title and time details.",
+   "flaws": {
+    "control": "Narrow overlapping blocks show only 'Hom...' 2:00 or 'Revie...' and week view omits durations on short entries (images 1, 3).",
+    "a-frontend-design": "Short entries are half hidden under the following block on desktop and phone (images 3, 4, 7)."
+   }
+  },
+  {
+   "judge": "access/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT ships more safely because nothing is sliced and selected states are obvious, though it loses durations on short entries.",
+   "flaws": {
+    "a-frontend-design": "Short entries are half hidden under the following block (images 3, 4, 7).",
+    "c-library": "Short entries show no duration or time, even in the wide day view (image 4)."
+   }
+  },
+  {
+   "judge": "access/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT shows durations and ranges without clipping and its phone view is easier to read.",
+   "flaws": {
+    "c-library": "Short entries in day view show only a name, no duration (image 4).",
+    "control": "Narrow overlapping blocks show only 'Hom...' or 'Revie...' with no project (image 1)."
+   }
+  },
+  {
+   "judge": "access/batch3",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT keeps every entry's text intact and has bigger touch targets, despite less time detail.",
+   "flaws": {
+    "d-critic": "Short entries show no duration in day view, and the header is crowded with boxed buttons (images 1, 4).",
+    "a-frontend-design": "Short entries are half hidden under the following block on desktop and phone (images 3, 4, 7)."
+   }
+  },
+  {
+   "judge": "access/batch4",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT is the safer one to ship because LEFT cuts entry text in half in the week, day and phone views.",
+   "flaws": {
+    "a-frontend-design": "Short entries are overlapped by the next block, so their title and time are cut through the middle.",
+    "b-impeccable": "Entries under about 30 minutes show no duration or time, even in the day view where there is ample width."
+   }
+  },
+  {
+   "judge": "access/batch4",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT ships without the clipped time field and unlabeled phone total that LEFT shows.",
+   "flaws": {
+    "c-library": "The Add entry dialog cuts off the End time field at its right edge.",
+    "b-impeccable": "Narrow overlapping tiles lose their duration and project ('Hom... build', 'Revi... thread')."
+   }
+  },
+  {
+   "judge": "access/batch4",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT gives times and durations where LEFT leaves them out and does not hide or clip entries.",
+   "flaws": {
+    "d-critic": "On the phone a normal 1:15 entry is reduced to a blank '+1' box, and grid content is clipped at the top and bottom.",
+    "control": "Project names are dropped from many tiles, leaving color as the only project cue, and durations switch between '2:00' and '2:00:00'."
+   }
+  },
+  {
+   "judge": "access/batch4",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT by a narrow margin, because adding an entry is core and LEFT's dialog is visibly broken while RIGHT has larger, clearer controls.",
+   "flaws": {
+    "c-library": "The Add entry dialog cuts off the End time field.",
+    "d-critic": "On the phone a real entry is hidden behind an unlabeled '+1' box."
+   }
+  },
+  {
+   "judge": "access/batch4",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT is more readable, above all in the day view and on the phone.",
+   "flaws": {
+    "b-impeccable": "Short entries show no duration, and the phone view cuts off a partial day column.",
+    "control": "Project names are missing from many tiles, leaving color as the only project cue."
+   }
+  },
+  {
+   "judge": "lead/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT keeps durations whole, handles the phone cleanly and has an intact add dialog, while RIGHT ships a visibly clipped form field.",
+   "flaws": {
+    "control": "Overlapping entries lose their titles ('Hom...', 'Incid...') and the dark hour lines are heavy.",
+    "c-library": "The End time field overflows and is cut by the edge of the Add entry dialog."
+   }
+  },
+  {
+   "judge": "lead/batch1",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "LEFT carries more information, but text sliced by back-to-back short entries looks broken on ordinary data, and RIGHT stays clean everywhere.",
+   "flaws": {
+    "a-frontend-design": "Short entries followed by another entry have their text cut in half (Fix the footer link, Check-in).",
+    "control": "In the week view short entries show no duration and overlapping titles shrink to 'Hom...' or 'Incid...'."
+   }
+  },
+  {
+   "judge": "lead/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT is calmer, fits more of the day and holds together on the phone, while RIGHT's header controls and bands crowd out the data.",
+   "flaws": {
+    "b-impeccable": "Overlapping entries show no duration, and the '1 earlier' and '1 later' pills sit under Sunday, far from the day they concern.",
+    "d-critic": "Seven boxed plus buttons dominate the header, and on the phone an ordinary overlap collapses to an anonymous '+1'."
+   }
+  },
+  {
+   "judge": "lead/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT answers when and how long far better and has a sound add dialog, which outweighs its two sliced short rows.",
+   "flaws": {
+    "c-library": "The End time field is cut off by the edge of the Add entry dialog.",
+    "a-frontend-design": "Short entries followed by another entry have their text cut in half (Fix the footer link, Check-in)."
+   }
+  },
+  {
+   "judge": "lead/batch1",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT shows where the time went with less chrome and more facts per entry, despite two sliced short rows.",
+   "flaws": {
+    "a-frontend-design": "Short entries followed by another entry have their text cut in half (Fix the footer link, Check-in).",
+    "d-critic": "Seven boxed plus buttons and extra bands clutter the grid, and on the phone an entry is reduced to '+1'."
+   }
+  },
+  {
+   "judge": "lead/batch2",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT is busier, but its durations stay readable and its add-entry dialog works, while RIGHT ships a clipped End field and truncated times.",
+   "flaws": {
+    "d-critic": "Seven bordered + buttons in the day headers compete with the totals, and on the phone one touches today's date badge.",
+    "c-library": "The End time field is cut off by the edge of the add-entry dialog."
+   }
+  },
+  {
+   "judge": "lead/batch2",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT handles tight space deliberately and has an intact add dialog; RIGHT looks unfinished at the same points.",
+   "flaws": {
+    "b-impeccable": "Narrow overlapping entries drop the duration entirely and hyphenate titles into tall stacks.",
+    "c-library": "The End time field is cut off by the edge of the add-entry dialog."
+   }
+  },
+  {
+   "judge": "lead/batch2",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT gives a cleaner week and a day view that states times and durations, while RIGHT spends its emphasis on repeated add buttons.",
+   "flaws": {
+    "control": "The project name is dropped from 45-minute and one-hour entries, and the floating earlier/later pills cover entries on the phone.",
+    "d-critic": "Seven bordered + buttons clutter the day headers and crowd the date on the phone."
+   }
+  },
+  {
+   "judge": "lead/batch2",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT tells the user far more about the week with little clutter, which narrowly outweighs its cropped 10- and 15-minute entries.",
+   "flaws": {
+    "b-impeccable": "Short entries and narrow overlaps show no duration at all, even in the day view where there is ample width.",
+    "a-frontend-design": "Short entries are partly covered by the next entry, cutting through the text of Fix the footer link and Check-in."
+   }
+  },
+  {
+   "judge": "lead/batch2",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT is the more finished week view, with clearer today, date range and add controls, though LEFT's better durations make it close.",
+   "flaws": {
+    "control": "The project name is dropped from 45-minute entries, and the zoom buttons are cramped into the grid corner.",
+    "b-impeccable": "Short entries and narrow overlaps show no duration, even in the wide day view."
+   }
+  },
+  {
+   "judge": "lead/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT gives the data more room with a quieter header and a better phone view, which outweighs LEFT's durations on narrow entries.",
+   "flaws": {
+    "d-critic": "Seven boxed plus buttons clutter the day headers, and the last visible entry is sliced at the fold.",
+    "b-impeccable": "Narrow overlapping entries show no duration, and 'Quarterly data pass' has its text oddly pushed down inside the block."
+   }
+  },
+  {
+   "judge": "lead/batch3",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "RIGHT has the better structure, but text sliced in half on ordinary short entries reads as a bug, so LEFT is the safer one to ship today; it is close.",
+   "flaws": {
+    "control": "Short entries in the week view show no duration, and overlapping names are cut to a few letters.",
+    "a-frontend-design": "Entries of 10 to 15 minutes are partly covered by the next entry, cutting their text in half."
+   }
+  },
+  {
+   "judge": "lead/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT answers where the time went faster and has a sound entry form, while RIGHT cuts off durations and its End field spills out of the dialog.",
+   "flaws": {
+    "a-frontend-design": "Entries of 10 to 15 minutes are partly covered by the next entry, cutting their text in half.",
+    "c-library": "The End time field is cut off by the edge of the Add entry dialog."
+   }
+  },
+  {
+   "judge": "lead/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT shows whole durations, works on the phone and has an intact entry form, while LEFT cuts off both times and a form field.",
+   "flaws": {
+    "c-library": "The End time field is cut off by the edge of the Add entry dialog.",
+    "control": "Names of overlapping entries are cut to a few letters, and dark hour lines compete with the data."
+   }
+  },
+  {
+   "judge": "lead/batch3",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT answers where the time went at a glance and gives times for each entry, while LEFT spends its header on repeated buttons; RIGHT's sliced short entries still need fixing.",
+   "flaws": {
+    "d-critic": "Seven boxed plus buttons clutter the day headers, and the last visible entry is sliced at the fold.",
+    "a-frontend-design": "Entries of 10 to 15 minutes are partly covered by the next entry, cutting their text in half."
+   }
+  },
+  {
+   "judge": "lead/batch4",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "Close: LEFT tells more, but its sliced-off entry names and struck-through title look broken on ordinary back-to-back data, and RIGHT renders the same data cleanly.",
+   "flaws": {
+    "a-frontend-design": "Short entries followed by another are covered so their text is cut in half (Fix the footer link, Check-in).",
+    "b-impeccable": "Entries under about 40 minutes show no duration, even in the full-width day view."
+   }
+  },
+  {
+   "judge": "lead/batch4",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT is the more finished design: full durations, visible date range and a working add dialog, where LEFT's dialog has a field cut off.",
+   "flaws": {
+    "c-library": "The End time field in the add dialog is cut off by the dialog edge.",
+    "b-impeccable": "Narrow overlapping entries and short entries show no duration at all."
+   }
+  },
+  {
+   "judge": "lead/batch4",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT is calmer and tells you how long every entry took in day view, while LEFT spends attention and height on buttons and bands.",
+   "flaws": {
+    "d-critic": "Boxed + buttons in every day header crowd the dates and overlap the today pill on phone.",
+    "control": "'This week' never shows the date range in the control, and zoom buttons are cramped in the corner cell."
+   }
+  },
+  {
+   "judge": "lead/batch4",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "Close: LEFT is cleaner, but RIGHT shows durations whole and has a sound add dialog, where LEFT's visibly breaks in a core task.",
+   "flaws": {
+    "c-library": "The End time field in the add dialog runs off the dialog edge.",
+    "d-critic": "Heavy + buttons in each day header add noise and crowd the date on phone."
+   }
+  },
+  {
+   "judge": "lead/batch4",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "right",
+   "why": "Close: LEFT has the better toolbar and today marking, but RIGHT says how long overlapping and short entries took, which is the point of the page.",
+   "flaws": {
+    "b-impeccable": "Short and overlapping entries show no duration, even with a full-width row free in day view.",
+    "control": "Overlapping entries cut names to 'Hom...' and 'Pairi...' while the space below them stays empty."
+   }
+  },
+  {
+   "judge": "user/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT tells me how long every entry in a day was and has an add form that fits, while RIGHT hides short durations and cuts off its End field.",
+   "flaws": {
+    "control": "Overlapping entries in the week shrink to 'Hom...' and 'Pairi...', so I can't tell what they are.",
+    "c-library": "The End field in the add dialog is cut off at the edge and there is no duration field."
+   }
+  },
+  {
+   "judge": "user/batch1",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "left",
+   "why": "Narrowly LEFT: day bars by project and durations on short entries answer my billing question in the week view, though its sliced labels need fixing.",
+   "flaws": {
+    "a-frontend-design": "Entries of 10 to 15 minutes have their text cut in half by the entry below.",
+    "control": "Short entries in the week view show no duration, and overlapping ones are cut to a few letters."
+   }
+  },
+  {
+   "judge": "user/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT shows more of my day with less button clutter and works better on the phone, though RIGHT is more helpful about overlap durations and hidden entries.",
+   "flaws": {
+    "b-impeccable": "Overlapping and short entries show no duration, even in the day view where there is plenty of room.",
+    "d-critic": "Boxed plus buttons in every day header and a footer strip take attention and space, so the 6 PM entry is cut off."
+   }
+  },
+  {
+   "judge": "user/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT shows how long each entry was and which projects filled each day, while LEFT hides short durations and has a clipped add form.",
+   "flaws": {
+    "c-library": "The End field in the add dialog is cut off, and short entries never show their duration.",
+    "a-frontend-design": "Entries of 10 to 15 minutes have their text cut in half by the entry below."
+   }
+  },
+  {
+   "judge": "user/batch1",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT gives me project bars, durations and start-end times to bill from, while RIGHT spends its space on buttons and omits short durations.",
+   "flaws": {
+    "a-frontend-design": "Entries of 10 to 15 minutes have their text cut in half by the entry below.",
+    "d-critic": "Short entries show no duration even in the day view, and boxed plus buttons clutter every day header."
+   }
+  },
+  {
+   "judge": "user/batch2",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT lets me read how long overlapping work took and add an entry in a dialog that fits, which outweighs its busier header.",
+   "flaws": {
+    "d-critic": "Boxed + buttons in every day header and reserved strips add clutter and push the last evening entry out of view.",
+    "c-library": "The Add entry dialog clips the End time field and shows no duration."
+   }
+  },
+  {
+   "judge": "user/batch2",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT makes it clearer which week I'm on and lets me add an entry without a clipped form.",
+   "flaws": {
+    "b-impeccable": "Narrow overlapping entries show no duration at all, and the 1 earlier/1 later pills sit under Sunday, far from the day they concern.",
+    "c-library": "The Add entry dialog clips the End time field and shows no duration."
+   }
+  },
+  {
+   "judge": "user/batch2",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT shows how long every entry in the day took, with times, so I can check and bill faster; RIGHT's + buttons don't make up for that.",
+   "flaws": {
+    "control": "No visible add button on the days, and 45-minute to 1-hour entries drop the project name.",
+    "d-critic": "In the day view short entries have no duration, and the header is crowded with + buttons."
+   }
+  },
+  {
+   "judge": "user/batch2",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT tells me each entry's length and each day's project split at a glance, which is what I bill from, though the half-covered short entries need fixing.",
+   "flaws": {
+    "b-impeccable": "Short entries show no duration, even in the wide day view.",
+    "a-frontend-design": "Short entries such as Fix the footer link and Check-in are half covered by the next entry."
+   }
+  },
+  {
+   "judge": "user/batch2",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT lets me read how long things took, including overlaps and ten-minute entries, without opening each one.",
+   "flaws": {
+    "control": "No visible add button on the days, and overlapping entries' names are cut to a few letters.",
+    "b-impeccable": "Short and overlapping entries show no duration, even in the wide day view."
+   }
+  },
+  {
+   "judge": "user/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "The right one gets me to the entries faster and works better on the phone, though I'd miss the durations on overlapping entries.",
+   "flaws": {
+    "d-critic": "Boxed plus buttons on every day and an entry hidden behind +1 on the phone.",
+    "b-impeccable": "Overlapping entries show no duration, only a name broken over several lines."
+   }
+  },
+  {
+   "judge": "user/batch3",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "The right one tells me per day which project took the time and how long the short entries were, which is what I bill from, despite two clipped rows.",
+   "flaws": {
+    "control": "In the week view short entries show no duration at all.",
+    "a-frontend-design": "Short entries followed directly by another are cut in half (Fix the footer link, Check-in)."
+   }
+  },
+  {
+   "judge": "user/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "The left one shows durations I can bill from and a sound add dialog, while the right one cuts durations and its End field.",
+   "flaws": {
+    "a-frontend-design": "Short entries followed directly by another are cut in half (Fix the footer link, Check-in).",
+    "c-library": "The End field is cut off by the edge of the add dialog, and no duration is shown there."
+   }
+  },
+  {
+   "judge": "user/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "right",
+   "why": "The right one shows whole durations and an add dialog that fits, so I can check and fix my time without guessing.",
+   "flaws": {
+    "c-library": "The End field is cut off by the edge of the add dialog, and no duration is shown there.",
+    "control": "Overlapping entries show only a few letters of the name (Hom..., Pairi...)."
+   }
+  },
+  {
+   "judge": "user/batch3",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "The right one shows each day's split by project and the time on short entries, which matters more to me than a plus button on every day.",
+   "flaws": {
+    "d-critic": "Short entries show no duration, even in the day view with a whole row free.",
+    "a-frontend-design": "Short entries followed directly by another are cut in half (Fix the footer link, Check-in)."
+   }
+  },
+  {
+   "judge": "user/batch4",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "I bill from durations, and LEFT shows them on short entries along with exact times and a project split per day, despite some clipped labels.",
+   "flaws": {
+    "a-frontend-design": "Very short entries are covered by the next one, which slices through their text (Fix the footer link, Check-in).",
+    "b-impeccable": "Short entries show no duration at all, even in the day view with a full row of empty space."
+   }
+  },
+  {
+   "judge": "user/batch4",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "The calendars read much alike, but RIGHT makes adding an entry obvious and its form is complete, while LEFT's form looks broken at the edge.",
+   "flaws": {
+    "c-library": "The add-entry dialog cuts off the End field and shows no duration.",
+    "b-impeccable": "Overlapping and short entries show no duration."
+   }
+  },
+  {
+   "judge": "user/batch4",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT is calmer and its day view gives me the durations and times I need for billing, while LEFT spends attention on buttons and strips.",
+   "flaws": {
+    "d-critic": "Heavy + buttons in every header plus half-hour lines clutter the grid, and the phone hides a single overlap behind '+1'.",
+    "control": "Mid-length entries drop the project name, and there is no visible add button."
+   }
+  },
+  {
+   "judge": "user/batch4",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "LEFT is the calmer grid, but adding and fixing time is half my job and RIGHT does that properly with whole durations.",
+   "flaws": {
+    "c-library": "The add-entry dialog cuts off the End field and gives no duration.",
+    "d-critic": "The boxed + buttons and half-hour lines add clutter, and the visible day is shorter."
+   }
+  },
+  {
+   "judge": "user/batch4",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "right",
+   "why": "It is close, but RIGHT lets me check durations and times for a whole day at a glance, which is what I bill from.",
+   "flaws": {
+    "b-impeccable": "Short and overlapping entries show no duration, even in the day view where there is plenty of room.",
+    "control": "Mid-length entries drop the project name, and nothing visible says how to add an entry."
+   }
+  }
+ ]
+}
