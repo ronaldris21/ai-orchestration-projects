@@ -13,6 +13,11 @@ echo base > "$repo/README.md"; G add -A; G commit -qm base; G push -q origin dev
 G branch testing; G push -q origin testing; G branch -D testing >/dev/null
 G remote add upstream "$tmp/origin.git"; G fetch -q upstream; G config checkout.defaultRemote origin
 
+# A full pool, as treehouse words it (stderr, exit 1 like its other failures): v3.1.8, and the older text.
+full_now="all 2 worktrees are in use or dirty (max_trees = 2). Run 'treehouse status' to see details, or increase max_trees in treehouse.toml"
+full_old="all 2 worktrees are in use, dirty, or locked (max_trees = 2). Run 'treehouse status' to see them."
+export FAKE_FULL_TEXT="$full_now"
+
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/treehouse" <<'EOS'
 #!/usr/bin/env bash
@@ -21,7 +26,7 @@ if [ "$1" = status ]; then [ -f "${FAKE_STATUS:-}" ] || exit 1; cat "$FAKE_STATU
 [ "$1" = get ] || exit 1
 if [ -n "${FAKE_FAIL:-}" ]; then echo "$FAKE_FAIL" >&2; exit 1; fi
 if [ -n "${FAKE_FULL_UNTIL:-}" ] && [ "$(grep -c '^get' "$FAKE_ARGV")" -lt "$FAKE_FULL_UNTIL" ]; then
-  echo "all 2 worktrees are in use, dirty, or locked (max_trees = 2). Run 'treehouse status' to see them." >&2; exit 1
+  echo "$FAKE_FULL_TEXT" >&2; exit 1
 fi
 base=dev branch=""
 while [ $# -gt 0 ]; do case $1 in --base) base=$2; shift ;; -b) branch=$2; shift ;; esac; shift; done
@@ -104,6 +109,12 @@ if [ $rc -eq 143 ] && [ "$took" -lt 10000 ] && [ "$(queued)" = 0 ]; then ok "S7 
 : > "$FAKE_ARGV"; out=$(AI_SLOT_WAIT_MAX=8 AI_SLOT_WAIT_BASE=60 AI_SLOT_WAIT_CAP=60 FAKE_FULL_UNTIL=99999 run t/W-13 h13); rc=$?
 next=$(sed -n 's/.*next try in \([0-9.]*\)s.*/\1/p' "$tmp/err")
 if [ $rc -eq 75 ] && [ "$(gets)" = 1 ] && awk -v d="$next" 'BEGIN { exit !(d > 0 && d <= 8) }'; then ok "S13 the last sleep is clipped to the deadline"; else bad "S13 clipped sleep (rc=$rc gets=$(gets) next='$next')"; fi
+
+for v in now old; do
+  text=full_$v; : > "$FAKE_ARGV"; out=$(AI_SLOT_WAIT_MAX=1 FAKE_FULL_TEXT="${!text}" FAKE_FULL_UNTIL=99999 run "t/W-17-$v" h17); rc=$?
+  if [ $rc -eq 75 ] && [ -z "$out" ] && grep -q 'waiting as #1 of 1' "$tmp/err" && [ "$(queued)" = 0 ]; then
+    ok "S17 the $v full-pool text is queued and waited on"; else bad "S17 the $v full-pool text (rc=$rc err: $(cat "$tmp/err"))"; fi
+done
 
 # Seeding. Dummy values only.
 printf '.env.*\n' > "$repo/.gitignore"; printf '.env.dev\n' > "$repo/.ai-slot-include"; : > "$repo/treehouse.toml"
