@@ -132,7 +132,7 @@ describe("--last-failed", () => {
       commit("during");
       return status;
     });
-    expectRefused(testE2e("--last-failed"), /changed during that run|uncommitted changes/);
+    expectRefused(testE2e("--last-failed"), /does not say which commit/, /the commit changed during it/);
   });
 
   it("leaves the record alone when a rerun writes no list, such as one the load gate stops", () => {
@@ -152,15 +152,17 @@ describe("--last-failed", () => {
   });
 
   it.each([
-    ["other files", ["a.spec.ts"], ["b.spec.ts"]],
-    ["all of them after some", ["a.spec.ts"], []],
-    ["some after all of them", [], ["a.spec.ts"]],
-    ["another config", [], ["--config", "playwright.visual.config.ts"]],
-    ["a filter", [], ["--grep", "a title"]],
-  ])("refuses a list of another selection: %s", (_, first, then) => {
+    ["other files", ["a.spec.ts"], ["b.spec.ts"], "pnpm test:e2e a.spec.ts", "pnpm test:e2e b.spec.ts"],
+    ["all of them after some", ["a.spec.ts"], [], "pnpm test:e2e a.spec.ts", "pnpm test:e2e"],
+    ["some after all of them", [], ["a.spec.ts"], "pnpm test:e2e", "pnpm test:e2e a.spec.ts"],
+    ["another config", [], ["--config", "playwright.visual.config.ts"], "pnpm test:e2e", "pnpm test:visual"],
+    ["a filter", [], ["--grep", "a title"], "pnpm test:e2e", "pnpm test:e2e --grep 'a title'"],
+  ])("refuses a list of another selection: %s", (_, first, then, made, asked) => {
     testE2e(...first);
     const result = testE2e(...then, "--last-failed");
-    expectRefused(result, /the list is of `pnpm test:/, / without --last-failed|`pnpm test:/);
+    expectRefused(result);
+    expect(result.refused).toContain(`the list is of \`${made}\`, not of \`${asked}\``);
+    expect(result.refused).toContain(`or run \`${asked}\` without --last-failed.`);
   });
 
   it("names both commands, with the visual suite by its own name and arguments quoted", () => {

@@ -52,7 +52,7 @@ function problem(root: string, args: string[]): string | null {
   const list = readList(root);
   if (!list) return `there is no list of an earlier run in this folder. ${instead}`;
   const from = list.madeFrom;
-  if (!from?.commit) return `the list does not say which commit it is of (another tool made it, or the commit changed during that run). ${instead}`;
+  if (!from?.commit) return `the list does not say which commit it is of (that run was cut off, the commit changed during it, or another tool made the list). ${instead}`;
   if (from.commit !== now.commit) return `the list is of commit ${from.commit.slice(0, 8)}, not ${now.commit?.slice(0, 8)}. ${instead}`;
   if (!from.clean) return `the list was made with uncommitted changes. ${instead}`;
   if (JSON.stringify(from.args) !== JSON.stringify(args)) {
