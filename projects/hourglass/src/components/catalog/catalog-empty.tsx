@@ -18,14 +18,23 @@ type Props = {
 };
 
 /** A link to the same search among the archived, keeping every other parameter of the list. */
-function CheckArchived({ search }: { search: string }) {
+function CheckArchived({ search, filters }: { search: string; filters: ListFilters }) {
   const params = new URLSearchParams(useSearchParams());
   params.set("status", "archived");
   params.set("q", search);
   return (
     <>
       Try a different name, or check the{" "}
-      <Link href={`${usePathname()}?${params}`} scroll={false} className="font-medium text-primary underline underline-offset-4">
+      <Link
+        href={`${usePathname()}?${params}`}
+        scroll={false}
+        // A plain click is a filter change like any other, so a search typed before its page lands keeps it (B08).
+        onNavigate={(e) => {
+          e.preventDefault();
+          filters.setStatus("archived");
+        }}
+        className="font-medium text-primary underline underline-offset-4"
+      >
         archived list
       </Link>
       .
@@ -44,7 +53,7 @@ export function CatalogEmpty({ noun, status, search, filters, first }: Props) {
         bordered
         data-testid={testId}
         title={`No ${noun} match "${q}"`}
-        description={status === "active" ? <CheckArchived search={q} /> : "Try a different name."}
+        description={status === "active" ? <CheckArchived search={q} filters={filters} /> : "Try a different name."}
         action={
           <Button variant="outline" onClick={filters.clearSearch}>
             Clear search
