@@ -30,6 +30,18 @@ export type Held = Readonly<Record<string, { at: Date; entry: EntryView; workspa
 
 const NONE: ReadonlyMap<string, EntryView> = new Map();
 
+/** True while the list has every held row under the start it is held at: nothing to move, and nothing to group again. */
+function inPlace(entries: EntryView[], held: ReadonlyMap<string, Held[string]>): boolean {
+  let found = 0;
+  for (const e of entries) {
+    const at = held.get(e.id)?.at;
+    if (!at) continue;
+    if (at.getTime() !== e.startedAt.getTime()) return false;
+    found++;
+  }
+  return found === held.size;
+}
+
 /**
  * `entries` for grouping, with each held row where it was: under the start it was listed with, and still there when the list no
  * longer has it (deleted or moved out of the loaded days elsewhere; not one this tab `removed`). `current` has what each
@@ -37,7 +49,7 @@ const NONE: ReadonlyMap<string, EntryView> = new Map();
  */
 export function placeHeld(entries: EntryView[], held: Held, workspaceId: string, removed: readonly string[]) {
   const mine = new Map(Object.entries(held).filter(([, h]) => h.workspaceId === workspaceId));
-  if (mine.size === 0) return { placed: entries, current: NONE };
+  if (inPlace(entries, mine)) return { placed: entries, current: NONE };
   const current = new Map<string, EntryView>();
   const placed = entries.map((e) => {
     const was = mine.get(e.id);
