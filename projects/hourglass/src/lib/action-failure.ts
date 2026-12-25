@@ -1,7 +1,7 @@
 // Why a server action called from the browser threw, so that a screen says something true about it (CLK-307, CLK-170).
 // Read from what Next does and from error digests, not from error texts: a production build hides the server's.
 import { unstable_isUnrecognizedActionError, unstable_rethrow } from "next/navigation";
-import { shownWorkspace, workspaceFailure, type WorkspaceFailure } from "./shown-workspace";
+import { shownWorkspace, WORKSPACE_FAILURES, workspaceFailure, type WorkspaceFailure } from "./shown-workspace";
 
 export type ActionFailure =
   /** The request or its answer was lost: the action may or may not have run. */
@@ -57,7 +57,7 @@ function otherWorkspace(): string {
 }
 
 /** Refused before anything ran, so the text can say that nothing was saved. */
-const REFUSED = new Set<ActionFailure>(["other-workspace", "moving-workspace", "no-workspace"]);
+const REFUSED = new Set<ActionFailure>(WORKSPACE_FAILURES);
 const DID_NOT_RUN = new Set<ActionFailure>(["signed-out", "outdated"]);
 
 /** `tried` reads after "Couldn't", `done` after "Couldn't confirm that". `done: null` is a read, which changes nothing. */

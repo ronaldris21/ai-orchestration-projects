@@ -1,13 +1,14 @@
-// The workspace the page on screen shows, and why an action was refused over it (CLK-373 plan, CLK-377). The shell
-// writes it on `data-workspace` and `data-workspace-name`; a refusal is told by the digest of what the server threw,
-// which is all of a server error that a production build hands the browser.
+// The workspace the page on screen shows, and why an action was refused over it (CLK-373 plan, CLK-377). A refusal
+// is told by the digest of what the server threw, which is all of a server error that a production build hands the
+// browser. The forms come first: the shell's `data-workspace` attributes and the server's refusal come with CLK-379.
 
 /** The page shows another workspace than the session's. */
 export const WORKSPACE_CHANGED = "WORKSPACE_CHANGED";
 /** The action did not say which workspace its page shows. */
 export const WORKSPACE_MISSING = "WORKSPACE_MISSING";
 
-export type WorkspaceFailure = "other-workspace" | "moving-workspace" | "no-workspace";
+export const WORKSPACE_FAILURES = ["other-workspace", "moving-workspace", "no-workspace"] as const;
+export type WorkspaceFailure = (typeof WORKSPACE_FAILURES)[number];
 
 /** Null outside the shell. */
 export function shownWorkspace(): { id: string; name: string } | null {
