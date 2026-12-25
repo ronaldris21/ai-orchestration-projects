@@ -1,0 +1,138 @@
+{
+ "judge": "lead/projects/batch4",
+ "page": "projects",
+ "results": [
+  {
+   "id": "378",
+   "evidence": {
+    "hierarchy": "1-list: LEFT has a Tracked column with hours per project, so 372:45:00 on Warehouse scanner app stands out; RIGHT shows no time at all.",
+    "grouping": "1-list: LEFT adds a client filter and count beside the search but its Tracked header sits left of the numbers' right edge and the bars have no header; RIGHT is plainer and evenly aligned.",
+    "density": "2-45-projects: LEFT fills the middle of the row with bars and hours and starts the table higher; RIGHT leaves a wide empty gap between name and client.",
+    "states": "7-phone: LEFT keeps hours, a count and a two-line long name; RIGHT cuts the long name to one line and still shows no time. In 3-plain-member LEFT also explains that Tracked is your own time.",
+    "readability": "1-list: LEFT hours are right-aligned and easy to compare; RIGHT has slightly more of the long client name but no numbers to read.",
+    "overall": "1-list and 2-45-projects: only LEFT answers how much time went into a project, and it can also narrow by client."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "tie",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT answers the page's second main question, time per project, which RIGHT omits completely.",
+   "worst_left": "With one 372-hour project, every other bar in 1-list shrinks to a meaningless dot, and on phones the bars fill from the right.",
+   "worst_right": "No tracked time anywhere, so the list can't show how much work went into a project."
+  },
+  {
+   "id": "321",
+   "evidence": {
+    "hierarchy": "1-list: LEFT sets the hours in a heavier weight with nothing competing; RIGHT puts a row of nearly empty grey bars in front of lighter hours.",
+    "grouping": "1-list: LEFT keeps four clean labelled columns; RIGHT's bars float under no header between Client and Tracked, and on phones they fill from the right.",
+    "density": "1-list vs 7-phone: LEFT is cleaner on desktop without bars, but its phone view stacks four control rows plus a count; RIGHT's phone puts sort and count on one row and shows more projects.",
+    "states": "1-list, Regional reporting row: LEFT wraps both the project and the client name in full, including phase 3b; RIGHT cuts both. 3-plain-member: LEFT renames the column Your time.",
+    "readability": "1-list: LEFT shows whole names and bolder hours; RIGHT cuts the client to 'Municipal Water Authority of t...' and shrinks No time yet.",
+    "overall": "1-list: LEFT holds up with the long name and the 372-hour outlier; RIGHT's bars collapse and its names are cut."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT shows full names and clear hours with ugly data, while RIGHT spends that width on bars that one outlier makes useless.",
+   "worst_left": "On phones four stacked control rows and a count push the first project far down, and rows vary in height.",
+   "worst_right": "The bars take width from names yet show only dots in 1-list because one project dwarfs the rest."
+  },
+  {
+   "id": "199",
+   "evidence": {
+    "hierarchy": "1-list: LEFT puts the count by the title and starts the table higher with plain hours; RIGHT's empty bar tracks draw the eye before the hours.",
+    "grouping": "1-list: LEFT keeps count with title and hours next to the row actions; RIGHT's bars sit under no header and the count floats far right.",
+    "density": "2-45-projects and 7-phone: LEFT shows about half a row more on desktop and roughly two more projects on a phone; RIGHT spends space on bars and a third control row.",
+    "states": "1-list: LEFT cuts the long project name to one line, RIGHT keeps two lines but still loses phase 3b; 7-phone: LEFT crams Name and Client headers together, RIGHT has a tidy sort select.",
+    "readability": "1-list: LEFT has more of the client name and full-size No time; RIGHT has more of the project name and useful bars only when values are close, as in 2-45-projects.",
+    "overall": "1-list and 7-phone: LEFT is calmer and reaches the data sooner; RIGHT's bars break with the 372-hour outlier."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "left"
+   },
+   "why": "LEFT is tighter and calmer and gets to the projects sooner, while RIGHT's bars add noise with uneven data.",
+   "worst_left": "The long project name is cut to one line on desktop, losing the ending that identifies the phase.",
+   "worst_right": "Twelve of thirteen bars in 1-list are near-empty tracks, and they squeeze the name and client columns."
+  },
+  {
+   "id": "692",
+   "evidence": {
+    "hierarchy": "1-list and 7-phone: LEFT puts search first and reaches the first project much sooner on phones; RIGHT places search last behind the selects.",
+    "grouping": "1-list: LEFT's Tracked header lines up with the hours and sort icons show which columns sort; RIGHT's Tracked header is offset from its numbers.",
+    "density": "7-phone: LEFT fits controls in two rows and shows about ten projects; RIGHT uses four control rows plus a count and shows about seven.",
+    "states": "1-list: RIGHT wraps the long project and client names in full, LEFT cuts both; 7-phone: LEFT's selects are clipped to 'All clie' and 'Name /', RIGHT's are whole.",
+    "readability": "1-list and 7-phone: RIGHT shows complete names, bolder hours and full filter labels; LEFT cuts the long phone name to 'Regional reporti...'.",
+    "overall": "7-phone and 1-list: LEFT has the better layout, but its clipped filters and cut names are visible faults that RIGHT avoids."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "A close call: RIGHT keeps every name and filter label readable, while LEFT ships clipped phone filters and cut names.",
+   "worst_left": "On phones the three selects are squeezed until their labels are cut off mid-word.",
+   "worst_right": "On phones four stacked control rows and a count take almost half the screen before the first project."
+  },
+  {
+   "id": "959",
+   "evidence": {
+    "hierarchy": "1-list and 7-phone: RIGHT puts the count beside the title and starts the table higher, most clearly on phones; LEFT stacks more controls first.",
+    "grouping": "1-list: RIGHT ties count to title, but in 7-phone its Name and Client headers are jammed together over one column; LEFT's phone header is clean but its count takes its own line.",
+    "density": "7-phone: RIGHT shows about nine to ten projects against LEFT's seven, and 2-45-projects also fits more on desktop.",
+    "states": "1-list, Regional reporting row: LEFT wraps project and client in full; RIGHT cuts both. 3-plain-member: LEFT labels the column Your time instead of relying on a note.",
+    "readability": "1-list: LEFT gives whole names and heavier hours; in 7-phone RIGHT cuts many second lines to 'Bill...' or '...', LEFT wraps them.",
+    "overall": "1-list: LEFT survives the long names intact; RIGHT is tighter but hides the part that tells similar projects apart."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "right",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "A close call: RIGHT is more compact, but LEFT keeps long project and client names fully readable and the hours clearer.",
+   "worst_left": "On phones four control rows plus a count push the list down, and wrapped lines make rows uneven.",
+   "worst_right": "Long project and client names are cut on desktop, and most phone sublines lose their billable status."
+  },
+  {
+   "id": "240",
+   "evidence": {
+    "hierarchy": "1-list: LEFT holds title, search, filters and count in one row, so the projects start right away; RIGHT uses two rows and then bars that compete with the hours.",
+    "grouping": "1-list: LEFT keeps search, filters and count together and its Tracked header lines up with the hours; RIGHT's bars have no header and Tracked is offset.",
+    "density": "2-45-projects: LEFT shows about one and a half more rows without bars; 7-phone: LEFT also fits all controls in two rows.",
+    "states": "4-no-match: LEFT links the archived list and gives Clear search a real button; 1-list: LEFT shows the long project name in full; 8-find-and-archive: LEFT's archive toast offers Undo.",
+    "readability": "1-list: LEFT makes the rare Non-billable stand out and shows phase 3b; RIGHT cuts that name and greys out the exception.",
+    "overall": "1-list, 4-no-match and 7-phone: LEFT is tighter and handles the difficult states better."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT gets to the data fastest and handles long names, no match and phones better than RIGHT.",
+   "worst_left": "The page title is small beside the search box and disappears on phones.",
+   "worst_right": "The bars collapse to dots next to the 372-hour project while taking width from names that are then cut."
+  }
+ ]
+}

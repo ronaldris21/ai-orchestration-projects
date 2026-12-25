@@ -1,0 +1,752 @@
+{
+ "v0-baseline": {
+  "firstRow": {
+   "projects-default": [
+    249,
+    289
+   ],
+   "team-default": [
+    370,
+    479
+   ],
+   "summary-week": [
+    797,
+    1101
+   ],
+   "detailed-week": [
+    485,
+    711
+   ],
+   "weekly-week": [
+    413,
+    605
+   ]
+  },
+  "dataShare": {
+   "projects-default": [
+    53.7,
+    64
+   ],
+   "team-default": [
+    48,
+    37.6
+   ],
+   "summary-week": [
+    9,
+    0
+   ],
+   "detailed-week": [
+    39.2,
+    16.4
+   ],
+   "weekly-week": [
+    50.1,
+    34.7
+   ]
+  },
+  "sticking": {
+   "projects-large": [
+    0,
+    0
+   ],
+   "team-large": [
+    0,
+    0
+   ],
+   "summary-week": [
+    0,
+    0
+   ],
+   "detailed-week": [
+    0,
+    0
+   ],
+   "weekly-week": [
+    0,
+    0
+   ]
+  },
+  "cut": {
+   "projects": [
+    3,
+    3
+   ],
+   "team": [
+    3,
+    5
+   ],
+   "summary": [
+    0,
+    0
+   ],
+   "detailed": [
+    0,
+    3
+   ],
+   "weekly": [
+    0,
+    0
+   ]
+  },
+  "coverageOk": "36/36",
+  "small": 274,
+  "cls": 0,
+  "fonts": 6,
+  "clicks": {
+   "P1": 2,
+   "P2": 8,
+   "T1": 2,
+   "T2": 3,
+   "R1": 2,
+   "R2": 3,
+   "R3": 2
+  },
+  "js": {
+   "/projects": {
+    "kb": 795.2,
+    "gzipKb": 259
+   },
+   "/team": {
+    "kb": 780,
+    "gzipKb": 254.3
+   },
+   "/reports/summary": {
+    "kb": 812.4,
+    "gzipKb": 265.7
+   },
+   "/reports/detailed": {
+    "kb": 833.5,
+    "gzipKb": 273.5
+   },
+   "/reports/weekly": {
+    "kb": 806.6,
+    "gzipKb": 263.3
+   }
+  }
+ },
+ "control": {
+  "firstRow": {
+   "projects-default": [
+    233,
+    353
+   ],
+   "team-default": [
+    321,
+    341
+   ],
+   "summary-week": [
+    557,
+    625
+   ],
+   "detailed-week": [
+    290,
+    274
+   ],
+   "weekly-week": [
+    289,
+    394
+   ]
+  },
+  "dataShare": {
+   "projects-default": [
+    54.4,
+    56.8
+   ],
+   "team-default": [
+    52.8,
+    53.2
+   ],
+   "summary-week": [
+    37.2,
+    36.2
+   ],
+   "detailed-week": [
+    55.6,
+    60.2
+   ],
+   "weekly-week": [
+    55.7,
+    51.7
+   ]
+  },
+  "sticking": {
+   "projects-large": [
+    0,
+    0
+   ],
+   "team-large": [
+    0,
+    0
+   ],
+   "summary-week": [
+    0,
+    0
+   ],
+   "detailed-week": [
+    0,
+    0
+   ],
+   "weekly-week": [
+    0,
+    0
+   ]
+  },
+  "cut": {
+   "projects": [
+    0,
+    0
+   ],
+   "team": [
+    0,
+    0
+   ],
+   "summary": [
+    0,
+    0
+   ],
+   "detailed": [
+    0,
+    0
+   ],
+   "weekly": [
+    0,
+    0
+   ]
+  },
+  "coverageOk": "36/36",
+  "small": 124,
+  "cls": 0,
+  "fonts": 6,
+  "clicks": {
+   "P1": 2,
+   "P2": 3,
+   "T1": 2,
+   "T2": 3,
+   "R1": 2,
+   "R2": 3,
+   "R3": 2
+  },
+  "js": {
+   "/projects": {
+    "kb": 803.7,
+    "gzipKb": 261.3
+   },
+   "/team": {
+    "kb": 790.6,
+    "gzipKb": 257
+   },
+   "/reports/summary": {
+    "kb": 825.1,
+    "gzipKb": 269.8
+   },
+   "/reports/detailed": {
+    "kb": 844.9,
+    "gzipKb": 276.9
+   },
+   "/reports/weekly": {
+    "kb": 816.5,
+    "gzipKb": 267
+   }
+  }
+ },
+ "a-frontend-design": {
+  "firstRow": {
+   "projects-default": [
+    233,
+    321
+   ],
+   "team-default": [
+    189,
+    273
+   ],
+   "summary-week": [
+    543,
+    579
+   ],
+   "detailed-week": [
+    298,
+    290
+   ],
+   "weekly-week": [
+    298,
+    378
+   ]
+  },
+  "dataShare": {
+   "projects-default": [
+    54.4,
+    60.4
+   ],
+   "team-default": [
+    50.2,
+    60.8
+   ],
+   "summary-week": [
+    24.7,
+    31
+   ],
+   "detailed-week": [
+    55,
+    58.6
+   ],
+   "weekly-week": [
+    55,
+    53.6
+   ]
+  },
+  "sticking": {
+   "projects-large": [
+    0,
+    0
+   ],
+   "team-large": [
+    0,
+    0
+   ],
+   "summary-week": [
+    0,
+    0
+   ],
+   "detailed-week": [
+    0,
+    0
+   ],
+   "weekly-week": [
+    0,
+    0
+   ]
+  },
+  "cut": {
+   "projects": [
+    2,
+    3
+   ],
+   "team": [
+    2,
+    33
+   ],
+   "summary": [
+    0,
+    0
+   ],
+   "detailed": [
+    0,
+    0
+   ],
+   "weekly": [
+    0,
+    0
+   ]
+  },
+  "coverageOk": "36/36",
+  "small": 90,
+  "cls": 0,
+  "fonts": 6,
+  "clicks": {
+   "P1": 2,
+   "P2": 3,
+   "T1": 2,
+   "T2": 3,
+   "R1": 2,
+   "R2": 3,
+   "R3": 2
+  },
+  "js": {
+   "/projects": {
+    "kb": 814.9,
+    "gzipKb": 264.8
+   },
+   "/team": {
+    "kb": 804.2,
+    "gzipKb": 261.3
+   },
+   "/reports/summary": {
+    "kb": 837.4,
+    "gzipKb": 273.8
+   },
+   "/reports/detailed": {
+    "kb": 856.8,
+    "gzipKb": 280.9
+   },
+   "/reports/weekly": {
+    "kb": 827.3,
+    "gzipKb": 270.8
+   }
+  }
+ },
+ "b-impeccable": {
+  "firstRow": {
+   "projects-default": [
+    213,
+    261
+   ],
+   "team-default": [
+    237,
+    357
+   ],
+   "summary-week": [
+    530,
+    578
+   ],
+   "detailed-week": [
+    266,
+    270
+   ],
+   "weekly-week": [
+    269,
+    350
+   ]
+  },
+  "dataShare": {
+   "projects-default": [
+    54.5,
+    67.1
+   ],
+   "team-default": [
+    50.9,
+    51.4
+   ],
+   "summary-week": [
+    29.4,
+    36.9
+   ],
+   "detailed-week": [
+    63.3,
+    67.1
+   ],
+   "weekly-week": [
+    62,
+    67.1
+   ]
+  },
+  "sticking": {
+   "projects-large": [
+    0,
+    0
+   ],
+   "team-large": [
+    0,
+    0
+   ],
+   "summary-week": [
+    0,
+    0
+   ],
+   "detailed-week": [
+    0,
+    0
+   ],
+   "weekly-week": [
+    0,
+    0
+   ]
+  },
+  "cut": {
+   "projects": [
+    3,
+    3
+   ],
+   "team": [
+    2,
+    3
+   ],
+   "summary": [
+    0,
+    0
+   ],
+   "detailed": [
+    0,
+    0
+   ],
+   "weekly": [
+    0,
+    0
+   ]
+  },
+  "coverageOk": "36/36",
+  "small": 86,
+  "cls": 0,
+  "fonts": 7,
+  "clicks": {
+   "P1": 2,
+   "P2": 3,
+   "T1": 2,
+   "T2": 3,
+   "R1": 2,
+   "R2": 3,
+   "R3": 2
+  },
+  "js": {
+   "/projects": {
+    "kb": 803.3,
+    "gzipKb": 261.1
+   },
+   "/team": {
+    "kb": 789.5,
+    "gzipKb": 256.8
+   },
+   "/reports/summary": {
+    "kb": 832.5,
+    "gzipKb": 272.6
+   },
+   "/reports/detailed": {
+    "kb": 851.2,
+    "gzipKb": 278.8
+   },
+   "/reports/weekly": {
+    "kb": 823.1,
+    "gzipKb": 269.5
+   }
+  }
+ },
+ "c-library": {
+  "firstRow": {
+   "projects-default": [
+    233,
+    269
+   ],
+   "team-default": [
+    257,
+    381
+   ],
+   "summary-week": [
+    542,
+    674
+   ],
+   "detailed-week": [
+    274,
+    322
+   ],
+   "weekly-week": [
+    278,
+    414
+   ]
+  },
+  "dataShare": {
+   "projects-default": [
+    53.7,
+    66.2
+   ],
+   "team-default": [
+    49.8,
+    53.6
+   ],
+   "summary-week": [
+    28,
+    30.6
+   ],
+   "detailed-week": [
+    61.3,
+    60.8
+   ],
+   "weekly-week": [
+    60.9,
+    60.8
+   ]
+  },
+  "sticking": {
+   "projects-large": [
+    0,
+    0
+   ],
+   "team-large": [
+    0,
+    0
+   ],
+   "summary-week": [
+    0,
+    0
+   ],
+   "detailed-week": [
+    0,
+    0
+   ],
+   "weekly-week": [
+    0,
+    0
+   ]
+  },
+  "cut": {
+   "projects": [
+    3,
+    7
+   ],
+   "team": [
+    2,
+    6
+   ],
+   "summary": [
+    0,
+    0
+   ],
+   "detailed": [
+    0,
+    0
+   ],
+   "weekly": [
+    0,
+    0
+   ]
+  },
+  "coverageOk": "36/36",
+  "small": 86,
+  "cls": 0,
+  "fonts": 8,
+  "clicks": {
+   "P1": 2,
+   "P2": 3,
+   "T1": 2,
+   "T2": 3,
+   "R1": 2,
+   "R2": 3,
+   "R3": 2
+  },
+  "js": {
+   "/projects": {
+    "kb": 812.2,
+    "gzipKb": 264.3
+   },
+   "/team": {
+    "kb": 804.9,
+    "gzipKb": 261.4
+   },
+   "/reports/summary": {
+    "kb": 892.1,
+    "gzipKb": 290.2
+   },
+   "/reports/detailed": {
+    "kb": 913.2,
+    "gzipKb": 298.2
+   },
+   "/reports/weekly": {
+    "kb": 882.9,
+    "gzipKb": 287.4
+   }
+  }
+ },
+ "d-critic": {
+  "firstRow": {
+   "projects-default": [
+    165,
+    229
+   ],
+   "team-default": [
+    149,
+    209
+   ],
+   "summary-week": [
+    530,
+    606
+   ],
+   "detailed-week": [
+    258,
+    254
+   ],
+   "weekly-week": [
+    262,
+    334
+   ]
+  },
+  "dataShare": {
+   "projects-default": [
+    55.2,
+    72.4
+   ],
+   "team-default": [
+    53.3,
+    69.6
+   ],
+   "summary-week": [
+    29.4,
+    38.7
+   ],
+   "detailed-week": [
+    63.3,
+    69.6
+   ],
+   "weekly-week": [
+    62.6,
+    69.6
+   ]
+  },
+  "sticking": {
+   "projects-large": [
+    0,
+    0
+   ],
+   "team-large": [
+    0,
+    0
+   ],
+   "summary-week": [
+    0,
+    0
+   ],
+   "detailed-week": [
+    0,
+    0
+   ],
+   "weekly-week": [
+    0,
+    0
+   ]
+  },
+  "cut": {
+   "projects": [
+    0,
+    0
+   ],
+   "team": [
+    0,
+    0
+   ],
+   "summary": [
+    0,
+    0
+   ],
+   "detailed": [
+    0,
+    0
+   ],
+   "weekly": [
+    0,
+    0
+   ]
+  },
+  "coverageOk": "36/36",
+  "small": 62,
+  "cls": 0,
+  "fonts": 6,
+  "clicks": {
+   "P1": 2,
+   "P2": 3,
+   "T1": 2,
+   "T2": 3,
+   "R1": 2,
+   "R2": 3,
+   "R3": 2
+  },
+  "js": {
+   "/projects": {
+    "kb": 808.6,
+    "gzipKb": 262.5
+   },
+   "/team": {
+    "kb": 797.9,
+    "gzipKb": 259
+   },
+   "/reports/summary": {
+    "kb": 829.6,
+    "gzipKb": 270.9
+   },
+   "/reports/detailed": {
+    "kb": 847.6,
+    "gzipKb": 277.5
+   },
+   "/reports/weekly": {
+    "kb": 817.7,
+    "gzipKb": 267.3
+   }
+  }
+ }
+}
