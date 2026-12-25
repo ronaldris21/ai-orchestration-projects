@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { formatDuration } from "../../src/lib/time";
 import { expect, test } from "./fixtures/account";
+import { serverElapsedSeconds } from "./fixtures/running-timer";
 
 // Signed in as the worker's shared account (fixtures/account.ts), in a fresh workspace with no running timer.
 
@@ -25,14 +26,6 @@ async function elapsedSeconds(page: Page): Promise<number> {
 // Elapsed is judged against the server's started_at, never against a sleep: under load a sleep drifts from the moment
 // the server stamped the start. The bar's offset to the server clock is estimated from one page load, so allow a second.
 const SERVER_CLOCK_SLACK_SECONDS = 1;
-
-async function serverElapsedSeconds(db: postgres.Sql, userId: string): Promise<number> {
-  const [row] = await db<{ seconds: number }[]>`
-    select extract(epoch from clock_timestamp() - started_at)::float8 as seconds
-    from time_entries where user_id = ${userId} and ended_at is null`;
-  if (!row) throw new Error("no running timer on the server");
-  return row.seconds;
-}
 
 async function expectElapsedFromServerStart(page: Page, db: postgres.Sql, userId: string) {
   const earliest = await serverElapsedSeconds(db, userId);
@@ -142,20 +135,28 @@ test("two tabs: each follows the other on focus", async ({ page, context }) => {
   await expect(page).toHaveTitle("Time tracker · Hourglass");
 });
 
-test("editing the description while running saves it, debounced and on blur", async ({ page }) => {
+test("editing the description while running saves it, debounced and on blur", async ({ page, db, workspace }) => {
+  const savedDescription = async () => {
+    const [row] = await db<{ description: string }[]>`select description from time_entries where user_id = ${workspace.userId} and ended_at is null`;
+    return row?.description;
+  };
   await description(page).fill("Draft");
   await description(page).press("Enter");
   await confirmedRunning(page);
 
   await description(page).fill("Draft, typed then paused");
   await expect(page).toHaveTitle(/· Draft, typed then paused$/);
-  await page.waitForTimeout(2_000);
+  await expect.poll(savedDescription).toBe("Draft, typed then paused");
   await page.reload();
   await expect(description(page)).toHaveValue("Draft, typed then paused");
 
+  // The page's timers are stopped, so the debounce can't fire: only the blur can save this.
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 60_000);
   await description(page).fill("Then blurred");
   await page.getByRole("heading", { name: "Time tracker" }).click();
-  await page.waitForTimeout(500);
+  await expect.poll(savedDescription).toBe("Then blurred");
+  await page.clock.resume();
   await page.reload();
   await expect(description(page)).toHaveValue("Then blurred");
 });
@@ -243,11 +244,11 @@ test("a start the server rejects rolls the bar back and shows a toast", async ({
   await expect(startButton(page)).toBeVisible();
 });
 
-test("double clicks: Start tracks one timer, and Stop stops it without starting another", async ({ page }) => {
+test("double clicks: Start tracks one timer, and Stop stops it without starting another", async ({ page, db, workspace }) => {
   await description(page).fill("Double clicked");
   await startButton(page).dblclick();
   await confirmedRunning(page);
-  await page.waitForTimeout(1_500);
+  await expect.poll(() => serverElapsedSeconds(db, workspace.userId)).toBeGreaterThanOrEqual(2);
   await page.reload();
   await expect(stopButton(page)).toBeVisible();
   await expect(description(page)).toHaveValue("Double clicked");
@@ -262,7 +263,7 @@ test("double clicks: Start tracks one timer, and Stop stops it without starting 
   await expect(description(page)).toHaveValue("");
 });
 
-test("a stale tab's Stop doesn't stop the newer timer another tab started", async ({ page, context }) => {
+test("a stale tab's Stop doesn't stop the newer timer another tab started", async ({ page, context, db, workspace }) => {
   await description(page).fill("First");
   await startButton(page).click();
   await confirmedRunning(page);
@@ -273,7 +274,7 @@ test("a stale tab's Stop doesn't stop the newer timer another tab started", asyn
   await expect(description(stale)).toHaveValue("First");
   await stale.clock.pauseAt(Date.now() + 60_000); // no polling while the other tab moves on: this tab keeps showing "First"
 
-  await page.waitForTimeout(1_100);
+  await expect.poll(() => serverElapsedSeconds(db, workspace.userId)).toBeGreaterThanOrEqual(1);
   await stopButton(page).click();
   await expect(startButton(page)).toBeEnabled();
   await description(page).fill("Second");
@@ -293,12 +294,12 @@ test("a stale tab's Stop doesn't stop the newer timer another tab started", asyn
   await expect(description(page)).toHaveValue("Second");
 });
 
-test("stop then an immediate reload: the bar is idle and the entry is listed (CLK-46)", async ({ page }) => {
+test("stop then an immediate reload: the bar is idle and the entry is listed (CLK-46)", async ({ page, db, workspace }) => {
   const label = `stop-reload ${Date.now()}`;
   await description(page).fill(label);
   await startButton(page).click();
   await confirmedRunning(page);
-  await page.waitForTimeout(1_200);
+  await expect.poll(() => serverElapsedSeconds(db, workspace.userId)).toBeGreaterThanOrEqual(1);
   await stopButton(page).click();
   await page.reload();
   await expect(startButton(page)).toBeVisible({ timeout: 8_000 });
@@ -306,12 +307,12 @@ test("stop then an immediate reload: the bar is idle and the entry is listed (CL
   await expect(bar(page)).toHaveAttribute("data-state", "idle");
 });
 
-test("stop response delayed 1 s, reload mid-flight: the bar and list match the server (CLK-46)", async ({ page }) => {
+test("stop response delayed 1 s, reload mid-flight: the bar and list match the server (CLK-46)", async ({ page, db, workspace }) => {
   const label = `stop-slow ${Date.now()}`;
   await description(page).fill(label);
   await startButton(page).click();
   await confirmedRunning(page);
-  await page.waitForTimeout(1_200);
+  await expect.poll(() => serverElapsedSeconds(db, workspace.userId)).toBeGreaterThanOrEqual(1);
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
   await page.route("**/tracker", async (route) => {
@@ -324,6 +325,7 @@ test("stop response delayed 1 s, reload mid-flight: the bar and list match the s
   await page.reload();
   await page.unroute("**/tracker");
   // The request may die with the old page, so the server may still be running the timer. Either way bar and list agree.
+  // eslint-disable-next-line no-restricted-properties -- the dropped request leaves nothing to wait for: the server may or may not stop
   await page.waitForTimeout(3_000);
   const idle = (await bar(page).getAttribute("data-state")) === "idle";
   expect(await page.getByText(label).count() > 0).toBe(idle);

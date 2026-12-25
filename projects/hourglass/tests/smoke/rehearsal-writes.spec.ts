@@ -25,7 +25,8 @@ test("the running app still signs up, tracks time and reads it back on the migra
   await expect(bar).toHaveAttribute("aria-busy", "false"); // the server answered: the start is saved, or refused
   await page.reload();
   await expect(bar.getByRole("button", { name: "Stop" })).toBeVisible();
-  await page.waitForTimeout(1_100);
+  // A timer stopped under a second is discarded. The bar's clock is good to a second, so wait until it shows 2.
+  await expect(bar.getByTestId("timer-elapsed")).not.toHaveText(/^0:00:0[01]$/);
   await bar.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByTestId("timer-toast")).toHaveText(/^Saved /);
   await page.reload();
