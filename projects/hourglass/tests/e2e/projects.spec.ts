@@ -140,3 +140,23 @@ test("project names stay readable at every width, and one control sorts (CLK-242
     expect(await headerSort.isVisible(), `column headers or the sort select at ${width}px`).not.toBe(await selectSort.isVisible());
   }
 });
+
+test("an archive or a create that gets no answer says so where it was asked, and keeps what was typed", async ({ page, db, workspace }) => {
+  await seedProjects(db, workspace, "Alpha audit");
+  await page.goto("/projects");
+  const row = page.getByTestId("project-row");
+  await expect(row).toBeVisible();
+
+  await page.context().setOffline(true);
+  await page.getByRole("button", { name: "More actions for Alpha audit" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(row).toContainText("Couldn't confirm that Alpha audit was archived");
+
+  await page.getByRole("button", { name: "Create project" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Project name").fill("Beta build");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog.getByTestId("project-form-error")).toContainText("Couldn't confirm that Beta build was created");
+  await expect(dialog.getByLabel("Project name")).toHaveValue("Beta build");
+  await page.context().setOffline(false);
+});
