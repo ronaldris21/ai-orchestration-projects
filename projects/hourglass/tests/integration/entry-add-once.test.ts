@@ -63,13 +63,15 @@ const ID_TAKEN = { ok: false, code: "conflict", error: "This entry wasn't added.
 describe("a repeat of a stored add", () => {
   it("answers with the stored entry, stores nothing and asks nothing", async () => {
     const { ws } = await alone();
+    // Another entry at the same time, so that the question would be asked if it came before the look for the repeat.
+    unwrap(await te.createEntry({ ...newAdd(), description: "Already there" }));
     const add = newAdd();
-    const first = unwrap(await te.createEntry(add));
+    const first = unwrap(await te.createEntry({ ...add, confirmed: true }));
     expect(first.id).toBe(add.id);
 
-    expect(await te.createEntry(add)).toEqual({ ok: true, value: first }); // no "confirm": it overlaps only itself
+    expect(await te.createEntry(add)).toEqual({ ok: true, value: first });
     expect(await te.createEntry({ ...add, confirmed: true })).toEqual({ ok: true, value: first });
-    expect(await entriesIn(ws)).toHaveLength(1);
+    expect(await entriesIn(ws)).toHaveLength(2);
   });
 
   it("still succeeds when the project was archived between the two sends", async () => {
