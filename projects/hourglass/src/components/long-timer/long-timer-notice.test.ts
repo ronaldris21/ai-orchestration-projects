@@ -4,8 +4,7 @@ import { createElement, Profiler, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getTimerAction } from "@/app/(app)/tracker/actions";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
-import { announceTimerChange } from "@/components/tracker/call-action";
-import { TimerRunningProvider, useTimerRunning } from "@/components/tracker/timer-running";
+import { tellTimerTaken, TimerRunningProvider, useTimerRunning } from "@/components/tracker/timer-running";
 import { FormatProvider } from "@/lib/format/provider";
 import { DISMISSED_KEY } from "./dismissed";
 import { LongTimerNotice } from "./long-timer-notice";
@@ -144,17 +143,6 @@ describe("LongTimerNotice", () => {
     expect(getTimerAction).toHaveBeenCalledTimes(2);
   });
 
-  it("ignores a read that answers after a newer render of the page", async () => {
-    let answer!: (snap: TimerSnapshot) => void;
-    vi.mocked(getTimerAction).mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    const view = render(tree(snapshot("a", 3600), true));
-    await act(async () => announceTimerChange());
-    view.rerender(tree(snapshot("a", 1800, 2000), true));
-    await act(async () => answer(snapshot("a", 11 * 3600, 1000)));
-    await pass(0);
-    expect(status()).toBe("");
-  });
-
   it("never brings back a stopped timer from a read that was still out when the next one started", async () => {
     const answers: ((snap: TimerSnapshot) => void)[] = [];
     vi.mocked(getTimerAction).mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
@@ -171,22 +159,39 @@ describe("LongTimerNotice", () => {
     expect(status()).toBe(SAYS);
   });
 
-  it("ignores a render that arrives after a newer read, as a stop's page can after the next start", async () => {
-    vi.mocked(getTimerAction).mockResolvedValue(snapshot("b", 12 * 3600, 2000));
-    const view = render(tree(snapshot("a", 3600), true));
-    await pass(0);
-    expect(status()).toBe(SAYS);
-    view.rerender(tree({ running: null, serverNow: snapshot("a", 0, 1000).serverNow }, true));
-    await pass(0);
-    expect(status()).toBe(SAYS);
-  });
-
-  it("reads the start again when told the timer changed", async () => {
+  it("takes what the timer bar takes over, without reading the server", async () => {
     render(tree(snapshot("a", 11 * 3600), true));
     await pass(0);
     expect(status()).toBe(SAYS);
-    vi.mocked(getTimerAction).mockResolvedValue(snapshot("a", 3600));
-    await act(async () => announceTimerChange());
+    await act(async () => void tellTimerTaken(snapshot("a", 3600)));
     expect(status()).toBe("");
+    await act(async () => void tellTimerTaken(snapshot("b", 12 * 3600)));
+    expect(status()).toBe(SAYS);
+    expect(details()).toContain("Running 12 h 0 min");
+    await act(async () => void tellTimerTaken({ running: null, serverNow: NOW }));
+    expect(status()).toBe("");
+    expect(getTimerAction).toHaveBeenCalledTimes(1); // the one on appearing
+  });
+
+  it("doesn't render again while the bar's polls say nothing new", async () => {
+    render(tree(snapshot("a", 11 * 3600), true));
+    await pass(0);
+    const poll = async (at: number) => {
+      await pass(5_000);
+      await act(async () => void tellTimerTaken(snapshot("a", 11 * 3600, at)));
+    };
+    await poll(5_000); // React may render once more before it finds nothing changed
+    const shown = commits;
+    await poll(10_000);
+    await poll(15_000);
+    expect(commits).toBe(shown);
+  });
+
+  it("takes the page's first render only, as the timer bar does", async () => {
+    const view = render(tree(snapshot("a", 11 * 3600), true));
+    await pass(0);
+    view.rerender(tree({ running: null, serverNow: NOW }, true));
+    await pass(0);
+    expect(status()).toBe(SAYS);
   });
 });

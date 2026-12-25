@@ -333,7 +333,7 @@ for (const theme of THEMES) {
         const ahead = 14 - new Date().getUTCHours();
         await db`update "user" set timezone = ${ahead >= 0 ? `Etc/GMT-${ahead}` : `Etc/GMT+${-ahead}`} where id = ${workspace.userId}`;
         await db`insert into time_entries (workspace_id, user_id, description, started_at)
-          values (${workspace.id}, ${workspace.userId}, 'Review the pricing page copy', now() - interval '11 hours 5 minutes 20 seconds')`;
+          values (${workspace.id}, ${workspace.userId}, 'Review the pricing page copy', now() - interval '11 hours 5 minutes 5 seconds')`;
         await page.setViewportSize({ width, height });
         await page.goto("/tracker");
         await expect(page.getByTestId("long-timer-details")).toBeVisible();

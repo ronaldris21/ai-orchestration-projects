@@ -3,67 +3,60 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getTimerAction } from "@/app/(app)/tracker/actions";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
-import { TIMER_CHANGED } from "@/components/tracker/call-action";
+import { TIMER_TAKEN } from "@/components/tracker/timer-running";
 import type { Clock } from "@/components/tracker/use-elapsed";
 
 /** `startedAt` is the server's instant; `serverAhead` is what to add to this browser's clock to read the server's. */
 export type ServerTimer = { id: string; startedAt: number; serverAhead: number };
-/** `asOf` is when the server said so, by its own clock. */
-type Held = { asOf: number; timer: ServerTimer | null };
 
-function hold(snap: TimerSnapshot, clock: Clock): Held {
-  const asOf = Date.parse(snap.serverNow);
-  if (!snap.running) return { asOf, timer: null };
+function hold(snap: TimerSnapshot, clock: Clock): ServerTimer | null {
+  if (!snap.running) return null;
   const { id, startedAt } = snap.running;
-  return { asOf, timer: { id, startedAt: Date.parse(startedAt), serverAhead: asOf - clock.now() } };
+  return { id, startedAt: Date.parse(startedAt), serverAhead: Date.parse(snap.serverNow) - clock.now() };
+}
+
+/** `held` while `next` says nothing new, so that the bar's polls don't render the notice again. */
+function latest(held: ServerTimer | null, next: ServerTimer | null): ServerTimer | null {
+  const same = !!held && held.id === next?.id && held.startedAt === next.startedAt && Math.abs(held.serverAhead - next.serverAhead) < 1000;
+  return same ? held : next;
 }
 
 /**
- * The later of what is held and what `snap` says. Neither a read nor a render can be taken for newer because it arrives
- * last: the page a Stop sends back can be shown after the read that follows the next Start.
- */
-const later = (held: Held, snap: TimerSnapshot, clock: Clock) => (Date.parse(snap.serverNow) < held.asOf ? held : hold(snap, clock));
-
-/**
- * The running timer as the server last told it: from the page's render, then read again on appearing, when `running`
- * says a timer started here, on TIMER_CHANGED and when the tab comes back. Never on an interval: the timer bar polls,
- * this doesn't.
+ * The running timer as the timer bar has it: from the same first render, then from each snapshot the bar takes over.
+ * The bar's own Start doesn't come that way, so a timer is also read once when `running` says one appeared here. Later
+ * renders of the page are ignored, as the bar ignores them.
  */
 export function useServerTimer(initial: TimerSnapshot, running: boolean, clock: Clock): ServerTimer | null {
-  const [held, setHeld] = useState(() => hold(initial, clock));
-  const [seen, setSeen] = useState({ initial, running });
-  if (seen.initial !== initial || seen.running !== running) {
-    setSeen({ initial, running });
-    // A start or a stop in this tab makes the timer that was held old.
-    if (seen.initial !== initial) setHeld((h) => later(h, initial, clock));
-    else setHeld((h) => ({ ...h, timer: null }));
+  const [timer, setTimer] = useState(() => hold(initial, clock));
+  const [seen, setSeen] = useState(running);
+  if (seen !== running) {
+    setSeen(running);
+    setTimer(null); // a start or a stop in this tab makes the timer that was held old
   }
-
-  /** Starts and stops seen here: a read that was out across one may name the timer that was stopped. */
-  const turn = useRef(0);
-  const read = useCallback(async () => {
-    const asked = turn.current;
-    const snap = await getTimerAction().catch(() => null); // out of reach: the next event reads again
-    if (snap && asked === turn.current) setHeld((h) => later(h, snap, clock));
-  }, [clock]);
+  const take = useCallback((snap: TimerSnapshot) => setTimer((held) => latest(held, hold(snap, clock))), [clock]);
 
   // False on appearing too, so a running timer is read once then: Back and Forward show the page as it was first
   // rendered, with the clock and the timer of that moment.
   const was = useRef(false);
+  /** Starts and stops seen here: a read that was out across one may name the timer that was stopped. */
+  const turn = useRef(0);
   useEffect(() => {
     if (running === was.current) return;
     was.current = running;
-    turn.current++;
-    if (running) void read();
-  }, [running, read]);
+    const asked = ++turn.current;
+    if (!running) return;
+    void getTimerAction()
+      .then((snap) => {
+        if (snap && asked === turn.current) take(snap);
+      })
+      .catch(() => {}); // out of reach: the bar's next poll says
+  }, [running, take]);
 
   useEffect(() => {
-    const onBack = () => void (document.visibilityState === "visible" && read());
-    const listening = new AbortController();
-    // `visibilitychange` is the document's and bubbles to the window.
-    for (const event of ["focus", "visibilitychange", TIMER_CHANGED]) window.addEventListener(event, onBack, { signal: listening.signal });
-    return () => listening.abort();
-  }, [read]);
+    const onTaken = (event: Event) => take((event as CustomEvent<TimerSnapshot>).detail);
+    window.addEventListener(TIMER_TAKEN, onTaken);
+    return () => window.removeEventListener(TIMER_TAKEN, onTaken);
+  }, [take]);
 
-  return held.timer;
+  return timer;
 }
