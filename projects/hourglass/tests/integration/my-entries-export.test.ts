@@ -1,4 +1,5 @@
 // CLK-405: "Download my time entries". The file is personal data, so whose rows it holds is proven here for every role.
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
@@ -218,5 +219,66 @@ describe("my time entries as a file", () => {
     const refused = await downloadMyEntries();
     expect(refused).toEqual({ ok: false, error: expect.stringContaining("201 time entries and one file holds up to 200") });
     expect(reads.rows).toBe(0);
+  });
+
+  // The file is built in memory, and enough text ends the server process for everybody.
+  it("writes a file with as much text as it may hold, and refuses one byte more in any column, without reading the rows", async () => {
+    const ws = await addWorkspace("Wordy");
+    const ann = await addPerson(ws, "Ann", "member");
+    // 125 descriptions of 200,000 bytes each, 25 MB in all. "é" is two bytes, so a count of characters would see half.
+    await sql`insert into time_entries (workspace_id, user_id, created_by, description, started_at, ended_at, duration_seconds)
+      select ${ws}, ${ann.id}, ${ann.id}, repeat('é', 100000), t, t + interval '1 minute', 60
+      from generate_series(1, 125) n, lateral (select timestamptz '2026-01-01Z' + n * interval '5 minutes' as t) at`;
+    actAs(ann, ws);
+    const refusal = { ok: false, error: "Your time entries hold more than 25 MB of text, the most one file takes. Export them in shorter date ranges from Reports, Detailed." };
+    const written = async () => {
+      const file = await downloadMyEntries();
+      return file.ok ? file.csv.split("\r\n").length - 2 : file.error;
+    };
+    const refused = async () => {
+      reads.rows = 0;
+      expect(await downloadMyEntries()).toEqual(refusal);
+      expect(reads.rows).toBe(0);
+    };
+    expect(await written()).toBe(125);
+
+    const [one] = await db.select({ id: timeEntries.id }).from(timeEntries).where(eq(timeEntries.workspaceId, ws)).limit(1);
+    const setOne = (change: Partial<typeof timeEntries.$inferInsert>) => db.update(timeEntries).set(change).where(eq(timeEntries.id, one!.id));
+    await setOne({ description: `${"é".repeat(100_000)}x` });
+    await refused();
+
+    // Two bytes under, so a name of three is one too many.
+    await setOne({ description: "é".repeat(99_999) });
+    expect(await written()).toBe(125);
+    const [tag] = await db.insert(tags).values({ workspaceId: ws, name: "abc" }).returning();
+    await db.insert(timeEntryTags).values({ workspaceId: ws, timeEntryId: one!.id, tagId: tag!.id });
+    await refused();
+    await db.delete(timeEntryTags).where(eq(timeEntryTags.timeEntryId, one!.id));
+
+    const [project] = await db.insert(projects).values({ workspaceId: ws, name: "abc", color: "#2563eb" }).returning();
+    await setOne({ projectId: project!.id });
+    await refused();
+
+    // The project's name alone now fits; its client's name is what tips it over.
+    await db.update(projects).set({ name: "a" }).where(eq(projects.id, project!.id));
+    expect(await written()).toBe(125);
+    const [client] = await db.insert(clients).values({ workspaceId: ws, name: "bc" }).returning();
+    await db.update(projects).set({ clientId: client!.id }).where(eq(projects.id, project!.id));
+    await refused();
+  });
+
+  it("makes one file at a time for a person, without holding up anyone else's", async () => {
+    const ws = await addWorkspace("Eager");
+    const ann = await addPerson(ws, "Ann", "member");
+    const bob = await addPerson(ws, "Bob", "member");
+    actAs(ann, ws);
+    const first = downloadMyEntries();
+    const again = downloadMyEntries();
+    actAs(bob, ws);
+    const other = downloadMyEntries();
+    expect(await again).toEqual({ ok: false, error: "Your file is already being made. Wait for it to arrive, then try again." });
+    expect([(await first).ok, (await other).ok]).toEqual([true, true]);
+    actAs(ann, ws);
+    expect((await downloadMyEntries()).ok).toBe(true);
   });
 });
