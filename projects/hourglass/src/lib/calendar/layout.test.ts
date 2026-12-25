@@ -291,18 +291,19 @@ function complaints(blocks: DayBlock<BlockEntry>[], zoom: Required<Zoom>): strin
   const out = hiddenBesideAFreeLane(blocks, items, zoom);
   const shown = items.flatMap(listed).map((b) => b.entry.id);
   if ([...shown].sort().join() !== blocks.map((b) => b.entry.id).sort().join()) out.push("an entry is missing or drawn twice");
-  const short = (i: Item) => i.endMinute - i.startMinute < zoom.minMinutes;
+  const level = (i: Item) => (i.endMinute - i.startMinute >= zoom.minMinutes ? 1 : i.kind === "entry" && i.block.running ? 3 : 2);
   items.forEach((item, at) => {
     const box = boxOf(item, zoom);
     const least = item.column === item.columns ? CHIP_PX : MIN_LANE_PX;
     if (box.right - box.left < least - 0.01) out.push(`${range(item)} is ${box.right - box.left} px wide`);
-    if (item.kind === "stack" && item.reason === "short" && item.blocks.some(({ entry: e }) => e.endedAt!.getTime() - e.startedAt.getTime() >= GROUP_UNDER_MINUTES * 60_000)) out.push(`${range(item)} gathers a long entry`);
+    if (item.kind === "stack" && item.reason === "short" && item.blocks.some(({ entry: e }) => e.endedAt && e.endedAt.getTime() - e.startedAt.getTime() >= GROUP_UNDER_MINUTES * 60_000)) out.push(`${range(item)} gathers a long entry`);
+    if (item.kind === "stack" && item.reason === "short" && item.blocks.some((b) => b.running)) out.push(`${range(item)} gathers the running timer`);
     // One line of text, under whatever covers the top of the box.
     const text = { ...box, top: box.top + item.insetMinutes, bottom: box.top + item.insetMinutes + zoom.minMinutes };
     if (text.bottom > box.bottom + 0.01) out.push(`${range(item)} has no room for its text`);
     items.forEach((other, i) => {
-      // box.ts draws a short one above a tall one, and otherwise the later above the earlier.
-      const above = other !== item && (short(other) === short(item) ? i > at : short(other));
+      // A short running timer is drawn above everything, a short one above a tall one, and otherwise the later above the earlier.
+      const above = other !== item && (level(other) === level(item) ? i > at : level(other) > level(item));
       const o = boxOf(other, zoom);
       if (above && meets(o, text)) out.push(`${range(other)} covers the text of ${range(item)}`);
       if (i > at && meets({ ...o, bottom: other.endMinute }, { ...box, bottom: item.endMinute })) out.push(`${range(other)} overlaps ${range(item)} in the same lane`);
@@ -331,7 +332,21 @@ describe("arrange: nothing is hidden, cut or covered", () => {
     for (const minMinutes of zooms) for (const width of [PHONE, DESKTOP, 270, WIDE]) expect(complaints(dayOf(times), { minMinutes, width }), `${minMinutes} min, ${width} px`).toEqual([]);
   });
 
-  it("holds for five hundred made-up days: other zones, clock changes, seconds, zero-length and overnight entries", () => {
+  // Rule 1's exception: a running timer is never gathered into a stack of shorts, so the now line runs behind its text.
+  const timers: [name: string, finished: string[], startedAt: string, now: string, atPhone: string[]][] = [
+    ["right after a 5-minute entry", ["10:00-10:05"], "10:05:00", "10:12:00", ["10:00-10:05 @1/2", "10:05-10:12 @0/2"]],
+    ["right after three short ones", ["09:50-09:55", "09:55-10:00", "10:00-10:05"], "10:05:00", "10:12:00", ["[09:50-09:55 09:55-10:00 10:00-10:05] short @1/2", "10:05-10:12 @0/2"]],
+    ["less than a minute ago, after a short one", ["10:00-10:05"], "10:05:00", "10:05:30", ["10:00-10:05 @0/2", "10:05-10:06 @1/2"]],
+    ["before a short one added by hand that overlaps it", ["10:07-10:11"], "10:05:00", "10:12:00", ["10:05-10:12 @0/2", "10:07-10:11 @1/2"]],
+  ];
+  it.each(timers)("a timer started %s keeps its own block", (_, finished, startedAt, now, atPhone) => {
+    const list = finished.map((t) => entry(`${DAY}T${t.slice(0, 5)}:00Z`, `${DAY}T${t.slice(6)}:00Z`));
+    const blocks = layoutDay([...list, entry(`${DAY}T${startedAt}Z`, null)], DAY, opts("UTC", new Date(`${DAY}T${now}Z`)));
+    expect(drawn(arrange(blocks, { minMinutes: MIN_BLOCK_PX, width: PHONE }))).toEqual(atPhone);
+    for (const minMinutes of zooms) expect(complaints(blocks, { minMinutes, width: PHONE }), `${minMinutes} minutes`).toEqual([]);
+  });
+
+  it("holds for five hundred made-up days: other zones, clock changes, seconds, zero-length and overnight entries, a running timer", () => {
     // A small fixed generator: the same days on every run.
     let seed = 394;
     const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
@@ -345,8 +360,11 @@ describe("arrange: nothing is hidden, cut or covered", () => {
         const minutes = pick([0, random(15), 15 + random(10), 15 + random(60), 60 + random(240)]);
         return entry(new Date(start).toISOString(), new Date(start + minutes * 60_000).toISOString());
       });
+      // On half of the days a timer runs, started from no time to five hours ago.
+      const now = new Date(first + random(spread) * 60_000 + random(60) * 1000);
+      const running = random(2) ? [entry(new Date(now.getTime() - pick([0, 30, 600, 2000, 18_000]) * 1000).toISOString(), null)] : [];
       const zoom = { minMinutes: pick(zooms), width: pick([77, PHONE, DESKTOP, 270, WIDE]) };
-      const blocks = layoutDay(list, date, opts(timeZone));
+      const blocks = layoutDay([...list, ...running], date, opts(timeZone, now));
       expect(complaints(blocks, zoom), `day ${day}: ${blocks.map(range).join(" ")} at ${JSON.stringify(zoom)}`).toEqual([]);
     }
   });

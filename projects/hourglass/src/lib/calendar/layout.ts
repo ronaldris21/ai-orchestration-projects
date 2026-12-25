@@ -123,13 +123,15 @@ const stackOf = <T extends BlockEntry>(reason: "short" | "lanes", blocks: DayBlo
 const itemOf = <T extends BlockEntry>(block: DayBlock<T>): Item<T> => ({ kind: "entry", block, startMinute: block.startMinute, endMinute: block.endMinute });
 const blocksOf = <T extends BlockEntry>(item: Item<T>): DayBlock<T>[] => (item.kind === "entry" ? [item.block] : item.blocks);
 
-/** Whether the whole entry is under `minutes`: not only its part on this day, nor its wall-clock length on a daylight saving day. */
-function isUnder({ entry, startMinute, endMinute, continuesFromPrevious }: DayBlock<BlockEntry>, minutes: number): boolean {
-  if (endMinute - startMinute >= minutes) return false;
-  return entry.endedAt ? entry.endedAt.getTime() - entry.startedAt.getTime() < minutes * 60_000 : !continuesFromPrevious;
+/** Whether the whole finished entry is under `minutes`: not only its part on this day, nor its wall-clock length on a daylight saving day. */
+function isUnder({ entry: { startedAt, endedAt }, startMinute, endMinute }: DayBlock<BlockEntry>, minutes: number): boolean {
+  return endedAt !== null && endMinute - startMinute < minutes && endedAt.getTime() - startedAt.getTime() < minutes * 60_000;
 }
 
-/** Step 1. Short entries whose drawn boxes meet become one stack; every other entry is an item of its own. */
+/**
+ * Step 1. Short entries whose drawn boxes meet become one stack; every other entry is an item of its own. So is a running
+ * timer, however short: the now line would run through a stack's text.
+ */
 function gatherShorts<T extends BlockEntry>(blocks: readonly DayBlock<T>[], minMinutes: number): Item<T>[] {
   const isShort = (b: DayBlock<T>) => isUnder(b, Math.min(GROUP_UNDER_MINUTES, minMinutes));
   const runs: DayBlock<T>[][] = [];
@@ -226,8 +228,8 @@ function insetOf(item: Placed<BlockEntry>, earlier: readonly Placed<BlockEntry>[
 
 /**
  * What to draw for a day's blocks at one zoom level and column width. Positions and heights stay the entry's own times.
- * An entry is inside a stack only when it is under 15 minutes and too low to draw apart, or when its lane would be too
- * narrow; every other one is drawn, with a line of text that no other box covers.
+ * An entry is inside a stack only when it is finished, under 15 minutes and too low to draw apart, or when its lane would
+ * be too narrow; every other one is drawn, with a line of text that no other box covers.
  */
 export function arrange<T extends BlockEntry>(blocks: readonly DayBlock<T>[], options: ArrangeOptions): Placed<T>[] {
   const items = gatherShorts(blocks, options.minMinutes);
