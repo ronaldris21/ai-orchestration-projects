@@ -115,6 +115,7 @@ const NOTHING_TO_OVERWRITE: Record<string, string> = {
   "app/welcome/create-workspace-form.tsx": "creates",
   "app/(app)/profile/password-form.tsx": "a new password, never shown",
   "app/(app)/profile/other-devices-form.tsx": "a button",
+  "app/(app)/profile/download-entries.tsx": "a button",
   "app/(app)/settings/currency-form.tsx": "shows the saved currency until one is picked",
   "components/calendar/create-entry-dialog.tsx": "creates",
   "components/catalog/add-name-form.tsx": "creates",
