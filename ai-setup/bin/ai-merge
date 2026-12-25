@@ -8,7 +8,7 @@
 #   3 ticket in-review or verified; the newest reviewer line in its log is `REVIEW APPROVED @ <approvedSha>`
 #     (ai_review_verdict in _ai-lib.sh); and the head still carries that patch (ai-patch-equiv). A ticket can have
 #     several PRs: a verdict whose commit is proven to be another PR's is set aside first (own_verdicts), every other
-#     line counts
+#     line counts, and so does a REVIEW CHANGES on a commit built on approvedSha while the PR is open
 #   4 ai-review-gate in both modes, for drafts and non-drafts. The PR is read again before it leaves draft and right
 #     before the merge: branch, head and base must be the ones checked, the PR must not be labelled `blocked`, and 3
 #     must still hold. The merge is pinned to the head.
@@ -132,22 +132,29 @@ of_another_pr() {
   return 1
 }
 # own_verdicts <base commit>: $state/merge.verdicts is the ticket without the verdicts that are about another of its PRs,
-# for ai_review_verdict to read. The PRs are listed anew each time; without a list every line stays.
+# for ai_review_verdict to read. The PRs are listed anew each time; without a list every line stays. A rejection of a
+# commit built on the approved one stays too while the PR is open: this PR may have had that commit and dropped it.
 own_verdicts() {
-  local found line sha n oid drop=" "
+  local found line sha rejected n oid drop=" " held=" "
   if ticket_prs; then
     while read -r n _ oid _; do
       [ -z "$n" ] || git cat-file -e "$oid^{commit}" 2>/dev/null || git fetch -q origin "refs/pull/$n/head" </dev/null 2>/dev/null
     done <<<"$prs"
+  else echo "ai-merge: cannot list the PRs of $id, so every reviewer line counts: $(cat "$state/merge.err")" >&8
   fi
   # Only the exact form ai_review_verdict takes, with all 40 characters. Every other line stays.
   found=$(awk '/^- [^·]*· reviewer[^·]* · REVIEW (APPROVED|CHANGES) @ [0-9a-f]+($|[.:;]( |$)| \(| ·)/ {
     sha = $0; sub(/^- [^·]*· reviewer[^·]* · REVIEW (APPROVED|CHANGES) @ /, "", sha); match(sha, /^[0-9a-f]+/)
-    if (RLENGTH == 40) print NR, substr(sha, 1, 40) }' "$ticket") || refuse "cannot read $ticket"
-  while read -r line sha; do
-    [ -n "$line" ] && of_another_pr "$sha" "$1" && drop="$drop$line "
+    if (RLENGTH == 40) print NR, substr(sha, 1, 40), ($0 ~ /^- [^·]*· reviewer[^·]* · REVIEW CHANGES @ /) }' "$ticket") || refuse "cannot read $ticket"
+  while read -r line sha rejected; do
+    { [ -n "$line" ] && of_another_pr "$sha" "$1"; } || continue
+    if [ "$rejected" = 1 ] && [ -z "$merged" ] && behind "$approved" "$sha"; then held="$held$line "; else drop="$drop$line "; fi
   done <<<"$found"
-  awk -v drop="$drop" '!index(drop, " " NR " ")' "$ticket" >"$state/merge.verdicts" || refuse "cannot write in $state"
+  # A held line is rewritten, so that the refusal it causes says why it counts.
+  awk -v drop="$drop" -v held="$held" -v why=": a rejected commit built on the approved one; the reviewer writes a new line for #$pr" '
+    index(drop, " " NR " ") { next }
+    index(held, " " NR " ") { match($0, /REVIEW CHANGES @ [0-9a-f]+/); $0 = "- ai-merge · reviewer · " substr($0, RSTART, RLENGTH) why }
+    { print }' "$ticket" >"$state/merge.verdicts" || refuse "cannot write in $state"
 }
 # check_approval <base commit>: the newest verdict about this PR approves approvedSha, and the head carries the same patch
 # over that base.
@@ -279,7 +286,7 @@ if ! grep -q "· ai-merge · PR #$pr merged" "$ticket"; then
   else write_ticket "$old_status" "$entry; still open: $open · stays $old_status."; fi
 elif [[ "$old_status" =~ ^(in-review|verified)$ && "$(grep '· ai-merge · ' "$ticket" | tail -1)" == *"· ai-merge · PR #$pr merged "*"; still open: "* ]]; then
   open=$(open_prs)
-  [ -n "$open" ] || write_ticket testing "no other PR of $id is open any more (after PR #$pr) · $old_status → testing."
+  [ -n "$open" ] || { write_ticket testing "no other PR of $id is open any more (after PR #$pr) · $old_status → testing."; printf '%s\tmerge\t%s\tno other PR of %s open after PR #%s -> testing\n' "$now" "$id" "$id" "$pr" >>"$logfile" || refuse "cannot append to $logfile"; }
 fi
 step=log.tsv
 # A hand-written line counts too, whichever of the two SHAs it names.
@@ -295,7 +302,7 @@ step="open PRs"
 step=slot
 note=""
 if [ "$(ai_ticket_field "$ticket" status)" != testing ]; then
-  if [ -n "$open" ]; then note="slots not touched: $id stays $old_status while $open is open"; else note="slots not touched: $id has left testing"; fi
+  if [ -n "$open" ]; then note="slots not touched: $id stays $old_status while $open is open; after that, run this command again to return the slot"; else note="slots not touched: $id has left testing"; fi
 elif ! slots=$(branch_slots); then note="cannot read the worktree slots: return them by hand"
 else
   while IFS=$'\t' read -r path lease keep; do

@@ -119,6 +119,12 @@ cut_check "label: blocked is refused and named" 's/^  \[ "\$labels" != blocked \
 cut_check "label: the list must be readable" 's/^  \[ "\$labels" = free \] \|\| refuse.*\n//m'
 cut_check "label: at the first read" 's/OPEN\) not_blocked ;;/OPEN) ;;/'
 cut_check "label: again before ready and merge" 's/^  not_blocked\n\}/}/m'
+cut_check "PRs: a rejection built on the approved commit counts" 's/behind "\$approved" "\$sha"; then held/false; then held/'
+cut_check "PRs: and not once the PR is merged" 's/ && \[ -z "\$merged" \]//'
+cut_check "PRs: a held line says why" 's/^    index\(held, .*\n//m'
+cut_check "PRs: an unreadable list is reported" 's/^  else echo "ai-merge: cannot list the PRs.*\n//m'
+cut_check "PRs: a later move is logged" 's/; printf [^\n]*>>"\$logfile" \|\| refuse "cannot append to \$logfile"; \}/; }/'
+cut_check "PRs: the kept slot says how to return it" 's/; after that, run this command again to return the slot//'
 
 run_one() {
   local d=$1; [ -f "$d/broken" ] && return
