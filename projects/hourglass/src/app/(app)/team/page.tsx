@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { z } from "zod";
 import { TeamView } from "@/components/team/team-view";
 import type { MemberRow } from "@/components/team/types";
 import { initials } from "@/lib/initials";
@@ -9,6 +10,9 @@ import { canManageTeam, MEMBER_CHANGE_MESSAGES, memberActionsFor } from "@/serve
 import { getTeam } from "@/server/team";
 
 export const metadata: Metadata = { title: "Team" };
+
+/** Anything else in the address, a repeated `tab` included, is the members. */
+const askedTab = z.literal("invites");
 
 /** Why a manager gets no controls on this person. */
 function whyNot(ctx: Context, member: Member): string | null {
@@ -38,10 +42,11 @@ function noteFor(role: Context["role"]): string | null {
 export default async function TeamPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[] }> }) {
   const ctx = await getContext();
   const manage = canManageTeam(ctx.role);
-  const [{ members, invites }, { tab }] = await Promise.all([getTeam(ctx), searchParams]);
+  const { tab } = await searchParams;
+  const { members, invites } = await getTeam(ctx);
   return (
     <TeamView
-      tab={teamTab(tab, manage)}
+      tab={teamTab(askedTab.safeParse(tab).data, manage)}
       members={members.map((m) => rowOf(ctx, m, invites))}
       invites={invites.map(({ id, email, role, token, expiresAt, valid, senderName }) => ({ id, email, role, token, expiresAt: expiresAt.toISOString(), valid, senderName }))}
       workspaceName={ctx.workspace.name}
