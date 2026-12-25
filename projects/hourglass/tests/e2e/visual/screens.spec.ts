@@ -576,6 +576,19 @@ for (const theme of THEMES) {
       await snap(page, "clients-undo-offline", theme);
     });
 
+    test(`clients, restore confirm (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await db.begin(async (tx) => {
+        const [acme] = await tx<{ id: string }[]>`update clients set archived_at = now() where workspace_id = ${workspace.id} and name = 'Acme Co' returning id`;
+        await tx`update projects set archived_at = now() where client_id = ${acme!.id}`;
+      });
+      await page.goto("/clients?status=archived");
+      await page.getByRole("button", { name: "More actions for Acme Co" }).click();
+      await page.getByRole("menuitem", { name: "Restore" }).click();
+      await expect(page.getByRole("dialog", { name: "Restore Acme Co and its 2 projects?" })).toBeVisible();
+      await snap(page, "clients-restore-confirm", theme);
+    });
+
     for (const [name, size] of [["projects", null], ["projects-375", { width: 375, height: 812 }]] as const) {
       test(`${name} with tracked time (${theme})`, async ({ page, db, workspace }) => {
         await seedCatalog(db, workspace);
