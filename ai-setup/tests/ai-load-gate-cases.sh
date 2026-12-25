@@ -328,6 +328,47 @@ x "'$q' --wait --cwd '$open' -- bash -c 'node_modules/.bin/vitest run' scripts/p
 [ "$code" = 75 ] && has "$err" "ai-load-gate: refused vitest run" && ! has "$out" "RAN"
 row $? "a command that names the pipeline script is not exempted by the gate's own command line" "$(detail)"
 
+# What the gate starts stays under the load gate: a command that would not is refused before any wait.
+w="'$q' --wait --cwd '$open' --"
+nothing="ai-load-gate: nothing was run: this command would take the load gate away from what it starts."
+printf '#!/bin/sh\nshift\nexec env "$@"\n' > "$tmp/stand-in" && chmod +x "$tmp/stand-in"
+n=0
+while IFS= read -r cmd; do
+  n=$((n + 1)); rm -f "$tmp/mark"; x "$w $cmd"; ok=0
+  [ "$code" = 2 ] && [ "$err" = "$nothing" ] && [ -z "$out" ] && [ ! -e "$tmp/mark" ] || ok=1
+  row $ok "not started (2), row $n" "$(detail)"
+done <<EOF
+env -u NODE_OPTIONS touch $tmp/mark
+env -uNODE_OPTIONS touch $tmp/mark
+env --unset=NODE_OPTIONS touch $tmp/mark
+env --unset NODE_OPTIONS touch $tmp/mark
+env -i /usr/bin/touch $tmp/mark
+env - /usr/bin/touch $tmp/mark
+env -vi /usr/bin/touch $tmp/mark
+env NODE_OPTIONS= touch $tmp/mark
+env NODE_OPTIONS=--max-old-space-size=4096 touch $tmp/mark
+/usr/bin/env -u NODE_OPTIONS touch $tmp/mark
+nice env -u NODE_OPTIONS touch $tmp/mark
+'$tmp/stand-in' cross-env NODE_OPTIONS= touch $tmp/mark
+env -u FOO -i /usr/bin/touch $tmp/mark
+env FOO=1 env -i /usr/bin/touch $tmp/mark
+env -S '-i /usr/bin/touch $tmp/mark'
+env -S'-u NODE_OPTIONS touch $tmp/mark'
+EOF
+n=0
+while IFS= read -r cmd; do
+  n=$((n + 1)); rm -f "$tmp/mark"; x "$w $cmd"; ok=0
+  [ "$code" = 0 ] && [ -e "$tmp/mark" ] || ok=1
+  row $ok "started, row $n" "$(detail)"
+done <<EOF
+env FOO=1 touch $tmp/mark
+env -u FOO touch $tmp/mark
+env NODE_OPTIONS="\$NODE_OPTIONS --max-old-space-size=4096" touch $tmp/mark
+env sh -c 'touch "\$0"' $tmp/mark -i
+sh -c 'touch "\$0"' $tmp/mark
+EOF
+x "$w printenv NODE_OPTIONS"; [ "$code" = 0 ] && has "$out" "preload.cjs"; row $? "started: a command that only reads the value" "$(detail)"
+
 # Signals. Every process started here is ours. wait_file: up to 10 s for the command to say it is up.
 setcfg "$proj" "$allow"
 wait_file() { local i; for i in $(seq 100); do [ -s "$1" ] && return 0; sleep 0.1; done; return 1; }
@@ -342,6 +383,7 @@ signalled() { # signalled <label> <signal> <expected code> <command...>: the sig
 }
 signalled "SIGTERM reaches the command and ends both" TERM 143 sh -c 'echo $$ > "$0"; exec sleep 30' "$tmp/pid"
 signalled "SIGHUP reaches the command" HUP 129 sh -c 'echo $$ > "$0"; exec sleep 30' "$tmp/pid"
+signalled "SIGQUIT reaches the command" QUIT 131 sh -c 'echo $$ > "$0"; exec sleep 30' "$tmp/pid"
 signalled "SIGINT reaches the command, and its own exit code comes back" INT 6 \
   node -e 'process.on("SIGINT", () => process.exit(6)); require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 30000)' "$tmp/pid"
 signalled "the gate waits for a command that cleans up after SIGTERM" TERM 5 \
