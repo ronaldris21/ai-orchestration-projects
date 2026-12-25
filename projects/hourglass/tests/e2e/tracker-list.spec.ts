@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
@@ -466,6 +466,49 @@ test("the tab getting focus while Load more is on its way does not take its rows
   send();
   await expect(rows(page)).toHaveCount(3);
   await expect(page.getByTestId("entry-list-end")).toBeVisible();
+});
+
+/** The browser's own reads of the list: a server action whose one argument is a date. */
+const isListRead = (r: Request) => r.method() === "POST" && /^\["\d{4}-\d{2}-\d{2}"\]$/.test(r.postData() ?? "");
+
+test("when the read after a write fails, the new entry is listed all the same", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { start: daysBack(2), seconds: 600 },
+    { start: daysBack(20), seconds: 600 },
+  ]);
+  await page.goto("/tracker");
+  await loadMoreButton(page).click();
+  await expect(rows(page)).toHaveCount(2);
+  let failed = 0;
+  await page.route("**/tracker", (route) => (isListRead(route.request()) && ++failed ? route.abort() : route.fallback()));
+
+  await addDaysBack(page, 1);
+  await expect.poll(() => failed).toBeGreaterThan(0);
+  await expect(rows(page)).toHaveCount(3);
+});
+
+test("after the session moved to another workspace, a focus and Load more leave this list as it was", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { start: daysBack(1), seconds: 600, description: "Here" },
+    { start: daysBack(20), seconds: 600, description: "Here, older" },
+  ]);
+  await page.goto("/tracker");
+  await expect(rows(page)).toHaveCount(1);
+  // What switching workspace in another tab does.
+  const [other] = await db<{ id: string }[]>`insert into workspaces (name) values (${`Other ${workspace.id.slice(0, 8)}`}) returning id`;
+  await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
+  await db`update session set active_workspace_id = ${other!.id} where user_id = ${workspace.userId}`;
+  await seed(db, { ...workspace, id: other!.id }, [{ start: daysBack(1), seconds: 600, description: "Elsewhere" }]);
+
+  const answered = () => page.waitForResponse((r) => isListRead(r.request()));
+  for (const read of [() => focusTab(page), () => loadMoreButton(page).click()]) {
+    const response = answered();
+    await read();
+    await (await response).finished();
+    await expect(loadMoreButton(page)).toBeEnabled();
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page)).toContainText("Here");
+  }
 });
 
 test("500 entries in one week render, with the week total equal to the sum of the rows", async ({ page, db, workspace }) => {
