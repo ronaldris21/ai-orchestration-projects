@@ -400,7 +400,7 @@ test("an entry added inside a range the list had called empty is listed and the 
   expect(await sameDocument(page)).toBe(true);
 });
 
-/** Six clicks reach at least 92 days back, whatever the weekday. */
+/** Six clicks reach at least 91 days back, whatever the weekday. */
 async function loadToNinetyDays(page: Page) {
   for (let click = 0; click < 6; click++) await loadMoreButton(page).click();
   await expect(page.getByTestId("entry-list-end")).toBeVisible();
@@ -493,6 +493,7 @@ test("after the session moved to another workspace, a focus and Load more leave 
     { start: daysBack(20), seconds: 600, description: "Here, older" },
   ]);
   await page.goto("/tracker");
+  await page.waitForLoadState("networkidle"); // hydrated: the list hears the focus
   await expect(rows(page)).toHaveCount(1);
   // What switching workspace in another tab does.
   const [other] = await db<{ id: string }[]>`insert into workspaces (name) values (${`Other ${workspace.id.slice(0, 8)}`}) returning id`;

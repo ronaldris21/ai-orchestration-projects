@@ -38,8 +38,8 @@ export function editsReducer(state: Edits, action: EditAction): Edits {
 }
 
 /**
- * One list keyed by entry id: `entries` (the server's first page, then older pages) without repeats, the first copy of an
- * id winning, with the edits on top. An entry nobody edited is returned as the same object, so memoized rows stay still.
+ * One list keyed by entry id: `entries` (the list on screen: the server's page, or the browser's read of it) without
+ * repeats, the first copy of an id winning, with the edits on top. An entry nobody edited is returned as the same object, so memoized rows stay still.
  * An edited entry the server's list no longer holds (its date moved out of the loaded range) is kept from `seen`.
  */
 export function applyEdits(entries: readonly EntryView[], edits: Edits): EntryView[] {

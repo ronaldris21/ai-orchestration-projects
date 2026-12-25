@@ -137,4 +137,14 @@ describe("reading the list again", () => {
     await focus();
     expect(screen.getByRole("status").textContent).toBe(line);
   });
+
+  it("drops the empty-range line when a focus finds an entry in the range", async () => {
+    show({
+      loadOlder: async () => answer(page([], "2026-11-09", true)),
+      loadSince: async () => answer(page([...recent(), old()], "2026-11-09", true)),
+    });
+    await press("Load more");
+    await focus();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });

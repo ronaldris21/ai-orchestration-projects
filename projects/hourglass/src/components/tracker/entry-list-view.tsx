@@ -9,8 +9,8 @@ import { EntryRow, type EntryView } from "./entry-row";
 import { EntryToasts } from "./entry-toasts";
 import { useTimerRunning } from "./timer-running";
 import { useEntryActions, type RowActions } from "./use-entry-actions";
+import type { EntryPage as Page } from "@/app/(app)/tracker/entry-list-actions";
 
-type Page = { entries: EntryView[]; from: string; hasOlder: boolean; workspaceId: string };
 type Load = (date: string) => Promise<{ ok: true; value: Page } | { ok: false }>;
 
 type Props = {
@@ -22,9 +22,9 @@ type Props = {
 
 /**
  * What the list holds: everything from `from` on. `empty` is the range "Load more" was last asked for when that came back
- * empty, and `unread` says the server's page is newer than the read, so that claim cannot be made.
+ * empty. A newer server page means a write, which may have filled it, so it is forgotten then.
  */
-type List = Page & { empty?: { label: string; before: string }; unread?: boolean };
+type List = Page & { empty?: { label: string; before: string } };
 /** The browser's last read of the list, with the server's page that was on screen when it was asked for. */
 type Read = { list: List; under: Page };
 
@@ -52,13 +52,13 @@ function listOnScreen(page: Page, read: Read | undefined, timeZone: string): Lis
   const recent = keepUnchanged(read.list.entries, page.entries);
   if (read.list.from >= page.from) return { ...page, entries: recent };
   const start = startOfLocalDay(page.from, timeZone);
-  return { ...read.list, entries: [...recent, ...read.list.entries.filter((e) => e.startedAt < start)], unread: true };
+  return { ...read.list, entries: [...recent, ...read.list.entries.filter((e) => e.startedAt < start)], empty: undefined };
 }
 
 /**
  * The list, and how it moves: "Load more" adds two weeks to it, and it is read again as one range, from its oldest
- * loaded day on, when the server's page comes again or the tab gets focus. So a write, here or in another tab, shows
- * wherever its date falls. An answer for another workspace than the page's is dropped.
+ * loaded day on, when the tab gets focus, or when the server's page comes again and does not reach that far back. So a
+ * write, here or in another tab, shows wherever its date falls. An answer for another workspace than the page's is dropped.
  */
 function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, onPage: () => void) {
   const fmt = useFormat();
@@ -143,7 +143,7 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
     [list.entries, edits, timeZone, weekStartsOn, now],
   );
   const { hasOlder } = list;
-  const emptyRange = list.unread ? undefined : list.empty?.label;
+  const emptyRange = list.empty?.label;
 
   const empty = weeks.length === 0 && !hasOlder;
 
