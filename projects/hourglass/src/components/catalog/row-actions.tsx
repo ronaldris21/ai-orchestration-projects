@@ -27,7 +27,7 @@ export function RowActions({ name, archived, editing, editLabel, onEdit, editInM
   return (
     <div className="flex items-center justify-end gap-2">
       {!editing && !archived && (
-        <Button ref={pencilRef} variant="ghost" size="icon" aria-label={`${editLabel} ${name}`} onClick={onEdit} className={cn("text-muted-foreground hover:text-foreground", editInMenu && "hidden @[580px]:inline-flex")}>
+        <Button ref={pencilRef} variant="ghost" size="icon" aria-label={`${editLabel} ${name}`} onClick={onEdit} className={cn("text-muted-foreground hover:text-foreground", editInMenu && "hidden @[760px]:inline-flex")}>
           <Pencil />
         </Button>
       )}

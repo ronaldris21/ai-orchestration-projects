@@ -14,7 +14,7 @@ export default function Loading() {
         <div className="flex basis-full gap-2 md:basis-auto">
           <Skeleton className="h-9 flex-1 md:w-28 md:flex-none" />
           <Skeleton className="h-9 flex-1 md:w-36 md:flex-none" />
-          <Skeleton className="h-9 flex-1 @[612px]:hidden" />
+          <Skeleton className="h-9 flex-1 @[762px]:hidden" />
         </div>
       </div>
       <ListCardSkeleton />

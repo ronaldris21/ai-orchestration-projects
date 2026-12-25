@@ -127,3 +127,16 @@ test("a phone shows the page's title with its count", async ({ page, db, workspa
   // A title only for screen readers is a 1px box, which still counts as visible.
   expect((await title.boundingBox())!.height).toBeGreaterThan(20);
 });
+
+test("project names stay readable at every width, and one control sorts (CLK-242 B23)", async ({ page, db, workspace }) => {
+  await seedProjects(db, workspace, "Quarterly statutory audit for the northern region", "Beta build");
+  await page.goto("/projects");
+  const name = page.getByTestId("project-row").first().getByRole("cell").first();
+  const headerSort = page.getByRole("columnheader").getByRole("button", { name: "Name" });
+  const selectSort = page.getByLabel("Sort projects");
+  for (let width = 560; width <= 1200; width += 20) {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await name.boundingBox())!.width, `name column at ${width}px`).toBeGreaterThanOrEqual(160);
+    expect(await headerSort.isVisible(), `column headers or the sort select at ${width}px`).not.toBe(await selectSort.isVisible());
+  }
+});

@@ -58,7 +58,7 @@ function Selects({ filter, order, clients, filters }: Pick<Props, "filter" | "or
           </option>
         ))}
       </NativeSelect>
-      {/* The column headers sort a wide table; a narrow one has no client column, so it sorts from here. */}
+      {/* The column headers sort a wide table; a narrow one sorts from here. 762px of page is 760px of table card. */}
       <NativeSelect
         aria-label="Sort projects"
         value={`${order.sort}-${order.dir}`}
@@ -66,7 +66,7 @@ function Selects({ filter, order, clients, filters }: Pick<Props, "filter" | "or
           const [sort, dir] = e.target.value.split("-") as [ProjectSort, SortDir];
           filters.setParams(orderParams({ sort, dir }));
         }}
-        className="min-w-0 flex-1 @[612px]:hidden"
+        className="min-w-0 flex-1 @[762px]:hidden"
       >
         {ORDERS.map(([value, label]) => (
           <option key={value} value={value}>
