@@ -118,10 +118,12 @@ refused_sync() { local label=$1 words=$2 cmds
   ok "$([ $rc -ne 0 ] && [ ! -s "$tmp/gh.log" ] && [ ! -s "$tmp/runall.log" ] && [ -z "$pushed" ] && [[ "$out" == *"$words"* ]] && echo 1)" \
     "sync-tooling: $label: refused, nothing tested or pushed" "rc=$rc gh=$(cat "$tmp/gh.log") pushed=$pushed $out"
   cmds=$(grep -E '^  git ' <<<"$out")
+  # main moves on before the commands are run: they merge the commit whose folder they take, not a newer one.
+  echo "$label" > "$s/ai-setup/later"; git -C "$s" add -A; git -C "$s" commit -qm later; git -C "$s" push -q origin main
   git -C "$s" switch -q -c by-hand origin/dev
   (cd "$s/projects/demo" && bash ${3:-} <<<"$cmds") > "$tmp/by-hand.log" 2>&1
   rc=$?
-  ok "$([ "$(grep -c . <<<"$cmds")" = 4 ] && [ $rc = 0 ] && git -C "$tmp/origin2.git" diff --quiet main by-hand -- ai-setup && echo 1)" \
+  ok "$([ "$(grep -c . <<<"$cmds")" = 4 ] && [ $rc = 0 ] && git -C "$tmp/origin2.git" diff --quiet "$(git -C "$tmp/origin2.git" merge-base main by-hand)" by-hand -- ai-setup && echo 1)" \
     "sync-tooling: $label: its commands leave main's ai-setup/" "rc=$rc $(tail -3 "$tmp/by-hand.log")"
   git -C "$s" switch -q main; git -C "$s" branch -qD by-hand; git -C "$s" push -q origin :by-hand 2>/dev/null; }
 # dev_holds <file> <text>: a tooling file of dev's own.

@@ -62,7 +62,7 @@ on t/T-1 dev; echo x >> "$r/ai-setup/bin/keep"; h=$(c t1);            row deny "
 says "names the file" "Different (at most 10 shown): ai-setup/bin/keep"
 says "the way for an own change" "open that change as a PR into main"
 says "the way for a sync or a release" "If not (a sync, a release), the merge lost something"
-says "the ticket ID goes in the commit's subject" "put the ticket ID in that commit's subject"
+is "the ticket ID rule is read before the commit command" yes "$([[ "$why" == *"put the ticket ID in the subject of the commit below"*"git commit -m"* ]] && echo yes)"
 says "the next command" "then gh pr merge."
 G switch -q -c t/T-1b "$h"; follow "the printed commands take an own change out" dev -e
 is "the change is out of the branch" k "$(cat "$r/ai-setup/bin/keep")"; G switch -q t/T-1
