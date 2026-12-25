@@ -102,3 +102,26 @@ describe("inviting", () => {
     expect(dialog.getByLabelText<HTMLInputElement>("Add new member").value).toBe("new@example.test");
   });
 });
+
+describe("the link of a new invite", () => {
+  it("is gone once the dialog closes, so a revoked invite leaves no dead link (B10)", async () => {
+    show();
+    const first = openInvite();
+    await createInvite(first, "new@example.test", "member");
+    fireEvent.click(first.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByTestId("invite-link")).toBeNull();
+
+    const again = openInvite();
+    expect(again.queryByTestId("invite-link")).toBeNull();
+    expect(again.getByLabelText<HTMLInputElement>("Add new member").value).toBe("");
+  });
+
+  it("hands focus back to the Invite button when the dialog closes", async () => {
+    show();
+    const dialog = openInvite();
+    await createInvite(dialog, "new@example.test", "member");
+    fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Invite" })));
+  });
+});

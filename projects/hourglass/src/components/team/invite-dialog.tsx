@@ -25,6 +25,7 @@ function useInvite(say: (message: string) => void) {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    setError(null);
     startTransition(async () => {
       const form = new FormData();
       form.set("email", email);
@@ -32,7 +33,6 @@ function useInvite(say: (message: string) => void) {
       try {
         const r = await inviteMember(undefined, form);
         if (!r?.inviteToken) return setError(r?.error ?? "The invite was not created. Try again.");
-        setError(null);
         setMade({ email: email.trim().toLowerCase(), token: r.inviteToken, message: r.ok ?? "Invite created." });
         setEmail("");
         // The next person is not an admin because the last one was.
@@ -49,10 +49,19 @@ function useInvite(say: (message: string) => void) {
     error,
     made,
     pending,
+    /** A request is on its way and nothing has been heard of it yet. */
+    waiting: pending && !made && !error,
     submit,
     say,
     setRole,
     another: () => setMade(null),
+    /** A new dialog starts empty: the last link may have been revoked since. */
+    reset() {
+      setEmail("");
+      setRole("member");
+      setError(null);
+      setMade(null);
+    },
     setEmail(value: string) {
       setEmail(value);
       setError(null);
@@ -118,7 +127,8 @@ export function InviteDialog({ say }: { say: (message: string) => void }) {
 
   function change(next: boolean) {
     // The answer to a request on its way would have nowhere to show.
-    if (!next && invite.pending) return;
+    if (!next && invite.waiting) return;
+    if (next) invite.reset();
     setOpen(next);
   }
 
