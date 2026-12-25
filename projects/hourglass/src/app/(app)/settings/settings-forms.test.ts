@@ -60,6 +60,14 @@ describe("the rate form", () => {
     expect(value("Starts")).toBe("beginning");
   });
 
+  it("shows what was sent after a refusal, also when the state never saw it typed", async () => {
+    render(rateForm());
+    // Set without a change event, as a value typed before the scripts load is.
+    (screen.getByLabelText("Default hourly rate (USD)") as HTMLInputElement).value = "55";
+    await press("Save rate");
+    expect(value("Default hourly rate (USD)")).toBe("55");
+  });
+
   it("shows the button busy, and the value in place, until the save is answered", async () => {
     let answer!: (value: { ok: true }) => void;
     vi.mocked(setDefaultRateAction).mockReturnValue(new Promise((resolve) => (answer = resolve)));

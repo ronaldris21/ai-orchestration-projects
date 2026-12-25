@@ -126,8 +126,16 @@ test("an owner changes the currency and saves a rate, each pressed before the sc
   await expect(page.getByText("Currency updated to EUR.")).toBeVisible();
   await expect(page.getByLabel("Currency", { exact: true })).toHaveValue("EUR");
 
+  // Refused: the rate typed before the form could hear it is still there.
+  const rate = page.getByLabel("Default hourly rate (EUR)");
+  const refusedLoad = await openEarly(page, "/settings");
+  await rate.fill("50.555");
+  await sentOnceLoaded("Save rate", refusedLoad);
+  await expect(rate).toHaveAccessibleDescription(/^Use at most 2 decimals for EUR\./);
+  await expect(rate).toHaveValue("50.555");
+
   const rateLoad = await openEarly(page, "/settings");
-  await page.getByLabel("Default hourly rate (EUR)").fill("50");
+  await rate.fill("50");
   await sentOnceLoaded("Save rate", rateLoad);
   await expect(page.getByRole("list", { name: "Rate history" }).getByRole("listitem")).toContainText(["50.00 EUR per hour, from the beginning"]);
   const rows = await db`select currency, rate_minor from billable_rates where workspace_id = ${workspace.id}`;
