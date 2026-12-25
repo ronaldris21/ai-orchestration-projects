@@ -299,12 +299,15 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   const toggleBillable = async () => {
     billableTouched.current = true;
     const b = barRef.current;
+    // barRef is written here, as in pickRefs: two early presses run one after the other with no render between them.
     if (b.phase === "idle") {
-      setBar({ phase: "idle", draft: { ...b.draft, billable: !b.draft.billable } });
+      barRef.current = { phase: "idle", draft: { ...b.draft, billable: !b.draft.billable } };
+      setBar(barRef.current);
       return;
     }
     const billable = !b.timer.billable;
-    setBar({ phase: "running", timer: { ...b.timer, billable } });
+    barRef.current = { phase: "running", timer: { ...b.timer, billable } };
+    setBar(barRef.current);
     if (!b.timer.id) return;
     const id = b.timer.id;
     const r = await mutate(() => updateTimerAction(id, { billable }));
@@ -396,7 +399,10 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
                 className="h-10 min-w-60 flex-1 basis-full @[880px]:w-auto @[880px]:basis-auto"
               />
               <BarPickers project={project} tags={tags} onProject={(p) => void pickRefs({ project: p })} onTags={(t) => void pickRefs({ tags: t })} />
-              <BillableToggle billable={billable} onToggle={() => void toggleBillable()} />
+              {/* A press before the page is ready is kept, as typed text is (CLK-375): React replays this form's submit. */}
+              <form action={() => void toggleBillable()} className="contents">
+                <BillableToggle billable={billable} onToggle={() => void toggleBillable()} submits />
+              </form>
               <div className="mx-1 hidden h-8 w-px bg-border @[880px]:block" />
               <div>
                 {running ? (
