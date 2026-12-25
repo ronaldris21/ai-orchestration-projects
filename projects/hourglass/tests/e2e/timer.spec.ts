@@ -8,7 +8,7 @@ import { serverElapsedSeconds } from "./fixtures/running-timer";
 
 const bar = (page: Page) => page.getByTestId("timer-bar");
 const description = (page: Page) => bar(page).getByPlaceholder("What are you working on?");
-const startButton = (page: Page) => bar(page).getByRole("button", { name: "Start" });
+const startButton = (page: Page) => bar(page).getByRole("button", { name: "Start", exact: true }); // not "Edit start time"
 const stopButton = (page: Page) => bar(page).getByRole("button", { name: "Stop" });
 const elapsed = (page: Page) => bar(page).getByTestId("timer-elapsed");
 
@@ -315,7 +315,7 @@ test("stop response delayed 1 s, reload mid-flight: the bar and list match the s
   await expect.poll(() => serverElapsedSeconds(db, workspace.userId)).toBeGreaterThanOrEqual(1);
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  await page.route("**/tracker", async (route) => {
+  await page.route("**/{tracker,tracker/stop}", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     setTimeout(release, 1_000);
     await gate;
@@ -323,7 +323,7 @@ test("stop response delayed 1 s, reload mid-flight: the bar and list match the s
   });
   await stopButton(page).click();
   await page.reload();
-  await page.unroute("**/tracker");
+  await page.unroute("**/{tracker,tracker/stop}");
   // The request may die with the old page, so the server may still be running the timer. Either way bar and list agree.
   // eslint-disable-next-line no-restricted-properties -- the dropped request leaves nothing to wait for: the server may or may not stop
   await page.waitForTimeout(3_000);
@@ -336,7 +336,7 @@ test("Start and Stop show a spinner and aria-busy while the action is in flight 
   let release!: () => void;
   let gate = new Promise<void>((resolve) => (release = resolve));
   const reopen = () => (gate = new Promise<void>((resolve) => (release = resolve)));
-  await page.route("**/tracker", async (route) => {
+  await page.route("**/{tracker,tracker/stop}", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     await gate;
     await route.continue().catch(() => {});

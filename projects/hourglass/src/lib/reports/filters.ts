@@ -79,3 +79,19 @@ export function knownFilters(filters: ReportFilterState, options: ReportFilterOp
     tag: known(filters.tag, options.tag, true),
   };
 }
+
+export const FILTER_LABELS: Record<IdFilter, string> = { team: "Team", client: "Client", project: "Project", tag: "Tag" };
+export const NONE_LABELS: Record<Exclude<IdFilter, "team">, string> = { client: "(No client)", project: "(No project)", tag: "(No tag)" };
+
+/** One filter that is on: what to call it, and the state with only it taken off. */
+export type ActiveFilter = { key: string; label: string; without: ReportFilterState };
+
+export function activeFilters(filters: ReportFilterState, options: ReportFilterOptions): ActiveFilter[] {
+  const nameOf = (key: IdFilter, id: string) => (id === NONE && key !== "team" ? NONE_LABELS[key] : (options[key]?.find((o) => o.id === id)?.name ?? "Unknown"));
+  const on: ActiveFilter[] = ID_FILTERS.flatMap((key) =>
+    filters[key].map((id) => ({ key: `${key}:${id}`, label: `${FILTER_LABELS[key]}: ${nameOf(key, id)}`, without: { ...filters, [key]: filters[key].filter((other) => other !== id) } })),
+  );
+  if (filters.billable !== null) on.push({ key: "billable", label: filters.billable ? "Billable only" : "Non-billable only", without: { ...filters, billable: null } });
+  if (filters.description) on.push({ key: "description", label: `Description: ${filters.description}`, without: { ...filters, description: "" } });
+  return on;
+}

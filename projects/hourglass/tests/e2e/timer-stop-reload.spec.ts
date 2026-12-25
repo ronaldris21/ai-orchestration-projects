@@ -3,13 +3,14 @@
 import type { Page, Request, Route } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
+import { comeBack, dbClock, isStopOf, serverTimePasses, STOP_ROUTE, stopCookies, watchFor } from "./helpers";
 
 const OLD = "Stopped before the reload";
 const NEW = "Started right after it";
 
 const bar = (page: Page) => page.getByTestId("timer-bar");
 const description = (page: Page) => bar(page).getByPlaceholder("What are you working on?");
-const startButton = (page: Page) => bar(page).getByRole("button", { name: "Start" });
+const startButton = (page: Page) => bar(page).getByRole("button", { name: "Start", exact: true }); // not "Edit start time"
 const stopButton = (page: Page) => bar(page).getByRole("button", { name: "Stop" });
 
 async function confirmedRunning(page: Page) {
@@ -49,13 +50,10 @@ async function startOld(page: Page, db: postgres.Sql, workspace: Workspace): Pro
   return row!.id;
 }
 
-/** A stop of `id`: the first send names the timer, one sent again also says how long ago Stop was pressed. */
-const isStopOf = (r: Request, id: string) => r.method() === "POST" && new RegExp(`^\\["${id}"(,\\d+)?\\]$`).test(r.postData() ?? "");
-
 /** Handles the first `times` stop requests for `id` with `handle`; everything else goes to the server. */
 async function onStop(page: Page, id: string, handle: (route: Route) => unknown, times = 1) {
   let left = times;
-  await page.route("**/tracker", (route) => (isStopOf(route.request(), id) && left-- > 0 ? handle(route) : route.continue()));
+  await page.route(STOP_ROUTE, (route) => (isStopOf(route.request(), id) && left-- > 0 ? handle(route) : route.continue()));
 }
 
 /** Records, on every DOM change of every page load, what the timer bar shows. */
@@ -72,8 +70,6 @@ async function recordFrames(page: Page) {
 
 const frames = (page: Page) => page.evaluate(() => (window as unknown as { timerFrames: string[] }).timerFrames);
 
-const dbClock = async (db: postgres.Sql) => (await db<{ now: Date }[]>`select clock_timestamp() as now`)[0]!.now.getTime();
-
 /** Holds the scripts of every page loaded from now until the returned function is called: a slow load. */
 async function holdScripts(page: Page) {
   let release!: () => void;
@@ -84,12 +80,6 @@ async function holdScripts(page: Page) {
   });
   return release;
 }
-
-/** Returns once the database's clock is `ms` past `from`, so that what arrives now arrives that much after it. */
-const serverTimePasses = (db: postgres.Sql, from: number, ms: number) => expect.poll(async () => (await dbClock(db)) - from, { timeout: ms * 3 }).toBeGreaterThan(ms);
-
-/** Focus makes the bar read the server, as coming back to the tab does. */
-const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
 const stillRunning = (page: Page) => page.getByTestId("timer-still-running");
 
@@ -116,7 +106,7 @@ for (const arrives of ["never", "late"] as const) {
     expect(served).toContain('data-testid="timer-bar" data-state="idle"');
     expect(served).not.toContain("Your timer is running");
     expect((await frames(page)).filter((f) => f.startsWith("running:") && f !== `running:${NEW}`)).toEqual([]);
-    await expect(page.getByTestId("timer-toast")).not.toContainText("already stopped");
+    await expect(page.getByTestId("timer-toast").and(page.getByRole("alert"))).toHaveCount(0);
 
     await page.reload();
     await confirmedRunning(page);
@@ -191,7 +181,7 @@ test("a Stop that failed while the page stayed open is not sent again by a reloa
   const id = await startOld(page, db, workspace);
   await onStop(page, id, (route) => route.abort());
   await stopButton(page).click();
-  await expect(page.getByTestId("timer-toast")).toContainText("Couldn't reach the server");
+  await expect(page.getByTestId("timer-toast")).toContainText("No answer from the server");
   await confirmedRunning(page);
 
   await page.reload();
@@ -242,7 +232,7 @@ test("the resent stop fails over typed text: it stays, the bar says the old time
   await expect.poll(() => sent).toBe(2);
   await resent!.abort();
 
-  await expect(stillRunning(page)).toContainText("still running");
+  await expect(stillRunning(page)).toContainText("may still be running");
   await description(page).fill(NEW);
   await comeBack(page);
   await description(page).blur();
@@ -258,18 +248,53 @@ test("the resent stop fails over typed text: it stays, the bar says the old time
 });
 
 test("an offline Stop: what is typed stays once the server is reached again, and the old timer is named as running (CLK-93)", async ({ page, db, workspace }) => {
-  await startOld(page, db, workspace);
+  const id = await startOld(page, db, workspace);
   await page.route("**/tracker", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  let lost: Route | undefined;
+  await onStop(page, id, (route) => void (lost = route));
   await stopButton(page).click();
-  await expect(page.getByTestId("timer-toast")).toContainText("Couldn't reach the server");
+  await expect.poll(() => lost !== undefined).toBe(true);
   await description(page).fill(NEW);
+  await lost!.abort();
+  await expect(page.getByTestId("timer-toast")).toContainText("No answer from the server");
   await page.unroute("**/tracker");
   await comeBack(page);
 
-  await expect(stillRunning(page)).toContainText("still running");
+  await expect(stillRunning(page)).toContainText("may still be running");
   await expect(description(page)).toHaveValue(NEW);
   await startButton(page).click();
   await confirmedRunning(page);
   expect(await summary(db, workspace)).toEqual(oneRunningAfterTheOld);
   await expectOldTimeKept(db, workspace);
+});
+
+test("Start right after a reload: the resent stop, refused because the new timer already runs, says nothing (CLK-354)", async ({ page, db, workspace }) => {
+  const id = await startOld(page, db, workspace);
+  let sent = 0;
+  let resent: Route | undefined;
+  await onStop(page, id, (route) => void (++sent === 2 && (resent = route)), 2);
+  await stopButton(page).click();
+  await expect.poll(() => sent).toBe(1);
+  await page.reload({ waitUntil: "commit" });
+  await expect.poll(() => sent).toBe(2);
+
+  // The server has the Start, and the page has not heard yet, when the resent stop is refused.
+  let start: Route | undefined;
+  await page.route("**/tracker", (route) => (!start && (route.request().postData() ?? "").includes(NEW) ? void (start = route) : route.fallback()));
+  await description(page).fill(NEW);
+  await startButton(page).click();
+  await expect.poll(() => start !== undefined).toBe(true);
+  const started = await start!.fetch();
+  const refused = await resent!.fetch();
+  expect(await refused.json()).toMatchObject({ ok: false, code: "conflict" });
+  const saidFailed = await watchFor(page, '[data-testid="timer-toast"][role="alert"]');
+  await resent!.fulfill({ response: refused });
+  // The page gives a failed stop a second, for the case that it is being unloaded, before it would say anything.
+  await expect.poll(() => stopCookies(page)).toEqual([]);
+  await start!.fulfill({ response: started });
+
+  await confirmedRunning(page);
+  await expect(description(page)).toHaveValue(NEW);
+  expect(await saidFailed()).toBe(false);
+  expect(await summary(db, workspace)).toEqual(oneRunningAfterTheOld);
 });
