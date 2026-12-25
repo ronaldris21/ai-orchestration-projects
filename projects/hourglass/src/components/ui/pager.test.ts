@@ -57,6 +57,8 @@ describe("Pager", () => {
     cleanup();
     render(pager({ page: 25 }));
     expect([isOff(previous()), isOff(next())]).toEqual([false, true]);
+    // It looks and hovers like a disabled button.
+    expect(next().className.split(" ")).toContain("aria-disabled:pointer-events-none");
   });
 
   it("hands a click to onNavigate when given one, and a disabled end does nothing", () => {

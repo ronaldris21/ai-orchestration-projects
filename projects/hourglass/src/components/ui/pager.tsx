@@ -33,7 +33,7 @@ function PageEnd({ label, href, off, onNavigate }: EndProps) {
     <Link
       href={href}
       aria-disabled={off || undefined}
-      className={cn(buttonVariants({ variant: "outline" }), "max-md:size-11 max-md:px-0 aria-disabled:cursor-default aria-disabled:opacity-50")}
+      className={cn(buttonVariants({ variant: "outline" }), "max-md:size-11 max-md:px-0 aria-disabled:pointer-events-none aria-disabled:opacity-50")}
       onClick={off ? (event) => event.preventDefault() : undefined}
       onNavigate={
         onNavigate &&
