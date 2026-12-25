@@ -230,6 +230,20 @@ test("archiving the last row of a page shows the page before, with focus on a ro
   await expect(beside).toBeInViewport();
 });
 
+test("Back after archiving a search result returns to the page the search left", async ({ page, db, workspace }) => {
+  await seedRows(db, workspace, "projects", 120);
+  await page.goto("/projects?page=2");
+  await page.getByLabel("Search projects").fill("Project 0007");
+  await expect(page.getByTestId("project-row")).toHaveText([/Project 0007/]);
+  await page.getByRole("button", { name: "More actions for Project 0007" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(page.getByTestId("project-row")).toHaveCount(0);
+  // The archive emptied the router's cache, so page 2 is asked for again while the search is still on screen.
+  await page.goBack();
+  await expect(page.getByRole("navigation", { name: "Pages" })).toContainText("Showing 51–100 of 119");
+  await expect(page).toHaveURL(/\/projects\?page=2$/);
+});
+
 test("a refused archive keeps the row, the page and the search", async ({ page, db, workspace, account }) => {
   await seedRows(db, workspace, "projects", 51);
   await page.goto("/projects?q=Project&page=2");

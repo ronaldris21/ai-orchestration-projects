@@ -700,3 +700,32 @@ test("deleting the last client of a page shows the page before, with focus on a 
   await expect(beside).toBeFocused();
   await expect(beside).toBeInViewport();
 });
+
+test("Undo after a page emptied brings the client back and keeps focus on screen", async ({ page, db, workspace }) => {
+  await seedRows(db, workspace, "clients", 51);
+  await page.goto("/clients?page=2");
+  await page.getByRole("button", { name: "More actions for Client 0051" }).press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Archive" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/clients$/);
+  await expect(page.getByTestId("client-row")).toHaveCount(50);
+  const toast = page.getByTestId("client-toast");
+  await expect(toast.getByRole("button", { name: "Undo" })).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  // It is back on page 2, so the list stays where it is and the search box takes focus.
+  await expect(toast).toContainText("Restored Client 0051.");
+  await expect(page.getByRole("navigation", { name: "Pages" })).toContainText("Showing 1–50 of 51");
+  await expect(page).toHaveURL(/\/clients$/);
+  await expect(page.getByLabel("Search clients")).toBeFocused();
+});
+
+test("restoring the last archived client of a page shows the page before, with focus on a row", async ({ page, db, workspace }) => {
+  await seedRows(db, workspace, "clients", 51, { archived: true });
+  await page.goto("/clients?status=archived&page=2");
+  await page.getByRole("button", { name: "More actions for Client 0051" }).click();
+  await page.getByRole("menuitem", { name: "Restore" }).click();
+  await expect(page.getByTestId("client-row")).toHaveCount(50);
+  await expect(page).toHaveURL(/\/clients\?status=archived$/);
+  await expect(page.getByRole("button", { name: "More actions for Client 0050" })).toBeFocused();
+});
