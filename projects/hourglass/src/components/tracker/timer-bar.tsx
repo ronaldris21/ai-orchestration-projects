@@ -269,7 +269,6 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
 
   /** Shows a timer whose Stop failed again. `unsaved`: its description may not have been saved either. */
   const putBack = (press: StopIntent, timer: Timer, unsaved: boolean, refused: boolean) => {
-    foundAgain.current = refused ? "yes" : "maybe";
     pressedOn.current = null; // that Stop is over, so an edit from now on that finds the timer stopped has to say so
     if (hasTyped(barRef.current)) return setOldStillRuns(refused ? null : "maybe"); // what was typed since stays, and Start replaces the old timer
     unconfirmedStop.current = null;
@@ -291,6 +290,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
       return answer;
     });
     const waitedOn = unconfirmedStop.current === press; // else a Start took over the old timer
+    foundAgain.current = !r.ok && r.code === "other_workspace" ? "yes" : "maybe";
     if (r.ok || r.code === "not_found") {
       if (waitedOn) unconfirmedStop.current = null;
       stopIntent.clear(press);
