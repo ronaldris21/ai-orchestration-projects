@@ -208,6 +208,8 @@ describe("my time entries as a file", () => {
     await sql`insert into time_entries (workspace_id, user_id, created_by, description, started_at, ended_at, duration_seconds)
       select ${ws}, ${owner.id}, ${owner.id}, 'work ' || n, t, t + interval '1 minute', 60
       from generate_series(1, 200) n, lateral (select timestamptz '2026-01-01Z' + n * interval '5 minutes' as t) at`;
+    // A running timer is not in the file, so it does not count towards the cap either.
+    await db.insert(timeEntries).values({ workspaceId: ws, userId: owner.id, startedAt: new Date("2026-05-01T09:00:00Z") });
     actAs(owner, ws);
     expect((await download()).rows).toHaveLength(200);
 
