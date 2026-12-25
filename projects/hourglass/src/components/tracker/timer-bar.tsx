@@ -444,7 +444,8 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
               />
               <BarPickers project={project} tags={tags} onProject={(p) => void pickRefs({ project: p })} onTags={(t) => void pickRefs({ tags: t })} />
               {/* A press before the page is ready is kept, as typed text is (CLK-375): React replays this form's submit. */}
-              <form action={() => void toggleBillable()} className="contents">
+              {/* The microtask leaves the form's transition, which would hold the pressed look until the write is answered. */}
+              <form action={() => queueMicrotask(() => void toggleBillable())} className="contents">
                 <BillableToggle billable={billable} onToggle={() => void toggleBillable()} submits />
               </form>
               <div className="mx-1 hidden h-8 w-px bg-border @[880px]:block" />
