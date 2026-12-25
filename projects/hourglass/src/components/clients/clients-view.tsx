@@ -25,7 +25,7 @@ import { PageContainer, PageHeader } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { actionFailure, failureText, loginHref, type ActionFailure } from "@/lib/action-failure";
+import { attempt, didNotRun, failureText, loginHref, orFailure, type ActionFailure } from "@/lib/action-failure";
 import type { ArchiveStatus } from "@/server/catalog-common";
 
 export type ClientRowData = {
@@ -79,7 +79,7 @@ type Returned = { id: string; still: Focus };
  * page has nothing to take focus itself, so the list's hook moves it to the search box.
  */
 async function sendUndo(id: string, claim: Claim, request: ReturnType<ListFocus["returning"]> | undefined) {
-  const r = await undoArchiveClientAction(id, claim).catch(actionFailure);
+  const r = await orFailure(() => undoArchiveClientAction(id, claim));
   if (typeof r !== "string" && r.ok) request?.answered();
   else request?.cancel();
   return r;
@@ -104,7 +104,7 @@ function useUndoArchive({ notify, settle }: Toaster, byKeyboard: () => Focus, re
         settle(client.id);
         return notify({ ...about, text });
       }
-      const again = () => void undoArchive(client, claim, unconfirmed || r !== "signed-out");
+      const again = () => void undoArchive(client, claim, unconfirmed || !didNotRun(r));
       return notify({ ...about, text, undo: again, link: loginLink(r), kept: true, focusUndo: focus });
     }
     settle(client.id);
@@ -158,7 +158,7 @@ function useClientRestore({ notify, settle }: Toaster, ask: (question: ConfirmRe
 
   /** The client alone. `expected`: how many projects the list showed as archived with it, or nothing after the question. */
   async function restoreAlone(client: ClientRowData, expected?: number): Promise<Problem | null> {
-    const r = await leave(client.id, () => restoreClientAction(client.id, expected)).catch(actionFailure);
+    const r = await orFailure(() => leave(client.id, () => restoreClientAction(client.id, expected)));
     if (typeof r === "string") {
       return { text: failureText(r, { tried: `restore ${client.name}`, done: `${client.name} was restored` }), link: loginLink(r) };
     }
@@ -175,7 +175,7 @@ function useClientRestore({ notify, settle }: Toaster, ask: (question: ConfirmRe
 
   /** The client and the projects its archive took with it: what Undo does, any time later. */
   async function restoreBoth(client: ClientRowData, claim: Claim): Promise<Problem | null> {
-    const r = await leave(client.id, () => undoArchiveClientAction(client.id, claim)).catch(actionFailure);
+    const r = await orFailure(() => leave(client.id, () => undoArchiveClientAction(client.id, claim)));
     if (typeof r === "string") {
       const words = { tried: `restore ${client.name} and its projects`, done: `${client.name} and its projects were restored` };
       return { text: failureText(r, words), link: loginLink(r) };
@@ -213,7 +213,8 @@ function useClientArchiving(focusList: ListFocus, status: ArchiveStatus) {
   /** Archives the client with its active projects. Resolves to what went wrong, or null once it is done. */
   async function archive(client: ClientRowData): Promise<Problem | null> {
     const focus = byKeyboard();
-    const r = await archiveClientAction(client.id, client.activeProjects).catch(actionFailure);
+    // Leaves through the list's focus, as restore and delete do; by keyboard the toast's Undo takes it from there.
+    const r = await orFailure(() => focusList.leave(client.id, () => archiveClientAction(client.id, client.activeProjects), status === "all"));
     if (typeof r === "string") {
       return { text: failureText(r, { tried: `archive ${client.name}`, done: `${client.name} was archived` }), link: loginLink(r) };
     }
@@ -262,7 +263,7 @@ export function ClientsView({ clients, list, status, search, canManage }: Props)
         {canManage && <AddNameForm noun="client" add={addClientAction} inputRef={addRef} onAdded={added.note} />}
       </CatalogToolbar>
       {!canManage && <p className="-mt-3 text-sm text-muted-foreground">Only workspace owners and admins can add or change clients.</p>}
-      <AddedNotice name={added.elsewhere} show={filters.show} />
+      <AddedNotice added={added} show={filters.show} />
 
       {clients.length === 0 ? (
         <CatalogEmpty
@@ -324,7 +325,8 @@ function ClientRow({ client, canManage, showArchivedTag, takeFocus, onArchive, o
       description: "This can't be undone.",
       confirmLabel: "Delete client",
       run: async () => {
-        const r = await onDelete();
+        const words = { tried: `delete ${client.name}`, done: `${client.name} was deleted` };
+        const r = await attempt<Awaited<ReturnType<typeof onDelete>> | { ok: false; message: string }>(onDelete, words, (message) => ({ ok: false, message }));
         return r.ok ? null : r.message;
       },
     });

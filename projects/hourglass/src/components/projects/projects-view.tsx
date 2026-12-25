@@ -115,7 +115,7 @@ export function ProjectsView({ projects, list, clients, filter, order, canManage
         bare={nothingYet}
       />
 
-      <AddedNotice name={added.elsewhere} show={filters.show} />
+      <AddedNotice added={added} show={filters.show} />
 
       {projects.length === 0 ? (
         <ProjectsEmpty filter={filter} filters={filters} canManage={canManage} onCreate={dialog.create} />

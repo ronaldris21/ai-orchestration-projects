@@ -89,6 +89,18 @@ test("a tag that sorts onto another page is announced with a way to it", async (
   await page.getByRole("link", { name: "Show it" }).click();
   await expect(page.getByTestId("tag-row")).toHaveText([/Zebra/]);
   await expect(page.getByLabel("Search tags")).toHaveValue("Zebra");
+  await expect(page.getByRole("button", { name: "More actions for Zebra" })).toBeFocused();
+});
+
+test("Show it puts focus on the tag's row for a member, who has no actions on it", async ({ page, db, workspace, account }) => {
+  await seedRows(db, workspace, "tags", 50);
+  await db`update workspace_members set role = 'member' where workspace_id = ${workspace.id} and user_id = ${account.userId}`;
+  await page.goto("/tags");
+  await page.getByLabel("New tag name").fill("Zebra");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("link", { name: "Show it" }).click();
+  await expect(page.getByTestId("tag-row")).toHaveText([/Zebra/]);
+  await expect(page.getByTestId("tag-row")).toBeFocused();
 });
 
 test("a member gets pages and search, and no row actions on any list", async ({ page, db, workspace, account }) => {

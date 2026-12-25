@@ -906,3 +906,27 @@ test("a refused answer keeps the question, the row and the page", async ({ page,
   await expect(page).toHaveURL(/\/clients\?status=archived&page=2$/);
   expect(await isArchived(db, id)).toBe(true);
 });
+
+for (const projects of [0, 1]) {
+  test(`archiving the last client of a page by mouse, with ${projects} projects, shows the page before with focus on a row`, async ({ page, db, workspace }) => {
+    await seedRows(db, workspace, "clients", 51);
+    if (projects > 0) await addProjectTo(db, workspace, "Client 0051");
+    await page.goto("/clients?page=2");
+    await archiveFromMenu(page, "Client 0051");
+    if (projects > 0) await page.getByRole("dialog").getByRole("button", { name: "Archive client and projects" }).click();
+    await expect(page.getByTestId("client-row")).toHaveCount(50);
+    await expect(page).toHaveURL(/\/clients$/);
+    await expect(page.getByRole("button", { name: "More actions for Client 0050" })).toBeFocused();
+    await expect(page.getByTestId("client-toast").getByRole("button", { name: "Undo" })).toBeVisible();
+  });
+}
+
+test("Show it puts focus on the client it shows", async ({ page, db, workspace }) => {
+  await seedRows(db, workspace, "clients", 50);
+  await page.goto("/clients");
+  await page.getByLabel("New client name").fill("Zebra");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("link", { name: "Show it" }).click();
+  await expect(page.getByTestId("client-row")).toHaveText([/Zebra/]);
+  await expect(page.getByRole("button", { name: "More actions for Zebra" })).toBeFocused();
+});
