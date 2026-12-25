@@ -61,6 +61,7 @@ prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/u
 release-gate-env-drift	ci-vs-release-config,regression-env-mismatch	projects/hourglass/scripts/lib/e2e-server.test.ts (pnpm test:unit: CI e2e server vs release-gate container settings)
 release-gate-only-failure	spec-not-excluded-from-release-gate,release-export-missing-env	projects/hourglass/tests/unit/e2e-target-setup.test.ts (every spec with its own server or database is in NOT_IN_RELEASE_GATE)
 risk-unflagged	riskpath-without-plan	projects/hourglass/scripts/lib/risk-paths.test.ts (the list), bin/ai-risk --diff (reviewer step 2)
+route-write-no-origin-check	route-handler-csrf	projects/hourglass/tests/unit/route-origin.test.ts (every write handler calls ownOrigin), projects/hourglass/tests/integration/stop-route.test.ts (origin, session, body, action)
 script-inline-injection	un-nonced-script,csp-collector-bypassed,unsafe-inline-added	projects/hourglass/tests/e2e/csp.spec.ts, projects/hourglass/tests/e2e/fixtures/csp.ts, projects/hourglass/eslint.config.mjs, projects/hourglass/src/lib/csp.test.ts
 secret-in-output	-	bin/ai-guard (transcript leaks); per-tool scrub tests for artifacts
 secret-in-worktree	improvised-worktree,env-copied-to-worktree	bin/ai-doctor (.worktreeinclude selects no secret; test: ai-setup/tests/ai-doctor-cases.sh); bin/ai-guard denies a typed git worktree add in a treehouse repo (test: ai-setup/tests/ai-guard-cases.sh)

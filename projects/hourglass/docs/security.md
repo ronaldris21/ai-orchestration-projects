@@ -45,3 +45,21 @@ Rule: a change to rates, the currency or the workspace name is judged by the rol
 | rates, currency, name | A role the caller holds in another workspace counts here | The membership row is filtered by the workspace | `settings-role.test.ts` "a role held in another workspace does not count" |
 | a person's rate | It crosses a role change on the same two people and they deadlock | Both membership rows are locked in one statement ordered by `user_id` | `settings-role.test.ts` "in user_id order" (both directions) |
 | any change | A new function trusts the role read at the start of the request | It fails the unit check unless listed with its reason | `tests/unit/current-role.test.ts` |
+
+## Stop (CLK-354)
+
+Rule: `POST /tracker/stop` (`src/app/(app)/tracker/stop/route.ts`) checks the origin, then the session, then the body, and only then acts. It stops the caller's own running timer in the session's workspace, and refuses a request that was over 5 s on its way.
+
+It is a route because Next runs a tab's server actions one at a time: a Stop would wait behind one that gets no answer. Next checks the origin only for actions, so a route has to do it itself.
+
+| area | threat | control | test (`tests/integration/stop-route.test.ts`) |
+|---|---|---|---|
+| origin | Another site, or another app on the same host with another port, makes the browser send a Stop. The session cookie's `SameSite` treats ports as one site | `ownOrigin` (`src/lib/app-origin.ts`) accepts only the origins this app is served on | "refuses … before it looks at the session or the body"; `src/lib/app-origin.test.ts` |
+| origin | The request names no origin | Refused. Browsers send `Origin` with every POST made by `fetch`, so our own pages always have it, and a missing one can't be told from a foreign one | "no origin at all"; "an opaque origin" |
+| origin | A new route handler forgets the check | Every handler that exports a write method calls `ownOrigin` or is listed with its reason | `tests/unit/route-origin.test.ts` |
+| timer | Someone else's timer, another workspace's, or a newer one of the caller | The timer is read by the session's user and workspace, and stopped only if it is the one the request names | "never reaches someone else's timer"; "leaves another timer of the caller alone" |
+| timer | A Stop the browser gave up on arrives later and ends a timer the person was told may still run | `late`, judged under the timer lock, so waiting for the lock counts too | "refuses a Stop that was sent six seconds ago"; "counts the time a Stop waits for the timer lock" |
+| timer | Made-up `sentAt` or `agoMs` | They reach only the caller's own timer, and the end stays within 5 minutes and after the start | `tests/integration/timer-intent.test.ts` "refuses a press …" |
+| body | A large or malformed body | Read only for a signed-in caller, parsed by a strict schema | "asks who is calling before it reads the body"; "answers 400"; `tests/integration/garbage-input.test.ts` |
+
+Accepted: a browser clock moved forward while the page is open can let a late Stop through, until the next answer corrects it.
