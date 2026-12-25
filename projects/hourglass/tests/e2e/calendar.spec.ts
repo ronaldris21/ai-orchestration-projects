@@ -584,6 +584,8 @@ async function expectToolbarWhole(page: Page, width: number) {
     });
   });
   expect(cut, `the date field is cut at ${width}`).toBe(false);
+  // From a tablet up, the switch and the date field share a row.
+  if (width >= 768) expect(Math.abs(boxes[0]!.y - boxes[2]!.y), `the date field drops to a second row at ${width}`).toBeLessThan(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 

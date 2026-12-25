@@ -45,7 +45,7 @@ export function DatePicker({ view, date, today, weekStartsOn, slot }: Props) {
   return (
     <DateField
       label={`Select dates: ${days ? `${label}, ${days}` : label}`}
-      className="md:w-auto md:max-w-72 md:min-w-56"
+      className="md:w-auto md:max-w-65 md:min-w-56"
       presets={PRESETS.map((name) => ({ name, pressed: label === name, onPick: () => go(presetTarget(name, today)) }))}
       months={{ isSelected: (day) => shown.includes(day), anchor: date, today, weekStartsOn, wholeWeek: view === "week" }}
       onPickDay={(picked) => {
