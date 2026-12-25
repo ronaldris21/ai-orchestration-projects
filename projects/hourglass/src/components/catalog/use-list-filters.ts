@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { parsePage } from "@/lib/reports/summary-url";
 import type { ArchiveStatus } from "@/server/catalog-common";
 
 export type ListFilters = {
@@ -13,15 +14,19 @@ export type ListFilters = {
   setParams: (next: Record<string, string | null>) => void;
   /** Clears the search and removes the named parameters. */
   clearAll: (keys: string[]) => void;
+  /** The list searched for `name` alone, every filter as on arrival. */
+  show: (name: string) => void;
 };
 
 /**
- * The status filter and the debounced search of a catalog list. The URL (`?status=`, `?q=`) is the source of truth,
- * so the server renders the filtered list. Each update changes only the key it names and reads the rest from the URL
- * last asked for while that navigation is on its way, else from the live one: a second change made before the first
+ * The status filter and the debounced search of a catalog list. The URL (`?status=`, `?q=`, `?page=`) is the source of
+ * truth, so the server renders the filtered list. Each update changes only the key it names and reads the rest from the
+ * URL last asked for while that navigation is on its way, else from the live one: a second change made before the first
  * has landed keeps it, and a debounced search firing after a status change can't put the old status back.
+ *
+ * Every change starts again at page 1. `page` is the one the server showed: a URL that asks past it is rewritten.
  */
-export function useListFilters(search: string): ListFilters {
+export function useListFilters(search: string, page?: number): ListFilters {
   const router = useRouter();
   const pathname = usePathname();
   const [query, setQueryState] = useState(search);
@@ -31,12 +36,47 @@ export function useListFilters(search: string): ListFilters {
   const [pending, startTransition] = useTransition();
   /** The query string last asked for, until the navigation has landed. */
   const asked = useRef<string | null>(null);
+  /** A change that left a later page is kept in history, so Back returns to that page. */
+  const pushing = useRef(false);
   useEffect(() => {
-    if (!pending) asked.current = null;
+    if (pending) return;
+    asked.current = null;
+    pushing.current = false;
   }, [pending]);
 
+  // Back and Forward change the search under a list that stays mounted: the box follows.
+  useEffect(() => {
+    function follow() {
+      clearTimeout(timer.current);
+      setQueryState(new URLSearchParams(window.location.search).get("q") ?? "");
+    }
+    window.addEventListener("popstate", follow);
+    return () => window.removeEventListener("popstate", follow);
+  }, []);
+
+  const latest = () => new URLSearchParams(asked.current ?? window.location.search);
+
+  function go(sp: URLSearchParams) {
+    const qs = sp.toString();
+    asked.current = qs;
+    const method = pushing.current ? "push" : "replace";
+    startTransition(() => router[method](qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
+  }
+
+  // The last row of a page left, or the address named a page past the end.
+  useEffect(() => {
+    if (page === undefined) return;
+    const sp = latest();
+    if (parsePage(sp.get("page") ?? undefined) <= page) return;
+    if (page > 1) sp.set("page", String(page));
+    else sp.delete("page");
+    go(sp);
+  });
+
   function navigate(next: { status?: ArchiveStatus; q?: string }, params: Record<string, string | null> = {}) {
-    const sp = new URLSearchParams(asked.current ?? window.location.search);
+    const sp = latest();
+    pushing.current ||= sp.has("page");
+    sp.delete("page");
     for (const [key, value] of Object.entries(params)) {
       if (value === null) sp.delete(key);
       else sp.set(key, value);
@@ -49,9 +89,7 @@ export function useListFilters(search: string): ListFilters {
       if (next.q.trim()) sp.set("q", next.q.trim());
       else sp.delete("q");
     }
-    const qs = sp.toString();
-    asked.current = qs;
-    startTransition(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
+    go(sp);
   }
 
   function clearAll(keys: string[]) {
@@ -78,5 +116,11 @@ export function useListFilters(search: string): ListFilters {
       navigate({ q: query }, next);
     },
     clearAll,
+    show(name) {
+      clearTimeout(timer.current);
+      setQueryState(name);
+      pushing.current = true;
+      go(new URLSearchParams({ q: name }));
+    },
   };
 }
