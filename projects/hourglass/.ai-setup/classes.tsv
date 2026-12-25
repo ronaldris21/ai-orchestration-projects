@@ -56,6 +56,7 @@ stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-ba
 stale-url-read	-	none
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 tombstone-purge-bypassed	scheduled-purge-scoped-to-workspace,purge-needs-update-grant,purge-stamps-fresh-on-backlog	projects/hourglass/tests/integration/tombstone-purge.test.ts (cross-workspace purge, least-privilege role, lock timeout), projects/hourglass/src/server/tombstone-purge.test.ts (lastDrainedAt on more:true and busy), projects/hourglass/tests/e2e/health.spec.ts
+tooling-drift	-	$AI_SETUP_ROOT/bin/ai-review-gate (every merge into a branch other than main, and a ticket branch's ready), $AI_SETUP_ROOT/bin/ai-sync-tooling (before its push); tests: ai-setup/tests/ai-tooling-home-cases.sh, ai-guard-cases.sh, ai-merge-cases.sh, ai-fail-closed-cases.sh
 tooling-tests-not-run	tooling-change-merged-untested	$AI_SETUP_ROOT/bin/ai-review-gate (requires ai-setup/tests/run-all.sh's record at ready and merge; bin/ai-sync-tooling runs it before its push; tests: ai-setup/tests/ai-guard-cases.sh, run-all-cases.sh, ai-fail-closed-cases.sh)
 unawaited-write-reports-ok	settle-race-false-ok	scripts/hg/settle.test.ts
 unbounded-input	-	none
