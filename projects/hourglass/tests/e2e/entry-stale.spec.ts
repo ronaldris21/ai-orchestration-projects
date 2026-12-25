@@ -1,9 +1,9 @@
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { formatInTimeZone } from "date-fns-tz";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
 
-// CLK-398: what an open editor holds from earlier against an entry that changed since.
+// CLK-398 and CLK-372: what the tracker holds from earlier (an open editor, a question) against an entry that changed since.
 const timeZone = "America/New_York";
 test.use({ timezoneId: timeZone });
 
@@ -90,3 +90,37 @@ test("typed text is saved after a newer read, and text put back by hand is not (
   await expect(theRow(page).getByTitle("Edit description")).toHaveText("Changed again");
   expect((await stored(db, id)).description).toBe("Changed again");
 });
+
+const stopIn = {
+  "this tab": async (page: Page) => page,
+  "another tab": async (_: Page, context: BrowserContext) => {
+    const other = await context.newPage();
+    await other.goto("/tracker");
+    return other;
+  },
+};
+
+for (const [where, tabThatStops] of Object.entries(stopIn)) {
+  test(`the overlap question shows the end of a timer stopped in ${where}, not "now" (CLK-372)`, async ({ page, context, db, workspace }) => {
+    // The copy slot, right after the original, is in the past and under the running timer.
+    const started = ago(90);
+    await add(db, workspace, "Workshop", ago(180), ago(120));
+    const running = await add(db, workspace, "Long run", started, null);
+    await page.goto("/tracker");
+    await theRow(page).filter({ hasText: "Workshop" }).getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Duplicate" }).click();
+    const line = page.getByTestId("entry-confirm-overlap");
+    await expect(line).toHaveText(/– now$/);
+
+    const tab = await tabThatStops(page, context);
+    await tab.getByTestId("timer-bar").getByRole("button", { name: "Stop" }).click();
+    await expect.poll(async () => (await stored(db, running)).ended_at).not.toBeNull();
+
+    // A date comes first when the timer started the day before.
+    const clock = (at: Date) => formatInTimeZone(at, timeZone, "h:mm a");
+    const ended = (await stored(db, running)).ended_at;
+    await expect(line).toHaveText(new RegExp(`^Long run(.+, )?${clock(started)} – (.+, )?${clock(ended)}$`));
+    await page.getByRole("button", { name: "Duplicate anyway" }).click();
+    await expect(theRow(page)).toHaveCount(3);
+  });
+}
