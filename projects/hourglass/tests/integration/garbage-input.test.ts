@@ -149,6 +149,7 @@ describe("time entry actions", () => {
     await expectNoServerError((g) => timer.createEntryAction({ ...manual, startAt: g }));
     await expectNoServerError((g) => timer.createEntryAction({ ...manual, endAt: g }));
     await expectNoServerError((g) => timer.createEntryAction({ ...manual, projectId: g }));
+    await expectNoServerError((g) => timer.createEntryAction({ ...manual, id: g }));
   });
 
   it("row actions", async () => {
