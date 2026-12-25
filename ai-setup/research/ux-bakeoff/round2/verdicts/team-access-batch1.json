@@ -1,0 +1,160 @@
+{
+ "judge": "access/team/batch1",
+ "page": "team",
+ "results": [
+  {
+   "id": "658",
+   "evidence": {
+    "hierarchy": "1-list: same layout and order on both sides; title then invite row then table.",
+    "grouping": "1-list: identical columns, spacing and control placement.",
+    "density": "1-list and 2-27-people: same row height and number of rows.",
+    "states": "3-plain-member, 4-alone, 5-dark, 6-phone: the same states and layouts; only contrast differs, judged under readability.",
+    "readability": "5-dark and 1-list: LEFT is washed out, with faint emails, role pills and headers, near invisible in dark; RIGHT is crisp.",
+    "overall": "Same design as shown, but RIGHT can actually be read in light, dark and phone."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "Identical layout, but RIGHT has legible contrast while LEFT is faded throughout.",
+   "worst_left": "Whole page is faded: emails, role pills, headers and hints fall far below readable contrast, worst in 5-dark.",
+   "worst_right": "Remove is an unlabeled small icon, and 6-phone cuts emails short."
+  },
+  {
+   "id": "190",
+   "evidence": {
+    "hierarchy": "1-list: identical.",
+    "grouping": "1-list and 7-inviting: identical alignment and placement.",
+    "density": "2-27-people: identical rows.",
+    "states": "3-plain-member, 4-alone, 5-dark, 6-phone: no visible difference.",
+    "readability": "1-list and 6-phone: identical text, size and contrast.",
+    "overall": "No visible difference in any of the eight images."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "tie"
+   },
+   "why": "The two sides are visibly the same.",
+   "worst_left": "6-phone puts Remove on its own line, making tall rows and breaking emails mid-word.",
+   "worst_right": "6-phone puts Remove on its own line, making tall rows and breaking emails mid-word."
+  },
+  {
+   "id": "496",
+   "evidence": {
+    "hierarchy": "1-list: both show title, controls and then the list at about the same height.",
+    "grouping": "1-list: LEFT has Name/Email/Role headers and keeps invite next to search; RIGHT has no headers and floats invite in the far corner.",
+    "density": "1-list: LEFT rows are slightly tighter and RIGHT has similar content; no meaningful gain.",
+    "states": "6-phone: RIGHT cuts names to 'Agency Perso...', so 27 people cannot be told apart; LEFT wraps names in full.",
+    "readability": "6-phone and 3-plain-member: LEFT shows full names and role pills; RIGHT has truncated names and plain grey role text.",
+    "overall": "LEFT keeps people identifiable on phone and labels its columns."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "left",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT stays identifiable on a phone, while RIGHT truncates names until rows look alike.",
+   "worst_left": "Remove is only a small red person icon with no text.",
+   "worst_right": "6-phone truncates names and emails so members cannot be identified, a serious risk before removing someone."
+  },
+  {
+   "id": "924",
+   "evidence": {
+    "hierarchy": "1-list: LEFT has a clear title and count, then invite, then Members; RIGHT squeezes title, invite and search into one line with a small title.",
+    "grouping": "1-list: LEFT stacks invite above its help text and search by the list; RIGHT aligns well but strands search in the corner and moves help below the list.",
+    "density": "6-phone: RIGHT fits about twice as many people per screen as LEFT.",
+    "states": "4-alone: LEFT explains 'It's only you so far'; RIGHT's search placeholder is cut to 'Search by name or em'.",
+    "readability": "1-list and 5-dark: LEFT Remove is red and distinct from plain text; RIGHT Remove is grey like secondary text.",
+    "overall": "LEFT marks destructive actions and states clearly and has no cut-off control text."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "tie",
+    "density": "right",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT signals Remove and explains its states, while RIGHT greys out destructive actions and cuts the search placeholder.",
+   "worst_left": "Desktop truncates the long name, and phone rows are very tall.",
+   "worst_right": "Remove and Revoke look like inert grey text, and on phone removal is hidden behind a small kebab."
+  },
+  {
+   "id": "127",
+   "evidence": {
+    "hierarchy": "1-list: LEFT list starts higher, with invite tucked to the top right.",
+    "grouping": "1-list: RIGHT labels the invite fields, keeps help text with them and heads the Members list with its search.",
+    "density": "1-list and 6-phone: LEFT shows rows sooner and fits more people per phone screen.",
+    "states": "6-phone: LEFT cuts names to 'Agency Perso...'; RIGHT shows full names and emails; 4-alone RIGHT also has a helpful hint.",
+    "readability": "6-phone and 3-plain-member: RIGHT has full identities, role pills and a text Remove; LEFT has grey role text and an icon-only remove on phone.",
+    "overall": "RIGHT is safe to use on a phone because every person can be identified."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "right",
+    "density": "left",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT keeps names whole and actions labelled on a phone, where LEFT makes members indistinguishable.",
+   "worst_left": "6-phone truncates names and emails so badly that the wrong person could be removed.",
+   "worst_right": "Tall phone rows and a large invite block push the list far down."
+  },
+  {
+   "id": "511",
+   "evidence": {
+    "hierarchy": "1-list: both lead with title and invite, then the list.",
+    "grouping": "1-list: RIGHT has aligned Name, Email and Role columns with Remove beside Role; LEFT leaves wide gaps between name, role and Remove.",
+    "density": "1-list: RIGHT fits all 12 members and starts pending invites in the same height; LEFT does not.",
+    "states": "1-list and 6-phone: LEFT wraps the long name and email in full; RIGHT truncates them, and most phone emails.",
+    "readability": "1-list and 6-phone: LEFT has visible field labels, full identities and a text Remove; RIGHT uses a small unlabeled icon.",
+    "overall": "LEFT is clearer about who each person is and what each control does."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "right",
+    "density": "right",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT shows full identities and labelled actions, which outweighs RIGHT's tighter table.",
+   "worst_left": "Two-line rows and a lone Remove line on phone make the list long, with small email text.",
+   "worst_right": "Icon-only remove and truncated names and emails."
+  },
+  {
+   "id": "559",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT starts the list higher and shows pending invites sooner.",
+    "grouping": "1-list: LEFT has column headers; RIGHT aligns name and email into columns but has no headers.",
+    "density": "1-list favours RIGHT on desktop, 6-phone favours LEFT with much shorter rows.",
+    "states": "1-list: LEFT shows the long name in full; 4-alone: RIGHT adds a helpful hint; each wins one.",
+    "readability": "1-list and 3-plain-member: LEFT shows the long name and email whole; RIGHT truncates both.",
+    "overall": "Strengths offset: LEFT on full identities and phone density, RIGHT on desktop density and explanations."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "left",
+    "overall": "tie"
+   },
+   "why": "Neither is clearly better: LEFT shows everything in full, RIGHT is tighter on desktop and explains more.",
+   "worst_left": "Name, Role and Remove are spread far apart and the alone state gives no guidance.",
+   "worst_right": "Desktop truncates the long name and email, and phone rows are very tall."
+  }
+ ]
+}

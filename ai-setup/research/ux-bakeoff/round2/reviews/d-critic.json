@@ -1,0 +1,33 @@
+{
+  "id": "K5",
+  "findings": [
+    {"severity": "blocking", "page": "projects", "file": "projects/hourglass/src/components/projects/use-project-changes.ts", "line": 24,
+     "what": "With status=All an archived (or restored) row stays listed, so the pending focus request {gone:id} is never consumed. It fires later, the first time that project drops out of the list, and pulls focus to the old neighbor's More actions button (or the search box). Same pending state after a refused archive, or an Undo while the current filter hides the project.",
+     "input": "/projects?status=all with Alpha and Beta: archive Alpha, then type 'bet' in Search projects. When the filtered list arrives, focus jumps out of the search box to Beta's More actions button and typing stops going into the field.", "fix_size": "S"},
+    {"severity": "blocking", "page": "team", "file": "projects/hourglass/src/components/team/use-member-asks.ts", "line": 48,
+     "what": "After a role change that removes the viewer's right to change that row, RoleControl swaps the menu button for a plain badge, but the dialog's returnFocus still holds the removed button. Focus falls to the document body (brief item 4).",
+     "input": "An admin makes a member an admin (the peer becomes 'Owner manages'), or an admin picks Member on their own row and confirms Step down: after the dialog closes nothing visible is focused.", "fix_size": "S"},
+    {"severity": "minor", "page": "team", "file": "projects/hourglass/src/components/team/invite-form.tsx", "line": 15,
+     "what": "The invite role stays on the last choice after a successful invite (only the email is cleared). The old form reset to Member, so the next invite can grant admin by accident.",
+     "input": "Choose Admin, invite bob@x.test, then type carol@x.test and press Enter: Carol is invited as an admin.", "fix_size": "S"},
+    {"severity": "minor", "page": "team", "file": "projects/hourglass/src/components/team/team-view.tsx", "line": 48,
+     "what": "The new-invite card lives in client state that is not tied to the invite list or to `manage`. It keeps offering the link and Copy link after that invite is revoked, and after the viewer steps down to member (the old card unmounted with the invite form).",
+     "input": "Admin invites x@y.test, then revokes it: 'Invite created. Share the link below.' still shows a dead link. Or the admin steps down: the invite token is still shown on their member view.", "fix_size": "S"},
+    {"severity": "minor", "page": "projects", "file": "projects/hourglass/src/components/catalog/use-list-filters.ts", "line": 31,
+     "what": "Each new select builds its URL from window.location.search, which has not caught up while the previous navigation is loading, so a second quick change drops the first (the report controls guard against this; these do not).",
+     "input": "On a slow connection pick client Acme, then pick Status: All before the list reloads: the URL ends up with status=all and no client.", "fix_size": "M"},
+    {"severity": "minor", "page": "reports", "file": "projects/hourglass/src/components/reports/summary-bar-chart.tsx", "line": 212,
+     "what": "Month axis labels carry no year, and clipped first or last months are labelled by date without a year, so ranges over 12 months are ambiguous.",
+     "input": "/reports/summary?from=2025-01-15&to=2026-12-20: the axis repeats Jan to Dec with no year, and the table rows 'Jan 15 – Jan 31' and 'Dec 1 – Dec 20' name no year.", "fix_size": "S"}
+  ],
+  "brief_missing": [4],
+  "verdict": "fix first",
+  "test_gaps": [
+    "No browser test of focus after archive or restore in the All view, or of the Projects focus logic after any archive.",
+    "No focus assertion after an admin promotes a member or steps down.",
+    "No test that the invite role resets, or that the invite card goes away after revoke or step-down.",
+    "No browser test of Projects sorting, client filter, match count, the Tracked column for a member, or archive Undo.",
+    "No browser test of Copy link (confirmation and refused clipboard), Revoke, member search, or the report filter chips at 375.",
+    "chart.test.ts dropped the 'touching slices never share a shade' assertion and replaced it only with 'eight groups get eight colours'; nothing checks the Other or repeated project-colour slices stay distinct. Other removed report and team assertions were replaced by equivalents that match the new controls (calendar ones skipped)."
+  ]
+}

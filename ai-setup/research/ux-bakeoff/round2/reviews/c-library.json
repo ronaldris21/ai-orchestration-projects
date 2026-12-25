@@ -1,0 +1,105 @@
+{
+ "id": "K4",
+ "findings": [
+  {
+   "severity": "blocking",
+   "page": "reports",
+   "file": "projects/hourglass/src/components/reports/summary-donut.tsx",
+   "line": 21,
+   "what": "The share chart's 'Other' slice adds up the folded groups' seconds. With tag grouping an entry counts once per tag, so 'Other' can be longer than the report total and show more than 100%.",
+   "input": "Group by Tag; one 1:00:00 entry carrying 12 tags (report total 1:00:00). foldGroups sums the 4 folded rows: the legend shows 'Other (4)', 4:00:00, 400.0%.",
+   "fix_size": "M"
+  },
+  {
+   "severity": "minor",
+   "page": "team",
+   "file": "projects/hourglass/src/app/(app)/team/invite-form.tsx",
+   "line": 26,
+   "what": "The invite role is now controlled state that is not reset after a successful invite (the old uncontrolled form went back to Member), so the next person can be invited as Admin by accident.",
+   "input": "Pick Admin, invite boss@x.com; type intern@x.com and press Enter without touching the select: intern@x.com is invited as Admin.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "team",
+   "file": "projects/hourglass/src/app/(app)/team/invite-form.tsx",
+   "line": 18,
+   "what": "send() catches everything without unstable_rethrow (safely() has it), so a redirect thrown by the action is swallowed and reported as a network error.",
+   "input": "Session expired in this tab, click Invite: 'Couldn't reach the server. Try again.' instead of going to sign-in.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "team",
+   "file": "projects/hourglass/src/app/(app)/team/invite-form.tsx",
+   "line": 75,
+   "what": "The created-link panel is local state and stays after that invite is revoked, still asking the user to share a dead link with a working-looking Copy button.",
+   "input": "Invite a@x.com, then Revoke a@x.com in Pending invites: the panel above still says 'Share the link with them.'",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "team",
+   "file": "projects/hourglass/src/app/(app)/team/team-view.tsx",
+   "line": 33,
+   "what": "Focus is lost after some member changes: the control that had focus (or the fallback) unmounts. Removing the 10th member sends focus to the search field, which disappears at 9. An admin promoting a member replaces the RoleMenu (and its returnFocus trigger) with a badge. Step down removes SelfActions.",
+   "input": "10 members: remove one, focus ends on <body>. As an admin, make Sam an admin and confirm: focus ends on <body>.",
+   "fix_size": "M"
+  },
+  {
+   "severity": "minor",
+   "page": "reports",
+   "file": "projects/hourglass/src/components/reports/report-filters.tsx",
+   "line": 94,
+   "what": "Removing a filter chip, or Clear filters, unmounts the focused button and moves focus nowhere (brief item 4).",
+   "input": "Keyboard: Tab to 'Remove filter Only billable' and press Enter: focus is on <body>.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "reports",
+   "file": "projects/hourglass/src/components/reports/detailed-row.tsx",
+   "line": 17,
+   "what": "Below 960px of table width the cells are moved by CSS grid but keep DOM order, so Tab jumps around the card; the table/row display override also hides the column headers and can drop table semantics.",
+   "input": "At 768px, Tab through one entry: description (line 1), project (2), tags (4), billable (3), time (3), duration (2), menu (1).",
+   "fix_size": "M"
+  },
+  {
+   "severity": "minor",
+   "page": "reports",
+   "file": "projects/hourglass/src/components/reports/weekly-grid.tsx",
+   "line": 23,
+   "what": "The grouping controls sit in different trees for the empty and non-empty grid, so they remount when the report switches between the two and focus is lost.",
+   "input": "Weekly, group User, a week with no time: tick 'Show members without time'. The grid appears and focus is on <body>.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "reports",
+   "file": "projects/hourglass/src/components/reports/summary-bar-chart.tsx",
+   "line": 82,
+   "what": "Month bars carry no year in axis labels, tooltip or accessible name, so ranges over a year give identical bars.",
+   "input": "from=2024-01-01&to=2026-12-31: three bars are each announced 'Jan 1 – Jan 31: ...'.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "reports",
+   "file": "projects/hourglass/src/components/reports/summary-donut.tsx",
+   "line": 105,
+   "what": "Slices under 6% get no number, so they are tied to their legend rows only by color; with project grouping two projects can share a color (brief item 19).",
+   "input": "Group by Project, shares 40/30/8/7/5/4/3/3 with two of the small projects both blue: those slices cannot be told apart.",
+   "fix_size": "S"
+  }
+ ],
+ "brief_missing": [],
+ "verdict": "fix first",
+ "test_gaps": [
+  "No test for the donut with more than 8 overlapping tag groups ('Other' share of total).",
+  "No test that the invite role returns to Member after sending.",
+  "No browser test for the role confirmation's Cancel path (role unchanged, focus back on the control), or for invite Copy link, its failure fallback and revoke.",
+  "No browser test for the Projects Tracked column as a member, client filter/sort URLs, or archive Undo.",
+  "chart.test.ts dropped 'a named group never gets the quiet color' and 'touching slices never match'; the replacement checks only 8 named hues and one null key.",
+  "The project dialog's discard guard and the chip/Clear-filters focus have no tests."
+ ]
+}

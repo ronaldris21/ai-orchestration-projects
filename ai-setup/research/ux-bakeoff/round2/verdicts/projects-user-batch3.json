@@ -1,0 +1,160 @@
+{
+ "judge": "user/projects/batch3",
+ "page": "projects",
+ "results": [
+  {
+   "id": "148",
+   "evidence": {
+    "hierarchy": "2-45-projects: LEFT's bars beside Tracked show at a glance which projects took more time; RIGHT gives numbers only. In 1-list one 372h project flattens the bars, so the gain is modest.",
+    "grouping": "1-list: RIGHT puts search first and shows sort arrows on Client and Tracked; LEFT hides that those columns sort and has an unlabelled bar column between Client and Tracked.",
+    "density": "1-list: LEFT spends a column on bars that are nearly all empty stubs, which squeezes the name column; RIGHT gives that width to names.",
+    "states": "7-phone: RIGHT's filters are cut to 'All clier' and 'Name A' and the long project is cut to 'Regional reporti...'; LEFT's filters read in full and the name gets two lines.",
+    "readability": "1-list and 3-plain-member: LEFT wraps the long project name to two lines (full for a member), RIGHT cuts it to one line; on the phone RIGHT also cuts filter labels.",
+    "overall": "7-phone clipped filter labels on RIGHT weigh more than LEFT's mostly empty bars in 1-list."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "right",
+    "density": "right",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT is readable on both desktop and phone and shows relative time, while RIGHT's phone filters look broken; it is close because RIGHT's desktop table is cleaner and visibly sortable.",
+   "worst_left": "In 1-list the bars are useless stubs because one project has 372 hours, and they take room from the names.",
+   "worst_right": "On the phone the client and sort filters are clipped to 'All clier' and 'Name A'."
+  },
+  {
+   "id": "930",
+   "evidence": {
+    "hierarchy": "2-45-projects: LEFT puts title, search and filters in one row, so the project rows start much higher; RIGHT has two rows of header first.",
+    "grouping": "1-list: LEFT keeps search, filters and the count together in one line; RIGHT puts the count at the far right, away from the filters.",
+    "density": "2-45-projects: LEFT shows about one and a half more rows, and more on the phone, with no loss of row height.",
+    "states": "4-no-match: LEFT's 'archived list' is a link and Clear search is a real button; 7-phone: LEFT's filters read in full, RIGHT's are clipped to 'All clier'.",
+    "readability": "1-list: LEFT shows the whole long project name including 'phase 3b' and makes Non-billable stand out; RIGHT cuts the name and greys out Non-billable.",
+    "overall": "4-no-match, 7-phone and 1-list all favour LEFT; 8-find-and-archive also shows its Archived message with Undo."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT gets me to my projects faster, shows full names, flags the non-billable ones and works properly on a phone.",
+   "worst_left": "On the phone the page title is gone and the longest name takes five lines.",
+   "worst_right": "On the phone the filter labels are clipped to 'All clier' and 'Name A'."
+  },
+  {
+   "id": "502",
+   "evidence": {
+    "hierarchy": "2-45-projects: RIGHT's single header row lets the list start higher; on the phone LEFT puts four rows of controls before the first project.",
+    "grouping": "1-list: RIGHT groups search, filters and count in one line and shows sort arrows on Client and Tracked; LEFT puts search last and the count far away.",
+    "density": "7-phone: RIGHT shows about ten projects where LEFT shows about seven; 2-45-projects also fits more rows on RIGHT.",
+    "states": "4-no-match: RIGHT links to the archived list and has a real Clear search button; LEFT only has plain text. LEFT's 'Your time' heading for members is a nice touch but smaller.",
+    "readability": "1-list: LEFT shows the full long client name and slightly stronger hours, RIGHT cuts the client but makes Non-billable stand out; these balance.",
+    "overall": "7-phone and 2-45-projects: RIGHT gets to the projects sooner with fewer control rows."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "right",
+    "density": "right",
+    "states": "right",
+    "readability": "tie",
+    "overall": "right"
+   },
+   "why": "RIGHT is quicker for finding a project, especially on a phone, and has the more helpful no-match screen.",
+   "worst_left": "On the phone filters, sort, search and count push the first project almost halfway down the screen.",
+   "worst_right": "Long client names are cut ('Municipal Water Authority of the L...')."
+  },
+  {
+   "id": "485",
+   "evidence": {
+    "hierarchy": "1-list: same layout, but RIGHT's title, names and Create button are faded, so nothing stands out; LEFT's project names are dark and come first.",
+    "grouping": "1-list: positions, spacing and controls are the same on both sides.",
+    "density": "2-45-projects: same rows and same row height on both sides.",
+    "states": "5-create and 6-dark: RIGHT's dialog is grey and looks disabled, and its dark list is dim; LEFT is clear in both.",
+    "readability": "1-list and 3-plain-member: RIGHT's client names and Non-billable are pale grey on white and hard to read; LEFT is crisp.",
+    "overall": "5-create and 1-list: RIGHT looks switched off or still loading."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "The two are the same page, but RIGHT is washed out everywhere and looks disabled, so LEFT is the one to ship.",
+   "worst_left": "Long project and client names are cut to one line, and nothing shows that Tracked can be sorted.",
+   "worst_right": "All page content is faded, including the create dialog, so it is hard to read and looks disabled."
+  },
+  {
+   "id": "397",
+   "evidence": {
+    "hierarchy": "1-list: I see no difference in title, search or table between the sides.",
+    "grouping": "1-list: filters, count and table columns sit in the same places on both sides.",
+    "density": "2-45-projects: same rows and same spacing on both sides.",
+    "states": "4-no-match, 6-dark and 7-phone: same message, link, button, colours and phone layout on both sides.",
+    "readability": "1-list and 3-plain-member: same text, sizes and colours on both sides.",
+    "overall": "8-find-and-archive: same four moments, including Archived with Undo, on both sides."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "tie"
+   },
+   "why": "I can't find any difference between the two, so there is no reason to pick one.",
+   "worst_left": "The long client name is cut ('Municipal Water Authority of the L...').",
+   "worst_right": "The long client name is cut ('Municipal Water Authority of the L...')."
+  },
+  {
+   "id": "849",
+   "evidence": {
+    "hierarchy": "2-45-projects: LEFT has one header row and the list starts higher; RIGHT has a title row and then a filter row.",
+    "grouping": "1-list: LEFT puts search first with filters and count beside it and shows sort arrows on Client and Tracked; 7-phone: RIGHT squeezes a 'Client' heading next to 'Name' over a single column.",
+    "density": "2-45-projects: LEFT fits about one more row on desktop, and on the phone drops the pencil to give names more width.",
+    "states": "4-no-match: LEFT links the archived list and has a real Clear search button; RIGHT has plain text for both.",
+    "readability": "1-list: LEFT shows the full long project name and makes Non-billable stand out; 7-phone: RIGHT cuts 'Non-billable' to 'Non-billa...'.",
+    "overall": "1-list, 4-no-match and 7-phone all favour LEFT for finding and checking a project."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT shows more of my projects, with full names and clear billable status, and helps more when a search finds nothing.",
+   "worst_left": "On the phone there is no page title and the longest name takes five lines.",
+   "worst_right": "Long names are cut, and on the phone even the billable status is cut off for many projects."
+  },
+  {
+   "id": "689",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT puts the count beside the title and the list starts a little higher; LEFT's header is taller and the count is off to the far right.",
+    "grouping": "1-list: LEFT puts search first and shows sort arrows on Client and Tracked; 7-phone: RIGHT's 'Name' and 'Client' headings are jammed over one column.",
+    "density": "2-45-projects: RIGHT starts the table higher and uses slightly more width, so a bit more of the list is visible.",
+    "states": "7-phone: LEFT's filters are clipped to 'All clier' and 'Name A'; RIGHT's filters read in full and the long name gets two lines.",
+    "readability": "7-phone: LEFT cuts filter labels and shows only 'Regional reporti...'; RIGHT shows more of the name. On desktop both cut long names about equally.",
+    "overall": "7-phone clipped filters on LEFT outweigh its visible sort arrows in 1-list."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "left",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT is tidier and works on a phone, while LEFT's clipped phone filters look like a bug; it is close because LEFT shows I can sort by time tracked.",
+   "worst_left": "On the phone the client and sort filters are clipped to 'All clier' and 'Name A'.",
+   "worst_right": "Nothing shows that Tracked can be sorted, and the phone table heading reads 'Name Client' over one column."
+  }
+ ]
+}

@@ -1,0 +1,48 @@
+{
+ "scenes": [
+  [
+   "1-summary-week",
+   "summary-week-desktop-light"
+  ],
+  [
+   "2-summary-month",
+   "summary-month-desktop-light"
+  ],
+  [
+   "3-summary-year",
+   "summary-year-desktop-light"
+  ],
+  [
+   "4-by-client",
+   "summary-client-user-desktop-light"
+  ],
+  [
+   "5-empty",
+   "summary-empty-desktop-light"
+  ],
+  [
+   "6-detailed",
+   "detailed-week-desktop-light"
+  ],
+  [
+   "7-weekly",
+   "weekly-week-desktop-light"
+  ],
+  [
+   "8-dark",
+   "summary-week-desktop-dark"
+  ]
+ ],
+ "phone": [
+  "summary-week-mobile-light",
+  "summary-filters-mobile-light",
+  "detailed-week-mobile-light",
+  "weekly-week-mobile-light"
+ ],
+ "strips": [
+  [
+   "changing-the-dates",
+   "R1"
+  ]
+ ]
+}

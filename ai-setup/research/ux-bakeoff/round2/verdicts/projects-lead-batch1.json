@@ -1,0 +1,160 @@
+{
+ "judge": "lead/projects/batch1",
+ "page": "projects",
+ "results": [
+  {
+   "id": "421",
+   "evidence": {
+    "hierarchy": "2-45-projects: RIGHT's bars beside the Tracked figures make relative time visible at a glance; LEFT only offers a plain number column. In 1-list the 372:45 outlier flattens RIGHT's other bars to dots.",
+    "grouping": "1-list: LEFT's Tracked header ends flush with its figures and unsorted columns show sort arrows; RIGHT's Tracked header sits off the right edge of its figures and the bars float under no header.",
+    "density": "7-phone: LEFT starts the table one control row earlier and shows about one more project; in 1-list RIGHT spends a column on bars that are nearly all empty.",
+    "states": "7-phone: LEFT cuts its own selects to 'All clien' and 'Name /' and the long project to 'Regional reporti...'; RIGHT keeps full select labels and wraps the name to two lines.",
+    "readability": "3-plain-member: RIGHT shows the full 'Regional reporting... phase 3b' name, LEFT cuts it at 'water d...'; on phones LEFT's filter labels must be guessed.",
+    "overall": "7-phone and 3-plain-member: RIGHT survives long names and narrow widths, LEFT clips its own controls."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "left",
+    "density": "left",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT copes better with long names and phones and shows relative time, which outweighs LEFT's tidier desktop table.",
+   "worst_left": "On phones the client and sort selects are clipped to 'All clien' and 'Name /', and long names are cut after about 16 characters.",
+   "worst_right": "One 372-hour project reduces every other bar to a dot, and the Tracked header does not line up with its figures."
+  },
+  {
+   "id": "662",
+   "evidence": {
+    "hierarchy": "1-list: LEFT's title, names, hours and Create button are all washed out so nothing leads; RIGHT's bold dark names and solid button lead clearly.",
+    "grouping": "1-list: positions, spacing and controls are the same on both sides, including the Tracked header that sits off its figures.",
+    "density": "2-45-projects: same row height, same columns and same number of rows visible.",
+    "states": "5-create and 6-dark: LEFT's dialog is grey and looks disabled, and its dark list is very dim; RIGHT is crisp in both.",
+    "readability": "1-list and 7-phone: LEFT's grey client names and small second lines are low contrast; RIGHT's are easy to read.",
+    "overall": "All images: same layout, but LEFT looks faded and disabled throughout."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "The layouts match, but LEFT is shown faded in every state and reads as disabled or still loading.",
+   "worst_left": "The whole page, including the create dialog, appears semi-transparent with weak contrast.",
+   "worst_right": "Long project and client names are cut on desktop, and the Tracked header is not aligned with its figures."
+  },
+  {
+   "id": "638",
+   "evidence": {
+    "hierarchy": "1-list: LEFT puts the count beside the title and starts the table higher; RIGHT puts the count at the far right of the filter row and starts lower.",
+    "grouping": "1-list: RIGHT aligns the Tracked header with its figures and marks sortable columns; LEFT's Tracked header is off its figures and 7-phone squeezes a stray Client header beside Name.",
+    "density": "2-45-projects: LEFT's tighter header brings the first row up about 18px and shows a little more of the list.",
+    "states": "7-phone: RIGHT clips its selects to 'All clien' and 'Name /' and cuts the long name to one line; LEFT keeps full select labels and gives the name two lines. LEFT has no phone sort control.",
+    "readability": "7-phone: LEFT's filters can be read in full, RIGHT's client and sort selects must be guessed; desktop text is equal.",
+    "overall": "7-phone: RIGHT's clipped selects look broken; desktop differences are small."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "right",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "Desktop is close, but LEFT is tighter and its phone controls are intact while RIGHT's are clipped.",
+   "worst_left": "The phone table header crams 'Name' and 'Client' together over a stacked cell, and Tracked is misaligned.",
+   "worst_right": "Phone filter and sort selects are too narrow for their labels ('All clien', 'Name /')."
+  },
+  {
+   "id": "765",
+   "evidence": {
+    "hierarchy": "1-list: LEFT fits title, search, filters and count in one row so the first project starts about 60px higher; RIGHT stacks two control rows first.",
+    "grouping": "1-list: LEFT's Tracked header lines up with its figures, sortable columns are marked and the count sits by the filters; RIGHT's Tracked header is off its figures and the count is far away.",
+    "density": "2-45-projects and 7-phone: LEFT shows an extra project or more on desktop and about three more on the phone, where RIGHT stacks four rows of controls.",
+    "states": "4-no-match: LEFT links to the archived list and has a real Clear search button; 8-find-and-archive shows Undo after archiving. RIGHT has plain text there, though it wraps long client names in full.",
+    "readability": "1-list: LEFT greys the usual 'Billable' and darkens the 'Non-billable' exceptions; RIGHT does the opposite. RIGHT does show the full client name and labels a member's column 'Your time'.",
+    "overall": "7-phone and 1-list: LEFT reaches the data much sooner with aligned columns and stronger empty state."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "tie",
+    "overall": "left"
+   },
+   "why": "LEFT gets to the projects sooner, aligns its columns and handles no-match better, especially on a phone.",
+   "worst_left": "The long client name is cut to 'Municipal Water Authority of the L...' even in a row that already has two lines.",
+   "worst_right": "On phones four rows of controls plus the count push the list down to nearly half of the screen."
+  },
+  {
+   "id": "499",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT's single toolbar row puts the first project about 42px higher; LEFT has a larger title but a second control row before the data.",
+    "grouping": "1-list: RIGHT aligns the Tracked header with its figures and marks sortable columns; LEFT's header is off its figures and 7-phone crams Name and Client headers together.",
+    "density": "2-45-projects: RIGHT shows one more project; on the phone it drops the pencil and gives that width to names and clients.",
+    "states": "1-list and 7-phone: RIGHT shows the whole 'Regional reporting... phase 3b' name where LEFT cuts it; 4-no-match RIGHT links to the archived list and has a real Clear search button.",
+    "readability": "7-phone: RIGHT shows 'Pine Street Dental · Billable' in full and stresses Non-billable; LEFT cuts it to 'Pine Street Dental · ...' and 'Non-billa...'.",
+    "overall": "7-phone and 1-list: RIGHT shows more projects and more complete text in the same space."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "right",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT shows more data, keeps long names whole and has the clearer no-match state.",
+   "worst_left": "Long project names are cut on desktop and phone, and billable status is cut off in many phone rows.",
+   "worst_right": "The phone view has no page title, and the long client name is still cut on desktop."
+  },
+  {
+   "id": "237",
+   "evidence": {
+    "hierarchy": "1-list: same toolbar row, same title size and same first row position on both sides.",
+    "grouping": "1-list: header alignment, sort arrows, spacing and count position are the same.",
+    "density": "2-45-projects: both show the same rows at the same height.",
+    "states": "4-no-match, 6-dark and 7-phone: same wrapping, archived link, Clear search button and dark colors on both sides.",
+    "readability": "7-phone and 3-plain-member: same text sizes, colors and truncation of the long client name.",
+    "overall": "All eight images: no visible difference between the two sides."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "tie"
+   },
+   "why": "I found no visible difference between the two designs in any image.",
+   "worst_left": "The long client name is cut to 'Municipal Water Authority of the L...' although its row has space for two lines.",
+   "worst_right": "The long client name is cut to 'Municipal Water Authority of the L...' although its row has space for two lines."
+  },
+  {
+   "id": "742",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT merges title, search and filters into one row and the first project starts about 60px higher; LEFT uses two rows.",
+    "grouping": "1-list: RIGHT keeps the count next to the filters that change it, LEFT sends it to the far edge; 7-phone LEFT squeezes three selects and the count into one row, RIGHT gives the selects equal, sufficient widths.",
+    "density": "2-45-projects: RIGHT shows an extra project on desktop, and on the phone its list starts higher.",
+    "states": "7-phone: LEFT clips selects to 'All clien' and 'Name /' and cuts the long name to 'Regional reporti...'; RIGHT shows both in full. 4-no-match RIGHT also links to the archived list.",
+    "readability": "7-phone: RIGHT shows client and billable status in full with Non-billable stressed; LEFT cuts them to 'Pine Street Dental · ...' and 'Non-billa...'.",
+    "overall": "7-phone: RIGHT keeps labels, names and status whole where LEFT clips all three."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "right",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT gives more room to projects and holds up with long names and phone widths, where LEFT clips labels and data.",
+   "worst_left": "Phone selects are clipped to 'All clien' and 'Name /', and the long project name is cut after about 16 characters.",
+   "worst_right": "The phone view drops the page title, and one very long name takes five lines."
+  }
+ ]
+}

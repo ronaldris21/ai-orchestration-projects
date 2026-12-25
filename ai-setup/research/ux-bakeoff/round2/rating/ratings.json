@@ -1,0 +1,205 @@
+{
+ "groups": [
+  {
+   "name": "Invite role stays on Admin after an invite",
+   "severity": "high",
+   "why": "The next person invited can be given admin rights by accident in ordinary use.",
+   "ids": [
+    "F03",
+    "F11"
+   ]
+  },
+  {
+   "name": "Late focus jump after archiving with status All",
+   "severity": "high",
+   "why": "Archiving under All and then searching pulls focus out of the search box, so typing is taken over.",
+   "ids": [
+    "F09",
+    "F22"
+   ]
+  },
+  {
+   "name": "Focused notice keeps pulling focus back",
+   "severity": "high",
+   "why": "After an ordinary revoke, remove or restore, mouse and keyboard users are pulled out of the field they chose until they dismiss the notice.",
+   "ids": [
+    "F12"
+   ]
+  },
+  {
+   "name": "'Other' slice exceeds the report total for tags",
+   "severity": "high",
+   "why": "Overlapping tag entries are added up, so the chart shows a wrong duration and a share over 100%.",
+   "ids": [
+    "F17",
+    "F25"
+   ]
+  },
+  {
+   "name": "Month bars and rows carry no year",
+   "severity": "medium",
+   "why": "Ranges over 12 months give bars or rows that can't be told apart, but the selected range gives context.",
+   "ids": [
+    "F01",
+    "F05",
+    "F19"
+   ]
+  },
+  {
+   "name": "Expired session reported as a network error",
+   "severity": "medium",
+   "why": "The message misleads and retrying doesn't help, but a reload leads to sign-in.",
+   "ids": [
+    "F02"
+   ]
+  },
+  {
+   "name": "Focus lost when removing a filter chip",
+   "severity": "medium",
+   "why": "A keyboard user falls back to the top of the page after an ordinary action and has to tab back.",
+   "ids": [
+    "F06",
+    "F07",
+    "F13",
+    "F16"
+   ]
+  },
+  {
+   "name": "Quick second project filter change drops the first",
+   "severity": "medium",
+   "why": "A chosen filter or search is lost, but only when changes come faster than the page loads, and it can be picked again.",
+   "ids": [
+    "F08",
+    "F39"
+   ]
+  },
+  {
+   "name": "Refused revoke reported as success",
+   "severity": "medium",
+   "why": "The user believes a live invite link is dead, which is serious, but it needs the rare case of being demoted with the page open.",
+   "ids": [
+    "F10",
+    "F20",
+    "F21"
+   ]
+  },
+  {
+   "name": "New-invite card keeps a dead link after revoke",
+   "severity": "medium",
+   "why": "The card still asks the user to share a link that no longer works, though they have just revoked it themselves.",
+   "ids": [
+    "F14",
+    "F30",
+    "F40"
+   ]
+  },
+  {
+   "name": "Tab order jumps in narrow report rows",
+   "severity": "medium",
+   "why": "Keyboard and screen reader users lose their place within a row below 960px, but every control stays reachable.",
+   "ids": [
+    "F15"
+   ]
+  },
+  {
+   "name": "Focus lost after a member change removes the control",
+   "severity": "medium",
+   "why": "A keyboard user ends on the page body after a role change or removal and has to tab back.",
+   "ids": [
+    "F27",
+    "F29",
+    "F34",
+    "F38"
+   ]
+  },
+  {
+   "name": "Focus lost when the weekly grid switches between empty and filled",
+   "severity": "medium",
+   "why": "A keyboard user loses their place when ticking an ordinary option on an empty week.",
+   "ids": [
+    "F28"
+   ]
+  },
+  {
+   "name": "Client filter ignores archived clients",
+   "severity": "medium",
+   "why": "The control reads 'All clients' while the list is filtered, and projects of archived clients can't be picked, but the URL or another choice resets it.",
+   "ids": [
+    "F31"
+   ]
+  },
+  {
+   "name": "Focus lost when restoring an archived project",
+   "severity": "medium",
+   "why": "The row and its button disappear and a keyboard user has to start again from the top.",
+   "ids": [
+    "F33"
+   ]
+  },
+  {
+   "name": "Date range field hides the year",
+   "severity": "medium",
+   "why": "A range in another year reads the same as this year's, so the report can be misread, but opening the picker shows the year.",
+   "ids": [
+    "F36"
+   ]
+  },
+  {
+   "name": "Old date ranges need many clicks",
+   "severity": "medium",
+   "why": "Dates can't be typed and there is no year jump, so distant ranges are slow to reach but still possible.",
+   "ids": [
+    "F37"
+   ]
+  },
+  {
+   "name": "'Other' and the nameless group share one grey",
+   "severity": "low",
+   "why": "Two neighbouring slices look like one in some groupings, but the legend still has the right values.",
+   "ids": [
+    "F04",
+    "F18"
+   ]
+  },
+  {
+   "name": "First and last slices share a palette colour",
+   "severity": "low",
+   "why": "It needs particular group counts, a texture still separates the slices, and the legend is right.",
+   "ids": [
+    "F23"
+   ]
+  },
+  {
+   "name": "Small slices are matched to the legend by colour only",
+   "severity": "low",
+   "why": "Only small slices that share a colour are affected, and the legend still gives every value.",
+   "ids": [
+    "F24"
+   ]
+  },
+  {
+   "name": "Later notices stop auto-dismissing",
+   "severity": "low",
+   "why": "A notice stays on screen longer than intended and can be dismissed.",
+   "ids": [
+    "F26"
+   ]
+  },
+  {
+   "name": "Member search box disappears while its filter is on",
+   "severity": "low",
+   "why": "The list stays filtered with no box to clear it, but only when a removal during a search drops the team from 10 to 9, and a reload is a likely way on.",
+   "ids": [
+    "F32"
+   ]
+  },
+  {
+   "name": "Project name column collapses at mid widths",
+   "severity": "low",
+   "why": "Very long names wrap into tall rows, which is cosmetic.",
+   "ids": [
+    "F35"
+   ]
+  }
+ ]
+}
