@@ -327,6 +327,37 @@ for (const theme of THEMES) {
       await snap(page, "tracker-running", theme, [page.getByTestId("timer-elapsed")]);
     });
 
+    // CLK-225: the widths where the timer bar used to run past its card, with a project, its client and billable on.
+    for (const width of theme === "light" ? [900, 1024, 1100] : [1024]) {
+      test(`tracker with a running billable project at ${width} (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await seedEntries(db, workspace);
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto("/tracker");
+        await page.getByLabel("Description").fill("Review the pricing page copy");
+        await page.getByTestId("timer-bar").getByTestId("project-picker").click();
+        await page.getByRole("option", { name: "Website redesign" }).click();
+        await page.getByRole("button", { name: "Start" }).click();
+        await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+        await snap(page, `tracker-running-${width}`, theme, [page.getByTestId("timer-elapsed")]);
+      });
+    }
+
+    // CLK-404. Its own zone keeps the start a one-digit hour of the morning, so the masked time has one width.
+    for (const [name, width, height] of [["tracker-long-timer", 1440, 800], ["tracker-long-timer-375", 375, 812]] as const) {
+      test(`tracker with a long-running timer, ${width} (${theme})`, async ({ page, db, workspace }) => {
+        const ahead = 14 - new Date().getUTCHours();
+        await db`update "user" set timezone = ${ahead >= 0 ? `Etc/GMT-${ahead}` : `Etc/GMT+${-ahead}`} where id = ${workspace.userId}`;
+        await db`insert into time_entries (workspace_id, user_id, description, started_at)
+          values (${workspace.id}, ${workspace.userId}, 'Review the pricing page copy', now() - interval '11 hours 5 minutes 5 seconds')`;
+        await page.setViewportSize({ width, height });
+        await page.goto("/tracker");
+        await expect(page.getByTestId("long-timer-details")).toBeVisible();
+        await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+        await snap(page, name, theme, [page.getByTestId("timer-elapsed"), page.getByTestId("long-timer-since")]);
+      });
+    }
+
     test(`tracker with the project picker open (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedEntries(db, workspace);
@@ -509,6 +540,34 @@ for (const theme of THEMES) {
       await page.getByRole("dialog").getByTestId("workspace-switcher").locator("summary").click();
       await expect(page.getByRole("menuitem", { name: "Visual Freelance" })).toBeVisible();
       await snap(page, "shell-sheet-375", theme);
+    });
+
+    // CLK-370: a switch that fails with the sheet shut, while somebody types, is signed on the menu button.
+    test(`menu button after a switch failed with the sheet shut at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await db`delete from workspace_members where user_id = ${workspace.userId} and workspace_id <> ${workspace.id}`;
+      const [other] = await db<{ id: string }[]>`insert into workspaces (name) values ('Visual Freelance') returning id`;
+      await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/tracker");
+      await page.getByRole("button", { name: "Open menu" }).click();
+      await page.getByRole("dialog").getByTestId("workspace-switcher").locator("summary").click();
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route(
+        (url) => url.pathname === "/tracker",
+        async (route) => {
+          if (route.request().method() !== "POST") return route.continue();
+          await held;
+          await route.fulfill({ status: 500, contentType: "text/plain", body: "down" });
+        },
+      );
+      await page.getByRole("menuitem", { name: "Visual Freelance" }).click();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await page.getByRole("textbox", { name: "Description" }).focus();
+      answer();
+      await expect(page.getByTestId("switch-failed")).toBeVisible();
+      await snap(page, "shell-switch-failed-375", theme);
     });
 
     // CLK-393: a search that matches nothing, the same on every list.
@@ -795,6 +854,13 @@ for (const theme of THEMES) {
     test(`profile (${theme})`, async ({ page }) => {
       await page.goto("/profile");
       await snap(page, "profile", theme);
+    });
+
+    // CLK-405: the card is below the fold, and the shell scrolls inside its own area, so the page's shot never holds it.
+    test(`profile, your data (${theme})`, async ({ page }) => {
+      await page.goto("/profile");
+      await settle(page);
+      await expect(page.getByRole("form", { name: "Your data" })).toHaveScreenshot(`profile-data-${theme}.png`);
     });
 
     // System pages (CLK-207). The unknown URL is the root not-found, with no shell around it.

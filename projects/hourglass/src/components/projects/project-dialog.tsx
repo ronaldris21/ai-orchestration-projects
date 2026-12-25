@@ -1,11 +1,11 @@
 "use client";
 
-import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Plus } from "lucide-react";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { createClientInlineAction, createProjectAction, updateProjectAction } from "@/app/(app)/projects/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DiscardQuestion, useDraftGuard, useTypedDraft, type DraftGuard } from "@/components/ui/discard-question";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
 import { attempt } from "@/lib/action-failure";
 import { ColorSwatches } from "./color-swatches";
@@ -28,25 +28,9 @@ type Props = {
   project?: EditableProject;
 };
 
-/** Escape, a click outside and the X ask before typed text is thrown away. Cancel says so itself. */
-function useDraftGuard(open: boolean, onClose: () => void) {
-  const dirtyRef = useRef(false);
-  const [asking, setAsking] = useState(false);
-  // A new opening never starts with the question still up.
-  if (!open && asking) setAsking(false);
-
-  function onOpenChange(next: boolean, details: DialogPrimitive.Root.ChangeEventDetails) {
-    if (next) return;
-    if (!dirtyRef.current) return onClose();
-    details.cancel();
-    setAsking((up) => !up);
-  }
-
-  return { dirtyRef, asking, keep: () => setAsking(false), onOpenChange };
-}
-
 /** Create / edit project dialog: name, client (with inline "+ Create client"), 12-color palette, billable by default. */
 export function ProjectDialog({ open, onClose, returnFocus, onSaved, clients, project }: Props) {
+  // Escape, a click outside and the X ask before typed text is thrown away. Cancel says so itself.
   const guard = useDraftGuard(open, onClose);
   return (
     <Dialog open={open} onOpenChange={guard.onOpenChange}>
@@ -58,7 +42,7 @@ export function ProjectDialog({ open, onClose, returnFocus, onSaved, clients, pr
   );
 }
 
-type FormProps = { clients: ClientOption[]; project?: EditableProject; guard: ReturnType<typeof useDraftGuard>; onDone: () => void; onSaved: (message: string, created?: string) => void };
+type FormProps = { clients: ClientOption[]; project?: EditableProject; guard: DraftGuard; onDone: () => void; onSaved: (message: string, created?: string) => void };
 
 /** An action's answer as the dialog reads it: the server's own, or `attempt`'s refusal when the action threw. */
 type Answer<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -118,12 +102,7 @@ function useProjectForm({ clients: initialClients, project, guard, onDone, onSav
   // An edited project's client may be archived (not in the offered list); keep it selectable so saving doesn't drop it.
   const options = project?.clientId && !clients.some((c) => c.id === project.clientId) ? [...clients, { id: project.clientId, name: "(archived client)" }] : clients;
 
-  const typed = values.name !== (project?.name ?? "") || newClient.name.trim() !== "";
-  const { dirtyRef } = guard;
-  useEffect(() => {
-    dirtyRef.current = typed;
-    return () => void (dirtyRef.current = false);
-  }, [dirtyRef, typed]);
+  useTypedDraft(guard, values.name !== (project?.name ?? "") || newClient.name.trim() !== "");
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -190,22 +169,6 @@ function ProjectForm(props: FormProps) {
         </div>
       )}
     </form>
-  );
-}
-
-function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
-  return (
-    <div role="group" aria-labelledby="project-discard" className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
-      <p id="project-discard" role="alert" className="mr-auto font-medium">
-        Discard what you typed?
-      </p>
-      <Button type="button" variant="outline" autoFocus onClick={onKeep}>
-        Keep editing
-      </Button>
-      <Button type="button" variant="destructive-solid" onClick={onDiscard}>
-        Discard
-      </Button>
-    </div>
   );
 }
 

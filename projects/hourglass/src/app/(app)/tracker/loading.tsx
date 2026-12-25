@@ -7,11 +7,11 @@ export default function Loading() {
   return (
     <PageSkeleton label="Loading the time tracker" frame="container">
       <div className="@container">
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-xs @[640px]:h-16 @[640px]:flex-nowrap @[640px]:px-3">
-          <Skeleton className="h-10 min-w-60 flex-1 basis-full @[640px]:basis-auto" />
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-xs @[880px]:h-16 @[880px]:flex-nowrap @[880px]:px-3">
+          <Skeleton className="h-10 min-w-60 flex-1 basis-full @[880px]:basis-auto" />
           <Skeleton className="h-10 w-32" />
           <Skeleton className="h-10 w-28" />
-          <Skeleton className="h-10 w-24 flex-1 @[640px]:flex-none" />
+          <Skeleton className="h-10 w-24 flex-1 @[880px]:flex-none" />
         </div>
       </div>
       <div className="flex flex-col gap-3">

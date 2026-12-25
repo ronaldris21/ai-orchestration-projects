@@ -80,7 +80,7 @@ test("a browser without Intl.Segmenter shows the server's initials and raises no
   await db`update "user" set name = 'सीमा शर्मा' where id = ${workspace.userId}`;
 
   const response = await page.goto("/tracker");
-  const served = await page.evaluate((html) => new DOMParser().parseFromString(html, "text/html").querySelector('[aria-label="Account menu"]')?.textContent, await response!.text());
+  const served = await page.evaluate((html) => new DOMParser().parseFromString(html, "text/html").querySelector('[data-testid="user-menu"] summary')?.textContent, await response!.text());
   await page.waitForLoadState("networkidle");
 
   expect(await page.evaluate(() => typeof Intl.Segmenter)).toBe("undefined");
