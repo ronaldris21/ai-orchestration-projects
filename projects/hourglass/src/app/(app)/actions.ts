@@ -28,7 +28,7 @@ import {
   setMemberRole,
 } from "@/server/team";
 
-export type ActionState = { error?: string; ok?: string; inviteToken?: string } | undefined;
+export type ActionState = { error?: string; ok?: string; inviteToken?: string; joined?: true } | undefined;
 
 export async function switchWorkspace(form: FormData): Promise<void> {
   const s = await getSession();
@@ -146,9 +146,10 @@ export async function removeMemberAction(_prev: ActionState, form: FormData): Pr
 export async function revokeInviteAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const ctx = await getContext();
   const res = await revokeWorkspaceInvite(ctx, field(form, "inviteId"));
-  if (!res.ok) return { error: res.error };
+  if (!res.ok && !("joined" in res)) return { error: res.error };
+  // Also when the person has joined: the row on the page is out of date.
   revalidatePath("/team");
-  return { ok: "Invite revoked." };
+  return res.ok ? { ok: "Invite revoked." } : { error: res.error, joined: true };
 }
 
 export async function keepInviteAction(_prev: ActionState, form: FormData): Promise<ActionState> {
