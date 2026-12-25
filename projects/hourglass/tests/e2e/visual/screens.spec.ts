@@ -790,6 +790,22 @@ for (const theme of THEMES) {
         await page.goto("/signup");
         await snap(page, "signup", theme);
       });
+
+      // CLK-100. The pictures load when they come near the screen, so each one is shown before the full-page shot.
+      for (const width of [1440, 768, 375]) {
+        test(`landing page at ${width} (${theme})`, async ({ page }) => {
+          await page.setViewportSize({ width, height: 800 });
+          await page.goto("/");
+          const pictures = page.locator("main figure img").filter({ visible: true });
+          await expect(pictures).toHaveCount(3);
+          for (const picture of await pictures.all()) {
+            await picture.scrollIntoViewIfNeeded();
+            await expect.poll(() => picture.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+          }
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await snap(page, width === 1440 ? "landing" : `landing-${width}`, theme);
+        });
+      }
     });
   });
 }

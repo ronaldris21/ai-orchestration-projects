@@ -1,4 +1,5 @@
-// Optimistic auth gate: requests without a session cookie go to /login before any page renders. The real check is
+// Optimistic auth gate: requests without a session cookie go to /login before any page renders, except the public pages.
+// `/` is the landing page for them, and the way into the app for everyone else (CLK-100). The real check is
 // getContext() in every page, action and route handler (a cookie can be forged; the session table can't).
 // First it refuses any request whose Host is not this environment's own (CLK-181, src/lib/host-gate.ts).
 // It also sets the per-request script CSP (CLK-97, src/lib/csp.ts): Next reads the nonce from the forwarded request header.
@@ -8,7 +9,7 @@ import { appBaseUrl, sessionCookiePrefix } from "@/lib/app-origin";
 import { CSP_HEADER, cspMode, newNonce, scriptCsp } from "@/lib/csp";
 import { decideHost } from "@/lib/host-gate";
 
-const PUBLIC = [/^\/login$/, /^\/signup$/, /^\/invite\/[^/]+$/, /^\/api\/health$/];
+const PUBLIC = [/^\/$/, /^\/login$/, /^\/signup$/, /^\/invite\/[^/]+$/, /^\/api\/health$/];
 
 function withNonce(request: NextRequest): NextResponse {
   const nonce = newNonce();
@@ -39,11 +40,11 @@ export function proxy(request: NextRequest) {
   const misdirected = hostResponse(request);
   if (misdirected) return misdirected;
   const { pathname, search } = request.nextUrl;
-  if (PUBLIC.some((re) => re.test(pathname)) || getSessionCookie(request, { cookiePrefix: sessionCookiePrefix(process.env.APP_ENV) })) {
-    return withNonce(request);
-  }
+  const hasSession = Boolean(getSessionCookie(request, { cookiePrefix: sessionCookiePrefix(process.env.APP_ENV) }));
+  if (hasSession && pathname === "/") return NextResponse.redirect(new URL("/tracker", request.url));
+  if (hasSession || PUBLIC.some((re) => re.test(pathname))) return withNonce(request);
   const login = new URL("/login", request.url);
-  if (pathname !== "/") login.searchParams.set("next", pathname + search);
+  login.searchParams.set("next", pathname + search);
   return NextResponse.redirect(login);
 }
 
