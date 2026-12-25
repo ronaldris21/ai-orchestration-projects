@@ -217,6 +217,7 @@ async function scrollToEnd(scroller: Locator) {
 // `boundary` is the loading.tsx the shot is meant to show and `label` its SkeletonRegion label: the shot only counts when
 // that boundary (not the generic `src/app/(app)/loading.tsx`) is on screen (CLK-213).
 const LOADING_SCREENS = [
+  { name: "my-week", path: "/dashboard", from: "/profile", boundary: "src/app/(app)/dashboard/loading.tsx", label: "Loading your week" },
   { name: "tracker", path: "/tracker", from: "/profile", boundary: "src/app/(app)/tracker/loading.tsx", label: "Loading the time tracker" },
   { name: "clients", path: "/clients", from: "/profile", boundary: "src/app/(app)/clients/loading.tsx", label: "Loading clients" },
   { name: "projects", path: "/projects", from: "/profile", boundary: "src/app/(app)/projects/loading.tsx", label: "Loading projects" },
@@ -799,6 +800,27 @@ for (const theme of THEMES) {
       } finally {
         await db.unsafe('alter table "time_entries_gone" rename to "time_entries"');
       }
+    });
+
+    // CLK-406: one fixed past week, the owner's alone: the teammate's hours that seedReportEntries adds must not show.
+    for (const [name, size] of [["my-week", null], ["my-week-375", { width: 375, height: 812 }]] as const) {
+      test(`${name} (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await seedTeam(db, workspace);
+        await seedReportEntries(db, workspace);
+        await db`insert into time_entries (workspace_id, user_id, started_at, ended_at, duration_seconds)
+          values (${workspace.id}, ${workspace.userId}, '2026-03-13T09:00:00Z', '2026-03-13T09:40:00Z', 2400)`;
+        if (size) await page.setViewportSize(size);
+        await page.goto("/dashboard?week=2026-03-09");
+        await expect(page.getByTestId("my-week-project")).toHaveCount(4);
+        await snap(page, name, theme);
+      });
+    }
+
+    test(`my-week, empty week (${theme})`, async ({ page }) => {
+      await page.goto("/dashboard?week=2026-03-09");
+      await expect(page.getByTestId("my-week-empty")).toBeVisible();
+      await snap(page, "my-week-empty", theme);
     });
 
     for (const screen of LOADING_SCREENS) {
