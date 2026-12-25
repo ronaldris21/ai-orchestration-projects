@@ -94,3 +94,38 @@ test("the message can be closed, and goes by itself once the timer was stopped w
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(said).toHaveCount(0);
 });
+
+test("a next task typed after that Stop stays, and once back the bar says the timer runs and Start replaces it", async ({ page, db, workspace }) => {
+  const id = await seedRunning(db, workspace);
+  await page.clock.install();
+  await page.goto("/tracker");
+  const bar = page.getByTestId("timer-bar");
+  const stop = bar.getByRole("button", { name: "Stop", exact: true });
+  await expect(stop).toBeEnabled();
+  await page.clock.pauseAt(Date.now() + 1_000);
+  const other = await page.context().newPage();
+  await other.goto("/tags");
+  await switchTo(other, ELSEWHERE);
+
+  await stop.click();
+  await bar.getByLabel("Description").fill("Next task");
+  const said = page.getByTestId("timer-toast");
+  await expect(async () => {
+    await page.clock.runFor(500);
+    await expect(said).toBeVisible({ timeout: 100 });
+  }).toPass();
+  await expect(said).toContainText(`Switch to ${workspace.name} to stop it.`);
+  await said.getByRole("button", { name: "Dismiss" }).click();
+
+  await switchTo(other, workspace.name);
+  await page.clock.runFor(6_000); // the bar's next read
+  await expect(page.getByTestId("timer-still-running")).toHaveText("Your previous timer is still running. Start replaces it.");
+  await expect(bar.getByLabel("Description")).toHaveValue("Next task");
+  expect(await isRunning(db, id)).toBe(true);
+
+  await page.clock.resume();
+  await bar.getByRole("button", { name: "Start", exact: true }).click();
+  await expect.poll(() => isRunning(db, id)).toBe(false);
+  await expect(page.getByTestId("timer-still-running")).toHaveCount(0);
+  await expect.poll(async () => (await db`select description from time_entries where workspace_id = ${workspace.id} and ended_at is null`).map((r) => r.description)).toEqual(["Next task"]);
+});

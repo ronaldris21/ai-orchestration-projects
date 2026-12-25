@@ -23,12 +23,15 @@ function stillRuns({ workspaceName: name, here }: Place, unnamed: boolean): stri
   return `Your timer is still running in ${name}. ${next}`;
 }
 
+/** `stopAgain`: the timer runs here and only another Stop is needed, so it helps only where there is one to press. */
+type Checked = StopAnswer & { stopAgain?: true };
+
 /**
  * One Stop, and the truth about a timer it did not reach. "Nothing is running" can mean that the timer runs in another
  * workspace, so that and a refusal over the workspace ask the server where it is: `not_found` then says that it has
  * ended, `other_workspace` that it runs on, or may, with what to do about it.
  */
-export async function stopAndCheck(...stop: Parameters<typeof sendStop>): Promise<StopAnswer> {
+export async function stopAndCheck(...stop: Parameters<typeof sendStop>): Promise<Checked> {
   let unnamed = false;
   try {
     const answer = await sendStop(...stop);
@@ -36,10 +39,12 @@ export async function stopAndCheck(...stop: Parameters<typeof sendStop>): Promis
   } catch (refused) {
     unnamed = workspaceFailure(refused, null) === "no-workspace";
   }
-  const running = (text: string): StopAnswer => ({ ok: false, code: "other_workspace", error: unnamed ? `${text} ${MAYBE_AN_EXTENSION}` : text });
+  const running = (text: string): Checked => ({ ok: false, code: "other_workspace", error: unnamed ? `${text} ${MAYBE_AN_EXTENSION}` : text });
   try {
     const place = await whereItRuns(stop[0].id);
-    return place ? running(stillRuns(place, unnamed)) : { ok: false, code: "not_found", error: STOPPED_ELSEWHERE };
+    if (!place) return { ok: false, code: "not_found", error: STOPPED_ELSEWHERE };
+    const answer = running(stillRuns(place, unnamed));
+    return place.here && !unnamed ? { ...answer, stopAgain: true } : answer;
   } catch {
     return running("Couldn't confirm that your timer stopped. Switch to the workspace where you started it to check.");
   }

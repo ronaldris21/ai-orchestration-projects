@@ -26,5 +26,7 @@ export function useStillRuns(shownId: string | null, drawn: unknown) {
 
   const say = useCallback((id: string, text: string) => setSaid({ id, text, drawn }), [drawn]);
   const close = useCallback(() => setSaid(null), []);
-  return { text: said?.text ?? null, say, close };
+  /** A read found that timer in the workspace the page shows, so where to look for it is no longer the question. */
+  const found = useCallback((timer: { id: string } | null) => setSaid((now) => (now && now.id === timer?.id ? null : now)), []);
+  return { text: said?.text ?? null, say, close, found };
 }

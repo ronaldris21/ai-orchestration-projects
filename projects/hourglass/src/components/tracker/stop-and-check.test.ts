@@ -39,7 +39,8 @@ describe("stopAndCheck", () => {
   ])("%s", async (_what, answer, place, error) => {
     answer();
     vi.mocked(findMyTimerAction).mockResolvedValue(place);
-    expect(await stop()).toEqual({ ok: false, code: "other_workspace", error });
+    // `stopAgain` goes with that advice and with no other.
+    expect(await stop()).toEqual({ ok: false, code: "other_workspace", error, ...(error.endsWith("Press Stop again.") && { stopAgain: true }) });
   });
 
   it.each([
