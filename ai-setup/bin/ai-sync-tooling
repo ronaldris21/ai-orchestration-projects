@@ -15,7 +15,15 @@ n=$(git rev-list --count "origin/$base..origin/main" -- ai-setup)
 branch="t/sync-tooling-$(date -u +%Y%m%d%H%M)"
 S=$("$here/ai-slot" "$branch" sync-tooling "$base")
 trap 'git -C "${S:?}" merge --abort 2>/dev/null || true; "$here/ai-slot" --return "${S:?}" >/dev/null || true' EXIT
-git -C "${S:?}" merge -q --no-edit origin/main || { echo "ai-sync-tooling: merge conflicts; resolve by hand" >&2; exit 1; }
+by_hand="Nothing was pushed. Do it by hand: get a slot with a new branch from origin/$base, and in it
+  git merge --no-commit --no-ff origin/main
+  git restore --source=$(git rev-parse origin/main) --staged --worktree -- :/ai-setup
+  git commit -m 'chore: sync team tooling from main'
+  git push origin HEAD
+Resolve conflicts elsewhere by hand before the commit, then open a PR into $base. This drops what only $base has in ai-setup/: if that is still wanted, PR it into main first."
+git -C "${S:?}" merge -q --no-edit origin/main || { echo "ai-sync-tooling: merge conflicts. $by_hand" >&2; exit 1; }
+# git can drop a line that both sides have, without a conflict, when there are several merge bases (after a release).
+git -C "$S" diff --quiet origin/main HEAD -- ai-setup || { echo "ai-sync-tooling: the merged ai-setup/ is not main's. $by_hand" >&2; exit 1; }
 files=$(git -C "$S" diff --name-only "origin/$base" HEAD)   # set -e: a failed read stops before the push
 other=$(grep -vE "$AI_TOOLING_RE" <<<"$files" || true)
 [ -z "$other" ] || { echo "ai-sync-tooling: main carries non-tooling changes; release flow, not a sync:" >&2; echo "$other" >&2; exit 1; }
