@@ -1,7 +1,13 @@
+import { useEffect, useRef, useState } from "react";
+import { getTimerAction } from "@/app/(app)/tracker/actions";
+import { loadEntriesSince } from "@/app/(app)/tracker/entry-list-actions";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/lib/format/provider";
-import { type Concerns, describeConcerns } from "@/lib/time";
+import { type Concerns, describeConcerns, localDate } from "@/lib/time";
+import type { OverlapEntry } from "@/lib/time/overlap";
 import { cn } from "@/lib/utils";
+
+const REREAD_MS = 2_000;
 
 type Props = {
   concerns: Concerns;
@@ -25,7 +31,9 @@ type Props = {
  * entries overlap (up to three, then "and N more"), a way back and a yes. The safe answer holds the focus.
  */
 export function EntryConfirm({ concerns, onFix, onConfirm, disabled, confirmLabel, backLabel = "Back to the times", floating = false, plain = false, takeFocus = true }: Props) {
-  const { notes, entries, more } = describeConcerns(concerns, useFormat().span);
+  const { overlap } = concerns;
+  const named = useEntriesNow(overlap?.entries ?? [], onFix);
+  const { notes, entries, more } = describeConcerns({ ...concerns, overlap: overlap && { ...overlap, entries: [...named] } }, useFormat().span);
   return (
     <div
       role="group"
@@ -66,6 +74,67 @@ export function EntryConfirm({ concerns, onFix, onConfirm, disabled, confirmLabe
       </div>
     </div>
   );
+}
+
+/**
+ * The entries the question names, as they are now (CLK-372). The server answered with what it saw, but a running timer goes
+ * on: while one is named it is read again, and once stopped, here or in another tab, its line shows the end it got.
+ * `onGone` drops the question when that entry is no longer there at all.
+ */
+function useEntriesNow(asked: readonly OverlapEntry[], onGone: () => void): readonly OverlapEntry[] {
+  const { timeZone } = useFormat();
+  const running = asked.find((e) => e.running);
+  const [read, setRead] = useState<{ of: OverlapEntry; now: OverlapEntry }>();
+  const gone = useRef(onGone);
+  useEffect(() => {
+    gone.current = onGone;
+  });
+  useEffect(() => {
+    if (running) return followRunning(running, timeZone, (now) => setRead({ of: running, now }), () => gone.current());
+  }, [running, timeZone]);
+  return asked.map((e) => (e === read?.of ? read.now : e));
+}
+
+/**
+ * Reads the running entry `asked` until it has stopped, and answers how to leave off. It is the caller's timer with that
+ * start, then that id. One that is neither running nor listed and never was the caller's timer (a teammate's, on their
+ * timesheet) can't be read from here and stays as asked.
+ */
+function followRunning(asked: OverlapEntry, timeZone: string, show: (now: OverlapEntry) => void, gone: () => void): () => void {
+  let id: string | undefined;
+  let start = asked.startedAt;
+  let next: ReturnType<typeof setTimeout>;
+  let left = false;
+  const same = (e: { id: string | null; startedAt: Date }) => (id ? e.id === id : e.startedAt.getTime() === asked.startedAt.getTime());
+
+  /** True once there is nothing more to read. A read that fails is tried again. */
+  const read = async (): Promise<boolean> => {
+    if (document.visibilityState !== "visible") return false;
+    const snapshot = await getTimerAction().catch(() => undefined);
+    if (!snapshot || left) return false;
+    const live = snapshot.running && { ...snapshot.running, startedAt: new Date(snapshot.running.startedAt) };
+    if (live && same(live)) {
+      id = live.id;
+      start = live.startedAt;
+      show({ ...asked, description: live.description, startedAt: start });
+      return false;
+    }
+    const list = await loadEntriesSince(localDate(start, timeZone)).catch(() => undefined);
+    if (!list?.ok || left) return false;
+    const stopped = list.value.entries.find(same);
+    if (stopped) show({ description: stopped.description, startedAt: stopped.startedAt, endedAt: stopped.endedAt });
+    else if (id) gone();
+    return true;
+  };
+  const poll = async () => {
+    if (!(await read()) && !left) next = setTimeout(poll, REREAD_MS);
+  };
+  void poll();
+
+  return () => {
+    left = true;
+    clearTimeout(next);
+  };
 }
 
 type SaveOrConfirmProps = Pick<Props, "disabled" | "onFix" | "onConfirm"> & {
