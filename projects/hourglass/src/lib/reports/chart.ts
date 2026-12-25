@@ -147,22 +147,39 @@ function spread(wanted: number[], gap: number): number[] {
   return wanted.map((_, i) => placed[(i - start + count) % count]!);
 }
 
+/**
+ * Which slices are hatched, by trying every pattern that leaves the thin ones solid (a ring has at most `MAX_SLICES`
+ * and "Other"). The best has the fewest touching slices of one colour and fill, then the fewest such pairs anywhere,
+ * then the most solid slices at the front.
+ */
+function hatching(items: readonly { color: string; share: number }[]): boolean[] {
+  const count = items.length;
+  const twins = items.flatMap((a, i) =>
+    items.flatMap((b, j) => (j > i && a.color === b.color ? [{ i, j, weight: j - i === 1 || j - i === count - 1 ? count * count : 1 }] : [])),
+  );
+  const alike = (hatched: boolean[]) => twins.reduce((sum, { i, j, weight }) => sum + (hatched[i] === hatched[j] ? weight : 0), 0);
+  let best = items.map(() => false);
+  let fewest = alike(best);
+  // The first slice is the highest bit, so that counting up tries it solid first.
+  for (let bits = 1; bits < 2 ** count; bits++) {
+    const hatched = items.map((_, i) => Boolean(bits & (1 << (count - 1 - i))));
+    if (hatched.some((is, i) => is && items[i]!.share < THIN_UNDER)) continue;
+    const score = alike(hatched);
+    if (score < fewest) [best, fewest] = [hatched, score];
+  }
+  return best;
+}
+
 export type SliceMark = { hatched: boolean; label: "inside" | "outside"; angle: number };
 
 /**
  * How each slice of the ring is told apart without its colour. `angle` is where its number goes, in degrees clockwise
  * from twelve o'clock: the middle of the slice, or for a thin one near its middle and clear of the other numbers.
- * Two projects can share a colour, so a repeat is hatched; a thin slice never is, and its larger twin is instead.
+ * Projects can share a colour, so some of its slices are hatched (see `hatching`); a thin slice never is.
  */
 export function sliceMarks(items: readonly { color: string; share: number }[]): SliceMark[] {
   const thin = (i: number) => items[i]!.share < THIN_UNDER;
-  const repeats = (i: number) => items.some((other, j) => j !== i && other.color === items[i]!.color && (j < i || thin(j)));
-  const hatched: boolean[] = [];
-  for (const [i, item] of items.entries()) {
-    // In a run of one colour, the fills take turns.
-    const inRun = items[i - 1]?.color === item.color;
-    hatched.push(!thin(i) && (inRun ? !hatched[i - 1] : repeats(i)));
-  }
+  const hatched = hatching(items);
   const slices = donutSlices(items.map((item) => item.share));
   const middles = slices.map(({ offset, share }) => (offset + share / 2) * 3.6);
   const outside = spread(middles.filter((_, i) => thin(i)), OUTSIDE_GAP);

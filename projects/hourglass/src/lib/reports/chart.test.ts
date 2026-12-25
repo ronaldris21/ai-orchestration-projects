@@ -239,6 +239,36 @@ describe("no two slices that could be taken for one another", () => {
     expect(ring(["a", "a", "a", "a", "b"], [20, 20, 20, 20, 20]).map((m) => m.hatched)).toEqual([false, true, false, true, false]);
   });
 
+  it.each([
+    ["two of them thin", ["k", "k", "k", "e"], [81, 9, 5, 5]],
+    ["two of them across twelve o'clock", ["a", "b", "a", "a"], [25, 25, 25, 25]],
+  ])("tells touching slices apart with three projects of one colour, %s", (_name, colors, shares) => {
+    const hatched = ring(colors, shares).map((m) => m.hatched);
+    colors.forEach((color, i) => {
+      const next = (i + 1) % colors.length;
+      if (color === colors[next] && (shares[i]! >= 6 || shares[next]! >= 6)) expect(hatched[i], `slices ${i} and ${next}`).not.toBe(hatched[next]);
+    });
+  });
+
+  it("leaves no touching slices alike when some pattern tells them all apart (random rings)", () => {
+    let seed = 395;
+    const random = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+    let solvable = 0;
+    for (let run = 0; run < 2000; run++) {
+      const colors = Array.from({ length: 2 + random(8) }, () => "abc"[random(3)]!);
+      const shares = colors.map(() => (random(3) === 0 ? 2 : 20));
+      const hatchesThin = (hatched: boolean[]) => hatched.some((is, i) => is && shares[i]! < 6);
+      const alike = (hatched: boolean[]) => touching(colors).some(([a, b], i) => a === b && hatched[i] === hatched[(i + 1) % colors.length]);
+      const patterns = Array.from({ length: 2 ** colors.length }, (_, n) => colors.map((_, i) => Boolean(n & (1 << i))));
+      const marks = ring(colors, shares).map((m) => m.hatched);
+      expect(hatchesThin(marks)).toBe(false);
+      if (!patterns.some((pattern) => !hatchesThin(pattern) && !alike(pattern))) continue;
+      solvable++;
+      expect(alike(marks), `${colors.join()} at ${shares.join()}`).toBe(false);
+    }
+    expect(solvable).toBeGreaterThan(500);
+  });
+
   it("tells two thin slices of one colour apart by their numbers alone", () => {
     const [first, second] = ring(["shared", "shared", "other"], [2, 2, 96]);
     expect([first!.hatched, second!.hatched]).toEqual([false, false]);
