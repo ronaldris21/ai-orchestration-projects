@@ -818,6 +818,13 @@ for (const theme of THEMES) {
       await snap(page, "profile", theme);
     });
 
+    // CLK-405: the card is below the fold, and the shell scrolls inside its own area, so the page's shot never holds it.
+    test(`profile, your data (${theme})`, async ({ page }) => {
+      await page.goto("/profile");
+      await settle(page);
+      await expect(page.getByRole("form", { name: "Your data" })).toHaveScreenshot(`profile-data-${theme}.png`);
+    });
+
     // System pages (CLK-207). The unknown URL is the root not-found, with no shell around it.
     test(`not found, root, 1440 (${theme})`, async ({ page }) => {
       await page.goto("/this-page-does-not-exist");
