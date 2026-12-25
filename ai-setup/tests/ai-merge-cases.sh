@@ -57,7 +57,8 @@ case "$1 $2" in
         '{number:$n,state:$s,headRefName:$b,headRefOid:$h,isCrossRepository:$fork,mergeCommit:(if $m == "" then null else {oid:$m} end)}'
     done | jq -s . |
       if mode list-full; then jq --argjson l "$limit" '. + [range($l - length) | {number:(1000 + .),state:"MERGED",headRefName:"t/T-99-z",headRefOid:("0" * 40),isCrossRepository:false,mergeCommit:null}]'
-      elif mode list-partial; then jq 'map(if .number == 8 then del(.headRefName) else . end)'
+      elif mode list-partial; then jq 'map(if .number == 8 then del(.isCrossRepository) else . end)'
+      elif mode list-stale; then jq 'map(if .number == 7 then .state = "OPEN" else . end)'
       elif mode list-no-merge-commit; then jq 'map(.mergeCommit = null)'
       elif mode list-unknown-merge-commit; then jq 'map(if .mergeCommit then .mergeCommit.oid = "1" * 40 else . end)'
       else cat; fi ;;
@@ -482,6 +483,12 @@ two t/T-1-x; says "reviewer · REVIEW CHANGES @ $A. 1 blocking."; refused "stack
 refused "stacked: and for the lower one" "approval" 0
 two t/T-1-x; run 7 "$A"; waits "stacked: the upper PR's line does not stop the lower one" 7 '#8'
 round8; says "reviewer · REVIEW CHANGES @ $A"; run 8 "$B"; leaves "stacked, lower landed: its lines no longer count for the upper PR" 8
+
+# A stacked PR can land this one's commits on another base: that proves nothing about a line on them.
+two t/T-1-x; echo main > "$FAKE/pr8/base"; gh pr merge 8 --merge --match-head-commit "$B" 2>/dev/null
+says "reviewer · REVIEW CHANGES @ $A. 1 blocking."; refused "a line on this PR's own unlanded commit counts, though a stacked PR landed it elsewhere" "approval" 1
+# The search index can still list the merged PR as open.
+fresh; mode list-stale; run; landed "the merged PR listed as still open does not keep its own ticket in review"
 
 # The other PR landed through a batch: GitHub reports it merged, with the batch's own merge of its head as mergeCommit.
 batched() {

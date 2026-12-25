@@ -6,11 +6,15 @@
 #   2 PR head == tip of the remote branch; ai-fresh-base exits 0 and the head contains the base tip (a docs-only gap
 #     is refused too, so the tree that lands is the tree CI tested); ai-risk lets it through (a high-risk diff needs PLAN APPROVED)
 #   3 ticket in-review or verified; the newest reviewer line in its log is `REVIEW APPROVED @ <approvedSha>`
-#     (ai_review_verdict in _ai-lib.sh); and the head still carries that patch (ai-patch-equiv)
+#     (ai_review_verdict in _ai-lib.sh); and the head still carries that patch (ai-patch-equiv). A ticket can have
+#     several PRs: a verdict whose commit is proven to be another PR's is set aside first (own_verdicts), every other
+#     line counts
 #   4 ai-review-gate in both modes, for drafts and non-drafts. The PR is read again before it leaves draft and right
-#     before the merge: branch, head and base must be the ones checked, and 3 must still hold. The merge is pinned to
-#     the head.
-#   5 MERGED, from the same branch, head and base: ticket -> testing with a log entry, one log.tsv line, slot returned
+#     before the merge: branch, head and base must be the ones checked, the PR must not be labelled `blocked`, and 3
+#     must still hold. The merge is pinned to the head.
+#   5 MERGED, from the same branch, head and base: ticket -> testing with a log entry, one log.tsv line, slot returned.
+#     While another PR of the ticket is open, or the list cannot be read, the entry is written and the ticket and slot
+#     stay; running it again later decides again
 # ai-guard judges only the command an agent types, so it cannot see the two gh calls in here. This script therefore runs
 # the guard's own judge (ai-review-gate) before them. No flag or variable skips a check: `bash -p` ignores BASH_ENV and
 # exported functions, every inherited variable is dropped, and children get a fixed environment. The project comes from
@@ -55,17 +59,29 @@ mkdir -p "$state" && exec 9>>"$state/merge.lock" || refuse "cannot open $state/m
 if [ -x /usr/bin/lockf ]; then /usr/bin/lockf -s -t 0 9; elif command -v flock >/dev/null; then flock -n -E 75 9; else refuse "neither lockf nor flock is installed"; fi
 case $? in 0) ;; 75) echo "ai-merge: another ai-merge is running" >&2; exit 75 ;; *) refuse "cannot take $state/merge.lock" ;; esac
 
-# read_pr: sets pr_state draft branch head base merge_sha merged_at from gh's stdout; fails on any answer it cannot read.
+# read_pr: sets pr_state draft branch head base merge_sha merged_at labels from gh's stdout; fails on any answer it cannot
+# read. labels is blocked, free or unreadable: never empty, and last, so that it can't shift the fields before it.
 # An empty field shifts the ones after it, so the head's format also proves that nothing before it is missing.
 read_pr() {
   local out
-  out=$(gh pr view "$pr" --json state,isDraft,headRefName,headRefOid,baseRefName,mergeCommit,mergedAt 2>"$state/merge.err") &&
-    out=$(jq -er '[.state, .isDraft, .headRefName, .headRefOid, .baseRefName, (.mergeCommit.oid // "none"), (.mergedAt // "none")] | map(tostring) | @tsv' <<<"$out" 2>>"$state/merge.err") || return 1
-  IFS=$'\t' read -r pr_state draft branch head base merge_sha merged_at <<<"$out"
+  out=$(gh pr view "$pr" --json state,isDraft,headRefName,headRefOid,baseRefName,mergeCommit,mergedAt,labels 2>"$state/merge.err") &&
+    out=$(jq -er '[.state, .isDraft, .headRefName, .headRefOid, .baseRefName, (.mergeCommit.oid // "none"), (.mergedAt // "none"),
+      (.labels | if type == "array" and all(.[]; (.name | type) == "string") then (if any(.[]; .name | ascii_downcase == "blocked") then "blocked" else "free" end) else "unreadable" end)]
+      | map(tostring) | @tsv' <<<"$out" 2>>"$state/merge.err") || return 1
+  IFS=$'\t' read -r pr_state draft branch head base merge_sha merged_at labels <<<"$out"
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] && { [ "$pr_state" != MERGED ] || [[ "$merge_sha $merged_at" =~ ^[0-9a-f]{40}\ [0-9T:-]{19}Z$ ]]; }
 }
-# still_pinned: the PR is open, with the branch, head and base that were checked.
-still_pinned() { read_pr || refuse "gh gave no usable answer for #$pr"; [ "$pr_state $branch $head $base" = "OPEN $pinned" ] || refuse "#$pr is now $pr_state $branch ${head:0:12} into $base, not the checked $pinned"; }
+# not_blocked: the label `blocked` holds a PR back, and so does an answer without a readable label list.
+not_blocked() {
+  [ "$labels" != blocked ] || refuse "#$pr has the label \`blocked\`: it is not merged while it has it"
+  [ "$labels" = free ] || refuse "gh gave no readable label list for #$pr"
+}
+# still_pinned: the PR is open and not blocked, with the branch, head and base that were checked.
+still_pinned() {
+  read_pr || refuse "gh gave no usable answer for #$pr"
+  [ "$pr_state $branch $head $base" = "OPEN $pinned" ] || refuse "#$pr is now $pr_state $branch ${head:0:12} into $base, not the checked $pinned"
+  not_blocked
+}
 # landed_as_checked: a PR that ai-merge merged went into the checked base at the checked head. The pin outlives the run, so
 # running it again does not bookkeep a merge that went somewhere else.
 landed_as_checked() {
@@ -85,11 +101,61 @@ check_ci() {
   step="CI record"
   out=$(clean "$here/ai-ci-record" "$head" "$AI_PROJECT_DIR" 2>&1) || refuse "$out"
 }
-# check_approval <base commit>: the newest verdict approves approvedSha, and the head carries the same patch over that base.
+behind() { git merge-base --is-ancestor "$1" "$2" 2>/dev/null; }  # the first is the second commit, or in its history
+outside() { behind "$1" "$2"; [ $? -eq 1 ]; }                    # proven not to be: an unknown commit proves neither
+# ticket_prs: sets prs to "<number> <state> <head> <merge commit, or zeros without one>" for the ticket's other PRs, in any
+# state. Fails, with prs empty, on an answer it cannot read and on a list that may be cut off.
+ticket_prs() {
+  local out
+  prs=""
+  out=$(gh pr list --state all --search "head:t/$id" --limit 500 --json number,state,headRefName,headRefOid,isCrossRepository,mergeCommit 2>"$state/merge.err") &&
+    out=$(jq -rs --arg b "t/$id" --argjson pr "$pr" '
+      if length != 1 or (.[0] | type) != "array" or (.[0] | length) >= 500 then error("not the whole list") else .[0] end
+      | if all(.[]; (.number | type) == "number" and (.state | type) == "string" and (.headRefName | type) == "string"
+          and (.headRefOid | type == "string" and test("^[0-9a-f]{40}$")) and (.isCrossRepository | type) == "boolean")
+        then .[] else error("an entry lacks a field") end
+      | select((.isCrossRepository | not) and .number != $pr and (.headRefName == $b or (.headRefName | startswith($b + "-"))))
+      | "\(.number) \(.state) \(.headRefOid) \(.mergeCommit.oid // ("0" * 40))"' <<<"$out" 2>>"$state/merge.err") || return 1
+  prs=$out
+}
+# of_another_pr <sha> <base commit>: the commit is proven to be about another PR of the ticket, not this one. Outside this
+# head, another PR's history holding it is enough. Inside this head (the base was merged in after the other PR landed) the
+# base must hold it, and it must be that PR's own: not already in what it landed on, or any old commit would pass.
+of_another_pr() {
+  local sha=$1 in_head="" oid landed
+  if behind "$sha" "$head"; then behind "$sha" "$2" || return 1; in_head=1; fi
+  while read -r _ _ oid landed; do
+    behind "$sha" "$oid" || continue
+    [ -n "$in_head" ] || return 0
+    outside "$sha" "$landed^1" && return 0
+  done <<<"$prs"
+  return 1
+}
+# own_verdicts <base commit>: $state/merge.verdicts is the ticket without the verdicts that are about another of its PRs,
+# for ai_review_verdict to read. The PRs are listed anew each time; without a list every line stays.
+own_verdicts() {
+  local found line sha n oid drop=" "
+  if ticket_prs; then
+    while read -r n _ oid _; do
+      [ -z "$n" ] || git cat-file -e "$oid^{commit}" 2>/dev/null || git fetch -q origin "refs/pull/$n/head" </dev/null 2>/dev/null
+    done <<<"$prs"
+  fi
+  # Only the exact form ai_review_verdict takes, with all 40 characters. Every other line stays.
+  found=$(awk '/^- [^·]*· reviewer[^·]* · REVIEW (APPROVED|CHANGES) @ [0-9a-f]+($|[.:;]( |$)| \(| ·)/ {
+    sha = $0; sub(/^- [^·]*· reviewer[^·]* · REVIEW (APPROVED|CHANGES) @ /, "", sha); match(sha, /^[0-9a-f]+/)
+    if (RLENGTH == 40) print NR, substr(sha, 1, 40) }' "$ticket") || refuse "cannot read $ticket"
+  while read -r line sha; do
+    [ -n "$line" ] && of_another_pr "$sha" "$1" && drop="$drop$line "
+  done <<<"$found"
+  awk -v drop="$drop" '!index(drop, " " NR " ")' "$ticket" >"$state/merge.verdicts" || refuse "cannot write in $state"
+}
+# check_approval <base commit>: the newest verdict about this PR approves approvedSha, and the head carries the same patch
+# over that base.
 check_approval() {
   local out
   step=approval
-  out=$(ai_review_verdict "$ticket") || refuse "$out"
+  own_verdicts "$1"
+  out=$(ai_review_verdict "$state/merge.verdicts") || refuse "$out"
   [ "$out" = "$approved" ] || refuse "$ticket approves $out, not $approved"
   [ "$approved" = "$head" ] || out=$(clean "$here/ai-patch-equiv" "$approved" "$head" "$1" 2>&1) || refuse "$out"
 }
@@ -121,7 +187,7 @@ branch_slots() {
 
 step="read PR"
 read_pr || refuse "gh gave no usable answer for #$pr: $(cat "$state/merge.err")"
-case $pr_state in OPEN) ;; MERGED) merged=1 ;; *) refuse "#$pr is $pr_state" ;; esac
+case $pr_state in OPEN) not_blocked ;; MERGED) merged=1 ;; *) refuse "#$pr is $pr_state" ;; esac
 [[ "$base" =~ ^(dev|main)$ ]] || refuse "#$pr targets $base; only ticket PRs into dev or main are merged here"
 step=ticket
 [[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]] || refuse "$branch is not a ticket branch"
@@ -163,9 +229,9 @@ if [ -z "$merged" ]; then
   fi
   step="fresh base"
   fetch_base && git merge-base --is-ancestor "origin/$base" "$want" || refuse "origin/$base moved during the checks, or cannot be fetched"
+  check_ticket
   step="same PR"
   still_pinned
-  check_ticket
   echo "$pinned" >"$state/merge.pin-$pr" || refuse "cannot write in $state"
   step=merge
   # GitHub can pin the head but not the base, so a retarget in this last instant is caught after the merge.
@@ -191,28 +257,45 @@ else
   fetch_base && git merge-base --is-ancestor "$merge_sha" "origin/$base" || refuse "cannot find the merge commit ${merge_sha:0:12} on origin/$base"
   check_approval "$merge_sha^1"
 fi
+# open_prs: the ticket's other open PRs as "#8 #9", nothing when there is none, "unknown" without a list.
+open_prs() { ticket_prs && awk '$2 == "OPEN" { printf "%s#%s", sep, $1; sep = " " }' <<<"$prs" || echo unknown; }
+# write_ticket <status> <entry>: status and entry land in one rename, so an interrupted run leaves both or neither. An
+# entry another agent appends meanwhile is not overwritten: the ticket must still be the file that was read.
+write_ticket() {
+  cp -p "$ticket" "$state/merge.before" && cp -p "$state/merge.before" "$state/merge.ticket" && awk -v to="$1" -v entry="- $now · ai-merge · $2" \
+    '!done && /^status:/ { print "status: " to; done = 1; next } { print } END { print entry }' "$state/merge.before" >"$state/merge.ticket" || refuse "cannot write in $state"
+  cmp -s "$ticket" "$state/merge.before" && mv "$state/merge.ticket" "$ticket" || refuse "$ticket changed while it was updated, or cannot be written: run the same command again"
+}
 now=$(date -u +%Y-%m-%dT%H:%MZ)
 step="ticket status"
+# The ticket leaves review only when none of its PRs is open. An entry that kept it there is decided again by a later run
+# for the same PR, as long as ai-merge has written nothing to the ticket since.
+open="" old_status=$(ai_ticket_field "$ticket" status)
 if ! grep -q "· ai-merge · PR #$pr merged" "$ticket"; then
-  old_status=$(ai_ticket_field "$ticket" status)
   [[ "$old_status" =~ ^(in-review|verified|testing)$ ]] || refuse "$id is '$old_status', not in-review, verified or testing"
-  # Status and entry land in one rename, so an interrupted run leaves both or neither. An entry another agent appends
-  # meanwhile is not overwritten: the ticket must still be the file that was read.
-  cp -p "$ticket" "$state/merge.before" && cp -p "$state/merge.before" "$state/merge.ticket" && awk -v entry="- $now · ai-merge · PR #$pr merged into $base as ${merge_sha:0:12} (head ${head:0:12}, approved ${approved:0:12}, CI ok and clean) · $old_status → testing." \
-    '!done && /^status:/ { print "status: testing"; done = 1; next } { print } END { print entry }' "$state/merge.before" >"$state/merge.ticket" || refuse "cannot write in $state"
-  cmp -s "$ticket" "$state/merge.before" && mv "$state/merge.ticket" "$ticket" || refuse "$ticket changed while it was updated, or cannot be written: run the same command again"
+  [ "$old_status" = testing ] || open=$(open_prs)
+  entry="PR #$pr merged into $base as ${merge_sha:0:12} (head ${head:0:12}, approved ${approved:0:12}, CI ok and clean)"
+  if [ -z "$open" ]; then write_ticket testing "$entry · $old_status → testing."
+  else write_ticket "$old_status" "$entry; still open: $open · stays $old_status."; fi
+elif [[ "$old_status" =~ ^(in-review|verified)$ && "$(grep '· ai-merge · ' "$ticket" | tail -1)" == *"· ai-merge · PR #$pr merged "*"; still open: "* ]]; then
+  open=$(open_prs)
+  [ -n "$open" ] || write_ticket testing "no other PR of $id is open any more (after PR #$pr) · $old_status → testing."
 fi
 step=log.tsv
 # A hand-written line counts too, whichever of the two SHAs it names.
 grep -qE "merged (PR )?#$pr[^0-9].*(${head:0:7}|${merge_sha:0:7})" "$logfile"
 case $? in
   0) ;;
-  1) printf '%s\tmerge\t%s\tmerged PR #%s into %s at %s (merge %s, approved %s, ci-sha ok+clean) -> testing\n' "$now" "$id" "$pr" "$base" "${head:0:12}" "${merge_sha:0:12}" "${approved:0:12}" >>"$logfile" || refuse "cannot append to $logfile" ;;
+  1) to=testing; [ -z "$open" ] || to="$old_status (still open: $open)"
+    printf '%s\tmerge\t%s\tmerged PR #%s into %s at %s (merge %s, approved %s, ci-sha ok+clean) -> %s\n' "$now" "$id" "$pr" "$base" "${head:0:12}" "${merge_sha:0:12}" "${approved:0:12}" "$to" >>"$logfile" || refuse "cannot append to $logfile" ;;
   *) refuse "cannot read $logfile" ;;
 esac
+step="open PRs"
+[ "$open" != unknown ] || refuse "gh gave no usable list of the PRs of $id, so it stays $old_status: run the same command again. $(cat "$state/merge.err")"
 step=slot
 note=""
-if [ "$(ai_ticket_field "$ticket" status)" != testing ]; then note="slots not touched: $id has left testing"
+if [ "$(ai_ticket_field "$ticket" status)" != testing ]; then
+  if [ -n "$open" ]; then note="slots not touched: $id stays $old_status while $open is open"; else note="slots not touched: $id has left testing"; fi
 elif ! slots=$(branch_slots); then note="cannot read the worktree slots: return them by hand"
 else
   while IFS=$'\t' read -r path lease keep; do
