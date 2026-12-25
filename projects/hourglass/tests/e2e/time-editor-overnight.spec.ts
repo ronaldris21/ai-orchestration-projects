@@ -150,6 +150,20 @@ test("a yes does not stretch a newer start that was not read into more than a da
   expect(await storedRange(db, id)).toEqual([at("00:10", 3), at("23:30", 3)]);
 });
 
+test("a yes does not store another length than the one it named, over a start that was not read", async ({ page, db, workspace }) => {
+  const id = await openEditor(page, db, workspace, at("23:00", 3), at("23:30", 3));
+  await field(page, "End time").fill("01:30");
+  await save(page);
+  await expect(question(page)).toContainText("2:30:00 long");
+  // Under a day with the typed end, 15.5 hours, so only the start the question was about can tell.
+  await db`update time_entries set ${db({ started_at: at("10:00", 3), duration_seconds: 13.5 * 3600 })} where id = ${id}`;
+  await yes(page).click();
+  await expect(page.getByTestId("entry-toast")).toContainText("This entry's times changed somewhere else");
+  await expect(field(page, "Start time")).toHaveValue("10:00");
+  await expect(field(page, "End time")).toHaveValue("01:30");
+  expect(await storedRange(db, id)).toEqual([at("10:00", 3), at("23:30", 3)]);
+});
+
 test.describe("in New York", () => {
   test.use({ timezoneId: "America/New_York" });
 
