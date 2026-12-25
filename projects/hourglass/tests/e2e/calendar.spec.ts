@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
-import { calendarOpened, dateField, shownBox as box } from "./helpers";
+import { calendarOpened, dateField, shownBox as box, typeDates } from "./helpers";
 
 // CLK-26: the calendar's week and day view. Most tests look at a fixed past week (Mon 2026-03-09 to Sun 2026-03-15,
 // after the spring-forward change) so the picture never moves; the tests that need "now" use the real clock.
@@ -389,6 +389,19 @@ test("the date field opens two months and presets; a day picks its whole week, a
   await expect(page.getByTestId("calendar-day-column")).toHaveCount(7);
 });
 
+test("a date typed in the date field opens its week, or its day in Day view, however far back", async ({ page }) => {
+  await page.goto(WEEK);
+  await typeDates(page, { "Go to date": "2024-02-29" });
+  await expect(page).toHaveURL(/view=week&date=2024-02-29$/);
+  await expect(page.getByTestId("calendar-range")).toHaveText("Feb 26 – Mar 3, 2024");
+  await expect(dateField(page)).toBeFocused();
+  await page.getByRole("link", { name: "Day", exact: true }).click();
+  await expect(page.getByTestId("calendar-range")).toHaveText("Thu, Feb 29, 2024");
+  await typeDates(page, { "Go to date": "2024-01-02" });
+  await expect(page).toHaveURL(/view=day&date=2024-01-02$/);
+  await expect(page.getByTestId("calendar-range")).toHaveText("Tue, Jan 2, 2024");
+});
+
 test("zoom steps from 5 to 120 minutes, keeps blocks to the minute and stays in the URL", async ({ page, db, workspace }) => {
   await seed(db, workspace, [{ description: "Standup", start: at(MON, 9), seconds: 15 * 60 }]);
   await page.goto(WEEK);
@@ -466,14 +479,19 @@ test("back-to-back short entries become one stack that opens each of them; no la
   await expect(stack).toHaveCount(0);
 });
 
-test("a week too narrow for every lane keeps them 48px wide and lists the rest behind +N", async ({ page, db, workspace }) => {
-  await seed(db, workspace, ["A", "B", "C", "D"].map((name, i) => ({ description: `Cluster ${name}`, start: at(MON, 9, i * 5), seconds: 3600 })));
-  // At 1440px a day column is about 160px: room for three lanes, one of which is the chip.
+test("a week draws five entries at once; a sixth lane would be under 28px, so the rest are listed behind +N", async ({ page, db, workspace }) => {
+  const cluster = (date: string, count: number) => Array.from({ length: count }, (_, i) => ({ description: `Cluster ${date} ${i}`, start: at(date, 9, i * 5), seconds: 3600 }));
+  await seed(db, workspace, [...cluster(MON, 5), ...cluster("2026-03-10", 6)]);
+  // At 1440px a day column is about 160px.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(WEEK);
+  await calendarOpened(page);
+  await expect(column(page, MON).getByTestId("calendar-block")).toHaveCount(5);
+  await expect(column(page, MON).getByTestId("calendar-stack")).toHaveCount(0);
+  await expect(column(page, "2026-03-10").getByTestId("calendar-block")).toHaveCount(4);
   const stack = page.getByTestId("calendar-stack");
   await expect(stack).toHaveText("+2");
-  for (const item of await page.getByTestId("calendar-block").all()) expect((await box(item)).width).toBeGreaterThanOrEqual(46);
+  for (const item of await page.getByTestId("calendar-block").all()) expect((await box(item)).width).toBeGreaterThanOrEqual(26);
   expect((await box(stack)).width).toBeGreaterThanOrEqual(24);
 });
 
@@ -519,22 +537,73 @@ test("at 375px today stays in view while zooming and after a reload at another z
   await expect(header(page, today)).toBeInViewport({ ratio: 0.9 });
 });
 
-test("a phone's column keeps one entry beside a +N chip that lists the others", async ({ page, db, workspace }) => {
+const cutOff = (el: Element) => el.scrollWidth > el.clientWidth + 1;
+
+test("a phone's column draws three overlapping entries; their names say what a thin lane has no room for", async ({ page, db, workspace }) => {
   await seed(db, workspace, [
     { description: "Homepage build", start: at(MON, 9), seconds: 7200 },
     { description: "Review thread", start: at(MON, 9, 30), seconds: 3600 },
     { description: "Pairing", start: at(MON, 10), seconds: 5400 },
   ]);
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto(`${WEEK}&zoom=120`);
-  await expect(block(page, "Homepage build")).toBeVisible();
-  await expect(page.getByTestId("calendar-block")).toHaveCount(1);
+  await page.goto(WEEK);
+  await calendarOpened(page);
+  await expect(page.getByTestId("calendar-block")).toHaveCount(3);
+  await expect(page.getByTestId("calendar-stack")).toHaveCount(0);
+  for (const item of await page.getByTestId("calendar-block").all()) expect((await box(item)).width).toBeGreaterThanOrEqual(26);
+  await expect(block(page, "Homepage build")).toHaveText("Homepage build");
+  await expect(block(page, "Homepage build")).toHaveAccessibleName(/^Homepage build, 2:00:00, /);
+});
+
+test("with five entries at once a phone keeps the longest and lists the others whole behind a +3 that is not cut", async ({ page, db, workspace }) => {
+  const long = "Rollback and database check with the hosting provider on the other line";
+  await seed(db, workspace, [
+    { description: "Customer messages", start: at(MON, 9), seconds: 7200 },
+    { description: "Incident: checkout is down", start: at(MON, 9, 5), seconds: 3 * 3600 },
+    { description: long, start: at(MON, 9, 30), seconds: 5400 },
+    { description: "Status page updates", start: at(MON, 10), seconds: 3600 },
+    { description: "Postmortem outline", start: at(MON, 10, 15), seconds: 5400 },
+  ]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(WEEK);
+  await calendarOpened(page);
+  await expect(page.getByTestId("calendar-block")).toHaveCount(2);
+  const [longest, other] = [await box(block(page, "Incident")), await box(block(page, "Customer messages"))];
+  expect(longest.x).toBeLessThan(other.x);
   const stack = page.getByTestId("calendar-stack");
-  await expect(stack).toHaveText("+2");
-  expect((await box(block(page, "Homepage build"))).width).toBeGreaterThanOrEqual(46);
-  expect((await box(stack)).width).toBeGreaterThanOrEqual(24);
+  await expect(stack).toHaveText("+3");
+  const chip = await box(stack);
+  expect(chip.width).toBeGreaterThanOrEqual(24);
+  expect(chip.height).toBeGreaterThanOrEqual(24);
+  expect(await stack.locator("span").evaluate(cutOff)).toBe(false);
+
   await stack.click();
-  await expect(page.getByRole("dialog", { name: "+2 more entries" }).getByRole("button")).toHaveCount(2);
+  const list = page.getByRole("dialog", { name: "+3 more entries" });
+  await expect(list.getByRole("button")).toHaveCount(3);
+  const name = list.getByText(long, { exact: true });
+  await expect(name).toBeInViewport({ ratio: 1 });
+  expect(await name.evaluate(cutOff)).toBe(false);
+  await list.getByRole("button", { name: /Status page updates/ }).click();
+  await expect(page.getByRole("dialog", { name: "Edit entry" })).toBeVisible();
+});
+
+test("a short entry covers no text: a longer one starts its title below it, one without room sits beside it", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [
+    { description: "Quick call", start: at(MON, 9), seconds: 300 },
+    { description: "Long build", start: at(MON, 9, 5), seconds: 175 * 60 },
+    { description: "Ping", start: at("2026-03-10", 9), seconds: 300 },
+    { description: "Half an hour", start: at("2026-03-10", 9, 10), seconds: 1800 },
+  ]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(WEEK);
+  await calendarOpened(page);
+  const call = await box(block(page, "Quick call"));
+  const title = await box(block(page, "Long build").locator("span").first());
+  expect(title.y).toBeGreaterThanOrEqual(call.y + call.height);
+  const ping = await box(block(page, "Ping"));
+  const half = await box(block(page, "Half an hour"));
+  expect(half.x + half.width).toBeLessThanOrEqual(ping.x + 1);
+  await expect(page.getByTestId("calendar-stack")).toHaveCount(0);
 });
 
 test("on a phone, cues belong to the columns on screen and never sit over the gutter", async ({ page, db, workspace }) => {
