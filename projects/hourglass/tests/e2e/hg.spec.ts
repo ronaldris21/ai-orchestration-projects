@@ -213,6 +213,7 @@ test.describe("desktop: pnpm hg", () => {
     expect(refused.json).toMatchObject({ ok: false, steps: [{ ok: true }, { ok: false, error: "customer workspace", workspace: "Nomad Dev" }] });
     expect(refused.json.steps).toHaveLength(2);
 
+    // eslint-disable-next-line no-restricted-properties -- proves nothing was autosaved: an absent write has no state to wait for
     await page.waitForTimeout(1500);
     await page.reload();
     await expect(bar.getByPlaceholder("What are you working on?")).toHaveValue("customer original");
