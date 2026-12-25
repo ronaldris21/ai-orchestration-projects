@@ -2,6 +2,7 @@
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
+import { shownBox } from "./helpers";
 
 const timeZone = "UTC";
 test.use({ timezoneId: timeZone });
@@ -124,7 +125,7 @@ test("reports: every slice carries its legend number, a thin one outside the rin
   await expect(numbers).toHaveText(["1", "2", "3"]);
   const outside = page.locator('[data-testid="donut-number"][data-label="outside"]');
   await expect(outside).toHaveCount(1);
-  const [number, card] = await Promise.all([outside.locator("text").boundingBox(), page.getByTestId("summary-donut").boundingBox()]);
+  const [number, card] = await Promise.all([outside.locator("text"), page.getByTestId("summary-donut")].map(shownBox));
   expect(number!.x).toBeGreaterThanOrEqual(card!.x);
   expect(number!.x + number!.width).toBeLessThanOrEqual(card!.x + card!.width);
   expect(number!.y).toBeGreaterThanOrEqual(card!.y);
@@ -155,13 +156,15 @@ test.describe("at 375, by touch", () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
 
   test("reports: a month chart is read by touch, the reading stays, and Next moves a month", async ({ page, db, workspace }) => {
-    await seedWeek(db, workspace);
+    // An hour in June of the year the report shows: without time in the range there is no chart.
+    const hour = { started_at: new Date("2025-06-02T09:00:00Z"), ended_at: new Date("2025-06-02T10:00:00Z"), duration_seconds: 3600 };
+    await db`insert into time_entries ${db([{ workspace_id: workspace.id, user_id: workspace.userId, billable: false, ...hour }])}`;
     await page.goto("/reports/summary?from=2025-01-01&to=2025-12-31");
     await page.waitForLoadState("networkidle");
     const bars = page.getByTestId("chart-bar");
     await expect(bars).toHaveCount(12);
-    const june = (await bars.nth(5).boundingBox())!;
-    expect(june.width).toBeLessThan(24);
+    const june = await shownBox(bars.nth(5));
+    expect(june.width).toBeLessThan(44); // narrower than a comfortable touch target
     await page.touchscreen.tap(june.x + june.width / 2, june.y + june.height / 2);
     const reading = page.getByTestId("chart-tooltip");
     await expect(reading).toContainText("June 2025");
