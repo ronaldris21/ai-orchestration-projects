@@ -189,7 +189,7 @@ function DescriptionFilter({ value, onCommit }: { value: string; onCommit: (valu
       }}
       onEnter={() => commit(draft)}
       onBlur={() => commit(draft)}
-      className="min-w-0 max-md:col-span-2 md:min-w-40 md:flex-1 md:max-w-64"
+      className="min-w-0 max-md:col-span-2 md:min-w-45 md:flex-1 md:max-w-64"
     />
   );
 }

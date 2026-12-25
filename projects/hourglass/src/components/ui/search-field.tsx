@@ -43,8 +43,8 @@ export function SearchField({ label, value, onChange, onClear, placeholder = "Se
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing) onEnter?.();
         }}
-        // The browser's own clear button would sit beside ours.
-        className="pr-9 pl-9 [&::-webkit-search-cancel-button]:appearance-none"
+        // The browser's own clear button would sit beside ours, which takes room only when there is text to clear.
+        className={cn("pl-9 [&::-webkit-search-cancel-button]:appearance-none", value === "" ? "pr-2" : "pr-9")}
       />
       {value !== "" && (
         <button
