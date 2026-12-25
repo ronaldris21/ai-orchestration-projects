@@ -3,13 +3,13 @@ import "server-only";
 // user and the workspace come from the session and from nowhere else, and no role widens what the file holds. The columns
 // shared with the Detailed CSV read as they do there (a test compares the two): ISO dates and exact durations in the
 // profile's time zone, whatever the display preferences.
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { timeEntries } from "@/db/schema";
+import { clients, projects, timeEntries } from "@/db/schema";
 import { MAX_EXPORT_ENTRIES, toCsv } from "@/lib/reports/csv";
 import { createStamper, formatDuration, localDate } from "@/lib/time";
-import { getContext } from "../context";
-import { loadEntryViews, NEWEST_FIRST } from "../entry-refs";
+import { getContext, type Context } from "../context";
+import { loadEntryViews, NEWEST_FIRST, type Executor } from "../entry-refs";
 import { finishedRow } from "../entry-row";
 
 /** `name` holds the day for the user and nothing else: no workspace or user name. */
@@ -31,22 +31,63 @@ const COLUMNS: readonly (readonly [string, (entry: Finished, stamp: Stamp) => st
   ["Duration (decimal hours)", (e) => (e.durationSeconds / 3600).toFixed(6)],
 ];
 
-const tooMany = (count: number) => {
-  const [has, holds] = [count, MAX_EXPORT_ENTRIES].map((n) => n.toLocaleString("en-US"));
-  return `You have ${has} time entries and one file holds up to ${holds}. Export them in shorter date ranges from Reports, Detailed.`;
-};
+/**
+ * The most bytes of text one file takes: descriptions and the names of projects, clients and tags. The file is built in
+ * memory, and on the 768m containers (a 432 MB heap) 61 MB of text worked and 150 MB ended the server process, for
+ * everybody. Two people may press at once, so this stays under half of what worked.
+ */
+const MAX_EXPORT_TEXT_BYTES = 25_000_000;
+
+/** What one entry adds to that. Tags come from a subquery, so an entry is counted once. */
+const ENTRY_TEXT_BYTES = sql`octet_length(${timeEntries.description})
+  + coalesce(octet_length(${projects.name}), 0) + coalesce(octet_length(${clients.name}), 0)
+  + coalesce((select sum(octet_length(t.name)) from time_entry_tags l join tags t on t.workspace_id = l.workspace_id and t.id = l.tag_id
+      where l.time_entry_id = ${timeEntries.id} and l.workspace_id = ${timeEntries.workspaceId}), 0)`;
+
+const SHORTER = "Export them in shorter date ranges from Reports, Detailed.";
+
+/** Why these rows can't be one file, or null. Counted and measured in the database, before a row is read. */
+async function tooBig(ex: Executor, where: SQL | undefined): Promise<string | null> {
+  const [sums] = await ex
+    .select({ count: sql<string>`count(*)`, bytes: sql<string>`coalesce(sum(${ENTRY_TEXT_BYTES}), 0)::bigint` })
+    .from(timeEntries)
+    .leftJoin(projects, and(eq(projects.id, timeEntries.projectId), eq(projects.workspaceId, timeEntries.workspaceId)))
+    .leftJoin(clients, and(eq(clients.id, projects.clientId), eq(clients.workspaceId, projects.workspaceId)))
+    .where(where);
+  const count = Number(sums?.count ?? 0);
+  if (count > MAX_EXPORT_ENTRIES) {
+    const [has, holds] = [count, MAX_EXPORT_ENTRIES].map((n) => n.toLocaleString("en-US"));
+    return `You have ${has} time entries and one file holds up to ${holds}. ${SHORTER}`;
+  }
+  if (Number(sums?.bytes ?? 0) > MAX_EXPORT_TEXT_BYTES) {
+    return `Your time entries hold more than ${MAX_EXPORT_TEXT_BYTES / 1_000_000} MB of text, the most one file takes. ${SHORTER}`;
+  }
+  return null;
+}
+
+/** Who has a file being made, in this process: one at a time per person, so a second press can't add its memory. */
+const making = new Set<string>();
 
 export async function myEntriesCsv(): Promise<MyEntriesFile> {
   const me = await getContext();
+  if (making.has(me.user.id)) return { ok: false, error: "Your file is already being made. Wait for it to arrive, then try again." };
+  making.add(me.user.id);
+  try {
+    return await writeFile(me);
+  } finally {
+    making.delete(me.user.id);
+  }
+}
+
+function writeFile(me: Context): Promise<MyEntriesFile> {
   // A running timer has no end yet and is not in the file.
   const mine = and(eq(timeEntries.workspaceId, me.workspace.id), eq(timeEntries.userId, me.user.id), isNotNull(timeEntries.endedAt));
   const stamp = createStamper(me.user.timezone);
 
   return getDb().transaction(
     async (tx): Promise<MyEntriesFile> => {
-      const [sums] = await tx.select({ count: sql<string>`count(*)` }).from(timeEntries).where(mine);
-      const count = Number(sums?.count ?? 0);
-      if (count > MAX_EXPORT_ENTRIES) return { ok: false, error: tooMany(count) };
+      const refusal = await tooBig(tx, mine);
+      if (refusal) return { ok: false, error: refusal };
       const entries = (await loadEntryViews(tx, mine, NEWEST_FIRST)).flatMap((row) => finishedRow(row) ?? []);
       const header = COLUMNS.map(([name]) => name);
       const rows = entries.map((entry) => COLUMNS.map(([, cell]) => cell(entry, stamp)));
