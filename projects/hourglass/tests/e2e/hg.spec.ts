@@ -231,13 +231,14 @@ test.describe("desktop: pnpm hg", () => {
     const memberEmail = `member-${Date.now()}@sandbox.hourglass.test`;
     const invite = await owner(
       "goto", "/team",
+      "--then", "click", "--role", "button", "--name", "Invite",
       "--then", "fill", "--label", "Add new member", "--value", memberEmail,
       "--then", "select", "--label", "Role", "--option", "admin",
-      "--then", "click", "--role", "button", "--name", "Invite",
+      "--then", "click", "--role", "button", "--name", "Create invite",
       "--then", "snapshot", "--aria",
     );
-    expect(invite.json).toMatchObject({ ok: true, steps: [{}, {}, { command: "select", values: ["admin"] }, {}, {}] });
-    const invitePath = /\/invite\/[\w-]+/.exec(String((invite.json.steps as { aria?: string }[])[4].aria))?.[0];
+    expect(invite.json).toMatchObject({ ok: true, steps: [{}, {}, {}, { command: "select", values: ["admin"] }, {}, {}] });
+    const invitePath = /\/invite\/[\w-]+/.exec(String((invite.json.steps as { aria?: string }[])[5].aria))?.[0];
     expect(invitePath).toBeTruthy();
 
     const join = await member(
