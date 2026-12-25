@@ -91,7 +91,7 @@ function NarrowText({ block, duration, height, wraps }: TextProps & { wraps: boo
  */
 function RunningText({ block, duration, height, beside }: TextProps & { beside: boolean }) {
   const { description, project } = block.entry;
-  const elapsed = <span className={cn("shrink-0 tracking-tighter tabular-nums", !beside && height < 2 * LINE_PX && "sr-only")}>{duration}</span>;
+  const elapsed = <span className={cn("shrink-0 tracking-tighter tabular-nums", !beside && linesFor(height) === 1 && "sr-only")}>{duration}</span>;
   return (
     <>
       <span className={cn("flex shrink-0", beside ? "gap-1" : "flex-col")}>

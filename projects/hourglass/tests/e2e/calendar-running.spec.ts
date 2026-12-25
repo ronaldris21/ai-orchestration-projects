@@ -194,6 +194,18 @@ test("a running block under 24 minutes is drawn over the now line, with its puls
   expect(await running(page).locator("..").evaluate(zIndex)).toBeGreaterThan(lineZ);
 });
 
+test("on a phone a timer of 33 minutes shows no sliced line: its block is too low for a second one", async ({ page, db, workspace }) => {
+  await seedRunning(db, workspace, "Half an hour in", ago(33 / 60));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/calendar");
+  await calendarOpened(page);
+  const block = await shownBox(running(page));
+  expect(block.height).toBeLessThan(36);
+  const bottoms = await running(page).locator("span").evaluateAll((spans) => spans.filter((s) => s.textContent && s.clientWidth !== 1).map((s) => s.getBoundingClientRect().bottom));
+  expect(bottoms.length).toBeGreaterThan(0);
+  expect(Math.max(...bottoms)).toBeLessThanOrEqual(block.y + block.height);
+});
+
 test("the running block and its dialog follow the user's time format", async ({ page, db, workspace }) => {
   await db`update "user" set time_format = '24h' where id = ${workspace.userId}`;
   const start = ago(2);
