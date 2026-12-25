@@ -236,8 +236,8 @@ describe("team, workspace, profile and auth actions", () => {
     await expectNoServerError((g) => account.changeMemberRole(undefined, form({ userId: g, role: "admin" })));
     await expectNoServerError((g) => account.changeMemberRole(undefined, form({ userId: ids.member, role: g })));
     await expectNoServerError((g) => account.removeMemberAction(undefined, form({ userId: g })));
-    await expectNoServerError((g) => account.revokeInviteAction(form({ inviteId: g })), { answers: ["nothing"] });
-    await expectNoServerError((g) => account.keepInviteAction(form({ inviteId: g })), { answers: ["nothing"] });
+    await expectNoServerError((g) => account.revokeInviteAction(undefined, form({ inviteId: g })));
+    await expectNoServerError((g) => account.keepInviteAction(undefined, form({ inviteId: g })));
     await expectNoServerError((g) => account.renameWorkspaceAction(undefined, form({ name: g })), TEXT);
     await expectNoServerError((g) => account.acceptInviteAction(undefined, form({ token: g })));
   });
