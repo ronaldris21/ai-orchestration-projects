@@ -16,17 +16,17 @@ export async function download(href: string): Promise<Unsaved | null> {
     // Plain text only: a proxy in front of the app may answer 503 with a page of HTML.
     if (EXPLAINED.includes(res.status) && type.startsWith("text/plain")) return { refusal: await res.text() };
     if (!res.ok || !type.startsWith("text/csv")) return { failure: "server-error" };
-    // Rejects when the connection breaks off half way.
-    const file = await res.blob();
-    save(file, /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "hourglass.csv");
+    await save(res);
     return null;
   } catch {
     return { failure: "no-answer" };
   }
 }
 
-function save(file: Blob, name: string) {
-  const href = URL.createObjectURL(file);
+async function save(res: Response) {
+  // Rejects when the connection breaks off half way, so a part is never saved as the file.
+  const href = URL.createObjectURL(await res.blob());
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "hourglass.csv";
   Object.assign(document.createElement("a"), { href, download: name }).click();
   // Not at once: Safari may still be reading the file after the click returns.
   setTimeout(() => URL.revokeObjectURL(href), REVOKE_AFTER_MS);
