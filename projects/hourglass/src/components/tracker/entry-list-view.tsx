@@ -28,13 +28,17 @@ type List = Page & { empty?: { label: string; before: string }; unread?: boolean
 /** The browser's last read of the list, with the server's page that was on screen when it was asked for. */
 type Read = { list: List; under: Page };
 
-/** `next`, with the object from `prev` for every entry that has not changed: its memoized row does not render again. */
-function keepUnchanged(prev: readonly EntryView[], next: EntryView[]): EntryView[] {
+/**
+ * `next`, with the object from `prev` for every entry that has not changed: its memoized row does not render again. With
+ * nothing changed at all it is `prev` itself, so the list is not grouped by week and day again either.
+ */
+function keepUnchanged(prev: EntryView[], next: EntryView[]): EntryView[] {
   const old = new Map(prev.map((e) => [e.id, e]));
-  return next.map((e) => {
+  const out = next.map((e) => {
     const was = old.get(e.id);
     return was && JSON.stringify(was) === JSON.stringify(e) ? was : e;
   });
+  return out.length === prev.length && out.every((e, i) => e === prev[i]) ? prev : out;
 }
 
 /**
