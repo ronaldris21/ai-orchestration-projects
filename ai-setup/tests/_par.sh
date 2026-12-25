@@ -11,10 +11,10 @@ par() {
   while [ "$(jobs -rp | wc -l)" -ge "${PAR_JOBS:-4}" ]; do sleep 0.05; done
   par_n=$((par_n + 1))
   par_files[par_n]=$(mktemp "$par_dir/XXXXXX") || exit 1
-  local name="$*"   # what par_done calls a job that crashed or stayed silent: on one line, and short
-  name=${name//[[:cntrl:]]/ }
-  [ "${#name}" -le 100 ] || name=${name:0:100}...
-  par_names[par_n]=$name
+  # What par_done calls a job that crashed or stayed silent: on one line, and short. No local: the job would see it.
+  par_names[par_n]="$*"
+  par_names[par_n]=${par_names[par_n]//[[:cntrl:]]/ }
+  [ "${#par_names[par_n]}" -le 100 ] || par_names[par_n]=${par_names[par_n]:0:100}...
   "$@" > "${par_files[par_n]}" 2>&1 < /dev/null &
   par_pids[par_n]=$!
 }

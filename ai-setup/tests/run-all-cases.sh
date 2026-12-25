@@ -107,6 +107,8 @@ done
 helper a 'row() { return 3; }; par row "$(printf "first line\n\tsecond line %0300d" 0)"; par_done'; commit; run
 line=$(grep -m1 'ended with exit 3' <<<"$out")
 ok "$([[ "$line" == *'exit 3: row first line  second line 000'*'...' ]] && [ "${#line}" -lt 200 ] && echo 1)" "a long name over several lines is shown short, on one line" "rc=$rc $out"
+helper a 'name=mine; row() { if [ "$name" = mine ]; then echo "ok    own name"; else echo "FAIL  name is $name"; fi; }; par row; par_done'; commit; run
+ok "$([ $rc = 0 ] && is "$green" && echo 1)" "a job reads the suite's own variables, not those of par" "rc=$rc $out"
 helper a 'echo "ok    a"; par_done'; commit; run
 ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "par_done with nothing started fails" "rc=$rc $out"
 # A started job nobody read fails its suite, whichever way the suite ends; the suite's own EXIT trap still runs.
