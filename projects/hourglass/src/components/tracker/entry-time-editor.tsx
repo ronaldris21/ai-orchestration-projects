@@ -51,6 +51,25 @@ export function EntryTimeEditor({ entry, timeZone, onSave, children }: Props) {
 
 const clockInput = "text-center tabular-nums";
 
+type FooterProps = { question: Asked | null; disabled: boolean; onSave: (range: Range, confirmed: boolean) => void; onFix: () => void; onCancel: () => void };
+
+/** The bottom of the editor: the question on show, else Cancel and Save. */
+function Footer({ question, disabled, onSave, onFix, onCancel }: FooterProps) {
+  if (question && "seconds" in question) {
+    return <OvernightConfirm plain seconds={question.seconds} disabled={disabled} onFix={onFix} onConfirm={() => onSave(question.range, false)} />;
+  }
+  return (
+    <SaveOrConfirm
+      size="sm"
+      asked={question?.concerns ?? null}
+      disabled={disabled}
+      onCancel={onCancel}
+      onFix={onFix}
+      onConfirm={() => question && onSave(question.range, true)}
+    />
+  );
+}
+
 function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "timeZone" | "onSave"> & { onClose: () => void }) {
   // `entry` moves on under the open editor, and Save writes only what was typed over it (CLK-418).
   const { shown, values, type, leave } = useEditedFields<RangeFields>(rangeFields(entry, timeZone));
@@ -62,8 +81,6 @@ function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "
   const { wallClock } = useFormat();
   const preview = editEntryRange(values, entry, timeZone, wallClock);
   const question = standing(asked, preview);
-  const overnight = question && "seconds" in question ? question : null;
-  const overlap = question && "concerns" in question ? question : null;
   // Why Save refused, for as long as it would: a newer time may have put it right.
   const error = refused && !preview.ok ? preview.error : null;
   const skipped = !preview.ok && preview.field ? preview.error : null;
@@ -107,7 +124,7 @@ function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "
       }}
       onKeyDown={(e) => {
         // Escape says no to "ends the next day?" from anywhere in the editor: closing it would drop what was typed.
-        if (e.key !== "Escape" || !overnight) return;
+        if (e.key !== "Escape" || !question || !("seconds" in question)) return;
         e.stopPropagation();
         fixTimes();
       }}
@@ -129,18 +146,7 @@ function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "
         </div>
       </div>
       <ClockNotes error={error ?? skipped} notes={preview.ok ? occurrenceNotes([preview.startAt, preview.endAt], timeZone, wallClock) : []} />
-      {overnight ? (
-        <OvernightConfirm plain seconds={overnight.seconds} disabled={saving} onFix={fixTimes} onConfirm={() => void save(overnight.range, false)} />
-      ) : (
-        <SaveOrConfirm
-          size="sm"
-          asked={overlap?.concerns ?? null}
-          disabled={saving}
-          onCancel={onClose}
-          onFix={fixTimes}
-          onConfirm={() => overlap && void save(overlap.range, true)}
-        />
-      )}
+      <Footer question={question} disabled={saving} onSave={save} onFix={fixTimes} onCancel={onClose} />
     </form>
   );
 }
