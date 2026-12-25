@@ -10,7 +10,7 @@ import { useListFilters } from "./use-list-filters";
 const router = { replace: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/things" }));
 
-let landings: (() => void)[] = [];
+const landings: (() => void)[] = [];
 const land = () =>
   act(async () => {
     landings.splice(0).forEach((done) => done());
