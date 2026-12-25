@@ -80,11 +80,12 @@ export async function updateTimerAction(
 
 /**
  * Moves the running timer's start. A start that moves over the caller's other entries comes back as `code: "confirm"`
- * (nothing saved) until `confirmed` is true.
+ * (nothing saved) until `confirmed` is true. `shownStart` is the start the editor showed; when the timer has another one, the
+ * answer is a conflict with it (CLK-422).
  */
-export async function updateTimerStartAction(id: string, startAt: string, confirmed: boolean): Promise<Confirmable<RunningTimer>> {
+export async function updateTimerStartAction(id: string, startAt: string, confirmed: boolean, shownStart: Date): Promise<Confirmable<RunningTimer>> {
   if (!isUuid(id)) return NOT_RUNNING;
-  const r = await updateRunningTimer(id, { startAt, confirmed });
+  const r = await updateRunningTimer(id, { startAt, confirmed, expected: { startAt: shownStart, endAt: null } });
   if (!r.ok && r.code === "confirm") return { ok: false, code: "confirm", error: r.error, concerns: toConcernsWire(r.concerns) };
   return r.ok ? runningAfter(r.value.id) : failure(r);
 }

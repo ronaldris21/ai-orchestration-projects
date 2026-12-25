@@ -64,12 +64,12 @@ describe("movedTimes: what a Save of the time editor sends (CLK-418)", () => {
     expect(movedTimes(range("2026-12-08T09:00:00Z", "2026-12-09T10:00:00Z"), day)).toEqual({ endAt: at("2026-12-09T10:00:00Z") });
   });
 
-  it("sends both sides of a range that becomes a day or more, as on the 25 hour day the clocks go back", () => {
-    // New York, 2026-11-01: 00:30 to a typed 23:45 is 24 h 15 m.
+  it("sends only the moved side also of a range that becomes a day or more, as on the 25 hour day the clocks go back", () => {
+    // New York, 2026-11-01: 00:30 to a typed 23:45 is 24 h 15 m. The server knows the sender saw the start (CLK-422).
     const was = span("2026-11-01T04:30:00Z", "2026-11-02T03:00:00Z");
     const typed = editEntryRange({ ...rangeFields(was, NY), end: "23:45" }, was, NY);
     expect(typed).toMatchObject({ ok: true });
-    expect(movedTimes(typed as { startAt: Date; endAt: Date }, was)).toEqual(range("2026-11-01T04:30:00Z", "2026-11-02T04:45:00Z"));
+    expect(movedTimes(typed as { startAt: Date; endAt: Date }, was)).toEqual({ endAt: at("2026-11-02T04:45:00Z") });
   });
 });
 
@@ -246,7 +246,7 @@ describe("a typed end past midnight (CLK-432)", () => {
     const through = span("2026-11-01T03:00:00Z", "2026-11-01T06:00:00Z");
     const { range, asked } = typed(through, { end: "22:30" });
     expect(asked).toBe(24.5 * 3600);
-    expect(movedTimes(range, through)).toEqual({ startAt: through.startedAt, endAt: at("2026-11-02T03:30:00Z") });
+    expect(movedTimes(range, through)).toEqual({ endAt: at("2026-11-02T03:30:00Z") });
   });
 
   it("keeps the limit on the years", () => {

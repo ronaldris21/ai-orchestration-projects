@@ -190,7 +190,8 @@ describe("detailed report pages", () => {
 });
 
 describe("edits from the detailed report", () => {
-  const span = { startAt: "2026-11-05T09:00:00Z", endAt: "2026-11-05T11:00:00Z" };
+  // With the times the row showed (CLK-422): the hour `annsEntry` adds.
+  const span = { startAt: "2026-11-05T09:00:00Z", endAt: "2026-11-05T11:00:00Z", expected: { startAt: "2026-11-05T09:00:00Z", endAt: "2026-11-05T10:00:00Z" } };
 
   async function annsEntry() {
     const w = await world();

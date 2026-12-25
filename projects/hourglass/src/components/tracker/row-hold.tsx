@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { Edits } from "./entry-edits";
 import type { EntryView } from "./entry-row";
 
 /**
@@ -65,10 +66,19 @@ export function placeHeld(entries: EntryView[], held: Held, workspaceId: string,
   return { placed, current };
 }
 
+/**
+ * Held rows with what this tab learnt of their entries since they were held, for a row the list lost: the times a refused
+ * save answered with (CLK-422).
+ */
+export function withPatches(held: Held, patched: Edits["patched"]): Held {
+  return Object.fromEntries(Object.entries(held).map(([id, h]) => [id, patched[id] ? { ...h, entry: { ...h.entry, ...patched[id] } } : h]));
+}
+
 /** `placeHeld` over the list on screen, with the function its rows hold themselves with. */
-export function useHeldRows(entries: EntryView[], workspaceId: string, removed: readonly string[]) {
+export function useHeldRows(entries: EntryView[], workspaceId: string, { removed, patched }: Edits) {
   const [held, setHeld] = useState<Held>({});
-  const rows = useMemo(() => placeHeld(entries, held, workspaceId, removed), [entries, held, workspaceId, removed]);
+  const known = useMemo(() => withPatches(held, patched), [held, patched]);
+  const rows = useMemo(() => placeHeld(entries, known, workspaceId, removed), [entries, known, workspaceId, removed]);
   const latest = useRef({ rows, workspaceId });
   useEffect(() => {
     latest.current = { rows, workspaceId };

@@ -20,6 +20,8 @@ import "server-only";
 //   Expired tombstones are purged by src/server/tombstone-purge.ts, never in a user's transaction.
 // - A new entry may name its own id (CLK-423). A send whose id is already stored for this owner and workspace, with the
 //   same times, is a repeat: success with that entry, nothing written or asked. Any other use of a taken id is refused.
+// - A change of times may name the times its sender was shown (`expected`, CLK-422; the actions require them). When the
+//   locked row has others, and not already what is asked for, nothing is written: "conflict" with the current times.
 // - Every write of an entry's start or end (CLK-184, CLK-219, CLK-223: createEntry, updateEntry, updateRunningTimer, and
 //   Duplicate through createEntry) asks first (code "confirm", nothing saved) when the new range overlaps the entry owner's own entries in the workspace
 //   (createEntry also when it starts after now). The same input with `confirmed: true` saves it; overlaps are allowed once confirmed.
@@ -55,6 +57,7 @@ import {
   runningTimerPatch,
   secondsBetween,
   startTimerInput,
+  toWholeSecond,
   updateEntryPatch,
   type CreateEntryInput,
   type ListEntriesInput,
@@ -67,9 +70,11 @@ import { UUID, type Db } from "./workspaces";
 
 export type { EntryView, TimeEntry };
 export type EntryErrorCode = "not_found" | "invalid" | "conflict";
+/** An entry's two times; a running timer has no end. */
+export type ShownTimes = { startAt: Date; endAt: Date | null };
 export type EntryResult<T> =
   | { ok: true; value: T }
-  | { ok: false; code: EntryErrorCode; error: string; fieldErrors?: Record<string, string[]> };
+  | { ok: false; code: EntryErrorCode; error: string; fieldErrors?: Record<string, string[]>; current?: ShownTimes };
 /** A timer whose stop the caller hasn't heard back about, and how long ago Stop was pressed. */
 export type Stopping = { id: string; agoMs: number };
 /** The previous running timer that startTimer stopped, or discarded when it had run for less than a second. */
@@ -385,13 +390,13 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
   const { db, me } = await caller();
   const parsed = runningTimerPatch.safeParse(patch);
   if (!parsed.success) return invalid(parsed.error);
-  const { startAt, projectId, tagIds, billable, confirmed, ...rest } = parsed.data;
+  const { startAt, projectId, tagIds, billable, confirmed, expected, ...rest } = parsed.data;
   return refGuarded(() =>
     withTimerLock(db, me.user.id, async (tx) => {
       const running = await runningHere(tx, me);
       if (!running || typeof id !== "string" || running.id !== id) return fail("not_found", "This timer isn't running anymore.");
       if (startAt) {
-        const refused = await refuseStartMove(tx, running, startAt, confirmed === true);
+        const refused = await refuseStartMove(tx, running, { startAt, expected, confirmed });
         if (refused) return refused;
       }
       const plan = await planRefs(tx, me.workspace.id, running, { projectId, tagIds, billable });
@@ -408,8 +413,17 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
   );
 }
 
-/** Why a running timer's start can't move to `startAt` yet: the time is not valid, or it overlaps the owner's entries and isn't confirmed. Null when it can. */
-async function refuseStartMove(tx: Tx, running: TimeEntry, startAt: Date, confirmed: boolean): Promise<EntryResult<never> | NeedsConfirmation | null> {
+/**
+ * Why a running timer's start can't move to `startAt` yet: the sender was shown another start, the time is not valid, or it
+ * overlaps the owner's entries and isn't confirmed. Null when it can.
+ */
+async function refuseStartMove(
+  tx: Tx,
+  running: TimeEntry,
+  { startAt, expected, confirmed }: { startAt: Date; expected: ShownTimes | undefined; confirmed: boolean | undefined },
+): Promise<EntryResult<never> | NeedsConfirmation | null> {
+  const changed = changedSince(running, expected, { startAt });
+  if (changed) return changed;
   const problem = runningProblem(startAt, await dbNow(tx));
   if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startAt: [problem] } };
   const overlap = confirmed ? null : await overlapAfterMove(tx, running, { startedAt: startAt });
@@ -497,9 +511,11 @@ export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<
 
 /** updateEntry inside the caller's transaction. */
 async function updateIn(tx: Tx, me: Caller, id: string, data: z.output<typeof updateEntryPatch>): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
-  const { startAt, endAt, projectId, tagIds, billable, confirmed, ...rest } = data;
+  const { startAt, endAt, projectId, tagIds, billable, confirmed, expected, ...rest } = data;
   const row = await findForUpdate(tx, me, id);
   if (!row) return fail("not_found", NOT_FOUND);
+  const changed = changedSince(row, expected, { startAt, endAt });
+  if (changed) return changed;
   const timing = await planTimes(tx, row, startAt, endAt);
   if (!timing.ok) return timing.result;
   if (!confirmed) {
@@ -532,16 +548,22 @@ async function overlapAfterMove(tx: Tx, row: TimeEntry, times: TimePlanTimes): P
   return overlap;
 }
 
-const DAY_SECONDS = 86_400;
-const CHANGED_ELSEWHERE = "This entry changed somewhere else. Reload and try again.";
+const CHANGED_ELSEWHERE = "This entry's times changed somewhere else, so nothing was saved. Check them and save again.";
+
+/** Whether `row` has these times, to the whole second, as every sent time is. */
+function hasTimes(row: TimeEntry, { startAt, endAt }: ShownTimes): boolean {
+  const second = (d: Date | null) => d && toWholeSecond(d).getTime();
+  return second(row.startedAt) === second(startAt) && second(row.endedAt) === second(endAt);
+}
 
 /**
- * True when exactly one new side would make a finished entry shorter than a day into one of a day or more: its sender
- * had not seen where the other side now is (CLK-418). A range that long on purpose is sent with both sides.
+ * The refusal of a change of times whose sender was shown other times than the locked `row` has, or null. A row that
+ * already has what is asked for is a repeat of a stored save, not a change.
  */
-function stretched(row: TimeEntry, sent: { startAt?: Date; endAt?: Date }, start: Date, end: Date | null): boolean {
-  if (!sent.startAt === !sent.endAt || !row.endedAt || !end) return false;
-  return secondsBetween(row.startedAt, row.endedAt) < DAY_SECONDS && secondsBetween(start, end) >= DAY_SECONDS;
+function changedSince(row: TimeEntry, expected: ShownTimes | undefined, sent: { startAt?: Date; endAt?: Date }): EntryResult<never> | null {
+  if (!expected || (!sent.startAt && !sent.endAt) || hasTimes(row, expected)) return null;
+  if (hasTimes(row, { startAt: sent.startAt ?? expected.startAt, endAt: sent.endAt ?? expected.endAt })) return null;
+  return { ok: false, code: "conflict", error: CHANGED_ELSEWHERE, current: { startAt: row.startedAt, endAt: row.endedAt } };
 }
 
 type TimePlanTimes = Partial<Pick<TimeEntry, "startedAt" | "endedAt" | "durationSeconds">>;
@@ -554,7 +576,6 @@ async function planTimes(tx: Tx, row: TimeEntry, startAt: Date | undefined, endA
   const end = endAt ?? row.endedAt;
   const problem = end ? rangeProblem(start, end) : runningProblem(start, await dbNow(tx));
   if (problem) return { ok: false, result: { ok: false, code: "invalid", error: problem, fieldErrors: { [endAt ? "endAt" : "startAt"]: [problem] } } };
-  if (stretched(row, { startAt, endAt }, start, end)) return { ok: false, result: fail("conflict", CHANGED_ELSEWHERE) };
   return { ok: true, times: end ? { startedAt: start, endedAt: end, durationSeconds: secondsBetween(start, end) } : { startedAt: start } };
 }
 

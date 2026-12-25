@@ -168,6 +168,20 @@
   animation: skeleton-reveal 100ms ease-out 200ms backwards;
 }
 
+/* Nothing for 8 s, then there, with no script: what a page says when its scripts have not arrived (CLK-401). */
+@keyframes late-reveal {
+  from {
+    visibility: hidden;
+    max-height: 0;
+    margin-top: 0;
+    overflow: hidden;
+  }
+}
+
+.reveal-late {
+  animation: late-reveal 1ms step-end 8s backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

@@ -139,8 +139,9 @@ describe("time entry actions", () => {
     await expectNoServerError((g) => timer.updateTimerAction(g, { description: "x" }), NOT_FOUND);
     await expectNoServerError((g) => timer.updateTimerAction(ids.running, g));
     await expectNoServerError((g) => timer.updateTimerAction(ids.running, { description: g }), { except: [...DATE_CASES, "empty"] });
-    await expectNoServerError((g) => timer.updateTimerStartAction(g, START, true), NOT_FOUND);
-    await expectNoServerError((g) => timer.updateTimerStartAction(ids.running, g, true));
+    await expectNoServerError((g) => timer.updateTimerStartAction(g, START, true, new Date(START)), NOT_FOUND);
+    await expectNoServerError((g) => timer.updateTimerStartAction(ids.running, g, true, new Date(START)));
+    await expectNoServerError((g) => timer.updateTimerStartAction(ids.running, START, true, g));
   });
 
   it("createEntryAction", async () => {

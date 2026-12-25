@@ -46,7 +46,7 @@ export function RunningRow({ entry, timeZone, now, actions }: Props) {
             <StartEditor
               startedAt={entry.startedAt.getTime()}
               timeZone={timeZone}
-              onSave={(startedAt, confirmed) => actions.saveStart(entry.id, startedAt, confirmed)}
+              onSave={(startedAt, confirmed, shownStart) => actions.saveStart(entry.id, startedAt, confirmed, shownStart)}
               onClose={close}
               className="static mt-0 ml-auto w-full max-w-80 shadow-none"
             />
