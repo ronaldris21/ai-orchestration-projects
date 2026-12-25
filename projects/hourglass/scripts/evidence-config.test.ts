@@ -14,7 +14,9 @@ describe("playwright.evidence.config.ts", () => {
 
   it("lets the browser reach the app and nothing else, keeps the target guard and records no trace", async () => {
     const config = await load("CLK-12");
-    expect(config.use?.proxy).toEqual({ server: "http://127.0.0.1:9", bypass: "<-loopback>,127.0.0.1:3333" });
+    // Chromium flags, not `use.proxy`: that one also sends page.request through port 9, and its bypass ignores the port.
+    expect(config.projects?.[0]?.use?.launchOptions?.args).toEqual(["--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>;127.0.0.1:3333"]);
+    expect(config.use?.proxy).toBeUndefined();
     expect(config.globalSetup).toBe("./tests/e2e/fixtures/e2e-target-setup.ts");
     expect(config.use?.trace).toBe("off");
     expect(config.projects?.map((p) => [p.name, p.use?.proxy, p.use?.trace])).toEqual([["desktop", undefined, undefined]]);
