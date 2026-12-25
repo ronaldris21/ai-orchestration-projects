@@ -13,6 +13,7 @@ const AGREED: Record<string, number> = {
   "tests/e2e/hg.spec.ts": 1,
   "tests/e2e/reports-states.spec.ts": 1,
   "tests/e2e/timer.spec.ts": 1,
+  "tests/e2e/tracker-list.spec.ts": 1,
 };
 
 describe("sleeps in tests", { timeout: 120_000 }, () => {

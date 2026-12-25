@@ -507,7 +507,8 @@ test("after the session moved to another workspace, a focus and Load more leave 
     const response = answered();
     await read();
     await response;
-    await page.waitForTimeout(1_000); // nothing should change, so there is nothing to wait for
+    // eslint-disable-next-line no-restricted-properties -- proves the list stayed as it was: an absent change has no state to wait for
+    await page.waitForTimeout(1_000);
     await expect(loadMoreButton(page)).toBeEnabled();
     await expect(rows(page)).toHaveCount(1);
     await expect(rows(page)).toContainText("Here");
