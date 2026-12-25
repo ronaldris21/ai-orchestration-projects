@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createElement, startTransition, Suspense, use, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorBoundaryView } from "./error-boundary-view";
@@ -18,6 +18,21 @@ describe("ErrorBoundaryView", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Something went wrong" })).toBeTruthy();
     expect(screen.getByTestId("error-digest").textContent).toBe(DIGEST);
     expect(container.textContent).toContain(`Reference: ${DIGEST}`);
+  });
+
+  it.each(["app", "root", "global"] as const)("%s: a page refused over its workspace says so and offers only Reload", (scope) => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { reload });
+    const refused = Object.assign(new Error(CANARY), { digest: "WORKSPACE_CHANGED" });
+    const { container } = render(createElement(ErrorBoundaryView, { error: refused, retry: () => {}, scope }));
+    expect(screen.getByText("You are now in another workspace than this page. Reload to go on.")).toBeTruthy();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Reload"]);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(container.textContent).not.toMatch(/Reference|WORKSPACE|Something went wrong/);
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it("says there is no reference when the browser raised the error", () => {
