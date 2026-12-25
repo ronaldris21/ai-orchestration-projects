@@ -4,7 +4,7 @@ import { Play } from "lucide-react";
 import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/lib/format/provider";
-import { type Concerns, editEntryDuration, type TimeEdit } from "@/lib/time";
+import { type Concerns, editEntryDuration, type EntrySpan, type MovedTimes } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { EntryConfirm } from "./entry-confirm";
 import { BillableMark, DescriptionField, EntryFields, fieldEdits } from "./entry-fields";
@@ -28,11 +28,13 @@ export type EntryView = {
 
 export { BillableMark, DescriptionField };
 
-/** The change that saves a new start and end: the row shows them and the length follows at once. */
-function timesChange({ startAt, endAt }: Extract<TimeEdit, { ok: true }>): RowChange {
+/** The change that saves a new start, end or both: only a time that is given is sent. The row shows the pair and its length at once. */
+function timesChange(entry: EntrySpan, { startAt, endAt }: MovedTimes): RowChange {
+  const startedAt = startAt ?? entry.startedAt;
+  const endedAt = endAt ?? entry.endedAt;
   return {
-    view: { startedAt: startAt, endedAt: endAt, durationSeconds: Math.round((endAt.getTime() - startAt.getTime()) / 1000) },
-    server: { startAt: startAt.toISOString(), endAt: endAt.toISOString() },
+    view: { startedAt, endedAt, durationSeconds: Math.round((endedAt.getTime() - startedAt.getTime()) / 1000) },
+    server: { startAt: startAt?.toISOString(), endAt: endAt?.toISOString() },
   };
 }
 
@@ -75,7 +77,7 @@ export function useEntryEditing(entry: EntryView, actions: RowActions) {
   const saveDuration = (text: string): string | null => {
     const edit = editEntryDuration(entry, text);
     if (!edit.ok) return edit.error;
-    void askAbout("Save anyway", (confirmed) => actions.change(entry, timesChange(edit), confirmed))(false);
+    void askAbout("Save anyway", (confirmed) => actions.change(entry, timesChange(entry, edit), confirmed))(false);
     return null;
   };
   return { error, setError, ask, setAsk, asking, askAbout, ...fields, saveDuration };
@@ -86,7 +88,7 @@ type Editing = ReturnType<typeof useEntryEditing>;
 export function TimesField({ entry, timeZone, actions, below }: { entry: EntryView; timeZone: string; actions: RowActions; below?: React.ReactNode }) {
   const range = useFormat().timeRange(entry.startedAt, entry.endedAt);
   return (
-    <EntryTimeEditor entry={entry} timeZone={timeZone} onSave={(edit, confirmed) => actions.change(entry, timesChange(edit), confirmed)}>
+    <EntryTimeEditor entry={entry} timeZone={timeZone} onSave={(times, confirmed, onRefused) => actions.change(entry, timesChange(entry, times), confirmed, onRefused)}>
       <span className="text-muted-foreground tabular-nums @[560px]:text-right">
         {range.text}
         {range.extraDays > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{range.extraDays}</sup>}

@@ -88,6 +88,15 @@ describe("saveTimesheetCell", () => {
     expect([row!.id, row!.startedAt.toISOString(), row!.endedAt!.toISOString(), row!.durationSeconds]).toEqual([id, "2026-03-10T14:00:00.000Z", "2026-03-10T16:30:00.000Z", 9000]);
   });
 
+  it("lets the only entry's cell be typed as a day or longer (CLK-418)", async () => {
+    const me = await makeCaller();
+    const p = await makeProject(me);
+    const id = await add(me, "2026-03-10T14:00:00Z", "2026-03-10T15:00:00Z", p);
+    expect(await save(p, "25", seen([id], 3600), { confirmed: true })).toMatchObject({ ok: true });
+    const [row] = await entries(me);
+    expect([row!.startedAt.toISOString(), row!.durationSeconds]).toEqual(["2026-03-10T14:00:00.000Z", 25 * 3600]);
+  });
+
   it("adds an entry for the difference in a cell with several, and refuses a smaller value", async () => {
     const me = await makeCaller();
     const p = await makeProject(me);
