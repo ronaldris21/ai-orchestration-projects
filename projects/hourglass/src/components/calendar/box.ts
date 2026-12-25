@@ -1,6 +1,9 @@
 import { MIN_BLOCK_PX, type Placed } from "@/lib/calendar/layout";
 import type { CalendarEntry } from "./types";
 
+/** Pixels at the top of a box that a short one above covers, rounded up to the 4px grid: the text starts below them. */
+export const insetPx = ({ insetMinutes }: Placed<CalendarEntry>, ppm: number) => Math.ceil((insetMinutes * ppm) / 4) * 4;
+
 /**
  * Where a block or stack sits in its column: top and height are its own minutes (never under the minimum), left and width
  * its lane. A short one stacks above the box whose first lines it covers.

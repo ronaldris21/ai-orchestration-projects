@@ -3,7 +3,7 @@ import type { Formatter } from "@/lib/format";
 import { useFormat } from "@/lib/format/provider";
 import { DEFAULT_PROJECT_COLOR, PROJECT_COLOR_INK, toPaletteColor } from "@/lib/project-colors";
 import { cn } from "@/lib/utils";
-import { boxStyle } from "./box";
+import { boxStyle, insetPx } from "./box";
 import { runningRange } from "./calendar-edits";
 import type { CalendarEntry } from "./types";
 
@@ -11,6 +11,8 @@ type Props = { item: Placed<CalendarEntry> & { kind: "entry" }; ppm: number; sec
 
 /** A lane under this many pixels keeps the title and the duration, and drops the project. */
 const NARROW_LANE_PX = 72;
+/** Under this width a duration would be cut: the block shows its title only, and its accessible name says the rest. */
+const TITLE_ONLY_LANE_PX = 48;
 /** Under this width a title stays on one line with an ellipsis: wrapping there would leave a word or less per line. */
 const WRAP_LANE_PX = 64;
 /** From this width a running timer's title and elapsed time share a line without cutting the title to nothing. */
@@ -51,6 +53,9 @@ const titleLines = (height: number, others: number) => Math.max(1, Math.floor((h
 const RunningDot = () => <span aria-hidden className="mr-1 inline-block size-2 rounded-full bg-current" />;
 
 const titleOf = (text: string) => text || <span className="italic">(no description)</span>;
+
+/** All a lane under TITLE_ONLY_LANE_PX has room for: one line, cut with an ellipsis. */
+const TitleOnly = ({ text }: { text: string }) => <span className="shrink-0 truncate font-semibold">{titleOf(text)}</span>;
 
 /** One line, cut with an ellipsis, or wrapped between words over `wrapLines` and cut after the last. */
 function Description({ text, wrapLines, running }: { text: string; wrapLines: number; running: boolean }) {
@@ -123,14 +128,16 @@ type BlockTextProps = { block: DayBlock<CalendarEntry>; seconds: number; height:
 function BlockText({ block, seconds, height, laneWidth }: BlockTextProps) {
   const fmt = useFormat();
   const text = { block, height, duration: block.showsDuration ? fmt.duration(seconds) : "Continued" };
+  const titleOnly = laneWidth < TITLE_ONLY_LANE_PX;
   if (block.running) {
     return (
       <>
-        <RunningText {...text} beside={laneWidth >= BESIDE_LANE_PX} />
+        {titleOnly ? <TitleOnly text={block.entry.description} /> : <RunningText {...text} beside={laneWidth >= BESIDE_LANE_PX} />}
         <span data-testid="calendar-running-edge" aria-hidden className="absolute inset-x-1 bottom-0.5 h-1 rounded-full bg-current opacity-60" />
       </>
     );
   }
+  if (titleOnly) return <TitleOnly text={block.entry.description} />;
   return laneWidth < NARROW_LANE_PX ? <NarrowText {...text} wraps={laneWidth >= WRAP_LANE_PX} /> : <FullText {...text} />;
 }
 
@@ -150,8 +157,7 @@ export function EntryBlock({ item, ppm, seconds, columnWidth, onOpen }: Props) {
   const { block } = item;
   const { entry, running } = block;
   const style = boxStyle(item, ppm);
-  // Room a short entry above covers, rounded up to the 4px grid.
-  const inset = Math.ceil((item.insetMinutes * ppm) / 4) * 4;
+  const inset = insetPx(item, ppm);
   const laneWidth = laneWidthOf(item, columnWidth);
   const label = describe(block, seconds, useFormat(), running || laneWidth < NARROW_LANE_PX);
   // A block drawn taller than its time would have the now line (z-20) across its title.
@@ -163,7 +169,7 @@ export function EntryBlock({ item, ppm, seconds, columnWidth, onOpen }: Props) {
       data-entry-id={entry.id}
       {...nameOf(label, running)}
       onClick={() => onOpen(entry)}
-      className={cn(blockClass(block), running && "relative size-full")}
+      className={cn(blockClass(block), laneWidth < TITLE_ONLY_LANE_PX && "px-0.5", running && "relative size-full")}
       style={{ ...(!running && style), ...fillOf(entry, inset) }}
     >
       <BlockText block={block} seconds={seconds} height={style.height - inset} laneWidth={laneWidth} />

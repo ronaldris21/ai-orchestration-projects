@@ -31,7 +31,7 @@ type Props = {
   onCreate: (draft: Draft) => void;
 };
 
-/** Column widths to assume before they are measured: three lanes in a week, plenty in a day. */
+/** Column widths to assume before they are measured: about those of a 1440 px window. */
 const UNMEASURED_WIDTH: Record<CalendarView, number> = { week: 160, day: 600 };
 
 /** A week on a narrow screen shows three days at a time and snaps to them; a wide one shows all seven. */
