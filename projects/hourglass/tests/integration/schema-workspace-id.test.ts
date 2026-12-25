@@ -55,3 +55,66 @@ describe("every customer table has a non-null workspace_id", () => {
     expect(violations(tables)).toEqual([]);
   });
 });
+
+// CLK-76: an instant is a timestamptz (a `timestamp` column drops the offset, so each reader guesses the zone), and a
+// duration named *_seconds is a whole number of seconds in an integer column.
+
+/** "table.column" that may break the rule, with the reason. An entry that no longer breaks it fails. */
+const TIME_EXEMPT: Record<string, string> = {};
+
+/** `type` is Postgres's (information_schema `udt_name`) or Drizzle's `getSQLType()`; arrays are judged by their element. */
+type Column = { table: string; column: string; type: string };
+
+function badTimeColumns(columns: Column[]): string[] {
+  return columns.flatMap(({ table, column, type }) => {
+    const base = type.replace(/^_/, "").replace(/(\[\d*\])+$/, "").replace(/\s*\(\d+\)/, "");
+    if (base === "timestamp" || base === "timestamp without time zone") return [`${table}.${column}`];
+    return column.endsWith("_seconds") && base !== "integer" && base !== "int4" ? [`${table}.${column}`] : [];
+  });
+}
+
+const HOW = "use timestamp(name, { withTimezone: true }) or integer(name), or list the column in TIME_EXEMPT with the reason";
+
+const publicColumns = (query: postgres.Sql | postgres.TransactionSql) =>
+  query<Column[]>`
+    select table_name as "table", column_name as "column", udt_name as type
+    from information_schema.columns where table_schema = 'public'`;
+
+describe("time columns are timestamptz, and *_seconds columns are integer", () => {
+  it("in the migrated database", async () => {
+    const columns = await publicColumns(sql);
+    expect(columns.map((c) => `${c.table}.${c.column}`)).toContain("time_entries.duration_seconds");
+    const bad = badTimeColumns(columns);
+    expect(bad.filter((key) => !(key in TIME_EXEMPT)), HOW).toEqual([]);
+    expect(Object.keys(TIME_EXEMPT).filter((key) => !bad.includes(key)), "delete these from TIME_EXEMPT").toEqual([]);
+  });
+
+  it("in the Drizzle schema exports", () => {
+    const columns = Object.values(schema)
+      .filter((v) => is(v, PgTable))
+      .flatMap((t) => {
+        const { name, columns } = getTableConfig(t);
+        return columns.map((c) => ({ table: name, column: c.name, type: c.getSQLType() }));
+      });
+    expect(columns.map((c) => `${c.table}.${c.column}`)).toContain("time_entries.duration_seconds");
+    expect(badTimeColumns(columns).filter((key) => !(key in TIME_EXEMPT)), HOW).toEqual([]);
+  });
+
+  it("catches planted columns", async () => {
+    // Created and read inside one transaction that rolls back, so the test files sharing this database never see it.
+    const rollback = new Error("rollback");
+    let columns: Column[] = [];
+    await sql
+      .begin(async (tx) => {
+        await tx`create table plant_time (at timestamp, later timestamp(3)[], zoned timestamptz, rest_seconds bigint, gap_seconds numeric, ok_seconds integer)`;
+        columns = [...(await publicColumns(tx))].filter((c) => c.table === "plant_time");
+        throw rollback;
+      })
+      .catch((error: unknown) => {
+        if (error !== rollback) throw error;
+      });
+    expect(badTimeColumns(columns).sort()).toEqual(["plant_time.at", "plant_time.gap_seconds", "plant_time.later", "plant_time.rest_seconds"]);
+    const drizzle = ["timestamp", "timestamp (3)", "timestamp[]", "timestamp with time zone", "timestamp (3) with time zone"];
+    expect(badTimeColumns(drizzle.map((type, i) => ({ table: "t", column: `c${i}`, type })))).toEqual(["t.c0", "t.c1", "t.c2"]);
+  });
+});

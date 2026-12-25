@@ -8,7 +8,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test, type Workspace } from "../fixtures/account";
-import { calendarOpened } from "../helpers";
+import { calendarOpened, dateField } from "../helpers";
 
 const OWNER_EMAIL = "owner@visual.example.test";
 const MEMBER_EMAIL = "member@visual.example.test";
@@ -521,6 +521,28 @@ for (const theme of THEMES) {
       await expect(page.getByRole("menuitem", { name: "Visual Freelance" })).toBeVisible();
       await snap(page, "shell-sheet-375", theme);
     });
+
+    // CLK-393: a search that matches nothing, the same on every list.
+    for (const noun of ["clients", "tags"] as const) {
+      test(`${noun}, no match (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await page.goto(`/${noun}?q=zzz`);
+        await expect(page.getByTestId(`${noun}-empty`)).toBeVisible();
+        await snap(page, `${noun}-no-match`, theme);
+      });
+    }
+
+    // CLK-393: the date control, open. The week is fixed, so neither month holds today.
+    for (const [name, size] of [["timesheet-picker", null], ["timesheet-picker-375", { width: 375, height: 812 }]] as const) {
+      test(`${name} (${theme})`, async ({ page }) => {
+        if (size) await page.setViewportSize(size);
+        await page.goto("/timesheet?week=2026-03-11");
+        await expect(page.getByTestId("timesheet-empty")).toBeVisible();
+        await dateField(page).click();
+        await expect(page.getByRole("dialog", { name: "Choose dates" })).toBeVisible();
+        await snap(page, name, theme);
+      });
+    }
 
     test(`timesheet, empty week (${theme})`, async ({ page }) => {
       await page.goto("/timesheet?week=2026-03-11");
