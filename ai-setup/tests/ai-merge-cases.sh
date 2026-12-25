@@ -508,7 +508,7 @@ yes_no "once merged, a later rejection of the upper PR does not stop the bookkee
 # A stacked PR can land this one's commits on another base: that proves nothing about a line on them.
 two t/T-1-x; echo main > "$FAKE/pr8/base"; gh pr merge 8 --merge --match-head-commit "$B" 2>/dev/null
 says "reviewer · REVIEW CHANGES @ $A. 1 blocking."; refused "a line on this PR's own unlanded commit counts, though a stacked PR landed it elsewhere" "approval" 1
-two t/T-1-x; old=$A; echo 4 >> "$sp/src/a.ts"; push more; reapprove; echo main > "$FAKE/pr8/base"; gh pr merge 8 --merge --match-head-commit "$B" 2>/dev/null; by_hand
+two t/T-1-x; old=$A; echo 4 >> "$sp/src/a.ts"; push more; reapprove; echo main > "$FAKE/pr8/base"; gh pr merge 8 --merge --match-head-commit "$B" 2>/dev/null; by_hand; G fetch -q origin
 says "reviewer · REVIEW CHANGES @ $old. 1 blocking."; refused "once merged, a rejection of an earlier commit of this PR still stops the bookkeeping, though a stacked PR landed it elsewhere" "approval" 2
 # GitHub can still list the merged PR as open.
 fresh; mode list-stale; run; landed "the merged PR listed as still open does not keep its own ticket in review"
