@@ -76,6 +76,19 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // CLK-91: a fixed sleep flakes on a loaded machine. No other block sets this rule, so nothing replaces it.
+  {
+    files: ["tests/**"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        {
+          property: "waitForTimeout",
+          message: "Wait for the state you need (expect, expect.poll, page.clock). An eslint-disable needs its reason after -- and a reviewer's yes (CLK-91).",
+        },
+      ],
+    },
+  },
   ...qualityBlock,
   // Override default ignores of eslint-config-next.
   globalIgnores([
