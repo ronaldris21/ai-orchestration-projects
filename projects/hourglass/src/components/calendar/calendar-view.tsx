@@ -75,7 +75,13 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
         // A Stop that answers late must not close another entry's dialog.
         onClose={() => setOpenId((id) => (id === open?.id ? null : id))}
       />
-      <CreateEntryDialog draft={draft} entries={shown} timeZone={timeZone} onClose={(closed) => setDraft((d) => (d === closed ? null : d))} />
+      <CreateEntryDialog
+        draft={draft}
+        entries={shown}
+        timeZone={timeZone}
+        onClose={(closed) => setDraft((d) => (d === closed ? null : d))}
+        onRefused={(text) => notify({ kind: "error", text })}
+      />
       <EntryToasts toasts={toasts} onDismiss={dismiss} />
     </>
   );

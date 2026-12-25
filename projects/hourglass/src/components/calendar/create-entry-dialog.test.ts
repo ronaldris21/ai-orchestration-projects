@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createManualEntry, type Created } from "@/components/tracker/create-manual-entry";
@@ -15,14 +15,24 @@ vi.mock("@/components/tracker/bar-pickers", () => ({ BarPickers: () => null }));
 const draft: Draft = { date: "2026-03-09", minute: 9 * 60 };
 let answer!: (result: Created) => void;
 const onClose = vi.fn();
+const onRefused = vi.fn();
+const dialogFor = (shown: Draft | null) =>
+  createElement(FormatProvider, { prefs: { ...DEFAULT_PREFERENCES, timeZone: "UTC" } }, createElement(CreateEntryDialog, { draft: shown, entries: [], timeZone: "UTC", onClose, onRefused }));
+let show!: (next: Draft | null) => void;
 
 beforeEach(() => {
   onClose.mockClear();
+  onRefused.mockClear();
+  vi.mocked(createManualEntry).mockClear();
   vi.mocked(createManualEntry).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
-  render(createElement(FormatProvider, { prefs: { ...DEFAULT_PREFERENCES, timeZone: "UTC" } }, createElement(CreateEntryDialog, { draft, entries: [], timeZone: "UTC", onClose })));
+  const { rerender } = render(dialogFor(draft));
+  show = (next) => rerender(dialogFor(next));
   fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Typed with care" } });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
 function tryToLeave() {
@@ -51,4 +61,59 @@ it("closes the draft it saved, and names it, so that no later one closes with it
   answer({ ok: true, seconds: 3600 });
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(onClose).toHaveBeenCalledWith(draft);
+});
+
+const NO_ANSWER = "No answer yet. If you close this, the entry may still be saved.";
+const later: Draft = { date: "2026-03-10", minute: null };
+
+/** Saves, and lets `ms` go by without an answer. */
+async function waitUnanswered(ms: number) {
+  vi.useFakeTimers();
+  fireEvent.click(button("Save"));
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+}
+
+it("can be closed after ten seconds without an answer, and says that the entry may still be saved", async () => {
+  await waitUnanswered(9_900);
+  tryToLeave();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.queryByText(NO_ANSWER)).toBeNull();
+
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(screen.getByRole("status").textContent).toBe(NO_ANSWER);
+  expect(screen.getByLabelText<HTMLInputElement>("Description").value).toBe("Typed with care");
+  tryToLeave();
+  expect(onClose).toHaveBeenCalledTimes(3);
+  expect(createManualEntry).toHaveBeenCalledOnce();
+});
+
+it("takes an answer after ten seconds like any other while it is still open", async () => {
+  await waitUnanswered(12_000);
+  await act(async () => answer({ ok: false, error: "You can't track time on that project." }));
+  expect(screen.getByText("You can't track time on that project.")).toBeTruthy();
+  expect(screen.queryByText(NO_ANSWER)).toBeNull();
+  expect(onRefused).not.toHaveBeenCalled();
+});
+
+it.each<[string, Created, string | null]>([
+  ["a success", { ok: true, seconds: 3600 }, null],
+  ["a refusal", { ok: false, error: "You can't track time on that project." }, 'New entry "Typed with care": You can\'t track time on that project.'],
+  ["a question", { ok: false, concerns: { future: true, overlap: null } }, 'New entry "Typed with care" wasn\'t saved: it overlaps another entry or starts in the future.'],
+])("%s that comes after closing leaves the next dialog alone", async (_, result, notice) => {
+  await waitUnanswered(10_000);
+  const first = answer;
+  fireEvent.click(button("Cancel"));
+  show(null);
+  show(later);
+  onClose.mockClear();
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "The next one" } });
+  fireEvent.click(button("Save"));
+  await act(async () => first(result));
+
+  // The next one is still saving: held, with its text, and closed by nobody.
+  tryToLeave();
+  expect(onClose.mock.calls.filter(([closed]) => closed !== draft)).toEqual([]);
+  expect(button("Save").getAttribute("aria-busy")).toBe("true");
+  expect(screen.getByLabelText<HTMLInputElement>("Description").value).toBe("The next one");
+  expect(onRefused.mock.calls).toEqual(notice === null ? [] : [[notice]]);
 });

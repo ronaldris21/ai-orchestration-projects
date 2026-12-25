@@ -1,10 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BarPickers } from "@/components/tracker/bar-pickers";
 import { BillableToggle } from "@/components/tracker/billable-toggle";
-import { createManualEntry } from "@/components/tracker/create-manual-entry";
+import { createManualEntry, type Created } from "@/components/tracker/create-manual-entry";
 import { EntryConfirm } from "@/components/tracker/entry-confirm";
 import { usePickState } from "@/components/tracker/use-pick-state";
 import { Button } from "@/components/ui/button";
@@ -34,9 +34,17 @@ type Props = {
   timeZone: string;
   /** Names the draft it is done with, so that a late answer can't close another one. */
   onClose: (draft: Draft) => void;
+  /** Gets the refusal of an entry whose dialog was closed before the answer came. */
+  onRefused: (text: string) => void;
 };
 
-type FormProps = Omit<Props, "draft" | "onClose"> & { draft: Draft; saving: boolean; onSaving: (saving: boolean) => void; onClose: () => void };
+/** `slow` once the server has taken SLOW_SAVE_MS without an answer. */
+type Saving = "waiting" | "slow" | null;
+
+type FormProps = Omit<Props, "draft" | "onClose"> & { draft: Draft; saving: Saving; onSaving: (saving: Saving) => void; onClose: () => void };
+
+/** How long a save holds the dialog: a server that never answers must not keep it for good. */
+const SLOW_SAVE_MS = 10_000;
 
 const DEFAULT_START = 9 * 60;
 const DEFAULT_MINUTES = 60;
@@ -73,10 +81,16 @@ function TimeField({ id, label, value, onChange, className }: { id: string; labe
   );
 }
 
-type FooterProps = { pending: Pending | null; saving: boolean; onBack: () => void; onConfirm: () => void; onCancel: () => void };
+/** The text for a refusal, or for the server's question, that comes when its dialog is gone. */
+function lateRefusal(description: string, r: Exclude<Created, { ok: true }>): string {
+  const name = description ? `New entry "${description}"` : "New entry";
+  return "concerns" in r ? `${name} wasn't saved: it overlaps another entry or starts in the future.` : `${name}: ${r.error}`;
+}
+
+type FooterProps = { pending: Pending | null; saving: Saving; onBack: () => void; onConfirm: () => void; onCancel: () => void };
 
 function Footer({ pending, saving, onBack, onConfirm, onCancel }: FooterProps) {
-  if (pending?.kind === "concerns") return <EntryConfirm plain concerns={pending.concerns} disabled={saving} confirmLabel="Save anyway" onFix={onBack} onConfirm={onConfirm} />;
+  if (pending?.kind === "concerns") return <EntryConfirm plain concerns={pending.concerns} disabled={saving !== null} confirmLabel="Save anyway" onFix={onBack} onConfirm={onConfirm} />;
   if (pending?.kind === "overnight") {
     return (
       <div role="group" aria-label="Confirm overnight entry" className="flex flex-col gap-2">
@@ -87,7 +101,7 @@ function Footer({ pending, saving, onBack, onConfirm, onCancel }: FooterProps) {
           <Button type="button" variant="ghost" autoFocus onClick={onBack}>
             Fix the times
           </Button>
-          <Button type="button" disabled={saving} onClick={onConfirm}>
+          <Button type="button" disabled={saving !== null} onClick={onConfirm}>
             Yes, it ends the next day
           </Button>
         </div>
@@ -96,17 +110,17 @@ function Footer({ pending, saving, onBack, onConfirm, onCancel }: FooterProps) {
   }
   return (
     <div className="flex justify-end gap-2">
-      <Button type="button" variant="ghost" disabled={saving} onClick={onCancel}>
+      <Button type="button" variant="ghost" disabled={saving === "waiting"} onClick={onCancel}>
         Cancel
       </Button>
-      <Button type="submit" pending={saving}>
+      <Button type="submit" pending={saving !== null}>
         Save
       </Button>
     </div>
   );
 }
 
-function useDraftForm({ draft, entries, timeZone, saving, onSaving, onClose }: FormProps) {
+function useDraftForm({ draft, entries, timeZone, saving, onSaving, onClose, onRefused }: FormProps) {
   const router = useRouter();
   const { durationExact } = useFormat();
   const [fields, setFields] = useState(() => draftFields(draft, durationExact));
@@ -116,6 +130,11 @@ function useDraftForm({ draft, entries, timeZone, saving, onSaving, onClose }: F
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
   const picks = usePickState();
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => void (onScreen.current = false);
+  }, []);
   const check = preconfirmed(fields, date, timeZone, entries);
 
   const submit = async (answered: Pending["kind"] | null) => {
@@ -124,10 +143,13 @@ function useDraftForm({ draft, entries, timeZone, saving, onSaving, onClose }: F
     if (plan.kind === "error") return setError(plan.error);
     setError(null);
     if (plan.kind === "confirm-overnight") return setPending({ kind: "overnight" });
-    onSaving(true);
+    onSaving("waiting");
+    const slow = setTimeout(() => onSaving("slow"), SLOW_SAVE_MS);
     const { billable, project, tags } = picks.picked;
     const r = await createManualEntry({ description: description.trim(), billable, project, tags, startAt: plan.startAt, endAt: plan.endAt, confirmed: answered === "concerns" || check.confirmed });
-    onSaving(false);
+    clearTimeout(slow);
+    onSaving(null);
+    if (!r.ok && !onScreen.current) return onRefused(lateRefusal(description.trim(), r));
     if ("concerns" in r) return setPending({ kind: "concerns", concerns: r.concerns });
     if (!r.ok) return setError(r.error);
     router.refresh();
@@ -191,6 +213,10 @@ function DraftForm(props: FormProps) {
       </div>
       {form.future && !form.pending && <p className="text-sm text-warning">This entry starts in the future.</p>}
       <FormError message={form.error} />
+      {/* Always there, so that a screen reader reads the text when it comes. */}
+      <p role="status" className="text-sm text-muted-foreground empty:sr-only">
+        {props.saving === "slow" && "No answer yet. If you close this, the entry may still be saved."}
+      </p>
       <Footer pending={form.pending} saving={props.saving} onBack={form.back} onConfirm={() => void form.submit(form.pending?.kind ?? null)} onCancel={props.onClose} />
     </form>
   );
@@ -198,15 +224,19 @@ function DraftForm(props: FormProps) {
 
 /**
  * A click on empty time (or a day's +) opens this: the fields of a manual entry, prefilled with that moment. Like the
- * confirm dialog it stays open while it saves, so that a refusal has a place to show and nothing typed is lost.
+ * confirm dialog it stays open while it saves, so that a refusal has a place to show and nothing typed is lost; but only
+ * for SLOW_SAVE_MS.
  */
 export function CreateEntryDialog({ draft, onClose, ...props }: Props) {
-  const [saving, setSaving] = useState(false);
+  // Which draft is being saved: a late answer to a closed one must not unlock the next.
+  const [save, setSave] = useState<{ draft: Draft; saving: Saving } | null>(null);
+  const saving = save && save.draft === draft ? save.saving : null;
+  const setSaving = (of: Draft) => (next: Saving) => setSave((now) => (next === "waiting" || now?.draft === of ? { draft: of, saving: next } : now));
   return (
-    <Dialog open={draft !== null} onOpenChange={(open) => !open && draft && !saving && onClose(draft)}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" aria-busy={saving || undefined}>
+    <Dialog open={draft !== null} onOpenChange={(open) => !open && draft && saving !== "waiting" && onClose(draft)}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" aria-busy={saving !== null || undefined}>
         <DialogTitle>Add entry</DialogTitle>
-        {draft && <DraftForm draft={draft} saving={saving} onSaving={setSaving} onClose={() => onClose(draft)} {...props} />}
+        {draft && <DraftForm draft={draft} saving={saving} onSaving={setSaving(draft)} onClose={() => onClose(draft)} {...props} />}
       </DialogContent>
     </Dialog>
   );
