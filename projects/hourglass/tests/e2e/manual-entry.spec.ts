@@ -25,7 +25,7 @@ async function fillTimes(page: Page, start: string, end: string, date = yesterda
   await field(page, "End time").fill(end);
 }
 
-test("add yesterday 09:00-10:30, see it under Yesterday, and manual mode survives a reload", async ({ page }) => {
+test("add yesterday 09:00-10:30, see it under Yesterday, and manual mode survives a reload", { tag: "@evidence:CLK-254" }, async ({ page }) => {
   await page.goto("/tracker");
   await manualMode(page).click();
 
