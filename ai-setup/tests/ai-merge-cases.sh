@@ -10,7 +10,7 @@
 set -uo pipefail
 # run-all: first
 fail=0
-. "$(dirname "$0")/_par.sh"; par_parts 3 "$@"
+. "$(dirname "$0")/_par.sh"; par_parts 4 "$@"
 src_bin=${1:-$(cd "$(dirname "$0")/../bin" && pwd)}
 top=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "${top:?}"' EXIT
 mkdir -p "$top/stubs" "$top/home/.local/bin"
@@ -20,36 +20,59 @@ FAKE=$(cat "$(dirname "$0")/../current")
 echo "gh $*" >> "$FAKE/calls"; env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_%]*\)=.*/\1/p' >> "$FAKE/gh-env"; echo "$HOME" >> "$FAKE/gh-home"
 echo "hint: gh writes to stderr in agent sessions" >&2
 mode() { grep -qx "$1" "$FAKE/modes" 2>/dev/null; }
-o=$FAKE/origin.git; branch=$(cat "$FAKE/branch"); base=$(cat "$FAKE/base"); head=$(git -C "$o" rev-parse "refs/heads/$branch")
-[ ! -f "$FAKE/merged" ] || head=$(git -C "$o" rev-parse "$(cat "$FAKE/merged")^2")
+# d holds the state of the PR asked about: $FAKE for PR 7, $FAKE/pr<n> for any other.
+d=$FAKE; [ ! -d "$FAKE/pr${3:-}" ] || d=$FAKE/pr$3
+o=$FAKE/origin.git; branch=$(cat "$d/branch"); base=$(cat "$d/base"); head=$(git -C "$o" rev-parse "refs/heads/$branch")
+[ ! -f "$d/merged" ] || head=$(git -C "$o" rev-parse "$(cat "$d/merged")^2")
 case "$1 $2" in
   "pr view")
     mode view-garbage && { echo "not json"; exit 0; }
     mode view-no-branch && branch=""
-    mode view-fails-after-merge && [ -f "$FAKE/merged" ] && exit 1
+    mode view-fails-after-merge && [ -f "$d/merged" ] && exit 1
     mode stale-head && head=$(git -C "$o" rev-parse "refs/heads/$branch~1")
-    mode merge-commit-elsewhere && [ -f "$FAKE/merged" ] && echo "$(git -C "$o" rev-parse "$(cat "$FAKE/merged")^2")" > "$FAKE/elsewhere"
+    mode merge-commit-elsewhere && [ -f "$d/merged" ] && echo "$(git -C "$o" rev-parse "$(cat "$d/merged")^2")" > "$FAKE/elsewhere"
     if [ -f "$FAKE/tried" ]; then
       mode view-fails-after-try && exit 1
       mode view-empty-after-try && exit 0
       mode view-garbage-after-try && { echo "not json"; exit 0; }
     fi
-    state=OPEN m="" at=""; [ ! -f "$FAKE/merged" ] || { state=MERGED; m=$(cat "$FAKE/merged"); at=$(cat "$FAKE/merged-at"); }; mode closed && state=CLOSED
+    state=OPEN m="" at=""; [ ! -f "$d/merged" ] || { state=MERGED; m=$(cat "$d/merged"); at=$(cat "$d/merged-at"); }; mode closed && state=CLOSED
     mode closed-after-try && [ -f "$FAKE/tried" ] && state=CLOSED
-    jq -n --arg s "$state" --arg b "$branch" --arg h "$head" --arg m "$m" --arg at "$at" --arg base "$base" --argjson n "$3" --argjson d "$([ -f "$FAKE/draft" ] && echo true || echo false)" \
-      '{number:$n,state:$s,isDraft:$d,headRefName:$b,headRefOid:$h,baseRefName:$base,mergeCommit:(if $m == "" then null else {oid:$m} end),mergedAt:(if $at == "" then null else $at end)}' ;;
-  "pr ready") mode ready-fails && exit 1; mv "$FAKE/draft" "$FAKE/was-draft"; mode retarget-on-ready && echo main > "$FAKE/base"; exit 0 ;;
+    labels=$(cat "$d/labels" 2>/dev/null | jq -R '{name: .}' | jq -sc .)
+    mode labels-null && labels=null; mode labels-text && labels='"blocked"'
+    jq -n --argjson labels "$labels" --arg s "$state" --arg b "$branch" --arg h "$head" --arg m "$m" --arg at "$at" --arg base "$base" --argjson n "$3" --argjson d "$([ -f "$d/draft" ] && echo true || echo false)" \
+      '{number:$n,state:$s,isDraft:$d,headRefName:$b,headRefOid:$h,baseRefName:$base,mergeCommit:(if $m == "" then null else {oid:$m} end),mergedAt:(if $at == "" then null else $at end),labels:$labels}' |
+      if mode labels-missing; then jq 'del(.labels)'; else cat; fi ;;
+  "pr list")
+    mode list-fails && exit 1; mode list-fails-after-merge && [ -f "$FAKE/merged" ] && exit 1
+    mode list-empty && exit 0; mode list-garbage && { echo "not json"; exit 0; }
+    limit=$(sed -n 's/.*--limit \([0-9]*\).*/\1/p' <<<"$*")
+    for d in "$FAKE" "$FAKE"/pr*/; do
+      d=${d%/}; [ -d "$d" ] || continue
+      n=7; [ "$d" = "$FAKE" ] || n=${d##*/pr}
+      b=$(cat "$d/branch"); state=OPEN m=""; h=$(git -C "$o" rev-parse -q --verify "refs/heads/$b") || continue
+      [ ! -f "$d/merged" ] || { state=MERGED; m=$(cat "$d/merged"); h=$(git -C "$o" rev-parse "$m^2"); }
+      [ ! -f "$d/closed" ] || state=CLOSED
+      jq -n --argjson n "$n" --arg s "$state" --arg b "$b" --arg h "$h" --arg m "$m" --argjson fork "$([ -f "$d/fork" ] && echo true || echo false)" \
+        '{number:$n,state:$s,headRefName:$b,headRefOid:$h,isCrossRepository:$fork,mergeCommit:(if $m == "" then null else {oid:$m} end)}'
+    done | jq -s . |
+      if mode list-full; then jq --argjson l "$limit" '. + [range($l - length) | {number:(1000 + .),state:"MERGED",headRefName:"t/T-99-z",headRefOid:("0" * 40),isCrossRepository:false,mergeCommit:null}]'
+      elif mode list-partial; then jq 'map(if .number == 8 then del(.headRefName) else . end)'
+      elif mode list-no-merge-commit; then jq 'map(.mergeCommit = null)'
+      elif mode list-unknown-merge-commit; then jq 'map(if .mergeCommit then .mergeCommit.oid = "1" * 40 else . end)'
+      else cat; fi ;;
+  "pr ready") mode ready-fails && exit 1; mv "$d/draft" "$d/was-draft"; mode retarget-on-ready && echo main > "$d/base"; exit 0 ;;
   "pr merge")
     touch "$FAKE/tried"
     if mode merge-hangs; then touch "$FAKE/hanging"; until [ -f "$FAKE/go" ] || [ ! -d "$FAKE" ]; do /bin/sleep 0.1; done; [ ! -f "$FAKE/abort" ] || exit 1; fi
     mode merge-fails && { echo "GraphQL: Pull Request is not mergeable" >&2; exit 1; }
     mode merge-queued && exit 0
-    mode retarget-on-merge && { base=main; echo main > "$FAKE/base"; }
+    mode retarget-on-merge && { base=main; echo main > "$d/base"; }
     if mode merges-newer-head; then head=$(git -C "$o" commit-tree -p "$head" -m newer "$head^{tree}")
     else [[ " $* " == *" --match-head-commit $head "* ]] || exit 1; fi
     tree=$(git -C "$o" merge-tree --write-tree "refs/heads/$base" "$head") || exit 1
     m=$(git -C "$o" commit-tree -p "refs/heads/$base" -p "$head" -m merge "$tree"); git -C "$o" update-ref "refs/heads/$base" "$m"
-    echo "$m" > "$FAKE/merged"; date -u +%Y-%m-%dT%H:%M:%SZ > "$FAKE/merged-at"
+    echo "$m" > "$d/merged"; date -u +%Y-%m-%dT%H:%M:%SZ > "$d/merged-at"
     mode merge-answer-lost && exit 1; exit 0 ;;
   *) exit 1 ;;
 esac
@@ -107,7 +130,7 @@ fresh() {
 slots() { jq "$1" "$FAKE/slots.json" > "$FAKE/s" && mv "$FAKE/s" "$FAKE/slots.json"; }
 record() { jq -n --arg s "$1" "{sha:\$s,endSha:\$s,ok:true,clean:true,stages:[]} | ${2:-.}" > "$ai/runs/ci-sha/$1.json"; }
 # push <message>: commit the slot, push it, and record a green CI run for the new head $H.
-push() { S add -A; S commit -qm "$1" >/dev/null; S push -q origin HEAD:t/T-1-x; H=$(S rev-parse HEAD); record "$H"; }
+push() { S add -A; S commit -qm "$1" >/dev/null; S push -q origin HEAD:t/T-1-x HEAD:refs/pull/7/head; H=$(S rev-parse HEAD); record "$H"; }
 says() { echo "- 2026-12-24 · $1" >> "$ticket"; }
 reapprove() { says "reviewer · REVIEW APPROVED @ $H"; A=$H; }
 # dev_moves <file>: someone else's commit lands on dev.
@@ -133,6 +156,14 @@ landed() { if bookkept && [ "$(cat "$FAKE/returned")" = "$slot" ] && ! grep -q /
 # kept <label> <reason>: landed, but the slot stays leased and the output names it and says why.
 kept() { if bookkept && [ ! -s "$FAKE/returned" ] && grep -q "$2" "$FAKE/out"; then ok "$1"; else bad "$1 ($(why); returned=$(cat "$FAKE/returned"); out: $(cat "$FAKE/out"))"; fi; }
 yes_no() { local label=$1; shift; if "$@"; then ok "$label"; else bad "$label"; fi; }
+# gate_says <merge|ready> <shell code>: a gate that answers only that mode with the code; the other mode is the real one.
+gate_says() {
+  own_bin; mv "$bin/ai-review-gate" "$bin/real-gate"
+  local want='[ "$1" != --merge ]'; [ "$1" = ready ] || want='[ "$1" = --merge ]'
+  printf '#!/usr/bin/env bash\nFAKE=$(cat "%s/current")\nif %s; then %s; fi\nexec "$(dirname "$0")/real-gate" "$@"\n' "$top" "$want" "$2" > "$bin/ai-review-gate"; chmod +x "$bin/ai-review-gate"
+}
+# by_hand [base]: someone merged the PR without ai-merge.
+by_hand() { gh pr merge 7 --merge --match-head-commit "$H" 2>/dev/null; }
 
 while part 1; do
 fresh; run; landed "approved, green, current PR lands and is bookkept"
@@ -240,12 +271,6 @@ yes_no "a denied ready is never sent" [ "$(readies)" = 0 ]
 gone "$FAKE/draft"; refused "the self-review line is also needed when the PR already left draft" "ready gate" 0
 says "builder · review-and-simplify: ${H:0:12} approve 0/0"; run; landed "with the self-review line it lands"
 fresh; touch "$FAKE/draft"; dev_moves projects/p/src/other.ts; yes_no "guard parity: the guard denies ready behind the base" [ "$(typed_ready)" = deny ]; refused "guard parity: ai-merge refuses it too, behind the base" "fresh base" 0
-# gate_says <merge|ready> <shell code>: a gate that answers only that mode with the code; the other mode is the real one.
-gate_says() {
-  own_bin; mv "$bin/ai-review-gate" "$bin/real-gate"
-  local want='[ "$1" != --merge ]'; [ "$1" = ready ] || want='[ "$1" = --merge ]'
-  printf '#!/usr/bin/env bash\nFAKE=$(cat "%s/current")\nif %s; then %s; fi\nexec "$(dirname "$0")/real-gate" "$@"\n' "$top" "$want" "$2" > "$bin/ai-review-gate"; chmod +x "$bin/ai-review-gate"
-}
 for m in merge ready; do
   fresh; touch "$FAKE/draft"; gate_says $m 'echo "ai-review-gate: no"; exit 1'; refused "the $m gate denies" "$m gate" 0
   fresh; touch "$FAKE/draft"; gate_says $m 'exit 0'; refused "the $m gate says nothing" "$m gate" 0
@@ -306,8 +331,6 @@ mode; run; landed "rerun after an unconfirmed merge finishes the bookkeeping"
 before=$(state); run; yes_no "a third run changes nothing" [ "$rc $(merges) $(state)" = "0 1 $before" ]
 edit 's/^status: testing/status: done/' "$ticket"; edit '/merged PR/d' "$ai/log.tsv"; run
 yes_no "only the missing log line is added; a later status stays" [ "$rc $(loglines) $(grep -c '^status: done' "$ticket")" = "0 1 1" ]
-# by_hand [base]: someone merged the PR without ai-merge.
-by_hand() { gh pr merge 7 --merge --match-head-commit "$H" 2>/dev/null; }
 fresh; by_hand; edit 's/in-review/testing/' "$ticket"; printf 't\torchestrator\tT-1\tmerged PR #7 at %s (by hand) -> testing\n' "${H:0:7}" >> "$ai/log.tsv"; run; landed "a hand-written log line is not repeated"
 fresh; by_hand; edit 's/in-review/done/' "$ticket"; refused "merged PR of a ticket that is already done" "ticket status" 1
 fresh; by_hand; record "$H" .ok=false; refused "merged without a green record: no bookkeeping" "CI record" 1
@@ -371,5 +394,117 @@ yes_no "interrupted: nothing recorded, the PR is not blamed" [ "$rc $(state) $(g
 mode; : > "$FAKE/calls"; run; landed "rerun after an interruption lands"
 fresh; start; kill -9 $pid; wait $pid 2>/dev/null; mode; : > "$FAKE/calls"; run; landed "a killed run leaves no lock behind, even with its gh still alive"
 touch "$FAKE/abort" "$FAKE/go"
+done
+while part 4; do
+# --- A ticket with two pull requests: a reviewer line is set aside only when its commit is proven to be the other PR's.
+# two [base branch]: fresh, plus PR 8 (t/T-1-y, from dev, or stacked on PR 7's branch) approved at its head $B. It is made
+# in its own clone, so its commits reach the checkout only by a fetch. PR 7's approval is the older line.
+two() {
+  fresh; o2=$FAKE/other; git clone -q --no-checkout "$FAKE/origin.git" "$o2"
+  git -C "$o2" checkout -q -b t/T-1-y "origin/${1:-dev}"
+  mkdir -p "$o2/projects/p/src"; echo other > "$o2/projects/p/src/other-pr.ts"; git -C "$o2" add -A; git -C "$o2" commit -qm other
+  push8; B=$H8; mkdir "$FAKE/pr8"; echo t/T-1-y > "$FAKE/pr8/branch"; echo dev > "$FAKE/pr8/base"
+  says "reviewer · REVIEW APPROVED @ $B. Fine."
+}
+push8() { git -C "$o2" push -q origin HEAD:t/T-1-y HEAD:refs/pull/8/head; H8=$(git -C "$o2" rev-parse HEAD); record "$H8"; }
+round8() { git -C "$o2" fetch -q origin; git -C "$o2" merge -q --no-edit origin/dev >/dev/null; push8; }
+# other_pr <n> <branch>: one more open PR, at dev's tip.
+other_pr() {
+  git -C "$FAKE/origin.git" update-ref "refs/heads/$2" refs/heads/dev
+  mkdir "$FAKE/pr$1"; echo "$2" > "$FAKE/pr$1/branch"; echo dev > "$FAKE/pr$1/base"
+}
+in_status() { grep -qx "status: $1" "$ticket"; }
+detail() { echo "$(why); $(grep '^status:' "$ticket"); out: $(cat "$FAKE/out"); entries: $(grep 'ai-merge' "$ticket" | tr '\n' ' ')"; }
+# waits <label> <pr> <open>: merged and bookkept, the ticket stays in review for the open PR, and no slot is returned.
+waits() {
+  if [ $rc -eq 0 ] && in_status in-review && grep -q "· ai-merge · PR #$2 merged .*; still open: $3 · stays in-review\.$" "$ticket" \
+    && grep -q "merged PR #$2 .*-> in-review (still open: $3)$" "$ai/log.tsv" && [ ! -s "$FAKE/returned" ] && grep -q "stays in-review while $3 is open" "$FAKE/out"
+  then ok "$1"; else bad "$1 ($(detail))"; fi
+}
+# leaves <label> <pr>: merged and bookkept, and the ticket is testing.
+leaves() {
+  if [ $rc -eq 0 ] && in_status testing && grep -q "· ai-merge · PR #$2 merged .*→ testing\.$" "$ticket" && grep -q "merged PR #$2 .*-> testing$" "$ai/log.tsv"
+  then ok "$1"; else bad "$1 ($(detail))"; fi
+}
+records() { cat "$ticket" "$ai/log.tsv" | cksum; }
+# same <label>: the run just made ended well and changed neither the ticket nor log.tsv.
+same() { if [ $rc -eq 0 ] && [ "$(records)" = "$before" ]; then ok "$1"; else bad "$1 ($(detail))"; fi; }
+X=1111111111111111111111111111111111111111
+
+# Either order. The second PR takes its base round, so it then holds the first one's reviewed commits too.
+two; run 7 "$A"; waits "two PRs: the first lands and the ticket stays in review" 7 '#8'
+yes_no "two PRs: the list is asked by the ticket's branch prefix, in every state" grep -q '^gh pr list --state all --search head:t/T-1 ' "$FAKE/calls"
+before=$(records); run 7 "$A"; same "two PRs: the first, run again while the second is open, changes nothing"
+round8; run 8 "$B"; leaves "two PRs: then the second lands and the ticket is testing" 8
+before=$(records); run 7 "$A"; same "two PRs: the first, run again after the second, changes neither ticket nor log"
+yes_no "two PRs: that run returns the first PR's slot" [ "$(cat "$FAKE/returned")" = "$slot" ]
+two; run 8 "$B"; waits "two PRs, other order: the newer approval lands first" 8 '#7'
+merge_dev; run 7 "$A"; leaves "two PRs, other order: the older approval lands after the newer one" 7
+before=$(records); run 8 "$B"; same "two PRs, other order: the first, run again, changes nothing"
+two; says "reviewer · REVIEW APPROVED @ $A"; run 7 "$A"; round8; run 8 "$B"; leaves "two PRs: the second lands although the first one's approval is the newer line" 8
+
+# Lines that still count.
+two; says "reviewer · REVIEW CHANGES @ $B. 1 blocking."; run 7 "$A"; waits "a REVIEW CHANGES on the other PR does not stop this one" 7 '#8'
+two; says "reviewer · REVIEW CHANGES @ $A. 1 blocking."; refused "a newer REVIEW CHANGES on this PR cancels its approval" "approval" 0
+two; run 8 "$B"; merge_dev; says "reviewer · REVIEW CHANGES @ $A"; refused "the same after the other PR landed" "approval" 1
+for c in "a short SHA:REVIEW CHANGES @ ${B:0:12}" "an unknown SHA:REVIEW CHANGES @ $X" "no SHA:REVIEW CHANGES: 1 blocking" \
+  "the other PR's SHA in a line of another shape:REVIEW CHANGES @ $B is what I hold"; do
+  two; says "reviewer · ${c#*:}"; refused "two PRs: a line with ${c%%:*} counts" "approval" 0; done
+two; says "reviewer · REVIEW CHANGES @ $A. PR #8, 1 blocking."; refused "two PRs: the words 'PR #8' prove nothing about this PR's own commit" "approval" 0
+two; old=$(G rev-parse dev); run 8 "$B"; merge_dev; says "reviewer · REVIEW CHANGES @ $old"; refused "an old base commit that belongs to no PR still counts" "approval" 1
+
+# The list: an answer that cannot be read, or that may be cut off, sets nothing aside.
+for m in list-fails list-empty list-garbage list-full list-partial; do
+  two; mode "$m"; refused "two PRs: $m sets nothing aside" "approval" 0; done
+two; touch "$FAKE/pr8/fork"; refused "a fork's PR sets nothing aside" "approval" 0
+two; git -C "$FAKE/origin.git" branch -q -m t/T-1-y t/T-10-y; echo t/T-10-y > "$FAKE/pr8/branch"; refused "another ticket's PR sets nothing aside" "approval" 0
+
+# Only an open PR of this ticket, in this repository, keeps the ticket in review.
+fresh; other_pr 10 t/T-10-z; run; landed "another ticket's open PR does not keep the ticket in review"
+fresh; other_pr 10 t/T-1-fork; touch "$FAKE/pr10/fork"; run; landed "a fork's open PR does not keep the ticket in review"
+fresh; other_pr 10 t/T-1-old; touch "$FAKE/pr10/closed"; run; landed "a closed PR does not keep the ticket in review"
+fresh; other_pr 10 t/T-1; run; waits "an open PR on the bare ticket branch keeps it in review" 7 '#10'
+two; run 7 "$A"; touch "$FAKE/pr8/closed"; run 7 "$A"
+yes_no "the second PR closed unmerged: running the first again moves the ticket" [ "$rc $(grep -c '^status: testing' "$ticket") $(grep -c 'PR #7 merged' "$ticket") $(grep -c '· ai-merge · no other PR of T-1 is open any more (after PR #7) · in-review → testing' "$ticket")" = "0 1 1 1" ]
+two; run 7 "$A"; round8; run 8 "$B"; edit 's/^status: testing/status: in-review/' "$ticket"; before=$(records); run 7 "$A"
+same "a ticket back in review after both landed is not moved by running the first again"
+
+# The list unreadable after the merge: nothing is guessed, and a rerun finishes.
+fresh; mode list-fails-after-merge; run
+yes_no "no list after the merge: exit 1, says to run it again, stays in review, slot kept" [ "$rc $(grep -c '^status: in-review' "$ticket") $(grep -c 'still open: unknown' "$ticket") $(loglines) $(cat "$FAKE/returned") $(grep -c 'is merged, bookkeeping is not finished.*run the same command again' "$FAKE/err")" = "1 1 1 1  1" ]
+run; yes_no "still no list: the same again, and nothing is written twice" [ "$rc $(grep -c 'PR #7 merged' "$ticket") $(loglines)" = "1 1 1" ]
+mode; run
+yes_no "with the list back the rerun moves the ticket and returns the slot" [ "$rc $(grep -c '^status: testing' "$ticket") $(loglines) $(cat "$FAKE/returned")" = "0 1 1 $slot" ]
+before=$(records); run; same "and a further run changes nothing"
+
+# Stacked: a commit of the lower PR is in both heads, so its lines count for both until the lower one has landed.
+two t/T-1-x; says "reviewer · REVIEW CHANGES @ $A. 1 blocking."; refused "stacked: a line on the lower PR's commit counts for the upper one" "approval" 0 8 "$B"
+refused "stacked: and for the lower one" "approval" 0
+two t/T-1-x; run 7 "$A"; waits "stacked: the upper PR's line does not stop the lower one" 7 '#8'
+round8; says "reviewer · REVIEW CHANGES @ $A"; run 8 "$B"; leaves "stacked, lower landed: its lines no longer count for the upper PR" 8
+
+# The other PR landed through a batch: GitHub reports it merged, with the batch's own merge of its head as mergeCommit.
+batched() {
+  local o=$FAKE/origin.git tree part
+  tree=$(git -C "$o" merge-tree --write-tree refs/heads/dev "$B") && part=$(git -C "$o" commit-tree -p refs/heads/dev -p "$B" -m 'batch: T-1 (#8)' "$tree") || return 1
+  git -C "$o" update-ref refs/heads/dev "$(git -C "$o" commit-tree -p refs/heads/dev -p "$part" -m 'batch into dev' "$tree")"
+  echo "$part" > "$FAKE/pr8/merged"
+}
+two; batched; merge_dev; run; leaves "the other PR landed through a batch" 7
+for m in list-no-merge-commit list-unknown-merge-commit; do
+  two; batched; merge_dev; mode "$m"; refused "after a batch, $m sets nothing aside" "approval" 0; done
+
+# --- The label `blocked`
+fresh; touch "$FAKE/draft"; echo blocked > "$FAKE/labels"; refused "a PR labelled blocked is refused, and the label named" "read PR: .*label .blocked." 0
+yes_no "a blocked draft is not marked ready" [ "$(readies)" = 0 ]
+fresh; touch "$FAKE/draft"; printf 'type:bug\nai-setup\n' > "$FAKE/labels"; run; landed "other labels change nothing"
+for m in labels-missing labels-null labels-text; do
+  fresh; touch "$FAKE/draft"; mode "$m"; refused "no readable label list ($m)" "read PR: .*label" 0
+  yes_no "$m: not marked ready" [ "$(readies)" = 0 ]; done
+block='out=$("$(dirname "$0")/real-gate" "$@"); echo blocked > "$FAKE/labels"; echo "$out"; exit 0'
+fresh; touch "$FAKE/draft"; gate_says ready "$block"; refused "labelled blocked during the checks: the draft stays one" "ready gate: .*label .blocked." 0
+yes_no "that draft is not marked ready" [ "$(readies)" = 0 ]
+fresh; gate_says ready "$block"; refused "labelled blocked during the checks: not merged" "same PR: .*label .blocked." 0
+fresh; by_hand; echo blocked > "$FAKE/labels"; run; landed "a PR that is already merged is bookkept whatever its labels"
 done
 exit $fail
