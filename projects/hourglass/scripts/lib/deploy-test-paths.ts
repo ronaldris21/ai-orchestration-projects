@@ -42,6 +42,7 @@ export const DEPLOY_PATHS: readonly string[] = [
   "tests/integration/preview-stop.test.ts",
   "tests/integration/helpers/",
   "tests/integration/fixtures/", // the stand-in deploy and preview processes
+  "tests/fixtures/", // the dummy production settings of the rehearsal's tree
   "tests/integration/global-setup.ts", // the database the chain runs against
   "tests/unit/helpers/", // deploy-phases imports the Docker policy
   "src/db/", // target guard, schema and client

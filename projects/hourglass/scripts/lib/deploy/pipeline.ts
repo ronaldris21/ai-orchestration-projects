@@ -22,6 +22,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
+import { projectPrefix } from "../cd/exec";
+import { cdHome } from "../cd/worktree";
 import { registerCleanup } from "../cleanup";
 import { DeployTestsFailed, deployTestsDeps, ensureDeployTests } from "../deploy-tests-gate";
 import { PROJECT_ROOT, maskSecrets } from "../env";
@@ -165,7 +167,8 @@ async function underDeployLock(fn: (lock: Lock) => Promise<number>): Promise<num
 
 const INJECT = process.env.HOURGLASS_DEPLOY_FAIL_AT; // test hook: fail right after the named step's work
 
-const productionSettingsRefusal = () => settingsRefusal(join(PROJECT_ROOT, ".env.production"), join(sharedProjectDir(), ".env.production"));
+const productionSettingsRefusal = () =>
+  settingsRefusal(join(PROJECT_ROOT, ".env.production"), join(sharedProjectDir(), ".env.production"), join(cdHome(), "worktrees", "production", projectPrefix()));
 const oldAppDeps: OldAppDeps = { commitKnown: (sha) => gitOk("cat-file", "-e", `${sha}^{commit}`) };
 const dirtyTree = () => git("status", "--porcelain", "--untracked-files=no", "--", ".") !== "";
 
