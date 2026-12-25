@@ -87,7 +87,7 @@ test("a typed duration keeps the start and moves the end, and the totals follow"
   await expect(dayTotal(page)).toHaveText("1:15:00");
 });
 
-test("the time editor saves local times, refuses an end before the start, and a date change keeps the clocks", async ({ page, db, workspace }) => {
+test("the time editor saves local times, asks about an end before the start, and a date change keeps the clocks", async ({ page, db, workspace }) => {
   await seed(db, workspace, [{ description: "Standup", start: at(9), seconds: 1800 }]);
   await page.goto("/tracker");
   const r = row(page, "Standup");
@@ -96,7 +96,8 @@ test("the time editor saves local times, refuses an end before the start, and a 
   await r.getByTitle("Edit start, end and date").click();
   await editor.getByLabel("End time").fill("8:00");
   await editor.getByRole("button", { name: "Save" }).click();
-  await expect(editor.getByRole("alert")).toContainText("End time must be after start time.");
+  await expect(editor.getByTestId("overnight-confirm")).toContainText("ends the next day");
+  await editor.getByRole("button", { name: "Fix the times" }).click();
   expect((await entriesOf(db, workspace))[0]?.duration_seconds).toBe(1800);
 
   await editor.getByLabel("Start time").fill("13:30");
