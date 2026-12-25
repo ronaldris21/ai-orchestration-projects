@@ -7,8 +7,8 @@
 #     is refused too, so the tree that lands is the tree CI tested); ai-risk lets it through (a high-risk diff needs PLAN APPROVED)
 #   3 ticket in-review or verified; the newest reviewer line in its log is `REVIEW APPROVED @ <approvedSha>`
 #     (ai_review_verdict in _ai-lib.sh); and the head still carries that patch (ai-patch-equiv). A ticket can have
-#     several PRs: a verdict whose commit is proven to be another PR's is set aside first (own_verdicts), every other
-#     line counts, and so does a REVIEW CHANGES on a commit built on approvedSha while the PR is open
+#     several PRs: an approval whose commit is proven to be another PR's is set aside first (own_verdicts), and every
+#     other line counts. A rejection always counts while the PR is open, whichever PR it is about
 #   4 ai-review-gate in both modes, for drafts and non-drafts. The PR is read again before it leaves draft and right
 #     before the merge: branch, head and base must be the ones checked, the PR must not be labelled `blocked`, and 3
 #     must still hold. The merge is pinned to the head.
@@ -103,19 +103,19 @@ check_ci() {
 }
 behind() { git merge-base --is-ancestor "$1" "$2" 2>/dev/null; }  # the first is the second commit, or in its history
 outside() { behind "$1" "$2"; [ $? -eq 1 ]; }                    # proven not to be: an unknown commit proves neither
-# ticket_prs: sets prs to "<number> <state> <head> <merge commit, or zeros without one>" for the ticket's other PRs, in any
-# state. Fails, with prs empty, on an answer it cannot read and on a list that may be cut off.
+# ticket_prs <gh pr list args>: sets prs to "<number> <head> <merge commit, or zeros without one>" for the ticket's other
+# PRs in that list. Fails, with prs empty, on an answer it cannot read and on a list that may be cut off.
 ticket_prs() {
   local out
   prs=""
-  out=$(gh pr list --state all --search "head:t/$id" --limit 500 --json number,state,headRefName,headRefOid,isCrossRepository,mergeCommit 2>"$state/merge.err") &&
+  out=$(gh pr list "$@" --limit 500 --json number,headRefName,headRefOid,isCrossRepository,mergeCommit 2>"$state/merge.err") &&
     out=$(jq -rs --arg b "t/$id" --argjson pr "$pr" '
       if length != 1 or (.[0] | type) != "array" or (.[0] | length) >= 500 then error("not the whole list") else .[0] end
-      | if all(.[]; (.number | type) == "number" and (.state | type) == "string" and (.headRefName | type) == "string"
+      | if all(.[]; (.number | type) == "number" and (.headRefName | type) == "string"
           and (.headRefOid | type == "string" and test("^[0-9a-f]{40}$")) and (.isCrossRepository | type) == "boolean")
         then .[] else error("an entry lacks a field") end
       | select((.isCrossRepository | not) and .number != $pr and (.headRefName == $b or (.headRefName | startswith($b + "-"))))
-      | "\(.number) \(.state) \(.headRefOid) \(.mergeCommit.oid // ("0" * 40))"' <<<"$out" 2>>"$state/merge.err") || return 1
+      | "\(.number) \(.headRefOid) \(.mergeCommit.oid // ("0" * 40))"' <<<"$out" 2>>"$state/merge.err") || return 1
   prs=$out
 }
 # of_another_pr <sha> <base commit>: the commit is proven to be about another PR of the ticket, not this one. Outside this
@@ -124,7 +124,7 @@ ticket_prs() {
 of_another_pr() {
   local sha=$1 in_head="" oid landed
   if behind "$sha" "$head"; then behind "$sha" "$2" || return 1; in_head=1; fi
-  while read -r _ _ oid landed; do
+  while read -r _ oid landed; do
     behind "$sha" "$oid" || continue
     [ -n "$in_head" ] || return 0
     outside "$sha" "$landed^1" && return 0
@@ -132,29 +132,25 @@ of_another_pr() {
   return 1
 }
 # own_verdicts <base commit>: $state/merge.verdicts is the ticket without the verdicts that are about another of its PRs,
-# for ai_review_verdict to read. The PRs are listed anew each time; without a list every line stays. A rejection of a
-# commit built on the approved one stays too while the PR is open: this PR may have had that commit and dropped it.
+# for ai_review_verdict to read. The PRs are listed anew each time; without a list every line stays. While the PR is open
+# every rejection stays too: histories are shared and rewritten, so no commit proves which PR a rejection was about.
 own_verdicts() {
-  local found line sha rejected n oid drop=" " held=" "
-  if ticket_prs; then
-    while read -r n _ oid _; do
+  local found line sha n oid drop=" " form="APPROVED"
+  [ -z "$merged" ] || form="(APPROVED|CHANGES)"
+  form="^- [^·]*· reviewer[^·]* · REVIEW $form @ "
+  if ticket_prs --state all --search "head:t/$id"; then
+    while read -r n oid _; do
       [ -z "$n" ] || git cat-file -e "$oid^{commit}" 2>/dev/null || git fetch -q origin "refs/pull/$n/head" </dev/null 2>/dev/null
     done <<<"$prs"
   else echo "ai-merge: cannot list the PRs of $id, so every reviewer line counts: $(cat "$state/merge.err")" >&8
   fi
   # Only the exact form ai_review_verdict takes, with all 40 characters. Every other line stays.
-  found=$(awk '/^- [^·]*· reviewer[^·]* · REVIEW (APPROVED|CHANGES) @ [0-9a-f]+($|[.:;]( |$)| \(| ·)/ {
-    sha = $0; sub(/^- [^·]*· reviewer[^·]* · REVIEW (APPROVED|CHANGES) @ /, "", sha); match(sha, /^[0-9a-f]+/)
-    if (RLENGTH == 40) print NR, substr(sha, 1, 40), ($0 ~ /^- [^·]*· reviewer[^·]* · REVIEW CHANGES @ /) }' "$ticket") || refuse "cannot read $ticket"
-  while read -r line sha rejected; do
-    { [ -n "$line" ] && of_another_pr "$sha" "$1"; } || continue
-    if [ "$rejected" = 1 ] && [ -z "$merged" ] && behind "$approved" "$sha"; then held="$held$line "; else drop="$drop$line "; fi
+  found=$(awk -v form="$form" '$0 ~ form "[0-9a-f]+($|[.:;]( |$)| [(]| ·)" {
+    sub(form, ""); match($0, /^[0-9a-f]+/); if (RLENGTH == 40) print NR, substr($0, 1, 40) }' "$ticket") || refuse "cannot read $ticket"
+  while read -r line sha; do
+    [ -z "$line" ] || ! of_another_pr "$sha" "$1" || drop="$drop$line "
   done <<<"$found"
-  # A held line is rewritten, so that the refusal it causes says why it counts.
-  awk -v drop="$drop" -v held="$held" -v why=": a rejected commit built on the approved one; the reviewer writes a new line for #$pr" '
-    index(drop, " " NR " ") { next }
-    index(held, " " NR " ") { match($0, /REVIEW CHANGES @ [0-9a-f]+/); $0 = "- ai-merge · reviewer · " substr($0, RSTART, RLENGTH) why }
-    { print }' "$ticket" >"$state/merge.verdicts" || refuse "cannot write in $state"
+  awk -v drop="$drop" '!index(drop, " " NR " ")' "$ticket" >"$state/merge.verdicts" || refuse "cannot write in $state"
 }
 # check_approval <base commit>: the newest verdict about this PR approves approvedSha, and the head carries the same patch
 # over that base.
@@ -162,7 +158,7 @@ check_approval() {
   local out
   step=approval
   own_verdicts "$1"
-  out=$(ai_review_verdict "$state/merge.verdicts") || refuse "$out"
+  out=$(ai_review_verdict "$state/merge.verdicts") || refuse "$out. A rejection or any other line newer than the approval of #$pr holds it: the reviewer writes a new line for #$pr"
   [ "$out" = "$approved" ] || refuse "$ticket approves $out, not $approved"
   [ "$approved" = "$head" ] || out=$(clean "$here/ai-patch-equiv" "$approved" "$head" "$1" 2>&1) || refuse "$out"
 }
@@ -265,7 +261,8 @@ else
   check_approval "$merge_sha^1"
 fi
 # open_prs: the ticket's other open PRs as "#8 #9", nothing when there is none, "unknown" without a list.
-open_prs() { ticket_prs && awk '$2 == "OPEN" { printf "%s#%s", sep, $1; sep = " " }' <<<"$prs" || echo unknown; }
+# Listed directly, not searched: the search index lags behind.
+open_prs() { ticket_prs --state open && awk 'NF { printf "%s#%s", sep, $1; sep = " " }' <<<"$prs" || echo unknown; }
 # write_ticket <status> <entry>: status and entry land in one rename, so an interrupted run leaves both or neither. An
 # entry another agent appends meanwhile is not overwritten: the ticket must still be the file that was read.
 write_ticket() {
