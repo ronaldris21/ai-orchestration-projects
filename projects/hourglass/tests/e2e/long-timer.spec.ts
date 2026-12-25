@@ -1,5 +1,5 @@
 // CLK-404: the tracker says when a timer has run for 10 hours or more.
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page, Route } from "@playwright/test";
 import { formatInTimeZone } from "date-fns-tz";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
@@ -149,6 +149,78 @@ test("the read after a saved start leaves the reopened editor, the typed descrip
   await expect(startInput(page)).toHaveValue(typed);
   await expect(startInput(page)).toBeFocused();
   await expect(description(page)).toHaveValue("Typed while the read was on its way");
+});
+
+/**
+ * The tracker open and in view while another tab changes the timer. Returns that other tab, and a check that this one
+ * was told nothing: no focus, no visibility change, so only the timer bar's own poll can bring the news.
+ */
+async function watched(page: Page, context: BrowserContext) {
+  // The server has answered the read on appearing before anything changes there: that answer is the old timer.
+  const appeared = page.waitForResponse((r) => r.request().postData() === "[]");
+  await openRunning(page);
+  await appeared;
+  await page.evaluate(() => {
+    const told: string[] = [];
+    Object.assign(window, { told });
+    for (const event of ["focus", "visibilitychange"]) window.addEventListener(event, () => told.push(event));
+  });
+  const other = await context.newPage();
+  await openRunning(other);
+  return { other, told: () => page.evaluate(() => (window as unknown as { told: string[] }).told) };
+}
+/** The bar polls every 5 s. */
+const POLLED = { timeout: 15_000 };
+
+for (const [what, before, after] of [["under", 11, 1], ["past", 1, 11]] as const) {
+  test(`follows a start moved ${what} 10 hours in another tab, without the tab being left`, async ({ page, context, db, workspace }) => {
+    await seedRunning(db, workspace, ago(before * HOUR));
+    const { other, told } = await watched(page, context);
+    await expect(status(page)).toHaveText(before > 10 ? SAYS : "");
+
+    await saveStart(other, ago(after * HOUR));
+    await expect(status(page)).toHaveText(after > 10 ? SAYS : "", POLLED);
+    expect(await told()).toEqual([]);
+  });
+}
+
+test("follows a timer replaced in another tab between two polls, and dismisses the new entry", async ({ page, context, db, workspace }) => {
+  await seedRunning(db, workspace, ago(11 * HOUR));
+  const { other, told } = await watched(page, context);
+  await expect(status(page)).toHaveText(SAYS);
+  // No poll gets through while the other tab stops and starts, so this one never sees "no timer".
+  const reads = async (route: Route) => (route.request().postData() === "[]" ? route.abort() : route.continue());
+  await page.route("**/tracker", reads);
+  await stopButton(other).click();
+  await expect(bar(other)).toHaveAttribute("aria-busy", "false");
+  await description(other).fill("Brand new one");
+  await bar(other).getByRole("button", { name: "Start" }).click();
+  await expect(bar(other)).toHaveAttribute("aria-busy", "false");
+  // Backdated over the entry just saved, so the editor asks first.
+  await bar(other).getByTestId("timer-elapsed").click();
+  await startInput(other).fill(local(ago(12 * HOUR), "yyyy-MM-dd'T'HH:mm:ss"));
+  await startEditor(other).getByRole("button", { name: "Save" }).click();
+  await startEditor(other).getByRole("button", { name: "Save anyway" }).click();
+  await expect(startEditor(other)).toHaveCount(0);
+  await page.unroute("**/tracker", reads);
+
+  await expect(description(page)).toHaveValue("Brand new one", POLLED);
+  await expect(details(page)).toContainText("Running 12 h");
+  await dismissButton(page).click();
+  const [running] = await db<{ id: string }[]>`select id from time_entries where workspace_id = ${workspace.id} and ended_at is null`;
+  expect(await page.evaluate(() => window.localStorage.getItem("hourglass:long-timer-dismissed"))).toBe(running!.id);
+  expect(await told()).toEqual([]);
+});
+
+test("goes when the timer is stopped in another tab", async ({ page, context, db, workspace }) => {
+  await seedRunning(db, workspace, ago(11 * HOUR));
+  const { other, told } = await watched(page, context);
+  await expect(status(page)).toHaveText(SAYS);
+
+  await stopButton(other).click();
+  await expect(status(page)).toHaveText("", POLLED);
+  await expect(details(page)).toHaveCount(0);
+  expect(await told()).toEqual([]);
 });
 
 for (const width of [375, 320]) {
