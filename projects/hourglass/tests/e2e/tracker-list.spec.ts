@@ -504,8 +504,8 @@ test("after the session moved to another workspace, a focus and Load more leave 
   for (const read of [() => focusTab(page), () => loadMoreButton(page).click()]) {
     const response = answered();
     await read();
-    await (await response).finished();
-    await page.waitForTimeout(500); // nothing should change, so there is nothing to wait for
+    await response;
+    await page.waitForTimeout(1_000); // nothing should change, so there is nothing to wait for
     await expect(loadMoreButton(page)).toBeEnabled();
     await expect(rows(page)).toHaveCount(1);
     await expect(rows(page)).toContainText("Here");
