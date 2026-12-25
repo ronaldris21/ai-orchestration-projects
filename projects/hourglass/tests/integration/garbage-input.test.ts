@@ -41,7 +41,6 @@ const stopRoute = await import("@/app/(app)/tracker/stop/route");
 const rows = await import("@/app/(app)/tracker/entry-actions");
 const list = await import("@/app/(app)/tracker/entry-list-actions");
 const picker = await import("@/app/(app)/tracker/picker-actions");
-const mine = await import("@/app/(app)/profile/actions");
 const settings = await import("@/app/(app)/settings/actions");
 
 const ids = { user: crypto.randomUUID(), member: crypto.randomUUID(), client: "", project: "", tag: "", entry: "", running: "" };
@@ -280,11 +279,6 @@ describe("team, workspace, profile and auth actions", () => {
       { answers: ["nothing"] },
     );
     await expectNoServerError((g) => account.changePasswordAction(undefined, form({ currentPassword: g, newPassword: "short", confirmPassword: "short" })));
-  });
-
-  it("the profile's download takes no argument", async () => {
-    // Nothing to refuse: whatever it is handed, it answers with the caller's own file (and writes nothing, checked below).
-    await expectNoServerError(() => mine.downloadMyEntries(), { answers: ["ok"] });
   });
 
   it("sign up and log in", async () => {

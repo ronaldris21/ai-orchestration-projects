@@ -103,6 +103,20 @@ export async function loadEntryViews(ex: Executor, where: SQL | undefined, order
   }));
 }
 
+const ENTRY_PAGE = 500;
+
+/**
+ * Every entry matching `where`, newest first, a page at a time, so that they are never all in memory. The ids are read
+ * first and in order, which costs one sort for all pages. `tx` is a repeatable read: the pages are parts of one moment.
+ */
+export async function eachEntryPage(tx: Tx, where: SQL | undefined, onPage: (entries: EntryView[]) => void | Promise<void>): Promise<void> {
+  const ids = await tx.select({ id: timeEntries.id }).from(timeEntries).where(where).orderBy(...NEWEST_FIRST);
+  for (let at = 0; at < ids.length; at += ENTRY_PAGE) {
+    const page = ids.slice(at, at + ENTRY_PAGE).map((row) => row.id);
+    await onPage(await loadEntryViews(tx, inArray(timeEntries.id, page), NEWEST_FIRST));
+  }
+}
+
 /** Maps a foreign-key violation from a project or tag deleted after the check (a race) to the "not found" problem. */
 export function refViolation(err: unknown): RefProblem | null {
   for (let e: unknown = err, depth = 0; e && typeof e === "object" && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {

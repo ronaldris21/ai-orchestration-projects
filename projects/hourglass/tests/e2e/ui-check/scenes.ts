@@ -131,6 +131,7 @@ const later = "no awkward cases written yet, CLK-313";
 export const exempt: Record<string, string> = {
   "/clients": later,
   "/profile": later,
+  "/profile/export": "a CSV download, not a screen",
   "/projects": later,
   "/reports/detailed": later,
   "/reports/export": "a CSV download, not a screen",

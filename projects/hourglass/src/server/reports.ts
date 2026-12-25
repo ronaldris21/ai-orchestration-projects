@@ -33,7 +33,7 @@ import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { addDays, startOfLocalDay, startOfWeekDate } from "@/lib/time";
 import { listClients } from "./clients";
 import { getContext, type Context } from "./context";
-import { loadEntryViews, NEWEST_FIRST } from "./entry-refs";
+import { eachEntryPage, loadEntryViews, NEWEST_FIRST } from "./entry-refs";
 import { finishedRow } from "./entry-row";
 import { listProjects } from "./projects";
 import { canManageTeam } from "./roles";
@@ -60,7 +60,7 @@ export type DetailedReport = {
 export const DETAIL_PAGE_SIZE = 50;
 export type ExportEntry = EntryView & { userName: string; email: string | null };
 /** What a file needs to write the entries, read once with them so its columns can't disagree with its rows. */
-export type DetailedExport = { timeZone: string; showEmail: boolean; entries: ExportEntry[] };
+export type DetailedExport = { timeZone: string; showEmail: boolean };
 
 export const MISSING_LABELS = {
   project: "(No project)",
@@ -455,8 +455,11 @@ export async function getDetailedReport(input: EntryQuery & { page: number }): P
   return { ok: true, value: report };
 }
 
-/** Every entry behind the detailed report, in its order. Past the limit it is refused: a cut file wouldn't add up. */
-export async function getDetailedExport(input: EntryQuery): Promise<ReportResult<DetailedExport>> {
+/**
+ * Every entry behind the detailed report, in its order, handed over a page at a time. `start` is called once, before any
+ * page, also when there is none. Past the limit it is refused: a cut file wouldn't add up.
+ */
+export async function getDetailedExport(input: EntryQuery, start: (sheet: DetailedExport) => (entries: ExportEntry[]) => void): Promise<ReportResult<null>> {
   const parsed = orderedRangeInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
   const me = await getContext();
@@ -464,23 +467,27 @@ export async function getDetailedExport(input: EntryQuery): Promise<ReportResult
   const showEmail = canManageTeam(me.role);
 
   return getDb().transaction(
-    async (tx): Promise<ReportResult<DetailedExport>> => {
+    async (tx): Promise<ReportResult<null>> => {
       const [sums] = await tx.select({ count: sql<string>`count(*)` }).from(timeEntries).where(where);
       const count = Number(sums?.count ?? 0);
       if (count > MAX_EXPORT_ENTRIES) {
         const [has, holds] = [count, MAX_EXPORT_ENTRIES].map((n) => n.toLocaleString("en-US"));
         return { ok: false, error: `This report has ${has} entries and an export holds up to ${holds}. Choose a shorter date range or add filters.` };
       }
-      const rows = await loadEntryViews(tx, where, NEWEST_FIRST);
-      const ids = [...new Set(rows.map((row) => row.userId))];
-      const people = await tx.select({ id: user.id, name: user.name, email: user.email }).from(user).where(inArray(user.id, ids));
+      const authors = tx.select({ id: timeEntries.userId }).from(timeEntries).where(where);
+      const people = await tx.select({ id: user.id, name: user.name, email: user.email }).from(user).where(inArray(user.id, authors));
       const byId = new Map(people.map((p) => [p.id, p]));
-      const entries = rows.flatMap((row) => {
-        const view = finishedRow(row);
-        const person = byId.get(row.userId);
-        return view ? [{ ...view, userName: person?.name ?? MISSING_LABELS.user, email: showEmail ? (person?.email ?? null) : null }] : [];
-      });
-      return { ok: true, value: { timeZone: me.user.timezone, showEmail, entries } };
+      const onPage = start({ timeZone: me.user.timezone, showEmail });
+      await eachEntryPage(tx, where, (rows) =>
+        onPage(
+          rows.flatMap((row) => {
+            const view = finishedRow(row);
+            const person = byId.get(row.userId);
+            return view ? [{ ...view, userName: person?.name ?? MISSING_LABELS.user, email: showEmail ? (person?.email ?? null) : null }] : [];
+          }),
+        ),
+      );
+      return { ok: true, value: null };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
