@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 import { getAuth } from "@/server/auth";
 import { createWorkspace } from "@/server/workspaces";
+import { stopRequest } from "./helpers/stop-request";
 
 const request = vi.hoisted(() => ({ cookie: "" }));
 vi.mock("next/headers", () => ({
@@ -60,7 +61,7 @@ async function expectNothingWritten() {
 const CASES: [string, (a: Actions) => Promise<unknown>][] = [
   ["getTimerAction", (a) => a.getTimerAction()],
   ["startTimerAction", (a) => a.startTimerAction({ description: "sneaky", billable: true }, null)],
-  ["stopTimerAction", (a) => a.stopTimerAction(victim.entryId)],
+  ["POST /tracker/stop", async () => (await import("@/app/(app)/tracker/stop/route")).POST(stopRequest({ id: victim.entryId, agoMs: 0, sentAt: Date.now() }))],
   ["updateTimerAction", (a) => a.updateTimerAction(victim.entryId, { description: "sneaky", billable: true })],
   ["updateTimerStartAction", (a) => a.updateTimerStartAction(victim.entryId, new Date(Date.now() - 3_600_000).toISOString(), true)],
 ];

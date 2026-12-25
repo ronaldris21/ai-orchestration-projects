@@ -33,6 +33,11 @@ export function trustedOrigins(base: URL | null): string[] {
   return base ? allowedHosts(base).map((host) => `${base.protocol}//${host}`) : [];
 }
 
+/** Whether a request's `Origin` header is one this app is served on. A missing one is refused: a browser sends it with every POST. */
+export function ownOrigin(origin: string | null, env: Env): boolean {
+  return origin !== null && trustedOrigins(appBaseUrl(env)).includes(origin);
+}
+
 const ENV_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** `hourglass-<APP_ENV>`: each environment's session cookie has its own name, so one login never replaces another's. */
