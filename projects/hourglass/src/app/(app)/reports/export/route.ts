@@ -5,8 +5,8 @@ import { z } from "zod";
 import { reportRequestError } from "@/instrumentation-node";
 import { sanitizeError } from "@/lib/error-log";
 import { MAX_FILTER_ID_LENGTH, MAX_FILTER_IDS, type ReportFilterState } from "@/lib/reports/filters";
-import { detailedCsv, dropsFilter, summaryCsv, weeklyCsv, type CsvFile } from "@/server/export/report-csv";
-import type { ReportResult } from "@/server/reports";
+import { detailedCsv, dropsFilter, summaryCsv, weeklyCsv } from "@/server/export/report-csv";
+import { headRefused, sendFile, type AddRows, type Written } from "@/server/export/send-file";
 import { openReport, openWeeklyReport, type ReportSearchParams } from "../open-report";
 
 const REPORTS = ["summary", "detailed", "weekly"] as const;
@@ -17,40 +17,43 @@ const querySchema = z.object({ report: z.enum(REPORTS) }).catchall(z.string().ma
 /** Postgres's code for a statement cut by statement_timeout. */
 const QUERY_CANCELED = "57014";
 
-type Asked = { filters: ReportFilterState; write: () => Promise<ReportResult<CsvFile>> };
+type Asked = { userId: string; filters: ReportFilterState; write: (add: AddRows) => ReturnType<typeof detailedCsv> };
 const BUILD: Record<Report, (query: ReportSearchParams) => Promise<Asked>> = {
   summary: async (query) => {
-    const { asked } = await openReport(query);
-    return { filters: asked.filters, write: () => summaryCsv(asked) };
+    const { ctx, asked } = await openReport(query);
+    return { userId: ctx.user.id, filters: asked.filters, write: (add) => summaryCsv(asked, add) };
   },
   detailed: async (query) => {
-    const { asked } = await openReport(query);
-    return { filters: asked.filters, write: () => detailedCsv(asked) };
+    const { ctx, asked } = await openReport(query);
+    return { userId: ctx.user.id, filters: asked.filters, write: (add) => detailedCsv(asked, add) };
   },
   weekly: async (query) => {
-    const { input } = await openWeeklyReport(query);
-    return { filters: input.filters, write: () => weeklyCsv(input) };
+    const { ctx, input } = await openWeeklyReport(query);
+    return { userId: ctx.user.id, filters: input.filters, write: (add) => weeklyCsv(input, add) };
   },
 };
 
 const refuse = (message: string, status = 400) => new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 
-async function answer(report: Report, query: ReportSearchParams): Promise<Response> {
-  const { filters, write } = await BUILD[report](query);
-  if (await dropsFilter(filters)) {
-    return refuse("Some filters in this link aren't available in this workspace, so the file would hold more than you asked for. Reload the report and export again.");
-  }
-  const result = await write();
-  if (!result.ok) return refuse(result.error);
-  const { from, to, csv } = result.value;
-  return new Response(csv, {
-    headers: {
-      "content-type": "text/csv; charset=utf-8",
+async function answer(report: Report, query: ReportSearchParams, request: NextRequest): Promise<Response> {
+  const { userId, filters, write } = await BUILD[report](query);
+  return sendFile({
+    request,
+    userId,
+    advice: "Choose a shorter date range or add filters.",
+    write: async (add): Promise<Written> => {
+      if (await dropsFilter(filters)) {
+        return { ok: false, error: "Some filters in this link aren't available in this workspace, so the file would hold more than you asked for. Reload the report and export again." };
+      }
+      const result = await write(add);
       // Only the report and its validated dates: no workspace or customer name.
-      "content-disposition": `attachment; filename="hourglass-${report}-${from}-${to}.csv"`,
-      "cache-control": "private, no-store",
+      return result.ok ? { ok: true, name: `hourglass-${report}-${result.value.from}-${result.value.to}.csv` } : result;
     },
   });
+}
+
+export function HEAD() {
+  return headRefused();
 }
 
 export async function GET(request: NextRequest) {
@@ -59,7 +62,7 @@ export async function GET(request: NextRequest) {
   const query = querySchema.safeParse(Object.fromEntries([...params.keys()].map((key) => [key, params.get(key)])));
   if (!query.success) return refuse("Invalid export options.");
   try {
-    return await answer(query.data.report, Promise.resolve(query.data));
+    return await answer(query.data.report, Promise.resolve(query.data), request);
   } catch (err) {
     if (sanitizeError(err).pgCode !== QUERY_CANCELED) throw err;
     // Answered here, so Next never reports it: log the line it would have.

@@ -3,30 +3,18 @@
 import { Download, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
+import { download } from "@/lib/save-file";
 import { cn } from "@/lib/utils";
 
 const FAILED = "Couldn't export the report. Try again.";
-/** The route's own refusals, written to be read by the person exporting. */
-const EXPLAINED = [400, 503];
-const REVOKE_AFTER_MS = 40_000;
 
 /** Saves the route's file, or returns what to say instead. A signed-out answer is followed to the sign-in page. */
-async function download(href: string): Promise<string | null> {
-  const res = await fetch(href);
-  if (res.redirected) {
-    location.assign(res.url);
-    return null;
-  }
-  const type = res.headers.get("content-type") ?? "";
-  // Plain text only: a proxy in front of the app may answer 503 with a page of HTML.
-  if (!res.ok || !type.startsWith("text/csv")) return EXPLAINED.includes(res.status) && type.startsWith("text/plain") ? res.text() : FAILED;
-  const url = URL.createObjectURL(await res.blob());
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "hourglass-report.csv";
-  link.click();
-  // Not at once: Safari may still be reading the file after the click returns.
-  setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
+async function exportReport(href: string): Promise<string | null> {
+  const unsaved = await download(href);
+  if (!unsaved) return null;
+  if ("refusal" in unsaved) return unsaved.refusal;
+  if (unsaved.failure !== "signed-out") return FAILED;
+  location.assign(unsaved.loginUrl);
   return null;
 }
 
@@ -41,11 +29,7 @@ function ExportButton({ href }: { href: string }) {
     if (busy) return;
     setBusy(true);
     setFailure(null);
-    try {
-      setFailure(await download(href));
-    } catch {
-      setFailure(FAILED);
-    }
+    setFailure(await exportReport(href));
     setBusy(false);
   }
 

@@ -16,6 +16,12 @@ function field(cell: string): string {
   return NEEDS_QUOTES.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
+/** What a file starts with: the BOM. */
+export const CSV_START = "\uFEFF";
+
+export const csvLine = (row: readonly string[]): string => `${row.map(field).join(",")}\r\n`;
+
+/** The whole file as one string. A download is written line by line instead (src/server/export/send-file.ts). */
 export function toCsv(rows: readonly (readonly string[])[]): string {
-  return `\uFEFF${rows.map((row) => `${row.map(field).join(",")}\r\n`).join("")}`;
+  return CSV_START + rows.map(csvLine).join("");
 }

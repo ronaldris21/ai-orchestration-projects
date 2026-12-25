@@ -1,14 +1,15 @@
 // CLK-405: "Download my time entries". The file is personal data, so whose rows it holds is proven here for every role.
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
+import { NextRequest } from "next/server";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import type { Context } from "@/server/context";
+import { parseCsv } from "./helpers/parse-csv";
 
 const current = vi.hoisted(() => ({ ctx: null as Context | null }));
-const reads = vi.hoisted(() => ({ rows: 0, broken: false }));
+const reads = vi.hoisted(() => ({ rows: 0 }));
 // A small cap, so the refusal needs 201 rows and not 50,001.
 vi.mock("@/lib/reports/csv", async (original) => ({ ...(await original<object>()), MAX_EXPORT_ENTRIES: 200 }));
 // Counts the reads of entry rows: past the cap there must be none.
@@ -16,10 +17,9 @@ vi.mock("@/server/entry-refs", async (original) => {
   const real = await original<typeof import("@/server/entry-refs")>();
   return {
     ...real,
-    loadEntryViews: (...args: Parameters<typeof real.loadEntryViews>) => {
+    eachEntryPage: (...args: Parameters<typeof real.eachEntryPage>) => {
       reads.rows += 1;
-      if (reads.broken) return Promise.reject(new Error("the read failed"));
-      return real.loadEntryViews(...args);
+      return real.eachEntryPage(...args);
     },
   };
 });
@@ -30,8 +30,8 @@ vi.mock("@/server/context", () => ({
   },
 }));
 
-const { downloadMyEntries } = await import("@/app/(app)/profile/actions");
-const { detailedCsv } = await import("@/server/export/report-csv");
+const mine = await import("@/app/(app)/profile/export/route");
+const reports = await import("@/app/(app)/reports/export/route");
 
 const sql = postgres(inject("databaseUrl"), { max: 4, onnotice: () => {} });
 const db = drizzle(sql, { schema });
@@ -84,39 +84,19 @@ async function addEntries(workspaceId: string, userId: string, seeds: Seed[]) {
     .returning();
 }
 
-/** RFC 4180, so the assertions read cells and not text. */
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [[]];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
-    if (quoted) {
-      if (c !== '"') cell += c;
-      else if (text[i + 1] === '"') cell += text[++i];
-      else quoted = false;
-    } else if (c === '"') quoted = true;
-    else if (c === "," || (c === "\r" && text[i + 1] === "\n")) {
-      rows.at(-1)!.push(cell);
-      cell = "";
-      if (c === "\r") {
-        rows.push([]);
-        i++;
-      }
-    } else cell += c;
-  }
-  return rows.slice(0, -1);
+const press = () => mine.GET(new NextRequest("http://localhost/profile/export"));
+
+async function read(res: Response) {
+  const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(await res.arrayBuffer());
+  expect(res.status, text).toBe(200);
+  // The BOM is what makes Excel read the file as UTF-8.
+  expect(text.startsWith("\uFEFF")).toBe(true);
+  const [header, ...rows] = parseCsv(text);
+  const column = (name: string) => rows.map((r) => r[header!.indexOf(name)]!);
+  return { name: /filename="([^"]+)"/.exec(res.headers.get("content-disposition")!)![1], header: header!, rows, column };
 }
 
-async function download() {
-  const file = await downloadMyEntries();
-  if (!file.ok) throw new Error(file.error);
-  // The BOM is what makes Excel read the file as UTF-8.
-  expect(file.csv.startsWith("\uFEFF")).toBe(true);
-  const [header, ...rows] = parseCsv(file.csv.slice(1));
-  const column = (name: string) => rows.map((r) => r[header!.indexOf(name)]!);
-  return { name: file.name, header: header!, rows, column };
-}
+const download = async () => read(await press());
 
 const HEADER = ["Date", "Start", "End", "Client", "Project", "Description", "Tags", "Billable", "Duration (h:mm:ss)", "Duration (decimal hours)"];
 const ROLES = ["owner", "admin", "member"] as const;
@@ -173,17 +153,15 @@ describe("my time entries as a file", () => {
     await addEntries(ws, ann.id, [{ at: "2026-11-01T09:00:00Z", seconds: 1200 }]);
     actAs(ann, ws, "Asia/Tokyo", { ...DEFAULT_PREFERENCES, dateFormat: "DD/MM/YYYY", timeFormat: "12h", durationFormat: "decimal" });
 
-    const mine = await download();
-    expect(mine.header).toEqual(HEADER);
-    expect(mine.rows[0]).toEqual(["2026-11-03", "2026-11-03 08:00", "2026-11-03 09:30", "'@Globex, Inc.", '\'=1+1 "site"', "'=SUM(A1)\n'+second, line 👍", "'=evil;design", "Yes", "1:30:00", "1.500000"]);
-    expect(mine.rows[1]).toEqual(["2026-11-01", "2026-11-01 18:00", "2026-11-01 18:20", "", "", "", "", "No", "0:20:00", "0.333333"]);
+    const file = await download();
+    expect(file.header).toEqual(HEADER);
+    expect(file.rows[0]).toEqual(["2026-11-03", "2026-11-03 08:00", "2026-11-03 09:30", "'@Globex, Inc.", '\'=1+1 "site"', "'=SUM(A1)\n'+second, line 👍", "'=evil;design", "Yes", "1:30:00", "1.500000"]);
+    expect(file.rows[1]).toEqual(["2026-11-01", "2026-11-01 18:00", "2026-11-01 18:20", "", "", "", "", "No", "0:20:00", "0.333333"]);
 
-    const detailed = await detailedCsv({ from: "2026-11-01", to: "2026-11-30" });
-    if (!detailed.ok) throw new Error(detailed.error);
-    const [header, ...rows] = parseCsv(detailed.value.csv.slice(1));
-    const shared = HEADER.map((name) => header!.indexOf(name));
+    const { header, rows } = await read(await reports.GET(new NextRequest("http://localhost/reports/export?report=detailed&from=2026-11-01&to=2026-11-30")));
+    const shared = HEADER.map((name) => header.indexOf(name));
     expect(shared).not.toContain(-1);
-    expect(mine.rows).toEqual(rows.map((row) => shared.map((i) => row[i])));
+    expect(file.rows).toEqual(rows.map((row) => shared.map((i) => row[i])));
   });
 
   it("names the file by the day in the profile's time zone and nothing else", async () => {
@@ -217,108 +195,9 @@ describe("my time entries as a file", () => {
 
     await addEntries(ws, owner.id, [{ at: "2026-06-01T09:00:00Z" }]);
     reads.rows = 0;
-    const refused = await downloadMyEntries();
-    expect(refused).toEqual({ ok: false, error: expect.stringContaining("201 time entries and one file holds up to 200") });
+    const refused = await press();
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toBe("You have 201 time entries and one file holds up to 200. Export them in shorter date ranges from Reports, Detailed.");
     expect(reads.rows).toBe(0);
-  });
-
-  // The file is built in memory, and enough text ends the server process for everybody.
-  it("writes a file with as much text as it may hold, and refuses one byte more in any column, without reading the rows", async () => {
-    const ws = await addWorkspace("Wordy");
-    const ann = await addPerson(ws, "Ann", "member");
-    // 50 descriptions of 200,000 bytes each, 10 MB in all. "é" is two bytes, so a count of characters would see half.
-    await sql`insert into time_entries (workspace_id, user_id, created_by, description, started_at, ended_at, duration_seconds)
-      select ${ws}, ${ann.id}, ${ann.id}, repeat('é', 100000), t, t + interval '1 minute', 60
-      from generate_series(1, 50) n, lateral (select timestamptz '2026-01-01Z' + n * interval '5 minutes' as t) at`;
-    actAs(ann, ws);
-    const refusal = { ok: false, error: "Your time entries hold more than 10 MB of text, the most one file takes. Export them in shorter date ranges from Reports, Detailed." };
-    const written = async () => {
-      const file = await downloadMyEntries();
-      return file.ok ? file.csv.split("\r\n").length - 2 : file.error;
-    };
-    const refused = async () => {
-      reads.rows = 0;
-      expect(await downloadMyEntries()).toEqual(refusal);
-      expect(reads.rows).toBe(0);
-    };
-    expect(await written()).toBe(50);
-
-    const [one] = await db.select({ id: timeEntries.id }).from(timeEntries).where(eq(timeEntries.workspaceId, ws)).limit(1);
-    const setOne = (change: Partial<typeof timeEntries.$inferInsert>) => db.update(timeEntries).set(change).where(eq(timeEntries.id, one!.id));
-    await setOne({ description: `${"é".repeat(100_000)}x` });
-    await refused();
-
-    // Two bytes under, so a name of three is one too many.
-    await setOne({ description: "é".repeat(99_999) });
-    expect(await written()).toBe(50);
-    const [tag] = await db.insert(tags).values({ workspaceId: ws, name: "abc" }).returning();
-    await db.insert(timeEntryTags).values({ workspaceId: ws, timeEntryId: one!.id, tagId: tag!.id });
-    await refused();
-    await db.delete(timeEntryTags).where(eq(timeEntryTags.timeEntryId, one!.id));
-
-    const [project] = await db.insert(projects).values({ workspaceId: ws, name: "abc", color: "#2563eb" }).returning();
-    await setOne({ projectId: project!.id });
-    await refused();
-
-    // The project's name alone now fits; its client's name is what tips it over.
-    await db.update(projects).set({ name: "a" }).where(eq(projects.id, project!.id));
-    expect(await written()).toBe(50);
-    const [client] = await db.insert(clients).values({ workspaceId: ws, name: "bc" }).returning();
-    await db.update(projects).set({ clientId: client!.id }).where(eq(projects.id, project!.id));
-    await refused();
-  });
-
-  // A loaded tag costs far more memory than its name has bytes: 2.5 million of them alone take 319 MB.
-  it("refuses more than ten tags for each entry a file may hold, however short their names", async () => {
-    const ws = await addWorkspace("Tagged");
-    const ann = await addPerson(ws, "Ann", "member");
-    // The entry limit is 200 here, so 2,000 tags: 50 on each of 40 entries.
-    await sql`insert into time_entries (workspace_id, user_id, created_by, description, started_at, ended_at, duration_seconds)
-      select ${ws}, ${ann.id}, ${ann.id}, '', t, t + interval '1 minute', 60
-      from generate_series(1, 41) n, lateral (select timestamptz '2026-01-01Z' + n * interval '5 minutes' as t) at`;
-    await sql`insert into tags (workspace_id, name) select ${ws}, 't' || n from generate_series(1, 50) n`;
-    const [first, ...others] = await db.select({ id: timeEntries.id }).from(timeEntries).where(eq(timeEntries.workspaceId, ws)).orderBy(timeEntries.startedAt);
-    await sql`insert into time_entry_tags (workspace_id, time_entry_id, tag_id)
-      select ${ws}, e.id, t.id from time_entries e join tags t on t.workspace_id = e.workspace_id
-      where e.workspace_id = ${ws} and e.id <> ${first!.id}`;
-    actAs(ann, ws);
-    expect(others).toHaveLength(40);
-    expect((await downloadMyEntries()).ok).toBe(true);
-
-    const [tag] = await db.select({ id: tags.id }).from(tags).where(eq(tags.workspaceId, ws)).limit(1);
-    await db.insert(timeEntryTags).values({ workspaceId: ws, timeEntryId: first!.id, tagId: tag!.id });
-    reads.rows = 0;
-    expect(await downloadMyEntries()).toEqual({
-      ok: false,
-      error: "Your time entries carry more than 2,000 tags in all, the most one file takes. Export them in shorter date ranges from Reports, Detailed.",
-    });
-    expect(reads.rows).toBe(0);
-  });
-
-  // Two files being built at once end the server process, whoever asked for them.
-  it("makes one file at a time for the whole server, and a press meanwhile reads no row", async () => {
-    const ws = await addWorkspace("Eager");
-    const ann = await addPerson(ws, "Ann", "member");
-    const bob = await addPerson(ws, "Bob", "member");
-    actAs(ann, ws);
-    reads.rows = 0;
-    const first = downloadMyEntries();
-    const again = downloadMyEntries();
-    actAs(bob, ws);
-    const other = downloadMyEntries();
-    const busy = { ok: false, error: "Another file is being made right now. Try again in a moment." };
-    expect([await again, await other]).toEqual([busy, busy]);
-    expect((await first).ok).toBe(true);
-    expect(reads.rows).toBe(1);
-    expect((await downloadMyEntries()).ok).toBe(true);
-  });
-
-  it("is free for the next file after one that failed", async () => {
-    const ws = await addWorkspace("Unlucky");
-    actAs(await addPerson(ws, "Ann", "member"), ws);
-    reads.broken = true;
-    await expect(downloadMyEntries()).rejects.toThrow("the read failed");
-    reads.broken = false;
-    expect((await downloadMyEntries()).ok).toBe(true);
   });
 });
