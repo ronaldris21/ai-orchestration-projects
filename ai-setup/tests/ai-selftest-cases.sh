@@ -5,7 +5,8 @@ set -uo pipefail
 src=$(cd "$(dirname "$0")/.." && pwd)
 s=${1:-$src/bin/ai-selftest}
 tmp=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "${tmp:?}"' EXIT
-unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE AI_SETUP_PROJECT BASH_ENV ENV
+# Run from a git hook, a GIT_ variable would point the fixtures at the caller's repository.
+unset ${!GIT_*} AI_SETUP_PROJECT BASH_ENV ENV
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null XDG_CONFIG_HOME="$tmp/xdg"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 fail=0
@@ -40,7 +41,14 @@ printf '{"name":"plug","version":"1.0.0"}\n' > "$p/.claude-plugin/plugin.json"
 printf '#!/usr/bin/env bash\necho hello\n' > "$p/bin/tool"
 printf '#!/usr/bin/env node\nconsole.log(1);\n' > "$p/bin/nodetool"
 printf '"use strict";\nmodule.exports = 1;\n' > "$p/lib/core.cjs"
-printf '{"hooks":{}}\n' > "$p/hooks/hooks.json"
+printf '#!/bin/sh\nexit 0\n' > "$p/bin/notify"
+# hooks <event> <command> [<event> <command>...]: what hooks.json registers, in the plugin $h.
+hooks() {
+  while [ $# -gt 1 ]; do jq -n --arg e "$1" --arg c "$2" '{($e): [{hooks: [{type: "command", command: $c}]}]}'; shift 2; done |
+    jq -s '{hooks: add}' > "$h/hooks/hooks.json"
+}
+root_var='${CLAUDE_PLUGIN_ROOT}'
+h=$p; hooks PreToolUse "\"$root_var/bin/tool\"" Notification "\"$root_var/bin/notify\" --quiet"
 printf '{"a":1}\n' > "$p/templates/config.json"
 printf 'an agent of a demonstration\n' > "$p/agents/a.md"
 printf 'a skill\n' > "$p/skills/a/SKILL.md"
@@ -48,7 +56,7 @@ printf 'a skill\n' > "$p/skills/a/SKILL.md"
 printf 'if then fi (\n' > "$p/research/broken.sh"
 cp "$src/bin/_ai-lib.sh" "$p/bin/"; cp "$src/tests/run-all.sh" "$p/tests/"
 printf '#!/usr/bin/env bash\necho "ok    one"\n' > "$p/tests/one-cases.sh"
-chmod +x "$p/bin/tool" "$p/bin/nodetool" "$p/tests/run-all.sh"
+chmod +x "$p/bin/tool" "$p/bin/nodetool" "$p/bin/notify" "$p/tests/run-all.sh"
 git init -q -b main "$f"; git -C "$f" add -A; git -C "$f" commit -qm base; git -C "$f" update-ref refs/remotes/origin/main HEAD
 
 n=0 rc=0 out=""
@@ -67,7 +75,7 @@ unchecked() { ok "$([ $rc = "${3:-2}" ] && line SKIP "$1[^:]*: not checked" && !
 
 # --- a sound plugin
 fresh; run "$q"
-ok "$([ $rc = 0 ] && [ "$(grep -c '^PASS' <<<"$out")" = 8 ] && ! grep -qE '^(FAIL|SKIP)' <<<"$out" && echo 1)" "a sound plugin: 8 PASS lines and exit 0"
+ok "$([ $rc = 0 ] && [ "$(grep -c '^PASS' <<<"$out")" = 9 ] && ! grep -qE '^(FAIL|SKIP)' <<<"$out" && echo 1)" "a sound plugin: 9 PASS lines and exit 0"
 ok "$([ "$(grep -c 'validate --strict' "$tmp/stub/log")" = 2 ] && grep -q "validate --strict $r config=" "$tmp/stub/log" && echo 1)" "claude validates the plugin and the marketplace"
 ok "$([ -s "$tmp/stub/log" ] && ! grep -vE ' config=(.*)/claude home=(.*)/claude quiet=1$' "$tmp/stub/log" | grep -q . && ! grep -qF "home=$HOME " "$tmp/stub/log" && echo 1)" "claude gets a throwaway config folder and no non-essential traffic"
 fresh; mkdir "$r/t"; snapshot() { (cd "$r" && find . -type f -not -path './t/*' -exec cksum {} + | LC_ALL=C sort); }
@@ -101,6 +109,26 @@ done
 fresh; echo '{' > "$r/.claude-plugin/marketplace.json"; quick
 bad 'JSON files' "a marketplace file that does not parse"
 
+# --- the scripts hooks.json registers, whatever the event
+fresh; rm "$q/bin/notify"; quick
+bad 'hook scripts' "a Notification hook whose script is gone"
+ok "$([[ "$out" == *"Notification: bin/notify"* ]] && echo 1)" "and the event and the script are named"
+fresh; chmod -x "$q/bin/tool"; quick
+bad 'hook scripts' "a hook script that is not executable"
+ok "$([[ "$out" == *"not executable"* ]] && echo 1)" "and it is said so"
+fresh; rm "$q/bin/notify"; ln -s nowhere "$q/bin/notify"; quick
+bad 'hook scripts' "a hook script that links to nothing"
+fresh; h=$q; hooks PreToolUse "\"$root_var/bin/tool\"" SomeLaterEvent "$root_var/bin/absent"; quick
+bad 'hook scripts' "an event this script has never heard of"
+fresh; rm "$q/hooks/hooks.json"; quick
+bad 'hook scripts' "no hooks.json"
+fresh; echo '{"hooks":{}}' > "$q/hooks/hooks.json"; quick
+bad 'hook scripts' "a hooks.json that registers nothing"
+fresh; h=$q; hooks PreToolUse 'npx some-guard'; settle; quick
+unchecked 'hook scripts' "a command that names no file of the plugin"
+fresh; path=$tmp/farm; rm "$tmp/farm/jq"; quick; unset path; ln -s "$(command -v jq)" "$tmp/farm/jq"
+unchecked 'hook scripts' "no jq: the hooks are not checked"
+
 # --- claude plugin validate
 fresh; echo invalid > "$tmp/stub/mode"; quick
 bad 'claude plugin validate' "validation fails"
@@ -129,6 +157,13 @@ fresh; version 1.0.9; settle; version 1.0.10; quick
 ok "$(line PASS 'version' && echo 1)" "versions compare as numbers"
 fresh; echo x >> "$r/projects/demo/README.md"; quick
 ok "$(line PASS 'version' && echo 1)" "a change outside the plugin needs no version"
+fresh; echo note > "$q/research/note.md"; quick
+ok "$(line PASS 'version' && echo 1)" "research material needs no version"
+fresh; echo more >> "$q/agents/a.md"; run --version-later --no-suites "$q"
+unchecked 'version' "--version-later, when the batch raises the version"
+ok "$([[ "$out" == *"the batch raises it"* ]] && echo 1)" "and it says who raises it"
+run --no-suites --version-later "$q"
+unchecked 'version' "the two options in either order"
 fresh; git -C "$r" update-ref -d refs/remotes/origin/main; quick
 unchecked 'version' "no origin/main"
 fresh; rm -rf "$r/.git"; quick
@@ -180,6 +215,8 @@ bad 'case suites' "a suite that could not run does not hide a failed one"
 fresh; printf 'echo "ok    two"\necho "FAIL  two is broken"\nexit 1\n' > "$q/tests/two-cases.sh"; run "$q"
 bad 'case suites' "a failing suite"
 ok "$([[ "$out" == *"two is broken"* ]] && echo 1)" "and its FAIL line is shown"
+for x in two three; do printf 'for i in $(seq 40); do echo "FAIL  %s-$i"; done\nexit 1\n' $x > "$q/tests/$x-cases.sh"; done; run "$q"
+ok "$([[ "$out" == *"FAIL  two-cases.sh"* && "$out" == *"FAIL  three-cases.sh"* ]] && echo 1)" "a failing suite is named after another printed 40 FAIL lines"
 for x in two three four; do printf 'echo "ok    %s"\nfor i in $(seq 40); do echo more; done\necho "FAIL  %s is broken"\nexit 1\n' $x $x > "$q/tests/$x-cases.sh"; done; run "$q"
 ok "$([[ "$out" == *"two is broken"* && "$out" == *"three is broken"* && "$out" == *"four is broken"* ]] && echo 1)" "every failing suite is named, however much each printed"
 fresh; printf 'echo "ok    two"\nkill -TERM $$\n' > "$q/tests/two-cases.sh"; settle; run "$q"
@@ -199,6 +236,22 @@ ln -s "$(command -v jq)" "$tmp/farm/jq"; rm "$tmp/farm/node"; run "$q"
 unchecked 'node syntax' "no node: node syntax is not checked"
 ok "$(line SKIP 'case suites: not checked' && echo 1)" "no node: nor the suites"
 unset path
+
+# --- without git: nothing claims to have looked where it did not
+fresh; path=$tmp/farm; rm "$tmp/farm/git"; quick
+unchecked 'project names' "no git"
+ok "$([[ "$out" == *"git is not installed"* ]] && ! grep -q 'does not track' <<<"$out" && echo 1)" "no git: the copy is not called untracked"
+echo '{' > "$r/.claude-plugin/marketplace.json"; quick
+bad 'JSON files' "no git: the marketplace file beside the plugin is still read"
+unset path; ln -s "$(command -v git)" "$tmp/farm/git"
+
+# --- run from a git hook, where git names the caller's index: staged work survives
+fresh; w=$tmp/linked$n; git -C "$r" worktree add -q "$w" -b side
+printf '#!/bin/sh\nPATH="%s:$PATH" "%s" "%s" > "%s" 2>&1\nexit 0\n' "$tmp/stub" "$s" "$w/plug" "$tmp/hook$n.out" > "$r/.git/hooks/pre-commit"
+chmod +x "$r/.git/hooks/pre-commit"
+echo staged > "$w/staged.txt"; git -C "$w" add staged.txt
+committed=$(git -C "$w" commit -qm staged 2>&1); rc=$?; out="$committed $(cat "$tmp/hook$n.out")"
+ok "$([ $rc = 0 ] && grep -q '^PASS  case suites' <<<"$(cat "$tmp/hook$n.out")" && [ "$(git -C "$w" show --name-only --format= HEAD)" = staged.txt ] && [ -z "$(git -C "$w" status --porcelain)" ] && echo 1)" "a pre-commit hook in a linked worktree: the commit holds the staged file only"
 
 # --- wrong use
 run --nope "$q"; ok "$([ $rc = 64 ] && echo 1)" "an unknown option: exit 64"
