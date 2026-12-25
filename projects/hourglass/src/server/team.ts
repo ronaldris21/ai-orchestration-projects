@@ -3,13 +3,19 @@ import "server-only";
 // workspace scoping live in ./members.
 import { getDb } from "@/db/client";
 import type { Context } from "./context";
-import { changeRole, createInvite, keepInvite, listInvites, listMembers, removeMember, renameWorkspace, revokeInvite } from "./members";
+import { changeRole, countTeam, createInvite, keepInvite, listInvites, listMembers, pageInvites, pageMembers, removeMember, renameWorkspace, revokeInvite } from "./members";
 
 export async function getTeam(ctx: Context) {
   const db = getDb();
   const [members, invites] = await Promise.all([listMembers(db, ctx), listInvites(db, ctx)]);
   return { members, invites };
 }
+
+type ListPage = { search?: string; page: number };
+
+export const getMemberPage = (ctx: Context, q: ListPage) => pageMembers(getDb(), ctx, q);
+export const getInvitePage = (ctx: Context, q: ListPage) => pageInvites(getDb(), ctx, q);
+export const getTeamCounts = (ctx: Context) => countTeam(getDb(), ctx);
 
 export const inviteToWorkspace = (ctx: Context, email: string, role: unknown) => createInvite(getDb(), ctx, email, role);
 export const setMemberRole = (ctx: Context, userId: string, role: unknown) => changeRole(getDb(), ctx, userId, role);
