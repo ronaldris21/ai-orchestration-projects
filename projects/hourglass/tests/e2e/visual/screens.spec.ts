@@ -327,6 +327,22 @@ for (const theme of THEMES) {
       await snap(page, "tracker-running", theme, [page.getByTestId("timer-elapsed")]);
     });
 
+    // CLK-225: the widths where the timer bar used to run past its card, with a project, its client and billable on.
+    for (const width of theme === "light" ? [900, 1024, 1100] : [1024]) {
+      test(`tracker with a running billable project at ${width} (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await seedEntries(db, workspace);
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto("/tracker");
+        await page.getByLabel("Description").fill("Review the pricing page copy");
+        await page.getByTestId("timer-bar").getByTestId("project-picker").click();
+        await page.getByRole("option", { name: "Website redesign" }).click();
+        await page.getByRole("button", { name: "Start" }).click();
+        await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+        await snap(page, `tracker-running-${width}`, theme, [page.getByTestId("timer-elapsed")]);
+      });
+    }
+
     test(`tracker with the project picker open (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedEntries(db, workspace);

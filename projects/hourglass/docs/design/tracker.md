@@ -10,8 +10,8 @@ Before: [`before/tracker-empty-*.png`](before/), [`before/tracker-*.png`](before
 
 - **Multi-column rows, bars and filter bars switch on `lg:` (1024) or on an `@container`, never on `sm:` or `md:`.** Prefer `@container`: the component then behaves in a sidebar, in a sheet and in a dialog without knowing which one it is in.
 - Put `@container` on the element whose width the layout depends on (the bar, the list card), not on the page.
-- Container thresholds are the width the single-row layout needs, not a device size: timer bar `@[640px]`, manual bar `@[980px]`, entry row `@[560px]`. Add up the minimum widths of the controls plus gaps, add 24px, round up.
-- Every input that carries free text has `min-w-60` (240px) and wraps to its own full-width row before it shrinks below that.
+- Container thresholds are the width the single-row layout needs, not a device size: timer bar `@[880px]`, manual bar `@[1100px]`, entry row `@[560px]`. Add up the minimum widths of the controls plus gaps, add 24px, round up. The manual bar is the one exception: the content column is at most 1104px, less than that sum, so its single row starts at 1100px and lets Description go to 160px.
+- Every input that carries free text has `min-w-60` (240px) and wraps to its own full-width row before it shrinks below that (except in the manual bar's single row, above).
 - Only viewport-level chrome (the sidebar becoming a sheet at `md:`, page padding 16/24px, the top bar) uses viewport breakpoints.
 - Check at 1440, 1024, 768 and 375, light and dark. Done means: no horizontal page scroll, nothing clipped, Description at least 240px wide, no truncated text where the full text fits on a second line.
 
@@ -36,14 +36,16 @@ One card (`rounded-lg border bg-card shadow-xs`), `@container`, contents wrap.
 
 | Container width | Timer mode layout | Manual mode layout |
 |---|---|---|
-| >= 980px | one 64px row: Description (flex-1) · billable · divider · elapsed · Start/Stop (96px) · mode switch | one 64px row: Description · billable · divider · start–end · date · duration · Add (96px) · mode switch |
-| 640 to 979px | same single row as above | wraps: Description full width; row 2 billable, times, date; row 3 duration, Add (flex-1), mode switch |
-| < 640px | wraps: Description full width; row 2 billable, elapsed, Start/Stop (flex-1), mode switch | same wrap as above |
+| >= 1100px | one 64px row: Description (flex-1) · project and tags · billable · divider · elapsed · Start/Stop (96px) · mode switch | one 64px row: Description (min 160px here) · project and tags · billable · divider · start–end · date · duration · Add (96px) · mode switch |
+| 880 to 1099px | same single row as above | wraps: Description full width; the other controls under it, Add (flex-1) before the mode switch |
+| < 880px | wraps: Description full width; row 2 project and tags, billable, elapsed, Start/Stop (flex-1), mode switch, on as many lines as they need | same wrap as above |
+
+In a single row only the project button gives way (name and client truncate); the fields of a fixed width keep it.
 
 - Description: `h-10`, `min-w-60`, placeholder "What are you working on?" (timer) or "What did you work on?" (manual).
 - Elapsed: `text-xl font-semibold tabular-nums`. Idle it is `muted-foreground` and not interactive. Running it is a 40px button (opens the start-time editor), `accent` fill on hover and while open.
 - Start is `Button size=lg` in the primary style. Running: "Stop" with a static 8px dot (`bg-primary-foreground`), same width, no layout change. No pulsing.
-- Mode switch: segmented control, two 32px icon buttons (`size=icon`), `aria-pressed`, `aria-label` "Timer mode" / "Manual mode". Stays on the Start/Add row at every width.
+- Mode switch: segmented control, two 32px icon buttons (`size=icon`), `aria-pressed`, `aria-label` "Timer mode" / "Manual mode". Sits after Start/Add, on the same line where there is room.
 - Billable: 40px ghost icon button, `aria-pressed`; on state is an `accent` fill with the icon in `accent-foreground`.
 - Manual mode with a running timer shows a strip under the bar (`mt-2`, bordered card like the bar): muted "Timer running" on the left, then the elapsed time (`text-xl font-semibold tabular-nums`, not interactive) and the same 96px "Stop" button as timer mode on the right. Stop works from here without a mode switch; the mode stays manual.
 
