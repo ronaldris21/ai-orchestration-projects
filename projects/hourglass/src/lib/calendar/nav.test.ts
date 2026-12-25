@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarHref, parseCalendarParams, rangeLabel, shiftDate, visibleDates } from "./nav";
+import { calendarHref, dateFieldLabel, monthStart, monthWeeks, parseCalendarParams, presetTarget, PRESETS, rangeLabel, shiftDate, visibleDates } from "./nav";
 
 const NOW = new Date("2026-03-11T12:00:00Z");
 const ctx = { now: NOW, timeZone: "UTC" };
@@ -69,5 +69,44 @@ describe("rangeLabel", () => {
   });
   it("names a day", () => {
     expect(rangeLabel("day", "2026-03-11", 1)).toBe("Wed, Mar 11, 2026");
+  });
+});
+
+describe("calendarHref with a zoom level", () => {
+  it("carries a slot that is not the default", () => {
+    expect(calendarHref("day", "2026-03-11", 15)).toBe("/calendar?view=day&date=2026-03-11&zoom=15");
+    expect(calendarHref("week", undefined, 60)).toBe("/calendar?view=week");
+  });
+});
+
+describe("presets", () => {
+  const today = "2026-03-11";
+
+  it("names the view and date each preset shows", () => {
+    expect(PRESETS.map((p) => presetTarget(p, today))).toEqual([{ view: "day" }, { view: "day", date: "2026-03-10" }, { view: "week" }, { view: "week", date: "2026-03-04" }]);
+  });
+
+  it("puts the preset's name in the date field, else the range", () => {
+    expect(dateFieldLabel("day", today, today, 1)).toBe("Today");
+    expect(dateFieldLabel("day", "2026-03-10", today, 1)).toBe("Yesterday");
+    expect(dateFieldLabel("week", "2026-03-15", today, 1)).toBe("This week");
+    expect(dateFieldLabel("week", "2026-03-02", today, 1)).toBe("Last week");
+    expect(dateFieldLabel("week", "2026-02-25", today, 1)).toBe("Feb 23 – Mar 1, 2026");
+    expect(dateFieldLabel("day", "2026-03-09", today, 1)).toBe("Mon, Mar 9, 2026");
+  });
+});
+
+describe("months", () => {
+  it("steps whole months across years", () => {
+    expect(monthStart("2026-01-31", -1)).toBe("2025-12-01");
+    expect(monthStart("2026-12-05", 1)).toBe("2027-01-01");
+  });
+
+  it("lays a month out in weeks from the week start, leaving other months' days empty", () => {
+    const weeks = monthWeeks("2026-03-01", 1);
+    expect(weeks).toHaveLength(6);
+    expect(weeks[0]).toEqual([null, null, null, null, null, null, "2026-03-01"]);
+    expect(weeks[5]).toEqual(["2026-03-30", "2026-03-31", null, null, null, null, null]);
+    expect(weeks.flat().filter(Boolean)).toHaveLength(31);
   });
 });
