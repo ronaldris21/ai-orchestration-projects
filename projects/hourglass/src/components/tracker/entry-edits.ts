@@ -44,10 +44,18 @@ function forget(state: Edits, { asked, entries, since }: ListRead): Edits {
   return { ...state, patched, seen, added };
 }
 
-/** A refused save takes back its own values, leaving the list's to show. A value written again since stays. */
+/**
+ * A refused save takes back its own values, leaving the list's to show. A value written again since stays. With nothing of
+ * its own left, the row is no longer kept when the list lets it go.
+ */
 function revert(state: Edits, id: string, view: Partial<EntryView>): Edits {
   const left = Object.entries(state.patched[id] ?? {}).filter(([key, value]) => value !== view[key as keyof EntryView]);
-  return { ...state, patched: { ...state.patched, [id]: Object.fromEntries(left) } };
+  const patched = { ...state.patched, [id]: Object.fromEntries(left) };
+  if (left.length > 0) return { ...state, patched };
+  const seen = { ...state.seen };
+  delete patched[id];
+  delete seen[id];
+  return { ...state, patched, seen };
 }
 
 export function editsReducer(state: Edits, action: EditAction): Edits {

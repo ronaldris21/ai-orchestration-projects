@@ -159,6 +159,12 @@ describe("a refused save (CLK-413)", () => {
     expect(applyEdits([entry("a", { description: "theirs" })], edits)[0]).toMatchObject({ description: "theirs", billable: true });
   });
 
+  it("lets a row go from the screen when the list has and nothing of its own is left", () => {
+    let edits = editsReducer(NO_EDITS, { type: "patch", id: "a", patch: { description: "never saved" }, entry: a });
+    edits = editsReducer(edits, { type: "revert", id: "a", view: { description: "never saved" } });
+    expect(applyEdits([], edits)).toEqual([]);
+  });
+
   it("leaves a value written again since", () => {
     let edits = editsReducer(NO_EDITS, { type: "patch", id: "a", patch: { description: "second" }, entry: a });
     edits = editsReducer(edits, { type: "revert", id: "a", view: { description: "first" } });

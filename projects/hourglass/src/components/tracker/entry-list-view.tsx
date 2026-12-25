@@ -7,6 +7,7 @@ import { addDays, groupEntriesByWeekAndDay, startOfLocalDay, type DayGroup } fro
 import { applyEdits } from "./entry-edits";
 import { EntryRow, type EntryView } from "./entry-row";
 import { EntryToasts } from "./entry-toasts";
+import { HoldableRow, useHeldRows } from "./row-hold";
 import { useTimerRunning } from "./timer-running";
 import { useEntryActions, type RowActions } from "./use-entry-actions";
 import type { EntryPage as Page } from "@/app/(app)/tracker/entry-list-actions";
@@ -143,10 +144,9 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
   }, [release]);
   const { edits, actions, toasts, dismiss, readAsked } = useEntryActions();
   const { list, loading, loadMore } = useEntryList({ firstPage, loadOlder, loadSince, readAsked }, releaseStopped);
-  const weeks = useMemo(
-    () => groupEntriesByWeekAndDay(applyEdits(list.entries, edits), { timeZone, weekStartsOn, now }),
-    [list.entries, edits, timeZone, weekStartsOn, now],
-  );
+  const shown = useMemo(() => applyEdits(list.entries, edits), [list.entries, edits]);
+  const { placed, current, hold } = useHeldRows(shown, list.workspaceId, edits.removed);
+  const weeks = useMemo(() => groupEntriesByWeekAndDay(placed, { timeZone, weekStartsOn, now }), [placed, timeZone, weekStartsOn, now]);
   const { hasOlder } = list;
   const emptyRange = list.empty?.label;
 
@@ -177,7 +177,7 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
                 </p>
               </div>
               {week.days.map((day) => (
-                <DayCard key={day.date} day={day} now={now} timeZone={timeZone} actions={actions} />
+                <DayCard key={day.date} day={day} now={now} timeZone={timeZone} actions={actions} hold={hold} current={current} />
               ))}
             </div>
           ))}
@@ -198,7 +198,9 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
   );
 }
 
-function DayCard({ day, now, timeZone, actions }: { day: DayGroup<EntryView>; now: Date; timeZone: string; actions: RowActions }) {
+type DayProps = { day: DayGroup<EntryView>; now: Date; timeZone: string; actions: RowActions } & Pick<ReturnType<typeof useHeldRows>, "hold" | "current">;
+
+function DayCard({ day, now, timeZone, actions, hold, current }: DayProps) {
   const fmt = useFormat();
   return (
     <article data-testid="entry-day" className="overflow-hidden rounded-lg border bg-card shadow-xs [contain-intrinsic-size:auto_12rem] [content-visibility:auto]">
@@ -210,7 +212,9 @@ function DayCard({ day, now, timeZone, actions }: { day: DayGroup<EntryView>; no
       </header>
       <ul className="@container divide-y">
         {day.entries.map((entry) => (
-          <EntryRow key={entry.id} entry={entry} timeZone={timeZone} actions={actions} />
+          <HoldableRow key={entry.id} id={entry.id} hold={hold}>
+            <EntryRow entry={current.get(entry.id) ?? entry} timeZone={timeZone} actions={actions} />
+          </HoldableRow>
         ))}
       </ul>
     </article>

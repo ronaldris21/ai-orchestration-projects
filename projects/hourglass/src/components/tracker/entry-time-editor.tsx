@@ -8,6 +8,7 @@ import { useFormat } from "@/lib/format/provider";
 import { type Concerns, editEntryRange, editedEndOffset, type EntrySpan, type MovedTimes, movedTimes, occurrenceNotes, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
 import { ClockNotes } from "./clock-notes";
 import { SaveOrConfirm } from "./entry-confirm";
+import { useRowHold } from "./row-hold";
 type Range = Extract<TimeEdit, { ok: true }>;
 
 /** The overlap question and the range it is about. */
@@ -56,6 +57,7 @@ function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "
   const [refused, setRefused] = useState(false);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [saving, setSaving] = useState(false);
+  useRowHold(true); // mounted while the editor is open
   const endRef = useRef<HTMLInputElement>(null);
   const days = editedEndOffset(values, entry, timeZone);
   const { wallClock } = useFormat();
