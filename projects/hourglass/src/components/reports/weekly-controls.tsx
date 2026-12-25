@@ -1,21 +1,26 @@
 "use client";
 
+import { WeekField } from "@/components/dates/week-field";
 import { ReportFilters } from "@/components/reports/report-filters";
 import { useWeeklyNav } from "@/components/reports/report-nav";
 import { UpdatingIndicator } from "@/components/reports/summary-updating";
-import { WeekField } from "@/components/reports/week-field";
 import { Button } from "@/components/ui/button";
+import { useFormat } from "@/lib/format/provider";
 import type { ReportFilterOptions } from "@/lib/reports/filters";
 import { WEEKLY_GROUP_LABELS, WEEKLY_GROUPS } from "@/lib/reports/weekly-url";
+import { addDays } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 type Props = { options: ReportFilterOptions; today: string; action: React.ReactNode };
 
 export function WeeklyControls({ options, today, action }: Props) {
   const { params, go } = useWeeklyNav();
+  const fmt = useFormat();
+  const { from, to } = params;
+  const week = `${fmt.date(from)} – ${fmt.date(to, { year: true })}`;
   return (
-    <form aria-label="Report options" data-ux="page-toolbar" onSubmit={(e) => e.preventDefault()} className="relative flex flex-wrap items-center gap-2">
-      <WeekField today={today} />
+    <form aria-label="Report options" onSubmit={(e) => e.preventDefault()} className="relative flex flex-wrap items-center gap-2">
+      <WeekField from={from} today={today} label={week} nav={{ go: (first) => go({ ...params, from: first, to: addDays(first, 6) }) }} />
       <ReportFilters filters={params.filters} options={options} onChange={(filters) => go({ ...params, filters })} action={action} />
       <UpdatingIndicator />
     </form>

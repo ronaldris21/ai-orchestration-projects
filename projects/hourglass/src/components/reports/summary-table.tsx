@@ -41,7 +41,7 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered, grouping 
     );
   }
   return (
-    <div data-testid="summary-table" data-ux="data" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+    <div data-testid="summary-table" className="overflow-hidden rounded-lg border bg-card shadow-xs">
       <div className="border-b px-3 py-2 sm:px-4">{grouping}</div>
       <Table>
         <TableHeader>

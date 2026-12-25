@@ -13,7 +13,7 @@ type Props = { options: ReportFilterOptions; presets: SummaryPreset[]; today: st
 export function SummaryFilters({ options, presets, today, action }: Props) {
   const { params, go } = useSummaryNav();
   return (
-    <form aria-label="Report options" data-testid="summary-filters" data-ux="page-toolbar" onSubmit={(e) => e.preventDefault()} className="relative flex flex-wrap items-center gap-2">
+    <form aria-label="Report options" data-testid="summary-filters" onSubmit={(e) => e.preventDefault()} className="relative flex flex-wrap items-center gap-2">
       <RangeField presets={presets} today={today} />
       <ReportFilters filters={params.filters ?? NO_FILTERS} options={options} onChange={(filters) => go({ ...params, filters })} action={action} />
       <UpdatingIndicator />

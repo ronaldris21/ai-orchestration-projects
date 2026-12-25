@@ -33,7 +33,7 @@ export function ReportFilters({ filters, options, onChange, action }: Props) {
   const active = activeFilters(filters, options);
   return (
     <>
-      <Button variant="outline" data-ux="filters-trigger" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)} className="md:hidden">
+      <Button variant="outline" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)} className="md:hidden">
         <SlidersHorizontal aria-hidden />
         {active.length ? `Filters (${active.length})` : "Filters"}
       </Button>
@@ -76,7 +76,7 @@ function Controls({ filters, options, onChange }: Pick<Props, "filters" | "optio
 /** A chip or "Clear filters" takes itself away: focus goes on to a chip that stays, else back to the date field. */
 function keepFocus(button: HTMLElement, last: boolean) {
   const beside = button.previousElementSibling ?? button.nextElementSibling;
-  const next = last ? button.closest("form")?.querySelector('[data-ux="date-trigger"]') : beside;
+  const next = last ? button.closest("form")?.querySelector('[data-testid="date-trigger"]') : beside;
   if (next instanceof HTMLElement) next.focus();
 }
 

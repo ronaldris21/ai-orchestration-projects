@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { DateField } from "@/components/calendar/date-field";
+import { DateField } from "@/components/dates/date-field";
 import { useFormat } from "@/lib/format/provider";
 import type { SummaryPreset } from "@/lib/reports/ranges";
 import { useSummaryNav } from "./report-nav";
@@ -42,6 +42,7 @@ export function RangeField({ presets, today }: { presets: SummaryPreset[]; today
       presets={presets.map((p) => ({ name: p.label, pressed: p === preset, onPick: () => go({ ...params, from: p.from, to: p.to }) }))}
       months={{ isSelected: (day) => (start ? day === start : day >= from && day <= to), anchor: to, today, weekStartsOn: fmt.weekStartsOn, wholeWeek: false }}
       onPickDay={pickDay}
+      typed={{ labels: ["From", "To"], values: [from, to], onApply: ([first, last]) => go({ ...params, from: first!, to: last! }) }}
       onClose={() => setStart(null)}
       hint={start ? `From ${fmt.date(start, { year: true })}. Now pick the last day.` : "Pick the first day, then the last day."}
     >

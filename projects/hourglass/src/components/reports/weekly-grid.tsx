@@ -42,11 +42,11 @@ export function WeeklyGrid({ report, group, filtered, fmt, grouping }: Props) {
   /** No time is an empty cell, so the days that were worked stand out. */
   const cell = (seconds: number) => (seconds > 0 ? fmt.duration(seconds) : "");
   return (
-    <ScrollCues data-testid="weekly-grid" data-ux="data" className="group/days @container overflow-hidden rounded-lg border bg-card shadow-xs">
+    <ScrollCues data-testid="weekly-grid" className="group/days @container overflow-hidden rounded-lg border bg-card shadow-xs">
       <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-3 py-2 sm:px-4">
         <p className="flex items-baseline gap-2">
           <span className="text-xs text-muted-foreground">Total</span>
-          <span data-testid="weekly-total" data-ux="total" className="text-xl font-semibold tabular-nums">
+          <span data-testid="weekly-total" className="text-xl font-semibold tabular-nums">
             {fmt.duration(report.totalSeconds)}
           </span>
         </p>

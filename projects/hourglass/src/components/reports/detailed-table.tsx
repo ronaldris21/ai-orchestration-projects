@@ -47,7 +47,7 @@ export function DetailedTable({ entries, now, timeZone, showUser, filtered, tota
         </>
       ) : (
         // Narrower than 900px the columns would scroll sideways, so each entry becomes a small card of three lines.
-        <div data-testid="detailed-table" data-ux="data" className="@container overflow-hidden rounded-lg border bg-card shadow-xs">
+        <div data-testid="detailed-table" className="@container overflow-hidden rounded-lg border bg-card shadow-xs">
           <div className="border-b px-3 py-2 @[900px]:px-4">{totals}</div>
           <Table className="block @[900px]:table">
             <TableHeader className="sr-only @[900px]:not-sr-only @[900px]:table-header-group @[900px]:bg-muted/50">
