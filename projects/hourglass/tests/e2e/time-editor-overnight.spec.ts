@@ -6,7 +6,9 @@ import { addEntry, changeElsewhere, theRow } from "./fixtures/stale";
 
 // CLK-432: an end past midnight typed into the time editor is read on the next day, as the Add form reads it, and asked
 // about with the Add form's question when the entry did not run past midnight before.
-const timeZone = "America/New_York";
+// No clock changes here, so a length counted between two relative days is the same whenever this runs. The clock-change
+// case at the end uses New York and fixed dates.
+const timeZone = "America/Bogota";
 test.use({ timezoneId: timeZone });
 
 /** The local date `daysAgo` days back, and an instant on it: noon-to-noon arithmetic, so no clock change moves it. */
@@ -135,24 +137,28 @@ test("a yes does not stretch a newer start that was not read into more than a da
   expect(await storedRange(db, id)).toEqual([at("00:10", 3), at("23:30", 3)]);
 });
 
-test("on the night the clocks go back the question names the time that really passes", async ({ page, db, workspace }) => {
-  // New York, 31 October 2026, 23:00 (EDT). The calendar reaches it: the tracker list starts two weeks back.
-  const id = await addEntry(db, workspace, "Night shift", new Date("2026-11-01T03:00:00Z"), new Date("2026-11-01T03:30:00Z"));
-  const openFromCalendar = async () => {
-    await page.goto("/calendar?view=day&date=2026-10-31");
-    await page.getByTestId("calendar-block").click();
-    await page.getByRole("dialog", { name: "Edit entry" }).getByTitle("Edit start, end and date").click();
-  };
-  await openFromCalendar();
-  await field(page, "End time").fill("03:00");
-  await save(page);
-  await expect(question(page)).toContainText("5:00:00 long");
-  await yes(page).click();
-  await expect.poll(() => storedRange(db, id)).toEqual([new Date("2026-11-01T03:00:00Z"), new Date("2026-11-01T08:00:00Z")]);
+test.describe("in New York", () => {
+  test.use({ timezoneId: "America/New_York" });
 
-  // Now past midnight: 01:30 happens twice and is read as the first, as the Add form reads it, without a question.
-  await openFromCalendar();
-  await field(page, "End time").fill("01:30");
-  await save(page);
-  await expect.poll(() => storedRange(db, id)).toEqual([new Date("2026-11-01T03:00:00Z"), new Date("2026-11-01T05:30:00Z")]);
+  test("on the night the clocks go back the question names the time that really passes", async ({ page, db, workspace }) => {
+    // New York, 31 October 2026, 23:00 (EDT). The calendar reaches it: the tracker list starts two weeks back.
+    const id = await addEntry(db, workspace, "Night shift", new Date("2026-11-01T03:00:00Z"), new Date("2026-11-01T03:30:00Z"));
+    const openFromCalendar = async () => {
+      await page.goto("/calendar?view=day&date=2026-10-31");
+      await page.getByTestId("calendar-block").click();
+      await page.getByRole("dialog", { name: "Edit entry" }).getByTitle("Edit start, end and date").click();
+    };
+    await openFromCalendar();
+    await field(page, "End time").fill("03:00");
+    await save(page);
+    await expect(question(page)).toContainText("5:00:00 long");
+    await yes(page).click();
+    await expect.poll(() => storedRange(db, id)).toEqual([new Date("2026-11-01T03:00:00Z"), new Date("2026-11-01T08:00:00Z")]);
+
+    // Now past midnight: 01:30 happens twice and is read as the first, as the Add form reads it, without a question.
+    await openFromCalendar();
+    await field(page, "End time").fill("01:30");
+    await save(page);
+    await expect.poll(() => storedRange(db, id)).toEqual([new Date("2026-11-01T03:00:00Z"), new Date("2026-11-01T05:30:00Z")]);
+  });
 });

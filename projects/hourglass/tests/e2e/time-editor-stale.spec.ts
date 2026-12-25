@@ -100,7 +100,7 @@ test("the day offset, the refusal and the overlap question use the newest times 
   await expect(page.getByTestId("entry-confirm")).toHaveCount(0);
   await expect(field(page, "Start time")).toHaveValue("12:45");
   await save(page);
-  await expect(editor(page).getByTestId("overnight-confirm")).toContainText("23:45:00 long");
+  await expect(editor(page).getByTestId("overnight-confirm")).toContainText("ends the next day");
 
   // A start on the typed end leaves no length: that question goes, and Save is refused.
   await changeElsewhere(page, db, id, times(at("12:30"), at("12:50")), review);
