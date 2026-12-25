@@ -85,6 +85,11 @@ export function Months({ isSelected, anchor, today, weekStartsOn, wholeWeek, sel
     const next = e.target instanceof HTMLElement && e.target.dataset.date ? move(e.key, e.target.dataset.date, weekStartsOn) : null;
     if (!next) return;
     e.preventDefault();
+    // A key that lands on the day already held changes no state, so there is no render to move the focus after.
+    if (next === focused && months.includes(monthStart(next))) {
+      root.current?.querySelector<HTMLButtonElement>(`[data-date="${next}"]`)?.focus();
+      return;
+    }
     moved.current = true;
     setFocused(next);
     const month = monthStart(next);
