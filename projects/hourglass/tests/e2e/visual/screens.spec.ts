@@ -482,6 +482,26 @@ for (const theme of THEMES) {
       });
     }
 
+    // CLK-378: another tab switched workspace, so the Stop here did not reach the timer.
+    for (const [name, width, height] of [["timer-elsewhere", 1440, 800], ["timer-elsewhere-375", 375, 812]] as const) {
+      test(`a Stop that finds the timer in another workspace, ${width} (${theme})`, async ({ page, db, workspace }) => {
+        await db`delete from workspace_members where user_id = ${workspace.userId} and workspace_id <> ${workspace.id}`;
+        await db`insert into time_entries (workspace_id, user_id, description, started_at)
+          values (${workspace.id}, ${workspace.userId}, 'Homepage hero and navigation, first review round', date_trunc('second', now()) - interval '1 hour')`;
+        const [other] = await db<{ id: string }[]>`insert into workspaces (name) values ('Visual Freelance') returning id`;
+        await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
+        await page.setViewportSize({ width, height });
+        await page.goto("/tags");
+        const stop = page.getByRole("button", { name: "Stop timer" });
+        await expect(stop).toBeEnabled();
+        await db`update session set active_workspace_id = ${other!.id} where user_id = ${workspace.userId}`;
+        await stop.click();
+        await expect(page.getByTestId("header-timer-notice")).toContainText("Switch to Visual Studio to stop it.");
+        await expect(stop).toBeEnabled();
+        await snap(page, name, theme, [page.getByTestId("header-timer-elapsed")]);
+      });
+    }
+
     for (const [name, size] of [["timesheet-teammate", null], ["timesheet-teammate-375", { width: 375, height: 812 }]] as const) {
       test(`${name}: an owner on a teammate's week (${theme})`, async ({ page, db, workspace, addMember }) => {
         await seedOwner(db, workspace);
