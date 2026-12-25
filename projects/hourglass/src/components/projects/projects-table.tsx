@@ -78,9 +78,10 @@ export function ProjectsTable({ projects, order, onSort, canManage, showArchived
   );
 }
 
+const clientLabel = (project: ProjectRowData) => project.clientName ?? "No client";
+const billingLabel = (project: ProjectRowData) => (project.billableByDefault ? "Billable" : "Non-billable");
+
 function NameCell({ project, showArchivedTag, error }: { project: ProjectRowData; showArchivedTag: boolean; error: string | null }) {
-  const client = project.clientName ?? "No client";
-  const billable = project.billableByDefault ? "Billable" : "Non-billable";
   return (
     <TableCell className="px-3 py-1.5 whitespace-normal @[760px]:px-4">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -92,7 +93,7 @@ function NameCell({ project, showArchivedTag, error }: { project: ProjectRowData
           {showArchivedTag && project.archived && <Badge>Archived</Badge>}
         </span>
         <span className="truncate pl-[18px] text-xs text-muted-foreground @[760px]:hidden">
-          {client} · <span className={cn(!project.billableByDefault && "font-medium text-foreground")}>{billable}</span>
+          {clientLabel(project)} · <span className={cn(!project.billableByDefault && "font-medium text-foreground")}>{billingLabel(project)}</span>
         </span>
         <FieldError message={error} />
       </div>
@@ -103,13 +104,12 @@ function NameCell({ project, showArchivedTag, error }: { project: ProjectRowData
 function ProjectRow({ project, canManage, showArchivedTag, handlers }: { project: ProjectRowData; canManage: boolean; showArchivedTag: boolean; handlers: RowHandlers }) {
   const { error, pending, run } = useRowAction();
   const fmt = useFormat();
-  const billable = project.billableByDefault ? "Billable" : "Non-billable";
 
   return (
     <TableRow data-testid="project-row" data-item-id={project.id} aria-busy={pending || undefined}>
       <NameCell project={project} showArchivedTag={showArchivedTag} error={error} />
-      <TableCell className="hidden truncate px-4 py-1.5 text-muted-foreground @[760px]:table-cell">{project.clientName ?? "No client"}</TableCell>
-      <TableCell className={cn("hidden px-4 py-1.5 @[760px]:table-cell", project.billableByDefault ? "text-muted-foreground" : "font-medium")}>{billable}</TableCell>
+      <TableCell className="hidden truncate px-4 py-1.5 text-muted-foreground @[760px]:table-cell">{clientLabel(project)}</TableCell>
+      <TableCell className={cn("hidden px-4 py-1.5 @[760px]:table-cell", project.billableByDefault ? "text-muted-foreground" : "font-medium")}>{billingLabel(project)}</TableCell>
       <TableCell data-testid="project-tracked" className={cn("px-2 py-1.5 text-right tabular-nums @[760px]:px-4", project.trackedSeconds === 0 && "text-muted-foreground")}>
         {project.trackedSeconds === 0 ? "No time" : fmt.duration(project.trackedSeconds)}
       </TableCell>

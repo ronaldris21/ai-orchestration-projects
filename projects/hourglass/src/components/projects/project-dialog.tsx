@@ -209,10 +209,8 @@ function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard:
   );
 }
 
-type FormProblem = { field?: string; message: string } | null;
-
 /** The aria attributes that tie a field to the form's error message when that error is about the field. */
-function problemOf(error: FormProblem, field: string) {
+function problemOf(error: Problem, field: string) {
   const about = error?.field === field;
   return { "aria-invalid": about || undefined, "aria-describedby": about ? ERROR_ID : undefined };
 }
