@@ -46,6 +46,8 @@ function fullyShown(day: number, { scrollLeft, width, columnWidth }: Window): bo
 export function useGridViewport(ref: RefObject<HTMLDivElement | null>, { rangeKey, ppm, openAt, focusDay }: Options) {
   const [window_, setWindow] = useState(UNMEASURED);
   const topMinute = useRef(openAt);
+  /** Where the last open or zoom left the grid. A short day stops above the asked minute, and that is not a scroll of the user's. */
+  const placedAt = useRef<number | null>(null);
   const measure = useCallback(() => {
     const el = ref.current;
     if (!el) return;
@@ -57,6 +59,7 @@ export function useGridViewport(ref: RefObject<HTMLDivElement | null>, { rangeKe
     const el = ref.current!;
     topMinute.current = openAt;
     el.scrollTop = openAt * ppm;
+    placedAt.current = el.scrollTop;
     el.scrollLeft = Math.max(0, focusDay - 1) * (read(el).columnWidth ?? 0);
     el.dataset.ready = "";
     measure();
@@ -64,7 +67,9 @@ export function useGridViewport(ref: RefObject<HTMLDivElement | null>, { rangeKe
   useLayoutEffect(() => open(), [rangeKey]);
 
   const rescale = useEffectEvent(() => {
-    ref.current!.scrollTop = topMinute.current * ppm;
+    const el = ref.current!;
+    el.scrollTop = topMinute.current * ppm;
+    placedAt.current = el.scrollTop;
     measure();
   });
   useLayoutEffect(() => rescale(), [ppm]);
@@ -78,7 +83,11 @@ export function useGridViewport(ref: RefObject<HTMLDivElement | null>, { rangeKe
   return {
     columnWidth: window_.columnWidth,
     onScroll: () => {
-      topMinute.current = ref.current!.scrollTop / ppm;
+      const { scrollTop } = ref.current!;
+      if (scrollTop !== placedAt.current) {
+        topMinute.current = scrollTop / ppm;
+        placedAt.current = null;
+      }
       measure();
     },
     /** Where the first column starts, seen from the grid's left edge. */

@@ -402,6 +402,30 @@ test("a date typed in the date field opens its week, or its day in Day view, how
   await expect(page.getByTestId("calendar-range")).toHaveText("Tue, Jan 2, 2024");
 });
 
+test("zooming out until the day is short and back in keeps the time at the top", async ({ page, db, workspace }) => {
+  await seed(db, workspace, [{ description: "Early", start: at(MON, 9), seconds: 3600 }]);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(WEEK);
+  await calendarOpened(page);
+  const top = () => page.getByTestId("calendar-scroll").evaluate((el) => el.scrollTop);
+  const opened = await top();
+  expect(opened).toBeGreaterThan(400);
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  // At two hours a slot the whole day is 720 px, so the grid can't be scrolled to 09:00.
+  await expect.poll(top).toBeLessThan(270);
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(top).toBe(opened);
+});
+
+test("the settings menu picks a time slot directly", async ({ page }) => {
+  await page.goto(WEEK);
+  await calendarOpened(page);
+  await page.getByRole("button", { name: "Calendar settings" }).click();
+  await page.getByRole("radio", { name: "15 minutes" }).check();
+  await expect(page).toHaveURL(/zoom=15$/);
+  await expect(page.getByTestId("calendar-hour-label").nth(1)).toHaveText("12:15 AM");
+});
+
 test("zoom steps from 5 to 120 minutes, keeps blocks to the minute and stays in the URL", async ({ page, db, workspace }) => {
   await seed(db, workspace, [{ description: "Standup", start: at(MON, 9), seconds: 15 * 60 }]);
   await page.goto(WEEK);
