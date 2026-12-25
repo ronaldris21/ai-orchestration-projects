@@ -1,0 +1,1214 @@
+{
+ "controls": [
+  {
+   "judge": "lead/reports/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead/reports/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead/reports/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead/reports/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "lead/reports/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead/reports/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user/reports/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user/reports/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user/reports/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user/reports/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user/reports/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user/reports/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access/reports/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access/reports/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access/reports/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access/reports/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access/reports/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access/reports/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  }
+ ],
+ "result": {
+  "hierarchy": {
+   "alpha": -0.08,
+   "flipped": "8/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 7,
+     "strength": 1.29,
+     "won": 2,
+     "tied": 10,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.65,
+      "ci95": [
+       0.52,
+       0.8
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 6,
+     "strength": 1,
+     "won": 0,
+     "tied": 12,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.59,
+      "ci95": [
+       0.5,
+       0.72
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 6,
+     "strength": 1,
+     "won": 1,
+     "tied": 10,
+     "lost": 1,
+     "vsControl": {
+      "p": 0.59,
+      "ci95": [
+       0.46,
+       0.74
+      ]
+     }
+    },
+    "control": {
+     "borda": 4.5,
+     "strength": 0.68,
+     "won": 0,
+     "tied": 9,
+     "lost": 3,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 6.5,
+     "strength": 1.14,
+     "won": 1,
+     "tied": 11,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.62,
+      "ci95": [
+       0.5,
+       0.76
+      ]
+     }
+    }
+   }
+  },
+  "grouping": {
+   "alpha": 0.13,
+   "flipped": "9/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 4.5,
+     "strength": 0.66,
+     "won": 2,
+     "tied": 5,
+     "lost": 5,
+     "vsControl": {
+      "p": 0.74,
+      "ci95": [
+       0.47,
+       0.92
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 9.5,
+     "strength": 3.01,
+     "won": 8,
+     "tied": 3,
+     "lost": 1,
+     "vsControl": {
+      "p": 0.93,
+      "ci95": [
+       0.8,
+       0.99
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 6.5,
+     "strength": 1.19,
+     "won": 4,
+     "tied": 5,
+     "lost": 3,
+     "vsControl": {
+      "p": 0.84,
+      "ci95": [
+       0.62,
+       0.95
+      ]
+     }
+    },
+    "control": {
+     "borda": 1.5,
+     "strength": 0.23,
+     "won": 0,
+     "tied": 3,
+     "lost": 9,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 8,
+     "strength": 1.85,
+     "won": 6,
+     "tied": 4,
+     "lost": 2,
+     "vsControl": {
+      "p": 0.89,
+      "ci95": [
+       0.71,
+       0.98
+      ]
+     }
+    }
+   }
+  },
+  "density": {
+   "alpha": 0.19,
+   "flipped": "13/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 4,
+     "strength": 0.56,
+     "won": 0,
+     "tied": 8,
+     "lost": 4,
+     "vsControl": {
+      "p": 0.46,
+      "ci95": [
+       0.33,
+       0.59
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 7.5,
+     "strength": 1.5,
+     "won": 5,
+     "tied": 5,
+     "lost": 2,
+     "vsControl": {
+      "p": 0.7,
+      "ci95": [
+       0.53,
+       0.85
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 4,
+     "strength": 0.56,
+     "won": 0,
+     "tied": 8,
+     "lost": 4,
+     "vsControl": {
+      "p": 0.46,
+      "ci95": [
+       0.34,
+       0.59
+      ]
+     }
+    },
+    "control": {
+     "borda": 4.5,
+     "strength": 0.64,
+     "won": 0,
+     "tied": 9,
+     "lost": 3,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 10,
+     "strength": 3.33,
+     "won": 8,
+     "tied": 4,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.84,
+      "ci95": [
+       0.7,
+       0.95
+      ]
+     }
+    }
+   }
+  },
+  "states": {
+   "alpha": 0.5,
+   "flipped": "6/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 6.5,
+     "strength": 1.01,
+     "won": 5,
+     "tied": 3,
+     "lost": 4,
+     "vsControl": {
+      "p": 0.77,
+      "ci95": [
+       0.54,
+       0.9
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 6.5,
+     "strength": 1.01,
+     "won": 4,
+     "tied": 5,
+     "lost": 3,
+     "vsControl": {
+      "p": 0.77,
+      "ci95": [
+       0.58,
+       0.92
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 2,
+     "strength": 0.21,
+     "won": 0,
+     "tied": 4,
+     "lost": 8,
+     "vsControl": {
+      "p": 0.41,
+      "ci95": [
+       0.19,
+       0.65
+      ]
+     }
+    },
+    "control": {
+     "borda": 3,
+     "strength": 0.31,
+     "won": 1,
+     "tied": 4,
+     "lost": 7,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 12,
+     "strength": 14.69,
+     "won": 12,
+     "tied": 0,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.98,
+      "ci95": [
+       0.96,
+       0.99
+      ]
+     }
+    }
+   }
+  },
+  "readability": {
+   "alpha": 0.89,
+   "flipped": "2/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 8.5,
+     "strength": 2.86,
+     "won": 8,
+     "tied": 1,
+     "lost": 3,
+     "vsControl": {
+      "p": 0.99,
+      "ci95": [
+       0.96,
+       0.99
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 5,
+     "strength": 0.65,
+     "won": 3,
+     "tied": 4,
+     "lost": 5,
+     "vsControl": {
+      "p": 0.94,
+      "ci95": [
+       0.85,
+       0.97
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 4.5,
+     "strength": 0.53,
+     "won": 3,
+     "tied": 3,
+     "lost": 6,
+     "vsControl": {
+      "p": 0.93,
+      "ci95": [
+       0.81,
+       0.96
+      ]
+     }
+    },
+    "control": {
+     "borda": 0,
+     "strength": 0.04,
+     "won": 0,
+     "tied": 0,
+     "lost": 12,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 12,
+     "strength": 24.02,
+     "won": 12,
+     "tied": 0,
+     "lost": 0,
+     "vsControl": {
+      "p": 1,
+      "ci95": [
+       0.99,
+       1
+      ]
+     }
+    }
+   }
+  },
+  "overall": {
+   "alpha": 0.77,
+   "flipped": "2/30",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 6.5,
+     "strength": 1.25,
+     "won": 6,
+     "tied": 1,
+     "lost": 5,
+     "vsControl": {
+      "p": 0.97,
+      "ci95": [
+       0.91,
+       0.99
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 8,
+     "strength": 2.37,
+     "won": 7,
+     "tied": 2,
+     "lost": 3,
+     "vsControl": {
+      "p": 0.98,
+      "ci95": [
+       0.95,
+       0.99
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 3.5,
+     "strength": 0.34,
+     "won": 3,
+     "tied": 1,
+     "lost": 8,
+     "vsControl": {
+      "p": 0.9,
+      "ci95": [
+       0.68,
+       0.95
+      ]
+     }
+    },
+    "control": {
+     "borda": 0,
+     "strength": 0.04,
+     "won": 0,
+     "tied": 0,
+     "lost": 12,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 12,
+     "strength": 24.59,
+     "won": 12,
+     "tied": 0,
+     "lost": 0,
+     "vsControl": {
+      "p": 1,
+      "ci95": [
+       1,
+       1
+      ]
+     }
+    }
+   }
+  }
+ },
+ "notes": [
+  {
+   "judge": "lead/reports/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT holds up with long names and a month of data, while RIGHT's squeezed top row clips its legend and collides its axis labels.",
+   "flaws": {
+    "d-critic": "In 5-empty the totals and Group by float outside any card, and a wrapped project's client line is not indented under the name.",
+    "control": "The month chart's date labels run into each other and the donut legend is cut through a row."
+   }
+  },
+  {
+   "judge": "lead/reports/batch1",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT stays clean across week, month and year, while RIGHT breaks its axis labels and legend at common ranges.",
+   "flaws": {
+    "a-frontend-design": "The % of total bars are tiny and fill from the right, and the phone Weekly table wraps names into tall rows.",
+    "control": "Month axis labels run together and the donut legend is cut through its sixth row."
+   }
+  },
+  {
+   "judge": "lead/reports/batch1",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "Desktop is nearly even, but LEFT's phone views are finished while RIGHT's have overlapping labels, a stray gap and misplaced durations.",
+   "flaws": {
+    "a-frontend-design": "The desktop filter row ends short of the card edge and the tiny share bars fill from the right.",
+    "c-library": "On the phone the chart's date labels overlap into an unreadable strip."
+   }
+  },
+  {
+   "judge": "lead/reports/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT reads better with real data: numbered slices, full long names, the year on old ranges and a compact phone list.",
+   "flaws": {
+    "b-impeccable": "The donut is a busy mix of patterns whose legend swatches do not match the ring.",
+    "d-critic": "In 5-empty the totals and Group by float outside the card, and on the phone a long user name runs into the tag icon."
+   }
+  },
+  {
+   "judge": "lead/reports/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT's desktop summary is clean at every range, while LEFT clips its legend and collides month labels on the main view.",
+   "flaws": {
+    "control": "The donut legend is cut through its sixth row and the month chart's date labels run together.",
+    "c-library": "On the phone the chart's date labels overlap and entry durations float mid-row."
+   }
+  },
+  {
+   "judge": "lead/reports/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT stays legible at every range and steps through periods, while RIGHT ships colliding axis labels and a clipped legend.",
+   "flaws": {
+    "b-impeccable": "Busy patterned donut, and the period drops its year for 2024 dates.",
+    "control": "Month axis labels collide and the donut legend is truncated and cut mid-row."
+   }
+  },
+  {
+   "judge": "lead/reports/batch2",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows full names and real dates and has a phone layout that works, while RIGHT's phone chart and entry rows look broken.",
+   "flaws": {
+    "d-critic": "On phone the tag icon touches a long user name, and wrapped client names align under the dot.",
+    "c-library": "Phone chart day labels overlap into one unreadable string."
+   }
+  },
+  {
+   "judge": "lead/reports/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows complete names and exact periods and keeps numbers whole on phones, while LEFT clips a duration and adds misleading bars.",
+   "flaws": {
+    "a-frontend-design": "Phone Weekly clips durations mid-digit, and share bars show 46% as a full bar.",
+    "d-critic": "The phone tag icon touches a long user name, and long rows put the client under the dot."
+   }
+  },
+  {
+   "judge": "lead/reports/batch2",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT gives exact dates with prev/next everywhere and a tidy phone view, outweighing its noisy donut.",
+   "flaws": {
+    "b-impeccable": "Patterned donut slices are noisy and do not match their legend swatches.",
+    "c-library": "Phone chart day labels overlap and entry durations are misaligned."
+   }
+  },
+  {
+   "judge": "lead/reports/batch2",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT is better aligned and faster for moving between periods, by a modest margin over RIGHT's clearer donut.",
+   "flaws": {
+    "b-impeccable": "Patterned donut is noisy and mismatched with its legend, and the year is missing for 2024.",
+    "a-frontend-design": "Share bars fill from the right with 46% shown as full, and phone Weekly clips durations."
+   }
+  },
+  {
+   "judge": "lead/reports/batch3",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT gives clearer totals and share bars and has a phone layout without colliding labels, which outweighs its untidy filter-row edge.",
+   "flaws": {
+    "c-library": "On the phone the chart's day labels collide into one unreadable string and Detailed durations are not aligned to the card edge.",
+    "a-frontend-design": "The filter row ends short of the card edge, and phone Weekly squeezes project names into three-line wraps."
+   }
+  },
+  {
+   "judge": "lead/reports/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT survives a month range and long names cleanly, while LEFT ships colliding axis labels and a sliced legend.",
+   "flaws": {
+    "control": "The month chart's date labels run together and the donut legend is cut off mid-row.",
+    "d-critic": "The client line under a wrapped project name is misaligned under the dot, and the phone drops the page title."
+   }
+  },
+  {
+   "judge": "lead/reports/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT's desktop reports stay clean at week, month and year, while RIGHT breaks its chart axis and legend on the main screen.",
+   "flaws": {
+    "c-library": "On the phone the day labels collide and Detailed durations are out of line with the card edge.",
+    "control": "On a month range the date labels run together and the donut legend is cut off mid-row."
+   }
+  },
+  {
+   "judge": "lead/reports/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT's charts and long names can be read without guessing and its phone list is much denser; RIGHT's patterned donut is noisy and its date hides the year.",
+   "flaws": {
+    "d-critic": "Client text under wrapped names is misaligned, and totals and Group by float without a card in the empty state.",
+    "b-impeccable": "The donut's mixed patterns are visually noisy and hard to match to the legend, and a 2024 range shows no year."
+   }
+  },
+  {
+   "judge": "lead/reports/batch3",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT stays readable at week, month and year and adds useful share bars, while LEFT's top row is too cramped for real data.",
+   "flaws": {
+    "control": "The month chart's date labels run together and the donut legend is cut off mid-row.",
+    "a-frontend-design": "The filter row ends short of the card edge, and phone Weekly squeezes names into three-line wraps."
+   }
+  },
+  {
+   "judge": "lead/reports/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT keeps charts, names and period readable with real data where LEFT's squeezed top row breaks.",
+   "flaws": {
+    "control": "Month axis labels run into each other and the donut legend is clipped mid-row.",
+    "b-impeccable": "The range 'Jan 1 – Jan 7' hides that it is 2024, and the patterned donut is noisy."
+   }
+  },
+  {
+   "judge": "lead/reports/batch4",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT survives long names and phones noticeably better while matching LEFT on the desktop summary.",
+   "flaws": {
+    "c-library": "On phones the chart's dates run into one string and entry durations sit mid-row instead of at the edge.",
+    "d-critic": "Wrapped rows drop the client name under the dot, and on phones a long user name touches the tag icon."
+   }
+  },
+  {
+   "judge": "lead/reports/batch4",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "The desktops are close, but RIGHT's phone layout and period control are more finished.",
+   "flaws": {
+    "c-library": "The phone view is unfinished: merged date labels, floating durations and a dead gap above the total.",
+    "b-impeccable": "The patterned donut is visually noisy and the period omits the year for a 2024 range."
+   }
+  },
+  {
+   "judge": "lead/reports/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT is tighter and handles long names and phones better, while RIGHT's share bars mislead and its edges don't line up.",
+   "flaws": {
+    "d-critic": "In the empty state totals and grouping float loose on the page, and wrapped client names lose their indent.",
+    "a-frontend-design": "Share bars are right-anchored and scaled so 46% looks like 100%, and the phone week table cuts digits in half."
+   }
+  },
+  {
+   "judge": "lead/reports/batch4",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "A narrow call for RIGHT: cleaner alignment, denser tables and a better period control outweigh its noisy donut.",
+   "flaws": {
+    "a-frontend-design": "Share bars grow from the right and draw 46% as a full bar, and the phone week table clips digits.",
+    "b-impeccable": "The patterned donut is hard to match to its legend, and the period leaves out the year for 2024."
+   }
+  },
+  {
+   "judge": "user/reports/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "The left one lets me read a full month, full project names and the exact dates, while the right one has colliding labels and cut-off text.",
+   "flaws": {
+    "d-critic": "The extra 'Show as table' button takes space, and in the empty state the totals float outside any card",
+    "control": "Month chart labels collide and the donut legend is cut off mid-line"
+   }
+  },
+  {
+   "judge": "user/reports/batch1",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "left",
+   "why": "The left one reads cleanly for a week, a month and on my phone; the right one has colliding dates and a cut-off project list.",
+   "flaws": {
+    "a-frontend-design": "The share bars grow from the right and fill up at 46%, so they can mislead",
+    "control": "Month chart labels run together and the project legend is cut off"
+   }
+  },
+  {
+   "judge": "user/reports/batch1",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "On desktop they are close, but the left one shows billable hours clearly and works properly on a phone.",
+   "flaws": {
+    "a-frontend-design": "The share bars are anchored right and full at 46%, and the Weekly tab cuts off a day column on the phone",
+    "c-library": "On the phone the chart's dates overlap and the Detailed entries are tall and scattered"
+   }
+  },
+  {
+   "judge": "user/reports/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "The right one tells me which project and client each slice and entry belongs to without decoding patterns, though I would miss the date arrows.",
+   "flaws": {
+    "b-impeccable": "The patterned donut is noisy and hard to match to its tiny swatches",
+    "d-critic": "No previous/next arrows on Summary and Detailed, and a tag icon touches a long name on the phone"
+   }
+  },
+  {
+   "judge": "user/reports/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "right",
+   "why": "I do my billing on a computer, where the right one is legible for any range while the left one has colliding dates and a cut-off project list.",
+   "flaws": {
+    "control": "Month chart labels collide and the donut legend is cut off mid-line",
+    "c-library": "On the phone the chart dates overlap and the Detailed entries waste a lot of space"
+   }
+  },
+  {
+   "judge": "user/reports/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT lets me step week by week and always see which dates I'm billing, while RIGHT's month chart labels collide and its legend is cut off.",
+   "flaws": {
+    "b-impeccable": "The range drops its year, so January 2024 reads as just 'Jan 1 - Jan 7', and the donut's striped legend swatches don't match the wedges.",
+    "control": "On a month the day labels run into each other and the donut legend is clipped with names cut to a few letters."
+   }
+  },
+  {
+   "judge": "user/reports/batch2",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows full project names and the actual dates behind a preset, and its phone view is far more usable for checking entries.",
+   "flaws": {
+    "d-critic": "On the phone a long person name runs into the tag icon in the detailed list, and 'Show as table' adds a button I rarely need.",
+    "c-library": "On the phone the chart's day labels overlap and each entry's duration floats in the middle of the card."
+   }
+  },
+  {
+   "judge": "user/reports/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT tells me the exact dates and full project names and has the cleaner phone weekly view, while LEFT's percentage bars mislead.",
+   "flaws": {
+    "a-frontend-design": "The bars under the percentages fill from the right and show 46% as completely full.",
+    "d-critic": "On the phone a long person name runs into the tag icon, and there are no previous/next arrows outside Weekly."
+   }
+  },
+  {
+   "judge": "user/reports/batch2",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT makes moving between weeks and confirming the dates quicker, and it holds up better on a phone.",
+   "flaws": {
+    "b-impeccable": "The donut's busy patterns are hard to match, since several legend swatches are striped the other way from their wedge.",
+    "c-library": "On the phone the chart's day labels overlap into one string and entry durations float mid-card."
+   }
+  },
+  {
+   "judge": "user/reports/batch2",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT gets me to last week in one click and always shows the actual dates, which matters more when billing than RIGHT's clearer donut.",
+   "flaws": {
+    "b-impeccable": "The patterned donut is noisy and its legend swatches don't match the wedge stripes; the year is also missing for old ranges.",
+    "a-frontend-design": "The bars under the percentages fill from the right and look full at 46%, and a preset hides its real dates."
+   }
+  },
+  {
+   "judge": "user/reports/batch3",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "Both answer the question on a desktop, but RIGHT also works on a phone and gives billable time proper weight.",
+   "flaws": {
+    "c-library": "Phone chart date labels run into each other and space is wasted above the totals.",
+    "a-frontend-design": "Share bars start from the right edge, which reads oddly, and weekly project names wrap a lot on the phone."
+   }
+  },
+  {
+   "judge": "user/reports/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT lets me read every project, client and date without guessing, and its picker shows the actual dates beside 'Last month'.",
+   "flaws": {
+    "control": "The By project legend is cut off mid-row with heavily shortened names, and month labels run together.",
+    "d-critic": "In the empty range the totals and grouping controls float without a card, and 'Show as table' adds a button I rarely need."
+   }
+  },
+  {
+   "judge": "user/reports/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "I do this on a desktop, where LEFT's chart and project legend are readable while RIGHT clips the legend and jams the month labels.",
+   "flaws": {
+    "c-library": "On the phone the chart's date labels run together.",
+    "control": "By project legend is cut mid-row with shortened names, and month chart labels collide."
+   }
+  },
+  {
+   "judge": "user/reports/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT tells me which project is which at a glance and shows full names; RIGHT's stepping arrows don't make up for the busy patterned donut and the missing year.",
+   "flaws": {
+    "d-critic": "With no data the totals and grouping controls float outside any card.",
+    "b-impeccable": "The donut's many patterns are noisy and hard to match to the legend, and a 2024 range shows no year."
+   }
+  },
+  {
+   "judge": "user/reports/batch3",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT is readable for a week, a month and on the phone, while LEFT jams the month labels and cuts off its project legend.",
+   "flaws": {
+    "control": "By project legend is clipped mid-row with shortened names, and month labels collide.",
+    "a-frontend-design": "Share bars start from the right edge, and phone weekly names wrap to several lines."
+   }
+  },
+  {
+   "judge": "user/reports/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT lets me step week by week from any report, tells me the exact dates and keeps the month chart legible.",
+   "flaws": {
+    "control": "Month axis labels run together and the donut legend is truncated and sliced off at the bottom.",
+    "b-impeccable": "Date button drops the year even for a 2024 range, and the donut's many patterns are noisy."
+   }
+  },
+  {
+   "judge": "user/reports/batch4",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows full project and client names, the dates behind each preset and a much more useful phone view.",
+   "flaws": {
+    "c-library": "On the phone the chart's day labels overlap and entries don't show the client.",
+    "d-critic": "On phone entries the tag icon runs into a long user name, and an extra 'Show as table' button competes with the chart."
+   }
+  },
+  {
+   "judge": "user/reports/batch4",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT makes moving between weeks one click, always states the dates of a preset and is better on a phone.",
+   "flaws": {
+    "c-library": "No previous/next on Summary or Detailed, and phone chart labels overlap.",
+    "b-impeccable": "A range in another year shows no year (Jan 1 - Jan 7 for 2024), and the donut patterns are busy."
+   }
+  },
+  {
+   "judge": "user/reports/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT gives full project and client names, exact dates for presets and more entries per screen.",
+   "flaws": {
+    "d-critic": "On phone entries a tag icon touches a long user name, and grouping selects take two lines.",
+    "a-frontend-design": "Share bars show 46% as a full bar, and the preset hides which dates it covers."
+   }
+  },
+  {
+   "judge": "user/reports/batch4",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT gets me to last week in one click from any report and states the exact dates, which matters more daily than LEFT's nicer donut and phone cards.",
+   "flaws": {
+    "a-frontend-design": "Presets don't show their dates and there is no previous/next on Summary or Detailed.",
+    "b-impeccable": "Phone entries leave out the client, and a 2024 range shows no year."
+   }
+  },
+  {
+   "judge": "access/reports/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT keeps chart labels and names readable, where RIGHT clips and truncates them.",
+   "flaws": {
+    "d-critic": "Long project name wraps to three lines and makes table rows uneven.",
+    "control": "Donut squeezed beside the chart with a clipped, truncated legend and colliding month-axis dates."
+   }
+  },
+  {
+   "judge": "access/reports/batch1",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT is legible in the chart and legend where RIGHT clips and collides.",
+   "flaws": {
+    "a-frontend-design": "Phone weekly clips a time value ('2:38:0') at the column edge and wraps project names onto three lines.",
+    "control": "Month chart date labels run into each other and the donut legend is clipped."
+   }
+  },
+  {
+   "judge": "access/reports/batch1",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT reads more surely, above all on the phone chart.",
+   "flaws": {
+    "a-frontend-design": "Phone weekly cuts a time value at the column edge ('2:38:0').",
+    "c-library": "Phone chart date labels overlap into one unreadable string."
+   }
+  },
+  {
+   "judge": "access/reports/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT identifies slices and names with less guessing and keeps more on the phone.",
+   "flaws": {
+    "b-impeccable": "Donut patterns are busy and hard to match to tiny legend swatches, and phone Detailed omits the client.",
+    "d-critic": "Wrapped long names make uneven rows, and Group by labels are lighter grey."
+   }
+  },
+  {
+   "judge": "access/reports/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT avoids the clipped legend and crowded axis on the main views.",
+   "flaws": {
+    "control": "Cramped donut panel with clipped, truncated legend and colliding dates.",
+    "c-library": "Phone chart date labels overlap into one unreadable string."
+   }
+  },
+  {
+   "judge": "access/reports/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT keeps the dates visible and avoids the clipped legend, date and crowded axis labels on RIGHT.",
+   "flaws": {
+    "b-impeccable": "Donut slices rely on fine patterns that are hard to match to the tiny legend swatches.",
+    "control": "Top donut legend is truncated to 'Warehous...' and clipped mid-row."
+   }
+  },
+  {
+   "judge": "access/reports/batch2",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows long names in full and survives the phone, where RIGHT's chart labels run into each other.",
+   "flaws": {
+    "d-critic": "Phone filters expand inline and push the results far down.",
+    "c-library": "Phone chart date labels overlap into an unreadable string."
+   }
+  },
+  {
+   "judge": "access/reports/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT keeps the chosen dates and long names visible and does not slice numbers on the phone.",
+   "flaws": {
+    "a-frontend-design": "Phone weekly table slices a duration under the Total column.",
+    "d-critic": "Phone weekly wraps and truncates project names into three-line rows."
+   }
+  },
+  {
+   "judge": "access/reports/batch2",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT always shows which dates you are looking at and stays readable on the phone.",
+   "flaws": {
+    "b-impeccable": "Pale non-billable fill and tiny pattern swatches are weak to tell apart.",
+    "c-library": "Phone chart date labels overlap."
+   }
+  },
+  {
+   "judge": "access/reports/batch2",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT keeps the date range visible and avoids RIGHT's sliced number on the phone.",
+   "flaws": {
+    "b-impeccable": "Donut patterns and pale non-billable segments are hard to decode.",
+    "a-frontend-design": "Phone weekly slices a duration under the Total column."
+   }
+  },
+  {
+   "judge": "access/reports/batch3",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT reads better on a phone and is otherwise equal on desktop.",
+   "flaws": {
+    "c-library": "Phone chart date labels collide into one string.",
+    "a-frontend-design": "Phone weekly table cuts a duration and a day header mid-character."
+   }
+  },
+  {
+   "judge": "access/reports/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT keeps chart labels, names and legend readable on desktop and phone.",
+   "flaws": {
+    "control": "Month chart date labels run together and the donut legend is cut off.",
+    "d-critic": "Separate 'Show as table' row and wrapped long names push the table down."
+   }
+  },
+  {
+   "judge": "access/reports/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT has a readable chart and unclipped legend on desktop.",
+   "flaws": {
+    "c-library": "Phone chart date labels collide.",
+    "control": "Desktop month chart labels collide and the donut legend is clipped."
+   }
+  },
+  {
+   "judge": "access/reports/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT lets you match chart slices and read full names, especially on a phone.",
+   "flaws": {
+    "d-critic": "Phone has no 'Reports' page heading and long names wrap tall.",
+    "b-impeccable": "Small patterned donut segments are hard to tell apart and match to the legend."
+   }
+  },
+  {
+   "judge": "access/reports/batch3",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT keeps the chart labels and legend readable.",
+   "flaws": {
+    "control": "Month chart date labels collide and the legend is clipped.",
+    "a-frontend-design": "Phone weekly table cuts a duration and a day header mid-character."
+   }
+  },
+  {
+   "judge": "access/reports/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT has no clipped legend or colliding axis labels, though its patterns are busy.",
+   "flaws": {
+    "control": "Donut legend is clipped in a fixed-height card, cutting a row in half.",
+    "b-impeccable": "Date button omits the year, so a 2024 range reads like the current year."
+   }
+  },
+  {
+   "judge": "access/reports/batch4",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows long names in full and holds up clearly better on a phone.",
+   "flaws": {
+    "c-library": "Phone chart date labels overlap into one unreadable string.",
+    "d-critic": "On phone the weekly view shows barely one day column and wraps names onto three lines."
+   }
+  },
+  {
+   "judge": "access/reports/batch4",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT's numbered donut and year-bearing date are easier to read than RIGHT's busy patterns.",
+   "flaws": {
+    "c-library": "Phone chart date labels run together.",
+    "b-impeccable": "Dense patterns on thin donut slices shimmer and cannot be told apart, and the date drops the year."
+   }
+  },
+  {
+   "judge": "access/reports/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT has no cut-off values on phone and shows long names in full.",
+   "flaws": {
+    "d-critic": "Phone weekly view shows little more than one day column with names wrapped over three lines.",
+    "a-frontend-design": "Phone weekly view slices a duration and a column header."
+   }
+  },
+  {
+   "judge": "access/reports/batch4",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT is clearer on desktop through its numbered donut, though its phone weekly clipping needs fixing.",
+   "flaws": {
+    "a-frontend-design": "Phone weekly view cuts a duration to '2:38:0C'.",
+    "b-impeccable": "Busy donut patterns that are hard to match to the legend, and a date label without the year."
+   }
+  }
+ ]
+}

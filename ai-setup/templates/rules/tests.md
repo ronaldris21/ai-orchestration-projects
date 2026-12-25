@@ -8,3 +8,4 @@ paths: ["tests/**", "**/*.test.ts", "**/*.spec.ts"]
 - Time assertions use the server's start time or an injected clock, never a wall-clock sleep. Several CI runs share this machine, and sleeps flake under load.
 - e2e logs in with seed or fixture users. Credentials come from the fixture files, never typed literals or `.env*` reads.
 - A new user flow gets an e2e spec in the same PR.
+- A screen that lists data has ui-check scenes with its awkward rows (`ai-setup/templates/ui-check/README.md`).

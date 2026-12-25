@@ -2,7 +2,7 @@ import "server-only";
 // Shared pieces of the clients and projects modules: the caller's workspace context, write permission, result type
 // and the mapping from Postgres constraint errors to user-facing failures.
 
-import { ilike, sql, type Column, type SQL } from "drizzle-orm";
+import { eq, ilike, isNotNull, isNull, sql, type Column, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { WorkspaceRole } from "@/db/schema";
 import { line } from "@/lib/input";
@@ -48,9 +48,26 @@ export function parseName(raw: unknown, label: string): NameCheck {
   return { ok: false, message: `${label} can't contain control characters` };
 }
 
-/** The list search: names containing `q`. Text no name can hold (too long, a control character) matches no row. */
-export function nameContains(column: Column, q: string): SQL {
-  return nameText.safeParse(q).success ? ilike(column, `%${escapeLike(q)}%`) : sql`false`;
+/**
+ * The list search: values containing `q`. Text no value can hold (over `max` characters, a control character) matches
+ * no row. `max` is for columns that are not names.
+ */
+export function nameContains(column: Column, q: string, max = NAME_MAX_LENGTH): SQL {
+  return line(max).safeParse(q).success ? ilike(column, `%${escapeLike(q)}%`) : sql`false`;
+}
+
+/** What every catalog list filters by: the caller's workspace, the archive status (active unless said) and the search. */
+export function catalogFilter(
+  table: { workspaceId: Column; archivedAt: Column; name: Column },
+  ctx: Pick<WorkspaceContext, "workspace">,
+  { status = "active", search }: ListOptions,
+): SQL[] {
+  const where: SQL[] = [eq(table.workspaceId, ctx.workspace.id)];
+  if (status === "active") where.push(isNull(table.archivedAt));
+  if (status === "archived") where.push(isNotNull(table.archivedAt));
+  const q = search?.trim();
+  if (q) where.push(nameContains(table.name, q));
+  return where;
 }
 
 /** Postgres SQLSTATE of an error, looking through Drizzle's query-error wrapper. */

@@ -8,7 +8,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test, type Workspace } from "../fixtures/account";
-import { calendarOpened } from "../helpers";
+import { calendarOpened, dateField } from "../helpers";
 
 const OWNER_EMAIL = "owner@visual.example.test";
 const MEMBER_EMAIL = "member@visual.example.test";
@@ -130,8 +130,12 @@ async function seedCalendarWeek(db: Sql, workspace: Workspace) {
   ])}`;
 }
 
-/** CLK-16: the chart labels its days, so the report is shot over one fixed past week (Mon 2026-03-09), never "today". */
-const REPORT_WEEK = "/reports/summary?from=2026-03-09&to=2026-03-15";
+/**
+ * CLK-16: the chart labels its days, so the report is shot over one fixed week, never "today". It is in a past year:
+ * the date control leaves the year off the current one, so a week of this year would be worded differently next year.
+ */
+const SUMMARY_MONDAY = "2025-03-10";
+const REPORT_WEEK = `/reports/summary?from=${SUMMARY_MONDAY}&to=2025-03-16`;
 /** A past year: the rows then always write their year, so the shot does not change on New Year's Day. */
 const DETAILED_MONDAY = "2025-03-10";
 const DETAILED_WEEK = `/reports/detailed?from=${DETAILED_MONDAY}&to=2025-03-16`;
@@ -507,6 +511,28 @@ for (const theme of THEMES) {
       await snap(page, "shell-sheet-375", theme);
     });
 
+    // CLK-393: a search that matches nothing, the same on every list.
+    for (const noun of ["clients", "tags"] as const) {
+      test(`${noun}, no match (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await page.goto(`/${noun}?q=zzz`);
+        await expect(page.getByTestId(`${noun}-empty`)).toBeVisible();
+        await snap(page, `${noun}-no-match`, theme);
+      });
+    }
+
+    // CLK-393: the date control, open. The week is fixed, so neither month holds today.
+    for (const [name, size] of [["timesheet-picker", null], ["timesheet-picker-375", { width: 375, height: 812 }]] as const) {
+      test(`${name} (${theme})`, async ({ page }) => {
+        if (size) await page.setViewportSize(size);
+        await page.goto("/timesheet?week=2026-03-11");
+        await expect(page.getByTestId("timesheet-empty")).toBeVisible();
+        await dateField(page).click();
+        await expect(page.getByRole("dialog", { name: "Choose dates" })).toBeVisible();
+        await snap(page, name, theme);
+      });
+    }
+
     test(`timesheet, empty week (${theme})`, async ({ page }) => {
       await page.goto("/timesheet?week=2026-03-11");
       await expect(page.getByTestId("timesheet-empty")).toBeVisible();
@@ -550,11 +576,15 @@ for (const theme of THEMES) {
       await snap(page, "clients-undo-offline", theme);
     });
 
-    test(`projects (${theme})`, async ({ page, db, workspace }) => {
-      await seedCatalog(db, workspace);
-      await page.goto("/projects");
-      await snap(page, "projects", theme);
-    });
+    for (const [name, size] of [["projects", null], ["projects-375", { width: 375, height: 812 }]] as const) {
+      test(`${name} with tracked time (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await seedEntries(db, workspace);
+        if (size) await page.setViewportSize(size);
+        await page.goto("/projects");
+        await snap(page, name, theme);
+      });
+    }
 
     test(`tags (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
@@ -626,7 +656,7 @@ for (const theme of THEMES) {
     test(`reports summary (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
-      await seedReportEntries(db, workspace);
+      await seedReportEntries(db, workspace, SUMMARY_MONDAY);
       await page.goto(REPORT_WEEK);
       await snap(page, "reports-summary", theme);
     });
@@ -634,7 +664,7 @@ for (const theme of THEMES) {
     test(`reports summary at 375 (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
-      await seedReportEntries(db, workspace);
+      await seedReportEntries(db, workspace, SUMMARY_MONDAY);
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto(REPORT_WEEK);
       await snap(page, "reports-summary-375", theme);
@@ -643,7 +673,7 @@ for (const theme of THEMES) {
     test(`reports summary by client and user, expanded (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
-      await seedReportEntries(db, workspace);
+      await seedReportEntries(db, workspace, SUMMARY_MONDAY);
       await page.goto(REPORT_WEEK);
       await page.getByLabel("Group by").selectOption("client");
       await page.getByLabel("Then by").selectOption("user");
@@ -655,7 +685,7 @@ for (const theme of THEMES) {
     test(`reports summary, filtered with the client menu open (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
-      await seedReportEntries(db, workspace);
+      await seedReportEntries(db, workspace, SUMMARY_MONDAY);
       await page.goto(REPORT_WEEK);
       await page.getByLabel("Billable", { exact: true }).selectOption("yes");
       await expect(page).toHaveURL(/billable=yes/);
@@ -667,8 +697,9 @@ for (const theme of THEMES) {
     });
 
     test(`reports summary, empty (${theme})`, async ({ page }) => {
-      await page.goto("/reports/summary");
-      await snap(page, "reports-summary-empty", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+      // A week with no time, by its dates: "This week" would be worded anew every week.
+      await page.goto("/reports/summary?from=2025-03-03&to=2025-03-09");
+      await snap(page, "reports-summary-empty", theme);
     });
 
     test(`reports detailed (${theme})`, async ({ page, db, workspace }) => {
@@ -790,6 +821,22 @@ for (const theme of THEMES) {
         await page.goto("/signup");
         await snap(page, "signup", theme);
       });
+
+      // CLK-100. The pictures load when they come near the screen, so each one is shown before the full-page shot.
+      for (const width of [1440, 768, 375]) {
+        test(`landing page at ${width} (${theme})`, async ({ page }) => {
+          await page.setViewportSize({ width, height: 800 });
+          await page.goto("/");
+          const pictures = page.locator("main figure img").filter({ visible: true });
+          await expect(pictures).toHaveCount(3);
+          for (const picture of await pictures.all()) {
+            await picture.scrollIntoViewIfNeeded();
+            await expect.poll(() => picture.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+          }
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await snap(page, width === 1440 ? "landing" : `landing-${width}`, theme);
+        });
+      }
     });
   });
 }

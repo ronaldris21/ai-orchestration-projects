@@ -4,12 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getTimerAction } from "@/app/(app)/tracker/actions";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { TIMER_CHANGED } from "./call-action";
+import { noteServerClock } from "./send-stop";
 import type { Clock } from "./use-elapsed";
 
 /** `startedAt` is on this browser's clock, so the elapsed time ticks without the server. */
 export type HeldTimer = { id: string; description: string; startedAt: number } | null;
 
 function hold(snap: TimerSnapshot | null, clock: Clock): HeldTimer {
+  if (snap) noteServerClock(snap.serverNow, clock);
   if (!snap?.running) return null;
   const { id, description, startedAt } = snap.running;
   return { id, description, startedAt: Date.parse(startedAt) - Date.parse(snap.serverNow) + clock.now() };

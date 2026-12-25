@@ -166,6 +166,7 @@ test("after Back, a start inside the time spent away is saved", async ({ page, d
   await page.getByRole("link", { name: "Time tracker" }).click();
   await expect(page).toHaveURL(/\/tracker$/);
   // The restored page has to be older than the start picked below. Only a lower bound: more load just makes it older.
+  // eslint-disable-next-line no-restricted-properties -- the cached page must be really 5 s old; load only makes it older
   await page.waitForTimeout(5000);
   await page.goBack();
   // The elapsed time counts the seconds spent away at once, not at the next 30 s tick.
@@ -192,6 +193,18 @@ test("a running block under 24 minutes is drawn over the now line, with its puls
   const zIndex = (el: Element) => Number(getComputedStyle(el).zIndex) || 0;
   const lineZ = await page.getByTestId("calendar-now-line").evaluate(zIndex);
   expect(await running(page).locator("..").evaluate(zIndex)).toBeGreaterThan(lineZ);
+});
+
+test("on a phone a timer of 33 minutes shows no sliced line: its block is too low for a second one", async ({ page, db, workspace }) => {
+  await seedRunning(db, workspace, "Half an hour in", ago(33 / 60));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/calendar");
+  await calendarOpened(page);
+  const block = await shownBox(running(page));
+  expect(block.height).toBeLessThan(36);
+  const bottoms = await running(page).locator("span").evaluateAll((spans) => spans.filter((s) => s.textContent && s.clientWidth !== 1).map((s) => s.getBoundingClientRect().bottom));
+  expect(bottoms.length).toBeGreaterThan(0);
+  expect(Math.max(...bottoms)).toBeLessThanOrEqual(block.y + block.height);
 });
 
 test("the running block and its dialog follow the user's time format", async ({ page, db, workspace }) => {

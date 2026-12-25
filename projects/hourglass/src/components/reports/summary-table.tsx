@@ -11,12 +11,21 @@ import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import type { SummaryChild, SummaryGroup, SummaryReport } from "@/server/reports";
 
-type Props = { report: SummaryReport; groupLabel: string; subLabel: string | null; filtered: boolean };
+type Props = {
+  report: SummaryReport;
+  groupLabel: string;
+  subLabel: string | null;
+  filtered: boolean;
+  /** The grouping selects, which stay when there is nothing to group. */
+  grouping: React.ReactNode;
+};
 
-export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) {
+export function SummaryTable({ report, groupLabel, subLabel, filtered, grouping }: Props) {
   const fmt = useFormat();
   if (report.groups.length === 0) {
     return (
+      <div className="flex flex-col gap-3">
+        {grouping}
       <EmptyState
         bordered
         data-testid="summary-empty"
@@ -28,10 +37,12 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered }: Props) 
           </Link>
         }
       />
+      </div>
     );
   }
   return (
     <div data-testid="summary-table" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+      <div className="border-b px-3 py-2 sm:px-4">{grouping}</div>
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -102,12 +113,13 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
   );
 }
 
+/** A row's name, two lines before it is cut, and beside it the client, which drops below when both don't fit. */
 export function Name({ child }: { child: Pick<SummaryChild, "key" | "label" | "color" | "secondary"> }) {
   return (
-    <span className="flex min-w-0 flex-col items-start sm:flex-row sm:items-center sm:gap-2">
+    <span className="flex min-w-0 flex-col items-start whitespace-normal sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2">
       <span className="flex max-w-full min-w-0 items-center gap-2">
         {child.color && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: child.color }} />}
-        <span className={cn("min-w-0 max-w-md truncate", child.key === null && "italic")} title={child.label}>
+        <span className={cn("line-clamp-2 min-w-0 max-w-md break-words", child.key === null && "italic")} title={child.label}>
           {child.label}
         </span>
       </span>
@@ -116,7 +128,7 @@ export function Name({ child }: { child: Pick<SummaryChild, "key" | "label" | "c
           <span className="sr-only">, </span>
           <span
             data-testid="summary-client"
-            className="max-w-full min-w-0 truncate pl-[18px] text-xs font-normal text-muted-foreground sm:max-w-xs sm:shrink-[2] sm:pl-0"
+            className="max-w-full min-w-0 truncate pl-[18px] text-xs font-normal text-muted-foreground sm:max-w-xs sm:pl-0"
             title={child.secondary}
           >
             {child.secondary}
