@@ -27,8 +27,6 @@ type Source = Omit<Props, "now"> & Pick<ReturnType<typeof useEntryActions>, "rea
  * empty. A newer server page means a write, which may have filled it, so it is forgotten then.
  */
 type List = Page & { empty?: { label: string; before: string } };
-/** The browser's last read of the list, with the server's page that was on screen when it was asked for. */
-type Read = { list: List; under: Page };
 
 /**
  * `next`, with the object from `prev` for every entry that has not changed: its memoized row does not render again. With
@@ -45,16 +43,17 @@ function keepUnchanged(prev: EntryView[], next: EntryView[]): EntryView[] {
 
 /**
  * The list on screen. The server's page covers the last two weeks and comes again after a write; a read by the browser
- * replaces it until then. A list that reaches further back than a newer page is that page, followed by what the last read
- * holds from before it, until it has been read again: a read that fails never hides what the page shows.
+ * replaces it while it is the newer of the two, which the order they arrive in does not tell (`readAt`, CLK-413). A list
+ * that reaches further back than a newer page is that page, followed by what the last read holds from before it, until it
+ * has been read again: a read that fails never hides what the page shows.
  */
-function listOnScreen(page: Page, read: Read | undefined, timeZone: string): List {
-  if (!read || read.list.workspaceId !== page.workspaceId) return page;
-  if (read.under === page) return read.list;
-  const recent = keepUnchanged(read.list.entries, page.entries);
-  if (read.list.from >= page.from) return { ...page, entries: recent };
+function listOnScreen(page: Page, read: List | undefined, timeZone: string): List {
+  if (!read || read.workspaceId !== page.workspaceId) return page;
+  if (read.readAt >= page.readAt) return read;
+  const recent = keepUnchanged(read.entries, page.entries);
+  if (read.from >= page.from) return { ...page, entries: recent };
   const start = startOfLocalDay(page.from, timeZone);
-  return { ...read.list, entries: [...recent, ...read.list.entries.filter((e) => e.startedAt < start)], empty: undefined };
+  return { ...read, entries: [...recent, ...read.entries.filter((e) => e.startedAt < start)], empty: undefined };
 }
 
 /**
@@ -66,7 +65,7 @@ function listOnScreen(page: Page, read: Read | undefined, timeZone: string): Lis
 function useEntryList({ firstPage, loadOlder, loadSince, readAsked }: Source, onPage: () => void) {
   const fmt = useFormat();
   const { timeZone } = fmt;
-  const [read, setRead] = useState<Read>();
+  const [read, setRead] = useState<List>();
   const [loading, startLoading] = useTransition();
   const list = useMemo(() => listOnScreen(firstPage, read, timeZone), [firstPage, read, timeZone]);
   const latest = useRef({ page: firstPage, list });
@@ -83,12 +82,12 @@ function useEntryList({ firstPage, loadOlder, loadSince, readAsked }: Source, on
       const onScreen = readAsked();
       const result = await loadSince(asked.from).catch(() => undefined); // offline: the next focus or write reads it
       if (!result?.ok || result.value.workspaceId !== under.workspaceId) return false;
-      // "Load more" or a write's newer page landed while this was on its way: the answer would not be shown, so ask again.
-      if (latest.current.list.from < asked.from || latest.current.page !== under) return ask();
+      // "Load more" landed while this was on its way: the answer is short of what is shown, so ask again.
+      if (latest.current.list.from < asked.from) return ask();
       const { entries: shown, empty } = latest.current.list;
       const entries = keepUnchanged(shown, result.value.entries);
       const stillEmpty = empty && !entries.some((e) => e.startedAt < startOfLocalDay(empty.before, timeZone));
-      setRead({ list: { ...result.value, entries, empty: stillEmpty ? empty : undefined }, under });
+      setRead({ ...result.value, entries, empty: stillEmpty ? empty : undefined });
       onScreen(result.value.entries, startOfLocalDay(result.value.from, timeZone));
       return true;
     };
@@ -121,9 +120,10 @@ function useEntryList({ firstPage, loadOlder, loadSince, readAsked }: Source, on
       const result = await loadOlder(before);
       if (!result.ok || result.value.workspaceId !== latest.current.page.workspaceId) return;
       const { entries, from, hasOlder, workspaceId } = result.value;
-      const { page: under, list: shown } = latest.current;
+      const { list: shown } = latest.current;
       const empty = entries.length ? undefined : { label: fmt.dateRange(from, addDays(before, -1), now), before };
-      setRead({ list: { entries: [...shown.entries, ...entries], from, hasOlder, workspaceId, empty }, under });
+      // What was shown is the older part, so the whole is as new as that.
+      setRead({ entries: [...shown.entries, ...entries], from, hasOlder, workspaceId, empty, readAt: shown.readAt });
     });
   }
 
