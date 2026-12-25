@@ -49,6 +49,14 @@ export function rangeLabel(view: CalendarView, date: string, weekStartsOn: WeekS
   return `${label(first, "MMM d")} – ${label(last, "d, yyyy")}`;
 }
 
+/** The days of a week that goes by its name, "This week" or "Last week". The year shows only where it isn't today's. */
+export function namedWeekDays(date: string, today: string, weekStartsOn: WeekStart): string {
+  const range = rangeLabel("week", date, weekStartsOn);
+  const year = today.slice(0, 4);
+  const thisYear = visibleDates("week", date, weekStartsOn).every((day) => day.startsWith(year));
+  return thisYear ? range.slice(0, -`, ${year}`.length) : range;
+}
+
 export const PRESETS = ["Today", "Yesterday", "This week", "Last week"] as const;
 export type Preset = (typeof PRESETS)[number];
 
