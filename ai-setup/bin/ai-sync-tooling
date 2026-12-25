@@ -25,7 +25,7 @@ Resolve conflicts elsewhere by hand before the commit, then open a PR into $base
 git -C "${S:?}" merge -q --no-edit origin/main || { echo "ai-sync-tooling: merge conflicts. $by_hand" >&2; exit 1; }
 # git can drop a line that both sides have, without a conflict, when there are several merge bases (after a release).
 git -C "$S" diff --quiet origin/main HEAD -- ai-setup || { echo "ai-sync-tooling: the merged ai-setup/ is not main's. $by_hand" >&2; exit 1; }
-files=$(git -C "$S" diff --name-only "origin/$base" HEAD)   # set -e: a failed read stops before the push
+files=$(git -C "$S" diff --no-renames --name-only "origin/$base" HEAD)   # set -e: a failed read stops before the push
 other=$(grep -vE "$AI_TOOLING_RE" <<<"$files" || true)
 [ -z "$other" ] || { echo "ai-sync-tooling: main carries non-tooling changes; release flow, not a sync:" >&2; echo "$other" >&2; exit 1; }
 ai_locate "$PWD" || { echo "ai-sync-tooling: run it from the project folder" >&2; exit 1; }

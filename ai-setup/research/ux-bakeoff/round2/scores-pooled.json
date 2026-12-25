@@ -1,0 +1,2786 @@
+{
+ "controls": [
+  {
+   "judge": "access-projects/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access-projects/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access-projects/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access-projects/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access-projects/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access-projects/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "lead-projects/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead-projects/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead-projects/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead-projects/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "lead-projects/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead-projects/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user-projects/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user-projects/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user-projects/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user-projects/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user-projects/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user-projects/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access-reports/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access-reports/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access-reports/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access-reports/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access-reports/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access-reports/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "lead-reports/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead-reports/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead-reports/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead-reports/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "lead-reports/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead-reports/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user-reports/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user-reports/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user-reports/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user-reports/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user-reports/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user-reports/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access-team/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access-team/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access-team/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "access-team/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "access-team/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "access-team/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "lead-team/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead-team/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead-team/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "lead-team/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "lead-team/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "lead-team/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user-team/batch1",
+   "kind": "defect",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user-team/batch1",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user-team/batch2",
+   "kind": "v0-baseline",
+   "want": "right",
+   "got": "right",
+   "ok": true
+  },
+  {
+   "judge": "user-team/batch3",
+   "kind": "defect",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  },
+  {
+   "judge": "user-team/batch3",
+   "kind": "identical",
+   "want": "tie",
+   "got": "tie",
+   "ok": true
+  },
+  {
+   "judge": "user-team/batch4",
+   "kind": "v0-baseline",
+   "want": "left",
+   "got": "left",
+   "ok": true
+  }
+ ],
+ "result": {
+  "hierarchy": {
+   "alpha": -0.01,
+   "flipped": "29/90",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 18.5,
+     "strength": 1.05,
+     "won": 9,
+     "tied": 19,
+     "lost": 8,
+     "vsControl": {
+      "p": 0.63,
+      "ci95": [
+       0.5,
+       0.75
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 18.5,
+     "strength": 1.05,
+     "won": 6,
+     "tied": 25,
+     "lost": 5,
+     "vsControl": {
+      "p": 0.63,
+      "ci95": [
+       0.53,
+       0.74
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 20,
+     "strength": 1.2,
+     "won": 9,
+     "tied": 22,
+     "lost": 5,
+     "vsControl": {
+      "p": 0.66,
+      "ci95": [
+       0.55,
+       0.77
+      ]
+     }
+    },
+    "control": {
+     "borda": 12.5,
+     "strength": 0.61,
+     "won": 2,
+     "tied": 21,
+     "lost": 13,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 20.5,
+     "strength": 1.25,
+     "won": 9,
+     "tied": 23,
+     "lost": 4,
+     "vsControl": {
+      "p": 0.67,
+      "ci95": [
+       0.56,
+       0.78
+      ]
+     }
+    }
+   }
+  },
+  "grouping": {
+   "alpha": 0.01,
+   "flipped": "29/90",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 12,
+     "strength": 0.57,
+     "won": 5,
+     "tied": 14,
+     "lost": 17,
+     "vsControl": {
+      "p": 0.43,
+      "ci95": [
+       0.27,
+       0.58
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 17,
+     "strength": 0.91,
+     "won": 9,
+     "tied": 16,
+     "lost": 11,
+     "vsControl": {
+      "p": 0.55,
+      "ci95": [
+       0.38,
+       0.71
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 23,
+     "strength": 1.58,
+     "won": 16,
+     "tied": 14,
+     "lost": 6,
+     "vsControl": {
+      "p": 0.68,
+      "ci95": [
+       0.53,
+       0.8
+      ]
+     }
+    },
+    "control": {
+     "borda": 15,
+     "strength": 0.76,
+     "won": 8,
+     "tied": 14,
+     "lost": 14,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 23,
+     "strength": 1.58,
+     "won": 17,
+     "tied": 12,
+     "lost": 7,
+     "vsControl": {
+      "p": 0.68,
+      "ci95": [
+       0.52,
+       0.82
+      ]
+     }
+    }
+   }
+  },
+  "density": {
+   "alpha": 0.24,
+   "flipped": "22/90",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 14.5,
+     "strength": 0.66,
+     "won": 6,
+     "tied": 17,
+     "lost": 13,
+     "vsControl": {
+      "p": 0.68,
+      "ci95": [
+       0.56,
+       0.81
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 18.5,
+     "strength": 1,
+     "won": 13,
+     "tied": 11,
+     "lost": 12,
+     "vsControl": {
+      "p": 0.77,
+      "ci95": [
+       0.65,
+       0.87
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 17,
+     "strength": 0.86,
+     "won": 9,
+     "tied": 16,
+     "lost": 11,
+     "vsControl": {
+      "p": 0.74,
+      "ci95": [
+       0.61,
+       0.85
+      ]
+     }
+    },
+    "control": {
+     "borda": 7.5,
+     "strength": 0.31,
+     "won": 0,
+     "tied": 15,
+     "lost": 21,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 32.5,
+     "strength": 5.77,
+     "won": 29,
+     "tied": 7,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.95,
+      "ci95": [
+       0.91,
+       0.98
+      ]
+     }
+    }
+   }
+  },
+  "states": {
+   "alpha": 0.29,
+   "flipped": "12/90",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 12,
+     "strength": 0.46,
+     "won": 10,
+     "tied": 4,
+     "lost": 22,
+     "vsControl": {
+      "p": 0.29,
+      "ci95": [
+       0.13,
+       0.49
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 18.5,
+     "strength": 0.97,
+     "won": 13,
+     "tied": 11,
+     "lost": 12,
+     "vsControl": {
+      "p": 0.46,
+      "ci95": [
+       0.29,
+       0.64
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 5.5,
+     "strength": 0.2,
+     "won": 3,
+     "tied": 5,
+     "lost": 28,
+     "vsControl": {
+      "p": 0.15,
+      "ci95": [
+       0.06,
+       0.27
+      ]
+     }
+    },
+    "control": {
+     "borda": 20,
+     "strength": 1.16,
+     "won": 15,
+     "tied": 10,
+     "lost": 11,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 34,
+     "strength": 9.44,
+     "won": 32,
+     "tied": 4,
+     "lost": 0,
+     "vsControl": {
+      "p": 0.89,
+      "ci95": [
+       0.8,
+       0.96
+      ]
+     }
+    }
+   }
+  },
+  "readability": {
+   "alpha": 0.23,
+   "flipped": "15/90",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 13.5,
+     "strength": 0.62,
+     "won": 12,
+     "tied": 3,
+     "lost": 21,
+     "vsControl": {
+      "p": 0.36,
+      "ci95": [
+       0.18,
+       0.55
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 15,
+     "strength": 0.72,
+     "won": 10,
+     "tied": 10,
+     "lost": 16,
+     "vsControl": {
+      "p": 0.39,
+      "ci95": [
+       0.21,
+       0.58
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 11,
+     "strength": 0.48,
+     "won": 6,
+     "tied": 10,
+     "lost": 20,
+     "vsControl": {
+      "p": 0.3,
+      "ci95": [
+       0.15,
+       0.47
+      ]
+     }
+    },
+    "control": {
+     "borda": 19.5,
+     "strength": 1.12,
+     "won": 15,
+     "tied": 9,
+     "lost": 12,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 31,
+     "strength": 4.17,
+     "won": 27,
+     "tied": 8,
+     "lost": 1,
+     "vsControl": {
+      "p": 0.79,
+      "ci95": [
+       0.66,
+       0.9
+      ]
+     }
+    }
+   }
+  },
+  "overall": {
+   "alpha": 0.21,
+   "flipped": "12/90",
+   "arms": {
+    "a-frontend-design": {
+     "borda": 11,
+     "strength": 0.44,
+     "won": 9,
+     "tied": 4,
+     "lost": 23,
+     "vsControl": {
+      "p": 0.41,
+      "ci95": [
+       0.22,
+       0.61
+      ]
+     }
+    },
+    "b-impeccable": {
+     "borda": 19.5,
+     "strength": 1.07,
+     "won": 16,
+     "tied": 7,
+     "lost": 13,
+     "vsControl": {
+      "p": 0.63,
+      "ci95": [
+       0.45,
+       0.8
+      ]
+     }
+    },
+    "c-library": {
+     "borda": 11.5,
+     "strength": 0.46,
+     "won": 9,
+     "tied": 5,
+     "lost": 22,
+     "vsControl": {
+      "p": 0.42,
+      "ci95": [
+       0.23,
+       0.63
+      ]
+     }
+    },
+    "control": {
+     "borda": 14.5,
+     "strength": 0.63,
+     "won": 11,
+     "tied": 7,
+     "lost": 18,
+     "vsControl": null
+    },
+    "d-critic": {
+     "borda": 33.5,
+     "strength": 7.3,
+     "won": 33,
+     "tied": 1,
+     "lost": 2,
+     "vsControl": {
+      "p": 0.92,
+      "ci95": [
+       0.83,
+       0.98
+      ]
+     }
+    }
+   }
+  }
+ },
+ "notes": [
+  {
+   "judge": "access-projects/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "The right's phone layout is legible where the left clips filter labels, though the right gives up visible desktop sorting.",
+   "flaws": {
+    "c-library": "Phone filter labels clipped ('All clie', 'Name /').",
+    "a-frontend-design": "Desktop Client and Tracked headers show no way to sort; the long name still ends in an ellipsis."
+   }
+  },
+  {
+   "judge": "access-projects/batch1",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "The left has no clipped phone controls, and the right's desktop sort cues do not make up for unreadable filter labels.",
+   "flaws": {
+    "b-impeccable": "Desktop Client and Tracked headers show no sort cue; long name is truncated.",
+    "c-library": "Phone filter labels clipped ('All clie', 'Name /')."
+   }
+  },
+  {
+   "judge": "access-projects/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "The left is denser, has clearer empty-state actions and visible sorting, with no real loss in legibility.",
+   "flaws": {
+    "d-critic": "Read-only note is small grey text and the long client name is truncated on desktop.",
+    "control": "Phone controls push the list far down and 'Clear search' does not look like a button."
+   }
+  },
+  {
+   "judge": "access-projects/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "The right shows long names and billing status without cutting them and makes empty-state actions obvious.",
+   "flaws": {
+    "b-impeccable": "Phone meta line truncates billing status ('Non-billa...') and the long name.",
+    "d-critic": "Read-only note is small grey text and the long client name is still truncated."
+   }
+  },
+  {
+   "judge": "access-projects/batch1",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "The right is readable on a phone and shows names and status whole, while the left clips its filter labels.",
+   "flaws": {
+    "c-library": "Phone filter labels clipped ('All clie', 'Name /') and billing status truncated.",
+    "d-critic": "Read-only note is small grey text and the long client name is truncated on desktop."
+   }
+  },
+  {
+   "judge": "access-projects/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows long names whole, marks non-billable clearly, offers Undo and a visible clear action.",
+   "flaws": {
+    "a-frontend-design": "Long project name truncated on desktop and phone, with unlabelled sliver bars beside it.",
+    "d-critic": "Phone drops the 'Projects' heading, so the page starts on a search box with no title."
+   }
+  },
+  {
+   "judge": "access-projects/batch2",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT never hides a name or client and labels a member's time where it is read.",
+   "flaws": {
+    "a-frontend-design": "Project and client names truncated on desktop and phone.",
+    "control": "Phone stacks three full rows of controls and wraps subtitles, pushing data far down."
+   }
+  },
+  {
+   "judge": "access-projects/batch2",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT keeps names, filters and the member's 'Your time' legible, while RIGHT clips them, badly on phone.",
+   "flaws": {
+    "control": "Phone stacks full-width controls, so the list starts low and long rows get tall.",
+    "c-library": "Phone filter selects are cut off ('All clier', 'Name A') and the long project name is unreadable."
+   }
+  },
+  {
+   "judge": "access-projects/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT keeps names, clients and billable status readable on every screen.",
+   "flaws": {
+    "b-impeccable": "Phone rows truncate billable status ('Billa...', 'Non-billa...').",
+    "control": "Phone spends the top of the screen on stacked controls."
+   }
+  },
+  {
+   "judge": "access-projects/batch2",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT shows more of long names and keeps billable status readable on phone.",
+   "flaws": {
+    "a-frontend-design": "Unlabelled bars that are invisible slivers beside the outlier, and long names still end in '...'.",
+    "b-impeccable": "Phone truncates billable status and long names to fit an extra edit icon."
+   }
+  },
+  {
+   "judge": "access-projects/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT keeps phone filters and row details readable; desktop is nearly the same.",
+   "flaws": {
+    "a-frontend-design": "Tracked bars are tiny color slivers that carry almost no information when one project dominates (1-list, 6-dark); 8-find frame 1 shows 'Fleet' typed with the list unfiltered.",
+    "c-library": "Phone filter selects are cut off to 'All clier' and 'Name A' (7-phone)."
+   }
+  },
+  {
+   "judge": "access-projects/batch3",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT reads fully on phone, fits more rows and gives clear recovery actions on no match.",
+   "flaws": {
+    "d-critic": "Phone drops the visible 'Projects' title, and the member note is very small grey text.",
+    "c-library": "Phone filters read 'All clier' and 'Name A' and row meta is cut (7-phone)."
+   }
+  },
+  {
+   "judge": "access-projects/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows more projects sooner, especially on phone, and its no-match actions look clickable.",
+   "flaws": {
+    "control": "Phone controls push the list far down, and 'Clear search' looks like plain text (7-phone, 4-no-match).",
+    "d-critic": "Client names are cut with an ellipsis, and the phone page loses its 'Projects' title."
+   }
+  },
+  {
+   "judge": "access-projects/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT keeps names and billable status readable, above all on phone.",
+   "flaws": {
+    "d-critic": "Phone has no 'Projects' title, and the member note is very small (3-plain-member).",
+    "b-impeccable": "Phone rows truncate client and billable status next to the extra pencil button (7-phone)."
+   }
+  },
+  {
+   "judge": "access-projects/batch3",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT's phone filters are readable while LEFT's are clipped.",
+   "flaws": {
+    "c-library": "Phone filter selects are cut to 'All clier' and 'Name A' (7-phone).",
+    "b-impeccable": "Phone rows truncate billable status, and the create button shrinks to '+ Create'."
+   }
+  },
+  {
+   "judge": "access-projects/batch4",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT shows every name and billable status without truncation, which matters more than RIGHT's mostly tiny bars.",
+   "flaws": {
+    "control": "Phone stacks a full-width sort select, search and count, pushing the list down and wrapping 'Billable' onto its own line.",
+    "a-frontend-design": "Long project and client names and phone billable status are cut off."
+   }
+  },
+  {
+   "judge": "access-projects/batch4",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT loses less text, especially on phone, and its bars help compare hours in the large list.",
+   "flaws": {
+    "b-impeccable": "Phone rows clip billable status and long names are cut to a single line on desktop.",
+    "a-frontend-design": "Bars are invisible slivers next to the 372-hour outlier, and long names and phone meta still truncate."
+   }
+  },
+  {
+   "judge": "access-projects/batch4",
+   "left": "c-library",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT shows full names and readable phone filters, while LEFT's phone selects are cut off.",
+   "flaws": {
+    "c-library": "Phone filter and sort selects are clipped to 'All clie' and 'Name /'.",
+    "control": "Phone filters, sort, search and count stack into four rows that push the list down."
+   }
+  },
+  {
+   "judge": "access-projects/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT keeps names and billable status readable on desktop and phone.",
+   "flaws": {
+    "control": "Phone filters, sort, search and count take four rows before the list.",
+    "b-impeccable": "Long names and phone billable status are cut off."
+   }
+  },
+  {
+   "judge": "access-projects/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT shows more rows and fuller text with clearer recovery actions.",
+   "flaws": {
+    "d-critic": "Phone has no 'Projects' page heading, search is cramped, and the member note is very small.",
+    "a-frontend-design": "Long names, client names and phone billable status are truncated."
+   }
+  },
+  {
+   "judge": "lead-projects/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT copes better with long names and phones and shows relative time, which outweighs LEFT's tidier desktop table.",
+   "flaws": {
+    "c-library": "On phones the client and sort selects are clipped to 'All clien' and 'Name /', and long names are cut after about 16 characters.",
+    "a-frontend-design": "One 372-hour project reduces every other bar to a dot, and the Tracked header does not line up with its figures."
+   }
+  },
+  {
+   "judge": "lead-projects/batch1",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "Desktop is close, but LEFT is tighter and its phone controls are intact while RIGHT's are clipped.",
+   "flaws": {
+    "b-impeccable": "The phone table header crams 'Name' and 'Client' together over a stacked cell, and Tracked is misaligned.",
+    "c-library": "Phone filter and sort selects are too narrow for their labels ('All clien', 'Name /')."
+   }
+  },
+  {
+   "judge": "lead-projects/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT gets to the projects sooner, aligns its columns and handles no-match better, especially on a phone.",
+   "flaws": {
+    "d-critic": "The long client name is cut to 'Municipal Water Authority of the L...' even in a row that already has two lines.",
+    "control": "On phones four rows of controls plus the count push the list down to nearly half of the screen."
+   }
+  },
+  {
+   "judge": "lead-projects/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows more data, keeps long names whole and has the clearer no-match state.",
+   "flaws": {
+    "b-impeccable": "Long project names are cut on desktop and phone, and billable status is cut off in many phone rows.",
+    "d-critic": "The phone view has no page title, and the long client name is still cut on desktop."
+   }
+  },
+  {
+   "judge": "lead-projects/batch1",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT gives more room to projects and holds up with long names and phone widths, where LEFT clips labels and data.",
+   "flaws": {
+    "c-library": "Phone selects are clipped to 'All clien' and 'Name /', and the long project name is cut after about 16 characters.",
+    "d-critic": "The phone view drops the page title, and one very long name takes five lines."
+   }
+  },
+  {
+   "judge": "lead-projects/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT gets to the projects sooner on every screen, keeps long names whole and shows what can be sorted, while LEFT spends space on bars one large project makes useless.",
+   "flaws": {
+    "a-frontend-design": "The tracked bars collapse to stubs beside one 372-hour project, yet take the width that would have shown the full long name.",
+    "d-critic": "The title and all controls are squeezed into one line, so the page title is weak and disappears on phones."
+   }
+  },
+  {
+   "judge": "lead-projects/batch2",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT shows every name in full and a clean time column, which matters more than LEFT's bars that fail as soon as one project is large.",
+   "flaws": {
+    "a-frontend-design": "The bars are near-empty for all but one project and push long names and clients into truncation.",
+    "control": "On phones four rows of controls plus a count line push the first project to almost half way down the screen."
+   }
+  },
+  {
+   "judge": "lead-projects/batch2",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "RIGHT is the tighter layout, but its chopped phone dropdowns and cut names look broken with real data, while LEFT reads correctly everywhere.",
+   "flaws": {
+    "control": "Phone controls take four rows plus a count line, so the list starts almost half way down.",
+    "c-library": "On phones the three filter dropdowns are too narrow for their own labels and long project names are cut to two words."
+   }
+  },
+  {
+   "judge": "lead-projects/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT reaches the projects much sooner, especially on phones, and stays even and calm; cutting an occasional very long name is the smaller cost.",
+   "flaws": {
+    "b-impeccable": "Long project names are cut to one line on desktop, which hides the phase number that identifies the project.",
+    "control": "The phone view spends almost half the screen on stacked controls and wrapped sub-lines before showing a few projects."
+   }
+  },
+  {
+   "judge": "lead-projects/batch2",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT gives the same facts in a calmer table that starts higher on desktop and phone, without bars that stop working with real data.",
+   "flaws": {
+    "a-frontend-design": "The tracked bars are slivers for all but one project and have no header, so they add noise rather than comparison.",
+    "b-impeccable": "The long project name is cut to one line on desktop, and the phone header crams Name and Client together over a single column."
+   }
+  },
+  {
+   "judge": "lead-projects/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT's table is cleaner, better aligned and shows what can be sorted, while LEFT's bars stop meaning anything as soon as one project is large.",
+   "flaws": {
+    "a-frontend-design": "The unlabelled bars collapse to dots next to one 372-hour project, so a whole column carries no information.",
+    "c-library": "On the phone the client and sort filters are clipped to 'All clie' and 'Name', so you can't read what they are set to."
+   }
+  },
+  {
+   "judge": "lead-projects/batch3",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows more projects, keeps the full long name and stays legible on the phone, where RIGHT clips its filters and names.",
+   "flaws": {
+    "d-critic": "The page title is small next to the controls on desktop and missing on the phone.",
+    "c-library": "On the phone the client and sort filters are clipped to unreadable stubs and the long project becomes 'Regional reporti...'."
+   }
+  },
+  {
+   "judge": "lead-projects/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT puts more projects on screen, especially on the phone, and gives the no-match state real actions.",
+   "flaws": {
+    "control": "On the phone, five stacked rows of title and controls push the first project almost halfway down the screen.",
+    "d-critic": "The long client name is always cut with an ellipsis, and the title disappears on the phone."
+   }
+  },
+  {
+   "judge": "lead-projects/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT keeps long names and billable status readable at every size and gives the no-match state clear next steps.",
+   "flaws": {
+    "d-critic": "The title is small beside the controls and missing on the phone.",
+    "b-impeccable": "The phone table header shows a stray 'Client' column with nothing under it, while names and billable status are cut to make room for the pencil."
+   }
+  },
+  {
+   "judge": "lead-projects/batch3",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "The desktop tables are close, but RIGHT is a little tighter and its phone filters are readable where LEFT's are visibly clipped.",
+   "flaws": {
+    "c-library": "On the phone the client and sort filters are clipped to 'All clie' and 'Name', which looks broken.",
+    "b-impeccable": "The phone table header shows 'Client' beside 'Name' with no column under it, and there is no visible way to know other columns sort."
+   }
+  },
+  {
+   "judge": "lead-projects/batch4",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT shows full names and clear hours with ugly data, while RIGHT spends that width on bars that one outlier makes useless.",
+   "flaws": {
+    "control": "On phones four stacked control rows and a count push the first project far down, and rows vary in height.",
+    "a-frontend-design": "The bars take width from names yet show only dots in 1-list because one project dwarfs the rest."
+   }
+  },
+  {
+   "judge": "lead-projects/batch4",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT is tighter and calmer and gets to the projects sooner, while RIGHT's bars add noise with uneven data.",
+   "flaws": {
+    "b-impeccable": "The long project name is cut to one line on desktop, losing the ending that identifies the phase.",
+    "a-frontend-design": "Twelve of thirteen bars in 1-list are near-empty tracks, and they squeeze the name and client columns."
+   }
+  },
+  {
+   "judge": "lead-projects/batch4",
+   "left": "c-library",
+   "right": "control",
+   "overall": "right",
+   "why": "A close call: RIGHT keeps every name and filter label readable, while LEFT ships clipped phone filters and cut names.",
+   "flaws": {
+    "c-library": "On phones the three selects are squeezed until their labels are cut off mid-word.",
+    "control": "On phones four stacked control rows and a count take almost half the screen before the first project."
+   }
+  },
+  {
+   "judge": "lead-projects/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "A close call: RIGHT is more compact, but LEFT keeps long project and client names fully readable and the hours clearer.",
+   "flaws": {
+    "control": "On phones four control rows plus a count push the list down, and wrapped lines make rows uneven.",
+    "b-impeccable": "Long project and client names are cut on desktop, and most phone sublines lose their billable status."
+   }
+  },
+  {
+   "judge": "lead-projects/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT gets to the data fastest and handles long names, no match and phones better than RIGHT.",
+   "flaws": {
+    "d-critic": "The page title is small beside the search box and disappears on phones.",
+    "a-frontend-design": "The bars collapse to dots next to the 372-hour project while taking width from names that are then cut."
+   }
+  },
+  {
+   "judge": "user-projects/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT answers where the time went faster and keeps names and phone filters readable, though it is a close call because one huge project makes the bars useless.",
+   "flaws": {
+    "c-library": "On a phone the client and sort filters are cut off so I can't read what they are set to.",
+    "a-frontend-design": "One very large project squashes every other bar to a dot, so the bar column is wasted space in the main list."
+   }
+  },
+  {
+   "judge": "user-projects/batch1",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "The desktop lists are nearly equal, but LEFT is tighter and its phone filters are readable while RIGHT's are cut off.",
+   "flaws": {
+    "b-impeccable": "There is no visible hint that I can sort by tracked time, and the phone has no sort control.",
+    "c-library": "Phone filters are cut off mid-word, so I can't tell what they are set to."
+   }
+  },
+  {
+   "judge": "user-projects/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT gets me to my projects faster, especially on a phone, and flags non-billable work.",
+   "flaws": {
+    "d-critic": "The long client name is still cut off, and the phone has no page title.",
+    "control": "On a phone four rows of controls push the project list halfway down the screen."
+   }
+  },
+  {
+   "judge": "user-projects/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows more projects, reads fully on a phone and makes non-billable projects and sorting easy to spot.",
+   "flaws": {
+    "b-impeccable": "On a phone the billable status is cut off, which is what I need when billing.",
+    "d-critic": "On a phone one very long project name takes five lines, and there is no page title."
+   }
+  },
+  {
+   "judge": "user-projects/batch1",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows more of my projects and nothing important is cut off on a phone.",
+   "flaws": {
+    "c-library": "Phone filters and billable status are cut off mid-word.",
+    "d-critic": "On a phone one very long project name takes five lines, and there is no page title."
+   }
+  },
+  {
+   "judge": "user-projects/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT gets me to a project and its hours sooner, shows the full name and gives usable ways out of an empty search.",
+   "flaws": {
+    "a-frontend-design": "Bars are almost empty for every project but one, while the long project name is cut off just before 'phase 3b'.",
+    "d-critic": "The phone view drops the page title, and the one-row toolbar is a little crowded."
+   }
+  },
+  {
+   "judge": "user-projects/batch2",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT shows full project and client names and clear hours, while LEFT spends that width on bars that mostly say nothing.",
+   "flaws": {
+    "a-frontend-design": "The bar column is meaningless with one large project and squeezes the names until they are cut.",
+    "control": "On the phone the filters, sort and search take four rows, and long names make rows very tall."
+   }
+  },
+  {
+   "judge": "user-projects/batch2",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "RIGHT is tighter and easier to sort, but LEFT lets me read every name and filter, which matters when I choose what to bill.",
+   "flaws": {
+    "control": "The phone view spends four rows on controls before the first project.",
+    "c-library": "Phone filters are clipped to 'All clier' and 'Name A', and long names lose the part that tells them apart."
+   }
+  },
+  {
+   "judge": "user-projects/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "right",
+   "why": "LEFT is more compact, but RIGHT lets me tell long-named projects apart and read billable status and hours without guessing.",
+   "flaws": {
+    "b-impeccable": "Long names are cut before 'phase 3b', and phone rows cut 'Billable' and 'Non-billable' as well.",
+    "control": "The phone view stacks filters, sort, search and count before the first project."
+   }
+  },
+  {
+   "judge": "user-projects/batch2",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT is a calmer, tighter list that shows the same hours without bars that say little when one project dominates.",
+   "flaws": {
+    "a-frontend-design": "Bars are slivers for 11 of 13 projects and take width from project and client names.",
+    "b-impeccable": "Long names are cut to one line, and the phone header lists 'Client' over a column that isn't there."
+   }
+  },
+  {
+   "judge": "user-projects/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT is readable on both desktop and phone and shows relative time, while RIGHT's phone filters look broken; it is close because RIGHT's desktop table is cleaner and visibly sortable.",
+   "flaws": {
+    "a-frontend-design": "In 1-list the bars are useless stubs because one project has 372 hours, and they take room from the names.",
+    "c-library": "On the phone the client and sort filters are clipped to 'All clier' and 'Name A'."
+   }
+  },
+  {
+   "judge": "user-projects/batch3",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT gets me to my projects faster, shows full names, flags the non-billable ones and works properly on a phone.",
+   "flaws": {
+    "d-critic": "On the phone the page title is gone and the longest name takes five lines.",
+    "c-library": "On the phone the filter labels are clipped to 'All clier' and 'Name A'."
+   }
+  },
+  {
+   "judge": "user-projects/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT is quicker for finding a project, especially on a phone, and has the more helpful no-match screen.",
+   "flaws": {
+    "control": "On the phone filters, sort, search and count push the first project almost halfway down the screen.",
+    "d-critic": "Long client names are cut ('Municipal Water Authority of the L...')."
+   }
+  },
+  {
+   "judge": "user-projects/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT shows more of my projects, with full names and clear billable status, and helps more when a search finds nothing.",
+   "flaws": {
+    "d-critic": "On the phone there is no page title and the longest name takes five lines.",
+    "b-impeccable": "Long names are cut, and on the phone even the billable status is cut off for many projects."
+   }
+  },
+  {
+   "judge": "user-projects/batch3",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT is tidier and works on a phone, while LEFT's clipped phone filters look like a bug; it is close because LEFT shows I can sort by time tracked.",
+   "flaws": {
+    "c-library": "On the phone the client and sort filters are clipped to 'All clier' and 'Name A'.",
+    "b-impeccable": "Nothing shows that Tracked can be sorted, and the phone table heading reads 'Name Client' over one column."
+   }
+  },
+  {
+   "judge": "user-projects/batch4",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT lets me read every name and hour on the desktop list without noise, which outweighs its longer phone header.",
+   "flaws": {
+    "control": "On the phone, four rows of controls plus a count push the list down and leave about 7 projects visible.",
+    "a-frontend-design": "Bars take a wide column, are useless with one big project, and cause the project and client names to be cut."
+   }
+  },
+  {
+   "judge": "user-projects/batch4",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT gets me to names and hours faster and shows more rows, while RIGHT's bars mostly say nothing in the ordinary list.",
+   "flaws": {
+    "b-impeccable": "The long project name is cut to one line, so 'phase 3b' is lost.",
+    "a-frontend-design": "Bars reduced to dots by one 372-hour project use up width that names need."
+   }
+  },
+  {
+   "judge": "user-projects/batch4",
+   "left": "c-library",
+   "right": "control",
+   "overall": "right",
+   "why": "It is close, but RIGHT never hides a name or a filter value, while LEFT's clipped phone filters look like a bug.",
+   "flaws": {
+    "c-library": "On the phone the three filters are clipped to 'All clier' and 'Name /', so I must guess what they do.",
+    "control": "On the phone, the stacked controls and count push the list down so few projects show."
+   }
+  },
+  {
+   "judge": "user-projects/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "It is close: RIGHT shows more projects sooner on every screen, and its cut names affect only the rare very long ones.",
+   "flaws": {
+    "control": "On the phone, four stacked rows and a count line come before the first project.",
+    "b-impeccable": "Long project and client names are cut to one line, losing the part that tells phases apart."
+   }
+  },
+  {
+   "judge": "user-projects/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT shows more projects, flags non-billable work and helps me recover from a wrong search or archive.",
+   "flaws": {
+    "d-critic": "The phone view drops the page title, and a very long name takes five lines there.",
+    "a-frontend-design": "Bars shrink to dots because of one 372-hour project, and they cost width that names need."
+   }
+  },
+  {
+   "judge": "access-reports/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT keeps chart labels and names readable, where RIGHT clips and truncates them.",
+   "flaws": {
+    "d-critic": "Long project name wraps to three lines and makes table rows uneven.",
+    "control": "Donut squeezed beside the chart with a clipped, truncated legend and colliding month-axis dates."
+   }
+  },
+  {
+   "judge": "access-reports/batch1",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT is legible in the chart and legend where RIGHT clips and collides.",
+   "flaws": {
+    "a-frontend-design": "Phone weekly clips a time value ('2:38:0') at the column edge and wraps project names onto three lines.",
+    "control": "Month chart date labels run into each other and the donut legend is clipped."
+   }
+  },
+  {
+   "judge": "access-reports/batch1",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT reads more surely, above all on the phone chart.",
+   "flaws": {
+    "a-frontend-design": "Phone weekly cuts a time value at the column edge ('2:38:0').",
+    "c-library": "Phone chart date labels overlap into one unreadable string."
+   }
+  },
+  {
+   "judge": "access-reports/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT identifies slices and names with less guessing and keeps more on the phone.",
+   "flaws": {
+    "b-impeccable": "Donut patterns are busy and hard to match to tiny legend swatches, and phone Detailed omits the client.",
+    "d-critic": "Wrapped long names make uneven rows, and Group by labels are lighter grey."
+   }
+  },
+  {
+   "judge": "access-reports/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT avoids the clipped legend and crowded axis on the main views.",
+   "flaws": {
+    "control": "Cramped donut panel with clipped, truncated legend and colliding dates.",
+    "c-library": "Phone chart date labels overlap into one unreadable string."
+   }
+  },
+  {
+   "judge": "access-reports/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT keeps the dates visible and avoids the clipped legend, date and crowded axis labels on RIGHT.",
+   "flaws": {
+    "b-impeccable": "Donut slices rely on fine patterns that are hard to match to the tiny legend swatches.",
+    "control": "Top donut legend is truncated to 'Warehous...' and clipped mid-row."
+   }
+  },
+  {
+   "judge": "access-reports/batch2",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows long names in full and survives the phone, where RIGHT's chart labels run into each other.",
+   "flaws": {
+    "d-critic": "Phone filters expand inline and push the results far down.",
+    "c-library": "Phone chart date labels overlap into an unreadable string."
+   }
+  },
+  {
+   "judge": "access-reports/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT keeps the chosen dates and long names visible and does not slice numbers on the phone.",
+   "flaws": {
+    "a-frontend-design": "Phone weekly table slices a duration under the Total column.",
+    "d-critic": "Phone weekly wraps and truncates project names into three-line rows."
+   }
+  },
+  {
+   "judge": "access-reports/batch2",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT always shows which dates you are looking at and stays readable on the phone.",
+   "flaws": {
+    "b-impeccable": "Pale non-billable fill and tiny pattern swatches are weak to tell apart.",
+    "c-library": "Phone chart date labels overlap."
+   }
+  },
+  {
+   "judge": "access-reports/batch2",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT keeps the date range visible and avoids RIGHT's sliced number on the phone.",
+   "flaws": {
+    "b-impeccable": "Donut patterns and pale non-billable segments are hard to decode.",
+    "a-frontend-design": "Phone weekly slices a duration under the Total column."
+   }
+  },
+  {
+   "judge": "access-reports/batch3",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT reads better on a phone and is otherwise equal on desktop.",
+   "flaws": {
+    "c-library": "Phone chart date labels collide into one string.",
+    "a-frontend-design": "Phone weekly table cuts a duration and a day header mid-character."
+   }
+  },
+  {
+   "judge": "access-reports/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT keeps chart labels, names and legend readable on desktop and phone.",
+   "flaws": {
+    "control": "Month chart date labels run together and the donut legend is cut off.",
+    "d-critic": "Separate 'Show as table' row and wrapped long names push the table down."
+   }
+  },
+  {
+   "judge": "access-reports/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT has a readable chart and unclipped legend on desktop.",
+   "flaws": {
+    "c-library": "Phone chart date labels collide.",
+    "control": "Desktop month chart labels collide and the donut legend is clipped."
+   }
+  },
+  {
+   "judge": "access-reports/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT lets you match chart slices and read full names, especially on a phone.",
+   "flaws": {
+    "d-critic": "Phone has no 'Reports' page heading and long names wrap tall.",
+    "b-impeccable": "Small patterned donut segments are hard to tell apart and match to the legend."
+   }
+  },
+  {
+   "judge": "access-reports/batch3",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT keeps the chart labels and legend readable.",
+   "flaws": {
+    "control": "Month chart date labels collide and the legend is clipped.",
+    "a-frontend-design": "Phone weekly table cuts a duration and a day header mid-character."
+   }
+  },
+  {
+   "judge": "access-reports/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT has no clipped legend or colliding axis labels, though its patterns are busy.",
+   "flaws": {
+    "control": "Donut legend is clipped in a fixed-height card, cutting a row in half.",
+    "b-impeccable": "Date button omits the year, so a 2024 range reads like the current year."
+   }
+  },
+  {
+   "judge": "access-reports/batch4",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows long names in full and holds up clearly better on a phone.",
+   "flaws": {
+    "c-library": "Phone chart date labels overlap into one unreadable string.",
+    "d-critic": "On phone the weekly view shows barely one day column and wraps names onto three lines."
+   }
+  },
+  {
+   "judge": "access-reports/batch4",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT's numbered donut and year-bearing date are easier to read than RIGHT's busy patterns.",
+   "flaws": {
+    "c-library": "Phone chart date labels run together.",
+    "b-impeccable": "Dense patterns on thin donut slices shimmer and cannot be told apart, and the date drops the year."
+   }
+  },
+  {
+   "judge": "access-reports/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT has no cut-off values on phone and shows long names in full.",
+   "flaws": {
+    "d-critic": "Phone weekly view shows little more than one day column with names wrapped over three lines.",
+    "a-frontend-design": "Phone weekly view slices a duration and a column header."
+   }
+  },
+  {
+   "judge": "access-reports/batch4",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT is clearer on desktop through its numbered donut, though its phone weekly clipping needs fixing.",
+   "flaws": {
+    "a-frontend-design": "Phone weekly view cuts a duration to '2:38:0C'.",
+    "b-impeccable": "Busy donut patterns that are hard to match to the legend, and a date label without the year."
+   }
+  },
+  {
+   "judge": "lead-reports/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT holds up with long names and a month of data, while RIGHT's squeezed top row clips its legend and collides its axis labels.",
+   "flaws": {
+    "d-critic": "In 5-empty the totals and Group by float outside any card, and a wrapped project's client line is not indented under the name.",
+    "control": "The month chart's date labels run into each other and the donut legend is cut through a row."
+   }
+  },
+  {
+   "judge": "lead-reports/batch1",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT stays clean across week, month and year, while RIGHT breaks its axis labels and legend at common ranges.",
+   "flaws": {
+    "a-frontend-design": "The % of total bars are tiny and fill from the right, and the phone Weekly table wraps names into tall rows.",
+    "control": "Month axis labels run together and the donut legend is cut through its sixth row."
+   }
+  },
+  {
+   "judge": "lead-reports/batch1",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "Desktop is nearly even, but LEFT's phone views are finished while RIGHT's have overlapping labels, a stray gap and misplaced durations.",
+   "flaws": {
+    "a-frontend-design": "The desktop filter row ends short of the card edge and the tiny share bars fill from the right.",
+    "c-library": "On the phone the chart's date labels overlap into an unreadable strip."
+   }
+  },
+  {
+   "judge": "lead-reports/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT reads better with real data: numbered slices, full long names, the year on old ranges and a compact phone list.",
+   "flaws": {
+    "b-impeccable": "The donut is a busy mix of patterns whose legend swatches do not match the ring.",
+    "d-critic": "In 5-empty the totals and Group by float outside the card, and on the phone a long user name runs into the tag icon."
+   }
+  },
+  {
+   "judge": "lead-reports/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT's desktop summary is clean at every range, while LEFT clips its legend and collides month labels on the main view.",
+   "flaws": {
+    "control": "The donut legend is cut through its sixth row and the month chart's date labels run together.",
+    "c-library": "On the phone the chart's date labels overlap and entry durations float mid-row."
+   }
+  },
+  {
+   "judge": "lead-reports/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT stays legible at every range and steps through periods, while RIGHT ships colliding axis labels and a clipped legend.",
+   "flaws": {
+    "b-impeccable": "Busy patterned donut, and the period drops its year for 2024 dates.",
+    "control": "Month axis labels collide and the donut legend is truncated and cut mid-row."
+   }
+  },
+  {
+   "judge": "lead-reports/batch2",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows full names and real dates and has a phone layout that works, while RIGHT's phone chart and entry rows look broken.",
+   "flaws": {
+    "d-critic": "On phone the tag icon touches a long user name, and wrapped client names align under the dot.",
+    "c-library": "Phone chart day labels overlap into one unreadable string."
+   }
+  },
+  {
+   "judge": "lead-reports/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows complete names and exact periods and keeps numbers whole on phones, while LEFT clips a duration and adds misleading bars.",
+   "flaws": {
+    "a-frontend-design": "Phone Weekly clips durations mid-digit, and share bars show 46% as a full bar.",
+    "d-critic": "The phone tag icon touches a long user name, and long rows put the client under the dot."
+   }
+  },
+  {
+   "judge": "lead-reports/batch2",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT gives exact dates with prev/next everywhere and a tidy phone view, outweighing its noisy donut.",
+   "flaws": {
+    "b-impeccable": "Patterned donut slices are noisy and do not match their legend swatches.",
+    "c-library": "Phone chart day labels overlap and entry durations are misaligned."
+   }
+  },
+  {
+   "judge": "lead-reports/batch2",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT is better aligned and faster for moving between periods, by a modest margin over RIGHT's clearer donut.",
+   "flaws": {
+    "b-impeccable": "Patterned donut is noisy and mismatched with its legend, and the year is missing for 2024.",
+    "a-frontend-design": "Share bars fill from the right with 46% shown as full, and phone Weekly clips durations."
+   }
+  },
+  {
+   "judge": "lead-reports/batch3",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT gives clearer totals and share bars and has a phone layout without colliding labels, which outweighs its untidy filter-row edge.",
+   "flaws": {
+    "c-library": "On the phone the chart's day labels collide into one unreadable string and Detailed durations are not aligned to the card edge.",
+    "a-frontend-design": "The filter row ends short of the card edge, and phone Weekly squeezes project names into three-line wraps."
+   }
+  },
+  {
+   "judge": "lead-reports/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT survives a month range and long names cleanly, while LEFT ships colliding axis labels and a sliced legend.",
+   "flaws": {
+    "control": "The month chart's date labels run together and the donut legend is cut off mid-row.",
+    "d-critic": "The client line under a wrapped project name is misaligned under the dot, and the phone drops the page title."
+   }
+  },
+  {
+   "judge": "lead-reports/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT's desktop reports stay clean at week, month and year, while RIGHT breaks its chart axis and legend on the main screen.",
+   "flaws": {
+    "c-library": "On the phone the day labels collide and Detailed durations are out of line with the card edge.",
+    "control": "On a month range the date labels run together and the donut legend is cut off mid-row."
+   }
+  },
+  {
+   "judge": "lead-reports/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT's charts and long names can be read without guessing and its phone list is much denser; RIGHT's patterned donut is noisy and its date hides the year.",
+   "flaws": {
+    "d-critic": "Client text under wrapped names is misaligned, and totals and Group by float without a card in the empty state.",
+    "b-impeccable": "The donut's mixed patterns are visually noisy and hard to match to the legend, and a 2024 range shows no year."
+   }
+  },
+  {
+   "judge": "lead-reports/batch3",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT stays readable at week, month and year and adds useful share bars, while LEFT's top row is too cramped for real data.",
+   "flaws": {
+    "control": "The month chart's date labels run together and the donut legend is cut off mid-row.",
+    "a-frontend-design": "The filter row ends short of the card edge, and phone Weekly squeezes names into three-line wraps."
+   }
+  },
+  {
+   "judge": "lead-reports/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT keeps charts, names and period readable with real data where LEFT's squeezed top row breaks.",
+   "flaws": {
+    "control": "Month axis labels run into each other and the donut legend is clipped mid-row.",
+    "b-impeccable": "The range 'Jan 1 – Jan 7' hides that it is 2024, and the patterned donut is noisy."
+   }
+  },
+  {
+   "judge": "lead-reports/batch4",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT survives long names and phones noticeably better while matching LEFT on the desktop summary.",
+   "flaws": {
+    "c-library": "On phones the chart's dates run into one string and entry durations sit mid-row instead of at the edge.",
+    "d-critic": "Wrapped rows drop the client name under the dot, and on phones a long user name touches the tag icon."
+   }
+  },
+  {
+   "judge": "lead-reports/batch4",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "The desktops are close, but RIGHT's phone layout and period control are more finished.",
+   "flaws": {
+    "c-library": "The phone view is unfinished: merged date labels, floating durations and a dead gap above the total.",
+    "b-impeccable": "The patterned donut is visually noisy and the period omits the year for a 2024 range."
+   }
+  },
+  {
+   "judge": "lead-reports/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT is tighter and handles long names and phones better, while RIGHT's share bars mislead and its edges don't line up.",
+   "flaws": {
+    "d-critic": "In the empty state totals and grouping float loose on the page, and wrapped client names lose their indent.",
+    "a-frontend-design": "Share bars are right-anchored and scaled so 46% looks like 100%, and the phone week table cuts digits in half."
+   }
+  },
+  {
+   "judge": "lead-reports/batch4",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "A narrow call for RIGHT: cleaner alignment, denser tables and a better period control outweigh its noisy donut.",
+   "flaws": {
+    "a-frontend-design": "Share bars grow from the right and draw 46% as a full bar, and the phone week table clips digits.",
+    "b-impeccable": "The patterned donut is hard to match to its legend, and the period leaves out the year for 2024."
+   }
+  },
+  {
+   "judge": "user-reports/batch1",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "The left one lets me read a full month, full project names and the exact dates, while the right one has colliding labels and cut-off text.",
+   "flaws": {
+    "d-critic": "The extra 'Show as table' button takes space, and in the empty state the totals float outside any card",
+    "control": "Month chart labels collide and the donut legend is cut off mid-line"
+   }
+  },
+  {
+   "judge": "user-reports/batch1",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "left",
+   "why": "The left one reads cleanly for a week, a month and on my phone; the right one has colliding dates and a cut-off project list.",
+   "flaws": {
+    "a-frontend-design": "The share bars grow from the right and fill up at 46%, so they can mislead",
+    "control": "Month chart labels run together and the project legend is cut off"
+   }
+  },
+  {
+   "judge": "user-reports/batch1",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "On desktop they are close, but the left one shows billable hours clearly and works properly on a phone.",
+   "flaws": {
+    "a-frontend-design": "The share bars are anchored right and full at 46%, and the Weekly tab cuts off a day column on the phone",
+    "c-library": "On the phone the chart's dates overlap and the Detailed entries are tall and scattered"
+   }
+  },
+  {
+   "judge": "user-reports/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "The right one tells me which project and client each slice and entry belongs to without decoding patterns, though I would miss the date arrows.",
+   "flaws": {
+    "b-impeccable": "The patterned donut is noisy and hard to match to its tiny swatches",
+    "d-critic": "No previous/next arrows on Summary and Detailed, and a tag icon touches a long name on the phone"
+   }
+  },
+  {
+   "judge": "user-reports/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "right",
+   "why": "I do my billing on a computer, where the right one is legible for any range while the left one has colliding dates and a cut-off project list.",
+   "flaws": {
+    "control": "Month chart labels collide and the donut legend is cut off mid-line",
+    "c-library": "On the phone the chart dates overlap and the Detailed entries waste a lot of space"
+   }
+  },
+  {
+   "judge": "user-reports/batch2",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT lets me step week by week and always see which dates I'm billing, while RIGHT's month chart labels collide and its legend is cut off.",
+   "flaws": {
+    "b-impeccable": "The range drops its year, so January 2024 reads as just 'Jan 1 - Jan 7', and the donut's striped legend swatches don't match the wedges.",
+    "control": "On a month the day labels run into each other and the donut legend is clipped with names cut to a few letters."
+   }
+  },
+  {
+   "judge": "user-reports/batch2",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows full project names and the actual dates behind a preset, and its phone view is far more usable for checking entries.",
+   "flaws": {
+    "d-critic": "On the phone a long person name runs into the tag icon in the detailed list, and 'Show as table' adds a button I rarely need.",
+    "c-library": "On the phone the chart's day labels overlap and each entry's duration floats in the middle of the card."
+   }
+  },
+  {
+   "judge": "user-reports/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT tells me the exact dates and full project names and has the cleaner phone weekly view, while LEFT's percentage bars mislead.",
+   "flaws": {
+    "a-frontend-design": "The bars under the percentages fill from the right and show 46% as completely full.",
+    "d-critic": "On the phone a long person name runs into the tag icon, and there are no previous/next arrows outside Weekly."
+   }
+  },
+  {
+   "judge": "user-reports/batch2",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT makes moving between weeks and confirming the dates quicker, and it holds up better on a phone.",
+   "flaws": {
+    "b-impeccable": "The donut's busy patterns are hard to match, since several legend swatches are striped the other way from their wedge.",
+    "c-library": "On the phone the chart's day labels overlap into one string and entry durations float mid-card."
+   }
+  },
+  {
+   "judge": "user-reports/batch2",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT gets me to last week in one click and always shows the actual dates, which matters more when billing than RIGHT's clearer donut.",
+   "flaws": {
+    "b-impeccable": "The patterned donut is noisy and its legend swatches don't match the wedge stripes; the year is also missing for old ranges.",
+    "a-frontend-design": "The bars under the percentages fill from the right and look full at 46%, and a preset hides its real dates."
+   }
+  },
+  {
+   "judge": "user-reports/batch3",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "Both answer the question on a desktop, but RIGHT also works on a phone and gives billable time proper weight.",
+   "flaws": {
+    "c-library": "Phone chart date labels run into each other and space is wasted above the totals.",
+    "a-frontend-design": "Share bars start from the right edge, which reads oddly, and weekly project names wrap a lot on the phone."
+   }
+  },
+  {
+   "judge": "user-reports/batch3",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT lets me read every project, client and date without guessing, and its picker shows the actual dates beside 'Last month'.",
+   "flaws": {
+    "control": "The By project legend is cut off mid-row with heavily shortened names, and month labels run together.",
+    "d-critic": "In the empty range the totals and grouping controls float without a card, and 'Show as table' adds a button I rarely need."
+   }
+  },
+  {
+   "judge": "user-reports/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "I do this on a desktop, where LEFT's chart and project legend are readable while RIGHT clips the legend and jams the month labels.",
+   "flaws": {
+    "c-library": "On the phone the chart's date labels run together.",
+    "control": "By project legend is cut mid-row with shortened names, and month chart labels collide."
+   }
+  },
+  {
+   "judge": "user-reports/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT tells me which project is which at a glance and shows full names; RIGHT's stepping arrows don't make up for the busy patterned donut and the missing year.",
+   "flaws": {
+    "d-critic": "With no data the totals and grouping controls float outside any card.",
+    "b-impeccable": "The donut's many patterns are noisy and hard to match to the legend, and a 2024 range shows no year."
+   }
+  },
+  {
+   "judge": "user-reports/batch3",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT is readable for a week, a month and on the phone, while LEFT jams the month labels and cuts off its project legend.",
+   "flaws": {
+    "control": "By project legend is clipped mid-row with shortened names, and month labels collide.",
+    "a-frontend-design": "Share bars start from the right edge, and phone weekly names wrap to several lines."
+   }
+  },
+  {
+   "judge": "user-reports/batch4",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT lets me step week by week from any report, tells me the exact dates and keeps the month chart legible.",
+   "flaws": {
+    "control": "Month axis labels run together and the donut legend is truncated and sliced off at the bottom.",
+    "b-impeccable": "Date button drops the year even for a 2024 range, and the donut's many patterns are noisy."
+   }
+  },
+  {
+   "judge": "user-reports/batch4",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows full project and client names, the dates behind each preset and a much more useful phone view.",
+   "flaws": {
+    "c-library": "On the phone the chart's day labels overlap and entries don't show the client.",
+    "d-critic": "On phone entries the tag icon runs into a long user name, and an extra 'Show as table' button competes with the chart."
+   }
+  },
+  {
+   "judge": "user-reports/batch4",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT makes moving between weeks one click, always states the dates of a preset and is better on a phone.",
+   "flaws": {
+    "c-library": "No previous/next on Summary or Detailed, and phone chart labels overlap.",
+    "b-impeccable": "A range in another year shows no year (Jan 1 - Jan 7 for 2024), and the donut patterns are busy."
+   }
+  },
+  {
+   "judge": "user-reports/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT gives full project and client names, exact dates for presets and more entries per screen.",
+   "flaws": {
+    "d-critic": "On phone entries a tag icon touches a long user name, and grouping selects take two lines.",
+    "a-frontend-design": "Share bars show 46% as a full bar, and the preset hides which dates it covers."
+   }
+  },
+  {
+   "judge": "user-reports/batch4",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT gets me to last week in one click from any report and states the exact dates, which matters more daily than LEFT's nicer donut and phone cards.",
+   "flaws": {
+    "a-frontend-design": "Presets don't show their dates and there is no previous/next on Summary or Detailed.",
+    "b-impeccable": "Phone entries leave out the client, and a 2024 range shows no year."
+   }
+  },
+  {
+   "judge": "access-team/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT stays identifiable on a phone, while RIGHT truncates names until rows look alike.",
+   "flaws": {
+    "c-library": "Remove is only a small red person icon with no text.",
+    "a-frontend-design": "6-phone truncates names and emails so members cannot be identified, a serious risk before removing someone."
+   }
+  },
+  {
+   "judge": "access-team/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT signals Remove and explains its states, while RIGHT greys out destructive actions and cuts the search placeholder.",
+   "flaws": {
+    "b-impeccable": "Desktop truncates the long name, and phone rows are very tall.",
+    "d-critic": "Remove and Revoke look like inert grey text, and on phone removal is hidden behind a small kebab."
+   }
+  },
+  {
+   "judge": "access-team/batch1",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT keeps names whole and actions labelled on a phone, where LEFT makes members indistinguishable.",
+   "flaws": {
+    "a-frontend-design": "6-phone truncates names and emails so badly that the wrong person could be removed.",
+    "b-impeccable": "Tall phone rows and a large invite block push the list far down."
+   }
+  },
+  {
+   "judge": "access-team/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows full identities and labelled actions, which outweighs RIGHT's tighter table.",
+   "flaws": {
+    "control": "Two-line rows and a lone Remove line on phone make the list long, with small email text.",
+    "c-library": "Icon-only remove and truncated names and emails."
+   }
+  },
+  {
+   "judge": "access-team/batch1",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "tie",
+   "why": "Neither is clearly better: LEFT shows everything in full, RIGHT is tighter on desktop and explains more.",
+   "flaws": {
+    "control": "Name, Role and Remove are spread far apart and the alone state gives no guidance.",
+    "b-impeccable": "Desktop truncates the long name and email, and phone rows are very tall."
+   }
+  },
+  {
+   "judge": "access-team/batch2",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT keeps emails readable on a phone and names its destructive and role controls, which LEFT leaves to small icons.",
+   "flaws": {
+    "c-library": "Removal is an unlabeled small red icon and phone emails are cut off, so similar people are hard to tell apart.",
+    "b-impeccable": "Tall phone rows, and small gray helper text such as 'Can't be changed or removed'."
+   }
+  },
+  {
+   "judge": "access-team/batch2",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT has labeled controls, a visible Remove on phones and no clipped text, despite its small email type.",
+   "flaws": {
+    "d-critic": "Phone view hides removal behind a small kebab and drops the page title; desktop search placeholder is clipped.",
+    "control": "Emails are tiny gray text under each name, and the sparse wide rows push pending invites far down."
+   }
+  },
+  {
+   "judge": "access-team/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "LEFT's phone view cannot identify people, which outweighs its clearer heading and red Remove.",
+   "flaws": {
+    "a-frontend-design": "Phone names and emails are truncated until rows are indistinguishable, next to an icon-only remove button.",
+    "d-critic": "Remove is gray like ordinary text and on phones sits behind a small three-dot target; search placeholder is clipped."
+   }
+  },
+  {
+   "judge": "access-team/batch2",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT stays identifiable on phones and with long names, which RIGHT does not.",
+   "flaws": {
+    "control": "Very small gray email lines and tall sparse rows.",
+    "a-frontend-design": "Phone names and emails are cut off so people cannot be told apart, with only an icon to remove them."
+   }
+  },
+  {
+   "judge": "access-team/batch2",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT reads more reliably: names and emails are not cut off and its role controls look like controls.",
+   "flaws": {
+    "c-library": "Unlabeled icon removal and truncated phone emails.",
+    "d-critic": "Gray Remove does not signal danger, phone removal hides behind a small kebab, and the search placeholder is clipped."
+   }
+  },
+  {
+   "judge": "access-team/batch3",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT stays identifiable on a phone, while RIGHT truncates the names needed to change or remove the right person.",
+   "flaws": {
+    "b-impeccable": "Phone rows are tall, so few people fit per screen (6-phone).",
+    "a-frontend-design": "Phone truncates names to 'Agency Perso...' next to an icon-only remove button (6-phone)."
+   }
+  },
+  {
+   "judge": "access-team/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT keeps full names on a phone and labels its columns.",
+   "flaws": {
+    "a-frontend-design": "Phone truncates names so rows are indistinguishable (6-phone).",
+    "c-library": "Remove is a small unlabeled red icon and phone emails are cut short (6-phone)."
+   }
+  },
+  {
+   "judge": "access-team/batch3",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT is easier to scan, with larger email text and controls kept together.",
+   "flaws": {
+    "b-impeccable": "Long name and email are cut off on desktop (1-list).",
+    "control": "Small emails, and on phone they break mid-word with Remove orphaned below (6-phone)."
+   }
+  },
+  {
+   "judge": "access-team/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "RIGHT is clearer about what each control does and has no clipped text on desktop.",
+   "flaws": {
+    "d-critic": "Clipped search placeholder and grey Remove that does not look like an action (1-list).",
+    "b-impeccable": "Long name and email are truncated on desktop (1-list)."
+   }
+  },
+  {
+   "judge": "access-team/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT scans better and fits more of the team, though its icon-only remove is weaker than a worded one.",
+   "flaws": {
+    "c-library": "Remove is a small unlabeled red icon, and phone emails are cut short (6-phone).",
+    "control": "Small emails that break mid-word on phone, with Remove orphaned below the avatar (6-phone)."
+   }
+  },
+  {
+   "judge": "access-team/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT keeps every name and email readable, including on phone, where RIGHT truncates them before a role change or removal.",
+   "flaws": {
+    "d-critic": "Search placeholder is cut to 'Search by name or em' on desktop, and Remove is gray with no danger cue.",
+    "a-frontend-design": "On phone names and emails are cut off ('Agency Perso...'), and removal is an unlabeled icon."
+   }
+  },
+  {
+   "judge": "access-team/batch4",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT never hides who a person is, while LEFT's phone list is unusable for telling 27 people apart.",
+   "flaws": {
+    "a-frontend-design": "Phone truncates names and emails, so a removal or role change can hit the wrong person.",
+    "control": "Phone rows are tall with a detached Remove line, and emails are small gray text."
+   }
+  },
+  {
+   "judge": "access-team/batch4",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows more of the team and its pending invites with full names and emails, especially on phone.",
+   "flaws": {
+    "control": "On phone each member takes a second line just for Remove, so only a few people fit.",
+    "d-critic": "Search placeholder is cut off on desktop, and the gray Remove reads like plain text."
+   }
+  },
+  {
+   "judge": "access-team/batch4",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT shows full identities and clearly worded, boxed role controls, where RIGHT truncates and relies on small icons.",
+   "flaws": {
+    "d-critic": "Search placeholder is cut off and Remove is gray with no danger cue.",
+    "c-library": "Phone emails are truncated and removal is a small unlabeled red icon."
+   }
+  },
+  {
+   "judge": "access-team/batch4",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT explains its states and labels its actions, and on phone it does not cut emails.",
+   "flaws": {
+    "b-impeccable": "Long name and email are truncated on desktop, and phone rows are very tall.",
+    "c-library": "Phone emails are cut off and names wrap awkwardly beside the You pill, with icon-only removal."
+   }
+  },
+  {
+   "judge": "lead-team/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT reads as a proper table with roles you can scan and keeps names whole on phones, where RIGHT makes people indistinguishable.",
+   "flaws": {
+    "c-library": "Remove is an unlabeled red icon on every row, which has to be guessed.",
+    "a-frontend-design": "On phones names are cut to 'Agency Perso...', so you can't tell whose role you are changing or who you are removing."
+   }
+  },
+  {
+   "judge": "lead-team/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT keeps its columns straight, shows long names whole and fits far more people, especially on phones.",
+   "flaws": {
+    "b-impeccable": "The owner row's email and role don't line up with the rows below, in the first row of the list.",
+    "d-critic": "The title is crammed onto the invite line and the search placeholder is cut to 'Search by name or em'."
+   }
+  },
+  {
+   "judge": "lead-team/batch1",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "LEFT is tidier on desktop, but RIGHT is safer to ship because names, roles and the remove action stay readable on every screen.",
+   "flaws": {
+    "a-frontend-design": "On phones names are cut so short that people can't be told apart next to role and remove controls.",
+    "b-impeccable": "The owner row's email and badge are out of line with the rest of the list."
+   }
+  },
+  {
+   "judge": "lead-team/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "right",
+   "why": "A close call: RIGHT's denser table with scannable role badges does the main job faster, though LEFT treats long names better.",
+   "flaws": {
+    "control": "Tall two-line rows and a stacked invite form push people down, and on phones Remove is stranded on its own line.",
+    "c-library": "Remove is an unlabeled red icon and phone emails are cut short."
+   }
+  },
+  {
+   "judge": "lead-team/batch1",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT's aligned table with column heads and uncut names looks more trustworthy, even though RIGHT fits more people.",
+   "flaws": {
+    "control": "Two-line rows are tall, and on phones Remove drops onto its own line and emails break as 't / est'.",
+    "b-impeccable": "The owner row doesn't line up with the other rows, and the long name and email are cut."
+   }
+  },
+  {
+   "judge": "lead-team/batch2",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT is an aligned, calm table where roles read at a glance; RIGHT wins on phones but its owner row is visibly out of line and its controls dominate.",
+   "flaws": {
+    "c-library": "On phones emails are cut in almost every row and the member count floats alone in a band of empty space.",
+    "b-impeccable": "The owner row's email and role badge don't line up with the rows below, in a list with no column headers."
+   }
+  },
+  {
+   "judge": "lead-team/batch2",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT shows far more of the team and the pending invites at once and has the stronger phone layout, which outweighs its cramped header row.",
+   "flaws": {
+    "d-critic": "The header row is squeezed: a small title runs into the invite label and the search placeholder is cut off.",
+    "control": "On phones every member takes two bands because Remove sits on its own line, so only about four people fit."
+   }
+  },
+  {
+   "judge": "lead-team/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "LEFT has the better desktop header, but on phones it hides who each row is beside a remove button, so RIGHT is the safer one to ship.",
+   "flaws": {
+    "a-frontend-design": "On phones names are cut so short that all the 'Agency Person' rows look the same next to a red remove icon.",
+    "d-critic": "The title, invite form and search are crammed into one row and the search placeholder is clipped."
+   }
+  },
+  {
+   "judge": "lead-team/batch2",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT is less compact but every name, email and role stays readable everywhere, while RIGHT's phone list can't tell people apart.",
+   "flaws": {
+    "control": "Too much space goes to the header and tall rows, so pending invites fall well below the fold and phones show about four people.",
+    "a-frontend-design": "On phones names and emails are truncated until the rows look identical, right beside a remove icon."
+   }
+  },
+  {
+   "judge": "lead-team/batch2",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "left",
+   "why": "LEFT has the clearer structure and role display on desktop, where team admin mostly happens, though RIGHT handles phones and long names better.",
+   "flaws": {
+    "c-library": "On phones most emails are cut off and short names wrap, with wasted space around the member count.",
+    "d-critic": "The title, invite form and clipped search are crowded into one row, with no column headers below."
+   }
+  },
+  {
+   "judge": "lead-team/batch3",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "RIGHT is tidier on desktop, but on a phone it hides who each person is next to a remove button, which is worse than LEFT's misaligned owner row.",
+   "flaws": {
+    "b-impeccable": "The owner row's email and role don't line up with the rows below.",
+    "a-frontend-design": "Phone names and emails are cut so short that different people look identical."
+   }
+  },
+  {
+   "judge": "lead-team/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT reads as a proper table where roles can be scanned and people stay identifiable on a phone.",
+   "flaws": {
+    "a-frontend-design": "On phones, names are cut until different people look the same.",
+    "c-library": "Remove is an unlabelled red icon, less clear than the word."
+   }
+  },
+  {
+   "judge": "lead-team/batch3",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT is less compact, but its columns line up and it copes with the long name, while LEFT's first row looks broken on every admin view.",
+   "flaws": {
+    "b-impeccable": "The owner row's email and role don't line up with the rest of the list.",
+    "control": "On phones Remove drops to its own line, making each row tall and loose."
+   }
+  },
+  {
+   "judge": "lead-team/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT gives the page to the people, keeps columns straight and handles the long name, despite a cramped header.",
+   "flaws": {
+    "d-critic": "The header is squeezed: the search placeholder is cut off and phones lose the page title.",
+    "b-impeccable": "The owner row's email and role don't line up with the rows below."
+   }
+  },
+  {
+   "judge": "lead-team/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT answers who is here and what they may do faster, with more people on screen and roles that can be scanned.",
+   "flaws": {
+    "c-library": "The long name and most phone emails are cut off.",
+    "control": "Tall rows and a stacked header push people down, and phone rows waste a line on Remove."
+   }
+  },
+  {
+   "judge": "lead-team/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "RIGHT looks calmer on desktop, but its phone list makes people indistinguishable right next to role and remove controls, while LEFT keeps every person identifiable.",
+   "flaws": {
+    "d-critic": "Cramped header: title, invite form and search on one line, with the search placeholder clipped to 'Search by name or em'.",
+    "a-frontend-design": "Phone names and emails truncated so hard that all 27 rows read 'Agency Perso...'."
+   }
+  },
+  {
+   "judge": "lead-team/batch4",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT costs more space but is labelled, explains the roles and survives long names and phones, where LEFT hides who each row is.",
+   "flaws": {
+    "a-frontend-design": "Phone truncation makes different people look identical next to role and remove controls.",
+    "control": "Tall chrome above the list, and on phones a separate Remove line per person that nearly doubles row height."
+   }
+  },
+  {
+   "judge": "lead-team/batch4",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT shows far more of the team at once, quiets the remove action and has the better admin phone list, which outweighs LEFT's tidier header.",
+   "flaws": {
+    "control": "Too much space before and between people, with a loud red Remove repeated on every row and on its own line on phones.",
+    "d-critic": "Cramped header with a clipped search placeholder, and a toast that covers the Copied button in the invite flow."
+   }
+  },
+  {
+   "judge": "lead-team/batch4",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT is the more finished table on desktop, where team admin mostly happens: roles scan at a glance and columns line up, though LEFT is better on phones.",
+   "flaws": {
+    "d-critic": "Cramped header with title, form and clipped search on one line, above a heavy column of outlined role dropdowns.",
+    "c-library": "Phone layout wraps short names and truncates every email while leaving unused width around the role column."
+   }
+  },
+  {
+   "judge": "lead-team/batch4",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "right",
+   "why": "RIGHT is a properly aligned table with scannable roles, while LEFT's shifted owner row looks like a bug in the first row a customer sees.",
+   "flaws": {
+    "b-impeccable": "The owner row's email and role don't line up with the rows below.",
+    "c-library": "Phone table wraps short names and truncates every email, and remove is an unlabelled red icon."
+   }
+  },
+  {
+   "judge": "user-team/batch1",
+   "left": "c-library",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "Left shows roles at a glance and keeps names readable on the phone, where right cuts them off.",
+   "flaws": {
+    "c-library": "Remove is a red icon with no word, repeated on every row",
+    "a-frontend-design": "Phone names are cut so short that 27 people look the same"
+   }
+  },
+  {
+   "judge": "user-team/batch1",
+   "left": "b-impeccable",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "Right lines up properly, shows full names and gets me to the people faster.",
+   "flaws": {
+    "b-impeccable": "The owner row doesn't line up with the rows below it",
+    "d-critic": "The search hint is cut to 'Search by name or em' and the copied message covers the new invite's row"
+   }
+  },
+  {
+   "judge": "user-team/batch1",
+   "left": "a-frontend-design",
+   "right": "b-impeccable",
+   "overall": "right",
+   "why": "Right explains the roles and always shows who I'm about to change, though left is neater on desktop.",
+   "flaws": {
+    "a-frontend-design": "Phone names and emails are cut off, and remove becomes a bare icon there",
+    "b-impeccable": "The owner row's email and badge don't line up with the rest of the list"
+   }
+  },
+  {
+   "judge": "user-team/batch1",
+   "left": "control",
+   "right": "c-library",
+   "overall": "left",
+   "why": "Left is longer, but it says plainly what each control does and never hides a name.",
+   "flaws": {
+    "control": "Tall rows push the last people and the pending invites below the fold, more so on the phone",
+    "c-library": "Removing someone is an unlabelled red icon on every row"
+   }
+  },
+  {
+   "judge": "user-team/batch1",
+   "left": "control",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "Left lines up and shows full names, while right's crooked first row looks like a mistake on the main screen.",
+   "flaws": {
+    "control": "On the phone, Remove sits alone on its own line and makes each row tall",
+    "b-impeccable": "The owner row's email and badge are out of line with every other row"
+   }
+  },
+  {
+   "judge": "user-team/batch2",
+   "left": "c-library",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "On the desktop, where I'd do this, LEFT answers who is here and what they may do faster and looks finished, despite a weaker phone view.",
+   "flaws": {
+    "c-library": "On phones names wrap and every email is cut off, and removal is an unlabelled red icon.",
+    "b-impeccable": "The owner row doesn't line up with the other rows, and a red Remove shouts on every line."
+   }
+  },
+  {
+   "judge": "user-team/batch2",
+   "left": "d-critic",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT gets me to the people and pending invites with much less scrolling, and its quiet Remove doesn't shout.",
+   "flaws": {
+    "d-critic": "The title, invite form and search are crammed in one line with the search hint cut off, and the copied toast covers the Copied button.",
+    "control": "Too much space goes to the form and tall rows, and on phones Remove takes an extra line for each person."
+   }
+  },
+  {
+   "judge": "user-team/batch2",
+   "left": "a-frontend-design",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "LEFT's desktop header is tidier, but its phone list hides who each person is, which is risky when changing roles or removing people.",
+   "flaws": {
+    "a-frontend-design": "On phones names are cut so agency people can't be told apart next to a red remove icon.",
+    "d-critic": "The top row crams title, invite and a cut-off search box together, and the copied toast hides the button just pressed."
+   }
+  },
+  {
+   "judge": "user-team/batch2",
+   "left": "control",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT needs more scrolling but never leaves me guessing who a person is or what a role means.",
+   "flaws": {
+    "control": "Tall rows and a big form push the last people and all pending invites off the first screen; on phones Remove takes its own line.",
+    "a-frontend-design": "Phone names and emails are cut so short that different people can't be told apart."
+   }
+  },
+  {
+   "judge": "user-team/batch2",
+   "left": "c-library",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "It's close, but RIGHT lets me see everybody and the invites sooner, says Remove in words and works much better on a phone.",
+   "flaws": {
+    "c-library": "Removing someone is an unlabelled red icon, and phone emails are always cut off.",
+    "d-critic": "The crammed top row has a cut-off search hint, and the copied toast covers the Copied button."
+   }
+  },
+  {
+   "judge": "user-team/batch3",
+   "left": "b-impeccable",
+   "right": "a-frontend-design",
+   "overall": "right",
+   "why": "RIGHT gets me to the people faster in a cleaner, aligned list and explains the admin role better, though its phone names are cut off.",
+   "flaws": {
+    "b-impeccable": "The owner row does not line up with the rest of the list, under a tall stack of invite form, help text and heading.",
+    "a-frontend-design": "On a phone names are cut to 'Agency Perso...', so you can't tell people apart."
+   }
+  },
+  {
+   "judge": "user-team/batch3",
+   "left": "a-frontend-design",
+   "right": "c-library",
+   "overall": "left",
+   "why": "LEFT makes changing a role or removing someone obvious without guessing at icons, and gets to the list sooner.",
+   "flaws": {
+    "a-frontend-design": "On a phone names are cut off, so numbered or similar names look the same.",
+    "c-library": "Remove is an unlabelled red icon on every row, and the role control looks like a plain badge."
+   }
+  },
+  {
+   "judge": "user-team/batch3",
+   "left": "b-impeccable",
+   "right": "control",
+   "overall": "left",
+   "why": "Both do the same jobs, but LEFT shows the whole team without scrolling and works better on a phone.",
+   "flaws": {
+    "b-impeccable": "The owner row's email and badge don't line up with the other rows.",
+    "control": "Tall rows and a tall header push people and all pending invites off the first screen, and Remove floats alone on phones."
+   }
+  },
+  {
+   "judge": "user-team/batch3",
+   "left": "d-critic",
+   "right": "b-impeccable",
+   "overall": "left",
+   "why": "LEFT shows the whole team and the pending invites on one screen in straight columns, with whole names.",
+   "flaws": {
+    "d-critic": "The header is squeezed: the search hint is cut to 'Search by name or em' and the explanation of roles sits at the very bottom.",
+    "b-impeccable": "The owner row doesn't line up with the others, and a tall header delays the list."
+   }
+  },
+  {
+   "judge": "user-team/batch3",
+   "left": "c-library",
+   "right": "control",
+   "overall": "left",
+   "why": "LEFT lets me see the whole team and spot the admins at a glance, which outweighs its unlabelled remove icon.",
+   "flaws": {
+    "c-library": "Remove is only a small red icon with no word.",
+    "control": "Tall rows and a tall header push the last people and all invites off screen, and phones give Remove a whole line."
+   }
+  },
+  {
+   "judge": "user-team/batch4",
+   "left": "d-critic",
+   "right": "a-frontend-design",
+   "overall": "left",
+   "why": "LEFT lets me identify every person on any screen, while RIGHT's phone list hides the part of the name that matters.",
+   "flaws": {
+    "d-critic": "Cramped toolbar with a clipped search hint ('Search by name or em'), and the copy toast covers the Copied button.",
+    "a-frontend-design": "Phone list cuts names to 'Agency Perso...', next to a red remove icon."
+   }
+  },
+  {
+   "judge": "user-team/batch4",
+   "left": "a-frontend-design",
+   "right": "control",
+   "overall": "right",
+   "why": "RIGHT takes more room but always tells me who is who and what each role may do, including on a phone.",
+   "flaws": {
+    "a-frontend-design": "Phone list cuts names so people can't be told apart beside a red remove icon.",
+    "control": "Tall phone rows with Remove stranded on its own line, and a bulky invite block above the list."
+   }
+  },
+  {
+   "judge": "user-team/batch4",
+   "left": "control",
+   "right": "d-critic",
+   "overall": "right",
+   "why": "RIGHT gets me to the person I need faster on desktop and phone, and the quiet Remove is less alarming.",
+   "flaws": {
+    "control": "Long run of controls before the list, and phone rows stretched by a stranded Remove.",
+    "d-critic": "Toolbar is squeezed, the search hint is clipped, and the copy toast covers the Copied button."
+   }
+  },
+  {
+   "judge": "user-team/batch4",
+   "left": "d-critic",
+   "right": "c-library",
+   "overall": "left",
+   "why": "RIGHT looks tidier on desktop, but LEFT leaves nothing to guess when removing someone or checking an email, and works better on a phone.",
+   "flaws": {
+    "d-critic": "Squeezed toolbar with a clipped search hint, and a copy toast that covers the Copied button.",
+    "c-library": "Remove is only a red icon with no words, and phone rows cut every email."
+   }
+  },
+  {
+   "judge": "user-team/batch4",
+   "left": "b-impeccable",
+   "right": "c-library",
+   "overall": "right",
+   "why": "On a computer, where I'd manage a team, RIGHT is quicker to scan and looks finished, though LEFT is better on a phone.",
+   "flaws": {
+    "b-impeccable": "The owner row is out of line with every other row.",
+    "c-library": "Phone list wraps short names and cuts every email, and remove is an unlabelled icon."
+   }
+  }
+ ]
+}
