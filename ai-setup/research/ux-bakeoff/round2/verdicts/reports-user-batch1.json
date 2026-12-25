@@ -1,0 +1,160 @@
+{
+ "judge": "user/reports/batch1",
+ "page": "reports",
+ "results": [
+  {
+   "id": "622",
+   "evidence": {
+    "hierarchy": "1-summary-week: totals and bars are full strength on RIGHT; on LEFT the whole report is washed out, so the side menu draws the eye before the 74:45:00",
+    "grouping": "1-summary-week and 7-weekly: same layout, same control positions on both sides",
+    "density": "6-detailed: same rows and same row height on both sides",
+    "states": "5-empty, 8-dark, 9-phone: LEFT stays faded in every state and looks disabled or still loading; dark percentages and client names nearly vanish",
+    "readability": "6-detailed: times and client names are pale grey on LEFT, crisp on RIGHT; 4-by-client legend percentages are hard to read on LEFT",
+    "overall": "all images: identical design, but LEFT looks as if it never finished loading"
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "Same page, but the left one looks greyed out and I would wait for it to finish loading before trusting a number.",
+   "worst_left": "The whole report is faded, so numbers, client names and buttons look disabled",
+   "worst_right": "Long project names are cut off in the table and the donut legend"
+  },
+  {
+   "id": "436",
+   "evidence": {
+    "hierarchy": "1-summary-week: both lead with a large Total then Billable above the bars; RIGHT lifts the project donut to the top but cuts its names, so neither wins",
+    "grouping": "2-summary-month: LEFT keeps the donut beside the table it repeats and the chart legend by its title; on RIGHT the legend list is cut mid-line inside its card",
+    "density": "6-detailed and 7-weekly: LEFT starts the rows higher and fits the whole weekly table with its total row",
+    "states": "9-phone: LEFT shows every weekday, the full client name per entry and a pinned Total with a scroll hint; RIGHT cuts the date to 'Nov 23 - Nov 29, 2...' and a column header to 'T'",
+    "readability": "2-summary-month: day labels run into each other on RIGHT ('Nov 11Nov 13Nov 15'); LEFT is clean and wraps the long project name in full",
+    "overall": "2-summary-month and 10-changing-the-dates: LEFT stays legible for a month and shows 'Last month Nov 1 - Nov 30'"
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "The left one lets me read a full month, full project names and the exact dates, while the right one has colliding labels and cut-off text.",
+   "worst_left": "The extra 'Show as table' button takes space, and in the empty state the totals float outside any card",
+   "worst_right": "Month chart labels collide and the donut legend is cut off mid-line"
+  },
+  {
+   "id": "930",
+   "evidence": {
+    "hierarchy": "1-summary-week: same totals, chart and table in the same places on both sides",
+    "grouping": "1-summary-week and 7-weekly: same date control, filters and export positions",
+    "density": "6-detailed: same rows and heights",
+    "states": "5-empty, 8-dark, 9-phone: no visible difference in any state",
+    "readability": "2-summary-month and 4-by-client: same donut patterns, labels and truncation",
+    "overall": "all ten images: I can't find a difference that matters"
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "tie"
+   },
+   "why": "Both sides look the same in every image, so I have no reason to pick one.",
+   "worst_left": "Busy patterns in the donut, and the Jan 1 - Jan 7 empty range leaves out that it is 2024",
+   "worst_right": "Busy patterns in the donut, and the Jan 1 - Jan 7 empty range leaves out that it is 2024"
+  },
+  {
+   "id": "798",
+   "evidence": {
+    "hierarchy": "1-summary-week: LEFT gives Total and Billable equal weight and share bars in the table; RIGHT puts the project donut at the top but with names cut to 'Warehous...'; it evens out",
+    "grouping": "1-summary-week: LEFT keeps the donut and full-height legend beside the table; RIGHT cuts the sixth legend item in half at the card edge",
+    "density": "1-summary-week: RIGHT leaves a very wide gap between project name and hours; LEFT uses that width for the donut, though its header is a bit taller",
+    "states": "9-phone: LEFT labels every weekday, keeps the date whole and part of the client name; RIGHT cuts the date, skips days and drops the client to '..'",
+    "readability": "2-summary-month: day labels collide on RIGHT; LEFT is evenly spaced",
+    "overall": "2-summary-month and 9-phone: LEFT holds up for a month and on a phone, RIGHT breaks in both"
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "The left one reads cleanly for a week, a month and on my phone; the right one has colliding dates and a cut-off project list.",
+   "worst_left": "The share bars grow from the right and fill up at 46%, so they can mislead",
+   "worst_right": "Month chart labels run together and the project legend is cut off"
+  },
+  {
+   "id": "640",
+   "evidence": {
+    "hierarchy": "1-summary-week: LEFT shows Billable as large as Total, which is what I bill from; RIGHT shrinks Billable to body size",
+    "grouping": "1-summary-week: RIGHT puts Export at the end of one full-width filter row and lines everything up; LEFT's filter row stops short and Export sits in the totals strip",
+    "density": "7-weekly: RIGHT fits the whole week including the total row and 6-detailed shows one more entry; LEFT cuts the total row",
+    "states": "9-phone: RIGHT has colliding day labels, an empty gap under the buttons and tall entries with hours in mid-row; LEFT is compact with hours at the right edge",
+    "readability": "9-phone: LEFT's 'Mon 23' labels are clear while RIGHT's run together; on desktop both are equally readable",
+    "overall": "9-phone: the desktop pages are close, and the phone page is clearly better finished on LEFT"
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "right",
+    "density": "right",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "On desktop they are close, but the left one shows billable hours clearly and works properly on a phone.",
+   "worst_left": "The share bars are anchored right and full at 46%, and the Weekly tab cuts off a day column on the phone",
+   "worst_right": "On the phone the chart's dates overlap and the Detailed entries are tall and scattered"
+  },
+  {
+   "id": "899",
+   "evidence": {
+    "hierarchy": "1-summary-week: both open with Total and Billable above the bars, with the same table below",
+    "grouping": "1-summary-week: LEFT keeps the date range with its own previous/next arrows on every tab, apart from the filters, and 5-empty holds everything in one card; RIGHT only has arrows on Weekly and its empty totals float loose",
+    "density": "9-phone: RIGHT's Detailed view fits nearly four entries where LEFT fits under three; desktop is about even",
+    "states": "5-empty: LEFT shows 'Jan 1 - Jan 7' without saying 2024, RIGHT shows the year; 9-phone: RIGHT keeps the client name and a pinned Total, LEFT cuts a day header to 'T'",
+    "readability": "1-summary-week: RIGHT numbers the donut slices to match the list and wraps the long project name in full; LEFT needs matching dots and stripes to tiny swatches",
+    "overall": "1-summary-week and 9-phone: RIGHT gives full names and a donut I can follow, against LEFT's handy date arrows"
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "left",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "The right one tells me which project and client each slice and entry belongs to without decoding patterns, though I would miss the date arrows.",
+   "worst_left": "The patterned donut is noisy and hard to match to its tiny swatches",
+   "worst_right": "No previous/next arrows on Summary and Detailed, and a tag icon touches a long name on the phone"
+  },
+  {
+   "id": "962",
+   "evidence": {
+    "hierarchy": "1-summary-week: LEFT puts days and projects side by side at the top, but the project names are cut; RIGHT has the larger clean chart first; no clear winner",
+    "grouping": "1-summary-week: RIGHT keeps the donut and its list beside the table and fills the filter row; LEFT cuts the legend mid-line and leaves a hole before Export",
+    "density": "6-detailed and 7-weekly: RIGHT starts the rows higher and fits the full weekly table with totals",
+    "states": "9-phone: LEFT is compact with hours at the right edge; RIGHT has overlapping chart dates, an empty gap and scattered entry details",
+    "readability": "2-summary-month: LEFT's day labels run together and its legend shows 'Warehous...'; RIGHT is evenly spaced; 7-weekly: LEFT cuts the year to '20...'",
+    "overall": "2-summary-month and 7-weekly: RIGHT is the cleaner desktop report, where I do my billing"
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "right",
+    "density": "right",
+    "states": "left",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "I do my billing on a computer, where the right one is legible for any range while the left one has colliding dates and a cut-off project list.",
+   "worst_left": "Month chart labels collide and the donut legend is cut off mid-line",
+   "worst_right": "On the phone the chart dates overlap and the Detailed entries waste a lot of space"
+  }
+ ]
+}

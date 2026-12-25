@@ -15,7 +15,7 @@ vi.mock("@/server/context", () => ({
   },
 }));
 
-const { loadEntryPage } = await import("@/app/(app)/tracker/entry-list-actions");
+const { loadEntriesSince, loadEntryPage } = await import("@/app/(app)/tracker/entry-list-actions");
 
 const sql = postgres(inject("databaseUrl"), { max: 4, onnotice: () => {} });
 const db = drizzle(sql, { schema });
@@ -85,8 +85,8 @@ describe("loadEntryPage", () => {
       endedAt: new Date("2026-12-01T11:00:00Z"),
       durationSeconds: 3600,
     });
-    await makeCaller("UTC");
-    expect(unwrap(await loadEntryPage("2026-12-07"))).toEqual({ entries: [], from: "2026-11-23", hasOlder: false });
+    const { workspaceId } = await makeCaller("UTC");
+    expect(unwrap(await loadEntryPage("2026-12-07"))).toEqual({ entries: [], from: "2026-11-23", hasOlder: false, workspaceId });
   });
 
   it("answers invalid, without throwing, for a forged week", async () => {
@@ -95,5 +95,39 @@ describe("loadEntryPage", () => {
       expect(await loadEntryPage(before)).toEqual({ ok: false, code: "invalid", error: "Invalid week." });
     }
     expect((await loadEntryPage("2028-02-29")).ok).toBe(true);
+  });
+});
+
+describe("loadEntriesSince", () => {
+  const DAY = 86_400_000;
+  const finished = (workspaceId: string, userId: string, startedAt: Date) => ({ workspaceId, userId, startedAt, endedAt: new Date(startedAt.getTime() + 60_000), durationSeconds: 60 });
+
+  it("returns every finished entry from the date to the end of this week, over more than a year, and whether older ones exist", async () => {
+    const { userId, workspaceId } = await makeCaller("UTC");
+    const now = Date.now();
+    const starts = [new Date(now - DAY), new Date(now - 400 * DAY), new Date(now - 800 * DAY)];
+    const nextWeekOrLater = new Date(now + 8 * DAY);
+    await db.insert(schema.timeEntries).values([...starts, new Date(now - 900 * DAY), nextWeekOrLater].map((s) => finished(workspaceId, userId, s)));
+    await db.insert(schema.timeEntries).values({ workspaceId, userId, startedAt: new Date(now - 3600_000) });
+
+    const from = new Date(now - 850 * DAY).toISOString().slice(0, 10);
+    const list = unwrap(await loadEntriesSince(from));
+    expect(list.from).toBe(from);
+    expect(list.hasOlder).toBe(true);
+    expect(list.entries.map((e) => e.startedAt.getTime())).toEqual(starts.map((s) => s.getTime()));
+  });
+
+  it("returns only the caller's own entries in the current workspace", async () => {
+    const other = await makeCaller("UTC");
+    await db.insert(schema.timeEntries).values(finished(other.workspaceId, other.userId, new Date(Date.now() - DAY)));
+    const { workspaceId } = await makeCaller("UTC");
+    expect(unwrap(await loadEntriesSince("2000-01-01"))).toEqual({ entries: [], from: "2000-01-01", hasOlder: false, workspaceId });
+  });
+
+  it("answers invalid, without throwing, for a forged date", async () => {
+    await makeCaller("UTC");
+    for (const from of ["2026-13-01", "garbage", "", "1999-11-30", "2101-01-01", 20261207, null, undefined]) {
+      expect(await loadEntriesSince(from)).toEqual({ ok: false, code: "invalid", error: "Invalid week." });
+    }
   });
 });

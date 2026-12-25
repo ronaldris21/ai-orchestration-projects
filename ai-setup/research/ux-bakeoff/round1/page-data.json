@@ -1,0 +1,519 @@
+{
+ "title": "The plain build came first: no design tool beat it in this test",
+ "lead": "Five builders redesigned the calendar from the same brief. My recommendation is the plain build, with two ideas borrowed later from A and B. The choice is yours, and only the design you pick gets merged. Pick any two designs and a screen to compare them.",
+ "pair": [
+  "control",
+  "a"
+ ],
+ "arms": [
+  {
+   "id": "v0",
+   "name": "Today"
+  },
+  {
+   "id": "control",
+   "name": "Plain build"
+  },
+  {
+   "id": "a",
+   "name": "A: frontend-design"
+  },
+  {
+   "id": "b",
+   "name": "B: Impeccable"
+  },
+  {
+   "id": "c",
+   "name": "C: ready-made parts"
+  },
+  {
+   "id": "d",
+   "name": "D: critic loop"
+  }
+ ],
+ "missing": [
+  "v0/F1",
+  "v0/F2",
+  "v0/F4",
+  "v0/F5",
+  "v0/phonepick",
+  "v0/picker",
+  "v0/zoom"
+ ],
+ "screens": [
+  {
+   "id": "week",
+   "name": "Week",
+   "note": "A normal week with a running timer. All the data is made up."
+  },
+  {
+   "id": "picker",
+   "name": "Date picker",
+   "note": "The new date field, open."
+  },
+  {
+   "id": "busy",
+   "name": "Busy week",
+   "note": "No builder saw this week. Look at Wednesday, and at five overlapping entries on Thursday."
+  },
+  {
+   "id": "packed",
+   "name": "Packed day",
+   "note": "14 entries in one day. No builder saw this day."
+  },
+  {
+   "id": "short",
+   "name": "Very short entries",
+   "note": "5-minute entries beside longer ones. None of the five gets every case right."
+  },
+  {
+   "id": "empty",
+   "name": "Empty week"
+  },
+  {
+   "id": "dark",
+   "name": "Dark"
+  },
+  {
+   "id": "phone",
+   "name": "Phone, week",
+   "phone": true
+  },
+  {
+   "id": "phonepick",
+   "name": "Phone, date picker",
+   "phone": true
+  },
+  {
+   "id": "zoom",
+   "name": "Zoomed out"
+  },
+  {
+   "id": "F1",
+   "name": "Video: last week",
+   "video": true,
+   "note": "Open the date picker and jump to last week."
+  },
+  {
+   "id": "F2",
+   "name": "Video: pick a week",
+   "video": true,
+   "note": "Pick a week in another month."
+  },
+  {
+   "id": "F3",
+   "name": "Video: day and back",
+   "video": true,
+   "note": "Switch to a day, move between days, and go back."
+  },
+  {
+   "id": "F4",
+   "name": "Video: add an entry",
+   "video": true,
+   "note": "Click an empty slot and save a new entry."
+  },
+  {
+   "id": "F5",
+   "name": "Video: keyboard only",
+   "video": true,
+   "note": "Use the date picker without a mouse."
+  }
+ ],
+ "sections": [
+  {
+   "title": "Blind judges put the plain build first, with A and B too close to call",
+   "text": [
+    "Three kinds of judge compared unnamed screenshots, left against right: a person who bills by the hour, a design lead and an accessibility reviewer. The question was which one to ship to a paying customer today. Every pair was judged in both orders, and a judge who changed their mind with the order counts as a tie."
+   ],
+   "bars": [
+    {
+     "id": "control",
+     "won": 9,
+     "tied": 2,
+     "lost": 1
+    },
+    {
+     "id": "a",
+     "won": 6,
+     "tied": 4,
+     "lost": 2
+    },
+    {
+     "id": "b",
+     "won": 6,
+     "tied": 3,
+     "lost": 3
+    },
+    {
+     "id": "d",
+     "won": 3,
+     "tied": 2,
+     "lost": 7
+    },
+    {
+     "id": "c",
+     "won": 0,
+     "tied": 1,
+     "lost": 11
+    }
+   ],
+   "after": [
+    "Out of 12 comparisons per design. The lead over A and B is within the noise. C and D are clearly behind. All 18 trick questions were answered correctly: an identical pair, a pair with a hidden defect, and a new design against today's calendar."
+   ]
+  },
+  {
+   "title": "What each design does best, and what holds it back",
+   "cards": [
+    {
+     "id": "control",
+     "title": "Plain build",
+     "text": [
+      "Best at staying readable: durations show on overlaps, and it cuts the fewest texts in the busy week.",
+      "Held back by overlapping names cut to a few letters, heavy hour lines, no visible add button, and project names missing on mid-length entries."
+     ],
+     "href": "https://github.com/ronaldris21/ai-orchestration-projects/pull/205",
+     "link": "Pull request 205"
+    },
+    {
+     "id": "a",
+     "title": "A: frontend-design",
+     "text": [
+      "Best first impression: it won all 12 comparisons on what the eye sees first. Colored bars under each day show which projects took the time.",
+      "Held back by short entries sliced in half, and a 3-hour entry that turns into a grey \"2 entries\" box after a 5-minute one."
+     ],
+     "href": "https://github.com/ronaldris21/ai-orchestration-projects/pull/204",
+     "link": "Pull request 204"
+    },
+    {
+     "id": "b",
+     "title": "B: Impeccable",
+     "text": [
+      "Tidiest toolbar, with the full date range, the current time in the margin and an add button on each day.",
+      "Held back by missing durations on short and overlapping entries, even in the roomy day view."
+     ],
+     "href": "https://github.com/ronaldris21/ai-orchestration-projects/pull/206",
+     "link": "Pull request 206"
+    },
+    {
+     "id": "c",
+     "title": "C: ready-made parts",
+     "text": [
+      "Used the fewest tokens, and today is easy to spot.",
+      "Held back by an add dialog whose End field runs off the edge. It also adds the most code to download and a new library to maintain."
+     ],
+     "href": "https://github.com/ronaldris21/ai-orchestration-projects/pull/207",
+     "link": "Pull request 207"
+    },
+    {
+     "id": "d",
+     "title": "D: critic loop",
+     "text": [
+      "Clearest zoom level, and it tells you when the next hidden entry starts.",
+      "Held back by the large add buttons and the extra strip that its own critic asked for. It can also save overlapping time without a warning."
+     ],
+     "href": "https://github.com/ronaldris21/ai-orchestration-projects/pull/211",
+     "link": "Pull request 211"
+    }
+   ]
+  },
+  {
+   "title": "The measurements barely separate them",
+   "text": [
+    "All five pass every gate set before the test: contrast, target size, keyboard use, all five tasks, no layout jumps, and a date picker that opens in about 50 ms. One accessibility problem remains on every screen, today's included: the account menu, which already has its own ticket."
+   ],
+   "table": {
+    "arms": true,
+    "head": [
+     "Design",
+     "Calendar's share of the screen",
+     "Entry texts cut, normal week",
+     "Entry texts cut, busy week",
+     "Page code to download",
+     "New library"
+    ],
+    "rows": [
+     [
+      "Today",
+      "61%",
+      "23 of 53",
+      "38 of 83",
+      "268 KB",
+      "none"
+     ],
+     [
+      "Plain build",
+      "75%",
+      "8 of 38",
+      "13 of 72",
+      "276 KB",
+      "none"
+     ],
+     [
+      "A: frontend-design",
+      "73%",
+      "5 of 36",
+      "19 of 82",
+      "285 KB",
+      "none"
+     ],
+     [
+      "B: Impeccable",
+      "75%",
+      "8 of 35",
+      "23 of 76",
+      "277 KB",
+      "none"
+     ],
+     [
+      "C: ready-made parts",
+      "74%",
+      "15 of 42",
+      "20 of 73",
+      "302 KB",
+      "react-day-picker"
+     ],
+     [
+      "D: critic loop",
+      "73%",
+      "8 of 40",
+      "16 of 70",
+      "277 KB",
+      "none"
+     ]
+    ]
+   },
+   "after": [
+    "Entry texts are counted on desktop and phone together."
+   ]
+  },
+  {
+   "title": "Every design still has bugs to fix before it can merge",
+   "text": [
+    "An independent reviewer read each design's code without knowing which approach made it. The worst one is in D: an entry that overlaps another in a different week is saved with no warning."
+   ],
+   "table": {
+    "arms": true,
+    "head": [
+     "Design",
+     "Must fix",
+     "Smaller",
+     "5-minute entries beside longer ones"
+    ],
+    "rows": [
+     [
+      "Plain build",
+      "2",
+      "5",
+      "A 30-minute entry disappears into \"2 entries\""
+     ],
+     [
+      "A: frontend-design",
+      "2",
+      "5",
+      "A 3-hour and a 30-minute entry disappear, and one is half covered"
+     ],
+     [
+      "B: Impeccable",
+      "1",
+      "7",
+      "Three short entries lie on top of each other"
+     ],
+     [
+      "C: ready-made parts",
+      "2",
+      "6",
+      "A 30-minute entry disappears into \"2 entries\""
+     ],
+     [
+      "D: critic loop",
+      "4",
+      "3",
+      "A 30-minute entry is labeled \"short\", and three lie on top of each other"
+     ]
+    ]
+   }
+  },
+  {
+   "title": "The critic loop cost the most, and CI time is the same for all",
+   "costs": [
+    {
+     "name": "Text written by the AI, in tokens",
+     "rows": [
+      {
+       "id": "control",
+       "v": 157991,
+       "label": "158k"
+      },
+      {
+       "id": "a",
+       "v": 145342,
+       "label": "145k"
+      },
+      {
+       "id": "b",
+       "v": 147153,
+       "label": "147k"
+      },
+      {
+       "id": "c",
+       "v": 131283,
+       "label": "131k"
+      },
+      {
+       "id": "d",
+       "v": 224586,
+       "label": "225k"
+      }
+     ]
+    }
+   ],
+   "table": {
+    "arms": true,
+    "head": [
+     "Design",
+     "Build",
+     "Calendar tests",
+     "Tests",
+     "Visual checks",
+     "Critique rounds"
+    ],
+    "rows": [
+     [
+      "Today",
+      "10 s",
+      "7 s",
+      "19",
+      "73 s",
+      "none"
+     ],
+     [
+      "Plain build",
+      "10 s",
+      "12 s",
+      "33",
+      "86 s",
+      "none"
+     ],
+     [
+      "A: frontend-design",
+      "12 s",
+      "13 s",
+      "28",
+      "87 s",
+      "none"
+     ],
+     [
+      "B: Impeccable",
+      "11 s",
+      "11 s",
+      "28",
+      "87 s",
+      "its own tool"
+     ],
+     [
+      "C: ready-made parts",
+      "11 s",
+      "10 s",
+      "26",
+      "87 s",
+      "none"
+     ],
+     [
+      "D: critic loop",
+      "10 s",
+      "11 s",
+      "31",
+      "86 s",
+      "2, with 16 findings"
+     ]
+    ]
+   },
+   "after": [
+    "D includes its two critics. This corrects the token counts I gave you earlier (203k to 249k), which were not real totals. The extra visual-check time comes from retrying the 12 calendar pictures that a redesign is expected to change. It goes away once the new pictures are approved.",
+    "Building took 36 to 61 minutes per design, but the Mac was busy and restarted once, so don't compare those times."
+   ]
+  },
+  {
+   "title": "For ai-setup: add checks, not design tools",
+   "text": [
+    "Two Opus agents with no history here read only the evidence and decided separately. They reached the same verdicts. Your pick for the calendar doesn't change them.",
+    "The score is out of 100, with weights fixed before the test: quality gain 35, cost 20, consistency 15, human help needed 10, new dependencies 8, works in other projects 7, upkeep 5. A tool needs 55 for a trial and 70 to be adopted, and one build is never enough to adopt."
+   ],
+   "table": {
+    "arms": true,
+    "head": [
+     "Approach",
+     "Scores",
+     "Verdict",
+     "Why"
+    ],
+    "rows": [
+     [
+      "Plain build",
+      "54 and 58",
+      "Stays the default",
+      "Nothing beat it"
+     ],
+     [
+      "A: frontend-design",
+      "56 and 55",
+      "Trial, only just",
+      "Best first impression, but not better overall. One more build could change this."
+     ],
+     [
+      "B: Impeccable",
+      "44 and 48",
+      "Reject",
+      "No proven gain, and it brings a program, hooks and usage tracking to maintain"
+     ],
+     [
+      "C: ready-made parts",
+      "44 and 48",
+      "Reject as a default",
+      "Lost to the plain build. Each project can still choose its own library."
+     ],
+     [
+      "D: critic loop",
+      "46 and 47",
+      "Reject as built",
+      "Cost 42% more tokens and ranked below the plain build"
+     ]
+    ]
+   }
+  },
+  {
+   "title": "Five checks to add now, for any project",
+   "text": [
+    "Both agents would add these. A script or a gate enforces each one, so nothing depends on an agent remembering."
+   ],
+   "list": [
+    "A check that starts from the test data: every item must be found, readable and clickable, and nothing may be cut off or covered. It would target the bugs all five designs have.",
+    "Awkward test cases written before building starts, such as a tiny item beside a long one, or very long text.",
+    "Every check must prove it can fail. Checking zero items counts as a failure.",
+    "An independent code review of every UI change. It found must-fix bugs in all five designs.",
+    "A keyboard check: focus never gets lost, and Escape never throws away what you typed."
+   ],
+   "after": [
+    "For a new project, both suggest an optional start: build one key screen in three directions and let you pick from the live pages. They expect up to about 475k tokens of AI output. Otherwise the default is one plain build with these checks."
+   ]
+  },
+  {
+   "title": "What this test can't tell you",
+   "list": [
+    "Each approach was built once. That is enough to pick a screen, and not enough to prove that a tool is better or worse.",
+    "All five got the same detailed brief, so the test can't say how much of the result comes from the brief itself.",
+    "The judges are AI models looking at pictures. They agree only weakly with each other on the overall choice (0.29 on a scale where 1 is full agreement), so your own eye counts for more.",
+    "When left and right were swapped, 6 of the 30 verdicts changed (10 pairs, each judged by 3 kinds of judge).",
+    "My own check for \"every entry is drawn at the right time\" missed entries that were never drawn. The code reviewers found those."
+   ]
+  },
+  {
+   "title": "When you pick one",
+   "text": [
+    "Tell me the letter, or \"plain\". Its must-fix bugs get fixed first, then it goes through normal review, testing and the full CI, and only that one merges. The other pull requests get closed.",
+    "The calendar has changed a little since this test started: clicking the running entry now opens a dialog, and there are time format settings. \"Today\" here is the version from before that, the same one all five started from. The design you pick will need both changes merged in.",
+    "If you pick the plain build, I suggest two follow-ups once it's in: the project color bars from A and the add button on each day from B."
+   ]
+  }
+ ]
+}

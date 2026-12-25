@@ -1,8 +1,8 @@
 import type { EntryView } from "./entry-row";
 
 /**
- * What the user has done to the list in this tab, shown before the server confirms it and kept after, so a page of
- * older entries (which no refresh reloads) shows the same: field changes, entries taken out, and entries added.
+ * What the user has done to the list in this tab, shown before the server confirms it and kept after, until and past the
+ * list's next read: field changes, entries taken out, and entries added.
  */
 export type Edits = {
   patched: Readonly<Record<string, Partial<EntryView>>>;
@@ -38,8 +38,8 @@ export function editsReducer(state: Edits, action: EditAction): Edits {
 }
 
 /**
- * One list keyed by entry id: `entries` (the server's first page, then older pages) without repeats, the first copy of an
- * id winning, with the edits on top. An entry nobody edited is returned as the same object, so memoized rows stay still.
+ * One list keyed by entry id: `entries` (the list on screen: the server's page, or the browser's read of it) without
+ * repeats, the first copy of an id winning, with the edits on top. An entry nobody edited is returned as the same object, so memoized rows stay still.
  * An edited entry the server's list no longer holds (its date moved out of the loaded range) is kept from `seen`.
  */
 export function applyEdits(entries: readonly EntryView[], edits: Edits): EntryView[] {

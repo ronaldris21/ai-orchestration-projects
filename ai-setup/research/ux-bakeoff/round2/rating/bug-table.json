@@ -1,0 +1,853 @@
+[
+ {
+  "bug": "B01",
+  "name": "Invite role stays on Admin after an invite",
+  "severity": "high",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "app/(app)/team/team-forms.tsx:21,28: uncontrolled select with defaultValue=member, which React resets after the form action."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/team/invite-form.tsx:22-27,54: role is controlled state and only the email is cleared on success."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "app/(app)/team/invite-form.tsx:21-26,46: role is controlled state and only setEmail('') runs on success."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "app/(app)/team/team-forms.tsx:14-19,37: the select is remounted with defaultValue={role}, so Admin stays after a successful invite."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "app/(app)/team/invite-form.tsx:26,37-39,63: controlled role is never reset after success."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/team/invite-form.tsx:15,29-31,68: controlled role is never reset, only the email."
+   }
+  },
+  "fix": "Reset the role to 'member' wherever a successful invite clears the email."
+ },
+ {
+  "bug": "B02",
+  "name": "Late focus jump after archiving with status All",
+  "severity": "high",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "components/projects/projects-view.tsx:92-131: there is no focus rescue, so nothing can fire late."
+   },
+   "control": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/projects/projects-view.tsx:79,82: a focus request is made only in the Active view and cancelled on refusal."
+   },
+   "a-frontend-design": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/projects/projects-view.tsx:74-84 and ui/notice.tsx:43-45: no deferred row-focus request exists; the notice takes focus at once."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/projects/use-archiving.ts:17-31,34-45: leave() runs for every archive or restore, and under All the request stays armed until the row drops out."
+   },
+   "c-library": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/projects/use-project-archive.ts:18-25: the request can stay armed, but it returns early unless focus is on body, so it never takes focus from a control."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/projects/use-project-changes.ts:20-27,44-52: {gone:id} stays armed under All and later calls focus() unconditionally."
+   }
+  },
+  "fix": "Request the focus move only when the row will actually leave the list (not under status=All), and drop it if focus has since moved."
+ },
+ {
+  "bug": "B03",
+  "name": "Focused notice keeps pulling focus back",
+  "severity": "high",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "No notice component; components/tracker/entry-toasts.tsx:37-66 never calls focus()."
+   },
+   "control": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "Uses entry-toasts.tsx:37-66, which never calls focus()."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/ui/notice.tsx:43-45: the inline ref callback calls el.focus() on every re-render, including the one onBlur causes."
+   },
+   "b-impeccable": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "Uses entry-toasts.tsx, which never calls focus()."
+   },
+   "c-library": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "Uses entry-toasts.tsx, which never calls focus()."
+   },
+   "d-critic": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "Uses entry-toasts.tsx, which never calls focus()."
+   }
+  },
+  "fix": "Focus the notice once per notice id (effect keyed on id), not from an inline ref callback."
+ },
+ {
+  "bug": "B04",
+  "name": "'Other' slice exceeds the report total for tags",
+  "severity": "high",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "components/reports/summary-donut.tsx:25-33: there is no 'Other' slice."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/summary-donut.tsx:36,38: 'Other' seconds are a plain sum of the folded rows, and its percent is of the report total."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/summary-donut.tsx:25,33: 'Other' sums the folded tag rows' seconds against totalSeconds."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "lib/reports/chart.ts:83-86: foldShares sums the folded rows' seconds; summary-donut.tsx:41 divides by the report total."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "lib/reports/chart.ts:82-85 and summary-donut.tsx:21,32: foldGroups sums the folded rows."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/summary-donut.tsx:29,31,43: 'Other' sums the folded rows and is shown as a share of the total."
+   }
+  },
+  "fix": "Do not sum overlapping tag rows into 'Other': compute it from distinct entries, or show 'Other (n)' without a duration and share under tag grouping."
+ },
+ {
+  "bug": "B05",
+  "name": "Month bars and rows carry no year",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "lib/reports/chart.ts:11: only day and week bars exist, no month bars (week labels have no year either)."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/summary-bar-chart.tsx:159: month axis shows the month only; whole months do carry the year in tooltip and name (chart.ts:42), clipped ones do not."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/summary-bar-chart.tsx:146: month axis shows the month only; tooltip and name do carry the year (chart.ts:48)."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/summary-bar-chart.tsx:161 and lib/reports/chart.ts:44: neither the axis nor the tooltip and name carry a year."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/summary-bar-chart.tsx:159 and lib/reports/chart.ts:45: neither the axis nor the tooltip and name carry a year."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/summary-bar-chart.tsx:212: month axis has no year, and clipped months are labelled by date without one (chart.ts:48-52); whole months do carry it."
+   }
+  },
+  "fix": "Put the year on month axis labels (at least where it changes) and in every bucket label when the range spans years."
+ },
+ {
+  "bug": "B06",
+  "name": "Expired session reported as a network error",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "app/(app)/team/team-forms.tsx:12: useActionState calls the action with no catch, so the redirect goes through."
+   },
+   "control": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/team/invite-form.tsx:20,39: no catch around the action."
+   },
+   "a-frontend-design": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "app/(app)/team/invite-form.tsx:19,32: no catch around the action."
+   },
+   "b-impeccable": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "app/(app)/team/team-forms.tsx:12,28: no catch around the action."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "app/(app)/team/invite-form.tsx:15-21: send() catches everything without unstable_rethrow, so the sign-in redirect reads as 'Couldn't reach the server'."
+   },
+   "d-critic": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/team/invite-form.tsx:32-34: the catch calls unstable_rethrow first."
+   }
+  },
+  "fix": "Call unstable_rethrow(error) first in the catch around the server action."
+ },
+ {
+  "bug": "B07",
+  "name": "Focus lost when removing a filter chip",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "components/reports/report-filters.tsx:44-48: there are no chips (only a Clear filters button, which also drops focus by unmounting)."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/report-filters.tsx:84-99: chips and Clear filters unmount with no focus handling."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/report-filters.tsx:65-78: chips and Clear filters unmount with no focus handling."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/active-filters.tsx:38,44-59: chips and Clear filters unmount with no focus handling."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/report-filters.tsx:94,102: chips and Clear filters unmount with no focus handling."
+   },
+   "d-critic": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/reports/report-filters.tsx:76-81: keepFocus moves focus to a neighbouring chip or the date field before removing."
+   }
+  },
+  "fix": "Before a chip or Clear filters removes itself, move focus to a neighbouring chip or the filter or date control."
+ },
+ {
+  "bug": "B08",
+  "name": "Quick second project filter change drops the first",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "yes",
+    "evidence": "components/catalog/use-list-filters.ts:26-43,54: change status, then type before it loads, and the search navigation reads the old URL and drops the status."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/catalog/use-list-filters.ts:31: every change (client, sort, status, search) starts from window.location.search, which lags a loading navigation."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/catalog/use-list-filters.ts:37,52-61: same stale URL, and setParams neither cancels the search timer nor includes the typed query."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/catalog/use-list-filters.ts:29: client, sort, status and search all rebuild from the stale live URL."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/catalog/use-list-filters.ts:29: client, sort, status and search all rebuild from the stale live URL."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/catalog/use-list-filters.ts:31: client, sort, status and search all rebuild from the stale live URL."
+   }
+  },
+  "fix": "Build each URL from the latest requested params (a pending-params ref or optimistic state), not from window.location.search."
+ },
+ {
+  "bug": "B09",
+  "name": "Refused revoke reported as success",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "app/(app)/team/team-forms.tsx:191-197: revoke shows no success message at all."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/team/team-view.tsx:80-84,334-335 and actions.ts:145-149: a void action is always followed by the 'Revoked' toast."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "app/(app)/team/invite-list.tsx:28-30: always shows 'revoked' after the void action."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "app/(app)/team/pending-invites.tsx:23-25: always calls done('Revoked the invite') after the void action."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "app/(app)/team/pending-invites.tsx:22-23,42: r?.error is always undefined for the void action, so it toasts success."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/team/use-member-asks.ts:12-17,90-96: a void result counts as success and says 'Revoked'."
+   }
+  },
+  "fix": "Make revokeInviteAction return the refusal and show success only when it is ok."
+ },
+ {
+  "bug": "B10",
+  "name": "New-invite card keeps a dead link after revoke",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "yes",
+    "evidence": "app/(app)/team/team-forms.tsx:12,40-48: the card comes from useActionState and survives revoking that invite."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/team/invite-form.tsx:20,29,65-77: card and Copy link stay after revoke."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "app/(app)/team/invite-form.tsx:19,66-76: card and Copy link stay after revoke."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "app/(app)/team/team-forms.tsx:12,25,48-60: card and Copy link stay after revoke."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "app/(app)/team/invite-form.tsx:28,75: the 'sent' state is cleared only by Dismiss."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/team/team-view.tsx:48: invite.made is cleared only by Dismiss and is not gated on manage."
+   }
+  },
+  "fix": "Clear or hide the new-invite card when its invite leaves the pending list or the viewer can no longer manage."
+ },
+ {
+  "bug": "B11",
+  "name": "Tab order jumps in narrow report rows",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "components/reports/detailed-row.tsx:22-66: an ordinary table row, so Tab follows the columns."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/detailed-row.tsx:19,27-73: below 960px the grid places cells out of DOM order (tags row 4, billable and time row 3, duration row 1)."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/detailed-row.tsx:16-26,37-78: below 760px grid areas differ from DOM order."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/detailed-row.tsx:25-67: below 48rem grid placement differs from DOM order."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/detailed-row.tsx:17,28-69: below 960px grid placement differs from DOM order."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/detailed-row.tsx:17,40-77: below 900px flex order-1..7 differs from DOM order."
+   }
+  },
+  "fix": "Order the DOM cells to match the narrow layout (or keep a layout whose visual order follows DOM order)."
+ },
+ {
+  "bug": "B12",
+  "name": "Focus lost after a member change removes the control",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "yes",
+    "evidence": "app/(app)/team/page.tsx:66-69: after an admin promotes a member the whole action block, including the focused Save, unmounts with no focus handling."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/team/team-view.tsx:70-83,201-208,213-215: the select becomes a badge and rowLeaves is not set for a role change."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "app/(app)/team/member-list.tsx:99-103,142-145: the role menu becomes text and the notice for a role change does not take focus."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "app/(app)/team/member-row.tsx:30-36,46: the select becomes a badge and done() is called without rowGone."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "app/(app)/team/members-table.tsx:94-99 and role-menu.tsx:76: RoleMenu, trigger and dialog all unmount when the row turns into a badge."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/team/role-control.tsx:19-27 and use-member-asks.ts:56-63: returnFocus keeps the trigger that the badge replaced."
+   }
+  },
+  "fix": "After a change that removes the control, send focus to the row or the list heading (and keep the dialog outside the removed subtree)."
+ },
+ {
+  "bug": "B13",
+  "name": "Focus lost when the weekly grid switches between empty and filled",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "components/reports/weekly-controls.tsx:25-31: the controls live outside the grid."
+   },
+   "control": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/reports/weekly-grid.tsx:28-38: the controls are in one header for both states."
+   },
+   "a-frontend-design": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "app/(app)/reports/weekly/page.tsx: WeeklyGrouping sits in ReportHead, outside the grid."
+   },
+   "b-impeccable": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/reports/weekly-grid.tsx:24-34: the controls are in one header for both states."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/weekly-grid.tsx:23-30 vs 34-42: empty and filled states are different trees, so the controls remount."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/weekly-grid.tsx:34-41 vs 46-55: empty (div) and filled (ScrollCues) states are different trees, so the controls remount."
+   }
+  },
+  "fix": "Render the grouping controls in the same tree position whether or not the grid is empty."
+ },
+ {
+  "bug": "B14",
+  "name": "Client filter ignores archived clients",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "components/projects/projects-view.tsx:43: there is no client filter."
+   },
+   "control": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "app/(app)/projects/page.tsx:27: the filter lists all clients, archived ones marked."
+   },
+   "a-frontend-design": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "app/(app)/projects/page.tsx:30,47: the filter lists all clients."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "app/(app)/projects/page.tsx:22,38: the filter is filled from listClients(ctx), active clients only."
+   },
+   "c-library": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "app/(app)/projects/page.tsx:29,47: the filter lists all clients."
+   },
+   "d-critic": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "app/(app)/projects/page.tsx:29,49: the filter lists all clients."
+   }
+  },
+  "fix": "Load listClients with status 'all' for the filter and mark archived ones."
+ },
+ {
+  "bug": "B15",
+  "name": "Focus lost when restoring an archived project",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "yes",
+    "evidence": "components/projects/projects-view.tsx:118-126: restore removes the row and nothing moves focus."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/projects/projects-view.tsx:71-76: restore() never requests a focus move (only archive in Active does, line 79)."
+   },
+   "a-frontend-design": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/projects/projects-view.tsx:75 and ui/notice.tsx:44: the 'restored' notice takes focus."
+   },
+   "b-impeccable": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/projects/use-archiving.ts:42-45: restore calls leave(), which focuses a neighbour."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/projects/use-project-archive.ts:27-31: restore() never records a focus target; only archive() does."
+   },
+   "d-critic": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/projects/use-project-changes.ts:49-51: restore records a focus target."
+   }
+  },
+  "fix": "On restore from the Archived view, move focus to the neighbouring row's menu or the search box, as archive does."
+ },
+ {
+  "bug": "B16",
+  "name": "Date range field hides the year",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "components/reports/summary-filters.tsx:84-87: native date inputs show the year."
+   },
+   "control": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/reports/report-date-field.tsx:14: the end date always carries the year."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/dates/date-picker.tsx:76-81: only at 400px wide or less, a single-year range hides its year (max-[400px]:sr-only); wider screens show it."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/date-field.tsx:147 and calendar/date-picker.tsx:19: compact() strips the year at every width when both ends share it."
+   },
+   "c-library": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/reports/summary-filters.tsx:46-48: the end date always carries the year."
+   },
+   "d-critic": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/reports/range-field.tsx:10-13: dateRange keeps the year when it is not the current one."
+   }
+  },
+  "fix": "Keep the year visible in the range trigger whenever it is not the current year, at every width."
+ },
+ {
+  "bug": "B17",
+  "name": "Old date ranges need many clicks",
+  "severity": "medium",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "components/reports/summary-filters.tsx:84-87: dates can be typed."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/date-field/date-field.tsx:205-232: month arrows only, no typed input or year jump."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/dates/date-picker.tsx:126-127,189-197: month arrows only, no typed input or year jump."
+   },
+   "b-impeccable": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/reports/date-field.tsx:38-71,141: typed From/To date inputs are in the popover."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/ui/date-popover.tsx:101-116: default caption, arrows only, no typed input or year dropdown (keyboard Shift+PageUp aside)."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/calendar/months.tsx:94-112: month arrows only (PageUp is one month), no typed input."
+   }
+  },
+  "fix": "Add typed From/To inputs or month and year dropdowns to the date popover."
+ },
+ {
+  "bug": "B18",
+  "name": "'Other' and the nameless group share one grey",
+  "severity": "low",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "components/reports/summary-donut.tsx:25-33: there is no 'Other' slice."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/summary-donut.tsx:33-36 and lib/reports/chart.ts:95: both use --muted-foreground."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "lib/reports/chart.ts:85,88-91 and summary-donut.tsx:25: both get QUIET."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/summary-donut.tsx:21: both are --muted-foreground; only the per-slice texture (slice-textures.tsx:5-15) differs."
+   },
+   "c-library": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/reports/summary-donut.tsx:30 and lib/reports/chart.ts:93: 'Other' has its own OTHER_SLICE colour."
+   },
+   "d-critic": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/reports/summary-donut.tsx:17,34: 'Other' has a lighter grey of its own."
+   }
+  },
+  "fix": "Give 'Other' its own colour, distinct from the missing-value grey."
+ },
+ {
+  "bug": "B19",
+  "name": "First and last slices share a palette colour",
+  "severity": "low",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "lib/reports/chart.ts:69-70: the ring-closing case is adjusted."
+   },
+   "control": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "lib/reports/chart.ts:35,93-95: eight distinct hues for at most eight slices, so none repeats."
+   },
+   "a-frontend-design": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "lib/reports/chart.ts:82-91: ten colours for at most nine slices, so none repeats."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/reports/summary-donut.tsx:23: chart-(i%5+1) gives slices 1 and 6 the same colour (textures differ)."
+   },
+   "c-library": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "lib/reports/chart.ts:89,95-97: eight hues for at most eight named slices."
+   },
+   "d-critic": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "lib/reports/chart.ts:96,99-101: eight series colours for at most eight named slices."
+   }
+  },
+  "fix": "Ensure the last slice never takes the first slice's colour (use more hues or shift the last one)."
+ },
+ {
+  "bug": "B20",
+  "name": "Small slices are matched to the legend by colour only",
+  "severity": "low",
+  "verdicts": {
+   "today": {
+    "v": "yes",
+    "evidence": "components/reports/summary-donut.tsx:44-72: no slice has a number; legend and ring are matched by shade or project colour only."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/reports/summary-donut.tsx:16,93-98: slices under 6% get no number."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/reports/summary-donut.tsx:16,83: slices under 6% get no number."
+   },
+   "b-impeccable": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/reports/summary-donut.tsx:54,66,84: every slice and legend swatch share a texture."
+   },
+   "c-library": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/reports/summary-donut.tsx:101,105: slices under 6% get no number."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": true,
+    "evidence": "components/reports/summary-donut.tsx:41,138: slices under 6% get no number; only a repeated colour gets a hatch, so two same-coloured projects are told apart."
+   }
+  },
+  "fix": "Number every slice (leader lines for thin ones) or give each a distinct texture matched in the legend."
+ },
+ {
+  "bug": "B21",
+  "name": "Later notices stop auto-dismissing",
+  "severity": "low",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "components/tracker/entry-toasts.tsx:37-42: each toast has a plain timer."
+   },
+   "control": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "Uses entry-toasts.tsx:37-42: plain per-toast timer."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/ui/notice.tsx:28-33,46-49,67: held stays true after Dismiss because NoticeBar stays mounted."
+   },
+   "b-impeccable": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "Uses entry-toasts.tsx: plain per-toast timer."
+   },
+   "c-library": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "Uses entry-toasts.tsx: plain per-toast timer."
+   },
+   "d-critic": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "Uses entry-toasts.tsx: plain per-toast timer."
+   }
+  },
+  "fix": "Reset held when the notice id changes or the notice is dismissed."
+ },
+ {
+  "bug": "B22",
+  "name": "Member search box disappears while its filter is on",
+  "severity": "low",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "app/(app)/team/page.tsx:51-74: there is no member search."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/team/team-view.tsx:67-68,106: the query still filters after the box unmounts under 10 members."
+   },
+   "a-frontend-design": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "app/(app)/team/team-view.tsx:38-39: the query is ignored when the list is not searchable."
+   },
+   "b-impeccable": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "app/(app)/team/team-board.tsx:27-28,47: the query still filters after the box unmounts under 10 members."
+   },
+   "c-library": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "app/(app)/team/team-view.tsx:29-31: needle is empty when not searchable."
+   },
+   "d-critic": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/team/team-view.tsx:33,50: the query is ignored when not searchable."
+   }
+  },
+  "fix": "Apply the query only while the search box is shown (or keep the box while a query is set)."
+ },
+ {
+  "bug": "B23",
+  "name": "Project name column collapses at mid widths",
+  "severity": "low",
+  "verdicts": {
+   "today": {
+    "v": "no",
+    "evidence": "components/projects/projects-view.tsx:66-70: about 200px is left for Name at 580px."
+   },
+   "control": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/projects/projects-view.tsx:126-131,302: about 73px for Name at 580px, and names wrap anywhere."
+   },
+   "a-frontend-design": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/projects/project-table.tsx:42-53,103: at 640px the fixed columns plus 22% Client leave about 43px for Name."
+   },
+   "b-impeccable": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/projects/project-table.tsx:60-72,102: about 109px at 580px; tight, but the name truncates on one line."
+   },
+   "c-library": {
+    "v": "no",
+    "inherited": false,
+    "evidence": "components/projects/projects-table.tsx:40-45,75: about 113px at 580px; tight, but the name truncates on one line."
+   },
+   "d-critic": {
+    "v": "yes",
+    "inherited": false,
+    "evidence": "components/projects/projects-table.tsx:60-65,89: about 89px at 580px (about 40px of text), and the name wraps."
+   }
+  },
+  "fix": "Give the Name column a minimum width: hide or narrow Client, Billable and Tracked at a larger container breakpoint."
+ }
+]
