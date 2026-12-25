@@ -585,6 +585,43 @@ test.describe("Clients page", () => {
     await expect(page.getByTestId("client-row")).toHaveText(["Acme Old"]);
   });
 
+  test("a second filter change made before the first has landed keeps it (B08)", async ({ page }) => {
+    await page.goto("/tracker");
+    await page.goto("/clients");
+    // The page the first change asks for is held, so the address bar still shows neither when the second is made.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(
+      (url) => url.pathname === "/clients",
+      async (route) => {
+        if (route.request().headers()["rsc"]) await held;
+        await route.fallback();
+      },
+    );
+    await page.getByLabel("Filter clients by status").selectOption("archived");
+    const searched = page.waitForRequest((request) => new URL(request.url()).searchParams.get("q") === "acme");
+    await page.getByLabel("Search clients").fill("acme");
+    await searched;
+    release();
+
+    await expect(page).toHaveURL(/[?&]q=acme(&|$)/);
+    await expect(page).toHaveURL(/[?&]status=archived(&|$)/);
+    await expect(page.getByLabel("Filter clients by status")).toHaveValue("archived");
+  });
+
+  test("a rename whose answer is lost says so and keeps what was typed", async ({ page, db, workspace }) => {
+    await seedClient(db, workspace, "Acme");
+    await page.goto("/clients");
+    await page.getByRole("button", { name: "Rename Acme" }).click();
+    await page.getByLabel("Client name").fill("Acme Ltd");
+    await loseNextAnswer(page);
+
+    await page.getByLabel("Client name").press("Enter");
+
+    await expect(page.getByTestId("client-row").getByRole("alert")).toHaveText("Couldn't confirm that Acme was renamed: no answer from the server. Check your connection and try again.");
+    await expect(page.getByLabel("Client name")).toHaveValue("Acme Ltd");
+  });
+
   test("a member sees the list read-only, with no add, rename or archive controls", async ({ page, browser }) => {
     await page.goto("/tracker");
     await page.goto("/clients");
