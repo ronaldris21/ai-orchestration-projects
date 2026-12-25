@@ -50,7 +50,7 @@ case "$1 $2" in
     for d in "$FAKE" "$FAKE"/pr*/; do
       d=${d%/}; [ -d "$d" ] || continue
       n=7; [ "$d" = "$FAKE" ] || n=${d##*/pr}
-      b=$(cat "$d/branch"); state=OPEN m=""; h=$(git -C "$o" rev-parse -q --verify "refs/heads/$b") || continue
+      b=$(cat "$d/branch"); state=OPEN m=""; h=$(git -C "$o" rev-parse -q --verify "refs/heads/$b" || git -C "$o" rev-parse -q --verify "refs/pull/$n/head") || continue
       [ ! -f "$d/merged" ] || { state=MERGED; m=$(cat "$d/merged"); h=$(git -C "$o" rev-parse "$m^2"); }
       [ ! -f "$d/closed" ] || state=CLOSED
       jq -n --argjson n "$n" --arg s "$state" --arg b "$b" --arg h "$h" --arg m "$m" --argjson fork "$([ -f "$d/fork" ] && echo true || echo false)" \
@@ -419,7 +419,7 @@ detail() { echo "$(why); $(grep '^status:' "$ticket"); out: $(cat "$FAKE/out"); 
 # waits <label> <pr> <open>: merged and bookkept, the ticket stays in review for the open PR, and no slot is returned.
 waits() {
   if [ $rc -eq 0 ] && in_status in-review && grep -q "· ai-merge · PR #$2 merged .*; still open: $3 · stays in-review\.$" "$ticket" \
-    && grep -q "merged PR #$2 .*-> in-review (still open: $3)$" "$ai/log.tsv" && [ ! -s "$FAKE/returned" ] && grep -q "stays in-review while $3 is open" "$FAKE/out"
+    && grep -q "merged PR #$2 .*-> in-review (still open: $3)$" "$ai/log.tsv" && [ ! -s "$FAKE/returned" ] && grep -q "stays in-review while $3 is open; after that, run this command again" "$FAKE/out"
   then ok "$1"; else bad "$1 ($(detail))"; fi
 }
 # leaves <label> <pr>: merged and bookkept, and the ticket is testing.
@@ -456,7 +456,8 @@ two; old=$(G rev-parse dev); run 8 "$B"; merge_dev; says "reviewer · REVIEW CHA
 
 # The list: an answer that cannot be read, or that may be cut off, sets nothing aside.
 for m in list-fails list-empty list-garbage list-full list-partial; do
-  two; mode "$m"; refused "two PRs: $m sets nothing aside" "approval" 0; done
+  two; mode "$m"; refused "two PRs: $m sets nothing aside" "approval" 0
+  yes_no "two PRs: $m is reported" grep -q 'cannot list the PRs of T-1' "$FAKE/err"; done
 two; touch "$FAKE/pr8/fork"; refused "a fork's PR sets nothing aside" "approval" 0
 two; git -C "$FAKE/origin.git" branch -q -m t/T-1-y t/T-10-y; echo t/T-10-y > "$FAKE/pr8/branch"; refused "another ticket's PR sets nothing aside" "approval" 0
 
@@ -467,6 +468,7 @@ fresh; other_pr 10 t/T-1-old; touch "$FAKE/pr10/closed"; run; landed "a closed P
 fresh; other_pr 10 t/T-1; run; waits "an open PR on the bare ticket branch keeps it in review" 7 '#10'
 two; run 7 "$A"; touch "$FAKE/pr8/closed"; run 7 "$A"
 yes_no "the second PR closed unmerged: running the first again moves the ticket" [ "$rc $(grep -c '^status: testing' "$ticket") $(grep -c 'PR #7 merged' "$ticket") $(grep -c '· ai-merge · no other PR of T-1 is open any more (after PR #7) · in-review → testing' "$ticket")" = "0 1 1 1" ]
+yes_no "and log.tsv has that move" grep -q "no other PR of T-1 open after PR #7 -> testing$" "$ai/log.tsv"
 two; run 7 "$A"; round8; run 8 "$B"; edit 's/^status: testing/status: in-review/' "$ticket"; before=$(records); run 7 "$A"
 same "a ticket back in review after both landed is not moved by running the first again"
 
@@ -484,11 +486,26 @@ refused "stacked: and for the lower one" "approval" 0
 two t/T-1-x; run 7 "$A"; waits "stacked: the upper PR's line does not stop the lower one" 7 '#8'
 round8; says "reviewer · REVIEW CHANGES @ $A"; run 8 "$B"; leaves "stacked, lower landed: its lines no longer count for the upper PR" 8
 
+# A rejection built on the approved commit may be of a commit this PR had and dropped, while another PR still holds it.
+two t/T-1-x; says "reviewer · REVIEW CHANGES @ $B. 1 blocking."; refused "a rejected commit built on the approved one counts while the PR is open" "approval" 0
+yes_no "and the refusal says why and what to do" grep -q 'a rejected commit built on the approved one; the reviewer writes a new line for #7' "$FAKE/err"
+reapprove; run; waits "a fresh line for this PR lets it through" 7 '#8'
+two t/T-1-x; run 7 "$A"; says "reviewer · REVIEW CHANGES @ $B. 1 blocking."; run 7 "$A"
+yes_no "once merged, a later rejection of the upper PR does not stop the bookkeeping" [ "$rc $(grep -c 'PR #7 merged' "$ticket")" = "0 1" ]
+
 # A stacked PR can land this one's commits on another base: that proves nothing about a line on them.
 two t/T-1-x; echo main > "$FAKE/pr8/base"; gh pr merge 8 --merge --match-head-commit "$B" 2>/dev/null
 says "reviewer · REVIEW CHANGES @ $A. 1 blocking."; refused "a line on this PR's own unlanded commit counts, though a stacked PR landed it elsewhere" "approval" 1
 # The search index can still list the merged PR as open.
 fresh; mode list-stale; run; landed "the merged PR listed as still open does not keep its own ticket in review"
+
+# Only refs/pull/8/head still has the commits of a closed PR whose branch was deleted.
+two; touch "$FAKE/pr8/closed"; git -C "$FAKE/origin.git" update-ref -d refs/heads/t/T-1-y; run; landed "a closed PR with its branch deleted: its verdict is still set aside"
+# In this head and not in the base: it is this PR's own commit, whatever a stacked PR did with it.
+two t/T-1-x; old=$A; echo 4 >> "$sp/src/a.ts"; push more; reapprove; echo main > "$FAKE/pr8/base"; gh pr merge 8 --merge --match-head-commit "$B" 2>/dev/null
+says "reviewer · REVIEW CHANGES @ $old. 1 blocking."; refused "a line on an earlier commit of this PR counts, though a stacked PR landed it elsewhere" "approval" 1
+two; says "reviewer · REVIEW CHANGES @ ${B:0:12}"; refused "two PRs: a short SHA counts, even of the other PR's commit" "approval" 0
+two; says "reviewer · REVIEW CHANGES @ $B, and the approved one too"; refused "two PRs: a line that is not the exact verdict form counts" "approval" 0
 
 # The other PR landed through a batch: GitHub reports it merged, with the batch's own merge of its head as mergeCommit.
 batched() {
