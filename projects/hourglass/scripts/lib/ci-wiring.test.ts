@@ -31,6 +31,15 @@ describe("pnpm pipeline ci takes a CI slot", () => {
   });
 });
 
+describe("pnpm pipeline ci type-checks as a fresh checkout does (CLK-429)", () => {
+  it("runCi clears the generated types before the first stage", () => {
+    const body = bodyOf("runCi");
+    const clear = body.indexOf("clearGeneratedTypes(PROJECT_ROOT);");
+    expect(clear, "runCi calls clearGeneratedTypes").toBeGreaterThan(-1);
+    expect(clear).toBeLessThan(body.indexOf("stagesFor("));
+  });
+});
+
 describe("an interrupted run records nothing", () => {
   it("ciRun skips the CI record once the cleanups have started", () => {
     const body = bodyOf("ciRun");

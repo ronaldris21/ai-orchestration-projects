@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { PASSWORD_CHANGED_COOKIE } from "@/lib/password-changed";
 import { getContext } from "@/server/context";
+import { DownloadEntries } from "./download-entries";
 import { OtherDevicesForm } from "./other-devices-form";
 import { PasswordForm } from "./password-form";
 import { ProfileForm } from "./profile-form";
@@ -19,6 +20,7 @@ export default async function ProfilePage() {
       <ProfileForm name={user.name} email={user.email} timezone={user.timezone} zones={zones} prefs={user.prefs} />
       <PasswordForm changed={changed} />
       <OtherDevicesForm />
+      <DownloadEntries />
     </div>
   );
 }
