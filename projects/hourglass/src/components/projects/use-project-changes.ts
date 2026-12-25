@@ -14,6 +14,14 @@ type Wanted = Move & { from: Element | null };
 
 const menuOf = (id: string) => document.querySelector<HTMLElement>(`[data-item-id="${id}"] button[aria-label^="More actions"]`);
 
+function hasShown({ gone, shown }: Move, projects: ProjectRowData[]): boolean {
+  const listed = (id: string) => projects.some((p) => p.id === id);
+  return !(gone && listed(gone)) && !(shown && !listed(shown));
+}
+
+/** Whether the person has put focus somewhere else since the press. */
+const movedOn = (from: Element | null) => ![null, document.body, from].includes(document.activeElement);
+
 /**
  * Where focus goes once a row has left or come back. A move happens only if the person has not moved focus themselves:
  * it is on nothing (its element went with the change) or still where it was at the press.
@@ -23,12 +31,9 @@ function useFocusAfter(projects: ProjectRowData[], fallback: React.RefObject<HTM
 
   useEffect(() => {
     const next = wanted.current;
-    if (!next) return;
-    const listed = (id: string) => projects.some((p) => p.id === id);
-    if ((next.gone && listed(next.gone)) || (next.shown && !listed(next.shown))) return;
+    if (!next || !hasShown(next, projects)) return;
     wanted.current = null;
-    const at = document.activeElement;
-    if (at && at !== document.body && at !== next.from) return;
+    if (movedOn(next.from)) return;
     ((next.focus && menuOf(next.focus)) || fallback.current)?.focus();
   }, [projects, fallback]);
 
