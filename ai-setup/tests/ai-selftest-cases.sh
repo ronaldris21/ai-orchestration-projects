@@ -108,7 +108,7 @@ for x in "templates/config.json {bad" "hooks/hooks.json " "templates/config.json
 done
 fresh; echo '{' > "$r/.claude-plugin/marketplace.json"; quick
 bad 'JSON files' "a marketplace file that does not parse"
-fresh; printf '{\n  "a": 1,\n  oops\n}\n' > "$q/templates/config.json"; quick
+fresh; printf '{\n  "a": 1,\n  "b" 2}' > "$q/templates/config.json"; quick
 ok "$([[ "$out" == *"templates/config.json: "*"parse error"*"at line 3, column "* ]] && echo 1)" "the parser's message and line are shown"
 for x in "0:" "2:{} {}"; do
   fresh; printf '%s' "${x#*:}" > "$q/templates/config.json"; quick
