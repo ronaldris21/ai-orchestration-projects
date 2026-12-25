@@ -60,7 +60,8 @@ export function useListFocus(rows: Rows, view: string, fallback: RefObject<HTMLE
 
   function leaving(id: string) {
     const at = latest.current.findIndex((r) => r.id === id);
-    return ask({ gone: id, next: (latest.current[at + 1] ?? latest.current[at - 1])?.id });
+    // A row that is not listed (an Undo under another search) has no neighbor.
+    return ask({ gone: id, next: at < 0 ? undefined : (latest.current[at + 1] ?? latest.current[at - 1])?.id });
   }
 
   /**

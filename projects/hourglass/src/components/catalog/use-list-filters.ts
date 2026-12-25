@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type RefObject } from "react";
 import { parsePage } from "@/lib/reports/summary-url";
 import type { ArchiveStatus } from "@/server/catalog-common";
 
@@ -17,6 +17,34 @@ export type ListFilters = {
   /** The list searched for `name` alone, every filter as on arrival. */
   show: (name: string) => void;
 };
+
+type Change = { status?: ArchiveStatus; q?: string };
+
+/** The URL's parameters with one change made to them, back on page 1. */
+function changed(sp: URLSearchParams, { status, q }: Change, params: Record<string, string | null>): URLSearchParams {
+  sp.delete("page");
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null) sp.delete(key);
+    else sp.set(key, value);
+  }
+  if (status === "active") sp.delete("status");
+  else if (status !== undefined) sp.set("status", status);
+  if (q?.trim()) sp.set("q", q.trim());
+  else if (q !== undefined) sp.delete("q");
+  return sp;
+}
+
+/** Back and Forward change the search under a list that stays mounted: the box follows. */
+function useFollowHistory(timer: RefObject<ReturnType<typeof setTimeout> | undefined>, setQuery: (value: string) => void) {
+  useEffect(() => {
+    function follow() {
+      clearTimeout(timer.current);
+      setQuery(new URLSearchParams(window.location.search).get("q") ?? "");
+    }
+    window.addEventListener("popstate", follow);
+    return () => window.removeEventListener("popstate", follow);
+  }, [timer, setQuery]);
+}
 
 /**
  * The status filter and the debounced search of a catalog list. The URL (`?status=`, `?q=`, `?page=`) is the source of
@@ -44,15 +72,7 @@ export function useListFilters(search: string, page?: number): ListFilters {
     pushing.current = false;
   }, [pending]);
 
-  // Back and Forward change the search under a list that stays mounted: the box follows.
-  useEffect(() => {
-    function follow() {
-      clearTimeout(timer.current);
-      setQueryState(new URLSearchParams(window.location.search).get("q") ?? "");
-    }
-    window.addEventListener("popstate", follow);
-    return () => window.removeEventListener("popstate", follow);
-  }, []);
+  useFollowHistory(timer, setQueryState);
 
   const latest = () => new URLSearchParams(asked.current ?? window.location.search);
 
@@ -73,23 +93,10 @@ export function useListFilters(search: string, page?: number): ListFilters {
     go(sp);
   });
 
-  function navigate(next: { status?: ArchiveStatus; q?: string }, params: Record<string, string | null> = {}) {
+  function navigate(next: Change, params: Record<string, string | null> = {}) {
     const sp = latest();
     pushing.current ||= sp.has("page");
-    sp.delete("page");
-    for (const [key, value] of Object.entries(params)) {
-      if (value === null) sp.delete(key);
-      else sp.set(key, value);
-    }
-    if (next.status !== undefined) {
-      if (next.status === "active") sp.delete("status");
-      else sp.set("status", next.status);
-    }
-    if (next.q !== undefined) {
-      if (next.q.trim()) sp.set("q", next.q.trim());
-      else sp.delete("q");
-    }
-    go(sp);
+    go(changed(sp, next, params));
   }
 
   function clearAll(keys: string[]) {
