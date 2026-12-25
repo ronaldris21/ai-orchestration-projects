@@ -1,7 +1,7 @@
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
-import { dateField, pickPreset, pickRange } from "./helpers";
+import { dateField, pickPreset, pickRange, typeDates } from "./helpers";
 
 // The server's clock can't be faked, so the user lives where today isn't Monday (the week start) and yesterday falls
 // in "This week". Honolulu and Kiritimati are 24 hours apart, so they are never both on Monday.
@@ -150,6 +150,16 @@ test("reports: a custom range from the URL and from the pickers shows the same r
 
   await pickPreset(page, "Last month");
   await expect(page).toHaveURL(/from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}&group=project/);
+});
+
+test("reports: From and To typed two years back show that range", async ({ page, db, workspace }) => {
+  await seedEntries(db, [{ userId: workspace.userId, workspaceId: workspace.id, start: at("2024-03-10", 10), seconds: 3600 }]);
+  await page.goto("/reports/summary");
+  await page.waitForLoadState("networkidle"); // the controls only work once the page has hydrated
+  await typeDates(page, { From: "2024-03-01", To: "2024-03-31" });
+  await expect(page).toHaveURL(/from=2024-03-01&to=2024-03-31/);
+  await expect(dateField(page)).toHaveAttribute("data-from", "2024-03-01");
+  await expect(page.getByTestId("summary-total")).toHaveText("1:00:00");
 });
 
 test("reports: signed out, /reports goes via /reports/summary to the login page and keeps the way back", async ({ browser }) => {
