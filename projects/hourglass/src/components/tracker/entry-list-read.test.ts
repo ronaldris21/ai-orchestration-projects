@@ -37,8 +37,10 @@ const entry = (id: string, start: string, description = id): EntryView => ({
 
 const recent = () => [entry("a", "2026-12-05T09:00:00Z"), entry("b", "2026-12-04T09:00:00Z")];
 const old = () => entry("c", "2026-11-12T09:00:00Z");
-type ListPage = { entries: EntryView[]; from: string; hasOlder: boolean; workspaceId: string };
-const page = (entries: EntryView[], from: string, hasOlder = false): ListPage => ({ entries, from, hasOlder, workspaceId: "w" });
+type ListPage = { entries: EntryView[]; from: string; hasOlder: boolean; workspaceId: string; readAt: number };
+/** Stands in for the server's clock: a page made later was read later. */
+let clock = 0;
+const page = (entries: EntryView[], from: string, hasOlder = false): ListPage => ({ entries, from, hasOlder, workspaceId: "w", readAt: ++clock });
 const serverPage = (entries = recent()) => page(entries, "2026-11-23", true);
 const answer = (value: ListPage) => ({ ok: true as const, value });
 const failed = { ok: false as const };
@@ -101,6 +103,18 @@ describe("reading the list again", () => {
     rendered.length = 0;
     await serve(serverPage([added(), ...recent()]));
     expect(rendered).toEqual(["d"]);
+  });
+
+  it("shows the newer of a read and a write's page, whichever reaches the screen first (CLK-413)", async () => {
+    const [a, b] = recent();
+    const writes = serverPage(); // read by the server before the read below, on screen after it
+    const { serve } = show({ loadSince: async () => answer(serverPage([a!, { ...b!, description: "saved since" }])) });
+    const rows = () => screen.getAllByTestId("entry-row").map((r) => r.textContent);
+    await focus();
+    await serve(writes);
+    expect(rows()).toEqual(["a", "saved since"]);
+    await serve(serverPage()); // a later write's page
+    expect(rows()).toEqual(["a", "b"]);
   });
 
   it("drops an answer from another workspace, after a focus and for Load more", async () => {
