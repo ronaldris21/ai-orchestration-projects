@@ -65,9 +65,12 @@ test("an admin creates a project for a new client inline, edits its color, archi
 
 test("a member sees projects read-only, with no Create button", async ({ page, browser }) => {
   await page.goto("/projects");
-  // An empty workspace offers one Create, in the empty state, and nothing to search.
+  // An empty workspace offers one Create, in the empty state, and nothing to search. The empty state is waited for
+  // first: the loading skeleton has no search field either.
+  const first = page.getByRole("button", { name: "Create your first project" });
+  await expect(first).toBeVisible();
   await expect(page.getByLabel("Search projects")).toHaveCount(0);
-  await page.getByRole("button", { name: "Create your first project" }).click();
+  await first.click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Project name").fill("Internal");
   await dialog.getByRole("button", { name: "Create" }).click();
