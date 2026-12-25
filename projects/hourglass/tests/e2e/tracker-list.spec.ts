@@ -2,6 +2,7 @@ import type { Page, Request } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
+import { serverElapsedSeconds } from "./fixtures/running-timer";
 
 // The server's clock can't be faked, so the user lives where today isn't Monday (the week start) and "Yesterday" falls
 // in "This week". Honolulu and Kiritimati are 24 hours apart, so they are never both on Monday.
@@ -98,7 +99,7 @@ test("a brand-new workspace shows the empty state", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
 });
 
-test("a brand-new workspace swaps the empty copy while the timer runs, on reload, and after Stop", async ({ page }) => {
+test("a brand-new workspace swaps the empty copy while the timer runs, on reload, and after Stop", async ({ page, db, workspace }) => {
   await page.goto("/tracker");
   const card = page.getByTestId("entry-list-empty");
   await expect(card).toContainText("No time tracked yet");
@@ -112,7 +113,7 @@ test("a brand-new workspace swaps the empty copy while the timer runs, on reload
   await expect(card).toContainText("Your timer is running");
   await expect(page.getByText("No time tracked yet")).toHaveCount(0);
   // A timer stopped under a second is discarded, so let it run past one second to get an entry.
-  await page.waitForTimeout(1_200);
+  await expect.poll(() => serverElapsedSeconds(db, workspace.userId)).toBeGreaterThanOrEqual(1);
   await page.evaluate(() => {
     const w = window as unknown as { __emptyCopySeen: boolean };
     w.__emptyCopySeen = false;
@@ -136,7 +137,7 @@ test("a timer that has not run a second is discarded: the card goes back to the 
   await expect(page.getByTestId("entry-row")).toHaveCount(0);
 });
 
-test("a timer stopped in another tab: the card never shows the idle copy before the entry", async ({ page, context }) => {
+test("a timer stopped in another tab: the card never shows the idle copy before the entry", async ({ page, context, db, workspace }) => {
   await page.goto("/tracker");
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
@@ -151,7 +152,7 @@ test("a timer stopped in another tab: the card never shows the idle copy before 
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
   });
   // The timer must run past one second before the other tab stops it, or the stop discards it.
-  await page.waitForTimeout(1_200);
+  await expect.poll(() => serverElapsedSeconds(db, workspace.userId)).toBeGreaterThanOrEqual(1);
   await other.getByRole("button", { name: "Stop" }).click();
   await expect(other.getByTestId("entry-row")).toHaveCount(1);
   await page.bringToFront();
@@ -506,7 +507,8 @@ test("after the session moved to another workspace, a focus and Load more leave 
     const response = answered();
     await read();
     await response;
-    await page.waitForTimeout(1_000); // nothing should change, so there is nothing to wait for
+    // eslint-disable-next-line no-restricted-properties -- proves the list stayed as it was: an absent change has no state to wait for
+    await page.waitForTimeout(1_000);
     await expect(loadMoreButton(page)).toBeEnabled();
     await expect(rows(page)).toHaveCount(1);
     await expect(rows(page)).toContainText("Here");

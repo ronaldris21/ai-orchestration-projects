@@ -20,6 +20,24 @@ export const QUALITY_RULES = {
   "max-params": ["warn", 4],
 };
 
+// CLK-91: an eslint-disable that lets a sleep through says why, after " -- ". tests/unit/wait-exemptions.test.ts counts them.
+const exemptionNeedsReason = {
+  create: (context) => ({
+    Program() {
+      for (const comment of context.sourceCode.getAllComments()) {
+        const directive = /^\s*eslint-disable(?:-next-line|-line)?(?![\w-])([^]*)$/.exec(comment.value);
+        if (!directive) continue;
+        const [rules, ...reason] = directive[1].split(/\s-{2,}(?:\s|$)/);
+        const names = rules.split(",").map((rule) => rule.trim());
+        const coversSleeps = rules.trim() === "" || names.includes("no-restricted-properties");
+        if (coversSleeps && !reason.join("").trim()) {
+          context.report({ loc: comment.loc, message: "This eslint-disable lets waitForTimeout through: give its reason after ' -- ' (CLK-91)." });
+        }
+      }
+    },
+  }),
+};
+
 // CLK-234: a local rule, because a second `no-restricted-syntax` block would replace the data-access one.
 const hourglassPlugin = {
   rules: {
@@ -72,6 +90,21 @@ const eslintConfig = defineConfig([
               message: "Import test from tests/e2e/fixtures (CSP violation collector, CLK-97).",
             },
           ],
+        },
+      ],
+    },
+  },
+  // CLK-91: a fixed sleep flakes on a loaded machine. No other block sets this rule, so nothing replaces it.
+  {
+    files: ["tests/**"],
+    plugins: { "hourglass-tests": { rules: { "exemption-needs-reason": exemptionNeedsReason } } },
+    rules: {
+      "hourglass-tests/exemption-needs-reason": "error",
+      "no-restricted-properties": [
+        "error",
+        {
+          property: "waitForTimeout",
+          message: "Wait for the state you need (expect, expect.poll, page.clock). An eslint-disable needs its reason after -- and a reviewer's yes (CLK-91).",
         },
       ],
     },
