@@ -241,6 +241,25 @@ test.describe("a row with something open in it, against an entry that moved or w
     await expect(days).toHaveCount(2);
   });
 
+  test("a save from a held row that has to ask shows its question there", async ({ page, db, workspace }) => {
+    await addEntry(db, workspace, "Workshop", new Date(noon(3).getTime() + 2 * HOUR), new Date(noon(3).getTime() + 3 * HOUR));
+    const id = await addEntry(db, workspace, "Review", noon(2), new Date(noon(2).getTime() + HOUR));
+    await page.goto("/tracker");
+    const asked = theRow(page).filter({ hasText: "Review" });
+    const headings = await page.getByTestId("entry-day").locator("h3").allInnerTexts();
+    await asked.getByTitle("Edit duration").click();
+    await changeElsewhere(page, db, id, startingAt(noon(3)), asked);
+
+    await page.getByLabel("Edit duration").fill("2:30");
+    await page.keyboard.press("Enter");
+    await expect(asked.getByTestId("entry-confirm-overlap")).toBeVisible();
+    await expect(page.getByTestId("entry-day").locator("h3")).toHaveText(headings);
+
+    await asked.getByRole("button", { name: "Save anyway" }).click();
+    await expect.poll(() => range(db, id)).toEqual([noon(3), new Date(noon(3).getTime() + 2.5 * HOUR)]);
+    await expect(page.getByTestId("entry-day")).toHaveCount(1);
+  });
+
   test("a move that arrives with a save's own page leaves the open editor alone too", async ({ page, db, workspace }) => {
     const { id, day } = await openReview(page, db, workspace);
     const write = await hold(page, (route) => /"billable"/.test(route.request().postData() ?? ""));
