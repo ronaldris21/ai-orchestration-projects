@@ -130,6 +130,8 @@ test("a row this tab has already edited sends only the typed time (CLK-418)", as
   await field(page, "End time").fill("10:30");
   await save(page);
   await expect.poll(() => storedRange(db, id)).toEqual([at("09:00"), at("10:30")]);
+  // Answered, not only stored: a focus read asked before the answer gives way to the answer's page.
+  await expect(field(page, "End time")).toHaveCount(0);
 
   // The row goes on showing this tab's own times (CLK-413), so the editor can't know the newer start.
   await changeElsewhere(page, db, id, times(at("08:00"), at("10:30")));

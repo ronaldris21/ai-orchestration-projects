@@ -117,6 +117,7 @@ const NOTHING_TO_OVERWRITE: Record<string, string> = {
   "app/(app)/profile/other-devices-form.tsx": "a button",
   "app/(app)/settings/currency-form.tsx": "shows the saved currency until one is picked",
   "app/(app)/team/team-forms.tsx": "an invite creates; a role select remounts on the saved role",
+  "components/calendar/create-entry-dialog.tsx": "creates",
   "components/catalog/add-name-form.tsx": "creates",
   "components/tracker/manual-entry-form.tsx": "creates",
   "components/tracker/entry-confirm.tsx": "the buttons of an editor, no field",
