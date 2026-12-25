@@ -24,6 +24,7 @@ depends_on:              # [CLK-7] tickets whose code this one needs; empty = ca
 touches:                 # files it changes, e.g. src/server/tags.ts, docs/; overlap = don't run in parallel
 risk:                    # high when this, touches or the diff matches riskPaths on origin/dev (bin/ai-risk); high = plan approved before code. Without one, ai-assign also refuses an empty or vague touches:
 size-exception:          # reason, if a high-risk diff must exceed 400 non-test lines
+ui:                      # true when what is on screen changes, else false; false on a UI path in touches needs a reason on the same line
 ---
 
 ## Story
@@ -39,6 +40,8 @@ Out of scope: offline mode.
 ## Log
 - 2026-12-05 22:10 · pm · created from owner request.
 ```
+
+Where config.json sets `"uiScenes": true`, a `ready` ticket with `ui: true` needs a `## Scenes` section: paste `templates/ui-scenes.md`, check with `ai-ticket-check --scenes <file>`.
 
 Changing status: update `status` in the frontmatter **and** append a log line in the same edit. The log is append-only.
 Find tickets with `grep -l '^status: ready' "$AI_SETUP_TICKETS"/*.md`.

@@ -9,7 +9,7 @@
 # Config, from the PR's base branch, else this checkout:
 #   "evidence": {"ui": [path prefixes], "baselines": "<folder>", "interaction": "<regex>", "record": "<optional>"}
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
+here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"; . "$here/_ai-ui.sh"
 die() { echo "ai-pr-evidence: $*" >&2; exit 1; }
 usage="usage: ai-pr-evidence [--dry-run | --check] <PR number>"
 
@@ -45,8 +45,7 @@ if [ "$(field state)" = OPEN ] && have "origin/$base"; then ref="origin/$base"; 
 mb=$(git merge-base "$ref" "$head") || die "no merge base between $ref and $head"
 
 # --- what the diff is
-cfg=$(git show "$ref:$pre.ai-setup/config.json" 2>/dev/null | jq -c '.evidence // empty' 2>/dev/null) || cfg=""
-[ -n "$cfg" ] || cfg=$(jq -c '.evidence // empty' "$AI_CONFIG") || die "cannot read $AI_CONFIG"
+cfg=$(ai_evidence "$ref" "$pre" "$AI_CONFIG") || die "cannot read $AI_CONFIG"
 kind=none lines=0 bdir="" record_cmd=""
 changes='[]' stills='[]' ui='[]'
 if [ -n "$cfg" ]; then
