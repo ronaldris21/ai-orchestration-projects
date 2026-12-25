@@ -60,6 +60,28 @@ test.describe("signed out", () => {
     await expect(page.getByRole("region", { name: "Pricing" })).toBeInViewport();
   });
 
+  test("only the first view's picture loads eagerly, at high priority (CLK-415)", async ({ page }) => {
+    await page.goto("/");
+    const how = await shots(page).evaluateAll((images: HTMLImageElement[]) => images.map((el) => `${el.loading} ${el.fetchPriority}`));
+    // Each picture is two images, one per theme, and the first picture is the hero's.
+    expect(how).toEqual(["eager high", "eager high", "lazy auto", "lazy auto", "lazy auto", "lazy auto"]);
+  });
+
+  test("the first view's picture is asked for before the page has its styles (CLK-415)", async ({ page }) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/*.css", async (route) => {
+      await held;
+      await route.continue();
+    });
+    // A lazy image waits for layout, and there is no layout while a stylesheet is on its way.
+    const hero = page.waitForRequest((request) => /\/tracker-light\.[^/]*webp$/.test(request.url()));
+    await page.goto("/", { waitUntil: "commit" });
+    await hero;
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  });
+
   for (const theme of ["light", "dark"] as const) {
     test.describe(theme, () => {
       test.use({ colorScheme: theme });

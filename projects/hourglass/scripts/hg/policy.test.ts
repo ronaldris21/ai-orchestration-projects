@@ -221,6 +221,13 @@ describe("refusal (customer-workspace guard)", () => {
     for (const [, command] of readOnly) expect(refusal(command, prod("Nomad Dev"))).toBeNull();
   });
 
+  // CLK-415: `/` has no header with a workspace either, but nothing on the landing page needs a write, so it stays refused.
+  it("refuses mutating steps on `/`, the public landing page", () => {
+    const landing: PageFacts = { access: "write", workspace: null, pathname: "/", heading: "Know where your time went" };
+    for (const [, command] of mutating) expect(refusal(command, landing)).toBe(UNKNOWN_WORKSPACE_ERROR);
+    for (const [, command] of readOnly) expect(refusal(command, landing)).toBeNull();
+  });
+
   it("refuses mutating steps on an app page whose header has no workspace name", () => {
     expect(refusal({ name: "timer", action: "start" }, app(null))).toBe(UNKNOWN_WORKSPACE_ERROR);
     expect(refusal({ name: "timer", action: "state" }, app(null))).toBeNull();
