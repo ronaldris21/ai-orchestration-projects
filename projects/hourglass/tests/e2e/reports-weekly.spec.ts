@@ -143,6 +143,27 @@ test("reports weekly: grouping by user turns the rows into people, with members 
   await expect(rows).toHaveCount(3);
 });
 
+test("reports weekly: the grouping control keeps focus when changing it empties or fills the week", async ({ page, addMember }) => {
+  await addMember("Ada Member");
+  // Nobody has tracked anything: by user the members are the rows, by project there are none.
+  await page.goto(`${WEEK}&group=user&idle=1`);
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByTestId("weekly-row")).toHaveCount(2);
+  const grouping = page.getByRole("group", { name: "Group by" });
+
+  const byProject = grouping.getByRole("button", { name: "Project" });
+  await byProject.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("weekly-empty")).toBeVisible();
+  await expect(byProject).toBeFocused();
+
+  const byUser = grouping.getByRole("button", { name: "User" });
+  await byUser.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("weekly-row")).toHaveCount(2);
+  await expect(byUser).toBeFocused();
+});
+
 test("reports weekly: a member sees only their own time, whatever the URL asks for", async ({ page, db, workspace, addMember }) => {
   const ada = await addMember("Ada Member");
   await seed(db, workspace, ada.userId);
@@ -174,8 +195,26 @@ test.describe("at 375", () => {
     expect([week.x, week.width]).toEqual([form.x, form.width]);
 
     const scroller = page.getByTestId("weekly-grid").locator('[data-slot="table-container"]');
+    // Two whole days sit between the name and the total, and no third one shows in part.
+    const days = () =>
+      scroller.evaluate((el) => {
+        const [name, ...rest] = [...el.querySelectorAll("thead th")].map((th) => th.getBoundingClientRect());
+        const total = rest.pop()!;
+        const inWindow = rest.filter((day) => day.right > name!.right + 1 && day.left < total.left - 1);
+        return { shown: inWindow.length, cut: inWindow.filter((day) => day.left < name!.right - 1 || day.right > total.left + 1).length };
+      });
+    expect(await days()).toEqual({ shown: 2, cut: 0 });
+    // The grid says which way more days are hidden: only ahead at rest, both ways in the middle, only behind at the end.
+    const grid = page.getByTestId("weekly-grid");
+    await expect(grid).toHaveAttribute("data-more-end", "");
+    await expect(grid).not.toHaveAttribute("data-more-start", "");
+    await scroller.evaluate((el) => el.scrollBy({ left: 100 }));
+    await expect.poll(days).toEqual({ shown: 2, cut: 0 });
+    await expect(grid).toHaveAttribute("data-more-start", "");
+    await expect(grid).toHaveAttribute("data-more-end", "");
     await scroller.evaluate((el) => (el.scrollLeft = el.scrollWidth));
     expect(await scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    await expect(grid).not.toHaveAttribute("data-more-end", "");
     const names = [page.getByRole("columnheader").first(), page.getByTestId("weekly-row").first().getByRole("rowheader"), page.getByTestId("weekly-total-row").getByRole("rowheader")];
     for (const name of names) {
       await expect(name).toBeInViewport({ ratio: 1 });

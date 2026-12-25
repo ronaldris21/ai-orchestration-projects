@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { isUuid } from "@/server/catalog-common";
 import { displayRefs } from "@/server/entry-refs";
-import { createEntry, getRunning, startTimer, stopTimer, updateRunningTimer, type EntryResult, type EntryView } from "@/server/time-entries";
+import { createEntry, getRunning, startTimer, updateRunningTimer, type EntryResult, type EntryView } from "@/server/time-entries";
+import { sincePress } from "@/server/time-entry-input";
 import { toConcernsWire, type Confirmable } from "./concerns-wire";
 import { failure, type RunningTimer, type TimerActionResult, type TimerSnapshot } from "./timer-types";
 
@@ -19,8 +20,6 @@ const toRunning = (e: EntryView): RunningTimer => ({
 const NOT_RUNNING = { ok: false, error: "This timer isn't running anymore.", code: "not_found" } as const;
 
 const timerId = z.guid().nullable().default(null);
-/** How long ago Stop was pressed. The bound is only sanity; what may end an entry is `startTimer`'s and `stopTimer`'s call. */
-const sincePress = z.int().min(0).max(31_536_000_000);
 const startRefs = z.strictObject({ expected: timerId, stopping: z.strictObject({ id: z.guid(), agoMs: sincePress }).nullable().default(null) });
 
 function shape<T, U>(r: EntryResult<T>, map: (v: T) => U): TimerActionResult<U> {
@@ -55,15 +54,6 @@ export async function startTimerAction(
   if (!r.ok) return failure(r);
   const running = await runningAfter(r.value.entry.id);
   return running.ok ? { ok: true, value: { running: running.value, serverNow: new Date().toISOString() } } : running;
-}
-
-/** Stops the timer with this id only. `agoMs`: how long ago Stop was pressed, when the entry ends then and not now. */
-export async function stopTimerAction(id: string, agoMs?: number): Promise<TimerActionResult<{ durationSeconds: number | null; discarded: boolean }>> {
-  const ago = sincePress.optional().safeParse(agoMs);
-  if (!isUuid(id) || !ago.success) return NOT_RUNNING;
-  const r = await stopTimer({ id, agoMs: ago.data });
-  revalidatePath("/tracker");
-  return shape(r, (v) => ({ durationSeconds: v.entry.durationSeconds, discarded: v.discarded }));
 }
 
 export async function updateTimerAction(

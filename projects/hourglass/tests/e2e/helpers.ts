@@ -1,4 +1,5 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Request } from "@playwright/test";
+import type postgres from "postgres";
 
 export const PASSWORD = "correct-horse-42";
 
@@ -18,12 +19,12 @@ export async function shownBox(locator: Locator) {
 }
 
 /**
- * Waits until the calendar's grid is at its opening position, 07:00. TimeGrid puts it there in a layout effect, so from
- * then on the page is shown and hydrated: a click is heard, the grid no longer moves between two box reads, and
- * Playwright has no reason to scroll to a morning block itself.
+ * Waits until the calendar's grid is at its opening position. TimeGrid puts it there in a layout effect and then marks
+ * the scroller ready, so from then on the page is shown and hydrated: a click is heard, and the grid no longer moves
+ * between two box reads.
  */
 export async function calendarOpened(page: Page) {
-  await expect(page.getByTestId("calendar-scroll")).toHaveJSProperty("scrollTop", 420);
+  await expect(page.getByTestId("calendar-scroll")).toHaveAttribute("data-ready", "");
 }
 
 /**
@@ -36,6 +37,33 @@ export async function submitted(page: Page, submit: () => Promise<unknown>) {
   const answer = page.waitForResponse((r) => r.request().method() === "POST" && r.request().postData() !== "[]" && ("next-action" in r.request().headers() || r.request().isNavigationRequest()));
   await submit();
   await answer;
+}
+
+/** Where every Stop goes, whichever page it is pressed on (CLK-354): a pattern for `page.route`. */
+export const STOP_ROUTE = "**/tracker/stop";
+
+/** A Stop of the timer `id`. */
+export const isStopOf = (r: Request, id: string) =>
+  r.method() === "POST" && new URL(r.url()).pathname === "/tracker/stop" && (r.postDataJSON() as { id?: string }).id === id;
+
+export const stopCookies = async (page: Page) => (await page.context().cookies()).filter((c) => c.name === "hourglass-stopping");
+
+/** Focus makes the page read the timer, as coming back to the tab does. */
+export const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+export const dbClock = async (db: postgres.Sql) => (await db<{ now: Date }[]>`select clock_timestamp() as now`)[0]!.now.getTime();
+
+/** Returns once the database's clock is `ms` past `from`, so that what arrives now arrives that much after it. */
+export const serverTimePasses = (db: postgres.Sql, from: number, ms: number) => expect.poll(async () => (await dbClock(db)) - from, { timeout: ms * 3 }).toBeGreaterThan(ms);
+
+/** Watches for `selector` from now on. The answer says whether it showed, however briefly. */
+export async function watchFor(page: Page, selector: string) {
+  await page.evaluate((shown) => {
+    new MutationObserver(() => {
+      if (document.querySelector(shown)) Object.assign(window, { wasShown: true });
+    }).observe(document.body, { subtree: true, childList: true });
+  }, selector);
+  return () => page.evaluate(() => "wasShown" in window);
 }
 
 /** Signs up a brand-new user with their own workspace and waits for the tracker. */

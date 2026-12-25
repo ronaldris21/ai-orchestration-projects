@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
+import { dateField, pickPreset, shownBox } from "./helpers";
 
 test.use({ timezoneId: "UTC" });
 
@@ -61,7 +62,7 @@ test("detailed: an admin changes a member's duration for last week, and the summ
   await expect(total(page)).toHaveText("1:30:00");
   await page.getByRole("link", { name: "Detailed" }).click();
   await expect(page).toHaveURL(new RegExp(`/reports/detailed\\?${lastWeek()}`));
-  await expect(page.getByLabel("Date range")).toHaveValue("lastWeek");
+  await expect(dateField(page)).toHaveAttribute("data-preset", "lastWeek");
   await expect(page).toHaveTitle("Detailed report · Hourglass");
   await expect(rows(page)).toHaveCount(2);
   await expect(rows(page).first()).toContainText("Ada's build");
@@ -148,6 +149,46 @@ test("detailed: at 375 the overlap question and both its answers are on screen t
   }
 });
 
+test("detailed: at 375 Tab goes through a row as it reads, and the tags cover nobody's name", async ({ page, db, workspace, addMember }) => {
+  await db`update workspace_members set role = 'admin' where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
+  const name = "Mireille Dubois-Laurent de la Fontaine";
+  const member = await addMember(name);
+  await db`insert into projects (workspace_id, name, color) values (${workspace.id}, 'Website redesign', '#2563eb')`;
+  await seed(db, workspace, [{ userId: member.userId, description: "Draft" }]);
+  const [tag] = await db<{ id: string }[]>`insert into tags (workspace_id, name) values (${workspace.id}, 'design') returning id`;
+  await db`insert into time_entry_tags (time_entry_id, tag_id, workspace_id) select id, ${tag!.id}, ${workspace.id} from time_entries where workspace_id = ${workspace.id}`;
+  await db`update time_entries set project_id = (select id from projects where workspace_id = ${workspace.id}) where workspace_id = ${workspace.id}`;
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, `/reports/detailed?${lastWeek()}`);
+  const entry = rows(page).first();
+
+  const controls = await entry.locator("button:visible").count();
+  const seen: { x: number; y: number }[] = [];
+  await entry.locator("button:visible").first().focus();
+  for (let i = 0; i < controls; i++) {
+    seen.push(
+      await page.evaluate(() => {
+        const box = document.activeElement!.getBoundingClientRect();
+        return { x: box.x, y: box.y + box.height / 2 };
+      }),
+    );
+    await page.keyboard.press("Tab");
+  }
+  // Each stop is further along its line, or on a line below: lines are over 16px apart, controls of one line are not.
+  for (const [i, next] of seen.slice(1).entries()) {
+    const at = seen[i]!;
+    const sameLine = Math.abs(next.y - at.y) < 16;
+    expect(sameLine ? next.x > at.x : next.y > at.y, `stop ${i + 1} after stop ${i}: ${JSON.stringify([at, next])}`).toBe(true);
+  }
+
+  const [who, tags] = await Promise.all([entry.locator('[data-testid="detailed-date"] + span'), entry.getByTestId("tag-picker")].map(shownBox));
+  const apart = who!.x + who!.width <= tags!.x || tags!.x + tags!.width <= who!.x || who!.y + who!.height <= tags!.y || tags!.y + tags!.height <= who!.y;
+  expect(apart, JSON.stringify({ who, tags })).toBe(true);
+  expect(who!.x + who!.width).toBeLessThanOrEqual(375);
+  const [date, duration] = await Promise.all([entry.getByTestId("detailed-date"), entry.getByTestId("entry-duration")].map(shownBox));
+  expect(date!.x + date!.width, "the duration is printed over the time").toBeLessThanOrEqual(duration!.x);
+});
+
 test("detailed: a delete takes the row and its time away, and Undo brings both back", async ({ page, db, workspace }) => {
   await seed(db, workspace, [{ description: "Only one" }]);
   await open(page, `/reports/detailed?${lastWeek()}`);
@@ -229,7 +270,7 @@ test("detailed: the range and filters stay when switching between any two report
     await expect(filters.getByLabel("Billable")).toHaveValue("yes");
     await expect(filters.getByLabel("Description contains")).toHaveValue("Deploy");
     if (tab === "Weekly") await expect(page.getByTestId("week-label")).toBeVisible();
-    else await expect(page.getByLabel("To", { exact: true })).toHaveValue(addDays(monday(), 11));
+    else await expect(dateField(page)).toHaveAttribute("data-to", addDays(monday(), 11));
   }
 });
 
@@ -259,7 +300,7 @@ test("detailed: a week that starts on Sunday runs Sunday to Saturday", async ({ 
   await db`update "user" set week_start = 'sunday' where id = ${workspace.userId}`;
   const sunday = addDays(startOfWeekDate(localDate(new Date(), "UTC"), 0), -7);
   await open(page, "/reports/detailed");
-  await page.getByLabel("Date range").selectOption("lastWeek");
+  await pickPreset(page, "Last week");
   await expect(page).toHaveURL(new RegExp(`from=${sunday}&to=${addDays(sunday, 6)}`));
   // On a Sunday, the Sunday-first week is one week past the Monday-first one the seed counts from.
   const onSunday = new Date().getUTCDay() === 0;
