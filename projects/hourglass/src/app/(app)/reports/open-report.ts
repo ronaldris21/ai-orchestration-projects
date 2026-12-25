@@ -22,5 +22,5 @@ export async function openWeeklyReport(searchParams: ReportSearchParams) {
   const ctx = await getContext();
   const fmt = createFormatter(displayPrefs(ctx.user));
   const asked = parseWeeklyParams(await searchParams, localDate(new Date(), fmt.timeZone));
-  return { fmt, asked, input: { day: asked.from, group: asked.group, idle: asked.idle, filters: asked.filters } };
+  return { ctx, fmt, asked, input: { day: asked.from, group: asked.group, idle: asked.idle, filters: asked.filters } };
 }

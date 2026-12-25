@@ -7,6 +7,7 @@ import { clientOptions } from "@/db/client";
 import * as schema from "@/db/schema";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import type { Context } from "@/server/context";
+import { parseCsv } from "./helpers/parse-csv";
 
 const current = vi.hoisted(() => ({ ctx: null as Context | null }));
 const database = vi.hoisted(() => ({ slow: null as unknown }));
@@ -76,30 +77,6 @@ async function addEntries(workspaceId: string, userId: string, seeds: Seed[]) {
       })),
     )
     .returning();
-}
-
-/** RFC 4180, so the assertions read cells and not text. */
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [[]];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
-    if (quoted) {
-      if (c !== '"') cell += c;
-      else if (text[i + 1] === '"') cell += text[++i];
-      else quoted = false;
-    } else if (c === '"') quoted = true;
-    else if (c === "," || (c === "\r" && text[i + 1] === "\n")) {
-      rows.at(-1)!.push(cell);
-      cell = "";
-      if (c === "\r") {
-        rows.push([]);
-        i++;
-      }
-    } else cell += c;
-  }
-  return rows.slice(0, -1);
 }
 
 const request = (query: string) => GET(new NextRequest(`http://localhost/reports/export?${query}`));

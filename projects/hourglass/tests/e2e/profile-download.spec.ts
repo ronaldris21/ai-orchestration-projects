@@ -1,13 +1,13 @@
 // CLK-405: "Download my time entries" on the Profile page. Entries sit at fixed UTC instants, so nothing here depends on
 // the time of day the run happens.
 import { readFile } from "node:fs/promises";
-import type { Page, Request } from "@playwright/test";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
 
 test.use({ timezoneId: "UTC" });
-// The server makes one file at a time, whoever asks, so these tests must not press the button side by side.
-test.describe.configure({ mode: "default" });
 
 const HEADER = "Date,Start,End,Client,Project,Description,Tags,Billable,Duration (h:mm:ss),Duration (decimal hours)";
 const NAME = "Download my time entries";
@@ -20,7 +20,7 @@ async function addEntry(db: postgres.Sql, workspaceId: string, userId: string, d
 const lines = (text: string) => text.replace(/^\uFEFF/, "").split("\r\n").slice(0, -1);
 const row = (day: string, description: string) => `${day},${day} 09:00,${day} 10:00,,,${description},,No,1:00:00,1.000000`;
 
-const isAction = (request: Request) => request.method() === "POST" && "next-action" in request.headers();
+const FILE = "/profile/export";
 
 /** Runs `ask` and reads the file the browser saves. */
 async function saved(page: Page, ask: () => Promise<unknown>) {
@@ -53,12 +53,9 @@ test("download: the file holds only the caller's own time in the current workspa
   await expect(button).toBeFocused();
   expect((await saved(page, () => page.keyboard.press("Enter"))).lines).toEqual(mine);
 
-  // Nothing in the request says whose rows these are: ids written into what the browser sends change nothing.
-  await page.route("**/profile", (route) =>
-    isAction(route.request()) ? route.continue({ postData: JSON.stringify([{ userId: teammate.userId, workspaceId: other!.id }]) }) : route.continue(),
-  );
-  expect((await saved(page, () => button.click())).lines).toEqual(mine);
-  await page.unroute("**/profile");
+  // Nothing in the request says whose rows these are: ids written into the address change nothing.
+  const forged = await page.request.get(`${FILE}?userId=${teammate.userId}&workspaceId=${other!.id}&workspace=${other!.id}`);
+  expect(lines(await forged.text())).toEqual(mine);
 
   for (const role of ["admin", "member"]) {
     await db`update workspace_members set role = ${role} where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
@@ -75,46 +72,77 @@ test("download: with no time the file is the header row only", async ({ page }) 
   expect((await saved(page, () => page.getByRole("button", { name: NAME }).click())).lines).toEqual([HEADER]);
 });
 
-test("download: a signed-out visitor gets no file, even replaying the request the button sends", async ({ page, db, workspace, browser }) => {
+test("download: a signed-out visitor gets no file, and a session that ended is said on the page", async ({ page, db, workspace, browser }) => {
   await addEntry(db, workspace.id, workspace.userId, "Private work", "2026-11-03");
   await page.goto("/profile");
   await page.waitForLoadState("networkidle");
   const button = page.getByRole("button", { name: NAME });
-  const [sent, file] = await Promise.all([page.waitForRequest(isAction), saved(page, () => button.click())]);
-  expect(file.lines).toHaveLength(2);
+  expect((await saved(page, () => button.click())).lines).toHaveLength(2);
 
-  const headers = await sent.allHeaders();
-  delete headers["cookie"];
-  const replay = { headers, data: sent.postData()!, maxRedirects: 0 };
   const session = (await page.context().cookies()).find((c) => c.name.endsWith("session_token"))!;
+  const url = new URL(FILE, page.url()).href;
   const stranger = await browser.newContext(SIGNED_OUT);
-  // The same request with the session is answered with the file, so a replay is a real attempt.
-  expect(await (await page.request.post(sent.url(), replay)).text()).toContain("Private work");
   for (const cookie of [null, "forged"]) {
     if (cookie) await stranger.addCookies([{ ...session, value: cookie }]);
-    const res = await stranger.request.post(sent.url(), replay);
-    expect(`${res.headers()["location"] ?? ""} ${res.headers()["x-action-redirect"] ?? ""}`).toContain("/login");
+    const res = await stranger.request.get(url, { maxRedirects: 0 });
+    expect(res.status()).toBe(307);
+    expect(res.headers()["location"]).toContain("/login");
     expect(await res.text()).not.toContain("Private work");
   }
   await stranger.close();
 
-  // A session that ended since the page loaded: no file. The server no longer knows it, so it sends the page to sign in.
+  // A session that ended since the page loaded: no file, and the page stays with how to come back.
   let downloads = 0;
   page.on("download", () => (downloads += 1));
+  await page.getByLabel("Name", { exact: true }).fill("Typed, not saved");
   await page.context().addCookies([{ ...session, value: "forged" }]);
   await button.click();
-  await expect(page).toHaveURL(/\/login/);
-  expect(downloads).toBe(0);
+  const error = page.getByTestId("form-error");
+  await expect(error).toHaveText("Couldn't download your time entries: you are signed out. Log in in a new tab, then try again.");
+  await expect(page.getByRole("link", { name: "Log in in a new tab" })).toHaveAttribute("href", "/login?next=%2Fprofile");
 
-  // With no cookie at all the request never reaches the action: the card says how to come back.
+  // Signed in again, the next press clears it; with no cookie at all it is said again.
   await page.context().addCookies([session]);
-  await page.goto("/profile");
-  await page.waitForLoadState("networkidle");
+  await saved(page, () => button.click());
+  await expect(error).toHaveCount(0);
   await page.context().clearCookies();
   await button.click();
-  await expect(page.getByTestId("form-error")).toHaveText("Couldn't download your time entries: you are signed out. Log in in a new tab, then try again.");
-  await expect(page.getByRole("link", { name: "Log in in a new tab" })).toHaveAttribute("href", "/login?next=%2Fprofile");
-  expect(downloads).toBe(0);
+  await expect(error).toContainText("you are signed out");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Typed, not saved");
+  expect(downloads).toBe(1);
+});
+
+test("download: someone who was removed from their only workspace goes to the page that says so", async ({ page, db, workspace }) => {
+  await page.goto("/profile");
+  await page.waitForLoadState("networkidle");
+  const left = await db`delete from workspace_members where user_id = ${workspace.userId} returning workspace_id, user_id, role`;
+  try {
+    await page.getByRole("button", { name: NAME }).click();
+    await expect(page).toHaveURL(/\/welcome$/);
+  } finally {
+    await db`insert into workspace_members ${db([...left])}`;
+  }
+});
+
+test("download: a connection cut half way saves nothing and says so", async ({ page }) => {
+  // Answers as the app does, and breaks off after the first lines.
+  const broken = createServer((_, res) => {
+    res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="half.csv"' });
+    res.write(`${HEADER}\r\n${row("2026-11-03", "First half")}\r\n`, () => setTimeout(() => res.destroy(), 100));
+  });
+  await new Promise<void>((resolve) => broken.listen(0, "127.0.0.1", resolve));
+  try {
+    await page.route(`**${FILE}`, (route) => route.continue({ url: `http://127.0.0.1:${(broken.address() as AddressInfo).port}/` }));
+    await page.goto("/profile");
+    await page.waitForLoadState("networkidle");
+    let downloads = 0;
+    page.on("download", () => (downloads += 1));
+    await page.getByRole("button", { name: NAME }).click();
+    await expect(page.getByTestId("form-error")).toHaveText("Couldn't download your time entries: no answer from the server. Check your connection and try again.");
+    expect(downloads).toBe(0);
+  } finally {
+    broken.close();
+  }
 });
 
 test("download: past 50,000 entries the page says so and saves nothing", async ({ page, db, workspace }) => {
@@ -146,8 +174,7 @@ test("download: a wait shows on the button, and a failure is said with what was 
   let requests = 0;
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
-  await page.route("**/profile", async (route) => {
-    if (!isAction(route.request())) return route.continue();
+  await page.route(`**${FILE}`, async (route) => {
     requests += 1;
     await held;
     await route.fulfill({ status: 500, contentType: "text/plain", body: "boom" });
@@ -162,7 +189,7 @@ test("download: a wait shows on the button, and a failure is said with what was 
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Typed, not saved");
 
   // The next try clears the message.
-  await page.unroute("**/profile");
+  await page.unroute(`**${FILE}`);
   await saved(page, () => button.click());
   await expect(error).toHaveCount(0);
 });
