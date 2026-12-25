@@ -1,0 +1,138 @@
+{
+ "judge": "user/team/batch4",
+ "page": "team",
+ "results": [
+  {
+   "id": "360",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT has a clear 'Team 12 people' title with the invite form set apart; LEFT runs title, label, field and button together in one line.",
+    "grouping": "7-inviting: RIGHT keeps role, expiry, Copy link and Revoke in order at the row end; LEFT puts Copy link between expiry and role. But LEFT lines invite roles up with member roles, so neither clearly wins.",
+    "density": "1-list: LEFT starts the list right under one toolbar line and shows two pending invites; RIGHT spends an extra row on search and shows barely one.",
+    "states": "6-phone: RIGHT cuts every name to 'Agency Perso...' so 27 people look the same; LEFT shows each full name and email.",
+    "readability": "1-list and 6-phone: LEFT wraps the long name and email in full and gives the owner a badge; RIGHT cuts both, and cuts ordinary names on phones.",
+    "overall": "6-phone, 27 people: on RIGHT I can't tell whose role I'm changing or who I'm removing."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT lets me identify every person on any screen, while RIGHT's phone list hides the part of the name that matters.",
+   "worst_left": "Cramped toolbar with a clipped search hint ('Search by name or em'), and the copy toast covers the Copied button.",
+   "worst_right": "Phone list cuts names to 'Agency Perso...', next to a red remove icon."
+  },
+  {
+   "id": "986",
+   "evidence": {
+    "hierarchy": "1-list: LEFT shows title, count and people almost at once; RIGHT puts a labelled form, a hint, a heading and a table header before the first person.",
+    "grouping": "1-list: RIGHT puts search on the Members heading it filters and labels the invite fields and columns; LEFT's search floats on its own row.",
+    "density": "2-27-people: LEFT shows about 14 people, RIGHT about 11, with a wide empty gap between name and role.",
+    "states": "6-phone: LEFT cuts names to 'Agency Perso...' for all 27 people; RIGHT shows full names, though Remove drops to its own line and makes rows tall.",
+    "readability": "3-plain-member: RIGHT's colored role badges separate owner, admins and members, and the long name is shown in full; LEFT uses the same gray text for all roles and cuts the name.",
+    "overall": "6-phone: full names on RIGHT against identical cut names on LEFT outweighs LEFT's tighter desktop list."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "right",
+    "density": "left",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT takes more room but always tells me who is who and what each role may do, including on a phone.",
+   "worst_left": "Phone list cuts names so people can't be told apart beside a red remove icon.",
+   "worst_right": "Tall phone rows with Remove stranded on its own line, and a bulky invite block above the list."
+  },
+  {
+   "id": "537",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT has people starting right below one toolbar line; LEFT puts title, form, hint, heading and table header first.",
+    "grouping": "1-list and 7-inviting: LEFT puts search and count with the Members heading, labels its columns and keeps invite actions together; RIGHT crams title and form together and puts Copy link between expiry and role.",
+    "density": "2-27-people: RIGHT shows about 15 people against 11, and 1-list also shows two pending invites.",
+    "states": "6-phone: RIGHT fits eight people with a role menu and a small actions menu; LEFT fits four because Remove takes its own line.",
+    "readability": "1-list: both show full names and emails; LEFT has colored admin badges in the member view, RIGHT has larger email text in its own column.",
+    "overall": "2-27-people and 6-phone: RIGHT shows far more of the team per screen without hiding anything."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "left",
+    "density": "right",
+    "states": "right",
+    "readability": "tie",
+    "overall": "right"
+   },
+   "why": "RIGHT gets me to the person I need faster on desktop and phone, and the quiet Remove is less alarming.",
+   "worst_left": "Long run of controls before the list, and phone rows stretched by a stranded Remove.",
+   "worst_right": "Toolbar is squeezed, the search hint is clipped, and the copy toast covers the Copied button."
+  },
+  {
+   "id": "210",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT has a clear title, and its Owner and Admin badges pop out of the list; LEFT's identical boxed role menus compete with the names.",
+    "grouping": "1-list: RIGHT has labelled columns that line up, and invites in the same table form; LEFT has no column labels and puts Copy link between expiry and role.",
+    "density": "1-list: LEFT shows all 12 people and two pending invites; RIGHT shows the 12 people but no invite row.",
+    "states": "6-phone: LEFT keeps names mostly on one line with full emails; RIGHT wraps 'Paula / Owner' and 'Agency Person / 01', cuts all emails and leaves the count floating in a gap.",
+    "readability": "1-list: LEFT says 'Remove' in words and shows the long name and email in full; RIGHT uses an unlabelled red person icon and cuts both.",
+    "overall": "6-phone and 1-list: LEFT's worded actions and full names and emails beat RIGHT's tidier table by a little."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "right",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "RIGHT looks tidier on desktop, but LEFT leaves nothing to guess when removing someone or checking an email, and works better on a phone.",
+   "worst_left": "Squeezed toolbar with a clipped search hint, and a copy toast that covers the Copied button.",
+   "worst_right": "Remove is only a red icon with no words, and phone rows cut every email."
+  },
+  {
+   "id": "523",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT puts invite and search on one line and lets role badges stand out; LEFT stacks title, form, hint and Members heading before the list.",
+    "grouping": "1-list: LEFT's owner row doesn't line up with the rows below, in email or role; RIGHT's columns are labelled and straight.",
+    "density": "2-27-people: RIGHT's rows are slimmer and calmer; LEFT repeats a boxed menu and a red Remove word on every row and adds 'Can't be changed or removed'.",
+    "states": "6-phone and 4-alone: LEFT shows full names and emails on phones and says 'It's only you so far'; RIGHT wraps names and cuts emails.",
+    "readability": "1-list: RIGHT's badges make admins easy to spot but its remove icon has no words; LEFT's roles all look alike but its actions are spelled out.",
+    "overall": "1-list: RIGHT's straight, labelled table with visible roles answers who may do what faster; LEFT's crooked first row looks like a bug."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "right",
+    "density": "right",
+    "states": "left",
+    "readability": "tie",
+    "overall": "right"
+   },
+   "why": "On a computer, where I'd manage a team, RIGHT is quicker to scan and looks finished, though LEFT is better on a phone.",
+   "worst_left": "The owner row is out of line with every other row.",
+   "worst_right": "Phone list wraps short names and cuts every email, and remove is an unlabelled icon."
+  },
+  {
+   "id": "307",
+   "evidence": {
+    "hierarchy": "1-list: LEFT goes nearly straight to the people; RIGHT opens with a large invite card that pushes the list down to a third of the page.",
+    "grouping": "1-list: LEFT has one role control per row; RIGHT shows the role twice, as badge and menu, plus a Save button on every row.",
+    "density": "2-27-people: LEFT shows about 15 people, RIGHT about 8 with repeated Save buttons.",
+    "states": "6-phone and 2-27-people: LEFT has search and fits eight people on a phone; RIGHT has no search and fits two after a tall form.",
+    "readability": "8-changing-a-role: RIGHT lists raw invite paths and cuts names, and can show 'Member' beside an unsaved 'Admin'; LEFT shows full names, expiry dates and a Copy link button.",
+    "overall": "7-inviting and 8-changing-a-role: LEFT copies a link in one click and confirms before making an admin; RIGHT makes me select the link text and press Save."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT is faster for every job here: finding someone, copying an invite and changing a role.",
+   "worst_left": "Squeezed toolbar with a clipped search hint, and a copy toast that covers the Copied button.",
+   "worst_right": "No search and no copy button, with a Save button and a duplicate role on every row."
+  }
+ ]
+}

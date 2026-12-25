@@ -1,15 +1,37 @@
 #!/usr/bin/env bash
-# ai-risk <ticket.md> [--diff <git-range>]
+# ai-risk <ticket file or ID> [--diff <git-range>]
+# An ID (CLK-12) names the one <ID>-*.md or <ID>.md in AI_SETUP_TICKETS, in any mix of upper and lower case.
 # Prints one word, "high" or "normal", and for "high" the reason on stderr. High when the ticket says `risk: high`, when
 # its `touches:` or a path changed in <git-range> (e.g. origin/dev...HEAD, in the current repository) matches an entry of
 # "riskPaths", or when the list or the diff cannot be read. The list is config.json as on origin/dev (_ai-lib.sh), so
 # neither the checkout nor the branch being graded can change it. Nothing is fetched here.
-# Exit: with --diff, 1 when high and the ticket log has no standing PLAN APPROVED line; otherwise 0. No ticket file: 2.
+# Exit: with --diff, 1 when high and the ticket log has no standing PLAN APPROVED line; otherwise 0. 2, with one line on
+# stderr and no grade: any other arguments, an unknown or ambiguous ID, or no readable ticket file.
 # Callers treat every answer but "normal" as not normal.
 set -uo pipefail
 . "$(dirname "$0")/_ai-lib.sh"
-ticket=${1:?ticket file}; range=""; [ "${2:-}" != --diff ] || range=${3:?git range}
-[ -f "$ticket" ] || { echo "ai-risk: no ticket file $ticket" >&2; exit 2; }
+die() { echo "$*" >&2; exit 2; }
+usage="usage: ai-risk <ticket file or ID> [--diff <git-range>]"
+ticket=${1:-}; range=""
+case "$#:${2:-}" in
+  1:) ;;
+  3:--diff) range=$3; [ -n "$range" ] || die "$usage" ;;
+  *) die "$usage" ;;
+esac
+if [[ $ticket =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+[A-Za-z]?$ ]]; then
+  id=$ticket; ticket=""; tdir=${AI_SETUP_TICKETS:-}
+  [ -n "$tdir" ] || die "ai-risk: set AI_SETUP_TICKETS to look up $id, or pass the ticket file"
+  # Both names are globs ([m]d), so nocaseglob reads them alike: a literal $id.md would follow the file system's case rule.
+  shopt -s nocaseglob
+  for f in "$tdir/$id"-*.md "$tdir/$id".[m]d; do
+    [ -f "$f" ] || continue
+    [ -z "$ticket" ] || die "ai-risk: $id is ambiguous: $ticket and $f"
+    ticket=$f
+  done
+  shopt -u nocaseglob
+  [ -n "$ticket" ] || die "ai-risk: no ticket $id in $tdir"
+fi
+[ -f "$ticket" ] && [ -r "$ticket" ] || die "ai-risk: no ticket file $ticket that can be read"
 dir=$(cd "$(dirname "$ticket")" && pwd) || exit 2
 
 why=""
