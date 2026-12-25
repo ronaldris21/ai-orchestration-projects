@@ -1167,7 +1167,7 @@ cat > "$tbin/gh" <<STUB
 #!/usr/bin/env bash
 [ "\$1 \$2" = "pr view" ] && [ -f "$tprs/\$3" ] || { echo "no pull requests found" >&2; exit 1; }
 b=\$(cat "$tprs/\$3")
-jq -n --arg b "\$b" --arg o "\$(git rev-parse "refs/heads/\$b")" --argjson n "\$3" '{number:\$n,headRefName:\$b,headRefOid:\$o,baseRefName:"dev"}'
+jq -n --arg b "\$b" --arg o "\$(git rev-parse "refs/heads/\$b")" --argjson n "\$3" --arg p "\${PRBASE:-main}" '{number:\$n,headRefName:\$b,headRefOid:\$o,baseRefName:\$p}'
 STUB
 chmod +x "$tbin/gh"
 G() { git -C "$r" -c user.email=t@t -c user.name=t "$@"; }
@@ -1183,7 +1183,7 @@ th=$(head_of t/T-1-tool main ai-setup/bin/tool)
 ph=$(head_of t/T-2-app main projects/demo/app)
 mh=$(head_of t/T-4-on-dev dev projects/demo/app)
 th2=$(head_of t/T-7-tool main ai-setup/bin/tool)
-rh=$(head_of t/T-3-ready dev ai-setup/bin/tool); G push -q origin t/T-3-ready; echo t/T-3-ready > "$tprs/3"
+rh=$(head_of t/T-3-ready dev ai-setup/bin/tool); G push -q origin t/T-3-ready; echo t/T-3-ready > "$tprs/3"; echo main > "$tprs/9"
 printf -- '---\nid: T-3\nstatus: in-progress\n---\n\n## Log\n' > "$r/projects/demo/.ai-setup/tickets/T-3-x.md"
 G switch -q main
 recs=$r/projects/demo/.ai-setup/runs/tooling-sha; mkdir -p "$recs"
@@ -1250,6 +1250,17 @@ G remote remove origin
 tmerge deny  "ai-setup/ here but no origin/* ref: even a product head needs a record" "$ph"
 G remote add origin "$trepo/origin.git"; G fetch -q origin
 
+# ai-setup/ changes only in main (ai-tooling-home-cases.sh has the cases; here are the two ways ai-guard gets to the rule).
+trec "$th"
+tg deny  "an ai-setup/ edit: a typed merge into dev" "gh pr merge 9 --merge --match-head-commit $th" "$r/projects/demo" PRBASE=dev
+says "the denial says where the change goes" "ai-setup/ that is not main's" "PR into main"
+tg allow "the same head and records, base main" "gh pr merge 9 --merge --match-head-commit $th" "$r/projects/demo" PRBASE=main
+G push -q origin dev:t/T-0-parent
+tg deny  "gh pr ready of a ticket PR with an ai-setup/ edit, base dev" "gh pr ready 3" "$r/projects/demo" PRBASE=dev
+says "names the next command" "ai-setup/ that is not main's" "then gh pr ready."
+tg allow "the same, stacked on another ticket's branch" "gh pr ready 3" "$r/projects/demo" PRBASE=t/T-0-parent
+tg allow "the same, base main" "gh pr ready 3" "$r/projects/demo" PRBASE=main
+
 # A revert of tooling that dev does not have yet matches the dev base, but it still changes main.
 G switch -q main; echo later >> "$r/ai-setup/bin/tool"; G commit -qam later; G push -q origin main
 rv=$(head_of t/T-8-revert main projects/demo/app); G revert -n HEAD~1 >/dev/null; G commit -qm revert; rv=$(G rev-parse HEAD); G switch -q main
@@ -1295,8 +1306,8 @@ cat > "$trepo/bbin/gh" <<'STUB'
 #!/usr/bin/env bash
 if [ -n "${PIDS:-}" ]; then sleep "${STALL:-0}" & echo "$$ $!" >> "$PIDS"; wait $!; else sleep "${STALL:-0}"; fi
 [ -z "${MOVE:-}" ] || bash -c "$MOVE" >/dev/null 2>&1
-if [ "${NAME:-}" = - ]; then jq -n --arg o "$HEADSHA" '{headRefOid:$o}'
-else jq -n --arg o "$HEADSHA" --arg n "${NAME:-t/D-1-x}" '{headRefOid:$o,headRefName:$n}'; fi
+if [ "${NAME:-}" = - ]; then jq -n --arg o "$HEADSHA" '{headRefOid:$o,baseRefName:"main"}'
+else jq -n --arg o "$HEADSHA" --arg n "${NAME:-t/D-1-x}" '{headRefOid:$o,headRefName:$n,baseRefName:"main"}'; fi
 STUB
 chmod +x "$trepo/bbin/gh"
 # bg <allow|deny> <label> <command> [VAR=value...]: in the project, with that gh first on PATH.
@@ -1325,7 +1336,7 @@ G branch -qf batch/9 origin/testing; green_ci "$(G rev-parse origin/testing)"
 bg allow "release head at the testing tip, batch/9 on it" "$L $(G rev-parse origin/testing)"
 G branch -qD batch/9
 # The release PR (testing into main), testing ahead of main: pinned to the full SHA with a green record it passes, also
-# when a batch branch, here and on origin, sits on that commit. The gate judges the head; it never reads the PR's base.
+# when a batch branch, here and on origin, sits on that commit. The gate judges the head; it reads the base for the ai-setup/ rule only.
 G push -qf origin dev:testing; G fetch -q origin; rel=$(G rev-parse origin/testing); green_ci "$rel"
 bg allow "release PR testing into main, pinned" "$L $rel" HEADSHA="$rel" NAME=testing
 G branch batch/8 "$rel"; G push -q origin "$rel:refs/heads/batch/8"; G fetch -q origin

@@ -20,6 +20,7 @@
 # with AI_SETUP_CI_RECORDS), a record for the PR head SHA with ok and clean true (`pnpm pipeline ci` writes it).
 # A head that changes ai-setup/ also needs a green record of tests/run-all.sh for that commit: at every merge, and at
 # ready for a ticket branch.
+# ai-setup/ changes only in main: into any other branch, a merge must leave main's ai-setup/, or what that branch already had (require_main_tooling).
 # Prints the reason; exit 0 allow, exit 1 deny.
 set -uo pipefail
 # The gate judges the repository it runs in; these would point it at another one.
@@ -39,12 +40,52 @@ ci_records_dir() {
   elif [ -n "${1:-}" ]; then echo "$(dirname "$1")/runs/ci-sha"
   fi
 }
+# held_main <commit>...: the newest commit on origin/main's own line (first parents) that one of them contains. Not a merge
+# base: after a release into main there are several, and git picks one that can be older.
+held_main() { local out
+  out=$(git rev-list --first-parent origin/main --not "$@" 2>/dev/null) || return 1
+  [ -z "$out" ] || out="${out##*$'\n'}^1"
+  git rev-parse -q --verify "${out:-origin/main}^{commit}" 2>/dev/null
+}
+same_tooling() { git diff-tree --quiet "$1" "$2" -- ':(top)ai-setup' 2>/dev/null; }
+# require_main_tooling <head sha> <next command>: ai-setup/ changes only in main. In any other branch it must be, after the
+# merge, exactly that of the newest main in there, or what a branch that already differs had. The merge is judged, not the
+# head: with several merge bases, git can drop a line that both sides have, without a conflict.
+# The caller sets base ("" when it has not asked gh), and sels and repo, gh's arguments.
+require_main_tooling() {
+  local held out tree files into short=${1:0:12}
+  [ -n "$base" ] || base=$(gh pr view ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"} --json baseRefName 2>/dev/null | jq -r '.baseRefName // ""' 2>/dev/null)
+  [ -n "$base" ] || deny "gh does not say which branch the PR of $short goes into (gh said: $(gh_why ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"})): write the PR number literally, then $2."
+  # A ticket PR may be stacked on another ticket's branch: the merge that takes it further is judged.
+  [ "$base" != main ] && [[ "$2 $base" != "gh pr ready t/"* ]] || return 0
+  into=origin/$base
+  # stderr off: bash reports a fetch that was cut off there, and ai-guard would put that line before the reason.
+  bounded_fetch main "$base" 2>/dev/null && held=$(held_main "$1" "$into") ||
+    deny "origin/main and $into could not be fetched and read, so the gate can't tell what $short does to ai-setup/: check the network, git fetch origin, then $2."
+  out=$(git -C "$(git rev-parse --show-toplevel)" merge-tree --write-tree --name-only --no-messages "$into" "$1" 2>/dev/null); [ $? -le 1 ] ||
+    deny "git merge-tree cannot merge $short into $into (it needs git 2.38 or newer), so the gate can't tell what lands in ai-setup/: git fetch origin, then $2."
+  tree=${out%%$'\n'*}   # the lines after it name the files in conflict, relative to the current folder (hence -C)
+  if [[ "${out#"$tree"}" != *$'\n'ai-setup/* ]]; then
+    same_tooling "$held" "$tree" && return 0
+    [ "$(held_main "$into")" = "$held" ] && same_tooling "$into" "$tree" && return 0
+  fi
+  files=$(git diff-tree -r --no-renames --name-only "$held" "$tree" -- ':(top)ai-setup' 2>/dev/null | head -10 | tr '\n' ' ')
+  deny "merging $short would leave $base with an ai-setup/ that is not main's (${held:0:12}). Different (at most 10 shown): ${files:-a conflict in there}
+If this PR changes those files on purpose: open that change as a PR into main, $base gets it by sync. The commands below take it out of this PR.
+If not (a sync, a release), the merge lost something, and no PR into main is needed. Run this in a slot with the PR's branch; for a PR from main, dev or testing itself, on a new branch made from it, with a new PR. It drops what only $base has in ai-setup/: if that is still wanted, PR it into main first. On a ticket or batch branch, put the ticket ID in the subject of the commit below (chore(<ID>): ...), which ai-batch-check reads.
+  git merge --no-commit --no-ff $into
+  git restore --source=$held --staged --worktree -- :/ai-setup
+  git commit -m 'chore: ai-setup as on main'
+  git push origin HEAD
+Resolve conflicts elsewhere by hand before the commit. Then run-all.sh and CI on the new head, then $2."
+}
 # require_tooling_record <head sha> <next command>: nothing to require unless the head changes ai-setup/.
 require_tooling_record() {
   local rec short=${1:0:12} found how
   ai_has_tooling "$1" || return 0
   git cat-file -e "$1^{commit}" 2>/dev/null || { bounded_fetch "$1" && git cat-file -e "$1^{commit}" 2>/dev/null; } ||
     deny "$short is not in this repository and could not be fetched, so the gate can't tell whether it changes ai-setup/: check the network, git fetch origin, then $2."
+  require_main_tooling "$1" "$2"
   ai_tooling_changed "$1" || return 0
   how="Check that commit out in a clean slot, run ai-setup/tests/run-all.sh from the project folder (merge the base first if the script is missing), then $2."
   rec=$(ai_tooling_record "$1") && [ -f "$rec" ] || deny "$short changes ai-setup/ and has no record of its tests${rec:+ (looked for $rec)}. $how"
@@ -75,7 +116,7 @@ has_project() {
 # only when the first fails, fetches the error text.
 gh_why() { gh pr view "$@" --json number 2>&1 >/dev/null; }
 merge_gate() {
-  local a want="" match="" head="" name="" out dir
+  local a want="" match="" head="" name="" out dir base=""
   local judged=" (batch heads checked)"   # ai-guard allows a merge on this ending only: an older or empty gate lacks it
   local -a repo=() sels=()
   for a in "$@"; do
@@ -102,11 +143,12 @@ merge_gate() {
     local how="cannot resolve the PR head from --match-head-commit or gh pr view --json headRefOid, so the merge is denied. Pass --match-head-commit <full sha>."
     [ ${#sels[@]} -le 1 ] || deny "$how More than one PR selector: ${sels[*]}."
     case ${sels[0]:-} in *'$'*|*'`'*) deny "$how This hook cannot expand ${sels[0]}: write the PR number literally." ;; esac
-    out=$(gh pr view ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"} --json headRefOid,headRefName 2>/dev/null) ||
+    out=$(gh pr view ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"} --json headRefOid,headRefName,baseRefName 2>/dev/null) ||
       deny "$how gh said: $(gh_why ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"})"
     read -r head name <<<"$(jq -r '"\(.headRefOid // "") \(.headRefName // "")"' <<<"$out" 2>/dev/null)"
     [[ "$head" =~ ^[0-9a-f]{40}$ ]] || deny "$how gh returned no head SHA."
     [ -n "$name" ] || deny "$how gh returned no head branch."
+    base=$(jq -r '.baseRefName // ""' <<<"$out" 2>/dev/null)
   fi
   dir=$(ci_records_dir "${AI_SETUP_TICKETS:-}")
   if [ -z "$dir" ]; then

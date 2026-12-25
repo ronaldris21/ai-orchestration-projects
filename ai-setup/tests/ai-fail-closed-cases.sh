@@ -127,4 +127,31 @@ synced
 ok "$([ $rc -ne 0 ] && [ ! -s "$tmp/gh.log" ] && [ -z "$pushed" ] && [[ "$out" == *"non-tooling changes"*"src/app.ts"* ]] && echo 1)" \
   "sync-tooling: product code moved into a tooling path is not tooling-only" "rc=$rc gh=$(cat "$tmp/gh.log") pushed=$pushed $out"
 
+# A sync that would not leave main's ai-setup/ pushes nothing, and the commands it prints, run as they are from the
+# project folder on a new branch from dev, push main's folder.
+# refused_sync <label> <words it says> [bash option for the printed commands: -e stops at the first failure]
+refused_sync() { local label=$1 words=$2 cmds
+  git -C "$tmp/origin2.git" for-each-ref --format='%(refname)' 'refs/heads/t/*' | xargs -n1 git -C "$tmp/origin2.git" update-ref -d
+  git -C "$s" fetch -q --prune origin
+  synced
+  ok "$([ $rc -ne 0 ] && [ ! -s "$tmp/gh.log" ] && [ ! -s "$tmp/runall.log" ] && [ -z "$pushed" ] && [[ "$out" == *"$words"* ]] && echo 1)" \
+    "sync-tooling: $label: refused, nothing tested or pushed" "rc=$rc gh=$(cat "$tmp/gh.log") pushed=$pushed $out"
+  cmds=$(grep -E '^  git ' <<<"$out")
+  # main moves on before the commands are run: they merge the commit whose folder they take, not a newer one.
+  echo "$label" > "$s/ai-setup/later"; git -C "$s" add -A; git -C "$s" commit -qm later; git -C "$s" push -q origin main
+  git -C "$s" switch -q -c by-hand origin/dev
+  (cd "$s/projects/demo" && bash ${3:-} <<<"$cmds") > "$tmp/by-hand.log" 2>&1
+  rc=$?
+  ok "$([ "$(grep -c . <<<"$cmds")" = 4 ] && [ $rc = 0 ] && git -C "$tmp/origin2.git" diff --quiet "$(git -C "$tmp/origin2.git" merge-base main by-hand)" by-hand -- ai-setup && echo 1)" \
+    "sync-tooling: $label: its commands leave main's ai-setup/" "rc=$rc $(tail -3 "$tmp/by-hand.log")"
+  git -C "$s" switch -q main; git -C "$s" branch -qD by-hand; git -C "$s" push -q origin :by-hand 2>/dev/null; }
+# dev_holds <file> <text>: a tooling file of dev's own.
+dev_holds() { git -C "$s" switch -q -c own origin/dev; mkdir -p "$s/ai-setup"; echo "$2" > "$s/ai-setup/$1"
+  git -C "$s" add -A; git -C "$s" commit -qm own; git -C "$s" push -q origin own:dev; git -C "$s" switch -q main; git -C "$s" branch -qD own; }
+dev_holds own mine
+refused_sync "dev has a tooling file of its own" "the merged ai-setup/ is not main's" -e
+dev_holds t mine
+echo theirs > "$s/ai-setup/t"; git -C "$s" commit -qam theirs; git -C "$s" push -q origin main   # both sides changed it
+refused_sync "dev changed a file that main has too" "merge conflicts"
+
 exit $fail
