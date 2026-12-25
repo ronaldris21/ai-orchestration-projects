@@ -42,7 +42,7 @@ test.describe("signed out", () => {
     const chunk = /\/_next\/static\/[^"\\]+\.js/.exec(login)?.[0];
     expect(chunk, "the login page links a static chunk").toBeDefined();
     const responses = [
-      // Next drops headers() on the next.config redirects() (/, /reports), so only the proxy's redirect is here.
+      // Next drops headers() on the next.config redirects() (only /reports), so only the proxy's redirect is here.
       { path: "/tracker", status: 307 },
       { path: chunk!, status: 200 },
       { path: "/_next/static/missing.js", status: 404 },

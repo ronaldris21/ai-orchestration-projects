@@ -29,7 +29,7 @@ export function Hero({ title, text, action, note, shot }: HeroProps) {
         <CallToAction link={action} />
         <p className="text-sm text-muted-foreground">{note}</p>
       </div>
-      <ProductShot shot={shot} className="mt-10 lg:mt-12" />
+      <ProductShot shot={shot} className="mt-10 lg:mt-12" priority />
     </div>
   );
 }

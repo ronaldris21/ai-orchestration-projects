@@ -28,7 +28,10 @@ test("signed out, / is the Hourglass landing page, with the ways in, and its sta
 
   await page.goto("/");
   await expect(page).toHaveURL(/:\d+\/$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Know where your time went" })).toBeVisible();
+  // One heading, without its words: a change to the headline is not a failed deploy.
+  const headline = page.getByRole("heading", { level: 1 });
+  await expect(headline).toHaveCount(1);
+  await expect(headline).toBeVisible();
   const header = page.getByRole("banner");
   await expect(header.getByText("Hourglass", { exact: true })).toBeVisible();
   await expect(header.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login");

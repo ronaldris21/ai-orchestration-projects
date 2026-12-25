@@ -9,7 +9,7 @@
 
 ## The pictures
 
-Real screens of the app with demo data (`tests/landing-shots/shots.spec.ts`), at three widths and in both themes. A visitor downloads one of the six files of each picture. Take them again after a change to the tracker, the timesheet or the summary report:
+Real screens of the app with demo data (`tests/landing-shots/shots.spec.ts`), at three widths and in both themes. Of each picture below the first view, a visitor downloads one of the six files. The first view's picture loads at once with high priority, so two of its files are fetched: both themes at the visitor's width. Take them again after a change to the tracker, the timesheet or the summary report:
 
 ```
 pnpm build && pnpm exec tsx scripts/e2e.ts --config tests/landing-shots/playwright.config.ts
