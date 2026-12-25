@@ -152,7 +152,7 @@ test("editing the description while running saves it, debounced and on blur", as
 
   // The page's timers are stopped, so the debounce can't fire: only the blur can save this.
   await page.clock.install();
-  await page.clock.pauseAt(Date.now() + 1_000);
+  await page.clock.pauseAt(Date.now() + 60_000);
   await description(page).fill("Then blurred");
   await page.getByRole("heading", { name: "Time tracker" }).click();
   await expect.poll(savedDescription).toBe("Then blurred");

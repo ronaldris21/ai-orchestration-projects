@@ -99,6 +99,6 @@ verify-then-use-toctou	-	$AI_SETUP_ROOT/bin/ai-merge for merges (test: ai-setup/
 visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test:visual CI stage), projects/hourglass/scripts/visual.ts
 vulnerable-dependency	dependency-advisory,lockfile-cve-regression	projects/hourglass/scripts/check-audit.ts (the audit stage of pnpm pipeline ci), projects/hourglass/scripts/lib/audit.test.ts (override floors)
 wait-clears-in-handoff-gap	-	ai-setup/tests/ai-load-gate-unit.cjs (waitClear: clear, held, clear, clear)
-wall-clock-sleep-in-test	wait-for-timeout,sleep-as-synchronization	projects/hourglass/eslint.config.mjs (no-restricted-properties under tests/)
+wall-clock-sleep-in-test	wait-for-timeout,sleep-as-synchronization	projects/hourglass/eslint.config.mjs (no-restricted-properties and a reason on its disables under tests/), projects/hourglass/tests/unit/wait-exemptions.test.ts
 write-then-reject	-	none
 wrong-fix-guidance	refusal-names-wrong-step	$AI_SETUP_ROOT/bin/ai-batch-check (test: ai-setup/tests/ai-batch-check-cases.sh follows the steps that write a line until it passes, and matches the others by their words)
