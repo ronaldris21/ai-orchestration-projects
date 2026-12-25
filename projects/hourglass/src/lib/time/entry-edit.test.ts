@@ -56,7 +56,15 @@ describe("movedTimes: what a Save of the time editor sends (CLK-418)", () => {
     expect(movedTimes(range("2026-12-09T14:00:00Z", "2026-12-09T15:00:00Z"), entry)).toBeNull();
   });
 
-  it("sends both sides of a range of a day or more, as on the 25 hour day the clocks go back", () => {
+  it("sends only the moved side of an entry that already is a day or more: the other may have been fixed elsewhere", () => {
+    const long = span("2026-12-08T09:00:00Z", "2026-12-09T15:00:00Z");
+    expect(movedTimes(range("2026-12-08T08:00:00Z", "2026-12-09T15:00:00Z"), long)).toEqual({ startAt: at("2026-12-08T08:00:00Z") });
+    expect(movedTimes(range("2026-12-08T09:00:00Z", "2026-12-09T16:00:00Z"), long)).toEqual({ endAt: at("2026-12-09T16:00:00Z") });
+    const day = span("2026-12-08T09:00:00Z", "2026-12-09T09:00:00Z"); // exactly 24 h is a day already
+    expect(movedTimes(range("2026-12-08T09:00:00Z", "2026-12-09T10:00:00Z"), day)).toEqual({ endAt: at("2026-12-09T10:00:00Z") });
+  });
+
+  it("sends both sides of a range that becomes a day or more, as on the 25 hour day the clocks go back", () => {
     // New York, 2026-11-01: 00:30 to a typed 23:45 is 24 h 15 m.
     const was = span("2026-11-01T04:30:00Z", "2026-11-02T03:00:00Z");
     const typed = editEntryRange({ ...rangeFields(was, NY), end: "23:45" }, was, NY);
