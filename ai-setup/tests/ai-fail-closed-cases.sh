@@ -151,6 +151,7 @@ dev_holds() { git -C "$s" switch -q -c own origin/dev; mkdir -p "$s/ai-setup"; e
 dev_holds own mine
 refused_sync "dev has a tooling file of its own" "the merged ai-setup/ is not main's" -e
 dev_holds t mine
+echo theirs > "$s/ai-setup/t"; git -C "$s" commit -qam theirs; git -C "$s" push -q origin main   # both sides changed it
 refused_sync "dev changed a file that main has too" "merge conflicts"
 
 exit $fail

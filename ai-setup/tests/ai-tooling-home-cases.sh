@@ -69,7 +69,7 @@ is "the change is out of the branch" k "$(cat "$r/ai-setup/bin/keep")"; G switch
 row deny "the same into testing" testing "$h"
 row deny "the same into another ticket's branch: only a ready is left out" t/P-1 "$h"
 row allow "the same into main" main "$h"
-row deny "the same, gh does not answer" dev "$h" GHFAIL=1; says "gh is the reason" "gh does not say which branch"
+row deny "the same, gh does not answer" dev "$h" GHFAIL=1; says "gh is the reason, in its own words" "gh does not say which branch" "gh said: no pull requests found"
 # Without a literal head the gate asks gh for the head and the base in one call.
 green "$h"; : > "$GHLOG"
 why=$(cd "$r/projects/demo" && env BASE=dev HEADSHA="$h" "$gate" --merge 9 --merge 2>/dev/null) && got=allow || got=deny
