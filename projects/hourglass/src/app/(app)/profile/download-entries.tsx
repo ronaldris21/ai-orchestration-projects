@@ -26,7 +26,7 @@ async function download(prev: State): Promise<State> {
     saveFile(file.name, file.csv);
   } catch (e) {
     const failure = await actionFailure(e);
-    return { error: failureText(failure, { tried: "download your time entries", done: "your file was made" }), failure, refusals };
+    return { error: failureText(failure, { tried: "download your time entries", done: null }), failure, refusals };
   }
 }
 

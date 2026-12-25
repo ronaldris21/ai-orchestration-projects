@@ -154,7 +154,7 @@ test("download: a wait shows on the button, and a failure is said with what was 
   await expect(button).toHaveAttribute("aria-busy", "true");
   await button.click({ force: true });
   answer();
-  await expect(error).toHaveText("Couldn't confirm that your file was made: something went wrong on the server. Try again, or reload the page.");
+  await expect(error).toHaveText("Couldn't download your time entries: something went wrong on the server. Try again, or reload the page.");
   await expect(button).not.toHaveAttribute("aria-busy");
   expect(requests).toBe(1);
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Typed, not saved");
