@@ -68,6 +68,12 @@ ticket 'ui: true' docs "$(printf '```\n## Scenes\n'; answers; printf '```')"; re
 ticket 'ui: true' docs "$(cat "$template" 2>/dev/null)"
 refused "the pasted template does not pass unfilled" "empty \\(.*: ${KEYS// /, }\$"
 ticket 'ui: true' docs "$(sed -E 's/^(- [a-z-]+:).*/\1 test: seeded/' "$template" 2>/dev/null)"; passes "the filled template passes"
+# a placeholder is not an answer: it takes a letter or a digit outside <...>
+all() { answers | sed "s/^\(- [a-z-]*:\).*/\1 $1/"; }
+for v in 'test: <data or test name>' 'n\/a: <reason>' 'n\/a: .' 'test: -' 'test: <a>, <b>.'; do
+  scenes "$(all "$v")"; refused "a placeholder is empty: ${v//\\/}" "empty \\(.*: ${KEYS// /, }\$"
+done
+scenes "$(all 'test: <Row> with 3 rows')"; passes "text beside <...> is an answer"
 
 # CRLF
 crlf() { sed 's/$/\r/' "$f" > "$f.c" && mv "$f.c" "$f"; }
@@ -87,6 +93,7 @@ ticket '' src/components/a.test.tsx; passes "a test file under a UI path changes
 ticket 'ui: false' docs; passes "ui: false without a UI path needs no reason"
 ticket 'ui: false' src/components; refused "ui: false with a UI path and no reason" 'Give the reason on the same line'
 ticket 'ui: false  #' src/components; refused "punctuation is not a reason" 'Give the reason'
+ticket 'ui: false  # <why nothing on screen changes>' src/components; refused "ui: false with the placeholder is no reason" 'Give the reason'
 ticket 'ui: false  # renames a helper only' src/components; passes "ui: false with a reason"
 ticket 'ui: yes' docs; refused "ui: must be true or false" 'ui: must be true or false'
 printf -- '---\ntouches: docs\n---\nui: true\n' > "$f"; passes "ui: outside the frontmatter is prose"
@@ -125,6 +132,10 @@ gate true; dispatch T-1; held "dispatch: a ready ticket with a scene missing" 'm
 crlf; dispatch T-1; held "dispatch: a CRLF ready ticket is checked too" 'not dispatched'
 for s in in-progress changes-requested blocked; do scenes ''; status "$s"; dispatch T-1; sent "dispatch: a $s ticket is not stopped"; done
 scenes "$(answers)"; dispatch T-1; sent "dispatch: a complete ready ticket"
+scenes ''; status in-progress; dispatch T-1b; sent "dispatch: a second branch of a ticket in progress is not stopped"
+status ready; dispatch T-1b; held "dispatch: a second branch of a ready ticket is checked" 'T-1-x.md' 'not dispatched'
+printf -- '---\nstatus: blocked\n---\n' > "$p/.ai-setup/tickets/T-1b-y.md"; dispatch T-1b; sent "dispatch: a lettered ID with its own file answers for itself"
+rm "$p/.ai-setup/tickets/T-1b-y.md"
 dispatch T-2; held "dispatch: a ticket that does not exist" 'T-2.*cannot read'
 echo 'no frontmatter' > "$f"; printf 'status: ready\n' >> "$f"; dispatch T-1; held "dispatch: a failure of the check refuses" 'frontmatter'
 

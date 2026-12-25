@@ -64,7 +64,7 @@ if [ "${1:-}" = "--scenes" ]; then
     done < <(ai_touches <(printf '%s\n' "$front"))
     if [ -n "$hit" ]; then
       [ -n "$ui" ] || refuse "touches: holds a UI path ($hit) and there is no ui: line. Add \"ui: true\" to the frontmatter and fill in \"## Scenes\" (paste $template), or add \"ui: false  # <why nothing on screen changes>\"."
-      [[ "$why" =~ [[:alnum:]] ]] || refuse "ui: false, but touches: holds a UI path ($hit). Give the reason on the same line, for example \"ui: false  # only renames a helper\", or set ui: true and fill in \"## Scenes\"."
+      [[ "$(sed 's/<[^>]*>//g' <<<"$why")" =~ [[:alnum:]] ]] || refuse "ui: false, but touches: holds a UI path ($hit). Give the reason on the same line, as \"ui: false  # <why nothing on screen changes>\" in your own words, or set ui: true and fill in \"## Scenes\"."
     fi
     exit 0
   fi
@@ -88,13 +88,14 @@ if [ "${1:-}" = "--scenes" ]; then
       key = substr(line, 1, c - 1); val = substr(line, c + 1); sub(/^[ \t]+/, "", val)
       if (!(key in known)) { unknown = add(unknown, key); next }
       seen[key] = 1
-      if (val !~ /^(test|n\/a):[ \t]*[^ \t]/) bad[key] = 1
+      ok = sub(/^(test|n\/a):/, "", val); gsub(/<[^>]*>/, "", val) # a <placeholder> is not an answer
+      if (!ok || val !~ /[[:alnum:]]/) bad[key] = 1
     }
     END {
       if (!section) { print "no section"; exit }
       for (i = 1; i <= n; i++) if (!(k[i] in seen)) missing = add(missing, k[i]); else if (k[i] in bad) empty = add(empty, k[i])
       if (missing != "") print "  missing (add a line): " missing
-      if (empty != "") print "  empty (write test: or n/a: and text after the key): " empty
+      if (empty != "") print "  empty (write test: or n/a: and your own words after it, not a <placeholder>): " empty
       if (unknown != "") print "  unknown (not a key; fix or delete the line): " unknown
     }' <<<"$text") || broken "could not read the ## Scenes section"
   [ -n "$out" ] || exit 0

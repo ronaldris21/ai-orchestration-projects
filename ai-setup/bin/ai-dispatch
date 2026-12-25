@@ -16,7 +16,7 @@ esac
 ai_locate "$PWD" || { echo "not inside an ai-setup project" >&2; exit 1; }
 # ai-assign's UI scenes gate, for a ready ticket nobody assigned first. No status (no such ticket) counts as ready.
 if [ "$role" = builder ]; then
-  t=$(ai_ticket_file "$AI_TICKETS" "$arg")
+  t=$(ai_ticket_file "$AI_TICKETS" "$(ai_ticket_of "$AI_TICKETS" "$arg")") # T-1b may be a second branch of T-1
   case $(ai_ticket_field "$t" status | tr -d '\r') in
     ready|'') ai_scenes_gate "${t:-$AI_TICKETS/$arg-*.md}" "$AI_TICKETS/../config.json" "$here" \
       || { echo "ai-dispatch: $arg is not dispatched: the UI scenes check did not pass it" >&2; exit 1; } ;;
