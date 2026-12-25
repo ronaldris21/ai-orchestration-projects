@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
+import { dateField, pickPreset, typeDates } from "./helpers";
 
 // CLK-28: the weekly timesheet. Every test works on last week, so no seeded or typed entry is ever later than now.
 const timeZone = "America/New_York";
@@ -82,7 +83,7 @@ test("the week start, date format, clock and duration format follow the user's p
   const short = (date: string) => formatInTimeZone(new Date(`${date}T12:00:00Z`), "UTC", "d MMM");
   const headings = Array.from({ length: 7 }, (_, i) => formatInTimeZone(new Date(`${addDays(sunday, i)}T12:00:00Z`), "UTC", "EEE, d MMM"));
   await expect(page.getByRole("columnheader")).toHaveText(["Project", ...headings, "Total"]);
-  await expect(page.getByTestId("timesheet-range")).toHaveText(`${short(sunday)} – ${short(addDays(sunday, 6))} ${addDays(sunday, 6).slice(0, 4)}`);
+  await expect(page.getByTestId("week-label")).toHaveText(`${short(sunday)} – ${short(addDays(sunday, 6))} ${addDays(sunday, 6).slice(0, 4)}`);
   const first = page.getByRole("textbox", { name: `Alpha, ${headings[0]}` });
   await expect(first).toHaveValue("1.34");
   await expect(page.getByTestId("timesheet-row-total")).toHaveText(["1.34", "1.00"]);
@@ -234,12 +235,25 @@ test("the week picker moves between weeks and jumps to a date", async ({ page, d
   await page.getByRole("link", { name: "Next week" }).click();
   await expect(cell(page, "Alpha", 0)).toHaveValue("1:00:00");
 
-  await page.getByLabel("Go to the week of").fill(addDays(day(0), -12));
+  // A date typed in the picker goes to the week that holds it, and focus comes back to the field.
+  await typeDates(page, { "Go to the week of": addDays(day(0), -12) });
+  await expect(page).toHaveURL(new RegExp(`week=${day(-14)}$`));
   await expect(page.getByTestId("timesheet-empty")).toBeVisible();
-  // Still the same field, so a date typed digit by digit is not cut off.
-  await expect(page.getByLabel("Go to the week of")).toBeFocused();
-  await page.getByRole("link", { name: "This week" }).click();
+  await expect(dateField(page)).toBeFocused();
+  await pickPreset(page, "This week");
   await expect(page).toHaveURL(/\/timesheet$/);
+});
+
+test("a week two years back is one typed date away (B17)", async ({ page, db, workspace }) => {
+  const a = await project(db, workspace, "Alpha");
+  const old = addDays(monday(), -104 * 7);
+  await seed(db, workspace, a, addDays(old, 2), 9, 3600);
+  await page.goto(week());
+
+  await typeDates(page, { "Go to the week of": addDays(old, 2) });
+
+  await expect(page).toHaveURL(new RegExp(`week=${old}$`));
+  await expect(page.getByRole("textbox", { name: `Alpha, ${heading(addDays(old, 2))}` })).toHaveValue("1:00:00");
 });
 
 /** Holds every save until `release` is called. */
