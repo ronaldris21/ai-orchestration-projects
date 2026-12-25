@@ -39,18 +39,22 @@ export function useServerTimer(initial: TimerSnapshot, running: boolean, clock: 
     else setHeld((h) => ({ ...h, timer: null }));
   }
 
+  /** Starts and stops seen here: a read that was out across one may name the timer that was stopped. */
+  const turn = useRef(0);
   const read = useCallback(async () => {
+    const asked = turn.current;
     const snap = await getTimerAction().catch(() => null); // out of reach: the next event reads again
-    if (snap) setHeld((h) => later(h, snap, clock));
+    if (snap && asked === turn.current) setHeld((h) => later(h, snap, clock));
   }, [clock]);
 
   // False on appearing too, so a running timer is read once then: Back and Forward show the page as it was first
   // rendered, with the clock and the timer of that moment.
   const was = useRef(false);
   useEffect(() => {
-    const started = running && !was.current;
+    if (running === was.current) return;
     was.current = running;
-    if (started) void read();
+    turn.current++;
+    if (running) void read();
   }, [running, read]);
 
   useEffect(() => {

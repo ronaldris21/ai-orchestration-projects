@@ -155,6 +155,22 @@ describe("LongTimerNotice", () => {
     expect(status()).toBe("");
   });
 
+  it("never brings back a stopped timer from a read that was still out when the next one started", async () => {
+    const answers: ((snap: TimerSnapshot) => void)[] = [];
+    vi.mocked(getTimerAction).mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const initial = snapshot("a", 11 * 3600);
+    const view = render(tree(initial, true));
+    await pass(0);
+    view.rerender(tree(initial, false));
+    view.rerender(tree(initial, true));
+    await act(async () => answers[0]!(snapshot("a", 11 * 3600, 1000)));
+    await pass(0);
+    expect(status()).toBe("");
+    await act(async () => answers[1]!(snapshot("b", 12 * 3600, 2000)));
+    await pass(0);
+    expect(status()).toBe(SAYS);
+  });
+
   it("ignores a render that arrives after a newer read, as a stop's page can after the next start", async () => {
     vi.mocked(getTimerAction).mockResolvedValue(snapshot("b", 12 * 3600, 2000));
     const view = render(tree(snapshot("a", 3600), true));
