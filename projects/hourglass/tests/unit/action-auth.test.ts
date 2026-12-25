@@ -32,12 +32,12 @@ describe("server actions", { timeout: 120_000 }, () => {
 
   it("all call getContext or getSession, except the listed public ones", () => {
     expect(actions.length).toBeGreaterThan(30);
-    const open = unlisted(unauthenticated, PUBLIC);
+    const open = unauthenticated.filter((key) => !(key in PUBLIC));
     expect(open, "start the action with getContext() (or getSession()); only a signed-out flow goes in PUBLIC, with its reason").toEqual([]);
   });
 
   it("has no public entry left over", () => {
-    expect(leftOver(unauthenticated, PUBLIC), "delete these from PUBLIC").toEqual([]);
+    expect(Object.keys(PUBLIC).filter((key) => !unauthenticated.includes(key)), "delete these from PUBLIC").toEqual([]);
   });
 });
 
