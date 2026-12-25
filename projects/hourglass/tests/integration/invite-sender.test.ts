@@ -10,7 +10,7 @@ import { untilBlockedBy, whileHeld } from "./helpers/barrier";
 const url = inject("databaseUrl");
 process.env.DATABASE_URL = url;
 
-const { acceptInvite, changeRole, createInvite, keepInvite, listInvites, previewInvite, removeMember } = await import("@/server/members");
+const { acceptInvite, changeRole, createInvite, keepInvite, listInvites, previewInvite, removeMember, revokeInvite } = await import("@/server/members");
 const { invitedEmailFor } = await import("@/server/signup");
 const { getDb } = await import("@/db/client");
 
@@ -356,6 +356,76 @@ describe("one pending invite per membership", () => {
     // Only one row is marked accepted.
     await sql`update workspace_invites set accepted_at = now() where id = ${one.id}`;
     await expectNotPending(fx, fx.invitee, two);
+  });
+});
+
+// CLK-417: a revoke takes an unaccepted row only, and tells the admin when the person got there first.
+describe("a revoke and an accept", () => {
+  const joined = (email: string) => ({
+    ok: false,
+    joined: true,
+    error: `${email} has already joined this workspace, so there is no invite to revoke. To take away their access, remove them under Members.`,
+  });
+  const revoke = (fx: Fixture, inv: Invite, by = ownerCtx(fx)) => revokeInvite(getDb(), by, inv.id);
+  const memberRow = async (fx: Fixture) => (await sql`select * from workspace_members where workspace_id = ${fx.ws} and user_id = ${fx.invitee.id}`)[0];
+
+  async function pendingOne() {
+    const fx = await fixture();
+    return { fx, inv: await invite(fx.ws, fx.invitee.email, fx.owner) };
+  }
+
+  it("says the person has joined when the accept was there first", async () => {
+    const { fx, inv } = await pendingOne();
+    let revoking: ReturnType<typeof revoke> | undefined;
+    const answer = await whileHeld(sql, holdInvite(inv), () => accept(fx.invitee, inv), async (acceptPid) => {
+      revoking = revoke(fx, inv);
+      revoking.catch(() => {}); // awaited below
+      await untilBlockedBy(sql, acceptPid, 1);
+    });
+    expect(answer).toMatchObject({ ok: true });
+    expect(await revoking).toEqual(joined(inv.email));
+    expect(await memberRow(fx)).toMatchObject({ role: "member" });
+    expect(await rowOf(inv)).toMatchObject({ accepted_at: expect.any(Date) });
+  });
+
+  it("stops the accept when the revoke was there first", async () => {
+    const { fx, inv } = await pendingOne();
+    let accepting: ReturnType<typeof accept> | undefined;
+    const answer = await whileHeld(sql, holdInvite(inv), () => revoke(fx, inv), async (revokePid) => {
+      accepting = accept(fx.invitee, inv);
+      accepting.catch(() => {}); // awaited below
+      await untilBlockedBy(sql, revokePid, 1);
+    });
+    expect(answer).toEqual(DONE);
+    expect(await accepting).toEqual(UNAVAILABLE);
+    expect(await memberRow(fx)).toBeUndefined();
+  });
+
+  it("says the person has joined after the accept is over, each time, and changes nothing", async () => {
+    const { fx, inv } = await pendingOne();
+    expect(await accept(fx.invitee, inv)).toMatchObject({ ok: true });
+    const before = [await rowOf(inv), await memberRow(fx)];
+    expect(await revoke(fx, inv)).toEqual(joined(inv.email));
+    expect(await revoke(fx, inv, ctx(fx.ws, fx.admin, "admin"))).toEqual(joined(inv.email));
+    expect([await rowOf(inv), await memberRow(fx)]).toEqual(before);
+  });
+
+  it("stays quiet about an invite that is already revoked, and removes an expired one", async () => {
+    const { fx, inv } = await pendingOne();
+    expect(await revoke(fx, inv)).toEqual(DONE);
+    expect(await revoke(fx, inv)).toEqual(DONE);
+    const expired = await invite(fx.ws, fx.invitee.email, fx.owner, { expires: new Date("2026-01-01T00:00:00Z") });
+    expect(await revoke(fx, expired)).toEqual(DONE);
+    expect(await rowOf(expired)).toBeUndefined();
+  });
+
+  it("says nothing about another workspace's accepted invite", async () => {
+    const { fx, inv } = await pendingOne();
+    const elsewhere = await fixture();
+    expect(await accept(fx.invitee, inv)).toMatchObject({ ok: true });
+    const before = await rowOf(inv);
+    expect(await revoke(elsewhere, inv)).toEqual(DONE);
+    expect(await rowOf(inv)).toEqual(before);
   });
 });
 

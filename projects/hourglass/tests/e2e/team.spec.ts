@@ -356,6 +356,38 @@ test("B09: a revoke the server refuses says so, and the invite stays", async ({ 
   expect(await db`select 1 from workspace_invites where workspace_id = ${workspace.id}`).toHaveLength(1);
 });
 
+test("CLK-417: a revoke after the invite was accepted says that the person has joined, and the lists follow", async ({ page, browser }) => {
+  const email = uniqueEmail("late");
+  await page.goto("/team");
+  const link = await invitePerson(page, email);
+  await tab(page, "Pending invites").click();
+  await expect(page.getByTestId("invite-row")).toContainText(email);
+  await expect(tab(page, "Members")).toHaveText("Members 1");
+
+  // The person joins while this page stays open.
+  const context = await browser.newContext(SIGNED_OUT);
+  const invitee = await context.newPage();
+  await signUp(invitee, { name: "Lena Late", email, workspace: "Lena Solo" });
+  await invitee.goto(link);
+  await invitee.getByRole("button", { name: "Accept invite" }).click();
+  await expect(invitee).toHaveURL(/\/tracker$/);
+  await context.close();
+
+  await page.getByRole("button", { name: `Revoke the invite for ${email}` }).click();
+  const dialog = page.getByRole("dialog");
+  await submitted(page, () => dialog.getByRole("button", { name: "Revoke invite" }).click());
+  await expect(dialog.getByRole("alert")).toHaveText(`${email} has already joined this workspace, so there is no invite to revoke. To take away their access, remove them under Members.`);
+  await expect(page.getByTestId("invite-row")).toHaveCount(0);
+  await expect(page.getByTestId("entry-toast")).toHaveCount(0);
+
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("heading", { name: "Pending invites" })).toBeFocused();
+  await expect(tab(page, "Pending invites")).toHaveText("Pending invites 0");
+  await expect(tab(page, "Members")).toHaveText("Members 2");
+  await tab(page, "Members").click();
+  await expect(page.getByTestId("member-row").filter({ hasText: "Lena Late" })).toBeVisible();
+});
+
 test("B12: after stepping down, focus is on the Members heading", async ({ page, db, workspace }) => {
   await db`update workspace_members set role = 'admin' where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
   await page.goto("/team");
