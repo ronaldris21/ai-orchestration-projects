@@ -9,12 +9,14 @@ export type Flow = (KeyboardFlow | DraftFlow) & { path: string };
 
 const DIALOG = '[role="dialog"],[role="alertdialog"],dialog[open]';
 const QUIET = 500;
+const GRACE = 1000;
 
 /** Follows the page from now on. `settled` returns once no request is open and nothing changes or moves for a while. */
 function watch(page: Page) {
   const open = new Set<Request>();
   const start = (request: Request) => void open.add(request);
-  const end = (request: Request) => void open.delete(request);
+  let ended = 0; // when the last request was over: what it brings may not be drawn yet, so the quiet starts there
+  const end = (request: Request) => void (open.delete(request), (ended = Date.now()));
   page.on("request", start).on("requestfinished", end).on("requestfailed", end);
   return {
     async settled(limit: number) {
@@ -30,7 +32,7 @@ function watch(page: Page) {
           window.setTimeout(finish, left);
           restart();
         }), { quiet: QUIET, left: Math.max(QUIET, until - Date.now()) }).catch(() => page.waitForLoadState()); // the page navigated
-      } while (open.size && Date.now() < until);
+      } while ((open.size || Date.now() - ended < QUIET) && Date.now() < until);
     },
     stop: () => void page.off("request", start).off("requestfinished", end).off("requestfailed", end),
   };
@@ -56,6 +58,17 @@ function where(given: Element | null) {
   return boxes.some((box) => box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight) ? "" : `${what}, which is outside the page`;
 }
 
+/** Where focus is lost, or "". A lost focus gets a moment more, to come back and stay for a few frames. */
+async function lostFocus(page: Page) {
+  const until = Date.now() + GRACE;
+  let lost = "";
+  for (let held = 0; held < 3 && (!lost || Date.now() < until); held = lost ? 0 : held + 1) {
+    await page.evaluate(() => new Promise((frame) => requestAnimationFrame(frame)));
+    lost = await page.evaluate(where, null);
+  }
+  return lost;
+}
+
 /** The first visible match, or nothing once `wait` is over. */
 async function shown(matches: Locator, wait: number) {
   const one = matches.filter({ visible: true }).first();
@@ -75,15 +88,18 @@ export async function keyboardFlow(page: Page, flow: KeyboardFlow): Promise<stri
   if (!(await target.evaluate((el) => el.matches(":focus")))) return [`${name}: "${label}" can't take keyboard focus`];
   const key = flow.key ?? (toggle ? "Space" : "Enter");
   const activity = watch(page);
-  await page.evaluate(() => void Object.assign(window, { uiFlowsSamePage: true }));
-  await page.keyboard.press(key);
-  await flow.settled?.(page);
-  await activity.settled(wait);
-  activity.stop();
-  const after = `${name}: after ${key} on "${label}",`;
-  if (!(await page.evaluate(() => "uiFlowsSamePage" in window))) return [`${after} the page loaded anew, so focus starts over at the top`];
-  const lost = await page.evaluate(where, null);
-  return lost ? [`${after} focus is ${lost}`] : [];
+  try {
+    await page.evaluate(() => void Object.assign(window, { uiFlowsSamePage: true }));
+    await page.keyboard.press(key);
+    await flow.settled?.(page);
+    await activity.settled(wait);
+    const after = `${name}: after ${key} on "${label}",`;
+    if (!(await page.evaluate(() => "uiFlowsSamePage" in window))) return [`${after} the page loaded anew, so focus starts over at the top`];
+    const lost = await lostFocus(page);
+    return lost ? [`${after} focus is ${lost}`] : [];
+  } finally {
+    activity.stop();
+  }
 }
 
 export async function draftFlow(page: Page, flow: DraftFlow): Promise<string[]> {
@@ -94,56 +110,58 @@ export async function draftFlow(page: Page, flow: DraftFlow): Promise<string[]> 
   if (!opener) return nothing(`no visible control matches ${open}`);
   const dialogs = page.locator(dialog).filter({ visible: true });
   const before = await dialogs.count();
-  // What the dialog loads or reformats by itself must not read as text that Escape changed, so each step settles.
-  const activity = watch(page);
-  await opener.click();
-  if (!(await dialogs.nth(before).waitFor({ timeout: wait }).then(() => true, () => false))) return nothing(`${open} opens no dialog`);
-  const input = await shown(dialogs.locator(field), wait);
-  if (!input) return nothing(`no field in the dialog matches ${field}`);
-  await activity.settled(wait);
-  const value = () => input.inputValue({ timeout: wait }).catch(() => input.innerText({ timeout: wait }));
-  try {
-    if (await input.evaluate((el) => el.matches("select"))) await input.selectOption({ label: text }, { timeout: wait });
-    else await input.fill(text, { timeout: wait });
-    await input.focus();
-  } catch {
-    return nothing(`${field} doesn't take the text "${text}"`);
-  }
-  await activity.settled(wait);
-  const typed = await value();
-  if (!typed) return nothing(`${field} doesn't take the text "${text}"`);
-
   let asked = false; // the browser's own confirm(): answered "no", as Escape would
   const answer = (question: Dialog) => { asked = true; void question.dismiss(); };
-  page.on("dialog", answer);
-  const escape = async () => {
-    await page.keyboard.press("Escape");
+  // What the dialog loads or reformats by itself must not read as text that Escape changed, so each step settles.
+  const activity = watch(page);
+  try {
+    await opener.click();
+    if (!(await dialogs.nth(before).waitFor({ timeout: wait }).then(() => true, () => false))) return nothing(`${open} opens no dialog`);
+    const input = await shown(dialogs.locator(field), wait);
+    if (!input) return nothing(`no field in the dialog matches ${field}`);
     await activity.settled(wait);
-    const here = (await input.isVisible()) && !(await input.evaluate(where));
-    return { here, kept: here && (await value()) === typed, count: await dialogs.count() };
-  };
-  const problem = await (async () => {
+    const value = () => input.inputValue({ timeout: wait }).catch(() => input.innerText({ timeout: wait }));
+    const refused = () => nothing(`${field} doesn't take the text "${text}"`);
+    const prefilled = await value();
+    try {
+      if (await input.evaluate((el) => el.matches("select"))) await input.selectOption({ label: text }, { timeout: wait });
+      else await input.fill(text, { timeout: wait });
+      await input.focus();
+    } catch {
+      return refused();
+    }
+    await activity.settled(wait);
+    const typed = await value();
+    if (!typed || typed === prefilled) return refused();
+
+    page.on("dialog", answer);
+    const escape = async () => {
+      await page.keyboard.press("Escape");
+      await activity.settled(wait);
+      const here = (await input.isVisible()) && !(await input.evaluate(where));
+      return { here, kept: here && (await value()) === typed, count: await dialogs.count() };
+    };
+    const fail = (problem: string) => [`${name}: ${problem}`];
     // Twice: the first Escape may only close a list of suggestions, or be ignored.
     for (const press of ["Escape", "a second Escape"]) {
       const count = await dialogs.count();
       const now = await escape();
-      if (asked) return now.kept ? "" : `Escape asked a question, and then dropped the text typed in ${field}`;
+      if (asked) return now.kept ? [] : fail(`Escape asked a question, and then dropped the text typed in ${field}`);
       // A question: one more dialog, or the field made way for something in a dialog that stayed.
       const more = now.count > count;
       if (more || (!now.here && now.count && now.count >= count)) {
-        const after = await escape();
-        const stuck = after.kept ? more && after.count > count : !after.here && after.count > 0;
-        if (stuck) return "Escape asked a question, and a second Escape doesn't close it";
-        return after.kept ? "" : `Escape asked a question, and a second Escape dropped the text typed in ${field}`;
+        const later = await escape();
+        const stuck = later.kept ? more && later.count > count : !later.here && later.count > 0;
+        if (stuck) return fail("Escape asked a question, and a second Escape doesn't close it");
+        return later.kept ? [] : fail(`Escape asked a question, and a second Escape dropped the text typed in ${field}`);
       }
-      if (!now.kept) return `${press} dropped the text typed in ${field} without asking`;
+      if (!now.kept) return fail(`${press} dropped the text typed in ${field} without asking`);
     }
-    return "";
-  })().finally(() => {
+    return [];
+  } finally {
     activity.stop();
     page.off("dialog", answer);
-  });
-  return problem ? [`${name}: ${problem}`] : [];
+  }
 }
 
 /** Opens each flow's page and runs it; [] means they all passed. Throws when there is nothing to check. */
