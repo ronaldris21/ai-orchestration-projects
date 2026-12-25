@@ -267,6 +267,33 @@ describe("my time entries as a file", () => {
     await refused();
   });
 
+  // A loaded tag costs far more memory than its name has bytes: 2.5 million of them alone take 319 MB.
+  it("refuses more than ten tags for each entry a file may hold, however short their names", async () => {
+    const ws = await addWorkspace("Tagged");
+    const ann = await addPerson(ws, "Ann", "member");
+    // The entry limit is 200 here, so 2,000 tags: 50 on each of 40 entries.
+    await sql`insert into time_entries (workspace_id, user_id, created_by, description, started_at, ended_at, duration_seconds)
+      select ${ws}, ${ann.id}, ${ann.id}, '', t, t + interval '1 minute', 60
+      from generate_series(1, 41) n, lateral (select timestamptz '2026-01-01Z' + n * interval '5 minutes' as t) at`;
+    await sql`insert into tags (workspace_id, name) select ${ws}, 't' || n from generate_series(1, 50) n`;
+    const [first, ...others] = await db.select({ id: timeEntries.id }).from(timeEntries).where(eq(timeEntries.workspaceId, ws)).orderBy(timeEntries.startedAt);
+    await sql`insert into time_entry_tags (workspace_id, time_entry_id, tag_id)
+      select ${ws}, e.id, t.id from time_entries e join tags t on t.workspace_id = e.workspace_id
+      where e.workspace_id = ${ws} and e.id <> ${first!.id}`;
+    actAs(ann, ws);
+    expect(others).toHaveLength(40);
+    expect((await downloadMyEntries()).ok).toBe(true);
+
+    const [tag] = await db.select({ id: tags.id }).from(tags).where(eq(tags.workspaceId, ws)).limit(1);
+    await db.insert(timeEntryTags).values({ workspaceId: ws, timeEntryId: first!.id, tagId: tag!.id });
+    reads.rows = 0;
+    expect(await downloadMyEntries()).toEqual({
+      ok: false,
+      error: "Your time entries carry more than 2,000 tags in all, the most one file takes. Export them in shorter date ranges from Reports, Detailed.",
+    });
+    expect(reads.rows).toBe(0);
+  });
+
   it("makes one file at a time for a person, without holding up anyone else's", async () => {
     const ws = await addWorkspace("Eager");
     const ann = await addPerson(ws, "Ann", "member");
