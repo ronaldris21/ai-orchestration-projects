@@ -47,7 +47,8 @@ const SAYS = "Your timer has been running for more than 10 hours.";
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(NOW) });
-  vi.mocked(getTimerAction).mockReset();
+  // A read that never answers, unless a test says otherwise.
+  vi.mocked(getTimerAction).mockReset().mockReturnValue(new Promise(() => {}));
   window.localStorage.clear();
   commits = 0;
 });
@@ -59,7 +60,7 @@ afterEach(() => {
 });
 
 describe("LongTimerNotice", () => {
-  it("appears by itself at 10:00:00, without rendering before that or reading the server", async () => {
+  it("appears by itself at 10:00:00, without rendering before that or reading the server again", async () => {
     render(tree(snapshot("a", 10 * 3600 - 60), true));
     await pass(0);
     const mounted = commits;
@@ -75,7 +76,7 @@ describe("LongTimerNotice", () => {
     expect(commits).toBe(shown);
     await pass(1_000);
     expect(details()).toContain("Running 10 h 1 min");
-    expect(getTimerAction).not.toHaveBeenCalled();
+    expect(getTimerAction).toHaveBeenCalledTimes(1); // the one on appearing
   });
 
   it("puts the empty status in the page before its text, so that it is announced", async () => {
@@ -129,6 +130,7 @@ describe("LongTimerNotice", () => {
     const initial = snapshot("a", 11 * 3600);
     const view = render(tree(initial, true));
     await pass(0);
+    expect(status()).toBe(SAYS);
     view.rerender(tree(initial, false));
     await pass(0);
     expect(status()).toBe("");
@@ -138,7 +140,7 @@ describe("LongTimerNotice", () => {
     expect(status()).toBe("");
     await pass(0);
     expect(status()).toBe("");
-    expect(getTimerAction).toHaveBeenCalledTimes(1);
+    expect(getTimerAction).toHaveBeenCalledTimes(2);
   });
 
   it("ignores a read that answers after a newer render of the page", async () => {
@@ -152,9 +154,17 @@ describe("LongTimerNotice", () => {
     expect(status()).toBe("");
   });
 
+  it("corrects a page shown again from the router's cache, as after Back", async () => {
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot("a", 11 * 3600));
+    render(tree(snapshot("a", 3600), true));
+    await pass(0);
+    expect(status()).toBe(SAYS);
+  });
+
   it("reads the start again when told the timer changed", async () => {
     render(tree(snapshot("a", 11 * 3600), true));
     await pass(0);
+    expect(status()).toBe(SAYS);
     vi.mocked(getTimerAction).mockResolvedValue(snapshot("a", 3600));
     await act(async () => announceTimerChange());
     expect(status()).toBe("");

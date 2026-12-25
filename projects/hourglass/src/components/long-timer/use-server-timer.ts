@@ -16,8 +16,9 @@ function hold(snap: TimerSnapshot, clock: Clock): ServerTimer | null {
 }
 
 /**
- * The running timer as the server last told it: from the page's render, then read again when `running` says a timer
- * started here, on TIMER_CHANGED and when the tab comes back. Never on an interval: the timer bar polls, this doesn't.
+ * The running timer as the server last told it: from the page's render, then read again on appearing, when `running`
+ * says a timer started here, on TIMER_CHANGED and when the tab comes back. Never on an interval: the timer bar polls,
+ * this doesn't.
  */
 export function useServerTimer(initial: TimerSnapshot, running: boolean, clock: Clock): ServerTimer | null {
   const [timer, setTimer] = useState(() => hold(initial, clock));
@@ -39,7 +40,9 @@ export function useServerTimer(initial: TimerSnapshot, running: boolean, clock: 
     if (snap && mine === generation.current) setTimer(hold(snap, clock));
   }, [clock]);
 
-  const was = useRef(running);
+  // False on appearing too, so a running timer is read once then: Back and Forward show the page as it was first
+  // rendered, with the clock and the timer of that moment.
+  const was = useRef(false);
   useEffect(() => {
     const started = running && !was.current;
     was.current = running;
