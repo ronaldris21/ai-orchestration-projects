@@ -160,7 +160,6 @@ export function EntryBlock({ item, ppm, seconds, columnWidth, onOpen }: Props) {
     <button
       type="button"
       data-testid="calendar-block"
-      data-ux="entry-block"
       data-entry-id={entry.id}
       {...nameOf(label, running)}
       onClick={() => onOpen(entry)}

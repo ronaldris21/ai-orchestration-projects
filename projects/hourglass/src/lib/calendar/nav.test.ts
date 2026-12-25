@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarHref, dateFieldLabel, monthStart, monthWeeks, parseCalendarParams, presetTarget, PRESETS, rangeLabel, shiftDate, visibleDates } from "./nav";
+import { calendarHref, dateFieldLabel, parseCalendarParams, presetTarget, PRESETS, rangeLabel, shiftDate, visibleDates } from "./nav";
 
 const NOW = new Date("2026-03-11T12:00:00Z");
 const ctx = { now: NOW, timeZone: "UTC" };
@@ -93,20 +93,5 @@ describe("presets", () => {
     expect(dateFieldLabel("week", "2026-03-02", today, 1)).toBe("Last week");
     expect(dateFieldLabel("week", "2026-02-25", today, 1)).toBe("Feb 23 – Mar 1, 2026");
     expect(dateFieldLabel("day", "2026-03-09", today, 1)).toBe("Mon, Mar 9, 2026");
-  });
-});
-
-describe("months", () => {
-  it("steps whole months across years", () => {
-    expect(monthStart("2026-01-31", -1)).toBe("2025-12-01");
-    expect(monthStart("2026-12-05", 1)).toBe("2027-01-01");
-  });
-
-  it("lays a month out in weeks from the week start, leaving other months' days empty", () => {
-    const weeks = monthWeeks("2026-03-01", 1);
-    expect(weeks).toHaveLength(6);
-    expect(weeks[0]).toEqual([null, null, null, null, null, null, "2026-03-01"]);
-    expect(weeks[5]).toEqual(["2026-03-30", "2026-03-31", null, null, null, null, null]);
-    expect(weeks.flat().filter(Boolean)).toHaveLength(31);
   });
 });

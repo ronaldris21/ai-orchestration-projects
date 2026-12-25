@@ -62,7 +62,7 @@ function Arrows({ view, date, slot }: Pick<Props, "view" | "date" | "slot">) {
 export function CalendarToolbar({ view, date, today, weekStartsOn, slot, onSlot, total }: Props) {
   const fmt = useFormat();
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 md:gap-x-3" data-testid="calendar-toolbar" data-ux="toolbar">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 md:gap-x-3" data-testid="calendar-toolbar">
       <h1 className="sr-only text-lg font-semibold tracking-tight lg:not-sr-only lg:mr-1">Calendar</h1>
       <ViewSwitch view={view} date={date} slot={slot} />
       <SettingsMenu slot={slot} onSlot={onSlot} />

@@ -1,10 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { DateField } from "@/components/dates/date-field";
 import { calendarHref, dateFieldLabel, PRESETS, presetTarget, visibleDates, type CalendarView } from "@/lib/calendar/nav";
 import type { Slot } from "@/lib/calendar/zoom";
 import type { WeekStart } from "@/lib/time";
-import { DateField } from "./date-field";
 
 type Props = { view: CalendarView; date: string; today: string; weekStartsOn: WeekStart; slot: Slot };
 
@@ -22,7 +22,7 @@ function FieldText({ label, today }: { label: string; today: string }) {
 
 /**
  * The date field: it names the range on screen and opens the picker. A preset sets the view with the dates; a day picked
- * in a month keeps the view, so in Week view it selects that day's whole week.
+ * in a month, or typed, keeps the view, so in Week view it selects that day's whole week.
  */
 export function DatePicker({ view, date, today, weekStartsOn, slot }: Props) {
   const router = useRouter();
@@ -40,6 +40,7 @@ export function DatePicker({ view, date, today, weekStartsOn, slot }: Props) {
         go({ view, date: picked });
         return true;
       }}
+      typed={{ labels: ["Go to date"], values: [date], onApply: ([typed]) => go({ view, date: typed }) }}
     >
       <FieldText label={label} today={today} />
     </DateField>

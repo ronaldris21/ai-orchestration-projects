@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
-import { calendarOpened, shownBox as box } from "./helpers";
+import { calendarOpened, dateField, shownBox as box } from "./helpers";
 
 // CLK-26: the calendar's week and day view. Most tests look at a fixed past week (Mon 2026-03-09 to Sun 2026-03-15,
 // after the spring-forward change) so the picture never moves; the tests that need "now" use the real clock.
@@ -216,7 +216,7 @@ test("Previous, Next, Today and the Day/Week toggle move through time", async ({
   await page.getByRole("link", { name: "Next day" }).click();
   await expect(page.getByTestId("calendar-range")).not.toHaveText(first);
 
-  await page.locator('[data-ux="date-trigger"]').click();
+  await dateField(page).click();
   await page.getByRole("dialog").getByRole("button", { name: "Today" }).click();
   await expect(page).toHaveURL(/\/calendar\?view=day$/);
   await expect(page.getByTestId("calendar-day-column")).toHaveAttribute("data-date", localDate(new Date(), timeZone));
@@ -348,7 +348,7 @@ test("at 375px the week and the day view fit the page; a block can still be open
     await page.goto(url);
     await expect(page.getByTestId("calendar-day-column").first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(page.locator('[data-ux="date-trigger"]')).toBeVisible();
+    await expect(dateField(page)).toBeVisible();
   }
   await calendarOpened(page);
   await page.getByTestId("calendar-block").filter({ hasText: "Phone entry" }).click();
@@ -358,12 +358,10 @@ test("at 375px the week and the day view fit the page; a block can still be open
   expect(dialog.x + dialog.width).toBeLessThanOrEqual(375);
 });
 
-const trigger = (page: Page) => page.locator('[data-ux="date-trigger"]');
-
 test("the date field opens two months and presets; a day picks its whole week, and the keyboard alone can do it", async ({ page }) => {
   await page.goto(WEEK);
-  await expect(trigger(page)).toHaveAccessibleName("Select dates: Mar 9 – 15, 2026");
-  await trigger(page).focus();
+  await expect(dateField(page)).toHaveAccessibleName("Select dates: Mar 9 – 15, 2026");
+  await dateField(page).focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Choose dates" });
   await expect(dialog.getByRole("grid")).toHaveCount(2);
@@ -376,7 +374,7 @@ test("the date field opens two months and presets; a day picks its whole week, a
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(/view=week&date=2026-03-18$/);
   await expect(page.getByTestId("calendar-range")).toHaveText("Mar 16 – 22, 2026");
-  await expect(trigger(page)).toBeFocused();
+  await expect(dateField(page)).toBeFocused();
 
   await page.keyboard.press("Enter");
   await expect(dialog.getByRole("button", { name: "Wednesday, March 18, 2026" })).toBeFocused();
@@ -385,9 +383,9 @@ test("the date field opens two months and presets; a day picks its whole week, a
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
-  await trigger(page).click();
+  await dateField(page).click();
   await dialog.getByRole("button", { name: "Last week" }).click();
-  await expect(trigger(page)).toHaveText("Last week");
+  await expect(dateField(page)).toHaveText("Last week");
   await expect(page.getByTestId("calendar-day-column")).toHaveCount(7);
 });
 
@@ -561,7 +559,7 @@ test("on a phone, cues belong to the columns on screen and never sit over the gu
 test("on a phone the picker puts the month in use first, with one pair of arrows", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(WEEK);
-  await trigger(page).click();
+  await dateField(page).click();
   const dialog = page.getByRole("dialog", { name: "Choose dates" });
   const march = dialog.getByRole("grid", { name: "March 2026" });
   expect((await box(march)).y).toBeLessThan((await box(dialog.getByRole("grid", { name: "February 2026" }))).y);

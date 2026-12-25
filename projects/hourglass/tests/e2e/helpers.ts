@@ -18,12 +18,12 @@ export async function shownBox(locator: Locator) {
 }
 
 /**
- * Waits until the calendar's grid is at its opening position, 07:00. TimeGrid puts it there in a layout effect, so from
- * then on the page is shown and hydrated: a click is heard, the grid no longer moves between two box reads, and
- * Playwright has no reason to scroll to a morning block itself.
+ * Waits until the calendar's grid is at its opening position. TimeGrid puts it there in a layout effect and then marks
+ * the scroller ready, so from then on the page is shown and hydrated: a click is heard, and the grid no longer moves
+ * between two box reads.
  */
 export async function calendarOpened(page: Page) {
-  await expect(page.getByTestId("calendar-scroll")).toHaveJSProperty("scrollTop", 420);
+  await expect(page.getByTestId("calendar-scroll")).toHaveAttribute("data-ready", "");
 }
 
 /**

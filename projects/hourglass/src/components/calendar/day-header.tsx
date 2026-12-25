@@ -41,7 +41,6 @@ export function DayHeader({ index, date, slot, linked, today, total, onAdd }: Pr
   return (
     <div
       data-testid="calendar-day-header"
-      data-ux="day-header"
       data-date={date}
       aria-current={today ? "date" : undefined}
       className={cn("sticky top-0 z-20 row-start-1 grid h-14 min-w-0 scroll-ml-16 snap-start grid-cols-[minmax(0,max-content)_auto] content-center items-center justify-start gap-x-2 border-r border-b bg-card px-2 last:border-r-0 @max-[44rem]:gap-x-1 @max-[44rem]:px-1", today && "shadow-[inset_0_2px_0_var(--primary)]")}

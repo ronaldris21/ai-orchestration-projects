@@ -54,7 +54,6 @@ export function EntryStack({ item, ppm, now, onOpen }: Props) {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         data-testid="calendar-stack"
-        data-ux="entry-stack"
         aria-label={`${full}. Show the list`}
         title={full}
         className="absolute flex items-start justify-center overflow-hidden rounded-md scroll-mt-20 scroll-ml-16 border border-primary bg-card px-1 py-0.5 text-xs leading-4 font-semibold text-primary shadow-xs outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"

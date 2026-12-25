@@ -152,7 +152,7 @@ export function TimeGrid({ view, days, totals, now, timeZone, slot, onSlot, onOp
   const cueProps = { columns: cues, columnWidth: viewport.columnWidth ?? 0, onReveal: viewport.reveal };
 
   return (
-    <div data-ux="time-grid" className="@container relative flex min-h-64 flex-1 flex-col overflow-hidden rounded-lg border bg-card shadow-xs">
+    <div className="@container relative flex min-h-64 flex-1 flex-col overflow-hidden rounded-lg border bg-card shadow-xs">
       <div ref={scroller} onScroll={viewport.onScroll} data-testid="calendar-scroll" className={cn("group/grid min-h-0 flex-1 overflow-auto", view === "week" && "snap-x snap-mandatory @[44rem]:snap-none")}>
         <div className={cn("grid", COLUMNS[view])}>
           <ZoomControls slot={slot} onSlot={onSlot} />

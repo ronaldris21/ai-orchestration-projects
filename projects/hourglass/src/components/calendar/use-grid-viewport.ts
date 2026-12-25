@@ -30,7 +30,7 @@ const read = (el: HTMLElement): Window => ({
   scrollLeft: el.scrollLeft,
   height: el.clientHeight - HEADER_PX,
   width: el.clientWidth - GUTTER_PX,
-  columnWidth: el.querySelector<HTMLElement>('[data-ux="day-header"]')?.getBoundingClientRect().width ?? null,
+  columnWidth: el.querySelector<HTMLElement>('[data-testid="calendar-day-header"]')?.getBoundingClientRect().width ?? null,
 });
 
 const same = (a: Window, b: Window) => (Object.keys(a) as (keyof Window)[]).every((k) => a[k] === b[k]);

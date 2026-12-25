@@ -2,9 +2,9 @@
  * What the calendar shows and how to move around it. Pure: the URL (`?view=week&date=2026-03-11`) is the only state, and
  * every date is a local civil date ("YYYY-MM-DD") in the user's time zone.
  */
-import { formatInTimeZone } from "date-fns-tz";
 import { isCivilDate } from "@/lib/reports/summary-url";
 import { addDays, localDate, startOfWeekDate, type WeekStart } from "@/lib/time";
+import { civilLabel as label } from "@/lib/time/months";
 import { DEFAULT_SLOT, type Slot } from "./zoom";
 
 export const VIEWS = ["week", "day"] as const;
@@ -38,11 +38,6 @@ export function calendarHref(view: CalendarView, date?: string, slot: Slot = DEF
   return `/calendar?${query.filter(Boolean).join("&")}`;
 }
 
-const label = (date: string, pattern: string) => formatInTimeZone(new Date(`${date}T12:00:00Z`), "UTC", pattern);
-
-/** A civil date in a date-fns pattern, for the calendar's fixed names: month titles and weekday names. */
-export const civilLabel = label;
-
 /** "Mar 9 – 15, 2026", "Mar 30 – Apr 5, 2026", "Dec 28, 2026 – Jan 3, 2027" or, for a day, "Wed, Mar 11, 2026". */
 export function rangeLabel(view: CalendarView, date: string, weekStartsOn: WeekStart): string {
   if (view === "day") return label(date, "EEE, MMM d, yyyy");
@@ -73,21 +68,4 @@ export function dateFieldLabel(view: CalendarView, date: string, today: string, 
     return target.view === view && visibleDates(view, target.date ?? today, weekStartsOn)[0] === shown;
   });
   return preset ?? rangeLabel(view, date, weekStartsOn);
-}
-
-/** The first day of the month `months` away from the month that holds `date`. */
-export function monthStart(date: string, months = 0): string {
-  const year = Number(date.slice(0, 4));
-  const month = Number(date.slice(5, 7)) - 1 + months;
-  return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
-}
-
-/** A month as rows of seven, from `weekStartsOn`; the cells of neighbouring months are null. */
-export function monthWeeks(month: string, weekStartsOn: WeekStart): (string | null)[][] {
-  const first = startOfWeekDate(month, weekStartsOn);
-  const weeks: (string | null)[][] = [];
-  for (let day = first; day < monthStart(month, 1); day = addDays(day, 7)) {
-    weeks.push(Array.from({ length: 7 }, (_, i) => addDays(day, i)).map((d) => (d.slice(0, 7) === month.slice(0, 7) ? d : null)));
-  }
-  return weeks;
 }
