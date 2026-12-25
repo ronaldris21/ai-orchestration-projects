@@ -117,6 +117,7 @@ const HARMLESS: Record<string, string[]> = {
     "scripts/check-quality.ts",
     "scripts/deploy-tests-preflight.ts",
     "scripts/e2e.ts",
+    "scripts/evidence.ts",
     "scripts/prove-error-log.ts",
     "scripts/test-changed.ts",
     "scripts/visual.ts",
