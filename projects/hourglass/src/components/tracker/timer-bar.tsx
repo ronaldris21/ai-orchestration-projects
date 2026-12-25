@@ -376,16 +376,24 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     setBar((prev) => (prev.phase === "running" && prev.timer.id === id ? { phase: "running", timer: { ...prev.timer, project, tags, billable } } : prev));
   };
 
-  const saveStart = async (startedAt: Date, confirmed: boolean): Promise<StartAnswer> => {
+  const saveStart = async (startedAt: Date, confirmed: boolean, shownStart: Date): Promise<StartAnswer> => {
     const id = confirmedId();
     if (!id) return null;
-    const r = await mutateAsking(() => updateTimerStartAction(id, startedAt.toISOString(), confirmed));
-    if (r.ok) {
-      setBar((prev) => (prev.phase === "running" && prev.timer.id === id ? { phase: "running", timer: { ...prev.timer, startedAt: fromServer(r.value).startedAt } } : prev));
+    const r = await mutateAsking(() => updateTimerStartAction(id, startedAt.toISOString(), confirmed, shownStart));
+    const showStart = (start: number) => {
+      setBar((prev) => (prev.phase === "running" && prev.timer.id === id ? { phase: "running", timer: { ...prev.timer, startedAt: start } } : prev));
       void refresh(); // what is taken over is what else shows the timer hears
+    };
+    if (r.ok) {
+      showStart(fromServer(r.value).startedAt);
       return null;
     }
     if (r.code === "confirm") return { concerns: fromConcernsWire(r.concerns) };
+    if (r.current) {
+      if (saved.current?.id === id) saved.current = { ...saved.current, startedAt: r.current.startAt.getTime() };
+      showStart(r.current.startAt.getTime());
+      return { changedTo: r.current.startAt };
+    }
     if (r.field === "startAt") return { error: r.error };
     reportAndResync(r, id);
     return null;

@@ -79,7 +79,7 @@ export function useEntryEditing(entry: EntryView, actions: RowActions) {
   const saveDuration = (text: string): string | null => {
     const edit = editEntryDuration(entry, text);
     if (!edit.ok) return edit.error;
-    void askAbout("Save anyway", (confirmed) => actions.change(entry, timesChange(entry, edit), confirmed))(false);
+    void askAbout("Save anyway", (confirmed) => actions.change(entry, { ...timesChange(entry, edit), typed: text }, confirmed))(false);
     return null;
   };
   return { error, setError, ask, setAsk, asking, askAbout, ...fields, saveDuration };

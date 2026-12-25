@@ -305,7 +305,7 @@ test.describe("a row with something open in it, against an entry that moved or w
     await expect(typed).toHaveValue(value);
 
     await page.getByRole("dialog", { name: "Edit time" }).getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByTestId("entry-toast")).toContainText("This entry changed somewhere else.");
+    await expect(page.getByTestId("entry-toast")).toContainText("This entry's times changed somewhere else");
     await expect(typed).toHaveValue(value);
     expect(await range(db, id)).toEqual([noon(40), new Date(noon(40).getTime() + HOUR)]);
 

@@ -73,6 +73,8 @@ async function world() {
 type World = Awaited<ReturnType<typeof world>>;
 
 const NOT_FOUND = { ok: false, code: "not_found" };
+/** The times `world`'s entry shows, which a change of times sends along (CLK-422). */
+const SHOWN = { startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T10:00:00Z" };
 const rowsIn = (workspaceId: string) => db.select().from(timeEntries).where(eq(timeEntries.workspaceId, workspaceId));
 const untouched = async (w: World) => {
   const [row] = await db.select().from(timeEntries).where(eq(timeEntries.id, w.entryId));
@@ -95,7 +97,7 @@ describe("an entry the caller may not reach answers not_found and changes nothin
         const w = await world();
         await actAs(...ids(w)[who]!);
         expect(await actions.updateEntryAction(w.entryId, { description: "hijacked", billable: true })).toMatchObject(NOT_FOUND);
-        expect(await actions.updateEntryAction(w.entryId, { startAt: "2026-12-01T08:00:00Z", endAt: "2026-12-01T20:00:00Z" })).toMatchObject(NOT_FOUND);
+        expect(await actions.updateEntryAction(w.entryId, { startAt: "2026-12-01T08:00:00Z", endAt: "2026-12-01T20:00:00Z", expected: SHOWN })).toMatchObject(NOT_FOUND);
         await untouched(w);
       });
 
@@ -184,14 +186,14 @@ describe("updateEntryAction rejects an end that is not after the start", () => {
     ["a range over 999 hours", { endAt: "2027-02-01T10:00:00Z" }],
   ])("%s", async (_name, patch) => {
     const w = await world();
-    const r = await actions.updateEntryAction(w.entryId, patch);
+    const r = await actions.updateEntryAction(w.entryId, { ...patch, expected: SHOWN });
     expect(r).toMatchObject({ ok: false, code: "invalid" });
     await untouched(w);
   });
 
   it("saves a valid range with an offset, and the duration follows", async () => {
     const w = await world();
-    const r = await actions.updateEntryAction(w.entryId, { startAt: "2026-12-01T08:00:00-05:00", endAt: "2026-12-01T09:15:00-05:00" });
+    const r = await actions.updateEntryAction(w.entryId, { startAt: "2026-12-01T08:00:00-05:00", endAt: "2026-12-01T09:15:00-05:00", expected: SHOWN });
     expect(r).toMatchObject({ ok: true });
     const [row] = await db.select().from(timeEntries).where(eq(timeEntries.id, w.entryId));
     expect(row!.startedAt.toISOString()).toBe("2026-12-01T13:00:00.000Z");
@@ -250,7 +252,7 @@ describe("duplicate and continue", () => {
     expect(await actions.duplicateEntryAction(w.entryId, true)).toMatchObject({ ok: true });
     expect(await rowsIn(w.wsA)).toHaveLength(3);
 
-    const move = { startAt: "2026-12-01T10:45:00Z", endAt: "2026-12-01T11:00:00Z" };
+    const move = { startAt: "2026-12-01T10:45:00Z", endAt: "2026-12-01T11:00:00Z", expected: SHOWN };
     expect(await actions.updateEntryAction(w.entryId, move)).toMatchObject({ ok: false, code: "confirm", concerns: { overlap: { count: 2 } } });
     expect((await db.select().from(timeEntries).where(eq(timeEntries.id, w.entryId)))[0]!.startedAt.toISOString()).toBe("2026-12-01T09:00:00.000Z");
     expect(await actions.updateEntryAction(w.entryId, { ...move, confirmed: true })).toMatchObject({ ok: true });

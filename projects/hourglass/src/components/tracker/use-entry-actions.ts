@@ -9,8 +9,11 @@ import { editsReducer, NO_EDITS } from "./entry-edits";
 import { useEntryToasts } from "./entry-toasts";
 import type { EntryView } from "./entry-row";
 
-/** One edit of a row: what the row shows at once, and what the server is asked to save. */
-export type RowChange = { view: Partial<EntryView>; server: EntryEdit };
+/**
+ * One edit of a row: what the row shows at once, and what the server is asked to save. `typed` is text whose editor has
+ * closed by the time the server answers: a conflict repeats it, so that it is not lost.
+ */
+export type RowChange = { view: Partial<EntryView>; server: EntryEdit; typed?: string };
 
 /**
  * `change` and `duplicate` answer the overlap question (CLK-219): the concerns when the server wants a yes first (nothing
@@ -28,12 +31,16 @@ const UNDO_FAILED = "Couldn't undo the delete.";
 /** The values `view` replaces, so a refused save can put them back. */
 export const before = (entry: Partial<Record<keyof EntryView, unknown>>, view: Partial<EntryView>): Partial<EntryView> => Object.fromEntries(Object.keys(view).map((k) => [k, entry[k as keyof EntryView]]));
 
+/** The row's fields for the times an entry has now. */
+const nowShows = ({ startAt, endAt }: { startAt: Date; endAt: Date }): Partial<EntryView> => ({ startedAt: startAt, endedAt: endAt, durationSeconds: Math.round((endAt.getTime() - startAt.getTime()) / 1000) });
+
 const changesTimes = ({ startAt, endAt }: EntryEdit) => startAt !== undefined || endAt !== undefined;
 
 /**
  * The entry list's edits and the row actions that make them. Every action shows its result before the server answers
  * and takes it back with a toast when the server refuses; a change of start or end waits for the answer instead, because
- * the server may ask first. Day and week totals follow because they are computed from the edited entries.
+ * the server may ask first. Each such change says which times the row showed; when the entry has others by now, the row
+ * takes them and nothing is saved (CLK-422). Day and week totals follow because they are computed from the edited entries.
  */
 export function useEntryActions() {
   const [edits, dispatch] = useReducer(editsReducer, NO_EDITS);
@@ -54,14 +61,18 @@ export function useEntryActions() {
   const actions = useMemo<RowActions>(() => {
     const fail = (text: string) => push({ kind: "error", text });
     return {
-      change: async (entry, { view, server }, confirmed = false, onRefused) => {
+      change: async (entry, { view, server, typed }, confirmed = false, onRefused) => {
         const timed = changesTimes(server);
         if (!timed) dispatch({ type: "patch", id: entry.id, patch: view, entry });
-        const r = await call(() => updateEntryAction(entry.id, timed ? { ...server, confirmed } : server));
+        const expected = { startAt: entry.startedAt.toISOString(), endAt: entry.endedAt.toISOString() };
+        const r = await call(() => updateEntryAction(entry.id, timed ? { ...server, confirmed, expected } : server));
         if (!r.ok) {
           if (r.code === "confirm") return fromConcernsWire(r.concerns);
           if (!timed) dispatch({ type: "revert", id: entry.id, view });
-          fail(r.error);
+          const { current } = r;
+          // A row on screen holds itself while an editor is open (CLK-413), so it can take the new times at once.
+          if (current?.endAt) dispatch({ type: "patch", id: entry.id, patch: nowShows({ startAt: current.startAt, endAt: current.endAt }), entry });
+          fail(current && typed !== undefined ? `${r.error} You typed "${typed}".` : r.error);
           onRefused?.();
           return null;
         }

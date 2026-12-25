@@ -126,7 +126,7 @@ test("a typed time that the server's newer date would stretch to days is refused
   await theRow(page).getByTitle("Edit start, end and date").click();
   await field(page, "End time").fill("11:00");
   await save(page);
-  await expect(page.getByTestId("entry-toast")).toContainText("This entry changed somewhere else. Reload and try again.");
+  await expect(page.getByTestId("entry-toast")).toContainText("This entry's times changed somewhere else");
   await expect(field(page, "End time")).toHaveValue("11:00");
   expect(await stored(db, id)).toEqual(moved);
 });

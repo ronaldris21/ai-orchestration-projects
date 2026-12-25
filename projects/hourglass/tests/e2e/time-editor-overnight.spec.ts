@@ -145,7 +145,7 @@ test("a yes does not stretch a newer start that was not read into more than a da
   await save(page);
   await db`update time_entries set ${db({ started_at: at("00:10", 3), duration_seconds: (23 * 60 + 20) * 60 })} where id = ${id}`;
   await yes(page).click();
-  await expect(page.getByTestId("entry-toast")).toContainText("This entry changed somewhere else.");
+  await expect(page.getByTestId("entry-toast")).toContainText("This entry's times changed somewhere else");
   await expect(field(page, "End time")).toHaveValue("01:30");
   expect(await storedRange(db, id)).toEqual([at("00:10", 3), at("23:30", 3)]);
 });
