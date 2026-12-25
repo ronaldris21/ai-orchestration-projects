@@ -1,9 +1,11 @@
 "use client";
 
+import { ChartColumn, Table2 } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Formatter } from "@/lib/format";
 import { useFormat } from "@/lib/format/provider";
-import { axisTicks, bucketLabel, tickLabel, weekdayName, type ChartUnit } from "@/lib/reports/chart";
+import { Button } from "@/components/ui/button";
+import { axisTicks, bucketLabel, monthName, tickLabel, weekdayName, type ChartUnit } from "@/lib/reports/chart";
 import { cn } from "@/lib/utils";
 import type { SummaryBucket } from "@/server/reports";
 
@@ -35,73 +37,122 @@ function useRovingBars(count: number) {
   return { bars, stop: stop < count ? stop : 0, setStop, onKeyDown };
 }
 
-export function SummaryBarChart({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket[] }) {
+type ChartProps = { unit: ChartUnit; buckets: SummaryBucket[]; totals: React.ReactNode };
+
+/** The report's totals, then time per day, week or month: as bars, or as the same numbers in a table. */
+export function SummaryBarChart({ unit, buckets, totals }: ChartProps) {
+  const [table, setTable] = useState(false);
+  const title = `Time per ${unit}`;
+
+  return (
+    <div data-testid="summary-chart" data-unit={unit} className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs max-sm:px-2">
+      {totals}
+      <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1">
+        <h2 className="text-sm font-medium">{title}</h2>
+        {!table && (
+          <ul className="flex gap-4 text-xs text-muted-foreground max-sm:order-last max-sm:basis-full">
+            <Legend label="Billable" fill={BILLABLE_FILL} />
+            <Legend label="Non-billable" fill={NON_BILLABLE_FILL} />
+          </ul>
+        )}
+        <Button variant="outline" size="sm" onClick={() => setTable((v) => !v)} className="ml-auto">
+          {table ? <ChartColumn aria-hidden /> : <Table2 aria-hidden />}
+          {table ? "Show as chart" : "Show as table"}
+        </Button>
+      </div>
+      {table ? <BucketTable title={title} buckets={buckets} /> : <Bars title={title} unit={unit} buckets={buckets} />}
+    </div>
+  );
+}
+
+function BucketTable({ title, buckets }: { title: string; buckets: SummaryBucket[] }) {
+  const fmt = useFormat();
+  return (
+    <div tabIndex={0} role="region" aria-label={`${title}, as a table`} className="min-h-0 flex-1 overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <table className="w-full text-xs tabular-nums">
+        <thead className="sticky top-0 bg-card text-muted-foreground">
+          <tr>
+            <th scope="col" className="py-1 text-left font-medium">
+              Period
+            </th>
+            <th scope="col" className="py-1 text-right font-medium">
+              Total
+            </th>
+            <th scope="col" className="py-1 text-right font-medium">
+              Billable
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {buckets.map((b) => (
+            <tr key={b.from} className="border-t">
+              <th scope="row" className="py-1 text-left font-normal">
+                {bucketLabel(b, fmt)}
+              </th>
+              <td className="py-1 text-right">{fmt.duration(b.seconds)}</td>
+              <td className="py-1 text-right">{fmt.duration(b.billableSeconds)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Bars({ title, unit, buckets }: { title: string; unit: ChartUnit; buckets: SummaryBucket[] }) {
   const fmt = useFormat();
   const [active, setActive] = useState<number | null>(null);
   const { bars, stop, setStop, onKeyDown } = useRovingBars(buckets.length);
   const ticks = axisTicks(buckets.reduce((n, b) => Math.max(n, b.seconds), 0));
   const top = ticks[ticks.length - 1]!;
-  const title = `Time per ${unit}`;
   const shown = active === null ? undefined : buckets[active];
 
   return (
-    <div data-testid="summary-chart" data-unit={unit} className="flex h-72 flex-col gap-4 rounded-lg border bg-card p-4 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h2 className="text-sm font-medium">{title}</h2>
-        <ul className="flex gap-4 text-xs text-muted-foreground">
-          <Legend label="Billable" fill={BILLABLE_FILL} />
-          <Legend label="Non-billable" fill={NON_BILLABLE_FILL} />
-        </ul>
+    <div className="flex min-h-0 flex-1 gap-2 pt-1 sm:gap-4 sm:pr-2">
+      <div aria-hidden className="relative mb-8 w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+        {ticks.map((t) => (
+          <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>
+            {tickLabel(t)}
+          </span>
+        ))}
       </div>
-      <div className="flex min-h-0 flex-1 gap-4 pr-2">
-        <div aria-hidden className="relative mb-8 w-8 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div role="group" aria-label={title} className="relative min-h-0 flex-1" onPointerLeave={() => setActive(null)}>
           {ticks.map((t) => (
-            <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>
-              {tickLabel(t)}
-            </span>
+            <div key={t} aria-hidden className="absolute inset-x-0 border-t" style={{ bottom: `${(t / top) * 100}%` }} />
           ))}
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div role="group" aria-label={title} className="relative min-h-0 flex-1" onPointerLeave={() => setActive(null)}>
-            {ticks.map((t) => (
-              <div key={t} aria-hidden className="absolute inset-x-0 border-t" style={{ bottom: `${(t / top) * 100}%` }} />
-            ))}
-            <div className="relative flex h-full">
-              {buckets.map((b, i) => {
-                const d = describe(b, fmt);
-                return (
-                  <button
-                    key={b.from}
-                    ref={(el) => {
-                      bars.current[i] = el;
-                    }}
-                    type="button"
-                    data-testid="chart-bar"
-                    tabIndex={i === stop ? 0 : -1}
-                    aria-label={`${bucketLabel(b, fmt)}: ${d.total} tracked, ${d.billable} billable, ${d.other} non-billable`}
-                    onPointerEnter={() => setActive(i)}
-                    onClick={() => setActive(i)}
-                    onFocus={() => {
-                      setStop(i);
-                      setActive(i);
-                    }}
-                    onBlur={() => setActive(null)}
-                    onKeyDown={(e) => onKeyDown(e, i)}
-                    className={cn(
-                      "flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      active === i && "bg-accent/60",
-                    )}
-                  >
-                    <Segment seconds={b.seconds - b.billableSeconds} top={top} fill={NON_BILLABLE_FILL} />
-                    <Segment seconds={b.billableSeconds} top={top} fill={BILLABLE_FILL} />
-                  </button>
-                );
-              })}
-            </div>
-            {shown && <BarTooltip bucket={shown} position={(active! + 0.5) / buckets.length} />}
+          <div className="relative flex h-full">
+            {buckets.map((b, i) => {
+              const d = describe(b, fmt);
+              return (
+                <button
+                  key={b.from}
+                  ref={(el) => {
+                    bars.current[i] = el;
+                  }}
+                  type="button"
+                  data-testid="chart-bar"
+                  tabIndex={i === stop ? 0 : -1}
+                  aria-label={`${bucketLabel(b, fmt)}: ${d.total} tracked, ${d.billable} billable, ${d.other} non-billable`}
+                  onPointerEnter={() => setActive(i)}
+                  onClick={() => setActive(i)}
+                  onFocus={() => {
+                    setStop(i);
+                    setActive(i);
+                  }}
+                  onBlur={() => setActive(null)}
+                  onKeyDown={(e) => onKeyDown(e, i)}
+                  className={cn("flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", active === i && "bg-accent/60")}
+                >
+                  <Segment seconds={b.seconds - b.billableSeconds} top={top} fill={NON_BILLABLE_FILL} />
+                  <Segment seconds={b.billableSeconds} top={top} fill={BILLABLE_FILL} />
+                </button>
+              );
+            })}
           </div>
-          <AxisLabels unit={unit} buckets={buckets} />
+          {shown && <BarTooltip bucket={shown} position={(active! + 0.5) / buckets.length} />}
         </div>
+        <AxisLabels unit={unit} buckets={buckets} />
       </div>
     </div>
   );
@@ -145,17 +196,22 @@ function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket
   const narrow = Math.ceil(buckets.length / LABELS_NARROW);
   const wide = Math.ceil(buckets.length / LABELS_WIDE);
   const fmt = useFormat();
+  // Months count their labels back from the last, so the newest month is always named.
+  const anchor = unit === "month" ? buckets.length - 1 : 0;
+  const shortOnPhone = unit === "day" && buckets.length <= 7;
   return (
-    <div aria-hidden className="relative h-8 shrink-0 text-center text-[11px] leading-4 text-muted-foreground">
+    <div aria-hidden className="relative h-8 shrink-0 text-center text-xs leading-4 text-muted-foreground">
       {buckets.map((b, i) =>
-        i % narrow === 0 || i % wide === 0 ? (
+        (anchor - i) % narrow === 0 || (anchor - i) % wide === 0 ? (
           <span
             key={b.from}
-            className={cn("absolute top-0 -translate-x-1/2 pt-1 whitespace-nowrap", i % narrow !== 0 && "max-lg:hidden", i % wide !== 0 && "lg:hidden")}
+            className={cn("absolute top-0 -translate-x-1/2 pt-1 whitespace-nowrap", (anchor - i) % narrow !== 0 && "max-lg:hidden", (anchor - i) % wide !== 0 && "lg:hidden")}
             style={{ left: `${((i + 0.5) / buckets.length) * 100}%` }}
           >
             {unit === "day" && buckets.length <= 7 && <span className="block leading-3">{weekdayName(b.from)}</span>}
-            <span className="block leading-3">{fmt.axisDate(b.from)}</span>
+            <span className={cn("block leading-3", shortOnPhone && "max-sm:hidden")}>{unit === "month" ? monthName(b.from) : fmt.axisDate(b.from)}</span>
+            {/* A week of dates does not fit side by side on a phone: the day of the month does. */}
+            {shortOnPhone && <span className="block leading-3 sm:hidden">{Number(b.from.slice(8))}</span>}
           </span>
         ) : null,
       )}

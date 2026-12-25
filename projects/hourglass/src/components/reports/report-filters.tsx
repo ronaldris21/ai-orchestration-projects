@@ -1,32 +1,60 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { PickerPanel, type PanelRow } from "@/components/tracker/picker-panel";
 import { ProjectDot } from "@/components/tracker/project-dot";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { isFiltered, NO_FILTERS, NONE, type FilterOption, type IdFilter, type ReportFilterOptions, type ReportFilterState } from "@/lib/reports/filters";
+import { activeFilters, FILTER_LABELS, NO_FILTERS, NONE, NONE_LABELS, type ActiveFilter, type FilterOption, type IdFilter, type ReportFilterOptions, type ReportFilterState } from "@/lib/reports/filters";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { cn } from "@/lib/utils";
 
 /** A pause in typing this long applies the description filter. */
 const TYPING_PAUSE_MS = 400;
 
-const MENUS: { key: IdFilter; label: string; search: string; none?: string }[] = [
-  { key: "team", label: "Team", search: "Search people" },
-  { key: "client", label: "Client", search: "Search clients", none: "(No client)" },
-  { key: "project", label: "Project", search: "Search projects", none: "(No project)" },
-  { key: "tag", label: "Tag", search: "Search tags", none: "(No tag)" },
+const MENUS: { key: IdFilter; search: string; none?: string }[] = [
+  { key: "team", search: "Search people" },
+  { key: "client", search: "Search clients", none: NONE_LABELS.client },
+  { key: "project", search: "Search projects", none: NONE_LABELS.project },
+  { key: "tag", search: "Search tags", none: NONE_LABELS.tag },
 ];
 
 type Props = { filters: ReportFilterState; options: ReportFilterOptions; onChange: (filters: ReportFilterState) => void; action?: React.ReactNode };
 
-/** The filter bar every report shares. It holds no report state: the page keeps the filters in the URL. */
+/**
+ * The filters every report shares, then the ones that are on, each removable. Under 768px the controls fold into one
+ * "Filters (n)" button. It holds no report state: the page keeps the filters in the URL. `action` ends the first row.
+ */
 export function ReportFilters({ filters, options, onChange, action }: Props) {
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  const active = activeFilters(filters, options);
   return (
-    <div role="group" aria-label="Filters" data-testid="report-filters" className="flex flex-wrap items-center gap-2">
+    <>
+      <Button variant="outline" data-ux="filters-trigger" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)} className="md:hidden">
+        <SlidersHorizontal aria-hidden />
+        {active.length ? `Filters (${active.length})` : "Filters"}
+      </Button>
+      <div
+        id={panel}
+        role="group"
+        aria-label="Filters"
+        data-testid="report-filters"
+        className={cn("gap-2 max-md:order-last max-md:basis-full max-md:grid-cols-2 md:flex md:min-w-0 md:flex-1 md:flex-wrap md:items-center", open ? "max-md:grid" : "max-md:hidden")}
+      >
+        <Controls filters={filters} options={options} onChange={onChange} />
+      </div>
+      {action}
+      {active.length > 0 && <Chips active={active} onChange={onChange} />}
+    </>
+  );
+}
+
+function Controls({ filters, options, onChange }: Pick<Props, "filters" | "options" | "onChange">) {
+  return (
+    <>
       {MENUS.map((menu) => {
         const offered = options[menu.key];
         return offered && <FilterMenu key={menu.key} menu={menu} options={offered} chosen={filters[menu.key]} onChange={(ids) => onChange({ ...filters, [menu.key]: ids })} />;
@@ -41,12 +69,41 @@ export function ReportFilters({ filters, options, onChange, action }: Props) {
         <option value="no">Non-billable</option>
       </NativeSelect>
       <DescriptionFilter value={filters.description} onCommit={(description) => onChange({ ...filters, description })} />
-      {isFiltered(filters) && (
-        <Button variant="ghost" onClick={() => onChange(NO_FILTERS)}>
-          Clear filters
+    </>
+  );
+}
+
+/** A chip or "Clear filters" takes itself away: focus goes on to a chip that stays, else back to the date field. */
+function keepFocus(button: HTMLElement, last: boolean) {
+  const beside = button.previousElementSibling ?? button.nextElementSibling;
+  const next = last ? button.closest("form")?.querySelector('[data-ux="date-trigger"]') : beside;
+  if (next instanceof HTMLElement) next.focus();
+}
+
+/** What is filtering the report now: each comes off on its own, or all at once. */
+function Chips({ active, onChange }: { active: ActiveFilter[]; onChange: Props["onChange"] }) {
+  const remove = (button: HTMLElement, filters: ReportFilterState, last: boolean) => {
+    keepFocus(button, last);
+    onChange(filters);
+  };
+  return (
+    <div className="order-last flex basis-full flex-wrap items-center gap-2">
+      {active.map((filter) => (
+        <Button
+          key={filter.key}
+          variant="outline"
+          size="sm"
+          aria-label={`Remove filter ${filter.label}`}
+          onClick={(e) => remove(e.currentTarget, filter.without, active.length === 1)}
+          className="max-w-full rounded-full bg-accent text-accent-foreground"
+        >
+          <span className="max-w-60 truncate">{filter.label}</span>
+          <X aria-hidden />
         </Button>
-      )}
-      {action}
+      ))}
+      <Button variant="ghost" size="sm" onClick={(e) => remove(e.currentTarget, NO_FILTERS, true)}>
+        Clear filters
+      </Button>
     </div>
   );
 }
@@ -54,14 +111,15 @@ export function ReportFilters({ filters, options, onChange, action }: Props) {
 type MenuProps = { menu: (typeof MENUS)[number]; options: FilterOption[]; chosen: string[]; onChange: (ids: string[]) => void };
 
 function FilterMenu({ menu, options, chosen, onChange }: MenuProps) {
+  const label = FILTER_LABELS[menu.key];
   return (
     <Popover>
-      <PopoverTrigger data-testid={`filter-${menu.key}`} aria-label={chosen.length ? `${menu.label}, ${chosen.length} selected` : menu.label} className={cn(buttonVariants({ variant: "outline" }))}>
-        {menu.label}
+      <PopoverTrigger data-testid={`filter-${menu.key}`} aria-label={chosen.length ? `${label}, ${chosen.length} selected` : label} className={cn(buttonVariants({ variant: "outline" }), "max-md:justify-between")}>
+        {label}
         {chosen.length > 0 && <span className="rounded-full bg-primary px-1.5 text-xs leading-5 text-primary-foreground tabular-nums">{chosen.length}</span>}
         <ChevronDown aria-hidden className="size-4 text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverContent className="w-72" aria-label={`Filter by ${menu.label.toLowerCase()}`}>
+      <PopoverContent className="w-72" aria-label={`Filter by ${label.toLowerCase()}`}>
         <FilterList menu={menu} options={options} chosen={chosen} onChange={onChange} />
       </PopoverContent>
     </Popover>
@@ -130,7 +188,7 @@ function DescriptionFilter({ value, onCommit }: { value: string; onCommit: (valu
         if (e.key === "Enter" && !e.nativeEvent.isComposing) commit(draft);
       }}
       onBlur={() => commit(draft)}
-      className="min-w-60 flex-1 lg:max-w-80"
+      className="min-w-0 max-md:col-span-2 md:min-w-40 md:flex-1 md:max-w-64"
     />
   );
 }

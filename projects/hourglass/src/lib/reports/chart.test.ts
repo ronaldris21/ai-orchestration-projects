@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFormatter, DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { startOfLocalDay } from "@/lib/time";
-import { axisTicks, bucketLabel, chartBuckets, donutSlices, neutralSliceColors } from "./chart";
+import { axisTicks, bucketLabel, chartBuckets, donutSlices, foldGroups, QUIET_SLICE, sliceColors } from "./chart";
 
 const HOUR = 3_600_000;
 const hours = (tz: string, from: string, to: string) => (startOfLocalDay(to, tz).getTime() - startOfLocalDay(from, tz).getTime()) / HOUR;
@@ -31,6 +31,17 @@ describe("chartBuckets", () => {
     expect(chartBuckets("2026-03-01", "2026-04-01", 1).unit).toBe("week");
   });
 
+  it("switches to months past a quarter, clipping the first and last to the range", () => {
+    expect(chartBuckets("2026-03-01", "2026-05-31", 1).unit).toBe("week");
+    const year = chartBuckets("2025-12-15", "2026-12-14", 1);
+    expect([year.unit, year.buckets.length]).toEqual(["month", 13]);
+    expect(year.buckets.slice(0, 2)).toEqual([
+      { from: "2025-12-15", to: "2025-12-31" },
+      { from: "2026-01-01", to: "2026-01-31" },
+    ]);
+    expect(year.buckets.at(-1)).toEqual({ from: "2026-12-01", to: "2026-12-14" });
+  });
+
   it("cuts weekly buckets at the week start and clips the first and last to the range", () => {
     // 2026-03-04 is a Wednesday, 2026-04-07 a Tuesday.
     expect(chartBuckets("2026-03-04", "2026-04-07", 1).buckets).toEqual([
@@ -49,6 +60,10 @@ describe("bucketLabel", () => {
   it("names a day with its weekday, and a week with its first and last day", () => {
     expect(bucketLabel({ from: "2026-03-09", to: "2026-03-09" }, fmt())).toBe("Mon, Mar 9");
     expect(bucketLabel({ from: "2026-03-30", to: "2026-04-05" }, fmt())).toBe("Mar 30 – Apr 5");
+  });
+
+  it("names a whole month by its name and year", () => {
+    expect(bucketLabel({ from: "2026-02-01", to: "2026-02-28" }, fmt())).toBe("February 2026");
   });
 
   it("follows the user's date format", () => {
@@ -90,20 +105,28 @@ describe("donutSlices", () => {
   });
 });
 
-describe("neutralSliceColors", () => {
-  const share = (color: string) => Number(/var\(--foreground\) (\d+)%/.exec(color)![1]);
+describe("foldGroups", () => {
+  const groups = (n: number) => Array.from({ length: n }, (_, i) => ({ seconds: i + 1 }));
 
-  it("gives the \"no value\" slice the quietest shade, wherever it sorts, and never that shade to a real group", () => {
-    for (const keys of [[null, "a", "b"], ["a", null, "b"], ["a", "b", "c", "d", "e", null]]) {
-      const shades = neutralSliceColors(keys).map(share);
-      shades.forEach((shade, i) => expect(shade === Math.min(...shades)).toBe(keys[i] === null));
-    }
+  it("draws up to eight groups as they come", () => {
+    expect(foldGroups(groups(8))).toEqual({ shown: groups(8), rest: [] });
   });
 
-  it.each([2, 4, 5, 6, 9, 11])("never gives two touching slices of a ring of %i the same shade", (count) => {
-    for (const nullAt of [-1, 0, 1, count - 1]) {
-      const colors = neutralSliceColors(Array.from({ length: count }, (_, i) => (i === nullAt ? null : `k${i}`)));
-      colors.forEach((color, i) => expect(color).not.toBe(colors[(i + 1) % count]));
-    }
+  it("keeps the eight biggest of more and folds the others", () => {
+    const { shown, rest } = foldGroups(groups(11));
+    expect(shown.map((g) => g.seconds)).toEqual([11, 10, 9, 8, 7, 6, 5, 4]);
+    expect(rest.map((g) => g.seconds)).toEqual([3, 2, 1]);
+  });
+});
+
+describe("sliceColors", () => {
+  it("gives eight groups eight colours", () => {
+    expect(new Set(sliceColors(Array.from({ length: 8 }, (_, i) => `k${i}`))).size).toBe(8);
+  });
+
+  it("keeps a slice without a group quiet, and never gives its colour to a group", () => {
+    const colors = sliceColors(["a", null, "b", "c"]);
+    expect(colors[1]).toBe(QUIET_SLICE);
+    expect(colors.filter((c) => c === QUIET_SLICE)).toHaveLength(1);
   });
 });

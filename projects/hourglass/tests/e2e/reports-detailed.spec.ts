@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
+import { dateField, pickPreset } from "./helpers";
 
 test.use({ timezoneId: "UTC" });
 
@@ -61,7 +62,7 @@ test("detailed: an admin changes a member's duration for last week, and the summ
   await expect(total(page)).toHaveText("1:30:00");
   await page.getByRole("link", { name: "Detailed" }).click();
   await expect(page).toHaveURL(new RegExp(`/reports/detailed\\?${lastWeek()}`));
-  await expect(page.getByLabel("Date range")).toHaveValue("lastWeek");
+  await expect(dateField(page)).toHaveAttribute("data-preset", "lastWeek");
   await expect(page).toHaveTitle("Detailed report · Hourglass");
   await expect(rows(page)).toHaveCount(2);
   await expect(rows(page).first()).toContainText("Ada's build");
@@ -229,7 +230,7 @@ test("detailed: the range and filters stay when switching between any two report
     await expect(filters.getByLabel("Billable")).toHaveValue("yes");
     await expect(filters.getByLabel("Description contains")).toHaveValue("Deploy");
     if (tab === "Weekly") await expect(page.getByTestId("week-label")).toBeVisible();
-    else await expect(page.getByLabel("To", { exact: true })).toHaveValue(addDays(monday(), 11));
+    else await expect(dateField(page)).toHaveAttribute("data-to", addDays(monday(), 11));
   }
 });
 
@@ -259,7 +260,7 @@ test("detailed: a week that starts on Sunday runs Sunday to Saturday", async ({ 
   await db`update "user" set week_start = 'sunday' where id = ${workspace.userId}`;
   const sunday = addDays(startOfWeekDate(localDate(new Date(), "UTC"), 0), -7);
   await open(page, "/reports/detailed");
-  await page.getByLabel("Date range").selectOption("lastWeek");
+  await pickPreset(page, "Last week");
   await expect(page).toHaveURL(new RegExp(`from=${sunday}&to=${addDays(sunday, 6)}`));
   // On a Sunday, the Sunday-first week is one week past the Monday-first one the seed counts from.
   const onSunday = new Date().getUTCDay() === 0;
