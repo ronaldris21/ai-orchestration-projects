@@ -206,7 +206,7 @@ test("Stop waits 3 s for a description save with no answer, then saves that text
   await expect(toast(page).filter({ hasText: /wasn't saved|already stopped/ })).toHaveCount(0);
 });
 
-const PROJECT = "Picked just before Stop";
+const PROJECT = "Picked at the last moment";
 /** Picks a project for the running timer, with that save held. */
 async function pickHeld(page: Page, db: postgres.Sql, workspace: Workspace) {
   const [project] = await db<{ id: string }[]>`insert into projects (workspace_id, name, color) values (${workspace.id}, ${PROJECT}, '#2563eb') returning id`;

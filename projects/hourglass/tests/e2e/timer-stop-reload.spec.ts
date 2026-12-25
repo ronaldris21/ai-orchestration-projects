@@ -114,7 +114,7 @@ for (const arrives of ["never", "late"] as const) {
     expect(served).toContain('data-testid="timer-bar" data-state="idle"');
     expect(served).not.toContain("Your timer is running");
     expect((await frames(page)).filter((f) => f.startsWith("running:") && f !== `running:${NEW}`)).toEqual([]);
-    await expect(page.getByTestId("timer-toast")).not.toContainText("already stopped");
+    await expect(page.getByTestId("timer-toast").and(page.getByRole("alert"))).toHaveCount(0);
 
     await page.reload();
     await confirmedRunning(page);
@@ -256,12 +256,16 @@ test("the resent stop fails over typed text: it stays, the bar says the old time
 });
 
 test("an offline Stop: what is typed stays once the server is reached again, and the old timer is named as running (CLK-93)", async ({ page, db, workspace }) => {
-  await startOld(page, db, workspace);
-  await page.route("**/{tracker,tracker/stop}", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  const id = await startOld(page, db, workspace);
+  await page.route("**/tracker", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  let lost: Route | undefined;
+  await onStop(page, id, (route) => void (lost = route));
   await stopButton(page).click();
-  await expect(page.getByTestId("timer-toast")).toContainText("No answer from the server");
+  await expect.poll(() => lost !== undefined).toBe(true);
   await description(page).fill(NEW);
-  await page.unroute("**/{tracker,tracker/stop}");
+  await lost!.abort();
+  await expect(page.getByTestId("timer-toast")).toContainText("No answer from the server");
+  await page.unroute("**/tracker");
   await comeBack(page);
 
   await expect(stillRunning(page)).toContainText("may still be running");
