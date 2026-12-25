@@ -7,6 +7,8 @@
 # The cases run a copy of bin/ and lib/ whose `ps` hides real pipelines, so a CI on this machine changes nothing.
 # Deploy, rollback and CD are never run, not even against the fixture: scripts/standin.mjs is started as
 # `standin.mjs as <args>` and the fake `ps` shows its row as `scripts/pipeline.ts <args>`.
+# `--under-a-pipeline` is how the suite starts itself a second time, from below a command line that holds the pipeline
+# script's path: it runs only the cases that need the whole ancestry.
 # run-all: alone
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
@@ -50,6 +52,11 @@ chmod +x "$tmp/fake-ps"
 root=$tmp/setup bin=$tmp/setup/bin/ai-load-gate
 sed "s|^const PS = \"/bin/ps\";|const PS = \"$tmp/fake-ps\";|" "$root/lib/load-gate/core.cjs" > "$tmp/core" && mv "$tmp/core" "$root/lib/load-gate/core.cjs"
 grep -qF "$tmp/fake-ps" "$root/lib/load-gate/core.cjs"; row $? "cases use the fake process table"
+# above: the real rows of this shell and of every process above it.
+above() { /bin/ps -ww -Ao pid=,ppid=,command= | awk -v p=$$ '{ up[$1] = $2; line[$1] = $0 } END { for (; p > 1 && p in line && !(p in seen); p = up[p]) { seen[p] = 1; print line[p] } }'; }
+kept=$("$tmp/fake-ps" -ww -Ao pid=,ppid=,etime=,command=)
+lost=""; for p in $(above | awk '{ print $1 }'); do grep -qE "^ *$p " <<<"$kept" || lost="$lost $p"; done
+[ -z "$lost" ]; row $? "the stand-in ps keeps every row of the suite's own ancestry" "lost:$lost"
 
 proj="$tmp/my project"; home="$tmp/my state"; sdir="$home/ai-setup/load-gate"
 mkfix() {
@@ -117,6 +124,16 @@ quiet() { # quiet <label> <cmd> <expected stdout>: nothing added to stdout or st
 }
 
 setcfg "$proj" "$deny"
+if [ "${1:-}" = "--under-a-pipeline" ]; then
+  above | grep -q 'scripts/pipeline\.ts ci$'; row $? "started below a command line that holds the pipeline script's path"
+  refused "pnpm test, below that command line" "pnpm test"
+  exit $fail
+fi
+# The caller is a node process, as a real pipeline is: with its row dropped the ancestry has a gap, and with its row
+# read as it stands the run is exempt. Either way nothing would be refused.
+under=$(node -e 'process.exit(require("node:child_process").spawnSync("bash", [process.argv[1], "--under-a-pipeline"], { stdio: "inherit" }).status ?? 1)' "$here/ai-load-gate-cases.sh" scripts/pipeline.ts ci 2>&1); code=$?
+[ "$code" = 0 ] && has "$under" "ok    started below" && has "$under" "ok    refused (75): pnpm test, below that command line"
+row $? "the cases pass when a caller's command line holds the pipeline script's path" "code=$code $(grep '^FAIL' <<<"$under" | tr '\n' ' ')"
 while IFS='|' read -r label cmd; do refused "$label" "$cmd"; done <<'EOF'
 pnpm test|pnpm test
 pnpm t (alias of test)|pnpm t

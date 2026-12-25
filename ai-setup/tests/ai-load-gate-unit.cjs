@@ -235,6 +235,9 @@ let c2 = core.gate(gio({ loadavg: () => [1, 0, 0], table: () => procs(...mine, .
 t("gate: a heavy run beside a running CI is refused", c2.action === "deny" && c2.event.reason === "ci" && c2.event.runner === "vitest", c2);
 t("gate: the refusal names pid, age, stage and the wait command",
   ["ai-load-gate: refused vitest run: a full CI is running", "pid 8369", "up 12:31", "now in test:e2e for 01:10", "not a test result", "ai-load-gate\" --wait", "vitest run --project unit <file>"].every((s) => (c2.message || "").includes(s)), c2.message);
+// The shell's child is shaped like a CI stage, so the same run would be held if the shell counted as the pipeline.
+c2 = core.gate(gio({ table: () => procs([9, 1, "0:01", "/bin/zsh -c echo scripts/pipeline.ts ci; npx vitest run"], [10, 9, "0:01", "pnpm run lint"]) }));
+t("gate: a shell command that only mentions the pipeline is not exempt and holds nothing", c2.action === "deny" && c2.event.reason === "cores", c2);
 c2 = core.gate(gio({ loadavg: () => [1, 0, 0], table: () => procs(...mine) }));
 t("gate: the same run is allowed once the CI row is gone", c2.action === "allow" && !c2.warning, c2);
 c2 = core.gate(gio({ argv: ["node", "/n/next/dist/bin/next", "build"], loadavg: () => [1, 0, 0], table: () => procs(...mine, ...ciRows()) }));
