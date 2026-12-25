@@ -1,9 +1,9 @@
 // CLK-300: a running timer is visible, and stoppable, on every page.
-import type { Locator, Page, Request, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { formatInTimeZone } from "date-fns-tz";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { calendarOpened, shownBox } from "./helpers";
+import { calendarOpened, isStopOf, shownBox, STOP_ROUTE } from "./helpers";
 
 // The server's clock can't be faked, so the user's zone is picked to make it about noon there: a timer started an hour
 // ago is on today whatever time of day the run is.
@@ -20,7 +20,6 @@ const chipElapsed = (page: Page) => page.getByTestId("header-timer-elapsed");
 const nav = (page: Page, name: string) => page.getByTestId("sidebar").getByRole("link", { name, exact: true }).click();
 const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 const stopCookies = async (page: Page) => (await page.context().cookies()).filter((c) => c.name === "hourglass-stopping");
-const isStop = (r: Request, id: string) => r.method() === "POST" && new RegExp(`^\\["${id}"(,\\d+)?\\]$`).test(r.postData() ?? "");
 
 async function seedRunning(db: postgres.Sql, workspace: Workspace, description = WORK): Promise<string> {
   const [row] = await db<{ id: string }[]>`insert into time_entries (workspace_id, user_id, description, started_at)
@@ -145,15 +144,15 @@ test("Stop is a named button of 24px or more that the keyboard reaches, and the 
 test("a Stop that does not get through keeps the chip and says so; one already stopped elsewhere says that", async ({ page, db, workspace }) => {
   const id = await seedRunning(db, workspace);
   await page.goto("/tags");
-  await page.route("**/tags", (route) => (isStop(route.request(), id) ? route.abort() : route.continue()));
+  await page.route(STOP_ROUTE, (route) => (isStopOf(route.request(), id) ? route.abort() : route.continue()));
   await chipStop(page).click();
-  await expect(page.getByTestId("header-timer-notice")).toContainText("Couldn't reach the server");
+  await expect(page.getByTestId("header-timer-notice")).toContainText("No answer from the server");
   await expect(chip(page)).toContainText(WORK);
   await expect(chipStop(page)).toBeEnabled();
   expect(await isRunning(db, id)).toBe(true);
   expect(await stopCookies(page)).toEqual([]);
 
-  await page.unroute("**/tags");
+  await page.unroute(STOP_ROUTE);
   await db`update time_entries set ended_at = started_at + interval '1 hour', duration_seconds = 3600 where id = ${id}`;
   await chipStop(page).click();
   await expect(page.getByTestId("header-timer-notice")).toContainText("already stopped");
@@ -164,8 +163,8 @@ test("a reload right after Stop does not lose the stop", async ({ page, db, work
   const id = await seedRunning(db, workspace);
   await page.goto("/tags");
   let held = false;
-  await page.route("**/tags", (route) => {
-    if (held || !isStop(route.request(), id)) return route.continue();
+  await page.route(STOP_ROUTE, (route) => {
+    if (held || !isStopOf(route.request(), id)) return route.continue();
     held = true; // never answered: the reload cuts it off
   });
   await chipStop(page).click();
@@ -192,13 +191,13 @@ test("a Stop with the network off says the timer still runs, frees Stop, and a r
   await expect(chipStop(page)).toBeEnabled();
   await page.context().setOffline(true);
   await chipStop(page).click();
-  await expect(page.getByTestId("header-timer-notice")).toContainText("your timer is still running");
+  await expect(page.getByTestId("header-timer-notice")).toContainText("your timer may still be running");
   await expect(chipStop(page)).toBeEnabled();
   expect(await stopCookies(page)).toEqual([]);
 
   await page.context().setOffline(false);
   let stops = 0;
-  page.on("request", (r) => void (isStop(r, id) && stops++));
+  page.on("request", (r) => void (isStopOf(r, id) && stops++));
   await page.reload();
   await expectStillRunning(page, db, id);
   expect(stops).toBe(0);
@@ -235,14 +234,14 @@ for (const then of ["reloads", "opens the tracker"] as const) {
 test("a Stop with no answer is not sent after a visit to the tracker and a reload", async ({ page, db, workspace }) => {
   const id = await seedRunning(db, workspace);
   await page.goto("/tags");
-  await page.route("**/{tags,tracker}", abortPosts);
+  await page.route("**/{tags,tracker,tracker/stop}", abortPosts);
   await chipStop(page).click();
   await settledUnanswered(page);
   await nav(page, "Time tracker");
   await expect(page).toHaveURL(/\/tracker/);
   await nav(page, "Tags");
   await expect(page).toHaveURL(/\/tags/);
-  await page.unroute("**/{tags,tracker}");
+  await page.unroute("**/{tags,tracker,tracker/stop}");
   await comeBack(page);
   await expect(chip(page)).toContainText(WORK);
   await page.reload();
@@ -269,8 +268,8 @@ test("a Stop sent again after a reload that got no answer is not sent by Back to
   const id = await seedRunning(db, workspace);
   let sent = 0;
   await page.goto("/tracker");
-  await page.route("**/tracker", (route) => {
-    if (!isStop(route.request(), id)) return route.continue();
+  await page.route(STOP_ROUTE, (route) => {
+    if (!isStopOf(route.request(), id)) return route.continue();
     sent++;
     // The first dies with the page, the second is lost, any later one would get through.
     return sent === 1 ? undefined : sent === 2 ? route.abort() : route.continue();
@@ -279,7 +278,7 @@ test("a Stop sent again after a reload that got no answer is not sent by Back to
   await bar.getByRole("button", { name: "Stop" }).click();
   await expect.poll(() => sent).toBe(1);
   await page.reload();
-  await expect(page.getByTestId("timer-toast")).toContainText("Couldn't reach the server");
+  await expect(page.getByTestId("timer-toast")).toContainText("No answer from the server");
   await expect(bar).toHaveAttribute("data-state", "running");
 
   await nav(page, "Tags");

@@ -314,7 +314,7 @@ test("stop response delayed 1 s, reload mid-flight: the bar and list match the s
   await page.waitForTimeout(1_200);
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  await page.route("**/tracker", async (route) => {
+  await page.route("**/{tracker,tracker/stop}", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     setTimeout(release, 1_000);
     await gate;
@@ -322,7 +322,7 @@ test("stop response delayed 1 s, reload mid-flight: the bar and list match the s
   });
   await stopButton(page).click();
   await page.reload();
-  await page.unroute("**/tracker");
+  await page.unroute("**/{tracker,tracker/stop}");
   // The request may die with the old page, so the server may still be running the timer. Either way bar and list agree.
   await page.waitForTimeout(3_000);
   const idle = (await bar(page).getAttribute("data-state")) === "idle";
@@ -334,7 +334,7 @@ test("Start and Stop show a spinner and aria-busy while the action is in flight 
   let release!: () => void;
   let gate = new Promise<void>((resolve) => (release = resolve));
   const reopen = () => (gate = new Promise<void>((resolve) => (release = resolve)));
-  await page.route("**/tracker", async (route) => {
+  await page.route("**/{tracker,tracker/stop}", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     await gate;
     await route.continue().catch(() => {});

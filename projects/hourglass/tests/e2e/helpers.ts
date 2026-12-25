@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Request } from "@playwright/test";
 
 export const PASSWORD = "correct-horse-42";
 
@@ -37,6 +37,13 @@ export async function submitted(page: Page, submit: () => Promise<unknown>) {
   await submit();
   await answer;
 }
+
+/** Where every Stop goes, whichever page it is pressed on (CLK-354): a pattern for `page.route`. */
+export const STOP_ROUTE = "**/tracker/stop";
+
+/** A Stop of the timer `id`. */
+export const isStopOf = (r: Request, id: string) =>
+  r.method() === "POST" && new URL(r.url()).pathname === "/tracker/stop" && (r.postDataJSON() as { id?: string }).id === id;
 
 /** Signs up a brand-new user with their own workspace and waits for the tracker. */
 export async function signUp(page: Page, opts: { name?: string; email?: string; workspace?: string } = {}) {
