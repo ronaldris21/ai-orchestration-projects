@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
+import { UnrecognizedActionError } from "next/dist/client/components/unrecognized-action-error";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ArchiveStatus } from "@/server/catalog-common";
 import type { ProjectRowData } from "./projects-table";
@@ -117,6 +118,28 @@ describe("useProjectChanges: focus after a change", () => {
 });
 
 describe("useProjectChanges: Undo", () => {
+  const press = async (page: ReturnType<typeof onPage>) => act(async () => page.changes().toasts.at(-1)!.undo!());
+
+  it("can be pressed again when it got no answer", async () => {
+    actions.restoreProjectAction.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const page = onPage("active");
+    act(() => page.changes().archived(alpha));
+    await press(page);
+    expect(page.changes().toasts.at(-1)!.undo).toBeTypeOf("function");
+    await press(page);
+    expect(actions.restoreProjectAction).toHaveBeenCalledTimes(2);
+    expect(page.changes().toasts.at(-1)).toMatchObject({ kind: "info", text: "Restored Alpha." });
+  });
+
+  it("is not offered again by a page from before a deploy, which can never send it", async () => {
+    actions.restoreProjectAction.mockRejectedValue(new UnrecognizedActionError("not found"));
+    const page = onPage("active");
+    act(() => page.changes().archived(alpha));
+    await press(page);
+    expect(page.changes().toasts.at(-1)).toMatchObject({ kind: "error" });
+    expect(page.changes().toasts.at(-1)!.undo).toBeUndefined();
+  });
+
   it("says an Undo that got no answer may have gone through, in the words of the other lists", async () => {
     actions.restoreProjectAction.mockRejectedValue(new TypeError("Failed to fetch"));
     const page = onPage("active");

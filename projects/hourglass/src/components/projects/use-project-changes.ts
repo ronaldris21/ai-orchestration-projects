@@ -84,7 +84,9 @@ export function useProjectChanges(projects: ProjectRowData[], fallback: React.Re
     const r = await restoreProjectAction(project.id).catch(actionFailure);
     if (typeof r === "string") {
       drop();
-      return push({ kind: "error", text: failureText(r, { tried: `undo archiving ${project.name}`, done: `archiving ${project.name} was undone` }) });
+      const text = failureText(r, { tried: `undo archiving ${project.name}`, done: `archiving ${project.name} was undone` });
+      // Restoring twice does no harm, so the press is offered again. A page from before a deploy can never send it.
+      return push({ kind: "error", text, undo: r === "outdated" ? undefined : () => void undo(project) });
     }
     if (!r.ok) drop();
     push(r.ok ? { kind: "info", text: `Restored ${project.name}.` } : { kind: "error", text: `${project.name} is still archived. ${r.message}` });
