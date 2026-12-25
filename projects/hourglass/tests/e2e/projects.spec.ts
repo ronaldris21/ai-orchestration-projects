@@ -314,4 +314,5 @@ test("a project that sorts onto another page is announced with a way to it", asy
   await expect(page).toHaveURL(/\/projects\?q=Zebra$/);
   await expect(page.getByTestId("project-row")).toHaveText([/Zebra/]);
   await expect(page.getByLabel("Search projects")).toHaveValue("Zebra");
+  await expect(page.getByRole("button", { name: "More actions for Zebra" })).toBeFocused();
 });
