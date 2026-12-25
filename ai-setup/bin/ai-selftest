@@ -122,7 +122,7 @@ validate
 
 # Installed copies update only when the version changes. origin/main is read as last fetched.
 version() {
-  local label="version raised since origin/main" prefix theirs mine rc others
+  local label="version raised since origin/main" prefix theirs mine rc others index
   need "$label" git jq || return
   [ -n "$root" ] || { skip "$label" "git does not track this copy (an installed one)" "run it in a clone of the plugin's repository"; return; }
   git -C "$plugin" rev-parse -q --verify 'origin/main^{commit}' >/dev/null ||
@@ -132,8 +132,11 @@ version() {
     theirs=$(jq -r '.version // empty' <<<"$theirs") ||
     { skip "$label" "origin/main holds no readable version of this plugin" "nothing, if the plugin is new; else run git fetch origin main"; return; }
   mine=$(jq -r '.version // empty' "$plugin/.claude-plugin/plugin.json" 2>/dev/null)
-  git -C "$plugin" diff --quiet origin/main -- . ':(exclude,glob)**/.env*'; rc=$?
-  others=$(git -C "$plugin" ls-files --others --exclude-standard -- . ':(exclude,glob)**/.env*') && [ "$rc" -le 1 ] ||
+  # git diff rewrites a stale index, so it gets a copy (-p: git compares the index's time with the files').
+  index=$(git -C "$plugin" rev-parse --path-format=absolute --git-path index) && cp -p "$index" "$work/index" ||
+    { skip "$label" "git's index cannot be copied" "run git status in $plugin"; return; }
+  GIT_INDEX_FILE=$work/index git -C "$plugin" diff --quiet origin/main -- . ':(exclude,glob)**/.env*'; rc=$?
+  others=$(GIT_INDEX_FILE=$work/index git -C "$plugin" ls-files --others --exclude-standard -- . ':(exclude,glob)**/.env*') && [ "$rc" -le 1 ] ||
     { skip "$label" "git could not compare the files" "run git status in $plugin"; return; }
   if [ "$rc" = 0 ] && [ -z "$others" ]; then pass "$label (no plugin file differs)"
   elif [ -z "$mine" ] || [ "$mine" = "$theirs" ]; then
@@ -188,27 +191,41 @@ names() {
 names
 
 # The suites run from a copy in a repository made here: run-all.sh wants a clean checkout and a project folder, and
-# writes its record there.
+# writes its record there. In a full checkout the copy borrows its history (git clone --shared reads it and writes
+# nothing there), with no remote to push to. A suite that reads old commits says so in a line of its own,
+# `# ai-selftest: needs-history`, and is not run where there is no history to borrow.
 cases() {
-  local label="case suites" repo=$work/repo out rc
+  local label="case suites" repo=$work/repo history="" without="" f out rc ran
   [ "$suites" = 1 ] || { skip "$label" "--no-suites was given" "run ai-selftest without it"; return; }
   [ -f "$plugin/tests/run-all.sh" ] || { skip "$label" "this copy has no tests/run-all.sh" "install the plugin again"; return; }
   need "$label" git jq node tar || return
   $listed || { skip "$label" "some file or folder of the plugin cannot be read" "make $plugin readable"; return; }
+  [ -z "$root" ] || [ "$(git -C "$root" rev-parse --is-shallow-repository 2>/dev/null)" != false ] || history=$root
+  if [ -z "$history" ]; then
+    for f in "$plugin"/tests/*-cases.sh; do
+      if grep -qx '# ai-selftest: needs-history' "$f" 2>/dev/null; then without="$without ${f##*/}"; fi
+    done
+  fi
   echo "ai-selftest: running the case suites, which takes several minutes" >&2
   out=$(
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-    mkdir -p "$repo/ai-setup" "$repo/project/.ai-setup" &&
+    { if [ -n "$history" ]; then git clone -q --shared --no-checkout "$history" "$repo" && git -C "$repo" remote remove origin
+      else git init -q "$repo"; fi; } &&
+      mkdir -p "$repo/ai-setup" "$repo/project/.ai-setup" &&
       (cd "$plugin" && printf '%s\n' "$files" | tar -cf - -T -) | tar -xf - -C "$repo/ai-setup" &&
+      for f in $without; do rm "$repo/ai-setup/tests/$f" || exit 2; done &&
       echo '{}' > "$repo/project/.ai-setup/config.json" &&
       printf '.ai-setup/runs/\n.ai-setup/tickets/\n.ai-setup/complaints/\n' > "$repo/project/.gitignore" &&
-      git -C "$repo" init -q && git -C "$repo" add -A -f &&
+      git -C "$repo" add -A -f &&
       git -C "$repo" -c user.name=ai-selftest -c user.email=ai-selftest@localhost -c commit.gpgsign=false \
         -c core.hooksPath=/dev/null commit -qm copy || { echo "cannot make the copy"; exit 2; }
     cd "$repo/project" && "$BASH" -p "$repo/ai-setup/tests/run-all.sh" 2>&1
   )
   rc=$?
-  if [ "$rc" = 0 ]; then pass "$label ($(sed -n 's/^run-all: ok=true, \([0-9]* suites\).*/\1/p' <<<"$out"))"
+  ran=$(sed -n 's/^run-all: ok=[a-z]*, \([0-9]*\) suites.*/\1/p' <<<"$out")
+  if [ "$rc" = 0 ] && [ -z "$without" ]; then pass "$label ($ran suites)"
+  elif [ "$rc" = 0 ]; then
+    skip "$label" "this copy has no git history, which$without needs; the other $ran suites passed" "run ai-selftest in a full clone of the plugin's repository"
   elif [ "$rc" = 1 ] && grep -q '^FAIL' <<<"$out"; then
     fail "$label" "fix what the FAIL lines name; run that file in tests/ to see all it prints" "$(grep -E '^ *(FAIL|KILL)' <<<"$out")"
   elif [ "$rc" = 1 ] && grep -q '^KILL' <<<"$out"; then

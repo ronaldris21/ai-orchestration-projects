@@ -70,9 +70,10 @@ fresh; run "$q"
 ok "$([ $rc = 0 ] && [ "$(grep -c '^PASS' <<<"$out")" = 8 ] && ! grep -qE '^(FAIL|SKIP)' <<<"$out" && echo 1)" "a sound plugin: 8 PASS lines and exit 0"
 ok "$([ "$(grep -c 'validate --strict' "$tmp/stub/log")" = 2 ] && grep -q "validate --strict $r config=" "$tmp/stub/log" && echo 1)" "claude validates the plugin and the marketplace"
 ok "$([ -s "$tmp/stub/log" ] && ! grep -vE ' config=(.*)/claude home=(.*)/claude quiet=1$' "$tmp/stub/log" | grep -q . && ! grep -qF "home=$HOME " "$tmp/stub/log" && echo 1)" "claude gets a throwaway config folder and no non-essential traffic"
-fresh; mkdir "$r/t"; before=$(cd "$r" && find . -type f -not -path './.git/*' -exec cksum {} + | LC_ALL=C sort)
+fresh; mkdir "$r/t"; snapshot() { (cd "$r" && find . -type f -not -path './t/*' -exec cksum {} + | LC_ALL=C sort); }
+before=$(snapshot)
 out=$(TMPDIR="$r/t" PATH="$tmp/stub:$PATH" "$s" "$q" 2>&1); rc=$?
-ok "$([ $rc = 0 ] && [ "$(cd "$r" && find . -type f -not -path './.git/*' -exec cksum {} + | LC_ALL=C sort)" = "$before" ] && [ -z "$(ls -A "$r/t")" ] && [ ! -e "$r/human-required" ] && [ -z "$(git -C "$r" status --porcelain)" ] && echo 1)" "nothing is written into the checkout, and the temp folder is removed"
+ok "$([ $rc = 0 ] && [ "$(snapshot)" = "$before" ] && [ -z "$(ls -A "$r/t")" ] && [ ! -e "$r/human-required" ] && [ -z "$(git -C "$r" status --porcelain)" ] && echo 1)" "nothing is written into the checkout, and the temp folder is removed"
 # A copy that opens one of these fails: they cannot be read.
 fresh; for e in "$q/.env" "$q/bin/.env.local" "$q/templates/.env.json"; do echo 'MARKER=never-read' > "$e"; chmod 000 "$e"; done; run "$q"
 ok "$([ $rc = 0 ] && ! grep -qiE 'never-read|denied|\.env' <<<"$out" && echo 1)" "env files are neither opened nor mentioned"
@@ -162,6 +163,20 @@ fresh; rm -rf "$r/projects"; quick
 unchecked 'project names' "a repository without projects/"
 
 # --- the case suites
+# A suite that reads an old commit, and fails if the copy could push anywhere.
+old=$(git -C "$f" rev-parse HEAD)
+reads_history() {
+  printf '#!/usr/bin/env bash\n# ai-selftest: needs-history\nd=$(dirname "$0")\ngit -C "$d" cat-file -e %s && [ -z "$(git -C "$d" remote)" ] && echo "ok    old" || { echo "FAIL  no history, or a remote"; exit 1; }\n' "$old" > "$q/tests/old-cases.sh"
+}
+fresh; reads_history; settle; run "$q"
+ok "$([ $rc = 0 ] && line PASS 'case suites \(2 suites\)' && echo 1)" "in a checkout a suite can read its history, and the copy has no remote"
+fresh; reads_history; rm -rf "$r/.git"; run "$q"
+unchecked 'case suites' "a suite that needs history, in a copy without one"
+ok "$([[ "$out" == *old-cases.sh* && "$out" == *"other 1 suites passed"* ]] && echo 1)" "it is named, and the others ran"
+fresh; reads_history; settle; git -C "$r" rev-parse HEAD > "$r/.git/shallow"; run "$q"
+unchecked 'case suites' "a suite that needs history, in a shallow clone"
+fresh; reads_history; echo 'echo "FAIL  two is broken"' > "$q/tests/two-cases.sh"; rm -rf "$r/.git"; run "$q"
+bad 'case suites' "a suite that could not run does not hide a failed one"
 fresh; printf 'echo "ok    two"\necho "FAIL  two is broken"\nexit 1\n' > "$q/tests/two-cases.sh"; run "$q"
 bad 'case suites' "a failing suite"
 ok "$([[ "$out" == *"two is broken"* ]] && echo 1)" "and its FAIL line is shown"
