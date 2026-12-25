@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { type StopIntent, stopIntent } from "@/lib/stop-intent";
-import { NOTHING_SAVED, STOPPED_ELSEWHERE } from "./call-action";
+import { NOTHING_SAVED } from "./call-action";
 import type { StopAnswer } from "./send-stop";
 import { stopAndCheck } from "./stop-and-check";
 import type { Clock } from "./use-elapsed";
@@ -76,5 +76,5 @@ export function useHeaderStop({ resume, drop, read, clock, shown, drawn }: Optio
 /** What to say after an answered stop. One sent again that finds nothing running already got through the first time. */
 function stopNotice(r: StopAnswer, again: boolean): Notice | null {
   if (r.ok) return r.value.discarded ? { kind: "info", text: NOTHING_SAVED } : null;
-  return again ? null : { kind: "error", text: STOPPED_ELSEWHERE };
+  return again ? null : { kind: "error", text: r.error };
 }

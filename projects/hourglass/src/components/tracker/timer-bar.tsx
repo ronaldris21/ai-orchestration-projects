@@ -84,6 +84,8 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   const inputRef = useRef<HTMLInputElement>(null);
   /** The stop the server hasn't confirmed: the next Start replaces that timer if it still runs. */
   const unconfirmedStop = useRef<StopIntent | null>(null);
+  /** The server answered that stop: it was refused over the workspace, so "no answer" would be false. */
+  const stopRefused = useRef(false);
   /** The last timer Stop was pressed on here: an edit of it that finds it stopped came too late. */
   const pressedOn = useRef<string | null>(null);
   /** That timer is known to still run, while the bar keeps what was typed since instead of showing it. */
@@ -114,7 +116,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
       const waitedOn = unconfirmedStop.current;
       const old = !!waitedOn && snap.running?.id === waitedOn.id;
       const keepTyped = old && hasTyped(barRef.current);
-      setOldStillRuns(keepTyped);
+      setOldStillRuns(keepTyped && !stopRefused.current);
       if (keepTyped) return;
       if (old) stopIntent.clear(waitedOn); // the user sees it running again
       unconfirmedStop.current = null;
@@ -257,9 +259,10 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   };
 
   /** Shows a timer whose Stop failed again. `unsaved`: its description may not have been saved either. */
-  const putBack = (press: StopIntent, timer: Timer, unsaved: boolean, unanswered: boolean) => {
+  const putBack = (press: StopIntent, timer: Timer, unsaved: boolean, refused: boolean) => {
+    stopRefused.current = refused;
     pressedOn.current = null; // that Stop is over, so an edit from now on that finds the timer stopped has to say so
-    if (hasTyped(barRef.current)) return setOldStillRuns(unanswered); // what was typed since stays, and Start replaces the old timer
+    if (hasTyped(barRef.current)) return setOldStillRuns(!refused); // what was typed since stays, and Start replaces the old timer
     unconfirmedStop.current = null;
     descriptionUnsaved.current = unsaved;
     barRef.current = { phase: "running", timer };
@@ -282,14 +285,13 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
       if (waitedOn) unconfirmedStop.current = null;
       stopIntent.clear(press);
       router.refresh();
-    } else if (waitedOn) putBack(press, timer, description !== undefined, r.code !== "other_workspace");
+    } else if (waitedOn) putBack(press, timer, description !== undefined, r.code === "other_workspace");
     if (!again) setPending(null);
     if (!r.ok || r.value.discarded) releaseList();
     if (r.ok) return notify("info", r.value.discarded ? NOTHING_SAVED : `Saved ${fmt.duration(r.value.durationSeconds ?? 0)}.`);
     if (!waitedOn) return;
     if (r.code === "other_workspace") return elsewhere.say(press.id, r.error);
-    if (r.code !== "not_found") notify("error", r.error, r === NO_ANSWER ? press.id : undefined);
-    else if (!again) notify("error", STOPPED_ELSEWHERE);
+    if (r.code !== "not_found" || !again) notify("error", r.error, r === NO_ANSWER ? press.id : undefined);
     const snap = await refresh();
     if (snap?.running?.id === press.id) void saveDescription();
   };

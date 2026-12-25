@@ -21,5 +21,5 @@ export async function createManualEntry(entry: NewManualEntry): Promise<Created>
     }),
   );
   if (r.ok) return { ok: true, seconds: r.value.durationSeconds };
-  return { ok: false, ...(r.code === "confirm" ? { concerns: fromConcernsWire(r.concerns) } : { error: r.error }) };
+  return r.code === "confirm" ? { ok: false, concerns: fromConcernsWire(r.concerns) } : { ok: false, error: r.error };
 }

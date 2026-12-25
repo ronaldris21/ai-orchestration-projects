@@ -110,6 +110,17 @@ describe("a refused Stop", () => {
     expect(screen.queryByTestId("timer-still-running")).toBeNull();
   });
 
+  it("does not say that later either, when a read shows the timer again and the draft stays", async () => {
+    render(bar(snapshot(timer())));
+    await press("Stop");
+    type("Next thing");
+    await pass(1_000);
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
+    await pass(5_000);
+    expect(description().value).toBe("Next thing");
+    expect(screen.queryByTestId("timer-still-running")).toBeNull();
+  });
+
   it("says so again after a shorter message has gone", async () => {
     render(bar(snapshot(timer())));
     await press("Stop");

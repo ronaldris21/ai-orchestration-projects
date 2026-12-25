@@ -45,7 +45,7 @@ export async function getTimerAction(): Promise<TimerSnapshot> {
  * Where the caller's own timer runs, after a Stop that did not find it. It asks for no workspace on purpose, so that a
  * page that shows another one than the session's gets an answer too.
  */
-export async function findMyTimerAction(): Promise<Awaited<ReturnType<typeof findMyTimer>>> {
+export async function findMyTimerAction(): ReturnType<typeof findMyTimer> {
   const session = await getSession();
   if (!session) redirect("/login");
   return findMyTimer(session);
