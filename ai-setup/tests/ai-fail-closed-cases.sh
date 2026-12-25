@@ -113,6 +113,7 @@ ok "$([ $rc = 0 ] && grep -q 'pr merge' "$tmp/gh.log" && [ -n "$pushed" ] && [[ 
 # refused_sync <label> <words it says> [bash option for the printed commands: -e stops at the first failure]
 refused_sync() { local label=$1 words=$2 cmds
   git -C "$tmp/origin2.git" for-each-ref --format='%(refname)' 'refs/heads/t/*' | xargs -n1 git -C "$tmp/origin2.git" update-ref -d
+  git -C "$s" fetch -q --prune origin
   synced
   ok "$([ $rc -ne 0 ] && [ ! -s "$tmp/gh.log" ] && [ ! -s "$tmp/runall.log" ] && [ -z "$pushed" ] && [[ "$out" == *"$words"* ]] && echo 1)" \
     "sync-tooling: $label: refused, nothing tested or pushed" "rc=$rc gh=$(cat "$tmp/gh.log") pushed=$pushed $out"
