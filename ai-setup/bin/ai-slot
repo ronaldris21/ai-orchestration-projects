@@ -141,6 +141,7 @@ while :; do
   sleeper=$!
   wait "$sleeper"
   sleeper=""
+  ((delay < left)) || give_up # that sleep ran to the deadline; a clock read just short of it buys no extra try
   backoff=$((backoff * 2))
   ((backoff <= backoff_cap)) || backoff=$backoff_cap
 done
