@@ -118,7 +118,7 @@ function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, o
     startLoading(async () => {
       const result = await attempt<Awaited<ReturnType<Load>>>(() => loadOlder(before), { tried: "load more entries", done: null }, (error) => ({ ok: false, error }));
       if (!result.ok) return setProblem(result.error);
-      if ( result.value.workspaceId !== latest.current.page.workspaceId) return;
+      if (result.value.workspaceId !== latest.current.page.workspaceId) return;
       const { entries, from, hasOlder, workspaceId } = result.value;
       const { page: under, list: shown } = latest.current;
       const empty = entries.length ? undefined : { label: fmt.dateRange(from, addDays(before, -1), now), before };

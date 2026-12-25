@@ -64,7 +64,7 @@ describe("a refusal over the workspace elsewhere on the tracker", () => {
   it("reaches the pickers in the same words, and adds nothing to them", async () => {
     vi.mocked(createPickerProjectAction).mockRejectedValue(refused("WORKSPACE_CHANGED"));
     vi.mocked(createPickerTagAction).mockRejectedValue(refused("WORKSPACE_CHANGED"));
-    const wrapper = ({ children }: PropsWithChildren) => createElement(PickerCatalogProvider, { projects: [], tags: [], canCreateProject: true, children });
+    const wrapper = ({ children }: PropsWithChildren) => createElement(PickerCatalogProvider, { projects: [], tags: [], canCreateProject: true } as never, children);
     const { result } = renderHook(usePickerCatalog, { wrapper });
     expect(await result.current.createProject("Site")).toMatchObject({ ok: false, error: OTHER });
     expect(await result.current.createTag("design")).toMatchObject({ ok: false, error: OTHER });
