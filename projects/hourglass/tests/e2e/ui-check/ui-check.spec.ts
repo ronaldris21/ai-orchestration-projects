@@ -24,7 +24,7 @@ async function seed(db: postgres.Sql, workspace: Workspace): Promise<Scene[]> {
     ids.set(r, made!.id);
   }
   const item = (r: Row) => ({ id: ids.get(r)!, name: r.description, mayGroup: r.mayGroup });
-  return scenes.map(({ name, path, rows }) => ({ name, path, items: rows.map(item), dialogs: dialogs([...rows].sort((a, b) => a.minutes - b.minutes).map(item)) }));
+  return scenes.map(({ name, path, rows }) => ({ name, path, items: rows.map(item), dialogs: dialogs(name, [...rows].sort((a, b) => a.minutes - b.minutes).map(item)) }));
 }
 
 /** Runs each job in a page of the context, `lanes` at a time, so their waits overlap. Results keep the order of the jobs. */

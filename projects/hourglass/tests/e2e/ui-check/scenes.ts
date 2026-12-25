@@ -1,5 +1,6 @@
 // The awkward rows each screen must survive (CLK-311). The spec inserts them; tests/unit/ui-check.test.ts reads them.
-import { shortestItemDialog } from "./run-scenes";
+import type { Page } from "@playwright/test";
+import { type Dialog, shortestItemDialog } from "./run-scenes";
 import type { Item } from "./ui-check";
 
 /** `mayGroup` is written by hand: under 15 minutes, or one of many at once (not the longest of them). */
@@ -88,8 +89,11 @@ export const scenes = [
 
 export const options = { itemAttr: "data-entry-id", groups: "[data-entry-group]", groupPanel: "[data-entry-group-panel]" };
 
-/** What each scene opens. A calendar that can add an entry from the grid lists that dialog here too. */
-export const dialogs = (shortestFirst: Item[]) => [shortestItemDialog('[role="dialog"]', options.itemAttr, shortestFirst)];
+/** What a scene opens. The first one also opens the add dialog: once per size is enough, and each opening costs time. */
+export const dialogs = (scene: string, shortestFirst: Item[]): Dialog[] => [
+  shortestItemDialog('[role="dialog"]', options.itemAttr, shortestFirst),
+  ...(scene === scenes[0]!.name ? [{ name: "add dialog", root: '[role="dialog"]', open: (page: Page) => page.getByRole("button", { name: /^Add entry on / }).first().click() }] : []),
+];
 
 const later = "no awkward cases written yet, CLK-313";
 export const exempt: Record<string, string> = {
