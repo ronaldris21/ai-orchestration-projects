@@ -57,7 +57,11 @@ export function WeekField({ from, today, label, typedLabel = "Go to date", nav }
   const to = addDays(from, 6);
   const thisWeek = startOfWeekDate(today, fmt.weekStartsOn);
   const goTo = (first: string) => ("go" in nav ? nav.go(first) : router.push(nav.href(first)));
-  const weekOf = (day: string) => goTo(startOfWeekDate(day, fmt.weekStartsOn));
+  /** The week that holds `day`; its first day, or `day` itself where that would fall before the first date there is. */
+  const weekOf = (day: string) => {
+    const first = startOfWeekDate(day, fmt.weekStartsOn);
+    goTo(isCivilDate(first) ? first : day);
+  };
   // Two text nodes, split before ", yyyy": the browser shapes each on its own, and the pictures have this split.
   const [start, ...year] = label.split(/(?=, \d{4}$)/);
 

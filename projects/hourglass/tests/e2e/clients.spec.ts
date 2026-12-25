@@ -613,13 +613,13 @@ test.describe("Clients page", () => {
     await seedClient(db, workspace, "Acme");
     await page.goto("/clients");
     await page.getByRole("button", { name: "Rename Acme" }).click();
-    await page.getByLabel("Client name").fill("Acme Ltd");
+    await page.getByLabel("Client name", { exact: true }).fill("Acme Ltd");
     await loseNextAnswer(page);
 
-    await page.getByLabel("Client name").press("Enter");
+    await page.getByLabel("Client name", { exact: true }).press("Enter");
 
     await expect(page.getByTestId("client-row").getByRole("alert")).toHaveText("Couldn't confirm that Acme was renamed: no answer from the server. Check your connection and try again.");
-    await expect(page.getByLabel("Client name")).toHaveValue("Acme Ltd");
+    await expect(page.getByLabel("Client name", { exact: true })).toHaveValue("Acme Ltd");
   });
 
   test("a member sees the list read-only, with no add, rename or archive controls", async ({ page, browser }) => {
