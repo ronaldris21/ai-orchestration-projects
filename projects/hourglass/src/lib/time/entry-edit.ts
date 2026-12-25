@@ -14,6 +14,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const EARLIEST_YEAR = 2000;
 const LATEST_YEAR = 2099;
 const DAY_MS = 86_400_000;
+/** From this length, a typed end that lengthens an entry already past midnight is asked about: a slip must not save 23 hours in silence. */
+const LONG_OVERNIGHT_MS = DAY_MS / 2;
 
 const STRETCHES = "That would make the entry 24 hours or longer. Type its duration instead.";
 const END_BEFORE_START = "End time must be after start time. For an entry that runs past midnight, type its duration instead.";
@@ -29,10 +31,6 @@ const daysFrom = (from: string, to: string): number => Math.round((Date.parse(to
 
 /** Days between the start's local date and the end's, in the entry as saved. */
 const savedOffset = (span: EntrySpan, timeZone: string): number => daysFrom(localDate(span.startedAt, timeZone), localDate(span.endedAt, timeZone));
-
-/** True when `range` is a day or more and the entry, as saved, is shorter. */
-const becomesADay = ({ startAt, endAt }: { startAt: Date; endAt: Date }, entry: EntrySpan): boolean =>
-  endAt.getTime() - startAt.getTime() >= DAY_MS && entry.endedAt.getTime() - entry.startedAt.getTime() < DAY_MS;
 
 const sameClock = (text: string, original: Date, timeZone: string): boolean => {
   const minutes = parseClock(text);
@@ -80,12 +78,14 @@ export function editedEndOffset(fields: RangeFields, original: EntrySpan, timeZo
 /**
  * The length in seconds to ask "ends the next day?" about before a Save, else null (CLK-432). As the Add form does, it
  * asks about a typed end that falls on the next day; an entry that already ran past midnight is asked about only when the
- * Save would make it a day or more. An end left alone is never asked about.
+ * Save makes it `LONG_OVERNIGHT_MS` or longer, and longer than it was. An end left alone is never asked about.
  */
 export function overnightSeconds(fields: RangeFields, range: { startAt: Date; endAt: Date }, original: EntrySpan, timeZone: string): number | null {
   if (sameClock(fields.end, original.endedAt, timeZone) || localDate(range.endAt, timeZone) <= fields.date) return null;
-  if (savedOffset(original, timeZone) > 0 && !becomesADay(range, original)) return null;
-  return (range.endAt.getTime() - range.startAt.getTime()) / 1000;
+  const length = range.endAt.getTime() - range.startAt.getTime();
+  const usual = length < LONG_OVERNIGHT_MS || length <= original.endedAt.getTime() - original.startedAt.getTime();
+  if (savedOffset(original, timeZone) > 0 && usual) return null;
+  return length / 1000;
 }
 
 /**
@@ -127,7 +127,8 @@ export function movedTimes({ startAt, endAt }: { startAt: Date; endAt: Date }, e
   const movedStart = startAt.getTime() !== entry.startedAt.getTime();
   const movedEnd = endAt.getTime() !== entry.endedAt.getTime();
   if (!movedStart && !movedEnd) return null;
-  if (becomesADay({ startAt, endAt }, entry)) return { startAt, endAt };
+  const becomesADay = endAt.getTime() - startAt.getTime() >= 86_400_000 && entry.endedAt.getTime() - entry.startedAt.getTime() < 86_400_000;
+  if (becomesADay) return { startAt, endAt };
   return { ...(movedStart && { startAt }), ...(movedEnd && { endAt }) };
 }
 
