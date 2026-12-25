@@ -543,6 +543,11 @@ for (const theme of THEMES) {
       await dialog.getByRole("button", { name: "Archive client and projects" }).click();
       await expect(page.getByTestId("client-toast")).toContainText("Archived Acme Co and 2 projects.");
       await snap(page, "clients-archive-toast", theme);
+      await page.context().setOffline(true);
+      await page.getByTestId("client-toast").getByRole("button", { name: "Undo" }).click();
+      await expect(page.getByTestId("client-toast")).toContainText("Couldn't confirm that archiving Acme Co was undone");
+      await page.mouse.move(0, 0);
+      await snap(page, "clients-undo-offline", theme);
     });
 
     test(`projects (${theme})`, async ({ page, db, workspace }) => {
