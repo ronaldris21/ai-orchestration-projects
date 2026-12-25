@@ -324,7 +324,6 @@ export async function startTimer(
 
 /** A Stop that was too long on its way, or doesn't say when it was sent. Nothing changed. */
 export type TooLate = { ok: false; code: "late"; error: string };
-const TOO_LATE: TooLate = { ok: false, code: "late", error: "That Stop arrived too late. The timer is still running." };
 
 /** `sentAt` is when the request was sent, on this server's clock in ms, and null when the browser didn't know it. */
 type StopOptions = { id?: string; agoMs?: number; sentAt?: number | null; description?: string };
@@ -340,7 +339,7 @@ async function checkStop(tx: Tx, me: Caller, { id, agoMs, sentAt }: StopOptions)
   if (!running) return fail("not_found", "No timer is running.");
   if (id === undefined) return ok(null);
   if (running.id !== id) return fail("conflict", "A different timer is running now.");
-  if (sentAt !== undefined && !arrivedInTime(sentAt)) return TOO_LATE;
+  if (sentAt !== undefined && !arrivedInTime(sentAt)) return { ok: false, code: "late", error: "That Stop arrived too late. The timer is still running." };
   if (agoMs === undefined) return ok(null);
   const pressed = await pressedAt(tx, running, agoMs);
   return pressed ? ok(pressed) : fail("conflict", "That Stop can't be applied anymore. The timer is still running.");
@@ -350,13 +349,10 @@ async function checkStop(tx: Tx, me: Caller, { id, agoMs, sentAt }: StopOptions)
  * Stops the caller's running timer in the current workspace. Not found when none is running. With `id`, stops only
  * that entry: a different running timer is a conflict and stays running. With `agoMs` too, the entry ends that long
  * before now, when Stop was pressed; a time that can't be accepted is a conflict and the timer stays running.
- *
  * With `sentAt`, a request over STOP_MAX_TRANSIT_MS on its way is `late` and the timer stays running: whoever sent it
  * has been told that it failed. This is judged under the timer lock, so waiting for the lock counts as well.
  * `description` is saved in the same transaction, or refused together with the stop.
  */
-export async function stopTimer(opts?: StopOptions & { sentAt?: undefined }): Promise<EntryResult<StoppedTimer>>;
-export async function stopTimer(opts: StopOptions): Promise<EntryResult<StoppedTimer> | TooLate>;
 export async function stopTimer(opts: StopOptions = {}): Promise<EntryResult<StoppedTimer> | TooLate> {
   const { db, me } = await caller();
   return withTimerLock(db, me.user.id, async (tx) => {
@@ -365,10 +361,8 @@ export async function stopTimer(opts: StopOptions = {}): Promise<EntryResult<Sto
     if (opts.description !== undefined) {
       const patch = runningTimerPatch.safeParse({ description: opts.description });
       if (!patch.success) return invalid(patch.error);
-      await tx
-        .update(timeEntries)
-        .set({ description: patch.data.description })
-        .where(and(eq(timeEntries.workspaceId, me.workspace.id), eq(timeEntries.userId, me.user.id), isNull(timeEntries.endedAt)));
+      const running = and(eq(timeEntries.workspaceId, me.workspace.id), eq(timeEntries.userId, me.user.id), isNull(timeEntries.endedAt));
+      await tx.update(timeEntries).set({ description: patch.data.description }).where(running);
     }
     const stopped = await stopRunning(tx, me.user.id, allowed.value ?? (await dbNow(tx)), me.workspace.id);
     return stopped ? ok(stopped) : fail("not_found", "No timer is running.");

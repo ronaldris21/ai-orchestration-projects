@@ -31,8 +31,7 @@ export function timerEdit<T>(answer: Promise<T>): Promise<T> {
 }
 
 type Answer = { ok?: unknown; code?: unknown; serverNow?: unknown } | null;
-const CODES: unknown[] = ["not_found", "invalid", "conflict"];
-const isStopAnswer = (a: Answer): a is StopAnswer => a?.ok === true || (a?.ok === false && CODES.includes(a.code));
+const isStopAnswer = (a: Answer): a is StopAnswer => a?.ok === true || (a?.ok === false && ["not_found", "invalid", "conflict"].includes(String(a.code)));
 
 async function post(press: StopIntent, clock: Clock, description: string | undefined, signal: AbortSignal): Promise<Answer> {
   const now = clock.now();
@@ -48,7 +47,8 @@ async function post(press: StopIntent, clock: Clock, description: string | undef
 }
 
 /**
- * One Stop, after the edits made before it, and 10 s in all from then on. No answer, or one that isn't ours, is NO_ANSWER; it never rejects.
+ * One Stop. The edits made before it go first, then it has 10 s in all. No answer, or one that isn't ours, is
+ * NO_ANSWER; it never rejects.
  *
  * The server refuses a Stop that was long on its way, which it tells from the send time on its own clock. When this
  * browser had that clock wrong the refusal says what time it is, and the same press is sent once more. A copy that
