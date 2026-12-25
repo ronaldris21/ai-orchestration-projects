@@ -125,7 +125,8 @@ give_up() {
 while :; do
   (($(now_ms) < deadline)) || give_up
   if out=$("${get[@]}" 2>&1); then break; fi
-  [[ "$out" == *"worktrees are in use, dirty, or locked"* ]] || die "treehouse failed: $out"
+  # A full pool exits 1 like any failure and `status` has no "full" field, so match the words its answers share.
+  [[ "$out" == *"worktrees are in use"* ]] || die "treehouse failed: $out"
   [[ -n "$mine" ]] || join_queue
   position
   left=$((deadline - $(now_ms)))
