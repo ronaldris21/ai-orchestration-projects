@@ -10,10 +10,11 @@ type Props = {
   add: (name: string) => Promise<{ ok: true } | { ok: false; message: string }>;
   inputRef?: React.Ref<HTMLInputElement>;
   maxLength?: number;
+  onAdded: (name: string) => void;
 };
 
 /** The inline "Add new client" field and button above a catalog list. */
-export function AddNameForm({ noun, add, inputRef, maxLength }: Props) {
+export function AddNameForm({ noun, add, inputRef, maxLength, onAdded }: Props) {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -30,6 +31,7 @@ export function AddNameForm({ noun, add, inputRef, maxLength }: Props) {
       if (r.ok) {
         setName("");
         setError(null);
+        onAdded(name);
       } else setError(r.message);
     });
   }

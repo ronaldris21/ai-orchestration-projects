@@ -3,12 +3,12 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { clients, projects, timeEntries } from "@/db/schema";
+import type { ProjectOrder as Order } from "@/lib/projects-list";
 import { canManageCatalog, catalogFilter, isUuid, type WorkspaceContext } from "./catalog-common";
 import type { Executor, Tx } from "./entry-refs";
 import { readPage, sortName, type Page } from "./paging";
 import type { ProjectListItem, ProjectListOptions } from "./projects";
 
-type Order = { sort: "name" | "client" | "tracked"; dir: "asc" | "desc" };
 type Query = ProjectListOptions & Order & { page: number };
 type PageContext = WorkspaceContext & { user: { id: string } };
 

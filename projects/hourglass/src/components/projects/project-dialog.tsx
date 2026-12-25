@@ -22,7 +22,7 @@ type Props = {
   onClose: () => void;
   returnFocus: () => HTMLElement | null;
   /** Told what was done, for the message on the page. */
-  onSaved: (message: string) => void;
+  onSaved: (message: string, created?: string) => void;
   clients: ClientOption[];
   /** Present when editing; absent when creating. */
   project?: EditableProject;
@@ -42,7 +42,7 @@ export function ProjectDialog({ open, onClose, returnFocus, onSaved, clients, pr
   );
 }
 
-type FormProps = { clients: ClientOption[]; project?: EditableProject; guard: DraftGuard; onDone: () => void; onSaved: (message: string) => void };
+type FormProps = { clients: ClientOption[]; project?: EditableProject; guard: DraftGuard; onDone: () => void; onSaved: (message: string, created?: string) => void };
 
 /** An action's answer as the dialog reads it: the server's own, or `attempt`'s refusal when the action threw. */
 type Answer<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -114,7 +114,7 @@ function useProjectForm({ clients: initialClients, project, guard, onDone, onSav
       const r = await attempt<Answer<{ id: string }>>(() => (project ? updateProjectAction(project.id, check.value) : createProjectAction(check.value)), words, refusal);
       if (!r.ok) return setError({ message: r.message });
       onDone();
-      onSaved(`${project ? "Saved" : "Created"} ${check.value.name}.`);
+      onSaved(`${project ? "Saved" : "Created"} ${check.value.name}.`, project ? undefined : check.value.name);
     });
   }
 

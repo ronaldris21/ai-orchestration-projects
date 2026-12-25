@@ -679,6 +679,16 @@ for (const theme of THEMES) {
       });
     }
 
+    for (const [name, size] of [["projects-pages", null], ["projects-pages-375", { width: 375, height: 812 }]] as const) {
+      test(`${name}, the last page with its pager (${theme})`, async ({ page, db, workspace }) => {
+        await db`insert into projects (workspace_id, name, color)
+                 select ${workspace.id}, 'Project ' || lpad(i::text, 2, '0'), '#2563eb' from generate_series(1, 56) as i`;
+        if (size) await page.setViewportSize(size);
+        await page.goto("/projects?page=2");
+        await snap(page, name, theme);
+      });
+    }
+
     test(`tags (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await page.goto("/tags");

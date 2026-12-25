@@ -19,6 +19,7 @@ const page = () =>
       { prefs: { ...DEFAULT_PREFERENCES, timeZone: "UTC" } } as never,
       createElement(ProjectsView, {
         projects: [project],
+        list: { page: 1, pageCount: 1, pageSize: 50, count: 1 },
         clients: [],
         filter: { status: "active", search: "", client: "" },
         order: { sort: "name", dir: "asc" },

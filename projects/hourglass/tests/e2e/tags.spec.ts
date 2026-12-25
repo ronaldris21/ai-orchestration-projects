@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/account";
+import { seedRows } from "./fixtures/list-rows";
 
 test("add a tag, rename it, archive it and find it under Archived", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "desktop layout");
@@ -54,4 +55,49 @@ test("add a tag, rename it, archive it and find it under Archived", async ({ pag
   await page.getByLabel("Filter tags by status").selectOption("active");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("meetings");
+});
+
+test("50 tags are one page, with no pager", async ({ page, db, workspace }) => {
+  await seedRows(db, workspace, "tags", 50);
+  await page.goto("/tags");
+  await expect(page.getByTestId("tag-row")).toHaveCount(50);
+  await expect(page.getByRole("navigation", { name: "Pages" })).toHaveCount(0);
+});
+
+test("archiving the last row of a page twice in a row ends on the page before, with focus on a row", async ({ page, db, workspace }) => {
+  await seedRows(db, workspace, "tags", 52);
+  await page.goto("/tags?page=2");
+  const archive = async (name: string) => {
+    await page.getByRole("button", { name: `More actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+  };
+  await archive("Tag 0052");
+  await expect(page.getByRole("button", { name: "More actions for Tag 0051" })).toBeFocused();
+  await expect(page).toHaveURL(/\/tags\?page=2$/);
+  await archive("Tag 0051");
+  await expect(page.getByTestId("tag-row")).toHaveCount(50);
+  await expect(page).toHaveURL(/\/tags$/);
+  await expect(page.getByRole("button", { name: "More actions for Tag 0050" })).toBeFocused();
+});
+
+test("a tag that sorts onto another page is announced with a way to it", async ({ page, db, workspace }) => {
+  await seedRows(db, workspace, "tags", 50);
+  await page.goto("/tags");
+  await page.getByLabel("New tag name").fill("Zebra");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Added Zebra." })).toBeVisible();
+  await page.getByRole("link", { name: "Show it" }).click();
+  await expect(page.getByTestId("tag-row")).toHaveText([/Zebra/]);
+  await expect(page.getByLabel("Search tags")).toHaveValue("Zebra");
+});
+
+test("a member gets pages and search, and no row actions on any list", async ({ page, db, workspace, account }) => {
+  for (const table of ["clients", "projects", "tags"] as const) await seedRows(db, workspace, table, 51);
+  await db`update workspace_members set role = 'member' where workspace_id = ${workspace.id} and user_id = ${account.userId}`;
+  for (const path of ["/clients", "/projects", "/tags"]) {
+    await page.goto(`${path}?page=2`);
+    await expect(page.getByRole("navigation", { name: "Pages" })).toContainText("Showing 51–51 of 51");
+    await expect(page.getByRole("button", { name: /More actions|Rename|^Edit|^Create/ })).toHaveCount(0);
+  }
+  await expect(page.getByLabel("Search tags")).toBeVisible();
 });

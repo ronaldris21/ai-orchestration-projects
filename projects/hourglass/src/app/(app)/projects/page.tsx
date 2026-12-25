@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { ProjectsView } from "@/components/projects/projects-view";
-import { parseOrder, sortProjects } from "@/lib/projects-list";
+import { parseOrder } from "@/lib/projects-list";
+import { parsePage } from "@/lib/reports/summary-url";
 import { canManageCatalog, type ArchiveStatus } from "@/server/catalog-common";
 import { listClients } from "@/server/clients";
 import { getContext } from "@/server/context";
-import { listProjects, trackedSecondsByProject } from "@/server/projects";
+import { pageProjects } from "@/server/project-page";
 
 export const metadata: Metadata = { title: "Projects" };
 
@@ -24,10 +25,10 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
   // `none` is the projects without a client; anything that is not one of the workspace's clients matches nothing.
   const client = text(params.client);
   const order = parseOrder(params.sort, params.dir);
-  const [rows, clients, tracked] = await Promise.all([
-    listProjects(ctx, { status, search, clientId: client === "none" ? null : client || undefined }),
+  const clientId = client === "none" ? null : client || undefined;
+  const [{ rows, nothingYet, ...list }, clients] = await Promise.all([
+    pageProjects(ctx, { status, search, clientId, ...order, page: parsePage(params.page) }),
     listClients(ctx, { status: "all" }),
-    trackedSecondsByProject(ctx),
   ]);
   const projects = rows.map((p) => ({
     id: p.id,
@@ -37,15 +38,13 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
     clientName: p.clientName,
     billableByDefault: p.billableByDefault,
     archived: p.archivedAt !== null,
-    trackedSeconds: tracked.get(p.id) ?? 0,
+    trackedSeconds: p.trackedSeconds,
   }));
-  // No project at all, archived ones included: there is nothing to search or filter.
-  const unfiltered = status === "active" && !search && !client;
-  const nothingYet = unfiltered && !rows.length && !(await listProjects(ctx, { status: "all" })).length;
   return (
     <ProjectsView
       nothingYet={nothingYet}
-      projects={sortProjects(projects, order)}
+      projects={projects}
+      list={list}
       clients={clients.map((c) => ({ id: c.id, name: c.name, archived: c.archivedAt !== null }))}
       filter={{ status, search, client }}
       order={order}

@@ -8,6 +8,7 @@ process.env.DATABASE_URL = url;
 // Imported after DATABASE_URL is set: the modules' pooled client reads it on first use.
 const clientsMod = await import("@/server/clients");
 const projectsMod = await import("@/server/projects");
+const { pageProjects } = await import("@/server/project-page");
 const {
   activeProjectCounts,
   archiveClient,
@@ -20,7 +21,7 @@ const {
   restoreClient,
   undoArchiveClient,
 } = clientsMod;
-const { archiveProject, createProject, deleteProject, getProject, listProjects, restoreProject, trackedSecondsByProject, updateProject } =
+const { archiveProject, createProject, deleteProject, getProject, listProjects, restoreProject, updateProject } =
   projectsMod;
 
 const sql = postgres(url, { max: 2, onnotice: () => {} });
@@ -539,6 +540,11 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
       expect(offers[client.id]?.count).toBe(2);
       expect(offers[other.id]).toBeUndefined();
       expect((await archivedWithClients(ctx(wsB)))[client.id]).toBeUndefined();
+      // A page asks only for its own rows, and another workspace's ids read nothing (CLK-409).
+      expect(Object.keys(await archivedWithClients(owner, [client.id, other.id]))).toEqual([client.id]);
+      expect(await archivedWithClients(owner, [other.id])).toEqual({});
+      expect(await archivedWithClients(owner, [])).toEqual({});
+      expect(await archivedWithClients(ctx(wsB), [client.id])).toEqual({});
     });
 
     it("restoring both brings back exactly the stamped projects; those archived alone, earlier or later, stay", async () => {
@@ -650,9 +656,13 @@ describe("tracked time per project", () => {
     await log(ws, "tracked-member", idle.id, null);
     await log(other, "tracked-outsider", theirs.id, 700);
 
-    const as = (role: Role, id: string) => trackedSecondsByProject({ ...ctx(ws, role), user: { id } });
-    expect([...(await as("owner", "tracked-owner"))]).toEqual([[worked.id, 3690]]);
-    expect([...(await as("admin", "nobody"))]).toEqual([[worked.id, 3690]]);
-    expect([...(await as("member", "tracked-member"))]).toEqual([[worked.id, 90]]);
+    /** The projects with time, as the list shows them to this person. */
+    const as = async (role: Role, id: string) => {
+      const { rows } = await pageProjects({ ...ctx(ws, role), user: { id } }, { sort: "name", dir: "asc", page: 1 });
+      return rows.filter((p) => p.trackedSeconds > 0).map((p) => [p.id, p.trackedSeconds]);
+    };
+    expect(await as("owner", "tracked-owner")).toEqual([[worked.id, 3690]]);
+    expect(await as("admin", "nobody")).toEqual([[worked.id, 3690]]);
+    expect(await as("member", "tracked-member")).toEqual([[worked.id, 90]]);
   });
 });

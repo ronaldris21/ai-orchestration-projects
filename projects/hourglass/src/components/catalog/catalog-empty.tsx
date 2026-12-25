@@ -22,6 +22,7 @@ function CheckArchived({ search, filters }: { search: string; filters: ListFilte
   const params = new URLSearchParams(useSearchParams());
   params.set("status", "archived");
   params.set("q", search);
+  params.delete("page");
   return (
     <>
       Try a different name, or check the{" "}
