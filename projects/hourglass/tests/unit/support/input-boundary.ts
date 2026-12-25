@@ -28,11 +28,11 @@ const DATES = new Set(["date", "coerce.date", "iso.date", "iso.datetime"]);
 const UNCHECKED = new Set(["any", "unknown", "custom"]);
 /** The exports of a page or layout that Next calls with the request's params. */
 const PAGE_ENTRIES = new Set(["default", "generateMetadata"]);
-const ROUTE_HANDLERS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+export const ROUTE_HANDLERS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: "utf8" })
-    .filter((f) => /\.tsx?$/.test(f) && !/\.(test|spec)\.tsx?$/.test(f) && !f.endsWith(".d.ts"))
+    .filter((f) => /\.[tj]sx?$/.test(f) && !/\.(test|spec)\.[tj]sx?$/.test(f) && !f.endsWith(".d.ts"))
     .map((f) => join(dir, f));
 }
 
@@ -191,9 +191,12 @@ type EntryKind = "action" | "route" | "page" | null;
 
 const isZod = (specifier: string) => specifier === "zod" || specifier.startsWith("zod/");
 
+/** A file whose exports Next serves as HTTP handlers, in each extension it takes. */
+export const isRouteFile = (path: string): boolean => /^src\/app\/(.*\/)?route\.[tj]sx?$/.test(path);
+
 function entryKind(path: string, file: ts.SourceFile): EntryKind {
   if (hasUseServer(file.statements)) return "action";
-  if (/^src\/app\/(.*\/)?route\.tsx?$/.test(path) || path === "src/proxy.ts") return "route";
+  if (isRouteFile(path) || path === "src/proxy.ts") return "route";
   return /^src\/app\/(.*\/)?(page|layout|template|default)\.tsx$/.test(path) ? "page" : null;
 }
 
