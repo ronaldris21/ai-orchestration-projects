@@ -5,7 +5,7 @@
 # Launches a headless Claude Code agent. Builders get their own worktree. Output: <project>/.ai-setup/runs/.
 # Use this when separate desktop sessions aren't available.
 set -euo pipefail
-here="$(cd "$(dirname "$0")" && pwd)"; . "$here/_ai-lib.sh"
+here="$(cd "$(dirname "$0")" && pwd)"; . "$here/_ai-lib.sh"; . "$here/_ai-ui.sh"
 role="${1:?role: builder|reviewer|qa|pm|client}"; arg="${2:-}"
 case "$role" in
   builder|reviewer|qa) [ -n "$arg" ] || { echo "$role needs a ticket ID" >&2; exit 1; }; task="Your ticket is $arg." ;;
@@ -14,6 +14,14 @@ case "$role" in
   *) echo "unknown role: $role" >&2; exit 1 ;;
 esac
 ai_locate "$PWD" || { echo "not inside an ai-setup project" >&2; exit 1; }
+# ai-assign's UI scenes gate, for a ready ticket nobody assigned first. No status (no such ticket) counts as ready.
+if [ "$role" = builder ]; then
+  t=$(ai_ticket_file "$AI_TICKETS" "$(ai_ticket_of "$AI_TICKETS" "$arg")") # T-1b may be a second branch of T-1
+  case $(ai_ticket_field "$t" status | tr -d '\r') in
+    ready|'') ai_scenes_gate "${t:-$AI_TICKETS/$arg-*.md}" "$AI_TICKETS/../config.json" "$here" \
+      || { echo "ai-dispatch: $arg is not dispatched: the UI scenes check did not pass it" >&2; exit 1; } ;;
+  esac
+fi
 plugin_root="${AI_SETUP_ROOT:-$(cd "$here/.." && pwd)}"
 mode=$(ai_cfg .permissionMode); mode=${mode:-acceptEdits}
 runs="$AI_MAIN/$AI_PROJECT_REL/.ai-setup/runs"; mkdir -p "$runs"
