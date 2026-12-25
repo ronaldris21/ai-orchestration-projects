@@ -6,6 +6,8 @@ import type postgres from "postgres";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
 
 test.use({ timezoneId: "UTC" });
+// The server makes one file at a time, whoever asks, so these tests must not press the button side by side.
+test.describe.configure({ mode: "default" });
 
 const HEADER = "Date,Start,End,Client,Project,Description,Tags,Billable,Duration (h:mm:ss),Duration (decimal hours)";
 const NAME = "Download my time entries";

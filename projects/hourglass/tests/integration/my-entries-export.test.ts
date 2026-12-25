@@ -8,7 +8,7 @@ import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import type { Context } from "@/server/context";
 
 const current = vi.hoisted(() => ({ ctx: null as Context | null }));
-const reads = vi.hoisted(() => ({ rows: 0 }));
+const reads = vi.hoisted(() => ({ rows: 0, broken: false }));
 // A small cap, so the refusal needs 201 rows and not 50,001.
 vi.mock("@/lib/reports/csv", async (original) => ({ ...(await original<object>()), MAX_EXPORT_ENTRIES: 200 }));
 // Counts the reads of entry rows: past the cap there must be none.
@@ -18,6 +18,7 @@ vi.mock("@/server/entry-refs", async (original) => {
     ...real,
     loadEntryViews: (...args: Parameters<typeof real.loadEntryViews>) => {
       reads.rows += 1;
+      if (reads.broken) return Promise.reject(new Error("the read failed"));
       return real.loadEntryViews(...args);
     },
   };
@@ -225,12 +226,12 @@ describe("my time entries as a file", () => {
   it("writes a file with as much text as it may hold, and refuses one byte more in any column, without reading the rows", async () => {
     const ws = await addWorkspace("Wordy");
     const ann = await addPerson(ws, "Ann", "member");
-    // 125 descriptions of 200,000 bytes each, 25 MB in all. "é" is two bytes, so a count of characters would see half.
+    // 50 descriptions of 200,000 bytes each, 10 MB in all. "é" is two bytes, so a count of characters would see half.
     await sql`insert into time_entries (workspace_id, user_id, created_by, description, started_at, ended_at, duration_seconds)
       select ${ws}, ${ann.id}, ${ann.id}, repeat('é', 100000), t, t + interval '1 minute', 60
-      from generate_series(1, 125) n, lateral (select timestamptz '2026-01-01Z' + n * interval '5 minutes' as t) at`;
+      from generate_series(1, 50) n, lateral (select timestamptz '2026-01-01Z' + n * interval '5 minutes' as t) at`;
     actAs(ann, ws);
-    const refusal = { ok: false, error: "Your time entries hold more than 25 MB of text, the most one file takes. Export them in shorter date ranges from Reports, Detailed." };
+    const refusal = { ok: false, error: "Your time entries hold more than 10 MB of text, the most one file takes. Export them in shorter date ranges from Reports, Detailed." };
     const written = async () => {
       const file = await downloadMyEntries();
       return file.ok ? file.csv.split("\r\n").length - 2 : file.error;
@@ -240,7 +241,7 @@ describe("my time entries as a file", () => {
       expect(await downloadMyEntries()).toEqual(refusal);
       expect(reads.rows).toBe(0);
     };
-    expect(await written()).toBe(125);
+    expect(await written()).toBe(50);
 
     const [one] = await db.select({ id: timeEntries.id }).from(timeEntries).where(eq(timeEntries.workspaceId, ws)).limit(1);
     const setOne = (change: Partial<typeof timeEntries.$inferInsert>) => db.update(timeEntries).set(change).where(eq(timeEntries.id, one!.id));
@@ -249,7 +250,7 @@ describe("my time entries as a file", () => {
 
     // Two bytes under, so a name of three is one too many.
     await setOne({ description: "é".repeat(99_999) });
-    expect(await written()).toBe(125);
+    expect(await written()).toBe(50);
     const [tag] = await db.insert(tags).values({ workspaceId: ws, name: "abc" }).returning();
     await db.insert(timeEntryTags).values({ workspaceId: ws, timeEntryId: one!.id, tagId: tag!.id });
     await refused();
@@ -261,7 +262,7 @@ describe("my time entries as a file", () => {
 
     // The project's name alone now fits; its client's name is what tips it over.
     await db.update(projects).set({ name: "a" }).where(eq(projects.id, project!.id));
-    expect(await written()).toBe(125);
+    expect(await written()).toBe(50);
     const [client] = await db.insert(clients).values({ workspaceId: ws, name: "bc" }).returning();
     await db.update(projects).set({ clientId: client!.id }).where(eq(projects.id, project!.id));
     await refused();
@@ -294,18 +295,30 @@ describe("my time entries as a file", () => {
     expect(reads.rows).toBe(0);
   });
 
-  it("makes one file at a time for a person, without holding up anyone else's", async () => {
+  // Two files being built at once end the server process, whoever asked for them.
+  it("makes one file at a time for the whole server, and a press meanwhile reads no row", async () => {
     const ws = await addWorkspace("Eager");
     const ann = await addPerson(ws, "Ann", "member");
     const bob = await addPerson(ws, "Bob", "member");
     actAs(ann, ws);
+    reads.rows = 0;
     const first = downloadMyEntries();
     const again = downloadMyEntries();
     actAs(bob, ws);
     const other = downloadMyEntries();
-    expect(await again).toEqual({ ok: false, error: "Your file is already being made. Wait for it to arrive, then try again." });
-    expect([(await first).ok, (await other).ok]).toEqual([true, true]);
-    actAs(ann, ws);
+    const busy = { ok: false, error: "Another file is being made right now. Try again in a moment." };
+    expect([await again, await other]).toEqual([busy, busy]);
+    expect((await first).ok).toBe(true);
+    expect(reads.rows).toBe(1);
+    expect((await downloadMyEntries()).ok).toBe(true);
+  });
+
+  it("is free for the next file after one that failed", async () => {
+    const ws = await addWorkspace("Unlucky");
+    actAs(await addPerson(ws, "Ann", "member"), ws);
+    reads.broken = true;
+    await expect(downloadMyEntries()).rejects.toThrow("the read failed");
+    reads.broken = false;
     expect((await downloadMyEntries()).ok).toBe(true);
   });
 });
