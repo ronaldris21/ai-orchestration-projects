@@ -40,9 +40,7 @@ for (const path of FILES) {
       const unread = await send(page, "GET", path);
       // Its answer has begun, so the file is made: what is left is only the reading.
       await new Promise<void>((resolve) => unread.once("readable", resolve));
-      expect(await ask()).toBe(YOURS);
-      await page.waitForTimeout(1000);
-      expect(await ask(), "still unread").toBe(YOURS);
+      for (let i = 0; i < 20; i++) expect(await ask(), "still unread").toBe(YOURS);
       unread.destroy();
       await getsTheFile("closed while it was sent");
 
