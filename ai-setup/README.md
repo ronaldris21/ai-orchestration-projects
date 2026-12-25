@@ -120,7 +120,8 @@ loading, and the safety hook `ai-guard` would go with it.
 4. Run `bin/ai-selftest` in the installed plugin's folder, by default
    `~/.claude/plugins/cache/ai-setup/ai-setup/<version>/`. It checks the plugin's own files and runs its tests, which
    takes several minutes (`--no-suites` leaves them out). It changes nothing and needs no network. An installed copy
-   prints `SKIP` for the version and project name checks, which need a clone of this repository, and so exits 2.
+   prints `SKIP` for what needs a clone of this repository (the version, the project names and the one suite that reads
+   the history), and so exits 2.
 
 If something is missing, start a new session, then look at the **Errors** tab in `/plugin`.
 
