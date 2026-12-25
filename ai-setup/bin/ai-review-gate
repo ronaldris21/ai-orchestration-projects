@@ -20,7 +20,7 @@
 # with AI_SETUP_CI_RECORDS), a record for the PR head SHA with ok and clean true (`pnpm pipeline ci` writes it).
 # A head that changes ai-setup/ also needs a green record of tests/run-all.sh for that commit: at every merge, and at
 # ready for a ticket branch.
-# ai-setup/ changes only in main: into any other branch, a merge must leave main's ai-setup/ (require_main_tooling).
+# ai-setup/ changes only in main: into any other branch, a merge must leave main's ai-setup/, or what that branch already had (require_main_tooling).
 # Prints the reason; exit 0 allow, exit 1 deny.
 set -uo pipefail
 # The gate judges the repository it runs in; these would point it at another one.
@@ -55,7 +55,7 @@ same_tooling() { git diff-tree --quiet "$1" "$2" -- ':(top)ai-setup' 2>/dev/null
 require_main_tooling() {
   local held out tree files into short=${1:0:12}
   [ -n "$base" ] || base=$(gh pr view ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"} --json baseRefName 2>/dev/null | jq -r '.baseRefName // ""' 2>/dev/null)
-  [ -n "$base" ] || deny "gh does not say which branch the PR of $short goes into: write the PR number literally, then $2."
+  [ -n "$base" ] || deny "gh does not say which branch the PR of $short goes into (gh said: $(gh_why ${sels[@]+"${sels[@]}"} ${repo[@]+"${repo[@]}"})): write the PR number literally, then $2."
   # A ticket PR may be stacked on another ticket's branch: the merge that takes it further is judged.
   [ "$base" != main ] && [[ "$2 $base" != "gh pr ready t/"* ]] || return 0
   into=origin/$base

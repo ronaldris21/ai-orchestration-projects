@@ -2,7 +2,7 @@
 # ai-sync-tooling [base=dev]
 # Merge origin/main into <base> through a tooling-only PR, so new slots carry the
 # ai-setup changes the orchestrator committed on main. Refuses (exit 1) when the
-# merge would bring anything besides team tooling and docs, or does not merge clean,
+# merge would bring anything besides team tooling and docs, does not merge clean or leaves an ai-setup/ not main's,
 # or ai-setup/tests/run-all.sh is not green on the merged tree. Run it from a project folder.
 # It names, without refusing, the scripts and hooks that are new in this sync and in no riskPaths entry.
 set -euo pipefail
