@@ -215,7 +215,7 @@ export async function restoreClient(
   if (!expected.success) return fail("invalid", "That project count isn't valid");
   return unlessRefused(async (tx) => {
     // The client's row first, as archive and Undo take it, so its stamp can't change while its projects are counted.
-    const [client] = await tx.select({ name: clients.name }).from(clients).where(scoped(ctx, id)).for("update");
+    const [client] = await tx.select({ name: clients.name }).from(clients).where(scoped(ctx, id)).for("no key update");
     if (!client) throw new Refused(fail("not_found", NOT_FOUND));
     if (expected.data !== undefined) {
       const n = (await readArchivedWith(tx, ctx, id))[id]?.count ?? 0;
