@@ -78,13 +78,16 @@ test.describe("signed out", () => {
     });
   }
 
-  for (const width of [320, 375, 768]) {
-    test(`nothing scrolls sideways at ${width}px`, async ({ page }) => {
+  for (const [width, size] of [[320, "-phone-"], [375, "-phone-"], [768, "-tablet-"]] as const) {
+    test(`at ${width}px nothing scrolls sideways and the pictures are the ones taken for that width`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.goto("/");
       await expect(heading(page)).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       for (const name of ["Log in", "Sign up"]) await expect(page.getByRole("banner").getByRole("link", { name })).toBeInViewport({ ratio: 1 });
+      const first = shots(page).filter({ visible: true }).first();
+      await loaded(first);
+      expect(await first.evaluate((el: HTMLImageElement) => el.currentSrc)).toContain(size);
     });
   }
 });

@@ -3,31 +3,37 @@ import reportsDark from "@/app/(marketing)/shots/reports-dark.webp";
 import reportsLight from "@/app/(marketing)/shots/reports-light.webp";
 import reportsPhoneDark from "@/app/(marketing)/shots/reports-phone-dark.webp";
 import reportsPhoneLight from "@/app/(marketing)/shots/reports-phone-light.webp";
+import reportsTabletDark from "@/app/(marketing)/shots/reports-tablet-dark.webp";
+import reportsTabletLight from "@/app/(marketing)/shots/reports-tablet-light.webp";
 import timesheetDark from "@/app/(marketing)/shots/timesheet-dark.webp";
 import timesheetLight from "@/app/(marketing)/shots/timesheet-light.webp";
 import timesheetPhoneDark from "@/app/(marketing)/shots/timesheet-phone-dark.webp";
 import timesheetPhoneLight from "@/app/(marketing)/shots/timesheet-phone-light.webp";
+import timesheetTabletDark from "@/app/(marketing)/shots/timesheet-tablet-dark.webp";
+import timesheetTabletLight from "@/app/(marketing)/shots/timesheet-tablet-light.webp";
 import trackerDark from "@/app/(marketing)/shots/tracker-dark.webp";
 import trackerLight from "@/app/(marketing)/shots/tracker-light.webp";
 import trackerPhoneDark from "@/app/(marketing)/shots/tracker-phone-dark.webp";
 import trackerPhoneLight from "@/app/(marketing)/shots/tracker-phone-light.webp";
+import trackerTabletDark from "@/app/(marketing)/shots/tracker-tablet-dark.webp";
+import trackerTabletLight from "@/app/(marketing)/shots/tracker-tablet-light.webp";
 
 // Every word and picture of the public page. Say only what the app does today; how to take the pictures again is in docs/design/landing.md.
 
 const TRACKER: Shot = {
-  alt: "The time tracker: a timer running on window lettering for a café, above today's entries with their projects, tags and durations.",
-  light: { wide: trackerLight, phone: trackerPhoneLight },
-  dark: { wide: trackerDark, phone: trackerPhoneDark },
+  alt: "The time tracker: a running timer with its project, above today's entries with their projects, tags and durations.",
+  light: { wide: trackerLight, tablet: trackerTabletLight, phone: trackerPhoneLight },
+  dark: { wide: trackerDark, tablet: trackerTabletDark, phone: trackerPhoneDark },
 };
 const TIMESHEET: Shot = {
-  alt: "The timesheet for one week: a row per project, a column per day, and totals for each.",
-  light: { wide: timesheetLight, phone: timesheetPhoneLight },
-  dark: { wide: timesheetDark, phone: timesheetPhoneDark },
+  alt: "The timesheet for one week: a row per project, a column per day, and a total under each day.",
+  light: { wide: timesheetLight, tablet: timesheetTabletLight, phone: timesheetPhoneLight },
+  dark: { wide: timesheetDark, tablet: timesheetTabletDark, phone: timesheetPhoneDark },
 };
 const REPORTS: Shot = {
-  alt: "The summary report for one week: total and billable hours above a bar chart with one bar per day.",
-  light: { wide: reportsLight, phone: reportsPhoneLight },
-  dark: { wide: reportsDark, phone: reportsPhoneDark },
+  alt: "The summary report for one week: the hours and share of each project, two of them opened to show the people who worked on them.",
+  light: { wide: reportsLight, tablet: reportsTabletLight, phone: reportsPhoneLight },
+  dark: { wide: reportsDark, tablet: reportsTabletDark, phone: reportsPhoneDark },
 };
 
 export const LOG_IN: SiteLink = { label: "Log in", href: "/login" };
@@ -75,9 +81,8 @@ export const FEATURES: { title: string; features: Feature[]; details: Detail[] }
   ],
 };
 
-export const PRICING: { title: string; text: string; plans: Plan[] } = {
+export const PRICING: { title: string; plans: Plan[] } = {
   title: "Pricing",
-  text: "Hourglass has one plan today, and it is free.",
   plans: [
     {
       name: "Free",
@@ -95,5 +100,3 @@ export const PRICING: { title: string; text: string; plans: Plan[] } = {
     },
   ],
 };
-
-export const CLOSING = { title: "Start with what you're doing now" };
