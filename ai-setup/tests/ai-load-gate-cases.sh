@@ -345,7 +345,7 @@ signalled "SIGHUP reaches the command" HUP 129 sh -c 'echo $$ > "$0"; exec sleep
 signalled "SIGINT reaches the command, and its own exit code comes back" INT 6 \
   node -e 'process.on("SIGINT", () => process.exit(6)); require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 30000)' "$tmp/pid"
 signalled "the gate waits for a command that cleans up after SIGTERM" TERM 5 \
-  sh -c 'trap "sleep 1; exit 5" TERM; echo $$ > "$0"; while :; do sleep 0.1; done' "$tmp/pid"
+  sh -c 'trap "sleep 1; exit 5" TERM; echo $$ > "$0"; for i in $(seq 200); do sleep 0.1; done' "$tmp/pid"
 # Ctrl-C signals the whole process group: the gate, the command and the command's own child.
 set -m
 bg node -e 'const c = require("node:child_process").spawn("sleep", ["30"]); const fs = require("node:fs"); fs.writeFileSync(process.argv[2], String(c.pid)); fs.writeFileSync(process.argv[1], String(process.pid))' "$tmp/pid" "$tmp/kid"
