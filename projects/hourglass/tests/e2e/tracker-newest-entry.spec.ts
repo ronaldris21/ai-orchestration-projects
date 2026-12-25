@@ -132,7 +132,8 @@ test.describe("a row with something open in it, against an entry that moved or w
   const HOUR = 3_600_000;
   const noon = (daysAgo: number) => new Date(Math.floor(Date.now() / 86_400_000 - daysAgo) * 86_400_000 + 12 * HOUR);
   const startingAt = (start: Date) => ({ started_at: start, ended_at: new Date(start.getTime() + HOUR), duration_seconds: 3600 });
-  const review = (page: Page) => theRow(page).filter({ hasText: /Review|Still typing/ });
+  /** The row under test: by what it is not, since an open description field takes the text a row is found by. */
+  const review = (page: Page) => theRow(page).filter({ hasNotText: /Marker|Workshop/ });
   /** The heading of the day the row is listed under. */
   const dayOfRow = (page: Page) => page.getByTestId("entry-day").filter({ has: page.getByTestId("entry-row") }).locator("h3");
   const range = async (db: postgres.Sql, id: string) => {
