@@ -205,7 +205,8 @@ function useBackToDraft(asking: boolean) {
     wasAsking.current = asking;
   }, [asking]);
   const onFocus = (e: React.FocusEvent) => {
-    if (e.target instanceof HTMLInputElement) fieldRef.current = e.target;
+    // A picker's search box sits in a portal, and React hands its focus to the form too.
+    if (e.target instanceof HTMLInputElement && e.currentTarget.contains(e.target)) fieldRef.current = e.target;
   };
   return { ref: formRef, onFocus };
 }
