@@ -3,17 +3,31 @@
 import { useRef, useState } from "react";
 import { Input, Label } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useEditedFields } from "@/lib/edited-fields";
 import { useFormat } from "@/lib/format/provider";
-import { type Concerns, editEntryRange, editedEndOffset, occurrenceNotes, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
+import { type Concerns, editEntryRange, editedEndOffset, type EntrySpan, occurrenceNotes, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
 import { ClockNotes } from "./clock-notes";
 import { SaveOrConfirm } from "./entry-confirm";
-import type { EntryView } from "./entry-row";
+type Range = Extract<TimeEdit, { ok: true }>;
+/** The times a Save changes. One that is left out stays as the server has it. */
+export type MovedTimes = { startAt?: Date; endAt?: Date };
+
+/** `range` without the times the entry already has, or null when it has both. */
+function movedTimes({ startAt, endAt }: Range, entry: EntrySpan): MovedTimes | null {
+  const moved = {
+    ...(startAt.getTime() !== entry.startedAt.getTime() && { startAt }),
+    ...(endAt.getTime() !== entry.endedAt.getTime() && { endAt }),
+  };
+  return moved.startAt || moved.endAt ? moved : null;
+}
+
+const sameRange = (a: Range, b: Range) => a.startAt.getTime() === b.startAt.getTime() && a.endAt.getTime() === b.endAt.getTime();
 
 type Props = {
-  entry: Pick<EntryView, "startedAt" | "endedAt">;
+  entry: EntrySpan;
   timeZone: string;
-  /** Saves the new range. Answers the overlap question when the server wants a yes first (nothing was saved), else null. */
-  onSave: (range: Extract<TimeEdit, { ok: true }>, confirmed: boolean) => Promise<Concerns | null>;
+  /** Saves the changed times. Answers the overlap question when the server wants a yes first (nothing was saved), else null. */
+  onSave: (times: MovedTimes, confirmed: boolean) => Promise<Concerns | null>;
   children: React.ReactNode;
 };
 
@@ -34,8 +48,8 @@ export function EntryTimeEditor({ entry, timeZone, onSave, children }: Props) {
             entry={entry}
             timeZone={timeZone}
             onCancel={() => setOpen(false)}
-            onSave={async (range, confirmed) => {
-              const asked = await onSave(range, confirmed);
+            onSave={async (times, confirmed) => {
+              const asked = await onSave(times, confirmed);
               if (!asked) setOpen(false);
               return asked;
             }}
@@ -49,25 +63,34 @@ export function EntryTimeEditor({ entry, timeZone, onSave, children }: Props) {
 const clockInput = "text-center tabular-nums";
 
 function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | "timeZone" | "onSave"> & { onCancel: () => void }) {
-  const [fields, setFields] = useState<RangeFields>(() => rangeFields(entry, timeZone));
+  // `entry` moves on under the open editor, and Save writes only what was typed over it (CLK-418).
+  const { shown, values, type, leave } = useEditedFields<RangeFields>(rangeFields(entry, timeZone));
   const [error, setError] = useState<string | null>(null);
-  const [asked, setAsked] = useState<{ range: Extract<TimeEdit, { ok: true }>; concerns: Concerns } | null>(null);
+  const [asked, setAsked] = useState<{ range: Range; concerns: Concerns } | null>(null);
   const [saving, setSaving] = useState(false);
   const endRef = useRef<HTMLInputElement>(null);
-  const days = editedEndOffset(fields, entry, timeZone);
+  const days = editedEndOffset(values, entry, timeZone);
   const { wallClock } = useFormat();
-  const preview = editEntryRange(fields, entry, timeZone, wallClock);
+  const preview = editEntryRange(values, entry, timeZone, wallClock);
+  // The question is about the range it was asked for. A newer time that changes that range drops it: Save asks again.
+  const question = asked && preview.ok && sameRange(asked.range, preview) ? asked : null;
   const skipped = !preview.ok && preview.field ? preview.error : null;
-  const set = (key: keyof RangeFields) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    setError(null);
-    setAsked(null);
-    setFields((prev) => ({ ...prev, [key]: e.target.value }));
-  };
+  const bind = (key: keyof RangeFields) => ({
+    value: shown[key],
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      setError(null);
+      setAsked(null);
+      type(key, e.target.value);
+    },
+    onBlur: () => leave(key),
+  });
 
-  const save = async (range: Extract<TimeEdit, { ok: true }>, confirmed: boolean) => {
+  const save = async (range: Range, confirmed: boolean) => {
     if (saving) return;
+    const times = movedTimes(range, entry);
+    if (!times) return onCancel(); // nothing to write
     setSaving(true);
-    const concerns = await onSave(range, confirmed);
+    const concerns = await onSave(times, confirmed);
     setSaving(false);
     setAsked(concerns && { range, concerns });
   };
@@ -78,38 +101,37 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
       className="flex flex-col gap-3"
       onSubmit={async (e) => {
         e.preventDefault();
-        const range = editEntryRange(fields, entry, timeZone, wallClock);
-        if (!range.ok) return setError(range.error);
-        await save(range, false);
+        if (!preview.ok) return setError(preview.error);
+        await save(preview, false);
       }}
     >
       <div className="flex flex-col gap-1">
         <Label htmlFor="entry-edit-date">Date</Label>
-        <Input id="entry-edit-date" type="date" autoFocus value={fields.date} onChange={set("date")} aria-invalid={!!error} />
+        <Input id="entry-edit-date" type="date" autoFocus {...bind("date")} aria-invalid={!!error} />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-1">
           <Label htmlFor="entry-edit-start">Start time</Label>
-          <Input id="entry-edit-start" autoComplete="off" value={fields.start} onChange={set("start")} aria-invalid={!!error} className={clockInput} />
+          <Input id="entry-edit-start" autoComplete="off" {...bind("start")} aria-invalid={!!error} className={clockInput} />
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="entry-edit-end">
             End time{days > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{days}</sup>}
           </Label>
-          <Input id="entry-edit-end" ref={endRef} autoComplete="off" value={fields.end} onChange={set("end")} aria-invalid={!!error} className={clockInput} />
+          <Input id="entry-edit-end" ref={endRef} autoComplete="off" {...bind("end")} aria-invalid={!!error} className={clockInput} />
         </div>
       </div>
       <ClockNotes error={error ?? skipped} notes={preview.ok ? occurrenceNotes([preview.startAt, preview.endAt], timeZone, wallClock) : []} />
       <SaveOrConfirm
         size="sm"
-        asked={asked?.concerns ?? null}
+        asked={question?.concerns ?? null}
         disabled={saving}
         onCancel={onCancel}
         onFix={() => {
           setAsked(null);
           endRef.current?.focus();
         }}
-        onConfirm={() => asked && void save(asked.range, true)}
+        onConfirm={() => question && void save(question.range, true)}
       />
     </form>
   );
