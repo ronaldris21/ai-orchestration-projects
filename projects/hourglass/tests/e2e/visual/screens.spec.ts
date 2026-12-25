@@ -572,11 +572,15 @@ for (const theme of THEMES) {
       await snap(page, "clients-undo-offline", theme);
     });
 
-    test(`projects (${theme})`, async ({ page, db, workspace }) => {
-      await seedCatalog(db, workspace);
-      await page.goto("/projects");
-      await snap(page, "projects", theme);
-    });
+    for (const [name, size] of [["projects", null], ["projects-375", { width: 375, height: 812 }]] as const) {
+      test(`${name} with tracked time (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await seedEntries(db, workspace);
+        if (size) await page.setViewportSize(size);
+        await page.goto("/projects");
+        await snap(page, name, theme);
+      });
+    }
 
     test(`tags (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);

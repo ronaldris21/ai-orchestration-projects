@@ -83,6 +83,7 @@ const HARMLESS: Record<string, string[]> = {
     "src/lib/names.ts",
     "src/lib/password-changed.ts",
     "src/lib/project-colors.ts",
+    "src/lib/projects-list.ts",
     "src/lib/reports/",
     "src/lib/text.ts",
     "src/lib/theme.ts",
