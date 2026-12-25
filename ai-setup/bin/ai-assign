@@ -6,11 +6,12 @@
 # changes-requested and blocked, and only while fewer than maxBuilders builders are
 # working (ai_busy); anything else exits 1 and changes nothing. The cap is config.json maxBuilders, or for this machine
 # the one number in <main checkout>/<project>/.ai-setup/.state/max-builders; while a sprint state exists, ai-sprint's.
+# Where config.json says "uiScenes": true, a ready ticket also needs `ai-ticket-check --scenes`; later states never do.
 # Without an approved plan, ai-risk must say "normal" and `touches:` must name files precisely enough to be graded.
 set -euo pipefail
 # No variable picks what is read: bash -p skips BASH_ENV and exported functions, and these move git or the project.
 unset BASH_ENV ENV AI_SETUP_PROJECT AI_GATE_FETCH_SECS GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
-. "$(dirname "$0")/_ai-lib.sh"
+. "$(dirname "$0")/_ai-lib.sh"; . "$(dirname "$0")/_ai-ui.sh"
 id=${1:?usage: ai-assign <TICKET-ID> <assignee>}; who=${2:?usage: ai-assign <TICKET-ID> <assignee>}
 ai_locate "$PWD" || { echo "ai-assign: run inside the project folder" >&2; exit 1; }
 dir=$AI_TICKETS
@@ -25,6 +26,10 @@ case "$old" in
   ready|changes-requested|blocked) ;;
   *) echo "ai-assign: $id is '$old'; only ready, changes-requested or blocked tickets are assigned" >&2; exit 1 ;;
 esac
+# Only before work starts, so a ticket already under way is never stopped.
+if [ "$old" = ready ]; then
+  ai_scenes_gate "$f" "$dir/../config.json" "$(dirname "$0")" || { echo "ai-assign: $id is not assigned: the UI scenes check did not pass it" >&2; exit 1; }
+fi
 # A high-risk ticket needs an approved plan before a builder takes it (same rule ai-fresh-base enforces later).
 refuse() { echo "ai-assign: $id$*" >&2; exit 1; }
 if ! ai_plan_approved "$f"; then

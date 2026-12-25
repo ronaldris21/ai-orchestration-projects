@@ -1,12 +1,12 @@
 // pnpm pipeline <ci | preview | status | preflight | deploy | rollback | cd | nightly> — the project's only CI/CD entry point. No external CI yet
 // (docs/deploy.md maps each local piece to its external equivalent).
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CiArgs, parseCiArgs } from "./lib/ci-args";
 import { buildRecord, ciRecordDir, writeRecord, type StageResult } from "./lib/ci-record";
 import { withCiSlot } from "./lib/ci-slots";
-import { stagesFor } from "./lib/ci-stages";
+import { clearGeneratedTypes, stagesFor } from "./lib/ci-stages";
 import { isShuttingDown, killGroupOnCleanup } from "./lib/cleanup";
 import { type CommandHandlers, isGuardedCommand, runGuarded } from "./lib/command-args";
 import { git, sharedProjectDir } from "./lib/cd/exec";
@@ -105,17 +105,16 @@ async function runCi(results: StageResult[], deploy: DeployTestsDecision): Promi
   mkdirSync(runDir, { recursive: true });
 
   // Housekeeping first: drop throwaway DBs that crashed runs left on the testing server (older than 2 h, idle, owner
-  // dead), and stale generated route types (a reused worktree slot's .next/types can fail typecheck). Only the type
-  // folders: .next/standalone may be serving a preview from this worktree right now.
+  // dead), and generated types, so typecheck sees what a fresh checkout has.
   const sweepStart = Date.now();
-  for (const dir of [".next/types", ".next/dev/types"]) rmSync(join(PROJECT_ROOT, dir), { recursive: true, force: true });
+  clearGeneratedTypes(PROJECT_ROOT);
   try {
     const { dropped, kept } = await withLock("testing-db-sweep", () => sweepOrphanDbs());
     const old = kept.filter((k) => k.reason !== "young").length;
-    console.log(`✓ sweep            ${secs(Date.now() - sweepStart).padStart(6)}  dropped ${dropped.length} orphaned db(s), kept ${old} old but owned/in use; .next/types cleared`);
+    console.log(`✓ sweep            ${secs(Date.now() - sweepStart).padStart(6)}  dropped ${dropped.length} orphaned db(s), kept ${old} old but owned/in use; generated types cleared`);
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
-    console.log(`- sweep            ${secs(Date.now() - sweepStart).padStart(6)}  skipped: another run is sweeping; .next/types cleared`);
+    console.log(`- sweep            ${secs(Date.now() - sweepStart).padStart(6)}  skipped: another run is sweeping; generated types cleared`);
   }
 
   console.log(deploy.run ? `deploy tests: run (${deploy.reason})` : `deploy tests: skipped (${deploy.reason})`);
