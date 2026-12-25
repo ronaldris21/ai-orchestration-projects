@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
+import { isTouched } from "@/lib/edited-fields";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -36,7 +37,7 @@ export function InlineEdit({ value, label, commit, onError, maxLength, className
   };
   const save = () => {
     if (draft === null || settled.current) return;
-    if (draft === opened.current) return close();
+    if (!isTouched(draft, opened.current)) return close();
     const error = commit(draft);
     if (error) onError?.(error);
     else close();
