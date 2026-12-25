@@ -298,3 +298,46 @@ test("Start right after a reload: the resent stop, refused because the new timer
   expect(await saidFailed()).toBe(false);
   expect(await summary(db, workspace)).toEqual(oneRunningAfterTheOld);
 });
+
+const billableButton = (page: Page) => bar(page).getByRole("button", { name: "Billable" });
+const billableOf = async (db: postgres.Sql, workspace: Workspace) =>
+  (await db<{ billable: boolean }[]>`select billable from time_entries where workspace_id = ${workspace.id}`).map((e) => e.billable);
+
+for (const [presses, pressed] of [[1, true], [2, false]] as const) {
+  test(`Billable pressed ${presses === 1 ? "once" : "twice"} before the page is ready ends ${pressed ? "pressed" : "not pressed"} (CLK-375)`, async ({ page, db, workspace }) => {
+    await page.goto("/tracker");
+    await expect(startButton(page)).toBeEnabled();
+    const release = await holdScripts(page);
+    await page.reload({ waitUntil: "commit" });
+    await expect(startButton(page)).toBeDisabled();
+    await description(page).fill(NEW);
+    for (let i = 0; i < presses; i++) await billableButton(page).click();
+    // Nothing shows as pressed until the page holds the press, so nothing can jump back.
+    await expect(billableButton(page)).toHaveAttribute("aria-pressed", "false");
+    release();
+
+    await expect(startButton(page)).toBeEnabled();
+    await expect(billableButton(page)).toHaveAttribute("aria-pressed", String(pressed));
+    await expect(description(page)).toHaveValue(NEW);
+    await startButton(page).click();
+    await confirmedRunning(page);
+    await expect(billableButton(page)).toHaveAttribute("aria-pressed", String(pressed));
+    expect(await billableOf(db, workspace)).toEqual([pressed]);
+  });
+}
+
+test("Billable pressed on a running timer before the page is ready shows pressed while the write is out, and is saved (CLK-375)", async ({ page, db, workspace }) => {
+  await startOld(page, db, workspace);
+  const release = await holdScripts(page);
+  await page.reload({ waitUntil: "commit" });
+  await expect(stopButton(page)).toBeDisabled();
+  let write: Route | undefined;
+  await page.route("**/tracker", (route) => (!write && (route.request().postData() ?? "").includes('"billable"') ? void (write = route) : route.fallback()));
+  await billableButton(page).click();
+  release();
+
+  await expect.poll(() => write !== undefined).toBe(true);
+  await expect(billableButton(page)).toHaveAttribute("aria-pressed", "true");
+  await write!.continue();
+  await expect.poll(() => billableOf(db, workspace)).toEqual([true]);
+});

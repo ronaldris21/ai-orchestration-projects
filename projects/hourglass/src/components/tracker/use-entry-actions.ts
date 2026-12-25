@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useReducer } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import { continueEntryAction, deleteEntryAction, duplicateEntryAction, restoreEntryAction, updateEntryAction, type EntryEdit } from "@/app/(app)/tracker/entry-actions";
 import type { Concerns } from "@/lib/time";
@@ -41,6 +41,16 @@ export function useEntryActions() {
 
   const patch = useCallback((id: string, view: Partial<EntryView>) => dispatch({ type: "patch", id, patch: view }), []);
 
+  const latest = useRef(edits);
+  useEffect(() => {
+    latest.current = edits;
+  });
+  /** Call as a read of the list is asked for, and what it returns once that read is on screen. */
+  const readAsked = useCallback(() => {
+    const asked = latest.current;
+    return (entries: readonly EntryView[], since: Date) => dispatch({ type: "read", asked, entries, since });
+  }, []);
+
   const actions = useMemo<RowActions>(() => {
     const fail = (text: string) => push({ kind: "error", text });
     return {
@@ -50,7 +60,7 @@ export function useEntryActions() {
         const r = await call(() => updateEntryAction(entry.id, timed ? { ...server, confirmed } : server));
         if (!r.ok) {
           if (r.code === "confirm") return fromConcernsWire(r.concerns);
-          if (!timed) dispatch({ type: "patch", id: entry.id, patch: before(entry, view) });
+          if (!timed) dispatch({ type: "revert", id: entry.id, view });
           fail(r.error);
           onRefused?.();
           return null;
@@ -98,5 +108,5 @@ export function useEntryActions() {
     };
   }, [push, dismiss]);
 
-  return { edits, actions, toasts, dismiss, patch, notify: push };
+  return { edits, actions, toasts, dismiss, patch, notify: push, readAsked };
 }

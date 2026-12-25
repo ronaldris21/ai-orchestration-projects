@@ -11,6 +11,7 @@ import { BillableMark, DescriptionField, EntryFields, fieldEdits } from "./entry
 import { EntryMenu } from "./entry-menu";
 import { EntryTimeEditor } from "./entry-time-editor";
 import { InlineEdit } from "./inline-edit";
+import { useRowHold } from "./row-hold";
 import type { ProjectRef, TagRef } from "./picker-types";
 import type { RowActions, RowChange } from "./use-entry-actions";
 
@@ -45,6 +46,7 @@ type Ask = { concerns: Concerns; label: string; retry: () => Promise<void> };
 function useAsk() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [asking, setAsking] = useState(false);
+  useRowHold(asking || ask !== null); // the answer to a save still on its way belongs to this row too
   const askAbout = (label: string, run: (confirmed: boolean) => Promise<Concerns | null>) => {
     const attempt = async (confirmed: boolean) => {
       setAsking(true);

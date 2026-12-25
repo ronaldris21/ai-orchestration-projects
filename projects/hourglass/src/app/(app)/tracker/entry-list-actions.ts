@@ -15,8 +15,11 @@ const civilDate = z.iso
   .refine((d) => addDays(d, 0) === d, "Not a calendar date.")
   .refine((d) => d >= "1999-12-01" && d <= "2100-12-31", "Out of range.");
 
-/** `workspaceId` is whose entries these are: the session's can be changed by another tab. */
-export type EntryPage = { entries: EntryView[]; from: string; hasOlder: boolean; workspaceId: string };
+/**
+ * `workspaceId` is whose entries these are: the session's can be changed by another tab. `readAt` is when the server read
+ * them, by its clock: of two lists the later read is the newer, whichever reaches the browser's screen first.
+ */
+export type EntryPage = { entries: EntryView[]; from: string; hasOlder: boolean; workspaceId: string; readAt: number };
 
 const INVALID = { ok: false, code: "invalid", error: "Invalid week." } as const;
 
@@ -24,8 +27,9 @@ async function page(from: string, before: string): Promise<EntryResult<EntryPage
   const { user, workspace } = await getContext();
   const timeZone = user.timezone;
   const start = startOfLocalDay(from, timeZone);
+  const readAt = Date.now(); // before the queries: a write that lands during them counts as later
   const entries = await listFinishedEntries(start, startOfLocalDay(before, timeZone));
-  return { ok: true, value: { entries, from, hasOlder: await hasFinishedEntriesBefore(start), workspaceId: workspace.id } };
+  return { ok: true, value: { entries, from, hasOlder: await hasFinishedEntriesBefore(start), workspaceId: workspace.id, readAt } };
 }
 
 /**

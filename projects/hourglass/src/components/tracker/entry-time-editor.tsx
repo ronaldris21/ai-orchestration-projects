@@ -9,6 +9,7 @@ import { type Concerns, editEntryRange, editedEndOffset, type EntrySpan, type Mo
 import { ClockNotes } from "./clock-notes";
 import { SaveOrConfirm } from "./entry-confirm";
 import { OvernightConfirm } from "./overnight-confirm";
+import { useRowHold } from "./row-hold";
 type Range = Extract<TimeEdit, { ok: true }>;
 
 /** The question on show and the range it is about: "ends the next day?" for a range of `seconds`, or the overlap question. */
@@ -76,6 +77,7 @@ function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "
   const [refused, setRefused] = useState(false);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [saving, setSaving] = useState(false);
+  useRowHold(true); // mounted while the editor is open
   const endRef = useRef<HTMLInputElement>(null);
   const days = editedEndOffset(values, entry, timeZone);
   const { wallClock } = useFormat();

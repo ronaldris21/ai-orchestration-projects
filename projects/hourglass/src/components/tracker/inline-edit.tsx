@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { isTouched } from "@/lib/edited-fields";
 import { cn } from "@/lib/utils";
+import { useRowHold } from "./row-hold";
 
 type Props = {
   value: string;
@@ -29,6 +30,7 @@ export function InlineEdit({ value, label, commit, onError, maxLength, className
   // What the editor opened with. `value` can move on under an open editor, and only the user's own change is a save.
   const opened = useRef(value);
   const settled = useRef(false);
+  useRowHold(draft !== null);
 
   const close = () => {
     settled.current = true;
