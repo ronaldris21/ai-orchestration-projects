@@ -23,7 +23,7 @@ describe("useRowAction", () => {
     act(() => result.current.run(words, lost, onOk));
     await waitFor(() => expect(result.current.error).toBe("Couldn't confirm that Acme was archived: no answer from the server. Check your connection and try again."));
     expect(onOk).not.toHaveBeenCalled();
-    expect(result.current.pending).toBe(false);
+    await waitFor(() => expect(result.current.pending).toBe(false)); // the transition ends after the error is set
   });
 });
 
