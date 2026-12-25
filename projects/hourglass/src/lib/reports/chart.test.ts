@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFormatter, DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { startOfLocalDay } from "@/lib/time";
-import { axisTicks, bucketLabel, chartBuckets, donutSlices, foldGroups, OTHER_SLICE, OUTSIDE_GAP, otherRow, QUIET_SLICE, sliceColors, sliceMarks } from "./chart";
+import { axisTicks, axisYears, bucketLabel, chartBuckets, donutSlices, foldGroups, OTHER_SLICE, OUTSIDE_GAP, otherRow, QUIET_SLICE, sliceColors, sliceMarks, spansYears } from "./chart";
 
 const HOUR = 3_600_000;
 const hours = (tz: string, from: string, to: string) => (startOfLocalDay(to, tz).getTime() - startOfLocalDay(from, tz).getTime()) / HOUR;
@@ -58,17 +58,46 @@ describe("chartBuckets", () => {
 
 describe("bucketLabel", () => {
   it("names a day with its weekday, and a week with its first and last day", () => {
-    expect(bucketLabel({ from: "2026-03-09", to: "2026-03-09" }, fmt())).toBe("Mon, Mar 9");
-    expect(bucketLabel({ from: "2026-03-30", to: "2026-04-05" }, fmt())).toBe("Mar 30 – Apr 5");
+    expect(bucketLabel({ from: "2026-03-09", to: "2026-03-09" }, fmt(), false)).toBe("Mon, Mar 9");
+    expect(bucketLabel({ from: "2026-03-30", to: "2026-04-05" }, fmt(), false)).toBe("Mar 30 – Apr 5");
   });
 
   it("names a whole month by its name and year", () => {
-    expect(bucketLabel({ from: "2026-02-01", to: "2026-02-28" }, fmt())).toBe("February 2026");
+    expect(bucketLabel({ from: "2026-02-01", to: "2026-02-28" }, fmt(), false)).toBe("February 2026");
   });
 
   it("follows the user's date format", () => {
-    expect(bucketLabel({ from: "2026-03-09", to: "2026-03-09" }, fmt("DD/MM/YYYY"))).toBe("Mon, 9 Mar");
-    expect(bucketLabel({ from: "2026-03-30", to: "2026-04-05" }, fmt("YYYY-MM-DD"))).toBe("2026-03-30 – 2026-04-05");
+    expect(bucketLabel({ from: "2026-03-09", to: "2026-03-09" }, fmt("DD/MM/YYYY"), false)).toBe("Mon, 9 Mar");
+    expect(bucketLabel({ from: "2026-03-30", to: "2026-04-05" }, fmt("YYYY-MM-DD"), false)).toBe("2026-03-30 – 2026-04-05");
+  });
+
+  it("carries the year in every label of a range over two years (B05)", () => {
+    const { unit, buckets } = chartBuckets("2025-09-15", "2026-01-10", 1);
+    expect(unit).toBe("month");
+    expect(spansYears(buckets)).toBe(true);
+    expect(buckets.map((b) => bucketLabel(b, fmt(), true))).toEqual(["Sep 15, 2025 – Sep 30, 2025", "October 2025", "November 2025", "December 2025", "Jan 1, 2026 – Jan 10, 2026"]);
+    expect(bucketLabel({ from: "2026-01-01", to: "2026-01-01" }, fmt(), true)).toBe("Thu, Jan 1, 2026");
+  });
+
+  it("knows a range within one year", () => {
+    expect(spansYears(chartBuckets("2026-01-01", "2026-12-31", 1).buckets)).toBe(false);
+    expect(spansYears([])).toBe(false);
+  });
+});
+
+describe("axisYears", () => {
+  const { buckets } = chartBuckets("2025-09-01", "2026-03-31", 1);
+
+  it("writes the year under the first label shown and under the first of a new year", () => {
+    expect([...axisYears(buckets, [0, 1, 2, 3, 4, 5, 6])]).toEqual([
+      [0, "2025"],
+      [4, "2026"],
+    ]);
+    // With labels thinned out, the year goes under the next one that is there.
+    expect([...axisYears(buckets, [0, 3, 6])]).toEqual([
+      [0, "2025"],
+      [6, "2026"],
+    ]);
   });
 });
 

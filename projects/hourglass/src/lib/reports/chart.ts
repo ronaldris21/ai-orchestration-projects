@@ -46,10 +46,22 @@ export const monthName = (date: string) => MONTH.format(at(date));
 
 const wholeMonth = ({ from, to }: ChartBucket) => from.endsWith("-01") && addDays(to, 1) === firstOfNextMonth(from);
 
-export function bucketLabel(bucket: ChartBucket, fmt: Pick<Formatter, "date">): string {
+/** `withYear` for a range over two years (`spansYears`), where a day alone doesn't say which one it is. */
+export function bucketLabel(bucket: ChartBucket, fmt: Pick<Formatter, "date">, withYear: boolean): string {
   const { from, to } = bucket;
   if (wholeMonth(bucket)) return MONTH_YEAR.format(at(from));
-  return from === to ? fmt.date(from, { weekday: true }) : `${fmt.date(from)} – ${fmt.date(to)}`;
+  const year = { year: withYear };
+  return from === to ? fmt.date(from, { weekday: true, ...year }) : `${fmt.date(from, year)} – ${fmt.date(to, year)}`;
+}
+
+const yearOf = (bucket: ChartBucket) => bucket.from.slice(0, 4);
+
+export const spansYears = (buckets: readonly ChartBucket[]) => buckets.length > 0 && yearOf(buckets[0]!) !== buckets.at(-1)!.to.slice(0, 4);
+
+/** The years an axis writes under the labels it shows (`shown`, in order): under the first and where the year changes. */
+export function axisYears(buckets: readonly ChartBucket[], shown: readonly number[]): Map<number, string> {
+  const changes = shown.filter((i, k) => k === 0 || yearOf(buckets[i]!) !== yearOf(buckets[shown[k - 1]!]!));
+  return new Map(changes.map((i) => [i, yearOf(buckets[i]!)]));
 }
 
 const HOUR = 3600;
