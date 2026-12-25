@@ -10,7 +10,7 @@ const NEW = "Started right after it";
 
 const bar = (page: Page) => page.getByTestId("timer-bar");
 const description = (page: Page) => bar(page).getByPlaceholder("What are you working on?");
-const startButton = (page: Page) => bar(page).getByRole("button", { name: "Start" });
+const startButton = (page: Page) => bar(page).getByRole("button", { name: "Start", exact: true }); // not "Edit start time"
 const stopButton = (page: Page) => bar(page).getByRole("button", { name: "Stop" });
 
 async function confirmedRunning(page: Page) {

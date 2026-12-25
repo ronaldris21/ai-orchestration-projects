@@ -15,7 +15,7 @@ const EDITS_WAITED_FOR = { timeout: 8_000 };
 const bar = (page: Page) => page.getByTestId("timer-bar");
 const description = (page: Page) => bar(page).getByPlaceholder("What are you working on?");
 const stopButton = (page: Page) => bar(page).getByRole("button", { name: "Stop" });
-const startButton = (page: Page) => bar(page).getByRole("button", { name: "Start" });
+const startButton = (page: Page) => bar(page).getByRole("button", { name: "Start", exact: true }); // not "Edit start time"
 const toast = (page: Page) => page.getByTestId("timer-toast");
 const chip = (page: Page) => page.getByTestId("header-timer");
 const chipStop = (page: Page) => chip(page).getByRole("button", { name: "Stop timer" });
