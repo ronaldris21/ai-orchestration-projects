@@ -42,7 +42,7 @@ export function CopyLink({ token, email }: { token: string; email: string }) {
 
   return (
     <>
-      <Button type="button" variant="outline" size="sm" onClick={() => void copy()} className="min-w-28">
+      <Button type="button" variant="outline" size="sm" aria-label={state === "copied" ? undefined : `Copy link for ${email}`} onClick={() => void copy()} className="min-w-28">
         {state === "copied" ? <Check aria-hidden /> : <Copy aria-hidden />}
         {state === "copied" ? "Copied" : "Copy link"}
       </Button>

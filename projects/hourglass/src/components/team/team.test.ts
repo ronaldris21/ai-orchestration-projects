@@ -103,6 +103,25 @@ describe("inviting", () => {
   });
 });
 
+describe("an invite on its way", () => {
+  it("cannot be closed, so its link is not lost", async () => {
+    let answer!: (result: { ok: string; inviteToken: string }) => void;
+    actions.inviteMember.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    show();
+    const dialog = openInvite();
+    fireEvent.change(dialog.getByLabelText("Add new member"), { target: { value: "new@example.test" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create invite" }));
+    await waitFor(() => expect(actions.inviteMember).toHaveBeenCalled());
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Invite a member" })).not.toBeNull();
+
+    answer({ ok: "Invite created. Share the link below.", inviteToken: "token-one" });
+    expect((await dialog.findByTestId("invite-link")).textContent).toContain("/invite/token-one");
+  });
+});
+
 describe("the link of a new invite", () => {
   it("is gone once the dialog closes, so a revoked invite leaves no dead link (B10)", async () => {
     show();
@@ -203,7 +222,7 @@ describe("copying a link", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText } });
     show({ tab: "invites", invites: [invite()] });
-    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy link for new@example.test" }));
     await screen.findByRole("button", { name: "Copied" });
     expect(screen.getByText("Link copied").getAttribute("role")).toBe("status");
     expect(screen.queryByTestId("entry-toast")).toBeNull();

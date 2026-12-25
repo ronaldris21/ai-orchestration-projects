@@ -11,7 +11,6 @@ export default function Loading() {
         </div>
         <Skeleton className="h-9 w-64" />
         <Skeleton className="h-9 basis-full max-md:order-last md:max-w-60 md:flex-1 md:basis-52" />
-        <Skeleton className="ml-auto h-9 w-24" />
       </div>
       <div className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between">
