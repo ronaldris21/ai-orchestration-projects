@@ -7,6 +7,8 @@
 export const EXEMPT: Record<string, string> = {
   "src/proxy.ts:proxy(request)":
     "takes no input of its own: it compares the Host header with an allow-list and checks that a session cookie exists, and stores or parses nothing",
+  "src/app/(app)/profile/export/route.ts:GET(request)":
+    "reads nothing the caller sends: only the request's signal, which says that the connection has closed",
 };
 
 /** Temporary: violations in files another open ticket is rewriting. That ticket fixes the schema and deletes the line. */
