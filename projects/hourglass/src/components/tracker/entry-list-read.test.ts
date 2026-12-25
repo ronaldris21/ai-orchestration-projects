@@ -100,16 +100,16 @@ describe("reading the list again", () => {
   });
 
   it("holds the running card while the read after a stop fails, and lets it go once one succeeds", async () => {
-    let read: ListPage | undefined;
+    const server: { read?: ListPage } = {};
     const empty = () => page([], "2026-11-09");
-    const { serve } = show({ running: true, loadOlder: async () => answer(empty()), loadSince: async () => (read ? answer(read) : failed) });
+    const { serve } = show({ running: true, loadOlder: async () => answer(empty()), loadSince: async () => (server.read ? answer(server.read) : failed) });
     await serve(page([], "2026-11-23", true));
     await press("Load more");
     await press("stop timer");
     await serve(page([], "2026-11-23", true));
     expect(screen.getByTestId("entry-list-empty").textContent).toContain("Your timer is running");
 
-    read = empty();
+    server.read = empty();
     await focus();
     expect(screen.getByTestId("entry-list-empty").textContent).toContain("No time tracked yet");
   });

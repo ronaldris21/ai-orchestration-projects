@@ -15,14 +15,17 @@ const civilDate = z.iso
   .refine((d) => addDays(d, 0) === d, "Not a calendar date.")
   .refine((d) => d >= "1999-12-01" && d <= "2100-12-31", "Out of range.");
 
-export type EntryPage = { entries: EntryView[]; from: string; hasOlder: boolean };
+/** `workspaceId` is whose entries these are: the session's can be changed by another tab. */
+export type EntryPage = { entries: EntryView[]; from: string; hasOlder: boolean; workspaceId: string };
 
 const INVALID = { ok: false, code: "invalid", error: "Invalid week." } as const;
 
-async function page(from: string, before: string, timeZone: string): Promise<EntryResult<EntryPage>> {
+async function page(from: string, before: string): Promise<EntryResult<EntryPage>> {
+  const { user, workspace } = await getContext();
+  const timeZone = user.timezone;
   const start = startOfLocalDay(from, timeZone);
   const entries = await listFinishedEntries(start, startOfLocalDay(before, timeZone));
-  return { ok: true, value: { entries, from, hasOlder: await hasFinishedEntriesBefore(start) } };
+  return { ok: true, value: { entries, from, hasOlder: await hasFinishedEntriesBefore(start), workspaceId: workspace.id } };
 }
 
 /**
@@ -32,8 +35,7 @@ async function page(from: string, before: string, timeZone: string): Promise<Ent
 export async function loadEntryPage(before: unknown): Promise<EntryResult<EntryPage>> {
   const parsed = civilDate.safeParse(before);
   if (!parsed.success) return INVALID;
-  const { user } = await getContext();
-  return page(addDays(parsed.data, -7 * PAGE_WEEKS), parsed.data, user.timezone);
+  return page(addDays(parsed.data, -7 * PAGE_WEEKS), parsed.data);
 }
 
 /** The same, for everything from `from` to the end of this week: what a list that has loaded back to `from` shows. */
@@ -41,5 +43,5 @@ export async function loadEntriesSince(from: unknown): Promise<EntryResult<Entry
   const parsed = civilDate.safeParse(from);
   if (!parsed.success) return INVALID;
   const { user } = await getContext();
-  return page(parsed.data, entryListEnd(user), user.timezone);
+  return page(parsed.data, entryListEnd(user));
 }

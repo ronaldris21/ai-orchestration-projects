@@ -26,7 +26,7 @@ function render(entries: EntryView[], hasOlder = false, timerRunning = false, ch
     createElement(
       TimerRunningProvider,
       { initial: timerRunning },
-      createElement(FormatProvider, { prefs }, createElement(EntryListView, { firstPage: { entries, from: "2026-11-23", hasOlder }, loadOlder: async () => ({ ok: false as const }), loadSince: async () => ({ ok: false as const }), now })),
+      createElement(FormatProvider, { prefs }, createElement(EntryListView, { firstPage: { entries, from: "2026-11-23", hasOlder, workspaceId: "w" }, loadOlder: async () => ({ ok: false as const }), loadSince: async () => ({ ok: false as const }), now })),
     ),
   );
   const texts = (testId: string) => [...html.matchAll(new RegExp(`data-testid="${testId}"[^>]*>([^<]*)<`, "g"))].map((m) => m[1]);

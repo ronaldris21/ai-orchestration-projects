@@ -3,14 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useFormat } from "@/lib/format/provider";
-import { addDays, groupEntriesByWeekAndDay, type DayGroup } from "@/lib/time";
+import { addDays, groupEntriesByWeekAndDay, startOfLocalDay, type DayGroup } from "@/lib/time";
 import { applyEdits } from "./entry-edits";
 import { EntryRow, type EntryView } from "./entry-row";
 import { EntryToasts } from "./entry-toasts";
 import { useTimerRunning } from "./timer-running";
 import { useEntryActions, type RowActions } from "./use-entry-actions";
 
-type Page = { entries: EntryView[]; from: string; hasOlder: boolean };
+type Page = { entries: EntryView[]; from: string; hasOlder: boolean; workspaceId: string };
 type Load = (date: string) => Promise<{ ok: true; value: Page } | { ok: false }>;
 
 type Props = {
@@ -20,65 +20,101 @@ type Props = {
   now: Date;
 };
 
-/** What the list holds: everything from `from` on, and the range "Load more" was last asked for when that came back empty. */
-type List = Page & { emptyRange?: string };
+/**
+ * What the list holds: everything from `from` on. `empty` is the range "Load more" was last asked for when that came back
+ * empty, and `unread` says the server's page is newer than the read, so that claim cannot be made.
+ */
+type List = Page & { empty?: { label: string; before: string }; unread?: boolean };
 /** The browser's last read of the list, with the server's page that was on screen when it was asked for. */
 type Read = { list: List; under: Page };
 
+/** `next`, with the object from `prev` for every entry that has not changed: its memoized row does not render again. */
+function keepUnchanged(prev: readonly EntryView[], next: EntryView[]): EntryView[] {
+  const old = new Map(prev.map((e) => [e.id, e]));
+  return next.map((e) => {
+    const was = old.get(e.id);
+    return was && JSON.stringify(was) === JSON.stringify(e) ? was : e;
+  });
+}
+
 /**
  * The list on screen. The server's page covers the last two weeks and comes again after a write; a read by the browser
- * replaces it until then. A list that reaches further back than the page stays until it has been read again.
+ * replaces it until then. A list that reaches further back than a newer page is that page, followed by what the last read
+ * holds from before it, until it has been read again: a read that fails never hides what the page shows.
  */
-const listOnScreen = (page: Page, read: Read | undefined): List => (read && (read.under === page || read.list.from < page.from) ? read.list : page);
+function listOnScreen(page: Page, read: Read | undefined, timeZone: string): List {
+  if (!read || read.list.workspaceId !== page.workspaceId) return page;
+  if (read.under === page) return read.list;
+  const recent = keepUnchanged(read.list.entries, page.entries);
+  if (read.list.from >= page.from) return { ...page, entries: recent };
+  const start = startOfLocalDay(page.from, timeZone);
+  return { ...read.list, entries: [...recent, ...read.list.entries.filter((e) => e.startedAt < start)], unread: true };
+}
 
 /**
  * The list, and how it moves: "Load more" adds two weeks to it, and it is read again as one range, from its oldest
  * loaded day on, when the server's page comes again or the tab gets focus. So a write, here or in another tab, shows
- * wherever its date falls.
+ * wherever its date falls. An answer for another workspace than the page's is dropped.
  */
 function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, onPage: () => void) {
   const fmt = useFormat();
+  const { timeZone } = fmt;
   const [read, setRead] = useState<Read>();
   const [loading, startLoading] = useTransition();
-  const list = listOnScreen(firstPage, read);
+  const list = useMemo(() => listOnScreen(firstPage, read, timeZone), [firstPage, read, timeZone]);
   const latest = useRef({ page: firstPage, list });
   useEffect(() => {
     latest.current = { page: firstPage, list };
   });
+  // The read for a server page failed, so `onPage` is still to come.
+  const owed = useRef(false);
 
+  /** True once the list holds a new read. */
   const readAgain = useCallback(() => {
-    const ask = async (): Promise<void> => {
+    const ask = async (): Promise<boolean> => {
       const { page: under, list: asked } = latest.current;
       const result = await loadSince(asked.from).catch(() => undefined); // offline: the next focus or write reads it
-      if (!result?.ok) return;
+      if (!result?.ok || result.value.workspaceId !== under.workspaceId) return false;
       // "Load more" landed while this was on its way: the answer is short of what is shown, so ask again.
       if (latest.current.list.from < asked.from) return ask();
-      setRead({ list: result.value, under });
+      const { entries: shown, empty } = latest.current.list;
+      const entries = keepUnchanged(shown, result.value.entries);
+      const stillEmpty = empty && !entries.some((e) => e.startedAt < startOfLocalDay(empty.before, timeZone));
+      setRead({ list: { ...result.value, entries, empty: stillEmpty ? empty : undefined }, under });
+      return true;
     };
     return ask();
-  }, [loadSince]);
+  }, [loadSince, timeZone]);
+
+  const settle = useCallback(
+    (done: boolean) => {
+      owed.current = !done;
+      if (done) onPage();
+    },
+    [onPage],
+  );
 
   useEffect(() => {
     // The server's page is enough for a list that goes no further back than it does.
-    if (latest.current.list.from < firstPage.from) void readAgain().then(onPage);
-    else onPage();
-  }, [firstPage, readAgain, onPage]);
+    if (latest.current.list.from < firstPage.from) void readAgain().then(settle);
+    else settle(true);
+  }, [firstPage, readAgain, settle]);
 
   useEffect(() => {
-    const onFocus = () => void readAgain();
+    const onFocus = () => void readAgain().then((done) => done && owed.current && settle(true));
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [readAgain]);
+  }, [readAgain, settle]);
 
   function loadMore(now: Date) {
     const before = list.from;
     startLoading(async () => {
       const result = await loadOlder(before);
-      if (!result.ok) return;
-      const { entries, from, hasOlder } = result.value;
+      if (!result.ok || result.value.workspaceId !== latest.current.page.workspaceId) return;
+      const { entries, from, hasOlder, workspaceId } = result.value;
       const { page: under, list: shown } = latest.current;
-      const emptyRange = entries.length ? undefined : fmt.dateRange(from, addDays(before, -1), now);
-      setRead({ list: { entries: [...shown.entries, ...entries], from, hasOlder, emptyRange }, under });
+      const empty = entries.length ? undefined : { label: fmt.dateRange(from, addDays(before, -1), now), before };
+      setRead({ list: { entries: [...shown.entries, ...entries], from, hasOlder, workspaceId, empty }, under });
     });
   }
 
@@ -102,7 +138,8 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
     () => groupEntriesByWeekAndDay(applyEdits(list.entries, edits), { timeZone, weekStartsOn, now }),
     [list.entries, edits, timeZone, weekStartsOn, now],
   );
-  const { hasOlder, emptyRange } = list;
+  const { hasOlder } = list;
+  const emptyRange = list.unread ? undefined : list.empty?.label;
 
   const empty = weeks.length === 0 && !hasOlder;
 
