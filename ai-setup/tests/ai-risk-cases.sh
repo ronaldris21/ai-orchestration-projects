@@ -103,7 +103,44 @@ is "an unreadable list, with a plan: exit 0"             high 0 "$unread" T-plan
 G update-ref -d refs/remotes/origin/dev
 is "no origin/dev at all is high"                      high   0 "$unread" T-plain
 
-out=$(cd "$repo" && "$bin" "$tickets/T-none-x.md" 2>/dev/null); rc=$?
-if [ "$rc" = 2 ] && [ -z "$out" ]; then echo "ok    a missing ticket exits 2 and prints no grade"
-else echo "FAIL  a missing ticket exits 2 and prints no grade (got '$out' exit $rc)"; fail=1; fi
+# A bare ID is looked up in AI_SETUP_TICKETS. Every call that names no single readable ticket exits 2 with one line and no grade.
+G update-ref refs/remotes/origin/dev dev
+# call <label> <word> <exit> <stderr regex, empty for no stderr> [ai-risk args]: the arguments as given, run in the repo.
+call() { local label=$1 word=$2 want=$3 re=$4 out err rc ok=1; shift 4
+  out=$(cd "$repo" && "$bin" "$@" 2>"$tmp/err"); rc=$?; err=$(cat "$tmp/err")
+  [ "$out" = "$word" ] && [ "$rc" = "$want" ] || ok=0
+  if [ -z "$re" ]; then [ -z "$err" ] || ok=0; else grep -Eq -- "$re" <<<"$err" || ok=0; fi
+  [ "$want" != 2 ] || [ "$(grep -c '' "$tmp/err")" = 1 ] || ok=0
+  if [ $ok = 1 ]; then echo "ok    $label"; else echo "FAIL  $label (got '$out' exit $rc: ${err//$'\n'/ })"; fail=1; fi; }
+ticket T-7 $'touches: db/\n'
+ticket T-8 $'touches: src/a.ts\n'
+ticket T-9 $'touches: src/a.ts\n'; cp "$tickets/T-9-x.md" "$tickets/T-9-y.md"
+ticket T-12 $'touches: src/a.ts\n'
+cp "$tickets/T-7-x.md" "$tickets/T-10.md"
+export AI_SETUP_TICKETS=$tickets
+call "an ID: high"                                high   0 '^high: db/ matches db/$' T-7
+call "an ID: normal"                              normal 0 '' T-8
+call "an ID of a file named <ID>.md"              high   0 'matches db/' T-10
+call "an ID with --diff and no plan: exit 1"      high   1 'no PLAN APPROVED line in .*T-8-x\.md' T-8 --diff dev...risky
+cp "$tickets/T-8-x.md" "$repo/T-7"
+call "a file called like the ID does not stand in" high  0 'matches db/' T-7
+rm "$repo/T-7"
+call "an unknown ID"                              ''     2 '^ai-risk: no ticket T-99 in ' T-99
+call "an ID is not a prefix of another"           ''     2 '^ai-risk: no ticket T-1 in ' T-1
+call "an ambiguous ID names both files"           ''     2 'T-9 .*T-9-x\.md.*T-9-y\.md' T-9
+call "a missing ticket file"                      ''     2 '^ai-risk: no ticket file ' "$tickets/T-none-x.md"
+unset AI_SETUP_TICKETS
+call "an ID without AI_SETUP_TICKETS"             ''     2 'AI_SETUP_TICKETS' T-7
+usage='^usage: ai-risk <ticket file or ID> \[--diff <git-range>\]$'
+call "no argument"                                ''     2 "$usage"
+call "--diff without a range"                     ''     2 "$usage" "$tickets/T-8-x.md" --diff
+call "--diff with an empty range"                 ''     2 "$usage" "$tickets/T-8-x.md" --diff ''
+call "a misspelt --diff does not grade"           ''     2 "$usage" "$tickets/T-8-x.md" --dif dev...risky
+call "a range without --diff does not grade"      ''     2 "$usage" "$tickets/T-8-x.md" dev...risky
+call "an argument after the range does not grade" ''     2 "$usage" "$tickets/T-8-x.md" --diff dev...plain dev...risky
+if [ "$(id -u)" != 0 ]; then
+  chmod 000 "$tickets/T-8-x.md"
+  call "a ticket file that cannot be read"        ''     2 '^ai-risk: no ticket file ' "$tickets/T-8-x.md"
+  chmod 644 "$tickets/T-8-x.md"
+fi
 exit $fail
