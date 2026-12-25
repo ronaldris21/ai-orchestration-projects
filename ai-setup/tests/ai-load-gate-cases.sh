@@ -358,7 +358,7 @@ row $ok "Ctrl-C (the process group): 130, the command and its child are gone" "c
 setcfg "$proj" "$deny"
 (cd "$proj" && XDG_STATE_HOME="$home" exec "$bin" --wait -- touch "$tmp/interrupted-ran") >"$tmp/int.log" 2>&1 &
 gate=$!; ok=0; wait_file "$tmp/int.log" || ok=1
-kill -TERM "$gate"; wait "$gate"; code=$?
+kill -TERM "$gate"; wait "$gate" 2>/dev/null; code=$?
 [ "$code" = 143 ] && [ ! -e "$tmp/interrupted-ran" ] || ok=1
 row $ok "SIGTERM during the wait: 143 and the command is never started" "code=$code"
 
