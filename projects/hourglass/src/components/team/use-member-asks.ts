@@ -79,7 +79,11 @@ export function useMemberAsks(workspaceName: string, say: (message: string) => v
             answer(
               () => changeMemberRole(undefined, formOf({ userId: member.userId, role })),
               { tried: `change the role of ${member.name}`, done: `the role of ${member.name} was changed` },
-              () => say(`${member.name} is now ${role === "admin" ? "an" : "a"} ${ROLE_LABEL[role].toLowerCase()}.`),
+              () => {
+                // Stepping down takes away the control that asked: the list's heading stays.
+                if (member.isYou) returnFocus.current = document.getElementById("members-heading");
+                say(`${member.name} is now ${role === "admin" ? "an" : "a"} ${ROLE_LABEL[role].toLowerCase()}.`);
+              },
             ),
         },
         focus,

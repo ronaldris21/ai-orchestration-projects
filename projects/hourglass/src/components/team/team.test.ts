@@ -168,3 +168,32 @@ describe("a change the server refuses", () => {
     expect((await dialog.findByRole("alert")).textContent).toContain("Couldn't confirm that the role of Sam Member was changed: no answer from the server.");
   });
 });
+
+describe("focus after a change takes its control away", () => {
+  const me = person({ userId: "u-me", name: "Ada Admin", role: "admin", isYou: true, canChangeRole: true });
+
+  it("goes to the Members heading after you step down (B12)", async () => {
+    const page = show({ members: [me] });
+    // What the server's answer brings with it: the same page, drawn for someone who is now a member.
+    actions.changeMemberRole.mockImplementation(async () => {
+      page.rerender(view({ members: [{ ...me, role: "member", canChangeRole: false }], manage: false }));
+      return { ok: "Role updated." };
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Role for Ada Admin: Admin" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /^Member/ }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Step down" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Members" })));
+  });
+
+  it("goes to the Pending invites heading after the last one is revoked", async () => {
+    const page = show({ tab: "invites", invites: [invite()] });
+    actions.revokeInviteAction.mockImplementation(async () => {
+      page.rerender(view({ tab: "invites", invites: [] }));
+      return { ok: "Invite revoked." };
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Revoke the invite for new@example.test" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Revoke invite" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Pending invites" })));
+  });
+});
