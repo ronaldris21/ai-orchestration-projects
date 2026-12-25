@@ -81,6 +81,7 @@ export const cases: Case[] = [
   items("too little click area", row("a", "Alpha") + over("left:78px;top:8px;width:140px;height:24px"), [alpha], ["case: Alpha: only 40% clickable"]),
   items("every element of an item is checked", row("a", "Alpha") + row("a", "Alpha", "height:10px;overflow:hidden"), [alpha], ['case: Alpha: text cut by its box: "Alpha"']),
   items("a sticky header passes", `<div style="height:200px;overflow:auto"><div style="height:100px"></div><header style="position:sticky;top:0;height:150px;background:#000"></header>${row("a", "Alpha")}<div style="height:600px"></div></div>`, [alpha], []),
+  items("a row further down a box that snaps sideways passes", box("height:100px;overflow:auto;scroll-snap-type:x mandatory", `<div style="height:200px;scroll-snap-align:start"></div>${row("a", "Alpha")}`), [alpha], []),
   items("a floating button that moves after a scroll passes", `<div style="height:1500px"></div>${row("a", "Alpha")}<div style="height:1500px"></div>
     <button style="position:fixed;left:0;right:0;top:0;height:100vh;opacity:.5">Add</button><script>addEventListener("scroll",()=>document.querySelector("button").style.display="none")</script>`, [alpha], []),
   items("a short row in a group passes", row("a", "Alpha") + group(listed("Bravo")), [alpha, { ...bravo, mayGroup: true }], [], groups),
