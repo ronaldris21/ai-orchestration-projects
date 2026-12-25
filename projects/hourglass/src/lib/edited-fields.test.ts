@@ -129,6 +129,7 @@ const NOTHING_TO_OVERWRITE: Record<string, string> = {
   "components/reports/weekly-controls.tsx": "filters in the address",
   "components/reports/summary-bar-chart.tsx": "a tooltip",
   "components/clients/client-toast.tsx": "focus tracking",
+  "components/dates/typed-dates.tsx": "picks dates to show, saves nothing",
   "components/shell/top-bar-menus.tsx": "buttons",
   "components/ui/search-field.tsx": "a search",
 };
