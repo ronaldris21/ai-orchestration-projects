@@ -1,24 +1,22 @@
 "use client";
 
-import { unstable_rethrow } from "next/navigation";
 import { useRef, useState } from "react";
-import { changeMemberRole, removeMemberAction, revokeInviteAction } from "@/app/(app)/actions";
+import { changeMemberRole, removeMemberAction, revokeInviteAction, type ActionState } from "@/app/(app)/actions";
+import type { ActionWords } from "@/components/catalog/use-catalog-row";
 import type { ConfirmRequest } from "@/components/ui/confirm-dialog";
+import { actionFailure, failureText } from "@/lib/action-failure";
 import { invitesThatStop } from "@/lib/team-list";
 import { ROLE_LABEL, type InviteRow, type MemberRow, type Role } from "./types";
 
-const UNREACHED = "That did not work. Check your connection and try again.";
-
 /** Runs a change and says what came of it: the refusal to show in the dialog, or null after the message is out. */
-async function attempt(change: () => Promise<{ error?: string } | undefined | void>, done: () => void): Promise<string | null> {
+async function answer(change: () => Promise<ActionState>, words: ActionWords, done: () => void): Promise<string | null> {
   try {
     const r = await change();
     if (r?.error) return r.error;
     done();
     return null;
   } catch (e) {
-    unstable_rethrow(e);
-    return UNREACHED;
+    return failureText(await actionFailure(e), words);
   }
 }
 
@@ -77,7 +75,12 @@ export function useMemberAsks(workspaceName: string, say: (message: string) => v
         {
           ...roleQuestion(member, role),
           tone: "default",
-          run: () => attempt(() => changeMemberRole(undefined, formOf({ userId: member.userId, role })), () => say(`${member.name} is now ${role === "admin" ? "an" : "a"} ${ROLE_LABEL[role].toLowerCase()}.`)),
+          run: () =>
+            answer(
+              () => changeMemberRole(undefined, formOf({ userId: member.userId, role })),
+              { tried: `change the role of ${member.name}`, done: `the role of ${member.name} was changed` },
+              () => say(`${member.name} is now ${role === "admin" ? "an" : "a"} ${ROLE_LABEL[role].toLowerCase()}.`),
+            ),
         },
         focus,
       );
@@ -87,8 +90,9 @@ export function useMemberAsks(workspaceName: string, say: (message: string) => v
         {
           ...removalQuestion(member, workspaceName),
           run: () =>
-            attempt(
+            answer(
               () => removeMemberAction(undefined, formOf({ userId: member.userId })),
+              { tried: member.isYou ? "leave the workspace" : `remove ${member.name}`, done: member.isYou ? "you left the workspace" : `${member.name} was removed` },
               () => {
                 returnFocus.current = after;
                 say(`Removed ${member.name}.`);
@@ -105,8 +109,9 @@ export function useMemberAsks(workspaceName: string, say: (message: string) => v
           description: "The link stops working. You can invite this address again.",
           confirmLabel: "Revoke invite",
           run: () =>
-            attempt(
-              () => revokeInviteAction(formOf({ inviteId: invite.id })),
+            answer(
+              () => revokeInviteAction(undefined, formOf({ inviteId: invite.id })),
+              { tried: `revoke the invite for ${invite.email}`, done: `the invite for ${invite.email} was revoked` },
               () => {
                 returnFocus.current = after;
                 say(`Revoked the invite for ${invite.email}.`);

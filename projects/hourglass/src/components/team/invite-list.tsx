@@ -2,6 +2,7 @@
 
 import { MoreVertical } from "lucide-react";
 import { keepInviteAction } from "@/app/(app)/actions";
+import { useRowAction } from "@/components/catalog/use-catalog-row";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -49,17 +50,32 @@ function Revoke({ invite, asks }: { invite: InviteRow; asks: MemberAsks }) {
 
 /** The mark on an invite whose sender may no longer invite, with the way to keep it. */
 function NotValid({ invite }: { invite: InviteRow }) {
-  const keep = () => {
-    const form = new FormData();
-    form.set("inviteId", invite.id);
-    void keepInviteAction(form);
+  const { error, pending, run } = useRowAction();
+  const keep = (button: HTMLElement) => {
+    const row = button.closest("li");
+    run(
+      { tried: `keep the invite for ${invite.email}`, done: `the invite for ${invite.email} was kept` },
+      async () => {
+        const form = new FormData();
+        form.set("inviteId", invite.id);
+        const r = await keepInviteAction(undefined, form);
+        return r?.error ? { ok: false, message: r.error } : { ok: true };
+      },
+      // This button leaves the row, so focus moves to the row's Copy button.
+      () => row?.querySelector("button")?.focus(),
+    );
   };
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-2 @[640px]:px-4">
       <p className="text-xs text-destructive">Not valid. {invite.senderName === null ? "We don’t know who sent it." : `Sent by ${invite.senderName}, who can no longer invite people.`}</p>
-      <Button type="button" variant="outline" size="sm" onClick={keep}>
+      <Button type="button" variant="outline" size="sm" pending={pending} onClick={(e) => keep(e.currentTarget)}>
         Keep invite
       </Button>
+      {error && (
+        <p role="alert" className="basis-full text-xs text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

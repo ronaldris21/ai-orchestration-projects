@@ -125,3 +125,46 @@ describe("the link of a new invite", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Invite" })));
   });
 });
+
+const invite = (over: Partial<InviteRow> = {}): InviteRow => ({
+  id: "invite-one",
+  email: "new@example.test",
+  role: "member",
+  token: "token-one",
+  expiresAt: "2030-03-14T12:00:00.000Z",
+  valid: true,
+  senderName: "Olga Owner",
+  ...over,
+});
+
+describe("a change the server refuses", () => {
+  it("says so in the revoke question and reports no success", async () => {
+    actions.revokeInviteAction.mockResolvedValue({ error: "Only owners and admins can revoke invites." });
+    show({ tab: "invites", invites: [invite()] });
+    fireEvent.click(screen.getByRole("button", { name: "Revoke the invite for new@example.test" }));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Revoke invite" }));
+    expect((await dialog.findByRole("alert")).textContent).toContain("Only owners and admins can revoke invites.");
+    expect(screen.queryByTestId("entry-toast")).toBeNull();
+    expect((actions.revokeInviteAction.mock.calls[0]![1] as FormData).get("inviteId")).toBe("invite-one");
+  });
+
+  it("says so on the row whose invite could not be kept", async () => {
+    actions.keepInviteAction.mockResolvedValue({ error: "Invite not found." });
+    show({ tab: "invites", invites: [invite({ valid: false, senderName: null })] });
+    const row = within(screen.getByTestId("invite-row"));
+    expect(row.getByText("Not valid. We don’t know who sent it.")).toBeTruthy();
+    fireEvent.click(row.getByRole("button", { name: "Keep invite" }));
+    expect((await row.findByRole("alert")).textContent).toBe("Invite not found.");
+  });
+
+  it("says it cannot tell whether a role changed when no answer came", async () => {
+    actions.changeMemberRole.mockRejectedValue(new TypeError("Failed to fetch"));
+    show({ members: [person({ userId: "u-sam", name: "Sam Member", role: "member", canChangeRole: true })] });
+    fireEvent.click(screen.getByRole("button", { name: "Role for Sam Member: Member" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /^Admin/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Make admin" }));
+    expect((await dialog.findByRole("alert")).textContent).toContain("Couldn't confirm that the role of Sam Member was changed: no answer from the server.");
+  });
+});
