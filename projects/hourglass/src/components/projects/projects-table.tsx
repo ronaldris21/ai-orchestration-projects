@@ -121,8 +121,8 @@ function ProjectRow({ project, canManage, showArchivedTag, handlers }: { project
             editLabel="Edit"
             onEdit={() => handlers.onEdit(project)}
             editInMenu
-            onArchive={() => run(() => handlers.archive(project), () => handlers.onArchived(project))}
-            onRestore={() => run(() => handlers.restore(project), () => handlers.onRestored(project))}
+            onArchive={() => run({ tried: `archive ${project.name}`, done: `${project.name} was archived` }, () => handlers.archive(project), () => handlers.onArchived(project))}
+            onRestore={() => run({ tried: `restore ${project.name}`, done: `${project.name} was restored` }, () => handlers.restore(project), () => handlers.onRestored(project))}
           />
         </TableCell>
       )}

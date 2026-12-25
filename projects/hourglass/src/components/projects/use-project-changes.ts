@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { archiveProjectAction, restoreProjectAction } from "@/app/(app)/projects/actions";
 import { useEntryToasts } from "@/components/tracker/entry-toasts";
+import { actionFailure, failureText } from "@/lib/action-failure";
 import type { ProjectRowData } from "./projects-table";
 
 type Wanted = { gone?: string; shown?: string; focus?: string };
@@ -33,7 +34,10 @@ export function useProjectChanges(projects: ProjectRowData[], fallback: React.Re
 
   async function undo(project: ProjectRowData) {
     wanted.current = { shown: project.id, focus: project.id };
-    const r = await restoreProjectAction(project.id).catch(() => ({ ok: false as const, message: "Check your connection and try again." }));
+    const r = await restoreProjectAction(project.id).catch(actionFailure);
+    if (typeof r === "string") {
+      return push({ kind: "error", text: failureText(r, { tried: `undo archiving ${project.name}`, done: `archiving ${project.name} was undone` }) });
+    }
     push(r.ok ? { kind: "info", text: `Restored ${project.name}.` } : { kind: "error", text: `${project.name} is still archived. ${r.message}` });
   }
 
