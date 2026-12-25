@@ -155,6 +155,12 @@ describe("POST /tracker/stop", () => {
     expect(await entry()).toEqual(stopped);
   });
 
+  it("discards a timer that starts ahead of the clock: no press can come after its start", async () => {
+    await db.update(timeEntries).set({ startedAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 3_600_000) }).where(eq(timeEntries.id, me.id));
+    expect((await send(body())).answer).toMatchObject({ ok: true, value: { discarded: true } });
+    expect(await db.select().from(timeEntries).where(eq(timeEntries.id, me.id))).toEqual([]);
+  });
+
   it("never reaches someone else's timer", async () => {
     const theirs = await running();
     expect((await send(body({ id: theirs.id }))).answer).toMatchObject({ ok: false, code: "conflict" });

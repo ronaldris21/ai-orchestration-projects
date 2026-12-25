@@ -340,7 +340,7 @@ async function checkStop(tx: Tx, me: Caller, { id, agoMs, sentAt }: StopOptions)
   if (id === undefined) return ok(null);
   if (running.id !== id) return fail("conflict", "A different timer is running now.");
   if (sentAt !== undefined && !arrivedInTime(sentAt)) return { ok: false, code: "late", error: "That Stop arrived too late. The timer is still running." };
-  if (agoMs === undefined) return ok(null);
+  if (agoMs === undefined || running.startedAt > (await dbNow(tx))) return ok(null); // no press fits a start still to come
   const pressed = await pressedAt(tx, running, agoMs);
   return pressed ? ok(pressed) : fail("conflict", "That Stop can't be applied anymore. The timer is still running.");
 }
