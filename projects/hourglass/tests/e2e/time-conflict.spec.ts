@@ -140,13 +140,14 @@ async function seedRunning(db: postgres.Sql, workspace: Workspace) {
 }
 
 /** Types another start into the open form after one was stored elsewhere: refused with the new one named, then saved. */
-async function expectStartRefusedThenSaved(page: Page, db: postgres.Sql, id: string, start: Date) {
+async function expectStartRefusedThenSaved(page: Page, db: postgres.Sql, id: string, start: Date, readByTab?: () => Promise<void>) {
   const form = page.getByRole("form", { name: "Edit start time" });
   const input = form.getByLabel("Start time");
   const elsewhere = new Date(start.getTime() - 3_600_000);
   const typed = new Date(start.getTime() - 1_800_000);
   await input.fill(local(typed));
   await move(db, id, elsewhere, null);
+  await readByTab?.();
   await form.getByRole("button", { name: "Save" }).click();
 
   await expect(form.getByRole("alert")).toContainText(`this timer now starts ${formatInTimeZone(elsewhere, timeZone, "MMM d, h:mm a")}`);
@@ -164,6 +165,17 @@ test("running start in the timer bar: refused with the new start named, and Save
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeEnabled();
   await page.getByTestId("timer-elapsed").click();
   await expectStartRefusedThenSaved(page, db, id, start);
+});
+
+test("running start: a new start the tab has read under the open form is not what the form showed", async ({ page, db, workspace }) => {
+  const { id, start } = await seedRunning(db, workspace);
+  await page.goto("/tracker");
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeEnabled();
+  await page.getByTestId("timer-elapsed").click();
+  await expectStartRefusedThenSaved(page, db, id, start, async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByTestId("timer-elapsed")).toHaveText(/^3:/); // two hours, and the one it moved back
+  });
 });
 
 test("running start in the calendar: refused with the new start named, and Save again stores the typed one", async ({ page, db, workspace }) => {
