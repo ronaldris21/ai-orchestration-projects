@@ -179,20 +179,56 @@ export async function archiveClient(
   });
 }
 
+/** The projects an archived client's archive took with it, and the stamp `undoArchiveClient` restores them by. */
+export type ArchivedWith = { stamp: string; count: number };
+
+/** By client. A project archived by itself, earlier or later, has its own stamp and is not counted (CLK-156). */
+async function readArchivedWith(db: Executor, ctx: WorkspaceContext, clientId?: string): Promise<Record<string, ArchivedWith>> {
+  const sameStamp = and(eq(projects.workspaceId, clients.workspaceId), eq(projects.clientId, clients.id), eq(projects.archivedAt, clients.archivedAt));
+  const rows = await db
+    .select({ clientId: clients.id, stamp: stampText(clients.archivedAt), count: sql<number>`count(*)::int` })
+    .from(clients)
+    .innerJoin(projects, sameStamp)
+    .where(and(eq(clients.workspaceId, ctx.workspace.id), clientId ? eq(clients.id, clientId) : undefined))
+    .groupBy(clients.id);
+  return Object.fromEntries(rows.map(({ clientId: id, ...withIt }) => [id, withIt]));
+}
+
+/** Archived clients of the caller's workspace with projects archived along with them. Every role may read. */
+export function archivedWithClients(ctx: WorkspaceContext): Promise<Record<string, ArchivedWith>> {
+  return readArchivedWith(getDb(), ctx);
+}
+
 /**
- * Restores a client alone. Its projects stay archived: restoring them is a separate choice. `archivedProjects` is how
- * many of them there are.
+ * Restores a client alone: its projects stay archived, and `archivedProjects` is how many there are. `expectedWithIt`,
+ * when sent, is how many the caller saw archived along with the client. A different live number restores nothing, so
+ * the choice to restore those too is not lost: a restored client has no stamp left to find them by.
  */
-export async function restoreClient(ctx: WorkspaceContext, id: string): Promise<Result<Client & { archivedProjects: number }>> {
+export async function restoreClient(
+  ctx: WorkspaceContext,
+  id: string,
+  expectedWithIt?: unknown,
+): Promise<Result<Client & { archivedProjects: number }>> {
   if (!canManageCatalog(ctx.role)) return forbidden();
   if (!isUuid(id)) return fail("not_found", NOT_FOUND);
-  const [row] = await getDb().update(clients).set({ archivedAt: null }).where(scoped(ctx, id)).returning();
-  if (!row) return fail("not_found", NOT_FOUND);
-  const [left] = await getDb()
-    .select({ n: sql<number>`count(*)::int` })
-    .from(projects)
-    .where(and(eq(projects.workspaceId, ctx.workspace.id), eq(projects.clientId, id), isNotNull(projects.archivedAt)));
-  return { ok: true, value: { ...row, archivedProjects: left!.n } };
+  const expected = projectCount.optional().safeParse(expectedWithIt);
+  if (!expected.success) return fail("invalid", "That project count isn't valid");
+  return unlessRefused(async (tx) => {
+    // The client's row first, as archive and Undo take it, so its stamp can't change while its projects are counted.
+    const [client] = await tx.select({ name: clients.name }).from(clients).where(scoped(ctx, id)).for("update");
+    if (!client) throw new Refused(fail("not_found", NOT_FOUND));
+    if (expected.data !== undefined) {
+      const n = (await readArchivedWith(tx, ctx, id))[id]?.count ?? 0;
+      const message = `"${client.name}" now has ${n || "no"} project${n === 1 ? "" : "s"} archived with it. Choose Restore again.`;
+      if (n !== expected.data) throw new Refused(fail("invalid", message));
+    }
+    const [row] = await tx.update(clients).set({ archivedAt: null }).where(scoped(ctx, id)).returning();
+    const [left] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(projects)
+      .where(and(eq(projects.workspaceId, ctx.workspace.id), eq(projects.clientId, id), isNotNull(projects.archivedAt)));
+    return { ...row!, archivedProjects: left!.n };
+  });
 }
 
 /**

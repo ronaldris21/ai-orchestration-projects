@@ -25,11 +25,19 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { actionFailure, failureText, loginHref, type ActionFailure } from "@/lib/action-failure";
 import type { ArchiveStatus } from "@/server/catalog-common";
 
-export type ClientRowData = { id: string; name: string; archived: boolean; activeProjects: number };
+export type ClientRowData = {
+  id: string;
+  name: string;
+  archived: boolean;
+  activeProjects: number;
+  /** Projects archived along with the client, when there are any: Restore asks about them. */
+  archivedWith?: Claim;
+};
 
 type Props = { clients: ClientRowData[]; status: ArchiveStatus; search: string; canManage: boolean };
 
 const plural = (n: number) => `${n} project${n === 1 ? "" : "s"}`;
+const restoredText = (name: string, n: number) => (n > 0 ? `Restored ${name} and its ${plural(n)}.` : `Restored ${name}.`);
 
 type Focus = (() => boolean) | undefined;
 
@@ -93,8 +101,7 @@ function useUndoArchive({ notify, settle }: Toaster, byKeyboard: () => Focus) {
       return notify({ ...about, text });
     }
     setReturned({ id: client.id, still: focus });
-    const text = r.restored > 0 ? `Restored ${client.name} and its ${plural(r.restored)}.` : `Restored ${client.name}.`;
-    notify({ clientId: client.id, kind: "info", text });
+    notify({ clientId: client.id, kind: "info", text: restoredText(client.name, r.restored) });
   }
 
   return { undoArchive, returned };
@@ -117,13 +124,74 @@ function archiveQuestion(client: ClientRowData, run: ConfirmRequest["run"]): Con
 /** Why an archive or a restore did not happen, as far as anyone can tell. */
 type Problem = { text: string; link?: ReturnType<typeof loginLink> };
 
+function restoreQuestion(client: ClientRowData, n: number, both: ConfirmRequest["run"], alone: ConfirmRequest["run"]): ConfirmRequest {
+  return {
+    title: `Restore ${client.name} and its ${plural(n)}?`,
+    description: `${n === 1 ? "The project was" : "The projects were"} archived together with the client. A project archived on its own stays archived.`,
+    confirmLabel: "Restore both",
+    alternative: { label: "Restore client only", run: alone },
+    focusConfirm: true,
+    tone: "default",
+    errorTestId: "restore-client-error",
+    run: both,
+  };
+}
+
+/** Restore, which first asks about the projects that were archived along with the client. */
+function useClientRestore({ notify, settle }: Toaster, ask: (question: ConfirmRequest) => void) {
+  /** The client alone. `expected`: how many projects the list showed as archived with it, or nothing after the question. */
+  async function restoreAlone(client: ClientRowData, expected?: number): Promise<Problem | null> {
+    const r = await restoreClientAction(client.id, expected).catch(actionFailure);
+    if (typeof r === "string") {
+      return { text: failureText(r, { tried: `restore ${client.name}`, done: `${client.name} was restored` }), link: loginLink(r) };
+    }
+    if (!r.ok) return { text: r.message };
+    settle(client.id);
+    const done = { clientId: client.id, kind: "info" as const };
+    if (r.archivedProjects === 0) notify({ ...done, text: `${client.name} restored.` });
+    else {
+      const link = { href: "/projects?status=archived", label: "View archived projects" };
+      notify({ ...done, text: `${client.name} restored. Its archived projects stay archived.`, link });
+    }
+    return null;
+  }
+
+  /** The client and the projects its archive took with it: what Undo does, any time later. */
+  async function restoreBoth(client: ClientRowData, claim: Claim): Promise<Problem | null> {
+    const r = await undoArchiveClientAction(client.id, claim).catch(actionFailure);
+    if (typeof r === "string") {
+      const words = { tried: `restore ${client.name} and its projects`, done: `${client.name} and its projects were restored` };
+      return { text: failureText(r, words), link: loginLink(r) };
+    }
+    // Refused as `invalid`: the stamp is gone. That may be this person's own earlier press, whose answer got lost.
+    if (!r.ok) {
+      const changed = `${client.name} was already restored or has changed since. Check its projects under Projects.`;
+      return { text: r.error === "invalid" ? changed : r.message };
+    }
+    settle(client.id);
+    notify({ clientId: client.id, kind: "info", text: restoredText(client.name, r.restored) });
+    return null;
+  }
+
+  return async function restore(client: ClientRowData) {
+    const withIt = client.archivedWith;
+    if (withIt) {
+      const answer = (run: Promise<Problem | null>) => run.then((problem) => problem?.text ?? null);
+      return ask(restoreQuestion(client, withIt.count, () => answer(restoreBoth(client, withIt)), () => answer(restoreAlone(client))));
+    }
+    const problem = await restoreAlone(client, 0);
+    if (problem) notify({ clientId: client.id, kind: "error", ...problem });
+  };
+}
+
 /** Archive with its question and Undo, and restore: the actions on a client that answer with a notice. */
 function useClientArchiving() {
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const toaster = useClientToasts();
-  const { notify, settle } = toaster;
+  const { notify } = toaster;
   const byKeyboard = useKeyboardFocus();
   const { undoArchive, returned } = useUndoArchive(toaster, byKeyboard);
+  const restore = useClientRestore(toaster, setConfirming);
 
   /** Archives the client with its active projects. Resolves to what went wrong, or null once it is done. */
   async function archive(client: ClientRowData): Promise<Problem | null> {
@@ -156,24 +224,6 @@ function useClientArchiving() {
     if (client.activeProjects > 0) return ask(client);
     const problem = await archive(client);
     if (problem) notify({ clientId: client.id, kind: "error", ...problem });
-  }
-
-  async function restore(client: ClientRowData) {
-    const r = await restoreClientAction(client.id).catch(actionFailure);
-    const about = { clientId: client.id, kind: "error" as const };
-    if (typeof r === "string") {
-      const text = failureText(r, { tried: `restore ${client.name}`, done: `${client.name} was restored` });
-      return notify({ ...about, text, link: loginLink(r) });
-    }
-    if (!r.ok) return notify({ ...about, text: r.message });
-    settle(client.id);
-    const done = { clientId: client.id, kind: "info" as const };
-    if (r.archivedProjects === 0) return notify({ ...done, text: `${client.name} restored.` });
-    notify({
-      ...done,
-      text: `${client.name} restored. Its archived projects stay archived.`,
-      link: { href: "/projects?status=archived", label: "View archived projects" },
-    });
   }
 
   return { confirming, setConfirming, toasts: toaster.toasts, dismiss: toaster.dismiss, returned, archiveFromMenu, restore };

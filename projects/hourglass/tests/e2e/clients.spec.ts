@@ -285,7 +285,9 @@ test.describe("Clients page", () => {
     // Later, from the archived list
     await page.reload();
     await page.getByLabel("Filter clients by status").selectOption("archived");
-    await restoreFromMenu(page, "Harbor Coffee");
+    await page.getByRole("button", { name: "More actions for Harbor Coffee" }).press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Restore" })).toBeFocused();
+    await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Restore Harbor Coffee and its 2 projects?" });
     await expect(dialog.getByRole("button", { name: "Restore both" })).toBeFocused();
     await expect(dialog.getByRole("button", { name: "Restore client only" })).toBeVisible();
