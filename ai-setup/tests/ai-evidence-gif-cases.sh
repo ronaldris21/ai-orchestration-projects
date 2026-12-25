@@ -62,12 +62,12 @@ MARK=2 run; is "a second run on the commit replaces the file" [ "$(cat "$gif")" 
 G worktree add -q "$tmp/wt" -b other
 rm "$gif"; dir=$tmp/wt/$p run; is "from a worktree: the GIF lands in the main checkout" [ $rc = 0 -a -f "$gif" ]
 
-# Ctrl-C signals the whole process group.
+# Ctrl-C signals the whole process group. perl undoes an ignored SIGINT, which a shell could not trap.
 rm "$gif"
-set -m; (cd "$repo/$p" && MODE=hang exec "$s" CLK-1) >/dev/null 2>&1 & pid=$!; set +m
-for _ in $(seq 100); do [ -e "$tmp/hanging" ] && break; sleep 0.1; done
+set -m; (cd "$repo/$p" && MODE=hang exec perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' "$s" CLK-1) >/dev/null 2>&1 & pid=$!; set +m
+for _ in $(seq 300); do [ -e "$tmp/hanging" ] && break; sleep 0.1; done
 kill -INT -- "-$pid"; wait $pid; rc=$?
-is "Ctrl-C: exit 130, no GIF, no temp folder" [ $rc = 130 -a ! -e "$gif" -a -z "$(ls -A "$tmp/t")" ]
+is "Ctrl-C: exit 130, no GIF, no temp folder" [ $rc = 130 -a -e "$tmp/hanging" -a ! -e "$gif" -a -z "$(ls -A "$tmp/t")" ]
 
 mkdir "$tmp/t/ai-evidence.killed" "$tmp/t/ai-evidence.live01" "$tmp/t/someone.else"
 touch -t 202001010000 "$tmp/t/ai-evidence.killed" "$tmp/t/someone.else"
