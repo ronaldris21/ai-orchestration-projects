@@ -257,6 +257,111 @@ rm -rf "$repo/.ai-setup/.state"
 setcfg "$repo" "$allow" "pnpm test"
 stop; [ "$code" = 0 ]; row $? "stop gate: a passing gate under the threshold passes" "code=$code err=$err"
 
+# Arguments, and `--wait -- <command>` (CLK-436). A second copy of the gate polls every 200 ms and gives up after 1 s,
+# so these cases take seconds; the copy above keeps the real waits.
+cp -R "$tmp/setup" "$tmp/quick"
+sed -e 's|^const WAIT_POLL_MS = 20_000;|const WAIT_POLL_MS = 200;|' -e 's|^const WAIT_BOUND_MS = 540_000;|const WAIT_BOUND_MS = 1_000;|' \
+  "$tmp/quick/lib/load-gate/core.cjs" > "$tmp/core" && mv "$tmp/core" "$tmp/quick/lib/load-gate/core.cjs"
+grep -q '^const WAIT_POLL_MS = 200;' "$tmp/quick/lib/load-gate/core.cjs" && grep -q '^const WAIT_BOUND_MS = 1_000;' "$tmp/quick/lib/load-gate/core.cjs"
+row $? "cases use a copy that waits in milliseconds"
+q=$tmp/quick/bin/ai-load-gate
+open="$tmp/open project"; mkdir -p "$open/.ai-setup"; setcfg "$open" "$allow"
+# g <gate args...>: the quick copy, run from the fixture without the preload. Sets out err code.
+g() { out=$(cd "$proj" && env -u NODE_OPTIONS XDG_STATE_HOME="$home" "$q" "$@" 2>"$tmp/err"); code=$?; err=$(<"$tmp/err"); }
+usage_line="usage: ai-load-gate --check [--cwd DIR] | --wait [--cwd DIR] [-- COMMAND [ARGS]] | --node-options | --env-line"
+unknown() { # unknown <label> <gate args...>
+  local label=$1 ok=0; shift; g "$@"
+  [ "$code" = 2 ] && [ "$err" = "$usage_line" ] && [ -z "$out" ] || ok=1
+  row $ok "refused (2): $label" "$(detail)"
+}
+setcfg "$proj" "$allow"
+unknown "no arguments"
+unknown "an unknown mode" --status
+unknown "--wait with a command and no --" --wait pnpm test
+unknown "--wait with an unknown option" --wait --timeout 5
+unknown "--wait --cwd DIR and one argument more" --wait --cwd "$open" extra
+unknown "--cwd=DIR" --wait "--cwd=$open"
+unknown "--check with one argument more" --check extra
+unknown "--check with a command" --check -- true
+unknown "--node-options with an argument" --node-options extra
+unknown "--node-options with --cwd" --node-options --cwd "$open"
+unknown "--env-line with an argument" --env-line extra
+unknown "-- with no command" --wait --
+unknown "-- with an empty command" --wait -- ""
+unknown "--cwd with -- for its DIR" --wait --cwd -- true
+
+# The four modes, as hooks and shells call them: same output as before.
+g --check; [ "$code" = 0 ] && [ -z "$out$err" ]; row $? "--check on a clear host: silent, 0" "$(detail)"
+g --check --cwd "$proj"; [ "$code" = 0 ] && [ -z "$out$err" ]; row $? "--check --cwd DIR" "$(detail)"
+g --check --cwd ""; [ "$code" = 0 ] && [ -z "$out$err" ]; row $? "--check --cwd with an empty DIR (an unset variable in a hook)" "$(detail)"
+g --check --cwd; [ "$code" = 0 ] && [ -z "$out$err" ]; row $? "--check --cwd with no DIR" "$(detail)"
+g --wait --cwd "$open"
+[ "$code" = 0 ] && [ -z "$err" ] && has "$out" "ai-load-gate: waiting since " && has "$out" "run your command now."
+row $? "--wait alone: says so on stdout and exits 0" "$(detail)"
+
+g --wait -- node -e 'console.log(JSON.stringify(process.argv.slice(1)))' 'a b' '*' '$HOME' ';echo x' '' -- --cwd
+[ "$code" = 0 ] && [ "$out" = '["a b","*","$HOME",";echo x","","--","--cwd"]' ]
+row $? "runs the command with its own arguments, no shell; its stdout holds nothing of the gate's" "$(detail)"
+has "$err" "ai-load-gate: waiting since "; row $? "the gate's own lines go to stderr when it runs a command" "$(detail)"
+out=$(cd "$proj" && echo from-stdin | XDG_STATE_HOME="$home" "$q" --wait --cwd "$open" -- cat 2>/dev/null)
+[ "$out" = from-stdin ]; row $? "the command reads the gate's stdin" "out=$out"
+g --wait -- pwd; [ "$code" = 0 ] && [ "$out" = "$proj" ]; row $? "the command runs in the caller's folder" "$(detail)"
+g --wait --cwd "$open" -- sh -c 'echo to-stderr >&2; exit 7'
+[ "$code" = 7 ] && has "$err" "to-stderr"; row $? "the command's exit code and stderr pass through" "$(detail)"
+g --wait -- sh -c 'kill -TERM $$'; [ "$code" = 143 ]; row $? "a command killed by SIGTERM: 143" "$(detail)"
+g --wait -- sh -c 'kill -KILL $$'; [ "$code" = 137 ]; row $? "a command killed by SIGKILL: 137" "$(detail)"
+g --wait -- no-such-command-clk436
+[ "$code" = 127 ] && has "$err" "ai-load-gate: cannot run no-such-command-clk436"; row $? "a command that isn't there: 127 and named" "$(detail)"
+g --wait -- ./s; [ "$code" = 126 ] && has "$err" "ai-load-gate: cannot run ./s"; row $? "a file that can't be run: 126 and named" "$(detail)"
+
+setcfg "$proj" "$deny"
+g --wait -- touch "$tmp/timed-out-ran"
+[ "$code" = 75 ] && [ ! -e "$tmp/timed-out-ran" ] && [ -z "$out" ] && has "$err" "still held" && has "$err" "ai-load-gate: the command was not run."
+row $? "a wait that times out: 75, the command does not run and the message says so" "$(detail)"
+
+# The preload judges what the gate starts, here with the wait cleared by another project's config.
+x "'$q' --wait --cwd '$open' -- pnpm test"
+[ "$code" = 75 ] && has "$err" "ai-load-gate: refused vitest run" && ! has "$out" "RAN"
+row $? "a test run started this way is still judged by the preload" "$(detail)"
+# The gate is a node process above the command: words of the command must not make it pass for a pipeline.
+x "'$q' --wait --cwd '$open' -- bash -c 'node_modules/.bin/vitest run' scripts/pipeline.js ci"
+[ "$code" = 75 ] && has "$err" "ai-load-gate: refused vitest run" && ! has "$out" "RAN"
+row $? "a command that names the pipeline script is not exempted by the gate's own command line" "$(detail)"
+
+# Signals. Every process started here is ours. wait_file: up to 10 s for the command to say it is up.
+setcfg "$proj" "$allow"
+wait_file() { local i; for i in $(seq 100); do [ -s "$1" ] && return 0; sleep 0.1; done; return 1; }
+gone() { local i; for i in $(seq 50); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; kill -9 "$1" 2>/dev/null; return 1; }
+bg() { rm -f "$tmp/pid" "$tmp/kid"; (cd "$proj" && XDG_STATE_HOME="$home" exec "$q" --wait -- "$@") >/dev/null 2>&1 & gate=$!; }
+signalled() { # signalled <label> <signal> <expected code> <command...>: the signal goes to the gate alone
+  local label=$1 sig=$2 want=$3 ok=0; shift 3; bg "$@"
+  wait_file "$tmp/pid" || ok=1
+  kill -"$sig" "$gate" 2>/dev/null; wait "$gate"; code=$?
+  [ "$code" = "$want" ] && gone "$(<"$tmp/pid")" || ok=1
+  row $ok "$label" "code=$code"
+}
+signalled "SIGTERM reaches the command and ends both" TERM 143 sh -c 'echo $$ > "$0"; exec sleep 30' "$tmp/pid"
+signalled "SIGHUP reaches the command" HUP 129 sh -c 'echo $$ > "$0"; exec sleep 30' "$tmp/pid"
+signalled "SIGINT reaches the command, and its own exit code comes back" INT 6 \
+  node -e 'process.on("SIGINT", () => process.exit(6)); require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 30000)' "$tmp/pid"
+signalled "the gate waits for a command that cleans up after SIGTERM" TERM 5 \
+  sh -c 'trap "sleep 1; exit 5" TERM; echo $$ > "$0"; while :; do sleep 0.1; done' "$tmp/pid"
+# Ctrl-C signals the whole process group: the gate, the command and the command's own child.
+set -m
+bg node -e 'const c = require("node:child_process").spawn("sleep", ["30"]); const fs = require("node:fs"); fs.writeFileSync(process.argv[2], String(c.pid)); fs.writeFileSync(process.argv[1], String(process.pid))' "$tmp/pid" "$tmp/kid"
+set +m
+ok=0; wait_file "$tmp/pid" || ok=1
+kill -INT -- "-$gate" 2>/dev/null; wait "$gate"; code=$?
+[ "$code" = 130 ] && gone "$(<"$tmp/pid")" && gone "$(<"$tmp/kid")" || ok=1
+row $ok "Ctrl-C (the process group): 130, the command and its child are gone" "code=$code"
+# While it waits there is no command yet: a signal ends the gate and nothing is started.
+setcfg "$proj" "$deny"
+(cd "$proj" && XDG_STATE_HOME="$home" exec "$bin" --wait -- touch "$tmp/interrupted-ran") >"$tmp/int.log" 2>&1 &
+gate=$!; ok=0; wait_file "$tmp/int.log" || ok=1
+kill -TERM "$gate"; wait "$gate"; code=$?
+[ "$code" = 143 ] && [ ! -e "$tmp/interrupted-ran" ] || ok=1
+row $ok "SIGTERM during the wait: 143 and the command is never started" "code=$code"
+
 # A running CI (class local-run-host-load): a pipeline process with a stage child. Every process started here is ours.
 holds=""
 descendants() { local p; for p in $(pgrep -P "$1"); do descendants "$p"; echo "$p"; done; }
