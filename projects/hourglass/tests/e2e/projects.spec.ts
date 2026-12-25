@@ -1,4 +1,5 @@
-import { expect, SIGNED_OUT, test } from "./fixtures/account";
+import type postgres from "postgres";
+import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
 import { PASSWORD, uniqueEmail } from "./helpers";
 
 test("an admin creates a project for a new client inline, edits its color, archives it and finds it under Archived", async ({ page }) => {
@@ -93,4 +94,26 @@ test("a member sees projects read-only, with no Create button", async ({ page, b
   await expect(member.getByRole("button", { name: /Create/ })).toHaveCount(0);
   await expect(member.getByRole("button", { name: /Edit|More actions/ })).toHaveCount(0);
   await memberContext.close();
+});
+
+async function seedProjects(db: postgres.Sql, workspace: Workspace, ...names: string[]) {
+  for (const name of names) await db`insert into projects (workspace_id, name, color) values (${workspace.id}, ${name}, '#2563eb')`;
+}
+
+test("archiving under All never pulls focus from where the person went next (CLK-242 B02)", async ({ page, db, workspace }) => {
+  await seedProjects(db, workspace, "Alpha audit", "Beta build");
+  await page.goto("/projects?status=all");
+  const rows = page.getByTestId("project-row");
+  await page.getByRole("button", { name: "More actions for Alpha audit" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(rows.filter({ hasText: "Alpha audit" })).toContainText("Archived");
+
+  const search = page.getByLabel("Search projects");
+  await search.click();
+  await page.keyboard.type("Bet");
+  // Only now does the archived row leave the list. Typing goes on in whatever has focus.
+  await expect(rows).toHaveCount(1);
+  await page.keyboard.type("a");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("Beta");
 });

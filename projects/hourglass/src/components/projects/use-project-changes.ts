@@ -4,18 +4,21 @@ import { useEffect, useRef } from "react";
 import { archiveProjectAction, restoreProjectAction } from "@/app/(app)/projects/actions";
 import { useEntryToasts } from "@/components/tracker/entry-toasts";
 import { actionFailure, failureText } from "@/lib/action-failure";
+import type { ArchiveStatus } from "@/server/catalog-common";
 import type { ProjectRowData } from "./projects-table";
 
-type Wanted = { gone?: string; shown?: string; focus?: string };
+/** A row that has to leave the list, or come back to it, before focus goes to `focus`'s menu (else the fallback). */
+type Move = { gone?: string; shown?: string; focus?: string };
+/** `from` is where focus was at the press. */
+type Wanted = Move & { from: Element | null };
 
 const menuOf = (id: string) => document.querySelector<HTMLElement>(`[data-item-id="${id}"] button[aria-label^="More actions"]`);
 
 /**
- * Archive and restore with what they leave behind: a message saying what happened (with Undo for an archive) and focus
- * on something that is still on the screen once the row has left or come back.
+ * Where focus goes once a row has left or come back. A move happens only if the person has not moved focus themselves:
+ * it is on nothing (its element went with the change) or still where it was at the press.
  */
-export function useProjectChanges(projects: ProjectRowData[], fallback: React.RefObject<HTMLElement | null>) {
-  const { toasts, push, dismiss } = useEntryToasts();
+function useFocusAfter(projects: ProjectRowData[], fallback: React.RefObject<HTMLElement | null>) {
   const wanted = useRef<Wanted | null>(null);
 
   useEffect(() => {
@@ -24,20 +27,61 @@ export function useProjectChanges(projects: ProjectRowData[], fallback: React.Re
     const listed = (id: string) => projects.some((p) => p.id === id);
     if ((next.gone && listed(next.gone)) || (next.shown && !listed(next.shown))) return;
     wanted.current = null;
+    const at = document.activeElement;
+    if (at && at !== document.body && at !== next.from) return;
     ((next.focus && menuOf(next.focus)) || fallback.current)?.focus();
   }, [projects, fallback]);
+
+  /** Call at the press. The answer takes the request back, unless a later press has asked since. */
+  return function ask(move: Move) {
+    const mine: Wanted = { ...move, from: document.activeElement };
+    wanted.current = mine;
+    return () => {
+      if (wanted.current === mine) wanted.current = null;
+    };
+  };
+}
+
+/**
+ * Archive and restore with what they leave behind: a message saying what happened (with Undo for an archive) and focus
+ * on something that is still on the screen once the row has left or come back.
+ */
+export function useProjectChanges(projects: ProjectRowData[], fallback: React.RefObject<HTMLElement | null>, status: ArchiveStatus) {
+  const { toasts, push, dismiss } = useEntryToasts();
+  const ask = useFocusAfter(projects, fallback);
+  // Undo is pressed later than the render that offered it, so it reads the filter from here.
+  const view = useRef(status);
+  useEffect(() => void (view.current = status), [status]);
 
   const neighbor = (id: string) => {
     const at = projects.findIndex((p) => p.id === id);
     return (projects[at + 1] ?? projects[at - 1])?.id;
   };
 
+  /** An archive or a restore. Under All the row stays listed, so there is nothing to move to (CLK-242 B02). */
+  function leave(project: ProjectRowData, action: typeof archiveProjectAction) {
+    const drop = status === "all" ? undefined : ask({ gone: project.id, focus: neighbor(project.id) });
+    return action(project.id).then(
+      (r) => {
+        if (!r.ok) drop?.();
+        return r;
+      },
+      (e: unknown) => {
+        drop?.();
+        throw e;
+      },
+    );
+  }
+
   async function undo(project: ProjectRowData) {
-    wanted.current = { shown: project.id, focus: project.id };
+    // The pressed Undo goes with its message. In the Archived view the row it restores then leaves the list.
+    const drop = ask(view.current === "archived" ? { gone: project.id } : { shown: project.id, focus: project.id });
     const r = await restoreProjectAction(project.id).catch(actionFailure);
     if (typeof r === "string") {
+      drop();
       return push({ kind: "error", text: failureText(r, { tried: `undo archiving ${project.name}`, done: `archiving ${project.name} was undone` }) });
     }
+    if (!r.ok) drop();
     push(r.ok ? { kind: "info", text: `Restored ${project.name}.` } : { kind: "error", text: `${project.name} is still archived. ${r.message}` });
   }
 
@@ -45,15 +89,9 @@ export function useProjectChanges(projects: ProjectRowData[], fallback: React.Re
     toasts,
     dismiss,
     say: (text: string) => push({ kind: "info", text }),
-    archive(project: ProjectRowData) {
-      wanted.current = { gone: project.id, focus: neighbor(project.id) };
-      return archiveProjectAction(project.id);
-    },
+    archive: (project: ProjectRowData) => leave(project, archiveProjectAction),
     archived: (project: ProjectRowData) => push({ kind: "info", text: `Archived ${project.name}.`, undo: () => void undo(project) }),
-    restore(project: ProjectRowData) {
-      wanted.current = { gone: project.id, focus: neighbor(project.id) };
-      return restoreProjectAction(project.id);
-    },
+    restore: (project: ProjectRowData) => leave(project, restoreProjectAction),
     restored: (project: ProjectRowData) => push({ kind: "info", text: `Restored ${project.name}.` }),
   };
 }

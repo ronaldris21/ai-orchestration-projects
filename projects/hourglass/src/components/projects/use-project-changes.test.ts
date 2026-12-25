@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ArchiveStatus } from "@/server/catalog-common";
 import type { ProjectRowData } from "./projects-table";
 import { useProjectChanges } from "./use-project-changes";
 
@@ -21,28 +22,107 @@ const alpha = project("Alpha");
 const beta = project("Beta");
 
 beforeEach(() => {
-  actions.archiveProjectAction.mockResolvedValue({ ok: true });
-  actions.restoreProjectAction.mockResolvedValue({ ok: true });
+  actions.archiveProjectAction.mockReset().mockResolvedValue({ ok: true });
+  actions.restoreProjectAction.mockReset().mockResolvedValue({ ok: true });
 });
 afterEach(() => {
   cleanup();
   document.body.replaceChildren();
 });
 
-/** The hook over a plain page: the search box it falls back to. */
-function onPage() {
+/** The hook over a plain page: a search box and one menu button per listed row, as the table draws them. */
+function onPage(status: ArchiveStatus) {
   const search = document.body.appendChild(document.createElement("input"));
-  const hook = renderHook((rows: ProjectRowData[]) => useProjectChanges(rows, { current: search }), { initialProps: [alpha, beta] });
-  return { hook, search };
+  const list = document.body.appendChild(document.createElement("ul"));
+  const draw = (rows: ProjectRowData[]) => {
+    // A row that stays keeps its element, as React keeps it, so focus on it survives a reload.
+    for (const item of [...list.children] as HTMLElement[]) if (!rows.some((p) => p.id === item.dataset.itemId)) item.remove();
+    for (const p of rows) {
+      if (list.querySelector(`[data-item-id="${p.id}"]`)) continue;
+      const item = list.appendChild(document.createElement("li"));
+      item.dataset.itemId = p.id;
+      item.appendChild(document.createElement("button")).setAttribute("aria-label", `More actions for ${p.name}`);
+    }
+  };
+  draw([alpha, beta]);
+  const hook = renderHook(({ rows, view }) => useProjectChanges(rows, { current: search }, view), { initialProps: { rows: [alpha, beta], view: status } });
+  return {
+    changes: () => hook.result.current,
+    search,
+    menu: (p: ProjectRowData) => list.querySelector<HTMLButtonElement>(`[data-item-id="${p.id}"] button`)!,
+    /** The server's next answer: these rows, under this status filter. */
+    reload(rows: ProjectRowData[], view: ArchiveStatus = status) {
+      draw(rows);
+      hook.rerender({ rows: [...rows], view });
+    },
+  };
 }
 
-describe("useProjectChanges", () => {
+describe("useProjectChanges: focus after a change", () => {
+  it("goes to the neighbor's menu once the archived row has left", async () => {
+    const page = onPage("active");
+    page.menu(alpha).focus();
+    await act(async () => void (await page.changes().archive(alpha)));
+    page.reload([beta]);
+    expect(document.activeElement).toBe(page.menu(beta));
+  });
+
+  it("asks for no move under All, where the row stays listed (B02)", async () => {
+    const page = onPage("all");
+    page.menu(alpha).focus();
+    await act(async () => void (await page.changes().archive(alpha)));
+    page.reload([{ ...alpha, archived: true }, beta]);
+    (document.activeElement as HTMLElement).blur();
+    page.reload([beta]); // much later, a search leaves the archived row out
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("stays where the person went while the request was on its way (B02)", async () => {
+    const page = onPage("active");
+    page.menu(alpha).focus();
+    await act(async () => void (await page.changes().archive(alpha)));
+    page.search.focus();
+    page.reload([beta]);
+    expect(document.activeElement).toBe(page.search);
+  });
+
+  it.each([
+    ["refused", () => actions.archiveProjectAction.mockResolvedValue({ ok: false, message: "No." })],
+    ["lost", () => actions.archiveProjectAction.mockRejectedValue(new TypeError("Failed to fetch"))],
+  ])("drops the request when the action is %s", async (_, arrange) => {
+    arrange();
+    const page = onPage("active");
+    await act(async () => void (await page.changes().archive(alpha).catch(() => undefined)));
+    page.reload([beta]); // the row leaves for another reason
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("goes to the row an Undo brings back", async () => {
+    const page = onPage("active");
+    act(() => page.changes().archived(alpha));
+    page.reload([beta]);
+    await act(async () => page.changes().toasts[0]!.undo!());
+    page.reload([alpha, beta]);
+    expect(document.activeElement).toBe(page.menu(alpha));
+  });
+
+  it("goes to the search box when an Undo takes the row out of the Archived view", async () => {
+    const page = onPage("active");
+    act(() => page.changes().archived(alpha));
+    page.reload([alpha], "archived"); // the person looks at the archive, then presses Undo
+    await act(async () => page.changes().toasts[0]!.undo!());
+    page.reload([], "archived");
+    expect(document.activeElement).toBe(page.search);
+  });
+});
+
+describe("useProjectChanges: Undo", () => {
   it("says an Undo that got no answer may have gone through, in the words of the other lists", async () => {
     actions.restoreProjectAction.mockRejectedValue(new TypeError("Failed to fetch"));
-    const { hook } = onPage();
-    act(() => hook.result.current.archived(alpha));
-    await act(async () => hook.result.current.toasts[0]!.undo!());
-    expect(hook.result.current.toasts.at(-1)).toMatchObject({
+    const page = onPage("active");
+    act(() => page.changes().archived(alpha));
+    await act(async () => page.changes().toasts[0]!.undo!());
+    expect(page.changes().toasts.at(-1)).toMatchObject({
       kind: "error",
       text: "Couldn't confirm that archiving Alpha was undone: no answer from the server. Check your connection and try again.",
     });
