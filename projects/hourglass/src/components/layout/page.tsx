@@ -8,7 +8,7 @@ export function PageContainer({ className, ...props }: React.ComponentProps<"div
 /** The one h1 of a page, with the page's primary action on the right. */
 export function PageHeader({ title, actions }: { title: string; actions?: React.ReactNode }) {
   return (
-    <div className="flex min-h-10 items-center justify-between gap-4">
+    <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       {actions}
     </div>

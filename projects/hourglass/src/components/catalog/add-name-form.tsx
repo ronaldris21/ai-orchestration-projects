@@ -49,7 +49,7 @@ export function AddNameForm({ noun, add, inputRef, maxLength }: Props) {
           }}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
-          className="min-w-60 flex-1 @[740px]:w-64 @[740px]:flex-none"
+          className="min-w-0 flex-1 @[740px]:w-64 @[740px]:flex-none"
         />
         <Button type="submit" pending={pending} className="px-5">
           Add
