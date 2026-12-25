@@ -51,6 +51,7 @@ const TEXT = { except: DATE_CASES };
 
 beforeAll(async () => {
   process.env.DATABASE_URL = inject("databaseUrl");
+  process.env.BETTER_AUTH_URL ??= "http://localhost:3000";
   await db.insert(schema.user).values([
     { id: ids.user, name: "Owner", email: `garbage-${ids.user}@example.test` },
     { id: ids.member, name: "Member", email: `garbage-${ids.member}@example.test` },
