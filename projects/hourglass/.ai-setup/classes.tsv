@@ -54,7 +54,7 @@ sql-check-false-negative	destructive-sql-miss,contract-check-head-only	none
 sql-check-false-positive	dml-matches-fk-clause	none
 sr-only-escapes-scroller	-	none
 stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_SETUP_ROOT/bin/ai-patch-equiv (test: ai-setup/tests/ai-patch-equiv-cases.sh)
-stale-approval-accepted	guard-scope-follows-cwd	$AI_SETUP_ROOT/bin/_ai-lib.sh ai_review_verdict, called by bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
+stale-approval-accepted	guard-scope-follows-cwd	$AI_SETUP_ROOT/bin/_ai-lib.sh ai_review_verdict, called by bin/ai-merge, which judges each PR of a ticket by its own approval and refuses one labelled `blocked` (test: ai-setup/tests/ai-merge-cases.sh)
 stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	bin/ai-fresh-base
 stale-url-read	-	none
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
