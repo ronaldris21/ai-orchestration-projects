@@ -82,11 +82,15 @@ export function WeekField({ from, today, label, typedLabel = "Go to date", nav }
         }}
         typed={{ labels: [typedLabel], values: [from], onApply: ([day]) => weekOf(day!) }}
       >
-        <span data-testid="week-label" aria-live="polite" className="truncate tabular-nums">
+        <span data-testid="week-label" className="truncate tabular-nums">
           {start}
           {year}
         </span>
       </DateField>
+      {/* What a button holds is not read as a live region, so another week is said from here. */}
+      <p aria-live="polite" className="sr-only">
+        {label}
+      </p>
       <div className="flex shrink-0">
         {ARROWS.map((arrow) => (
           <Arrow key={arrow.name} from={from} nav={nav} {...arrow} />
