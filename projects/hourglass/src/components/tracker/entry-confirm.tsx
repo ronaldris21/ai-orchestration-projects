@@ -31,9 +31,7 @@ type Props = {
  * entries overlap (up to three, then "and N more"), a way back and a yes. The safe answer holds the focus.
  */
 export function EntryConfirm({ concerns, onFix, onConfirm, disabled, confirmLabel, backLabel = "Back to the times", floating = false, plain = false, takeFocus = true }: Props) {
-  const { overlap } = concerns;
-  const named = useEntriesNow(overlap?.entries ?? [], onFix);
-  const { notes, entries, more } = describeConcerns({ ...concerns, overlap: overlap && { ...overlap, entries: [...named] } }, useFormat().span);
+  const { notes, entries, more } = describeConcerns(useConcernsNow(concerns, onFix), useFormat().span);
   return (
     <div
       role="group"
@@ -77,13 +75,14 @@ export function EntryConfirm({ concerns, onFix, onConfirm, disabled, confirmLabe
 }
 
 /**
- * The entries the question names, as they are now (CLK-372). The server answered with what it saw, but a running timer goes
- * on: while one is named it is read again, and once stopped, here or in another tab, its line shows the end it got.
- * `onGone` drops the question when that entry is no longer there at all.
+ * The concerns, with the entries they name as they are now (CLK-372). The server answered with what it saw, but a running
+ * timer goes on: while one is named it is read again, and once stopped, here or in another tab, its line shows the end it
+ * got. `onGone` drops the question when that entry is no longer there at all.
  */
-function useEntriesNow(asked: readonly OverlapEntry[], onGone: () => void): readonly OverlapEntry[] {
+function useConcernsNow(concerns: Concerns, onGone: () => void): Concerns {
   const { timeZone } = useFormat();
-  const running = asked.find((e) => e.running);
+  const { overlap } = concerns;
+  const running = overlap?.entries.find((e) => e.running);
   const [read, setRead] = useState<{ of: OverlapEntry; now: OverlapEntry }>();
   const gone = useRef(onGone);
   useEffect(() => {
@@ -92,7 +91,8 @@ function useEntriesNow(asked: readonly OverlapEntry[], onGone: () => void): read
   useEffect(() => {
     if (running) return followRunning(running, timeZone, (now) => setRead({ of: running, now }), () => gone.current());
   }, [running, timeZone]);
-  return asked.map((e) => (e === read?.of ? read.now : e));
+  if (!overlap || !read) return concerns;
+  return { ...concerns, overlap: { ...overlap, entries: overlap.entries.map((e) => (e === read.of ? read.now : e)) } };
 }
 
 /**
@@ -107,13 +107,19 @@ function followRunning(asked: OverlapEntry, timeZone: string, show: (now: Overla
   let left = false;
   const same = (e: { id: string | null; startedAt: Date }) => (id ? e.id === id : e.startedAt.getTime() === asked.startedAt.getTime());
 
+  /** The running timer when it is the entry asked about, null when it is not, undefined when the server can't be read. */
+  const readRunning = async () => {
+    const snapshot = await getTimerAction().catch(() => undefined);
+    if (!snapshot) return undefined;
+    const live = snapshot.running && { ...snapshot.running, startedAt: new Date(snapshot.running.startedAt) };
+    return live && same(live) ? live : null;
+  };
   /** True once there is nothing more to read. A read that fails is tried again. */
   const read = async (): Promise<boolean> => {
     if (document.visibilityState !== "visible") return false;
-    const snapshot = await getTimerAction().catch(() => undefined);
-    if (!snapshot || left) return false;
-    const live = snapshot.running && { ...snapshot.running, startedAt: new Date(snapshot.running.startedAt) };
-    if (live && same(live)) {
+    const live = await readRunning();
+    if (live === undefined || left) return false;
+    if (live) {
       id = live.id;
       start = live.startedAt;
       show({ ...asked, description: live.description, startedAt: start });
