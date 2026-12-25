@@ -305,23 +305,28 @@ test.describe("Clients page", () => {
   });
 
   test("the restore question can be cancelled, or answered with the client only (CLK-193)", async ({ page, db, workspace }) => {
-    const id = await seedArchivedTogether(db, workspace, "Globex", 1);
+    // A long name without a space, on the narrowest phone: the question must still fit across.
+    const name = "HarborCoffeeRoastersAndProvisionsInternationalHoldings";
+    const id = await seedArchivedTogether(db, workspace, name, 1);
+    await page.setViewportSize({ width: 320, height: 700 });
     await page.goto("/clients?status=archived");
-    await restoreFromMenu(page, "Globex");
-    const dialog = page.getByRole("dialog", { name: "Restore Globex and its 1 project?" });
+    await restoreFromMenu(page, name);
+    const dialog = page.getByRole("dialog", { name: `Restore ${name} and its 1 project?` });
+    await expect(dialog).toBeVisible();
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "More actions for Globex" })).toBeFocused();
+    await expect(page.getByRole("button", { name: `More actions for ${name}` })).toBeFocused();
     expect(await isArchived(db, id)).toBe(true);
 
-    await restoreFromMenu(page, "Globex");
+    await restoreFromMenu(page, name);
     await dialog.getByRole("button", { name: "Restore client only" }).click();
     await expect(dialog).toHaveCount(0);
     const toast = page.getByTestId("client-toast");
-    await expect(toast).toContainText("Globex restored. Its archived projects stay archived.");
+    await expect(toast).toContainText(`${name} restored. Its archived projects stay archived.`);
     await expect(toast.getByRole("link", { name: "View archived projects" })).toBeVisible();
     expect(await isArchived(db, id)).toBe(false);
-    expect(await archivedProjects(db, id)).toEqual(["Globex 0"]);
+    expect(await archivedProjects(db, id)).toEqual([`${name} 0`]);
   });
 
   test("of two people answering the restore question, the second is told it was already restored (CLK-193)", async ({ page, context, db, workspace }) => {
