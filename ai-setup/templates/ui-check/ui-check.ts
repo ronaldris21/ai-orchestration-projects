@@ -1,5 +1,4 @@
-// Starts from the rows a test inserted, not from what the screen shows: every item must be drawn (or listed by its group),
-// readable and clickable. ai-setup/templates/ui-check/README.md says how a project uses it.
+// Starts from the rows a test inserted, not from the screen: each item must be drawn or in its group, readable and clickable (README.md).
 import type { Page } from "@playwright/test";
 
 export type Item = { id: string; name: string; mayGroup?: boolean };
@@ -24,7 +23,8 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
       const can = (overflow: string) => (up === html ? !/hidden|clip/.test(overflow) : /auto|scroll/.test(overflow));
       const box = up === html ? { left: 0, top: 0, right: html.clientWidth, bottom: html.clientHeight } : up.getBoundingClientRect();
       const r = rect();
-      up.scrollBy({ left: can(style.overflowX) ? gap(r.left, r.right, box.left, box.right) : 0, top: can(style.overflowY) ? gap(r.top, r.bottom, box.top, box.bottom) : 0, behavior: "instant" });
+      const moves = [{ left: can(style.overflowX) ? gap(r.left, r.right, box.left, box.right) : 0 }, { top: can(style.overflowY) ? gap(r.top, r.bottom, box.top, box.bottom) : 0 }];
+      for (const move of moves) up.scrollBy({ ...move, behavior: "instant" }); // one axis a call: a box that snaps sideways drops a scroll on both
     }
     await frames();
   };
