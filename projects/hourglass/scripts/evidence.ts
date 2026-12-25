@@ -1,6 +1,5 @@
-// `pnpm evidence <ID>`: scripts/e2e.ts with playwright.evidence.config.ts, which records into EVIDENCE_DIR. Nothing is
-// downloaded: where the ffmpeg build Playwright records with is missing, a folder of links to the cached browsers lets
-// the installed ffmpeg stand in for it.
+// `pnpm evidence <ID>`: scripts/e2e.ts with playwright.evidence.config.ts, recording into EVIDENCE_DIR. Nothing is downloaded:
+// if Playwright's own ffmpeg build is missing, a folder of links to the cached browsers lets the installed ffmpeg stand in.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -10,7 +9,6 @@ import { dirname, join } from "node:path";
 const dir = process.env.EVIDENCE_DIR;
 if (!dir) throw new Error("EVIDENCE_DIR is not set: run `ai-evidence-gif <ticket ID>`");
 const env: NodeJS.ProcessEnv = { ...process.env, EVIDENCE_ID: process.argv[2] };
-
 const from = (parent: string, name: string) => createRequire(parent).resolve(`${name}/package.json`);
 const core = dirname(from(from(from(import.meta.url, "@playwright/test"), "playwright"), "playwright-core"));
 const { browsers } = JSON.parse(readFileSync(join(core, "browsers.json"), "utf8")) as { browsers: { name: string; revision: string }[] };
