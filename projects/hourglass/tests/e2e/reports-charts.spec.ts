@@ -94,6 +94,25 @@ test("reports: group by tag counts an entry in each tag, shows (No tag), keeps t
   await expect(caption).toHaveCount(0);
 });
 
+/** Ten tags on the same hour: the ring folds two of them, which add up to more than the whole report. */
+async function seedTenTags(db: postgres.Sql, workspace: Workspace) {
+  await seedWeek(db, workspace);
+  const [entry] = await db<{ id: string }[]>`select id from time_entries where workspace_id = ${workspace.id} and project_id is null`;
+  const tags = await db<{ id: string }[]>`insert into tags ${db(Array.from({ length: 10 }, (_, i) => ({ workspace_id: workspace.id, name: `area ${i}` })))} returning id`;
+  await db`insert into time_entry_tags ${db(tags.map((t) => ({ time_entry_id: entry!.id, tag_id: t.id, workspace_id: workspace.id })))}`;
+}
+
+test('reports: "Other" for tags shows no duration or share, which would pass the report\'s total', async ({ page, db, workspace }) => {
+  await seedTenTags(db, workspace);
+  await page.goto(`${WEEK}&group=tag`);
+  await page.waitForLoadState("networkidle");
+  const other = page.getByTestId("donut-legend-row").filter({ hasText: "Other (" });
+  await expect(other).toHaveText(/^9Other \(\d+ tags\)$/);
+  await other.hover();
+  await expect(page.getByTestId("donut-tooltip")).toHaveText(/^Other \(\d+ tags\)$/);
+  await expect(page.getByTestId("donut-slice")).toHaveCount(9);
+});
+
 test("reports: a range over 31 days shows weekly bars", async ({ page, db, workspace }) => {
   await seedWeek(db, workspace);
   await page.goto(`/reports/summary?from=${addDays(monday, -35)}&to=${addDays(monday, 6)}`);

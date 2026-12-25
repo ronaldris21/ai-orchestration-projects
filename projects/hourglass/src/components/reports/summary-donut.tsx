@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { useFormat } from "@/lib/format/provider";
 import type { Formatter } from "@/lib/format";
-import { donutSlices, foldGroups, QUIET_SLICE, sliceColors } from "@/lib/reports/chart";
+import { donutSlices, foldGroups, otherRow, QUIET_SLICE, sliceColors } from "@/lib/reports/chart";
 import { formatPercent } from "@/lib/reports/percent";
 import type { Group } from "@/lib/reports/summary-url";
 import { cn } from "@/lib/utils";
@@ -19,16 +19,17 @@ const OTHER_SLICE = "color-mix(in oklab, var(--muted-foreground) 45%, var(--card
 const NUMBERED_FROM = 6;
 
 type Props = { groups: SummaryGroup[]; totalSeconds: number; grouping: Group };
-type Item = { key: string; name: string; client: string | null; color: string; duration: string; percent: string; share: number; offset: number; again: boolean };
+/** What a slice is worth in words; none for the "Other" of tags, whose sum is no time (see `otherRow`). */
+type Figures = { duration: string; percent: string } | null;
+type Item = { key: string; name: string; client: string | null; color: string; figures: Figures; share: number; offset: number; again: boolean };
 
-type Row = { key: string; id: string | null; name: string; client: string | null; seconds: number; own?: string | null };
+type Row = { key: string; id: string | null; name: string; client: string | null; seconds: number; labeled: boolean; own?: string | null };
 
 /** One row per slice: the biggest groups, and the rest folded into "Other". */
 function itemsOf({ groups, totalSeconds, grouping }: Props, fmt: Formatter): Item[] {
   const { shown, rest } = foldGroups(groups);
-  const other = rest.reduce((n, g) => n + g.seconds, 0);
-  const rows: Row[] = shown.map((g) => ({ key: g.key === null ? "none" : `key:${g.key}`, id: g.key, name: g.label, client: g.secondary, seconds: g.seconds, own: g.color }));
-  if (rest.length) rows.push({ key: "other", id: null, name: `Other (${rest.length} ${GROUP_NAMES[grouping]}s)`, client: null, seconds: other, own: undefined });
+  const rows: Row[] = shown.map((g) => ({ key: g.key === null ? "none" : `key:${g.key}`, id: g.key, name: g.label, client: g.secondary, seconds: g.seconds, labeled: true, own: g.color }));
+  if (rest.length) rows.push({ key: "other", id: null, client: null, ...otherRow(rest, grouping) });
   const slices = donutSlices(rows.map((r) => r.seconds));
   const series = sliceColors(rows.map((r) => r.id));
   const colors = rows.map((r, i) => (r.key === "other" ? OTHER_SLICE : grouping === "project" ? (r.own ?? QUIET_SLICE) : series[i]!));
@@ -39,8 +40,7 @@ function itemsOf({ groups, totalSeconds, grouping }: Props, fmt: Formatter): Ite
     color: colors[i]!,
     // Two projects can share a colour: the later one is hatched, so its slice and its row are still told apart.
     again: colors.indexOf(colors[i]!) < i,
-    duration: fmt.duration(r.seconds),
-    percent: formatPercent(r.seconds, totalSeconds),
+    figures: r.labeled ? { duration: fmt.duration(r.seconds), percent: formatPercent(r.seconds, totalSeconds) } : null,
     ...slices[i]!,
   }));
 }
@@ -86,8 +86,12 @@ export function SummaryDonut(props: Props) {
                 </span>
               )}
             </span>
-            <span className="shrink-0 tabular-nums">{item.duration}</span>
-            <span className="w-12 shrink-0 text-right text-muted-foreground tabular-nums">{item.percent}</span>
+            {item.figures && (
+              <>
+                <span className="shrink-0 tabular-nums">{item.figures.duration}</span>
+                <span className="w-12 shrink-0 text-right text-muted-foreground tabular-nums">{item.figures.percent}</span>
+              </>
+            )}
           </li>
         ))}
       </ul>
@@ -151,14 +155,18 @@ function Ring({ items, active, onActive, label }: { items: Item[]; active: numbe
 }
 
 /** The hole of the ring: the report's total, or the tooltip of the slice under the pointer, so it covers nothing. */
-function Center({ item, total }: { item: { name: string; duration: string; percent: string } | undefined; total: string }) {
+function Center({ item, total }: { item: { name: string; figures: Figures } | undefined; total: string }) {
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center tabular-nums">
       {item ? (
         <div role="tooltip" data-testid="donut-tooltip" className="w-28 text-xs">
           <div className="truncate font-medium">{item.name}</div>
-          <div className="text-sm font-semibold">{item.duration}</div>
-          <div className="text-muted-foreground">{item.percent}</div>
+          {item.figures && (
+            <>
+              <div className="text-sm font-semibold">{item.figures.duration}</div>
+              <div className="text-muted-foreground">{item.figures.percent}</div>
+            </>
+          )}
         </div>
       ) : (
         <span className="text-sm font-semibold">{total}</span>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFormatter, DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { startOfLocalDay } from "@/lib/time";
-import { axisTicks, bucketLabel, chartBuckets, donutSlices, foldGroups, QUIET_SLICE, sliceColors } from "./chart";
+import { axisTicks, bucketLabel, chartBuckets, donutSlices, foldGroups, otherRow, QUIET_SLICE, sliceColors } from "./chart";
 
 const HOUR = 3_600_000;
 const hours = (tz: string, from: string, to: string) => (startOfLocalDay(to, tz).getTime() - startOfLocalDay(from, tz).getTime()) / HOUR;
@@ -116,6 +116,19 @@ describe("foldGroups", () => {
     const { shown, rest } = foldGroups(groups(11));
     expect(shown.map((g) => g.seconds)).toEqual([11, 10, 9, 8, 7, 6, 5, 4]);
     expect(rest.map((g) => g.seconds)).toEqual([3, 2, 1]);
+  });
+});
+
+describe("otherRow", () => {
+  const rest = [{ seconds: 200 }, { seconds: 100 }];
+
+  it("adds up groups that don't overlap, and says how many there are", () => {
+    expect(otherRow(rest, "project")).toEqual({ name: "Other (2 projects)", seconds: 300, labeled: true });
+    expect(otherRow(rest.slice(1), "client")).toEqual({ name: "Other (1 client)", seconds: 100, labeled: true });
+  });
+
+  it("is sized by its tags' sum but not labeled with it, since tags overlap (B04)", () => {
+    expect(otherRow(rest, "tag")).toEqual({ name: "Other (2 tags)", seconds: 300, labeled: false });
   });
 });
 

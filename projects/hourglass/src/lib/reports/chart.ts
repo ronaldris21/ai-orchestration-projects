@@ -1,4 +1,5 @@
 import type { Formatter } from "@/lib/format";
+import type { Group } from "@/lib/reports/summary-url";
 import { addDays, startOfWeekDate, type WeekStart } from "@/lib/time";
 
 export type ChartUnit = "day" | "week" | "month";
@@ -88,6 +89,18 @@ export function foldGroups<T extends { seconds: number }>(groups: readonly T[]):
   if (groups.length <= MAX_SLICES) return { shown: groups, rest: [] };
   const bySize = [...groups].sort((a, b) => b.seconds - a.seconds);
   return { shown: bySize.slice(0, MAX_SLICES), rest: bySize.slice(MAX_SLICES) };
+}
+
+/**
+ * The folded groups as one slice. Its `seconds` size the arc. It is not `labeled` for tags: one entry counts in each
+ * of its tags, so their sum can pass the report's total and is no time to write down.
+ */
+export function otherRow(rest: readonly { seconds: number }[], grouping: Group): { name: string; seconds: number; labeled: boolean } {
+  return {
+    name: `Other (${rest.length} ${grouping}${rest.length === 1 ? "" : "s"})`,
+    seconds: rest.reduce((n, group) => n + group.seconds, 0),
+    labeled: grouping !== "tag",
+  };
 }
 
 const mix = (color: string, share: number) => `color-mix(in oklab, ${color} ${share}%, var(--foreground))`;
