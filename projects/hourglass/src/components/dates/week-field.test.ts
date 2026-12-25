@@ -53,6 +53,13 @@ describe("WeekField", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("hands over the day itself where its week starts before the first date there is", () => {
+    const go = vi.fn();
+    show({ go });
+    typeAndGo("Go to date", "2000-01-01");
+    expect(go).toHaveBeenCalledWith("2000-01-01");
+  });
+
   it("stays open and says so for a date that is not one", () => {
     const go = vi.fn();
     show({ go }, "Go to the week of");

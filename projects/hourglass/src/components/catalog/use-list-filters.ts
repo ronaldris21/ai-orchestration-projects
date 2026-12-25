@@ -54,6 +54,12 @@ export function useListFilters(search: string): ListFilters {
     startTransition(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
   }
 
+  function clearAll(keys: string[]) {
+    clearTimeout(timer.current);
+    setQueryState("");
+    navigate({ q: "" }, Object.fromEntries(keys.map((key) => [key, null])));
+  }
+
   return {
     query,
     // 250 ms after typing stops.
@@ -66,19 +72,11 @@ export function useListFilters(search: string): ListFilters {
       clearTimeout(timer.current);
       navigate({ status, q: query });
     },
-    clearSearch() {
-      clearTimeout(timer.current);
-      setQueryState("");
-      navigate({ q: "" });
-    },
+    clearSearch: () => clearAll([]),
     setParams(next) {
       clearTimeout(timer.current);
       navigate({ q: query }, next);
     },
-    clearAll(keys) {
-      clearTimeout(timer.current);
-      setQueryState("");
-      navigate({ q: "" }, Object.fromEntries(keys.map((key) => [key, null])));
-    },
+    clearAll,
   };
 }

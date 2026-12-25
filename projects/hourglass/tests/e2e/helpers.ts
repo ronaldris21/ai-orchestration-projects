@@ -65,7 +65,7 @@ export async function logOut(page: Page) {
   await expect(page).toHaveURL(/\/login$/);
 }
 
-/** The one date control of Calendar, Reports and Timesheet. The reports' one carries its dates as data-from, data-to and data-preset. */
+/** The one date control, of the page on screen. */
 export const dateField = (page: Page) => page.getByTestId("date-trigger");
 
 const chooseDates = (page: Page) => page.getByRole("dialog", { name: "Choose dates" });
