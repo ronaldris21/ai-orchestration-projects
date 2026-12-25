@@ -79,7 +79,9 @@ started=$(now_ms)
 wait_max=$(to_ms "${AI_SLOT_WAIT_MAX:-480}"); backoff=$(to_ms "${AI_SLOT_WAIT_BASE:-15}"); backoff_cap=$(to_ms "${AI_SLOT_WAIT_CAP:-60}")
 deadline=$((started + wait_max))
 git fetch -q origin 2>/dev/null || echo "ai-slot: fetch failed; refs may be stale" >&2
-behind=$(git rev-list --count origin/dev..origin/main -- ai-setup 2>/dev/null || echo 0)
+# :/ is the repository root: a bare path is read from the current folder. A count git cannot make is not 0 in silence.
+behind=$(git rev-list --count origin/dev..origin/main -- :/ai-setup) ||
+  { behind=0; echo "ai-slot: cannot tell whether origin/dev lacks ai-setup commits from main (git's error is above)" >&2; }
 [[ "$behind" == 0 ]] || echo "ai-slot: origin/dev lacks $behind ai-setup commit(s) from main; use \$AI_SETUP_ROOT tools, and the orchestrator syncs main into dev" >&2
 exists=""
 if git show-ref --verify --quiet "refs/heads/$branch" || git show-ref --verify --quiet "refs/remotes/origin/$branch"; then exists=1; fi
