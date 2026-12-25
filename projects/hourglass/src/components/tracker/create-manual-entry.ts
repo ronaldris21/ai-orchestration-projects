@@ -19,6 +19,11 @@ function idOf(entry: Omit<NewManualEntry, "confirmed">): string | undefined {
   return unsettled.id;
 }
 
+/** A question or no answer leaves the add unsettled, so the next send has the same id. Any other answer ends it. */
+function settle(r: Awaited<ReturnType<typeof createEntryAction>> | undefined): void {
+  if (r && (r.ok || r.code !== "confirm")) unsettled = null;
+}
+
 export async function createManualEntry(entry: NewManualEntry): Promise<Created> {
   try {
     const r = await createEntryAction({
@@ -31,8 +36,7 @@ export async function createManualEntry(entry: NewManualEntry): Promise<Created>
       tagIds: entry.tags.map((t) => t.id),
       confirmed: entry.confirmed,
     });
-    // A question or no answer leaves the add unsettled, so the next send has the same id. Anything else ends it.
-    if (r && (r.ok || r.code !== "confirm")) unsettled = null;
+    settle(r);
     if (r?.ok) return { ok: true, seconds: r.value.durationSeconds };
     if (r?.code === "confirm") return { ok: false, concerns: fromConcernsWire(r.concerns) };
     return { ok: false, error: r?.error ?? NETWORK_ERROR };

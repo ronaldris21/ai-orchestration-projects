@@ -112,7 +112,7 @@ const form = (fields: Record<string, unknown>) => {
 describe("time entry actions", () => {
   const START = "2026-12-02T09:00:00Z";
   const END = "2026-12-02T10:00:00Z";
-  const manual = { description: "d", billable: false, startAt: START, endAt: END };
+  const manual = { id: undefined, description: "d", billable: false, startAt: START, endAt: END };
 
   it("startTimerAction", async () => {
     await expectNoServerError((g) => timer.startTimerAction(g, ids.running));
