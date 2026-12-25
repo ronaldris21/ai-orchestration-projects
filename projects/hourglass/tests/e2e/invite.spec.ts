@@ -1,5 +1,6 @@
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
 import { signUp, uniqueEmail } from "./helpers";
+import { invitePerson, tab } from "./team-steps";
 
 test.describe("in Nadia Studio", () => {
   test.use({ workspaceName: "Nadia Studio" });
@@ -8,11 +9,9 @@ test.describe("in Nadia Studio", () => {
     const inviteeEmail = uniqueEmail("lena");
 
     await page.goto("/team");
-    await page.getByLabel("Add new member").fill(inviteeEmail);
-    await page.getByLabel("Role", { exact: true }).selectOption("admin");
-    await page.getByRole("button", { name: "Invite" }).click();
-    const link = (await page.getByTestId("invite-link").textContent())?.trim() ?? "";
+    const link = await invitePerson(page, inviteeEmail, "admin");
     expect(link).toMatch(/\/invite\/[\w-]+$/);
+    await tab(page, "Pending invites").click();
     await expect(page.getByTestId("invite-row")).toContainText(inviteeEmail);
 
     const inviteeContext = await browser.newContext(SIGNED_OUT);
@@ -34,10 +33,12 @@ test.describe("in Nadia Studio", () => {
 
     // The owner sees the new member with the invited role, and the invite is no longer pending.
     await page.reload();
+    await expect(page.getByText("No pending invites", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("invite-row")).toHaveCount(0);
+    await tab(page, "Members").click();
     await expect(page.getByTestId("member-row")).toHaveCount(2);
     const row = page.getByTestId("member-row").filter({ hasText: "Lena Lead" });
     await expect(row.getByTestId("role-badge")).toHaveText("Admin");
-    await expect(page.getByTestId("invite-row")).toHaveCount(0);
 
     // A link works once.
     await invitee.goto(link);
@@ -49,9 +50,7 @@ test.describe("in Nadia Studio", () => {
 
   test("an invite link with a tampered token shows not-found copy and never offers to join", async ({ page, browser }) => {
     await page.goto("/team");
-    await page.getByLabel("Add new member").fill(uniqueEmail("tamper"));
-    await page.getByRole("button", { name: "Invite" }).click();
-    const link = (await page.getByTestId("invite-link").textContent())?.trim() ?? "";
+    const link = await invitePerson(page, uniqueEmail("tamper"));
     const token = link.split("/invite/")[1] ?? "";
     expect(token.length).toBeGreaterThan(8);
     const flipped = token.slice(0, -1) + (token.endsWith("a") ? "b" : "a");
@@ -71,7 +70,7 @@ test.describe("in Nadia Studio", () => {
     await signedOut.close();
 
     // The real link is still pending: tampering didn't consume it.
-    await page.goto("/team");
+    await page.goto("/team?tab=invites");
     await expect(page.getByTestId("invite-row")).toHaveCount(1);
   });
 });

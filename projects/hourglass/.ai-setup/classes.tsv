@@ -2,6 +2,8 @@
 # one row per class, in LC_ALL=C order, so two PRs rarely add in the same place; after an edit: LC_ALL=C sort -o classes.tsv classes.tsv
 account-existence-oracle	success-reset-observable,shared-lane-reset,restore-moves-eviction-order,undo-entangles-ceiling-window	tests/integration/login-ceiling.test.ts (tests 8, 13, 13b, 13c, 13d), src/server/rate-limit.test.ts (U-evict, U-trace)
 ambient-env-skips-gate	env-interpolated-into-gate,gate-fails-open-on-unset-env,inherited-ci-priority,env-leaks-into-test-waiter	projects/hourglass/tests/unit/reserved-email-env.test.ts (compose literals), projects/hourglass/tests/integration/reserved-email.test.ts (unset APP_ENV refuses); projects/hourglass/scripts/lib/ci-queue.test.ts (stubs CI_PRIORITY=release around every queue test), projects/hourglass/tests/integration/ci-slots.test.ts and fixtures/ci-slot-run.ts (every waiter names its class)
+ambient-git-env-writes-caller-repo	hook-git-index-overwritten	ai-setup/tests/ai-selftest-cases.sh (a pre-commit hook in a linked worktree keeps its staged work)
+broken-hook-reported-ok	missing-hook-script-unnoticed	$AI_SETUP_ROOT/bin/ai-selftest (hook scripts, events read from hooks.json; test: ai-setup/tests/ai-selftest-cases.sh)
 budget-bound-undercounted	connection-ceiling-misses-source,derived-limit-no-floor	tests/integration/login-ceiling.test.ts (test 14), src/server/rate-limit.test.ts (U-cap)
 button-variants-without-cn	buttonvariants-without-cn-loses-border	projects/hourglass/eslint.config.mjs, projects/hourglass/tests/unit/button-variants-cn.test.ts
 cd-undoes-rollback	-	none
@@ -35,6 +37,7 @@ hook-fails-closed	-	ai-setup/tests/ai-load-gate-unit.cjs ("never refused" rows: 
 host-overload-test-run	host-load-gate,ci-timeout-from-load	bin/ai-load-gate (NODE_OPTIONS preload via ai-session-start) + bin/ai-guard (tamper); tests/ai-load-gate-cases.sh
 image-env-drift	dockerfile-env-app-setting,compose-csp-setting	projects/hourglass/scripts/lib/dockerfile-env.test.ts, projects/hourglass/tests/unit/compose-logging.test.ts
 interrupt-recovery-race	-	none
+item-hidden-or-covered	entry-behind-another,clipped-label	projects/hourglass/tests/e2e/ui-check/ui-check.spec.ts, projects/hourglass/tests/unit/ui-check.test.ts
 late-answer-steals-focus	-	projects/hourglass/tests/e2e/clients.spec.ts (an answer that arrives after typing or clicking leaves focus where it is)
 lenient-deploy-options	ignored-argument-defaults-to-production	projects/hourglass/scripts/lib/command-args.test.ts
 lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-shape	projects/clockify/eslint.config.mjs
@@ -56,6 +59,7 @@ outcome-misstated-to-user	-	projects/hourglass/tests/e2e/clients.spec.ts (a seco
 page-redirect-under-loading	streamed-200-redirect,loading-tsx-redirect	projects/hourglass/scripts/lib/quality.test.ts (pageRedirectProblems, run by pnpm quality)
 pending-undo-dropped	-	projects/hourglass/tests/e2e/clients.spec.ts (a notice without an Undo leaves a kept Undo alone)
 pipeline-silent-noop	pnpm-pipeline-nothing-to-run	projects/hourglass/tests/unit/pipeline-entry.test.ts
+plugin-version-not-bumped	agent-change-not-shipped	$AI_SETUP_ROOT/bin/ai-selftest (authors run it before a PR; test: ai-setup/tests/ai-selftest-cases.sh)
 prod-isolation-gap	smoke-writes-leak-to-prod,rehearsal-env-unpinned	none
 prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/unit/compose-memory.test.ts + pnpm mem check
 release-gate-env-drift	ci-vs-release-config,regression-env-mismatch	projects/hourglass/scripts/lib/e2e-server.test.ts (pnpm test:unit: CI e2e server vs release-gate container settings)
