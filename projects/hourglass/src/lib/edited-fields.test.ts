@@ -91,7 +91,7 @@ describe("the range Save works with (CLK-418)", () => {
 });
 
 /**
- * Every component with a form, a save on leaving or on Enter, or a Save button is in one of these lists. A new one is
+ * Every component with a form, a save on leaving or on Enter, or a Save label is in one of these lists. A new one is
  * red until it is in one: an editor of saved values takes the rule above, or waits in `STILL_TO_DO`.
  */
 const USES_THE_RULE = ["components/tracker/entry-time-editor.tsx", "components/tracker/inline-edit.tsx"];
@@ -120,6 +120,7 @@ const NOTHING_TO_OVERWRITE: Record<string, string> = {
   "components/catalog/add-name-form.tsx": "creates",
   "components/tracker/manual-entry-form.tsx": "creates",
   "components/tracker/entry-confirm.tsx": "the buttons of an editor, no field",
+  "components/tracker/entry-row.tsx": "names the overlap question's yes; its fields are the editors above",
   "components/tracker/picker-panel.tsx": "writes on a pick",
   "components/tracker/timer-bar.tsx": "saves a description only once it is typed",
   "components/timesheet/timesheet-cell.tsx": "saves only typed text, dropped when the cell changes",
@@ -135,7 +136,7 @@ const NOTHING_TO_OVERWRITE: Record<string, string> = {
 describe("the editors that save on Save or on leaving (CLK-418)", () => {
   const src = join(__dirname, ".."); // jsdom gives import.meta.url no file scheme
   const source = (file: string) => readFileSync(join(src, file), "utf8");
-  const SAVES = /<form\b|\bonSubmit\b|\bonBlur\s*=|type="submit"|\.key [!=]== "Enter"|>\s*Save\b[^<{]*</;
+  const SAVES = /<form\b|\bonSubmit\b|\bonBlur\s*=|type="submit"|\.key [!=]== "Enter"|>\s*Save\b[^<{]*<|["'`]Save\b/;
   const found = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx") && SAVES.test(source(f)));
   const listed = [...USES_THE_RULE, ...STILL_TO_DO, ...Object.keys(NOTHING_TO_OVERWRITE)];
 

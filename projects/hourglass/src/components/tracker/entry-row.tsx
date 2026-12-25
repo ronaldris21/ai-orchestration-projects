@@ -4,12 +4,12 @@ import { Play } from "lucide-react";
 import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/lib/format/provider";
-import { type Concerns, editEntryDuration, type EntrySpan } from "@/lib/time";
+import { type Concerns, editEntryDuration, type EntrySpan, type MovedTimes } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { EntryConfirm } from "./entry-confirm";
 import { BillableMark, DescriptionField, EntryFields, fieldEdits } from "./entry-fields";
 import { EntryMenu } from "./entry-menu";
-import { EntryTimeEditor, type MovedTimes } from "./entry-time-editor";
+import { EntryTimeEditor } from "./entry-time-editor";
 import { InlineEdit } from "./inline-edit";
 import type { ProjectRef, TagRef } from "./picker-types";
 import type { RowActions, RowChange } from "./use-entry-actions";
@@ -88,7 +88,7 @@ type Editing = ReturnType<typeof useEntryEditing>;
 export function TimesField({ entry, timeZone, actions, below }: { entry: EntryView; timeZone: string; actions: RowActions; below?: React.ReactNode }) {
   const range = useFormat().timeRange(entry.startedAt, entry.endedAt);
   return (
-    <EntryTimeEditor entry={entry} timeZone={timeZone} onSave={(times, confirmed) => actions.change(entry, timesChange(entry, times), confirmed)}>
+    <EntryTimeEditor entry={entry} timeZone={timeZone} onSave={(times, confirmed, onRefused) => actions.change(entry, timesChange(entry, times), confirmed, onRefused)}>
       <span className="text-muted-foreground tabular-nums @[560px]:text-right">
         {range.text}
         {range.extraDays > 0 && <sup className="ml-0.5 text-xs font-medium text-primary">+{range.extraDays}</sup>}

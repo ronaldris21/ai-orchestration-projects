@@ -5,21 +5,10 @@ import { Input, Label } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEditedFields } from "@/lib/edited-fields";
 import { useFormat } from "@/lib/format/provider";
-import { type Concerns, editEntryRange, editedEndOffset, type EntrySpan, occurrenceNotes, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
+import { type Concerns, editEntryRange, editedEndOffset, type EntrySpan, type MovedTimes, movedTimes, occurrenceNotes, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
 import { ClockNotes } from "./clock-notes";
 import { SaveOrConfirm } from "./entry-confirm";
 type Range = Extract<TimeEdit, { ok: true }>;
-/** The times a Save changes. One that is left out stays as the server has it. */
-export type MovedTimes = { startAt?: Date; endAt?: Date };
-
-/** `range` without the times the entry already has, or null when it has both. */
-function movedTimes({ startAt, endAt }: Range, entry: EntrySpan): MovedTimes | null {
-  const moved = {
-    ...(startAt.getTime() !== entry.startedAt.getTime() && { startAt }),
-    ...(endAt.getTime() !== entry.endedAt.getTime() && { endAt }),
-  };
-  return moved.startAt || moved.endAt ? moved : null;
-}
 
 /** The overlap question and the range it is about. */
 type Asked = { range: Range; concerns: Concerns };
@@ -33,8 +22,11 @@ function standing(asked: Asked | null, preview: TimeEdit): Asked | null {
 type Props = {
   entry: EntrySpan;
   timeZone: string;
-  /** Saves the changed times. Answers the overlap question when the server wants a yes first (nothing was saved), else null. */
-  onSave: (times: MovedTimes, confirmed: boolean) => Promise<Concerns | null>;
+  /**
+   * Saves the changed times. Answers the overlap question when the server wants a yes first (nothing was saved), else
+   * null. `onRefused` is called for any other refusal, which is told elsewhere: the editor then stays as typed.
+   */
+  onSave: (times: MovedTimes, confirmed: boolean, onRefused: () => void) => Promise<Concerns | null>;
   children: React.ReactNode;
 };
 
@@ -50,18 +42,7 @@ export function EntryTimeEditor({ entry, timeZone, onSave, children }: Props) {
         {children}
       </PopoverTrigger>
       <PopoverContent align="end" aria-label="Edit time" className="w-[min(18rem,calc(100vw-1rem))] p-3">
-        {open && (
-          <RangeForm
-            entry={entry}
-            timeZone={timeZone}
-            onCancel={() => setOpen(false)}
-            onSave={async (times, confirmed) => {
-              const asked = await onSave(times, confirmed);
-              if (!asked) setOpen(false);
-              return asked;
-            }}
-          />
-        )}
+        {open && <RangeForm entry={entry} timeZone={timeZone} onClose={() => setOpen(false)} onSave={onSave} />}
       </PopoverContent>
     </Popover>
   );
@@ -69,7 +50,7 @@ export function EntryTimeEditor({ entry, timeZone, onSave, children }: Props) {
 
 const clockInput = "text-center tabular-nums";
 
-function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | "timeZone" | "onSave"> & { onCancel: () => void }) {
+function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "timeZone" | "onSave"> & { onClose: () => void }) {
   // `entry` moves on under the open editor, and Save writes only what was typed over it (CLK-418).
   const { shown, values, type, leave } = useEditedFields<RangeFields>(rangeFields(entry, timeZone));
   const [refused, setRefused] = useState(false);
@@ -96,11 +77,13 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
   const save = async (range: Range, confirmed: boolean) => {
     if (saving) return;
     const times = movedTimes(range, entry);
-    if (!times) return onCancel(); // nothing to write
+    if (!times) return onClose(); // nothing to write
     setSaving(true);
-    const concerns = await onSave(times, confirmed);
+    let refused = false;
+    const concerns = await onSave(times, confirmed, () => (refused = true));
     setSaving(false);
     setAsked(concerns && { range, concerns });
+    if (!concerns && !refused) onClose();
   };
 
   return (
@@ -134,7 +117,7 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
         size="sm"
         asked={question?.concerns ?? null}
         disabled={saving}
-        onCancel={onCancel}
+        onCancel={onClose}
         onFix={() => {
           setAsked(null);
           endRef.current?.focus();

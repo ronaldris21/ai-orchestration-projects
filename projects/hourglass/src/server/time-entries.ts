@@ -485,6 +485,18 @@ async function overlapAfterMove(tx: Tx, row: TimeEntry, times: TimePlanTimes): P
   return overlap;
 }
 
+const DAY_SECONDS = 86_400;
+const CHANGED_ELSEWHERE = "This entry changed somewhere else. Reload and try again.";
+
+/**
+ * True when exactly one new side would make a finished entry shorter than a day into one of a day or more: its sender
+ * had not seen where the other side now is (CLK-418). A range that long on purpose is sent with both sides.
+ */
+function stretched(row: TimeEntry, sent: { startAt?: Date; endAt?: Date }, start: Date, end: Date | null): boolean {
+  if (!sent.startAt === !sent.endAt || !row.endedAt || !end) return false;
+  return secondsBetween(row.startedAt, row.endedAt) < DAY_SECONDS && secondsBetween(start, end) >= DAY_SECONDS;
+}
+
 type TimePlanTimes = Partial<Pick<TimeEntry, "startedAt" | "endedAt" | "durationSeconds">>;
 type TimePlan = { ok: true; times: TimePlanTimes } | { ok: false; result: EntryResult<never> };
 
@@ -495,6 +507,7 @@ async function planTimes(tx: Tx, row: TimeEntry, startAt: Date | undefined, endA
   const end = endAt ?? row.endedAt;
   const problem = end ? rangeProblem(start, end) : runningProblem(start, await dbNow(tx));
   if (problem) return { ok: false, result: { ok: false, code: "invalid", error: problem, fieldErrors: { [endAt ? "endAt" : "startAt"]: [problem] } } };
+  if (stretched(row, { startAt, endAt }, start, end)) return { ok: false, result: fail("conflict", CHANGED_ELSEWHERE) };
   return { ok: true, times: end ? { startedAt: start, endedAt: end, durationSeconds: secondsBetween(start, end) } : { startedAt: start } };
 }
 
