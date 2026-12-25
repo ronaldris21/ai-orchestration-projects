@@ -53,6 +53,7 @@ case "$1 $2" in
       b=$(cat "$d/branch"); state=OPEN m=""; h=$(git -C "$o" rev-parse -q --verify "refs/heads/$b" || git -C "$o" rev-parse -q --verify "refs/pull/$n/head") || continue
       [ ! -f "$d/merged" ] || { state=MERGED; m=$(cat "$d/merged"); h=$(git -C "$o" rev-parse "$m^2"); }
       [ ! -f "$d/closed" ] || state=CLOSED
+      [ ! -f "$d/head" ] || h=$(cat "$d/head")
       jq -n --argjson n "$n" --arg s "$state" --arg b "$b" --arg h "$h" --arg m "$m" --argjson fork "$([ -f "$d/fork" ] && echo true || echo false)" \
         '{number:$n,state:$s,headRefName:$b,headRefOid:$h,isCrossRepository:$fork,mergeCommit:(if $m == "" then null else {oid:$m} end)}'
     done | jq -s . |
@@ -61,7 +62,9 @@ case "$1 $2" in
       elif mode list-stale; then jq 'map(if .number == 7 then .state = "OPEN" else . end)'
       elif mode list-no-merge-commit; then jq 'map(.mergeCommit = null)'
       elif mode list-unknown-merge-commit; then jq 'map(if .mergeCommit then .mergeCommit.oid = "1" * 40 else . end)'
-      else cat; fi ;;
+      else cat; fi |
+      if [[ " $* " == *" --state open "* ]]; then jq 'map(select(.state == "OPEN"))'; else cat; fi |
+      if mode search-lags && [[ " $* " == *" --search "* ]]; then jq 'map(select(.number != 8))'; else cat; fi ;;
   "pr ready") mode ready-fails && exit 1; mv "$d/draft" "$d/was-draft"; mode retarget-on-ready && echo main > "$d/base"; exit 0 ;;
   "pr merge")
     touch "$FAKE/tried"
@@ -431,6 +434,7 @@ records() { cat "$ticket" "$ai/log.tsv" | cksum; }
 # same <label>: the run just made ended well and changed neither the ticket nor log.tsv.
 same() { if [ $rc -eq 0 ] && [ "$(records)" = "$before" ]; then ok "$1"; else bad "$1 ($(detail))"; fi; }
 X=1111111111111111111111111111111111111111
+new_line='A rejection or any other line newer than the approval of #7 holds it: the reviewer writes a new line for #7'
 
 # Either order. The second PR takes its base round, so it then holds the first one's reviewed commits too.
 two; run 7 "$A"; waits "two PRs: the first lands and the ticket stays in review" 7 '#8'
@@ -445,7 +449,8 @@ before=$(records); run 8 "$B"; same "two PRs, other order: the first, run again,
 two; says "reviewer · REVIEW APPROVED @ $A"; run 7 "$A"; round8; run 8 "$B"; leaves "two PRs: the second lands although the first one's approval is the newer line" 8
 
 # Lines that still count.
-two; says "reviewer · REVIEW CHANGES @ $B. 1 blocking."; run 7 "$A"; waits "a REVIEW CHANGES on the other PR does not stop this one" 7 '#8'
+two; says "reviewer · REVIEW CHANGES @ $B. 1 blocking."; refused "a REVIEW CHANGES on the other PR stops this one while it is open" "approval" 0
+reapprove; run; waits "until the reviewer writes a new line for this PR" 7 '#8'
 two; says "reviewer · REVIEW CHANGES @ $A. 1 blocking."; refused "a newer REVIEW CHANGES on this PR cancels its approval" "approval" 0
 two; run 8 "$B"; merge_dev; says "reviewer · REVIEW CHANGES @ $A"; refused "the same after the other PR landed" "approval" 1
 for c in "a short SHA:REVIEW CHANGES @ ${B:0:12}" "an unknown SHA:REVIEW CHANGES @ $X" "no SHA:REVIEW CHANGES: 1 blocking" \
@@ -453,6 +458,12 @@ for c in "a short SHA:REVIEW CHANGES @ ${B:0:12}" "an unknown SHA:REVIEW CHANGES
   two; says "reviewer · ${c#*:}"; refused "two PRs: a line with ${c%%:*} counts" "approval" 0; done
 two; says "reviewer · REVIEW CHANGES @ $A. PR #8, 1 blocking."; refused "two PRs: the words 'PR #8' prove nothing about this PR's own commit" "approval" 0
 two; old=$(G rev-parse dev); run 8 "$B"; merge_dev; says "reviewer · REVIEW CHANGES @ $old"; refused "an old base commit that belongs to no PR still counts" "approval" 1
+
+# The same for approvals, the only lines that can be set aside while the PR is open.
+two; says "reviewer · REVIEW APPROVED @ ${B:0:12}"; refused "two PRs: an approval with a short SHA counts" "approval" 0
+two; says "reviewer · REVIEW APPROVED @ $X"; refused "two PRs: an approval with an unknown SHA counts" "approval" 0
+two; says "reviewer · REVIEW APPROVED @ $B, and the approved one too"; refused "two PRs: an approval that is not the exact verdict form counts" "approval" 0
+two; old=$(G rev-parse dev); run 8 "$B"; merge_dev; says "reviewer · REVIEW APPROVED @ $old"; refused "an approval of an old base commit that belongs to no PR counts" "approval" 1
 
 # The list: an answer that cannot be read, or that may be cut off, sets nothing aside.
 for m in list-fails list-empty list-garbage list-full list-partial; do
@@ -484,11 +495,12 @@ before=$(records); run; same "and a further run changes nothing"
 two t/T-1-x; says "reviewer · REVIEW CHANGES @ $A. 1 blocking."; refused "stacked: a line on the lower PR's commit counts for the upper one" "approval" 0 8 "$B"
 refused "stacked: and for the lower one" "approval" 0
 two t/T-1-x; run 7 "$A"; waits "stacked: the upper PR's line does not stop the lower one" 7 '#8'
-round8; says "reviewer · REVIEW CHANGES @ $A"; run 8 "$B"; leaves "stacked, lower landed: its lines no longer count for the upper PR" 8
+round8; says "reviewer · REVIEW CHANGES @ $A"; refused "stacked, lower landed: a rejection of it still counts for the upper PR" "approval" 1 8 "$B"
+says "reviewer · REVIEW APPROVED @ $B"; says "reviewer · REVIEW APPROVED @ $A"; run 8 "$B"; leaves "stacked, lower landed: its approval does not" 8
 
 # A rejection built on the approved commit may be of a commit this PR had and dropped, while another PR still holds it.
 two t/T-1-x; says "reviewer · REVIEW CHANGES @ $B. 1 blocking."; refused "a rejected commit built on the approved one counts while the PR is open" "approval" 0
-yes_no "and the refusal says why and what to do" grep -q 'a rejected commit built on the approved one; the reviewer writes a new line for #7' "$FAKE/err"
+yes_no "and the refusal says why and what to do" grep -q "$new_line" "$FAKE/err"
 reapprove; run; waits "a fresh line for this PR lets it through" 7 '#8'
 two t/T-1-x; run 7 "$A"; says "reviewer · REVIEW CHANGES @ $B. 1 blocking."; run 7 "$A"
 yes_no "once merged, a later rejection of the upper PR does not stop the bookkeeping" [ "$rc $(grep -c 'PR #7 merged' "$ticket")" = "0 1" ]
@@ -496,7 +508,9 @@ yes_no "once merged, a later rejection of the upper PR does not stop the bookkee
 # A stacked PR can land this one's commits on another base: that proves nothing about a line on them.
 two t/T-1-x; echo main > "$FAKE/pr8/base"; gh pr merge 8 --merge --match-head-commit "$B" 2>/dev/null
 says "reviewer · REVIEW CHANGES @ $A. 1 blocking."; refused "a line on this PR's own unlanded commit counts, though a stacked PR landed it elsewhere" "approval" 1
-# The search index can still list the merged PR as open.
+two t/T-1-x; echo main > "$FAKE/pr8/base"; gh pr merge 8 --merge --match-head-commit "$B" 2>/dev/null; by_hand
+says "reviewer · REVIEW CHANGES @ $A. 1 blocking."; refused "once merged, a rejection of this PR's own commit still stops the bookkeeping, though a stacked PR landed it elsewhere" "approval" 2
+# GitHub can still list the merged PR as open.
 fresh; mode list-stale; run; landed "the merged PR listed as still open does not keep its own ticket in review"
 
 # Only refs/pull/8/head still has the commits of a closed PR whose branch was deleted.
@@ -517,6 +531,27 @@ batched() {
 two; batched; merge_dev; run; leaves "the other PR landed through a batch" 7
 for m in list-no-merge-commit list-unknown-merge-commit; do
   two; batched; merge_dev; mode "$m"; refused "after a batch, $m sets nothing aside" "approval" 0; done
+
+# While the PR is open every rejection counts, whichever PR it is about: a history can be shared and rewritten, so commits
+# do not prove which PR a rejection was about.
+# rewrite <git args>: PR 7's branch gets another history, and a green record for its new head $H.
+rewrite() { S fetch -q origin; S "$@" >/dev/null 2>&1; S push -qf origin HEAD:t/T-1-x HEAD:refs/pull/7/head; H=$(S rev-parse HEAD); record "$H"; }
+# holds8 <branch>: PR 8, whose head is PR 7's present one.
+holds8() { mkdir "$FAKE/pr8"; echo "$1" > "$FAKE/pr8/branch"; echo dev > "$FAKE/pr8/base"; echo "$H" > "$FAKE/pr8/head"; S push -qf origin "$H:refs/pull/8/head"; }
+fresh; rewrite commit --amend -m amended; says "reviewer · REVIEW CHANGES @ $H. 1 blocking."; holds8 t/T-1-y; rewrite reset --hard "$A"
+refused "a rejection counts after an amend, though another PR holds its commit" "approval" 0
+yes_no "and the refusal says what to do" grep -q "$new_line" "$FAKE/err"
+for c in "another open PR:t/T-1-y" "a closed PR on the same branch:t/T-1-x"; do
+  fresh; dev_moves projects/p/src/other.ts; rewrite rebase origin/dev; says "reviewer · REVIEW CHANGES @ $H. 1 blocking."; holds8 "${c#*:}"
+  [ "${c#*:}" = t/T-1-y ] || touch "$FAKE/pr8/closed"
+  dev_moves projects/p/src/more.ts; rewrite rebase origin/dev
+  refused "a rejection counts after a rebase, though its commit is held by ${c%%:*}" "approval" 0
+  says "reviewer · REVIEW APPROVED @ $H"; run 7 "$H"; yes_no "and a new line for this PR lets it through" [ "$rc $(merges)" = "0 1" ]
+done
+two; says "reviewer · REVIEW CHANGES @ $B"; says "reviewer · REVIEW APPROVED @ $B"; refused "a rejection of the other PR counts, though that PR is approved again" "approval" 0
+
+# The open PRs are listed directly: the search index can lag behind.
+two; reapprove; mode search-lags; run 7 "$A"; waits "an open PR that the search does not find yet keeps the ticket in review" 7 '#8'
 
 # --- The label `blocked`
 fresh; touch "$FAKE/draft"; echo blocked > "$FAKE/labels"; refused "a PR labelled blocked is refused, and the label named" "read PR: .*label .blocked." 0
