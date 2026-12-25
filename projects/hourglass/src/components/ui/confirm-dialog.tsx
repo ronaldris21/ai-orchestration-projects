@@ -99,7 +99,7 @@ export function ConfirmDialog({ request, onClose, returnFocus }: Props) {
 
   return (
     <Dialog open={request !== null} onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-w-sm has-data-alternative:max-w-md" initialFocus={shown?.focusConfirm ? confirmRef : cancelRef} finalFocus={returnFocus} aria-busy={pending || undefined}>
+      <DialogContent className="max-w-sm has-data-alternative:max-w-md has-data-alternative:wrap-anywhere" initialFocus={shown?.focusConfirm ? confirmRef : cancelRef} finalFocus={returnFocus} aria-busy={pending || undefined}>
         <div className="flex flex-col gap-2">
           <DialogTitle>{shown?.title}</DialogTitle>
           <DialogPrimitive.Description className="text-sm text-muted-foreground">{shown?.description}</DialogPrimitive.Description>
