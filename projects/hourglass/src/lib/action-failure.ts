@@ -65,6 +65,22 @@ export const failureReason = (failure: ActionFailure) => (failure === "other-wor
 const REFUSED = new Set<ActionFailure>(WORKSPACE_FAILURES);
 const DID_NOT_RUN = new Set<ActionFailure>(["signed-out", "outdated"]);
 
+/** The action did not run, so nothing was changed by it. */
+export const didNotRun = (failure: ActionFailure) => DID_NOT_RUN.has(failure) || REFUSED.has(failure);
+
+/**
+ * For a caller that words the failure itself: the action's answer, or why it gave none. The workspace the page shows
+ * is noted before the action is sent.
+ */
+export async function orFailure<T>(run: () => Promise<T>): Promise<T | ActionFailure> {
+  const before = shownWorkspace();
+  try {
+    return await run();
+  } catch (error) {
+    return actionFailure(error, before);
+  }
+}
+
 /** `tried` reads after "Couldn't", `done` after "Couldn't confirm that". `done: null` is a read, which changes nothing. */
 export type ActionWords = { tried: string; done: string | null };
 

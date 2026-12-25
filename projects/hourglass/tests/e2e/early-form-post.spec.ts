@@ -141,6 +141,20 @@ test("an owner changes the currency and saves a rate, each pressed before the sc
   expect([...rows]).toEqual([{ currency: "EUR", rate_minor: 5000 }]);
 });
 
+// The list pages' add form is a client function for the same reason (CLK-397).
+test("a client added with a press before the scripts load is sent once they arrive", async ({ page, db, workspace }) => {
+  const loadScripts = await openEarly(page, "/clients");
+  await page.getByLabel("New client name").fill("Early Client");
+  await submitted(page, async () => {
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    loadScripts();
+  });
+  await expect(page.getByTestId("client-row")).toContainText(["Early Client"]);
+  await expect(page).toHaveURL(/\/clients$/);
+  const rows = await db`select name from clients where workspace_id = ${workspace.id}`;
+  expect([...rows]).toEqual([{ name: "Early Client" }]);
+});
+
 test("switching workspace and saving the profile work when pressed before the scripts load", async ({ page, db, workspace }) => {
   const other = `Other ${workspace.id.slice(0, 8)}`;
   const [row] = await db<{ id: string }[]>`insert into workspaces (name) values (${other}) returning id`;
