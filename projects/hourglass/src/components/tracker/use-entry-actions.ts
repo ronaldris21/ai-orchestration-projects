@@ -67,8 +67,9 @@ export function useEntryActions() {
           if (r.code === "confirm") return fromConcernsWire(r.concerns);
           if (!timed) dispatch({ type: "revert", id: entry.id, view });
           const { current } = r;
-          // A row on screen holds itself while an editor is open (CLK-413), so it can take the new times at once.
-          if (current?.endAt) dispatch({ type: "patch", id: entry.id, patch: spanView(current.startAt, current.endAt), entry });
+          // A row on screen holds itself while an editor is open (CLK-413), so it can take the new times at once. No
+          // `entry` here: that is for this tab's own edits, and keeps on screen a row the list no longer has.
+          if (current?.endAt) dispatch({ type: "patch", id: entry.id, patch: spanView(current.startAt, current.endAt) });
           fail(current && typed !== undefined ? `${r.error} You typed "${typed}".` : r.error);
           onRefused?.();
           return null;

@@ -149,7 +149,7 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
   const { edits, actions, toasts, dismiss, readAsked } = useEntryActions();
   const { list, loading, loadMore, problem } = useEntryList({ firstPage, loadOlder, loadSince, readAsked }, releaseStopped);
   const shown = useMemo(() => applyEdits(list.entries, edits), [list.entries, edits]);
-  const { placed, current, hold } = useHeldRows(shown, list.workspaceId, edits.removed);
+  const { placed, current, hold } = useHeldRows(shown, list.workspaceId, edits);
   const weeks = useMemo(() => groupEntriesByWeekAndDay(placed, { timeZone, weekStartsOn, now }), [placed, timeZone, weekStartsOn, now]);
   const { hasOlder } = list;
   const emptyRange = list.empty?.label;

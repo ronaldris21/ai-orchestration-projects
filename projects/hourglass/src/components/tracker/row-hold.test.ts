@@ -41,6 +41,12 @@ describe("placeHeld (CLK-413)", () => {
     expect(placeHeld([b], later, "w", []).placed.map((e) => e.startedAt)).toEqual([b.startedAt, was.startedAt]);
   });
 
+  it("shows what this tab learnt of a held row the list lost, still under the start it is held at (CLK-422)", () => {
+    const { placed, current } = placeHeld([b], held, "w", [], { a: { startedAt: moved.startedAt } });
+    expect(current.get("a")!.startedAt).toEqual(moved.startedAt);
+    expect(placed.map((e) => e.startedAt)).toEqual([b.startedAt, was.startedAt]);
+  });
+
   it("keeps a held row the list no longer has, but not one this tab removed", () => {
     expect(placeHeld([b], held, "w", []).placed).toEqual([b, was]);
     expect(placeHeld([b], held, "w", ["a"]).placed).toEqual([b]);

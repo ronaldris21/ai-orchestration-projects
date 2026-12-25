@@ -41,15 +41,26 @@ function actions(page: Page) {
   return sent;
 }
 
-test("the end of an entry past midnight is changed without a question, and only the end is written", async ({ page, db, workspace }) => {
+test("the end of an entry past midnight is changed without a question, and only the end is sent; over an unread start it is refused first", async ({ page, db, workspace }) => {
   const id = await openEditor(page, db, workspace, at("23:00", 3), at("01:00", 2));
   await field(page, "End time").fill("01:30");
   await expect(editor(page).locator("sup")).toHaveText("+1");
-  // A newer start this tab has not read: only a write of the end alone keeps it.
+  const saves: string[] = [];
+  page.on("request", (r) => r.method() === "POST" && r.headers()["next-action"] && r.postData()?.includes('"endAt"') && saves.push(r.postData()!));
+  // A newer start this tab has not read: nothing is stored until the person has been shown it (CLK-422).
   await db`update time_entries set ${db({ started_at: at("22:00", 3), duration_seconds: 3 * 3600 })} where id = ${id}`;
+  await save(page);
+  await expect(page.getByTestId("entry-toast")).toContainText("This entry's times changed somewhere else");
+  await expect(field(page, "Start time")).toHaveValue("22:00");
+  await expect(field(page, "End time")).toHaveValue("01:30");
+  await expect(question(page)).toHaveCount(0);
+  expect(await storedRange(db, id)).toEqual([at("22:00", 3), at("01:00", 2)]);
   await save(page);
   await expect(editor(page)).toHaveCount(0);
   await expect.poll(() => storedRange(db, id)).toEqual([at("22:00", 3), at("01:30", 2)]);
+  // Both saves sent the end alone: an undefined start travels as "$undefined".
+  const sent = saves.map((body) => (JSON.parse(body) as [string, { startAt?: string; endAt?: string }])[1]);
+  expect(sent.map((p) => [p.startAt ?? "$undefined", p.endAt])).toEqual(Array(2).fill(["$undefined", at("01:30", 2).toISOString()]));
 });
 
 test("an end that would make an entry past midnight far longer is asked about; No keeps the text and saves nothing", async ({ page, db, workspace }) => {

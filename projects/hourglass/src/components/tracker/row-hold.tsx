@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { Edits } from "./entry-edits";
 import type { EntryView } from "./entry-row";
 
 /**
@@ -47,7 +48,7 @@ function inPlace(entries: EntryView[], held: ReadonlyMap<string, Held[string]>):
  * longer has it (deleted or moved out of the loaded days elsewhere; not one this tab `removed`). `current` has what each
  * held row shows: the newest entry the list holds, so that an editor goes on following it.
  */
-export function placeHeld(entries: EntryView[], held: Held, workspaceId: string, removed: readonly string[]) {
+export function placeHeld(entries: EntryView[], held: Held, workspaceId: string, removed: readonly string[], patched: Edits["patched"] = {}) {
   const mine = new Map(Object.entries(held).filter(([, h]) => h.workspaceId === workspaceId));
   if (inPlace(entries, mine)) return { placed: entries, current: NONE };
   const current = new Map<string, EntryView>();
@@ -59,16 +60,18 @@ export function placeHeld(entries: EntryView[], held: Held, workspaceId: string,
   });
   for (const [id, { at, entry }] of mine) {
     if (current.has(id) || removed.includes(id)) continue;
-    current.set(id, entry);
-    placed.push({ ...entry, startedAt: at });
+    // A row the list lost still takes what this tab learnt of it since: the times a refused save answered with (CLK-422).
+    const newest = { ...entry, ...patched[id] };
+    current.set(id, newest);
+    placed.push({ ...newest, startedAt: at });
   }
   return { placed, current };
 }
 
 /** `placeHeld` over the list on screen, with the function its rows hold themselves with. */
-export function useHeldRows(entries: EntryView[], workspaceId: string, removed: readonly string[]) {
+export function useHeldRows(entries: EntryView[], workspaceId: string, { removed, patched }: Edits) {
   const [held, setHeld] = useState<Held>({});
-  const rows = useMemo(() => placeHeld(entries, held, workspaceId, removed), [entries, held, workspaceId, removed]);
+  const rows = useMemo(() => placeHeld(entries, held, workspaceId, removed, patched), [entries, held, workspaceId, removed, patched]);
   const latest = useRef({ rows, workspaceId });
   useEffect(() => {
     latest.current = { rows, workspaceId };
