@@ -11,7 +11,7 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
   type Box = { left: number; right: number; top: number; bottom: number };
   type Position = "center" | "start" | "end";
   const positions: Position[] = ["center", "start", "end"];
-  const page = document.documentElement;
+  const html = document.documentElement;
   const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   const shown = (e: Element) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   const cut = (a: Box, b: Box) => ({ left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) });
@@ -20,9 +20,9 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
   const reveal = async (rect: () => Box, el: Element, at: Position) => {
     const gap = (from: number, to: number, start: number, end: number) => (at === "start" ? from - start : at === "end" ? to - end : (from + to - start - end) / 2);
     for (let up = el.parentElement; up; up = up.parentElement) {
-      const style = getComputedStyle(up !== page ? up : getComputedStyle(page).overflow !== "visible" ? page : document.body);
-      const can = (overflow: string) => (up === page ? !/hidden|clip/.test(overflow) : /auto|scroll/.test(overflow));
-      const box = up === page ? { left: 0, top: 0, right: page.clientWidth, bottom: page.clientHeight } : up.getBoundingClientRect();
+      const style = getComputedStyle(up !== html ? up : getComputedStyle(html).overflow !== "visible" ? html : document.body);
+      const can = (overflow: string) => (up === html ? !/hidden|clip/.test(overflow) : /auto|scroll/.test(overflow));
+      const box = up === html ? { left: 0, top: 0, right: html.clientWidth, bottom: html.clientHeight } : up.getBoundingClientRect();
       const r = rect();
       up.scrollBy({ left: can(style.overflowX) ? gap(r.left, r.right, box.left, box.right) : 0, top: can(style.overflowY) ? gap(r.top, r.bottom, box.top, box.bottom) : 0, behavior: "instant" });
     }
@@ -31,7 +31,7 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
   // What can be seen without scrolling: the window, cut by every scrolling box around the item.
   const viewOf = (el: Element) => {
     let view: Box = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
-    for (let up = el.parentElement; up && up !== document.body && up !== page; up = up.parentElement) {
+    for (let up = el.parentElement; up && up !== document.body && up !== html; up = up.parentElement) {
       if (/auto|scroll/.test(getComputedStyle(up).overflow)) view = cut(view, up.getBoundingClientRect());
     }
     return view;
@@ -44,7 +44,7 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
   // The boxes that cut a line of `holder`: inside the item every one that isn't `visible`, outside it those that can't scroll.
   const clipOf = (holder: Element, el: Element) => {
     const clip: Box = { left: -1e9, right: 1e9, top: -1e9, bottom: 1e9 };
-    for (let up: Element | null = holder; up && up !== document.body && up !== page; up = up.parentElement) {
+    for (let up: Element | null = holder; up && up !== document.body && up !== html; up = up.parentElement) {
       const style = getComputedStyle(up);
       const cuts = (overflow: string) => overflow !== "visible" && (el.contains(up) || !/auto|scroll/.test(overflow));
       const box = up.getBoundingClientRect();
