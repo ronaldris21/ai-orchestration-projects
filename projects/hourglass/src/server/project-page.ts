@@ -40,7 +40,9 @@ function orderOf({ sort, dir }: Order, trackedSeconds: SQL.Aliased<string | null
   return [turn(name), id];
 }
 
-async function projectRows(tx: Tx, ctx: PageContext, where: SQL, order: Order, window: { limit: number; offset: number }) {
+type Read = { where: SQL; order: Order; limit: number; offset: number };
+
+async function projectRows(tx: Tx, ctx: PageContext, { where, order, limit, offset }: Read) {
   const all = trackedPerProject(tx, ctx).as("tracked");
   const select = () =>
     tx
@@ -52,8 +54,8 @@ async function projectRows(tx: Tx, ctx: PageContext, where: SQL, order: Order, w
   const rows = await joined
     .where(where)
     .orderBy(...orderOf(order, all.seconds))
-    .limit(window.limit)
-    .offset(window.offset);
+    .limit(limit)
+    .offset(offset);
   const sums = await trackedPerProject(tx, ctx, rows.map((r) => r.project.id));
   const seconds = new Map(sums.map((s) => [s.projectId, Number(s.seconds)]));
   return rows.map((r) => ({ ...r.project, clientName: r.clientName, trackedSeconds: seconds.get(r.project.id) ?? 0 }));
@@ -79,7 +81,7 @@ export async function pageProjects(ctx: PageContext, q: Query): Promise<Page<Pro
   const where = and(...catalogFilter(projects, ctx, q), clientClause(q.clientId))!;
   const page = await readPage(getDb(), q.page, {
     count: (tx) => tx.$count(projects, where),
-    rows: (tx, window) => projectRows(tx, ctx, where, q, window),
+    rows: (tx, window) => projectRows(tx, ctx, { where, order: q, ...window }),
   });
   const unfiltered = (q.status ?? "active") === "active" && !q.search?.trim() && q.clientId === undefined;
   return { ...page, nothingYet: unfiltered && page.count === 0 && !(await hasProjects(ctx)) };
