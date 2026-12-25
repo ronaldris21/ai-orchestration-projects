@@ -33,6 +33,13 @@ describe("layoutDay: position", () => {
     expect(span(layoutDay([e], "2026-01-14", opts("Asia/Tokyo"))[0]!)).toEqual([1380, 1440]);
   });
 
+  it("keeps an entry of no length, also one exactly at midnight, on that day only", () => {
+    const at = (time: string) => entry(time, time);
+    expect(layoutDay([at("2026-03-11T09:00:00Z")], "2026-03-11", opts())).toHaveLength(1);
+    const midnight = at("2026-03-11T00:00:00Z");
+    expect(["2026-03-10", "2026-03-11", "2026-03-12"].map((d) => layoutDay([midnight], d, opts()).length)).toEqual([0, 1, 0]);
+  });
+
   it("leaves out entries that belong to other days", () => {
     const others = [entry("2026-03-10T09:00:00Z", "2026-03-10T10:00:00Z"), entry("2026-03-12T09:00:00Z", "2026-03-12T10:00:00Z")];
     expect(layoutDay(others, "2026-03-11", opts())).toEqual([]);
@@ -178,6 +185,15 @@ describe("arrange, rule 2: a box drawn taller than its time", () => {
   });
 });
 
+describe("arrange: a lane kept to a drawn end is free again at that second", () => {
+  it("draws two lanes, not three, when the third entry starts right there", () => {
+    // The first is drawn to 08:32:10, which comes out a hair later than the third one's start.
+    const list = [["08:08:10", "08:28:00"], ["08:28:00", "08:50:00"], ["08:32:10", "08:58:00"]].map(([from, to]) => entry(`${DAY}T${from}Z`, `${DAY}T${to}Z`));
+    const items = arrange(layoutDay(list, DAY, opts()), { minMinutes: 24, width: WIDE });
+    expect(items.map((i) => i.columns)).toEqual([2, 2, 2]);
+  });
+});
+
 describe("arrange, rule 3: the longest entry of a cluster comes first", () => {
   it("puts the 75-minute entry left of the 35-minute one it overlaps, on a phone too", () => {
     expect(drawn(arranged(["09:50-10:25", "10:00-11:15"], { width: PHONE }))).toEqual(["09:50-10:25 @1/2", "10:00-11:15 @0/2"]);
@@ -207,6 +223,12 @@ describe("arrange, rule 4: lanes of at least 28 px, then a +N chip", () => {
 
   it("keeps the longest one drawn when it starts last", () => {
     expect(drawn(arranged(["09:00-10:00", "09:05-10:05", "09:10-10:10", "09:15-13:00"], { width: PHONE }))).toEqual(["09:00-10:00 @1/2", "09:15-13:00 @0/2", "[09:05-10:05 09:10-10:10] +2"]);
+  });
+
+  it("hides nothing while a kept lane is free: the 14:00 entry takes the one that is empty from 13:00", () => {
+    const day = ["09:00-10:00", "09:00-10:00", "09:00-12:00", "09:05-13:00", "12:30-16:00", "14:00-15:00"];
+    const items = arranged(day, { width: PHONE });
+    expect(drawn(items)).toEqual(["09:00-12:00 @1/2", "09:05-13:00 @0/2", "12:30-16:00 @1/2", "14:00-15:00 @0/2", "[09:00-10:00 09:00-10:00] +2"]);
   });
 
   it("lists every entry of a gathered stack that finds no lane", () => {
@@ -248,10 +270,25 @@ function boxOf(item: Item, { minMinutes, width }: Required<Zoom>) {
   return { top: item.startMinute, bottom: Math.max(item.endMinute, item.startMinute + minMinutes), left, right: left + (item.column === item.columns ? item.reservedPx : lane) };
 }
 
+const meets = (a: ReturnType<typeof boxOf>, b: ReturnType<typeof boxOf>) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 0.01 && b.top < a.bottom - 0.01;
+
+/** What stands behind a "+N" although one of the lanes beside it is empty from its top to its drawn end. */
+function hiddenBesideAFreeLane(blocks: DayBlock<BlockEntry>[], items: Item[], zoom: Required<Zoom>): string[] {
+  // The same day in a column with room for every lane: each entry or stack that would be drawn.
+  const all = arrange(blocks, { ...zoom, width: 100_000 });
+  return items.filter((i) => i.kind === "stack" && i.reason === "lanes").flatMap((chip) => {
+    const drawnItems = items.filter((i) => i !== chip).map((i) => boxOf(i, zoom));
+    const behind = all.filter((i) => listed(i).every((b) => listed(chip).includes(b)));
+    const lanes = Array.from({ length: chip.columns }, (_, column) => column);
+    const isFree = (item: Item, column: number) => !drawnItems.some((box) => meets(box, boxOf({ ...item, column, columns: chip.columns, reservedPx: chip.reservedPx }, zoom)));
+    return behind.filter((item) => lanes.some((column) => isFree(item, column))).map((item) => `${range(item)} is behind +N beside a free lane`);
+  });
+}
+
 /** Everything a reader could complain about on one day: [] means nothing is hidden, covered or invented. */
 function complaints(blocks: DayBlock<BlockEntry>[], zoom: Required<Zoom>): string[] {
   const items = arrange(blocks, zoom);
-  const out: string[] = [];
+  const out = hiddenBesideAFreeLane(blocks, items, zoom);
   const shown = items.flatMap(listed).map((b) => b.entry.id);
   if ([...shown].sort().join() !== blocks.map((b) => b.entry.id).sort().join()) out.push("an entry is missing or drawn twice");
   const short = (i: Item) => i.endMinute - i.startMinute < zoom.minMinutes;
@@ -259,7 +296,7 @@ function complaints(blocks: DayBlock<BlockEntry>[], zoom: Required<Zoom>): strin
     const box = boxOf(item, zoom);
     const least = item.column === item.columns ? CHIP_PX : MIN_LANE_PX;
     if (box.right - box.left < least - 0.01) out.push(`${range(item)} is ${box.right - box.left} px wide`);
-    if (item.kind === "stack" && item.reason === "short" && item.blocks.some((b) => b.endMinute - b.startMinute >= GROUP_UNDER_MINUTES)) out.push(`${range(item)} gathers a long entry`);
+    if (item.kind === "stack" && item.reason === "short" && item.blocks.some(({ entry: e }) => e.endedAt!.getTime() - e.startedAt.getTime() >= GROUP_UNDER_MINUTES * 60_000)) out.push(`${range(item)} gathers a long entry`);
     // One line of text, under whatever covers the top of the box.
     const text = { ...box, top: box.top + item.insetMinutes, bottom: box.top + item.insetMinutes + zoom.minMinutes };
     if (text.bottom > box.bottom + 0.01) out.push(`${range(item)} has no room for its text`);
@@ -267,8 +304,8 @@ function complaints(blocks: DayBlock<BlockEntry>[], zoom: Required<Zoom>): strin
       // box.ts draws a short one above a tall one, and otherwise the later above the earlier.
       const above = other !== item && (short(other) === short(item) ? i > at : short(other));
       const o = boxOf(other, zoom);
-      const meets = o.left < text.right - 1 && text.left < o.right - 1 && o.top < text.bottom - 0.01 && text.top < o.bottom - 0.01;
-      if (above && meets) out.push(`${range(other)} covers the text of ${range(item)}`);
+      if (above && meets(o, text)) out.push(`${range(other)} covers the text of ${range(item)}`);
+      if (i > at && meets({ ...o, bottom: other.endMinute }, { ...box, bottom: item.endMinute })) out.push(`${range(other)} overlaps ${range(item)} in the same lane`);
     });
   });
   return out;
@@ -294,18 +331,23 @@ describe("arrange: nothing is hidden, cut or covered", () => {
     for (const minMinutes of zooms) for (const width of [PHONE, DESKTOP, 270, WIDE]) expect(complaints(dayOf(times), { minMinutes, width }), `${minMinutes} min, ${width} px`).toEqual([]);
   });
 
-  it("holds for a thousand made-up days", () => {
+  it("holds for five hundred made-up days: other zones, clock changes, seconds, zero-length and overnight entries", () => {
     // A small fixed generator: the same days on every run.
     let seed = 394;
     const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
-    for (let day = 0; day < 1000; day++) {
-      const times = Array.from({ length: 2 + random(12) }, () => {
-        const start = 480 + random(300);
-        const minutes = [random(15), 15 + random(10), 15 + random(60), 60 + random(240)][random(4)]!;
-        return `${clock(start)}-${clock(start + minutes)}`;
+    const pick = <T>(from: readonly T[]) => from[random(from.length)]!;
+    for (let day = 0; day < 500; day++) {
+      const [date, timeZone] = pick([[DAY, "UTC"], ["2026-03-08", "America/New_York"], ["2026-11-01", "America/New_York"], ["2026-10-04", "Australia/Lord_Howe"]] as const);
+      const first = Date.parse(`${date}T00:00:00Z`) - 120 * 60_000 + random(18 * 60) * 60_000;
+      const spread = pick([20, 90, 300, 1400]);
+      const list = Array.from({ length: pick([2, 6, 12, 30]) }, () => {
+        const start = first + random(spread) * 60_000 + pick([0, 0, random(60)]) * 1000;
+        const minutes = pick([0, random(15), 15 + random(10), 15 + random(60), 60 + random(240)]);
+        return entry(new Date(start).toISOString(), new Date(start + minutes * 60_000).toISOString());
       });
-      const zoom = { minMinutes: zooms[random(zooms.length)]!, width: [PHONE, DESKTOP, 270, WIDE][random(4)]! };
-      expect(complaints(dayOf(times), zoom), `${times.join(" ")} at ${JSON.stringify(zoom)}`).toEqual([]);
+      const zoom = { minMinutes: pick(zooms), width: pick([77, PHONE, DESKTOP, 270, WIDE]) };
+      const blocks = layoutDay(list, date, opts(timeZone));
+      expect(complaints(blocks, zoom), `day ${day}: ${blocks.map(range).join(" ")} at ${JSON.stringify(zoom)}`).toEqual([]);
     }
   });
 });

@@ -149,7 +149,8 @@ function gatherShorts<T extends BlockEntry>(blocks: readonly DayBlock<T>[], minM
 function laneEnd(item: Timed, items: readonly Timed[], minMinutes: number): number {
   const end = drawnEnd(item, minMinutes);
   const tight = (later: Timed) => later !== item && later.startMinute >= item.endMinute && reaches(item, later, minMinutes) && drawnEnd(later, minMinutes) - end < minMinutes - HAIR;
-  return items.some(tight) ? end : item.endMinute;
+  // A hair short, so that an item starting right at the drawn end finds the lane free.
+  return items.some(tight) ? end - HAIR : item.endMinute;
 }
 
 /** An item with the time it needs its lane for. */
@@ -182,14 +183,29 @@ function assignLanes<T extends BlockEntry>(cluster: readonly Laned<T>[]): { lane
   return { laned: laned.map((part) => ({ ...part, column: moved(part.column) })), lanes: ends.length };
 }
 
-/** Step 4. All lanes when each gets the minimum width; else the first ones that fit beside a "+N" chip, which stands for the rest. */
+/** Whether two items need their lanes at the same time. One of no length still takes its place at its start. */
+const together = (a: Timed, b: Timed) => a.startMinute === b.startMinute || (a.startMinute < b.endMinute && b.startMinute < a.endMinute);
+
+/** Moves each item past the first `kept` lanes into one of those that is free for all its time, if there is one. */
+function fillKept<T extends BlockEntry>(laned: readonly Laned<T>[], kept: number): Laned<T>[] {
+  const out = [...laned];
+  out.forEach((late, i) => {
+    if (late.column < kept) return;
+    const free = Array.from({ length: kept }, (_, column) => column).find((column) => !out.some((l) => l.column === column && together(l, late)));
+    if (free !== undefined) out[i] = { ...late, column: free };
+  });
+  return out;
+}
+
+/** Step 4. All lanes when each gets the minimum width; else the first ones that fit beside a "+N" chip, which stands for what has no room in them. */
 function fitLanes<T extends BlockEntry>(cluster: readonly Laned<T>[], width: number): Placed<T>[] {
   const { laned, lanes } = assignLanes(cluster);
   const place = (item: Item<T>, column: number, columns: number, reservedPx: number): Placed<T> => ({ ...item, column, columns, reservedPx, insetMinutes: 0 });
   if (lanes === 1 || lanes <= Math.floor(width / MIN_LANE_PX)) return laned.map((l) => place(l.item, l.column, lanes, 0));
   const kept = Math.max(1, Math.floor((width - CHIP_PX) / MIN_LANE_PX));
-  const hidden = laned.filter((l) => l.column >= kept).flatMap((l) => blocksOf(l.item)).sort(byStart);
-  return [...laned.filter((l) => l.column < kept).map((l) => place(l.item, l.column, kept, CHIP_PX)), place(stackOf("lanes", hidden), kept, kept, CHIP_PX)];
+  const filled = fillKept(laned, kept);
+  const hidden = filled.filter((l) => l.column >= kept).flatMap((l) => blocksOf(l.item)).sort(byStart);
+  return [...filled.filter((l) => l.column < kept).map((l) => place(l.item, l.column, kept, CHIP_PX)), place(stackOf("lanes", hidden), kept, kept, CHIP_PX)];
 }
 
 /** Where a placed item is across the column, in pixels. */
