@@ -44,9 +44,15 @@ for (const path of FILES) {
       unread.destroy();
       await getsTheFile("closed while it was sent");
 
-      const making = await send(page, "GET", path);
-      await expect.poll(ask).toBe(YOURS);
-      making.destroy();
+      // The two requests can arrive in either order: only when the raw one was first is there a file being made to close.
+      let making: Socket | undefined;
+      const askWhileMade = async () => {
+        making?.destroy();
+        making = await send(page, "GET", path);
+        return ask();
+      };
+      await expect.poll(askWhileMade).toBe(YOURS);
+      making!.destroy();
       await getsTheFile("closed while it was made");
 
       const head = await send(page, "HEAD", path);
