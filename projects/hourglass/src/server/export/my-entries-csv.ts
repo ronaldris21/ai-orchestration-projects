@@ -46,6 +46,14 @@ const ENTRY_TEXT_BYTES = sql`octet_length(${timeEntries.description})
   + coalesce((select sum(octet_length(t.name)) from time_entry_tags l join tags t on t.workspace_id = l.workspace_id and t.id = l.tag_id
       where l.time_entry_id = ${timeEntries.id} and l.workspace_id = ${timeEntries.workspaceId}), 0)`;
 
+/**
+ * The most tags one file takes, counting each entry's own. A loaded tag costs far more memory than its name has bytes:
+ * 2.5 million of them alone took 319 MB of that heap. Ten on every entry of the fullest file is 73 MB.
+ */
+const MAX_EXPORT_TAGS = 10 * MAX_EXPORT_ENTRIES;
+
+const ENTRY_TAGS = sql`(select count(*) from time_entry_tags l where l.time_entry_id = ${timeEntries.id} and l.workspace_id = ${timeEntries.workspaceId})`;
+
 const SHORTER = "Export them in shorter date ranges from Reports, Detailed.";
 
 const tooMany = (count: number) => {
@@ -57,11 +65,14 @@ const TOO_MUCH_TEXT = `Your time entries hold more than ${MAX_EXPORT_TEXT_BYTES 
 /** Why these rows can't be one file, or null. Counted and measured in the database, before a row is read. */
 async function tooBig(ex: Executor, where: SQL | undefined): Promise<string | null> {
   const [sums] = await ex
-    .select({ count: sql<string>`count(*)`, bytes: sql<string>`coalesce(sum(${ENTRY_TEXT_BYTES}), 0)::bigint` })
+    .select({ count: sql<string>`count(*)`, bytes: sql<string>`coalesce(sum(${ENTRY_TEXT_BYTES}), 0)::bigint`, tags: sql<string>`coalesce(sum(${ENTRY_TAGS}), 0)::bigint` })
     .from(timeEntries)
     .where(where);
   const count = Number(sums?.count ?? 0);
   if (count > MAX_EXPORT_ENTRIES) return tooMany(count);
+  if (Number(sums?.tags ?? 0) > MAX_EXPORT_TAGS) {
+    return `Your time entries carry more than ${MAX_EXPORT_TAGS.toLocaleString("en-US")} tags in all, the most one file takes. ${SHORTER}`;
+  }
   return Number(sums?.bytes ?? 0) > MAX_EXPORT_TEXT_BYTES ? TOO_MUCH_TEXT : null;
 }
 
