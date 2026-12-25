@@ -27,7 +27,6 @@ function CheckArchived({ search, filters }: { search: string; filters: ListFilte
       Try a different name, or check the{" "}
       <Link
         href={`${usePathname()}?${params}`}
-        scroll={false}
         // A plain click is a filter change like any other, so a search typed before its page lands keeps it (B08).
         onNavigate={(e) => {
           e.preventDefault();

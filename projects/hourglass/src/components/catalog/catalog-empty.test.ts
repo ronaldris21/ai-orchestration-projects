@@ -9,13 +9,12 @@ import { useListFilters } from "./use-list-filters";
 const router = { replace: vi.fn(), push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/things", useSearchParams: () => new URLSearchParams(window.location.search) }));
 
-type LinkProps = { href: string; scroll?: boolean; onNavigate?: (e: { preventDefault: () => void }) => void };
+type LinkProps = { href: string; onNavigate?: (e: { preventDefault: () => void }) => void };
 /** Next's link: a plain click asks `onNavigate` first and goes to `href` unless that says no. */
 vi.mock("next/link", () => ({
   default: ({ href, onNavigate, ...rest }: LinkProps) =>
     createElement("a", {
       ...rest,
-      scroll: undefined,
       href,
       onClick: (click: React.MouseEvent) => {
         click.preventDefault();
