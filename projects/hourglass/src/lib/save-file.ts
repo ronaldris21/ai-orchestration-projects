@@ -4,14 +4,14 @@ const REVOKE_AFTER_MS = 40_000;
 /** The download routes' own refusals, written to be read by the person downloading. */
 const EXPLAINED = [400, 503];
 
-/** Why no file was saved: the route's own words, or what happened to the request. */
-export type Unsaved = { refusal: string } | { failure: Extract<ActionFailure, "signed-out">; loginUrl: string } | { failure: Extract<ActionFailure, "server-error" | "no-answer"> };
+/** Why no file was saved: the route's own words, the page it sent the person to instead, or what happened to the request. */
+export type Unsaved = { refusal: string } | { redirect: string } | { failure: Extract<ActionFailure, "server-error" | "no-answer"> };
 
 /** Saves the file a download route answers with, once all of it has arrived. Null when it is saved. */
 export async function download(href: string): Promise<Unsaved | null> {
   try {
     const res = await fetch(href);
-    if (res.redirected) return { failure: "signed-out", loginUrl: res.url };
+    if (res.redirected) return { redirect: res.url };
     const type = res.headers.get("content-type") ?? "";
     // Plain text only: a proxy in front of the app may answer 503 with a page of HTML.
     if (EXPLAINED.includes(res.status) && type.startsWith("text/plain")) return { refusal: await res.text() };

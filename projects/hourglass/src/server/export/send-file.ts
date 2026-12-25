@@ -33,7 +33,8 @@ const open = new Set<string>();
 class TooLarge extends Error {}
 class NobodyWaits extends Error {}
 
-const refuse = (message: string, status: number) =>
+/** A refusal in the person's words: the page shows it beside the button. */
+export const refuse = (message: string, status: number) =>
   new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 
 export async function sendFile(asked: FileRequest): Promise<Response> {

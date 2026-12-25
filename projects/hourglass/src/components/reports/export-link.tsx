@@ -8,13 +8,13 @@ import { cn } from "@/lib/utils";
 
 const FAILED = "Couldn't export the report. Try again.";
 
-/** Saves the route's file, or returns what to say instead. A signed-out answer is followed to the sign-in page. */
+/** Saves the route's file, or returns what to say instead. Sent to another page, signed out for one, the person goes there. */
 async function exportReport(href: string): Promise<string | null> {
   const unsaved = await download(href);
   if (!unsaved) return null;
   if ("refusal" in unsaved) return unsaved.refusal;
-  if (unsaved.failure !== "signed-out") return FAILED;
-  location.assign(unsaved.loginUrl);
+  if ("failure" in unsaved) return FAILED;
+  location.assign(unsaved.redirect);
   return null;
 }
 

@@ -17,7 +17,11 @@ async function downloadEntries(prev: State): Promise<State> {
   const refusals = (prev?.refusals ?? 0) + 1;
   if ("refusal" in unsaved) return { error: unsaved.refusal, refusals };
   // Signed out, the page stays: something typed in it may not be saved yet.
-  const { failure } = unsaved;
+  if ("redirect" in unsaved && new URL(unsaved.redirect).pathname !== "/login") {
+    location.assign(unsaved.redirect);
+    return undefined;
+  }
+  const failure = "redirect" in unsaved ? "signed-out" : unsaved.failure;
   return { error: failureText(failure, { tried: "download your time entries", done: null }), failure, refusals };
 }
 

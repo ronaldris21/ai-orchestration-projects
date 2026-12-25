@@ -6,7 +6,7 @@ import { reportRequestError } from "@/instrumentation-node";
 import { sanitizeError } from "@/lib/error-log";
 import { MAX_FILTER_ID_LENGTH, MAX_FILTER_IDS, type ReportFilterState } from "@/lib/reports/filters";
 import { detailedCsv, dropsFilter, summaryCsv, weeklyCsv } from "@/server/export/report-csv";
-import { headRefused, sendFile, type AddRows, type Written } from "@/server/export/send-file";
+import { headRefused, refuse, sendFile, type AddRows, type Written } from "@/server/export/send-file";
 import { openReport, openWeeklyReport, type ReportSearchParams } from "../open-report";
 
 const REPORTS = ["summary", "detailed", "weekly"] as const;
@@ -33,8 +33,6 @@ const BUILD: Record<Report, (query: ReportSearchParams) => Promise<Asked>> = {
   },
 };
 
-const refuse = (message: string, status = 400) => new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
-
 async function answer(report: Report, query: ReportSearchParams, request: NextRequest): Promise<Response> {
   const { userId, filters, write } = await BUILD[report](query);
   return sendFile({
@@ -60,7 +58,7 @@ export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   // A repeated parameter counts once, by its first value, as on the pages.
   const query = querySchema.safeParse(Object.fromEntries([...params.keys()].map((key) => [key, params.get(key)])));
-  if (!query.success) return refuse("Invalid export options.");
+  if (!query.success) return refuse("Invalid export options.", 400);
   try {
     return await answer(query.data.report, Promise.resolve(query.data), request);
   } catch (err) {

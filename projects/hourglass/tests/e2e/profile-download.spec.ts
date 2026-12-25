@@ -112,6 +112,18 @@ test("download: a signed-out visitor gets no file, and a session that ended is s
   expect(downloads).toBe(1);
 });
 
+test("download: someone who was removed from their only workspace goes to the page that says so", async ({ page, db, workspace }) => {
+  await page.goto("/profile");
+  await page.waitForLoadState("networkidle");
+  const left = await db`delete from workspace_members where user_id = ${workspace.userId} returning workspace_id, user_id, role`;
+  try {
+    await page.getByRole("button", { name: NAME }).click();
+    await expect(page).toHaveURL(/\/welcome$/);
+  } finally {
+    await db`insert into workspace_members ${db([...left])}`;
+  }
+});
+
 test("download: a connection cut half way saves nothing and says so", async ({ page }) => {
   // Answers as the app does, and breaks off after the first lines.
   const broken = createServer((_, res) => {
