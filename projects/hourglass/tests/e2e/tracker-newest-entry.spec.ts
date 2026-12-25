@@ -225,18 +225,19 @@ test.describe("a row with something open in it, against an entry that moved or w
     await addEntry(db, workspace, "Workshop", new Date(noon(2).getTime() + 2 * HOUR), new Date(noon(2).getTime() + 3 * HOUR));
     const id = await addEntry(db, workspace, "Review", noon(2), new Date(noon(2).getTime() + HOUR));
     await page.goto("/tracker");
-    await review(page).getByTitle("Edit duration").click();
+    const asked = theRow(page).filter({ hasText: "Review" }); // the question names the other entry
+    await asked.getByTitle("Edit duration").click();
     await page.getByLabel("Edit duration").fill("2:30");
     await page.keyboard.press("Enter");
-    await expect(review(page).getByTestId("entry-confirm-overlap")).toBeVisible();
+    await expect(asked.getByTestId("entry-confirm-overlap")).toBeVisible();
     const days = page.getByTestId("entry-day");
     await expect(days).toHaveCount(1);
 
-    await changeElsewhere(page, db, id, startingAt(noon(3)), review(page));
-    await expect(review(page).getByTestId("entry-confirm-overlap")).toBeVisible();
+    await changeElsewhere(page, db, id, startingAt(noon(3)), asked);
+    await expect(asked.getByTestId("entry-confirm-overlap")).toBeVisible();
     await expect(days).toHaveCount(1);
 
-    await review(page).getByRole("button", { name: "Cancel" }).click();
+    await asked.getByRole("button", { name: "Cancel" }).click();
     await expect(days).toHaveCount(2);
   });
 
