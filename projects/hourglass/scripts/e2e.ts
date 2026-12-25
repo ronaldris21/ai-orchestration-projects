@@ -1,11 +1,13 @@
 // pnpm test:e2e — Playwright against the production build on a free 33xx port with its own throwaway database.
 // Builds first unless the build there is of what is checked out (lib/build-stamp.ts). Extra args go to `playwright test`.
+// `--last-failed` is refused unless the list is of this commit and these arguments, on a clean tree (lib/last-failed.ts).
 import { spawnSync } from "node:child_process";
 import postgres from "postgres";
 import { CREDENTIAL_ID_SUFFIX } from "../src/db/seed/ids";
 import { needsBuild } from "./lib/build-stamp";
 import { createMigratedThrowawayDb } from "./lib/db";
 import { PROJECT_ROOT } from "./lib/env";
+import { lastFailedRefusal, runKeepingList } from "./lib/last-failed";
 import { startStandalone } from "./lib/server";
 import { CI_E2E_SERVER } from "./lib/e2e-server";
 
@@ -27,6 +29,13 @@ async function reportSignUps(url: string) {
   }
 }
 
+const args = process.argv.slice(2);
+const refused = lastFailedRefusal(PROJECT_ROOT, args);
+if (refused) {
+  console.error(refused);
+  process.exit(2);
+}
+
 if (needsBuild(PROJECT_ROOT)) {
   const build = spawnSync("pnpm", ["build"], { cwd: PROJECT_ROOT, stdio: "inherit" });
   if (build.status !== 0) process.exit(build.status ?? 1);
@@ -38,12 +47,14 @@ try {
   const server = await startStandalone({ databaseUrl: db.url, ...CI_E2E_SERVER, quiet: true });
   try {
     console.log(`e2e: server ${server.url}, database ${db.name}`);
-    const run = spawnSync("playwright", ["test", ...process.argv.slice(2)], {
-      cwd: PROJECT_ROOT,
-      stdio: "inherit",
-      env: { ...process.env, E2E_BASE_URL: server.url, E2E_DATABASE_URL: db.url },
+    code = runKeepingList(PROJECT_ROOT, args, (env) => {
+      const run = spawnSync("playwright", ["test", ...args], {
+        cwd: PROJECT_ROOT,
+        stdio: "inherit",
+        env: { ...process.env, ...env, E2E_BASE_URL: server.url, E2E_DATABASE_URL: db.url },
+      });
+      return run.status ?? 1;
     });
-    code = run.status ?? 1;
     await reportSignUps(db.url);
   } finally {
     await server.stop();
