@@ -41,6 +41,7 @@ const type = (text: string) => fireEvent.change(description(), { target: { value
 const project = () => screen.getByRole("button", { name: /^Project:/ }).textContent;
 const billable = () => screen.getByRole("button", { name: /billable/i }).getAttribute("aria-pressed");
 const said = () => screen.queryByRole("alert")?.textContent ?? null;
+const REPLACES_IT = "Your previous timer is still running. Start replaces it.";
 const REFUSED = /^That didn't go through: this page shows/;
 const IN_ACME = "Your timer is still running in Acme. Switch to Acme to stop it.";
 
@@ -110,15 +111,65 @@ describe("a refused Stop", () => {
     expect(screen.queryByTestId("timer-still-running")).toBeNull();
   });
 
-  it("does not say that later either, when a read shows the timer again and the draft stays", async () => {
+  it("says that the timer runs once a read finds it here, over the draft, and Start replaces it", async () => {
     render(bar(snapshot(timer())));
     await press("Stop");
     type("Next thing");
     await pass(1_000);
-    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer())); // back in Acme, through the other tab
     await pass(5_000);
     expect(description().value).toBe("Next thing");
-    expect(screen.queryByTestId("timer-still-running")).toBeNull();
+    expect(said()).toBe(REPLACES_IT); // the only one: a second would throw
+
+    await press("Start");
+    expect(startTimerAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ description: "Next thing" }), null, expect.objectContaining({ id: "a" }));
+  });
+
+  it("says that the timer runs also when the message was closed before the read", async () => {
+    render(bar(snapshot(timer())));
+    await press("Stop");
+    type("Next thing");
+    await pass(1_000);
+    await press("Dismiss");
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
+    await pass(5_000);
+    expect(said()).toBe(REPLACES_IT);
+  });
+
+  it("never says to press Stop again over a draft, where there is no Stop", async () => {
+    vi.mocked(findMyTimerAction).mockResolvedValue({ id: "a", workspaceName: "Acme", here: true });
+    render(bar(snapshot(timer())));
+    await press("Stop");
+    type("Next thing");
+    await pass(1_000);
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(said()).toBe(REPLACES_IT); // the only one: a second would throw
+  });
+
+  it("takes the message away once a read finds the timer here", async () => {
+    render(bar(snapshot(timer())));
+    await press("Stop");
+    await pass(1_000);
+    expect(said()).toBe(IN_ACME);
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
+    await pass(5_000);
+    expect(said()).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+  });
+
+  it("shows the saved project and billable mark when edits on their way were refused too", async () => {
+    let refuse = () => {};
+    const answer = new Promise<never>((_, reject) => (refuse = () => reject(refusal())));
+    vi.mocked(updateTimerAction).mockReturnValue(answer);
+    render(bar(snapshot(timer())));
+    await press(/^Project:/);
+    await press(/billable/i);
+    await press("Stop");
+    refuse();
+    await pass(1_000);
+    expect(state()).toBe("running");
+    expect(project()).toBe("Project: Site");
+    expect(billable()).toBe("false");
   });
 
   it("says so again after a shorter message has gone", async () => {
