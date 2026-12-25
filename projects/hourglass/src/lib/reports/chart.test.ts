@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFormatter, DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { startOfLocalDay } from "@/lib/time";
-import { axisTicks, axisYears, bucketLabel, chartBuckets, donutSlices, foldGroups, OTHER_SLICE, OUTSIDE_GAP, otherRow, QUIET_SLICE, sliceColors, sliceMarks, spansYears } from "./chart";
+import { axisTicks, axisYears, barAt, bucketLabel, chartBuckets, donutSlices, foldGroups, OTHER_SLICE, OUTSIDE_GAP, otherRow, QUIET_SLICE, sliceColors, sliceMarks, spansYears } from "./chart";
 
 const HOUR = 3_600_000;
 const hours = (tz: string, from: string, to: string) => (startOfLocalDay(to, tz).getTime() - startOfLocalDay(from, tz).getTime()) / HOUR;
@@ -82,6 +82,13 @@ describe("bucketLabel", () => {
   it("knows a range within one year", () => {
     expect(spansYears(chartBuckets("2026-01-01", "2026-12-31", 1).buckets)).toBe(false);
     expect(spansYears([])).toBe(false);
+  });
+});
+
+describe("barAt", () => {
+  it("gives the column under a point, and the end one past either end", () => {
+    expect([0, 9.9, 10, 55, 119.9].map((x) => barAt(x, 120, 12))).toEqual([0, 0, 1, 5, 11]);
+    expect([barAt(-4, 120, 12), barAt(120, 120, 12), barAt(400, 120, 12)]).toEqual([0, 11, 11]);
   });
 });
 

@@ -150,3 +150,26 @@ test("reports: at 375 the charts fit the screen", async ({ page, db, workspace }
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
+
+test.describe("at 375, by touch", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  test("reports: a month chart is read by touch, the reading stays, and Next moves a month", async ({ page, db, workspace }) => {
+    await seedWeek(db, workspace);
+    await page.goto("/reports/summary?from=2025-01-01&to=2025-12-31");
+    await page.waitForLoadState("networkidle");
+    const bars = page.getByTestId("chart-bar");
+    await expect(bars).toHaveCount(12);
+    const june = (await bars.nth(5).boundingBox())!;
+    expect(june.width).toBeLessThan(24);
+    await page.touchscreen.tap(june.x + june.width / 2, june.y + june.height / 2);
+    const reading = page.getByTestId("chart-tooltip");
+    await expect(reading).toContainText("June 2025");
+    await page.getByRole("button", { name: "Next", exact: true }).tap();
+    await expect(reading).toContainText("July 2025");
+    await page.getByRole("button", { name: "Previous", exact: true }).tap();
+    await expect(reading).toContainText("June 2025");
+    await page.getByRole("heading", { name: "Reports" }).tap({ force: true });
+    await expect(reading).toHaveCount(0);
+  });
+});

@@ -1,11 +1,11 @@
 "use client";
 
-import { ChartColumn, Table2 } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { ChartColumn, ChevronLeft, ChevronRight, Table2 } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Formatter } from "@/lib/format";
 import { useFormat } from "@/lib/format/provider";
 import { Button } from "@/components/ui/button";
-import { axisTicks, axisYears, bucketLabel, monthName, spansYears, tickLabel, weekdayName, type ChartUnit } from "@/lib/reports/chart";
+import { axisTicks, axisYears, barAt, bucketLabel, monthName, spansYears, tickLabel, weekdayName, type ChartUnit } from "@/lib/reports/chart";
 import { cn } from "@/lib/utils";
 import type { SummaryBucket } from "@/server/reports";
 
@@ -17,6 +17,8 @@ const NON_BILLABLE_FILL = {
 /** How many axis labels fit on a phone and on a wide screen. */
 const LABELS_NARROW = 7;
 const LABELS_WIDE = 16;
+/** More bars than this are thinner than a finger on a phone, so the reading also gets Previous and Next there. */
+const STEPPED_OVER = 11;
 
 const describe = (b: SummaryBucket, fmt: Formatter) => ({
   total: fmt.duration(b.seconds),
@@ -37,15 +39,51 @@ function useRovingBars(count: number) {
   return { bars, stop: stop < count ? stop : 0, setStop, onKeyDown };
 }
 
+/**
+ * Which bar is being read. A finger's reading stays after it lifts, so a press anywhere outside the chart is what
+ * puts it away; a mouse also does by leaving the plot.
+ */
+function useReading() {
+  const card = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState<number | null>(null);
+  useEffect(() => {
+    if (active === null) return;
+    const outside = (event: Event) => {
+      if (!card.current?.contains(event.target as Node)) setActive(null);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [active]);
+  return { card, active, setActive };
+}
+
+type Reading = Pick<ReturnType<typeof useReading>, "active" | "setActive">;
+
+/** Moves the reading a bar at a time, on a phone where the columns are thin. */
+function Steppers({ count, setActive }: { count: number; setActive: Reading["setActive"] }) {
+  const step = (by: number) => setActive((at) => (at === null ? (by > 0 ? 0 : count - 1) : Math.min(count - 1, Math.max(0, at + by))));
+  return (
+    <div className="flex gap-1 sm:hidden">
+      <Button variant="outline" size="icon" className="size-9" aria-label="Previous" data-step onClick={() => step(-1)}>
+        <ChevronLeft />
+      </Button>
+      <Button variant="outline" size="icon" className="size-9" aria-label="Next" data-step onClick={() => step(1)}>
+        <ChevronRight />
+      </Button>
+    </div>
+  );
+}
+
 type ChartProps = { unit: ChartUnit; buckets: SummaryBucket[]; totals: React.ReactNode };
 
 /** The report's totals, then time per day, week or month: as bars, or as the same numbers in a table. */
 export function SummaryBarChart({ unit, buckets, totals }: ChartProps) {
   const [table, setTable] = useState(false);
   const title = `Time per ${unit}`;
+  const { card, active, setActive } = useReading();
 
   return (
-    <div data-testid="summary-chart" data-unit={unit} className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs max-sm:px-2">
+    <div ref={card} data-testid="summary-chart" data-unit={unit} className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs max-sm:px-2">
       {totals}
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1">
         <h2 className="text-sm font-medium">{title}</h2>
@@ -55,12 +93,15 @@ export function SummaryBarChart({ unit, buckets, totals }: ChartProps) {
             <Legend label="Non-billable" fill={NON_BILLABLE_FILL} />
           </ul>
         )}
-        <Button variant="outline" size="sm" onClick={() => setTable((v) => !v)} className="ml-auto">
-          {table ? <ChartColumn aria-hidden /> : <Table2 aria-hidden />}
-          {table ? "Show as chart" : "Show as table"}
-        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          {!table && buckets.length > STEPPED_OVER && <Steppers count={buckets.length} setActive={setActive} />}
+          <Button variant="outline" size="sm" onClick={() => setTable((v) => !v)}>
+            {table ? <ChartColumn aria-hidden /> : <Table2 aria-hidden />}
+            {table ? "Show as chart" : "Show as table"}
+          </Button>
+        </div>
       </div>
-      {table ? <BucketTable title={title} buckets={buckets} /> : <Bars title={title} unit={unit} buckets={buckets} />}
+      {table ? <BucketTable title={title} buckets={buckets} /> : <Bars title={title} unit={unit} buckets={buckets} active={active} setActive={setActive} />}
     </div>
   );
 }
@@ -100,14 +141,20 @@ function BucketTable({ title, buckets }: { title: string; buckets: SummaryBucket
   );
 }
 
-function Bars({ title, unit, buckets }: { title: string; unit: ChartUnit; buckets: SummaryBucket[] }) {
+type BarsProps = { title: string; unit: ChartUnit; buckets: SummaryBucket[] } & Reading;
+
+function Bars({ title, unit, buckets, active, setActive }: BarsProps) {
   const fmt = useFormat();
-  const [active, setActive] = useState<number | null>(null);
   const { bars, stop, setStop, onKeyDown } = useRovingBars(buckets.length);
   const ticks = axisTicks(buckets.reduce((n, b) => Math.max(n, b.seconds), 0));
   const top = ticks[ticks.length - 1]!;
   const shown = active === null ? undefined : buckets[active];
   const withYear = spansYears(buckets);
+  // The whole plot is what is touched, so a column far thinner than a finger can still be read.
+  const read = (event: PointerEvent<HTMLDivElement>) => {
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    setActive(barAt(event.clientX - left, width, buckets.length));
+  };
 
   return (
     <div className="flex min-h-0 flex-1 gap-2 pt-1 sm:gap-4 sm:pr-2">
@@ -119,11 +166,11 @@ function Bars({ title, unit, buckets }: { title: string; unit: ChartUnit; bucket
         ))}
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div role="group" aria-label={title} className="relative min-h-0 flex-1" onPointerLeave={() => setActive(null)}>
+        <div role="group" aria-label={title} className="relative min-h-0 flex-1" onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}>
           {ticks.map((t) => (
             <div key={t} aria-hidden className="absolute inset-x-0 border-t" style={{ bottom: `${(t / top) * 100}%` }} />
           ))}
-          <div className="relative flex h-full">
+          <div className="relative flex h-full touch-pan-y" onPointerDown={read} onPointerMove={read}>
             {buckets.map((b, i) => {
               const d = describe(b, fmt);
               return (
@@ -136,13 +183,13 @@ function Bars({ title, unit, buckets }: { title: string; unit: ChartUnit; bucket
                   data-testid="chart-bar"
                   tabIndex={i === stop ? 0 : -1}
                   aria-label={`${bucketLabel(b, fmt, withYear)}: ${d.total} tracked, ${d.billable} billable, ${d.other} non-billable`}
-                  onPointerEnter={() => setActive(i)}
                   onClick={() => setActive(i)}
                   onFocus={() => {
                     setStop(i);
                     setActive(i);
                   }}
-                  onBlur={() => setActive(null)}
+                  // Not when focus goes to Previous or Next, which carry the reading on.
+                  onBlur={(e) => !e.relatedTarget?.hasAttribute("data-step") && setActive(null)}
                   onKeyDown={(e) => onKeyDown(e, i)}
                   className={cn("flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", active === i && "bg-accent/60")}
                 >

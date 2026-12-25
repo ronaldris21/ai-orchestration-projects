@@ -64,6 +64,9 @@ export function axisYears(buckets: readonly ChartBucket[], shown: readonly numbe
   return new Map(changes.map((i) => [i, yearOf(buckets[i]!)]));
 }
 
+/** The bar whose column holds the point `x` of a plot `width` wide that `count` bars share equally. */
+export const barAt = (x: number, width: number, count: number) => Math.min(count - 1, Math.max(0, Math.floor((x / width) * count)));
+
 const HOUR = 3600;
 const STEPS = [
   HOUR / 4,

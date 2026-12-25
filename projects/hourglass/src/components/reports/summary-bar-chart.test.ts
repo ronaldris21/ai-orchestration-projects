@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The per-month chart: the year where months need it (B05).
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+// The per-month chart: the year where months need it (B05), and reading it by touch.
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PREFERENCES } from "@/lib/format/preferences";
@@ -53,3 +53,47 @@ describe("a range over two years (B05)", () => {
   });
 });
 
+describe("by touch", () => {
+  /** Twelve months over 120px: each column is 10px wide, far under a finger. */
+  function showYear() {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, width: 120 } as DOMRect);
+    show("2025-01-01", "2025-12-31");
+  }
+  const touch = (target: Element, clientX: number) => fireEvent.pointerDown(target, { clientX, pointerType: "touch" });
+  const plot = () => screen.getByRole("group", { name: "Time per month" });
+
+  it("reads the column under the finger, and keeps the reading once the finger lifts", () => {
+    showYear();
+    touch(bars()[0]!, 55);
+    expect(reading()).toBe("June 2025");
+    fireEvent.pointerOut(plot(), { pointerType: "touch", relatedTarget: document.body });
+    expect(reading()).toBe("June 2025");
+    fireEvent.pointerMove(bars()[0]!, { clientX: 75, pointerType: "touch" });
+    expect(reading()).toBe("August 2025");
+    touch(document.body, 0);
+    expect(reading()).toBeNull();
+  });
+
+  it("clears on leaving only for a mouse", () => {
+    showYear();
+    fireEvent.pointerMove(bars()[0]!, { clientX: 5, pointerType: "mouse" });
+    expect(reading()).toBe("January 2025");
+    fireEvent.pointerOut(plot(), { pointerType: "mouse", relatedTarget: document.body });
+    expect(reading()).toBeNull();
+  });
+
+  it("steps through the months with Previous and Next", () => {
+    showYear();
+    touch(bars()[0]!, 55);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(reading()).toBe("July 2025");
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(reading()).toBe("May 2025");
+  });
+
+  it("has no steppers for eleven bars or fewer", () => {
+    show("2025-01-01", "2025-11-30");
+    expect(within(screen.getByTestId("summary-chart")).queryByRole("button", { name: "Next" })).toBeNull();
+  });
+});
