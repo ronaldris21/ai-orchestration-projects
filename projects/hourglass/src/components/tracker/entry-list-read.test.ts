@@ -10,6 +10,12 @@ import { TimerRunningProvider, useTimerRunning } from "./timer-running";
 
 /** The ids of the rows that rendered, in order: a row whose entry object is the same as before does not. */
 const rendered = vi.hoisted(() => [] as string[]);
+/** How often the list was grouped into weeks and days, which costs more than the rows that are kept. */
+const grouped = vi.hoisted(() => ({ times: 0 }));
+vi.mock("@/lib/time", async (original) => {
+  const time = await original<typeof import("@/lib/time")>();
+  return { ...time, groupEntriesByWeekAndDay: (...args: Parameters<typeof time.groupEntriesByWeekAndDay>) => (grouped.times++, time.groupEntriesByWeekAndDay(...args)) };
+});
 vi.mock("./entry-row", () => ({
   EntryRow: memo(function Row({ entry }: { entry: EntryView }) {
     rendered.push(entry.id);
@@ -76,6 +82,13 @@ describe("reading the list again", () => {
     rendered.length = 0;
     await focus();
     expect(rendered).toEqual(["b"]);
+  });
+
+  it("does not group the list again when a read changes nothing", async () => {
+    show({ loadSince: async () => answer(serverPage()) });
+    grouped.times = 0;
+    await focus();
+    expect(grouped.times).toBe(0);
   });
 
   it("renders only the new row after a write to a list that used Load more", async () => {
