@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
-import { updateProfile } from "@/app/(app)/actions";
+import { updateProfile, type ActionState } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
+import { actionFailure, failureText, loginHref, type ActionFailure } from "@/lib/action-failure";
 import { DATE_FORMATS, type Preferences } from "@/lib/format";
 
 function preferenceSelects(prefs: Preferences) {
@@ -15,13 +17,37 @@ function preferenceSelects(prefs: Preferences) {
   ];
 }
 
+/** `chosen`: what was sent, when the save did not succeed, so that the form can go on showing it. `refusals` keys the alert. */
+type ProfileState = (NonNullable<ActionState> & { chosen?: FormData; failure?: ActionFailure; refusals?: number }) | undefined;
+
+async function save(prev: ProfileState, form: FormData): Promise<ProfileState> {
+  const result: ProfileState = await updateProfile(undefined, form).catch(async (e: unknown) => {
+    const failure = await actionFailure(e);
+    return { failure, error: failureText(failure, { tried: "save your profile", done: "your profile was saved" }) };
+  });
+  return result?.error ? { ...result, chosen: form, refusals: (prev?.refusals ?? 0) + 1 } : result;
+}
+
 type Props = { name: string; email: string; timezone: string; zones: string[]; prefs: Preferences };
 
 export function ProfileForm({ name, email, timezone, zones, prefs }: Props) {
-  const [state, action, pending] = useActionState(updateProfile, undefined);
+  const [state, action, pending] = useActionState(save, undefined);
+  const shown = (field: string, saved: string) => {
+    const chosen = state?.chosen?.get(field);
+    return typeof chosen === "string" ? chosen : saved;
+  };
+  const zone = shown("timezone", timezone);
   return (
     <form action={action} className="flex flex-col gap-4 rounded-lg border bg-background p-6">
-      <FormError message={state?.error} />
+      {/* A new node for each refusal, so that the same message is announced again. */}
+      <FormError key={state?.refusals} message={state?.error} />
+      {state?.failure === "signed-out" && (
+        <p className="text-sm">
+          <Link href={loginHref("/profile")} target="_blank" className="font-medium text-primary underline underline-offset-4">
+            Log in in a new tab
+          </Link>
+        </p>
+      )}
       {state?.ok && (
         <p role="status" className="rounded-md bg-primary/10 px-3 py-2 text-sm">
           {state.ok}
@@ -29,16 +55,16 @@ export function ProfileForm({ name, email, timezone, zones, prefs }: Props) {
       )}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="name">Name</Label>
-        <Input id="name" name="name" defaultValue={name} required maxLength={80} />
+        <Input id="name" name="name" defaultValue={shown("name", name)} required maxLength={80} />
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="email">Email</Label>
         <Input id="email" value={email} readOnly disabled />
       </div>
-      {/* React resets the form after the action, and a select resets to what it mounted with: the key remounts it on the saved value. */}
+      {/* React resets the form after the action, and a select resets to what it mounted with: the key remounts it on the value to show. */}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="timezone">Time zone</Label>
-        <NativeSelect key={timezone} id="timezone" name="timezone" defaultValue={timezone}>
+        <NativeSelect key={zone} id="timezone" name="timezone" defaultValue={zone}>
           {zones.map((z) => (
             <option key={z} value={z}>
               {z.replaceAll("_", " ")}
@@ -46,18 +72,21 @@ export function ProfileForm({ name, email, timezone, zones, prefs }: Props) {
           ))}
         </NativeSelect>
       </div>
-      {preferenceSelects(prefs).map((select) => (
-        <div key={select.name} className="flex flex-col gap-1.5">
-          <Label htmlFor={select.name}>{select.label}</Label>
-          <NativeSelect key={select.value} id={select.name} name={select.name} defaultValue={select.value}>
-            {select.options.map(([value, text]) => (
-              <option key={value} value={value}>
-                {text}
-              </option>
-            ))}
-          </NativeSelect>
-        </div>
-      ))}
+      {preferenceSelects(prefs).map((select) => {
+        const value = shown(select.name, select.value);
+        return (
+          <div key={select.name} className="flex flex-col gap-1.5">
+            <Label htmlFor={select.name}>{select.label}</Label>
+            <NativeSelect key={value} id={select.name} name={select.name} defaultValue={value}>
+              {select.options.map(([option, text]) => (
+                <option key={option} value={option}>
+                  {text}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        );
+      })}
       <div>
         <Button type="submit" size="lg" disabled={pending}>
           Save changes

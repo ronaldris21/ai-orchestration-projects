@@ -72,6 +72,7 @@ const HARMLESS: Record<string, string[]> = {
   ],
   "Report screens; the export route inside, which hands a team's data out as a file, is listed": ["src/app/(app)/reports/"],
   "Formatting, validation and UI helpers, covered by unit and e2e tests": [
+    "src/lib/action-failure.ts",
     "src/lib/calendar/",
     "src/lib/csp.ts",
     "src/lib/format/",
