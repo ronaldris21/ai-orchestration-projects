@@ -4,11 +4,10 @@ import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createClientInlineAction, createProjectAction, updateProjectAction } from "@/app/(app)/projects/actions";
-import type { ActionWords } from "@/components/catalog/use-catalog-row";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
-import { actionFailure, failureText } from "@/lib/action-failure";
+import { attempt } from "@/lib/action-failure";
 import { ColorSwatches } from "./color-swatches";
 import { emptyProjectForm, validateProjectForm, type ProjectFormValues } from "./project-form";
 
@@ -61,10 +60,9 @@ export function ProjectDialog({ open, onClose, returnFocus, onSaved, clients, pr
 
 type FormProps = { clients: ClientOption[]; project?: EditableProject; guard: ReturnType<typeof useDraftGuard>; onDone: () => void; onSaved: (message: string) => void };
 
-/** The action's own answer, or the sentence about a request that got none, so the form keeps what was typed. */
-function answer<T extends { ok: boolean }>(request: Promise<T>, words: ActionWords) {
-  return request.catch(async (e: unknown) => ({ ok: false as const, message: failureText(await actionFailure(e), words) }));
-}
+/** An action's answer as the dialog reads it: the server's own, or `attempt`'s refusal when the action threw. */
+type Answer<T> = { ok: true; value: T } | { ok: false; message: string };
+const refusal = (message: string) => ({ ok: false as const, message });
 
 const startValues = (project?: EditableProject): ProjectFormValues =>
   project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm();
@@ -81,7 +79,7 @@ function useNewClient(initial: ClientOption[], { onAdded, onProblem }: { onAdded
   function add() {
     startTransition(async () => {
       const typed = name.trim();
-      const r = await answer(createClientInlineAction(name), { tried: `add ${typed}`, done: `${typed} was added` });
+      const r = await attempt<Answer<{ id: string; name: string }>>(() => createClientInlineAction(name), { tried: `add ${typed}`, done: `${typed} was added` }, refusal);
       if (!r.ok) return onProblem({ field: "client", message: r.message });
       setClients((cs) => [...cs, r.value].sort((a, b) => a.name.localeCompare(b.name)));
       onAdded(r.value.id);
@@ -134,7 +132,7 @@ function useProjectForm({ clients: initialClients, project, guard, onDone, onSav
     const { name } = check.value;
     const words = project ? { tried: `save ${name}`, done: `${name} was saved` } : { tried: `create ${name}`, done: `${name} was created` };
     startTransition(async () => {
-      const r = await answer(project ? updateProjectAction(project.id, check.value) : createProjectAction(check.value), words);
+      const r = await attempt<Answer<{ id: string }>>(() => (project ? updateProjectAction(project.id, check.value) : createProjectAction(check.value)), words, refusal);
       if (!r.ok) return setError({ message: r.message });
       onDone();
       onSaved(`${project ? "Saved" : "Created"} ${check.value.name}.`);
