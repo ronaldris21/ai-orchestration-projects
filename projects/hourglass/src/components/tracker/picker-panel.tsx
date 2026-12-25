@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { CreateResult } from "@/app/(app)/tracker/picker-actions";
 import { cn } from "@/lib/utils";
+import { useRowHold } from "./row-hold";
 
 export type PanelRow = {
   key: string;
@@ -31,6 +32,7 @@ type Props = {
  * (the ARIA combobox pattern). Arrow keys move the highlight, Enter chooses it, Escape is left to the popover.
  */
 export function PickerPanel({ label, placeholder, query, onQuery, rows, multiple = false, empty, error }: Props) {
+  useRowHold(true); // mounted while the picker is open
   const listId = useId();
   const [active, setActive] = useState(0);
   const activeRow = useRef<HTMLLIElement>(null);

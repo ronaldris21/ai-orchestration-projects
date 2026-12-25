@@ -1,5 +1,5 @@
 // An entry that changes elsewhere while this tab holds something from before (CLK-398, CLK-418).
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, type Workspace } from "./account";
 
@@ -13,6 +13,9 @@ export async function addEntry(db: postgres.Sql, workspace: Workspace, descripti
 
 export const theRow = (page: Page) => page.getByTestId("entry-row");
 
+/** The list's own read is a POST whose one argument is the day it starts on. */
+export const isListRead = (request: Request) => request.method() === "POST" && /^\["\d{4}-\d\d-\d\d"\]$/.test(request.postData() ?? "");
+
 type Changes = { description?: string; started_at?: Date; ended_at?: Date; duration_seconds?: number };
 
 /**
@@ -23,6 +26,8 @@ export async function changeElsewhere(page: Page, db: postgres.Sql, id: string, 
   const billable = row.getByRole("button", { name: "Billable" });
   const was = await billable.getAttribute("aria-pressed");
   await db`update time_entries set ${db({ ...changes, billable: was !== "true" })} where id = ${id}`;
+  const read = page.waitForResponse((response) => isListRead(response.request()));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await read; // on a busy host the answer can take longer than the check below waits (CLK-413)
   await expect(billable).toHaveAttribute("aria-pressed", String(was !== "true"));
 }

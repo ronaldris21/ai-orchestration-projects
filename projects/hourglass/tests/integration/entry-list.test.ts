@@ -86,7 +86,7 @@ describe("loadEntryPage", () => {
       durationSeconds: 3600,
     });
     const { workspaceId } = await makeCaller("UTC");
-    expect(unwrap(await loadEntryPage("2026-12-07"))).toEqual({ entries: [], from: "2026-11-23", hasOlder: false, workspaceId });
+    expect(unwrap(await loadEntryPage("2026-12-07"))).toEqual({ entries: [], from: "2026-11-23", hasOlder: false, workspaceId, readAt: expect.any(Number) });
   });
 
   it("answers invalid, without throwing, for a forged week", async () => {
@@ -121,7 +121,7 @@ describe("loadEntriesSince", () => {
     const other = await makeCaller("UTC");
     await db.insert(schema.timeEntries).values(finished(other.workspaceId, other.userId, new Date(Date.now() - DAY)));
     const { workspaceId } = await makeCaller("UTC");
-    expect(unwrap(await loadEntriesSince("2000-01-01"))).toEqual({ entries: [], from: "2000-01-01", hasOlder: false, workspaceId });
+    expect(unwrap(await loadEntriesSince("2000-01-01"))).toEqual({ entries: [], from: "2000-01-01", hasOlder: false, workspaceId, readAt: expect.any(Number) });
   });
 
   it("answers invalid, without throwing, for a forged date", async () => {
