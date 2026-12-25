@@ -390,7 +390,6 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     }
     if (r.code === "confirm") return { concerns: fromConcernsWire(r.concerns) };
     if (r.current) {
-      if (saved.current?.id === id) saved.current = { ...saved.current, startedAt: r.current.startAt.getTime() };
       showStart(r.current.startAt.getTime());
       return { changedTo: r.current.startAt };
     }

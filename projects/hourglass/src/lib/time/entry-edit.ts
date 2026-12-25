@@ -7,6 +7,8 @@ import { addDays, localDate, localDateTime } from "./zone";
 /** The fields of an entry's time editor, as the user types them: the start's local date and two local clocks. */
 export type RangeFields = { date: string; start: string; end: string };
 export type EntrySpan = { startedAt: Date; endedAt: Date };
+/** What a row shows for these two times. */
+export const spanView = (startedAt: Date, endedAt: Date) => ({ startedAt, endedAt, durationSeconds: Math.round((endedAt.getTime() - startedAt.getTime()) / 1000) });
 export type TimeEdit = { ok: true; startAt: Date; endAt: Date } | { ok: false; error: string; field?: "start" | "end" };
 
 const fail = (error: string): TimeEdit => ({ ok: false, error });

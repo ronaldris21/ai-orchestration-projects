@@ -29,22 +29,25 @@ type Props = {
 /** The running timer's start time as a small form (timer bar and calendar dialog). A start that overlaps finished entries asks first. */
 export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose, className }: Props) {
   const [value, setValue] = useState(() => localDateTime(new Date(startedAt), timeZone));
+  // The start the form showed. `startedAt` moves on under an open form, and a newer one is not what the person saw (CLK-422).
+  const [shown, setShown] = useState(startedAt);
   const [error, setError] = useState<string | null>(null);
-  const [asked, setAsked] = useState<{ at: Date; shown: Date; concerns: Concerns } | null>(null);
+  const [asked, setAsked] = useState<{ at: Date; concerns: Concerns } | null>(null);
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const fmt = useFormat();
   const { wallClock } = fmt;
-  const typed = editStartTime(value, new Date(startedAt), timeZone, wallClock);
+  const typed = editStartTime(value, new Date(shown), timeZone, wallClock);
 
-  const save = async (at: Date, confirmed: boolean, shown: Date) => {
+  const save = async (at: Date, confirmed: boolean) => {
     setSaving(true);
-    const answer = await onSave(at, confirmed, shown);
+    const answer = await onSave(at, confirmed, new Date(shown));
     setSaving(false);
     if (!answer) return onClose();
-    if ("concerns" in answer) return setAsked({ at, shown, concerns: answer.concerns });
+    if ("concerns" in answer) return setAsked({ at, concerns: answer.concerns });
     setAsked(null);
     if ("error" in answer) return setError(answer.error);
+    setShown(answer.changedTo.getTime()); // named below, so the next Save is over it
     const day = fmt.date(localDate(answer.changedTo, timeZone));
     setError(`Not saved: this timer now starts ${day}, ${fmt.time(answer.changedTo)}. It changed somewhere else. Save again to use your time.`);
   };
@@ -54,7 +57,7 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose, c
     if (saving || asked) return;
     if (!typed.ok) return setError(typed.error);
     if (serverNow && typed.startAt.getTime() > serverNow()) return setError("The start time can't be in the future.");
-    void save(typed.startAt, false, new Date(startedAt));
+    void save(typed.startAt, false);
   };
 
   return (
@@ -94,7 +97,7 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose, c
           setAsked(null);
           inputRef.current?.focus();
         }}
-        onConfirm={() => asked && void save(asked.at, true, asked.shown)}
+        onConfirm={() => asked && void save(asked.at, true)}
       />
     </form>
   );

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import { continueEntryAction, deleteEntryAction, duplicateEntryAction, restoreEntryAction, updateEntryAction, type EntryEdit } from "@/app/(app)/tracker/entry-actions";
-import type { Concerns } from "@/lib/time";
+import { type Concerns, spanView } from "@/lib/time";
 import { announceTimerChange, call } from "./call-action";
 import { editsReducer, NO_EDITS } from "./entry-edits";
 import { useEntryToasts } from "./entry-toasts";
@@ -30,9 +30,6 @@ const UNDO_FAILED = "Couldn't undo the delete.";
 
 /** The values `view` replaces, so a refused save can put them back. */
 export const before = (entry: Partial<Record<keyof EntryView, unknown>>, view: Partial<EntryView>): Partial<EntryView> => Object.fromEntries(Object.keys(view).map((k) => [k, entry[k as keyof EntryView]]));
-
-/** The row's fields for the times an entry has now. */
-const nowShows = ({ startAt, endAt }: { startAt: Date; endAt: Date }): Partial<EntryView> => ({ startedAt: startAt, endedAt: endAt, durationSeconds: Math.round((endAt.getTime() - startAt.getTime()) / 1000) });
 
 const changesTimes = ({ startAt, endAt }: EntryEdit) => startAt !== undefined || endAt !== undefined;
 
@@ -71,7 +68,7 @@ export function useEntryActions() {
           if (!timed) dispatch({ type: "revert", id: entry.id, view });
           const { current } = r;
           // A row on screen holds itself while an editor is open (CLK-413), so it can take the new times at once.
-          if (current?.endAt) dispatch({ type: "patch", id: entry.id, patch: nowShows({ startAt: current.startAt, endAt: current.endAt }), entry });
+          if (current?.endAt) dispatch({ type: "patch", id: entry.id, patch: spanView(current.startAt, current.endAt), entry });
           fail(current && typed !== undefined ? `${r.error} You typed "${typed}".` : r.error);
           onRefused?.();
           return null;
