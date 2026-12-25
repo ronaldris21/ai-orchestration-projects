@@ -16,12 +16,16 @@ type Props = {
   children?: React.ReactNode;
 };
 
-/** Status filter, search and (optionally) an add form. Re-flows on its own width, not the window's. */
+/** Search, status filter and (optionally) an add form. Re-flows on its own width, not the window's. */
 export function CatalogToolbar({ noun, status, filters, children }: Props) {
   return (
     <div className="@container">
       <div className="flex flex-wrap items-start gap-3 @[740px]:flex-nowrap">
         <div className="flex min-w-0 flex-wrap gap-3 @[740px]:flex-1">
+          <div className="relative min-w-60 flex-1 basis-60 @[740px]:max-w-72">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input type="search" aria-label={`Search ${noun}`} placeholder="Search by name" value={filters.query} onChange={(e) => filters.setQuery(e.target.value)} className="pl-9" />
+          </div>
           <NativeSelect
             aria-label={`Filter ${noun} by status`}
             value={status}
@@ -34,10 +38,6 @@ export function CatalogToolbar({ noun, status, filters, children }: Props) {
               </option>
             ))}
           </NativeSelect>
-          <div className="relative min-w-60 flex-1 basis-60 @[740px]:max-w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input type="search" aria-label={`Search ${noun}`} placeholder="Search by name" value={filters.query} onChange={(e) => filters.setQuery(e.target.value)} className="pl-9" />
-          </div>
         </div>
         {children}
       </div>

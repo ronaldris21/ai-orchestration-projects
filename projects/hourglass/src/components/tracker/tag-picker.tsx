@@ -30,7 +30,7 @@ export function TagPicker({ value, onChange, variant = "bar", disabled }: Props)
         data-testid="tag-picker"
         aria-label={value.length ? `Tags: ${names}. Change` : "Tags: none. Choose"}
         title={value.length ? names : "Choose tags"}
-        className={pickerTrigger(variant, !value.length)}
+        className={pickerTrigger(variant, !value.length, "shrink-0")}
       >
         <Tag className="size-4 shrink-0" aria-hidden />
         {variant === "bar" ? <span className={value.length ? "tabular-nums" : undefined}>{value.length || "Tags"}</span> : <TagChips tags={value} />}

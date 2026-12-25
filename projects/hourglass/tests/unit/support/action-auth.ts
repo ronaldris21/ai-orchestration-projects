@@ -1,6 +1,7 @@
 /**
- * Static walk behind tests/unit/action-auth.test.ts (CLK-87): which exported server actions never reach getContext() or
- * getSession(). A call counts when it is in the action or in any function of ours that the action calls, at any depth.
+ * Static walk behind tests/unit/action-auth.test.ts: which exported server actions never reach getContext() or
+ * getSession() (CLK-87), and which write handlers of a route file never reach one of those or ownOrigin() (CLK-425).
+ * A call counts when it is in the entry point or in any function of ours that it calls, at any depth.
  *
  * What it cannot see: a call made on only one path, or after the work it should guard, passes, and so does a caller
  * that reads the session and ignores the answer. Review and the integration tests cover those. Inline "use server"
@@ -8,9 +9,14 @@
  */
 import { join, relative } from "node:path";
 import ts from "typescript";
-import { Analysis, createProgram, hasUseServer, isFn, walk } from "./input-boundary";
+import { Analysis, createProgram, hasUseServer, isFn, isRouteFile, ROUTE_HANDLERS, walk } from "./input-boundary";
 
-const AUTH = new Set(["getContext", "getSession"]);
+/** A check is a call to one of these functions, declared in that file. */
+type Check = { file: string; names: Set<string> };
+const SESSION: Check = { file: "src/server/context.ts", names: new Set(["getContext", "getSession"]) };
+const ORIGIN: Check = { file: "src/lib/app-origin.ts", names: new Set(["ownOrigin"]) };
+const ROUTE_CHECKS = { origin: ORIGIN, session: SESSION };
+const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** What the callee of a call is declared as, imports followed. */
 function declarationsOf(checker: ts.TypeChecker, callee: ts.Expression): ts.Declaration[] {
@@ -27,39 +33,70 @@ function bodyOf(declaration: ts.Declaration) {
   return isFn(value) ? value : undefined;
 }
 
-/** Every exported server action as "path:name", and those of them that never authenticate. */
-export function actionAuth(root: string, virtual: Record<string, string> = {}): { actions: string[]; unauthenticated: string[] } {
+/** Ways to export from a route file that the list of its exports can miss. */
+function hidesExports(file: ts.SourceFile): boolean {
+  let hidden = file.statements.some((s) => (ts.isExportDeclaration(s) && !s.exportClause) || (ts.isExportAssignment(s) && !!s.isExportEquals));
+  walk(file, (n) => {
+    if (!ts.isPropertyAccessExpression(n) && !ts.isElementAccessExpression(n)) return;
+    if (ts.isIdentifier(n.expression) && ["module", "exports"].includes(n.expression.text)) hidden = true;
+  });
+  return hidden;
+}
+
+export type AuthWalk = {
+  /** Every exported server action as "path:name", and those of them that never authenticate. */
+  actions: string[];
+  unauthenticated: string[];
+  /** Every write handler of a route file as "path:METHOD", and "path:METHOD:check" for each check it never reaches. */
+  handlers: string[];
+  unchecked: string[];
+  /** Route files whose handlers can't all be listed, or where none is found. */
+  unreadable: string[];
+};
+
+export function actionAuth(root: string, virtual: Record<string, string> = {}): AuthWalk {
   const { program, files } = createProgram(root, virtual);
   const checker = program.getTypeChecker();
   const analysis = new Analysis(program);
-  const context = join(root, "src/server/context.ts");
 
-  const reaches = (from: ts.Node, seen: Set<ts.Node>): boolean => {
+  const reaches = (check: Check, from: ts.Node, seen = new Set<ts.Node>()): boolean => {
     seen.add(from);
     let found = false;
     walk(from, (n) => {
       if (found || !ts.isCallExpression(n)) return;
       for (const declaration of declarationsOf(checker, n.expression)) {
         const name = ts.getNameOfDeclaration(declaration)?.getText() ?? "";
-        if (AUTH.has(name) && declaration.getSourceFile().fileName === context) found = true;
+        if (check.names.has(name) && declaration.getSourceFile().fileName === join(root, check.file)) found = true;
         const body = bodyOf(declaration);
-        if (!found && body && !seen.has(body)) found = reaches(body, seen);
+        if (!found && body && !seen.has(body)) found = reaches(check, body, seen);
       }
     });
     return found;
   };
 
-  const actions: string[] = [];
-  const unauthenticated: string[] = [];
+  const result: AuthWalk = { actions: [], unauthenticated: [], handlers: [], unchecked: [], unreadable: [] };
   for (const fileName of files) {
     const file = program.getSourceFile(fileName)!;
-    if (!hasUseServer(file.statements)) continue;
-    for (const [name, fn] of analysis.exportsOf(file)) {
-      const key = `${relative(root, fileName)}:${name}`;
-      actions.push(key);
-      // An export the walk can't follow (a wrapped function, say) counts as unauthenticated.
-      if (!fn || !reaches(fn.body, new Set())) unauthenticated.push(key);
+    const path = relative(root, fileName);
+    // An export the walk can't follow (a wrapped function, say) counts as unchecked.
+    if (hasUseServer(file.statements)) {
+      for (const [name, fn] of analysis.exportsOf(file)) {
+        const key = `${path}:${name}`;
+        result.actions.push(key);
+        if (!fn || !reaches(SESSION, fn.body)) result.unauthenticated.push(key);
+      }
+    }
+    if (!isRouteFile(path)) continue;
+    const exported = analysis.exportsOf(file);
+    if (hidesExports(file) || !exported.some(([name]) => ROUTE_HANDLERS.has(name))) result.unreadable.push(path);
+    for (const [name, fn] of exported) {
+      if (!WRITES.has(name)) continue;
+      const key = `${path}:${name}`;
+      result.handlers.push(key);
+      for (const [label, check] of Object.entries(ROUTE_CHECKS)) {
+        if (!fn || !reaches(check, fn.body)) result.unchecked.push(`${key}:${label}`);
+      }
     }
   }
-  return { actions, unauthenticated };
+  return result;
 }

@@ -1,6 +1,11 @@
 "use client";
 
 import { createContext, type PropsWithChildren, useCallback, useContext, useMemo, useState } from "react";
+import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
+
+/** Fired with each snapshot the timer bar takes over, so that what else shows the running timer agrees with the bar. */
+export const TIMER_TAKEN = "hourglass:timer-taken";
+export const tellTimerTaken = (snap: TimerSnapshot) => window.dispatchEvent(new CustomEvent(TIMER_TAKEN, { detail: snap }));
 
 type TimerRunning = {
   /** True while a timer runs, and after it stops until the list shows the new entry (or `release` says there is none). */
