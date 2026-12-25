@@ -65,6 +65,6 @@ Record each run as one line in `.ai-setup/regression.tsv`: date, SHA, pass/fail 
 | F1 | `pnpm pipeline status` | testing and production are healthy, and testing runs the released SHA |
 | F2 | Migrations | `pnpm pipeline ci`'s migrations stage passed on the release commit, and the rehearsal on a copy of production passed in the deploy log |
 | F3 | A preview older than 2 h survives a CI run | its database is still there (CLK-32) |
-| F4 | `docker exec clockify-app-test-1 printenv APP_URL BETTER_AUTH_URL` (CLK-354) | both are the address people open, scheme included: Stop is refused from any other origin |
+| F4 | `docker exec clockify-app-test-1 printenv APP_URL BETTER_AUTH_URL` (CLK-354) | both are the address people open, scheme included: Stop checks the origin against them |
 
 Sources: [`feature-map.md`](feature-map.md), [`client-test-plans.md`](client-test-plans.md), and the acceptance criteria of the tickets named in each section header. The PM adds a section when a new area ships, and removes rows that a test in `pnpm pipeline ci` already covers.
