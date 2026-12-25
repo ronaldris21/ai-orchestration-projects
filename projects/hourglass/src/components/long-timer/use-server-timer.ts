@@ -28,8 +28,11 @@ export function useServerTimer(initial: TimerSnapshot, running: boolean, clock: 
     setTimer(seen.initial !== initial ? hold(initial, clock) : null);
   }
 
-  /** A slow read never replaces a newer answer. */
+  /** A slow read never replaces a newer answer, one from a newer render included. */
   const generation = useRef(0);
+  useEffect(() => {
+    generation.current++;
+  }, [initial, running]);
   const read = useCallback(async () => {
     const mine = ++generation.current;
     const snap = await getTimerAction().catch(() => null); // out of reach: the next event reads again

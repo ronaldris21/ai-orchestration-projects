@@ -61,6 +61,7 @@ afterEach(() => {
 describe("LongTimerNotice", () => {
   it("appears by itself at 10:00:00, without rendering before that or reading the server", async () => {
     render(tree(snapshot("a", 10 * 3600 - 60), true));
+    await pass(0);
     const mounted = commits;
     await pass(59_000);
     expect(status()).toBe("");
@@ -75,6 +76,13 @@ describe("LongTimerNotice", () => {
     await pass(1_000);
     expect(details()).toContain("Running 10 h 1 min");
     expect(getTimerAction).not.toHaveBeenCalled();
+  });
+
+  it("puts the empty status in the page before its text, so that it is announced", async () => {
+    render(tree(snapshot("a", 11 * 3600), true));
+    expect(status()).toBe("");
+    await pass(0);
+    expect(status()).toBe(SAYS);
   });
 
   it("takes no focus", async () => {
@@ -131,6 +139,17 @@ describe("LongTimerNotice", () => {
     await pass(0);
     expect(status()).toBe("");
     expect(getTimerAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a read that answers after a newer render of the page", async () => {
+    let answer!: (snap: TimerSnapshot) => void;
+    vi.mocked(getTimerAction).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const view = render(tree(snapshot("a", 3600), true));
+    await act(async () => announceTimerChange());
+    view.rerender(tree(snapshot("a", 1800), true));
+    await act(async () => answer(snapshot("a", 11 * 3600)));
+    await pass(0);
+    expect(status()).toBe("");
   });
 
   it("reads the start again when told the timer changed", async () => {

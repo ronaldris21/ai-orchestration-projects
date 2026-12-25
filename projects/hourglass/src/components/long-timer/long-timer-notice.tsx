@@ -1,7 +1,7 @@
 "use client";
 
 import { Clock as ClockIcon, X } from "lucide-react";
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { useTimerRunning } from "@/components/tracker/timer-running";
 import { type Clock, systemClock } from "@/components/tracker/use-elapsed";
@@ -28,14 +28,25 @@ function useLongMinutes(timer: ServerTimer | null, clock: Clock): number | null 
 
 type LongTimer = { id: string; minutes: number; startedAt: Date; now: Date };
 
+/** False until the empty status is in the page: a status that arrives with its text in it may not be announced. */
+function useSettled() {
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setSettled(true), 0);
+    return () => clearTimeout(id);
+  }, []);
+  return settled;
+}
+
 /** The running timer while it is long and this browser hasn't dismissed its notice, else null. */
 function useLongTimer(initial: TimerSnapshot, clock: Clock): LongTimer | null {
+  const settled = useSettled();
   const { running } = useTimerRunning();
   const timer = useServerTimer(initial, running, clock);
   const minutes = useLongMinutes(timer, clock);
   // True on the server, which can't know what this browser dismissed.
   const dismissed = useSyncExternalStore(subscribeDismissed, () => !!timer && isDismissed(timer.id), () => true);
-  if (!running || dismissed || !timer || minutes === null) return null;
+  if (!settled || !running || dismissed || !timer || minutes === null) return null;
   return { id: timer.id, minutes, startedAt: new Date(timer.startedAt), now: new Date(clock.now() + timer.serverAhead) };
 }
 
@@ -69,8 +80,8 @@ function Details({ minutes, startedAt, now }: LongTimer) {
   const day = fmt.dayLabel(startedAt, now);
   const when = day === "Today" || day === "Yesterday" ? day.toLowerCase() : `on ${day}`;
   return (
-    <p data-testid="long-timer-details" className="text-muted-foreground">
-      Running {Math.floor(minutes / 60)} h {minutes % 60} min, since {fmt.time(startedAt)} {when}. Stop it, or edit its start time.
+    <p data-testid="long-timer-details" className="text-muted-foreground tabular-nums">
+      Running {Math.floor(minutes / 60)} h {minutes % 60} min, since <span data-testid="long-timer-since">{fmt.time(startedAt)}</span> {when}. Stop it, or edit its start time.
     </p>
   );
 }
