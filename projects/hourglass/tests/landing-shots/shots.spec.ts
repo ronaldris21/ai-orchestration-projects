@@ -97,12 +97,15 @@ async function save(browser: Browser, png: Buffer, name: string) {
   writeFileSync(join(OUT, `${name}.webp`), Buffer.from(webp.slice(webp.indexOf(",") + 1), "base64"));
 }
 
-/** An element with the page's own padding around it. */
-async function framed(el: Locator, last = el) {
-  const top = (await el.boundingBox())!;
-  const end = (await last.boundingBox())!;
-  const pad = Math.min(top.x, 24);
-  return { x: top.x - pad, y: top.y - pad, width: end.x + end.width - top.x + 2 * pad, height: Math.max(top.height, end.height) + 2 * pad };
+/** The elements together, with up to `padding` of the page around them. */
+async function framed(elements: Locator[], padding = 24) {
+  const boxes = await Promise.all(elements.map(async (el) => (await el.boundingBox())!));
+  const left = Math.min(...boxes.map((b) => b.x));
+  const top = Math.min(...boxes.map((b) => b.y));
+  const pad = Math.min(left, padding);
+  const right = Math.max(...boxes.map((b) => b.x + b.width));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.height));
+  return { x: left - pad, y: top - pad, width: right - left + 2 * pad, height: bottom - top + 2 * pad };
 }
 
 /** Narrows the window until the timesheet ends right after its nth day instead of cutting through the next one. */
@@ -135,7 +138,7 @@ for (const theme of ["light", "dark"] as const) {
         const scroller = page.locator("[data-slot=table-container]");
         if (suffix) await endAfterDay(page, scroller, width, days);
         await page.waitForLoadState("networkidle");
-        await save(browser, await page.screenshot({ clip: await framed(scroller.locator("..")) }), `timesheet${suffix}-${theme}`);
+        await save(browser, await page.screenshot({ clip: await framed([scroller.locator("..")]) }), `timesheet${suffix}-${theme}`);
 
         await page.setViewportSize({ width: suffix === "-phone" ? 375 : width, height: HEIGHT });
         await page.goto(`/reports/summary?from=${WEEK}&to=2026-03-15&group=project&sub=user`);
@@ -144,7 +147,9 @@ for (const theme of ["light", "dark"] as const) {
         await page.mouse.move(0, 0);
         await page.waitForLoadState("networkidle");
         const table = page.getByTestId("summary-table");
-        await save(browser, await page.screenshot({ clip: await framed(table, suffix ? table : page.getByTestId("summary-donut")) }), `reports${suffix}-${theme}`);
+        const report = [page.getByTestId("summary-chart"), table, ...(suffix ? [] : [page.getByTestId("summary-donut")])];
+        // 12 is the gap between the report's blocks: more would show a slice of the filters above and of the note below.
+        await save(browser, await page.screenshot({ clip: await framed(report, 12) }), `reports${suffix}-${theme}`);
       }
     });
   });
