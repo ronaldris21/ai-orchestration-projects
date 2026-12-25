@@ -39,7 +39,6 @@ const LISTED: Record<string, string> = {
   "projects.ts:createProject": CATALOG,
   "projects.ts:deleteProject": CATALOG,
   "projects.ts:setArchived": CATALOG,
-  "projects.ts:trackedSecondsByProject": READ,
   "projects.ts:updateProject": CATALOG,
   "rates.ts:readCurrency": READ,
   "reports.ts:buildEntryFilter": READ,

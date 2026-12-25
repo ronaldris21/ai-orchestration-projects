@@ -14,14 +14,18 @@ Owners and admins keep the workspace's clients and projects. Clients are added i
 - `catalog-project-search` filters projects by name as you type. Read-only.
 - `catalog-project-archive` archives a project, finds it under `Archived`, and restores it. **Mutating.**
 - `catalog-member-view` shows a member both lists without add, edit, rename or archive controls. Read-only.
+- `catalog-pages` turns the pages of a list of more than 50 rows. Read-only.
 
 ## How to get to it (user POV)
 
-- Sidebar → `Clients` (`/clients`). The filter and search state live in the URL: `?status=archived|all` and `?q=<text>`.
-- Sidebar → `Projects` (`/projects`), with the same `?status=` and `?q=`.
-- On an empty Projects list, the `Create your first project` button opens the same dialog as `Create project`.
+- Sidebar → `Clients` (`/clients`). The filter, search and page live in the URL: `?status=archived|all`, `?q=<text>` and `?page=<n>`.
+- Sidebar → `Projects` (`/projects`), with the same `?status=`, `?q=` and `?page=`, plus `?client=`, `?sort=` and `?dir=`.
+- A workspace with no project at all shows one button, `Create your first project`: it has no `Create project` and no search box. It opens the same dialog.
+- A list of more than 50 rows shows `Showing 1–50 of <N>` with `Previous` and `Next` links under it; one page shows no pager.
 
 ## Driving it with hg
+
+The project recipes click `Create project`. In a workspace with no project yet, click `Create your first project` instead.
 
 Preconditions:
 
@@ -44,6 +48,7 @@ The commands ran on previews with earlier builds of the driver: `docs/pr-shots/v
 - **Edit (`catalog-project-edit`, writes).** Run `pnpm -s hg click --role button --name "Edit Verify Project $R" --then click --role radio --name "Purple" --then click --role button --name "Save" --then screenshot --path $C/catalog-project-edit-after.png`. The row's dot is purple.
 - **Search projects (`catalog-project-search`, writes).** Run `pnpm -s hg goto /projects --then fill --label "Search projects" --value nothing-like-this --then snapshot --aria`. The `url` ends in `?q=nothing-like-this`, and the list shows `No projects match "nothing-like-this"`. *Not run against the merged driver; the client search uses the same pattern.* On :3200 or in a customer workspace, use `goto "/projects?q=nothing-like-this" --then snapshot --aria`.
 - **Archive and restore a project (`catalog-project-archive`, writes).** Run `pnpm -s hg goto /projects --then click --role button --name "More actions for Verify Project $R" --then click --role menuitem --name "Archive" --then select --label "Filter projects by status" --option archived --then click --role button --name "More actions for Verify Project $R" --then click --role menuitem --name "Restore" --then select --label "Filter projects by status" --option active --then snapshot --aria`. The snapshot shows the row active again.
+- **Pages (`catalog-pages`, read-only).** With more than 50 rows, run `pnpm -s hg goto "/clients?page=2" --then snapshot --aria`. The snapshot has the navigation `Pages` with `Showing 51–…`. A page past the end lands on the last page, and the `url` says so.
 - **Member view (`catalog-member-view`, login).** Run `pnpm -s hg goto /clients --session member --then snapshot --aria --path $C/catalog-member-view.aria.yml` (a member from `team-roles.md` → `team-accept`). On :3200, run `pnpm -s hg login requester --then goto /clients --then snapshot --aria`. The snapshot reads `Only workspace owners and admins can add or change clients.` It has no `New client name`, no `Rename …` and no `More actions for …`. On `/projects`, there's no `Create project`, and it reads `Only workspace owners and admins can create or change projects.`
 
 ## Gotchas

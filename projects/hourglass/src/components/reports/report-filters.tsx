@@ -5,8 +5,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { PickerPanel, type PanelRow } from "@/components/tracker/picker-panel";
 import { ProjectDot } from "@/components/tracker/project-dot";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Input, NativeSelect } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SearchField } from "@/components/ui/search-field";
 import { activeFilters, FILTER_LABELS, NO_FILTERS, NONE, NONE_LABELS, type ActiveFilter, type FilterOption, type IdFilter, type ReportFilterOptions, type ReportFilterState } from "@/lib/reports/filters";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { cn } from "@/lib/utils";
@@ -172,23 +173,23 @@ function DescriptionFilter({ value, onCommit }: { value: string; onCommit: (valu
   }
 
   return (
-    <Input
-      type="search"
-      aria-label="Description contains"
+    <SearchField
+      label="Description contains"
       placeholder="Description contains"
       maxLength={MAX_DESCRIPTION_LENGTH}
       value={draft}
-      onChange={(e) => {
-        const next = e.target.value;
+      onChange={(next) => {
         setDraft(next);
         clearTimeout(timer.current);
         timer.current = setTimeout(() => commit(next), TYPING_PAUSE_MS);
       }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && !e.nativeEvent.isComposing) commit(draft);
+      onClear={() => {
+        setDraft("");
+        commit("");
       }}
+      onEnter={() => commit(draft)}
       onBlur={() => commit(draft)}
-      className="min-w-0 max-md:col-span-2 md:min-w-40 md:flex-1 md:max-w-64"
+      className="min-w-0 max-md:col-span-2 md:min-w-45 md:flex-1 md:max-w-64"
     />
   );
 }

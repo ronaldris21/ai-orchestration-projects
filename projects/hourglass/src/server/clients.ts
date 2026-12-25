@@ -183,20 +183,23 @@ export async function archiveClient(
 export type ArchivedWith = { stamp: string; count: number };
 
 /** By client. A project archived by itself, earlier or later, has its own stamp and is not counted (CLK-156). */
-async function readArchivedWith(db: Executor, ctx: WorkspaceContext, clientId?: string): Promise<Record<string, ArchivedWith>> {
+async function readArchivedWith(db: Executor, ctx: WorkspaceContext, ids?: string[]): Promise<Record<string, ArchivedWith>> {
   const sameStamp = and(eq(projects.workspaceId, clients.workspaceId), eq(projects.clientId, clients.id), eq(projects.archivedAt, clients.archivedAt));
   const rows = await db
     .select({ clientId: clients.id, stamp: stampText(clients.archivedAt), count: sql<number>`count(*)::int` })
     .from(clients)
     .innerJoin(projects, sameStamp)
-    .where(and(eq(clients.workspaceId, ctx.workspace.id), clientId ? eq(clients.id, clientId) : undefined))
+    .where(and(eq(clients.workspaceId, ctx.workspace.id), ids ? inArray(clients.id, ids) : undefined))
     .groupBy(clients.id);
   return Object.fromEntries(rows.map(({ clientId: id, ...withIt }) => [id, withIt]));
 }
 
-/** Archived clients of the caller's workspace with projects archived along with them. Every role may read. */
-export function archivedWithClients(ctx: WorkspaceContext): Promise<Record<string, ArchivedWith>> {
-  return readArchivedWith(getDb(), ctx);
+/**
+ * Archived clients of the caller's workspace with projects archived along with them, among `ids` when given. Every role
+ * may read.
+ */
+export function archivedWithClients(ctx: WorkspaceContext, ids?: string[]): Promise<Record<string, ArchivedWith>> {
+  return readArchivedWith(getDb(), ctx, ids);
 }
 
 /**
@@ -218,7 +221,7 @@ export async function restoreClient(
     const [client] = await tx.select({ name: clients.name }).from(clients).where(scoped(ctx, id)).for("no key update");
     if (!client) throw new Refused(fail("not_found", NOT_FOUND));
     if (expected.data !== undefined) {
-      const n = (await readArchivedWith(tx, ctx, id))[id]?.count ?? 0;
+      const n = (await readArchivedWith(tx, ctx, [id]))[id]?.count ?? 0;
       const message = `"${client.name}" now has ${n || "no"} project${n === 1 ? "" : "s"} archived with it. Choose Restore again.`;
       if (n !== expected.data) throw new Refused(fail("invalid", message));
     }

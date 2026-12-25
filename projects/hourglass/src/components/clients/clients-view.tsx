@@ -9,14 +9,17 @@ import {
   restoreClientAction,
   undoArchiveClientAction,
 } from "@/app/(app)/clients/actions";
+import { AddedNotice, useAddedElsewhere } from "@/components/catalog/added-notice";
 import { AddNameForm } from "@/components/catalog/add-name-form";
 import { CatalogCard, NameTable } from "@/components/catalog/catalog-card";
 import { CatalogEmpty } from "@/components/catalog/catalog-empty";
+import { CatalogPager, type PageInfo } from "@/components/catalog/catalog-pager";
 import { CatalogToolbar } from "@/components/catalog/catalog-toolbar";
 import { EditableName } from "@/components/catalog/editable-name";
 import { RowActions } from "@/components/catalog/row-actions";
 import { useCatalogRow } from "@/components/catalog/use-catalog-row";
 import { useListFilters } from "@/components/catalog/use-list-filters";
+import { useListFocus, type ListFocus } from "@/components/catalog/use-list-focus";
 import { ClientToasts, useClientToasts } from "@/components/clients/client-toast";
 import { PageContainer, PageHeader } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
@@ -34,7 +37,7 @@ export type ClientRowData = {
   archivedWith?: Claim;
 };
 
-type Props = { clients: ClientRowData[]; status: ArchiveStatus; search: string; canManage: boolean };
+type Props = { clients: ClientRowData[]; list: PageInfo; status: ArchiveStatus; search: string; canManage: boolean };
 
 const plural = (n: number) => `${n} project${n === 1 ? "" : "s"}`;
 const restoredText = (name: string, n: number) => (n > 0 ? `Restored ${name} and its ${plural(n)}.` : `Restored ${name}.`);
@@ -71,7 +74,18 @@ type Toaster = ReturnType<typeof useClientToasts>;
 /** The restored client whose row takes focus, after an Undo by keyboard. */
 type Returned = { id: string; still: Focus };
 
-function useUndoArchive({ notify, settle }: Toaster, byKeyboard: () => Focus) {
+/**
+ * Sends an Undo. `request` is the list's claim on focus, made at a keyboard press: a row that comes back onto another
+ * page has nothing to take focus itself, so the list's hook moves it to the search box.
+ */
+async function sendUndo(id: string, claim: Claim, request: ReturnType<ListFocus["returning"]> | undefined) {
+  const r = await undoArchiveClientAction(id, claim).catch(actionFailure);
+  if (typeof r !== "string" && r.ok) request?.answered();
+  else request?.cancel();
+  return r;
+}
+
+function useUndoArchive({ notify, settle }: Toaster, byKeyboard: () => Focus, returning: ListFocus["returning"]) {
   const undoing = useRef(new Set<string>()); // the stamps of the Undos in flight
   const [returned, setReturned] = useState<Returned | null>(null);
 
@@ -81,9 +95,7 @@ function useUndoArchive({ notify, settle }: Toaster, byKeyboard: () => Focus) {
     if (undoing.current.has(claim.stamp)) return;
     undoing.current.add(claim.stamp);
     const focus = byKeyboard();
-    const r = await undoArchiveClientAction(client.id, claim)
-      .catch(actionFailure)
-      .finally(() => undoing.current.delete(claim.stamp));
+    const r = await sendUndo(client.id, claim, focus && returning(client.id)).finally(() => undoing.current.delete(claim.stamp));
     const about = { clientId: client.id, kind: "error" as const };
     if (typeof r === "string") {
       const text = failureText(r, { tried: `undo archiving ${client.name}`, done: `archiving ${client.name} was undone` });
@@ -137,11 +149,16 @@ function restoreQuestion(client: ClientRowData, n: number, both: ConfirmRequest[
   };
 }
 
-/** Restore, which first asks about the projects that were archived along with the client. */
-function useClientRestore({ notify, settle }: Toaster, ask: (question: ConfirmRequest) => void) {
+/**
+ * Restore, which first asks about the projects that were archived along with the client. Every answer leaves the list
+ * through `focusList`, so the last row of a page takes focus along; under All the row stays.
+ */
+function useClientRestore({ notify, settle }: Toaster, ask: (question: ConfirmRequest) => void, focusList: ListFocus, status: ArchiveStatus) {
+  const leave = <T extends { ok: boolean }>(id: string, action: () => Promise<T>) => focusList.leave(id, action, status === "all");
+
   /** The client alone. `expected`: how many projects the list showed as archived with it, or nothing after the question. */
   async function restoreAlone(client: ClientRowData, expected?: number): Promise<Problem | null> {
-    const r = await restoreClientAction(client.id, expected).catch(actionFailure);
+    const r = await leave(client.id, () => restoreClientAction(client.id, expected)).catch(actionFailure);
     if (typeof r === "string") {
       return { text: failureText(r, { tried: `restore ${client.name}`, done: `${client.name} was restored` }), link: loginLink(r) };
     }
@@ -158,7 +175,7 @@ function useClientRestore({ notify, settle }: Toaster, ask: (question: ConfirmRe
 
   /** The client and the projects its archive took with it: what Undo does, any time later. */
   async function restoreBoth(client: ClientRowData, claim: Claim): Promise<Problem | null> {
-    const r = await undoArchiveClientAction(client.id, claim).catch(actionFailure);
+    const r = await leave(client.id, () => undoArchiveClientAction(client.id, claim)).catch(actionFailure);
     if (typeof r === "string") {
       const words = { tried: `restore ${client.name} and its projects`, done: `${client.name} and its projects were restored` };
       return { text: failureText(r, words), link: loginLink(r) };
@@ -185,13 +202,13 @@ function useClientRestore({ notify, settle }: Toaster, ask: (question: ConfirmRe
 }
 
 /** Archive with its question and Undo, and restore: the actions on a client that answer with a notice. */
-function useClientArchiving() {
+function useClientArchiving(focusList: ListFocus, status: ArchiveStatus) {
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const toaster = useClientToasts();
   const { notify } = toaster;
   const byKeyboard = useKeyboardFocus();
-  const { undoArchive, returned } = useUndoArchive(toaster, byKeyboard);
-  const restore = useClientRestore(toaster, setConfirming);
+  const { undoArchive, returned } = useUndoArchive(toaster, byKeyboard, focusList.returning);
+  const restore = useClientRestore(toaster, setConfirming, focusList, status);
 
   /** Archives the client with its active projects. Resolves to what went wrong, or null once it is done. */
   async function archive(client: ClientRowData): Promise<Problem | null> {
@@ -230,18 +247,22 @@ function useClientArchiving() {
 }
 
 /** Clients page: filter, search, inline add, rename in place, archive/restore/delete. Members get a read-only list. */
-export function ClientsView({ clients, status, search, canManage }: Props) {
-  const filters = useListFilters(search);
+export function ClientsView({ clients, list, status, search, canManage }: Props) {
+  const filters = useListFilters(search, list);
   const addRef = useRef<HTMLInputElement>(null);
-  const { confirming, setConfirming, toasts, dismiss, returned, archiveFromMenu, restore } = useClientArchiving();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const focus = useListFocus(clients, `${status}|${search}`, searchRef);
+  const added = useAddedElsewhere(clients);
+  const { confirming, setConfirming, toasts, dismiss, returned, archiveFromMenu, restore } = useClientArchiving(focus, status);
 
   return (
     <PageContainer>
       <PageHeader title="Clients" />
-      <CatalogToolbar noun="clients" status={status} filters={filters}>
-        {canManage && <AddNameForm noun="client" add={addClientAction} inputRef={addRef} />}
+      <CatalogToolbar noun="clients" status={status} filters={filters} searchRef={searchRef}>
+        {canManage && <AddNameForm noun="client" add={addClientAction} inputRef={addRef} onAdded={added.note} />}
       </CatalogToolbar>
       {!canManage && <p className="-mt-3 text-sm text-muted-foreground">Only workspace owners and admins can add or change clients.</p>}
+      <AddedNotice name={added.elsewhere} show={filters.show} />
 
       {clients.length === 0 ? (
         <CatalogEmpty
@@ -266,11 +287,13 @@ export function ClientsView({ clients, status, search, canManage }: Props) {
                 takeFocus={returned?.id === c.id ? returned.still : undefined}
                 onArchive={archiveFromMenu}
                 onRestore={restore}
+                onDelete={() => focus.leave(c.id, () => deleteClientAction(c.id))}
               />
             ))}
           </NameTable>
         </CatalogCard>
       )}
+      <CatalogPager list={list} />
       <ConfirmDialog request={confirming} onClose={() => setConfirming(null)} />
       <ClientToasts toasts={toasts} held={confirming !== null} onDismiss={dismiss} />
     </PageContainer>
@@ -284,9 +307,10 @@ type RowProps = {
   takeFocus: Focus;
   onArchive: (client: ClientRowData) => void;
   onRestore: (client: ClientRowData) => void;
+  onDelete: () => ReturnType<typeof deleteClientAction>;
 };
 
-function ClientRow({ client, canManage, showArchivedTag, takeFocus, onArchive, onRestore }: RowProps) {
+function ClientRow({ client, canManage, showArchivedTag, takeFocus, onArchive, onRestore, onDelete }: RowProps) {
   const row = useCatalogRow(client.name, (draft) => renameClientAction(client.id, draft));
   const moreRef = useRef<HTMLButtonElement>(null);
   const [deleting, setDeleting] = useState<ConfirmRequest | null>(null);
@@ -300,14 +324,14 @@ function ClientRow({ client, canManage, showArchivedTag, takeFocus, onArchive, o
       description: "This can't be undone.",
       confirmLabel: "Delete client",
       run: async () => {
-        const r = await deleteClientAction(client.id);
+        const r = await onDelete();
         return r.ok ? null : r.message;
       },
     });
   }
 
   return (
-    <TableRow data-testid="client-row" aria-busy={row.pending || undefined}>
+    <TableRow data-testid="client-row" data-item-id={client.id} aria-busy={row.pending || undefined}>
       <TableCell className="px-4 py-1.5">
         <EditableName row={row} name={client.name} inputLabel="Client name" archivedBadge={showArchivedTag && client.archived} />
       </TableCell>
