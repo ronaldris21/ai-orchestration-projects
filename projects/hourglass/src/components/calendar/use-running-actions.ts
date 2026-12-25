@@ -5,10 +5,12 @@ import { useMemo } from "react";
 import { updateTimerAction, updateTimerStartAction } from "@/app/(app)/tracker/actions";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import { announceTimerChange, call, NOTHING_SAVED, STOPPED_ELSEWHERE } from "@/components/tracker/call-action";
-import { sendStop, timerEdit } from "@/components/tracker/send-stop";
+import { timerEdit } from "@/components/tracker/send-stop";
 import type { StartAnswer } from "@/components/tracker/start-editor";
+import { stopAndCheck } from "@/components/tracker/stop-and-check";
 import { systemClock } from "@/components/tracker/use-elapsed";
 import { before, type RowChange, type useEntryActions } from "@/components/tracker/use-entry-actions";
+import type { useStillRuns } from "@/components/tracker/use-still-runs";
 import type { CalendarEntry } from "./types";
 
 export type RunningActions = {
@@ -18,18 +20,19 @@ export type RunningActions = {
   stop: (id: string) => Promise<boolean>;
 };
 
-type Overlay = Pick<ReturnType<typeof useEntryActions>, "patch" | "notify">;
+type Overlay = Pick<ReturnType<typeof useEntryActions>, "patch" | "notify"> & Pick<ReturnType<typeof useStillRuns>, "say" | "close">;
 
 /**
  * The running timer's writes from the calendar, through the tracker's timer actions. An edit shows at once and is taken
- * back when refused. A stop or a refusal re-reads the page, because only the server knows where the timer ended.
+ * back when refused. A stop or a refusal re-reads the page, because only the server knows where the timer ended. Not one
+ * over the workspace of the page: it would replace the page, and what was typed on it.
  */
-export function useRunningActions({ patch, notify }: Overlay): RunningActions {
+export function useRunningActions({ patch, notify, say, close }: Overlay): RunningActions {
   const router = useRouter();
   return useMemo<RunningActions>(() => {
     const fail = (r: { code: string; error: string }) => {
       notify({ kind: "error", text: r.code === "not_found" ? STOPPED_ELSEWHERE : r.error });
-      router.refresh();
+      if (r.code !== "other_workspace") router.refresh();
     };
     return {
       change: async (entry, { view, server }) => {
@@ -58,9 +61,11 @@ export function useRunningActions({ patch, notify }: Overlay): RunningActions {
       },
 
       stop: async (id) => {
-        const r = await sendStop({ id, clickedAt: systemClock.now() }, systemClock);
+        close();
+        const r = await stopAndCheck({ id, clickedAt: systemClock.now() }, systemClock);
         if (!r.ok) {
-          fail(r);
+          if (r.code === "other_workspace") say(id, r.error);
+          else fail(r);
           return false;
         }
         if (r.value.discarded) notify({ kind: "info", text: NOTHING_SAVED });
@@ -68,5 +73,5 @@ export function useRunningActions({ patch, notify }: Overlay): RunningActions {
         return true;
       },
     };
-  }, [patch, notify, router]);
+  }, [patch, notify, say, close, router]);
 }

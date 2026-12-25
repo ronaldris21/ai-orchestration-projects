@@ -94,10 +94,17 @@ test("the day offset, the refusal and the overlap question use the newest times 
   await save(page);
   await expect(page.getByTestId("entry-confirm-overlap")).toContainText("Workshop");
 
-  // A newer start takes the question with it: the next Save asks about the new times, and a start after the end is refused.
+  // A newer start takes the question with it: the next Save asks about the new times. The typed end now reads earlier than
+  // the start, so what it asks is whether the entry ends the next day (CLK-432).
   await changeElsewhere(page, db, id, times(at("12:45"), at("12:50")), review);
   await expect(page.getByTestId("entry-confirm")).toHaveCount(0);
   await expect(field(page, "Start time")).toHaveValue("12:45");
+  await save(page);
+  await expect(editor(page).getByTestId("overnight-confirm")).toContainText("ends the next day");
+
+  // A start on the typed end leaves no length: that question goes, and Save is refused.
+  await changeElsewhere(page, db, id, times(at("12:30"), at("12:50")), review);
+  await expect(editor(page).getByTestId("overnight-confirm")).toHaveCount(0);
   await save(page);
   await expect(editor(page).getByRole("alert")).toContainText("End time must be after start time.");
 

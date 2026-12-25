@@ -40,3 +40,10 @@ describe.each([
     expect(cache.revalidatePath).toHaveBeenCalledWith("/team");
   });
 });
+
+// CLK-417: the one refusal that redraws, because the row on the page is out of date.
+it("revokeInviteAction redraws the team when the person has joined, and says so", async () => {
+  team.revokeWorkspaceInvite.mockResolvedValue({ ok: false, joined: true, error: "new@example.test has already joined this workspace." });
+  expect(await revokeInviteAction(undefined, form())).toEqual({ error: "new@example.test has already joined this workspace.", joined: true });
+  expect(cache.revalidatePath).toHaveBeenCalledWith("/team");
+});

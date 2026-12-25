@@ -29,6 +29,7 @@ Rule: an invite is valid only while its sender may still give its role (`mayInvi
 |---|---|---|---|
 | accept, preview | The sender was demoted, removed or is unknown | The sender's membership is read when the invite is shown, and `for share` in the accepting transaction | "an invite whose sender …"; "is not valid until an admin keeps it" |
 | accept | A role change or a revoke is not committed yet | The accept waits for the row and reads it again | "an accept and a change at the same moment" |
+| revoke | The invite was accepted a moment before, and the admin is told it is revoked | The `DELETE` takes unaccepted rows only, so it waits for an accept and looks again; a second read, filtered by the workspace, only words the answer | "a revoke and an accept" |
 | second invite | One pending invite per membership | Joining spends the address's pending invites, an earlier one stops being pending, and a removal revokes them | "one pending invite per membership" |
 | keep | A used, spent, expired or revoked invite is brought back, or someone else keeps one | Keep takes pending invites only, reads the caller's role under a lock and changes the sender alone | "keep invite" |
 | accept, removal, keep | Crossing changes deadlock | Membership rows first, then invite rows in `id` order | "a removal's locks"; "locks the address's invites in id order" |
@@ -60,6 +61,7 @@ It is a route because Next runs a tab's server actions one at a time: a Stop wou
 | timer | Someone else's timer, another workspace's, or a newer one of the caller | The timer is read by the session's user and workspace, and stopped only if it is the one the request names | "never reaches someone else's timer"; "leaves another timer of the caller alone" |
 | timer | A Stop the browser gave up on arrives later and ends a timer the person was told may still run | `late`, judged under the timer lock, so waiting for the lock counts too | "refuses a Stop that was sent six seconds ago"; "counts the time a Stop waits for the timer lock" |
 | timer | Made-up `sentAt` or `agoMs` | They reach only the caller's own timer, and the end stays within 5 minutes and after the start | `tests/integration/timer-intent.test.ts` "refuses a press …" |
+| timer | After a Stop that found no timer, the question where it runs (`findMyTimerAction`) reads across workspaces | It takes no argument, reads only rows of the session's user, and gives a workspace's name only through their own membership | `tests/integration/find-my-timer.test.ts` |
 | body | A large or malformed body | Read only for a signed-in caller, parsed by a strict schema | "asks who is calling before it reads the body"; "answers 400"; `tests/integration/garbage-input.test.ts` |
 
 Accepted: a browser clock moved forward while the page is open can let a late Stop through, until a `late` answer or a page load corrects it. Other answers don't: the page keeps the largest difference it has seen.

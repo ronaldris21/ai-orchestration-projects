@@ -5,13 +5,14 @@ import { Input, Label } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEditedFields } from "@/lib/edited-fields";
 import { useFormat } from "@/lib/format/provider";
-import { type Concerns, editEntryRange, editedEndOffset, type EntrySpan, type MovedTimes, movedTimes, occurrenceNotes, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
+import { type Concerns, editEntryRange, editedEndOffset, type EntrySpan, type MovedTimes, movedTimes, occurrenceNotes, overnightSeconds, rangeFields, type RangeFields, type TimeEdit } from "@/lib/time";
 import { ClockNotes } from "./clock-notes";
 import { SaveOrConfirm } from "./entry-confirm";
+import { OvernightConfirm } from "./overnight-confirm";
 type Range = Extract<TimeEdit, { ok: true }>;
 
-/** The overlap question and the range it is about. */
-type Asked = { range: Range; concerns: Concerns };
+/** The question on show and the range it is about: "ends the next day?" for a range of `seconds`, or the overlap question. */
+type Asked = { range: Range } & ({ seconds: number } | { concerns: Concerns });
 
 /** The question while Save would still write the range it was asked about. A newer time that changes that range drops it. */
 function standing(asked: Asked | null, preview: TimeEdit): Asked | null {
@@ -50,6 +51,25 @@ export function EntryTimeEditor({ entry, timeZone, onSave, children }: Props) {
 
 const clockInput = "text-center tabular-nums";
 
+type FooterProps = { question: Asked | null; disabled: boolean; onSave: (range: Range, confirmed: boolean) => void; onFix: () => void; onCancel: () => void };
+
+/** The bottom of the editor: the question on show, else Cancel and Save. */
+function Footer({ question, disabled, onSave, onFix, onCancel }: FooterProps) {
+  if (question && "seconds" in question) {
+    return <OvernightConfirm plain seconds={question.seconds} disabled={disabled} onFix={onFix} onConfirm={() => onSave(question.range, false)} />;
+  }
+  return (
+    <SaveOrConfirm
+      size="sm"
+      asked={question?.concerns ?? null}
+      disabled={disabled}
+      onCancel={onCancel}
+      onFix={onFix}
+      onConfirm={() => question && onSave(question.range, true)}
+    />
+  );
+}
+
 function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "timeZone" | "onSave"> & { onClose: () => void }) {
   // `entry` moves on under the open editor, and Save writes only what was typed over it (CLK-418).
   const { shown, values, type, leave } = useEditedFields<RangeFields>(rangeFields(entry, timeZone));
@@ -86,6 +106,11 @@ function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "
     if (!concerns && !denied) onClose();
   };
 
+  const fixTimes = () => {
+    setAsked(null);
+    endRef.current?.focus();
+  };
+
   return (
     <form
       noValidate
@@ -93,7 +118,15 @@ function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "
       onSubmit={async (e) => {
         e.preventDefault();
         if (!preview.ok) return setRefused(true);
+        const seconds = overnightSeconds(values, preview, entry, timeZone);
+        if (seconds !== null) return setAsked({ range: preview, seconds });
         await save(preview, false);
+      }}
+      onKeyDown={(e) => {
+        // Escape says no to "ends the next day?" from anywhere in the editor: closing it would drop what was typed.
+        if (e.key !== "Escape" || !question || !("seconds" in question)) return;
+        e.stopPropagation();
+        fixTimes();
       }}
     >
       <div className="flex flex-col gap-1">
@@ -113,17 +146,7 @@ function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "
         </div>
       </div>
       <ClockNotes error={error ?? skipped} notes={preview.ok ? occurrenceNotes([preview.startAt, preview.endAt], timeZone, wallClock) : []} />
-      <SaveOrConfirm
-        size="sm"
-        asked={question?.concerns ?? null}
-        disabled={saving}
-        onCancel={onClose}
-        onFix={() => {
-          setAsked(null);
-          endRef.current?.focus();
-        }}
-        onConfirm={() => question && void save(question.range, true)}
-      />
+      <Footer question={question} disabled={saving} onSave={save} onFix={fixTimes} onCancel={onClose} />
     </form>
   );
 }

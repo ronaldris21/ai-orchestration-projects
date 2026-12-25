@@ -41,13 +41,15 @@ async function signedOut(): Promise<boolean> {
   }
 }
 
+export const MAYBE_AN_EXTENSION = "If this comes back, a browser extension may be blocking it.";
+
 const REASONS: Record<Exclude<ActionFailure, "other-workspace">, string> = {
   "no-answer": "no answer from the server. Check your connection and try again.",
   "signed-out": "you are signed out. Log in in a new tab, then try again.",
   outdated: "the app was updated after this page was opened. Reload the page.",
   "server-error": "something went wrong on the server. Try again, or reload the page.",
   "moving-workspace": "your change of workspace was not confirmed yet. Check the workspace name and try again. If this comes back, reload the page.",
-  "no-workspace": "Hourglass couldn't tell which workspace this page shows. Reload the page and try again. If this comes back, a browser extension may be blocking it.",
+  "no-workspace": `Hourglass couldn't tell which workspace this page shows. Reload the page and try again. ${MAYBE_AN_EXTENSION}`,
 };
 
 function otherWorkspace(): string {
@@ -55,6 +57,9 @@ function otherWorkspace(): string {
   const where = name ? `${name}, but you are now in another workspace` : "another workspace than the one you are in now";
   return `this page shows ${where}. If you switched in another tab, switch back there and try again. Otherwise reload the page.`;
 }
+
+/** Why, as the second half of a sentence. */
+export const failureReason = (failure: ActionFailure) => (failure === "other-workspace" ? otherWorkspace() : REASONS[failure]);
 
 /** Refused before anything ran, so the text can say that nothing was saved. */
 const REFUSED = new Set<ActionFailure>(WORKSPACE_FAILURES);
@@ -64,7 +69,7 @@ const DID_NOT_RUN = new Set<ActionFailure>(["signed-out", "outdated"]);
 export type ActionWords = { tried: string; done: string | null };
 
 export function failureText(failure: ActionFailure, { tried, done }: ActionWords): string {
-  const reason = failure === "other-workspace" ? otherWorkspace() : REASONS[failure];
+  const reason = failureReason(failure);
   if (done === null || DID_NOT_RUN.has(failure)) return `Couldn't ${tried}: ${reason}`;
   if (REFUSED.has(failure)) return `Couldn't ${tried}, nothing was saved: ${reason}`;
   return `Couldn't confirm that ${done}: ${reason}`;
