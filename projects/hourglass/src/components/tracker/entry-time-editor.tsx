@@ -72,7 +72,7 @@ const clockInput = "text-center tabular-nums";
 function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | "timeZone" | "onSave"> & { onCancel: () => void }) {
   // `entry` moves on under the open editor, and Save writes only what was typed over it (CLK-418).
   const { shown, values, type, leave } = useEditedFields<RangeFields>(rangeFields(entry, timeZone));
-  const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [saving, setSaving] = useState(false);
   const endRef = useRef<HTMLInputElement>(null);
@@ -80,11 +80,13 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
   const { wallClock } = useFormat();
   const preview = editEntryRange(values, entry, timeZone, wallClock);
   const question = standing(asked, preview);
+  // Why Save refused, for as long as it would: a newer time may have put it right.
+  const error = refused && !preview.ok ? preview.error : null;
   const skipped = !preview.ok && preview.field ? preview.error : null;
   const bind = (key: keyof RangeFields) => ({
     value: shown[key],
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
-      setError(null);
+      setRefused(false);
       setAsked(null);
       type(key, e.target.value);
     },
@@ -107,7 +109,7 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
       className="flex flex-col gap-3"
       onSubmit={async (e) => {
         e.preventDefault();
-        if (!preview.ok) return setError(preview.error);
+        if (!preview.ok) return setRefused(true);
         await save(preview, false);
       }}
     >

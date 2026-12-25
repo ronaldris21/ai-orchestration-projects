@@ -28,11 +28,12 @@ export type EntryView = {
 
 export { BillableMark, DescriptionField };
 
-/** The change that saves a new start, end or both: the row shows them and the length follows at once. A time left out is not sent. */
+/** The change that saves a new start, end or both: only a time that is given is sent. The row shows the pair and its length at once. */
 function timesChange(entry: EntrySpan, { startAt, endAt }: MovedTimes): RowChange {
-  const ms = (endAt ?? entry.endedAt).getTime() - (startAt ?? entry.startedAt).getTime();
+  const startedAt = startAt ?? entry.startedAt;
+  const endedAt = endAt ?? entry.endedAt;
   return {
-    view: { ...(startAt && { startedAt: startAt }), ...(endAt && { endedAt: endAt }), durationSeconds: Math.round(ms / 1000) },
+    view: { startedAt, endedAt, durationSeconds: Math.round((endedAt.getTime() - startedAt.getTime()) / 1000) },
     server: { startAt: startAt?.toISOString(), endAt: endAt?.toISOString() },
   };
 }
