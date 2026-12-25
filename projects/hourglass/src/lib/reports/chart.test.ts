@@ -213,8 +213,8 @@ describe("sliceMarks", () => {
   });
 });
 
-// The test design D dropped: "never gives two touching slices of a ring the same shade". It holds as it was for the
-// colours the app picks. A project keeps its own colour, which another may share, so there the fill tells them apart.
+// Touching slices must not be taken for one another. The colours the app picks never repeat on touching slices. A
+// project keeps its own colour, which another may share, so there the fill tells them apart.
 describe("no two slices that could be taken for one another", () => {
   const touching = (colors: string[]) => colors.map((color, i) => [color, colors[(i + 1) % colors.length]!] as const);
 

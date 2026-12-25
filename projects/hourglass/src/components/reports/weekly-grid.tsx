@@ -13,7 +13,7 @@ import type { WeeklyReport } from "@/server/reports";
 const NUMBER = "px-2 text-right whitespace-nowrap tabular-nums";
 const ROW_HEADER = "px-4 text-left font-medium";
 // On a phone the columns have set widths, so exactly two whole days sit between the name and the total, and the days
-// scroll one whole column at a time. NAME and END are the widths the scroll padding and the day columns are cut from.
+// scroll one whole column at a time. PHONE_NAME and PHONE_END are the widths the scroll padding and the day columns are cut from.
 const PHONE_SCROLL = "max-sm:snap-x max-sm:snap-mandatory max-sm:scroll-pl-35 max-sm:scroll-pr-20";
 const PHONE_NAME = "max-sm:w-35 max-sm:max-w-none max-sm:px-3";
 const PHONE_DAY = "max-sm:w-[calc((100cqw-13.75rem)/2)] max-sm:snap-start max-sm:px-1";

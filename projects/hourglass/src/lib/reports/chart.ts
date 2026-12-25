@@ -1,6 +1,7 @@
 import type { Formatter } from "@/lib/format";
 import type { Group } from "@/lib/reports/summary-url";
 import { addDays, startOfWeekDate, type WeekStart } from "@/lib/time";
+import { monthStart } from "@/lib/time/months";
 
 export type ChartUnit = "day" | "week" | "month";
 /** Inclusive civil dates. A day bucket has `from === to`; a week or month bucket is clipped to the report's range. */
@@ -9,8 +10,6 @@ export type ChartBucket = { from: string; to: string };
 const MAX_DAILY_BARS = 31;
 /** About a quarter: past it there are more weeks than read as bars, so the bars are months. */
 const MAX_WEEKLY_DAYS = 92;
-
-const firstOfNextMonth = (day: string) => new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 1)).toISOString().slice(0, 10);
 
 function unitFor(from: string, to: string): ChartUnit {
   if (to < addDays(from, MAX_DAILY_BARS)) return "day";
@@ -22,7 +21,7 @@ export function chartBuckets(from: string, to: string, weekStartsOn: WeekStart):
   const after: Record<ChartUnit, (day: string) => string> = {
     day: (day) => addDays(day, 1),
     week: (day) => addDays(startOfWeekDate(day, weekStartsOn), 7),
-    month: firstOfNextMonth,
+    month: (day) => monthStart(day, 1),
   };
   const buckets: ChartBucket[] = [];
   for (let day = from; day <= to; ) {
@@ -44,7 +43,7 @@ const MONTH_YEAR = civil({ month: "long", year: "numeric" });
 export const weekdayName = (date: string) => WEEKDAY.format(at(date));
 export const monthName = (date: string) => MONTH.format(at(date));
 
-const wholeMonth = ({ from, to }: ChartBucket) => from.endsWith("-01") && addDays(to, 1) === firstOfNextMonth(from);
+const wholeMonth = ({ from, to }: ChartBucket) => from.endsWith("-01") && addDays(to, 1) === monthStart(from, 1);
 
 /** `withYear` for a range over two years (`spansYears`), where a day alone doesn't say which one it is. */
 export function bucketLabel(bucket: ChartBucket, fmt: Pick<Formatter, "date">, withYear: boolean): string {

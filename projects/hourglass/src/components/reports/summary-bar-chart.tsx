@@ -261,7 +261,7 @@ function AxisLabels({ unit, buckets }: { unit: ChartUnit; buckets: SummaryBucket
             className={cn("absolute top-0 -translate-x-1/2 pt-1 whitespace-nowrap", (anchor - i) % narrow !== 0 && "max-lg:hidden", (anchor - i) % wide !== 0 && "lg:hidden")}
             style={{ left: `${((i + 0.5) / buckets.length) * 100}%` }}
           >
-            {unit === "day" && buckets.length <= 7 && <span className="block leading-3">{weekdayName(b.from)}</span>}
+            {shortOnPhone && <span className="block leading-3">{weekdayName(b.from)}</span>}
             <span className={cn("block leading-3", shortOnPhone && "max-sm:hidden")}>{unit === "month" ? monthName(b.from) : fmt.axisDate(b.from)}</span>
             {/* A week of dates does not fit side by side on a phone: the day of the month does. */}
             {shortOnPhone && <span className="block leading-3 sm:hidden">{Number(b.from.slice(8))}</span>}
