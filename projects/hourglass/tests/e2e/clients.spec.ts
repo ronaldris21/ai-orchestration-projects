@@ -1,6 +1,7 @@
 import type { Locator, Page, Route } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
+import { seedRows } from "./fixtures/list-rows";
 import { PASSWORD as ACCOUNT_PASSWORD, submitted } from "./helpers";
 
 const PASSWORD = "e2e-password-123";
@@ -685,4 +686,17 @@ test.describe("Clients page", () => {
     await expect(member.getByRole("button", { name: /^More actions for / })).toHaveCount(0);
     await memberContext.close();
   });
+});
+
+test("deleting the last client of a page shows the page before, with focus on a row", async ({ page, db, workspace }) => {
+  await seedRows(db, workspace, "clients", 51, { archived: true });
+  await page.goto("/clients?status=archived&page=2");
+  await page.getByRole("button", { name: "More actions for Client 0051" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete client" }).click();
+  await expect(page.getByTestId("client-row")).toHaveCount(50);
+  await expect(page).toHaveURL(/\/clients\?status=archived$/);
+  const beside = page.getByRole("button", { name: "More actions for Client 0050" });
+  await expect(beside).toBeFocused();
+  await expect(beside).toBeInViewport();
 });
