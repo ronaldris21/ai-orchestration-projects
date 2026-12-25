@@ -81,8 +81,7 @@ test("the day offset, the refusal and the overlap question use the newest times 
 
   // Overnight elsewhere: the untouched end is on the next day, and says so.
   await changeElsewhere(page, db, id, times(at("22:00", 3), at("01:00")), review);
-  await expect(editor(page)).toHaveCount(0); // the row moved to the day before
-  await review.getByTitle("Edit start, end and date").click();
+  await expect(editor(page)).toHaveCount(1); // the row is held where it was while the editor is open (CLK-413)
   await expect(field(page, "End time")).toHaveValue("01:00");
   await expect(editor(page).locator("sup")).toHaveText("+1");
 

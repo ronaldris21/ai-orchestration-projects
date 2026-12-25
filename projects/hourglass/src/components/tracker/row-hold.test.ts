@@ -24,6 +24,11 @@ describe("placeHeld (CLK-413)", () => {
     expect(placeHeld(list, {}, "w", []).placed).toBe(list);
   });
 
+  it("is the list itself while every held row is where the list has it: opening an editor groups nothing again", () => {
+    const list = [{ ...was, description: "renamed" }, b];
+    expect(placeHeld(list, held, "w", []).placed).toBe(list);
+  });
+
   it("keeps a held row under the start it had, showing the newest entry", () => {
     const { placed, current } = placeHeld([moved, b], held, "w", []);
     expect(placed.map((e) => [e.id, e.startedAt])).toEqual([["a", was.startedAt], ["b", b.startedAt]]);
