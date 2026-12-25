@@ -19,15 +19,19 @@ function idOf(entry: Omit<NewManualEntry, "confirmed">): string | undefined {
   return unsettled.id;
 }
 
-/** A question or no answer leaves the add unsettled, so the next send has the same id. Any other answer ends it. */
-function settle(r: Awaited<ReturnType<typeof createEntryAction>> | undefined): void {
-  if (r && (r.ok || r.code !== "confirm")) unsettled = null;
+/**
+ * A question or no answer leaves the add unsettled, so the next send has the same id. Any other answer ends it, but only
+ * that add: the slot can hold a later one by the time an earlier one is answered.
+ */
+function settle(r: Awaited<ReturnType<typeof createEntryAction>> | undefined, sent: string | undefined): void {
+  if (r && (r.ok || r.code !== "confirm") && unsettled?.id === sent) unsettled = null;
 }
 
 export async function createManualEntry(entry: NewManualEntry): Promise<Created> {
   try {
+    const id = idOf(entry);
     const r = await createEntryAction({
-      id: idOf(entry),
+      id,
       description: entry.description,
       billable: entry.billable,
       startAt: entry.startAt.toISOString(),
@@ -36,7 +40,7 @@ export async function createManualEntry(entry: NewManualEntry): Promise<Created>
       tagIds: entry.tags.map((t) => t.id),
       confirmed: entry.confirmed,
     });
-    settle(r);
+    settle(r, id);
     if (r?.ok) return { ok: true, seconds: r.value.durationSeconds };
     if (r?.code === "confirm") return { ok: false, concerns: fromConcernsWire(r.concerns) };
     return { ok: false, error: r?.error ?? NETWORK_ERROR };

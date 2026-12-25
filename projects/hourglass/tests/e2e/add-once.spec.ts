@@ -1,5 +1,5 @@
-// CLK-423: an add whose answer never arrives is pressed again, and the entry is stored once. Adding the same values
-// again on purpose still gives a second entry.
+// CLK-423: an add whose answer never arrives is pressed again, and the entry is stored once. Once an add has been
+// answered, adding the same values again gives a second entry.
 import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay } from "../../src/lib/time";

@@ -94,7 +94,7 @@ export const startTimerInput = z.strictObject({
 
 export const createEntryInput = z
   .strictObject({
-    /** Made by the browser, one per entry the person means to add: a send that names a stored entry is a repeat (CLK-423). */
+    /** Made by the browser, one per entry the person means to add, so that the server knows a repeat (CLK-423). */
     id: z.uuid().optional(),
     description: description.default(""),
     startAt: entryInstant,

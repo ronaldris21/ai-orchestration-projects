@@ -79,6 +79,7 @@ export async function updateTimerStartAction(id: string, startAt: string, confir
 /**
  * Manual mode: adds a finished entry for the caller. Times are ISO strings with an offset; the server checks every field.
  * An overlap with the caller's entries or a start in the future comes back as `code: "confirm"` until `confirmed` is true.
+ * A repeat of a stored add (its `id`, same times) answers with that entry; any other taken id is `code: "conflict"`.
  */
 export async function createEntryAction(input: {
   /** The same for every send of one add (CLK-423). */
