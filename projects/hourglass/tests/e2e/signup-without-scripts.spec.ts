@@ -1,6 +1,6 @@
 // CLK-401: without the page scripts, Create account can't answer (sign-up wraps its action), so the page says so.
 // Nothing here signs up: the sentence is what a visitor gets, with everything typed still on the form.
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
 import { PASSWORD, uniqueEmail } from "./helpers";
@@ -12,8 +12,8 @@ const SENTENCE = "This page has not finished loading. If nothing happens when yo
 
 /** Fills in the form, presses Create account and waits for the sentence. Nothing may be sent or lost on the way. */
 async function pressesAndIsTold(page: Page, db: Sql) {
-  const posts: string[] = [];
-  page.on("request", (r) => void (r.method() === "POST" && posts.push(r.url())));
+  const requests: Request[] = [];
+  page.on("request", (r) => void requests.push(r));
   // Not "load": aborted scripts are no reason to wait, and the sentence is timed from when the form is drawn.
   await page.goto("/signup", { waitUntil: "domcontentloaded" });
   const notice = page.getByTestId("late-scripts");
@@ -34,7 +34,10 @@ async function pressesAndIsTold(page: Page, db: Sql) {
   await expect(notice).toHaveText(SENTENCE);
   for (const [label, value] of typed) await expect(page.getByLabel(label)).toHaveValue(value);
   expect(page.url()).toMatch(/\/signup$/);
-  expect(posts).toEqual([]);
+  // With JavaScript off the browser reports one refusal to the CSP route: the form's placeholder `javascript:` address.
+  expect(requests.filter((r) => r.method() === "POST" && new URL(r.url()).pathname !== "/api/csp-report").map((r) => r.url())).toEqual([]);
+  const sent = requests.map((r) => `${r.url()} ${r.postData() ?? ""}`).join("\n");
+  for (const value of [email, encodeURIComponent(email), PASSWORD]) expect(sent).not.toContain(value);
   expect(await db`select id from "user" where email = ${email}`).toHaveLength(0);
 }
 
