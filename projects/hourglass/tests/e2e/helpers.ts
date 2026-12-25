@@ -53,6 +53,9 @@ export const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent
 
 export const dbClock = async (db: postgres.Sql) => (await db<{ now: Date }[]>`select clock_timestamp() as now`)[0]!.now.getTime();
 
+/** Returns once the database's clock is `ms` past `from`, so that what arrives now arrives that much after it. */
+export const serverTimePasses = (db: postgres.Sql, from: number, ms: number) => expect.poll(async () => (await dbClock(db)) - from, { timeout: ms * 3 }).toBeGreaterThan(ms);
+
 /** Watches for `selector` from now on. The answer says whether it showed, however briefly. */
 export async function watchFor(page: Page, selector: string) {
   await page.evaluate((shown) => {

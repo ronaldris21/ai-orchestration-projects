@@ -3,7 +3,7 @@
 import type { Page, Request, Route } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { comeBack, dbClock, isStopOf, stopCookies, watchFor } from "./helpers";
+import { comeBack, dbClock, isStopOf, serverTimePasses, stopCookies, watchFor } from "./helpers";
 
 const WORK = "Left running over a bad line";
 const NEXT = "Started in the other tab";
@@ -267,7 +267,7 @@ test("a failed Stop leaves the newer press of another tab alone, and that one is
   const theirs = await hold(other, (r) => isStopOf(r, id));
   await stopButton(page).click();
   await mine.sent();
-  await other.waitForTimeout(5_000); // between the two presses, and well before the first gives up
+  await serverTimePasses(db, await dbClock(db), 5_000); // between the two presses, and well before the first gives up
   const pressed = await dbClock(db);
   await stopButton(other).click();
   await theirs.sent();
@@ -287,8 +287,11 @@ test("a browser clock an hour off: one press stops the timer, at the right time"
   let sends = 0;
   page.on("request", (r) => void (isStopOf(r, id) && sends++));
   await page.clock.setSystemTime(Date.now() + 3_600_000);
+  let answers = 0;
+  const second = page.waitForResponse((r) => isStopOf(r.request(), id) && ++answers === 2);
   const pressed = await dbClock(db);
   await stopButton(page).click();
+  expect(await (await second).json()).toMatchObject({ ok: true });
   await expect(toast(page)).toContainText("Saved");
   expect(sends).toBe(2); // refused as late, corrected by the server's clock, sent once more
   expect(Math.abs((await ended(db, workspace))!.getTime() - pressed)).toBeLessThan(2_500);
@@ -338,8 +341,11 @@ test("header: going to another page right after Stop does not get the delivered 
   const stop = await hold(page, (r) => isStopOf(r, id));
   await chipStop(page).click();
   await stop.sent();
-  // Delivered, and its answer not yet back when the user moves on.
-  await stop.held.route!.fetch();
+  // Delivered, and its answer not yet back when the user moves on. It says it was sent now: a slow page load leaves the
+  // page's idea of the server's clock behind, and with the time it was held the server could rightly call it late.
+  const { route } = stop.held;
+  const delivered = await route!.fetch({ postData: { ...(route!.request().postDataJSON() as object), sentAt: Date.now() } });
+  expect(await delivered.json()).toMatchObject({ ok: true });
   const readOnArrival = page.waitForResponse((r) => isRead(r.request()));
   await page.getByTestId("sidebar").getByRole("link", { name: "Projects", exact: true }).click();
   await expect(page).toHaveURL(/\/projects/);

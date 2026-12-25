@@ -3,7 +3,7 @@
 import type { Page, Request, Route } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { comeBack, dbClock, isStopOf, STOP_ROUTE, stopCookies, watchFor } from "./helpers";
+import { comeBack, dbClock, isStopOf, serverTimePasses, STOP_ROUTE, stopCookies, watchFor } from "./helpers";
 
 const OLD = "Stopped before the reload";
 const NEW = "Started right after it";
@@ -80,9 +80,6 @@ async function holdScripts(page: Page) {
   });
   return release;
 }
-
-/** Returns once the database's clock is `ms` past `from`, so that what arrives now arrives that much after it. */
-const serverTimePasses = (db: postgres.Sql, from: number, ms: number) => expect.poll(async () => (await dbClock(db)) - from, { timeout: ms * 3 }).toBeGreaterThan(ms);
 
 const stillRunning = (page: Page) => page.getByTestId("timer-still-running");
 
