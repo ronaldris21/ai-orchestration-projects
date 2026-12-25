@@ -33,4 +33,4 @@ Also compare the four copies with this folder, byte for byte. Prove it fails onc
 
 It does not judge taste or contrast. It misses text under a layer with `pointer-events: none`, a name an ellipsis cuts
 to a letter, a drawn item that shows another text than its name, an item nested in another that covers it, a textarea's
-value running below it, and a scroll box only a few pixels high. A paused animation in a dialog hangs until the timeout.
+value running below it, and a scroll box only a few pixels high. A paused animation in a dialog hangs until the timeout. Hide screen-reader text as a 1 px box, not off screen.
