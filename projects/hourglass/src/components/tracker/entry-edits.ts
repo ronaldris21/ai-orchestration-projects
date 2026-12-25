@@ -1,8 +1,8 @@
 import type { EntryView } from "./entry-row";
 
 /**
- * What the user has done to the list in this tab, shown before the server confirms it and kept until a list that reads
- * itself again (the tracker's) has it: field changes, entries taken out, and entries added.
+ * What the user has done to the list in this tab, shown before the server confirms it: field changes, entries taken out,
+ * and entries added. A list that reads itself again (the tracker's) forgets the changes and additions its read holds.
  */
 export type Edits = {
   patched: Readonly<Record<string, Partial<EntryView>>>;
