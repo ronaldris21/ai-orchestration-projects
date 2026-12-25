@@ -72,6 +72,8 @@ export const cases: Case[] = [
   draft("the first Escape closes suggestions, the next one asks", `if(!pop.hidden){pop.hidden=true;return}${ask}`, []),
   draft("the first Escape closes suggestions, the next one drops the text", "if(!pop.hidden){pop.hidden=true;return}d.hidden=true", droppedSecond),
   draft("a choice in a native select survives the question", ask, [], { text: "Two" }, '<select id="f"><option value="">None</option><option value="2">Two</option></select>'),
+  draft("a form that loads after the dialog opened passes", "", [], {}, `<input id="f"><script>addEventListener("click",()=>setTimeout(()=>document.querySelector("#f").value="Loaded",200),{once:true})</script>`),
+  draft("a field that reformats what was typed passes", "", [], {}, '<input id="f" oninput="setTimeout(()=>this.value=this.value.toUpperCase(),200)">'),
   draft("a control that opens nothing", "", ["case: nothing to check, no visible control matches #none"], { open: "#none" }),
   draft("a control that opens no dialog", "", ["case: nothing to check, #idle opens no dialog"], { open: "#idle" }),
   draft("no such field", "", ["case: nothing to check, no field in the dialog matches #gone"], { field: "#gone" }),

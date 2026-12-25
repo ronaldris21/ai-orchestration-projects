@@ -94,10 +94,13 @@ export async function draftFlow(page: Page, flow: DraftFlow): Promise<string[]> 
   if (!opener) return nothing(`no visible control matches ${open}`);
   const dialogs = page.locator(dialog).filter({ visible: true });
   const before = await dialogs.count();
+  // What the dialog loads or reformats by itself must not read as text that Escape changed, so each step settles.
+  const activity = watch(page);
   await opener.click();
   if (!(await dialogs.nth(before).waitFor({ timeout: wait }).then(() => true, () => false))) return nothing(`${open} opens no dialog`);
   const input = await shown(dialogs.locator(field), wait);
   if (!input) return nothing(`no field in the dialog matches ${field}`);
+  await activity.settled(wait);
   const value = () => input.inputValue({ timeout: wait }).catch(() => input.innerText({ timeout: wait }));
   try {
     if (await input.evaluate((el) => el.matches("select"))) await input.selectOption({ label: text }, { timeout: wait });
@@ -106,13 +109,13 @@ export async function draftFlow(page: Page, flow: DraftFlow): Promise<string[]> 
   } catch {
     return nothing(`${field} doesn't take the text "${text}"`);
   }
+  await activity.settled(wait);
   const typed = await value();
   if (!typed) return nothing(`${field} doesn't take the text "${text}"`);
 
   let asked = false; // the browser's own confirm(): answered "no", as Escape would
   const answer = (question: Dialog) => { asked = true; void question.dismiss(); };
   page.on("dialog", answer);
-  const activity = watch(page);
   const escape = async () => {
     await page.keyboard.press("Escape");
     await activity.settled(wait);
@@ -136,9 +139,10 @@ export async function draftFlow(page: Page, flow: DraftFlow): Promise<string[]> 
       if (!now.kept) return `${press} dropped the text typed in ${field} without asking`;
     }
     return "";
-  })();
-  activity.stop();
-  page.off("dialog", answer);
+  })().finally(() => {
+    activity.stop();
+    page.off("dialog", answer);
+  });
   return problem ? [`${name}: ${problem}`] : [];
 }
 
