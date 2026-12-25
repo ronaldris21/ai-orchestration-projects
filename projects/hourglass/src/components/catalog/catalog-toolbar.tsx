@@ -19,7 +19,7 @@ type Props = {
 /** Status filter, search and (optionally) an add form. Re-flows on its own width, not the window's. */
 export function CatalogToolbar({ noun, status, filters, children }: Props) {
   return (
-    <div className="@container">
+    <div data-ux="page-toolbar" className="@container">
       <div className="flex flex-wrap items-start gap-3 @[740px]:flex-nowrap">
         <div className="flex min-w-0 flex-wrap gap-3 @[740px]:flex-1">
           <NativeSelect

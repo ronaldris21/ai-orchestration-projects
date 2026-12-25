@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 
 type Props = {
   title?: string;
-  description?: string;
+  description?: React.ReactNode;
   action?: React.ReactNode;
   /** Draws the card (border, surface, shadow) around the block, for an empty state that fills a page section. */
   bordered?: boolean;
