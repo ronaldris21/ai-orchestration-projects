@@ -15,7 +15,7 @@ Record each run as one line in `.ai-setup/regression.tsv`: date, SHA, pass/fail 
 | ID | Check | Pass when |
 |---|---|---|
 | A1 | `GET /api/health` | 200 with `status`, `env: testing`, `version` = the released SHA, `db: "ok"` |
-| A2 | Open `/` signed out | redirected to log in (once CLK-3 is released) or the app shell renders with no console errors |
+| A2 | Open `/` signed out, then signed in (CLK-100) | signed out, the landing page with Log in and Sign up in its header and no console errors. Signed in, it opens `/tracker` |
 | A3 | Sidebar | Time tracker, Calendar, Reports, Projects, Clients, Tags, Team and Settings all open a page, with no 404 or 500 |
 | A4 | Narrow viewport (375 px) | the sidebar collapses behind the menu button, and nothing overflows horizontally |
 
@@ -51,6 +51,7 @@ Record each run as one line in `.ai-setup/regression.tsv`: date, SHA, pass/fail 
 | D6 | An entry crossing midnight | listed under its start day, with `+1` on the end time |
 | D7 | Change the profile time zone | displayed times shift, and durations and totals don't change |
 | D8 | Start, wait 1 s, Stop, reload at once (also with the stop response delayed 1 s) | the bar is idle and the entry is in the list, with no second reload (CLK-46) |
+| D9 | At the address people open (not another name of the same server), start a timer and press Stop once (CLK-354) | it stops, with no error |
 
 ## E. Theme (CLK-31)
 | ID | Check | Pass when |
@@ -64,5 +65,6 @@ Record each run as one line in `.ai-setup/regression.tsv`: date, SHA, pass/fail 
 | F1 | `pnpm pipeline status` | testing and production are healthy, and testing runs the released SHA |
 | F2 | Migrations | `pnpm pipeline ci`'s migrations stage passed on the release commit, and the rehearsal on a copy of production passed in the deploy log |
 | F3 | A preview older than 2 h survives a CI run | its database is still there (CLK-32) |
+| F4 | `docker exec clockify-app-test-1 printenv APP_URL BETTER_AUTH_URL` (CLK-354) | both are the address people open, scheme included: Stop is refused from any other origin |
 
 Sources: [`feature-map.md`](feature-map.md), [`client-test-plans.md`](client-test-plans.md), and the acceptance criteria of the tickets named in each section header. The PM adds a section when a new area ships, and removes rows that a test in `pnpm pipeline ci` already covers.
