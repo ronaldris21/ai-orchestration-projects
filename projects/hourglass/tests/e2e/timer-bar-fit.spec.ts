@@ -72,6 +72,10 @@ function misfits(page: Page): Promise<string[]> {
       const field = section.querySelector(`input[aria-label="${label}"]`);
       if (field && field.getBoundingClientRect().width < width - 0.5) found.push(`${label} is squeezed to ${Math.round(field.getBoundingClientRect().width)}px`);
     }
+    // The words on the pickers stay inside their buttons.
+    for (const trigger of section.querySelectorAll<HTMLElement>('[data-testid="project-picker"], [data-testid="tag-picker"]')) {
+      if (trigger.scrollWidth > trigger.clientWidth) found.push(`${nameOf(trigger)} spills ${trigger.scrollWidth - trigger.clientWidth}px`);
+    }
     // A chosen project and its client keep a few letters each.
     for (const part of section.querySelectorAll<HTMLElement>('[data-testid="project-name"], [data-testid="project-client"]')) {
       if (part.getBoundingClientRect().width < 32) found.push(`${part.dataset.testid} is squeezed to ${Math.round(part.getBoundingClientRect().width)}px`);
@@ -97,6 +101,14 @@ async function expectFitAtEveryWidth(page: Page, state: string) {
 }
 
 const manualMode = (page: Page) => bar(page).getByRole("button", { name: "Manual mode" });
+
+test("an idle bar with nothing picked fits at every width, in both modes", async ({ page }) => {
+  await page.goto("/tracker");
+  await expect(bar(page).getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  await expectFitAtEveryWidth(page, "idle");
+  await manualMode(page).click();
+  await expectFitAtEveryWidth(page, "manual, idle");
+});
 
 test("a running timer fits at every width, in timer mode and in manual mode", async ({ page, db, workspace }) => {
   await seedRunning(db, workspace);
