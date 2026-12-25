@@ -105,4 +105,5 @@ export const exempt: Record<string, string> = {
   "/team": later,
   "/timesheet": later,
   "/tracker": later,
+  "/tracker/stop": "a POST route that stops the running timer, not a screen",
 };
