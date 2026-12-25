@@ -8,7 +8,7 @@ import type { CalendarEntry } from "./types";
 import { useRunningActions } from "./use-running-actions";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@/app/(app)/tracker/actions", () => ({ stopTimerAction: vi.fn(), updateTimerAction: vi.fn(), updateTimerStartAction: vi.fn() }));
+vi.mock("@/app/(app)/tracker/actions", () => ({ updateTimerAction: vi.fn(), updateTimerStartAction: vi.fn() }));
 
 const timer: RunningTimer = { id: "a", description: "New", billable: false, startedAt: "2026-03-09T10:00:00.000Z", project: null, tags: [] };
 const entry = { id: "a", description: "Old", billable: false } as CalendarEntry;

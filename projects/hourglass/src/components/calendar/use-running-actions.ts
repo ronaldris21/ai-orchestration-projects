@@ -2,10 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
-import { stopTimerAction, updateTimerAction, updateTimerStartAction } from "@/app/(app)/tracker/actions";
+import { updateTimerAction, updateTimerStartAction } from "@/app/(app)/tracker/actions";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import { announceTimerChange, call, NOTHING_SAVED, STOPPED_ELSEWHERE } from "@/components/tracker/call-action";
+import { sendStop } from "@/components/tracker/send-stop";
 import type { StartAnswer } from "@/components/tracker/start-editor";
+import { systemClock } from "@/components/tracker/use-elapsed";
 import { before, type RowChange, type useEntryActions } from "@/components/tracker/use-entry-actions";
 import type { CalendarEntry } from "./types";
 
@@ -56,7 +58,7 @@ export function useRunningActions({ patch, notify }: Overlay): RunningActions {
       },
 
       stop: async (id) => {
-        const r = await call(() => stopTimerAction(id));
+        const r = await sendStop({ id, clickedAt: systemClock.now() }, systemClock);
         if (!r.ok) {
           fail(r);
           return false;
