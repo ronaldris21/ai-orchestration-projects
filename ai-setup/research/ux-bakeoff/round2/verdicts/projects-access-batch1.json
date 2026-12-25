@@ -1,0 +1,160 @@
+{
+ "judge": "access/projects/batch1",
+ "page": "projects",
+ "results": [
+  {
+   "id": "421",
+   "evidence": {
+    "hierarchy": "1-list: both lead with title, filters, then table; the right's bars are slivers beside the 372h outlier, so they add little.",
+    "grouping": "1-list and 7-phone: desktop alignment matches; on phone the left squeezes four items into one filter row, the right stacks them.",
+    "density": "2-45-projects: same row height and row count; the bars repeat the Tracked figure in space the left leaves blank.",
+    "states": "7-phone: left selects are clipped to 'All clie' and 'Name /'; right shows 'All clients' and 'Name, A to Z' in full.",
+    "readability": "7-phone: left cuts the long name to one line, right gives it three; 1-list: only the left shows sort cues on Client and Tracked.",
+    "overall": "7-phone: the clipped filter labels on the left outweigh the right's missing desktop sort cues."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "The right's phone layout is legible where the left clips filter labels, though the right gives up visible desktop sorting.",
+   "worst_left": "Phone filter labels clipped ('All clie', 'Name /').",
+   "worst_right": "Desktop Client and Tracked headers show no way to sort; the long name still ends in an ellipsis."
+  },
+  {
+   "id": "662",
+   "evidence": {
+    "hierarchy": "1-list: right has a solid title and dark project names; the left's content is washed out, so nothing leads.",
+    "grouping": "1-list: same layout and alignment.",
+    "density": "2-45-projects: same rows and columns.",
+    "states": "6-dark, 4-no-match, 3-plain-member: left rows, message and note are very faint, nearly invisible in dark; right is clear.",
+    "readability": "2-45-projects and 6-dark: left names, clients and headers are low-contrast grey; right reads without effort.",
+    "overall": "6-dark and 1-list: the left's faded text decides it."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "The left is dimmed to a contrast that fails in light, dark and phone, while the right is clear.",
+   "worst_left": "Low-contrast, faded content everywhere, worst in dark mode.",
+   "worst_right": "Long project and client names are truncated with no wrap."
+  },
+  {
+   "id": "638",
+   "evidence": {
+    "hierarchy": "1-list: both show title, filters, then table; count position does not change what is seen first.",
+    "grouping": "1-list: both align filters with the table; only filter order and count position differ.",
+    "density": "7-phone: left spends row width on a pencil, right spends a control on a third select; neither clearly better.",
+    "states": "7-phone: right selects are clipped to 'All clie' and 'Name /', left shows them whole; 3-plain-member: left note is larger.",
+    "readability": "1-list: same type and contrast; the right's sort cues are offset by its clipped phone labels.",
+    "overall": "7-phone: the right's clipped filter labels decide it."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "left",
+    "readability": "tie",
+    "overall": "left"
+   },
+   "why": "The left has no clipped phone controls, and the right's desktop sort cues do not make up for unreadable filter labels.",
+   "worst_left": "Desktop Client and Tracked headers show no sort cue; long name is truncated.",
+   "worst_right": "Phone filter labels clipped ('All clie', 'Name /')."
+  },
+  {
+   "id": "765",
+   "evidence": {
+    "hierarchy": "1-list: both put names first under a light control area.",
+    "grouping": "1-list: left keeps title, filters and count on one row by the table; right strands the count far right on a second row.",
+    "density": "7-phone: left fits controls in two rows and shows more projects; right stacks four control rows before the list.",
+    "states": "4-no-match: left underlines 'archived list' and outlines 'Clear search'; right shows both as plain text.",
+    "readability": "1-list: left bolds 'Non-billable' so the exception stands out without color and shows sort arrows; right wraps the long client in full.",
+    "overall": "1-list, 4-no-match, 7-phone: left's compact header, outlined button and bold 'Non-billable'."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "The left is denser, has clearer empty-state actions and visible sorting, with no real loss in legibility.",
+   "worst_left": "Read-only note is small grey text and the long client name is truncated on desktop.",
+   "worst_right": "Phone controls push the list far down and 'Clear search' does not look like a button."
+  },
+  {
+   "id": "499",
+   "evidence": {
+    "hierarchy": "1-list: both lead with title and names.",
+    "grouping": "1-list: right puts title, filters and count on one row by the table.",
+    "density": "1-list and 7-phone: right starts the list higher and drops the per-row pencil on phone, giving names and meta more width.",
+    "states": "7-phone and 4-no-match: left cuts 'Billable' and the long name; right shows both whole, links the archived list and outlines 'Clear search'.",
+    "readability": "7-phone and 1-list: right shows full billing status and long name, bolds 'Non-billable' and has sort arrows.",
+    "overall": "7-phone: right shows name and billing status whole."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "right",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "The right shows long names and billing status without cutting them and makes empty-state actions obvious.",
+   "worst_left": "Phone meta line truncates billing status ('Non-billa...') and the long name.",
+   "worst_right": "Read-only note is small grey text and the long client name is still truncated."
+  },
+  {
+   "id": "237",
+   "evidence": {
+    "hierarchy": "1-list: same layout and order.",
+    "grouping": "1-list and 2-45-projects: same alignment and control placement.",
+    "density": "7-phone: same rows and controls.",
+    "states": "3-plain-member, 4-no-match, 6-dark, 7-phone: no visible difference.",
+    "readability": "1-list and 7-phone: same type, contrast, wrapping and bold 'Non-billable'.",
+    "overall": "1-list to 8-find-and-archive: nothing visibly different in design."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "tie"
+   },
+   "why": "I see no design difference; 8-find-and-archive differs only in which moment was captured.",
+   "worst_left": "Long client name truncated; read-only note is small grey text.",
+   "worst_right": "Long client name truncated; read-only note is small grey text."
+  },
+  {
+   "id": "742",
+   "evidence": {
+    "hierarchy": "1-list: both lead with title and names.",
+    "grouping": "1-list: right puts filters and count on the title row by the table; left leaves the count far right.",
+    "density": "1-list and 7-phone: right starts the list higher on desktop and shows full meta lines on phone.",
+    "states": "7-phone: left clips selects to 'All clie' and 'Name /' and cuts 'Billable'; 4-no-match: right has an archived-list link and outlined button.",
+    "readability": "1-list and 7-phone: right wraps the long name in full and bolds 'Non-billable'; left truncates.",
+    "overall": "7-phone: left's clipped filter labels decide it."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "right",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "The right is readable on a phone and shows names and status whole, while the left clips its filter labels.",
+   "worst_left": "Phone filter labels clipped ('All clie', 'Name /') and billing status truncated.",
+   "worst_right": "Read-only note is small grey text and the long client name is truncated on desktop."
+  }
+ ]
+}

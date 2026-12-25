@@ -94,9 +94,21 @@ rm "$t/b-cases.sh"
 for how in 'return 3' 'sh -c "kill -KILL \$PPID"' 'echo "FAIL  no"' 'return 0'; do
   if [ "$how" = 'return 0' ]; then helper a "row() { [ \$1 = 2 ] || echo \"ok    \$1\"; }; par row 1; par row 2; par row 3; par_done"
   else helper a "row() { echo \"ok    \$1\"; [ \$1 != 2 ] || { $how; }; return 0; }; par row 1; par row 2; par row 3; par_done"; fi
+  # A job that crashes or stays silent is named by the arguments par got: here the row and its number.
+  case $how in
+    'return 3') said='ended with exit 3: row 2' ;;
+    'sh -c'*) said='ended with exit 137: row 2' ;;
+    'return 0') said='reported no case: row 2' ;;
+    *) said='FAIL  no' ;;
+  esac
   commit; run
-  ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "one bad row fails its suite: $how" "rc=$rc $out"
+  ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && [[ "$out" == *"$said"* ]] && echo 1)" "one bad row fails its suite and says which: $how" "rc=$rc $out"
 done
+helper a 'row() { return 3; }; par row "$(printf "first line\n\tsecond line %0300d" 0)"; par_done'; commit; run
+line=$(grep -m1 'ended with exit 3' <<<"$out")
+ok "$([[ "$line" == *'exit 3: row first line  second line 000'*'...' ]] && [ "${#line}" -lt 200 ] && echo 1)" "a long name over several lines is shown short, on one line" "rc=$rc $out"
+helper a 'name=mine; row() { if [ "$name" = mine ]; then echo "ok    own name"; else echo "FAIL  name is $name"; fi; }; par row; par_done'; commit; run
+ok "$([ $rc = 0 ] && is "$green" && echo 1)" "a job reads the suite's own variables, not those of par" "rc=$rc $out"
 helper a 'echo "ok    a"; par_done'; commit; run
 ok "$([ $rc = 1 ] && is '.suites[0].ok == false' && echo 1)" "par_done with nothing started fails" "rc=$rc $out"
 # A started job nobody read fails its suite, whichever way the suite ends; the suite's own EXIT trap still runs.

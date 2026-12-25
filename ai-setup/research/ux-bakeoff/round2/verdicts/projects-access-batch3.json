@@ -1,0 +1,160 @@
+{
+ "judge": "access/projects/batch3",
+ "page": "projects",
+ "results": [
+  {
+   "id": "148",
+   "evidence": {
+    "hierarchy": "1-list: both open with title, filter row, then the table in the same place.",
+    "grouping": "7-phone: LEFT stacks full-width filters and search; RIGHT squeezes three selects and the count into one row.",
+    "density": "1-list: LEFT adds a bar column that is near-empty slivers beside one full bar (372:45); 2-45-projects bars show some comparison.",
+    "states": "7-phone: RIGHT selects read 'All clier' and 'Name A'; LEFT shows 'All clients' and 'Name, A to Z'; long name wraps to two lines on LEFT desktop.",
+    "readability": "7-phone: RIGHT filter values are cut off and row meta truncates earlier ('Hiring' shows 'Non-billa...').",
+    "overall": "LEFT keeps phone filters and row details readable; desktop is nearly the same."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "left",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT keeps phone filters and row details readable; desktop is nearly the same.",
+   "worst_left": "Tracked bars are tiny color slivers that carry almost no information when one project dominates (1-list, 6-dark); 8-find frame 1 shows 'Fleet' typed with the list unfiltered.",
+   "worst_right": "Phone filter selects are cut off to 'All clier' and 'Name A' (7-phone)."
+  },
+  {
+   "id": "930",
+   "evidence": {
+    "hierarchy": "1-list: LEFT puts title and filters on one line, so rows start about 60px higher.",
+    "grouping": "1-list: LEFT controls sit in one toolbar above the table; 7-phone LEFT three filters align in a row.",
+    "density": "2-45-projects: LEFT shows two more rows.",
+    "states": "4-no-match: LEFT has an underlined 'archived list' link and a bordered 'Clear search'; 7-phone RIGHT cuts filter labels; long name wraps in full on LEFT.",
+    "readability": "1-list: LEFT darkens 'Non-billable'; 7-phone LEFT shows full client and billable text, RIGHT truncates.",
+    "overall": "LEFT reads fully on phone, fits more rows and gives clear recovery actions on no match."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT reads fully on phone, fits more rows and gives clear recovery actions on no match.",
+   "worst_left": "Phone drops the visible 'Projects' title, and the member note is very small grey text.",
+   "worst_right": "Phone filters read 'All clier' and 'Name A' and row meta is cut (7-phone)."
+  },
+  {
+   "id": "502",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT's one-line toolbar starts the table higher.",
+    "grouping": "3-plain-member: LEFT names the column 'Your time'; RIGHT's toolbar is tighter; neither clearly better.",
+    "density": "7-phone: LEFT spends three full-width rows on filters before the first project; RIGHT fits them in two.",
+    "states": "4-no-match: RIGHT has a real 'archived list' link and bordered button; 7-phone and 2-45 LEFT wrap long client names in full.",
+    "readability": "1-list and 7-phone: LEFT shows the whole 'Municipal Water Authority of the Lower Valley'; RIGHT truncates it, though it bolds 'Non-billable'.",
+    "overall": "RIGHT shows more projects sooner, especially on phone, and its no-match actions look clickable."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "right",
+    "states": "tie",
+    "readability": "left",
+    "overall": "right"
+   },
+   "why": "RIGHT shows more projects sooner, especially on phone, and its no-match actions look clickable.",
+   "worst_left": "Phone controls push the list far down, and 'Clear search' looks like plain text (7-phone, 4-no-match).",
+   "worst_right": "Client names are cut with an ellipsis, and the phone page loses its 'Projects' title."
+  },
+  {
+   "id": "485",
+   "evidence": {
+    "hierarchy": "1-list: LEFT text is dark and the answer stands out; RIGHT is washed out throughout.",
+    "grouping": "1-list: identical layout and alignment.",
+    "density": "1-list: identical rows and spacing.",
+    "states": "6-dark and 7-phone: RIGHT names, clients and times are dim and faded; 5-create RIGHT dialog looks disabled.",
+    "readability": "1-list, 3-plain-member, 6-dark: RIGHT grey-on-white and grey-on-black text is far below comfortable contrast.",
+    "overall": "RIGHT's faded rendering hurts contrast badly and makes the page look disabled or still loading."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "RIGHT's faded rendering hurts contrast badly and makes the page look disabled or still loading.",
+   "worst_left": "Long project and client names are cut off on one line, and phone meta loses the billable status.",
+   "worst_right": "The whole content area is faded to very low contrast, worst in dark mode (6-dark)."
+  },
+  {
+   "id": "397",
+   "evidence": {
+    "hierarchy": "1-list: identical on both sides.",
+    "grouping": "1-list and 7-phone: identical toolbar and columns.",
+    "density": "2-45-projects: same number of rows.",
+    "states": "4-no-match, 6-dark, 7-phone: same on both.",
+    "readability": "1-list: same type, weight and truncation.",
+    "overall": "No visible difference between the two sides."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "tie"
+   },
+   "why": "No visible difference between the two sides.",
+   "worst_left": "Client names truncate on desktop, and the member note and count are small grey text.",
+   "worst_right": "Client names truncate on desktop, and the member note and count are small grey text."
+  },
+  {
+   "id": "849",
+   "evidence": {
+    "hierarchy": "1-list: LEFT's inline toolbar starts rows higher.",
+    "grouping": "1-list: LEFT keeps search and filters in one row with the title, aligned.",
+    "density": "2-45-projects: LEFT shows one more row.",
+    "states": "4-no-match: LEFT has an 'archived list' link and bordered button; long name wraps in full on LEFT; RIGHT phone cuts meta.",
+    "readability": "7-phone: LEFT shows 'Hiring ... Non-billable' in full and darker; RIGHT reads 'Non-billa...'. 3-plain-member RIGHT note is larger.",
+    "overall": "LEFT keeps names and billable status readable, above all on phone."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "tie",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT keeps names and billable status readable, above all on phone.",
+   "worst_left": "Phone has no 'Projects' title, and the member note is very small (3-plain-member).",
+   "worst_right": "Phone rows truncate client and billable status next to the extra pencil button (7-phone)."
+  },
+  {
+   "id": "689",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT puts the count by the title and starts rows slightly higher.",
+    "grouping": "7-phone: RIGHT filters are two even full-width selects and a search; LEFT crams three selects and the count into one row.",
+    "density": "1-list: same columns and row height; no real difference.",
+    "states": "7-phone: LEFT selects read 'All clier' and 'Name A'; RIGHT shows full labels and two-line long names.",
+    "readability": "3-plain-member: RIGHT's note is larger; 7-phone LEFT filter values are unreadable.",
+    "overall": "RIGHT's phone filters are readable while LEFT's are clipped."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "right",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT's phone filters are readable while LEFT's are clipped.",
+   "worst_left": "Phone filter selects are cut to 'All clier' and 'Name A' (7-phone).",
+   "worst_right": "Phone rows truncate billable status, and the create button shrinks to '+ Create'."
+  }
+ ]
+}

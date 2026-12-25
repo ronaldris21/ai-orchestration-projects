@@ -1,0 +1,160 @@
+{
+ "judge": "user/team/batch3",
+ "page": "team",
+ "results": [
+  {
+   "id": "655",
+   "evidence": {
+    "hierarchy": "1-list: LEFT names and the Owner/Admin badges are dark and come forward; RIGHT names, title and Invite button are all faded to the same grey, so nothing leads.",
+    "grouping": "1-list, 7-inviting: same layout, columns and control positions on both sides.",
+    "density": "2-27-people: the same rows fit on both sides, 13 members plus the owner.",
+    "states": "5-dark and 8-changing-a-role: RIGHT dark text sinks into the background and the confirm dialog itself looks disabled; LEFT stays clear.",
+    "readability": "3-plain-member: RIGHT emails and Member badges are pale grey on near white and hard to read; LEFT is crisp.",
+    "overall": "1-list: same page, but RIGHT looks disabled or still loading."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "The layouts are the same, but RIGHT is so washed out that it looks disabled and is tiring to read.",
+   "worst_left": "Remove is only a small red icon with no word.",
+   "worst_right": "All page content is faded, so text is hard to read and live buttons look disabled."
+  },
+  {
+   "id": "566",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT puts the invite form beside the title and starts the people right after search; LEFT stacks form, help text, a heading and search before the first person.",
+    "grouping": "1-list: LEFT owner row has its email and badge out of line with every row below; RIGHT email, role and Remove line up in all rows.",
+    "density": "1-list: RIGHT shows all 12 people plus the first pending invites; LEFT only reaches the edge of the first invite.",
+    "states": "6-phone: LEFT shows full names and emails; RIGHT cuts them to 'Agency Perso...' so the 27 people look alike. 4-alone: LEFT also says what to do next.",
+    "readability": "3-plain-member: LEFT role badges make owner and admins easy to spot, and phone names are whole; RIGHT roles are plain grey text.",
+    "overall": "1-list and 8-changing-a-role: RIGHT is tidier on a computer and its admin dialog says admins see everyone's time."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "right",
+    "density": "right",
+    "states": "left",
+    "readability": "left",
+    "overall": "right"
+   },
+   "why": "RIGHT gets me to the people faster in a cleaner, aligned list and explains the admin role better, though its phone names are cut off.",
+   "worst_left": "The owner row does not line up with the rest of the list, under a tall stack of invite form, help text and heading.",
+   "worst_right": "On a phone names are cut to 'Agency Perso...', so you can't tell people apart."
+  },
+  {
+   "id": "976",
+   "evidence": {
+    "hierarchy": "1-list: LEFT has the count by the title and people start higher; RIGHT puts form, help text and a header row first and the count far right.",
+    "grouping": "7-inviting: RIGHT has column headers, pending invites in straight columns and the new invite row highlighted; LEFT role and expiry shift on the new invite row.",
+    "density": "1-list: LEFT shows 12 people and the first pending invites; RIGHT spends that space on header rows and shows no invite.",
+    "states": "6-phone: RIGHT wraps names so 'Agency Person 01' is whole; LEFT cuts it to 'Agency Perso...'.",
+    "readability": "3-plain-member: RIGHT coloured badges make owner and admins stand out; LEFT roles are all the same grey text.",
+    "overall": "1-list: LEFT role boxes and the word Remove say what they do; RIGHT uses a tiny chevron and an unlabelled red person icon."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "right",
+    "density": "left",
+    "states": "right",
+    "readability": "right",
+    "overall": "left"
+   },
+   "why": "LEFT makes changing a role or removing someone obvious without guessing at icons, and gets to the list sooner.",
+   "worst_left": "On a phone names are cut off, so numbered or similar names look the same.",
+   "worst_right": "Remove is an unlabelled red icon on every row, and the role control looks like a plain badge."
+  },
+  {
+   "id": "553",
+   "evidence": {
+    "hierarchy": "1-list: LEFT has the count beside the title and the first person well above where RIGHT starts, after a taller form, a heading and a header row.",
+    "grouping": "1-list: RIGHT has headers and the owner badge in line with the role boxes; LEFT owner row is out of line with the rest.",
+    "density": "1-list: LEFT shows all 12 people and the first invite; RIGHT is cut at the eleventh person.",
+    "states": "6-phone: LEFT keeps role and Remove together on one line with whole emails; RIGHT drops Remove alone on its own line and breaks emails at 't/est'. 4-alone: LEFT adds a next step.",
+    "readability": "1-list: RIGHT shows the long name and email in full with the email under the name; LEFT cuts both.",
+    "overall": "2-27-people and 6-phone: LEFT needs less scrolling and its phone rows are tidier."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "right",
+    "density": "left",
+    "states": "left",
+    "readability": "right",
+    "overall": "left"
+   },
+   "why": "Both do the same jobs, but LEFT shows the whole team without scrolling and works better on a phone.",
+   "worst_left": "The owner row's email and badge don't line up with the other rows.",
+   "worst_right": "Tall rows and a tall header push people and all pending invites off the first screen, and Remove floats alone on phones."
+  },
+  {
+   "id": "963",
+   "evidence": {
+    "hierarchy": "1-list: title, form, count and list are the same on both sides.",
+    "grouping": "1-list, 7-inviting: same columns, spacing and control positions.",
+    "density": "2-27-people: the same ten people plus the owner are visible on both sides.",
+    "states": "4-alone, 5-dark, 6-phone: no visible difference.",
+    "readability": "1-list: same text sizes, badges and long-name wrapping.",
+    "overall": "All eight images: I can't find a difference."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "tie",
+    "overall": "tie"
+   },
+   "why": "The two sides look identical in every image, so there is no reason to choose.",
+   "worst_left": "Tall rows and a tall form push the last people and all pending invites off the first screen.",
+   "worst_right": "Tall rows and a tall form push the last people and all pending invites off the first screen."
+  },
+  {
+   "id": "472",
+   "evidence": {
+    "hierarchy": "1-list: LEFT has one control row and then the people; RIGHT stacks title, form, help text, heading and search first.",
+    "grouping": "1-list: LEFT owner badge, role boxes and pending-invite roles share one column; RIGHT owner row is out of line with the rows below.",
+    "density": "1-list: LEFT shows all 12 people and two pending invites; RIGHT only the edge of one. 6-phone: LEFT fits about twice as many people.",
+    "states": "1-list, 6-phone: LEFT shows the very long name in full and keeps phone rows short; RIGHT cuts the name on desktop, though its one-person hint is better.",
+    "readability": "1-list: LEFT names are whole and grey Remove leaves names and roles to stand out; RIGHT has a column of red words and cut-off long names.",
+    "overall": "1-list, 2-27-people: LEFT shows more of the team, lined up, with less noise."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT shows the whole team and the pending invites on one screen in straight columns, with whole names.",
+   "worst_left": "The header is squeezed: the search hint is cut to 'Search by name or em' and the explanation of roles sits at the very bottom.",
+   "worst_right": "The owner row doesn't line up with the others, and a tall header delays the list."
+  },
+  {
+   "id": "959",
+   "evidence": {
+    "hierarchy": "1-list: LEFT puts invite and search on one row and starts people higher; its coloured Admin badges answer who can do what at a glance.",
+    "grouping": "7-inviting: LEFT pending invites have Email, Role and Expires columns and the new one is highlighted; RIGHT tucks expiry under the email with the role far right.",
+    "density": "1-list: LEFT shows all 12 people and the invites heading; RIGHT stops at the eleventh person.",
+    "states": "1-list, 6-phone: RIGHT shows the long name in full and whole emails; LEFT cuts both and wraps 'Paula / Owner' on phones.",
+    "readability": "1-list: RIGHT uses the word Remove and clear role boxes; LEFT needs a guess at a red person icon.",
+    "overall": "1-list, 2-27-people: LEFT is quicker to scan and needs less scrolling."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "right",
+    "readability": "right",
+    "overall": "left"
+   },
+   "why": "LEFT lets me see the whole team and spot the admins at a glance, which outweighs its unlabelled remove icon.",
+   "worst_left": "Remove is only a small red icon with no word.",
+   "worst_right": "Tall rows and a tall header push the last people and all invites off screen, and phones give Remove a whole line."
+  }
+ ]
+}
