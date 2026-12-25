@@ -119,6 +119,8 @@ position() {
 give_up() {
   local after="$((wait_max / 1000))s"
   ((wait_max < 60000)) || after="$((wait_max / 60000))m"
+  # Waiting clears a busy pool, not every no-free-slot answer (another clone's slots), so its reason is repeated.
+  [[ -z "${out:-}" ]] || echo "ai-slot: treehouse said: $out" >&2
   echo "ai-slot: pool still full after $after${place:+ (was ${place%% of *})}; exit 75. Log BLOCKED (pool full) in the ticket and stop (a builder also sets it to blocked); never improvise a worktree." >&2
   exit 75
 }

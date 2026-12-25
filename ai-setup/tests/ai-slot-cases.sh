@@ -13,9 +13,12 @@ echo base > "$repo/README.md"; G add -A; G commit -qm base; G push -q origin dev
 G branch testing; G push -q origin testing; G branch -D testing >/dev/null
 G remote add upstream "$tmp/origin.git"; G fetch -q upstream; G config checkout.defaultRemote origin
 
-# A full pool, as treehouse words it (stderr, exit 1 like its other failures): v3.1.8, and the older text.
+# A full pool, as treehouse words it (stderr, exit 1 like its other failures): v3.1.8's answer, the older text, and two
+# more taken from v3.1.8's format strings.
 full_now="all 2 worktrees are in use or dirty (max_trees = 2). Run 'treehouse status' to see details, or increase max_trees in treehouse.toml"
 full_old="all 2 worktrees are in use, dirty, or locked (max_trees = 2). Run 'treehouse status' to see them."
+full_clone="all 2 worktrees are in use, dirty, or not provably this clone's (1 belong to another clone; 0 whose clone identity cannot be verified; max_trees = 2). A worktree is reused only by the clone it belongs to"
+full_backend="all 2 worktrees are in use, dirty, or hold the other backend's worktrees (1 jj-flavored; the repository selects git). Run 'treehouse status' to see details, destroy old-flavor worktrees to migrate the pool, or increase max_trees in treehouse.toml"
 export FAKE_FULL_TEXT="$full_now"
 
 mkdir -p "$tmp/bin"
@@ -70,7 +73,8 @@ ms() { jq -n 'now * 1000 | floor'; }
 gets() { grep -c '^get' "$FAKE_ARGV" 2>/dev/null; }
 q=$repo/.git/ai-slot-queue
 queued() { ls "$q" 2>/dev/null | grep -c .; }
-wait_queued() { local i; for i in $(seq 1 100); do [ "$(queued)" -ge "$1" ] && return 0; sleep 0.1; done; return 1; }
+# wait_queued <n> <pid>: until n waiters are queued, however long that takes, unless that waiter has exited.
+wait_queued() { while [ "$(queued)" -lt "$1" ]; do kill -0 "$2" 2>/dev/null || return 1; sleep 0.1; done; }
 export FAKE_ARGV="$tmp/argv"
 
 : > "$FAKE_ARGV"; out=$(FAKE_FULL_UNTIL=3 run t/W-1 h1); rc=$?
@@ -85,11 +89,12 @@ if [ $rc -eq 75 ] && [ -z "$out" ] && grep -q BLOCKED "$tmp/err" && grep -q 'nev
 if [ $rc -eq 1 ] && [ -z "$out" ] && [ "$(gets)" = 1 ] && ! grep -q 'pool full' "$tmp/err" && grep -q 'no origin remote' "$tmp/err"; then
   ok "S3 another treehouse failure is not retried"; else bad "S3 another treehouse failure (rc=$rc gets=$(gets) err: $(cat "$tmp/err"))"; fi
 
-: > "$FAKE_ARGV"
-(cd "$repo" && AI_SLOT_WAIT_MAX=4 FAKE_FULL_UNTIL=99999 exec "$bin" t/W-4a ha >/dev/null 2>"$tmp/err.a") & pa=$!
-wait_queued 1; sleep 1.1
-out=$(AI_SLOT_WAIT_MAX=1 FAKE_FULL_UNTIL=99999 run t/W-4b hb); wait $pa
-if grep -q '#2 of 2' "$tmp/err"; then ok "S4 the second waiter is #2 of 2"; else bad "S4 the second waiter (err: $(cat "$tmp/err"))"; fi
+# No deadline to race: the first waiter stays queued until it is killed, and the second is leased on its second try.
+(cd "$repo" && FAKE_ARGV="$tmp/argv.a" FAKE_FULL_UNTIL=99999 exec "$bin" t/W-4a ha >/dev/null 2>"$tmp/err.a") & pa=$!
+wait_queued 1 $pa; sleep 1.1
+: > "$tmp/argv.b"; out=$(FAKE_ARGV="$tmp/argv.b" FAKE_FULL_UNTIL=2 run t/W-4b hb); rc=$?
+kill $pa; wait $pa
+if [ $rc -eq 0 ] && grep -q '#2 of 2' "$tmp/err" && [ "$(queued)" = 0 ]; then ok "S4 the second waiter is #2 of 2"; else bad "S4 the second waiter (rc=$rc queued=$(queued) err: $(cat "$tmp/err"))"; fi
 
 : > "$FAKE_ARGV"; mkdir -p "$q"; dead=$(sh -c 'echo $$')
 stale=$q/$(printf '%012d-%08d' $(($(date +%s) - 5)) "$dead"); echo x > "$stale"
@@ -102,18 +107,20 @@ if [ $rc -eq 75 ] && [ -z "$out" ] && [ "$(gets)" = 0 ]; then ok "S6 AI_SLOT_WAI
 # The sleep is at least 24 s here, so an exit within the 10 s of a hook timeout did not wait for it.
 : > "$FAKE_ARGV"
 (cd "$repo" && AI_SLOT_WAIT_MAX=60 AI_SLOT_WAIT_BASE=30 AI_SLOT_WAIT_CAP=30 FAKE_FULL_UNTIL=99999 exec "$bin" t/W-7 h7 >"$tmp/out.7" 2>"$tmp/err.7") & p7=$!
-wait_queued 1; start=$(ms); kill -TERM $p7; wait $p7; rc=$?; took=$(($(ms) - start))
+wait_queued 1 $p7; start=$(ms); kill -TERM $p7; wait $p7; rc=$?; took=$(($(ms) - start))
 if [ $rc -eq 143 ] && [ "$took" -lt 10000 ] && [ "$(queued)" = 0 ]; then ok "S7 SIGTERM during the wait exits and removes the queue file"; else bad "S7 SIGTERM (rc=$rc took=${took}ms queued=$(queued))"; fi
 
-# A 60 s backoff with 8 s left: the printed delay must be what is left.
+# A 60 s backoff with 8 s left: the printed delay must be what is left. Giving up also repeats treehouse's answer.
+# These rows need a deadline: the 8 s only has to cover ai-slot's setup and its first get.
 : > "$FAKE_ARGV"; out=$(AI_SLOT_WAIT_MAX=8 AI_SLOT_WAIT_BASE=60 AI_SLOT_WAIT_CAP=60 FAKE_FULL_UNTIL=99999 run t/W-13 h13); rc=$?
 next=$(sed -n 's/.*next try in \([0-9.]*\)s.*/\1/p' "$tmp/err")
 if [ $rc -eq 75 ] && [ "$(gets)" = 1 ] && awk -v d="$next" 'BEGIN { exit !(d > 0 && d <= 8) }'; then ok "S13 the last sleep is clipped to the deadline"; else bad "S13 clipped sleep (rc=$rc gets=$(gets) next='$next')"; fi
+if grep -qF "treehouse said: $full_now" "$tmp/err"; then ok "S18 giving up repeats treehouse's answer"; else bad "S18 treehouse's answer (err: $(cat "$tmp/err"))"; fi
 
-for v in now old; do
-  text=full_$v; : > "$FAKE_ARGV"; out=$(AI_SLOT_WAIT_MAX=1 FAKE_FULL_TEXT="${!text}" FAKE_FULL_UNTIL=99999 run "t/W-17-$v" h17); rc=$?
-  if [ $rc -eq 75 ] && [ -z "$out" ] && grep -q 'waiting as #1 of 1' "$tmp/err" && [ "$(queued)" = 0 ]; then
-    ok "S17 the $v full-pool text is queued and waited on"; else bad "S17 the $v full-pool text (rc=$rc err: $(cat "$tmp/err"))"; fi
+for v in now old clone backend; do
+  text=full_$v; : > "$FAKE_ARGV"; out=$(FAKE_FULL_TEXT="${!text}" FAKE_FULL_UNTIL=2 run "t/W-17-$v" h17); rc=$?
+  if [ $rc -eq 0 ] && [ -d "$out" ] && [ "$(gets)" = 2 ] && grep -q 'waiting as #1 of 1' "$tmp/err" && [ "$(queued)" = 0 ]; then
+    ok "S17 the $v full-pool text is queued and waited on"; else bad "S17 the $v full-pool text (rc=$rc gets=$(gets) err: $(cat "$tmp/err"))"; fi
 done
 
 # Seeding. Dummy values only.
