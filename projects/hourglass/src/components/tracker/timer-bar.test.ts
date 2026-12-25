@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 import { findMyTimerAction, getTimerAction, startTimerAction, updateTimerAction, updateTimerStartAction } from "@/app/(app)/tracker/actions";
 import type { RunningTimer, TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { FormatProvider } from "@/lib/format/provider";
+import type { StopIntent } from "@/lib/stop-intent";
 import type { ProjectRef } from "./picker-types";
 import { sendStop } from "./send-stop";
 import { TimerBar } from "./timer-bar";
@@ -29,7 +30,7 @@ const IDLE = snapshot(null);
 const refusal = () => Object.assign(new Error("hidden"), { digest: "WORKSPACE_CHANGED" });
 const prefs = { timeZone: "UTC", weekStart: "monday", dateFormat: "yyyy-mm-dd", timeFormat: "24h", durationFormat: "h:mm:ss" } as never;
 
-const bar = (initial: TimerSnapshot) => createElement(FormatProvider, { prefs }, createElement(TimerBar, { initial, timeZone: "UTC", userId: "u" }));
+const bar = (initial: TimerSnapshot, stopping?: StopIntent) => createElement(FormatProvider, { prefs }, createElement(TimerBar, { initial, stopping, timeZone: "UTC", userId: "u" }));
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const press = async (name: string | RegExp) => {
   fireEvent.click(screen.getByRole("button", { name }));
@@ -144,6 +145,26 @@ describe("a refused Stop", () => {
     await pass(1_000);
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(said()).toBe(REPLACES_IT); // the only one: a second would throw
+  });
+
+  it("does not call it unanswered when the refusal came during a Start that was refused too", async () => {
+    const refuse: (() => void)[] = [];
+    const held = () => new Promise<never>((_, reject) => void refuse.push(() => reject(refusal())));
+    vi.mocked(sendStop).mockImplementation(held);
+    vi.mocked(startTimerAction).mockImplementation(held);
+    render(bar(snapshot(timer()), { id: "a", clickedAt: Date.parse(NOW) - 2_000 })); // reloaded with that Stop on its way
+    await pass(0);
+    type("Next thing");
+    await press("Start");
+    expect(refuse).toHaveLength(2);
+    refuse[0]!();
+    await pass(1_000);
+    refuse[1]!();
+    await pass(0);
+    expect(description().value).toBe("Next thing");
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
+    await pass(5_000);
+    expect(screen.getByTestId("timer-still-running").textContent).toBe(REPLACES_IT);
   });
 
   it("takes the message away once a read finds the timer here", async () => {
