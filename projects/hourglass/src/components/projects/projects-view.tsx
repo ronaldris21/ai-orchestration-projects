@@ -53,11 +53,17 @@ function ProjectsEmpty({ filter, filters, canManage, onCreate }: EmptyProps) {
   );
 }
 
+/** The pencil is still in its row; a menu item went with its menu, so that edit returns to "More actions". */
+function openerIn({ id, control }: { id: string; control: Element | null }): HTMLElement | null | undefined {
+  const row = document.querySelector(`[data-item-id="${id}"]`);
+  return row?.contains(control) ? (control as HTMLElement) : row?.querySelector<HTMLElement>('button[aria-label^="More actions"]');
+}
+
 /** The dialog's state, and where focus goes when it closes: the control that opened it, else the toolbar's Create. */
 function useProjectDialog() {
   const [state, setState] = useState<{ open: boolean; project?: EditableProject }>({ open: false });
   const createRef = useRef<HTMLButtonElement>(null);
-  const opener = useRef<string | null>(null);
+  const opener = useRef<{ id: string; control: Element | null } | null>(null);
   return {
     ...state,
     createRef,
@@ -66,11 +72,11 @@ function useProjectDialog() {
       setState({ open: true });
     },
     edit(project: EditableProject) {
-      opener.current = project.id;
+      opener.current = { id: project.id, control: document.activeElement };
       setState({ open: true, project });
     },
     close: () => setState((s) => ({ ...s, open: false })),
-    returnFocus: () => (opener.current && document.querySelector<HTMLElement>(`[data-item-id="${opener.current}"] button[aria-label^="More actions"]`)) || createRef.current,
+    returnFocus: () => (opener.current && openerIn(opener.current)) || createRef.current,
   };
 }
 
