@@ -10,7 +10,7 @@ the orchestrator.
 | `app_meta` | CLK-1 | key text pk, value text | migration flow proof |
 | `user`, `session`, `account`, `verification` (better-auth) | CLK-3 | user.id **text** | better-auth's default names. Add `timezone text not null default 'UTC'` to user |
 | `workspaces` | CLK-3 | id **uuid** pk default gen_random_uuid(), name, created_at | `src/db/schema/workspaces.ts` |
-| `workspace_invites` | CLK-3 | — | invite links for the Team page |
+| `workspace_invites` | CLK-3 | — | invite links for the Team page. "Pending" and "valid" are defined in `docs/security.md`, "Invites" (CLK-357). Only `src/server/members.ts` reads or writes the table |
 | `session.active_workspace_id` | CLK-3 | uuid null | active-workspace switcher |
 | `workspace_members` | CLK-3 | workspace_id uuid fk, user_id text fk, role enum(owner, admin, member) | unique (workspace_id, user_id) |
 | `src/server/context.ts` | CLK-3 | `getContext(): Promise<{ user{id,name,email,timezone}, workspace{id,name}, role, sessionId }>` | redirects to /login with no session, to /welcome with no workspace. Tests: `createWorkspace(db, userId, name)` from `@/server/workspaces`. **The only way server code gets workspace and user** |
@@ -69,6 +69,20 @@ the deploy), drop it in a migration headed `-- contract: CLK-NN expands-in: <the
 `expands-in` tag must be deployed, but any deployed tag passes: the real guard is the `src/` check, a whole-word
 `git grep` of every dropped or renamed name. Short names (`name`, `id`) may refuse falsely; that errs on the safe side.
 
+**DROP COLUMN (CLK-360).** A common column name is often also another table's column, so a dropped column gets a
+second look. When the word check refuses a `DROP COLUMN` of `t.c`, it still passes if, **on this branch and on
+`origin/main`**, the latest drizzle snapshot lists table `t` without column `c`, and no file under `src/` holds both the
+word `t` and the word `c`, in any letter case. A schema file that declares two tables counts, so a column its neighbour
+there declares still refuses. It also refuses when a snapshot is missing or unreadable or doesn't list the table, and
+when a name is not a plain word (a letter or `_` first, then letters, digits and `_`). It is only for a table's column:
+`CASCADE`, constraints and every other drop or rename are judged by the name alone.
+
+So the schema must stop declaring the column in an earlier release. The column must by then be nullable or have a
+default, or inserts that no longer name it fail. Remove it from `src/db/schema`, delete the `DROP COLUMN` statement
+that `pnpm db:generate` then writes (keep the migration and its snapshot), and drop the column later in a `--custom`
+migration. The check can't see raw SQL that names the table only through its Drizzle object
+(`` sql`select c from ${t}` ``): whoever reviews the contract migration greps for that.
+
 `NOT VALID` only skips checking the rows that already exist: new writes, including the old app's, are checked
 from the moment the migration runs. It makes a constraint cheap to add, not safe for the old app; the rehearsal's
 write smoke is the guard for that. Adding an FK to an existing column is two steps, because Drizzle's plain
@@ -89,7 +103,7 @@ which writes only on the copy. A migration that is expand-shaped but still break
 - **Scope.** The database does not tie a rate's project or person to its workspace, so `rates.ts` checks it in the write's transaction. An archived project's rates can still be changed, because its past time is still billed. The rates of a person who left stay and keep pricing their time, and can't be changed until they are a member again.
 - **When an amount changes.** An entry moved to another project, or given another start, takes the rate its new project and start give, so a past amount can change. An entry that is not billable is worth 0; switched back on it is worth what it was. A running billable entry has no amount yet; a running one that is not billable is worth 0.
 - **Access to the table.** Only `src/server/rates.ts`, `src/server/entry-amounts.ts` and the seed writer touch `billable_rates`.
-- **Locks and roles (CLK-352).** A settings change locks the workspace row, then the caller's membership row (and the person's, for a person's rate) `for share` in one statement ordered by `user_id`, then the project, and judges the role found on the locked row. Anything else that locks several membership rows uses `lockMembers`. No code deletes a user or a workspace yet. Code that does must lock the user's membership rows first, or the workspace before its members; `applyMemberChange` and `acceptInvite` must then lock the workspace `for key share` first if they insert a row that references it.
+- **Locks and roles (CLK-352).** A settings change locks the workspace row, then the caller's membership row (and the person's, for a person's rate) `for share` in one statement ordered by `user_id`, then the project, and judges the role found on the locked row. Anything else that locks several membership rows uses `lockMembers`. Where invites are involved (accepting, keeping, removing), membership rows are locked first, then invite rows in `id` order (CLK-357). No code deletes a user or a workspace yet. Code that does must lock the user's membership rows first, or the workspace before its members; `applyMemberChange` and `acceptInvite` must then lock the workspace `for key share` first if they insert a row that references it.
 
 ## Next wave: columns, modules and UI ownership (added by the PM, 2026-12-05)
 

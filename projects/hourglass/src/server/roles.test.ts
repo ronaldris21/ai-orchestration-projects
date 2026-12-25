@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceRole } from "@/db/schema";
-import { canManageTeam, isAssignableRole, memberActionsFor, memberChangeDenied } from "./roles";
+import { canManageTeam, isAssignableRole, mayInvite, memberActionsFor, memberChangeDenied } from "./roles";
 
 describe("canManageTeam", () => {
   it("allows owners and admins, not members", () => {
@@ -17,6 +17,20 @@ describe("isAssignableRole", () => {
     expect(isAssignableRole("owner")).toBe(false);
     expect(isAssignableRole("root")).toBe(false);
     expect(isAssignableRole(undefined)).toBe(false);
+  });
+});
+
+describe("mayInvite", () => {
+  it("lets an owner or admin invite with an assignable role", () => {
+    for (const sender of ["owner", "admin"] as const) {
+      expect(mayInvite(sender, "admin")).toBe(true);
+      expect(mayInvite(sender, "member")).toBe(true);
+      expect(mayInvite(sender, "owner")).toBe(false);
+    }
+  });
+
+  it("lets nobody else invite: a member, someone who left, an unknown sender", () => {
+    for (const sender of ["member", null, undefined] as const) expect(mayInvite(sender, "member")).toBe(false);
   });
 });
 

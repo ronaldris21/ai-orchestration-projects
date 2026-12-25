@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type Statement, classifySql, parseHeader, uniqueIndexProblem } from "./migration-sql";
+import { type DroppedColumn, type Statement, classifySql, parseHeader, uniqueIndexProblem } from "./migration-sql";
 
 export type JournalEntry = { idx: number; version: string; when: number; tag: string; breakpoints: boolean };
 export type Journal = { version: string; dialect: string; entries: JournalEntry[] };
@@ -244,11 +244,12 @@ export function checkMigrations(root: string, { base, deployed }: { base: string
   return { added, problems: [...new Set(all.map((p) => describeProblem(p, base, deployed)))] };
 }
 
-/** Whether `name` appears as a whole word in `src/` at `ref` (undefined: the working tree). */
-function srcMentions(root: string, name: string, ref?: string): boolean {
-  const r = spawnSync("git", ["grep", "-q", "-w", "-F", "-e", name, ...(ref ? [ref] : []), "--", "./src"], { cwd: root });
-  if (r.status !== 0 && r.status !== 1) throw new Error(`git grep ${name} ${ref ?? ""} failed: ${r.stderr}`);
-  return r.status === 0;
+/** The files under `src/` at `ref` (undefined: the working tree) that hold one of `words` as a whole word. */
+function srcFiles(root: string, words: string[], ref?: string, flags: string[] = []): string[] {
+  const args = ["grep", "-l", "-w", "-F", ...flags, ...words.flatMap((w) => ["-e", w]), ...(ref ? [ref] : []), "--", "./src"];
+  const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  if (r.status !== 0 && r.status !== 1) throw new Error(`git grep ${words.join(" ")} ${ref ?? ""} failed: ${r.stderr}`);
+  return r.stdout.split("\n").filter(Boolean).map((line) => (ref ? line.slice(ref.length + 1) : line));
 }
 
 type SnapshotTable = { columns?: Record<string, { primaryKey?: boolean }>; compositePrimaryKeys?: Record<string, { columns?: string[] }> };
@@ -263,14 +264,49 @@ export function primaryKeyFromSnapshot(snapshot: unknown, table: string): string
   return pk.length ? pk : null;
 }
 
-function snapshotPrimaryKey(root: string, tag: string): (table: string) => string[] | null {
-  let snapshot: unknown = null;
+/** The drizzle snapshot of migration `tag` at `ref` (undefined: the working tree), or null when it is missing or not JSON. */
+function readSnapshot(root: string, tag: string, ref?: string): unknown {
+  const path = `drizzle/${migrationFiles(tag)[1]}`;
   try {
-    snapshot = JSON.parse(readFileSync(join(root, "drizzle", "meta", `${migrationNumber(tag)}_snapshot.json`), "utf8"));
+    return JSON.parse(ref ? git(root, ["show", `${ref}:./${path}`]) : readFileSync(join(root, path), "utf8"));
   } catch {
-    // compareJournalToFiles reports a missing snapshot; without one a UNIQUE index has no PK to be judged against
+    return null;
   }
+}
+
+function snapshotPrimaryKey(root: string, tag: string): (table: string) => string[] | null {
+  // compareJournalToFiles reports a missing snapshot; without one a UNIQUE index has no PK to be judged against
+  const snapshot = readSnapshot(root, tag);
   return (table) => primaryKeyFromSnapshot(snapshot, table);
+}
+
+/** Why the latest snapshot at `ref` can't vouch that the column has left its table, or null when it can. */
+function snapshotObjection(root: string, { schema, table, column }: DroppedColumn, ref?: string): string | null {
+  const last = (ref ? readJournalAt(root, ref) : readJournal(root)).entries.at(-1);
+  const snapshot = last ? (readSnapshot(root, last.tag, ref) as { tables?: Record<string, SnapshotTable> } | null) : null;
+  if (!snapshot?.tables) return "the latest drizzle snapshot can't be read";
+  // A table the snapshot doesn't list (renamed, another schema, another spelling) proves nothing about its columns.
+  const columns = snapshot.tables[`${schema}.${table}`]?.columns;
+  if (!columns) return `the latest drizzle snapshot doesn't list ${schema}.${table}`;
+  return Object.hasOwn(columns, column) ? `the latest drizzle snapshot still has ${table}.${column}` : null;
+}
+
+/**
+ * A dropped column whose name is still a word under `src/` may be another table's. Why this one may still be in use, at
+ * this branch or at `deployed`, or null when neither declares it and no file names it together with its table.
+ */
+function columnObjection(root: string, deployed: string, dropped: DroppedColumn): string | null {
+  const { table, column } = dropped;
+  if (![table, column].every((name) => /^[a-z_]\w*$/i.test(name))) return "only names of letters, digits and _ can be searched for";
+  for (const ref of [undefined, deployed]) {
+    const at = `at ${ref ?? "this branch"}`;
+    const declared = snapshotObjection(root, dropped, ref);
+    if (declared) return `${at}, ${declared}`;
+    // Both words in one file, untracked files too; any letter case, because SQL reads an unquoted name in any.
+    const [file] = srcFiles(root, [table, column], ref, ["-i", "--all-match", ...(ref ? [] : ["--untracked"])]);
+    if (file) return `${at}, ${file} names both \`${table}\` and \`${column}\``;
+  }
+  return null;
 }
 
 /** What the `-- concurrently:` kind demands of its file: one CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS; UNIQUE only over the PK. */
@@ -291,7 +327,8 @@ const SPLIT = "split it: expand now, contract in a later deploy (docs/schema-con
 /**
  * Expand → migrate → contract, for every migration production hasn't run yet (not in `deployed`'s journal):
  * statements the old app can't survive need a `-- contract:` header whose dropped and renamed names nothing in `src/`
- * reads, at this branch or at `deployed`; row rewrites need a `-- backfill:` migration of their own.
+ * reads, at this branch or at `deployed` (a dropped column: columnObjection); row rewrites need a `-- backfill:`
+ * migration of their own.
  */
 export async function destructiveProblems(root: string, deployed: string): Promise<string[]> {
   const deployedTags = new Set(readJournalAt(root, deployed).entries.map((e) => e.tag));
@@ -322,8 +359,17 @@ export async function destructiveProblems(root: string, deployed: string): Promi
       else if (s.verdict === "contract" && header.kind !== "contract") say(s, `${s.why}: the running app may still need it; ${SPLIT}, and mark the contract with \`-- contract: CLK-NN expands-in: <tag>\``);
       else if (s.verdict === "contract") {
         for (const name of s.names) {
-          const at = [srcMentions(root, name) && "this branch", srcMentions(root, name, deployed) && deployed].filter(Boolean);
-          if (at.length) say(s, `\`${name}\` is still referenced under src/ at ${at.join(" and ")}; contract only once no deployed or new code reads it`);
+          const at = [srcFiles(root, [name]).length > 0 && "this branch", srcFiles(root, [name], deployed).length > 0 && deployed].filter(Boolean);
+          if (!at.length) continue;
+          // Only a name the statement gets from dropped columns alone is judged column by column: a constraint of the
+          // same name keeps the plain answer.
+          const dropped = s.columns?.filter((c) => c.column === name) ?? [];
+          const columnsOnly = dropped.length > 0 && dropped.length === s.names.filter((n) => n === name).length;
+          // One statement alters one table, so the first entry stands for any repeat of the same drop.
+          const objection = columnsOnly ? columnObjection(root, deployed, dropped[0]!) : null;
+          if (columnsOnly && !objection) continue;
+          const why = objection ? ` (as a dropped column: ${objection})` : "";
+          say(s, `\`${name}\` is still referenced under src/ at ${at.join(" and ")}; contract only once no deployed or new code reads it${why}`);
         }
       } else if (s.verdict === "backfill" && header.kind !== "backfill") say(s, `${s.why} rewrites existing rows; ship it as its own migration with \`-- backfill: CLK-NN\``);
       else if (s.verdict !== "backfill" && header.kind === "backfill") say(s, `a backfill migration holds only UPDATE … WHERE / INSERT … ON CONFLICT DO UPDATE; move ${s.node} to its own migration`);

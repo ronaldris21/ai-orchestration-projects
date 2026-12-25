@@ -359,7 +359,6 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
   describe("Undo is bound to the archive's own stamp (CLK-156)", () => {
     const refused = { ok: false, error: "invalid", message: expect.stringContaining("Nothing was restored") };
 
-    /** What the Undo button holds once `archiveClient` has answered. */
     /** The stamps of one client and its projects at full precision, to show that a call changed no row. */
     async function stamps(clientId: string) {
       return sql`
@@ -508,6 +507,17 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
       expect(await stamps(client.id)).toEqual(before);
       expect(unwrap(await archiveClient(owner, client.id, 3)).projectIds).toHaveLength(3);
     });
+  });
+
+  it("restoring a client answers how many of its projects are still archived, and no other client's", async () => {
+    const { owner, client, other, one } = await seed(wsA, "still-archived");
+    unwrap(await archiveProject(owner, one.id));
+    unwrap(await archiveClient(owner, other.id));
+    unwrap(await archiveClient(owner, client.id));
+    expect(unwrap(await restoreClient(owner, client.id)).archivedProjects).toBe(3);
+    const empty = unwrap(await createClient(owner, { name: "still-archived none" }));
+    unwrap(await archiveClient(owner, empty.id));
+    expect(unwrap(await restoreClient(owner, empty.id)).archivedProjects).toBe(0);
   });
 
   it("counts each client's active projects inside the caller's workspace only", async () => {

@@ -14,6 +14,14 @@ export function canManageTeam(role: WorkspaceRole): boolean {
   return role === "owner" || role === "admin";
 }
 
+/**
+ * Whether someone who holds `senderRole` now may invite with this role. An invite is valid only while this holds for its
+ * sender. No role means the sender left the workspace or is unknown.
+ */
+export function mayInvite(senderRole: WorkspaceRole | null | undefined, role: unknown): boolean {
+  return !!senderRole && canManageTeam(senderRole) && isAssignableRole(role);
+}
+
 export type MemberChangeError = "forbidden" | "owner_protected" | "invalid_role" | "admin_peer" | "not_found";
 
 export const MEMBER_CHANGE_MESSAGES: Record<MemberChangeError, string> = {
