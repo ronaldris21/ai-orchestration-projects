@@ -371,7 +371,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   return (
     <section ref={stickyRef} aria-label="Timer" aria-busy={pending !== null} data-testid="timer-bar" data-state={bar.phase} className="sticky top-0 z-20 -mx-1 -my-2 bg-background px-1 py-2 [&~*_*]:scroll-mt-(--sticky-bar)">
       <div className="@container relative">
-        <div className={cn("flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-xs", manual ? "@[980px]:h-16 @[980px]:flex-nowrap @[980px]:px-3" : "@[640px]:h-16 @[640px]:flex-nowrap @[640px]:px-3")}>
+        <div className={cn("flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-xs", manual ? "@[1100px]:h-16 @[1100px]:flex-nowrap @[1100px]:px-3" : "@[880px]:h-16 @[880px]:flex-nowrap @[880px]:px-3")}>
           {manual ? (
             <ManualEntryForm timeZone={timeZone} notify={notify} />
           ) : (
@@ -391,11 +391,11 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
                   if (bar.phase === "idle") void start();
                   else void saveDescription();
                 }}
-                className="h-10 min-w-60 flex-1 basis-full @[640px]:w-auto @[640px]:basis-auto"
+                className="h-10 min-w-60 flex-1 basis-full @[880px]:w-auto @[880px]:basis-auto"
               />
               <BarPickers project={project} tags={tags} onProject={(p) => void pickRefs({ project: p })} onTags={(t) => void pickRefs({ tags: t })} />
               <BillableToggle billable={billable} onToggle={() => void toggleBillable()} />
-              <div className="mx-1 hidden h-8 w-px bg-border @[640px]:block" />
+              <div className="mx-1 hidden h-8 w-px bg-border @[880px]:block" />
               <div>
                 {running ? (
                   <button
@@ -405,24 +405,24 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
                     aria-expanded={editingStart}
                     disabled={!running.id}
                     onClick={() => setEditingStart((v) => !v)}
-                    className="h-10 min-w-20 rounded-md px-2 @[640px]:min-w-28 text-right text-xl font-semibold tabular-nums outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed"
+                    className="h-10 min-w-20 rounded-md px-2 @[880px]:min-w-28 text-right text-xl font-semibold tabular-nums outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed"
                     suppressHydrationWarning
                   >
                     {fmt.durationExact(elapsed)}
                   </button>
                 ) : (
-                  <span data-testid="timer-elapsed" className="inline-block h-10 min-w-20 px-2 @[640px]:min-w-28 text-right text-xl leading-10 font-semibold tabular-nums text-muted-foreground">
+                  <span data-testid="timer-elapsed" className="inline-block h-10 min-w-20 px-2 @[880px]:min-w-28 text-right text-xl leading-10 font-semibold tabular-nums text-muted-foreground">
                     {fmt.durationExact(0)}
                   </span>
                 )}
               </div>
               {running ? (
-                <Button size="lg" pending={pending !== null} disabled={!ready || !running.id} onClick={() => void stop()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
+                <Button size="lg" pending={pending !== null} disabled={!ready || !running.id} onClick={() => void stop()} className="flex-1 @[880px]:w-24 @[880px]:flex-none">
                   <span aria-hidden className="size-2 rounded-full bg-primary-foreground" />
                   Stop
                 </Button>
               ) : (
-                <Button size="lg" pending={pending !== null} disabled={!ready} onClick={() => void start()} className="flex-1 @[640px]:w-24 @[640px]:flex-none">
+                <Button size="lg" pending={pending !== null} disabled={!ready} onClick={() => void start()} className="flex-1 @[880px]:w-24 @[880px]:flex-none">
                   Start
                 </Button>
               )}
@@ -430,6 +430,8 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
           )}
           <ModeSwitch mode={mode} onChange={setMode} />
         </div>
+        {/* Inside this box so that what hangs under the manual row, the overlap question first, hangs under Stop too. */}
+        {manual && running && <ManualRunningStrip elapsed={elapsed} pending={pending !== null} canStop={!!running.id} onStop={() => void stop()} />}
         {running && editingStart && !manual && (
           <StartEditor
             startedAt={running.startedAt}
@@ -445,7 +447,6 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
           No answer to Stop, so your previous timer may still be running. Start replaces it.
         </p>
       )}
-      {manual && running && <ManualRunningStrip elapsed={elapsed} pending={pending !== null} canStop={!!running.id} onStop={() => void stop()} />}
       {toast && toastHolds && <TimerToast key={toast.key} kind={toast.kind} text={toast.text} />}
     </section>
   );
