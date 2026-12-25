@@ -34,8 +34,7 @@ export function TeamView({ tab, members, invites, workspaceName, manage, note }:
   const [queries, setQueries] = useState({ members: "", invites: "" });
   const search = useRef<HTMLInputElement>(null);
   const { toasts, push, dismiss } = useEntryToasts();
-  const say = (text: string) => void push({ kind: "info", text });
-  const asks = useMemberAsks(workspaceName, say);
+  const asks = useMemberAsks(workspaceName, (text) => void push({ kind: "info", text }));
 
   const query = queries[tab];
   const setQuery = (value: string) => setQueries((all) => ({ ...all, [tab]: value }));
@@ -49,12 +48,12 @@ export function TeamView({ tab, members, invites, workspaceName, manage, note }:
       <PageToolbar title="Team" count={members.length}>
         {manage && <TeamTabs current={tab} counts={{ members: members.length, invites: invites.length }} />}
         <TeamSearch {...SEARCH[tab]} ref={search} value={query} onChange={setQuery} />
-        {manage && <InviteDialog say={say} />}
+        {manage && <InviteDialog />}
       </PageToolbar>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
 
       {tab === "invites" ? (
-        <InviteList invites={findPeople(invites, query)} total={invites.length} query={query} onClear={clear} asks={asks} say={say} />
+        <InviteList invites={findPeople(invites, query)} total={invites.length} query={query} onClear={clear} asks={asks} />
       ) : (
         <MemberList members={findPeople(members, query)} total={members.length} query={query} onClear={clear} asks={asks} />
       )}

@@ -197,3 +197,17 @@ describe("focus after a change takes its control away", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Pending invites" })));
   });
 });
+
+describe("copying a link", () => {
+  it("changes the button and tells a screen reader, with no message over the page", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText } });
+    show({ tab: "invites", invites: [invite()] });
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    await screen.findByRole("button", { name: "Copied" });
+    expect(screen.getByText("Link copied").getAttribute("role")).toBe("status");
+    expect(screen.queryByTestId("entry-toast")).toBeNull();
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/invite/token-one`);
+    vi.unstubAllGlobals();
+  });
+});

@@ -80,7 +80,7 @@ function NotValid({ invite }: { invite: InviteRow }) {
   );
 }
 
-function Row({ invite, asks, say }: { invite: InviteRow; asks: MemberAsks; say: (message: string) => void }) {
+function Row({ invite, asks }: { invite: InviteRow; asks: MemberAsks }) {
   const fmt = useFormat();
   return (
     <li data-testid="invite-row" data-item-id={invite.id} className="text-sm">
@@ -89,7 +89,7 @@ function Row({ invite, asks, say }: { invite: InviteRow; asks: MemberAsks; say: 
         <span className={cn(META, "[grid-area:role] after:content-['_·'] @[820px]:pl-2.5 @[820px]:after:content-none")}>{ROLE_LABEL[invite.role]}</span>
         <span className={cn(META, "min-w-0 [grid-area:expiry]")}>Expires {fmt.date(localDate(new Date(invite.expiresAt), fmt.timeZone), { weekday: true })}</span>
         <div className="flex flex-wrap justify-end gap-2 [grid-area:copy]">
-          <CopyLink token={invite.token} email={invite.email} onCopied={say} />
+          <CopyLink token={invite.token} email={invite.email} />
         </div>
         <Revoke invite={invite} asks={asks} />
       </div>
@@ -104,16 +104,15 @@ type Props = {
   query: string;
   onClear: () => void;
   asks: MemberAsks;
-  say: (message: string) => void;
 };
 
-function Rows({ invites, total, query, onClear, asks, say }: Props) {
+function Rows({ invites, total, query, onClear, asks }: Props) {
   if (total === 0) return <EmptyState title="No pending invites" description="An invite waits here until it is accepted. Its link works for 7 days." />;
   if (invites.length === 0) return <NoMatch noun="pending invites" query={query} onClear={onClear} />;
   return (
     <ul className="divide-y">
       {invites.map((invite) => (
-        <Row key={invite.id} invite={invite} asks={asks} say={say} />
+        <Row key={invite.id} invite={invite} asks={asks} />
       ))}
     </ul>
   );

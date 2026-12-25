@@ -16,7 +16,7 @@ const SHEET =
 type Made = { email: string; token: string; message: string };
 
 /** The invite being written and the one just made. A refusal or a lost answer keeps what was typed. */
-function useInvite(say: (message: string) => void) {
+function useInvite() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("member");
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +52,6 @@ function useInvite(say: (message: string) => void) {
     /** A request is on its way and nothing has been heard of it yet. */
     waiting: pending && !made && !error,
     submit,
-    say,
     setRole,
     another: () => setMade(null),
     /** A new dialog starts empty: the last link may have been revoked since. */
@@ -113,17 +112,17 @@ function InviteMade({ invite, made }: { invite: Invite; made: Made }) {
         <Button type="button" variant="ghost" size="sm" onClick={invite.another}>
           Invite another
         </Button>
-        <CopyLink token={made.token} email={made.email} onCopied={invite.say} />
+        <CopyLink token={made.token} email={made.email} />
       </div>
     </div>
   );
 }
 
 /** The one way to invite: a button in the header, and the dialog that makes the invite and hands over its link. */
-export function InviteDialog({ say }: { say: (message: string) => void }) {
+export function InviteDialog() {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const invite = useInvite(say);
+  const invite = useInvite();
 
   function change(next: boolean) {
     // The answer to a request on its way would have nowhere to show.

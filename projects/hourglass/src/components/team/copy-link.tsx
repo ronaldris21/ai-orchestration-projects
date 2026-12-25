@@ -18,10 +18,10 @@ export function useInviteLink(token: string): string {
 }
 
 /**
- * Copies the invite link and says so. Where the browser refuses the clipboard, the link appears in a selected field
- * to copy by hand.
+ * Copies the invite link and says so on the button itself, so that nothing is drawn over the page. Where the browser
+ * refuses the clipboard, the link appears in a selected field to copy by hand.
  */
-export function CopyLink({ token, email, onCopied }: { token: string; email: string; onCopied: (message: string) => void }) {
+export function CopyLink({ token, email }: { token: string; email: string }) {
   const link = useInviteLink(token);
   const [state, setState] = useState<"idle" | "copied" | "refused">("idle");
 
@@ -35,7 +35,6 @@ export function CopyLink({ token, email, onCopied }: { token: string; email: str
     try {
       await navigator.clipboard.writeText(link);
       setState("copied");
-      onCopied(`Copied the invite link for ${email}.`);
     } catch {
       setState("refused");
     }
@@ -47,6 +46,9 @@ export function CopyLink({ token, email, onCopied }: { token: string; email: str
         {state === "copied" ? <Check aria-hidden /> : <Copy aria-hidden />}
         {state === "copied" ? "Copied" : "Copy link"}
       </Button>
+      <span role="status" className="sr-only">
+        {state === "copied" ? "Link copied" : ""}
+      </span>
       {state === "refused" && (
         <Input
           readOnly
