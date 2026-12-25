@@ -110,6 +110,30 @@ test("an owner invites, revokes and changes a role, and the invitee signs up and
   await context.close();
 });
 
+// The settings forms send their own workspace with the action, so the browser must not post them by itself (CLK-377).
+test("an owner changes the currency and saves a rate, each pressed before the scripts load and sent once they arrive", async ({ page, db, workspace }) => {
+  const sentOnceLoaded = async (button: string, loadScripts: () => void) => {
+    await submitted(page, async () => {
+      await page.getByRole("button", { name: button }).click();
+      loadScripts();
+    });
+    await expect(page).toHaveURL(/\/settings$/);
+  };
+
+  const currencyLoad = await openEarly(page, "/settings");
+  await page.getByLabel("Currency", { exact: true }).selectOption("EUR");
+  await sentOnceLoaded("Update currency", currencyLoad);
+  await expect(page.getByText("Currency updated to EUR.")).toBeVisible();
+  await expect(page.getByLabel("Currency", { exact: true })).toHaveValue("EUR");
+
+  const rateLoad = await openEarly(page, "/settings");
+  await page.getByLabel("Default hourly rate (EUR)").fill("50");
+  await sentOnceLoaded("Save rate", rateLoad);
+  await expect(page.getByRole("list", { name: "Rate history" }).getByRole("listitem")).toContainText(["50.00 EUR per hour, from the beginning"]);
+  const rows = await db`select currency, rate_minor from billable_rates where workspace_id = ${workspace.id}`;
+  expect([...rows]).toEqual([{ currency: "EUR", rate_minor: 5000 }]);
+});
+
 test("switching workspace and saving the profile work when pressed before the scripts load", async ({ page, db, workspace }) => {
   const other = `Other ${workspace.id.slice(0, 8)}`;
   const [row] = await db<{ id: string }[]>`insert into workspaces (name) values (${other}) returning id`;
