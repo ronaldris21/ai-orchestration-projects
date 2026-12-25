@@ -44,10 +44,12 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
   // The boxes that cut a line of `holder`: inside the item every one that isn't `visible`, outside it those that can't scroll.
   const clipOf = (holder: Element, el: Element) => {
     const clip: Box = { left: -1e9, right: 1e9, top: -1e9, bottom: 1e9 };
+    let forScreenReaders = false; // only a box inside the item that is itself 1 px or less says so
     for (let up: Element | null = holder; up && up !== document.body && up !== html; up = up.parentElement) {
       const style = getComputedStyle(up);
       const cuts = (overflow: string) => overflow !== "visible" && (el.contains(up) || !/auto|scroll/.test(overflow));
       const box = up.getBoundingClientRect();
+      forScreenReaders ||= el.contains(up) && style.overflow !== "visible" && Math.min(box.width, box.height) <= 1;
       if (cuts(style.overflowX)) Object.assign(clip, { left: Math.max(clip.left, box.left), right: Math.min(clip.right, box.right) });
       if (cuts(style.overflowY)) Object.assign(clip, { top: Math.max(clip.top, box.top), bottom: Math.min(clip.bottom, box.bottom) });
     }
@@ -57,7 +59,7 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
     const style = getComputedStyle(block);
     const edge = block.getBoundingClientRect();
     const ellipsis = style.textOverflow.includes("ellipsis") && style.overflowX !== "visible" && !/flex|grid/.test(style.display) && edge.left >= clip.left - 1 && edge.right <= clip.right + 1;
-    return { clip, ellipsis };
+    return { clip, ellipsis, forScreenReaders };
   };
   // The item's text, with the value of a field counted as one line.
   const textsOf = (el: Element) => {
@@ -100,16 +102,18 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
         // As it lies now, then scrolled to the line itself: an item can be larger than the box it scrolls in.
         for (const at of [undefined, ...positions]) {
           if (at) await reveal(() => lines()[n]!, el, at);
-          const { clip, ellipsis } = clipOf(holder, el);
-          screenReaderOnly = clip.right - clip.left <= 1 || clip.bottom - clip.top <= 1;
+          const { clip, ellipsis, forScreenReaders } = clipOf(holder, el);
+          screenReaderOnly = forScreenReaders;
           if (screenReaderOnly) break;
           const line = lines()[n]!;
           // The letters fill about the middle 70% of a line.
           const top = line.top + line.height * 0.15;
           const bottom = line.bottom - line.height * 0.15;
-          if (top >= clip.bottom || bottom <= clip.top || line.left >= clip.right - 1 || line.right <= clip.left + 1) continue; // none of it shows
+          const nowhere = clip.right - clip.left <= 1 || clip.bottom - clip.top <= 1; // its boxes don't meet in this position
+          if (nowhere || top >= clip.bottom || bottom <= clip.top || line.left >= clip.right - 1 || line.right <= clip.left + 1) continue; // none of it shows
           showed = true;
-          if (bottom > clip.bottom + 1 || top < clip.top - 1 || (!ellipsis && (line.right > clip.right + 1 || line.left < clip.left - 1))) {
+          const long = holder.matches("input,textarea") && holder.scrollWidth > holder.clientWidth + 1; // a field's line is its box, not its value
+          if (bottom > clip.bottom + 1 || top < clip.top - 1 || (!ellipsis && (long || line.right > clip.right + 1 || line.left < clip.left - 1))) {
             sliced = `text cut by its box: "${text}"`;
             continue;
           }
@@ -136,7 +140,7 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
       }
     }
     if (first) problems.add("name hidden");
-    if (click && reached.every((hits) => hits < 13)) problems.add(`only ${reached[0]! * 4}% clickable`);
+    if (click && reached.every((hits) => hits < 13)) problems.add(`only ${Math.max(...reached) * 4}% clickable`);
     return [...problems].join("; ");
   };
   const found: { id: string; drawn: boolean; problem: string }[] = [];
@@ -163,8 +167,7 @@ const settled = (page: Page, root: string) => page.locator(root).filter({ visibl
   await frames();
 });
 
-/** The whole text of each visible element (an input's value) under `root`. With `fit`, not one that is cut short;
- * with `mark`, the innermost of those for each text also carries it in that attribute. */
+/** The text of each visible element (a field's value) under `root`. `fit`: not one cut short. `mark`: the innermost for each text carries it there. */
 export async function wholeNames(page: Page, root: string, fit: boolean, mark = "") {
   await settled(page, root);
   return page.locator(root).filter({ visible: true }).evaluateAll((roots, { fit, mark }) => {
@@ -186,7 +189,6 @@ export async function wholeNames(page: Page, root: string, fit: boolean, mark = 
 }
 
 const ROW = "data-ui-check-row";
-
 /** Opens each group, checks its panel and returns the names the panels show, in full and at all. */
 async function openGroups(page: Page, scene: string, { groups, groupPanel, wait = 5000 }: Options, names: string[], problems: string[]) {
   const whole = new Set<string>();
