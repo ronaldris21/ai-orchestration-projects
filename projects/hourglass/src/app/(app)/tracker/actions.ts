@@ -81,6 +81,8 @@ export async function updateTimerStartAction(id: string, startAt: string, confir
  * An overlap with the caller's entries or a start in the future comes back as `code: "confirm"` until `confirmed` is true.
  */
 export async function createEntryAction(input: {
+  /** The same for every send of one add (CLK-423). */
+  id: string | undefined;
   description: string;
   billable: boolean;
   startAt: string;
