@@ -343,6 +343,21 @@ for (const theme of THEMES) {
       });
     }
 
+    // CLK-404. Its own zone keeps the start a one-digit hour of the morning, so the masked time has one width.
+    for (const [name, width, height] of [["tracker-long-timer", 1440, 800], ["tracker-long-timer-375", 375, 812]] as const) {
+      test(`tracker with a long-running timer, ${width} (${theme})`, async ({ page, db, workspace }) => {
+        const ahead = 14 - new Date().getUTCHours();
+        await db`update "user" set timezone = ${ahead >= 0 ? `Etc/GMT-${ahead}` : `Etc/GMT+${-ahead}`} where id = ${workspace.userId}`;
+        await db`insert into time_entries (workspace_id, user_id, description, started_at)
+          values (${workspace.id}, ${workspace.userId}, 'Review the pricing page copy', now() - interval '11 hours 5 minutes 5 seconds')`;
+        await page.setViewportSize({ width, height });
+        await page.goto("/tracker");
+        await expect(page.getByTestId("long-timer-details")).toBeVisible();
+        await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+        await snap(page, name, theme, [page.getByTestId("timer-elapsed"), page.getByTestId("long-timer-since")]);
+      });
+    }
+
     test(`tracker with the project picker open (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedEntries(db, workspace);

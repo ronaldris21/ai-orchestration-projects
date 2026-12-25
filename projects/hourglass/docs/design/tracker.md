@@ -80,6 +80,7 @@ Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`succ
 | Pending start/stop | Not yet designed: spinner in the button, same width, `aria-busy` on the section (the section already sets `aria-busy`). Ticket to follow. | none |
 | Loading route | Not yet built: skeleton of the final heights (bar 64px, week heading, day cards). Blocked on the spec's frozen clock (`timer.spec.ts` stale tab). Ticket to follow. | none |
 | Error | Toast for server and network errors; field error inside the start-time editor; manual form errors arrive as toasts | "Couldn't reach the server. Try again." |
+| Long-running timer (CLK-404) | A bordered card like the bar, under it so the bar never moves: `warning` clock icon, two lines, a 32px "Dismiss" button. Shown from 10 hours; dismissed per entry, kept in the browser | "Your timer has been running for more than 10 hours." / "Running 11 h 5 min, since 1:54 AM today. Stop it, or edit its start time." |
 | Disabled | Start/Stop disabled while a request is in flight or the timer has no server id yet; 50% opacity, no pointer events | none |
 | Focus | Solid 2px `--ring`, 2px offset, on every control. Menu items use an inset ring (`data-highlighted:ring-2 ring-inset`), enforced by `components/focus-ring.test.ts` | none |
 | Placeholder pages | None left: Calendar is built (`calendar.md`) and Reports has its own screens. A section that is not built yet gets `PageHeader` plus `EmptyState bordered` | "<Section> is on the way" |

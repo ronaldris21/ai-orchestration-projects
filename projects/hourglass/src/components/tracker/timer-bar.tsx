@@ -21,7 +21,7 @@ import type { ProjectRef, TagRef } from "./picker-types";
 import { NO_ANSWER, noteServerClock, sendStop, timerEdit } from "./send-stop";
 import { StartEditor, type StartAnswer } from "./start-editor";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
-import { useTimerRunning } from "./timer-running";
+import { tellTimerTaken, useTimerRunning } from "./timer-running";
 import { TimerToast } from "./timer-toast";
 import { useStickyBar } from "./use-sticky-bar";
 import { timerTitle, useTabTitle } from "./use-tab-title";
@@ -111,6 +111,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
       const keepTyped = old && hasTyped(barRef.current);
       setOldStillRuns(keepTyped);
       if (keepTyped) return;
+      tellTimerTaken(snap);
       if (old) stopIntent.clear(waitedOn); // the user sees it running again
       unconfirmedStop.current = null;
       if (!snap.running && barRef.current.phase === "running") router.refresh();
@@ -334,6 +335,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     const r = await mutateAsking(() => updateTimerStartAction(id, startedAt.toISOString(), confirmed));
     if (r.ok) {
       setBar((prev) => (prev.phase === "running" && prev.timer.id === id ? { phase: "running", timer: { ...prev.timer, startedAt: fromServer(r.value).startedAt } } : prev));
+      void refresh(); // what is taken over is what else shows the timer hears
       return null;
     }
     if (r.code === "confirm") return { concerns: fromConcernsWire(r.concerns) };
