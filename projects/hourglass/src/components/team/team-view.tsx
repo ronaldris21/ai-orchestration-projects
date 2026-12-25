@@ -1,20 +1,20 @@
 "use client";
 
-import { Search } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { PageToolbar, ToolbarPage } from "@/components/layout/page";
 import { EntryToasts, useEntryToasts } from "@/components/tracker/entry-toasts";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { FormError, Input } from "@/components/ui/input";
-import { findPeople, SEARCH_FROM } from "@/lib/team-list";
-import { InviteForm, useInvite } from "./invite-form";
+import { findPeople, type TeamTab } from "@/lib/team-list";
+import { InviteDialog } from "./invite-dialog";
 import { InviteList } from "./invite-list";
-import { InviteResult } from "./invite-result";
 import { MemberList } from "./member-list";
+import { TeamSearch } from "./team-search";
+import { TeamTabs } from "./team-tabs";
 import type { InviteRow, MemberRow } from "./types";
 import { useMemberAsks } from "./use-member-asks";
 
 type Props = {
+  tab: TeamTab;
   members: MemberRow[];
   invites: InviteRow[];
   workspaceName: string;
@@ -23,33 +23,41 @@ type Props = {
   note: string | null;
 };
 
-/** Team: the people first; inviting is one compact row next to the title. */
-export function TeamView({ members, invites, workspaceName, manage, note }: Props) {
-  const [query, setQuery] = useState("");
-  const invite = useInvite();
+const SEARCH = {
+  members: { label: "Search members", placeholder: "Search by name or email" },
+  invites: { label: "Search invites", placeholder: "Search by email" },
+} as const;
+
+/** Team: the members and the pending invites on their own tabs; inviting is a dialog behind one button. */
+export function TeamView({ tab, members, invites, workspaceName, manage, note }: Props) {
+  // One search per list: what was typed for one says nothing about the other.
+  const [queries, setQueries] = useState({ members: "", invites: "" });
+  const search = useRef<HTMLInputElement>(null);
   const { toasts, push, dismiss } = useEntryToasts();
   const say = (text: string) => void push({ kind: "info", text });
   const asks = useMemberAsks(workspaceName, say);
-  const searchable = members.length >= SEARCH_FROM;
+
+  const query = queries[tab];
+  const setQuery = (value: string) => setQueries((all) => ({ ...all, [tab]: value }));
+  const clear = () => {
+    setQuery("");
+    search.current?.focus();
+  };
 
   return (
     <ToolbarPage>
-      <PageToolbar title="Team">
-        {manage && <InviteForm invite={invite} />}
-        {searchable && (
-          <div className="relative min-w-0 basis-full md:ml-auto md:basis-52">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input type="search" aria-label="Search members" placeholder="Search by name or email" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-9" />
-          </div>
-        )}
+      <PageToolbar title="Team" count={members.length}>
+        {manage && <TeamTabs current={tab} counts={{ members: members.length, invites: invites.length }} />}
+        <TeamSearch {...SEARCH[tab]} ref={search} value={query} onChange={setQuery} />
+        {manage && <InviteDialog say={say} />}
       </PageToolbar>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
-      <FormError message={invite.error} />
-      {invite.made && <InviteResult invite={invite.made} onCopied={say} onDismiss={invite.dismiss} />}
 
-      <MemberList members={findPeople(members, searchable ? query : "")} total={members.length} asks={asks} />
-      {invites.length > 0 && <InviteList invites={invites} asks={asks} say={say} />}
-      {manage && <p className="text-xs text-muted-foreground">Admins manage clients, projects, tags and the team. Members track time.</p>}
+      {tab === "invites" ? (
+        <InviteList invites={findPeople(invites, query)} total={invites.length} query={query} onClear={clear} asks={asks} say={say} />
+      ) : (
+        <MemberList members={findPeople(members, query)} total={members.length} query={query} onClear={clear} asks={asks} />
+      )}
 
       <ConfirmDialog request={asks.request} onClose={asks.close} returnFocus={asks.returnFocus} />
       <EntryToasts toasts={toasts} onDismiss={dismiss} />

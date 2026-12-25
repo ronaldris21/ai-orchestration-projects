@@ -4,6 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { useRef, useState } from "react";
 import { changeMemberRole, removeMemberAction, revokeInviteAction } from "@/app/(app)/actions";
 import type { ConfirmRequest } from "@/components/ui/confirm-dialog";
+import { invitesThatStop } from "@/lib/team-list";
 import { ROLE_LABEL, type InviteRow, type MemberRow, type Role } from "./types";
 
 const UNREACHED = "That did not work. Check your connection and try again.";
@@ -28,12 +29,30 @@ function formOf(fields: Record<string, string>): FormData {
 }
 
 function roleQuestion(member: MemberRow, role: Role): Pick<ConfirmRequest, "title" | "description" | "confirmLabel"> {
-  if (member.isYou && role === "member") {
-    return { title: "Step down to member?", description: "You'll no longer be able to manage the team. The owner or an admin can make you an admin again.", confirmLabel: "Step down" };
+  if (role === "admin") return { title: `Make ${member.name} an admin?`, description: "Admins manage clients, projects, tags and the team.", confirmLabel: "Make admin" };
+  if (member.isYou) {
+    return {
+      title: "Step down to member?",
+      description: `You'll no longer be able to manage the team. The owner or an admin can make you an admin again.${invitesThatStop(member.sentInvites, "you")}`,
+      confirmLabel: "Step down",
+    };
   }
-  return role === "admin"
-    ? { title: `Make ${member.name} an admin?`, description: "Admins manage clients, projects, tags and the team.", confirmLabel: "Make admin" }
-    : { title: `Make ${member.name} a member?`, description: "Members track time. They will no longer manage clients, projects, tags or the team.", confirmLabel: "Make member" };
+  return {
+    title: `Make ${member.name} a member?`,
+    description: `Members track time. They will no longer manage clients, projects, tags or the team.${invitesThatStop(member.sentInvites, "they")}`,
+    confirmLabel: "Make member",
+  };
+}
+
+function removalQuestion(member: MemberRow, workspaceName: string): Pick<ConfirmRequest, "title" | "description" | "confirmLabel"> {
+  if (member.isYou) {
+    return {
+      title: `Leave ${workspaceName}?`,
+      description: `You'll lose access to its time entries and reports until someone invites you again.${invitesThatStop(member.sentInvites, "you")}`,
+      confirmLabel: "Leave workspace",
+    };
+  }
+  return { title: `Remove ${member.name}?`, description: `They will lose access to ${workspaceName}. You can invite them again later.${invitesThatStop(member.sentInvites, "they")}`, confirmLabel: "Remove member" };
 }
 
 /**
@@ -66,9 +85,7 @@ export function useMemberAsks(workspaceName: string, say: (message: string) => v
     remove(member: MemberRow, after: HTMLElement | null) {
       ask(
         {
-          title: member.isYou ? `Leave ${workspaceName}?` : `Remove ${member.name}?`,
-          description: member.isYou ? "You'll lose access to its time entries and reports until someone invites you again." : `They will lose access to ${workspaceName}. You can invite them again later.`,
-          confirmLabel: member.isYou ? "Leave workspace" : "Remove member",
+          ...removalQuestion(member, workspaceName),
           run: () =>
             attempt(
               () => removeMemberAction(undefined, formOf({ userId: member.userId })),

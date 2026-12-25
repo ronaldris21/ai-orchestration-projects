@@ -5,8 +5,8 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { initials } from "@/lib/initials";
 import { cn, QUIET_DANGER } from "@/lib/utils";
+import { NoMatch } from "./no-match";
 import { RoleControl } from "./role-control";
 import type { MemberRow } from "./types";
 import type { MemberAsks } from "./use-member-asks";
@@ -52,7 +52,7 @@ function Row({ member, asks }: { member: MemberRow; asks: MemberAsks }) {
   return (
     <li data-testid="member-row" data-item-id={member.userId} className="flex items-center gap-x-2 px-3 py-2 text-sm @[640px]:gap-x-4 @[640px]:px-4">
       <Avatar aria-hidden>
-        <AvatarFallback className="text-xs font-medium">{initials(member.name)}</AvatarFallback>
+        <AvatarFallback className="text-xs font-medium">{member.initials}</AvatarFallback>
       </Avatar>
       <div className="flex min-w-0 flex-1 flex-col @[820px]:grid @[820px]:grid-cols-2 @[820px]:items-center @[820px]:gap-4">
         <span className="flex min-w-0 items-center gap-2 font-medium">
@@ -75,7 +75,9 @@ function Row({ member, asks }: { member: MemberRow; asks: MemberAsks }) {
   );
 }
 
-export function MemberList({ members, total, asks }: { members: readonly MemberRow[]; total: number; asks: MemberAsks }) {
+type Props = { members: readonly MemberRow[]; total: number; query: string; onClear: () => void; asks: MemberAsks };
+
+export function MemberList({ members, total, query, onClear, asks }: Props) {
   const noun = total === 1 ? "member" : "members";
   return (
     <section aria-labelledby="members-heading" className="flex flex-col gap-2">
@@ -89,7 +91,7 @@ export function MemberList({ members, total, asks }: { members: readonly MemberR
       </div>
       <div className="@container overflow-hidden rounded-lg border bg-card shadow-xs">
         {members.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-muted-foreground">No one matches that search.</p>
+          <NoMatch noun="members" query={query} onClear={onClear} />
         ) : (
           <ul className="divide-y">
             {members.map((m) => (
