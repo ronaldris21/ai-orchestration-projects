@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ai-selftest [--no-suites] [--version-later] [plugin folder]
-# Checks a plugin folder, by default the one this script is in: script syntax, JSON files, the scripts its hooks run,
-# `claude plugin validate --strict`, a version raise since origin/main (--version-later where a later step raises it,
-# as a batch does: not checked), home folder paths and project names, and the case suites
-# (tests/run-all.sh, on a copy in a throwaway repository, so no gate record is written). It changes nothing in the
-# folder it checks or in your settings, needs no network and never opens a .env file.
+# Checks a plugin folder, by default the one this script is in: script syntax, JSON files, the run permission of the
+# scripts in bin/, the scripts its hooks run, `claude plugin validate --strict`, a version raise since origin/main
+# (--version-later where a later step raises it, as a batch does: not checked), home folder paths and project names,
+# and the case suites (tests/run-all.sh, on a copy in a throwaway repository, so no gate record is written). It changes
+# nothing in the folder it checks or in your settings, needs no network and never opens a .env file.
 # One line per check: PASS, FAIL (a problem) or SKIP (not checked), the last two with what to do.
 # Exit: 0 every check passed; 1 a problem; 2 no problem, but something was not checked; 64 wrong use.
 set -uo pipefail
@@ -93,19 +93,38 @@ syntax "shell syntax" "$shell" "$BASH" -n
 if need "node syntax" node; then syntax "node syntax" "$node" node --check; fi
 
 json() {
-  local label="JSON files" f bad="" count=0
+  local label="JSON files" f out bad="" count=0
   need "$label" jq || return
   $listed || { skip "$label" "some file or folder of the plugin cannot be read" "make $plugin readable"; return; }
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     count=$((count + 1))
-    jq -es 'length == 1' "$f" >/dev/null 2>&1 || bad+="$f"$'\n'
+    # How many values the file holds, or the parser's message, which names the line.
+    out=$(jq -s length "$f" 2>&1) && [ "$out" = 1 ] && continue
+    [[ ! $out =~ ^[0-9]+$ ]] || out="holds $out JSON values"
+    bad+="$f: $out"$'\n'
   done < <(under .claude-plugin hooks templates | grep '\.json$' | while IFS= read -r f; do echo "$plugin/$f"; done; [ -z "$market" ] || echo "$market")
   if [ "$count" = 0 ]; then skip "$label" "none was found" "install the plugin again"
   elif [ -z "$bad" ]; then pass "$label ($count files)"
   else fail "$label" "fix these files: each must hold one JSON value" "$bad"; fi
 }
 json
+
+# Agents run the scripts in bin/ by path. A name that starts with _ is a library, which they source; one that starts
+# with a dot is not the plugin's.
+modes() {
+  local label="run permission in bin/" f bad="" count=0
+  $listed || { skip "$label" "some file or folder of the plugin cannot be read" "make $plugin readable"; return; }
+  while IFS= read -r f; do
+    case "${f##*/}" in ''|_*|.*) continue ;; esac
+    count=$((count + 1))
+    [ -x "$plugin/$f" ] || bad+="$f is not executable"$'\n'
+  done <<<"$(under bin)"
+  if [ "$count" = 0 ]; then skip "$label" "there is no script in bin/" "install the plugin again"
+  elif [ -z "$bad" ]; then pass "$label ($count files)"
+  else fail "$label" "install the plugin again; in a clone, restore the file's mode" "$bad"; fi
+}
+modes
 
 # A hook whose script is gone or cannot run guards nothing. The events are read from hooks.json, whatever they are.
 hooks() {

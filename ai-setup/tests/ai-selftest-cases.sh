@@ -75,7 +75,7 @@ unchecked() { ok "$([ $rc = "${3:-2}" ] && line SKIP "$1[^:]*: not checked" && !
 
 # --- a sound plugin
 fresh; run "$q"
-ok "$([ $rc = 0 ] && [ "$(grep -c '^PASS' <<<"$out")" = 9 ] && ! grep -qE '^(FAIL|SKIP)' <<<"$out" && echo 1)" "a sound plugin: 9 PASS lines and exit 0"
+ok "$([ $rc = 0 ] && [ "$(grep -c '^PASS' <<<"$out")" = 10 ] && ! grep -qE '^(FAIL|SKIP)' <<<"$out" && echo 1)" "a sound plugin: 10 PASS lines and exit 0"
 ok "$([ "$(grep -c 'validate --strict' "$tmp/stub/log")" = 2 ] && grep -q "validate --strict $r config=" "$tmp/stub/log" && echo 1)" "claude validates the plugin and the marketplace"
 ok "$([ -s "$tmp/stub/log" ] && ! grep -vE ' config=(.*)/claude home=(.*)/claude quiet=1$' "$tmp/stub/log" | grep -q . && ! grep -qF "home=$HOME " "$tmp/stub/log" && echo 1)" "claude gets a throwaway config folder and no non-essential traffic"
 fresh; mkdir "$r/t"; snapshot() { (cd "$r" && find . -type f -not -path './t/*' -exec cksum {} + | LC_ALL=C sort); }
@@ -108,6 +108,12 @@ for x in "templates/config.json {bad" "hooks/hooks.json " "templates/config.json
 done
 fresh; echo '{' > "$r/.claude-plugin/marketplace.json"; quick
 bad 'JSON files' "a marketplace file that does not parse"
+fresh; printf '{\n  "a": 1,\n  "b" 2}' > "$q/templates/config.json"; quick
+ok "$([[ "$out" == *"templates/config.json: "*"parse error"*"at line 3, column "* ]] && echo 1)" "the parser's message and line are shown"
+for x in "0:" "2:{} {}"; do
+  fresh; printf '%s' "${x#*:}" > "$q/templates/config.json"; quick
+  ok "$([[ "$out" == *"templates/config.json: holds ${x%%:*} JSON values"* ]] && echo 1)" "a file that parses but holds ${x%%:*} values says so"
+done
 
 # --- the scripts hooks.json registers, whatever the event
 fresh; rm "$q/bin/notify"; quick
@@ -128,6 +134,14 @@ fresh; h=$q; hooks PreToolUse 'npx some-guard'; settle; quick
 unchecked 'hook scripts' "a command that names no file of the plugin"
 fresh; path=$tmp/farm; rm "$tmp/farm/jq"; quick; unset path; ln -s "$(command -v jq)" "$tmp/farm/jq"
 unchecked 'hook scripts' "no jq: the hooks are not checked"
+
+# --- agents run the scripts in bin/ by path, whether a hook runs them or not
+fresh; chmod -x "$q/bin/nodetool"; settle; quick
+bad 'run permission' "a script in bin/ that no hook runs and that is not executable"
+ok "$([[ "$out" == *"bin/nodetool is not executable"* ]] && line PASS 'hook scripts' && echo 1)" "and it is named"
+# Sourced libraries (_*) have no run permission; nor has what a file manager leaves behind.
+fresh; chmod -x "$q/bin/_ai-lib.sh"; : > "$q/bin/.DS_Store"; settle; quick
+ok "$(line PASS 'run permission in bin/ \(3 files\)' && echo 1)" "a library named _* and a dot file need none"
 
 # --- claude plugin validate
 fresh; echo invalid > "$tmp/stub/mode"; quick
