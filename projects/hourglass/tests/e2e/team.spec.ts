@@ -50,7 +50,7 @@ test.describe("in Olga Agency", () => {
     // As a member in Olga's workspace: sees the team, but no management controls and nothing about that invite.
     for (const path of ["/team", "/team?tab=invites"]) {
       const sent = await (await max.goto(path))!.text();
-      expect(sent).toContain("Olga Owner");
+      expect(sent).toContain(ACCOUNT_NAME);
       expect(sent).not.toContain(pendingEmail);
       expect(sent).not.toContain(pendingToken);
       expect(sent).not.toContain("Pending invites");
