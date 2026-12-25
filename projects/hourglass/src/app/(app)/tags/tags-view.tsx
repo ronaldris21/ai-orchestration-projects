@@ -39,7 +39,7 @@ export function TagsView({ tags, list, status, search, canManage }: Props) {
         <AddNameForm noun="tag" add={addTagAction} inputRef={addRef} maxLength={NAME_MAX} onAdded={added.note} />
       </CatalogToolbar>
       {!canManage && <p className="-mt-3 text-sm text-muted-foreground">Only workspace owners and admins can rename or archive tags.</p>}
-      <AddedNotice name={added.elsewhere} show={filters.show} />
+      <AddedNotice added={added} show={filters.show} />
 
       {tags.length === 0 ? (
         <CatalogEmpty

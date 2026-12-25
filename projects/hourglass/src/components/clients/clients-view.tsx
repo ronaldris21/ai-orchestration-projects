@@ -213,7 +213,8 @@ function useClientArchiving(focusList: ListFocus, status: ArchiveStatus) {
   /** Archives the client with its active projects. Resolves to what went wrong, or null once it is done. */
   async function archive(client: ClientRowData): Promise<Problem | null> {
     const focus = byKeyboard();
-    const r = await archiveClientAction(client.id, client.activeProjects).catch(actionFailure);
+    // Leaves through the list's focus, as restore and delete do; by keyboard the toast's Undo takes it from there.
+    const r = await focusList.leave(client.id, () => archiveClientAction(client.id, client.activeProjects), status === "all").catch(actionFailure);
     if (typeof r === "string") {
       return { text: failureText(r, { tried: `archive ${client.name}`, done: `${client.name} was archived` }), link: loginLink(r) };
     }
@@ -262,7 +263,7 @@ export function ClientsView({ clients, list, status, search, canManage }: Props)
         {canManage && <AddNameForm noun="client" add={addClientAction} inputRef={addRef} onAdded={added.note} />}
       </CatalogToolbar>
       {!canManage && <p className="-mt-3 text-sm text-muted-foreground">Only workspace owners and admins can add or change clients.</p>}
-      <AddedNotice name={added.elsewhere} show={filters.show} />
+      <AddedNotice added={added} show={filters.show} />
 
       {clients.length === 0 ? (
         <CatalogEmpty

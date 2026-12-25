@@ -10,7 +10,15 @@ type Wanted = { gone?: string; back?: string; next?: string; from: Element | nul
 const menuOf = (id: string) => document.querySelector<HTMLElement>(`[data-item-id="${id}"] button[aria-label^="More actions"]`);
 
 /** Whether the person has put focus somewhere else since the press. */
-const movedOn = (from: Element | null) => ![null, document.body, from].includes(document.activeElement);
+export const movedOn = (from: Element | null) => ![null, document.body, from].includes(document.activeElement);
+
+/** Focuses the row's "More actions", or the row itself where there is none: a member has no actions to land on. */
+export function focusRow(id: string) {
+  const target = menuOf(id) ?? document.querySelector<HTMLElement>(`[data-item-id="${id}"]`);
+  if (!target) return;
+  if (!target.matches("button")) target.tabIndex = -1;
+  target.focus();
+}
 
 /** Whether the list shows what the request waits for. A row an Undo brought back may be on another page. */
 function arrived({ gone, back, before, answered }: Wanted, rows: Rows): boolean {

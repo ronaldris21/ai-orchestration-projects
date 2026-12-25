@@ -11,7 +11,7 @@ afterEach(() => {
   view = "";
 });
 
-const rows = (...names: string[]) => names.map((name) => ({ name }));
+const rows = (...names: string[]) => names.map((name) => ({ id: name, name }));
 /** A list with "Beta" on it, after "Acme" was added and saved. */
 function added() {
   const hook = renderHook(({ list }) => useAddedElsewhere(list), { initialProps: { list: rows("Beta") } });
