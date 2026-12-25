@@ -17,7 +17,7 @@ import type { Executor } from "./entry-refs";
 export async function findConcerns(ex: Executor, me: { userId: string; workspaceId: string; excludeId?: string }, range: Span, now: Date): Promise<Concerns> {
   const until = sql`coalesce(${timeEntries.endedAt}, ${now.toISOString()}::timestamptz)`;
   const rows = await ex
-    .select({ description: timeEntries.description, startedAt: timeEntries.startedAt, endedAt: until.mapWith(timeEntries.endedAt) })
+    .select({ description: timeEntries.description, startedAt: timeEntries.startedAt, endedAt: until.mapWith(timeEntries.endedAt), running: sql<boolean>`${timeEntries.endedAt} is null` })
     .from(timeEntries)
     .where(
       and(
@@ -29,6 +29,6 @@ export async function findConcerns(ex: Executor, me: { userId: string; workspace
         sql`${until} > ${range.startedAt.toISOString()}::timestamptz`,
       ),
     );
-  const spans = rows.flatMap((r) => (r.endedAt ? [{ description: r.description, startedAt: r.startedAt, endedAt: r.endedAt }] : []));
+  const spans = rows.flatMap(({ running, endedAt, ...r }) => (endedAt ? [{ ...r, endedAt, ...(running && { running }) }] : []));
   return { future: startsInFuture(range.startedAt, now), overlap: summarizeOverlap(range, spans) };
 }

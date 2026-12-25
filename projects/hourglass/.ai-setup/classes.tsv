@@ -72,6 +72,7 @@ sr-only-escapes-scroller	-	none
 stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_SETUP_ROOT/bin/ai-patch-equiv (test: ai-setup/tests/ai-patch-equiv-cases.sh)
 stale-approval-accepted	guard-scope-follows-cwd	$AI_SETUP_ROOT/bin/_ai-lib.sh ai_review_verdict, called by bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
 stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	bin/ai-fresh-base
+stale-role-check	role-read-before-lock,request-role-trusted-in-write	projects/hourglass/tests/unit/current-role.test.ts (a function in src/server that trusts the request's role is listed), projects/hourglass/tests/integration/settings-role.test.ts
 stale-url-read	-	none
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 ticket-id-collision	duplicate-ticket-id,highest-plus-one-id	ai-setup/bin/ai-next-id (locked allocation), ai-setup/bin/ai-ticket-guard (hook), ai-setup/tests/ai-next-id-cases.sh
