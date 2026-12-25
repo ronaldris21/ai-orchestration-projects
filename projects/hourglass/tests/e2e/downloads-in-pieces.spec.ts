@@ -8,7 +8,7 @@ test.use({ timezoneId: "UTC" });
 
 const FILES = ["/reports/export?report=detailed&from=2026-01-01&to=2026-12-31", "/profile/export"];
 const YOURS = "Your last file is still being sent. Try again when it has finished.";
-const ENTRIES = 20_000;
+const ENTRIES = 10_000;
 
 /** Sends one request and reads nothing of the answer. */
 async function send(page: Page, method: string, path: string): Promise<Socket> {
@@ -26,7 +26,7 @@ for (const path of FILES) {
   test(`one open file for each person, until it is read or its connection closes: ${path.split("?")[0]}`, async ({ page, db, workspace }) => {
     // About 7 MB: far more than the connection itself takes from the server unread.
     await db`insert into time_entries (workspace_id, user_id, description, started_at, ended_at, duration_seconds)
-      select ${workspace.id}, ${workspace.userId}, rpad(n || ' ', 250, 'x'), t, t + interval '1 minute', 60
+      select ${workspace.id}, ${workspace.userId}, rpad(n || ' ', 650, 'x'), t, t + interval '1 minute', 60
       from generate_series(1, ${ENTRIES}::int) n, lateral (select timestamptz '2026-02-01Z' + n * interval '5 minutes' as t) at`;
     try {
       await page.goto("/profile");
@@ -44,11 +44,13 @@ for (const path of FILES) {
       unread.destroy();
       await getsTheFile("closed while it was sent");
 
-      // The two requests can arrive in either order: only when the raw one was first is there a file being made to close.
+      // The two requests can reach the place in either order: only when the raw one was first is there a file being made to
+      // close. Three round trips to the database give it a start.
       let making: Socket | undefined;
       const askWhileMade = async () => {
         making?.destroy();
         making = await send(page, "GET", path);
+        for (let i = 0; i < 3; i++) await page.request.get("/api/health");
         return ask();
       };
       await expect.poll(askWhileMade).toBe(YOURS);
