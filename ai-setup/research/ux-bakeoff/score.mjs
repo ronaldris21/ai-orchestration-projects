@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Open the key and turn the judges' verdicts into rankings. Usage: score.mjs <key.json> <out.json> <verdicts.json>...
 // A pair one judge lens decided differently in the two orders counts as a tie. Bradley-Terry (ties = half a win each,
-// a small prior so a clean sweep stays finite), bootstrap over pair-by-judge results, Krippendorff's alpha (nominal).
+// a small prior so a clean sweep stays finite), Borda (wins plus half the ties) as a cross-check, bootstrap over pair-by-judge results, Krippendorff's alpha (nominal).
 import { readFileSync, writeFileSync } from "node:fs";
 const [keyFile, out, ...files] = process.argv.slice(2);
 const { key } = JSON.parse(readFileSync(keyFile, "utf8"));
@@ -37,8 +37,8 @@ for (const c of CRITERIA) {
   let De = 0; for (const [x, i] of Object.entries(count)) for (const [y, j] of Object.entries(count)) if (x !== y) De += i * j; const alpha = De ? 1 - (Do / n) / (De / (n * (n - 1))) : 1;
   result[c] = { alpha: +alpha.toFixed(2), flipped: `${flips.length}/${Object.keys(seen[c]).length}`, arms: Object.fromEntries(arms.map((a) => {
     const mine = games.filter(([x, y]) => x === a || y === a).map(([x, , w]) => (x === a ? w : 1 - w)); const ci = (b) => { const v = boot.map((q) => chance(q, a, b)).sort((x, y) => x - y); return [v[25], v[974]].map((x) => +x.toFixed(2)); };
-    return [a, { strength: +p[a].toFixed(2), won: mine.filter((w) => w === 1).length, tied: mine.filter((w) => w === 0.5).length, lost: mine.filter((w) => w === 0).length, vsControl: a === "control" ? null : { p: +chance(p, a, "control").toFixed(2), ci95: ci("control") } }]; })) };
+    return [a, { borda: mine.reduce((n, w) => n + w, 0), strength: +p[a].toFixed(2), won: mine.filter((w) => w === 1).length, tied: mine.filter((w) => w === 0.5).length, lost: mine.filter((w) => w === 0).length, vsControl: a === "control" ? null : { p: +chance(p, a, "control").toFixed(2), ci95: ci("control") } }]; })) };
 }
 writeFileSync(out, JSON.stringify({ controls, result, notes }, null, 1));
-for (const c of CRITERIA) console.log(c, "alpha", result[c].alpha, "flipped", result[c].flipped, Object.entries(result[c].arms).sort((x, y) => y[1].strength - x[1].strength).map(([a, r]) => `${a} ${r.strength} (${r.won}-${r.tied}-${r.lost})`).join("  "));
+for (const c of CRITERIA) console.log(c, "alpha", result[c].alpha, "flipped", result[c].flipped, Object.entries(result[c].arms).sort((x, y) => y[1].strength - x[1].strength).map(([a, r]) => `${a} ${r.strength} (${r.won}-${r.tied}-${r.lost}, borda ${r.borda})`).join("  "));
 console.log("controls", controls.filter((c) => c.ok).length, "of", controls.length, "ok", controls.filter((c) => !c.ok));
