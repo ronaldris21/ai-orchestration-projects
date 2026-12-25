@@ -6,6 +6,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, notExists, or, sql } from
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { user, workspaceInvites, workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
+import { EMAIL_MAX } from "@/lib/login-input";
 import { nameContains } from "./catalog-common";
 import { changeSettings, lockMembers, SETTINGS_FORBIDDEN } from "./current-role";
 import type { Executor, Tx } from "./entry-refs";
@@ -22,8 +23,6 @@ const fail = (error: string): Result<never> => ({ ok: false, error });
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** The longest address we accept, and so the longest search of the Team lists. */
-const EMAIL_MAX = 254;
 
 export type Member = { userId: string; name: string; email: string; role: WorkspaceRole };
 
