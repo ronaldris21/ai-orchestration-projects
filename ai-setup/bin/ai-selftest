@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
-# ai-selftest [--no-suites] [plugin folder]
-# Checks a plugin folder, by default the one this script is in: script syntax, JSON files, `claude plugin validate
-# --strict`, a version raise since origin/main, home folder paths and project names, and the case suites
+# ai-selftest [--no-suites] [--version-later] [plugin folder]
+# Checks a plugin folder, by default the one this script is in: script syntax, JSON files, the scripts its hooks run,
+# `claude plugin validate --strict`, a version raise since origin/main (--version-later where a later step raises it,
+# as a batch does: not checked), home folder paths and project names, and the case suites
 # (tests/run-all.sh, on a copy in a throwaway repository, so no gate record is written). It changes nothing in the
 # folder it checks or in your settings, needs no network and never opens a .env file.
 # One line per check: PASS, FAIL (a problem) or SKIP (not checked), the last two with what to do.
 # Exit: 0 every check passed; 1 a problem; 2 no problem, but something was not checked; 64 wrong use.
 set -uo pipefail
-unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE BASH_ENV ENV AI_SETUP_PROJECT
+# A git hook runs with GIT_INDEX_FILE and the like naming the caller's repository: nothing here may write to it.
+unset ${!GIT_*} BASH_ENV ENV AI_SETUP_PROJECT
 export GIT_OPTIONAL_LOCKS=0
-usage="usage: ai-selftest [--no-suites] [plugin folder]"
-suites=1
-if [ "${1:-}" = --no-suites ]; then suites=0; shift; fi
+usage="usage: ai-selftest [--no-suites] [--version-later] [plugin folder]"
+suites=1 later=0
+while :; do
+  case "${1:-}" in
+    --no-suites) suites=0 ;;
+    --version-later) later=1 ;;
+    *) break ;;
+  esac
+  shift
+done
 if [ $# -gt 1 ] || [[ "${1:-}" == -* ]]; then echo "$usage" >&2; exit 64; fi
 here=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 . "$here/_ai-lib.sh" || { echo "ai-selftest: cannot read $here/_ai-lib.sh: install the plugin again" >&2; exit 2; }
@@ -41,8 +50,9 @@ root=""
 if git -C "$plugin" ls-files --error-unmatch -- .claude-plugin/plugin.json >/dev/null 2>&1; then
   root=$(git -C "$plugin" rev-parse --show-toplevel 2>/dev/null) || root=""
 fi
-market=""
-[ -z "$root" ] || [ "$root" = "$plugin" ] || [ ! -f "$root/.claude-plugin/marketplace.json" ] || market=$root/.claude-plugin/marketplace.json
+# The marketplace file that lists the plugin: the checkout's, or without git the one in the folder above.
+above=${root:-${plugin%/*}} market=""
+[ "$above" = "$plugin" ] || [ ! -f "$above/.claude-plugin/marketplace.json" ] || market=$above/.claude-plugin/marketplace.json
 
 # The plugin's files, relative to it: not its research material, its dependencies or any .env file.
 files=""
@@ -97,6 +107,29 @@ json() {
 }
 json
 
+# A hook whose script is gone or cannot run guards nothing. The events are read from hooks.json, whatever they are.
+hooks() {
+  local label="hook scripts" list event command rel bad="" unknown="" count=0
+  local in_plugin='^"?\$\{?CLAUDE_PLUGIN_ROOT\}?"?/([^" ]+)'
+  need "$label" jq || return
+  [ -f "$plugin/hooks/hooks.json" ] || { fail "$label" "install the plugin again" "there is no hooks/hooks.json"; return; }
+  list=$(jq -r '.hooks | to_entries[] | .key as $event | .value[].hooks[] | select(.type == "command") | [$event, .command] | @tsv' \
+    "$plugin/hooks/hooks.json" 2>/dev/null) || { fail "$label" "install the plugin again" "hooks/hooks.json cannot be read as hooks"; return; }
+  while IFS=$'\t' read -r event command; do
+    [ -n "$event" ] || continue
+    count=$((count + 1))
+    [[ $command =~ $in_plugin ]] || { unknown+="$event: $command"$'\n'; continue; }
+    rel=${BASH_REMATCH[1]}
+    if [ ! -f "$plugin/$rel" ]; then bad+="$event: $rel is missing"$'\n'
+    elif [ ! -x "$plugin/$rel" ]; then bad+="$event: $rel is not executable"$'\n'; fi
+  done <<<"$list"
+  if [ -n "$bad" ]; then fail "$label" "install the plugin again; in a clone, restore the file and its mode" "$bad"
+  elif [ -n "$unknown" ]; then skip "$label" "a command does not start with a file of the plugin" "check by hand that it runs" "$unknown"
+  elif [ "$count" = 0 ]; then fail "$label" "install the plugin again" "hooks/hooks.json registers no command, so no hook runs"
+  else pass "$label ($count commands)"; fi
+}
+hooks
+
 # claude_quiet <args...>: claude with a config folder of its own, so that nothing of yours is read or written, and with
 # updates, telemetry and error reports off.
 claude_quiet() {
@@ -109,7 +142,7 @@ validate() {
   mkdir -p "$work/claude" || { skip "$label" "no temporary folder" "check TMPDIR"; return; }
   help=$(claude_quiet plugin validate --help)
   [[ "$help" == *--strict* ]] || { skip "$label" "this claude has no such command" "run claude update" "$help"; return; }
-  for target in "$plugin" ${market:+"$root"}; do
+  for target in "$plugin" ${market:+"$above"}; do
     if out=$(claude_quiet plugin validate --strict "$target"); then :
     elif [[ "$out" == *"Validation failed"* ]]; then bad+="$out"$'\n'
     else unknown+="$out"$'\n'; fi
@@ -123,6 +156,8 @@ validate
 # Installed copies update only when the version changes. origin/main is read as last fetched.
 version() {
   local label="version raised since origin/main" prefix theirs mine rc others index
+  [ "$later" = 0 ] ||
+    { skip "$label" "the batch raises it (--version-later)" "where no later step raises it, run without --version-later"; return; }
   need "$label" git jq || return
   [ -n "$root" ] || { skip "$label" "git does not track this copy (an installed one)" "run it in a clone of the plugin's repository"; return; }
   git -C "$plugin" rev-parse -q --verify 'origin/main^{commit}' >/dev/null ||
@@ -135,8 +170,8 @@ version() {
   # git diff rewrites a stale index, so it gets a copy (-p: git compares the index's time with the files').
   index=$(git -C "$plugin" rev-parse --path-format=absolute --git-path index) && cp -p "$index" "$work/index" ||
     { skip "$label" "git's index cannot be copied" "run git status in $plugin"; return; }
-  GIT_INDEX_FILE=$work/index git -C "$plugin" diff --quiet origin/main -- . ':(exclude,glob)**/.env*'; rc=$?
-  others=$(GIT_INDEX_FILE=$work/index git -C "$plugin" ls-files --others --exclude-standard -- . ':(exclude,glob)**/.env*') && [ "$rc" -le 1 ] ||
+  GIT_INDEX_FILE=$work/index git -C "$plugin" diff --quiet origin/main -- . ':(exclude)research' ':(exclude,glob)**/.env*'; rc=$?
+  others=$(GIT_INDEX_FILE=$work/index git -C "$plugin" ls-files --others --exclude-standard -- . ':(exclude)research' ':(exclude,glob)**/.env*') && [ "$rc" -le 1 ] ||
     { skip "$label" "git could not compare the files" "run git status in $plugin"; return; }
   if [ "$rc" = 0 ] && [ -z "$others" ]; then pass "$label (no plugin file differs)"
   elif [ -z "$mine" ] || [ "$mine" = "$theirs" ]; then
@@ -180,6 +215,7 @@ paths
 
 names() {
   local label="project names" d found args=()
+  need "$label" git || return
   [ -n "$root" ] || { skip "$label" "git does not track this copy, so there is no projects/ folder to read" "run it in a clone of the plugin's repository"; return; }
   for d in "$root"/projects/*/; do [ ! -d "$d" ] || args+=(-e "$(basename "$d")"); done
   [ ${#args[@]} -gt 0 ] || { skip "$label" "this repository has no folder under projects/" "nothing, if it holds no project"; return; }
@@ -227,7 +263,7 @@ cases() {
   elif [ "$rc" = 0 ]; then
     skip "$label" "this copy has no git history, which$without needs; the other $ran suites passed" "run ai-selftest in a full clone of the plugin's repository"
   elif [ "$rc" = 1 ] && grep -q '^FAIL' <<<"$out"; then
-    fail "$label" "fix what the FAIL lines name; run that file in tests/ to see all it prints" "$(grep -E '^ *(FAIL|KILL)' <<<"$out")"
+    fail "$label" "fix what the FAIL lines name; run that file in tests/ to see all it prints" "$(grep -E '^(FAIL|KILL)' <<<"$out"; grep -E '^ +(FAIL|KILL)' <<<"$out")"
   elif [ "$rc" = 1 ] && grep -q '^KILL' <<<"$out"; then
     skip "$label" "a suite was stopped from outside before it had a result" "run ai-selftest again" "$(grep '^KILL' <<<"$out")"
   else
