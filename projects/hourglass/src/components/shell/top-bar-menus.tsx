@@ -3,7 +3,7 @@
 import { Check, ChevronDown, LoaderCircle, LogOut, UserRound } from "lucide-react";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
-import { useActionState, useState } from "react";
+import { useActionState, useCallback, useId, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { logOut } from "@/app/(auth)/actions";
 import { switchWorkspace } from "@/app/(app)/actions";
@@ -22,6 +22,22 @@ function closeOnLink(e: React.MouseEvent<HTMLElement>) {
   const menu = e.currentTarget.closest("details")!;
   menu.open = false;
   menu.querySelector("summary")!.focus();
+}
+
+/** On the open menu: Up and Down go round the items, Home and End jump to the ends, Escape closes back to the button. */
+function moveInMenu(e: React.KeyboardEvent<HTMLDetailsElement>) {
+  const menu = e.currentTarget;
+  if (!menu.open) return;
+  const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const moves: Record<string, number> = { ArrowDown: at + 1, ArrowUp: Math.max(at, 0) - 1, Home: 0, End: -1 };
+  const to = moves[e.key];
+  if (to !== undefined) items.at(to % items.length)!.focus();
+  else if (e.key === "Escape") {
+    menu.open = false;
+    menu.querySelector("summary")!.focus();
+  } else return;
+  e.preventDefault();
 }
 
 type SwitchedFrom = "bar" | "sheet";
@@ -128,28 +144,48 @@ export function WorkspaceSwitcher({ workspace, workspaces, watched }: SwitcherPr
   );
 }
 
+// `<details>`, so that it opens, and Log out works, before the scripts load, in every browser the app is built for. The
+// role is there because Chrome calls a bare `<summary>` a disclosure triangle, not a button.
 export function UserMenu({ user }: { user: { name: string; email: string; initials: string } }) {
+  const id = useId();
+  const [open, setOpen] = useState<boolean>();
+  // Read from the menu once the scripts are here: it may have been opened before them.
+  const readOpen = useCallback((menu: HTMLDetailsElement | null) => setOpen(menu?.open), []);
   return (
-    <details className="relative ml-1" data-testid="user-menu">
-      <summary className={`flex cursor-pointer list-none rounded-full ${summaryRing} [&::-webkit-details-marker]:hidden`} aria-label="Account menu">
-        <Avatar className="size-8">
-          <AvatarFallback className="bg-primary text-xs text-primary-foreground">{user.initials}</AvatarFallback>
-        </Avatar>
-      </summary>
-      <div className={`${menuSurface} right-0`} role="menu" onClick={closeOnLink}>
-        <div className="mb-1 border-b px-2 py-2">
-          <p className="truncate text-sm font-medium">{user.name}</p>
-          <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+    <>
+      {/* The button is named by this and by its initials, so that the name holds the text it shows. */}
+      <span id={`${id}name`} hidden>
+        Account menu
+      </span>
+      <details ref={readOpen} className="relative ml-1" data-testid="user-menu" onToggle={(e) => setOpen(e.currentTarget.open)} onKeyDown={moveInMenu}>
+        <summary
+          role="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-labelledby={`${id}name ${id}initials`}
+          className={`flex cursor-pointer list-none rounded-full ${summaryRing} [&::-webkit-details-marker]:hidden`}
+        >
+          <Avatar className="size-8">
+            <AvatarFallback id={`${id}initials`} className="bg-primary text-xs text-primary-foreground">
+              {user.initials}
+            </AvatarFallback>
+          </Avatar>
+        </summary>
+        <div className={`${menuSurface} right-0`} role="menu" onClick={closeOnLink}>
+          <div className="mb-1 border-b px-2 py-2">
+            <p className="truncate text-sm font-medium">{user.name}</p>
+            <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+          </div>
+          <Link href="/profile" role="menuitem" className={menuItem}>
+            <UserRound className="size-4" aria-hidden /> Profile
+          </Link>
+          <form action={logOut}>
+            <button type="submit" role="menuitem" className={menuItem}>
+              <LogOut className="size-4" aria-hidden /> Log out
+            </button>
+          </form>
         </div>
-        <Link href="/profile" role="menuitem" className={menuItem}>
-          <UserRound className="size-4" aria-hidden /> Profile
-        </Link>
-        <form action={logOut}>
-          <button type="submit" role="menuitem" className={menuItem}>
-            <LogOut className="size-4" aria-hidden /> Log out
-          </button>
-        </form>
-      </div>
-    </details>
+      </details>
+    </>
   );
 }

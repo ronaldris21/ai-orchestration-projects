@@ -515,3 +515,70 @@ for (const [from, choice] of [["/tags", "another workspace"], ["/tracker", "the 
     await expect(page.getByRole("menuitem", { name })).toBeHidden();
   });
 }
+
+// CLK-44: the account menu's trigger is a button, and the menu works from the keyboard.
+const accountTrigger = (page: Page) => page.getByRole("button", { name: /account/i });
+
+test("the account menu's trigger is a button, named with the initials it shows", async ({ page }) => {
+  await page.goto("/tracker");
+  const button = accountTrigger(page);
+  await expect(button).toHaveText("EO");
+  await expect(button).toHaveAccessibleName("Account menu EO");
+  await expect(button).toHaveAttribute("aria-haspopup", "menu");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByLabel("Account menu", { exact: true })).toHaveCount(1); // what `pnpm hg click --label` asks for
+});
+
+for (const key of ["Enter", "Space"]) {
+  test(`${key} opens the account menu, the arrows move in it, and Escape closes it back to its button`, async ({ page }) => {
+    await page.goto("/tracker");
+    const button = accountTrigger(page);
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await button.press(key);
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("menu")).toBeVisible();
+
+    const profile = profileLink(page);
+    const logOutItem = page.getByRole("menuitem", { name: "Log out" });
+    for (const [press, item] of [
+      ["ArrowDown", profile], ["ArrowDown", logOutItem], ["ArrowDown", profile], ["ArrowUp", logOutItem],
+      ["Home", profile], ["End", logOutItem],
+    ] as const) {
+      await page.keyboard.press(press);
+      await expect(item).toBeFocused();
+    }
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+}
+
+test("an account menu opened before the scripts load is not called closed once they have", async ({ page }) => {
+  let load = () => {};
+  const held = new Promise<void>((resolve) => (load = resolve));
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/tracker", { waitUntil: "domcontentloaded" });
+  await accountTrigger(page).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  load();
+  await expect(accountTrigger(page)).toHaveAttribute("aria-expanded", "true");
+});
+
+test.describe("on a session of its own", () => {
+  test.use(SIGNED_OUT); // logging out would end the worker's shared session
+
+  test("Log out chosen with the keyboard lands on the login page", async ({ page, account }) => {
+    await page.goto("/login");
+    await logIn(page, account.email);
+    await expect(page).toHaveURL(/\/tracker$/);
+    await accountTrigger(page).press("Enter");
+    await page.keyboard.press("ArrowUp");
+    await expect(page.getByRole("menuitem", { name: "Log out" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/login$/);
+  });
+});
