@@ -26,6 +26,10 @@ function move(key: string, date: string, weekStartsOn: WeekStart): string | null
   return null;
 }
 
+function focusDay(grid: HTMLElement | null, date: string): void {
+  grid?.querySelector<HTMLButtonElement>(`[data-date="${date}"]`)?.focus();
+}
+
 type DayProps = { date: string; selected: boolean; today: boolean; focusable: boolean; wholeWeek: boolean; buttonRef?: React.Ref<HTMLButtonElement>; onPick: (date: string) => void };
 
 function Day({ date, selected, today, focusable, wholeWeek, buttonRef, onPick }: DayProps) {
@@ -78,13 +82,15 @@ export function Months({ isSelected, anchor, today, weekStartsOn, wholeWeek, sel
   useEffect(() => {
     if (!moved.current) return;
     moved.current = false;
-    root.current?.querySelector<HTMLButtonElement>(`[data-date="${focused}"]`)?.focus();
+    focusDay(root.current, focused);
   }, [focused, last]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const next = e.target instanceof HTMLElement && e.target.dataset.date ? move(e.key, e.target.dataset.date, weekStartsOn) : null;
     if (!next) return;
     e.preventDefault();
+    // A key that lands on the day already held changes no state, so there is no render to move the focus after.
+    if (next === focused && months.includes(monthStart(next))) return focusDay(root.current, next);
     moved.current = true;
     setFocused(next);
     const month = monthStart(next);

@@ -609,6 +609,31 @@ test.describe("Clients page", () => {
     await expect(page.getByLabel("Filter clients by status")).toHaveValue("archived");
   });
 
+  test("a search typed before the archived list has landed keeps the filter (B08)", async ({ page }) => {
+    await page.goto("/clients?q=zzz");
+    // The page the link asks for is held, so the address bar still shows no filter when the search is typed in.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(
+      (url) => url.pathname === "/clients",
+      async (route) => {
+        if (route.request().headers()["rsc"]) await held;
+        await route.fallback();
+      },
+    );
+    const asked = page.waitForRequest((request) => new URL(request.url()).searchParams.get("status") === "archived");
+    await page.getByTestId("clients-empty").getByRole("link", { name: "archived list" }).click();
+    await asked;
+    const searched = page.waitForRequest((request) => new URL(request.url()).searchParams.get("q") === "zzzy");
+    await page.getByLabel("Search clients").fill("zzzy");
+    await searched;
+    release();
+
+    await expect(page).toHaveURL(/[?&]q=zzzy(&|$)/);
+    await expect(page).toHaveURL(/[?&]status=archived(&|$)/);
+    await expect(page.getByLabel("Filter clients by status")).toHaveValue("archived");
+  });
+
   test("a rename whose answer is lost says so and keeps what was typed", async ({ page, db, workspace }) => {
     await seedClient(db, workspace, "Acme");
     await page.goto("/clients");
