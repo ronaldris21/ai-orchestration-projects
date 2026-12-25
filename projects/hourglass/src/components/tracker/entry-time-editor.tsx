@@ -79,11 +79,11 @@ function RangeForm({ entry, timeZone, onSave, onClose }: Pick<Props, "entry" | "
     const times = movedTimes(range, entry);
     if (!times) return onClose(); // nothing to write
     setSaving(true);
-    let refused = false;
-    const concerns = await onSave(times, confirmed, () => (refused = true));
+    let denied = false;
+    const concerns = await onSave(times, confirmed, () => (denied = true));
     setSaving(false);
     setAsked(concerns && { range, concerns });
-    if (!concerns && !refused) onClose();
+    if (!concerns && !denied) onClose();
   };
 
   return (
