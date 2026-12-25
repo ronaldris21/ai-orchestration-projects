@@ -102,7 +102,8 @@ export function Months({ isSelected, anchor, today, weekStartsOn, wholeWeek, sel
   return (
     <div ref={root} onKeyDown={onKeyDown} className="flex flex-col gap-4 p-3 md:flex-row">
       {months.map((month, i) => (
-        <div key={month} className={cn("flex flex-col gap-1", month === inUse && "max-md:order-first")}>
+        // Keyed by its place, not its month: paging must leave the arrow just pressed where it is, with the focus.
+        <div key={i} className={cn("flex flex-col gap-1", month === inUse && "max-md:order-first")}>
           <div className="flex h-8 items-center justify-between">
             <Button type="button" variant="ghost" size="icon" aria-label="Show earlier month" onClick={() => shift(-1)} className={cn(i === 1 && "md:invisible", month !== inUse && "max-md:invisible")}>
               <ChevronLeft />
