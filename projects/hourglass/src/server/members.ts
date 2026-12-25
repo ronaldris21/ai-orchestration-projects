@@ -2,12 +2,14 @@ import "server-only";
 // Team management: members, roles, invites, workspace name. Every function takes the caller's context (from
 // getContext(), i.e. the session) and only ever reads or writes rows of ctx.workspace.id.
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, gt, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { user, workspaceInvites, workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
+import { nameContains } from "./catalog-common";
 import { changeSettings, lockMembers, SETTINGS_FORBIDDEN } from "./current-role";
-import type { Tx } from "./entry-refs";
+import type { Executor, Tx } from "./entry-refs";
+import { PAGE_SIZE, readPage, type Page } from "./paging";
 import { canManageTeam, isAssignableRole, mayInvite, MEMBER_CHANGE_MESSAGES, memberChangeDenied, type MemberChangeError } from "./roles";
 import { refuseReservedEmail } from "./reserved-email";
 import { UUID, type Db } from "./workspaces";
@@ -20,6 +22,8 @@ const fail = (error: string): Result<never> => ({ ok: false, error });
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** The longest address we accept, and so the longest search of the Team lists. */
+const EMAIL_MAX = 254;
 
 export type Member = { userId: string; name: string; email: string; role: WorkspaceRole };
 
@@ -59,10 +63,8 @@ const senderMembership = and(eq(workspaceMembers.workspaceId, workspaceInvites.w
 
 export type PendingInvite = { id: string; email: string; role: WorkspaceRole; token: string; expiresAt: Date; senderId: string | null; senderName: string | null; valid: boolean };
 
-/** Pending invites of the caller's workspace, the ones that stopped being valid included. Managers only (the token is a secret). */
-export async function listInvites(db: Db, ctx: TeamContext): Promise<PendingInvite[]> {
-  if (!canManageTeam(ctx.role)) return [];
-  const rows = await db
+const selectInvites = (db: Executor) =>
+  db
     .select({
       id: workspaceInvites.id,
       email: workspaceInvites.email,
@@ -75,16 +77,93 @@ export async function listInvites(db: Db, ctx: TeamContext): Promise<PendingInvi
     })
     .from(workspaceInvites)
     .leftJoin(user, eq(user.id, workspaceInvites.invitedBy))
-    .leftJoin(workspaceMembers, senderMembership)
+    .leftJoin(workspaceMembers, senderMembership);
+
+const toPending = ({ senderRole, ...invite }: Awaited<ReturnType<typeof selectInvites>>[number]): PendingInvite => ({
+  ...invite,
+  valid: mayInvite(senderRole, invite.role),
+});
+
+/** Pending invites of the caller's workspace, the ones that stopped being valid included. Managers only (the token is a secret). */
+export async function listInvites(db: Db, ctx: TeamContext): Promise<PendingInvite[]> {
+  if (!canManageTeam(ctx.role)) return [];
+  const rows = await selectInvites(db)
     .where(and(eq(workspaceInvites.workspaceId, ctx.workspace.id), pendingInvite()))
     .orderBy(asc(workspaceInvites.createdAt));
-  return rows.map(({ senderRole, ...invite }) => ({ ...invite, valid: mayInvite(senderRole, invite.role) }));
+  return rows.map(toPending);
+}
+
+/** One page of the pending invites, searched by email. */
+export async function pageInvites(db: Db, ctx: TeamContext, q: { search?: string; page: number }): Promise<Page<PendingInvite>> {
+  // Before any query: a token is a secret, and a member gets no row and no count.
+  if (!canManageTeam(ctx.role)) return { rows: [], count: 0, page: 1, pageCount: 1, pageSize: PAGE_SIZE };
+  const search = q.search?.trim();
+  const found = search ? nameContains(workspaceInvites.email, search, EMAIL_MAX) : undefined;
+  const where = and(eq(workspaceInvites.workspaceId, ctx.workspace.id), pendingInvite(), found);
+  return readPage(db, q.page, {
+    count: (tx) => tx.$count(workspaceInvites, where),
+    rows: async (tx, { limit, offset }) => {
+      const rows = await selectInvites(tx).where(where).orderBy(asc(workspaceInvites.createdAt), asc(workspaceInvites.id)).limit(limit).offset(offset);
+      return rows.map(toPending);
+    },
+  });
+}
+
+/** Each member with the number of still-valid pending invites they sent: 0 for a viewer who can't manage the team. */
+async function withSentInvites(tx: Tx, ctx: TeamContext, members: Member[]): Promise<(Member & { sentInvites: number })[]> {
+  const sent = canManageTeam(ctx.role)
+    ? await tx
+        .select({ senderId: workspaceInvites.invitedBy, role: workspaceInvites.role, n: sql<number>`count(*)::int` })
+        .from(workspaceInvites)
+        .where(and(eq(workspaceInvites.workspaceId, ctx.workspace.id), inArray(workspaceInvites.invitedBy, members.map((m) => m.userId)), pendingInvite()))
+        .groupBy(workspaceInvites.invitedBy, workspaceInvites.role)
+    : [];
+  return members.map((member) => ({
+    ...member,
+    sentInvites: sent.filter((s) => s.senderId === member.userId && mayInvite(member.role, s.role)).reduce((total, s) => total + s.n, 0),
+  }));
+}
+
+/**
+ * One page of members, searched by name or email. The viewer's own row comes first, so "Leave workspace" is never on a
+ * later page; then the owner, admins and members (the order the role enum declares), each by when they joined.
+ */
+export async function pageMembers(db: Db, ctx: TeamContext, q: { search?: string; page: number }): Promise<Page<Member & { sentInvites: number }>> {
+  const search = q.search?.trim();
+  const found = search ? or(nameContains(user.name, search, EMAIL_MAX), nameContains(user.email, search, EMAIL_MAX)) : undefined;
+  const where = and(eq(workspaceMembers.workspaceId, ctx.workspace.id), found);
+  return readPage(db, q.page, {
+    count: async (tx) => {
+      const [row] = await tx.select({ n: sql<number>`count(*)::int` }).from(workspaceMembers).innerJoin(user, eq(user.id, workspaceMembers.userId)).where(where);
+      return row!.n;
+    },
+    rows: async (tx, { limit, offset }) => {
+      const rows = await tx
+        .select({ userId: user.id, name: user.name, email: user.email, role: workspaceMembers.role })
+        .from(workspaceMembers)
+        .innerJoin(user, eq(user.id, workspaceMembers.userId))
+        .where(where)
+        .orderBy(desc(sql`${workspaceMembers.userId} = ${ctx.user.id}`), asc(workspaceMembers.role), asc(workspaceMembers.createdAt), asc(workspaceMembers.userId))
+        .limit(limit)
+        .offset(offset);
+      return withSentInvites(tx, ctx, rows);
+    },
+  });
+}
+
+/** The numbers on the Team tabs, whatever is being searched. A member sees no invites. */
+export async function countTeam(db: Db, ctx: TeamContext): Promise<{ members: number; invites: number }> {
+  const [members, invites] = await Promise.all([
+    db.$count(workspaceMembers, eq(workspaceMembers.workspaceId, ctx.workspace.id)),
+    canManageTeam(ctx.role) ? db.$count(workspaceInvites, and(eq(workspaceInvites.workspaceId, ctx.workspace.id), pendingInvite())) : 0,
+  ]);
+  return { members, invites };
 }
 
 export async function createInvite(db: Db, ctx: TeamContext, rawEmail: string, role: unknown): Promise<Result<{ token: string }>> {
   if (!canManageTeam(ctx.role)) return fail("Only owners and admins can invite people.");
   const email = rawEmail.trim().toLowerCase();
-  if (!EMAIL.test(email) || email.length > 254 || refuseReservedEmail(email)) return fail("Enter a valid email address.");
+  if (!EMAIL.test(email) || email.length > EMAIL_MAX || refuseReservedEmail(email)) return fail("Enter a valid email address.");
   if (!isAssignableRole(role)) return fail("That role can't be assigned.");
   const [existing] = await db
     .select({ id: user.id })
