@@ -95,6 +95,23 @@ export function editEntryRange(fields: RangeFields, original: EntrySpan, timeZon
   return { ok: true, startAt, endAt };
 }
 
+/** The times a Save changes. One that is left out stays as the server has it. */
+export type MovedTimes = { startAt?: Date; endAt?: Date };
+
+/**
+ * `range` without the times the entry already has, or null when it has both. A range that becomes a day or more (a 25
+ * hour day typed from its first hour to its last) is sent whole: the server refuses one side that makes one (CLK-418).
+ * An entry that already is that long sends only what moved, as any other.
+ */
+export function movedTimes({ startAt, endAt }: { startAt: Date; endAt: Date }, entry: EntrySpan): MovedTimes | null {
+  const movedStart = startAt.getTime() !== entry.startedAt.getTime();
+  const movedEnd = endAt.getTime() !== entry.endedAt.getTime();
+  if (!movedStart && !movedEnd) return null;
+  const becomesADay = endAt.getTime() - startAt.getTime() >= 86_400_000 && entry.endedAt.getTime() - entry.startedAt.getTime() < 86_400_000;
+  if (becomesADay) return { startAt, endAt };
+  return { ...(movedStart && { startAt }), ...(movedEnd && { endAt }) };
+}
+
 /** The running timer's new start, from a `datetime-local` value. Left alone it keeps its instant; a doubled time takes the first occurrence. */
 export function editStartTime(value: string, original: Date, timeZone: string, clockText?: ClockText): { ok: true; startAt: Date } | { ok: false; error: string } {
   if (value === localDateTime(original, timeZone)) return { ok: true, startAt: original };

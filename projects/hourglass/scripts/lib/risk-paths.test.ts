@@ -77,6 +77,7 @@ const HARMLESS: Record<string, string[]> = {
     "src/lib/action-failure.ts",
     "src/lib/calendar/",
     "src/lib/csp.ts",
+    "src/lib/edited-fields.ts",
     "src/lib/format/",
     "src/lib/initials.ts",
     "src/lib/input.ts",
