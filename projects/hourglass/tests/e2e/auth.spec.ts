@@ -146,7 +146,7 @@ test.describe("authentication", () => {
   });
 
   test("every app route needs a session; health and auth pages don't", async ({ page, request }) => {
-    for (const path of ["/", "/tracker", "/team", "/settings", "/profile"]) {
+    for (const path of ["/tracker", "/team", "/settings", "/profile"]) {
       await page.goto(path);
       await expect(page).toHaveURL(/\/login(\?|$)/);
     }
@@ -155,12 +155,13 @@ test.describe("authentication", () => {
     await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
   });
 
-  test("signed out, / redirects to /tracker (config redirect, before auth) and the gate then sends it to /login", async ({ page, request }) => {
-    const root = await request.get("/", { maxRedirects: 0 });
-    expect(root.status()).toBe(307);
-    expect(new URL(root.headers().location ?? "", "http://x").pathname).toBe("/tracker");
+  test("signed out, / is the public landing page; a cookie that is no session gets the login page, not a loop", async ({ page, context, baseURL }) => {
     await page.goto("/");
-    await expect(page).toHaveURL(/\/login\?next=%2Ftracker$/);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("banner").getByRole("link", { name: "Log in" })).toBeVisible();
+    await context.addCookies([{ name: "hourglass-e2e.session_token", value: "expired.signature", url: baseURL! }]);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/login$/);
   });
 
   signedIn("the session cookie is httpOnly and SameSite=Lax", async ({ page, context }) => {
