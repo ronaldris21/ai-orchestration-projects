@@ -185,6 +185,8 @@ test("detailed: at 375 Tab goes through a row as it reads, and the tags cover no
   const apart = who!.x + who!.width <= tags!.x || tags!.x + tags!.width <= who!.x || who!.y + who!.height <= tags!.y || tags!.y + tags!.height <= who!.y;
   expect(apart, JSON.stringify({ who, tags })).toBe(true);
   expect(who!.x + who!.width).toBeLessThanOrEqual(375);
+  const [date, duration] = await Promise.all([entry.getByTestId("detailed-date"), entry.getByTestId("entry-duration")].map(shownBox));
+  expect(date!.x + date!.width, "the duration is printed over the time").toBeLessThanOrEqual(duration!.x);
 });
 
 test("detailed: a delete takes the row and its time away, and Undo brings both back", async ({ page, db, workspace }) => {

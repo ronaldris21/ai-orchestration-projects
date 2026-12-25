@@ -60,6 +60,8 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
             </div>
           </TableCell>
         )}
+        {/* Stacked, this ends the line of the project and tags; the table doesn't have it. */}
+        <TableCell aria-hidden className="basis-full p-0 @[900px]:hidden" />
         <TableCell className={CELL}>
           <BillableMark billable={entry.billable} onToggle={editing.toggleBillable} />
         </TableCell>
