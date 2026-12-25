@@ -50,6 +50,7 @@
     "src/app/(app)/reports/export/route.ts",
     "src/lib/host-gate.ts",
     "src/lib/app-origin.ts",
+    "src/lib/shown-workspace.ts",
     "src/server/context",
     "src/server/workspaces.ts",
     "src/server/account.ts",

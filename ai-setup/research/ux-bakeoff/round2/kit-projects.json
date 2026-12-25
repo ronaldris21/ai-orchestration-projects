@@ -1,0 +1,40 @@
+{
+ "scenes": [
+  [
+   "1-list",
+   "projects-default-desktop-light"
+  ],
+  [
+   "2-45-projects",
+   "projects-large-desktop-light"
+  ],
+  [
+   "3-plain-member",
+   "projects-member-desktop-light"
+  ],
+  [
+   "4-no-match",
+   "projects-nomatch-desktop-light"
+  ],
+  [
+   "5-create",
+   "projects-create-desktop-light"
+  ],
+  [
+   "6-dark",
+   "projects-default-desktop-dark"
+  ]
+ ],
+ "phone": [
+  "projects-default-mobile-light",
+  "projects-large-mobile-light",
+  "projects-nomatch-mobile-light",
+  "projects-create-mobile-light"
+ ],
+ "strips": [
+  [
+   "find-and-archive",
+   "P2"
+  ]
+ ]
+}

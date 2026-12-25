@@ -1,0 +1,1373 @@
+{
+ "v0-baseline": {
+  "projects": {
+   "avg": 2.75,
+   "scores": {
+    "task": 2,
+    "hierarchy": 3,
+    "grouping": 4,
+    "consistency": 4,
+    "targets": 3,
+    "feedback": 2,
+    "states": 3,
+    "errors": 2,
+    "efficiency": 2,
+    "density": 2,
+    "motion": 3,
+    "responsive": 3
+   },
+   "findings": [
+    {
+     "image": "1-list.png",
+     "element": "Table columns Name, Client, Billable",
+     "problem": "There is no Tracked column. The person can't see how much time any project has, which is the main number the brief asks for.",
+     "criterion": "task",
+     "severity": 3,
+     "change": "Add a right-aligned Tracked column, with 'No time' for projects without any, on phones too.",
+     "before_shipping": true
+    },
+    {
+     "image": "flow-find-and-archive.png",
+     "element": "List after Archive, second frame",
+     "problem": "Booking site disappears and no frame shows a message or Undo. The recording goes to the Archived list to bring it back.",
+     "criterion": "errors",
+     "severity": 3,
+     "change": "Show 'Archived Booking site' with an Undo button.",
+     "before_shipping": true
+    },
+    {
+     "image": "2-45-projects.png",
+     "element": "Toolbar and table headers with 45 projects",
+     "problem": "There is no client filter and no sign of sorting, so finding one client's projects means reading the whole list.",
+     "criterion": "efficiency",
+     "severity": 3,
+     "change": "Add a client filter and sortable Name, Client and Tracked headers.",
+     "before_shipping": true
+    },
+    {
+     "image": "4-no-match.png",
+     "element": "Toolbar with a search on",
+     "problem": "No count is shown anywhere, so the person can't tell how many projects exist or match.",
+     "criterion": "feedback",
+     "severity": 2,
+     "change": "Show 'n projects' or 'n projects match' in the toolbar.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Gaps around the title and filters",
+     "problem": "Two sparse rows put the first project at about y = 250, the lowest of all the designs, while offering the fewest controls.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Put the title, filters and count on one row.",
+     "before_shipping": false
+    },
+    {
+     "image": "4-no-match.png",
+     "element": "Text 'check the archived list' and 'Clear search'",
+     "problem": "The hint names the archived list but gives no way to open it, and Clear search is bare text that does not look like a button.",
+     "criterion": "states",
+     "severity": 2,
+     "change": "Make 'archived list' a link that keeps the search text, and give Clear search a button outline.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "Clean rows that keep client and billable readable under the name on the phone.",
+    "The member's note that says who can change projects."
+   ],
+   "take_over": "246's whole table and toolbar: Tracked, sort arrows, client filter, count and the message with Undo."
+  },
+  "team": {
+   "avg": 2.17,
+   "scores": {
+    "task": 2,
+    "hierarchy": 2,
+    "grouping": 2,
+    "consistency": 2,
+    "targets": 2,
+    "feedback": 2,
+    "states": 2,
+    "errors": 3,
+    "efficiency": 2,
+    "density": 2,
+    "motion": 3,
+    "responsive": 2
+   },
+   "findings": [
+    {
+     "image": "flow-inviting.png",
+     "element": "'Invite created' panel, all four moments",
+     "problem": "There is no Copy link button. The person must select the address by hand, and nothing confirms that it was copied.",
+     "criterion": "task",
+     "severity": 3,
+     "change": "Add a Copy link button that changes to 'Copied', here and on each pending invite.",
+     "before_shipping": true
+    },
+    {
+     "image": "flow-changing-a-role.png",
+     "element": "Pending invites",
+     "problem": "Every secret link is printed on the page, as a partial path that does not work when pasted, and no invite shows when it expires.",
+     "criterion": "errors",
+     "severity": 3,
+     "change": "Replace the path with role, expiry and a Copy link button.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Role badge, select and Save on each row",
+     "problem": "The role appears twice plus a Save button that is active even when nothing changed. Eleven rows of this drown the names.",
+     "criterion": "hierarchy",
+     "severity": 3,
+     "change": "Use one role control per person and a confirmation on change.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Invite card",
+     "problem": "The form fills the screen down to y = 418 and only two or three members are visible. The page looks like a form, not a team.",
+     "criterion": "responsive",
+     "severity": 3,
+     "change": "Fold the invite into one compact row or a button next to the title.",
+     "before_shipping": true
+    },
+    {
+     "image": "2-27-people.png",
+     "element": "Members heading with 27 people",
+     "problem": "There is no search field, so finding someone means scrolling through 57 px rows.",
+     "criterion": "efficiency",
+     "severity": 2,
+     "change": "Add search by name or email from 10 members up.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Name column",
+     "problem": "There are no initials, so the list is a wall of text with nothing to anchor the eye.",
+     "criterion": "states",
+     "severity": 1,
+     "change": "Add an initials circle before each name.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "The plain-member view is clear: a short reason and calm role badges.",
+    "'Role updated.' appears next to the control that changed."
+   ],
+   "take_over": "From 606: the one-row invite, the single role menu with confirmation, and Copy link."
+  },
+  "reports": {
+   "avg": 2.5,
+   "scores": {
+    "task": 3,
+    "hierarchy": 2,
+    "grouping": 2,
+    "consistency": 3,
+    "targets": 2,
+    "feedback": 3,
+    "states": 3,
+    "errors": 3,
+    "efficiency": 3,
+    "density": 2,
+    "motion": 3,
+    "responsive": 1
+   },
+   "findings": [
+    {
+     "image": "phone.png",
+     "element": "Detailed table (2nd screen)",
+     "problem": "At 375 px the table is cut in the middle of the project name and the duration is off screen. The number people open this report for needs sideways scrolling.",
+     "criterion": "responsive",
+     "severity": 3,
+     "change": "Turn each entry into a card with description, project and duration visible.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Weekly table (3rd screen)",
+     "problem": "The row total is off screen and only the project name stays in place, so no row shows its result.",
+     "criterion": "responsive",
+     "severity": 3,
+     "change": "Keep the Total column fixed at the right while the days scroll.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-summary-week.png",
+     "element": "Tabs, two control rows, totals card and chart above the table",
+     "problem": "The table header starts at y = 753 against the brief's limit of 520. Only two rows are visible on a 900 px screen.",
+     "criterion": "hierarchy",
+     "severity": 3,
+     "change": "Merge title and tabs, use one toolbar row, put the totals inside the chart card and shorten the chart.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Controls above the Summary total (1st screen)",
+     "problem": "Eleven controls are stacked first, so the total appears at about y = 690 and the chart falls below the fold.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Fold filters into one 'Filters (n)' button and the dates into one field.",
+     "before_shipping": true
+    },
+    {
+     "image": "4-by-client.png",
+     "element": "'By client' donut",
+     "problem": "The visible slices are only shades of dark gray, so clients can't be told apart or matched to names.",
+     "criterion": "consistency",
+     "severity": 2,
+     "change": "Give clients distinct colors plus a number or pattern, and fold groups past 8 into 'Other'.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-summary-week.png",
+     "element": "'Date range', 'From' and 'To'; 'Group by' and 'Then by'",
+     "problem": "Three fields set one value, and the grouping controls sit about 500 px above the table they change.",
+     "criterion": "grouping",
+     "severity": 2,
+     "change": "Use one date field with presets and a calendar; move grouping to the table's header bar.",
+     "before_shipping": true
+    }
+   ],
+   "keep": [
+    "The date fields always show the exact range next to the preset name.",
+    "The tall chart keeps bar heights easy to compare."
+   ],
+   "take_over": "The one-row toolbar with a single date picker from 563."
+  }
+ },
+ "control": {
+  "projects": {
+   "avg": 3.58,
+   "scores": {
+    "task": 4,
+    "hierarchy": 4,
+    "grouping": 4,
+    "consistency": 4,
+    "targets": 3,
+    "feedback": 4,
+    "states": 4,
+    "errors": 4,
+    "efficiency": 3,
+    "density": 3,
+    "motion": 3,
+    "responsive": 3
+   },
+   "findings": [
+    {
+     "image": "phone.png",
+     "element": "Four rows of controls above the list",
+     "problem": "Title, two filters, a full-width sort, search and the count push the first project to about y = 354. Only about seven projects fit on the first screen.",
+     "criterion": "responsive",
+     "severity": 2,
+     "change": "Put status, client and sort on one row and the count next to the title.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Client and Tracked column headers",
+     "problem": "Only Name carries an arrow. Client and Tracked look like plain labels, so nothing says the list can be sorted by them.",
+     "criterion": "efficiency",
+     "severity": 2,
+     "change": "Show a muted two-way arrow on every sortable header at rest.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Lines 'Pine Street Dental \u00b7 Billable' and 'Municipal Water Authority...'",
+     "problem": "The second line wraps and leaves 'Billable' alone on a third line, so row heights jump and the list is slower to scan.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Show only 'Non-billable', and keep the client on one line.",
+     "before_shipping": false
+    },
+    {
+     "image": "1-list.png",
+     "element": "Title row and filter row",
+     "problem": "Two rows of controls put the first project at about y = 234 on desktop.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Merge the title, filters and count into one row.",
+     "before_shipping": false
+    },
+    {
+     "image": "4-no-match.png",
+     "element": "Text 'check the archived list' and 'Clear search'",
+     "problem": "The hint names the archived list but gives no way to open it, and Clear search is bare text that does not look like a button.",
+     "criterion": "states",
+     "severity": 2,
+     "change": "Make 'archived list' a link that keeps the search text, and give Clear search a button outline.",
+     "before_shipping": false
+    },
+    {
+     "image": "flow-find-and-archive.png",
+     "element": "Message 'Restored Booking site.'",
+     "problem": "The message covers the Tracked value and actions of the last row.",
+     "criterion": "feedback",
+     "severity": 1,
+     "change": "Leave space under the table for the message.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "Project and client names are readable in full on desktop.",
+    "The header 'Your time' tells members whose hours they see, and the times are heavier than the rest."
+   ],
+   "take_over": "246's phone toolbar, with search and Create on one row and three short selects under it."
+  },
+  "team": {
+   "avg": 3.58,
+   "scores": {
+    "task": 4,
+    "hierarchy": 3,
+    "grouping": 4,
+    "consistency": 3,
+    "targets": 4,
+    "feedback": 4,
+    "states": 4,
+    "errors": 4,
+    "efficiency": 4,
+    "density": 3,
+    "motion": 3,
+    "responsive": 3
+   },
+   "findings": [
+    {
+     "image": "phone.png",
+     "element": "Member rows, first and second screens",
+     "problem": "'Remove' takes a line of its own, so each person needs 93 to 109 px and only about four of 27 fit on the first screen.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Move Remove into a row menu beside the role control.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Title, invite form with labels and help, Members heading, table header",
+     "problem": "Four stacked layers push the first person to y = 320, and the invite form is still the strongest thing on the page.",
+     "criterion": "hierarchy",
+     "severity": 2,
+     "change": "Put the invite row next to the title and drop the second heading by moving the count to the title.",
+     "before_shipping": false
+    },
+    {
+     "image": "phone.png",
+     "element": "Emails in the 27-person screen",
+     "problem": "Addresses break inside the last word ('ux.example.t / est'), which adds a line to every row and is hard to read.",
+     "criterion": "responsive",
+     "severity": 2,
+     "change": "Keep the email on one line across the row's full width, or shorten it with an ellipsis.",
+     "before_shipping": false
+    },
+    {
+     "image": "1-list.png",
+     "element": "Role select in the form against the role control in the table",
+     "problem": "Two different select styles for the same choice appear on one screen.",
+     "criterion": "consistency",
+     "severity": 1,
+     "change": "Use one role control in both places.",
+     "before_shipping": false
+    },
+    {
+     "image": "flow-inviting.png",
+     "element": "'Invite created. Share the link below.'",
+     "problem": "The message does not say who the link is for, and the email field is already empty. After several invites the wrong link can be shared.",
+     "criterion": "feedback",
+     "severity": 2,
+     "change": "Name the email in the message.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "Long names and emails show in full on desktop, and the table has Name and Role headers.",
+    "The confirmation starts on Cancel, and focus returns to the changed person's role."
+   ],
+   "take_over": "From 464: name the invited email in the success message."
+  },
+  "reports": {
+   "avg": 3.5,
+   "scores": {
+    "task": 4,
+    "hierarchy": 4,
+    "grouping": 4,
+    "consistency": 4,
+    "targets": 4,
+    "feedback": 3,
+    "states": 3,
+    "errors": 3,
+    "efficiency": 3,
+    "density": 4,
+    "motion": 3,
+    "responsive": 3
+   },
+   "findings": [
+    {
+     "image": "2-summary-month.png",
+     "element": "Day labels under 'Time per day'",
+     "problem": "At 31 days the labels run into each other ('Nov 11Nov 13Nov 15', 'Nov 25Nov 27Nov 29'), so a bar can't be matched to its date on a desktop screen.",
+     "criterion": "responsive",
+     "severity": 2,
+     "change": "Label every fourth or fifth day when the chart card is this narrow.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-summary-week.png",
+     "element": "Legend of 'By project'",
+     "problem": "The list is cut through the sixth row's client name with no sign that more follows. Slices 7 and 8, including the gray 'Other', have no visible name.",
+     "criterion": "states",
+     "severity": 2,
+     "change": "Fit all 8 groups by using one line per group, or let the card grow; never clip a row.",
+     "before_shipping": true
+    },
+    {
+     "image": "3-summary-year.png",
+     "element": "Donut slices 3 to 7",
+     "problem": "The small slices carry no number, and purple and green each appear twice. They can't be matched to the legend, with or without color.",
+     "criterion": "consistency",
+     "severity": 2,
+     "change": "Put the number outside a small slice with a short line, and don't repeat a color.",
+     "before_shipping": true
+    },
+    {
+     "image": "7-weekly.png",
+     "element": "Date field 'Nov 23 \u2013 Nov 29, 20\u2026'",
+     "problem": "The year is cut off on a 1440 px screen, although there is free space before Export CSV. The phone's Summary date is cut the same way.",
+     "criterion": "feedback",
+     "severity": 2,
+     "change": "Let the field grow to its text and drop the year when it is the current one.",
+     "before_shipping": true
+    },
+    {
+     "image": "flow-changing-the-dates.png",
+     "element": "Date field after choosing 'Last month'",
+     "problem": "The field shows only the preset name, so a person has to read the chart or reopen the picker to know which days are counted.",
+     "criterion": "feedback",
+     "severity": 2,
+     "change": "Show 'Last month \u00b7 Nov 1 \u2013 Nov 30', as 113 and 563 do.",
+     "before_shipping": false
+    },
+    {
+     "image": "1-summary-week.png",
+     "element": "Project names in the share legend",
+     "problem": "The biggest project is shortened to 'Warehous\u2026' and its client to 'Kite Logist\u2026', in a card where names are the point.",
+     "criterion": "density",
+     "severity": 1,
+     "change": "Drop the client line or the duration here; the table below already has both.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "Chart and share chart side by side leave the table the full width, so long client names fit.",
+    "The phone toolbar puts date, filters and download in one row, with the total at about y = 245."
+   ],
+   "take_over": "The preset name plus its dates in the date field, from 563."
+  }
+ },
+ "a-frontend-design": {
+  "projects": {
+   "avg": 3.25,
+   "scores": {
+    "task": 4,
+    "hierarchy": 3,
+    "grouping": 3,
+    "consistency": 3,
+    "targets": 3,
+    "feedback": 3,
+    "states": 4,
+    "errors": 4,
+    "efficiency": 3,
+    "density": 3,
+    "motion": 3,
+    "responsive": 3
+   },
+   "findings": [
+    {
+     "image": "1-list.png",
+     "element": "Bars beside Tracked",
+     "problem": "One project with 372:45 shrinks the other bars to dots, so 11 of 12 bars say nothing while taking about 100 px from the names.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Remove the bars, or show them only when the list is sorted by Tracked.",
+     "before_shipping": true
+    },
+    {
+     "image": "flow-find-and-archive.png",
+     "element": "Search 'Fleet' in the first frame",
+     "problem": "The search is typed but all 14 projects and '14 projects' still show, with nothing that says a filter is running.",
+     "criterion": "feedback",
+     "severity": 2,
+     "change": "Dim the old rows and mark them busy until the filtered list arrives.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Client and Tracked column headers",
+     "problem": "Only Name carries an arrow. Client and Tracked look like plain labels, so nothing says the list can be sorted by them.",
+     "criterion": "efficiency",
+     "severity": 2,
+     "change": "Show a muted two-way arrow on every sortable header at rest.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Three rows of controls above the list",
+     "problem": "Filters, search and sort push the first project to about y = 322, so about nine projects fit.",
+     "criterion": "responsive",
+     "severity": 2,
+     "change": "Put the sort with the two filters on one row, and the count next to the title.",
+     "before_shipping": false
+    },
+    {
+     "image": "phone.png",
+     "element": "Bars under the tracked time",
+     "problem": "On the phone the bars grow from the right, but from the left on desktop. The same mark reads in two directions.",
+     "criterion": "consistency",
+     "severity": 2,
+     "change": "Anchor the bar at the left in both layouts, or drop it on phones.",
+     "before_shipping": false
+    },
+    {
+     "image": "flow-find-and-archive.png",
+     "element": "Message '\"Booking site\" restored.'",
+     "problem": "The wide message covers the bar, time and actions of the last row.",
+     "criterion": "feedback",
+     "severity": 1,
+     "change": "Make it narrower and leave space under the table.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "'No time yet' for projects without time, and names that wrap to two lines.",
+    "The full sort label 'Name, A to Z' on the phone."
+   ],
+   "take_over": "246's one-row toolbar and its sort arrows on every sortable header."
+  },
+  "team": {
+   "avg": 3.5,
+   "scores": {
+    "task": 4,
+    "hierarchy": 4,
+    "grouping": 3,
+    "consistency": 3,
+    "targets": 4,
+    "feedback": 4,
+    "states": 3,
+    "errors": 4,
+    "efficiency": 4,
+    "density": 4,
+    "motion": 3,
+    "responsive": 2
+   },
+   "findings": [
+    {
+     "image": "phone.png",
+     "element": "Member rows, second screen (27 people)",
+     "problem": "Names are cut to 'Agency Perso...' and emails to 'agency01@ux....', so people look identical exactly where their role is changed or they are removed.",
+     "criterion": "responsive",
+     "severity": 3,
+     "change": "Let the name wrap to two lines under 768 px, and shrink the role control and the space around the remove icon.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Red person-minus icon at the end of each row",
+     "problem": "Removing someone is an unlabeled red icon about 30 px from the role control, while desktop says 'Remove'. Its meaning has to be guessed.",
+     "criterion": "targets",
+     "severity": 2,
+     "change": "Move it into a row menu with the word 'Remove', or show the word.",
+     "before_shipping": false
+    },
+    {
+     "image": "flow-inviting.png",
+     "element": "Last pending invite after copying",
+     "problem": "'Copied' is narrower than 'Copy link', so the role and expiry of that row shift right and leave their columns.",
+     "criterion": "grouping",
+     "severity": 1,
+     "change": "Give the button a fixed width for both labels.",
+     "before_shipping": false
+    },
+    {
+     "image": "1-list.png",
+     "element": "Role select in the invite row against the role buttons in the list",
+     "problem": "The same choice is a browser select in one place and a custom menu in the other, with different arrows and behavior.",
+     "criterion": "consistency",
+     "severity": 2,
+     "change": "Use the list's role menu, with its descriptions, in the invite row too.",
+     "before_shipping": false
+    },
+    {
+     "image": "4-alone.png",
+     "element": "Page with one person",
+     "problem": "Below the single row the page is blank. It says nothing about what inviting does or what a role allows.",
+     "criterion": "states",
+     "severity": 2,
+     "change": "Add one line under the row that invites the first teammate and explains the two roles.",
+     "before_shipping": false
+    },
+    {
+     "image": "flow-changing-a-role.png",
+     "element": "Message at the bottom right, third and fourth moments",
+     "problem": "The message covers the role, expiry and Copy link of the first pending invite.",
+     "criterion": "feedback",
+     "severity": 1,
+     "change": "Place messages where they do not cover row actions, or leave room under the list.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "Invite sits in the title row, so the list starts at y = 188 with all 12 people on the first screen.",
+    "The role menu describes each role, and a named confirmation follows."
+   ],
+   "take_over": "From 606: wrapped full names and a labeled row menu on the phone."
+  },
+  "reports": {
+   "avg": 3.5,
+   "scores": {
+    "task": 4,
+    "hierarchy": 4,
+    "grouping": 4,
+    "consistency": 4,
+    "targets": 4,
+    "feedback": 3,
+    "states": 3,
+    "errors": 3,
+    "efficiency": 3,
+    "density": 4,
+    "motion": 3,
+    "responsive": 3
+   },
+   "findings": [
+    {
+     "image": "1-summary-week.png",
+     "element": "Bars under '% of total'",
+     "problem": "The bars are scaled to the largest row, so 46.0% fills the whole track, just as 62.6% does in the year view. On a track under a percentage, a full bar reads as 100%.",
+     "criterion": "consistency",
+     "severity": 3,
+     "change": "Scale the bar to 100% of the total, or remove it, since the number and the donut already say it.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Weekly, Tuesday column (4th screen)",
+     "problem": "The fixed Total column cuts the figure to '2:38:0' and the header to 'Nov 2'. There is no shadow or line, so it looks like a wrong value rather than something to scroll.",
+     "criterion": "responsive",
+     "severity": 2,
+     "change": "Add an edge shadow at the fixed column, as 563 does, and size the days so a figure isn't cut at rest.",
+     "before_shipping": true
+    },
+    {
+     "image": "3-summary-year.png",
+     "element": "Donut slices 3 to 8",
+     "problem": "Six slices have no number, and purple and green each appear twice. They can't be matched to the legend without color, and hardly with it.",
+     "criterion": "consistency",
+     "severity": 2,
+     "change": "Put numbers outside small slices with a short line, and don't repeat a color.",
+     "before_shipping": true
+    },
+    {
+     "image": "flow-changing-the-dates.png",
+     "element": "Date field after choosing 'Last month'",
+     "problem": "The wide field shows only the preset name and leaves most of its width empty, so the exact days counted stay hidden.",
+     "criterion": "feedback",
+     "severity": 2,
+     "change": "Use that space for the dates: 'Last month \u00b7 Nov 1 \u2013 Nov 30'.",
+     "before_shipping": false
+    },
+    {
+     "image": "phone.png",
+     "element": "Weekly name column (4th screen)",
+     "problem": "The column is so narrow that 'Album launch' and 'Booking site' wrap and clients take two lines. Rows differ in height and fewer fit.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Widen the column slightly and keep name and client to one line each.",
+     "before_shipping": false
+    },
+    {
+     "image": "5-empty.png",
+     "element": "Missing 'Group by' and 'Then by'",
+     "problem": "The grouping row disappears when the range is empty, so the layout changes and the chosen grouping is hidden.",
+     "criterion": "states",
+     "severity": 1,
+     "change": "Keep the row in place above the empty message.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "Tabs next to the title, and one date field with a chevron that looks like the filters beside it.",
+    "The phone Summary fits date, filters, total, chart and the first rows on one screen."
+   ],
+   "take_over": "The preset name plus its dates in the date field, from 563."
+  }
+ },
+ "b-impeccable": {
+  "projects": {
+   "avg": 3.67,
+   "scores": {
+    "task": 4,
+    "hierarchy": 4,
+    "grouping": 4,
+    "consistency": 4,
+    "targets": 4,
+    "feedback": 4,
+    "states": 3,
+    "errors": 4,
+    "efficiency": 3,
+    "density": 4,
+    "motion": 3,
+    "responsive": 3
+   },
+   "findings": [
+    {
+     "image": "phone.png",
+     "element": "Rows with both a pencil and a menu",
+     "problem": "The pencil repeats the menu's Edit and takes the width the text needs: 'Regional reporting consolidation an...' and 'Non-billa...' are cut.",
+     "criterion": "responsive",
+     "severity": 2,
+     "change": "Hide the pencil on phones and keep Edit in the menu.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Client and Tracked column headers",
+     "problem": "Only Name carries an arrow. Client and Tracked look like plain labels, so nothing says the list can be sorted by them.",
+     "criterion": "efficiency",
+     "severity": 2,
+     "change": "Show a muted two-way arrow on every sortable header at rest.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Row 'Regional reporting consolidation and archive migration for the lowe...'",
+     "problem": "The name and the client are both cut on a 1440 px screen, so 'phase 3b', the part that tells it apart, is lost.",
+     "criterion": "states",
+     "severity": 2,
+     "change": "Let the name wrap to two lines.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Table header 'Name \u2191 Client Tracked'",
+     "problem": "Client sits in the header with no column under it, and Tracked starts left of the times it names.",
+     "criterion": "grouping",
+     "severity": 2,
+     "change": "Use one sort select on phones, and align Tracked with the right edge of the times.",
+     "before_shipping": false
+    },
+    {
+     "image": "flow-find-and-archive.png",
+     "element": "Empty search with '1 project matches' in the first frame",
+     "problem": "The search box is already empty but the list still shows one project, with nothing that says it is updating.",
+     "criterion": "feedback",
+     "severity": 2,
+     "change": "Dim the old rows until the new list arrives.",
+     "before_shipping": false
+    },
+    {
+     "image": "4-no-match.png",
+     "element": "Text 'check the archived list' and 'Clear search'",
+     "problem": "The hint names the archived list but gives no way to open it, and Clear search is bare text that does not look like a button.",
+     "criterion": "states",
+     "severity": 2,
+     "change": "Make 'archived list' a link that keeps the search text, and give Clear search a button outline.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "The count next to the title, and the short 'Create' button on the phone.",
+    "The compact header: first project at about y = 214 on desktop and y = 262 on the phone."
+   ],
+   "take_over": "246's phone sort select with three-dot menu only."
+  },
+  "team": {
+   "avg": 3.67,
+   "scores": {
+    "task": 4,
+    "hierarchy": 3,
+    "grouping": 3,
+    "consistency": 4,
+    "targets": 4,
+    "feedback": 4,
+    "states": 4,
+    "errors": 4,
+    "efficiency": 4,
+    "density": 3,
+    "motion": 3,
+    "responsive": 4
+   },
+   "findings": [
+    {
+     "image": "1-list.png",
+     "element": "Owner row against the rows below",
+     "problem": "The owner's email starts 38 px and the role 88 px to the left of everyone else's. The first row looks broken and the columns do not read as columns.",
+     "criterion": "grouping",
+     "severity": 2,
+     "change": "Use fixed column widths for all rows, and put the note under the role or in the last column without moving the others.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Member rows and controls above them",
+     "problem": "The first person starts at y = 357 and each takes about 97 px, so four or five of 27 people are visible.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Put role and a row menu beside the name, and shorten the invite block.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Title, invite row, help line, Members heading and search",
+     "problem": "Four layers of controls come before the list, and the title and 'Members' say the same thing.",
+     "criterion": "hierarchy",
+     "severity": 2,
+     "change": "Drop the 'Members' heading and put search in the title row.",
+     "before_shipping": false
+    },
+    {
+     "image": "flow-inviting.png",
+     "element": "'Invite created. Share the link below.'",
+     "problem": "The message does not say who was invited, and the email field is already empty.",
+     "criterion": "feedback",
+     "severity": 2,
+     "change": "Name the email in the message.",
+     "before_shipping": false
+    },
+    {
+     "image": "1-list.png",
+     "element": "Long name and email",
+     "problem": "Both are cut with an ellipsis even though the row could grow, so the job title and the email domain are lost.",
+     "criterion": "states",
+     "severity": 1,
+     "change": "Let long names and emails wrap to a second line.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "It explains itself: 'Can't be changed or removed' for the owner and 'It's only you so far' when alone.",
+    "On the phone, names and emails show in full and Remove is a word."
+   ],
+   "take_over": "From 606: the invite and search in the title row, so the list starts about 90 px higher."
+  },
+  "reports": {
+   "avg": 3.75,
+   "scores": {
+    "task": 4,
+    "hierarchy": 4,
+    "grouping": 4,
+    "consistency": 3,
+    "targets": 5,
+    "feedback": 4,
+    "states": 3,
+    "errors": 3,
+    "efficiency": 5,
+    "density": 4,
+    "motion": 3,
+    "responsive": 3
+   },
+   "findings": [
+    {
+     "image": "4-by-client.png",
+     "element": "'By client' donut and its legend swatches",
+     "problem": "The patterns are rotated between ring and legend. Pine Street Dental and Orbit share amber, and each one's swatch shows the hatch direction the other has in the ring; Vela Music is vertical in the ring and horizontal in the legend. Someone matching by pattern picks the wrong client.",
+     "criterion": "consistency",
+     "severity": 3,
+     "change": "Draw ring and swatch from the same unrotated pattern, or put the numbered badges of 563 on slices and legend. Don't reuse a color within 8 groups.",
+     "before_shipping": true
+    },
+    {
+     "image": "5-empty.png",
+     "element": "Date field 'Jan 1 \u2013 Jan 7'",
+     "problem": "The year is missing. The other designs show this same range as 2024, so here it reads as this January and the empty result looks like lost time. Weekly does show the year.",
+     "criterion": "states",
+     "severity": 3,
+     "change": "Show the year whenever the range is not in the current year, in every report.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Weekly, day columns (4th screen)",
+     "problem": "Between the fixed name and total columns only Monday fits, plus a cut-off 'T'. Most rows show no day value, and nothing explains that the days scroll.",
+     "criterion": "responsive",
+     "severity": 2,
+     "change": "Break the day header into two lines so two days fit, and add an edge shadow or arrow beside the fixed total.",
+     "before_shipping": false
+    },
+    {
+     "image": "phone.png",
+     "element": "Detailed entry cards (3rd screen)",
+     "problem": "Each entry takes about 177 px because project, billable, time and tags each get a row. Only three entries fit, so scanning a week is long.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Put time, person, tag and billable on one line, as 563 does at about 113 px per entry.",
+     "before_shipping": false
+    },
+    {
+     "image": "phone.png",
+     "element": "Date button 'Nov 23 \u2013 Nov 29'",
+     "problem": "Centered text without the calendar icon or a chevron looks like a caption, not a control that opens a picker.",
+     "criterion": "targets",
+     "severity": 1,
+     "change": "Keep the calendar icon at 375 px and add a chevron.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "Previous and next arrows on every report, and the preset name shown together with its dates.",
+    "The picker combines presets, two months and typed From/To; the Summary table header starts at y = 486."
+   ],
+   "take_over": "The numbered badges on slices and legend from 563, in place of the patterns."
+  }
+ },
+ "c-library": {
+  "projects": {
+   "avg": 3.5,
+   "scores": {
+    "task": 4,
+    "hierarchy": 4,
+    "grouping": 4,
+    "consistency": 4,
+    "targets": 3,
+    "feedback": 4,
+    "states": 3,
+    "errors": 4,
+    "efficiency": 4,
+    "density": 3,
+    "motion": 3,
+    "responsive": 2
+   },
+   "findings": [
+    {
+     "image": "phone.png",
+     "element": "Client and sort selects",
+     "problem": "At 375 px they are cut to 'All clien' and 'Name /'. The person can't read which sort is on or its direction.",
+     "criterion": "responsive",
+     "severity": 3,
+     "change": "Move the count off that row, or give the sort its own width, so that every selected value reads in full.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Row 'Regional reporti...' and the lines under the names",
+     "problem": "The name is cut after two words, and 'Billable' or 'Non-billable' is cut in many rows. Projects with similar long names can't be told apart.",
+     "criterion": "states",
+     "severity": 2,
+     "change": "Allow two lines for the name, and drop 'Billable' so only 'Non-billable' is shown.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Title row and filter row",
+     "problem": "Two rows of controls with wide gaps put the first project at about y = 234; 45 projects show about 14 full rows.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Put the title, filters and count on one row at desktop width.",
+     "before_shipping": false
+    },
+    {
+     "image": "4-no-match.png",
+     "element": "Text 'check the archived list' and 'Clear search'",
+     "problem": "The hint names the archived list but gives no way to open it, and Clear search is bare text that does not look like a button.",
+     "criterion": "states",
+     "severity": 2,
+     "change": "Make 'archived list' a link that keeps the search text, and give Clear search a button outline.",
+     "before_shipping": false
+    },
+    {
+     "image": "flow-find-and-archive.png",
+     "element": "Message 'Restored Booking site.' in the last frame",
+     "problem": "The message covers the Tracked value and actions of the last row.",
+     "criterion": "feedback",
+     "severity": 1,
+     "change": "Leave space under the table for the message.",
+     "before_shipping": false
+    },
+    {
+     "image": "4-no-match.png",
+     "element": "Count '0 projects'",
+     "problem": "With a search on, the count reads like the whole workspace has no projects.",
+     "criterion": "feedback",
+     "severity": 1,
+     "change": "Say '0 projects match'.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "Muted two-way arrows on Client and Tracked, on desktop and phone.",
+    "The member's note that explains both the missing actions and whose time is shown."
+   ],
+   "take_over": "246's one-row toolbar and full-width phone selects."
+  },
+  "team": {
+   "avg": 3.58,
+   "scores": {
+    "task": 4,
+    "hierarchy": 4,
+    "grouping": 4,
+    "consistency": 3,
+    "targets": 3,
+    "feedback": 4,
+    "states": 3,
+    "errors": 4,
+    "efficiency": 4,
+    "density": 4,
+    "motion": 3,
+    "responsive": 3
+   },
+   "findings": [
+    {
+     "image": "phone.png",
+     "element": "Name column against Role column",
+     "problem": "The role column takes over half the width and leaves a gap beside the badge, while 'Agency Person 01' wraps and every email is cut, even 'pages@ux.exam...'.",
+     "criterion": "responsive",
+     "severity": 2,
+     "change": "Size the role column to its content and give the rest to name and email.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Red person-minus icon on every member row",
+     "problem": "With 1100 px available, removing a person is still an unlabeled icon, while pending invites use the word 'Revoke'.",
+     "criterion": "targets",
+     "severity": 2,
+     "change": "Write 'Remove' on desktop, and use a labeled menu on the phone.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Role badge with a small arrow",
+     "problem": "The editable role looks like the read-only Owner badge. Only a tiny arrow says it can be changed.",
+     "criterion": "targets",
+     "severity": 2,
+     "change": "Give the control a border or a filled background at rest.",
+     "before_shipping": false
+    },
+    {
+     "image": "phone.png",
+     "element": "Member count between search and table",
+     "problem": "The count has its own line with wide margins, so the first person starts near y = 382.",
+     "criterion": "density",
+     "severity": 1,
+     "change": "Put the count next to the title.",
+     "before_shipping": false
+    },
+    {
+     "image": "4-alone.png",
+     "element": "Page with one person",
+     "problem": "There is no guidance beyond the invite row. The page does not say the person is alone or what to do next.",
+     "criterion": "states",
+     "severity": 1,
+     "change": "Add one line under the table that points to the invite field.",
+     "before_shipping": false
+    },
+    {
+     "image": "flow-inviting.png",
+     "element": "Role column of Pending invites",
+     "problem": "Roles are plain text here but colored badges in the table above, so an admin invite does not stand out.",
+     "criterion": "consistency",
+     "severity": 1,
+     "change": "Use the same role badge in both tables.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "The invite message names the person, can be closed and offers Copy link.",
+    "Invite and search share one row, and both tables have column headers."
+   ],
+   "take_over": "From 606: a visible bordered role control and a labeled Remove."
+  },
+  "reports": {
+   "avg": 3.25,
+   "scores": {
+    "task": 4,
+    "hierarchy": 4,
+    "grouping": 3,
+    "consistency": 3,
+    "targets": 4,
+    "feedback": 3,
+    "states": 3,
+    "errors": 3,
+    "efficiency": 3,
+    "density": 4,
+    "motion": 3,
+    "responsive": 2
+   },
+   "findings": [
+    {
+     "image": "phone.png",
+     "element": "Day labels of the Summary chart (1st screen)",
+     "problem": "The dates touch and overlap: 'Nov 23Nov 24Nov 25Nov 26'. The default seven-day chart can't be read at 375 px.",
+     "criterion": "responsive",
+     "severity": 2,
+     "change": "Show weekday and day number only ('Mon 23'), as 563 and 926 do.",
+     "before_shipping": true
+    },
+    {
+     "image": "3-summary-year.png",
+     "element": "Donut slices 3 to 8",
+     "problem": "Six slices have no number, and purple and green each appear twice, so the number system fails exactly where it is needed. Without color they can't be told apart.",
+     "criterion": "consistency",
+     "severity": 2,
+     "change": "Place numbers outside small slices with a short line, and don't repeat a color.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Duration in the Detailed cards (3rd screen)",
+     "problem": "The duration sits mid-row beside the project, ends at about x = 293 of 375 and aligns with nothing, while the row's corner holds the menu. Durations are hard to scan down the list.",
+     "criterion": "grouping",
+     "severity": 2,
+     "change": "Put the duration on the first line at the right edge, across from the description.",
+     "before_shipping": true
+    },
+    {
+     "image": "flow-changing-the-dates.png",
+     "element": "Date field after choosing 'Last month'",
+     "problem": "Only the preset name is shown. The person can't confirm the exact days without reading the chart or reopening the picker.",
+     "criterion": "feedback",
+     "severity": 2,
+     "change": "Show the dates next to the preset name.",
+     "before_shipping": false
+    },
+    {
+     "image": "phone.png",
+     "element": "Space above the totals card (1st, 3rd and 4th screens)",
+     "problem": "About 36 px stay empty under the Filters row, and the entry cards are about 185 px tall. The list starts late and barely two and a half entries fit.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Use the 8\u201312 px gap found elsewhere and tighten each entry to three lines.",
+     "before_shipping": false
+    },
+    {
+     "image": "5-empty.png",
+     "element": "Missing 'Group by' and 'Then by'",
+     "problem": "These controls exist with data and vanish when the range is empty, so the layout changes and a chosen grouping is no longer visible.",
+     "criterion": "states",
+     "severity": 1,
+     "change": "Keep the row in place above the empty message, as 113 and 185 do.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "The phone filter sheet has full-width fields and a clear Done button.",
+    "On desktop the whole toolbar fits on one aligned row, and Total clearly outranks Billable."
+   ],
+   "take_over": "The three-line Detailed card of 563, with the duration on the first line."
+  }
+ },
+ "d-critic": {
+  "projects": {
+   "avg": 4.33,
+   "scores": {
+    "task": 5,
+    "hierarchy": 4,
+    "grouping": 4,
+    "consistency": 4,
+    "targets": 4,
+    "feedback": 5,
+    "states": 5,
+    "errors": 5,
+    "efficiency": 4,
+    "density": 5,
+    "motion": 3,
+    "responsive": 4
+   },
+   "findings": [
+    {
+     "image": "phone.png",
+     "element": "Top of the phone page",
+     "problem": "There is no 'Projects' title at 375 px. Search and Create project start the page, so only the count line says where the person is.",
+     "criterion": "hierarchy",
+     "severity": 2,
+     "change": "Put a compact 'Projects' title on the count line, for example 'Projects \u00b7 13'.",
+     "before_shipping": true
+    },
+    {
+     "image": "phone.png",
+     "element": "Row 'Regional reporting consolidation...'",
+     "problem": "The long name wraps to five lines and takes the height of about two and a half normal rows, pushing the others down.",
+     "criterion": "density",
+     "severity": 2,
+     "change": "Clamp the name to two or three lines on phones and show the full name in the edit dialog.",
+     "before_shipping": false
+    },
+    {
+     "image": "1-list.png",
+     "element": "Client 'Municipal Water Authority of the L...'",
+     "problem": "The client is cut although the project name in the same row is allowed to wrap, so the end of the client's name can't be read.",
+     "criterion": "states",
+     "severity": 1,
+     "change": "Let the client wrap to two lines too.",
+     "before_shipping": false
+    },
+    {
+     "image": "phone.png",
+     "element": "Status, client and sort selects",
+     "problem": "Three equal unlabeled selects share one row; the sort looks like a third filter.",
+     "criterion": "grouping",
+     "severity": 1,
+     "change": "Set the sort apart, for example on the count line with a sort icon.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "One-row toolbar with the first project at about y = 166, and sort arrows on every sortable header.",
+    "The archive message with Undo, and the no-match state that links to the archived list."
+   ],
+   "take_over": "711's 'Your time' column header for members, in place of the sentence that explains Tracked."
+  },
+  "team": {
+   "avg": 3.83,
+   "scores": {
+    "task": 4,
+    "hierarchy": 4,
+    "grouping": 3,
+    "consistency": 4,
+    "targets": 4,
+    "feedback": 4,
+    "states": 4,
+    "errors": 4,
+    "efficiency": 3,
+    "density": 5,
+    "motion": 3,
+    "responsive": 4
+   },
+   "findings": [
+    {
+     "image": "phone.png",
+     "element": "Top of all four screens",
+     "problem": "The page title is missing on the phone. The first thing is 'Add new member' or a search field, so nothing names the page.",
+     "criterion": "hierarchy",
+     "severity": 2,
+     "change": "Keep a compact 'Team' title with the count, and drop the 'Members' line to pay for it.",
+     "before_shipping": true
+    },
+    {
+     "image": "flow-inviting.png",
+     "element": "Message at the bottom right, third and fourth moments",
+     "problem": "The message covers the 'Copied' button it reports on, plus the role and Revoke of the same row.",
+     "criterion": "feedback",
+     "severity": 2,
+     "change": "Keep only the button's own confirmation, or move the message away from the row.",
+     "before_shipping": true
+    },
+    {
+     "image": "1-list.png",
+     "element": "Search field",
+     "problem": "The hint is cut to 'Search by name or em' although there is a wide gap to its left.",
+     "criterion": "efficiency",
+     "severity": 1,
+     "change": "Widen the field by about 40 px.",
+     "before_shipping": false
+    },
+    {
+     "image": "1-list.png",
+     "element": "Pending invite rows",
+     "problem": "Copy link sits between the expiry and the role, so the facts are split by an action, and Revoke is far away from it.",
+     "criterion": "grouping",
+     "severity": 2,
+     "change": "Order the row as email, role, expiry, Copy link, Revoke.",
+     "before_shipping": false
+    },
+    {
+     "image": "flow-inviting.png",
+     "element": "Line about roles at the very bottom",
+     "problem": "'Admins manage clients...' appears after the last invite, far from the role choice it explains.",
+     "criterion": "grouping",
+     "severity": 1,
+     "change": "Show it in the invite row's role menu only, or next to that control.",
+     "before_shipping": false
+    },
+    {
+     "image": "3-plain-member.png",
+     "element": "Admin and Member badges",
+     "problem": "Both use the same gray badge, so a member cannot quickly spot which admin to ask.",
+     "criterion": "consistency",
+     "severity": 1,
+     "change": "Give Admin the light teal badge.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "The first person starts at y = 149, and all 12 people plus two invites fit on the first screen.",
+    "One bordered role menu with descriptions, a named confirmation, and a quiet Remove."
+   ],
+   "take_over": "From 774: the line that greets a person who is alone and points to inviting."
+  },
+  "reports": {
+   "avg": 4.0,
+   "scores": {
+    "task": 5,
+    "hierarchy": 4,
+    "grouping": 4,
+    "consistency": 4,
+    "targets": 4,
+    "feedback": 4,
+    "states": 4,
+    "errors": 3,
+    "efficiency": 4,
+    "density": 5,
+    "motion": 3,
+    "responsive": 4
+   },
+   "findings": [
+    {
+     "image": "phone.png",
+     "element": "Detailed, 'Interview notes 30' (3rd screen)",
+     "problem": "The tag icon is drawn over the end of 'Mireille Dubois-Laurent', so the name is damaged and the tag control is hard to see. Any long name with a tag will do this.",
+     "criterion": "responsive",
+     "severity": 2,
+     "change": "Give the date and person line its own width and shorten it with an ellipsis before the tag.",
+     "before_shipping": true
+    },
+    {
+     "image": "2-summary-month.png",
+     "element": "Donut slices 6 to 8",
+     "problem": "The thin hatched blue and green slices break into slivers that look like several groups, and they have no number, so they can't be matched to the legend.",
+     "criterion": "consistency",
+     "severity": 2,
+     "change": "Leave small slices solid and put their number outside with a short line.",
+     "before_shipping": true
+    },
+    {
+     "image": "6-detailed.png",
+     "element": "Date field without previous and next arrows",
+     "problem": "Weekly has arrows but Summary and Detailed don't. Comparing with the previous period means opening the picker each time, and the control behaves differently per tab.",
+     "criterion": "efficiency",
+     "severity": 2,
+     "change": "Add the same arrow pair to Summary and Detailed.",
+     "before_shipping": false
+    },
+    {
+     "image": "phone.png",
+     "element": "'Group by' and 'Then by' (1st screen)",
+     "problem": "They stack in two rows although both fit side by side at this width in 113 and 926. That pushes the first table row down to about y = 640.",
+     "criterion": "density",
+     "severity": 1,
+     "change": "Put both on one row at 375 px.",
+     "before_shipping": false
+    },
+    {
+     "image": "2-summary-month.png",
+     "element": "Client line of 'Regional reporting consolidation\u2026'",
+     "problem": "When the name wraps, the client starts under the color dot instead of under the name, which breaks the column's left edge.",
+     "criterion": "grouping",
+     "severity": 1,
+     "change": "Indent the client line to the name's left edge.",
+     "before_shipping": false
+    },
+    {
+     "image": "1-summary-week.png",
+     "element": "'Show as table' button",
+     "problem": "An outlined button as strong as Export CSV sits in the chart card just above a table, so it competes with the totals for a rare need.",
+     "criterion": "hierarchy",
+     "severity": 1,
+     "change": "Make it a quiet text or icon button.",
+     "before_shipping": false
+    }
+   ],
+   "keep": [
+    "One toolbar row with the preset name plus its dates; the table header at y = 486 and the first Detailed row at y = 259.",
+    "Phone Detailed shows description, project, client, person and duration in about 113 px; long names wrap instead of being cut."
+   ],
+   "take_over": "The previous and next arrows on every report, from 113."
+  }
+ }
+}

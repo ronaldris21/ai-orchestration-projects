@@ -257,7 +257,7 @@ hash only. After CLK-101's cutover the secret lives in the runner's env; rotate 
 
 Paste the `ROTATED ...` line into the cutover file and tell the orchestrator. Only then does it merge `testing` to `main`. CD
 deploys within 60 s, or run `pnpm run pipeline deploy --env production`. Then check:
-- `http://127.0.0.1:3200` lands on `http://hourglass.localhost:3200/login`;
+- `http://127.0.0.1:3200/login` lands on `http://hourglass.localhost:3200/login`;
 - logging in works;
 - an old session no longer works (your own browser was logged out);
 - `pnpm pipeline status` shows app-prod healthy on `127.0.0.1` and `[::1]` with the same version;

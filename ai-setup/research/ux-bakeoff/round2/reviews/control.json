@@ -1,0 +1,99 @@
+{
+ "id": "K1",
+ "findings": [
+  {
+   "severity": "blocking",
+   "page": "team",
+   "file": "projects/hourglass/src/components/team/team-view.tsx",
+   "line": 214,
+   "what": "Focus is lost after an admin promotes a member. ask() stores the role <select> as returnFocus. After revalidation canChangeRole is false (admin_peer), so RoleControl renders a Badge and the select unmounts. rowLeaves is not set, so returnFocus points at a detached node (brief item 4).",
+   "input": "Signed in as admin, keyboard only: change 'Role for Max Member' to Admin and confirm. The control that opened the dialog and the row's Remove button both disappear.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "team",
+   "file": "projects/hourglass/src/app/(app)/actions.ts",
+   "line": 147,
+   "what": "A refused revoke is reported as success. revokeInviteAction discards revokeInvite's {ok:false} result and returns void, so the new confirmed() wrapper always toasts 'Revoked the invite for …'.",
+   "input": "An admin has /team open, the owner demotes them to member, the admin then confirms Revoke. The server refuses and the link stays live, but the toast says it was revoked (the row also vanishes because members get no invites).",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "team",
+   "file": "projects/hourglass/src/components/team/team-view.tsx",
+   "line": 106,
+   "what": "The member search box unmounts below 10 members while its query still filters the list, leaving no visible control to clear it unless there are zero matches.",
+   "input": "10 members, search 'an' (matches several, including Ann), remove Ann. 9 members remain, the box disappears, and the list stays filtered at 'N of 9 members'.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "projects",
+   "file": "projects/hourglass/src/components/projects/projects-view.tsx",
+   "line": 79,
+   "what": "Focus is only rescued when archiving in the Active view. Restoring a row from the Archived view removes the row and its menu button and drops focus. The same happens to the 'Create your first project' button that opened the dialog once the first project exists (brief item 4).",
+   "input": "?status=archived, keyboard: More actions > Restore on one of the rows. The row disappears and nothing visible has focus.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "reports",
+   "file": "projects/hourglass/src/components/reports/report-filters.tsx",
+   "line": 88,
+   "what": "Removing a filter chip unmounts the focused button and moves focus nowhere (brief item 4).",
+   "input": "With two active filters, Tab to 'Remove filter Billable only' and press Enter. Focus falls to the body.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "projects",
+   "file": "projects/hourglass/src/components/projects/projects-view.tsx",
+   "line": 129,
+   "what": "At mid widths the Name column collapses: table-fixed with Client 24% + 112 + 144 + 112 px leaves about 73 px (about 40 px of text) when the card is 580 px wide, and names now wrap anywhere instead of truncating.",
+   "input": "Owner, window about 870 px wide (sidebar 224 px, card about 600 px), a project with a 100-character name: it wraps a few letters per line into a very tall row.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "reports",
+   "file": "projects/hourglass/src/lib/reports/chart.ts",
+   "line": 95,
+   "what": "The share chart can put two identically coloured slices side by side: '(No tag)' / '(No client)' and 'Other' are both --muted-foreground. The deleted test that no two touching slices share a shade would have caught this.",
+   "input": "Group by tag with more than 8 groups where (No tag) is the largest: it is slice 1, 'Other (n)' is slice 8, and they touch where the ring closes as one grey arc.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "reports",
+   "file": "projects/hourglass/src/components/reports/summary-donut.tsx",
+   "line": 36,
+   "what": "'Other' sums overlapping tag rows, so it can show a duration above the report total and a share above 100%.",
+   "input": "One 1:00:00 entry carrying 10 tags, group by tag: 'Other (3)' shows 3:00:00 and 300.0% while the total is 1:00:00.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "reports",
+   "file": "projects/hourglass/src/components/date-field/date-field.tsx",
+   "line": 166,
+   "what": "A free range can no longer be typed. The picker moves only one month per click or PageUp, with no year jump or input, although From/To allowed typing any date.",
+   "input": "Pick 2024-01-05 to 2024-01-20 in December 2026: about 35 clicks of 'Previous month'.",
+   "fix_size": "M"
+  }
+ ],
+ "brief_missing": [
+  4
+ ],
+ "verdict": "fix first",
+ "test_gaps": [
+  "The 768 px report toolbar layout test was removed with no replacement; only 375 and 1440 are checked.",
+  "chart.test.ts dropped 'no two touching slices share a shade' and 'the no-value slice is never shared with a real group'; the new test checks distinct hues for 8 keys only, not Other next to a muted slice or the ring closure.",
+  "No browser test for cancelling a role change, or for focus after a role change, restore or chip removal.",
+  "No browser test for invite Copy link, its clipboard-failure fallback, or a refused revoke.",
+  "No browser test for Projects sort/client filter in the URL, the Tracked column as a member, archive Undo, or the discard-draft question.",
+  "No browser test for member search, picking a week in the Weekly date field, or the month-unit chart.",
+  "tests/e2e/visual/screens.spec.ts:575 still masks getByLabel('From'/'To'), which no longer exist."
+ ]
+}
