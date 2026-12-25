@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { PageContainer, PageHeader } from "@/components/layout/page";
+import { LongTimerNotice } from "@/components/long-timer/long-timer-notice";
 import { EntryList } from "@/components/tracker/entry-list";
 import { PickerCatalogProvider } from "@/components/tracker/picker-catalog";
 import { TimerRunningProvider } from "@/components/tracker/timer-running";
@@ -22,6 +23,7 @@ export default async function Page() {
       <PickerCatalogProvider {...catalog}>
         <TimerRunningProvider initial={snapshot.running !== null && snapshot.running.id !== stopping?.id}>
           <TimerBar initial={snapshot} stopping={stopping} timeZone={ctx.user.timezone} userId={ctx.user.id} />
+          <LongTimerNotice initial={snapshot} />
           <EntryList />
         </TimerRunningProvider>
       </PickerCatalogProvider>

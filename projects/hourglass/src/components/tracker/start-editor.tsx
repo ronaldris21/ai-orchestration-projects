@@ -5,6 +5,7 @@ import { Input, Label } from "@/components/ui/input";
 import { useFormat } from "@/lib/format/provider";
 import { type Concerns, editStartTime, localDateTime, occurrenceNotes } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { announceTimerChange } from "./call-action";
 import { ClockNotes } from "./clock-notes";
 import { SaveOrConfirm } from "./entry-confirm";
 
@@ -36,7 +37,10 @@ export function StartEditor({ startedAt, timeZone, serverNow, onSave, onClose, c
     setSaving(true);
     const answer = await onSave(at, confirmed);
     setSaving(false);
-    if (!answer) return onClose();
+    if (!answer) {
+      announceTimerChange(); // what shows the start outside the bar reads it again
+      return onClose();
+    }
     if ("concerns" in answer) return setAsked({ at, concerns: answer.concerns });
     setAsked(null);
     setError(answer.error);

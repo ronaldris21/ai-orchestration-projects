@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createElement, Profiler, useEffect } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getTimerAction } from "@/app/(app)/tracker/actions";
+import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
+import { announceTimerChange } from "@/components/tracker/call-action";
+import { TimerRunningProvider, useTimerRunning } from "@/components/tracker/timer-running";
+import { FormatProvider } from "@/lib/format/provider";
+import { DISMISSED_KEY } from "./dismissed";
+import { LongTimerNotice } from "./long-timer-notice";
+
+vi.mock("@/app/(app)/tracker/actions", () => ({ getTimerAction: vi.fn() }));
+
+const NOW = "2026-03-09T12:00:00.000Z";
+const snapshot = (id: string, secondsAgo: number): TimerSnapshot => ({
+  running: { id, description: "Deep work", billable: false, startedAt: new Date(Date.parse(NOW) - secondsAgo * 1000).toISOString(), project: null, tags: [] },
+  serverNow: NOW,
+});
+const prefs = { timeZone: "America/Bogota", weekStart: "monday", dateFormat: "MM/DD/YYYY", timeFormat: "24h", durationFormat: "full" } as const;
+
+/** Stands in for the timer bar, which says whether a timer runs. */
+function Bar({ running }: { running: boolean }) {
+  const { setRunning } = useTimerRunning();
+  useEffect(() => setRunning(running), [running, setRunning]);
+  return null;
+}
+
+let commits = 0;
+const tree = (initial: TimerSnapshot, running: boolean) =>
+  createElement(
+    FormatProvider,
+    { prefs },
+    createElement(
+      TimerRunningProvider,
+      { initial: true },
+      createElement(Bar, { running }),
+      createElement(Profiler, { id: "notice", onRender: () => void commits++ }, createElement(LongTimerNotice, { initial })),
+    ),
+  );
+
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const status = () => screen.getByRole("status").textContent;
+const details = () => screen.queryByTestId("long-timer-details")?.textContent ?? null;
+const dismissButton = () => screen.getByRole("button", { name: "Dismiss" });
+const SAYS = "Your timer has been running for more than 10 hours.";
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date(NOW) });
+  vi.mocked(getTimerAction).mockReset();
+  window.localStorage.clear();
+  commits = 0;
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("LongTimerNotice", () => {
+  it("appears by itself at 10:00:00, without rendering before that or reading the server", async () => {
+    render(tree(snapshot("a", 10 * 3600 - 60), true));
+    const mounted = commits;
+    await pass(59_000);
+    expect(status()).toBe("");
+    expect(commits).toBe(mounted);
+
+    await pass(1_000);
+    expect(status()).toBe(SAYS);
+    expect(details()).toBe("Running 10 h 0 min, since 21:01 yesterday. Stop it, or edit its start time.");
+    const shown = commits;
+    await pass(59_000);
+    expect(commits).toBe(shown);
+    await pass(1_000);
+    expect(details()).toContain("Running 10 h 1 min");
+    expect(getTimerAction).not.toHaveBeenCalled();
+  });
+
+  it("takes no focus", async () => {
+    render(tree(snapshot("a", 10 * 3600 - 1), true));
+    await pass(2_000);
+    expect(dismissButton()).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("stays dismissed for that entry only, and keeps its id and nothing else", async () => {
+    const view = render(tree(snapshot("a", 11 * 3600), true));
+    await pass(0);
+    fireEvent.click(dismissButton());
+    expect(status()).toBe("");
+    expect(Object.entries(window.localStorage)).toEqual([[DISMISSED_KEY, "a"]]);
+
+    view.unmount();
+    const again = render(tree(snapshot("a", 11 * 3600), true));
+    await pass(0);
+    expect(status()).toBe("");
+
+    again.unmount();
+    render(tree(snapshot("b", 11 * 3600), true));
+    await pass(0);
+    expect(status()).toBe(SAYS);
+    fireEvent.click(dismissButton());
+    expect(Object.entries(window.localStorage)).toEqual([[DISMISSED_KEY, "b"]]);
+  });
+
+  it("can still be dismissed for this page when the browser blocks storage", async () => {
+    const blocked = () => {
+      throw new DOMException("blocked", "SecurityError");
+    };
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+    render(tree(snapshot("blocked-entry", 11 * 3600), true));
+    await pass(0);
+    expect(status()).toBe(SAYS);
+    fireEvent.click(dismissButton());
+    expect(status()).toBe("");
+  });
+
+  it("goes when the timer stops, and reads the next timer when one starts", async () => {
+    const initial = snapshot("a", 11 * 3600);
+    const view = render(tree(initial, true));
+    await pass(0);
+    view.rerender(tree(initial, false));
+    await pass(0);
+    expect(status()).toBe("");
+
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot("b", 1));
+    view.rerender(tree(initial, true));
+    expect(status()).toBe("");
+    await pass(0);
+    expect(status()).toBe("");
+    expect(getTimerAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the start again when told the timer changed", async () => {
+    render(tree(snapshot("a", 11 * 3600), true));
+    await pass(0);
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot("a", 3600));
+    await act(async () => announceTimerChange());
+    expect(status()).toBe("");
+  });
+});
