@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { type Dispatch, useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import { continueEntryAction, deleteEntryAction, duplicateEntryAction, restoreEntryAction, updateEntryAction, type EntryEdit } from "@/app/(app)/tracker/entry-actions";
 import { type Concerns, spanView } from "@/lib/time";
+import type { ShownTimes } from "@/server/time-entries";
 import { announceTimerChange, call } from "./call-action";
-import { editsReducer, NO_EDITS } from "./entry-edits";
+import { type EditAction, editsReducer, NO_EDITS } from "./entry-edits";
 import { useEntryToasts } from "./entry-toasts";
 import type { EntryView } from "./entry-row";
 
@@ -32,6 +33,18 @@ const UNDO_FAILED = "Couldn't undo the delete.";
 export const before = (entry: Partial<Record<keyof EntryView, unknown>>, view: Partial<EntryView>): Partial<EntryView> => Object.fromEntries(Object.keys(view).map((k) => [k, entry[k as keyof EntryView]]));
 
 const changesTimes = ({ startAt, endAt }: EntryEdit) => startAt !== undefined || endAt !== undefined;
+
+/**
+ * What a refused `change` does to its row, and the text that tells it. A row on screen holds itself while an editor is open
+ * (CLK-413), so it takes the times the entry has now at once. No `entry` with them: that is for this tab's own edits, and
+ * keeps on screen a row the list no longer has.
+ */
+function refused(dispatch: Dispatch<EditAction>, entry: EntryView, { view, server, typed }: RowChange, r: { error: string; current?: ShownTimes }): string {
+  if (!changesTimes(server)) dispatch({ type: "revert", id: entry.id, view });
+  const { current } = r;
+  if (current?.endAt) dispatch({ type: "patch", id: entry.id, patch: spanView(current.startAt, current.endAt) });
+  return current && typed !== undefined ? `${r.error} You typed "${typed}".` : r.error;
+}
 
 /**
  * The entry list's edits and the row actions that make them. Every action shows its result before the server answers
@@ -65,12 +78,7 @@ export function useEntryActions() {
         const r = await call(() => updateEntryAction(entry.id, timed ? { ...server, confirmed, expected } : server));
         if (!r.ok) {
           if (r.code === "confirm") return fromConcernsWire(r.concerns);
-          if (!timed) dispatch({ type: "revert", id: entry.id, view });
-          const { current } = r;
-          // A row on screen holds itself while an editor is open (CLK-413), so it can take the new times at once. No
-          // `entry` here: that is for this tab's own edits, and keeps on screen a row the list no longer has.
-          if (current?.endAt) dispatch({ type: "patch", id: entry.id, patch: spanView(current.startAt, current.endAt) });
-          fail(current && typed !== undefined ? `${r.error} You typed "${typed}".` : r.error);
+          fail(refused(dispatch, entry, { view, server, typed }, r));
           onRefused?.();
           return null;
         }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EntryView } from "./entry-row";
-import { placeHeld, type Held } from "./row-hold";
+import { placeHeld, withPatches, type Held } from "./row-hold";
 
 const entry = (id: string, start: string, description = id): EntryView => ({
   id,
@@ -42,7 +42,7 @@ describe("placeHeld (CLK-413)", () => {
   });
 
   it("shows what this tab learnt of a held row the list lost, still under the start it is held at (CLK-422)", () => {
-    const { placed, current } = placeHeld([b], held, "w", [], { a: { startedAt: moved.startedAt } });
+    const { placed, current } = placeHeld([b], withPatches(held, { a: { startedAt: moved.startedAt } }), "w", []);
     expect(current.get("a")!.startedAt).toEqual(moved.startedAt);
     expect(placed.map((e) => e.startedAt)).toEqual([b.startedAt, was.startedAt]);
   });
