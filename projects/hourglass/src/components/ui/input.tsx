@@ -14,12 +14,14 @@ function Input({ className, ...props }: React.ComponentProps<"input">) {
   );
 }
 
+// The arrow and the spacing around it are ours because each browser version draws its own a little differently.
+// Forced colors gets the browser's arrow back: a background picture keeps its color there and could vanish.
 function NativeSelect({ className, ...props }: React.ComponentProps<"select">) {
   return (
     <select
       data-slot="select"
       className={cn(
-        "h-9 rounded-md border border-input bg-card px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive",
+        "h-9 appearance-none rounded-md border border-input bg-card bg-(image:--select-chevron) bg-position-[right_3px_center] bg-no-repeat pt-px pr-6 pl-3 text-sm outline-none forced-colors:appearance-auto forced-colors:bg-none forced-colors:px-2 forced-colors:pt-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive",
         className,
       )}
       {...props}
