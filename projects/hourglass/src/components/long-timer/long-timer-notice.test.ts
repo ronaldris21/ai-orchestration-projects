@@ -13,9 +13,10 @@ import { LongTimerNotice } from "./long-timer-notice";
 vi.mock("@/app/(app)/tracker/actions", () => ({ getTimerAction: vi.fn() }));
 
 const NOW = "2026-03-09T12:00:00.000Z";
-const snapshot = (id: string, secondsAgo: number): TimerSnapshot => ({
+/** What the server answers `later` ms after NOW. */
+const snapshot = (id: string, secondsAgo: number, later = 0): TimerSnapshot => ({
   running: { id, description: "Deep work", billable: false, startedAt: new Date(Date.parse(NOW) - secondsAgo * 1000).toISOString(), project: null, tags: [] },
-  serverNow: NOW,
+  serverNow: new Date(Date.parse(NOW) + later).toISOString(),
 });
 const prefs = { timeZone: "America/Bogota", weekStart: "monday", dateFormat: "MM/DD/YYYY", timeFormat: "24h", durationFormat: "full" } as const;
 
@@ -148,15 +149,18 @@ describe("LongTimerNotice", () => {
     vi.mocked(getTimerAction).mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const view = render(tree(snapshot("a", 3600), true));
     await act(async () => announceTimerChange());
-    view.rerender(tree(snapshot("a", 1800), true));
-    await act(async () => answer(snapshot("a", 11 * 3600)));
+    view.rerender(tree(snapshot("a", 1800, 2000), true));
+    await act(async () => answer(snapshot("a", 11 * 3600, 1000)));
     await pass(0);
     expect(status()).toBe("");
   });
 
-  it("corrects a page shown again from the router's cache, as after Back", async () => {
-    vi.mocked(getTimerAction).mockResolvedValue(snapshot("a", 11 * 3600));
-    render(tree(snapshot("a", 3600), true));
+  it("ignores a render that arrives after a newer read, as a stop's page can after the next start", async () => {
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot("b", 12 * 3600, 2000));
+    const view = render(tree(snapshot("a", 3600), true));
+    await pass(0);
+    expect(status()).toBe(SAYS);
+    view.rerender(tree({ running: null, serverNow: snapshot("a", 0, 1000).serverNow }, true));
     await pass(0);
     expect(status()).toBe(SAYS);
   });

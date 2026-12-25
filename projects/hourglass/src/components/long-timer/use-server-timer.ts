@@ -8,12 +8,21 @@ import type { Clock } from "@/components/tracker/use-elapsed";
 
 /** `startedAt` is the server's instant; `serverAhead` is what to add to this browser's clock to read the server's. */
 export type ServerTimer = { id: string; startedAt: number; serverAhead: number };
+/** `asOf` is when the server said so, by its own clock. */
+type Held = { asOf: number; timer: ServerTimer | null };
 
-function hold(snap: TimerSnapshot, clock: Clock): ServerTimer | null {
-  if (!snap.running) return null;
+function hold(snap: TimerSnapshot, clock: Clock): Held {
+  const asOf = Date.parse(snap.serverNow);
+  if (!snap.running) return { asOf, timer: null };
   const { id, startedAt } = snap.running;
-  return { id, startedAt: Date.parse(startedAt), serverAhead: Date.parse(snap.serverNow) - clock.now() };
+  return { asOf, timer: { id, startedAt: Date.parse(startedAt), serverAhead: asOf - clock.now() } };
 }
+
+/**
+ * The later of what is held and what `snap` says. Neither a read nor a render can be taken for newer because it arrives
+ * last: the page a Stop sends back can be shown after the read that follows the next Start.
+ */
+const later = (held: Held, snap: TimerSnapshot, clock: Clock) => (Date.parse(snap.serverNow) < held.asOf ? held : hold(snap, clock));
 
 /**
  * The running timer as the server last told it: from the page's render, then read again on appearing, when `running`
@@ -21,23 +30,18 @@ function hold(snap: TimerSnapshot, clock: Clock): ServerTimer | null {
  * this doesn't.
  */
 export function useServerTimer(initial: TimerSnapshot, running: boolean, clock: Clock): ServerTimer | null {
-  const [timer, setTimer] = useState(() => hold(initial, clock));
+  const [held, setHeld] = useState(() => hold(initial, clock));
   const [seen, setSeen] = useState({ initial, running });
   if (seen.initial !== initial || seen.running !== running) {
     setSeen({ initial, running });
-    // A newer render wins. A start or a stop in this tab makes what was held old.
-    setTimer(seen.initial !== initial ? hold(initial, clock) : null);
+    // A start or a stop in this tab makes the timer that was held old.
+    if (seen.initial !== initial) setHeld((h) => later(h, initial, clock));
+    else setHeld((h) => ({ ...h, timer: null }));
   }
 
-  /** A slow read never replaces a newer answer, one from a newer render included. */
-  const generation = useRef(0);
-  useEffect(() => {
-    generation.current++;
-  }, [initial, running]);
   const read = useCallback(async () => {
-    const mine = ++generation.current;
     const snap = await getTimerAction().catch(() => null); // out of reach: the next event reads again
-    if (snap && mine === generation.current) setTimer(hold(snap, clock));
+    if (snap) setHeld((h) => later(h, snap, clock));
   }, [clock]);
 
   // False on appearing too, so a running timer is read once then: Back and Forward show the page as it was first
@@ -57,5 +61,5 @@ export function useServerTimer(initial: TimerSnapshot, running: boolean, clock: 
     return () => listening.abort();
   }, [read]);
 
-  return timer;
+  return held.timer;
 }

@@ -62,11 +62,10 @@ test("says nothing under 10 hours; over it, how long and since when in the user'
 test("appears by itself at 10 hours, once, without taking focus or moving the timer bar", async ({ page, db, workspace }) => {
   await page.clock.install();
   await seedRunning(db, workspace, ago(10 * HOUR - 90_000));
-  // The notice reads the timer once on appearing. The server's clock doesn't move with the faked one, so that read has to
-  // be answered before the page's clock jumps.
-  const read = page.waitForResponse((r) => r.request().method() === "POST" && r.request().postData() === "[]");
+  // No read of the timer gets through: the notice needs none to appear. (The server's clock also doesn't move with the
+  // faked one, so an answer after the jump would rightly say the timer is not long yet.)
+  await page.route("**/tracker", (route) => (route.request().postData() === "[]" ? route.abort() : route.continue()));
   await openRunning(page);
-  await (await read).finished();
   await expect(status(page)).toHaveText("");
   await description(page).focus();
   const before = await shownBox(bar(page));
