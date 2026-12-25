@@ -8,7 +8,7 @@ import type { RunningTimer, TimerActionResult, TimerSnapshot } from "@/app/(app)
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useFormat } from "@/lib/format/provider";
-import { msSincePress, STOP_EDITS_WAIT_MS, type StopIntent, stopIntent } from "@/lib/stop-intent";
+import { msSincePress, type StopIntent, stopIntent } from "@/lib/stop-intent";
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
@@ -18,7 +18,7 @@ import { ManualRunningStrip } from "./manual-running-strip";
 import { ModeSwitch } from "./mode-switch";
 import { applyPick, type PickChange } from "./picker-options";
 import type { ProjectRef, TagRef } from "./picker-types";
-import { NO_ANSWER, noteServerClock, sendStop } from "./send-stop";
+import { NO_ANSWER, noteServerClock, sendStop, timerEdit } from "./send-stop";
 import { StartEditor, type StartAnswer } from "./start-editor";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
 import { useTimerRunning } from "./timer-running";
@@ -75,8 +75,6 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   }, [bar]);
   const inflight = useRef(0);
   const mutationGeneration = useRef(0);
-  /** The bar's writes to the running timer with no answer yet: a Stop lets them go first. */
-  const edits = useRef(new Set<Promise<unknown>>());
   const descriptionUnsaved = useRef(false);
   const descriptionsOnTheirWay = useRef(0);
   const billableTouched = useRef(false);
@@ -101,16 +99,8 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
       mutationGeneration.current++;
     }
   }, []);
-  const edit = useCallback(
-    <R,>(fn: () => Promise<R>): Promise<R> => {
-      const sent = track(fn);
-      edits.current.add(sent);
-      return sent.finally(() => edits.current.delete(sent));
-    },
-    [track],
-  );
-  const mutate = useCallback(<T,>(fn: () => Promise<TimerActionResult<T>>) => edit(() => call(fn)), [edit]);
-  const mutateAsking = useCallback(<T,>(fn: () => Promise<Confirmable<T>>) => edit(() => call(fn)), [edit]);
+  const mutate = useCallback(<T,>(fn: () => Promise<TimerActionResult<T>>) => track(() => timerEdit(call(fn))), [track]);
+  const mutateAsking = useCallback(<T,>(fn: () => Promise<Confirmable<T>>) => track(() => timerEdit(call(fn))), [track]);
 
   const adopt = useCallback(
     (snap: TimerSnapshot) => {
@@ -241,6 +231,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
 
   /** Shows a timer whose Stop failed again. `unsaved`: its description may not have been saved either. */
   const putBack = (press: StopIntent, timer: Timer, unsaved: boolean) => {
+    pressedOn.current = null; // that Stop is over, so an edit from now on that finds the timer stopped has to say so
     if (hasTyped(barRef.current)) return setOldStillRuns(true); // what was typed since stays, and Start replaces the old timer
     unconfirmedStop.current = null;
     descriptionUnsaved.current = unsaved;
@@ -253,9 +244,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     unconfirmedStop.current = press;
     pressedOn.current = press.id;
     stopIntent.set(press);
-    const before = Promise.all(edits.current);
     const r = await track(async () => {
-      await Promise.race([before, new Promise((done) => setTimeout(done, STOP_EDITS_WAIT_MS))]);
       const answer = await sendStop(press, clock, description);
       if (!answer.ok && answer.code !== "not_found") await stopIntent.abandon(press);
       return answer;

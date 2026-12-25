@@ -97,6 +97,29 @@ describe("sendStop", () => {
     expect(fetching.mock.calls.map(([, init]) => init.signal)).toEqual([limit.signal, limit.signal]);
   });
 
+  it("waits for the edits made before it, for 3 s at most", async () => {
+    vi.useFakeTimers();
+    try {
+      fetching.mockImplementation(async () => json(STOPPED));
+      let answer!: () => void;
+      void stop.timerEdit(new Promise<void>((r) => (answer = r)));
+      const stopped = stop.sendStop(press, clock);
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(fetching).not.toHaveBeenCalled();
+      answer();
+      expect(await stopped).toEqual(STOPPED);
+
+      void stop.timerEdit(new Promise(() => {}));
+      const second = stop.sendStop(press, clock);
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(fetching).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await second).toEqual(STOPPED);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says when it was sent to the login page", async () => {
     fetching.mockResolvedValue({ type: "opaqueredirect" });
     expect(await stop.sendStop(press, clock)).toBe(stop.SIGNED_OUT);

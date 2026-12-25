@@ -1,5 +1,5 @@
 import type { TimerActionResult } from "@/app/(app)/tracker/timer-types";
-import { msSincePress, STOP_ANSWER_LIMIT_MS, STOP_MAX_TRANSIT_MS, type StopIntent } from "@/lib/stop-intent";
+import { msSincePress, STOP_ANSWER_LIMIT_MS, STOP_EDITS_WAIT_MS, STOP_MAX_TRANSIT_MS, type StopIntent } from "@/lib/stop-intent";
 import type { Clock } from "./use-elapsed";
 
 export type StopAnswer = TimerActionResult<{ durationSeconds: number | null; discarded: boolean }>;
@@ -21,6 +21,15 @@ export function noteServerClock(serverNow: string, clock: Clock): void {
   if (ahead !== null) serverAhead = Math.max(serverAhead ?? ahead, ahead);
 }
 
+/** Edits of the running timer with no answer yet, from any screen. Actions wait for each other, but Stop isn't one. */
+const edits = new Set<Promise<unknown>>();
+
+/** An edit of the running timer that a Stop must not overtake. */
+export function timerEdit<T>(answer: Promise<T>): Promise<T> {
+  edits.add(answer);
+  return answer.finally(() => edits.delete(answer));
+}
+
 type Answer = { ok?: unknown; code?: unknown; serverNow?: unknown } | null;
 const CODES: unknown[] = ["not_found", "invalid", "conflict"];
 const isStopAnswer = (a: Answer): a is StopAnswer => a?.ok === true || (a?.ok === false && CODES.includes(a.code));
@@ -39,13 +48,14 @@ async function post(press: StopIntent, clock: Clock, description: string | undef
 }
 
 /**
- * One Stop, 10 s in all. No answer, or one that isn't ours, is NO_ANSWER; it never rejects.
+ * One Stop, after the edits made before it, and 10 s in all from then on. No answer, or one that isn't ours, is NO_ANSWER; it never rejects.
  *
  * The server refuses a Stop that was long on its way, which it tells from the send time on its own clock. When this
  * browser had that clock wrong the refusal says what time it is, and the same press is sent once more. A copy that
  * really was late has nobody waiting for its answer, so it stays refused.
  */
 export async function sendStop(press: StopIntent, clock: Clock, description?: string): Promise<StopAnswer> {
+  if (edits.size > 0) await Promise.race([Promise.all(edits), new Promise((done) => setTimeout(done, STOP_EDITS_WAIT_MS))]);
   const signal = AbortSignal.timeout(STOP_ANSWER_LIMIT_MS);
   const firstSent = clock.now();
   try {

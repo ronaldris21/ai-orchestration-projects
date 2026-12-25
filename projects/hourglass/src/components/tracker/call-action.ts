@@ -1,7 +1,7 @@
 import type { Confirmable } from "@/app/(app)/tracker/concerns-wire";
 import type { TimerActionResult } from "@/app/(app)/tracker/timer-types";
 
-export const NETWORK_ERROR = "Couldn't reach the server. Try again.";
+const NETWORK_ERROR = "Couldn't reach the server. Try again.";
 export const STOPPED_ELSEWHERE = "This timer was already stopped, maybe in another tab.";
 export const NOTHING_SAVED = "Under a second: nothing was saved.";
 

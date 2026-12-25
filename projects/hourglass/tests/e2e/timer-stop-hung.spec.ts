@@ -3,7 +3,7 @@
 import type { Page, Request, Route } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { isStopOf } from "./helpers";
+import { comeBack, dbClock, isStopOf, stopCookies, watchFor } from "./helpers";
 
 const WORK = "Left running over a bad line";
 const NEXT = "Started in the other tab";
@@ -21,9 +21,7 @@ const chip = (page: Page) => page.getByTestId("header-timer");
 const chipStop = (page: Page) => chip(page).getByRole("button", { name: "Stop timer" });
 const notice = (page: Page) => page.getByTestId("header-timer-notice");
 const NO_ANSWER = "No answer from the server, so your timer may still be running. Press Stop again.";
-const stopCookies = async (page: Page) => (await page.context().cookies()).filter((c) => c.name === "hourglass-stopping");
 const isRead = (r: Request) => r.method() === "POST" && r.postData() === "[]";
-const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
 async function seedRunning(db: postgres.Sql, workspace: Workspace): Promise<string> {
   const [row] = await db<{ id: string }[]>`insert into time_entries (workspace_id, user_id, description, started_at)
@@ -34,7 +32,6 @@ async function seedRunning(db: postgres.Sql, workspace: Workspace): Promise<stri
 const entries = (db: postgres.Sql, workspace: Workspace) =>
   db<{ description: string; ended: Date | null }[]>`select description, ended_at as ended from time_entries where workspace_id = ${workspace.id} order by started_at`;
 const ended = async (db: postgres.Sql, workspace: Workspace) => (await entries(db, workspace))[0]!.ended;
-const dbClock = async (db: postgres.Sql) => (await db<{ now: Date }[]>`select clock_timestamp() as now`)[0]!.now.getTime();
 
 /** Holds the first request `matches` picks, on any page with a timer. Everything else goes on. */
 async function hold(page: Page, matches: (r: Request) => boolean) {
@@ -214,23 +211,23 @@ async function pickHeld(page: Page, db: postgres.Sql, workspace: Workspace) {
   await page.goto("/tracker");
   await expect(stopButton(page)).toBeEnabled();
   const pick = await hold(page, (r) => r.method() === "POST" && (r.postData() ?? "").includes(project!.id));
-  const stop = { sent: false };
-  page.on("request", (r) => void (isStopOf(r, id) && (stop.sent = true)));
+  const order: string[] = [];
+  page.on("request", (r) => void (isStopOf(r, id) && order.push("Stop sent")));
+  page.on("response", (r) => void (r.request() === pick.held.route?.request() && order.push("pick answered")));
   await bar(page).getByRole("button", { name: /project/i }).click();
   await page.getByRole("option", { name: PROJECT, exact: true }).click();
   await page.keyboard.press("Escape");
   await pick.sent();
   const projectOf = async () => (await db<{ project: string | null }[]>`select project_id as project from time_entries where id = ${id}`)[0]!.project;
-  return { pick, stop, projectOf, projectId: project!.id };
+  return { pick, order, projectOf, projectId: project!.id };
 }
 
 test("Stop pressed right after picking a project does not overtake the pick", async ({ page, db, workspace }) => {
-  const { pick, stop, projectOf, projectId } = await pickHeld(page, db, workspace);
+  const { pick, order, projectOf, projectId } = await pickHeld(page, db, workspace);
   await stopButton(page).click();
-  await page.waitForTimeout(1_000); // the pick takes a second
-  expect(stop.sent).toBe(false);
   await pick.held.route!.continue();
   await expect(toast(page)).toContainText("Saved");
+  expect(order).toEqual(["pick answered", "Stop sent"]);
   expect(await projectOf()).toBe(projectId);
   expect(await ended(db, workspace)).not.toBeNull();
 });
@@ -242,6 +239,24 @@ test("a pick that reaches the server only after the Stop is said to be lost", as
   await pick.held.route!.continue();
   await expect(toast(page)).toHaveText("Your last change wasn't saved: the timer had already stopped. Edit the entry in the list.");
   expect(await projectOf()).toBeNull();
+});
+
+test("a description typed after a failed Stop, and refused because another tab stopped the timer, is said to be lost", async ({ page, db, workspace }) => {
+  const id = await seedRunning(db, workspace);
+  await page.goto("/tracker");
+  const stop = await hold(page, (r) => isStopOf(r, id));
+  await stopButton(page).click();
+  await stop.sent();
+  await stop.held.route!.abort();
+  await expect(toast(page)).toHaveText(NO_ANSWER);
+  await expect(stopButton(page)).toBeEnabled();
+  const save = await hold(page, (r) => r.method() === "POST" && (r.postData() ?? "").includes("Typed after it"));
+  await description(page).fill("Typed after it");
+  await description(page).blur();
+  await save.sent();
+  await db`update time_entries set ended_at = now(), duration_seconds = 60 where id = ${id}`;
+  await save.held.route!.continue();
+  await expect(toast(page)).toContainText("already stopped");
 });
 
 test("a failed Stop leaves the newer press of another tab alone, and that one is sent again", async ({ page, db, workspace }) => {
@@ -329,13 +344,9 @@ test("header: going to another page right after Stop does not get the delivered 
   await page.getByTestId("sidebar").getByRole("link", { name: "Projects", exact: true }).click();
   await expect(page).toHaveURL(/\/projects/);
   await readOnArrival;
-  await page.evaluate(() => {
-    new MutationObserver(() => {
-      if (document.querySelector('[data-testid="header-timer-notice"]')) Object.assign(window, { saidFailed: true });
-    }).observe(document.body, { subtree: true, childList: true });
-  });
+  const saidFailed = await watchFor(page, '[data-testid="header-timer-notice"]');
   // The limit passes, and the header reads the timer once more.
   await (await page.waitForRequest(isRead, GAVE_UP)).response();
   await expect(chip(page)).toHaveCount(0);
-  expect(await page.evaluate(() => "saidFailed" in window)).toBe(false);
+  expect(await saidFailed()).toBe(false);
 });

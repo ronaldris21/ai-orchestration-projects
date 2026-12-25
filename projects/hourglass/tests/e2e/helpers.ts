@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, type Request } from "@playwright/test";
+import type postgres from "postgres";
 
 export const PASSWORD = "correct-horse-42";
 
@@ -44,6 +45,23 @@ export const STOP_ROUTE = "**/tracker/stop";
 /** A Stop of the timer `id`. */
 export const isStopOf = (r: Request, id: string) =>
   r.method() === "POST" && new URL(r.url()).pathname === "/tracker/stop" && (r.postDataJSON() as { id?: string }).id === id;
+
+export const stopCookies = async (page: Page) => (await page.context().cookies()).filter((c) => c.name === "hourglass-stopping");
+
+/** Focus makes the page read the timer, as coming back to the tab does. */
+export const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+export const dbClock = async (db: postgres.Sql) => (await db<{ now: Date }[]>`select clock_timestamp() as now`)[0]!.now.getTime();
+
+/** Watches for `selector` from now on. The answer says whether it showed, however briefly. */
+export async function watchFor(page: Page, selector: string) {
+  await page.evaluate((shown) => {
+    new MutationObserver(() => {
+      if (document.querySelector(shown)) Object.assign(window, { wasShown: true });
+    }).observe(document.body, { subtree: true, childList: true });
+  }, selector);
+  return () => page.evaluate(() => "wasShown" in window);
+}
 
 /** Signs up a brand-new user with their own workspace and waits for the tracker. */
 export async function signUp(page: Page, opts: { name?: string; email?: string; workspace?: string } = {}) {

@@ -3,7 +3,7 @@ import type { Locator, Page, Route } from "@playwright/test";
 import { formatInTimeZone } from "date-fns-tz";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { calendarOpened, isStopOf, shownBox, STOP_ROUTE } from "./helpers";
+import { calendarOpened, comeBack, isStopOf, shownBox, STOP_ROUTE, stopCookies } from "./helpers";
 
 // The server's clock can't be faked, so the user's zone is picked to make it about noon there: a timer started an hour
 // ago is on today whatever time of day the run is.
@@ -18,8 +18,6 @@ const chip = (page: Page) => page.getByTestId("header-timer");
 const chipStop = (page: Page) => chip(page).getByRole("button", { name: "Stop timer" });
 const chipElapsed = (page: Page) => page.getByTestId("header-timer-elapsed");
 const nav = (page: Page, name: string) => page.getByTestId("sidebar").getByRole("link", { name, exact: true }).click();
-const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
-const stopCookies = async (page: Page) => (await page.context().cookies()).filter((c) => c.name === "hourglass-stopping");
 
 async function seedRunning(db: postgres.Sql, workspace: Workspace, description = WORK): Promise<string> {
   const [row] = await db<{ id: string }[]>`insert into time_entries (workspace_id, user_id, description, started_at)

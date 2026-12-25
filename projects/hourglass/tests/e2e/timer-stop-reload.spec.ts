@@ -3,7 +3,7 @@
 import type { Page, Request, Route } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { isStopOf, STOP_ROUTE } from "./helpers";
+import { comeBack, dbClock, isStopOf, STOP_ROUTE, stopCookies, watchFor } from "./helpers";
 
 const OLD = "Stopped before the reload";
 const NEW = "Started right after it";
@@ -70,8 +70,6 @@ async function recordFrames(page: Page) {
 
 const frames = (page: Page) => page.evaluate(() => (window as unknown as { timerFrames: string[] }).timerFrames);
 
-const dbClock = async (db: postgres.Sql) => (await db<{ now: Date }[]>`select clock_timestamp() as now`)[0]!.now.getTime();
-
 /** Holds the scripts of every page loaded from now until the returned function is called: a slow load. */
 async function holdScripts(page: Page) {
   let release!: () => void;
@@ -85,9 +83,6 @@ async function holdScripts(page: Page) {
 
 /** Returns once the database's clock is `ms` past `from`, so that what arrives now arrives that much after it. */
 const serverTimePasses = (db: postgres.Sql, from: number, ms: number) => expect.poll(async () => (await dbClock(db)) - from, { timeout: ms * 3 }).toBeGreaterThan(ms);
-
-/** Focus makes the bar read the server, as coming back to the tab does. */
-const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
 const stillRunning = (page: Page) => page.getByTestId("timer-still-running");
 
@@ -295,18 +290,14 @@ test("Start right after a reload: the resent stop, refused because the new timer
   const started = await start!.fetch();
   const refused = await resent!.fetch();
   expect(await refused.json()).toMatchObject({ ok: false, code: "conflict" });
-  await page.evaluate(() => {
-    new MutationObserver(() => {
-      if (document.querySelector('[data-testid="timer-toast"][role="alert"]')) Object.assign(window, { saidFailed: true });
-    }).observe(document.body, { subtree: true, childList: true });
-  });
+  const saidFailed = await watchFor(page, '[data-testid="timer-toast"][role="alert"]');
   await resent!.fulfill({ response: refused });
   // The page gives a failed stop a second, for the case that it is being unloaded, before it would say anything.
-  await expect.poll(async () => (await page.context().cookies()).some((c) => c.name === "hourglass-stopping")).toBe(false);
+  await expect.poll(() => stopCookies(page)).toEqual([]);
   await start!.fulfill({ response: started });
 
   await confirmedRunning(page);
   await expect(description(page)).toHaveValue(NEW);
-  expect(await page.evaluate(() => "saidFailed" in window)).toBe(false);
+  expect(await saidFailed()).toBe(false);
   expect(await summary(db, workspace)).toEqual(oneRunningAfterTheOld);
 });

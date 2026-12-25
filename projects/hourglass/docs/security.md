@@ -62,4 +62,4 @@ It is a route because Next runs a tab's server actions one at a time: a Stop wou
 | timer | Made-up `sentAt` or `agoMs` | They reach only the caller's own timer, and the end stays within 5 minutes and after the start | `tests/integration/timer-intent.test.ts` "refuses a press …" |
 | body | A large or malformed body | Read only for a signed-in caller, parsed by a strict schema | "asks who is calling before it reads the body"; "answers 400"; `tests/integration/garbage-input.test.ts` |
 
-Accepted: a browser clock moved forward while the page is open can let a late Stop through, until the next answer corrects it.
+Accepted: a browser clock moved forward while the page is open can let a late Stop through, until a `late` answer or a page load corrects it. Other answers don't: the page keeps the largest difference it has seen.

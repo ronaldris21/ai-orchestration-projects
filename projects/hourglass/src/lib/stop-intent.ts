@@ -25,7 +25,7 @@ export const STOP_MAX_TRANSIT_MS = 5_000;
 /** How far ahead of the server's clock a send time may be: rounding and small clock steps, not a wrong clock. */
 export const STOP_MAX_AHEAD_MS = 1_000;
 
-/** How long Stop waits for the timer bar's own unanswered edits. Long enough for a slow save, short enough to still feel like Stop. */
+/** How long Stop waits for this tab's unanswered edits of the timer. Long enough for a slow save, short enough to still feel like Stop. */
 export const STOP_EDITS_WAIT_MS = 3_000;
 
 export const msSincePress = ({ clickedAt }: StopIntent, now: number) => Math.max(0, Math.round(now - clickedAt));

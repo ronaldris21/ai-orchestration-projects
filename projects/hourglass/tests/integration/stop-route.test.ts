@@ -69,9 +69,9 @@ describe("POST /tracker/stop", () => {
     const { status, answer } = await send(body({ agoMs: 120_000 }));
     expect(status).toBe(200);
     expect(answer).toEqual({ ok: true, value: { durationSeconds: expect.any(Number), discarded: false } });
-    const { durationSeconds } = await entry();
+    const { durationSeconds, startedAt } = await entry();
     expect(durationSeconds).toBeGreaterThanOrEqual(478);
-    expect(durationSeconds).toBeLessThanOrEqual(481);
+    expect(durationSeconds).toBeLessThanOrEqual(Math.ceil((Date.now() - startedAt.getTime()) / 1000) - 120 + 1);
   });
 
   it.each([
@@ -130,11 +130,16 @@ describe("POST /tracker/stop", () => {
       await held;
     });
     await hasLock;
-    const answered = send(body({ sentAt: Date.now() - (STOP_MAX_TRANSIT_MS - 500) }));
-    await new Promise((r) => setTimeout(r, 1_000));
+    const answered = send(body());
+    const waiting = () => sql`select 1 from pg_locks where locktype = 'advisory' and not granted and objid::bigint = (hashtext(${me.userId})::bigint & 4294967295)`;
+    await expect.poll(async () => (await waiting()).length, { timeout: 5_000 }).toBe(1);
+    // In time so far; the rest of its way it spends in line.
+    const later = Date.now() + STOP_MAX_TRANSIT_MS + 1_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
     release();
     await holder;
-    expect((await answered).answer).toMatchObject(LATE);
+    const { answer } = await answered.finally(() => clock.mockRestore());
+    expect(answer).toMatchObject(LATE);
     await expectUntouched();
   });
 
