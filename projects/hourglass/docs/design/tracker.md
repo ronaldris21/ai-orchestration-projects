@@ -10,8 +10,8 @@ Before: [`before/tracker-empty-*.png`](before/), [`before/tracker-*.png`](before
 
 - **Multi-column rows, bars and filter bars switch on `lg:` (1024) or on an `@container`, never on `sm:` or `md:`.** Prefer `@container`: the component then behaves in a sidebar, in a sheet and in a dialog without knowing which one it is in.
 - Put `@container` on the element whose width the layout depends on (the bar, the list card), not on the page.
-- Container thresholds are the width the single-row layout needs, not a device size: timer bar `@[880px]`, manual bar `@[1100px]`, entry row `@[560px]`. Add up the minimum widths of the controls plus gaps, add 24px, round up.
-- Every input that carries free text has `min-w-60` (240px) and wraps to its own full-width row before it shrinks below that.
+- Container thresholds are the width the single-row layout needs, not a device size: timer bar `@[880px]`, manual bar `@[1100px]`, entry row `@[560px]`. Add up the minimum widths of the controls plus gaps, add 24px, round up. The manual bar is the one exception: the content column is at most 1104px, less than that sum, so its single row starts at 1100px and lets Description go to 160px.
+- Every input that carries free text has `min-w-60` (240px) and wraps to its own full-width row before it shrinks below that (except in the manual bar's single row, above).
 - Only viewport-level chrome (the sidebar becoming a sheet at `md:`, page padding 16/24px, the top bar) uses viewport breakpoints.
 - Check at 1440, 1024, 768 and 375, light and dark. Done means: no horizontal page scroll, nothing clipped, Description at least 240px wide, no truncated text where the full text fits on a second line.
 
