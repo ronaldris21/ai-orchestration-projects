@@ -511,6 +511,34 @@ for (const theme of THEMES) {
       await snap(page, "shell-sheet-375", theme);
     });
 
+    // CLK-370: a switch that fails with the sheet shut, while somebody types, is signed on the menu button.
+    test(`menu button after a switch failed with the sheet shut at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await db`delete from workspace_members where user_id = ${workspace.userId} and workspace_id <> ${workspace.id}`;
+      const [other] = await db<{ id: string }[]>`insert into workspaces (name) values ('Visual Freelance') returning id`;
+      await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/tracker");
+      await page.getByRole("button", { name: "Open menu" }).click();
+      await page.getByRole("dialog").getByTestId("workspace-switcher").locator("summary").click();
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route(
+        (url) => url.pathname === "/tracker",
+        async (route) => {
+          if (route.request().method() !== "POST") return route.continue();
+          await held;
+          await route.fulfill({ status: 500, contentType: "text/plain", body: "down" });
+        },
+      );
+      await page.getByRole("menuitem", { name: "Visual Freelance" }).click();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await page.getByRole("textbox", { name: "Description" }).focus();
+      answer();
+      await expect(page.getByTestId("switch-failed")).toBeVisible();
+      await snap(page, "shell-switch-failed-375", theme);
+    });
+
     // CLK-393: a search that matches nothing, the same on every list.
     for (const noun of ["clients", "tags"] as const) {
       test(`${noun}, no match (${theme})`, async ({ page, db, workspace }) => {

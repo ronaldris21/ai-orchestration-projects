@@ -24,6 +24,18 @@ function closeOnLink(e: React.MouseEvent<HTMLElement>) {
   menu.querySelector("summary")!.focus();
 }
 
+type SwitchedFrom = "bar" | "sheet";
+// A switch's redirect re-creates the whole shell, so the switcher that was used is gone: the new shell asks which it was.
+let switched: { from: SwitchedFrom; to: string } | null = null;
+
+/** Answers once, and only to a shell that shows the chosen workspace: a switch that ended at the login page moves no focus. */
+export function takeSwitchedFrom(shown: string) {
+  if (switched?.to !== shown) return null;
+  const { from } = switched;
+  switched = null;
+  return from;
+}
+
 const ANSWER_MS = 10_000;
 // Next gives a failed action no status. A server that answers "no" throws a plain Error; a lost connection is not one,
 // and these two of Next's say only that no usable answer came.
@@ -43,11 +55,15 @@ export function useWatchedSwitch() {
       await switchWorkspace(form);
     } catch (err) {
       unstable_rethrow(err);
-      return saidNo(err) ? "refused" : "unconfirmed";
+      switched = null;
+      // `late` stays: taking it back a render before the result shows would say the same message twice.
+      if (!saidNo(err)) return "unconfirmed";
+      setLate(false);
+      return "refused";
     } finally {
       clearTimeout(slow);
-      setLate(false);
     }
+    setLate(false);
     return null;
   }, null);
   const unconfirmed = pending ? late : failed === "unconfirmed";
@@ -102,7 +118,7 @@ export function WorkspaceSwitcher({ workspace, workspaces, watched }: SwitcherPr
       <div className={menuSurface} role="menu" onClick={closeOnLink}>
         <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Workspaces</p>
         {workspaces.map((w) => (
-          <form key={w.id} action={watched?.action ?? switchWorkspace}>
+          <form key={w.id} action={watched?.action ?? switchWorkspace} onSubmit={() => (switched = { from: watched ? "sheet" : "bar", to: w.id })}>
             <input type="hidden" name="workspaceId" value={w.id} />
             <WorkspaceItem name={w.name} current={w.id === workspace.id} waiting={watched?.pending} />
           </form>
