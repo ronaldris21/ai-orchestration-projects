@@ -172,6 +172,23 @@ async function seedTeam(db: Sql, workspace: Workspace) {
   await db`insert into workspace_members (workspace_id, user_id, role) values (${workspace.id}, ${memberId}, 'member')`;
 }
 
+/**
+ * CLK-357: two pending invites, one from the owner and one from someone who may not invite (seedTeam's member). Tokens
+ * show on the row, so they are fixed; the rows of an earlier theme are deleted first, because a token is unique.
+ */
+async function seedTeamInvites(db: Sql, workspace: Workspace) {
+  const [ada] = await db<{ user_id: string }[]>`select user_id from workspace_members where workspace_id = ${workspace.id} and role = 'member'`;
+  const rows = [
+    ["new.hire@visual.example.test", "visual-invite-from-the-owner", workspace.userId],
+    ["contractor@visual.example.test", "visual-invite-from-a-former-admin", ada!.user_id],
+  ] as const;
+  for (const [i, [email, token, sender]] of rows.entries()) {
+    await db`delete from workspace_invites where token = ${token}`;
+    await db`insert into workspace_invites (workspace_id, email, token, invited_by, created_at, expires_at)
+      values (${workspace.id}, ${email}, ${token}, ${sender}, ${new Date(Date.now() - (rows.length - i) * 60_000)}, now() + interval '7 days')`;
+  }
+}
+
 async function settle(page: Page) {
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
@@ -477,6 +494,19 @@ for (const theme of THEMES) {
       });
     }
 
+    // CLK-118: below 640px the workspace switcher is in the navigation sheet.
+    test(`navigation sheet with its switcher open at 375 (${theme})`, async ({ page, db, workspace }) => {
+      await db`delete from workspace_members where user_id = ${workspace.userId} and workspace_id <> ${workspace.id}`;
+      const [other] = await db<{ id: string }[]>`insert into workspaces (name) values ('Visual Freelance') returning id`;
+      await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto("/tags");
+      await page.getByRole("button", { name: "Open menu" }).click();
+      await page.getByRole("dialog").getByTestId("workspace-switcher").locator("summary").click();
+      await expect(page.getByRole("menuitem", { name: "Visual Freelance" })).toBeVisible();
+      await snap(page, "shell-sheet-375", theme);
+    });
+
     test(`timesheet, empty week (${theme})`, async ({ page }) => {
       await page.goto("/timesheet?week=2026-03-11");
       await expect(page.getByTestId("timesheet-empty")).toBeVisible();
@@ -513,6 +543,11 @@ for (const theme of THEMES) {
       await dialog.getByRole("button", { name: "Archive client and projects" }).click();
       await expect(page.getByTestId("client-toast")).toContainText("Archived Acme Co and 2 projects.");
       await snap(page, "clients-archive-toast", theme);
+      await page.context().setOffline(true);
+      await page.getByTestId("client-toast").getByRole("button", { name: "Undo" }).click();
+      await expect(page.getByTestId("client-toast")).toContainText("Couldn't confirm that archiving Acme Co was undone");
+      await page.mouse.move(0, 0);
+      await snap(page, "clients-undo-offline", theme);
     });
 
     test(`projects (${theme})`, async ({ page, db, workspace }) => {
@@ -578,6 +613,14 @@ for (const theme of THEMES) {
       await seedTeam(db, workspace);
       await page.goto("/team");
       await snap(page, "team", theme);
+    });
+
+    test(`team with invites (${theme})`, async ({ page, db, workspace }) => {
+      await seedTeam(db, workspace);
+      await seedTeamInvites(db, workspace);
+      await page.goto("/team");
+      await expect(page.getByTestId("invite-row")).toHaveCount(2);
+      await snap(page, "team-invites", theme);
     });
 
     test(`reports summary (${theme})`, async ({ page, db, workspace }) => {

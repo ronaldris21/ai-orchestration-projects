@@ -2,11 +2,13 @@ import "server-only";
 // Team management: members, roles, invites, workspace name. Every function takes the caller's context (from
 // getContext(), i.e. the session) and only ever reads or writes rows of ctx.workspace.id.
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { user, workspaceInvites, workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
 import { changeSettings, lockMembers, SETTINGS_FORBIDDEN } from "./current-role";
-import { canManageTeam, isAssignableRole, MEMBER_CHANGE_MESSAGES, memberChangeDenied, type MemberChangeError } from "./roles";
+import type { Tx } from "./entry-refs";
+import { canManageTeam, isAssignableRole, mayInvite, MEMBER_CHANGE_MESSAGES, memberChangeDenied, type MemberChangeError } from "./roles";
 import { refuseReservedEmail } from "./reserved-email";
 import { UUID, type Db } from "./workspaces";
 
@@ -33,16 +35,50 @@ export async function listMembers(db: Db, ctx: TeamContext): Promise<Member[]> {
   return rows.sort((a, b) => rank[a.role] - rank[b.role]);
 }
 
-export type PendingInvite = { id: string; email: string; role: WorkspaceRole; token: string; expiresAt: Date };
+const otherInvite = alias(workspaceInvites, "other_invite");
 
-/** Unaccepted, unexpired invites of the caller's workspace. Managers only (the token is a secret). */
+/**
+ * Not accepted, not expired, and not overtaken: no invite for the same workspace and address was accepted at or after the
+ * time this one was made. The list, the preview, Keep and accept all mean this by "pending". Whether the sender may still
+ * invite is a separate question (`mayInvite`): such an invite stays listed, so that it can be kept.
+ */
+const pendingInvite = () =>
+  and(
+    isNull(workspaceInvites.acceptedAt),
+    gt(workspaceInvites.expiresAt, new Date()),
+    notExists(
+      new QueryBuilder()
+        .select()
+        .from(otherInvite)
+        .where(and(eq(otherInvite.workspaceId, workspaceInvites.workspaceId), eq(otherInvite.email, workspaceInvites.email), gte(otherInvite.acceptedAt, workspaceInvites.createdAt))),
+    ),
+  );
+
+/** The sender's membership of the invite's workspace, as it is now. */
+const senderMembership = and(eq(workspaceMembers.workspaceId, workspaceInvites.workspaceId), eq(workspaceMembers.userId, workspaceInvites.invitedBy));
+
+export type PendingInvite = { id: string; email: string; role: WorkspaceRole; token: string; expiresAt: Date; senderId: string | null; senderName: string | null; valid: boolean };
+
+/** Pending invites of the caller's workspace, the ones that stopped being valid included. Managers only (the token is a secret). */
 export async function listInvites(db: Db, ctx: TeamContext): Promise<PendingInvite[]> {
   if (!canManageTeam(ctx.role)) return [];
-  return db
-    .select({ id: workspaceInvites.id, email: workspaceInvites.email, role: workspaceInvites.role, token: workspaceInvites.token, expiresAt: workspaceInvites.expiresAt })
+  const rows = await db
+    .select({
+      id: workspaceInvites.id,
+      email: workspaceInvites.email,
+      role: workspaceInvites.role,
+      token: workspaceInvites.token,
+      expiresAt: workspaceInvites.expiresAt,
+      senderId: workspaceInvites.invitedBy,
+      senderName: user.name,
+      senderRole: workspaceMembers.role,
+    })
     .from(workspaceInvites)
-    .where(and(eq(workspaceInvites.workspaceId, ctx.workspace.id), isNull(workspaceInvites.acceptedAt), gt(workspaceInvites.expiresAt, new Date())))
+    .leftJoin(user, eq(user.id, workspaceInvites.invitedBy))
+    .leftJoin(workspaceMembers, senderMembership)
+    .where(and(eq(workspaceInvites.workspaceId, ctx.workspace.id), pendingInvite()))
     .orderBy(asc(workspaceInvites.createdAt));
+  return rows.map(({ senderRole, ...invite }) => ({ ...invite, valid: mayInvite(senderRole, invite.role) }));
 }
 
 export async function createInvite(db: Db, ctx: TeamContext, rawEmail: string, role: unknown): Promise<Result<{ token: string }>> {
@@ -76,9 +112,41 @@ export async function revokeInvite(db: Db, ctx: TeamContext, inviteId: string): 
   return ok(undefined);
 }
 
+/** Makes the caller the sender of a pending invite, so that its link works again. Nothing else about it changes. */
+export async function keepInvite(db: Db, ctx: TeamContext, inviteId: string): Promise<Result> {
+  const notFound = fail("Invite not found.");
+  if (!UUID.test(inviteId)) return notFound;
+  return db.transaction(async (tx) => {
+    const role = (await lockMembers(tx, ctx.workspace.id, [ctx.user.id], "share")).get(ctx.user.id);
+    const [invite] = await tx
+      .select({ role: workspaceInvites.role })
+      .from(workspaceInvites)
+      .where(and(eq(workspaceInvites.id, inviteId), eq(workspaceInvites.workspaceId, ctx.workspace.id), pendingInvite()))
+      .for("update");
+    if (!invite || !mayInvite(role, invite.role)) return notFound;
+    await tx.update(workspaceInvites).set({ invitedBy: ctx.user.id }).where(eq(workspaceInvites.id, inviteId));
+    return ok(undefined);
+  });
+}
+
 export type MemberChangeResult = { ok: true; value: undefined } | { ok: false; code: MemberChangeError; error: string };
 
 const refuse = (code: MemberChangeError): MemberChangeResult => ({ ok: false, code, error: MEMBER_CHANGE_MESSAGES[code] });
+
+/**
+ * Revokes the invites for a person's address as they are removed or leave. Locked in id order first, as accepting does,
+ * so the two queue instead of deadlocking.
+ */
+async function revokeInvitesFor(tx: Tx, workspaceId: string, userId: string): Promise<void> {
+  const address = sql`(select lower(${user.email}) from ${user} where ${user.id} = ${userId})`;
+  const rows = await tx
+    .select({ id: workspaceInvites.id })
+    .from(workspaceInvites)
+    .where(and(eq(workspaceInvites.workspaceId, workspaceId), isNull(workspaceInvites.acceptedAt), eq(workspaceInvites.email, address)))
+    .orderBy(asc(workspaceInvites.id))
+    .for("update");
+  await tx.delete(workspaceInvites).where(inArray(workspaceInvites.id, rows.map((r) => r.id)));
+}
 
 /** Checks the rule against the locked rows and applies the write in the same transaction. */
 async function applyMemberChange(db: Db, ctx: TeamContext, targetId: string, change: { kind: "role"; newRole: unknown } | { kind: "remove" }): Promise<MemberChangeResult> {
@@ -92,8 +160,11 @@ async function applyMemberChange(db: Db, ctx: TeamContext, targetId: string, cha
     const denied = memberChangeDenied({ ...change, actorId: ctx.user.id, actorRole, targetId, targetRole });
     if (denied) return refuse(denied);
     const row = and(eq(workspaceMembers.workspaceId, ctx.workspace.id), eq(workspaceMembers.userId, targetId));
-    if (change.kind === "remove") await tx.delete(workspaceMembers).where(row);
-    else if (change.newRole !== targetRole) await tx.update(workspaceMembers).set({ role: change.newRole as WorkspaceRole }).where(row);
+    if (change.kind === "remove") {
+      // Before the membership: an accept holding one of these invites may be about to write that row.
+      await revokeInvitesFor(tx, ctx.workspace.id, targetId);
+      await tx.delete(workspaceMembers).where(row);
+    } else if (change.newRole !== targetRole) await tx.update(workspaceMembers).set({ role: change.newRole as WorkspaceRole }).where(row);
     return { ok: true, value: undefined };
   });
 }
@@ -120,27 +191,47 @@ const inviteToken = z.string().max(128).regex(/^[A-Za-z0-9_-]+$/);
 export async function previewInvite(db: Db, token: string): Promise<InvitePreview | null> {
   if (!inviteToken.safeParse(token).success) return null;
   const [row] = await db
-    .select({ workspaceName: workspaces.name, email: workspaceInvites.email, role: workspaceInvites.role })
+    .select({ workspaceName: workspaces.name, email: workspaceInvites.email, role: workspaceInvites.role, senderRole: workspaceMembers.role })
     .from(workspaceInvites)
     .innerJoin(workspaces, eq(workspaces.id, workspaceInvites.workspaceId))
-    .where(and(eq(workspaceInvites.token, token), isNull(workspaceInvites.acceptedAt), gt(workspaceInvites.expiresAt, new Date())))
+    .leftJoin(workspaceMembers, senderMembership)
+    .where(and(eq(workspaceInvites.token, token), pendingInvite()))
     .limit(1);
-  return row ?? null;
+  if (!row || !mayInvite(row.senderRole, row.role)) return null;
+  return { workspaceName: row.workspaceName, email: row.email, role: row.role };
 }
 
-/** Joins the signed-in user to the invite's workspace. The invite must be addressed to their email. */
+const INVITE_UNAVAILABLE = "This invite link is invalid or has expired. Ask your workspace admin for a new one.";
+
+/**
+ * Joins the signed-in user to the invite's workspace. The invite must be addressed to their email, and its sender must
+ * still be able to give its role. Joining spends every pending invite for that address in the workspace.
+ */
 export async function acceptInvite(db: Db, me: { id: string; email: string }, token: string): Promise<Result<{ workspaceId: string }>> {
   return db.transaction(async (tx) => {
     const [inv] = await tx
-      .select()
+      .select({ workspaceId: workspaceInvites.workspaceId, email: workspaceInvites.email, role: workspaceInvites.role, senderId: workspaceInvites.invitedBy })
       .from(workspaceInvites)
-      .where(and(eq(workspaceInvites.token, token), isNull(workspaceInvites.acceptedAt), gt(workspaceInvites.expiresAt, new Date())))
-      .for("update")
+      .where(and(eq(workspaceInvites.token, token), pendingInvite()))
       .limit(1);
-    if (!inv) return fail("This invite link is invalid or has expired.");
+    if (!inv) return fail(INVITE_UNAVAILABLE);
     if (inv.email !== me.email.trim().toLowerCase()) return fail(`This invite was sent to a different email address. Log in as that address to accept it.`);
+    // An unknown sender (a deleted account) may invite nobody.
+    if (!inv.senderId) return fail(INVITE_UNAVAILABLE);
+    // Membership rows before invite rows, the order every change to both takes.
+    const roles = await lockMembers(tx, inv.workspaceId, [inv.senderId, me.id], "share");
+    if (!mayInvite(roles.get(inv.senderId), inv.role)) return fail(INVITE_UNAVAILABLE);
+    const pending = await tx
+      .select({ id: workspaceInvites.id, token: workspaceInvites.token, senderId: workspaceInvites.invitedBy })
+      .from(workspaceInvites)
+      .where(and(eq(workspaceInvites.workspaceId, inv.workspaceId), eq(workspaceInvites.email, inv.email), pendingInvite()))
+      .orderBy(asc(workspaceInvites.id))
+      .for("update");
+    // Revoked, used or taken over by another sender since the first read.
+    if (!pending.some((p) => p.token === token && p.senderId === inv.senderId)) return fail(INVITE_UNAVAILABLE);
     await tx.insert(workspaceMembers).values({ workspaceId: inv.workspaceId, userId: me.id, role: inv.role }).onConflictDoNothing();
-    await tx.update(workspaceInvites).set({ acceptedAt: new Date() }).where(eq(workspaceInvites.id, inv.id));
+    // The database's clock, read now: `created_at` is compared with this, and the transaction may have waited.
+    await tx.update(workspaceInvites).set({ acceptedAt: sql`clock_timestamp()` }).where(inArray(workspaceInvites.id, pending.map((p) => p.id)));
     return ok({ workspaceId: inv.workspaceId });
   });
 }

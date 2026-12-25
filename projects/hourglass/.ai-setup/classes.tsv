@@ -22,9 +22,12 @@ deploy-tests-unproven	deploy-path-list-incomplete,deploy-without-deploy-tests,de
 detached-branch-recorded-as-	-	none
 doc-drift-from-dependency	-	none
 double-submit-toggle	-	none
+early-form-post-refused	early-click-500,origin-null-on-native-post	projects/hourglass/tests/e2e/early-form-post.spec.ts, projects/hourglass/tests/e2e/security-headers.spec.ts
 entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross-workspace	projects/hourglass/tests/integration/entry-actions.test.ts, projects/hourglass/src/server/entry-copy.ts
+failure-cause-misstated	every-failure-called-no-answer	projects/hourglass/src/lib/action-failure.test.ts, projects/hourglass/tests/e2e/profile.spec.ts (a save that failed says why), projects/hourglass/tests/e2e/clients.spec.ts (signed out, a server error, a tab left open across a deploy); these cover actionFailure, the profile form and the Clients page only, a new form is not caught (CLK-368)
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
-gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base, ai-risk (tests: ai-setup/tests/ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh, ai-risk-cases.sh)
+gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base, ai-risk, ai-batch-check (tests: ai-setup/tests/ai-batch-check-cases.sh, ai-hook-mix-cases.sh, ai-guard-cases.sh, ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh, ai-risk-cases.sh)
+gate-outlasts-hook-timeout	slow-gate-allows	$AI_SETUP_ROOT/bin/ai-guard (one time limit for all merges of a command, under the hook timeout in hooks/hooks.json; test: ai-setup/tests/ai-guard-cases.sh)
 guard-bypass-untested	-	$AI_SETUP_ROOT/tests/ai-merge-mutations.sh for bin/ai-merge
 guard-spec-mismatch	-	none
 guessed-port	port-bind-race,check-then-use-port	tests/unit/no-guessed-ports.test.ts
@@ -32,6 +35,7 @@ hook-fails-closed	-	ai-setup/tests/ai-load-gate-unit.cjs ("never refused" rows: 
 host-overload-test-run	host-load-gate,ci-timeout-from-load	bin/ai-load-gate (NODE_OPTIONS preload via ai-session-start) + bin/ai-guard (tamper); tests/ai-load-gate-cases.sh
 image-env-drift	dockerfile-env-app-setting,compose-csp-setting	projects/hourglass/scripts/lib/dockerfile-env.test.ts, projects/hourglass/tests/unit/compose-logging.test.ts
 interrupt-recovery-race	-	none
+late-answer-steals-focus	-	projects/hourglass/tests/e2e/clients.spec.ts (an answer that arrives after typing or clicking leaves focus where it is)
 lenient-deploy-options	ignored-argument-defaults-to-production	projects/hourglass/scripts/lib/command-args.test.ts
 lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-shape	projects/clockify/eslint.config.mjs
 live-slot-returned	-	$AI_SETUP_ROOT/bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
@@ -48,7 +52,9 @@ nested-files-unchecked	-	none
 nightly-silent-failure	failure-with-no-complaint,lock-false-loss-under-load	projects/hourglass/scripts/lib/nightly.test.ts (a night that cannot take the lock or loses it writes its row and complaint; the lock has no heartbeat check)
 old-tree-path-moved	prev-commit-subdir-missing	none
 orphaned-child-load	-	projects/hourglass/scripts/lib/cleanup.test.ts, projects/hourglass/scripts/lib/nightly.test.ts (a lost nightly lock kills the CI group)
+outcome-misstated-to-user	-	projects/hourglass/tests/e2e/clients.spec.ts (a second Undo refused after a lost answer; an archive whose answer is lost)
 page-redirect-under-loading	streamed-200-redirect,loading-tsx-redirect	projects/hourglass/scripts/lib/quality.test.ts (pageRedirectProblems, run by pnpm quality)
+pending-undo-dropped	-	projects/hourglass/tests/e2e/clients.spec.ts (a notice without an Undo leaves a kept Undo alone)
 pipeline-silent-noop	pnpm-pipeline-nothing-to-run	projects/hourglass/tests/unit/pipeline-entry.test.ts
 prod-isolation-gap	smoke-writes-leak-to-prod,rehearsal-env-unpinned	none
 prod-oom-unprotected	mem-limit-missing,oom-kills-db-prod,noisy-neighbour	tests/unit/compose-memory.test.ts + pnpm mem check
@@ -63,14 +69,16 @@ session-cookie-cross-port	cookie-shared-across-localhost-ports,env-serves-foreig
 settle-wait-from-own-config	deploy-settle-from-run-options	tests/unit/no-real-deploy-lock.test.ts (N2: only DEPLOY_SETTLE_MS; N3: acquireLock(DEPLOY_LOCK) with no options), scripts/lib/deploy/guard.test.ts (G4/G5)
 shared-default-session	-	none
 shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/components/shell/boundary.test.ts
+silent-network-failure	offline-action-no-message	projects/hourglass/tests/e2e/clients.spec.ts (Undo, archive and restore without a connection: a message, no uncaught error, Undo kept)
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)
 sprint-cap-unguarded	-	bin/ai-sprint through bin/ai-assign (tests: ai-setup/tests/ai-sprint-cases.cjs, ai-assign-cases.sh)
 sql-check-false-negative	destructive-sql-miss,contract-check-head-only	none
-sql-check-false-positive	dml-matches-fk-clause	none
+sql-check-false-positive	dml-matches-fk-clause,common-column-name-refused	projects/hourglass/tests/integration/destructive-migrations.test.ts
 sr-only-escapes-scroller	-	none
 stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_SETUP_ROOT/bin/ai-patch-equiv (test: ai-setup/tests/ai-patch-equiv-cases.sh)
 stale-approval-accepted	guard-scope-follows-cwd	$AI_SETUP_ROOT/bin/_ai-lib.sh ai_review_verdict, called by bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
 stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	bin/ai-fresh-base
+stale-build-run	stale-standalone-build,evidence-from-another-commit	projects/hourglass/scripts/lib/build-stamp.ts (needsBuild), projects/hourglass/scripts/lib/build-stamp.test.ts
 stale-role-check	role-read-before-lock,request-role-trusted-in-write	projects/hourglass/tests/unit/current-role.test.ts (a function in src/server that trusts the request's role is listed), projects/hourglass/tests/integration/settings-role.test.ts
 stale-url-read	-	none
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
@@ -89,3 +97,4 @@ visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test
 vulnerable-dependency	dependency-advisory,lockfile-cve-regression	projects/hourglass/scripts/check-audit.ts (the audit stage of pnpm pipeline ci), projects/hourglass/scripts/lib/audit.test.ts (override floors)
 wait-clears-in-handoff-gap	-	ai-setup/tests/ai-load-gate-unit.cjs (waitClear: clear, held, clear, clear)
 write-then-reject	-	none
+wrong-fix-guidance	refusal-names-wrong-step	$AI_SETUP_ROOT/bin/ai-batch-check (test: ai-setup/tests/ai-batch-check-cases.sh follows the steps that write a line until it passes, and matches the others by their words)

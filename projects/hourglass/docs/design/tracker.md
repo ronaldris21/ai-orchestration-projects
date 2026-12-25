@@ -19,12 +19,12 @@ Before: [`before/tracker-empty-*.png`](before/), [`before/tracker-*.png`](before
 
 | Part | Spec |
 |---|---|
-| Top bar | 56px (`h-14`), `bg-card`, bottom border. Left: menu button (sheet below `md`, sidebar collapse from `md`), logo, workspace name (from `sm`, separated by a divider). Right: Help, Notifications, theme, account. |
+| Top bar | 56px (`h-14`), `bg-card`, bottom border. Left: menu button (sheet below `md`, sidebar collapse from `md`), logo, workspace name (from `sm`, separated by a divider; below `sm` it is at the top of the navigation sheet). Right: theme, account. |
 | Sidebar | 224px (64px collapsed), `bg-sidebar`, from `md`. Sections Analyze and Manage as 12px uppercase labels. Active item `accent`-tinted with a primary icon. Below `md` the same list is a `Sheet` opened by the menu button. |
 | Page frame | `PageContainer` (`components/layout/page.tsx`): `max-w-6xl`, centered, 16px padding below `md`, 24px from `md`, 24px gap between blocks. `PageHeader`: the page's only `h1` (24px/600), primary action on the right, `min-h-10`. |
 | Neutral folder | `components/layout/` is for frames any route may use, including `(marketing)` pages. `components/shell/` is only for the signed-in chrome. |
 
-Known gaps, tracked as tickets, not blockers: no skip-to-content link; the account and workspace menus lack arrow-key handling and Esc; below `sm` the workspace name is hidden and the sheet has no switcher; Help and Notifications do nothing yet; loading skeleton and Start/Stop pending spinner (direction section 8).
+Known gaps, tracked as tickets, not blockers: no skip-to-content link; the account and workspace menus lack arrow-key handling and Esc; loading skeleton and Start/Stop pending spinner (direction section 8).
 
 ## 3. Tracker
 

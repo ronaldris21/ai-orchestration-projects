@@ -1,3 +1,5 @@
+ai_has_tooling() { return 0; }; ai_tooling_changed() { return 0; }   # all a half-written copy leaves: an older gate then wants a tooling record and denies
+{ # one block to the last line: a half-written copy (a pull in progress) is a syntax error and defines nothing
 # Shared helpers for ai-setup scripts. Source it, then call: ai_locate "<dir>" || exit 0
 # AI_TOOLING_RE: paths that are team tooling or docs, never product code (ai-fresh-base, ai-sync-tooling).
 AI_TOOLING_RE='(\.md$|^ai-setup/|^\.claude/|/\.ai-setup/|^human-required/|^treehouse\.toml$|(^|/)\.gitignore$)'
@@ -67,7 +69,7 @@ ai_review_verdict() {
 }
 ai_cfg() { jq -r "$1 // empty" "$AI_CONFIG" 2>/dev/null; }
 
-# git fetch that cannot hang the hook (which times out at 30 s): no prompts, a stalled-transfer limit and a hard cap of
+# git fetch that cannot hang the hook (which times out at 60 s): no prompts, a stalled-transfer limit and a hard cap of
 # 6 s that the environment can lower but not raise.
 bounded_fetch() {
   local p w secs=6
@@ -167,6 +169,14 @@ ai_deadline() { local s=$1 f rc p w; shift
 ai_ticket_file() { find "$1" -maxdepth 1 -iname "$2-*.md" 2>/dev/null | head -1; }
 ai_ticket_id() { local n="${1##*/}"; [[ $n =~ ^([A-Za-z]+-[0-9]+[a-z]?)[-.] ]] && echo "${BASH_REMATCH[1]}" || echo "${n%.md}"; }
 ai_ticket_field() { [ -z "$1" ] || sed -n "s/^$2: *//p" "$1" | head -1; }
+# ai_ticket_of <tickets dir> <ID> -> the ID of the ticket that answers for it. With a letter after the number (CLK-305b) that
+# is its own ticket when there is a file for it, else a second branch of CLK-305, else it stays as it is, with no ticket.
+ai_ticket_of() {
+  local base has=(find "$1" -maxdepth 1 -name)
+  [[ $2 =~ ^(.*-[0-9]+)[A-Za-z][A-Za-z0-9]*$ ]] || { echo "$2"; return 0; }
+  base=${BASH_REMATCH[1]}
+  if [ -z "$("${has[@]}" "$2-*.md" -o -name "$2.md")" ] && [ -n "$("${has[@]}" "$base-*.md" -o -name "$base.md")" ]; then echo "$base"; else echo "$2"; fi
+}
 # ai_leased_ids <treehouse status JSON> -> "<ID>\t<holder>\t<slot path>" per builder lease; fails on anything but a JSON
 # array. The ID comes from the branch, else from the holder's name, else it is the holder, so no lease is lost.
 ai_leased_ids() {
@@ -231,4 +241,5 @@ ai_builders() {
       echo "  $id  $holder  ${status:-no ticket}  idle $(ai_idle "$path")"
     done <<<"$rows"
   done <<<"$3"
+}
 }

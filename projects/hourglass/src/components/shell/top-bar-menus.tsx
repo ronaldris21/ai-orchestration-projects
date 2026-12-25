@@ -1,10 +1,14 @@
 "use client";
 
-import { Check, ChevronDown, LogOut, UserRound } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, LogOut, UserRound } from "lucide-react";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
+import { useActionState, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { logOut } from "@/app/(auth)/actions";
 import { switchWorkspace } from "@/app/(app)/actions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { cn } from "@/lib/utils";
 import { menuItem, menuSurface } from "./menu-styles";
 
 type Ws = { id: string; name: string };
@@ -12,8 +16,73 @@ type Ws = { id: string; name: string };
 const summaryRing =
   "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 
+/** A link chosen in a `<details>` menu closes it, or it stays over the page it opened, and hands the focus back to its button. */
+function closeOnLink(e: React.MouseEvent<HTMLElement>) {
+  if (!(e.target as Element).closest("a[href]")) return;
+  const menu = e.currentTarget.closest("details")!;
+  menu.open = false;
+  menu.querySelector("summary")!.focus();
+}
+
+const ANSWER_MS = 10_000;
+// Next gives a failed action no status. A server that answers "no" throws a plain Error; a lost connection is not one,
+// and these two of Next's say only that no usable answer came.
+const NO_ANSWER = ["An unexpected response was received from the server.", "Connection closed."];
+const saidNo = (err: unknown) => err instanceof Error && err.constructor === Error && !NO_ANSWER.includes(err.message);
+
+/**
+ * The switch, watched. A "no" can be sent again. No answer, or none yet after ten seconds, leaves the workspace unknown:
+ * only a reload tells.
+ */
+export function useWatchedSwitch() {
+  const [late, setLate] = useState(false);
+  const [failed, action, pending] = useActionState(async (_: "refused" | "unconfirmed" | null, form: FormData) => {
+    // Not a race: nothing this action returns is rendered until the router has its answer.
+    const slow = setTimeout(() => setLate(true), ANSWER_MS);
+    try {
+      await switchWorkspace(form);
+    } catch (err) {
+      unstable_rethrow(err);
+      return saidNo(err) ? "refused" : "unconfirmed";
+    } finally {
+      clearTimeout(slow);
+      setLate(false);
+    }
+    return null;
+  }, null);
+  const unconfirmed = pending ? late : failed === "unconfirmed";
+  let error: string | null = null;
+  if (unconfirmed) error = "Couldn't confirm the switch. Reload to see which workspace you're in.";
+  else if (!pending && failed === "refused") error = "Couldn't switch workspace. Try again.";
+  return { action, pending, unconfirmed, error };
+}
+
+/** `waiting` is given where the switch is watched: the chosen item then shows it is working, and no item sends until the answer. */
+function WorkspaceItem({ name, current, waiting }: { name: string; current: boolean; waiting?: boolean }) {
+  const { pending } = useFormStatus();
+  const working = waiting !== undefined && pending;
+  const Icon = working ? LoaderCircle : Check;
+  return (
+    // aria-disabled, not disabled: the pressed item keeps the focus while it waits and after a failure.
+    <button
+      type="submit"
+      role="menuitem"
+      aria-current={current || undefined}
+      aria-busy={working || undefined}
+      aria-disabled={waiting || undefined}
+      onClick={(e) => waiting && e.preventDefault()}
+      className={cn(menuItem, "aria-disabled:cursor-default aria-disabled:opacity-60 aria-busy:opacity-100")}
+    >
+      <Icon className={cn("size-4 shrink-0", working ? "animate-spin motion-reduce:animate-none" : !current && "invisible")} aria-hidden />
+      <span className="min-w-0 wrap-anywhere">{name}</span>
+    </button>
+  );
+}
+
+type SwitcherProps = { workspace: Ws; workspaces: Ws[]; watched?: ReturnType<typeof useWatchedSwitch> };
+
 /** The workspace name, plus a switcher when the user belongs to more than one workspace. */
-export function WorkspaceSwitcher({ workspace, workspaces }: { workspace: Ws; workspaces: Ws[] }) {
+export function WorkspaceSwitcher({ workspace, workspaces, watched }: SwitcherProps) {
   if (workspaces.length < 2) {
     return (
       <span data-testid="workspace-name" title={workspace.name} className="truncate font-medium text-foreground">
@@ -30,15 +99,12 @@ export function WorkspaceSwitcher({ workspace, workspaces }: { workspace: Ws; wo
         <ChevronDown className="size-4 shrink-0" aria-hidden />
         <span className="sr-only">Switch workspace</span>
       </summary>
-      <div className={menuSurface} role="menu">
+      <div className={menuSurface} role="menu" onClick={closeOnLink}>
         <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Workspaces</p>
         {workspaces.map((w) => (
-          <form key={w.id} action={switchWorkspace}>
+          <form key={w.id} action={watched?.action ?? switchWorkspace}>
             <input type="hidden" name="workspaceId" value={w.id} />
-            <button type="submit" role="menuitem" className={menuItem}>
-              <Check className={w.id === workspace.id ? "size-4" : "size-4 invisible"} aria-hidden />
-              {w.name}
-            </button>
+            <WorkspaceItem name={w.name} current={w.id === workspace.id} waiting={watched?.pending} />
           </form>
         ))}
       </div>
@@ -54,7 +120,7 @@ export function UserMenu({ user }: { user: { name: string; email: string; initia
           <AvatarFallback className="bg-primary text-xs text-primary-foreground">{user.initials}</AvatarFallback>
         </Avatar>
       </summary>
-      <div className={`${menuSurface} right-0`} role="menu">
+      <div className={`${menuSurface} right-0`} role="menu" onClick={closeOnLink}>
         <div className="mb-1 border-b px-2 py-2">
           <p className="truncate text-sm font-medium">{user.name}</p>
           <p className="truncate text-xs text-muted-foreground">{user.email}</p>

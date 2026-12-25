@@ -1,15 +1,16 @@
 "use client";
 
-import { Bell, CircleHelp, Menu } from "lucide-react";
+import { Menu } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { FormError } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { NavSection } from "./nav";
 import { SidebarNav } from "./sidebar-nav";
 import { ThemeToggle } from "./theme-toggle";
-import { UserMenu, WorkspaceSwitcher } from "./top-bar-menus";
+import { UserMenu, useWatchedSwitch, WorkspaceSwitcher } from "./top-bar-menus";
 
 type Ws = { id: string; name: string };
 type Props = {
@@ -24,6 +25,69 @@ type Props = {
   /** Live state for the top bar, on its own row on a narrow screen, else never squeezed: the workspace name gives way to it. Takes no room while it renders nothing. */
   status?: React.ReactNode;
 };
+
+type NavSheetProps = Pick<Props, "logo" | "nav" | "workspace" | "workspaces"> & { open: boolean; onOpenChange: (open: boolean) => void };
+
+const TYPED_IN = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
+/** A field or a dialog is in use: a sheet opening over it would take its keys. */
+const inUse = () => document.activeElement?.matches(TYPED_IN) || document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]') !== null;
+
+type SheetWorkspaceProps = Pick<Props, "workspace" | "workspaces"> & {
+  watched: ReturnType<typeof useWatchedSwitch>;
+  message: React.Ref<HTMLDivElement>;
+};
+
+/** Below sm the top bar has no room for the workspace: it is here instead. A switch's failure shows at any width. */
+function SheetWorkspace({ workspace, workspaces, watched, message }: SheetWorkspaceProps) {
+  return (
+    <div className={cn("flex shrink-0 flex-col gap-2 border-b px-3 py-2", !watched.error && "sm:hidden")}>
+      {watched.error && (
+        <div ref={message} tabIndex={-1} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <FormError message={watched.error} />
+        </div>
+      )}
+      {watched.unconfirmed ? (
+        // No name and no check mark: either could be the wrong workspace.
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      ) : (
+        <>
+          <div className="flex [&>span]:px-2 [&>span]:wrap-anywhere [&>span]:whitespace-normal">
+            <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} watched={watched} />
+          </div>
+          {watched.pending && (
+            <p role="status" className="px-2 text-sm text-muted-foreground">
+              Switching workspace…
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The drawer below md. A switch that fails, or gets no answer, is shown in it: it opens again if it was closed and nothing is in use. */
+function NavSheet({ open, onOpenChange, logo, nav, workspace, workspaces }: NavSheetProps) {
+  const watched = useWatchedSwitch();
+  const message = useRef<HTMLDivElement>(null);
+  // Somebody busy elsewhere is left alone: the message waits here until they open the menu.
+  useEffect(() => {
+    if (watched.error && !inUse()) onOpenChange(true);
+  }, [watched.error, onOpenChange]);
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="left" initialFocus={message} className="w-64 gap-0 overflow-y-auto bg-sidebar p-0">
+        <div className="flex h-14 shrink-0 items-center border-b px-4">
+          <SheetTitle>{logo}</SheetTitle>
+        </div>
+        <SheetWorkspace workspace={workspace} workspaces={workspaces} watched={watched} message={message} />
+        <SidebarNav sections={nav} onNavigate={() => onOpenChange(false)} />
+      </SheetContent>
+    </Sheet>
+  );
+}
 
 /** Full-width top bar, collapsible left sidebar on desktop, slide-out drawer on mobile. Knows nothing about the product: brand and navigation come in as props. */
 export function AppShell({ children, logo, homeHref, homeLabel, nav, user, workspace, workspaces, status }: Props) {
@@ -66,12 +130,6 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
           {status}
         </div>
         <div className="ml-auto flex h-[calc(3.5rem-1px)] items-center gap-1">
-          <Button variant="ghost" size="icon" aria-label="Help">
-            <CircleHelp />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label="Notifications">
-            <Bell />
-          </Button>
           <ThemeToggle />
           <UserMenu user={user} />
         </div>
@@ -85,14 +143,7 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
           <SidebarNav sections={nav} collapsed={collapsed} />
         </aside>
 
-        <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="left" className="w-64 gap-0 bg-sidebar p-0">
-            <div className="flex h-14 items-center border-b px-4">
-              <SheetTitle>{logo}</SheetTitle>
-            </div>
-            <SidebarNav sections={nav} onNavigate={() => setMobileOpen(false)} />
-          </SheetContent>
-        </Sheet>
+        <NavSheet open={mobileOpen} onOpenChange={setMobileOpen} logo={logo} nav={nav} workspace={workspace} workspaces={workspaces} />
 
         <main className="min-w-0 flex-1 overflow-y-auto bg-background">{children}</main>
       </div>
