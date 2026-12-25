@@ -32,7 +32,7 @@ Preconditions:
 - For read-only checks on :3200, `pnpm -s hg login agency-owner` (Brightline), `login admin` (Kestrel) or `login requester` (a Brightline member).
 - `R` as in `auth.md`, and `T=docs/pr-shots/verify/team-roles`.
 
-Every Team command below ran on a preview of CLK-390. `click --role` and `--label` match the whole accessible name.
+Every Team command below ran on a preview of CLK-390 (PR #312). `click --role` and `--label` match the whole accessible name.
 
 - **Members list (`team-list`).** Run `pnpm -s hg goto /team --then snapshot --aria --path $T/team-list.aria.yml`. This is read-only, so it runs in customer workspaces too. The snapshot has heading `Team · N` and one row per member, with `Owner`, `Admin` or `Member`.
 - **Invite (`team-invite`, writes).** Run `pnpm -s hg goto /team --then click --role button --name "Invite" --then fill --label "Add new member" --value "verify+m$R@sandbox.hourglass.test" --then click --role button --name "Create invite" --then snapshot --aria`. The `aria` field is the open dialog, with the email and a `/invite/<token>` code. Take the token out of the JSON into a shell variable without printing it. Redact it in any file you keep (SKILL.md → Evidence). To invite an admin, add `--then select --label "Role" --option admin` before the `Create invite` click.

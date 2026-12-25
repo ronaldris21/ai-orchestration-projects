@@ -2,22 +2,23 @@
 
 import { useRef, useState } from "react";
 import { changeMemberRole, removeMemberAction, revokeInviteAction, type ActionState } from "@/app/(app)/actions";
-import type { ActionWords } from "@/components/catalog/use-catalog-row";
 import type { ConfirmRequest } from "@/components/ui/confirm-dialog";
-import { actionFailure, failureText } from "@/lib/action-failure";
+import { attempt, type ActionWords } from "@/lib/action-failure";
 import { invitesThatStop } from "@/lib/team-list";
 import { ROLE_LABEL, type InviteRow, type MemberRow, type Role } from "./types";
 
 /** Runs a change and says what came of it: the refusal to show in the dialog, or null after the message is out. */
-async function answer(change: () => Promise<ActionState>, words: ActionWords, done: () => void): Promise<string | null> {
-  try {
-    const r = await change();
-    if (r?.error) return r.error;
-    done();
-    return null;
-  } catch (e) {
-    return failureText(await actionFailure(e), words);
-  }
+function answer(change: () => Promise<ActionState>, words: ActionWords, done: () => void): Promise<string | null> {
+  return attempt(
+    async () => {
+      const r = await change();
+      if (r?.error) return r.error;
+      done();
+      return null;
+    },
+    words,
+    (text): string | null => text,
+  );
 }
 
 function formOf(fields: Record<string, string>): FormData {
@@ -54,8 +55,8 @@ function removalQuestion(member: MemberRow, workspaceName: string): Pick<Confirm
 }
 
 /**
- * Every change to a person or an invite is asked first, so none happens by accident. The one dialog lives above the
- * rows, so a row that leaves the list does not take its dialog with it.
+ * A role change, a removal and a revoke are asked first, so none happens by accident; keeping an invite is not. The
+ * one dialog lives above the rows, so a row that leaves the list does not take its dialog with it.
  */
 export function useMemberAsks(workspaceName: string, say: (message: string) => void) {
   const [request, setRequest] = useState<ConfirmRequest | null>(null);

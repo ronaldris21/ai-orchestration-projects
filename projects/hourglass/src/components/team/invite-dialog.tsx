@@ -2,11 +2,11 @@
 
 import { CircleCheck, UserPlus } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
-import { inviteMember } from "@/app/(app)/actions";
+import { inviteMember, type ActionState } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
-import { actionFailure, failureText } from "@/lib/action-failure";
+import { attempt } from "@/lib/action-failure";
 import { CopyLink, useInviteLink } from "./copy-link";
 
 /** Below 640px the dialog is a sheet on the bottom edge. */
@@ -30,16 +30,16 @@ function useInvite() {
       const form = new FormData();
       form.set("email", email);
       form.set("role", role);
-      try {
-        const r = await inviteMember(undefined, form);
-        if (!r?.inviteToken) return setError(r?.error ?? "The invite was not created. Try again.");
-        setMade({ email: email.trim().toLowerCase(), token: r.inviteToken, message: r.ok ?? "Invite created." });
-        setEmail("");
-        // The next person is not an admin because the last one was.
-        setRole("member");
-      } catch (err) {
-        setError(failureText(await actionFailure(err), { tried: "create the invite", done: "the invite was created" }));
-      }
+      const r = await attempt(
+        () => inviteMember(undefined, form),
+        { tried: "create the invite", done: "the invite was created" },
+        (text): ActionState => ({ error: text }),
+      );
+      if (!r?.inviteToken) return setError(r?.error ?? "The invite was not created. Try again.");
+      setMade({ email: email.trim().toLowerCase(), token: r.inviteToken, message: r.ok ?? "Invite created." });
+      setEmail("");
+      // The next person is not an admin because the last one was.
+      setRole("member");
     });
   }
 

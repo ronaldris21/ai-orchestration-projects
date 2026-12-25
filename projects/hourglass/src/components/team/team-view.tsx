@@ -4,11 +4,11 @@ import { useRef, useState } from "react";
 import { PageToolbar, ToolbarPage } from "@/components/layout/page";
 import { EntryToasts, useEntryToasts } from "@/components/tracker/entry-toasts";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SearchField } from "@/components/ui/search-field";
 import { findPeople, type TeamTab } from "@/lib/team-list";
 import { InviteDialog } from "./invite-dialog";
 import { InviteList } from "./invite-list";
 import { MemberList } from "./member-list";
-import { TeamSearch } from "./team-search";
 import { TeamTabs } from "./team-tabs";
 import type { InviteRow, MemberRow } from "./types";
 import { useMemberAsks } from "./use-member-asks";
@@ -47,7 +47,7 @@ export function TeamView({ tab, members, invites, workspaceName, manage, note }:
     <ToolbarPage>
       <PageToolbar title="Team" count={members.length}>
         {manage && <TeamTabs current={tab} counts={{ members: members.length, invites: invites.length }} />}
-        <TeamSearch {...SEARCH[tab]} ref={search} value={query} onChange={setQuery} />
+        <SearchField {...SEARCH[tab]} inputRef={search} value={query} onChange={setQuery} onClear={clear} className="min-w-0 basis-full max-md:order-last md:max-w-60 md:flex-1 md:basis-52" />
         {manage && <InviteDialog />}
       </PageToolbar>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}

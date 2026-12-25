@@ -10,6 +10,7 @@ import { useFormat } from "@/lib/format/provider";
 import { localDate } from "@/lib/time";
 import { cn, QUIET_DANGER } from "@/lib/utils";
 import { CopyLink } from "./copy-link";
+import { neighborOf } from "./neighbor";
 import { NoMatch } from "./no-match";
 import { ROLE_LABEL, type InviteRow } from "./types";
 import type { MemberAsks } from "./use-member-asks";
@@ -20,15 +21,8 @@ const ROW =
   "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-1 px-3 py-2 text-sm [grid-template-areas:'email_email_revoke'_'role_expiry_copy'] @[640px]:px-4 @[820px]:grid-cols-[minmax(0,1fr)_auto_auto_9rem_8rem] @[820px]:gap-x-4 @[820px]:[grid-template-areas:'email_expiry_copy_role_revoke']";
 const META = "text-xs text-muted-foreground @[640px]:text-sm";
 
-/** The Copy button of the row beside this one, else the list's heading: somewhere visible once this row is gone. */
-function neighborOf(inviteId: string): HTMLElement | null {
-  const row = document.querySelector(`[data-item-id="${inviteId}"]`);
-  const beside = row?.nextElementSibling ?? row?.previousElementSibling;
-  return beside?.querySelector<HTMLElement>("button") ?? document.getElementById("invites-heading");
-}
-
 function Revoke({ invite, asks }: { invite: InviteRow; asks: MemberAsks }) {
-  const revoke = () => asks.revoke(invite, neighborOf(invite.id));
+  const revoke = () => asks.revoke(invite, neighborOf(invite.id, "invites-heading"));
   return (
     <div className="justify-self-end [grid-area:revoke]">
       <Button type="button" variant="ghost" size="sm" aria-label={`Revoke the invite for ${invite.email}`} onClick={revoke} className={cn(QUIET_DANGER, "hidden @[640px]:inline-flex")}>

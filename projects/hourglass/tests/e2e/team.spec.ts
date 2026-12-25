@@ -287,7 +287,8 @@ test("the tabs carry the counts and keep the address, and each list has its own 
   await expect(page.getByTestId("member-row")).toHaveCount(3);
   await search.fill("zzz");
   await expect(page.getByText('No members match "zzz"')).toBeVisible();
-  await page.getByRole("button", { name: "Clear search" }).click();
+  // The box has its own clear button; the empty list offers another.
+  await page.getByRole("region", { name: "Members" }).getByRole("button", { name: "Clear search" }).click();
   await expect(page.getByTestId("member-row")).toHaveCount(3);
   await expect(search).toBeFocused();
 

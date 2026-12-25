@@ -1,4 +1,6 @@
-export type Role = "owner" | "admin" | "member";
+import type { Role } from "@/server/catalog-common";
+
+export type { Role };
 
 export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member" };
 

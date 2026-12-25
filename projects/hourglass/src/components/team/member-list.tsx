@@ -6,21 +6,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn, QUIET_DANGER } from "@/lib/utils";
+import { neighborOf } from "./neighbor";
 import { NoMatch } from "./no-match";
 import { RoleControl } from "./role-control";
 import type { MemberRow } from "./types";
 import type { MemberAsks } from "./use-member-asks";
 
-/** The role control of the row beside this one, else the list's heading: somewhere visible once this row is gone. */
-function neighborOf(userId: string): HTMLElement | null {
-  const row = document.querySelector(`[data-item-id="${userId}"]`);
-  const beside = row?.nextElementSibling ?? row?.previousElementSibling;
-  return beside?.querySelector<HTMLElement>("button") ?? document.getElementById("members-heading");
-}
-
 function Exit({ member, asks }: { member: MemberRow; asks: MemberAsks }) {
   if (!member.canRemove) return null;
-  const leave = () => asks.remove(member, neighborOf(member.userId));
+  const leave = () => asks.remove(member, neighborOf(member.userId, "members-heading"));
   return (
     <>
       <Button
