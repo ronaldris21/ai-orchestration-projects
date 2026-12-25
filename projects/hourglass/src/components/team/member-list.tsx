@@ -87,7 +87,7 @@ export function MemberList({ members, total, asks }: { members: readonly MemberR
           {members.length === total ? `${total} ${noun}` : `${members.length} of ${total} ${noun}`}
         </span>
       </div>
-      <div data-ux="data" className="@container overflow-hidden rounded-lg border bg-card shadow-xs">
+      <div className="@container overflow-hidden rounded-lg border bg-card shadow-xs">
         {members.length === 0 ? (
           <p className="px-4 py-6 text-center text-sm text-muted-foreground">No one matches that search.</p>
         ) : (
