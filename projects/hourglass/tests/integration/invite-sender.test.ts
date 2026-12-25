@@ -367,7 +367,6 @@ describe("a revoke and an accept", () => {
     error: `${email} has already joined this workspace, so there is no invite to revoke. To take away their access, remove them under Members.`,
   });
   const revoke = (fx: Fixture, inv: Invite, by = ownerCtx(fx)) => revokeInvite(getDb(), by, inv.id);
-  const memberRow = async (fx: Fixture) => (await sql`select * from workspace_members where workspace_id = ${fx.ws} and user_id = ${fx.invitee.id}`)[0];
 
   async function pendingOne() {
     const fx = await fixture();
@@ -384,7 +383,7 @@ describe("a revoke and an accept", () => {
     });
     expect(answer).toMatchObject({ ok: true });
     expect(await revoking).toEqual(joined(inv.email));
-    expect(await memberRow(fx)).toMatchObject({ role: "member" });
+    expect(await roleOf(fx.ws, fx.invitee)).toBe("member");
     expect(await rowOf(inv)).toMatchObject({ accepted_at: expect.any(Date) });
   });
 
@@ -398,16 +397,18 @@ describe("a revoke and an accept", () => {
     });
     expect(answer).toEqual(DONE);
     expect(await accepting).toEqual(UNAVAILABLE);
-    expect(await memberRow(fx)).toBeUndefined();
+    expect(await roleOf(fx.ws, fx.invitee)).toBeUndefined();
   });
 
   it("says the person has joined after the accept is over, each time, and changes nothing", async () => {
     const { fx, inv } = await pendingOne();
     expect(await accept(fx.invitee, inv)).toMatchObject({ ok: true });
-    const before = [await rowOf(inv), await memberRow(fx)];
+    const rows = async () => [await rowOf(inv), ...(await sql`select * from workspace_members where workspace_id = ${fx.ws} and user_id = ${fx.invitee.id}`)];
+    const before = await rows();
+    expect(before).toHaveLength(2);
     expect(await revoke(fx, inv)).toEqual(joined(inv.email));
     expect(await revoke(fx, inv, ctx(fx.ws, fx.admin, "admin"))).toEqual(joined(inv.email));
-    expect([await rowOf(inv), await memberRow(fx)]).toEqual(before);
+    expect(await rows()).toEqual(before);
   });
 
   it("stays quiet about an invite that is already revoked, and removes an expired one", async () => {

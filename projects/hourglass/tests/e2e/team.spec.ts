@@ -131,19 +131,25 @@ test("CLK-43: after a role change the role control and the badge agree, with and
   await expect(control).toHaveAccessibleName("Role for Sam Member: Admin");
 });
 
-/** The owner (on `owner`) invites a new person as an admin; they sign up, accept in their own browser and open the Team page. */
-async function joinAsAdmin(browser: Browser, owner: Page, name: string) {
-  const email = uniqueEmail("adm");
-  await owner.goto("/team");
-  const link = await invitePerson(owner, email, "admin");
+/** The invited person signs up in their own browser and accepts the invite at `link`. */
+async function joinByLink(browser: Browser, link: string, name: string, email: string) {
   const context = await browser.newContext(SIGNED_OUT);
   const page = await context.newPage();
   await signUp(page, { name, email, workspace: `${name} Solo` });
   await page.goto(link);
   await page.getByRole("button", { name: "Accept invite" }).click();
   await expect(page).toHaveURL(/\/tracker$/);
-  await page.goto("/team");
   return { page, context };
+}
+
+/** The owner (on `owner`) invites a new person as an admin; they sign up, accept in their own browser and open the Team page. */
+async function joinAsAdmin(browser: Browser, owner: Page, name: string) {
+  const email = uniqueEmail("adm");
+  await owner.goto("/team");
+  const link = await invitePerson(owner, email, "admin");
+  const joined = await joinByLink(browser, link, name, email);
+  await joined.page.goto("/team");
+  return joined;
 }
 
 const RULE_NOTE = "Only the owner can change or remove admins.";
@@ -365,13 +371,7 @@ test("CLK-417: a revoke after the invite was accepted says that the person has j
   await expect(tab(page, "Members")).toHaveText("Members 1");
 
   // The person joins while this page stays open.
-  const context = await browser.newContext(SIGNED_OUT);
-  const invitee = await context.newPage();
-  await signUp(invitee, { name: "Lena Late", email, workspace: "Lena Solo" });
-  await invitee.goto(link);
-  await invitee.getByRole("button", { name: "Accept invite" }).click();
-  await expect(invitee).toHaveURL(/\/tracker$/);
-  await context.close();
+  await (await joinByLink(browser, link, "Lena Late", email)).context.close();
 
   await page.getByRole("button", { name: `Revoke the invite for ${email}` }).click();
   const dialog = page.getByRole("dialog");
