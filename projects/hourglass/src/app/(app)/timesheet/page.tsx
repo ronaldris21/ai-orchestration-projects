@@ -7,6 +7,7 @@ import { WeekPicker } from "@/components/timesheet/week-picker";
 import { PickerCatalogProvider } from "@/components/tracker/picker-catalog";
 import { createFormatter, displayPrefs } from "@/lib/format";
 import { FormatProvider } from "@/lib/format/provider";
+import { localDate } from "@/lib/time";
 import { buildSheet } from "@/lib/timesheet/sheet";
 import { getContext } from "@/server/context";
 import { loadPickerCatalog } from "@/server/picker-catalog";
@@ -33,7 +34,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ w
           {timeZone !== prefs.timeZone && ` Days and times are in their time zone (${timeZone}).`}
         </p>
       )}
-      <WeekPicker date={date} range={range} memberId={memberId} />
+      <WeekPicker from={dates[0]!} today={localDate(new Date(), timeZone)} range={range} memberId={memberId} />
       <PickerCatalogProvider {...catalog}>
         {/* The overlap question gives times in the zone that splits the days. */}
         <FormatProvider prefs={{ ...prefs, timeZone }}>
