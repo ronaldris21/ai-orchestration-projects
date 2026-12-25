@@ -110,12 +110,13 @@ if [ $rc -eq 75 ] && [ -z "$out" ] && [ "$(gets)" = 0 ]; then ok "S6 AI_SLOT_WAI
 wait_queued 1 $p7; start=$(ms); kill -TERM $p7; wait $p7; rc=$?; took=$(($(ms) - start))
 if [ $rc -eq 143 ] && [ "$took" -lt 10000 ] && [ "$(queued)" = 0 ]; then ok "S7 SIGTERM during the wait exits and removes the queue file"; else bad "S7 SIGTERM (rc=$rc took=${took}ms queued=$(queued))"; fi
 
-# A 60 s backoff with 8 s left: the printed delay must be what is left. Giving up also repeats treehouse's answer.
-# These rows need a deadline: the 8 s only has to cover ai-slot's setup and its first get.
-: > "$FAKE_ARGV"; out=$(AI_SLOT_WAIT_MAX=8 AI_SLOT_WAIT_BASE=60 AI_SLOT_WAIT_CAP=60 FAKE_FULL_UNTIL=99999 run t/W-13 h13); rc=$?
+# A 600 s backoff with under 60 s left, and a sleep that returns at once: the printed delay is what is left, and no try
+# follows that sleep, whatever the clock then reads. The 60 s only has to cover ai-slot's setup and its first get.
+mkdir -p "$tmp/nosleep"; printf '#!/bin/sh\nexit 0\n' > "$tmp/nosleep/sleep"; chmod +x "$tmp/nosleep/sleep"
+: > "$FAKE_ARGV"; out=$(PATH="$tmp/nosleep:$PATH" AI_SLOT_WAIT_MAX=60 AI_SLOT_WAIT_BASE=600 AI_SLOT_WAIT_CAP=600 FAKE_FULL_UNTIL=99999 run t/W-13 h13); rc=$?
 next=$(sed -n 's/.*next try in \([0-9.]*\)s.*/\1/p' "$tmp/err")
-if [ $rc -eq 75 ] && [ "$(gets)" = 1 ] && awk -v d="$next" 'BEGIN { exit !(d > 0 && d <= 8) }'; then ok "S13 the last sleep is clipped to the deadline"; else bad "S13 clipped sleep (rc=$rc gets=$(gets) next='$next')"; fi
-if grep -qF "treehouse said: $full_now" "$tmp/err"; then ok "S18 giving up repeats treehouse's answer"; else bad "S18 treehouse's answer (err: $(cat "$tmp/err"))"; fi
+if [ $rc -eq 75 ] && [ "$(gets)" = 1 ] && awk -v d="$next" 'BEGIN { exit !(d > 0 && d <= 60) }'; then ok "S13 the last sleep is clipped to the deadline"; else bad "S13 clipped sleep (rc=$rc gets=$(gets) next='$(echo $next | cut -c1-60)')"; fi
+if grep -qF "treehouse said: $full_now" "$tmp/err"; then ok "S18 giving up repeats treehouse's answer"; else bad "S18 treehouse's answer (err: $(tail -3 "$tmp/err"))"; fi
 
 for v in now old clone backend; do
   text=full_$v; : > "$FAKE_ARGV"; out=$(FAKE_FULL_TEXT="${!text}" FAKE_FULL_UNTIL=2 run "t/W-17-$v" h17); rc=$?
