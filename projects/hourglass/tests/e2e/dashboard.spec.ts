@@ -205,8 +205,9 @@ for (const size of [
     await expect(total(page)).toBeVisible();
     await expect(skeleton).toBeHidden();
     const after = [await box(page.getByTestId("my-week-days")), await box(page.getByTestId("my-week-projects"))];
+    // The projects card is as tall as the week has projects, so only its place and width are the skeleton's.
     for (const [card, edges] of after.entries()) {
-      for (const [edge, value] of edges.entries()) expect(Math.abs(value - before[card]![edge]!), `card ${card}, ${["x", "y", "width", "height"][edge]}`).toBeLessThanOrEqual(2);
+      for (const [edge, value] of edges.slice(0, card === 0 ? 4 : 3).entries()) expect(Math.abs(value - before[card]![edge]!), `card ${card}, ${["x", "y", "width", "height"][edge]}`).toBeLessThanOrEqual(2);
     }
   });
 }

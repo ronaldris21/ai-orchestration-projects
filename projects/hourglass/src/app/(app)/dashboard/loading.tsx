@@ -27,7 +27,7 @@ function Card({ rows }: { rows: number }) {
       <div className="flex min-h-12 items-center border-b px-4">
         <Skeleton className="h-6 w-32" />
       </div>
-      <div className="h-10 border-b bg-muted/50" />
+      <div className="h-11 border-b bg-muted/50" />
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex h-11 items-center justify-between gap-4 border-b px-4 last:border-0">
           <Skeleton className="h-4 w-28" />
