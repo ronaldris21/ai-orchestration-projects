@@ -16,10 +16,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /** The week of Monday March 9, 2026, shown to someone whose today is in the week of March 23. */
-const show = (nav: WeekNav, typedLabel?: string) =>
-  render(
-    createElement(FormatProvider, { prefs: { ...DEFAULT_PREFERENCES, timeZone: "UTC" } }, createElement(WeekField, { from: "2026-03-09", today: "2026-03-25", label: "Mar 9 – Mar 15, 2026", typedLabel, nav })),
-  );
+const field = (nav: WeekNav, typedLabel?: string, from = "2026-03-09", label = "Mar 9 – Mar 15, 2026") =>
+  createElement(FormatProvider, { prefs: { ...DEFAULT_PREFERENCES, timeZone: "UTC" } }, createElement(WeekField, { from, today: "2026-03-25", label, typedLabel, nav }));
+const show = (nav: WeekNav, typedLabel?: string) => render(field(nav, typedLabel));
 const open = () => {
   fireEvent.click(screen.getByRole("button", { name: "Select dates: Mar 9 – Mar 15, 2026" }));
   return within(screen.getByRole("dialog", { name: "Choose dates" }));
@@ -35,6 +34,15 @@ describe("WeekField", () => {
     show({ href: (first) => `/w?week=${first}` });
     expect(screen.getByRole("link", { name: "Previous week" }).getAttribute("href")).toBe("/w?week=2026-03-02");
     expect(screen.getByRole("link", { name: "Next week" }).getAttribute("href")).toBe("/w?week=2026-03-16");
+  });
+
+  it("says another week in a live line that is not part of a control", () => {
+    const { container, rerender } = show({ go: vi.fn() });
+    // A button's content is not read as a live region: only a line outside every control is.
+    const live = [...container.querySelectorAll("[aria-live]")].filter((line) => !line.closest("button"));
+    expect(live.map((line) => line.textContent)).toEqual(["Mar 9 – Mar 15, 2026"]);
+    rerender(field({ go: vi.fn() }, undefined, "2026-03-16", "Mar 16 – Mar 22, 2026"));
+    expect(live[0]!.textContent).toBe("Mar 16 – Mar 22, 2026");
   });
 
   it("draws them as buttons that hand over the week's first day", () => {
