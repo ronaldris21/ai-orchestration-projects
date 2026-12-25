@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures/csp";
 
 // CLK-181: the server answers only under its configured host (src/lib/host-gate.ts). Raw node:http, because fetch (undici)
 // ignores a Host header override and a browser can't send a Host that differs from the URL.
-// Pages are probed at /tracker: next.config.ts redirects `/` before the proxy runs, so `/` answers 307 under any Host.
+// Pages are probed at /tracker, an app page. `/` goes through the proxy too: next.config.ts redirects only `/reports`.
 const base = new URL(process.env.E2E_BASE_URL ?? "http://127.0.0.1:0");
 
 type Raw = { status: number; headers: Record<string, string | string[] | undefined>; body: string };

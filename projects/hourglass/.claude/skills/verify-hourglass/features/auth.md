@@ -8,7 +8,7 @@ A visitor signs up with email and password, which creates a workspace they own. 
 - `auth-login` logs in with email and password and returns to the page in `?next=`. Read-only.
 - `auth-login-error` shows the same error for a wrong password and an unknown email. Read-only.
 - `auth-logout` ends the session from the Account menu and lands on `/login`. Read-only.
-- `auth-gate` sends signed-out visits to `/login?next=<path>`. `/login`, `/signup`, `/invite/<token>` and `/api/health` stay public. Read-only.
+- `auth-gate` sends signed-out visits to `/login?next=<path>`. `/`, `/login`, `/signup`, `/invite/<token>` and `/api/health` stay public. Read-only.
 - `auth-profile` saves the name and time zone at `/profile`. **Mutating.**
 - `auth-password` changes the password at `/profile` (current password required, rate limited with logins) and ends every other session. **Mutating.** Needs a throwaway user: it signs the other devices out.
 - `auth-other-devices` ends every session but this one with `Log out other devices` at `/profile`. **Mutating.**
@@ -16,7 +16,7 @@ A visitor signs up with email and password, which creates a workspace they own. 
 
 ## How to get to it (user POV)
 
-- Open `/` or any app page while signed out. The app redirects to `/login`.
+- Open `/` while signed out: the public landing page, with `Log in` and `Sign up` in its header (signed in, `/` opens `/tracker`). Open any app page while signed out: the app redirects to `/login`.
 - On `/login`, the `Create an account` link goes to `/signup`. On `/signup`, the `Log in` link goes back.
 - Signed in: the avatar button `Account menu` at the top right holds `Profile` and `Log out`.
 - Signed in with two or more workspaces: the workspace name in the top bar opens a `Switch workspace` menu.
