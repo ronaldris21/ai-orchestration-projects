@@ -166,6 +166,7 @@ test("after Back, a start inside the time spent away is saved", async ({ page, d
   await page.getByRole("link", { name: "Time tracker" }).click();
   await expect(page).toHaveURL(/\/tracker$/);
   // The restored page has to be older than the start picked below. Only a lower bound: more load just makes it older.
+  // eslint-disable-next-line no-restricted-properties -- the cached page must be really 5 s old; load only makes it older
   await page.waitForTimeout(5000);
   await page.goBack();
   // The elapsed time counts the seconds spent away at once, not at the next 30 s tick.

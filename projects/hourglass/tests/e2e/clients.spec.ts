@@ -577,6 +577,7 @@ test.describe("Clients page", () => {
     // Switch the filter while the 250 ms search debounce is still pending.
     await page.getByLabel("Search clients").fill("acme");
     await page.getByLabel("Filter clients by status").selectOption("archived");
+    // eslint-disable-next-line no-restricted-properties -- proves a late 250 ms debounce changes nothing: no state says it has passed
     await page.waitForTimeout(500);
 
     await expect(page).toHaveURL(/[?&]status=archived(&|$)/);
