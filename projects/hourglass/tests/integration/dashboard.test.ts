@@ -153,7 +153,7 @@ describe("My week", () => {
 
   it.each([
     ["any day of the week", "2026-11-12", "2026-11-09"],
-    ["the first value of a repeated one", ["2026-10-19", "2026-11-12"], "2026-10-19"],
+    ["a repeated one", ["2026-10-19", "2026-10-12"], WEEK[0]!],
     ["no date", "soon", WEEK[0]!],
     ["a date there isn't", "2026-02-30", WEEK[0]!],
     ["a week that starts before the first year reports know", "2000-01-01", WEEK[0]!],
