@@ -75,6 +75,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "fast-check": "4.11.0",
     "jscpd": "^5.4.3",
     "jsdom": "^31.0.1",
     "libpg-query": "18.3.0",

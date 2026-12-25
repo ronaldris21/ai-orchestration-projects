@@ -37,7 +37,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 /** The program over `root`/src. `virtual` adds or replaces files (paths relative to `root`), for the check's own tests. */
-function createProgram(root: string, virtual: Record<string, string>): { program: ts.Program; files: string[] } {
+export function createProgram(root: string, virtual: Record<string, string>): { program: ts.Program; files: string[] } {
   const config = ts.getParsedCommandLineOfConfigFile(join(root, "tsconfig.json"), {}, {
     ...ts.sys,
     onUnRecoverableConfigFileDiagnostic: (d) => {
@@ -59,10 +59,10 @@ function createProgram(root: string, virtual: Record<string, string>): { program
   return { program: ts.createProgram(files, options, host), files };
 }
 
-const isFn = (node: ts.Node | undefined): node is Fn =>
+export const isFn = (node: ts.Node | undefined): node is Fn =>
   !!node && (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isMethodDeclaration(node)) && !!node.body;
 
-function walk(node: ts.Node, visit: (n: ts.Node) => void): void {
+export function walk(node: ts.Node, visit: (n: ts.Node) => void): void {
   visit(node);
   ts.forEachChild(node, (child) => walk(child, visit));
 }
@@ -72,7 +72,7 @@ function bindingNames(name: ts.BindingName): ts.Identifier[] {
   return name.elements.flatMap((e) => (ts.isBindingElement(e) ? bindingNames(e.name) : []));
 }
 
-const hasUseServer = (statements: ts.NodeArray<ts.Statement>): boolean =>
+export const hasUseServer = (statements: ts.NodeArray<ts.Statement>): boolean =>
   statements.some((s) => ts.isExpressionStatement(s) && ts.isStringLiteral(s.expression) && s.expression.text === "use server");
 
 /** The function or value behind a declaration. */
@@ -81,7 +81,7 @@ function valueOf(declaration: ts.Declaration): ts.Node | undefined {
   return ts.isVariableDeclaration(declaration) || ts.isPropertyAssignment(declaration) ? declaration.initializer : declaration;
 }
 
-class Analysis {
+export class Analysis {
   private readonly checker: ts.TypeChecker;
   private readonly memo = new Map<string, boolean>();
 

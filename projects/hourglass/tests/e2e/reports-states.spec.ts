@@ -75,6 +75,7 @@ for (const size of SIZES) {
     await expect(page.getByTestId("timer-bar")).toBeVisible();
     await page.evaluate(() => (window as unknown as { next: { router: { prefetch(href: string): void } } }).next.router.prefetch("/reports"));
     await prefetched;
+    // eslint-disable-next-line no-restricted-properties -- the router stores a prefetch after its response, with no sign the page shows
     await page.waitForTimeout(300);
     const release = await holdRsc(page, (pathname) => pathname === "/reports" || pathname === "/reports/summary");
     await page.evaluate(() => (window as unknown as { next: { router: { push(href: string): void } } }).next.router.push("/reports"));

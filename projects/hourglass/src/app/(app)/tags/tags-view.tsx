@@ -74,8 +74,8 @@ function TagRow({ tag, canManage, showArchivedBadge }: { tag: TagRowData; canMan
             editing={row.editing}
             editLabel="Rename"
             onEdit={row.start}
-            onArchive={() => row.run(() => archiveTagAction(tag.id))}
-            onRestore={() => row.run(() => restoreTagAction(tag.id))}
+            onArchive={() => row.run({ tried: `archive ${tag.name}`, done: `${tag.name} was archived` }, () => archiveTagAction(tag.id))}
+            onRestore={() => row.run({ tried: `restore ${tag.name}`, done: `${tag.name} was restored` }, () => restoreTagAction(tag.id))}
             pencilRef={row.pencilRef}
           />
         </TableCell>

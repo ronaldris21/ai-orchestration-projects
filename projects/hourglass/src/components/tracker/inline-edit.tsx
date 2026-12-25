@@ -19,11 +19,14 @@ type Props = {
 };
 
 /**
- * Text that turns into an input when clicked. Enter or leaving the field saves, Esc puts the old text back. A refused
- * commit keeps the field open with its text, so nothing the user typed is lost.
+ * Text that turns into an input when clicked. Enter or leaving the field saves a changed text, Esc drops it. A field left
+ * with the text it opened with saves nothing, also when `value` is newer by then. A refused commit keeps the field open
+ * with its text, so nothing the user typed is lost.
  */
 export function InlineEdit({ value, label, commit, onError, maxLength, className, inputClassName, children }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
+  // What the editor opened with. `value` can move on under an open editor, and only the user's own change is a save.
+  const opened = useRef(value);
   const settled = useRef(false);
 
   const close = () => {
@@ -33,7 +36,7 @@ export function InlineEdit({ value, label, commit, onError, maxLength, className
   };
   const save = () => {
     if (draft === null || settled.current) return;
-    if (draft === value) return close();
+    if (draft === opened.current) return close();
     const error = commit(draft);
     if (error) onError?.(error);
     else close();
@@ -46,6 +49,7 @@ export function InlineEdit({ value, label, commit, onError, maxLength, className
         title={label}
         onClick={() => {
           settled.current = false;
+          opened.current = value;
           setDraft(value);
         }}
         className={cn("min-w-0 rounded-md px-1 py-0.5 outline-none transition-colors duration-(--duration-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background", className)}
