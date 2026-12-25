@@ -256,7 +256,8 @@ test("a tracker Stop with no answer is not sent when another tab reloads", async
   await page.goto("/tracker");
   await page.context().setOffline(true);
   await page.getByTestId("timer-bar").getByRole("button", { name: "Stop" }).click();
-  await expect(page.getByTestId("timer-still-running")).toBeVisible();
+  await expect(page.getByTestId("timer-toast")).toContainText("No answer from the server");
+  await expect(page.getByTestId("timer-bar")).toHaveAttribute("data-state", "running");
   expect(await stopCookies(page)).toEqual([]);
   await page.context().setOffline(false);
   await other.reload();
