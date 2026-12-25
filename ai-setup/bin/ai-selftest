@@ -136,8 +136,10 @@ version() {
   others=$(git -C "$plugin" ls-files --others --exclude-standard -- . ':(exclude,glob)**/.env*') && [ "$rc" -le 1 ] ||
     { skip "$label" "git could not compare the files" "run git status in $plugin"; return; }
   if [ "$rc" = 0 ] && [ -z "$others" ]; then pass "$label (no plugin file differs)"
-  elif [ -n "$mine" ] && [ "$mine" != "$theirs" ]; then pass "$label ($theirs there, $mine here)"
-  else fail "$label" "raise \"version\" in .claude-plugin/plugin.json: files differ, and at version ${mine:-none} no installed copy updates"; fi
+  elif [ -z "$mine" ] || [ "$mine" = "$theirs" ]; then
+    fail "$label" "raise \"version\" in .claude-plugin/plugin.json: files differ, and at version ${mine:-none} no installed copy updates"
+  elif [ "$(printf '%s\n%s\n' "$theirs" "$mine" | sort -V | tail -1)" = "$mine" ]; then pass "$label ($theirs there, $mine here)"
+  else skip "$label" "this copy is older than origin/main ($mine here, $theirs there)" "merge origin/main, then run ai-selftest again"; fi
 }
 version
 
@@ -208,7 +210,7 @@ cases() {
   rc=$?
   if [ "$rc" = 0 ]; then pass "$label ($(sed -n 's/^run-all: ok=true, \([0-9]* suites\).*/\1/p' <<<"$out"))"
   elif [ "$rc" = 1 ] && grep -q '^FAIL' <<<"$out"; then
-    fail "$label" "fix what the FAIL lines name" "$(grep -E '^(FAIL|KILL|      )' <<<"$out")"
+    fail "$label" "fix what the FAIL lines name; run that file in tests/ to see all it prints" "$(grep -E '^ *(FAIL|KILL)' <<<"$out")"
   elif [ "$rc" = 1 ] && grep -q '^KILL' <<<"$out"; then
     skip "$label" "a suite was stopped from outside before it had a result" "run ai-selftest again" "$(grep '^KILL' <<<"$out")"
   else

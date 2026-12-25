@@ -120,6 +120,12 @@ fresh; echo new > "$q/agents/new.md"; quick
 bad 'version' "an untracked file"
 fresh; echo more >> "$q/agents/a.md"; echo '{"name":"plug","version":"1.0.1"}' > "$q/.claude-plugin/plugin.json"; quick
 ok "$(line PASS 'version' && echo 1)" "a change with a raised version passes"
+# origin/main moved on after this branch left it: a change here may still reach it without a raise.
+version() { printf '{"name":"plug","version":"%s"}\n' "$1" > "$q/.claude-plugin/plugin.json"; }
+fresh; version 1.0.2; settle; version 1.0.0; echo more >> "$q/agents/a.md"; quick
+unchecked 'version' "a branch behind origin/main's version"
+fresh; version 1.0.9; settle; version 1.0.10; quick
+ok "$(line PASS 'version' && echo 1)" "versions compare as numbers"
 fresh; echo x >> "$r/projects/demo/README.md"; quick
 ok "$(line PASS 'version' && echo 1)" "a change outside the plugin needs no version"
 fresh; git -C "$r" update-ref -d refs/remotes/origin/main; quick
@@ -159,6 +165,8 @@ unchecked 'project names' "a repository without projects/"
 fresh; printf 'echo "ok    two"\necho "FAIL  two is broken"\nexit 1\n' > "$q/tests/two-cases.sh"; run "$q"
 bad 'case suites' "a failing suite"
 ok "$([[ "$out" == *"two is broken"* ]] && echo 1)" "and its FAIL line is shown"
+for x in two three four; do printf 'echo "ok    %s"\nfor i in $(seq 40); do echo more; done\necho "FAIL  %s is broken"\nexit 1\n' $x $x > "$q/tests/$x-cases.sh"; done; run "$q"
+ok "$([[ "$out" == *"two is broken"* && "$out" == *"three is broken"* && "$out" == *"four is broken"* ]] && echo 1)" "every failing suite is named, however much each printed"
 fresh; printf 'echo "ok    two"\nkill -TERM $$\n' > "$q/tests/two-cases.sh"; settle; run "$q"
 unchecked 'case suites' "a suite stopped from outside has no result"
 fresh; printf 'echo "ok    two"\nkill -TERM $$\n' > "$q/tests/two-cases.sh"; echo 'echo "FAIL  three"' > "$q/tests/three-cases.sh"; run "$q"
