@@ -7,10 +7,10 @@ import type { SummaryPreset } from "@/lib/reports/ranges";
 import { useSummaryNav } from "./report-nav";
 
 /** The range in words. Across two years both ends carry theirs, so "Dec 1 – Nov 29" can't be read as backwards. */
-function rangeLabel(fmt: ReturnType<typeof useFormat>, { from, to, today }: { from: string; to: string; today: string }) {
+export function rangeLabel(fmt: ReturnType<typeof useFormat>, { from, to, today }: { from: string; to: string; today: string }) {
   if (from === to) return fmt.date(from, { year: true });
   if (from.slice(0, 4) !== to.slice(0, 4)) return `${fmt.date(from, { year: true })} – ${fmt.date(to, { year: true })}`;
-  return fmt.dateRange(from, to, new Date(`${today}T12:00:00Z`));
+  return `${fmt.date(from)} – ${fmt.date(to, { year: to.slice(0, 4) !== today.slice(0, 4) })}`;
 }
 
 /** Summary's and Detailed's date control: a preset, or a first and a last day picked in the months. */
