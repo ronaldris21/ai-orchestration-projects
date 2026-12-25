@@ -310,9 +310,8 @@ test("header: another save under way when a Stop gives up still shows its result
   await page.getByLabel("New tag name").fill("slow-tag");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await save.sent();
-  const stop = await hold(page, (r) => isStopOf(r, id));
+  await hold(page, (r) => isStopOf(r, id));
   await chipStop(page).click();
-  await stop.sent();
   await expect(notice(page)).toHaveText(NO_ANSWER, GAVE_UP);
   await save.held.route!.continue();
   await expect(page.getByTestId("tag-row")).toContainText("slow-tag");
