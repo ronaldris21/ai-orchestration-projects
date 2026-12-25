@@ -167,3 +167,10 @@ describe.each(Object.entries(themes))("%s theme: text on the translucent fills c
     expect(ratio(parse(theme[fg], bg), bg)).toBeGreaterThanOrEqual(TEXT);
   });
 });
+
+// A data: URI can't read a color token, so the dropdown's arrow carries its own copy of the text color.
+describe.each(Object.entries(themes))("%s theme: the dropdown arrow", (_name, theme) => {
+  it("is drawn in the text color", () => {
+    expect(theme["select-chevron"]).toContain(`stroke='${theme.foreground}'`);
+  });
+});

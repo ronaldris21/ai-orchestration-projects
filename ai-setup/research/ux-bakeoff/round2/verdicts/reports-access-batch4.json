@@ -1,0 +1,138 @@
+{
+ "judge": "access/reports/batch4",
+ "page": "reports",
+ "results": [
+  {
+   "id": "626",
+   "evidence": {
+    "hierarchy": "1-summary-week: LEFT shows Total and chart right under one filter row; RIGHT puts two rows of labelled inputs above the totals.",
+    "grouping": "1-summary-week: LEFT keeps Group by/Then by on the table; RIGHT places them beside the date fields, far from the table.",
+    "density": "1-summary-week: LEFT shows chart, donut and table rows in the first screen; RIGHT shows one table row and a cut donut.",
+    "states": "9-phone: LEFT shows data on the first screen with filters collapsed; RIGHT is filled with filters and pushes totals below.",
+    "readability": "1-summary-week legend clips names and the sixth row on LEFT; 2-summary-month LEFT x labels collide; RIGHT axis is clean but its legend is below the fold.",
+    "overall": "9-phone and 1-summary-week: LEFT answers the question much sooner."
+   },
+   "verdict": {
+    "hierarchy": "left",
+    "grouping": "left",
+    "density": "left",
+    "states": "left",
+    "readability": "tie",
+    "overall": "left"
+   },
+   "why": "LEFT reaches the data far sooner, especially on the phone, despite its clipped donut legend.",
+   "worst_left": "Donut legend truncates names to 'Warehous...' and cuts the sixth row in half.",
+   "worst_right": "Phone screen is taken up by stacked filter controls before any total."
+  },
+  {
+   "id": "214",
+   "evidence": {
+    "hierarchy": "1-summary-week: both show Total and Billable directly under the filters.",
+    "grouping": "1-summary-week: LEFT keeps the date in the filter row; RIGHT splits it to the top corner, but puts the donut beside its table.",
+    "density": "1-summary-week: both show a similar number of rows and both chart and donut.",
+    "states": "10-changing-the-dates and 5-empty: RIGHT adds From/To fields but its date button drops the year ('Jan 1 – Jan 7' for 2024); phones are comparable.",
+    "readability": "1-summary-week: LEFT legend is clipped mid-row and truncated; RIGHT legend is complete with pattern keys; 2-summary-month LEFT axis labels collide, RIGHT's do not.",
+    "overall": "1-summary-week and 2-summary-month: clipped legend and colliding labels are visible defects on LEFT."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "tie",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT has no clipped legend or colliding axis labels, though its patterns are busy.",
+   "worst_left": "Donut legend is clipped in a fixed-height card, cutting a row in half.",
+   "worst_right": "Date button omits the year, so a 2024 range reads like the current year."
+  },
+  {
+   "id": "806",
+   "evidence": {
+    "hierarchy": "1-summary-week: both lead with Total then the chart under one filter row.",
+    "grouping": "1-summary-week: both use the same card layout with Group by on the table and donut beside it.",
+    "density": "1-summary-week: both show a similar amount of data; wrapped names on RIGHT cost little.",
+    "states": "9-phone: LEFT axis labels run together ('Nov 23Nov 24') and detail rows lack client; RIGHT has spaced labels, client and user, and a pinned weekly Total.",
+    "readability": "1-summary-week: RIGHT wraps long project names in full and offers 'Show as table'; LEFT truncates names in table and legend.",
+    "overall": "9-phone and 1-summary-week: RIGHT is more legible."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT shows long names in full and holds up clearly better on a phone.",
+   "worst_left": "Phone chart date labels overlap into one unreadable string.",
+   "worst_right": "On phone the weekly view shows barely one day column and wraps names onto three lines."
+  },
+  {
+   "id": "176",
+   "evidence": {
+    "hierarchy": "1-summary-week: both put Total and chart first under the filters.",
+    "grouping": "1-summary-week: LEFT keeps the date with the other filters; RIGHT detaches date and arrows in the top corner.",
+    "density": "1-summary-week: both show about the same rows, chart and donut.",
+    "states": "9-phone: LEFT has a clear filter sheet but colliding axis labels; RIGHT has clean labels but dates without year on desktop.",
+    "readability": "1-summary-week and 8-dark: LEFT numbers tie donut slices to the legend and hatching is clear; RIGHT uses many tiny patterns and a pale non-billable fill.",
+    "overall": "1-summary-week: LEFT's numbered donut and full dates are easier to read."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "left",
+    "density": "tie",
+    "states": "tie",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT's numbered donut and year-bearing date are easier to read than RIGHT's busy patterns.",
+   "worst_left": "Phone chart date labels run together.",
+   "worst_right": "Dense patterns on thin donut slices shimmer and cannot be told apart, and the date drops the year."
+  },
+  {
+   "id": "381",
+   "evidence": {
+    "hierarchy": "1-summary-week: both lead with Total and Billable above the chart.",
+    "grouping": "1-summary-week and 6-detailed: LEFT keeps Export CSV in the filter row in every view; RIGHT moves it into the totals card.",
+    "density": "1-summary-week: both show similar rows; RIGHT's share bars add little and take no extra useful space.",
+    "states": "9-phone: RIGHT cuts the weekly value to '2:38:0C', clips the 'Tue Nov 24' header and truncates 'Description contain'; LEFT pins Total cleanly.",
+    "readability": "1-summary-week: LEFT wraps the long project name and legend names in full; RIGHT truncates them and its share bars are very thin.",
+    "overall": "9-phone: RIGHT has visibly cut-off numbers."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "left",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT has no cut-off values on phone and shows long names in full.",
+   "worst_left": "Phone weekly view shows little more than one day column with names wrapped over three lines.",
+   "worst_right": "Phone weekly view slices a duration and a column header."
+  },
+  {
+   "id": "887",
+   "evidence": {
+    "hierarchy": "1-summary-week: both put Total first under the filters.",
+    "grouping": "1-summary-week: LEFT keeps date in the filter row; RIGHT detaches it to the top corner; LEFT moves Export into the card.",
+    "density": "1-summary-week: both show about the same number of rows with chart and donut.",
+    "states": "9-phone: LEFT cuts '2:38:00' and 'Tue Nov 24' and truncates the description placeholder; RIGHT clips less meaningfully and keeps a labelled Export CSV.",
+    "readability": "1-summary-week: LEFT numbered donut and hatched bars read without guessing; RIGHT's many small patterns and pale non-billable fill are harder.",
+    "overall": "Desktop views favour LEFT's clearer donut; the phone clipping counts against it."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "left",
+    "density": "tie",
+    "states": "right",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT is clearer on desktop through its numbered donut, though its phone weekly clipping needs fixing.",
+   "worst_left": "Phone weekly view cuts a duration to '2:38:0C'.",
+   "worst_right": "Busy donut patterns that are hard to match to the legend, and a date label without the year."
+  }
+ ]
+}

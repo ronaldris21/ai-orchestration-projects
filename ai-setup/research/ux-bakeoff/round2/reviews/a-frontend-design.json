@@ -1,0 +1,78 @@
+{
+ "id": "K3",
+ "findings": [
+  {
+   "severity": "blocking",
+   "page": "shared",
+   "file": "projects/hourglass/src/components/ui/notice.tsx",
+   "line": 43,
+   "what": "A notice with focus:true and no action takes focus back on every re-render. The inline ref callback calls el.focus() each time it is re-attached, and leaving the notice runs onBlur -> setHeld(false) -> re-render -> el.focus(). Keyboard and pointer users are pulled back until they dismiss it; hovering it (setHeld) also steals focus from wherever it is, and parent re-renders do the same.",
+   "input": "Team: revoke an invite or remove a member (or Projects: restore a project), then click the invite email or search field, or Tab away. Focus returns to the notice.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "projects",
+   "file": "projects/hourglass/src/components/catalog/use-list-filters.ts",
+   "line": 52,
+   "what": "setParams and a pending search debounce both build the URL from window.location.search, which does not change until the earlier navigation commits, so the later change drops the earlier one. setParams also neither cancels the search timer nor includes the typed query (setStatus does).",
+   "input": "/projects: type 'web' and within 250 ms pick a client: the timer navigates to ?q=web without client. Or pick a client, then click the Tracked header before the list loads: the URL ends as ?sort=tracked with no client.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "team",
+   "file": "projects/hourglass/src/app/(app)/team/invite-list.tsx",
+   "line": 31,
+   "what": "Revoke always reports success: revokeInviteAction returns void and ignores revokeInvite's refusal, and the new notice says 'revoked' after any resolved call.",
+   "input": "An admin leaves /team open, the owner demotes them, the admin confirms Revoke: the server refuses, the page says 'Invite for x revoked.', and the link still works.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "team",
+   "file": "projects/hourglass/src/app/(app)/team/invite-form.tsx",
+   "line": 65,
+   "what": "The new invite's card (link and Copy link) comes from useActionState and is not cleared when that invite is revoked, so it keeps offering a dead link.",
+   "input": "Invite a@b.co, then revoke it under Pending invites: the card still shows 'Invite created. Share the link below.' with a working Copy button.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "shared",
+   "file": "projects/hourglass/src/components/ui/notice.tsx",
+   "line": 28,
+   "what": "`held` stays true when the notice is removed while hovered or focused (no pointerleave, and React ignores the blur of a node it removes). NoticeBar stays mounted, so later notices never auto-dismiss.",
+   "input": "Click Dismiss on one notice, then change a member's role: that notice stays until it is dismissed or hovered and left.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "reports",
+   "file": "projects/hourglass/src/components/reports/report-filters.tsx",
+   "line": 69,
+   "what": "Removing a filter chip or pressing Clear filters unmounts the focused button and nothing moves focus, so it falls to the page body.",
+   "input": "Keyboard: Tab to 'Remove Billable only' and press Enter.",
+   "fix_size": "S"
+  },
+  {
+   "severity": "minor",
+   "page": "reports",
+   "file": "projects/hourglass/src/lib/reports/chart.ts",
+   "line": 90,
+   "what": "'Other' and the nameless group ((No client), (No tag), (No project)) get the same muted colour and can sit next to each other on the ring. The old adjacent-slices assertion was removed and nothing covers this pair.",
+   "input": "Summary grouped by client with more than 8 groups where (No client) is the last of the shown eight: it and Other form one grey run.",
+   "fix_size": "S"
+  }
+ ],
+ "brief_missing": [],
+ "verdict": "fix first",
+ "test_gaps": [
+  "No test that focus can leave a focus:true notice, or that a later notice still auto-dismisses",
+  "No browser spec for the Projects Tracked column, client filter, sort, URL round trip, match count or archive Undo (items 7-9)",
+  "No browser spec for Copy link confirmation or failure, revoke, or the people search from 10 members (items 12-13)",
+  "No browser spec for removing filter chips or Clear filters (item 18), or for keyboard use of the report date picker and the weekly week pick (item 16)",
+  "chart.test no longer checks adjacent slice colours, including two quiet slices",
+  "Removed assertions in reports, reports-detailed, reports-states and team specs otherwise have equivalent replacements or covered only the old layout"
+ ]
+}

@@ -1,0 +1,19 @@
+[
+ {"title":"For ai-setup: try the critic, and put checks first",
+  "text":["Two Opus agents with no history here read the evidence from both rounds and decided separately. They reached the same verdicts. Your pick for the app doesn't change them.",
+   "The score is out of 100, with weights fixed before the test: quality gain 35, cost 20, consistency 15, human help needed 10, new dependencies 8, works in other projects 7, upkeep 5. A tool needs 55 for a trial and 70 to be adopted, and two builds are still too few to adopt anything."],
+  "table":{"arms":true,"head":["Approach","Scores","Verdict","Why"],"rows":[
+   ["Plain build","52 and 56","Stays the default","Only D ever beat it, and only in round 2"],
+   ["A: frontend-design","50 and 54","Reject, it was a trial before","Not ahead of the plain build in either round"],
+   ["B: Impeccable","53 and 50","Reject","Too close to call in both rounds, and it brings a program and hooks to maintain"],
+   ["C: ready-made parts","43 and 47","Reject as a default","Not ahead in either round, and its reports download more code"],
+   ["D: critic loop","56 and 58","Trial, only just","Clearly ahead in round 2, clearly behind in round 1, about 40% more AI output"]]},
+  "after":["The trial would run on the next three tickets that change a layout. Blind judges compare each page before and after the critic, and the critic goes if it keeps failing to improve the page."]},
+ {"title":"The next checks should catch bugs that all five designs share",
+  "list":["Do every action twice, once with a refusal and once by keyboard. This targets the invite that stays on admin, the refused action shown as a success, and the lost focus.",
+   "Compare the screen with the test data: fail when cut names look the same, a chosen value is cut off, or labels overlap.",
+   "When a test is removed, name what replaces it. All five builders dropped the same color test, and three then shipped repeated chart colors.",
+   "Write the awkward cases into the ticket before building: past years, one item in several groups, permission lost halfway.",
+   "Keep the independent code review, with this bug list. A single reviewer missed about half of the bugs that all five designs share."],
+  "after":["Both agents suggest the same cheap next step: let blind judges compare D before and after its critic. That would show whether the critic made D better, or whether D was good from the start."]}
+]
