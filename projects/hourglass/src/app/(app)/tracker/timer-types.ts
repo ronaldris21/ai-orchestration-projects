@@ -5,9 +5,13 @@ export type RunningTimer = { id: string; description: string; billable: boolean;
 
 export type TimerSnapshot = { running: RunningTimer | null; serverNow: string };
 
+/**
+ * `other_workspace`: nothing was saved. The write was refused over the workspace of the page (src/lib/shown-workspace.ts),
+ * or a Stop found no timer here because it runs, or may run, in another one.
+ */
 export type TimerActionResult<T> =
   | { ok: true; value: T }
-  | { ok: false; error: string; code: "not_found" | "invalid" | "conflict"; field?: string };
+  | { ok: false; error: string; code: "not_found" | "invalid" | "conflict" | "other_workspace"; field?: string };
 
 type Failed = Extract<EntryResult<unknown>, { ok: false }>;
 

@@ -81,8 +81,7 @@ test("the day offset, the refusal and the overlap question use the newest times 
 
   // Overnight elsewhere: the untouched end is on the next day, and says so.
   await changeElsewhere(page, db, id, times(at("22:00", 3), at("01:00")), review);
-  await expect(editor(page)).toHaveCount(0); // the row moved to the day before
-  await review.getByTitle("Edit start, end and date").click();
+  await expect(editor(page)).toHaveCount(1); // the row is held where it was while the editor is open (CLK-413)
   await expect(field(page, "End time")).toHaveValue("01:00");
   await expect(editor(page).locator("sup")).toHaveText("+1");
 
@@ -94,10 +93,17 @@ test("the day offset, the refusal and the overlap question use the newest times 
   await save(page);
   await expect(page.getByTestId("entry-confirm-overlap")).toContainText("Workshop");
 
-  // A newer start takes the question with it: the next Save asks about the new times, and a start after the end is refused.
+  // A newer start takes the question with it: the next Save asks about the new times. The typed end now reads earlier than
+  // the start, so what it asks is whether the entry ends the next day (CLK-432).
   await changeElsewhere(page, db, id, times(at("12:45"), at("12:50")), review);
   await expect(page.getByTestId("entry-confirm")).toHaveCount(0);
   await expect(field(page, "Start time")).toHaveValue("12:45");
+  await save(page);
+  await expect(editor(page).getByTestId("overnight-confirm")).toContainText("ends the next day");
+
+  // A start on the typed end leaves no length: that question goes, and Save is refused.
+  await changeElsewhere(page, db, id, times(at("12:30"), at("12:50")), review);
+  await expect(editor(page).getByTestId("overnight-confirm")).toHaveCount(0);
   await save(page);
   await expect(editor(page).getByRole("alert")).toContainText("End time must be after start time.");
 
@@ -114,8 +120,8 @@ test("a typed time that the server's newer date would stretch to days is refused
   await save(page);
   await expect.poll(() => storedRange(db, id)).toEqual([at("09:00"), at("10:30")]);
 
-  // The tab reads the move to three days before, but its row keeps its own times (CLK-413).
-  await changeElsewhere(page, db, id, times(at("09:00", 5), at("10:30", 5)));
+  // Moved to three days before, and not read by this tab: its editor still holds the old date.
+  await db`update time_entries set ${db(times(at("09:00", 5), at("10:30", 5)))} where id = ${id}`;
   const moved = await stored(db, id);
   await theRow(page).getByTitle("Edit start, end and date").click();
   await field(page, "End time").fill("11:00");
@@ -133,7 +139,7 @@ test("a row this tab has already edited sends only the typed time (CLK-418)", as
   // Answered, not only stored: a focus read asked before the answer gives way to the answer's page.
   await expect(field(page, "End time")).toHaveCount(0);
 
-  // The row goes on showing this tab's own times (CLK-413), so the editor can't know the newer start.
+  // The read takes over from this tab's own edit (CLK-413), so the editor opens on the newer start.
   await changeElsewhere(page, db, id, times(at("08:00"), at("10:30")));
   await expectLengthOfTimes(page);
   await theRow(page).getByTitle("Edit start, end and date").click();

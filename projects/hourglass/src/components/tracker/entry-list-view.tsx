@@ -2,16 +2,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { attempt } from "@/lib/action-failure";
 import { useFormat } from "@/lib/format/provider";
 import { addDays, groupEntriesByWeekAndDay, startOfLocalDay, type DayGroup } from "@/lib/time";
 import { applyEdits } from "./entry-edits";
 import { EntryRow, type EntryView } from "./entry-row";
 import { EntryToasts } from "./entry-toasts";
+import { HoldableRow, useHeldRows } from "./row-hold";
 import { useTimerRunning } from "./timer-running";
 import { useEntryActions, type RowActions } from "./use-entry-actions";
 import type { EntryPage as Page } from "@/app/(app)/tracker/entry-list-actions";
 
-type Load = (date: string) => Promise<{ ok: true; value: Page } | { ok: false }>;
+type Load = (date: string) => Promise<{ ok: true; value: Page } | { ok: false; error?: string }>;
 
 type Props = {
   firstPage: Page;
@@ -20,13 +22,13 @@ type Props = {
   now: Date;
 };
 
+type Source = Omit<Props, "now"> & Pick<ReturnType<typeof useEntryActions>, "readAsked">;
+
 /**
  * What the list holds: everything from `from` on. `empty` is the range "Load more" was last asked for when that came back
  * empty. A newer server page means a write, which may have filled it, so it is forgotten then.
  */
 type List = Page & { empty?: { label: string; before: string } };
-/** The browser's last read of the list, with the server's page that was on screen when it was asked for. */
-type Read = { list: List; under: Page };
 
 /**
  * `next`, with the object from `prev` for every entry that has not changed: its memoized row does not render again. With
@@ -43,28 +45,31 @@ function keepUnchanged(prev: EntryView[], next: EntryView[]): EntryView[] {
 
 /**
  * The list on screen. The server's page covers the last two weeks and comes again after a write; a read by the browser
- * replaces it until then. A list that reaches further back than a newer page is that page, followed by what the last read
- * holds from before it, until it has been read again: a read that fails never hides what the page shows.
+ * replaces it while it is the newer of the two, which the order they arrive in does not tell (`readAt`, CLK-413). A list
+ * that reaches further back than a newer page is that page, followed by what the last read holds from before it, until it
+ * has been read again: a read that fails never hides what the page shows.
  */
-function listOnScreen(page: Page, read: Read | undefined, timeZone: string): List {
-  if (!read || read.list.workspaceId !== page.workspaceId) return page;
-  if (read.under === page) return read.list;
-  const recent = keepUnchanged(read.list.entries, page.entries);
-  if (read.list.from >= page.from) return { ...page, entries: recent };
+function listOnScreen(page: Page, read: List | undefined, timeZone: string): List {
+  if (!read || read.workspaceId !== page.workspaceId) return page;
+  if (read.readAt >= page.readAt) return read;
+  const recent = keepUnchanged(read.entries, page.entries);
+  if (read.from >= page.from) return { ...page, entries: recent };
   const start = startOfLocalDay(page.from, timeZone);
-  return { ...read.list, entries: [...recent, ...read.list.entries.filter((e) => e.startedAt < start)], empty: undefined };
+  return { ...read, entries: [...recent, ...read.entries.filter((e) => e.startedAt < start)], empty: undefined };
 }
 
 /**
  * The list, and how it moves: "Load more" adds two weeks to it, and it is read again as one range, from its oldest
  * loaded day on, when the tab gets focus, or when the server's page comes again and does not reach that far back. So a
  * write, here or in another tab, shows wherever its date falls. An answer for another workspace than the page's is dropped.
+ * A read that goes on screen takes over from this tab's earlier edits (`readAsked`).
  */
-function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, onPage: () => void) {
+function useEntryList({ firstPage, loadOlder, loadSince, readAsked }: Source, onPage: () => void) {
   const fmt = useFormat();
   const { timeZone } = fmt;
-  const [read, setRead] = useState<Read>();
+  const [read, setRead] = useState<List>();
   const [loading, startLoading] = useTransition();
+  const [problem, setProblem] = useState<string>();
   const list = useMemo(() => listOnScreen(firstPage, read, timeZone), [firstPage, read, timeZone]);
   const latest = useRef({ page: firstPage, list });
   useEffect(() => {
@@ -77,6 +82,7 @@ function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, o
   const readAgain = useCallback(() => {
     const ask = async (): Promise<boolean> => {
       const { page: under, list: asked } = latest.current;
+      const onScreen = readAsked();
       const result = await loadSince(asked.from).catch(() => undefined); // offline: the next focus or write reads it
       if (!result?.ok || result.value.workspaceId !== under.workspaceId) return false;
       // "Load more" landed while this was on its way: the answer is short of what is shown, so ask again.
@@ -84,11 +90,12 @@ function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, o
       const { entries: shown, empty } = latest.current.list;
       const entries = keepUnchanged(shown, result.value.entries);
       const stillEmpty = empty && !entries.some((e) => e.startedAt < startOfLocalDay(empty.before, timeZone));
-      setRead({ list: { ...result.value, entries, empty: stillEmpty ? empty : undefined }, under });
+      setRead({ ...result.value, entries, empty: stillEmpty ? empty : undefined });
+      onScreen(result.value.entries, startOfLocalDay(result.value.from, timeZone));
       return true;
     };
     return ask();
-  }, [loadSince, timeZone]);
+  }, [loadSince, readAsked, timeZone]);
 
   const settle = useCallback(
     (done: boolean) => {
@@ -112,17 +119,20 @@ function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, o
 
   function loadMore(now: Date) {
     const before = list.from;
+    setProblem(undefined);
     startLoading(async () => {
-      const result = await loadOlder(before);
-      if (!result.ok || result.value.workspaceId !== latest.current.page.workspaceId) return;
+      const result = await attempt<Awaited<ReturnType<Load>>>(() => loadOlder(before), { tried: "load more entries", done: null }, (error) => ({ ok: false, error }));
+      if (!result.ok) return setProblem(result.error);
+      if (result.value.workspaceId !== latest.current.page.workspaceId) return;
       const { entries, from, hasOlder, workspaceId } = result.value;
-      const { page: under, list: shown } = latest.current;
+      const { list: shown } = latest.current;
       const empty = entries.length ? undefined : { label: fmt.dateRange(from, addDays(before, -1), now), before };
-      setRead({ list: { entries: [...shown.entries, ...entries], from, hasOlder, workspaceId, empty }, under });
+      // What was shown is the older part, so the whole is as new as that.
+      setRead({ entries: [...shown.entries, ...entries], from, hasOlder, workspaceId, empty, readAt: shown.readAt });
     });
   }
 
-  return { list, loading, loadMore };
+  return { list, loading, loadMore, problem };
 }
 
 export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
@@ -136,12 +146,11 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
   const releaseStopped = useCallback(() => {
     if (!runningRef.current) release();
   }, [release]);
-  const { list, loading, loadMore } = useEntryList({ firstPage, loadOlder, loadSince }, releaseStopped);
-  const { edits, actions, toasts, dismiss } = useEntryActions();
-  const weeks = useMemo(
-    () => groupEntriesByWeekAndDay(applyEdits(list.entries, edits), { timeZone, weekStartsOn, now }),
-    [list.entries, edits, timeZone, weekStartsOn, now],
-  );
+  const { edits, actions, toasts, dismiss, readAsked } = useEntryActions();
+  const { list, loading, loadMore, problem } = useEntryList({ firstPage, loadOlder, loadSince, readAsked }, releaseStopped);
+  const shown = useMemo(() => applyEdits(list.entries, edits), [list.entries, edits]);
+  const { placed, current, hold } = useHeldRows(shown, list.workspaceId, edits.removed);
+  const weeks = useMemo(() => groupEntriesByWeekAndDay(placed, { timeZone, weekStartsOn, now }), [placed, timeZone, weekStartsOn, now]);
   const { hasOlder } = list;
   const emptyRange = list.empty?.label;
 
@@ -172,16 +181,17 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
                 </p>
               </div>
               {week.days.map((day) => (
-                <DayCard key={day.date} day={day} now={now} timeZone={timeZone} actions={actions} />
+                <DayCard key={day.date} day={day} now={now} timeZone={timeZone} actions={actions} hold={hold} current={current} />
               ))}
             </div>
           ))}
           {emptyRange && <p className="text-center text-sm text-muted-foreground" role="status">Nothing tracked {emptyRange}.</p>}
           {hasOlder ? (
-            <div className="flex justify-center">
+            <div className="flex flex-col items-center gap-2">
               <Button variant="outline" onClick={() => loadMore(now)} disabled={loading}>
                 {loading ? "Loading…" : "Load more"}
               </Button>
+              {problem && <p role="alert" className="text-center text-sm text-destructive">{problem}</p>}
             </div>
           ) : (
             <p data-testid="entry-list-end" className="text-center text-sm text-muted-foreground">No older entries.</p>
@@ -193,7 +203,9 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
   );
 }
 
-function DayCard({ day, now, timeZone, actions }: { day: DayGroup<EntryView>; now: Date; timeZone: string; actions: RowActions }) {
+type DayProps = { day: DayGroup<EntryView>; now: Date; timeZone: string; actions: RowActions } & Pick<ReturnType<typeof useHeldRows>, "hold" | "current">;
+
+function DayCard({ day, now, timeZone, actions, hold, current }: DayProps) {
   const fmt = useFormat();
   return (
     <article data-testid="entry-day" className="overflow-hidden rounded-lg border bg-card shadow-xs [contain-intrinsic-size:auto_12rem] [content-visibility:auto]">
@@ -205,7 +217,9 @@ function DayCard({ day, now, timeZone, actions }: { day: DayGroup<EntryView>; no
       </header>
       <ul className="@container divide-y">
         {day.entries.map((entry) => (
-          <EntryRow key={entry.id} entry={entry} timeZone={timeZone} actions={actions} />
+          <HoldableRow key={entry.id} id={entry.id} hold={hold}>
+            <EntryRow entry={current.get(entry.id) ?? entry} timeZone={timeZone} actions={actions} />
+          </HoldableRow>
         ))}
       </ul>
     </article>

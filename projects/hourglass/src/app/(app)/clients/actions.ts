@@ -54,10 +54,11 @@ export async function undoArchiveClientAction(id: unknown, claim: unknown): Prom
   return { ok: true, restored: r.value.restored };
 }
 
-export async function restoreClientAction(id: unknown): Promise<RestoreResult> {
-  const r = await restoreClient(await getContext(), str(id));
-  if (!r.ok) return { ok: false, error: r.error, message: r.message };
+export async function restoreClientAction(id: unknown, expectedWithIt?: unknown): Promise<RestoreResult> {
+  const r = await restoreClient(await getContext(), str(id), expectedWithIt);
+  // Also after a refusal: the list behind the message is out of date.
   revalidateCatalog();
+  if (!r.ok) return { ok: false, error: r.error, message: r.message };
   return { ok: true, archivedProjects: r.value.archivedProjects };
 }
 

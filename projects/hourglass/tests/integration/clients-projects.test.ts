@@ -11,6 +11,7 @@ const projectsMod = await import("@/server/projects");
 const {
   activeProjectCounts,
   archiveClient,
+  archivedWithClients,
   createClient,
   deleteClient,
   getClient,
@@ -506,6 +507,97 @@ describe("archiving a client cascades to its active projects (CLK-154)", () => {
       });
       expect(await stamps(client.id)).toEqual(before);
       expect(unwrap(await archiveClient(owner, client.id, 3)).projectIds).toHaveLength(3);
+    });
+  });
+
+  describe("Restore offers the projects archived with the client (CLK-193)", () => {
+    /** A client archived with two projects, beside one archived by hand earlier and one by hand later. */
+    async function archivedEarlierAndLater(label: string) {
+      const seeded = await seed(wsA, label);
+      const { owner, client } = seeded;
+      const later = unwrap(await createProject(owner, { name: `${label} Later`, clientId: client.id }));
+      unwrap(await archiveClient(owner, client.id));
+      unwrap(await restoreProject(owner, later.id));
+      unwrap(await archiveProject(owner, later.id));
+      return { ...seeded, later };
+    }
+
+    async function allArchivedAt(clientId: string) {
+      return sql`
+        select id, archived_at::text from clients where id = ${clientId}
+        union all select id, archived_at::text from projects where client_id = ${clientId}
+        order by id`;
+    }
+
+    it("counts only the projects that carry the client's stamp, in the caller's workspace", async () => {
+      const { owner, client, other, elsewhere } = await archivedEarlierAndLater("offer-count");
+      // Its only project was archived by hand before the client was, so nothing went with it.
+      unwrap(await archiveProject(owner, elsewhere.id));
+      unwrap(await archiveClient(owner, other.id));
+
+      const offers = await archivedWithClients(owner);
+      expect(offers[client.id]?.count).toBe(2);
+      expect(offers[other.id]).toBeUndefined();
+      expect((await archivedWithClients(ctx(wsB)))[client.id]).toBeUndefined();
+    });
+
+    it("restoring both brings back exactly the stamped projects; those archived alone, earlier or later, stay", async () => {
+      const { owner, client, one, two, old, later } = await archivedEarlierAndLater("offer-both");
+      const offer = (await archivedWithClients(owner))[client.id]!;
+
+      expect(unwrap(await undoArchiveClient(owner, client.id, offer)).restored).toBe(2);
+      expect(await archivedAt("clients", client.id)).toBeNull();
+      expect(await archivedAt("projects", one.id)).toBeNull();
+      expect(await archivedAt("projects", two.id)).toBeNull();
+      expect(await archivedAt("projects", old.id)).not.toBeNull();
+      expect(await archivedAt("projects", later.id)).not.toBeNull();
+      expect((await archivedWithClients(owner))[client.id]).toBeUndefined();
+    });
+
+    it("restores nothing when the caller saw another number of projects archived with the client", async () => {
+      const { owner, client } = await archivedEarlierAndLater("offer-stale");
+      const before = await allArchivedAt(client.id);
+
+      expect(await restoreClient(owner, client.id, 0)).toMatchObject({
+        ok: false,
+        error: "invalid",
+        message: expect.stringContaining("2 projects archived with it"),
+      });
+      expect(await restoreClient(ctx(wsA, "member"), client.id, 2)).toMatchObject({ ok: false, error: "forbidden" });
+      expect(await restoreClient(ctx(wsB), client.id, 2)).toMatchObject({ ok: false, error: "not_found" });
+      expect(await restoreClient(owner, client.id, "2")).toMatchObject({ ok: false, error: "invalid" });
+      expect(await allArchivedAt(client.id)).toEqual(before);
+
+      // "Client only" states no number, and leaves every project as it was.
+      expect(unwrap(await restoreClient(owner, client.id)).archivedProjects).toBe(4);
+      expect(await archivedAt("clients", client.id)).toBeNull();
+    });
+
+    it("two people restoring both at once: one takes effect", async () => {
+      const { owner, client, one, two } = await archivedEarlierAndLater("offer-race");
+      const offer = (await archivedWithClients(owner))[client.id]!;
+
+      const both = await Promise.all([undoArchiveClient(owner, client.id, offer), undoArchiveClient(owner, client.id, offer)]);
+      expect(both.map((r) => r.ok).toSorted()).toEqual([false, true]);
+      expect(await archivedAt("clients", client.id)).toBeNull();
+      expect(await archivedAt("projects", one.id)).toBeNull();
+      expect(await archivedAt("projects", two.id)).toBeNull();
+    });
+
+    it("one restoring both while another restores the client only: never some of the projects", async () => {
+      for (const round of [1, 2, 3, 4]) {
+        const { owner, client, one, two } = await archivedEarlierAndLater(`offer-mixed-${round}`);
+        const offer = (await archivedWithClients(owner))[client.id]!;
+
+        const calls = [() => undoArchiveClient(owner, client.id, offer), () => restoreClient(owner, client.id)] as const;
+        const [first, second] = round % 2 ? calls : ([calls[1], calls[0]] as const);
+        const results = await Promise.all([first(), second()]);
+        const both = results[round % 2 ? 0 : 1]!;
+
+        expect(await archivedAt("clients", client.id)).toBeNull();
+        const stayed = [await archivedAt("projects", one.id), await archivedAt("projects", two.id)].map((at) => at !== null);
+        expect(stayed).toEqual([!both.ok, !both.ok]);
+      }
     });
   });
 

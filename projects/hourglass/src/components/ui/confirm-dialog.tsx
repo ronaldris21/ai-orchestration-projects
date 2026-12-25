@@ -15,6 +15,10 @@ export type ConfirmRequest = {
   errorTestId?: string;
   /** Resolves to a refusal message to show inside the dialog (it stays open), or null once the action is done. */
   run: () => Promise<string | null>;
+  /** A second way to go ahead, between Cancel and the confirm button. */
+  alternative?: { label: string; run: () => Promise<string | null> };
+  /** Focus starts on the confirm button, so Enter is that answer. Only for a question that loses nothing. */
+  focusConfirm?: boolean;
 };
 
 type Props = {
@@ -25,14 +29,53 @@ type Props = {
   returnFocus?: React.RefObject<HTMLElement | null>;
 };
 
-/** Asks before an action that is hard to take back. Focus starts on Cancel; Esc and the backdrop cancel. */
+type Answer = "confirm" | "alternative";
+
+type AnswersProps = {
+  shown: ConfirmRequest | null;
+  /** The answer in flight: its button spins and the others wait. */
+  running: Answer | null;
+  onCancel: () => void;
+  onAnswer: (answer: Answer) => void;
+  cancelRef: React.Ref<HTMLButtonElement>;
+  confirmRef: React.Ref<HTMLButtonElement>;
+};
+
+function Answers({ shown, running, onCancel, onAnswer, cancelRef, confirmRef }: AnswersProps) {
+  const waiting = running !== null;
+  return (
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button ref={cancelRef} variant="ghost" onClick={onCancel} disabled={waiting}>
+        Cancel
+      </Button>
+      {shown?.alternative && (
+        <Button data-alternative variant="outline" onClick={() => onAnswer("alternative")} pending={running === "alternative"} disabled={waiting}>
+          {shown.alternative.label}
+        </Button>
+      )}
+      <Button
+        ref={confirmRef}
+        variant={shown?.tone === "default" ? "default" : "destructive-solid"}
+        onClick={() => onAnswer("confirm")}
+        pending={running === "confirm"}
+        disabled={waiting}
+      >
+        {shown?.confirmLabel}
+      </Button>
+    </div>
+  );
+}
+
+/** Asks before an action that is hard to take back. Focus starts on Cancel unless asked otherwise; Esc and the backdrop cancel. */
 export function ConfirmDialog({ request, onClose, returnFocus }: Props) {
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   // Keep the last question while the dialog animates closed, so its text doesn't blank out.
   const [shown, setShown] = useState(request);
   if (request && request !== shown) setShown(request);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [answered, setAnswered] = useState<Answer>("confirm");
 
   function close() {
     if (pending) return;
@@ -40,10 +83,12 @@ export function ConfirmDialog({ request, onClose, returnFocus }: Props) {
     onClose();
   }
 
-  function confirm() {
-    if (!request) return;
+  function answer(chosen: Answer) {
+    const run = chosen === "confirm" ? request?.run : request?.alternative?.run;
+    if (!run) return;
+    setAnswered(chosen);
     startTransition(async () => {
-      const refusal = await request.run();
+      const refusal = await run();
       if (refusal) setError(refusal);
       else {
         setError(null);
@@ -54,20 +99,13 @@ export function ConfirmDialog({ request, onClose, returnFocus }: Props) {
 
   return (
     <Dialog open={request !== null} onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-w-sm" initialFocus={cancelRef} finalFocus={returnFocus} aria-busy={pending || undefined}>
+      <DialogContent className="max-w-sm has-data-alternative:max-w-md has-data-alternative:wrap-anywhere" initialFocus={shown?.focusConfirm ? confirmRef : cancelRef} finalFocus={returnFocus} aria-busy={pending || undefined}>
         <div className="flex flex-col gap-2">
           <DialogTitle>{shown?.title}</DialogTitle>
           <DialogPrimitive.Description className="text-sm text-muted-foreground">{shown?.description}</DialogPrimitive.Description>
         </div>
         <FormError message={error} testId={shown?.errorTestId} />
-        <div className="flex justify-end gap-2">
-          <Button ref={cancelRef} variant="ghost" onClick={close} disabled={pending}>
-            Cancel
-          </Button>
-          <Button variant={shown?.tone === "default" ? "default" : "destructive-solid"} onClick={confirm} pending={pending}>
-            {shown?.confirmLabel}
-          </Button>
-        </div>
+        <Answers shown={shown} running={pending ? answered : null} onCancel={close} onAnswer={answer} cancelRef={cancelRef} confirmRef={confirmRef} />
       </DialogContent>
     </Dialog>
   );

@@ -1,8 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
+import { findMyTimer } from "@/server/account";
 import { isUuid } from "@/server/catalog-common";
+import { getSession } from "@/server/context";
 import { displayRefs } from "@/server/entry-refs";
 import { createEntry, getRunning, startTimer, updateRunningTimer, type EntryResult, type EntryView } from "@/server/time-entries";
 import { sincePress } from "@/server/time-entry-input";
@@ -36,6 +39,16 @@ async function runningAfter(id: string): Promise<TimerActionResult<RunningTimer>
 export async function getTimerAction(): Promise<TimerSnapshot> {
   const running = await getRunning();
   return { running: running ? toRunning(running) : null, serverNow: new Date().toISOString() };
+}
+
+/**
+ * Where the caller's own timer runs, after a Stop that did not find it. It asks for no workspace on purpose, so that a
+ * page that shows another one than the session's gets an answer too.
+ */
+export async function findMyTimerAction(): ReturnType<typeof findMyTimer> {
+  const session = await getSession();
+  if (!session) redirect("/login");
+  return findMyTimer(session);
 }
 
 /**

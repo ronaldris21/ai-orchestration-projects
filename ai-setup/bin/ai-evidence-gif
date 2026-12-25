@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# ai-evidence-gif <ticket ID>   records the ticket's flow with the project's own command and keeps it as one local GIF.
+# Config: "evidence": {"record": "<command>"}. It runs in the project folder as `EVIDENCE_DIR=<folder> <command> <ID>`
+# and has to exit 0 and leave exactly one .webm somewhere under that folder.
+# Needs a clean tree and a green CI record for HEAD. Writes <ID>-<sha12>.gif to .ai-setup/.state/evidence/ of the
+# project in the main checkout and prints its path. Nothing leaves the machine.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); . "$here/_ai-lib.sh"
+die() { echo "ai-evidence-gif: $*" >&2; exit 1; }
+idre='[A-Za-z][A-Za-z0-9]*-[0123456789]+[a-z]?'
+
+[ $# -eq 1 ] && [[ $1 =~ ^$idre$ ]] || die "usage: ai-evidence-gif <ticket ID>"
+id=$1
+ai_locate "$PWD" || die "run inside an ai-setup project"
+record=$(jq -r '.evidence.record // empty' "$AI_CONFIG") || die "cannot read $AI_CONFIG"
+[ -n "$record" ] || { echo "ai-evidence-gif: not configured (no evidence.record in $AI_CONFIG): nothing recorded"; exit 0; }
+# Clean as ai-setup/tests/run-all.sh judges it: a personal ignore file hides nothing.
+dirty=$(git -C "$AI_ROOT" status --porcelain && git -C "$AI_ROOT" ls-files --others --exclude-per-directory=.gitignore) ||
+  die "cannot read the tree's state"
+[ -z "$dirty" ] || die "the tree is not clean, and the GIF is named for a commit: commit or remove what git status shows"
+sha=$(git -C "$AI_ROOT" rev-parse --verify 'HEAD^{commit}') || die "cannot read HEAD"
+"$here/ai-ci-record" "$sha" "$AI_PROJECT_DIR" >/dev/null || die "run CI on this commit first"
+command -v ffmpeg >/dev/null ||
+  die "ffmpeg is not installed: install it (macOS: brew install ffmpeg; Debian or Ubuntu: sudo apt install ffmpeg), then run this again"
+out=$(cd "$AI_MAIN/$AI_PROJECT_REL" && pwd -P)/.ai-setup/.state/evidence || die "no project folder in the main checkout"
+
+tmproot=${TMPDIR:-/tmp}; tmproot=${tmproot%/}
+# Leftovers of runs that were killed. -mmin, because BSD find rounds -mtime up to whole days.
+find "$tmproot/" -mindepth 1 -maxdepth 1 -type d -name 'ai-evidence.??????' -user "$(id -u)" -mmin +1440 \
+  -exec rm -rf {} + 2>/dev/null || true
+tmp=""
+trap '[ -z "$tmp" ] || rm -rf "$tmp"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+tmp=$(mktemp -d "$tmproot/ai-evidence.XXXXXX") || die "cannot make a temporary folder"
+mkdir "$tmp/record"
+(cd "$AI_PROJECT_DIR" && EVIDENCE_DIR="$tmp/record" bash -c "$record \"\$1\"" ai-evidence-gif "$id") </dev/null >&2 ||
+  die "the record command failed: $record $id"
+video=$(find "$tmp/record" -type f -name '*.webm')
+count=$(printf '%s' "$video" | grep -c .) || true
+[ "$count" = 1 ] || die "the record command has to leave exactly one .webm, and left $count"
+ffmpeg -nostdin -loglevel error -t 15 -i "$video" -map_metadata -1 \
+  -vf 'mpdecimate=hi=768:lo=320:frac=0.1,fps=10,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle' \
+  "$tmp/out.gif" >&2 && [ -s "$tmp/out.gif" ] || die "ffmpeg made no GIF"
+gif=$out/$id-${sha:0:12}.gif
+mkdir -p "$out" && mv -f "$tmp/out.gif" "$gif" || die "cannot write $gif"
+
+# Newest first, keep at most 20 files and 50 MB, always the one just made. Only regular files with our names are ours.
+kept=1 bytes=$(($(wc -c <"$gif"))) full=0
+while IFS= read -r name; do
+  f=$out/$name
+  [[ $name =~ ^$idre-[0123456789abcdef]{12}\.gif$ ]] && [ "$f" != "$gif" ] && [ -f "$f" ] && [ ! -L "$f" ] || continue
+  size=$(wc -c 2>/dev/null <"$f") || continue   # another run's prune got there first
+  if [ $full = 0 ] && [ $kept -lt 20 ] && [ $((bytes + size)) -le 52428800 ]; then
+    kept=$((kept + 1)) bytes=$((bytes + size))
+  else
+    full=1; rm -f "$f"
+  fi
+done < <(ls -1t "$out")
+echo "$gif"

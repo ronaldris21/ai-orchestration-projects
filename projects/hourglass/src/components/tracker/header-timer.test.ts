@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getTimerAction } from "@/app/(app)/tracker/actions";
+import { findMyTimerAction, getTimerAction } from "@/app/(app)/tracker/actions";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { FormatProvider } from "@/lib/format/provider";
 import { type StopIntent, stopIntent } from "@/lib/stop-intent";
@@ -10,8 +10,8 @@ import { HeaderTimer } from "./header-timer";
 import { NO_ANSWER, sendStop, type StopAnswer } from "./send-stop";
 
 const route = vi.hoisted(() => ({ pathname: "/tags", refresh: vi.fn() }));
-vi.mock("next/navigation", () => ({ usePathname: () => route.pathname, useRouter: () => ({ refresh: route.refresh }) }));
-vi.mock("@/app/(app)/tracker/actions", () => ({ getTimerAction: vi.fn() }));
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), usePathname: () => route.pathname, useRouter: () => ({ refresh: route.refresh }) }));
+vi.mock("@/app/(app)/tracker/actions", () => ({ findMyTimerAction: vi.fn(), getTimerAction: vi.fn() }));
 vi.mock("./send-stop", async (original) => ({ ...(await original<typeof import("./send-stop")>()), sendStop: vi.fn() }));
 
 const NOW = "2026-03-09T12:00:00.000Z";
@@ -43,6 +43,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date(NOW) });
   vi.mocked(getTimerAction).mockReset();
   vi.mocked(sendStop).mockReset();
+  vi.mocked(findMyTimerAction).mockReset();
   route.refresh.mockReset();
   document.cookie = "hourglass-stopping=; Path=/; Max-Age=0";
   route.pathname = "/tags";
@@ -185,5 +186,79 @@ describe("HeaderTimer", () => {
     await act(async () => answer({ ok: true, value: { durationSeconds: 3598, discarded: false } }));
     expect(chip()).toBeNull();
     expect(keptStop()).toBeNull();
+  });
+});
+
+describe("a Stop that did not reach the timer", () => {
+  const refused = (digest: string) => Object.assign(new Error("hidden"), { digest });
+  const IN_ACME = "Your timer is still running in Acme. Switch to Acme to stop it.";
+  const said = () => screen.queryByRole("alert")?.textContent ?? null;
+
+  /** Presses Stop, refused for the page's workspace, while the timer runs in Acme. */
+  async function refusedStop() {
+    vi.mocked(sendStop).mockRejectedValue(refused("WORKSPACE_CHANGED"));
+    vi.mocked(findMyTimerAction).mockResolvedValue({ id: "a", workspaceName: "Acme", here: false });
+    const layoutRead = running("a", "Deep work");
+    const view = render(header(layoutRead));
+    fireEvent.click(stopButton());
+    await aMoment();
+    return { layoutRead, view };
+  }
+
+  it("says where it runs, keeps the chip, and draws nothing again", async () => {
+    await refusedStop();
+    expect(said()).toBe(IN_ACME);
+    expect(chip()).not.toBeNull();
+    expect(looksPending()).toBe(false);
+    expect(keptStop()).toBeNull();
+    expect(route.refresh).not.toHaveBeenCalled();
+    expect(getTimerAction).not.toHaveBeenCalled();
+  });
+
+  it("stays until it is closed", async () => {
+    await refusedStop();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(said()).toBe(IN_ACME);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(said()).toBeNull();
+  });
+
+  it("goes with a Stop that gets through", async () => {
+    await refusedStop();
+    vi.mocked(sendStop).mockResolvedValue({ ok: true, value: { durationSeconds: 3600, discarded: false } });
+    fireEvent.click(stopButton());
+    await settle();
+    expect(said()).toBeNull();
+    expect(chip()).toBeNull();
+  });
+
+  it("goes when the page is drawn again in the workspace the timer runs in, and stays when it is drawn in another", async () => {
+    const { view } = await refusedStop();
+    view.rerender(header(IDLE));
+    await settle();
+    expect(said()).toBe(IN_ACME);
+
+    vi.mocked(findMyTimerAction).mockResolvedValue({ id: "a", workspaceName: "Acme", here: true });
+    view.rerender(header(running("a", "Deep work")));
+    await settle();
+    expect(said()).toBeNull();
+  });
+
+  it("goes when the page finds the timer gone because it has ended", async () => {
+    await refusedStop();
+    vi.mocked(findMyTimerAction).mockResolvedValue(null);
+    vi.mocked(getTimerAction).mockResolvedValue(IDLE);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await settle();
+    expect(said()).toBeNull();
+  });
+
+  it("keeps the chip and says nothing when a read on focus is refused", async () => {
+    render(header(running("a", "Deep work")));
+    vi.mocked(getTimerAction).mockRejectedValue(refused("WORKSPACE_CHANGED"));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(chip()).not.toBeNull();
+    expect(said()).toBeNull();
+    expect(route.refresh).not.toHaveBeenCalled();
   });
 });

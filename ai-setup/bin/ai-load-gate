@@ -1,21 +1,88 @@
 #!/usr/bin/env node
-// ai-load-gate --check [--cwd DIR] | --wait [--cwd DIR] | --node-options | --env-line
+// ai-load-gate --check [--cwd DIR] | --wait [--cwd DIR] [-- COMMAND [ARGS]] | --node-options | --env-line
 // Host-load gate for heavy local test runs (classes host-overload-test-run, local-run-host-load). The gate itself is
 // the NODE_OPTIONS preload in lib/load-gate; this CLI installs its stable copy and answers "would a heavy run be
 // refused right now?" for hooks. --check exits 75 (and prints why) while a full CI runs or the 1-min loadavg exceeds
 // the threshold. --wait blocks until two polls in a row are clear (exit 0), for at most 9 minutes (then 75).
+// --wait -- COMMAND then runs it: no shell, the caller's folder, stdin and output, and its exit code (128+n for a
+// signal; 126 or 127 when it can't be started). The gate's own lines go to stderr. Any other argument exits 2, and so
+// does a command that would not stay under the load gate: nothing is run.
 "use strict";
+const os = require("node:os");
 const core = require("../lib/load-gate/core.cjs");
 
 const args = process.argv.slice(2);
 const mode = args[0];
 const stateDir = core.defaultStateDir();
-const at = args.indexOf("--cwd");
-const cwd = at >= 0 && args[at + 1] ? args[at + 1] : process.cwd();
 
 function usage() {
-  process.stderr.write("usage: ai-load-gate --check [--cwd DIR] | --wait [--cwd DIR] | --node-options | --env-line\n");
+  process.stderr.write("usage: ai-load-gate --check [--cwd DIR] | --wait [--cwd DIR] [-- COMMAND [ARGS]] | --node-options | --env-line\n");
   process.exit(2);
+}
+
+// An argument that is ignored reads as done, so a run that never happened passes for a green one.
+let dir;
+let command = null;
+for (let i = 1; i < args.length; i++) {
+  if (args[i] === "--cwd" && (mode === "--check" || mode === "--wait") && args[i + 1] !== "--") {
+    const value = args[++i];
+    dir ??= value ?? "";
+  } else if (args[i] === "--" && mode === "--wait" && args[i + 1]) {
+    command = args.slice(i + 1);
+    break;
+  } else {
+    usage();
+  }
+}
+const cwd = dir || process.cwd();
+
+// What this starts stays under the load gate. A command that would not is judged on its words, as the shell expanded
+// them, and is refused before any wait.
+function leavesGate(words) {
+  const inherited = process.env.NODE_OPTIONS || "";
+  return words.some((word, i) => {
+    if (/^(-\w*u|--unset=)NODE_OPTIONS/.test(word)) return true;
+    if (word === "NODE_OPTIONS") return /^(-\w*u|--unset)$/.test(words[i - 1]);
+    if (word.startsWith("NODE_OPTIONS=")) return !(inherited && word.includes(inherited));
+    return /(^|\/)env$/.test(word) && envClears(words.slice(i + 1));
+  });
+}
+
+// env's own options, up to the command it runs.
+function envClears(words) {
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (/^(-$|-[0v]*i|--ignore-environment$)/.test(word)) return true;
+    const split = /^(?:-[0v]*S|--split-string=?)(.*)$/.exec(word);
+    if (split) return leavesGate(["env", ...(split[1] || words[++i] || "").trim().split(/\s+/), ...words.slice(i + 1)]);
+    if (/^(-[0v]*[uCP]|--unset|--chdir)$/.test(word)) i++;
+    else if (!word.startsWith("-") && !word.includes("=")) return false;
+  }
+  return false;
+}
+
+if (command && leavesGate(command)) {
+  process.stderr.write("ai-load-gate: nothing was run: this command would take the load gate away from what it starts.\n");
+  process.exit(2);
+}
+
+// The command stays in this process group, so Ctrl-C reaches it and its children by itself. A signal sent to this
+// process alone is passed on, and this process ends only after the command has.
+function run([file, ...rest]) {
+  let child = null;
+  const cannot = (e) => {
+    process.stderr.write(`ai-load-gate: cannot run ${file}: ${e.code || e.message}\n`);
+    process.exitCode = e.code === "ENOENT" ? 127 : 126;
+  };
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"]) process.on(signal, () => child?.kill(signal));
+  try {
+    child = require("node:child_process").spawn(file, rest, { stdio: "inherit" });
+  } catch (e) {
+    cannot(e);
+    return;
+  }
+  child.on("error", cannot);
+  child.on("exit", (code, signal) => { process.exitCode = signal ? 128 + os.constants.signals[signal] : code; });
 }
 
 if (mode === "--node-options") {
@@ -34,12 +101,20 @@ if (mode === "--node-options") {
   for (const w of warnings) process.stderr.write(`ai-load-gate: warning: ${w}; allowing\n`);
   process.exit(message ? core.EXIT_REFUSED : 0);
 } else if (mode === "--wait") {
+  // The preload exempts a run below a node command line that names the pipeline script. This one holds the command's
+  // words, so it is replaced in the process table.
+  if (command) process.title = "ai-load-gate --wait";
+  const out = command ? process.stderr : process.stdout;
   core.waitClear({
     check: () => core.hostState({ stateDir, cwd }),
     now: Date.now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    log: (line) => process.stdout.write(`${line}\n`),
-  }).then((code) => { process.exitCode = code; });
+    log: (line) => out.write(`${command ? line.replace("run your command now.", "running the command.") : line}\n`),
+  }).then((code) => {
+    if (command && code === 0) return run(command);
+    if (command) process.stderr.write("ai-load-gate: the command was not run.\n");
+    process.exitCode = code;
+  });
 } else {
   usage();
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupEntriesByWeekAndDay } from "@/lib/time";
-import { applyEdits, editsReducer, NO_EDITS } from "./entry-edits";
+import { applyEdits, type Edits, editsReducer, NO_EDITS } from "./entry-edits";
 import type { EntryView } from "./entry-row";
 
 const entry = (id: string, over: Partial<EntryView> = {}): EntryView => ({
@@ -111,5 +111,63 @@ describe("applyEdits keeps one list across the first page and Load more", () => 
     let edits = editsReducer(NO_EDITS, { type: "patch", id: "recent", patch: { description: "x" }, entry: recent });
     edits = editsReducer(edits, { type: "remove", id: "recent" });
     expect(applyEdits([old], edits).map((e) => e.id)).toEqual(["old"]);
+  });
+});
+
+describe("a list read on screen (CLK-413)", () => {
+  const since = new Date("2026-11-24T00:00:00Z");
+  const mine = (state: Edits, id: string, patch: Partial<EntryView>, over = entry(id)) => editsReducer(state, { type: "patch", id, patch, entry: over });
+  const read = (state: Edits, asked: Edits, entries: EntryView[]) => editsReducer(state, { type: "read", asked, entries, since });
+  const theirs = entry("a", { description: "theirs" });
+
+  it("forgets what was saved before it was asked for, so the list's value shows", () => {
+    const edits = mine(NO_EDITS, "a", { description: "mine" });
+    expect(applyEdits([theirs], read(edits, edits, [theirs]))).toEqual([theirs]);
+  });
+
+  it("keeps a row changed since it was asked for, the first time or again", () => {
+    const first = mine(NO_EDITS, "a", { description: "mine" });
+    expect(applyEdits([theirs], read(first, NO_EDITS, [theirs]))[0]!.description).toBe("mine");
+    const again = mine(first, "a", { billable: true });
+    expect(applyEdits([theirs], read(again, first, [theirs]))[0]).toMatchObject({ description: "mine", billable: true });
+  });
+
+  it("drops a row it no longer holds, but not one this tab moved to before the loaded days", () => {
+    const edits = mine(NO_EDITS, "a", { description: "mine" });
+    expect(applyEdits([], read(edits, edits, []))).toEqual([]);
+    const moved = mine(NO_EDITS, "a", { startedAt: new Date("2026-11-01T09:00:00Z") });
+    expect(applyEdits([], read(moved, moved, [])).map((e) => e.id)).toEqual(["a"]);
+  });
+
+  it("does the same with a duplicated entry, and keeps one made since", () => {
+    const copy = editsReducer(NO_EDITS, { type: "add", entry: entry("a2"), after: "a" });
+    expect(applyEdits([a], read(copy, copy, [a])).map((e) => e.id)).toEqual(["a"]);
+    expect(applyEdits([a], read(copy, NO_EDITS, [a])).map((e) => e.id)).toEqual(["a", "a2"]);
+  });
+
+  it("changes nothing, by reference, when there is nothing to forget: a focus renders no row again", () => {
+    const removed = editsReducer(NO_EDITS, { type: "remove", id: "a" });
+    expect(read(removed, removed, [b])).toBe(removed);
+  });
+});
+
+describe("a refused save (CLK-413)", () => {
+  it("takes back its own values only, so the row shows the list's, however old the value it replaced", () => {
+    let edits = editsReducer(NO_EDITS, { type: "patch", id: "a", patch: { billable: true } });
+    edits = editsReducer(edits, { type: "patch", id: "a", patch: { description: "never saved" }, entry: a });
+    edits = editsReducer(edits, { type: "revert", id: "a", view: { description: "never saved" } });
+    expect(applyEdits([entry("a", { description: "theirs" })], edits)[0]).toMatchObject({ description: "theirs", billable: true });
+  });
+
+  it("lets a row go from the screen when the list has and nothing of its own is left", () => {
+    let edits = editsReducer(NO_EDITS, { type: "patch", id: "a", patch: { description: "never saved" }, entry: a });
+    edits = editsReducer(edits, { type: "revert", id: "a", view: { description: "never saved" } });
+    expect(applyEdits([], edits)).toEqual([]);
+  });
+
+  it("leaves a value written again since", () => {
+    let edits = editsReducer(NO_EDITS, { type: "patch", id: "a", patch: { description: "second" }, entry: a });
+    edits = editsReducer(edits, { type: "revert", id: "a", view: { description: "first" } });
+    expect(applyEdits([a], edits)[0]!.description).toBe("second");
   });
 });

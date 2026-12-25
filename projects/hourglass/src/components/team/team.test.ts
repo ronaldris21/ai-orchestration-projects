@@ -188,6 +188,28 @@ describe("a change the server refuses", () => {
   });
 });
 
+describe("a revoke after the person joined", () => {
+  it("stays in the question with no toast, and then focus is on the Pending invites heading", async () => {
+    const other = invite({ id: "invite-two", email: "other@example.test", token: "token-two" });
+    const page = show({ tab: "invites", invites: [invite(), other] });
+    actions.revokeInviteAction.mockImplementation(async () => {
+      page.rerender(view({ tab: "invites", invites: [other] }));
+      return { error: "new@example.test has already joined this workspace.", joined: true };
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Revoke the invite for new@example.test" }));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Revoke invite" }));
+    expect((await dialog.findByRole("alert")).textContent).toContain("has already joined this workspace.");
+    expect(screen.queryByTestId("entry-toast")).toBeNull();
+
+    const cancel = dialog.getByRole<HTMLButtonElement>("button", { name: "Cancel" });
+    await waitFor(() => expect(cancel.disabled).toBe(false));
+    fireEvent.click(cancel);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Pending invites" })));
+  });
+});
+
 describe("focus after a change takes its control away", () => {
   const me = person({ userId: "u-me", name: "Ada Admin", role: "admin", isYou: true, canChangeRole: true });
 
