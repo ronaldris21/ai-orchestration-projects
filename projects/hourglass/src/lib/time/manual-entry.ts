@@ -31,20 +31,24 @@ export type ManualDay = { date: string; timeZone: string };
 /** A day without clock changes: plain clock arithmetic. */
 const ANY_DAY: ManualDay = { date: "2000-01-01", timeZone: "UTC" };
 
+/** The day a clock typed as the end is on: the start's, or the next when it reads earlier and no occurrence of it is left after the start. */
+export function typedEndDate({ date, timeZone }: ManualDay, start: number, end: number, startAt: Date): string {
+  const nextDay = end < start && !wallInstants(date, formatClock(end), timeZone).some((at) => at > startAt);
+  return nextDay ? addDays(date, 1) : date;
+}
+
 /**
  * The instants two clock times name on `date`. The start takes its first occurrence; the end takes the first one after
- * the start, on the next day when it reads earlier and that day has none left. Equal times are an empty span.
+ * the start, on the day `typedEndDate` gives. Equal times are an empty span.
  */
 function clockSpan({ date, timeZone }: ManualDay, start: number, end: number, text?: ClockText): ManualRange {
   const missing = (field: "start" | "end", day: string, minutes: number): ManualRange => ({ ok: false, error: missingTime(day, formatClock(minutes), timeZone, text), field });
   const [startAt] = wallInstants(date, formatClock(start), timeZone);
   if (!startAt) return missing("start", date, start);
-  const sameDay = wallInstants(date, formatClock(end), timeZone);
-  const later = sameDay.find((at) => at > startAt);
-  if (later) return { ok: true, startAt, endAt: later };
-  if (end >= start) return sameDay.length ? { ok: true, startAt, endAt: startAt } : missing("end", date, end);
-  const [next] = wallInstants(addDays(date, 1), formatClock(end), timeZone);
-  return next ? { ok: true, startAt, endAt: next } : missing("end", addDays(date, 1), end);
+  const endDate = typedEndDate({ date, timeZone }, start, end, startAt);
+  const ends = wallInstants(endDate, formatClock(end), timeZone);
+  const endAt = ends.find((at) => at > startAt) ?? (ends.length ? startAt : undefined);
+  return endAt ? { ok: true, startAt, endAt } : missing("end", endDate, end);
 }
 
 /**

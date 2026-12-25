@@ -27,6 +27,7 @@ Minutes or seconds of 60+ in clock form, five-digit integers, negatives, empty i
 | `parseClock(text)` | `9`, `09:00`, `900` → minutes since midnight, else `null` |
 | `editManualField(fields, "start" \| "end" \| "duration", value, day?)` | on `day` (`{ date, timeZone }`), start/end set the real elapsed duration (an end not after the start is the next day, which Add confirms first; equal is zero), a duration sets the end. An unparsable field changes nothing else |
 | `endDayOffset(fields)` | the `+1` shown next to an end past midnight |
+| `typedEndDate(day, start, end, startAt)` | the day a typed end's clock is on: the next when it reads earlier than the start. The time editor reads a typed end by the same rule, and asks the same question (`overnightSeconds`, CLK-432) |
 | `planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed })` | what Add does (CLK-152): `{ kind: "error" }`, `{ kind: "confirm-overnight", seconds }` for an end earlier than the start on the clock fields (until confirmed; a typed duration is never asked about), or `{ kind: "save", startAt, endAt }` |
 | `manualEntryRange(fields, date, tz, { edited, clockText })` | `{ ok, startAt, endAt }` or `{ ok: false, error, field? }`. Typed clocks resolve through `wallInstants` (`wall-time.ts`, CLK-321), never `fromZonedTime`: a start takes the first occurrence, an end the first after it, a skipped time is refused |
 
