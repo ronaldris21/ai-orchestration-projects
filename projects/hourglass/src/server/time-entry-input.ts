@@ -127,6 +127,9 @@ export const updateEntryPatch = z.strictObject({ ...patchFields, endAt: entryIns
 /** The fields of a running timer its owner may change from the timer bar. No end time: stopping goes through stopTimer. */
 export const runningTimerPatch = z.strictObject({ ...patchFields, confirmed }).refine(hasChange, NOTHING_TO_UPDATE);
 
+/** How long ago Stop was pressed. The bound is only sanity; what may end an entry is `startTimer`'s and `stopTimer`'s call. */
+export const sincePress = z.int().min(0).max(31_536_000_000);
+
 export const listEntriesInput = z
   .strictObject({
     from: instant,

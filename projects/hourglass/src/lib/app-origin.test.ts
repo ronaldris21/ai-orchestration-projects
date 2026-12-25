@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedHosts, appBaseUrl, LEGACY_COOKIE_NAMES, sessionCookiePrefix, trustedOrigins } from "./app-origin";
+import { allowedHosts, appBaseUrl, LEGACY_COOKIE_NAMES, ownOrigin, sessionCookiePrefix, trustedOrigins } from "./app-origin";
 
 describe("sessionCookiePrefix", () => {
   it.each(["production", "testing", "e2e", "development", "preview"])("%s maps to hourglass-%s", (env) => {
@@ -49,6 +49,33 @@ describe("allowedHosts and trustedOrigins", () => {
 
   it("null base trusts nothing", () => {
     expect(trustedOrigins(null)).toEqual([]);
+  });
+});
+
+describe("ownOrigin", () => {
+  const named = { BETTER_AUTH_URL: "http://hourglass.localhost:3200" };
+
+  it("is true for the origin the app is served on, and for the twins of a loopback one", () => {
+    expect(ownOrigin("http://hourglass.localhost:3200", named)).toBe(true);
+    expect(ownOrigin("http://127.0.0.1:3100", { APP_URL: "http://localhost:3100" })).toBe(true);
+  });
+
+  it.each([
+    null,
+    "",
+    "null",
+    "http://hourglass.localhost:3100",
+    "https://hourglass.localhost:3200",
+    "http://localhost:3200",
+    "http://hourglass.localhost:3200.evil.test",
+    "http://hourglass.localhost:3200/",
+    "http://hourglass.localhost:3200, http://evil.test",
+  ])("is false for %j", (origin) => {
+    expect(ownOrigin(origin, named)).toBe(false);
+  });
+
+  it("is false for everything when the app does not know its own address", () => {
+    expect(ownOrigin("http://localhost:3000", {})).toBe(false);
   });
 });
 
