@@ -34,10 +34,13 @@ function StackRow({ block, now, onPick }: { block: DayBlock<CalendarEntry>; now:
   );
 }
 
+/** The number on a "+N" chip, which has 22 px for it: small from two digits on. */
+export const chipText = (count: number) => ({ text: count > 99 ? "99+" : `+${count}`, small: count > 9 });
+
 /** What the stack says: how many it holds beyond the lanes on screen, or how many short entries and their total. */
 function stackText({ reason, blocks }: Props["item"], now: Date, fmt: Formatter): { short: string; full: string } {
   const count = blocks.length;
-  if (reason === "lanes") return { short: `+${count}`, full: `+${count} more ${count === 1 ? "entry" : "entries"}` };
+  if (reason === "lanes") return { short: chipText(count).text, full: `+${count} more ${count === 1 ? "entry" : "entries"}` };
   const seconds = blocks.reduce((n, b) => n + (b.entry.durationSeconds ?? entryDurationSeconds(b.entry, now)), 0);
   const full = `${count} short entries · ${fmt.duration(seconds)}`;
   return { short: full, full };
@@ -63,6 +66,7 @@ export function EntryStack({ item, ppm, now, onOpen }: Props) {
           "absolute flex items-start justify-center overflow-hidden rounded-md scroll-mt-20 scroll-ml-16 border border-primary bg-card px-1 py-0.5 text-xs leading-4 font-semibold text-primary shadow-xs outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring",
           // The chip is as narrow as a target may be: padding would cut its "+N".
           item.reason === "lanes" && "px-0",
+          item.reason === "lanes" && chipText(item.blocks.length).small && "text-[10px] tracking-tighter",
         )}
         style={{ ...boxStyle(item, ppm), ...(inset > 0 && { paddingTop: inset + 2 }) }}
       >
