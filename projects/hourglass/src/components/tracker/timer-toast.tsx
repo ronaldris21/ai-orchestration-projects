@@ -1,9 +1,11 @@
-import { CircleAlert, CircleCheck } from "lucide-react";
+import { CircleAlert, CircleCheck, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
-type Props = { kind: "error" | "info"; text: string; testId?: string };
+/** `onClose` is given for a message that stays until it is closed. */
+type Props = { kind: "error" | "info"; text: string; testId?: string; onClose?: () => void };
 
 /** The timer's message in the corner of the screen. */
-export function TimerToast({ kind, text, testId = "timer-toast" }: Props) {
+export function TimerToast({ kind, text, testId = "timer-toast", onClose }: Props) {
   return (
     <div
       role={kind === "error" ? "alert" : "status"}
@@ -12,6 +14,11 @@ export function TimerToast({ kind, text, testId = "timer-toast" }: Props) {
     >
       {kind === "error" ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden /> : <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />}
       {text}
+      {onClose && (
+        <Button variant="ghost" size="icon-sm" className="-my-1 -mr-2 shrink-0" aria-label="Dismiss" onClick={onClose}>
+          <X />
+        </Button>
+      )}
     </div>
   );
 }

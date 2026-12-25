@@ -5,8 +5,10 @@ import { useEffect, useState } from "react";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { type StopIntent, stopIntent } from "@/lib/stop-intent";
 import { NOTHING_SAVED, STOPPED_ELSEWHERE } from "./call-action";
-import { sendStop, type StopAnswer } from "./send-stop";
+import type { StopAnswer } from "./send-stop";
+import { stopAndCheck } from "./stop-and-check";
 import type { Clock } from "./use-elapsed";
+import { useStillRuns } from "./use-still-runs";
 
 const NOTICE_MS = 5_000;
 
@@ -20,19 +22,23 @@ type Options = {
   clock: Clock;
   /** The timer in the header now. */
   shown: string | undefined;
+  /** What the layout last drew the header from. */
+  drawn: TimerSnapshot | null;
 };
 
 /** Stop from the header. A press is over once its send settles, answered or not: see stop-intent.ts. */
-export function useHeaderStop({ resume, drop, read, clock, shown }: Options) {
+export function useHeaderStop({ resume, drop, read, clock, shown, drawn }: Options) {
   const router = useRouter();
   const [pending, setPending] = useState(resume !== null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const { text: stillRuns, say, close } = useStillRuns(shown ?? null, drawn);
 
   const send = async (press: StopIntent, again: boolean) => {
     stopIntent.set(press);
     setPending(true);
     setNotice(null);
-    const r = await sendStop(press, clock);
+    close();
+    const r = await stopAndCheck(press, clock);
     if (r.ok || r.code === "not_found") {
       stopIntent.clear(press);
       drop(press.id);
@@ -43,6 +49,7 @@ export function useHeaderStop({ resume, drop, read, clock, shown }: Options) {
     }
     await stopIntent.abandon(press);
     setPending(false);
+    if (r.code === "other_workspace") return say(press.id, r.error);
     setNotice({ kind: "error", text: r.error, about: press.id });
     // Only the answer may have been lost.
     const seen = await read();
@@ -63,7 +70,7 @@ export function useHeaderStop({ resume, drop, read, clock, shown }: Options) {
 
   const stop = (id: string) => void send({ id, clickedAt: clock.now() }, false);
 
-  return { pending, notice: notice?.about && notice.about !== shown ? null : notice, stop };
+  return { pending, notice: notice?.about && notice.about !== shown ? null : notice, stillRuns, close, stop };
 }
 
 /** What to say after an answered stop. One sent again that finds nothing running already got through the first time. */

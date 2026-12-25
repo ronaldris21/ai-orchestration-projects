@@ -25,7 +25,7 @@ export function HeaderTimer({ initial, stopping, clock = systemClock }: Props) {
   const fmt = useFormat();
   const [resume] = useState(() => (!away && stopping && initial?.running?.id === stopping.id ? stopping : null));
   const { timer, drop, read } = useHeaderTimer({ initial, pathname, away, clock });
-  const { pending, notice, stop } = useHeaderStop({ resume, drop, read, clock, shown: timer?.id });
+  const { pending, notice, stillRuns, close, stop } = useHeaderStop({ resume, drop, read, clock, shown: timer?.id, drawn: initial });
   const elapsed = useElapsedSeconds(timer?.startedAt ?? null, clock);
   const time = fmt.durationExact(elapsed);
   useTabTitle(timer ? timerTitle(time, timer.description) : null);
@@ -34,6 +34,7 @@ export function HeaderTimer({ initial, stopping, clock = systemClock }: Props) {
     <>
       {timer && <TimerChip time={time} description={timer.description} pending={pending} onStop={() => stop(timer.id)} />}
       {notice && <TimerToast kind={notice.kind} text={notice.text} testId="header-timer-notice" />}
+      {stillRuns && <TimerToast kind="error" text={stillRuns} testId="header-timer-notice" onClose={close} />}
     </>
   );
 }

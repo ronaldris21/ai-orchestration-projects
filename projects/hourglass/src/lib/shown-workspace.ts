@@ -2,6 +2,9 @@
 // is told by the digest of what the server threw, which is all of a server error that a production build hands the
 // browser. The forms come first: the shell's `data-workspace` attributes and the server's refusal come with CLK-379.
 
+/** The request header that names the workspace of the page a write comes from. */
+export const ACTION_HEADER = "x-action-workspace";
+
 /** The page shows another workspace than the session's. */
 export const WORKSPACE_CHANGED = "WORKSPACE_CHANGED";
 /** The action did not say which workspace its page shows. */

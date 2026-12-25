@@ -18,12 +18,14 @@ import { ManualRunningStrip } from "./manual-running-strip";
 import { ModeSwitch } from "./mode-switch";
 import { applyPick, type PickChange } from "./picker-options";
 import type { ProjectRef, TagRef } from "./picker-types";
-import { NO_ANSWER, noteServerClock, sendStop, timerEdit } from "./send-stop";
+import { NO_ANSWER, noteServerClock, timerEdit } from "./send-stop";
 import { StartEditor, type StartAnswer } from "./start-editor";
+import { stopAndCheck } from "./stop-and-check";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
 import { useTimerRunning } from "./timer-running";
 import { TimerToast } from "./timer-toast";
 import { useStickyBar } from "./use-sticky-bar";
+import { useStillRuns } from "./use-still-runs";
 import { timerTitle, useTabTitle } from "./use-tab-title";
 import { useTrackerMode } from "./use-tracker-mode";
 
@@ -86,6 +88,9 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   const pressedOn = useRef<string | null>(null);
   /** That timer is known to still run, while the bar keeps what was typed since instead of showing it. */
   const [oldStillRuns, setOldStillRuns] = useState(false);
+  const elsewhere = useStillRuns(bar.phase === "running" ? bar.timer.id : null, initial);
+  /** The running timer as the server last had it, for an edit it refuses without saying more. */
+  const saved = useRef<Timer | null>(initial.running && fromServer(initial.running));
 
   const notify = useCallback((kind: Toast["kind"], text: string, about?: string) => setToast({ kind, text, key: Date.now(), about }), []);
 
@@ -113,6 +118,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
       if (keepTyped) return;
       if (old) stopIntent.clear(waitedOn); // the user sees it running again
       unconfirmedStop.current = null;
+      saved.current = snap.running && fromServer(snap.running);
       if (!snap.running && barRef.current.phase === "running") router.refresh();
       setBar((prev) => {
         if (!snap.running) {
@@ -165,7 +171,27 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     return b.phase === "running" ? b.timer.id : null;
   };
 
+  const updateTimer = async (id: string, patch: Parameters<typeof updateTimerAction>[1]) => {
+    const r = await mutate(() => updateTimerAction(id, patch));
+    if (r.ok) saved.current = fromServer(r.value);
+    return r;
+  };
+
+  /** Refused over the workspace: the bar goes back to what was saved, without a read, but keeps a typed description. */
+  const restore = (id: string) => {
+    const b = barRef.current;
+    if (b.phase !== "running" || b.timer.id !== id || saved.current?.id !== id) return;
+    const { description, billable, project, tags } = saved.current;
+    if (b.timer.description !== description) descriptionUnsaved.current = true;
+    barRef.current = { phase: "running", timer: { ...b.timer, billable, project, tags } };
+    setBar(barRef.current);
+  };
+
   const reportAndResync = (r: Refused, edited: string) => {
+    if (r.code === "other_workspace") {
+      restore(edited);
+      return notify("error", r.error);
+    }
     const gone = edited === pressedOn.current ? EDIT_CAME_TOO_LATE : STOPPED_ELSEWHERE;
     notify("error", r.code === "not_found" ? gone : r.error);
     void refresh();
@@ -178,7 +204,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     descriptionUnsaved.current = false;
     const id = b.timer.id;
     descriptionsOnTheirWay.current++;
-    const r = await mutate(() => updateTimerAction(id, { description: b.timer.description }));
+    const r = await updateTimer(id, { description: b.timer.description });
     descriptionsOnTheirWay.current--;
     // A Stop pressed meanwhile carried this text itself.
     if (!r.ok && !(r.code === "not_found" && pressedOn.current === id)) reportAndResync(r, id);
@@ -207,6 +233,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     setOldStillRuns(false);
     const serverId = r.value.running!.id;
     const server = fromServer(r.value.running!);
+    saved.current = server;
     const local = barRef.current.phase === "running" ? barRef.current.timer : null;
     setServerMinusClientMs(Date.parse(r.value.serverNow) - clock.now());
     const confirmed = {
@@ -225,14 +252,14 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     const refsChanged = !sameRefs(confirmed, server);
     if (refsChanged || confirmed.billable !== server.billable) {
       const refs = refsChanged ? { projectId: confirmed.project?.id ?? null, tagIds: confirmed.tags.map((t) => t.id) } : {};
-      void mutate(() => updateTimerAction(serverId, { ...refs, billable: confirmed.billable })).then((u) => !u.ok && reportAndResync(u, serverId));
+      void updateTimer(serverId, { ...refs, billable: confirmed.billable }).then((u) => !u.ok && reportAndResync(u, serverId));
     }
   };
 
   /** Shows a timer whose Stop failed again. `unsaved`: its description may not have been saved either. */
-  const putBack = (press: StopIntent, timer: Timer, unsaved: boolean) => {
+  const putBack = (press: StopIntent, timer: Timer, unsaved: boolean, unanswered: boolean) => {
     pressedOn.current = null; // that Stop is over, so an edit from now on that finds the timer stopped has to say so
-    if (hasTyped(barRef.current)) return setOldStillRuns(true); // what was typed since stays, and Start replaces the old timer
+    if (hasTyped(barRef.current)) return setOldStillRuns(unanswered); // what was typed since stays, and Start replaces the old timer
     unconfirmedStop.current = null;
     descriptionUnsaved.current = unsaved;
     barRef.current = { phase: "running", timer };
@@ -243,9 +270,10 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   const stopTimer = async (press: StopIntent, timer: Timer, { description, again }: { description?: string; again?: boolean } = {}) => {
     unconfirmedStop.current = press;
     pressedOn.current = press.id;
+    elsewhere.close();
     stopIntent.set(press);
     const r = await track(async () => {
-      const answer = await sendStop(press, clock, description);
+      const answer = await stopAndCheck(press, clock, description);
       if (!answer.ok && answer.code !== "not_found") await stopIntent.abandon(press);
       return answer;
     });
@@ -254,11 +282,12 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
       if (waitedOn) unconfirmedStop.current = null;
       stopIntent.clear(press);
       router.refresh();
-    } else if (waitedOn) putBack(press, timer, description !== undefined);
+    } else if (waitedOn) putBack(press, timer, description !== undefined, r.code !== "other_workspace");
     if (!again) setPending(null);
     if (!r.ok || r.value.discarded) releaseList();
     if (r.ok) return notify("info", r.value.discarded ? NOTHING_SAVED : `Saved ${fmt.duration(r.value.durationSeconds ?? 0)}.`);
     if (!waitedOn) return;
+    if (r.code === "other_workspace") return elsewhere.say(press.id, r.error);
     if (r.code !== "not_found") notify("error", r.error, r === NO_ANSWER ? press.id : undefined);
     else if (!again) notify("error", STOPPED_ELSEWHERE);
     const snap = await refresh();
@@ -306,7 +335,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     setBar({ phase: "running", timer: { ...b.timer, billable } });
     if (!b.timer.id) return;
     const id = b.timer.id;
-    const r = await mutate(() => updateTimerAction(id, { billable }));
+    const r = await updateTimer(id, { billable });
     if (!r.ok) reportAndResync(r, id);
   };
 
@@ -321,7 +350,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     setBar(barRef.current);
     if (b.phase === "idle" || !b.timer.id) return;
     const id = b.timer.id;
-    const r = await mutate(() => updateTimerAction(id, picked.patch));
+    const r = await updateTimer(id, picked.patch);
     if (!r.ok) return reportAndResync(r, id);
     if (inflight.current > 0) return;
     const { project, tags, billable } = r.value;
@@ -446,7 +475,11 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
         </p>
       )}
       {manual && running && <ManualRunningStrip elapsed={elapsed} pending={pending !== null} canStop={!!running.id} onStop={() => void stop()} />}
-      {toast && toastHolds && <TimerToast key={toast.key} kind={toast.kind} text={toast.text} />}
+      {toast && toastHolds ? (
+        <TimerToast key={toast.key} kind={toast.kind} text={toast.text} />
+      ) : (
+        elsewhere.text && <TimerToast kind="error" text={elsewhere.text} onClose={elsewhere.close} />
+      )}
     </section>
   );
 }
