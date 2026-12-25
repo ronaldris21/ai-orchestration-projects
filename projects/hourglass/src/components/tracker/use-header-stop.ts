@@ -2,26 +2,28 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { stopTimerAction } from "@/app/(app)/tracker/actions";
 import type { TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { type StopIntent, stopIntent } from "@/lib/stop-intent";
-import { call, NETWORK_ERROR, NOTHING_SAVED, STOPPED_ELSEWHERE } from "./call-action";
+import { NOTHING_SAVED, STOPPED_ELSEWHERE } from "./call-action";
+import { sendStop, type StopAnswer } from "./send-stop";
 import type { Clock } from "./use-elapsed";
 
 const NOTICE_MS = 5_000;
-const DID_NOT_STOP = "Couldn't reach the server: the Stop didn't get through and your timer is still running.";
 
-type Notice = { kind: "error" | "info"; text: string };
+/** `about` is the timer a failure is about: it is not said once another timer, or none, is shown. */
+type Notice = { kind: "error" | "info"; text: string; about?: string };
 type Options = {
   /** A press the last page load left on its way: sent again. */
   resume: StopIntent | null;
   drop: (id: string) => void;
   read: () => Promise<TimerSnapshot | null>;
   clock: Clock;
+  /** The timer in the header now. */
+  shown: string | undefined;
 };
 
 /** Stop from the header. A press is over once its send settles, answered or not: see stop-intent.ts. */
-export function useHeaderStop({ resume, drop, read, clock }: Options) {
+export function useHeaderStop({ resume, drop, read, clock, shown }: Options) {
   const router = useRouter();
   const [pending, setPending] = useState(resume !== null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -30,9 +32,9 @@ export function useHeaderStop({ resume, drop, read, clock }: Options) {
     stopIntent.set(press);
     setPending(true);
     setNotice(null);
-    const r = await call(() => (again ? stopTimerAction(press.id, Math.max(0, Math.round(clock.now() - press.clickedAt))) : stopTimerAction(press.id)));
+    const r = await sendStop(press, clock);
     if (r.ok || r.code === "not_found") {
-      stopIntent.clear();
+      stopIntent.clear(press);
       drop(press.id);
       router.refresh();
       setNotice(stopNotice(r, again));
@@ -41,13 +43,10 @@ export function useHeaderStop({ resume, drop, read, clock }: Options) {
     }
     await stopIntent.abandon(press);
     setPending(false);
-    setNotice({ kind: "error", text: r.error === NETWORK_ERROR ? DID_NOT_STOP : r.error });
+    setNotice({ kind: "error", text: r.error, about: press.id });
     // Only the answer may have been lost.
     const seen = await read();
-    if (seen && seen.running?.id !== press.id) {
-      setNotice(null);
-      router.refresh();
-    }
+    if (seen && seen.running?.id !== press.id) router.refresh();
   };
 
   useEffect(() => {
@@ -64,11 +63,11 @@ export function useHeaderStop({ resume, drop, read, clock }: Options) {
 
   const stop = (id: string) => void send({ id, clickedAt: clock.now() }, false);
 
-  return { pending, notice, stop };
+  return { pending, notice: notice?.about && notice.about !== shown ? null : notice, stop };
 }
 
 /** What to say after an answered stop. One sent again that finds nothing running already got through the first time. */
-function stopNotice(r: Awaited<ReturnType<typeof stopTimerAction>>, again: boolean): Notice | null {
+function stopNotice(r: StopAnswer, again: boolean): Notice | null {
   if (r.ok) return r.value.discarded ? { kind: "info", text: NOTHING_SAVED } : null;
   return again ? null : { kind: "error", text: STOPPED_ELSEWHERE };
 }
