@@ -298,6 +298,7 @@ function complaints(blocks: DayBlock<BlockEntry>[], zoom: Required<Zoom>): strin
     if (box.right - box.left < least - 0.01) out.push(`${range(item)} is ${box.right - box.left} px wide`);
     if (item.kind === "stack" && item.reason === "short" && item.blocks.some(({ entry: e }) => e.endedAt && e.endedAt.getTime() - e.startedAt.getTime() >= GROUP_UNDER_MINUTES * 60_000)) out.push(`${range(item)} gathers a long entry`);
     if (item.kind === "stack" && item.reason === "short" && item.blocks.some((b) => b.running)) out.push(`${range(item)} gathers the running timer`);
+    if (item.kind === "stack" && item.reason === "lanes" && item.blocks.some((b) => b.running)) out.push("the running timer is behind +N");
     // One line of text, under whatever covers the top of the box.
     const text = { ...box, top: box.top + item.insetMinutes, bottom: box.top + item.insetMinutes + zoom.minMinutes };
     if (text.bottom > box.bottom + 0.01) out.push(`${range(item)} has no room for its text`);
@@ -344,6 +345,17 @@ describe("arrange: nothing is hidden, cut or covered", () => {
     const blocks = layoutDay([...list, entry(`${DAY}T${startedAt}Z`, null)], DAY, opts("UTC", new Date(`${DAY}T${now}Z`)));
     expect(drawn(arrange(blocks, { minMinutes: MIN_BLOCK_PX, width: PHONE }))).toEqual(atPhone);
     for (const minMinutes of zooms) expect(complaints(blocks, { minMinutes, width: PHONE }), `${minMinutes} minutes`).toEqual([]);
+  });
+
+  // Rule 4's exception: a running timer always gets a lane, and another entry goes behind "+N" instead.
+  it.each([
+    ["a phone's two lanes: the longest entry keeps the first", PHONE, ["09:00-12:00 @0/2", "10:00-10:40 @1/2", "[09:15-11:30 09:30-11:00] +2"]],
+    ["one lane: the timer takes it", 77, ["10:00-10:40 @0/1", "[09:00-12:00 09:15-11:30 09:30-11:00] +3"]],
+  ])("a running timer beside three long entries keeps a lane in %s", (_, width, expected) => {
+    const long = [["09:00", "12:00"], ["09:15", "11:30"], ["09:30", "11:00"]].map(([from, to]) => entry(`${DAY}T${from}:00Z`, `${DAY}T${to}:00Z`));
+    const blocks = layoutDay([...long, entry(`${DAY}T10:00:00Z`, null)], DAY, opts("UTC", new Date(`${DAY}T10:40:00Z`)));
+    expect(drawn(arrange(blocks, { minMinutes: MIN_BLOCK_PX, width }))).toEqual(expected);
+    for (const minMinutes of zooms) expect(complaints(blocks, { minMinutes, width }), `${minMinutes} minutes`).toEqual([]);
   });
 
   it("holds for five hundred made-up days: other zones, clock changes, seconds, zero-length and overnight entries, a running timer", () => {

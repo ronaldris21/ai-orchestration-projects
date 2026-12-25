@@ -199,13 +199,21 @@ function fillKept<T extends BlockEntry>(laned: readonly Laned<T>[], kept: number
   return out;
 }
 
+/** Gives the running timer one of the first `kept` lanes: it swaps with the last of them. */
+function keepTimer<T extends BlockEntry>(laned: readonly Laned<T>[], kept: number): readonly Laned<T>[] {
+  const timer = laned.find(({ item }) => item.kind === "entry" && item.block.running)?.column ?? 0;
+  if (timer < kept) return laned;
+  const swapped = (column: number) => (column === timer ? kept - 1 : column === kept - 1 ? timer : column);
+  return laned.map((part) => ({ ...part, column: swapped(part.column) }));
+}
+
 /** Step 4. All lanes when each gets the minimum width; else the first ones that fit beside a "+N" chip, which stands for what has no room in them. */
 function fitLanes<T extends BlockEntry>(cluster: readonly Laned<T>[], width: number): Placed<T>[] {
   const { laned, lanes } = assignLanes(cluster);
   const place = (item: Item<T>, column: number, columns: number, reservedPx: number): Placed<T> => ({ ...item, column, columns, reservedPx, insetMinutes: 0 });
   if (lanes === 1 || lanes <= Math.floor(width / MIN_LANE_PX)) return laned.map((l) => place(l.item, l.column, lanes, 0));
   const kept = Math.max(1, Math.floor((width - CHIP_PX) / MIN_LANE_PX));
-  const filled = fillKept(laned, kept);
+  const filled = fillKept(keepTimer(laned, kept), kept);
   const hidden = filled.filter((l) => l.column >= kept).flatMap((l) => blocksOf(l.item)).sort(byStart);
   return [...filled.filter((l) => l.column < kept).map((l) => place(l.item, l.column, kept, CHIP_PX)), place(stackOf("lanes", hidden), kept, kept, CHIP_PX)];
 }
