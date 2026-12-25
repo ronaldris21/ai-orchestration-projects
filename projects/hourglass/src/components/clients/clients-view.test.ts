@@ -67,6 +67,20 @@ describe("a refused save on Clients", () => {
     expect(field.value).toBe("Globex Ltd");
   });
 
+  it("a refused add leaves what was typed while it was on its way", async () => {
+    const refuse = refusingAction();
+    let answer!: () => void;
+    actions.addClientAction.mockImplementation(() => new Promise<void>((resolve) => (answer = resolve)).then(refuse));
+    show(acme);
+    const field = screen.getByLabelText<HTMLInputElement>("New client name");
+    fireEvent.change(field, { target: { value: "Globex" } });
+    await press(button("Add"));
+    fireEvent.change(field, { target: { value: "Globex Ltd" } });
+    await act(async () => answer());
+    await says("Couldn't add Globex");
+    expect(field.value).toBe("Globex Ltd");
+  });
+
   it("renaming keeps the form open with the typed name", async () => {
     actions.renameClientAction.mockImplementation(refusingAction());
     show(acme);

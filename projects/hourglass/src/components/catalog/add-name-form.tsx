@@ -38,7 +38,7 @@ export function AddNameForm({ noun, add, inputRef, maxLength, onAdded }: Props) 
         setError(null);
         onAdded(sent);
       } else {
-        setName(sent);
+        setName((now) => now || sent); // What was typed since the press stays.
         setError(r.message);
       }
     });
