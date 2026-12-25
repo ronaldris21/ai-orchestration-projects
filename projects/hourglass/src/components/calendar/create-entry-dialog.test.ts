@@ -90,6 +90,8 @@ it("can be closed after ten seconds without an answer, and says that the entry m
   for (const leave of [() => fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }), () => fireEvent.click(button("Close")), () => fireEvent.click(button("Cancel"))]) {
     leave();
     fireEvent.click(button("Discard"));
+    // `onClose` is a mock, so the dialog is still there: put the question away before the next way out.
+    fireEvent.click(button("Keep editing"));
   }
   expect(onClose).toHaveBeenCalledTimes(3);
   expect(createManualEntry).toHaveBeenCalledOnce();
