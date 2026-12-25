@@ -101,7 +101,8 @@ function CellMessage({ cell, input, id, label }: MessageProps) {
               id={id}
               onBack={() => {
                 cell.revert();
-                input.current?.focus();
+                // The question can close by itself (CLK-372) while the next cell is half typed.
+                if (mayTakeFocusFrom(input.current)) input.current?.focus();
               }}
               onConfirm={() => {
                 cell.commit(true);
