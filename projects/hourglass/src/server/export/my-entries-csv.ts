@@ -5,7 +5,7 @@ import "server-only";
 // profile's time zone, whatever the display preferences.
 import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { clients, projects, timeEntries } from "@/db/schema";
+import { timeEntries } from "@/db/schema";
 import { MAX_EXPORT_ENTRIES, toCsv } from "@/lib/reports/csv";
 import { createStamper, formatDuration, localDate } from "@/lib/time";
 import { getContext, type Context } from "../context";
@@ -38,31 +38,31 @@ const COLUMNS: readonly (readonly [string, (entry: Finished, stamp: Stamp) => st
  */
 const MAX_EXPORT_TEXT_BYTES = 25_000_000;
 
-/** What one entry adds to that. Tags come from a subquery, so an entry is counted once. */
+/** What one entry adds to that. Its names come from subqueries, so an entry is counted once. */
 const ENTRY_TEXT_BYTES = sql`octet_length(${timeEntries.description})
-  + coalesce(octet_length(${projects.name}), 0) + coalesce(octet_length(${clients.name}), 0)
+  + coalesce((select octet_length(p.name) + coalesce(octet_length(c.name), 0) from projects p
+      left join clients c on c.workspace_id = p.workspace_id and c.id = p.client_id
+      where p.id = ${timeEntries.projectId} and p.workspace_id = ${timeEntries.workspaceId}), 0)
   + coalesce((select sum(octet_length(t.name)) from time_entry_tags l join tags t on t.workspace_id = l.workspace_id and t.id = l.tag_id
       where l.time_entry_id = ${timeEntries.id} and l.workspace_id = ${timeEntries.workspaceId}), 0)`;
 
 const SHORTER = "Export them in shorter date ranges from Reports, Detailed.";
+
+const tooMany = (count: number) => {
+  const [has, holds] = [count, MAX_EXPORT_ENTRIES].map((n) => n.toLocaleString("en-US"));
+  return `You have ${has} time entries and one file holds up to ${holds}. ${SHORTER}`;
+};
+const TOO_MUCH_TEXT = `Your time entries hold more than ${MAX_EXPORT_TEXT_BYTES / 1_000_000} MB of text, the most one file takes. ${SHORTER}`;
 
 /** Why these rows can't be one file, or null. Counted and measured in the database, before a row is read. */
 async function tooBig(ex: Executor, where: SQL | undefined): Promise<string | null> {
   const [sums] = await ex
     .select({ count: sql<string>`count(*)`, bytes: sql<string>`coalesce(sum(${ENTRY_TEXT_BYTES}), 0)::bigint` })
     .from(timeEntries)
-    .leftJoin(projects, and(eq(projects.id, timeEntries.projectId), eq(projects.workspaceId, timeEntries.workspaceId)))
-    .leftJoin(clients, and(eq(clients.id, projects.clientId), eq(clients.workspaceId, projects.workspaceId)))
     .where(where);
   const count = Number(sums?.count ?? 0);
-  if (count > MAX_EXPORT_ENTRIES) {
-    const [has, holds] = [count, MAX_EXPORT_ENTRIES].map((n) => n.toLocaleString("en-US"));
-    return `You have ${has} time entries and one file holds up to ${holds}. ${SHORTER}`;
-  }
-  if (Number(sums?.bytes ?? 0) > MAX_EXPORT_TEXT_BYTES) {
-    return `Your time entries hold more than ${MAX_EXPORT_TEXT_BYTES / 1_000_000} MB of text, the most one file takes. ${SHORTER}`;
-  }
-  return null;
+  if (count > MAX_EXPORT_ENTRIES) return tooMany(count);
+  return Number(sums?.bytes ?? 0) > MAX_EXPORT_TEXT_BYTES ? TOO_MUCH_TEXT : null;
 }
 
 /** Who has a file being made, in this process: one at a time per person, so a second press can't add its memory. */
