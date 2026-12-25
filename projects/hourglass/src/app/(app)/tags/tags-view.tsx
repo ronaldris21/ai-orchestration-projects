@@ -26,7 +26,7 @@ const NAME_MAX = 100;
 
 /** Tags page: status filter, search, inline add, rename in place, archive/restore. Members can add but not change. */
 export function TagsView({ tags, list, status, search, canManage }: Props) {
-  const filters = useListFilters(search, list.page);
+  const filters = useListFilters(search, list);
   const addRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const focus = useListFocus(tags, `${status}|${search}`, searchRef);

@@ -66,7 +66,18 @@ type Toaster = ReturnType<typeof useClientToasts>;
 /** The restored client whose row takes focus, after an Undo by keyboard. */
 type Returned = { id: string; still: Focus };
 
-function useUndoArchive({ notify, settle }: Toaster, byKeyboard: () => Focus) {
+/**
+ * Sends an Undo. `request` is the list's claim on focus, made at a keyboard press: a row that comes back onto another
+ * page has nothing to take focus itself, so the list's hook moves it to the search box.
+ */
+async function sendUndo(id: string, claim: Claim, request: ReturnType<ListFocus["returning"]> | undefined) {
+  const r = await undoArchiveClientAction(id, claim).catch(actionFailure);
+  if (typeof r !== "string" && r.ok) request?.answered();
+  else request?.cancel();
+  return r;
+}
+
+function useUndoArchive({ notify, settle }: Toaster, byKeyboard: () => Focus, returning: ListFocus["returning"]) {
   const undoing = useRef(new Set<string>()); // the stamps of the Undos in flight
   const [returned, setReturned] = useState<Returned | null>(null);
 
@@ -76,9 +87,7 @@ function useUndoArchive({ notify, settle }: Toaster, byKeyboard: () => Focus) {
     if (undoing.current.has(claim.stamp)) return;
     undoing.current.add(claim.stamp);
     const focus = byKeyboard();
-    const r = await undoArchiveClientAction(client.id, claim)
-      .catch(actionFailure)
-      .finally(() => undoing.current.delete(claim.stamp));
+    const r = await sendUndo(client.id, claim, focus && returning(client.id)).finally(() => undoing.current.delete(claim.stamp));
     const about = { clientId: client.id, kind: "error" as const };
     if (typeof r === "string") {
       const text = failureText(r, { tried: `undo archiving ${client.name}`, done: `archiving ${client.name} was undone` });
@@ -126,7 +135,7 @@ function useClientArchiving(focusList: ListFocus, status: ArchiveStatus) {
   const toaster = useClientToasts();
   const { notify, settle } = toaster;
   const byKeyboard = useKeyboardFocus();
-  const { undoArchive, returned } = useUndoArchive(toaster, byKeyboard);
+  const { undoArchive, returned } = useUndoArchive(toaster, byKeyboard, focusList.returning);
 
   /** Archives the client with its active projects. Resolves to what went wrong, or null once it is done. */
   async function archive(client: ClientRowData): Promise<Problem | null> {
@@ -184,7 +193,7 @@ function useClientArchiving(focusList: ListFocus, status: ArchiveStatus) {
 
 /** Clients page: filter, search, inline add, rename in place, archive/restore/delete. Members get a read-only list. */
 export function ClientsView({ clients, list, status, search, canManage }: Props) {
-  const filters = useListFilters(search, list.page);
+  const filters = useListFilters(search, list);
   const addRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const focus = useListFocus(clients, `${status}|${search}`, searchRef);

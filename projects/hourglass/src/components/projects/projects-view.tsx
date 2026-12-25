@@ -93,7 +93,7 @@ function useFocusOnFirst(nothingYet: boolean, createRef: React.RefObject<HTMLBut
 
 /** Projects: the list first, filtered and sorted from the URL. Members get it read-only, with their own time. */
 export function ProjectsView({ projects, list, clients, filter, order, canManage, nothingYet }: Props) {
-  const filters = useListFilters(filter.search, list.page);
+  const filters = useListFilters(filter.search, list);
   const added = useAddedElsewhere(projects);
   const dialog = useProjectDialog();
   const searchRef = useRef<HTMLInputElement>(null);

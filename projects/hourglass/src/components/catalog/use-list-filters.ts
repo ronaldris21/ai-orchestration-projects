@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type RefObject } from "react";
 import { parsePage } from "@/lib/reports/summary-url";
 import type { ArchiveStatus } from "@/server/catalog-common";
@@ -46,17 +46,41 @@ function useFollowHistory(timer: RefObject<ReturnType<typeof setTimeout> | undef
   }, [timer, setQuery]);
 }
 
+/** A search still waiting to be written is dropped by a navigation the list did not ask for, such as a pager link. */
+function useDropOnNavigation(address: string, own: RefObject<string | undefined>, timer: RefObject<ReturnType<typeof setTimeout> | undefined>) {
+  useEffect(() => {
+    if (address !== own.current) clearTimeout(timer.current);
+  }, [address, own, timer]);
+}
+
+/**
+ * A new answer from the server whose page ends before the one the address asks for: the last row of a page left, or
+ * the address named a page past the end. Only an answer drawn for the live address counts: right after Back or a link,
+ * the rows still on screen belong to the address left behind.
+ */
+function useClampPage(shown: { page: number } | undefined, address: string, clamp: (page: number) => void) {
+  const seen = useRef<object>(undefined);
+  useEffect(() => {
+    if (!shown || seen.current === shown) return;
+    seen.current = shown;
+    const live = `${window.location.pathname}?${new URLSearchParams(window.location.search)}`;
+    if (address === live) clamp(shown.page);
+  });
+}
+
 /**
  * The status filter and the debounced search of a catalog list. The URL (`?status=`, `?q=`, `?page=`) is the source of
  * truth, so the server renders the filtered list. Each update changes only the key it names and reads the rest from the
  * URL last asked for while that navigation is on its way, else from the live one: a second change made before the first
  * has landed keeps it, and a debounced search firing after a status change can't put the old status back.
  *
- * Every change starts again at page 1. `page` is the one the server showed: a URL that asks past it is rewritten.
+ * Every change starts again at page 1. `shown` is the page the server answered with: a URL that asks past it is rewritten.
  */
-export function useListFilters(search: string, page?: number): ListFilters {
+export function useListFilters(search: string, shown?: { page: number }): ListFilters {
   const router = useRouter();
-  const pathname = usePathname();
+  const address = `${usePathname()}?${useSearchParams()}`;
+  /** The address this list last wrote, to tell its own navigation from any other. */
+  const own = useRef<string>(undefined);
   const [query, setQueryState] = useState(search);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -73,19 +97,20 @@ export function useListFilters(search: string, page?: number): ListFilters {
   }, [pending]);
 
   useFollowHistory(timer, setQueryState);
+  useDropOnNavigation(address, own, timer);
 
   const latest = () => new URLSearchParams(asked.current ?? window.location.search);
 
   function go(sp: URLSearchParams) {
     const qs = sp.toString();
     asked.current = qs;
+    const path = window.location.pathname;
+    own.current = `${path}?${qs}`;
     const method = pushing.current ? "push" : "replace";
-    startTransition(() => router[method](qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
+    startTransition(() => router[method](qs ? `${path}?${qs}` : path, { scroll: false }));
   }
 
-  // The last row of a page left, or the address named a page past the end.
-  useEffect(() => {
-    if (page === undefined) return;
+  useClampPage(shown, address, (page) => {
     const sp = latest();
     if (parsePage(sp.get("page") ?? undefined) <= page) return;
     if (page > 1) sp.set("page", String(page));
