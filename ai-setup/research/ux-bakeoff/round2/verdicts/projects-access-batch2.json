@@ -1,0 +1,138 @@
+{
+ "judge": "access/projects/batch2",
+ "page": "projects",
+ "results": [
+  {
+   "id": "226",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT puts the first row just under a one-line toolbar; LEFT stacks title, filters, then table.",
+    "grouping": "1-list: both align columns; RIGHT puts search, filters and count beside the title, LEFT keeps a conventional filter row, neither clearly clearer; 7-phone RIGHT loses the page title.",
+    "density": "1-list: RIGHT fits the same rows in less height; LEFT spends a wide column on unlabelled bars that are 2px slivers next to the one outlier.",
+    "states": "7-phone and 6-dark: RIGHT shows the long name in full and links 'archived list' with a bordered Clear search; LEFT cuts the name with '...'; 8: RIGHT archive toast offers Undo.",
+    "readability": "1-list: RIGHT shows the full long name and darker 'Non-billable'; LEFT truncates 'phase...' and greys Non-billable.",
+    "overall": "Long names, dark, phone and archive recovery read better on RIGHT."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "tie",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT shows long names whole, marks non-billable clearly, offers Undo and a visible clear action.",
+   "worst_left": "Long project name truncated on desktop and phone, with unlabelled sliver bars beside it.",
+   "worst_right": "Phone drops the 'Projects' heading, so the page starts on a search box with no title."
+  },
+  {
+   "id": "431",
+   "evidence": {
+    "hierarchy": "1-list: both lead with title, filters, table in the same positions.",
+    "grouping": "1-list: same toolbar and column alignment; LEFT adds an unlabelled bar column that splits Client from Tracked.",
+    "density": "1-list: LEFT bars are slivers beside the 372h outlier; 7-phone LEFT fits more rows than RIGHT's stacked controls and three-line rows.",
+    "states": "3-plain-member and 7-phone: RIGHT renames the column 'Your time' and wraps long names and clients in full; LEFT truncates name, client and 'bill...'.",
+    "readability": "1-list, 2-45-projects: RIGHT shows every name and client whole; LEFT cuts them.",
+    "overall": "Nothing is cut off on RIGHT."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT never hides a name or client and labels a member's time where it is read.",
+   "worst_left": "Project and client names truncated on desktop and phone.",
+   "worst_right": "Phone stacks three full rows of controls and wraps subtitles, pushing data far down."
+  },
+  {
+   "id": "295",
+   "evidence": {
+    "hierarchy": "1-list: both lead with title, filter row, table.",
+    "grouping": "1-list: both align filters and columns; order of search and filters differs without consequence.",
+    "density": "7-phone: RIGHT puts three selects on one row and fits more rows, but only by clipping them.",
+    "states": "7-phone: RIGHT selects read 'All clier' and 'Name A' and the long name is 'Regional reporti...'; LEFT shows both whole.",
+    "readability": "1-list: LEFT wraps the full long name and client; RIGHT truncates both and sets the member note smaller (3-plain-member).",
+    "overall": "LEFT has no clipped controls or names."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "tie",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT keeps names, filters and the member's 'Your time' legible, while RIGHT clips them, badly on phone.",
+   "worst_left": "Phone stacks full-width controls, so the list starts low and long rows get tall.",
+   "worst_right": "Phone filter selects are cut off ('All clier', 'Name A') and the long project name is unreadable."
+  },
+  {
+   "id": "825",
+   "evidence": {
+    "hierarchy": "1-list: both show title, filters, table; LEFT sits a few pixels higher, no real difference in what is found first.",
+    "grouping": "7-phone: LEFT header shows a 'Client' label over no client column; 1-list count placement is fine on both.",
+    "density": "7-phone: LEFT's one-row filters, short Create button and count by the title fit more rows than RIGHT.",
+    "states": "7-phone and 3-plain-member: RIGHT wraps long names and subtitles and says 'Your time'; LEFT cuts 'Billa...', 'Non-billa...' and the long name.",
+    "readability": "1-list: RIGHT shows the full name and client; LEFT truncates both, so billable status is lost on phone.",
+    "overall": "RIGHT hides no data."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "right",
+    "density": "left",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "RIGHT keeps names, clients and billable status readable on every screen.",
+   "worst_left": "Phone rows truncate billable status ('Billa...', 'Non-billa...').",
+   "worst_right": "Phone spends the top of the screen on stacked controls."
+  },
+  {
+   "id": "482",
+   "evidence": {
+    "hierarchy": "1-list: RIGHT shows tracked time per project and a count; LEFT has no answer to 'how much time' at all.",
+    "grouping": "1-list: RIGHT has client filter, sort arrow and count with the table; LEFT lacks client filter and count.",
+    "density": "1-list: RIGHT fills the wide gap between Client and Billable with time data; LEFT leaves it empty.",
+    "states": "4-no-match, 3-plain-member, 7-phone: RIGHT states '0 projects match', explains own time and shows Tracked; LEFT shows neither, though its phone rows are clean.",
+    "readability": "1-list: RIGHT gives hours in clear figures; LEFT omits them; both truncate the long client name.",
+    "overall": "LEFT cannot show time spent, which is a core job of the page."
+   },
+   "verdict": {
+    "hierarchy": "right",
+    "grouping": "right",
+    "density": "right",
+    "states": "right",
+    "readability": "right",
+    "overall": "right"
+   },
+   "why": "Only RIGHT shows tracked time, plus a count and client filter.",
+   "worst_left": "No tracked time anywhere on the page.",
+   "worst_right": "Long names are still truncated and the time bars are unlabelled slivers beside the outlier."
+  },
+  {
+   "id": "743",
+   "evidence": {
+    "hierarchy": "1-list: both lead with title, filters, table; RIGHT only slightly higher.",
+    "grouping": "1-list: both align columns and controls consistently; count placement differs without consequence.",
+    "density": "1-list: RIGHT drops the sliver bars and tightens rows, fitting the same data in less height.",
+    "states": "7-phone: RIGHT adds a pencil to each row and cuts 'Billa...' and 'Non-billa...'; LEFT keeps most subtitles and gives Hiring's 'non-billable' whole.",
+    "readability": "1-list, 3-plain-member: LEFT wraps the long name to two lines (whole in member view); RIGHT cuts it on one line.",
+    "overall": "LEFT loses less text, especially on phone."
+   },
+   "verdict": {
+    "hierarchy": "tie",
+    "grouping": "tie",
+    "density": "right",
+    "states": "left",
+    "readability": "left",
+    "overall": "left"
+   },
+   "why": "LEFT shows more of long names and keeps billable status readable on phone.",
+   "worst_left": "Unlabelled bars that are invisible slivers beside the outlier, and long names still end in '...'.",
+   "worst_right": "Phone truncates billable status and long names to fit an extra edit icon."
+  }
+ ]
+}

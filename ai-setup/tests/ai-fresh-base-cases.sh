@@ -11,6 +11,7 @@ G() { git -C "$repo" "$@"; }
 git init -q --bare "$tmp/origin.git"
 git init -q -b dev "$repo"; G config user.email t@t; G config user.name t; G remote add origin "$tmp/origin.git"
 echo base > "$repo/README.md"; echo base > "$repo/shared.txt"
+mkdir -p "$repo/src"; echo 'export const one = 1' > "$repo/src/one.ts"; echo 'export const two = 2' > "$repo/src/two.ts"
 mkdir -p "$tickets"; echo '{"riskPaths":["db/"]}' > "$repo/p/.ai-setup/config.json"; echo 'p/.ai-setup/tickets/' > "$repo/.gitignore"; G add -A; G commit -qm base; G push -q origin dev
 # branch <name> <file>...: commit the files on a new branch from dev.
 branch() { local b=$1 f; shift; G switch -q -c "$b" dev
@@ -36,6 +37,9 @@ branch t/T-17-planned db/schema.sql;  ticket T-17 '' "$APPROVED"
 branch t/T-15-prose db/schema.sql; ticket T-15 $'risk: high\n' $'- 2026-12-06 · orchestrator · will close once CLK-1 PLAN APPROVED\n'
 branch t/T-16-reopened db/schema.sql; ticket T-16 $'risk: high\n' "$APPROVED"$'- 2026-12-06 11:00 · reviewer · PLAN CHANGES (rev 2)\n'
 branch t/T-14-planchanges db/schema.sql; ticket T-14 $'risk: high\n' $'- 2026-12-06 · reviewer · PLAN CHANGES\n'
+# move <branch> <from> <to>: product code leaves its path on a new branch from dev.
+move() { G switch -q -c "$1" dev; mkdir -p "$(dirname "$repo/$3")"; G mv "$2" "$3"; G commit -qm "$1"; G switch -q dev; }
+move t/moves-into-docs src/one.ts docs/one.md
 G push -q origin t/T-1-normal
 
 fail=0
@@ -65,6 +69,10 @@ echo dev2 > "$repo/dev2.txt"; G add -A; G commit -qm "dev moves"; G push -q orig
 check 3 "stale and risky without a plan: 3 wins over 1"          t/T-7-stale;      says_risk "T-7 stale"
 check 1 "stale and risky with a plan: still 1"                   t/T-8-stale-planned
 check 1 "stale, normal: unchanged exit 1"                        t/T-9-stale-normal
+check 1 "the head moved product code into a docs path"           t/moves-into-docs
+branch t/behind-a-move src/e.ts
+G mv src/two.ts p/.ai-setup/two.ts; G commit -qm "dev moves code into tooling"; G push -q origin dev
+check 1 "the base moved product code into a tooling path"        t/behind-a-move
 echo conflict > "$repo/shared.txt"; G add -A; G commit -qm "dev edits shared"; G push -q origin dev
 check 2 "stale with conflicts: unchanged exit 2"                 t/T-10-conflict
 

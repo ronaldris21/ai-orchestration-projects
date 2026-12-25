@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
 import { FieldError, FormError, Input, Label, NativeSelect } from "@/components/ui/input";
+import { attempt } from "@/lib/action-failure";
 import type { RateResult } from "@/server/rates";
 import { removeDefaultRateAction, setDefaultRateAction } from "./actions";
 
@@ -12,26 +13,37 @@ type RateRow = { id: number; value: string; amount: string; date: string | null;
 type Fields = { changing?: RateRow; rate: string; starts: "date" | "beginning"; date: string };
 /** `kept`: other currencies that have rates, which don't apply now. */
 type Props = { workspaceId: string; currency: string; today: string; hasRates: boolean; rates: RateRow[]; kept: string[] };
+/** The server's answer, or why it gave none. */
+type Answer = RateResult | { ok: false; error: string; field?: undefined };
 
 const LIST = new Intl.ListFormat("en");
+const SAVE = { tried: "save the rate", done: "the rate was saved" };
+const REMOVE = { tried: "remove the rate", done: "the rate was removed" };
+const unanswered = (error: string): Answer => ({ ok: false, error });
 
 /** The latest rate is filled in, so pressing the button by accident can't stop it: an empty rate means "no rate". */
 const newRate = ({ today, hasRates, rates }: Props): Fields => ({ rate: rates[0]?.value ?? "", starts: hasRates ? "date" : "beginning", date: today });
 
+/** Read from what was sent: a press before the scripts load holds what was typed, which the state never saw. */
+const sentFields = (shown: Fields, form: FormData): Fields => ({
+  changing: shown.changing,
+  rate: String(form.get("rate")),
+  starts: form.get("starts") === "date" ? "date" : "beginning",
+  date: String(form.get("date") ?? shown.date),
+});
+
 export function DefaultRate(props: Props) {
   const { workspaceId, currency, today, rates, kept } = props;
-  const [{ draft, answer }, show] = useState<{ draft?: Fields; answer?: RateResult }>({});
+  const [{ draft, answer }, show] = useState<{ draft?: Fields; answer?: Answer }>({});
   const [asking, setAsking] = useState<ConfirmRequest | null>(null);
   const [pending, startTransition] = useTransition();
   const rateRef = useRef<HTMLInputElement>(null);
   const fields = draft ?? newRate(props);
 
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
+  function save(form: FormData) {
     startTransition(async () => {
-      const answer = await setDefaultRateAction(form);
-      show({ draft: answer.ok ? undefined : fields, answer });
+      const answer = await attempt<Answer>(() => setDefaultRateAction(form), SAVE, unanswered);
+      show({ draft: answer.ok ? undefined : sentFields(fields, form), answer });
     });
   }
 
@@ -47,7 +59,7 @@ export function DefaultRate(props: Props) {
       description: `${label}. Time in this period will then ${older?.amount ? `use ${older.amount}` : "have no rate"}. Your other rates stay the same.`,
       confirmLabel: "Remove rate",
       run: async () => {
-        const answer = await removeDefaultRateAction(id);
+        const answer = await attempt<Answer>(() => removeDefaultRateAction(id), REMOVE, unanswered);
         if (answer.ok) show({ answer });
         return answer.ok ? null : answer.error;
       },
@@ -56,7 +68,8 @@ export function DefaultRate(props: Props) {
 
   return (
     <div className="@container flex flex-col gap-4 rounded-lg border bg-card p-5 shadow-xs">
-      <form onSubmit={submit} aria-busy={pending || undefined} className="flex flex-col gap-3">
+      {/* A client function, so that React keeps an early press and sends it once loaded. Not reset: the typed values stay. */}
+      <form action={save} onReset={(e) => e.preventDefault()} aria-busy={pending || undefined} className="flex flex-col gap-3">
         <input type="hidden" name="workspaceId" value={workspaceId} />
         <input type="hidden" name="currency" value={currency} />
         {fields.changing && <input type="hidden" name="rateId" value={fields.changing.id} />}
@@ -74,7 +87,7 @@ export function DefaultRate(props: Props) {
   );
 }
 
-type RateFieldsProps = Pick<Props, "currency" | "today"> & { fields: Fields; rateRef: React.RefObject<HTMLInputElement | null>; answer?: RateResult; onChange: (patch: Partial<Fields>) => void };
+type RateFieldsProps = Pick<Props, "currency" | "today"> & { fields: Fields; rateRef: React.RefObject<HTMLInputElement | null>; answer?: Answer; onChange: (patch: Partial<Fields>) => void };
 
 function RateFields({ fields, currency, today, rateRef, answer, onChange }: RateFieldsProps) {
   const refusal = answer?.ok === false ? answer : null;

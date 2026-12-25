@@ -1,15 +1,15 @@
 import "server-only";
-import { and, asc, eq, getTableColumns, isNotNull, isNull, sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { clients, projects, type Client } from "@/db/schema";
 import { line } from "@/lib/input";
 import {
   canManageCatalog,
+  catalogFilter,
   fail,
   forbidden,
   isUuid,
-  nameContains,
   parseName,
   pgErrorCode,
   PG_FOREIGN_KEY_VIOLATION,
@@ -19,7 +19,8 @@ import {
   type Result,
   type WorkspaceContext,
 } from "./catalog-common";
-import type { Tx } from "./entry-refs";
+import type { Executor, Tx } from "./entry-refs";
+import { readPage, sortName, type Page } from "./paging";
 
 export type { Client };
 
@@ -34,17 +35,25 @@ function scoped(ctx: WorkspaceContext, id: string): SQL {
 }
 
 /** Clients of the caller's workspace, sorted by name. Every role may list (members need clients for pickers). */
-export async function listClients(ctx: WorkspaceContext, { status = "active", search }: ListOptions = {}): Promise<Client[]> {
-  const where: SQL[] = [eq(clients.workspaceId, ctx.workspace.id)];
-  if (status === "active") where.push(isNull(clients.archivedAt));
-  if (status === "archived") where.push(isNotNull(clients.archivedAt));
-  const q = search?.trim();
-  if (q) where.push(nameContains(clients.name, q));
+export async function listClients(ctx: WorkspaceContext, options: ListOptions = {}): Promise<Client[]> {
   return getDb()
     .select()
     .from(clients)
-    .where(and(...where))
+    .where(and(...catalogFilter(clients, ctx, options)))
     .orderBy(asc(sql`lower(${clients.name})`), asc(clients.id));
+}
+
+/** One page of the Clients list, each with its count of active projects. Every role may read. */
+export async function pageClients(ctx: WorkspaceContext, q: ListOptions & { page: number }): Promise<Page<Client & { activeProjects: number }>> {
+  const where = and(...catalogFilter(clients, ctx, q));
+  return readPage(getDb(), q.page, {
+    count: (tx) => tx.$count(clients, where),
+    rows: async (tx, { limit, offset }) => {
+      const rows = await tx.select().from(clients).where(where).orderBy(asc(sortName(clients.name)), asc(clients.id)).limit(limit).offset(offset);
+      const counts = await countActiveProjects(tx, ctx, rows.map((r) => r.id));
+      return rows.map((r) => ({ ...r, activeProjects: counts[r.id] ?? 0 }));
+    },
+  });
 }
 
 export async function getClient(ctx: WorkspaceContext, id: string): Promise<Client | null> {
@@ -89,14 +98,19 @@ export type ArchivedClient = { client: Client; stamp: string; projectIds: string
 /** `activeProjects` is the live count, set when the archive was refused because the caller's count was out of date. */
 export type ArchiveRefusal = Failure & { activeProjects?: number };
 
-/** Active projects per client of the caller's workspace (clients with none are absent). Every role may read. */
-export async function activeProjectCounts(ctx: WorkspaceContext): Promise<Record<string, number>> {
-  const rows = await getDb()
+async function countActiveProjects(db: Executor, ctx: WorkspaceContext, clientIds?: string[]): Promise<Record<string, number>> {
+  const ofClients = clientIds ? inArray(projects.clientId, clientIds) : isNotNull(projects.clientId);
+  const rows = await db
     .select({ clientId: projects.clientId, n: sql<number>`count(*)::int` })
     .from(projects)
-    .where(and(eq(projects.workspaceId, ctx.workspace.id), isNull(projects.archivedAt), isNotNull(projects.clientId)))
+    .where(and(eq(projects.workspaceId, ctx.workspace.id), isNull(projects.archivedAt), ofClients))
     .groupBy(projects.clientId);
   return Object.fromEntries(rows.map((r) => [r.clientId!, r.n]));
+}
+
+/** Active projects per client of the caller's workspace (clients with none are absent). Every role may read. */
+export function activeProjectCounts(ctx: WorkspaceContext): Promise<Record<string, number>> {
+  return countActiveProjects(getDb(), ctx);
 }
 
 /**
