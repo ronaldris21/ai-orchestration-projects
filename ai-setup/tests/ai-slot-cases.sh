@@ -165,4 +165,21 @@ export FAKE_ARGV="$tmp/argv-return"
 run --return "$tmp/pool/a" L1 >/dev/null; run --return "$tmp/pool/b" >/dev/null
 if [ "$(cat "$FAKE_ARGV")" = "return $tmp/pool/a --if-lease-id L1
 return $tmp/pool/b" ]; then ok "--return passes a lease id on, and only when it is given"; else bad "--return arguments: $(tr '\n' ';' < "$FAKE_ARGV")"; fi
+
+# main ahead of dev in ai-setup/: the note does not depend on the folder ai-slot is started in, and a count that
+# cannot be read says so. The repository has no origin/main until here.
+mkdir -p "$repo/projects/demo"
+sub() { (cd "$repo/projects/demo" && "$bin" "$@" 2>"$tmp/err"); }
+said() { tr '\n' ' ' < "$tmp/err"; }
+slot=$(sub t/B-1 h); rc=$?
+if [ $rc -eq 0 ] && [ -d "$slot" ] && grep -q '^ai-slot: cannot tell whether origin/dev lacks ai-setup commits' "$tmp/err"; then
+  ok "a count git cannot make is noted, and the slot is still leased"; else bad "failed count (rc=$rc err: $(said))"; fi
+G push -q origin dev:main; G fetch -q origin
+slot=$(sub t/B-2 h); rc=$?
+if [ $rc -eq 0 ] && ! grep -q 'ai-setup commit' "$tmp/err"; then ok "dev level with main: no note"; else bad "level with main (rc=$rc err: $(said))"; fi
+G switch -q -c tooling dev; mkdir -p "$repo/ai-setup"; echo x > "$repo/ai-setup/f"; G add ai-setup; G commit -qm tooling
+G push -q origin tooling:main; G switch -q dev
+slot=$(sub t/B-3 h); rc=$?
+if [ $rc -eq 0 ] && grep -q '^ai-slot: origin/dev lacks 1 ai-setup commit' "$tmp/err"; then
+  ok "started in the project folder, it sees that dev lacks main's ai-setup commit"; else bad "lacking, from the project folder (rc=$rc err: $(said))"; fi
 exit $fail

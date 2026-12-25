@@ -17,7 +17,7 @@ export type RowChange = { view: Partial<EntryView>; server: EntryEdit };
  * was saved; call again with `confirmed`), null when the write was saved or refused with a toast.
  */
 export type RowActions = {
-  change: (entry: EntryView, change: RowChange, confirmed?: boolean) => Promise<Concerns | null>;
+  change: (entry: EntryView, change: RowChange, confirmed?: boolean, onRefused?: () => void) => Promise<Concerns | null>;
   remove: (entry: Pick<EntryView, "id">) => void;
   duplicate: (entry: EntryView, confirmed?: boolean) => Promise<Concerns | null>;
   resume: (entry: EntryView) => void;
@@ -44,7 +44,7 @@ export function useEntryActions() {
   const actions = useMemo<RowActions>(() => {
     const fail = (text: string) => push({ kind: "error", text });
     return {
-      change: async (entry, { view, server }, confirmed = false) => {
+      change: async (entry, { view, server }, confirmed = false, onRefused) => {
         const timed = changesTimes(server);
         if (!timed) dispatch({ type: "patch", id: entry.id, patch: view, entry });
         const r = await call(() => updateEntryAction(entry.id, timed ? { ...server, confirmed } : server));
@@ -52,6 +52,7 @@ export function useEntryActions() {
           if (r.code === "confirm") return fromConcernsWire(r.concerns);
           if (!timed) dispatch({ type: "patch", id: entry.id, patch: before(entry, view) });
           fail(r.error);
+          onRefused?.();
           return null;
         }
         if (timed) dispatch({ type: "patch", id: entry.id, patch: view, entry });

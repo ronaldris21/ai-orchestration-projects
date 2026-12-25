@@ -4,6 +4,7 @@
 # or half-written. Every such mix must refuse a merge that the old rules or the new ones refuse. "Old" is the commit below,
 # main before batches were checked (CLK-276), read with git. No network, no gh.
 # Open, and so not asserted here: what only a change to the old scripts could close (see the end of this file).
+# ai-selftest: needs-history
 set -uo pipefail
 # run-all: first
 . "$(dirname "$0")/_par.sh"

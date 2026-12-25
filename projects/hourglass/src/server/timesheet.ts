@@ -123,7 +123,8 @@ async function write(writes: EntryWrites, plan: CellPlan, { cell, day, timeZone 
     }
     case "update": {
       const { startedAt } = day.find((e) => e.id === plan.id)!;
-      const r = await writes.update(plan.id, { endAt: new Date(startedAt.getTime() + plan.seconds * 1000), confirmed });
+      // Both sides: one alone that makes a day or longer is taken for an unseen move (CLK-418).
+      const r = await writes.update(plan.id, { startAt: startedAt, endAt: new Date(startedAt.getTime() + plan.seconds * 1000), confirmed });
       return r.ok ? SAVED : r;
     }
     case "delete": {
