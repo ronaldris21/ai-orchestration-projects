@@ -73,7 +73,7 @@ export function SummarySkeleton() {
           ))}
         </div>
         <div className="flex justify-center rounded-lg border bg-card p-4 shadow-xs">
-          <Skeleton className="size-48 rounded-full" />
+          <Skeleton className="size-56 rounded-full" />
         </div>
       </div>
     </SkeletonRegion>

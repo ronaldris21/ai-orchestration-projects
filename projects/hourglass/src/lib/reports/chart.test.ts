@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFormatter, DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { startOfLocalDay } from "@/lib/time";
-import { axisTicks, bucketLabel, chartBuckets, donutSlices, foldGroups, otherRow, QUIET_SLICE, sliceColors } from "./chart";
+import { axisTicks, bucketLabel, chartBuckets, donutSlices, foldGroups, OTHER_SLICE, OUTSIDE_GAP, otherRow, QUIET_SLICE, sliceColors, sliceMarks } from "./chart";
 
 const HOUR = 3_600_000;
 const hours = (tz: string, from: string, to: string) => (startOfLocalDay(to, tz).getTime() - startOfLocalDay(from, tz).getTime()) / HOUR;
@@ -141,5 +141,69 @@ describe("sliceColors", () => {
     const colors = sliceColors(["a", null, "b", "c"]);
     expect(colors[1]).toBe(QUIET_SLICE);
     expect(colors.filter((c) => c === QUIET_SLICE)).toHaveLength(1);
+  });
+});
+
+/** A ring whose slices have these colours and shares (in percent). */
+const ring = (colors: string[], shares: number[]) => sliceMarks(colors.map((color, i) => ({ color, share: shares[i]! })));
+const sizes = [2, 3, 4, 5, 6, 7, 8, 9];
+/** Every pair of positions in a ring of `count`. */
+const pairs = (count: number) => Array.from({ length: count }, (_, a) => Array.from({ length: count - a - 1 }, (_, i) => [a, a + i + 1] as const)).flat();
+
+describe("sliceMarks", () => {
+  it("numbers a slice under 6% outside the ring and never hatches it, and from 6% numbers it at its middle", () => {
+    const marks = ring(["red", "red", "blue"], [5.9, 6, 88.1]);
+    expect(marks.map((m) => m.label)).toEqual(["outside", "inside", "inside"]);
+    expect(marks[0]!.hatched).toBe(false);
+    expect(marks[1]!.angle).toBeCloseTo((5.9 + 3) * 3.6);
+    expect(marks[2]!.angle).toBeCloseTo((11.9 + 44.05) * 3.6);
+  });
+
+  it.each([
+    ["alone", [30, 2, 68]],
+    ["in a row", [90, 1, 1, 1, 1, 1, 1, 4]],
+    ["on both sides of twelve o'clock", [1, 1, 1, 94, 1, 1, 1]],
+    ["all but one", [92, 1, 1, 1, 1, 1, 1, 1, 1]],
+  ])("keeps the numbers outside the ring apart: thin slices %s", (_name, shares) => {
+    const angles = ring(shares.map((_, i) => `c${i}`), shares)
+      .filter((m) => m.label === "outside")
+      .map((m) => m.angle);
+    for (const [a, b] of pairs(angles.length)) {
+      const apart = Math.abs(angles[a]! - angles[b]!);
+      expect(Math.min(apart, 360 - apart), `${angles[a]} and ${angles[b]}`).toBeGreaterThanOrEqual(OUTSIDE_GAP - 1e-9);
+    }
+  });
+});
+
+// The test design D dropped: "never gives two touching slices of a ring the same shade". It holds as it was for the
+// colours the app picks. A project keeps its own colour, which another may share, so there the fill tells them apart.
+describe("no two slices that could be taken for one another", () => {
+  const touching = (colors: string[]) => colors.map((color, i) => [color, colors[(i + 1) % colors.length]!] as const);
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])("gives no two touching slices one colour: %i picked colours, then \"Other\"", (count) => {
+    for (const unnamed of [-1, 0, 1, count - 1]) {
+      const colors = [...sliceColors(Array.from({ length: count }, (_, i) => (i === unnamed ? null : `k${i}`))), OTHER_SLICE];
+      for (const [a, b] of touching(colors)) expect(a).not.toBe(b);
+    }
+  });
+
+  it.each(sizes)("fills two projects of one colour differently wherever they sit in a ring of %i, unless both are thin", (count) => {
+    for (const [a, b] of pairs(count)) {
+      for (const thin of [[], [a], [b]]) {
+        const colors = Array.from({ length: count }, (_, i) => (i === a || i === b ? "shared" : `c${i}`));
+        const marks = ring(colors, colors.map((_, i) => (thin.includes(i) ? 2 : 20)));
+        expect(marks[a]!.hatched, `slices ${a} and ${b}, thin ${thin.join()}`).not.toBe(marks[b]!.hatched);
+      }
+    }
+  });
+
+  it("takes turns along a run of one colour", () => {
+    expect(ring(["a", "a", "a", "a", "b"], [20, 20, 20, 20, 20]).map((m) => m.hatched)).toEqual([false, true, false, true, false]);
+  });
+
+  it("tells two thin slices of one colour apart by their numbers alone", () => {
+    const [first, second] = ring(["shared", "shared", "other"], [2, 2, 96]);
+    expect([first!.hatched, second!.hatched]).toEqual([false, false]);
+    expect(Math.abs(second!.angle - first!.angle)).toBeGreaterThanOrEqual(OUTSIDE_GAP - 1e-9);
   });
 });

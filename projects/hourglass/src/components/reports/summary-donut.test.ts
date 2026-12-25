@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// What the donut says of "Other": for tags, no duration and no share (B04).
+// What the donut says in words and numbers: "Other" for tags (B04) and the slices too thin to number inside (B20).
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -46,3 +46,15 @@ describe("Other", () => {
   });
 });
 
+describe("thin slices", () => {
+  it("numbers every slice, the thin ones too (B20)", () => {
+    const { container } = show("client", [91 * HOUR, 3 * HOUR, 3 * HOUR, 3 * HOUR], 100 * HOUR);
+    expect([...container.querySelectorAll("svg text")].map((t) => t.textContent)).toEqual(["1", "2", "3", "4"]);
+  });
+
+  it("draws a thin slice solid, even when its colour repeats", () => {
+    show("project", [97 * HOUR, 3 * HOUR], 100 * HOUR, "#2563eb");
+    expect(slices()[1]!.style.stroke).not.toContain("url(");
+    expect(legend()[1]!.querySelector(".border-dashed")).toBeNull();
+  });
+});

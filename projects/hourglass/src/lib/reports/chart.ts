@@ -103,6 +103,58 @@ export function otherRow(rest: readonly { seconds: number }[], grouping: Group):
   };
 }
 
+/** A slice thinner than this (in percent) is numbered outside the ring and always drawn solid: hatching would not read. */
+export const THIN_UNDER = 6;
+/** Degrees between two numbers outside the ring, so that they don't touch. */
+export const OUTSIDE_GAP = 12;
+/** The folded slice: lighter than the quiet one of "(No project)", so the folded and the unnamed are told apart. */
+export const OTHER_SLICE = "color-mix(in oklab, var(--muted-foreground) 45%, var(--card))";
+
+/** The angles, in ring order, moved until neighbours are `gap` degrees apart, each bunch centred on where it was. */
+function spread(wanted: number[], gap: number): number[] {
+  const count = wanted.length;
+  if (count < 2) return wanted;
+  const freeBefore = (i: number) => (wanted[i]! - wanted[(i + count - 1) % count]! + 360) % 360;
+  // Cut the ring in its widest free stretch, so that no bunch straddles the cut.
+  const start = wanted.reduce((widest, _, i) => (freeBefore(i) > freeBefore(widest) ? i : widest), 0);
+  // Each bunch holds where its first number goes, less the gaps before it; bunches that would cross become one.
+  const bunches: { sum: number; size: number }[] = [];
+  for (let k = 0; k < count; k++) {
+    const i = (start + k) % count;
+    let bunch = { sum: wanted[i]! + (i < start ? 360 : 0) - k * gap, size: 1 };
+    for (let last = bunches.at(-1); last && last.sum / last.size >= bunch.sum / bunch.size; last = bunches.at(-1)) {
+      bunches.pop();
+      bunch = { sum: last.sum + bunch.sum, size: last.size + bunch.size };
+    }
+    bunches.push(bunch);
+  }
+  const placed = bunches.flatMap(({ sum, size }) => Array<number>(size).fill(sum / size)).map((first, k) => (first + k * gap + 360) % 360);
+  return wanted.map((_, i) => placed[(i - start + count) % count]!);
+}
+
+export type SliceMark = { hatched: boolean; label: "inside" | "outside"; angle: number };
+
+/**
+ * How each slice of the ring is told apart without its colour. `angle` is where its number goes, in degrees clockwise
+ * from twelve o'clock: the middle of the slice, or for a thin one near its middle and clear of the other numbers.
+ * Two projects can share a colour, so a repeat is hatched; a thin slice never is, and its larger twin is instead.
+ */
+export function sliceMarks(items: readonly { color: string; share: number }[]): SliceMark[] {
+  const thin = (i: number) => items[i]!.share < THIN_UNDER;
+  const repeats = (i: number) => items.some((other, j) => j !== i && other.color === items[i]!.color && (j < i || thin(j)));
+  const hatched: boolean[] = [];
+  for (const [i, item] of items.entries()) {
+    // In a run of one colour, the fills take turns.
+    const inRun = items[i - 1]?.color === item.color;
+    hatched.push(!thin(i) && (inRun ? !hatched[i - 1] : repeats(i)));
+  }
+  const slices = donutSlices(items.map((item) => item.share));
+  const middles = slices.map(({ offset, share }) => (offset + share / 2) * 3.6);
+  const outside = spread(middles.filter((_, i) => thin(i)), OUTSIDE_GAP);
+  let next = 0;
+  return items.map((_, i) => ({ hatched: hatched[i]!, label: thin(i) ? "outside" : "inside", angle: thin(i) ? outside[next++]! : middles[i]! }));
+}
+
 const mix = (color: string, share: number) => `color-mix(in oklab, ${color} ${share}%, var(--foreground))`;
 /** For "(No tag)", "Other" and the like, so what is not one group is never the loudest slice. */
 export const QUIET_SLICE = "var(--muted-foreground)";

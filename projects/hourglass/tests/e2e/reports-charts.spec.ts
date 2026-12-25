@@ -113,6 +113,23 @@ test('reports: "Other" for tags shows no duration or share, which would pass the
   await expect(page.getByTestId("donut-slice")).toHaveCount(9);
 });
 
+test("reports: every slice carries its legend number, a thin one outside the ring", async ({ page, db, workspace }) => {
+  await seedWeek(db, workspace);
+  const [small] = await db<{ id: string }[]>`insert into projects (workspace_id, name, color) values (${workspace.id}, 'Admin', '#2563eb') returning id`;
+  const started = new Date(startOfLocalDay(addDays(monday, 4), timeZone).getTime() + 9 * 3_600_000);
+  await db`insert into time_entries (workspace_id, user_id, project_id, started_at, ended_at, duration_seconds)
+    values (${workspace.id}, ${workspace.userId}, ${small!.id}, ${started}, ${new Date(started.getTime() + 60_000)}, 60)`;
+  await page.goto(WEEK);
+  const numbers = page.getByTestId("donut-number");
+  await expect(numbers).toHaveText(["1", "2", "3"]);
+  const outside = page.locator('[data-testid="donut-number"][data-label="outside"]');
+  await expect(outside).toHaveCount(1);
+  const [number, card] = await Promise.all([outside.locator("text").boundingBox(), page.getByTestId("summary-donut").boundingBox()]);
+  expect(number!.x).toBeGreaterThanOrEqual(card!.x);
+  expect(number!.x + number!.width).toBeLessThanOrEqual(card!.x + card!.width);
+  expect(number!.y).toBeGreaterThanOrEqual(card!.y);
+});
+
 test("reports: a range over 31 days shows weekly bars", async ({ page, db, workspace }) => {
   await seedWeek(db, workspace);
   await page.goto(`/reports/summary?from=${addDays(monday, -35)}&to=${addDays(monday, 6)}`);
