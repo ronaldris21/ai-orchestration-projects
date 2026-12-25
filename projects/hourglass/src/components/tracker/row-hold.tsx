@@ -22,13 +22,16 @@ export function HoldableRow({ id, hold, children }: { id: string; hold: (id: str
   return <RowHold.Provider value={holdThis}>{children}</RowHold.Provider>;
 }
 
-/** A held row as it was when the first thing was opened in it, and how many are open. */
-export type Held = Readonly<Record<string, { entry: EntryView; workspaceId: string; open: number }>>;
+/**
+ * A held row: the start it is listed under (`at`), the entry as it was then (shown if the list loses it), and how many
+ * things are open in it.
+ */
+export type Held = Readonly<Record<string, { at: Date; entry: EntryView; workspaceId: string; open: number }>>;
 
 const NONE: ReadonlyMap<string, EntryView> = new Map();
 
 /**
- * `entries` for grouping, with each held row where it was: under the start it had then, and still there when the list no
+ * `entries` for grouping, with each held row where it was: under the start it was listed with, and still there when the list no
  * longer has it (deleted or moved out of the loaded days elsewhere; not one this tab `removed`). `current` has what each
  * held row shows: the newest entry the list holds, so that an editor goes on following it.
  */
@@ -40,12 +43,12 @@ export function placeHeld(entries: EntryView[], held: Held, workspaceId: string,
     const was = mine.get(e.id);
     if (!was) return e;
     current.set(e.id, e);
-    return { ...e, startedAt: was.entry.startedAt };
+    return { ...e, startedAt: was.at };
   });
-  for (const [id, { entry }] of mine) {
+  for (const [id, { at, entry }] of mine) {
     if (current.has(id) || removed.includes(id)) continue;
     current.set(id, entry);
-    placed.push(entry);
+    placed.push({ ...entry, startedAt: at });
   }
   return { placed, current };
 }
@@ -61,8 +64,11 @@ export function useHeldRows(entries: EntryView[], workspaceId: string, removed: 
 
   const hold = useCallback((id: string) => {
     const { rows: shown, workspaceId: of } = latest.current;
-    const entry = shown.current.get(id) ?? shown.placed.find((e) => e.id === id);
-    if (entry) setHeld((h) => ({ ...h, [id]: { entry: h[id]?.entry ?? entry, workspaceId: of, open: (h[id]?.open ?? 0) + 1 } }));
+    // Where the row is on screen now: one editor can close and the next open in one go (Enter, then a question).
+    const listed = shown.placed.find((e) => e.id === id);
+    if (!listed) return () => {};
+    const entry = shown.current.get(id) ?? listed;
+    setHeld((h) => ({ ...h, [id]: { at: h[id]?.at ?? listed.startedAt, entry: h[id]?.entry ?? entry, workspaceId: of, open: (h[id]?.open ?? 0) + 1 } }));
     return () =>
       setHeld((h) => {
         const was = h[id];
