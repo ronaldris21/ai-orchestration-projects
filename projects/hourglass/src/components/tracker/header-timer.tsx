@@ -25,7 +25,7 @@ export function HeaderTimer({ initial, stopping, clock = systemClock }: Props) {
   const fmt = useFormat();
   const [resume] = useState(() => (!away && stopping && initial?.running?.id === stopping.id ? stopping : null));
   const { timer, drop, read } = useHeaderTimer({ initial, pathname, away, clock });
-  const { pending, notice, stop } = useHeaderStop({ resume, drop, read, clock });
+  const { pending, notice, stop } = useHeaderStop({ resume, drop, read, clock, shown: timer?.id });
   const elapsed = useElapsedSeconds(timer?.startedAt ?? null, clock);
   const time = fmt.durationExact(elapsed);
   useTabTitle(timer ? timerTitle(time, timer.description) : null);

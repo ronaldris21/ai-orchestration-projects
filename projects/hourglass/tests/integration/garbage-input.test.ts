@@ -12,6 +12,7 @@ import { previewInviteByToken } from "@/server/signup";
 import { listTags } from "@/server/tags";
 import { createWorkspace } from "@/server/workspaces";
 import { DATE_CASES, expectNoServerError, GARBAGE } from "./helpers/garbage-input";
+import { stopRequest } from "./helpers/stop-request";
 
 const current = vi.hoisted(() => ({ ctx: null as Context | null }));
 vi.mock("@/server/context", () => ({
@@ -36,6 +37,7 @@ const projects = await import("@/app/(app)/projects/actions");
 const tags = await import("@/app/(app)/tags/actions");
 const timesheet = await import("@/app/(app)/timesheet/actions");
 const timer = await import("@/app/(app)/tracker/actions");
+const stopRoute = await import("@/app/(app)/tracker/stop/route");
 const rows = await import("@/app/(app)/tracker/entry-actions");
 const list = await import("@/app/(app)/tracker/entry-list-actions");
 const picker = await import("@/app/(app)/tracker/picker-actions");
@@ -121,8 +123,18 @@ describe("time entry actions", () => {
     await expectNoServerError((g) => timer.startTimerAction({ description: "d", billable: false }, null, g));
   });
 
-  it("stopTimerAction, updateTimerAction and updateTimerStartAction", async () => {
-    await expectNoServerError((g) => timer.stopTimerAction(g), NOT_FOUND);
+  it("POST /tracker/stop", async () => {
+    const send = async (body: unknown) => (await stopRoute.POST(stopRequest(body))).json();
+    const good = { id: ids.running, agoMs: 0, sentAt: Date.now() };
+    await expectNoServerError((g) => send(g));
+    await expectNoServerError((g) => send({ ...good, id: g }));
+    await expectNoServerError((g) => send({ ...good, agoMs: g }), { except: ["wrong type (number)"] });
+    await expectNoServerError((g) => send({ ...good, sentAt: g }), { answers: ["invalid", "late"] });
+    await expectNoServerError((g) => send({ ...good, description: g }), { except: [...DATE_CASES, "empty"] });
+    await expectNoServerError((g) => send({ ...good, extra: g }));
+  });
+
+  it("updateTimerAction and updateTimerStartAction", async () => {
     await expectNoServerError((g) => timer.updateTimerAction(g, { description: "x" }), NOT_FOUND);
     await expectNoServerError((g) => timer.updateTimerAction(ids.running, g));
     await expectNoServerError((g) => timer.updateTimerAction(ids.running, { description: g }), { except: [...DATE_CASES, "empty"] });
