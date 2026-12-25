@@ -33,10 +33,10 @@ const COLUMNS: readonly (readonly [string, (entry: Finished, stamp: Stamp) => st
 
 /**
  * The most bytes of text one file takes: descriptions and the names of projects, clients and tags. The file is built in
- * memory, and on the 768m containers (a 432 MB heap) 61 MB of text worked and 150 MB ended the server process, for
- * everybody. Two people may press at once, so this stays under half of what worked.
+ * memory. Measured in a 768m container (a 432 MB heap): at 25 MB the server process still ended on a second file, and at
+ * 10 MB, one file at a time, it stayed up (peak 485 MB). 10 MB is 200 bytes on each of 50,000 entries.
  */
-const MAX_EXPORT_TEXT_BYTES = 25_000_000;
+const MAX_EXPORT_TEXT_BYTES = 10_000_000;
 
 /** What one entry adds to that. Its names come from subqueries, so an entry is counted once. */
 const ENTRY_TEXT_BYTES = sql`octet_length(${timeEntries.description})
@@ -76,17 +76,21 @@ async function tooBig(ex: Executor, where: SQL | undefined): Promise<string | nu
   return Number(sums?.bytes ?? 0) > MAX_EXPORT_TEXT_BYTES ? TOO_MUCH_TEXT : null;
 }
 
-/** Who has a file being made, in this process: one at a time per person, so a second press can't add its memory. */
-const making = new Set<string>();
+/**
+ * Files being made at once, by everyone together: in that container two at the limits ended the server process. A press
+ * that finds one being made is refused, not queued, so it holds nothing while it waits.
+ */
+const MAX_FILES_AT_ONCE = 1;
+let making = 0;
 
 export async function myEntriesCsv(): Promise<MyEntriesFile> {
   const me = await getContext();
-  if (making.has(me.user.id)) return { ok: false, error: "Your file is already being made. Wait for it to arrive, then try again." };
-  making.add(me.user.id);
+  if (making >= MAX_FILES_AT_ONCE) return { ok: false, error: "Another file is being made right now. Try again in a moment." };
+  making += 1;
   try {
     return await writeFile(me);
   } finally {
-    making.delete(me.user.id);
+    making -= 1;
   }
 }
 
