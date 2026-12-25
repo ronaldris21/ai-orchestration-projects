@@ -55,7 +55,7 @@ A popover form anchored to the bar (not to the elapsed button): `absolute top-fu
 
 ### 3.3 Toast
 
-Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`success` check or `destructive` alert) plus one sentence. `role=alert` for errors, `status` for confirmations ("Saved 0:45:00.", "Added 0:45:00 to yesterday." (the day of the entry: today, yesterday, a weekday within the last week, else "Tue, Nov 24"; CLK-108), "Under a second: nothing was saved.").
+Fixed `bottom-4 right-4`, `max-w-sm`, `bg-popover`, `shadow-md`, 5s. Icon (`success` check or `destructive` alert) plus one sentence. `role=alert` for errors, `status` for confirmations ("Saved 0:45:00.", "Added 0:45:00 to yesterday." (the day of the entry: today, yesterday, a weekday within the last week, else "Tue, Nov 24"; CLK-108), "Under a second: nothing was saved."). The message that a timer still runs in another workspace (CLK-378) has no time limit: it has a Dismiss button, and goes by itself once the timer has ended or the page shows its workspace. A shorter toast takes its place for 5s.
 
 ### 3.4 List
 

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // CLK-423: one entry id per entry the person means to add, sent with every try until the server has answered for good.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createEntryAction } from "@/app/(app)/tracker/actions";

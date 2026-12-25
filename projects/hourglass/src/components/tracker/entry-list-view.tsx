@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { attempt } from "@/lib/action-failure";
 import { useFormat } from "@/lib/format/provider";
 import { addDays, groupEntriesByWeekAndDay, startOfLocalDay, type DayGroup } from "@/lib/time";
 import { applyEdits } from "./entry-edits";
@@ -11,7 +12,7 @@ import { useTimerRunning } from "./timer-running";
 import { useEntryActions, type RowActions } from "./use-entry-actions";
 import type { EntryPage as Page } from "@/app/(app)/tracker/entry-list-actions";
 
-type Load = (date: string) => Promise<{ ok: true; value: Page } | { ok: false }>;
+type Load = (date: string) => Promise<{ ok: true; value: Page } | { ok: false; error?: string }>;
 
 type Props = {
   firstPage: Page;
@@ -65,6 +66,7 @@ function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, o
   const { timeZone } = fmt;
   const [read, setRead] = useState<Read>();
   const [loading, startLoading] = useTransition();
+  const [problem, setProblem] = useState<string>();
   const list = useMemo(() => listOnScreen(firstPage, read, timeZone), [firstPage, read, timeZone]);
   const latest = useRef({ page: firstPage, list });
   useEffect(() => {
@@ -112,9 +114,11 @@ function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, o
 
   function loadMore(now: Date) {
     const before = list.from;
+    setProblem(undefined);
     startLoading(async () => {
-      const result = await loadOlder(before);
-      if (!result.ok || result.value.workspaceId !== latest.current.page.workspaceId) return;
+      const result = await attempt<Awaited<ReturnType<Load>>>(() => loadOlder(before), { tried: "load more entries", done: null }, (error) => ({ ok: false, error }));
+      if (!result.ok) return setProblem(result.error);
+      if (result.value.workspaceId !== latest.current.page.workspaceId) return;
       const { entries, from, hasOlder, workspaceId } = result.value;
       const { page: under, list: shown } = latest.current;
       const empty = entries.length ? undefined : { label: fmt.dateRange(from, addDays(before, -1), now), before };
@@ -122,7 +126,7 @@ function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, o
     });
   }
 
-  return { list, loading, loadMore };
+  return { list, loading, loadMore, problem };
 }
 
 export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
@@ -136,7 +140,7 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
   const releaseStopped = useCallback(() => {
     if (!runningRef.current) release();
   }, [release]);
-  const { list, loading, loadMore } = useEntryList({ firstPage, loadOlder, loadSince }, releaseStopped);
+  const { list, loading, loadMore, problem } = useEntryList({ firstPage, loadOlder, loadSince }, releaseStopped);
   const { edits, actions, toasts, dismiss } = useEntryActions();
   const weeks = useMemo(
     () => groupEntriesByWeekAndDay(applyEdits(list.entries, edits), { timeZone, weekStartsOn, now }),
@@ -178,10 +182,11 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
           ))}
           {emptyRange && <p className="text-center text-sm text-muted-foreground" role="status">Nothing tracked {emptyRange}.</p>}
           {hasOlder ? (
-            <div className="flex justify-center">
+            <div className="flex flex-col items-center gap-2">
               <Button variant="outline" onClick={() => loadMore(now)} disabled={loading}>
                 {loading ? "Loading…" : "Load more"}
               </Button>
+              {problem && <p role="alert" className="text-center text-sm text-destructive">{problem}</p>}
             </div>
           ) : (
             <p data-testid="entry-list-end" className="text-center text-sm text-muted-foreground">No older entries.</p>

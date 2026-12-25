@@ -75,6 +75,36 @@ afterEach(() => {
   rendered.length = 0;
 });
 
+describe("Load more", () => {
+  const refused = () => Object.assign(new Error("hidden"), { digest: "WORKSPACE_CHANGED" });
+
+  it("says under the button why it was refused, adds nothing, and forgets that at the next press", async () => {
+    let answers: () => Promise<ReturnType<typeof answer>> = async () => {
+      throw refused();
+    };
+    show({ loadOlder: () => answers(), loadSince: async () => failed });
+    await press("Load more");
+    expect(screen.getByRole("alert").textContent).toMatch(/^Couldn't load more entries: this page shows another workspace/);
+    expect(screen.getAllByTestId("entry-row")).toHaveLength(2);
+
+    answers = async () => answer(page([old()], "2026-11-09"));
+    await press("Load more");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByTestId("entry-row")).toHaveLength(3);
+  });
+
+  it("stays silent when the read on focus is refused", async () => {
+    show({
+      loadSince: async () => {
+        throw refused();
+      },
+    });
+    await focus();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByTestId("entry-row")).toHaveLength(2);
+  });
+});
+
 describe("reading the list again", () => {
   it("renders only the rows that changed", async () => {
     const [a, b] = recent();

@@ -14,12 +14,16 @@ const fetching = vi.fn<(url: string, init: RequestInit) => Promise<unknown>>();
 const json = (body: unknown) => ({ type: "basic", json: async () => body });
 const sent = (n: number) => JSON.parse(fetching.mock.calls[n]![1].body as string) as { id: string; agoMs: number; sentAt: number | null; description?: string };
 const press = { id: "a", clickedAt: T0 };
+/** What the shell's root element says of the page's workspace, or null outside it. */
+let shell: { workspace: string; workspaceName: string } | null = null;
 
 let stop: typeof import("./send-stop");
 beforeEach(async () => {
   now = T0;
   fetching.mockReset();
   vi.stubGlobal("fetch", fetching);
+  shell = null;
+  vi.stubGlobal("document", { querySelector: () => shell && { dataset: shell } });
   vi.resetModules(); // the server's clock is learned once per page
   stop = await import("./send-stop");
 });
@@ -141,5 +145,25 @@ describe("sendStop", () => {
     const refused = { ok: false, code, error: "why" };
     fetching.mockResolvedValue(json(refused));
     expect(await stop.sendStop(press, clock)).toEqual(refused);
+  });
+
+  it("names the workspace the page shows, on both sends, and none outside the shell", async () => {
+    shell = { workspace: "w1", workspaceName: "Acme" };
+    fetching.mockResolvedValueOnce(json(late())).mockResolvedValue(json(STOPPED));
+    await stop.sendStop(press, clock);
+    shell = null;
+    await stop.sendStop(press, clock);
+    const named = fetching.mock.calls.map(([, init]) => new Headers(init.headers).get("x-action-workspace"));
+    expect(named).toEqual(["w1", "w1", null]);
+  });
+
+  it.each(["WORKSPACE_CHANGED", "WORKSPACE_MISSING"])("rejects with %s when the server refused it for that, as an action does", async (digest) => {
+    fetching.mockResolvedValue({ type: "basic", status: 409, json: async () => ({ digest }) });
+    await expect(stop.sendStop(press, clock)).rejects.toMatchObject({ digest });
+  });
+
+  it("takes any other digest for no answer", async () => {
+    fetching.mockResolvedValue({ type: "basic", status: 409, json: async () => ({ digest: "123" }) });
+    expect(await stop.sendStop(press, clock)).toBe(stop.NO_ANSWER);
   });
 });

@@ -71,7 +71,7 @@ export function useEntryActions() {
             if (!gone.ok) return;
             const r = await call(() => restoreEntryAction(gone.value.undoToken));
             if (r.ok) dispatch({ type: "restore", id: entry.id });
-            else fail(r.code === "not_found" ? r.error : UNDO_FAILED);
+            else fail(r.code === "not_found" || r.code === "other_workspace" ? r.error : UNDO_FAILED);
           },
         });
         void deleted.then((r) => {
