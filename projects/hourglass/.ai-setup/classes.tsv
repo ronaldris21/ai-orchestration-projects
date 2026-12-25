@@ -37,6 +37,7 @@ hook-fails-closed	-	ai-setup/tests/ai-load-gate-unit.cjs ("never refused" rows: 
 host-overload-test-run	host-load-gate,ci-timeout-from-load	bin/ai-load-gate (NODE_OPTIONS preload via ai-session-start) + bin/ai-guard (tamper); tests/ai-load-gate-cases.sh
 image-env-drift	dockerfile-env-app-setting,compose-csp-setting	projects/hourglass/scripts/lib/dockerfile-env.test.ts, projects/hourglass/tests/unit/compose-logging.test.ts
 interrupt-recovery-race	-	none
+item-hidden-or-covered	entry-behind-another,clipped-label	projects/hourglass/tests/e2e/ui-check/ui-check.spec.ts, projects/hourglass/tests/unit/ui-check.test.ts
 late-answer-steals-focus	-	projects/hourglass/tests/e2e/clients.spec.ts (an answer that arrives after typing or clicking leaves focus where it is)
 lenient-deploy-options	ignored-argument-defaults-to-production	projects/hourglass/scripts/lib/command-args.test.ts
 lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-shape	projects/clockify/eslint.config.mjs
