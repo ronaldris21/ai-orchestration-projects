@@ -53,7 +53,7 @@ function SortHead({ column, label, order, onSort, className }: HeadProps) {
 export function ProjectsTable({ projects, order, onSort, canManage, showArchivedTag, handlers }: Props) {
   const head = { order, onSort };
   return (
-    <CatalogCard data-ux="data">
+    <CatalogCard>
       <Table className="table-fixed">
         <TableHeader>
           <TableRow>
