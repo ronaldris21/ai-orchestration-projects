@@ -2,6 +2,7 @@
 // exactly that message and a page that must pass. A false alarm or a missed bug gets a page here before the rule changes.
 import type { Page } from "@playwright/test";
 import { checkContained, checkItems, type Item, type Options } from "./ui-check";
+import { routeProblems } from "./routes";
 import { runPlanted, runScene, type Scene, shortestItemDialog } from "./run-scenes";
 
 export type Case = { name: string; html: string; run(page: Page): Promise<string[]>; expected: string[] };
@@ -18,6 +19,11 @@ const page = (body: string) => `<!doctype html><body style="margin:0;font-family
 const group = (panel: string, cover = "") => `<button data-group onclick="document.querySelector('[data-panel]').hidden=false">+1</button>${cover}
   <div data-panel hidden style="width:300px">${panel}</div><script>addEventListener("keydown",(e)=>{if(e.key==="Escape")document.querySelector("[data-panel]").hidden=true})</script>`;
 const listed = (text: string) => `<button style="display:block"><span>${text}</span></button>`;
+/** A box of this size and overflow around `body`. */
+const box = (style: string, body: string) => `<div style="position:relative;${style}">${body}</div>`;
+const shortened = "overflow:hidden;white-space:nowrap;text-overflow:ellipsis";
+const hiddenName = [{ ...bravo, mayGroup: true }];
+const inGroup = (what: string) => [`case: Bravo: only inside a group, and in it: ${what}`];
 
 /** The message of the error `run` throws: "nothing to check" must never read as a pass. */
 const thrown = (run: Promise<unknown>) => run.then(() => ["no error"], (e: Error) => [e.message]);
@@ -81,6 +87,20 @@ export const cases: Case[] = [
   items("missing from the opened group", group(listed("Charlie")), [{ ...bravo, mayGroup: true }], ["case: Bravo: not drawn and in no group"], groups),
   items("a group that can't be clicked", group(listed("Bravo"), over("left:0;top:0;width:200px;height:40px")), [{ ...bravo, mayGroup: true }], ['case: group "+1": can\'t be clicked, or opens nothing', "case: Bravo: not drawn and in no group"], { ...groups, wait: 500 }),
   items("a control sticking out of a group", group(listed("Bravo") + '<button style="margin-left:290px">End</button>'), [{ ...bravo, mayGroup: true }], ['case: group "+1": "End" sticks out of [data-panel]'], groups),
+  items("a box that can't be scrolled is not scrolled to reach a row", box("height:40px;overflow:hidden", row("a", "Alpha") + row("b", "Bravo")), [alpha, bravo], ["case: Bravo: name hidden; only 0% clickable"]),
+  items("a row below the fold of a scrolling box passes", box("height:40px;overflow:auto", row("a", "Alpha") + row("b", "Bravo")), [alpha, bravo], []),
+  items("a group row below a panel that doesn't scroll", group(box("height:100px;overflow:hidden", `<div style="height:120px"></div>${listed("Bravo")}`)), hiddenName, inGroup("name hidden"), groups),
+  items("a group row below the window", group(`<p>Group</p><div style="position:fixed;top:100vh;left:0">${listed("Bravo")}</div>`), hiddenName, inGroup('text never in view: "Bravo"'), groups),
+  items("a group row under another box", group(box("", listed("Bravo") + over("inset:0"))), hiddenName, inGroup('text covered: "Bravo" by "div"'), groups),
+  items("a group row below the fold of a scrolling panel passes", group(box("height:40px;overflow:auto", `<div style="height:120px"></div>${listed("Bravo")}`)), hiddenName, [], groups),
+  items("a covered name at the top of a row taller than its box", box("height:300px;overflow:auto", row("a", "Alpha", "height:900px;margin:0") + over("left:0;top:0;width:100px;height:20px")), [alpha], ['case: Alpha: text covered: "Alpha" by "div"']),
+  items("a covered name at the start of a row wider than its box", box("width:300px;overflow:auto", box("width:1200px", row("a", "Alpha", "width:1200px;margin:0") + over("left:0;top:0;width:80px;height:24px"))), [alpha], ['case: Alpha: text covered: "Alpha" by "div"']),
+  items("a tall row and a name wider than its box pass", box("height:100px;width:100px;overflow:auto", row("a", "Alpha", "height:900px;margin:0") + row("b", "Bravo and a name far wider than the box", "width:max-content;white-space:nowrap;margin:0")), [alpha, bravo], []),
+  items("an ellipsis on a flex box shortens nothing", row("a", "<span>Alphabetical</span>", `display:flex;width:50px;${shortened}`), [alpha], ['case: Alpha: text cut by its box: "Alphabetical"']),
+  items("an ellipsis wider than the box around it", box("width:40px;overflow:hidden", row("a", "Alphabetical and more", `${shortened};margin:0`)), [alpha], ['case: Alpha: text cut by its box: "Alphabetical and more"']),
+  items("an inline part shortened by its block's ellipsis passes", row("a", "<span>Alphabetical and more</span>", `width:60px;${shortened}`), [alpha], []),
+  items("a name in an input passes", row("a", '<input value="Alpha" style="width:150px">'), [alpha], []),
+  { name: "no routes found", html: "", run: async () => routeProblems([], [{ path: "/a" }], {}, ["/a"]), expected: ["no routes found, so nothing was compared", "/a: required, but there is no such route"] },
   dialog("controls inside the dialog pass", "<button>Save</button>", []),
   dialog("a control sticking out of the dialog", '<button>Save</button><button style="margin-left:290px">End</button>', ['case: "End" sticks out of [role=dialog]']),
   dialog("a box that scrolls sideways", '<div style="width:100px;overflow-y:auto"><button style="margin-left:80px">End</button></div>', ['case: "End" sticks out of [role=dialog]']),
