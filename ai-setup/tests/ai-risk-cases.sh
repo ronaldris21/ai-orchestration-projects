@@ -129,6 +129,14 @@ call "an unknown ID"                              ''     2 '^ai-risk: no ticket 
 call "an ID is not a prefix of another"           ''     2 '^ai-risk: no ticket T-1 in ' T-1
 call "an ambiguous ID names both files"           ''     2 'T-9 .*T-9-x\.md.*T-9-y\.md' T-9
 call "a missing ticket file"                      ''     2 '^ai-risk: no ticket file ' "$tickets/T-none-x.md"
+# Two files for one ID, in any mix of cases, with or without a slug: neither call may pick one.
+ticket T-13 $'touches: db/\n'; cp "$tickets/T-12-x.md" "$tickets/T-13.md"       # the bare one is the harmless one
+ticket T-14 $'touches: db/\n'; cp "$tickets/T-12-x.md" "$tickets/t-14-y.md"     # two slugs, two cases
+ticket T-15 $'touches: db/\n'; mv "$tickets/T-15-x.md" "$tickets/t-15-y.md"; cp "$tickets/T-12-x.md" "$tickets/T-15.md"
+for id in T-13 t-13; do call "ambiguous: a slug and a bare file, asked as $id" '' 2 'ambiguous: .*T-13-x\.md and .*T-13\.md' "$id"; done
+for id in T-14 t-14; do call "ambiguous: two slugs in two cases, asked as $id" '' 2 'ambiguous: .*[Tt]-14-[xy]\.md and .*[Tt]-14-[xy]\.md' "$id"; done
+for id in T-15 t-15; do call "ambiguous: a lower-case slug and a bare file, asked as $id" '' 2 'ambiguous: .*t-15-y\.md and .*T-15\.md' "$id"; done
+call "an ID in the other case finds its one file"  high   0 'matches db/' t-7
 unset AI_SETUP_TICKETS
 call "an ID without AI_SETUP_TICKETS"             ''     2 'AI_SETUP_TICKETS' T-7
 usage='^usage: ai-risk <ticket file or ID> \[--diff <git-range>\]$'
