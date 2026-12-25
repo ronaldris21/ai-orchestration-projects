@@ -43,7 +43,7 @@ function Days({ week, fmt }: Props) {
         </TableHeader>
         <TableBody>
           {week.days.map(({ date, seconds }) => (
-            <TableRow key={date} data-testid="my-week-day">
+            <TableRow key={date} data-testid="my-week-day" data-row-id={date}>
               <th scope="row" className={cn(CELL, "text-left font-normal", date === week.today && "font-semibold")} aria-current={date === week.today ? "date" : undefined}>
                 {fmt.date(date, { weekday: true })}
               </th>
@@ -73,7 +73,7 @@ function TopProjects({ week, fmt }: Props) {
         </TableHeader>
         <TableBody>
           {week.projects.map((project) => (
-            <TableRow key={project.key ?? "none"} data-testid="my-week-project">
+            <TableRow key={project.key ?? "none"} data-testid="my-week-project" data-row-id={project.key ?? "none"}>
               <th scope="row" className={cn(CELL, "w-full max-w-0 py-2 text-left font-medium")}>
                 <Name child={project} />
               </th>
