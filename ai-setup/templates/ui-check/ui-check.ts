@@ -6,91 +6,151 @@ export type Item = { id: string; name: string; mayGroup?: boolean };
 /** `groups` are the buttons that stand for several items, `groupPanel` what they open; `wait` is how long opening may take. */
 export type Options = { items: Item[]; itemAttr: string; groups?: string; groupPanel?: string; wait?: number };
 
-/** Runs in the page. For each item: is it drawn, and if so what is wrong with it in every scroll position? */
-async function inspect({ items, attr }: { items: Item[]; attr: string }) {
+/** Runs in the page. For each item: is it drawn, and if so what is wrong with it? `click` also judges its click area. */
+async function inspect({ items, attr, click }: { items: { id: string; name: string }[]; attr: string; click: boolean }) {
   type Box = { left: number; right: number; top: number; bottom: number };
+  type Position = "center" | "start" | "end";
+  const positions: Position[] = ["center", "start", "end"];
+  const page = document.documentElement;
   const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   const shown = (e: Element) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   const cut = (a: Box, b: Box) => ({ left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) });
   const names = new Map(items.map((i) => [i.id, i.name]));
-  const judge = (el: Element) => {
-    // What can be seen without scrolling: the window, cut by every scrolling box around the item.
+  // Scrolls as a person can: the window and boxes that scroll, never an `overflow: hidden` one a script could still move.
+  const reveal = async (rect: () => Box, el: Element, at: Position) => {
+    const gap = (from: number, to: number, start: number, end: number) => (at === "start" ? from - start : at === "end" ? to - end : (from + to - start - end) / 2);
+    for (let up = el.parentElement; up; up = up.parentElement) {
+      const style = getComputedStyle(up !== page ? up : getComputedStyle(page).overflow !== "visible" ? page : document.body);
+      const can = (overflow: string) => (up === page ? !/hidden|clip/.test(overflow) : /auto|scroll/.test(overflow));
+      const box = up === page ? { left: 0, top: 0, right: page.clientWidth, bottom: page.clientHeight } : up.getBoundingClientRect();
+      const r = rect();
+      up.scrollBy({ left: can(style.overflowX) ? gap(r.left, r.right, box.left, box.right) : 0, top: can(style.overflowY) ? gap(r.top, r.bottom, box.top, box.bottom) : 0, behavior: "instant" });
+    }
+    await frames();
+  };
+  // What can be seen without scrolling: the window, cut by every scrolling box around the item.
+  const viewOf = (el: Element) => {
     let view: Box = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
-    for (let up = el.parentElement; up && up !== document.body && up !== document.documentElement; up = up.parentElement) {
+    for (let up = el.parentElement; up && up !== document.body && up !== page; up = up.parentElement) {
       if (/auto|scroll/.test(getComputedStyle(up).overflow)) view = cut(view, up.getBoundingClientRect());
     }
-    const own = (x: number, y: number) => el.contains(document.elementFromPoint(x, y));
-    const what = (x: number, y: number) => {
-      const top = document.elementFromPoint(x, y);
-      const other = top?.closest(`[${attr}]`)?.getAttribute(attr);
-      return (other ? names.get(other) ?? other : top?.closest("[data-testid]")?.getAttribute("data-testid")) ?? top?.tagName.toLowerCase() ?? "nothing";
-    };
-    const problems = new Set<string>();
-    let first = true;
+    return view;
+  };
+  const what = (x: number, y: number) => {
+    const top = document.elementFromPoint(x, y);
+    const other = top?.closest(`[${attr}]`)?.getAttribute(attr);
+    return (other ? names.get(other) ?? other : top?.closest("[data-testid]")?.getAttribute("data-testid")) ?? top?.tagName.toLowerCase() ?? "nothing";
+  };
+  // The boxes that cut a line of `holder`: inside the item every one that isn't `visible`, outside it those that can't scroll.
+  const clipOf = (holder: Element, el: Element) => {
+    const clip: Box = { left: -1e9, right: 1e9, top: -1e9, bottom: 1e9 };
+    for (let up: Element | null = holder; up && up !== document.body && up !== page; up = up.parentElement) {
+      const style = getComputedStyle(up);
+      const cuts = (overflow: string) => overflow !== "visible" && (el.contains(up) || !/auto|scroll/.test(overflow));
+      const box = up.getBoundingClientRect();
+      if (cuts(style.overflowX)) Object.assign(clip, { left: Math.max(clip.left, box.left), right: Math.min(clip.right, box.right) });
+      if (cuts(style.overflowY)) Object.assign(clip, { top: Math.max(clip.top, box.top), bottom: Math.min(clip.bottom, box.bottom) });
+    }
+    // Only the block that holds the line draws an ellipsis for it (not a flex box), and only where nothing else cuts that block.
+    let block = holder;
+    while (/^(inline|contents)$/.test(getComputedStyle(block).display)) block = block.parentElement!;
+    const style = getComputedStyle(block);
+    const edge = block.getBoundingClientRect();
+    const ellipsis = style.textOverflow.includes("ellipsis") && style.overflowX !== "visible" && !/flex|grid/.test(style.display) && edge.left >= clip.left - 1 && edge.right <= clip.right + 1;
+    return { clip, ellipsis };
+  };
+  // The item's text, with the value of a field counted as one line.
+  const textsOf = (el: Element) => {
+    const texts: { text: string; holder: Element; lines: () => DOMRect[] }[] = [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.textContent!.trim();
-      if (!text || !shown(node.parentElement!)) continue;
-      // The boxes that cut this text: inside the item every one that isn't `visible`, outside it those that can't scroll.
-      const clip: Box = { left: -1e9, right: 1e9, top: -1e9, bottom: 1e9 };
-      let ellipsis = false;
-      for (let up = node.parentElement; up && up !== document.body && up !== document.documentElement; up = up.parentElement) {
-        const style = getComputedStyle(up);
-        const cuts = (overflow: string) => overflow !== "visible" && (el.contains(up) || !/auto|scroll/.test(overflow));
-        const box = up.getBoundingClientRect();
-        ellipsis ||= style.textOverflow === "ellipsis";
-        if (cuts(style.overflowX)) Object.assign(clip, { left: Math.max(clip.left, box.left), right: Math.min(clip.right, box.right) });
-        if (cuts(style.overflowY)) Object.assign(clip, { top: Math.max(clip.top, box.top), bottom: Math.min(clip.bottom, box.bottom) });
-      }
-      if (clip.right - clip.left <= 1 || clip.bottom - clip.top <= 1) continue; // for screen readers only
       const range = document.createRange();
       range.selectNodeContents(node);
-      for (const line of range.getClientRects()) {
-        if (line.width < 2) continue;
-        // The letters fill about the middle 70% of a line.
-        const top = line.top + line.height * 0.15;
-        const bottom = line.bottom - line.height * 0.15;
-        const hidden = top >= clip.bottom || bottom <= clip.top || line.left >= clip.right - 1 || line.right <= clip.left + 1;
-        if (hidden && first) problems.add("name hidden");
-        first = false;
-        if (hidden) continue; // none of it shows, so none of it is sliced
-        if (bottom > clip.bottom + 1 || top < clip.top - 1 || (!ellipsis && (line.right > clip.right + 1 || line.left < clip.left - 1))) {
-          problems.add(`text cut by its box: "${text}"`);
-          continue;
+      texts.push({ text: node.textContent!.trim(), holder: node.parentElement!, lines: () => [...range.getClientRects()] });
+    }
+    for (const field of [el, ...el.querySelectorAll("*")]) {
+      if ((field instanceof HTMLInputElement && !/^(checkbox|radio|range|color)$/.test(field.type)) || field instanceof HTMLTextAreaElement) texts.push({ text: field.value.trim(), holder: field, lines: () => [field.getBoundingClientRect()] });
+    }
+    return texts.filter((t) => t.text && shown(t.holder));
+  };
+  const judge = async (el: Element) => {
+    // A group row is judged by the element holding its name: a hit on something around it (a stretched link) is still the row.
+    const own = (x: number, y: number) => {
+      const hit = document.elementFromPoint(x, y);
+      return el.contains(hit) || (!click && !!hit?.contains(el));
+    };
+    // A sticky header or a floating button may cover one position. Only a problem in every position counts.
+    const reached: number[] = [];
+    for (const at of positions) {
+      await reveal(() => el.getBoundingClientRect(), el, at);
+      if (!click) break;
+      const seen = cut(el.getBoundingClientRect(), viewOf(el));
+      const steps = [0.1, 0.3, 0.5, 0.7, 0.9];
+      reached.push(steps.flatMap((fx) => steps.filter((fy) => own(seen.left + (seen.right - seen.left) * fx, seen.top + (seen.bottom - seen.top) * fy))).length);
+      if (reached.at(-1)! >= 13) break;
+    }
+    const problems = new Set<string>();
+    let first = true;
+    for (const { text, holder, lines } of textsOf(el)) {
+      for (let n = 0, count = lines().length; n < count; n++) {
+        if (lines()[n]!.width < 2) continue;
+        const read = new Set<number>(); // the points of this line that showed it in some position
+        let [sliced, cover] = ["", ""];
+        let [passed, screenReaderOnly, showed, larger] = [false, false, false, false];
+        // As it lies now, then scrolled to the line itself: an item can be larger than the box it scrolls in.
+        for (const at of [undefined, ...positions]) {
+          if (at) await reveal(() => lines()[n]!, el, at);
+          const { clip, ellipsis } = clipOf(holder, el);
+          screenReaderOnly = clip.right - clip.left <= 1 || clip.bottom - clip.top <= 1;
+          if (screenReaderOnly) break;
+          const line = lines()[n]!;
+          // The letters fill about the middle 70% of a line.
+          const top = line.top + line.height * 0.15;
+          const bottom = line.bottom - line.height * 0.15;
+          if (top >= clip.bottom || bottom <= clip.top || line.left >= clip.right - 1 || line.right <= clip.left + 1) continue; // none of it shows
+          showed = true;
+          if (bottom > clip.bottom + 1 || top < clip.top - 1 || (!ellipsis && (line.right > clip.right + 1 || line.left < clip.left - 1))) {
+            sliced = `text cut by its box: "${text}"`;
+            continue;
+          }
+          const view = viewOf(el);
+          const { left, right } = cut(line, clip);
+          larger ||= right - left > view.right - view.left || bottom - top > view.bottom - view.top; // read in parts
+          const points = [0.15, 0.5, 0.85].flatMap((f) => [top + 1, (top + bottom) / 2, bottom - 1].map((y) => [left + (right - left) * f, y] as const));
+          let here = 0;
+          points.forEach(([x, y], i) => {
+            if (x < view.left || x >= view.right || y < view.top || y >= view.bottom) return;
+            if (!own(x, y)) cover ||= what(x, y);
+            else {
+              here++;
+              read.add(i);
+            }
+          });
+          passed = here === points.length || (larger && read.size === points.length);
+          if (passed) break;
         }
-        const { left, right } = cut(line, clip);
-        const covered = [0.15, 0.5, 0.85].flatMap((f) => [top + 1, (top + bottom) / 2, bottom - 1].map((y) => [left + (right - left) * f, y] as const))
-          .find(([x, y]) => x >= view.left && x < view.right && y >= view.top && y < view.bottom && !own(x, y));
-        if (covered) problems.add(`text covered: "${text}" by "${what(...covered)}"`);
+        if (screenReaderOnly) continue;
+        // Text that shows nowhere isn't sliced, but the first line is the name.
+        if (!passed && (showed || first)) problems.add(!showed ? "name hidden" : sliced || (cover ? `text covered: "${text}" by "${cover}"` : `text never in view: "${text}"`));
+        first = false;
       }
     }
     if (first) problems.add("name hidden");
-    const seen = cut(el.getBoundingClientRect(), view);
-    const steps = [0.1, 0.3, 0.5, 0.7, 0.9];
-    const hits = steps.flatMap((fx) => steps.filter((fy) => own(seen.left + (seen.right - seen.left) * fx, seen.top + (seen.bottom - seen.top) * fy))).length;
-    if (hits < 13) problems.add(`only ${hits * 4}% clickable`);
+    if (click && reached.every((hits) => hits < 13)) problems.add(`only ${reached[0]! * 4}% clickable`);
     return [...problems].join("; ");
   };
-  const found: { item: Item; drawn: boolean; problem: string }[] = [];
-  for (const item of items) {
-    const elements = [...document.querySelectorAll(`[${attr}="${CSS.escape(item.id)}"]`)].filter((e) => {
+  const found: { id: string; drawn: boolean; problem: string }[] = [];
+  for (const { id } of items) {
+    const elements = [...document.querySelectorAll(`[${attr}="${CSS.escape(id)}"]`)].filter((e) => {
       const box = e.getBoundingClientRect();
       return shown(e) && box.width > 1 && box.height > 1;
     });
     const problems = new Set<string>();
     for (const el of elements) {
-      // A sticky header or a floating button may cover one position. Only a problem in all three counts.
-      let worst = "";
-      for (const block of ["center", "start", "end"] as const) {
-        el.scrollIntoView({ block, inline: "center", behavior: "instant" });
-        await frames();
-        const problem = judge(el);
-        worst = problem && (worst || problem);
-        if (!problem) break;
-      }
-      if (worst) problems.add(worst);
+      const problem = await judge(el);
+      if (problem) problems.add(problem);
     }
-    found.push({ item, drawn: elements.length > 0, problem: [...problems].join("; ") });
+    found.push({ id, drawn: elements.length > 0, problem: [...problems].join("; ") });
   }
   return found;
 }
@@ -106,24 +166,36 @@ const settled = (page: Page, root: string) => page.locator(root).filter({ visibl
   await frames();
 });
 
-/** The whole text of each visible element (an input's value) under `root`. With `fit`, not one that is cut short. */
-export async function wholeNames(page: Page, root: string, fit: boolean) {
+/** The whole text of each visible element (an input's value) under `root`. With `fit`, not one that is cut short;
+ * with `mark`, the innermost of those for each text also carries it in that attribute. */
+export async function wholeNames(page: Page, root: string, fit: boolean, mark = "") {
   await settled(page, root);
-  return page.locator(root).filter({ visible: true }).evaluateAll((roots, fit) => {
+  return page.locator(root).filter({ visible: true }).evaluateAll((roots, { fit, mark }) => {
     const shown = (e: Element) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width > 1;
-    // A row is cut short when it, or anything shown inside it, holds more than its width.
-    const cut = (e: Element) => [e, ...e.querySelectorAll("*")].some((part) => shown(part) && part.scrollWidth > part.clientWidth + 1);
+    // A row is cut short when it, anything shown inside it, or the block that holds its line holds more than its width.
+    const block = (e: Element): Element => (/^(inline|contents)$/.test(getComputedStyle(e).display) ? block(e.parentElement!) : e);
+    const cut = (e: Element) => [block(e), e, ...e.querySelectorAll("*")].some((part) => shown(part) && part.scrollWidth > part.clientWidth + 1);
+    const text = (e: Element) => (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement ? e.value : e.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (mark) document.querySelectorAll(`[${mark}]`).forEach((e) => e.removeAttribute(mark));
     return roots.flatMap((r) => [...r.querySelectorAll("*")])
       .filter((e) => shown(e) && !(fit && cut(e)))
-      .map((e) => (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement ? e.value : e.textContent ?? "").replace(/\s+/g, " ").trim());
-  }, fit);
+      .map((e) => {
+        const name = text(e);
+        // The innermost element with this text holds the name: a wrapper around it may hold what covers it.
+        if (mark && name && ![...e.children].some((child) => text(child) === name)) e.setAttribute(mark, name);
+        return name;
+      });
+  }, { fit, mark });
 }
 
+const ROW = "data-ui-check-row";
+
 /** Opens each group, checks its panel and returns the names the panels show, in full and at all. */
-async function openGroups(page: Page, scene: string, { groups, groupPanel, wait = 5000 }: Options, problems: string[]) {
+async function openGroups(page: Page, scene: string, { groups, groupPanel, wait = 5000 }: Options, names: string[], problems: string[]) {
   const whole = new Set<string>();
   const any = new Set<string>();
-  if (!groups) return { whole, any };
+  const unreadable = new Map<string, string>();
+  if (!groups) return { whole, any, unreadable };
   if (!groupPanel) throw new Error(`${scene}: groups without groupPanel, so what they open can't be read`);
   const buttons = page.locator(groups).filter({ visible: true });
   const panel = page.locator(groupPanel).filter({ visible: true }).first();
@@ -137,24 +209,34 @@ async function openGroups(page: Page, scene: string, { groups, groupPanel, wait 
       continue;
     }
     problems.push(...(await checkContained(page, label, groupPanel)));
-    for (const name of await wholeNames(page, groupPanel, true)) whole.add(name);
     for (const name of await wholeNames(page, groupPanel, false)) any.add(name);
+    const fitting = new Set(await wholeNames(page, groupPanel, true, ROW));
+    const rows = names.filter((name) => fitting.has(name)).map((name) => ({ id: name, name }));
+    for (const { id, drawn, problem } of await page.evaluate(inspect, { items: rows, attr: ROW, click: false })) {
+      if (problem) unreadable.set(id, problem);
+      else if (drawn) whole.add(id);
+    }
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden", timeout: wait });
   }
-  return { whole, any };
+  return { whole, any, unreadable };
 }
 
 /** Every problem with the scene's items; [] means they all passed. Throws when there is nothing to check. */
 export async function checkItems(page: Page, scene: string, options: Options): Promise<string[]> {
   if (!options.items.length) throw new Error(`${scene}: nothing to check, the scene lists no items`);
-  const found = await page.evaluate(inspect, { items: options.items, attr: options.itemAttr });
-  const problems = found.flatMap(({ item, problem }) => (problem ? [`${scene}: ${item.name}: ${problem}`] : []));
-  const listed = await openGroups(page, scene, options, problems);
-  for (const { item } of found.filter((f) => !f.drawn)) {
+  const found = await page.evaluate(inspect, { items: options.items, attr: options.itemAttr, click: true });
+  const byId = new Map(options.items.map((item) => [item.id, item]));
+  const problems = found.flatMap(({ id, problem }) => (problem ? [`${scene}: ${byId.get(id)!.name}: ${problem}`] : []));
+  const missing = found.filter((f) => !f.drawn).map((f) => byId.get(f.id)!);
+  const listed = await openGroups(page, scene, options, missing.map((item) => item.name), problems);
+  for (const item of missing) {
     if (!listed.any.has(item.name)) problems.push(`${scene}: ${item.name}: not drawn and in no group`);
     else if (!item.mayGroup) problems.push(`${scene}: ${item.name}: only inside a group, but it may not be grouped`);
-    else if (!listed.whole.has(item.name)) problems.push(`${scene}: ${item.name}: only inside a group, and the group cuts its name short`);
+    else if (!listed.whole.has(item.name)) {
+      const why = listed.unreadable.get(item.name);
+      problems.push(`${scene}: ${item.name}: only inside a group, and ${why ? `in it: ${why}` : "the group cuts its name short"}`);
+    }
   }
   return problems;
 }

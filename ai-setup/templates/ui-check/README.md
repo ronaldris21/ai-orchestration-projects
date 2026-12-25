@@ -11,13 +11,18 @@ export const options = { itemAttr: "data-item-id", groups: "[data-item-group]", 
 export const scenes = [{ name: "short beside long", path: "/orders?day=2026-03-09", rows: [/* what to insert; mayGroup per row */] }];
 export const exempt = { "/settings": "lists no data" };
 ```
+Give every row in a scene its own name. A route with a parameter (`/orders/[id]`) never matches a scene path: exempt it
+and say so.
+
 `tests/e2e/ui-check/ui-check.spec.ts`, at each viewport size (`seed` inserts with `returning id`):
 ```ts
-for (const s of await seed(scenes)) {
+const [problems, seeded]: [string[], Seeded[]] = [[], await seed(scenes)];
+for (const s of seeded) {
   const shortest = shortestItemDialog('[role="dialog"]', options.itemAttr, s.shortestFirst);
   problems.push(...(await runScene(page, { ...s, dialogs: [shortest] }, options))); // add every other dialog it opens
 }
 expect(problems).toEqual([]);
+const first = seeded[0]!;
 expect(await runPlanted(page, first, options)).toEqual([expect.stringContaining(`: ${first.items[0].name}: `)]);
 for (const c of cases) { await page.setContent(c.html); expect(await c.run(page), c.name).toEqual(c.expected); }
 ```
@@ -27,4 +32,6 @@ expect(routeProblems(routesFoundInTheApp(), scenes, exempt, ["/orders"])).toEqua
 ```
 Also compare the four copies with this folder, byte for byte. Prove it fails once: cover or hide a seeded item and run it.
 
-It does not judge taste or contrast. It misses text under a layer with `pointer-events: none`, and a name an ellipsis cuts to a letter.
+It does not judge taste or contrast. It misses text under a layer with `pointer-events: none`, a name an ellipsis cuts
+to a letter, a drawn item that shows another text than its name, an item nested in another that covers it, and a scroll
+box only a few pixels high. A paused animation in a dialog makes it wait until the test times out.
