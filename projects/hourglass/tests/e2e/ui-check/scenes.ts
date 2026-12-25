@@ -11,8 +11,9 @@ export const projects: Record<string, [client: string, color: string]> = {
   "Brand guidelines": ["Acme Co", "#db2777"],
   "Mobile app": ["Globex", "#16a34a"],
   "Quarterly report": ["Globex", "#ea580c"],
+  "Customer onboarding and account migration for the northern region": ["Northern Logistics and Distribution Cooperative", "#7c3aed"],
 };
-const [web, brand, app, report] = Object.keys(projects);
+const [web, brand, app, report, long] = Object.keys(projects);
 
 const row = (day: string, time: string, minutes: number, description: string, project?: string): Row => ({ day, time, minutes, description, project, mayGroup: minutes < 15 });
 const grouped = (r: Row): Row => ({ ...r, mayGroup: true });
@@ -79,12 +80,43 @@ const shortBesideLong = [
 // The longer one starts second: a calendar that keeps the lanes that fit hides the later one.
 const twoLong = [row("2026-04-01", "09:50", 35, "Release notes draft", web), row("2026-04-01", "10:00", 75, "Icon set cleanup", brand)];
 
-export const scenes = [
+// My week sums entries into days and projects: a full week, more projects than the five it lists, one name too long for
+// its column, and time with no project.
+const myWeek = [
+  row("2026-04-06", "09:00", 240, "Migration plan", long),
+  row("2026-04-06", "14:00", 120, "Sitemap", web),
+  row("2026-04-07", "08:00", 300, "Account import", long),
+  row("2026-04-07", "14:00", 60, "Type scale", brand),
+  row("2026-04-08", "09:00", 210, "Offline mode", app),
+  row("2026-04-08", "14:00", 90, "Hiring call"),
+  row("2026-04-09", "09:00", 240, "Checkout styles", web),
+  row("2026-04-09", "14:00", 120, "Revenue tables", report),
+  row("2026-04-10", "09:00", 180, "Cutover rehearsal", long),
+  row("2026-04-10", "13:00", 150, "Expenses"),
+  row("2026-04-11", "10:00", 150, "Release build", app),
+  row("2026-04-12", "10:00", 60, "Figures check", report),
+  row("2026-04-12", "12:00", 120, "Weekend fixes", web),
+];
+
+/** A screen that draws rows of its own, not one per entry: `attr` is on each of them, with the item's id as its value. */
+export type OwnRows = { attr: string; items: (projectId: (name: string) => string) => Item[] };
+
+const myWeekRows: OwnRows = {
+  attr: "data-row-id",
+  items: (projectId) => [
+    ...[...new Set(myWeek.map((r) => r.day))].map((day) => ({ id: day, name: day })),
+    // The five projects with most time, the most first; brand has the least and is not listed.
+    ...[long, web, app, undefined, report].map((name) => (name ? { id: projectId(name), name } : { id: "none", name: "(No project)" })),
+  ],
+};
+
+export const scenes: { name: string; path: string; rows: Row[]; own?: OwnRows }[] = [
   { name: "typical week", path: "/calendar?view=week&date=2026-03-11", rows: typical },
   { name: "busy week", path: "/calendar?view=week&date=2026-03-18", rows: busy },
   { name: "packed day", path: "/calendar?view=day&date=2026-03-18", rows: packed },
   { name: "short beside long", path: "/calendar?view=week&date=2026-03-25", rows: shortBesideLong },
   { name: "two long ones overlap", path: "/calendar?view=week&date=2026-04-01", rows: twoLong },
+  { name: "my week", path: "/dashboard?week=2026-04-06", rows: myWeek, own: myWeekRows },
 ];
 
 export const options = { itemAttr: "data-entry-id", groups: "[data-entry-group]", groupPanel: "[data-entry-group-panel]" };

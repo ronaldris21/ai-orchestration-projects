@@ -12,7 +12,7 @@ const timeZone = offset >= 0 ? `Etc/GMT-${offset}` : `Etc/GMT+${-offset}`;
 test.use({ timezoneId: timeZone });
 
 const WORK = "Writing the proposal";
-const PAGES = ["/timesheet", "/calendar", "/reports/summary", "/reports/detailed", "/reports/weekly", "/projects", "/clients", "/tags", "/team", "/settings", "/profile"];
+const PAGES = ["/timesheet", "/calendar", "/dashboard", "/reports/summary", "/reports/detailed", "/reports/weekly", "/projects", "/clients", "/tags", "/team", "/settings", "/profile"];
 
 const chip = (page: Page) => page.getByTestId("header-timer");
 const chipStop = (page: Page) => chip(page).getByRole("button", { name: "Stop timer" });
