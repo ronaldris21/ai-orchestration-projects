@@ -9,14 +9,17 @@ import {
   restoreClientAction,
   undoArchiveClientAction,
 } from "@/app/(app)/clients/actions";
+import { AddedNotice, useAddedElsewhere } from "@/components/catalog/added-notice";
 import { AddNameForm } from "@/components/catalog/add-name-form";
 import { CatalogCard, NameTable } from "@/components/catalog/catalog-card";
 import { CatalogEmpty } from "@/components/catalog/catalog-empty";
+import { CatalogPager, type PageInfo } from "@/components/catalog/catalog-pager";
 import { CatalogToolbar } from "@/components/catalog/catalog-toolbar";
 import { EditableName } from "@/components/catalog/editable-name";
 import { RowActions } from "@/components/catalog/row-actions";
 import { useCatalogRow } from "@/components/catalog/use-catalog-row";
 import { useListFilters } from "@/components/catalog/use-list-filters";
+import { useListFocus, type ListFocus } from "@/components/catalog/use-list-focus";
 import { ClientToasts, useClientToasts } from "@/components/clients/client-toast";
 import { PageContainer, PageHeader } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
@@ -27,7 +30,7 @@ import type { ArchiveStatus } from "@/server/catalog-common";
 
 export type ClientRowData = { id: string; name: string; archived: boolean; activeProjects: number };
 
-type Props = { clients: ClientRowData[]; status: ArchiveStatus; search: string; canManage: boolean };
+type Props = { clients: ClientRowData[]; list: PageInfo; status: ArchiveStatus; search: string; canManage: boolean };
 
 const plural = (n: number) => `${n} project${n === 1 ? "" : "s"}`;
 
@@ -118,7 +121,7 @@ function archiveQuestion(client: ClientRowData, run: ConfirmRequest["run"]): Con
 type Problem = { text: string; link?: ReturnType<typeof loginLink> };
 
 /** Archive with its question and Undo, and restore: the actions on a client that answer with a notice. */
-function useClientArchiving() {
+function useClientArchiving(focusList: ListFocus, status: ArchiveStatus) {
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const toaster = useClientToasts();
   const { notify, settle } = toaster;
@@ -159,7 +162,7 @@ function useClientArchiving() {
   }
 
   async function restore(client: ClientRowData) {
-    const r = await restoreClientAction(client.id).catch(actionFailure);
+    const r = await focusList.leave(client.id, () => restoreClientAction(client.id), status === "all").catch(actionFailure);
     const about = { clientId: client.id, kind: "error" as const };
     if (typeof r === "string") {
       const text = failureText(r, { tried: `restore ${client.name}`, done: `${client.name} was restored` });
@@ -180,18 +183,22 @@ function useClientArchiving() {
 }
 
 /** Clients page: filter, search, inline add, rename in place, archive/restore/delete. Members get a read-only list. */
-export function ClientsView({ clients, status, search, canManage }: Props) {
-  const filters = useListFilters(search);
+export function ClientsView({ clients, list, status, search, canManage }: Props) {
+  const filters = useListFilters(search, list.page);
   const addRef = useRef<HTMLInputElement>(null);
-  const { confirming, setConfirming, toasts, dismiss, returned, archiveFromMenu, restore } = useClientArchiving();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const focus = useListFocus(clients, `${status}|${search}`, searchRef);
+  const added = useAddedElsewhere(clients);
+  const { confirming, setConfirming, toasts, dismiss, returned, archiveFromMenu, restore } = useClientArchiving(focus, status);
 
   return (
     <PageContainer>
       <PageHeader title="Clients" />
-      <CatalogToolbar noun="clients" status={status} filters={filters}>
-        {canManage && <AddNameForm noun="client" add={addClientAction} inputRef={addRef} />}
+      <CatalogToolbar noun="clients" status={status} filters={filters} searchRef={searchRef}>
+        {canManage && <AddNameForm noun="client" add={addClientAction} inputRef={addRef} onAdded={added.note} />}
       </CatalogToolbar>
       {!canManage && <p className="-mt-3 text-sm text-muted-foreground">Only workspace owners and admins can add or change clients.</p>}
+      <AddedNotice name={added.elsewhere} show={filters.show} />
 
       {clients.length === 0 ? (
         <CatalogEmpty
@@ -216,11 +223,13 @@ export function ClientsView({ clients, status, search, canManage }: Props) {
                 takeFocus={returned?.id === c.id ? returned.still : undefined}
                 onArchive={archiveFromMenu}
                 onRestore={restore}
+                onDelete={() => focus.leave(c.id, () => deleteClientAction(c.id))}
               />
             ))}
           </NameTable>
         </CatalogCard>
       )}
+      <CatalogPager list={list} />
       <ConfirmDialog request={confirming} onClose={() => setConfirming(null)} />
       <ClientToasts toasts={toasts} held={confirming !== null} onDismiss={dismiss} />
     </PageContainer>
@@ -234,9 +243,10 @@ type RowProps = {
   takeFocus: Focus;
   onArchive: (client: ClientRowData) => void;
   onRestore: (client: ClientRowData) => void;
+  onDelete: () => ReturnType<typeof deleteClientAction>;
 };
 
-function ClientRow({ client, canManage, showArchivedTag, takeFocus, onArchive, onRestore }: RowProps) {
+function ClientRow({ client, canManage, showArchivedTag, takeFocus, onArchive, onRestore, onDelete }: RowProps) {
   const row = useCatalogRow(client.name, (draft) => renameClientAction(client.id, draft));
   const moreRef = useRef<HTMLButtonElement>(null);
   const [deleting, setDeleting] = useState<ConfirmRequest | null>(null);
@@ -250,14 +260,14 @@ function ClientRow({ client, canManage, showArchivedTag, takeFocus, onArchive, o
       description: "This can't be undone.",
       confirmLabel: "Delete client",
       run: async () => {
-        const r = await deleteClientAction(client.id);
+        const r = await onDelete();
         return r.ok ? null : r.message;
       },
     });
   }
 
   return (
-    <TableRow data-testid="client-row" aria-busy={row.pending || undefined}>
+    <TableRow data-testid="client-row" data-item-id={client.id} aria-busy={row.pending || undefined}>
       <TableCell className="px-4 py-1.5">
         <EditableName row={row} name={client.name} inputLabel="Client name" archivedBadge={showArchivedTag && client.archived} />
       </TableCell>

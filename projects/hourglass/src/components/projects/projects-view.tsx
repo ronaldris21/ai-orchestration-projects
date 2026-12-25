@@ -2,7 +2,9 @@
 
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { AddedNotice, useAddedElsewhere } from "@/components/catalog/added-notice";
 import { CatalogEmpty } from "@/components/catalog/catalog-empty";
+import { CatalogPager, type PageInfo } from "@/components/catalog/catalog-pager";
 import { useListFilters, type ListFilters } from "@/components/catalog/use-list-filters";
 import { ToolbarPage } from "@/components/layout/page";
 import { EntryToasts } from "@/components/tracker/entry-toasts";
@@ -15,7 +17,7 @@ import { ProjectsToolbar, type ProjectFilter } from "./projects-toolbar";
 import { useProjectChanges } from "./use-project-changes";
 
 type Client = { id: string; name: string; archived: boolean };
-type Props = { projects: ProjectRowData[]; clients: Client[]; filter: ProjectFilter; order: ProjectOrder; canManage: boolean; nothingYet: boolean };
+type Props = { projects: ProjectRowData[]; list: PageInfo; clients: Client[]; filter: ProjectFilter; order: ProjectOrder; canManage: boolean; nothingYet: boolean };
 
 type EmptyProps = { filter: ProjectFilter; filters: ListFilters; canManage: boolean; onCreate: () => void };
 
@@ -90,8 +92,9 @@ function useFocusOnFirst(nothingYet: boolean, createRef: React.RefObject<HTMLBut
 }
 
 /** Projects: the list first, filtered and sorted from the URL. Members get it read-only, with their own time. */
-export function ProjectsView({ projects, clients, filter, order, canManage, nothingYet }: Props) {
-  const filters = useListFilters(filter.search);
+export function ProjectsView({ projects, list, clients, filter, order, canManage, nothingYet }: Props) {
+  const filters = useListFilters(filter.search, list.page);
+  const added = useAddedElsewhere(projects);
   const dialog = useProjectDialog();
   const searchRef = useRef<HTMLInputElement>(null);
   const changes = useProjectChanges(projects, searchRef, filter);
@@ -103,7 +106,7 @@ export function ProjectsView({ projects, clients, filter, order, canManage, noth
         filter={filter}
         order={order}
         clients={clients}
-        count={projects.length}
+        count={list.count}
         filters={filters}
         canManage={canManage}
         onCreate={dialog.create}
@@ -111,6 +114,8 @@ export function ProjectsView({ projects, clients, filter, order, canManage, noth
         createRef={dialog.createRef}
         bare={nothingYet}
       />
+
+      <AddedNotice name={added.elsewhere} show={filters.show} />
 
       {projects.length === 0 ? (
         <ProjectsEmpty filter={filter} filters={filters} canManage={canManage} onCreate={dialog.create} />
@@ -125,12 +130,17 @@ export function ProjectsView({ projects, clients, filter, order, canManage, noth
         />
       )}
 
+      <CatalogPager list={list} />
+
       {canManage && (
         <ProjectDialog
           open={dialog.open}
           onClose={dialog.close}
           returnFocus={dialog.returnFocus}
-          onSaved={changes.say}
+          onSaved={(message, created) => {
+            changes.say(message);
+            if (created) added.note(created);
+          }}
           clients={clients.filter((c) => !c.archived)}
           project={dialog.project}
         />

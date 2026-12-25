@@ -1,8 +1,9 @@
-import { Plus, Search } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { ListFilters } from "@/components/catalog/use-list-filters";
 import { PageToolbar } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
-import { Input, NativeSelect } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/input";
+import { SearchField } from "@/components/ui/search-field";
 import { orderParams, type ProjectOrder, type ProjectSort, type SortDir } from "@/lib/projects-list";
 import type { ArchiveStatus } from "@/server/catalog-common";
 
@@ -84,10 +85,7 @@ export function ProjectsToolbar(props: Props) {
   if (bare) return <PageToolbar title="Projects" />;
   return (
     <PageToolbar title="Projects" count={count}>
-      <div className="relative min-w-0 flex-1 basis-40 md:max-w-56">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <Input ref={searchRef} type="search" aria-label="Search projects" placeholder="Search by name" value={filters.query} onChange={(e) => filters.setQuery(e.target.value)} className="pl-9" />
-      </div>
+      <SearchField label="Search projects" inputRef={searchRef} value={filters.query} onChange={filters.setQuery} onClear={filters.clearSearch} className="min-w-0 flex-1 basis-40 md:max-w-56" />
       {canManage && (
         <Button ref={createRef} size="lg" className="h-9 md:order-last md:ml-auto" onClick={onCreate}>
           <Plus /> Create project
