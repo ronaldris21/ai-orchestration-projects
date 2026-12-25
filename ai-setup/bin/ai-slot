@@ -119,13 +119,16 @@ position() {
 give_up() {
   local after="$((wait_max / 1000))s"
   ((wait_max < 60000)) || after="$((wait_max / 60000))m"
+  # Waiting clears a busy pool, not every no-free-slot answer (another clone's slots), so its reason is repeated.
+  [[ -z "${out:-}" ]] || echo "ai-slot: treehouse said: $out" >&2
   echo "ai-slot: pool still full after $after${place:+ (was ${place%% of *})}; exit 75. Log BLOCKED (pool full) in the ticket and stop (a builder also sets it to blocked); never improvise a worktree." >&2
   exit 75
 }
 while :; do
   (($(now_ms) < deadline)) || give_up
   if out=$("${get[@]}" 2>&1); then break; fi
-  [[ "$out" == *"worktrees are in use, dirty, or locked"* ]] || die "treehouse failed: $out"
+  # A full pool exits 1 like any failure and `status` has no "full" field, so match the words its answers share.
+  [[ "$out" == *"worktrees are in use"* ]] || die "treehouse failed: $out"
   [[ -n "$mine" ]] || join_queue
   position
   left=$((deadline - $(now_ms)))
@@ -138,6 +141,7 @@ while :; do
   sleeper=$!
   wait "$sleeper"
   sleeper=""
+  ((delay < left)) || give_up # that sleep ran to the deadline; a clock read just short of it buys no extra try
   backoff=$((backoff * 2))
   ((backoff <= backoff_cap)) || backoff=$backoff_cap
 done
