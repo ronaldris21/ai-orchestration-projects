@@ -143,6 +143,27 @@ test("reports weekly: grouping by user turns the rows into people, with members 
   await expect(rows).toHaveCount(3);
 });
 
+test("reports weekly: the grouping control keeps focus when changing it empties or fills the week", async ({ page, addMember }) => {
+  await addMember("Ada Member");
+  // Nobody has tracked anything: by user the members are the rows, by project there are none.
+  await page.goto(`${WEEK}&group=user&idle=1`);
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByTestId("weekly-row")).toHaveCount(2);
+  const grouping = page.getByRole("group", { name: "Group by" });
+
+  const byProject = grouping.getByRole("button", { name: "Project" });
+  await byProject.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("weekly-empty")).toBeVisible();
+  await expect(byProject).toBeFocused();
+
+  const byUser = grouping.getByRole("button", { name: "User" });
+  await byUser.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("weekly-row")).toHaveCount(2);
+  await expect(byUser).toBeFocused();
+});
+
 test("reports weekly: a member sees only their own time, whatever the URL asks for", async ({ page, db, workspace, addMember }) => {
   const ada = await addMember("Ada Member");
   await seed(db, workspace, ada.userId);
