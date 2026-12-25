@@ -33,6 +33,13 @@ const editor = (page: Page) => page.getByRole("dialog", { name: "Edit time" });
 const field = (page: Page, name: "Date" | "Start time" | "End time") => editor(page).getByLabel(name);
 const save = (page: Page) => editor(page).getByRole("button", { name: "Save", exact: true }).click();
 
+/** The row's length is the one between the two times it shows, whichever it is showing. */
+async function expectLengthOfTimes(page: Page) {
+  const range = await theRow(page).getByTitle("Edit start, end and date").innerText();
+  const [from, to] = [...range.matchAll(/(\d+):(\d\d) (AM|PM)/g)].map(([, h, m, half]) => ((Number(h) % 12) + (half === "PM" ? 12 : 0)) * 60 + Number(m));
+  await expect(theRow(page).getByTestId("entry-duration")).toHaveText(`${Math.floor((to! - from!) / 60)}:${String((to! - from!) % 60).padStart(2, "0")}:00`);
+}
+
 test("an untouched Save writes nothing over newer times (CLK-418)", async ({ page, db, workspace }) => {
   const id = await openEditor(page, db, workspace);
   await changeElsewhere(page, db, id, times(at("08:00"), at("11:00")));
@@ -95,6 +102,7 @@ test("the day offset, the refusal and the overlap question use the newest times 
   await expect(editor(page).getByRole("alert")).toContainText("End time must be after start time.");
 
   await changeElsewhere(page, db, id, times(at("08:00"), at("10:00")), review);
+  await expect(editor(page).getByRole("alert")).toHaveCount(0); // the refusal was about the older start
   await save(page);
   await page.getByRole("button", { name: "Save anyway" }).click();
   await expect.poll(() => storedRange(db, id)).toEqual([at("08:00"), at("12:30")]);
@@ -108,6 +116,7 @@ test("a row this tab has already edited sends only the typed time (CLK-418)", as
 
   // The row goes on showing this tab's own times (CLK-413), so the editor can't know the newer start.
   await changeElsewhere(page, db, id, times(at("08:00"), at("10:30")));
+  await expectLengthOfTimes(page);
   await theRow(page).getByTitle("Edit start, end and date").click();
   await field(page, "End time").fill("11:00");
   await save(page);
