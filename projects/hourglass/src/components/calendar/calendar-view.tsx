@@ -3,7 +3,9 @@
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { EntryToasts } from "@/components/tracker/entry-toasts";
+import { TimerToast } from "@/components/tracker/timer-toast";
 import { useEntryActions } from "@/components/tracker/use-entry-actions";
+import { useStillRuns } from "@/components/tracker/use-still-runs";
 import { dayTotals, layoutDay } from "@/lib/calendar/layout";
 import type { CalendarView as View } from "@/lib/calendar/nav";
 import { DEFAULT_SLOT, parseSlot, type Slot } from "@/lib/calendar/zoom";
@@ -52,7 +54,8 @@ function useSlot(): [Slot, (slot: Slot) => void] {
 export function CalendarView({ entries, view, date, dates, now: serverNow, timeZone, weekStartsOn }: Props) {
   const now = useNow(serverNow);
   const { edits, actions, toasts, dismiss, patch, notify } = useEntryActions();
-  const running = useRunningActions({ patch, notify });
+  const { text: stillRuns, say, close } = useStillRuns(entries.find((e) => !e.endedAt)?.id ?? null, entries);
+  const running = useRunningActions({ patch, notify, say, close });
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [slot, setSlot] = useSlot();
@@ -82,6 +85,7 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
         onRefused={(text) => notify({ kind: "error", text })}
       />
       <EntryToasts toasts={toasts} onDismiss={dismiss} />
+      {stillRuns && toasts.length === 0 && <TimerToast kind="error" text={stillRuns} onClose={close} />}
     </>
   );
 }

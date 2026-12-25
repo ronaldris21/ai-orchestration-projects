@@ -1,15 +1,19 @@
-// CLK-311: every seeded calendar entry is drawn, readable and clickable, and every dialog the scenes open fits.
+// CLK-311: every seeded calendar entry, and every row of a screen that sums them, is drawn, readable and clickable,
+// and every dialog the scenes open fits.
 import type { BrowserContext, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, test, type Workspace } from "../fixtures/account";
 import { runPlanted, runScene, type Scene } from "./run-scenes";
 import { dialogs, options, projects, type Row, scenes } from "./scenes";
+import { checkItems, type Options } from "./ui-check";
 import { cases } from "./ui-check.cases";
 
 test.use({ timezoneId: "UTC" });
 
+type Seeded = Scene & { options: Omit<Options, "items"> };
+
 /** Inserts every scene's rows once and returns the scenes with the IDs the database gave them. */
-async function seed(db: postgres.Sql, workspace: Workspace): Promise<Scene[]> {
+async function seed(db: postgres.Sql, workspace: Workspace): Promise<Seeded[]> {
   const clients = new Map<string, string>();
   const projectIds = new Map<string, string>();
   for (const [name, [client, color]] of Object.entries(projects)) {
@@ -24,7 +28,19 @@ async function seed(db: postgres.Sql, workspace: Workspace): Promise<Scene[]> {
     ids.set(r, made!.id);
   }
   const item = (r: Row) => ({ id: ids.get(r)!, name: r.description, mayGroup: r.mayGroup });
-  return scenes.map(({ name, path, rows }) => ({ name, path, items: rows.map(item), dialogs: dialogs(name, [...rows].sort((a, b) => a.minutes - b.minutes).map(item)) }));
+  return scenes.map(({ name, path, rows, own }) =>
+    own
+      ? { name, path, items: own.items((project) => projectIds.get(project)!), dialogs: [], options: { itemAttr: own.attr } }
+      : { name, path, items: rows.map(item), dialogs: dialogs(name, [...rows].sort((a, b) => a.minutes - b.minutes).map(item)), options },
+  );
+}
+
+/** The proof for a scene with its own rows: its first one, cut short, is reported, and nothing else. */
+async function runCut(page: Page, scene: Seeded): Promise<string[]> {
+  await page.goto(scene.path);
+  await page.waitForLoadState("networkidle");
+  await page.locator(`[${scene.options.itemAttr}="${scene.items[0]!.id}"] th`).evaluate((cell) => Object.assign(cell.style, { display: "block", height: "8px", overflow: "hidden" }));
+  return checkItems(page, scene.name, { ...scene.options, items: scene.items });
 }
 
 /** Runs each job in a page of the context, `lanes` at a time, so their waits overlap. Results keep the order of the jobs. */
@@ -49,14 +65,17 @@ for (const size of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) 
       await page.setViewportSize(size);
       return job(page);
     };
-    // The scenes only read, each in a week or a view of its own. The first job proves the check still looks at the real
-    // screen: a box over one entry is reported, and nothing else.
+    // The scenes only read, each in a week or a view of its own. The first jobs prove the check still looks at the real
+    // screen: a box over one entry, or one of My week's rows cut short, is reported, and nothing else.
     const first = seeded[0]!;
-    const [planted, ...problems] = await inPages(context, 4, [
+    const summed = seeded.find((scene) => scene.name === "my week")!;
+    const [planted, cut, ...problems] = await inPages(context, 4, [
       sized((page) => runPlanted(page, first, options)),
-      ...seeded.map((scene) => sized((page) => runScene(page, scene, options))),
+      sized((page) => runCut(page, summed)),
+      ...seeded.map((scene) => sized((page) => runScene(page, scene, scene.options))),
     ]);
     expect.soft(problems.flat()).toEqual([]);
+    expect.soft(cut).toEqual([expect.stringContaining(`: ${summed.items[0]!.name}: text cut by its box`)]);
     expect(planted).toEqual([expect.stringContaining(`: ${first.items[0]!.name}: `)]);
   });
 }

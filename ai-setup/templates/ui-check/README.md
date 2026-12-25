@@ -29,8 +29,21 @@ for (const c of cases) { await page.setContent(c.html); expect(await c.run(page)
 ```ts
 expect(routeProblems(routesFoundInTheApp(), scenes, exempt, ["/orders"])).toEqual([]);
 ```
-Also compare the four copies with this folder, byte for byte. Prove it fails once: cover or hide a seeded item and run it.
+Also compare the copies with this folder, byte for byte. Prove it fails once: cover or hide a seeded item and run it.
 
 It does not judge taste or contrast. It misses text under a layer with `pointer-events: none`, a name an ellipsis cuts
 to a letter, a drawn item that shows another text than its name, an item nested in another that covers it, a textarea's
 value running below it, and a scroll box only a few pixels high. A paused animation in a dialog hangs until the timeout. Hide screen-reader text as a 1 px box, not off screen.
+
+## flows.ts: focus stays in sight, and Escape drops no draft
+Copy `flows.ts` and `flows.cases.ts` too (run its `cases` the same way). A spec signs in, seeds, then lists the flows:
+```ts
+expect(await runFlows(page, [ // `control` is pressed with Enter (Space on a checkbox); `before` reaches it
+  { name: "delete a row", path: "/orders", before: openRowMenu, control: '[role="menuitem"]:has-text("Delete")' },
+  { name: "new order", path: "/orders", open: 'button:has-text("New order")', field: '[name="note"]', text: "by Friday" },
+])).toEqual([]);
+```
+It reports focus left on the page body, unseen or off the page, and text Escape drops without a question (also a draft
+saved for later: don't list that dialog). Not judged: Tab order, a risky choice kept after success, a refusal shown as
+success (rules/ui.md). It misses focus lost over half a second after the page goes quiet (give `settled`) and lost
+inside a frame. A paused fake clock hangs it.

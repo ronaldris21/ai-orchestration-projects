@@ -115,7 +115,12 @@ export function useMemberAsks(workspaceName: string, say: (message: string) => v
           confirmLabel: "Revoke invite",
           run: () =>
             answer(
-              () => revokeInviteAction(undefined, formOf({ inviteId: invite.id })),
+              async () => {
+                const r = await revokeInviteAction(undefined, formOf({ inviteId: invite.id }));
+                // The row is gone, and its neighbour may be too: joining spends all of the address's invites.
+                if (r?.joined) returnFocus.current = document.getElementById("invites-heading");
+                return r;
+              },
               { tried: `revoke the invite for ${invite.email}`, done: `the invite for ${invite.email} was revoked` },
               () => {
                 returnFocus.current = after;

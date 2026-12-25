@@ -1,8 +1,7 @@
 import { createEntryAction } from "@/app/(app)/tracker/actions";
 import { fromConcernsWire } from "@/app/(app)/tracker/concerns-wire";
 import type { Concerns } from "@/lib/time";
-
-const NETWORK_ERROR = "Couldn't reach the server. Try again.";
+import { call } from "./call-action";
 
 export type NewManualEntry = { description: string; billable: boolean; startAt: Date; endAt: Date; project: { id: string } | null; tags: { id: string }[]; confirmed: boolean };
 
@@ -28,9 +27,9 @@ function settle(r: Awaited<ReturnType<typeof createEntryAction>> | undefined, se
 }
 
 export async function createManualEntry(entry: NewManualEntry): Promise<Created> {
-  try {
-    const id = idOf(entry);
-    const r = await createEntryAction({
+  const id = idOf(entry);
+  const r = await call(async () => {
+    const answer = await createEntryAction({
       id,
       description: entry.description,
       billable: entry.billable,
@@ -40,11 +39,9 @@ export async function createManualEntry(entry: NewManualEntry): Promise<Created>
       tagIds: entry.tags.map((t) => t.id),
       confirmed: entry.confirmed,
     });
-    settle(r, id);
-    if (r?.ok) return { ok: true, seconds: r.value.durationSeconds };
-    if (r?.code === "confirm") return { ok: false, concerns: fromConcernsWire(r.concerns) };
-    return { ok: false, error: r?.error ?? NETWORK_ERROR };
-  } catch {
-    return { ok: false, error: NETWORK_ERROR };
-  }
+    settle(answer, id); // the raw answer: `call` turns a lost one into a refusal, which would end the add
+    return answer;
+  });
+  if (r.ok) return { ok: true, seconds: r.value.durationSeconds };
+  return r.code === "confirm" ? { ok: false, concerns: fromConcernsWire(r.concerns) } : { ok: false, error: r.error };
 }

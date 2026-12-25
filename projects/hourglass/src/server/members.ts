@@ -2,7 +2,7 @@ import "server-only";
 // Team management: members, roles, invites, workspace name. Every function takes the caller's context (from
 // getContext(), i.e. the session) and only ever reads or writes rows of ctx.workspace.id.
 import { randomBytes } from "node:crypto";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { user, workspaceInvites, workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
@@ -183,11 +183,18 @@ export async function createInvite(db: Db, ctx: TeamContext, rawEmail: string, r
   return ok({ token });
 }
 
-export async function revokeInvite(db: Db, ctx: TeamContext, inviteId: string): Promise<Result> {
+/** An accepted invite stays: it marks the address's older invites as spent. The answer then says the person joined. */
+export async function revokeInvite(db: Db, ctx: TeamContext, inviteId: string): Promise<Result | { ok: false; joined: true; error: string }> {
   if (!canManageTeam(ctx.role)) return fail("Only owners and admins can revoke invites.");
   if (!UUID.test(inviteId)) return fail("Invite not found.");
-  await db.delete(workspaceInvites).where(and(eq(workspaceInvites.id, inviteId), eq(workspaceInvites.workspaceId, ctx.workspace.id)));
-  return ok(undefined);
+  const own = and(eq(workspaceInvites.id, inviteId), eq(workspaceInvites.workspaceId, ctx.workspace.id));
+  // The guard is part of the DELETE, which waits for an accept that holds the row and then looks at it again.
+  const revoked = await db.delete(workspaceInvites).where(and(own, isNull(workspaceInvites.acceptedAt))).returning({ id: workspaceInvites.id });
+  if (revoked.length > 0) return ok(undefined);
+  // Only words the answer. A statement of its own, so that it sees the accept the DELETE waited for.
+  const [used] = await db.select({ email: workspaceInvites.email }).from(workspaceInvites).where(and(own, isNotNull(workspaceInvites.acceptedAt)));
+  if (!used) return ok(undefined);
+  return { ok: false, joined: true, error: `${used.email} has already joined this workspace, so there is no invite to revoke. To take away their access, remove them under Members.` };
 }
 
 /** Makes the caller the sender of a pending invite, so that its link works again. Nothing else about it changes. */

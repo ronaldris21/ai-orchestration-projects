@@ -13,6 +13,7 @@ const SECTIONS = [
   ["Time tracker", "/tracker"],
   ["Timesheet", "/timesheet"],
   ["Calendar", "/calendar"],
+  ["My week", "/dashboard"],
   ["Reports", "/reports/summary"],
   ["Projects", "/projects"],
   ["Clients", "/clients"],

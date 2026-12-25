@@ -1,10 +1,21 @@
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/lib/format/provider";
+import { cn } from "@/lib/utils";
 
-type Props = { seconds: number; onFix: () => void; onConfirm: () => void; disabled: boolean };
+type Props = {
+  seconds: number;
+  onFix: () => void;
+  onConfirm: () => void;
+  disabled: boolean;
+  /** Off, it hangs under the manual-entry bar as a card. On, it sits where it is placed, with no card of its own. */
+  plain?: boolean;
+};
 
-/** The question under the manual-entry bar when the end is earlier than the start: fix the times, or save it as ending the next day. */
-export function OvernightConfirm({ seconds, onFix, onConfirm, disabled }: Props) {
+/**
+ * The question when the end is earlier than the start: fix the times, or save the entry as ending the next day. Asked by
+ * the manual-entry bar and by an entry's time editor (CLK-432).
+ */
+export function OvernightConfirm({ seconds, onFix, onConfirm, disabled, plain = false }: Props) {
   const fmt = useFormat();
   return (
     <div
@@ -12,7 +23,10 @@ export function OvernightConfirm({ seconds, onFix, onConfirm, disabled }: Props)
       aria-label="Confirm overnight entry"
       data-testid="overnight-confirm"
       onKeyDown={(e) => e.key === "Escape" && onFix()}
-      className="absolute top-full right-0 z-40 mt-2 flex w-[min(24rem,100%)] flex-col gap-3 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md"
+      className={cn(
+        "flex flex-col gap-3 text-popover-foreground",
+        plain ? "p-1" : "absolute top-full right-0 z-40 mt-2 w-[min(24rem,100%)] rounded-lg border bg-popover p-4 shadow-md",
+      )}
     >
       <div className="flex flex-col gap-1">
         <p role="alert" className="text-sm font-medium text-destructive">
@@ -22,7 +36,7 @@ export function OvernightConfirm({ seconds, onFix, onConfirm, disabled }: Props)
           Saved as it is, this entry runs {fmt.duration(seconds)} long and ends the next day.
         </p>
       </div>
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" autoFocus onClick={onFix}>
           Fix the times
         </Button>

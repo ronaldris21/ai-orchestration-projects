@@ -217,6 +217,7 @@ async function scrollToEnd(scroller: Locator) {
 // `boundary` is the loading.tsx the shot is meant to show and `label` its SkeletonRegion label: the shot only counts when
 // that boundary (not the generic `src/app/(app)/loading.tsx`) is on screen (CLK-213).
 const LOADING_SCREENS = [
+  { name: "my-week", path: "/dashboard", from: "/profile", boundary: "src/app/(app)/dashboard/loading.tsx", label: "Loading your week" },
   { name: "tracker", path: "/tracker", from: "/profile", boundary: "src/app/(app)/tracker/loading.tsx", label: "Loading the time tracker" },
   { name: "clients", path: "/clients", from: "/profile", boundary: "src/app/(app)/clients/loading.tsx", label: "Loading clients" },
   { name: "projects", path: "/projects", from: "/profile", boundary: "src/app/(app)/projects/loading.tsx", label: "Loading projects" },
@@ -513,6 +514,26 @@ for (const theme of THEMES) {
       });
     }
 
+    // CLK-378: another tab switched workspace, so the Stop here did not reach the timer.
+    for (const [name, width, height] of [["timer-elsewhere", 1440, 800], ["timer-elsewhere-375", 375, 812]] as const) {
+      test(`a Stop that finds the timer in another workspace, ${width} (${theme})`, async ({ page, db, workspace }) => {
+        await db`delete from workspace_members where user_id = ${workspace.userId} and workspace_id <> ${workspace.id}`;
+        await db`insert into time_entries (workspace_id, user_id, description, started_at)
+          values (${workspace.id}, ${workspace.userId}, 'Homepage hero and navigation, first review round', date_trunc('second', now()) - interval '1 hour')`;
+        const [other] = await db<{ id: string }[]>`insert into workspaces (name) values ('Visual Freelance') returning id`;
+        await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
+        await page.setViewportSize({ width, height });
+        await page.goto("/tags");
+        const stop = page.getByRole("button", { name: "Stop timer" });
+        await expect(stop).toBeEnabled();
+        await db`update session set active_workspace_id = ${other!.id} where user_id = ${workspace.userId}`;
+        await stop.click();
+        await expect(page.getByTestId("header-timer-notice")).toContainText("Switch to Visual Studio to stop it.");
+        await expect(stop).toBeEnabled();
+        await snap(page, name, theme, [page.getByTestId("header-timer-elapsed")]);
+      });
+    }
+
     for (const [name, size] of [["timesheet-teammate", null], ["timesheet-teammate-375", { width: 375, height: 812 }]] as const) {
       test(`${name}: an owner on a teammate's week (${theme})`, async ({ page, db, workspace, addMember }) => {
         await seedOwner(db, workspace);
@@ -633,6 +654,19 @@ for (const theme of THEMES) {
       await expect(page.getByTestId("client-toast")).toContainText("Couldn't confirm that archiving Acme Co was undone");
       await page.mouse.move(0, 0);
       await snap(page, "clients-undo-offline", theme);
+    });
+
+    test(`clients, restore confirm (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await db.begin(async (tx) => {
+        const [acme] = await tx<{ id: string }[]>`update clients set archived_at = now() where workspace_id = ${workspace.id} and name = 'Acme Co' returning id`;
+        await tx`update projects set archived_at = now() where client_id = ${acme!.id}`;
+      });
+      await page.goto("/clients?status=archived");
+      await page.getByRole("button", { name: "More actions for Acme Co" }).click();
+      await page.getByRole("menuitem", { name: "Restore" }).click();
+      await expect(page.getByRole("dialog", { name: "Restore Acme Co and its 2 projects?" })).toBeVisible();
+      await snap(page, "clients-restore-confirm", theme);
     });
 
     for (const [name, size] of [["projects", null], ["projects-375", { width: 375, height: 812 }]] as const) {
@@ -889,6 +923,27 @@ for (const theme of THEMES) {
       } finally {
         await db.unsafe('alter table "time_entries_gone" rename to "time_entries"');
       }
+    });
+
+    // CLK-406: one fixed past week, the owner's alone: the teammate's hours that seedReportEntries adds must not show.
+    for (const [name, size] of [["my-week", null], ["my-week-375", { width: 375, height: 812 }]] as const) {
+      test(`${name} (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await seedTeam(db, workspace);
+        await seedReportEntries(db, workspace);
+        await db`insert into time_entries (workspace_id, user_id, started_at, ended_at, duration_seconds)
+          values (${workspace.id}, ${workspace.userId}, '2026-03-13T09:00:00Z', '2026-03-13T09:40:00Z', 2400)`;
+        if (size) await page.setViewportSize(size);
+        await page.goto("/dashboard?week=2026-03-09");
+        await expect(page.getByTestId("my-week-project")).toHaveCount(4);
+        await snap(page, name, theme);
+      });
+    }
+
+    test(`my-week, empty week (${theme})`, async ({ page }) => {
+      await page.goto("/dashboard?week=2026-03-09");
+      await expect(page.getByTestId("my-week-empty")).toBeVisible();
+      await snap(page, "my-week-empty", theme);
     });
 
     for (const screen of LOADING_SCREENS) {

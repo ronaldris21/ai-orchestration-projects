@@ -23,6 +23,35 @@ async function isArchived(db: postgres.Sql, clientId: string): Promise<boolean> 
   return row!.archived;
 }
 
+/** A client and its projects as one archive of the client leaves them: all with one stamp. */
+async function seedArchivedTogether(db: postgres.Sql, workspace: Workspace, name: string, projects: number): Promise<string> {
+  const id = await seedClient(db, workspace, name, projects);
+  await db.begin(async (tx) => {
+    await tx`update clients set archived_at = now() where id = ${id}`;
+    await tx`update projects set archived_at = now() where client_id = ${id}`;
+  });
+  return id;
+}
+
+async function archivedProjects(db: postgres.Sql, clientId: string): Promise<string[]> {
+  const rows = await db<{ name: string }[]>`select name from projects where client_id = ${clientId} and archived_at is not null order by name`;
+  return rows.map((r) => r.name);
+}
+
+/** A project of the named client, archived with it when the client is. Answers the client's id. */
+async function addProjectTo(db: postgres.Sql, workspace: Workspace, client: string): Promise<string> {
+  const [project] = await db<{ client_id: string }[]>`
+    insert into projects (workspace_id, client_id, name, color, archived_at)
+    select workspace_id, id, 'Side', '#16a34a', archived_at from clients where workspace_id = ${workspace.id} and name = ${client}
+    returning client_id`;
+  return project!.client_id;
+}
+
+async function restoreFromMenu(page: Page, name: string) {
+  await page.getByRole("button", { name: `More actions for ${name}` }).click();
+  await page.getByRole("menu", { name: `More actions for ${name}` }).getByRole("menuitem", { name: "Restore" }).click();
+}
+
 async function archiveFromMenu(page: Page, name: string) {
   await page.getByRole("button", { name: `More actions for ${name}` }).click();
   // By its menu: the one just used for another row can still be closing.
@@ -251,6 +280,100 @@ test.describe("Clients page", () => {
     await expect(page.getByTestId("project-row")).toContainText("Quarterly report");
     const [p] = await db<{ archived: boolean }[]>`select archived_at is not null as archived from projects where client_id = ${globex!.id}`;
     expect(p!.archived).toBe(true);
+  });
+
+  test("restoring a client offers the 2 projects archived with it, and both are active in Projects again (CLK-193)", async ({ page, db, workspace }) => {
+    const id = await seedClient(db, workspace, "Harbor Coffee", 2);
+    await db`
+      insert into projects (workspace_id, client_id, name, color, archived_at)
+      values (${workspace.id}, ${id}, 'Dropped earlier', '#16a34a', now())`;
+    await page.goto("/clients");
+    await archiveFromMenu(page, "Harbor Coffee");
+    await page.getByRole("dialog").getByRole("button", { name: "Archive client and projects" }).click();
+    await expect(page.getByTestId("client-toast")).toContainText("Archived Harbor Coffee and 2 projects.");
+
+    // Later, from the archived list
+    await page.reload();
+    await page.getByLabel("Filter clients by status").selectOption("archived");
+    await page.getByRole("button", { name: "More actions for Harbor Coffee" }).press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Restore" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Restore Harbor Coffee and its 2 projects?" });
+    await expect(dialog.getByRole("button", { name: "Restore both" })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "Restore client only" })).toBeVisible();
+    expect(await isArchived(db, id)).toBe(true);
+    await page.keyboard.press("Enter");
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("client-toast")).toContainText("Restored Harbor Coffee and its 2 projects.");
+    await expect(page.getByTestId("clients-empty")).toContainText("No archived clients");
+    await page.goto("/projects");
+    await expect(page.getByTestId("project-row")).toHaveCount(2);
+    await expect(page.getByTestId("project-row").filter({ hasText: "Harbor Coffee 0" })).toBeVisible();
+    await expect(page.getByTestId("project-row").filter({ hasText: "Harbor Coffee 1" })).toBeVisible();
+    expect(await archivedProjects(db, id)).toEqual(["Dropped earlier"]);
+  });
+
+  test("the restore question can be cancelled, or answered with the client only (CLK-193)", async ({ page, db, workspace }) => {
+    // A long name without a space, on the narrowest phone: the question must still fit across.
+    const name = "HarborCoffeeRoastersAndProvisionsInternationalHoldings";
+    const id = await seedArchivedTogether(db, workspace, name, 1);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto("/clients?status=archived");
+    await restoreFromMenu(page, name);
+    const dialog = page.getByRole("dialog", { name: `Restore ${name} and its 1 project?` });
+    await expect(dialog).toBeVisible();
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("button", { name: `More actions for ${name}` })).toBeFocused();
+    expect(await isArchived(db, id)).toBe(true);
+
+    await restoreFromMenu(page, name);
+    await dialog.getByRole("button", { name: "Restore client only" }).click();
+    await expect(dialog).toHaveCount(0);
+    const toast = page.getByTestId("client-toast");
+    await expect(toast).toContainText(`${name} restored. Its archived projects stay archived.`);
+    await expect(toast.getByRole("link", { name: "View archived projects" })).toBeVisible();
+    expect(await isArchived(db, id)).toBe(false);
+    expect(await archivedProjects(db, id)).toEqual([`${name} 0`]);
+  });
+
+  test("of two people answering the restore question, the second is told it was already restored (CLK-193)", async ({ page, context, db, workspace }) => {
+    const id = await seedArchivedTogether(db, workspace, "Globex", 2);
+    const second = await context.newPage();
+    const questions = [];
+    for (const tab of [page, second]) {
+      await tab.goto("/clients?status=archived");
+      await restoreFromMenu(tab, "Globex");
+      questions.push(tab.getByRole("dialog", { name: "Restore Globex and its 2 projects?" }));
+    }
+    await questions[0]!.getByRole("button", { name: "Restore both" }).click();
+    await expect(page.getByTestId("client-toast")).toContainText("Restored Globex and its 2 projects.");
+
+    await questions[1]!.getByRole("button", { name: "Restore both" }).click();
+    await expect(second.getByTestId("restore-client-error")).toContainText("Globex was already restored or has changed since");
+    await expect(second.getByTestId("client-toast")).toHaveCount(0);
+    expect(await isArchived(db, id)).toBe(false);
+    expect(await archivedProjects(db, id)).toEqual([]);
+  });
+
+  test("a list drawn before the client was archived with projects does not restore it without asking (CLK-193)", async ({ page, db, workspace }) => {
+    const id = await seedClient(db, workspace, "Globex", 2);
+    await db`update clients set archived_at = now() where id = ${id}`;
+    await page.goto("/clients?status=archived");
+    await expect(page.getByTestId("client-row")).toContainText("Globex");
+    // Meanwhile it is restored and archived again, this time with its projects.
+    await db.begin(async (tx) => {
+      await tx`update clients set archived_at = now() where id = ${id}`;
+      await tx`update projects set archived_at = now() where client_id = ${id}`;
+    });
+
+    await restoreFromMenu(page, "Globex");
+    await expect(page.getByTestId("client-toast")).toContainText('"Globex" now has 2 projects archived with it. Choose Restore again.');
+    expect(await isArchived(db, id)).toBe(true);
+    await restoreFromMenu(page, "Globex");
+    await expect(page.getByRole("dialog", { name: "Restore Globex and its 2 projects?" })).toBeVisible();
   });
 
   test("a client with no active projects archives straight away, with Undo (CLK-154)", async ({ page, db, workspace }) => {
@@ -701,24 +824,32 @@ test("deleting the last client of a page shows the page before, with focus on a 
   await expect(beside).toBeInViewport();
 });
 
-test("Undo after a page emptied brings the client back and keeps focus on screen", async ({ page, db, workspace }) => {
-  await seedRows(db, workspace, "clients", 51);
-  await page.goto("/clients?page=2");
-  await page.getByRole("button", { name: "More actions for Client 0051" }).press("Enter");
-  await expect(page.getByRole("menuitem", { name: "Archive" })).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/clients$/);
-  await expect(page.getByTestId("client-row")).toHaveCount(50);
-  const toast = page.getByTestId("client-toast");
-  await expect(toast.getByRole("button", { name: "Undo" })).toBeFocused();
-  await page.keyboard.press("Enter");
+for (const projects of [0, 1]) {
+  test(`Undo after a page emptied, with ${projects} projects, brings the client back and keeps focus on screen`, async ({ page, db, workspace }) => {
+    await seedRows(db, workspace, "clients", 51);
+    if (projects > 0) await addProjectTo(db, workspace, "Client 0051");
+    await page.goto("/clients?page=2");
+    await page.getByRole("button", { name: "More actions for Client 0051" }).press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Archive" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    if (projects > 0) {
+      await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+    }
+    await expect(page).toHaveURL(/\/clients$/);
+    await expect(page.getByTestId("client-row")).toHaveCount(50);
+    const toast = page.getByTestId("client-toast");
+    await expect(toast.getByRole("button", { name: "Undo" })).toBeFocused();
+    await page.keyboard.press("Enter");
 
-  // It is back on page 2, so the list stays where it is and the search box takes focus.
-  await expect(toast).toContainText("Restored Client 0051.");
-  await expect(page.getByRole("navigation", { name: "Pages" })).toContainText("Showing 1–50 of 51");
-  await expect(page).toHaveURL(/\/clients$/);
-  await expect(page.getByLabel("Search clients")).toBeFocused();
-});
+    // It is back on page 2, so the list stays where it is and the search box takes focus.
+    await expect(toast).toContainText("Restored Client 0051");
+    await expect(page.getByRole("navigation", { name: "Pages" })).toContainText("Showing 1–50 of 51");
+    await expect(page).toHaveURL(/\/clients$/);
+    await expect(page.getByLabel("Search clients")).toBeFocused();
+  });
+}
 
 test("restoring the last archived client of a page shows the page before, with focus on a row", async ({ page, db, workspace }) => {
   await seedRows(db, workspace, "clients", 51, { archived: true });
@@ -728,4 +859,50 @@ test("restoring the last archived client of a page shows the page before, with f
   await expect(page.getByTestId("client-row")).toHaveCount(50);
   await expect(page).toHaveURL(/\/clients\?status=archived$/);
   await expect(page.getByRole("button", { name: "More actions for Client 0050" })).toBeFocused();
+});
+
+// Restore asks about the projects archived with the client (CLK-193), also on the last row of a page (CLK-409).
+
+/** 51 archived clients, the last one archived together with a project. */
+async function openLastArchivedPage(page: Page, db: postgres.Sql, workspace: Workspace): Promise<string> {
+  await seedRows(db, workspace, "clients", 51, { archived: true });
+  const id = await addProjectTo(db, workspace, "Client 0051");
+  await page.goto("/clients?status=archived&page=2");
+  await page.getByRole("button", { name: "More actions for Client 0051" }).press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Restore" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  return id;
+}
+
+for (const [answer, left] of [["Restore both", []], ["Restore client only", ["Side"]]] as const) {
+  test(`${answer} on the last client of a page shows the page before, with focus on a row`, async ({ page, db, workspace }) => {
+    const id = await openLastArchivedPage(page, db, workspace);
+    const dialog = page.getByRole("dialog", { name: "Restore Client 0051 and its 1 project?" });
+    await dialog.getByRole("button", { name: answer }).press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("client-toast")).toContainText("Client 0051");
+    await expect(page.getByTestId("client-row")).toHaveCount(50);
+    await expect(page).toHaveURL(/\/clients\?status=archived$/);
+    await expect(page.getByRole("button", { name: "More actions for Client 0050" })).toBeFocused();
+    expect(await archivedProjects(db, id)).toEqual(left);
+  });
+}
+
+test("canceling the restore question leaves the last row of a page, with focus on its button", async ({ page, db, workspace }) => {
+  const id = await openLastArchivedPage(page, db, workspace);
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "More actions for Client 0051" })).toBeFocused();
+  await expect(page).toHaveURL(/\/clients\?status=archived&page=2$/);
+  expect(await isArchived(db, id)).toBe(true);
+});
+
+test("a refused answer keeps the question, the row and the page", async ({ page, db, workspace, account }) => {
+  const id = await openLastArchivedPage(page, db, workspace);
+  // Demoted after the page was drawn: the server refuses the answer.
+  await db`update workspace_members set role = 'member' where workspace_id = ${workspace.id} and user_id = ${account.userId}`;
+  await page.getByRole("dialog").getByRole("button", { name: "Restore both" }).press("Enter");
+  await expect(page.getByTestId("restore-client-error")).toContainText("Only workspace owners and admins");
+  await expect(page).toHaveURL(/\/clients\?status=archived&page=2$/);
+  expect(await isArchived(db, id)).toBe(true);
 });
