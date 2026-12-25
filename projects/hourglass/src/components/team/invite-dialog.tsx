@@ -35,6 +35,8 @@ function useInvite(say: (message: string) => void) {
         setError(null);
         setMade({ email: email.trim().toLowerCase(), token: r.inviteToken, message: r.ok ?? "Invite created." });
         setEmail("");
+        // The next person is not an admin because the last one was.
+        setRole("member");
       } catch (err) {
         setError(failureText(await actionFailure(err), { tried: "create the invite", done: "the invite was created" }));
       }

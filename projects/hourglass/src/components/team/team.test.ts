@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createElement, type ComponentProps } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_PREFERENCES } from "@/lib/format/preferences";
+import { FormatProvider } from "@/lib/format/provider";
+import { TeamView } from "./team-view";
+import type { InviteRow, MemberRow } from "./types";
+
+const actions = vi.hoisted(() => ({
+  inviteMember: vi.fn(),
+  changeMemberRole: vi.fn(),
+  removeMemberAction: vi.fn(),
+  revokeInviteAction: vi.fn(),
+  keepInviteAction: vi.fn(),
+}));
+vi.mock("@/app/(app)/actions", () => actions);
+
+beforeEach(() => {
+  for (const action of Object.values(actions)) action.mockReset();
+  actions.inviteMember.mockResolvedValue({ ok: "Invite created. Share the link below.", inviteToken: "token-one" });
+});
+afterEach(cleanup);
+
+const person = (over: Partial<MemberRow>): MemberRow => ({
+  userId: "u-olga",
+  name: "Olga Owner",
+  initials: "OO",
+  email: "olga@example.test",
+  role: "owner",
+  isYou: false,
+  canChangeRole: false,
+  canRemove: false,
+  why: null,
+  sentInvites: 0,
+  ...over,
+});
+
+type Props = ComponentProps<typeof TeamView>;
+
+const view = (over: Partial<Props>) =>
+  createElement(
+    FormatProvider,
+    { prefs: { ...DEFAULT_PREFERENCES, timeZone: "UTC" } },
+    createElement(TeamView, { tab: "members", members: [person({ isYou: true })], invites: [], workspaceName: "Olga Agency", manage: true, note: null, ...over }),
+  );
+
+const show = (over: Partial<Props> = {}) => render(view(over));
+
+const openInvite = () => {
+  fireEvent.click(screen.getByRole("button", { name: "Invite" }));
+  return within(screen.getByRole("dialog", { name: "Invite a member" }));
+};
+
+const role = (dialog: ReturnType<typeof openInvite>) => dialog.getByLabelText<HTMLSelectElement>("Role");
+
+/** Writes an invite in the open dialog and waits for its link. */
+async function createInvite(dialog: ReturnType<typeof openInvite>, email: string, as: "member" | "admin") {
+  fireEvent.change(dialog.getByLabelText("Add new member"), { target: { value: email } });
+  fireEvent.change(role(dialog), { target: { value: as } });
+  fireEvent.click(dialog.getByRole("button", { name: "Create invite" }));
+  return dialog.findByTestId("invite-link");
+}
+
+describe("inviting", () => {
+  it("sends what was written and shows the link", async () => {
+    show();
+    const link = await createInvite(openInvite(), "new@example.test", "admin");
+    expect(link.textContent).toBe(`${window.location.origin}/invite/token-one`);
+    const form = actions.inviteMember.mock.calls[0]![1] as FormData;
+    expect([form.get("email"), form.get("role")]).toEqual(["new@example.test", "admin"]);
+  });
+
+  it("starts the next invite as Member, after an admin was invited (B01)", async () => {
+    show();
+    const dialog = openInvite();
+    await createInvite(dialog, "boss@example.test", "admin");
+    fireEvent.click(dialog.getByRole("button", { name: "Invite another" }));
+    expect(role(dialog).value).toBe("member");
+    expect(dialog.getByLabelText<HTMLInputElement>("Add new member").value).toBe("");
+  });
+
+  it("keeps what was typed when the invite is refused", async () => {
+    actions.inviteMember.mockResolvedValue({ error: "That person is already a member of this workspace." });
+    show();
+    const dialog = openInvite();
+    fireEvent.change(dialog.getByLabelText("Add new member"), { target: { value: "olga@example.test" } });
+    fireEvent.change(role(dialog), { target: { value: "admin" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create invite" }));
+    expect((await dialog.findByRole("alert")).textContent).toContain("already a member");
+    expect(dialog.getByLabelText<HTMLInputElement>("Add new member").value).toBe("olga@example.test");
+    expect(role(dialog).value).toBe("admin");
+  });
+
+  it("says it cannot tell whether an invite was made when no answer came", async () => {
+    actions.inviteMember.mockRejectedValue(new TypeError("Failed to fetch"));
+    show();
+    const dialog = openInvite();
+    fireEvent.change(dialog.getByLabelText("Add new member"), { target: { value: "new@example.test" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create invite" }));
+    expect((await dialog.findByRole("alert")).textContent).toContain("Couldn't confirm that the invite was created: no answer from the server.");
+    expect(dialog.getByLabelText<HTMLInputElement>("Add new member").value).toBe("new@example.test");
+  });
+});
