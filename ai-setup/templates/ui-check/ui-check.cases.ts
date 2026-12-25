@@ -23,6 +23,9 @@ const listed = (text: string) => `<button style="display:block"><span>${text}</s
 const box = (style: string, body: string) => `<div style="position:relative;${style}">${body}</div>`;
 const shortened = "overflow:hidden;white-space:nowrap;text-overflow:ellipsis";
 const hiddenName = [{ ...bravo, mayGroup: true }];
+const truncated = `<div style="${shortened}">Alpha</div>`;
+/** An item taller than the box it scrolls in, inside a card that hides its overflow. */
+const tallInCard = (body: string, after = "") => box("height:300px;overflow:hidden", box("height:300px;overflow:auto", row("a", body, "height:900px;margin:0") + after));
 const inGroup = (what: string) => [`case: Bravo: only inside a group, and in it: ${what}`];
 
 /** The message of the error `run` throws: "nothing to check" must never read as a pass. */
@@ -102,6 +105,11 @@ export const cases: Case[] = [
   items("a covered name at the start of a row wider than its box", box("width:300px;overflow:auto", box("width:1200px", row("a", "Alpha", "width:1200px;margin:0") + over("left:0;top:0;width:80px;height:24px"))), [alpha], ['case: Alpha: text covered: "Alpha" by "div"']),
   items("a tall row and a name wider than its box pass", box("height:100px;width:100px;overflow:auto", row("a", "Alpha", "height:900px;margin:0") + row("b", "Bravo and a name far wider than the box", "width:max-content;white-space:nowrap;margin:0")), [alpha, bravo], []),
   items("hidden screen-reader text before the name is not the name", row("a", '<span style="position:absolute;width:1px;height:1px;overflow:hidden">Entry</span><div style="margin-top:40px">Alpha</div>', "height:24px;overflow:hidden"), [alpha], ["case: Alpha: name hidden"]),
+  items("a truncating name scrolled above the card around it passes", tallInCard(truncated), [alpha], []),
+  items("that name covered, the line under it not", tallInCard(`${truncated}15 h`, over("left:0;top:0;width:100px;height:16px")), [alpha], ['case: Alpha: text covered: "Alpha" by "div"']),
+  items("a truncating name above a box that doesn't scroll", box("height:300px;overflow:hidden", row("a", `${truncated}15 h`, "height:60px;margin:-20px 0 0")), [alpha], ["case: Alpha: name hidden"]),
+  items("a value longer than its field", row("a", '<input value="Alphabetical" style="width:30px">'), [alpha], ['case: Alpha: text cut by its box: "Alphabetical"']),
+  items("a value its field shortens with an ellipsis passes", row("a", '<input value="Alphabetical" style="width:30px;text-overflow:ellipsis">'), [alpha], []),
   items("an ellipsis on a flex box shortens nothing", row("a", "<span>Alphabetical</span>", `display:flex;width:50px;${shortened}`), [alpha], ['case: Alpha: text cut by its box: "Alphabetical"']),
   items("an ellipsis wider than the box around it", box("width:100px;overflow:hidden", row("a", "Alphabetical and a good deal more", `${shortened};width:130px;margin:0`)), [alpha], ['case: Alpha: text cut by its box: "Alphabetical and a good deal more"']),
   items("an inline part shortened by its block's ellipsis passes", row("a", "<span>Alphabetical and more</span>", `width:60px;${shortened}`), [alpha], []),
