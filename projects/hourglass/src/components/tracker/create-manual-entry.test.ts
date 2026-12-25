@@ -81,6 +81,23 @@ describe("the id of a new entry", () => {
     expect(b).not.toBe(a);
   });
 
+  // The calendar's dialog can be closed while its save is unanswered, and another entry added.
+  it("stays with its add when the answer to an earlier one arrives after it", async () => {
+    let answerFirst!: (a: Answer) => void;
+    vi.mocked(createEntryAction).mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)));
+    const first = createManualEntry(entry());
+    const second = entry();
+    lost();
+    await createManualEntry(second);
+    answerFirst(STORED);
+    await first;
+    answers(STORED);
+    await createManualEntry(second);
+
+    const [, sent, again] = sentIds();
+    expect(again).toBe(sent);
+  });
+
   it("is left out where the browser can't make one, and the add still goes", async () => {
     vi.stubGlobal("crypto", {});
     answers(STORED);
