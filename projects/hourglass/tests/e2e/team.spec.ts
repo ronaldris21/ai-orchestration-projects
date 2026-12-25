@@ -42,7 +42,19 @@ test.describe("in Olga Agency", () => {
     await expect(max).toHaveURL(/\/tracker$/);
     await expect(max.getByTestId("workspace-name")).toHaveText("Olga Agency");
 
-    // As a member in Olga's workspace: sees the team, but no management controls.
+    // One invite is left pending, so that the member's page has something it could leak.
+    const pendingEmail = uniqueEmail("pending");
+    await page.goto("/team");
+    const pendingToken = (await invitePerson(page, pendingEmail)).split("/invite/")[1]!;
+
+    // As a member in Olga's workspace: sees the team, but no management controls and nothing about that invite.
+    for (const path of ["/team", "/team?tab=invites"]) {
+      const sent = await (await max.goto(path))!.text();
+      expect(sent).toContain("Olga Owner");
+      expect(sent).not.toContain(pendingEmail);
+      expect(sent).not.toContain(pendingToken);
+      expect(sent).not.toContain("Pending invites");
+    }
     await max.goto("/team");
     await expect(max.getByTestId("member-row")).toHaveCount(2);
     await expect(inviteButton(max)).toHaveCount(0);
@@ -279,8 +291,20 @@ test("the tabs carry the counts and keep the address, and each list has its own 
   await expect(page.getByTestId("member-row")).toHaveCount(3);
   await expect(search).toBeFocused();
 
+  // The address holds the tab: a reload and Back show it again, and a value it does not know is the members.
   await page.goto("/team?tab=invites");
+  await page.reload();
+  await expect(tab(page, "Pending invites")).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("invite-row")).toHaveCount(2);
+  await tab(page, "Members").click();
+  await expect(page.getByTestId("member-row")).toHaveCount(3);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/team\?tab=invites$/);
+  await expect(page.getByTestId("invite-row")).toHaveCount(2);
+  await page.goto("/team?tab=nope");
+  await expect(tab(page, "Members")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("member-row")).toHaveCount(3);
+  await expect(page.getByTestId("invite-row")).toHaveCount(0);
 });
 
 test("B01: after an admin is invited, the next invite starts as Member", async ({ page }) => {
