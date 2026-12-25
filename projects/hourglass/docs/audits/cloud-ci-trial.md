@@ -4,11 +4,22 @@
 
 Two trials. Sections 2 to 10 are the first one (CLK-251, 2026-12-24) as measured then; section 11 is the second (CLK-278, 2026-12-25).
 
-**Second trial: GO by the unchanged rule, as a proposal to the owner only:** run cloud CI next to local CI on 20 PRs. Merging and local CI do not change. That phase needs the owner's answer on outside contributors first (section 7), and CLK-429 on dev first, or the cloud type check is red on every PR.
-No failure is left unexplained and no test flaked: on the 5 green commits integration failed 0 of 10 attempts (first trial 6 of 10) and e2e failed 8 of 11 (10 of 10), all 8 on the 4 commits that lack a fix which is on the fifth. On that commit e2e passed 3 of 3.
-The type check fails on the two newest commits, every time. The cause is known and ticketed (CLK-429), not yet fixed.
-The margin is thin: local slot time would fall 30.7% at the median of the five commits without the type check and 31.8% with it, against a bar of 30%. Without integration it is under the bar (28.7%, or 29.98% with the type check).
-The fix for the 375 px case rests on 3 attempts on 1 commit (failure rate 0-71%), and 10 clean integration attempts still allow 31%.
+**Second trial: NO-GO**, by the letter of the rule set before the first trial; the rule is not loosened after seeing the data. Two conditions fail:
+
+- **(a), "a named fix that edits no test".** CLK-118 fixed the workspace-name failure on batch 10 and 11 and also edited `timer-everywhere.spec.ts`. The edit is harmless (the reference button "Help" became "Theme"; the failing `> 40` assertion is unchanged), but the rule has no exception for it. CLK-395 likewise added assertions to the 375 px test it fixed.
+- **(d), a control covers the stage.** None covers integration, lint or quality (nor typecheck or build). Counting only the stages with a control (unit, e2e), local slot time falls 25.8% (27.1% with typecheck), under the bar of 30%. The approved plan of this trial (rev 2) also counted "agrees, no control", which gives 30.7% and 31.8%: on slot time, that reading would have been a GO.
+
+**What the trial did show:** 0 of 10 integration failures (first trial 6 of 10), e2e 3 of 3 on the newest commit, rounds 1 and 2 the same test by test on the 5 green commits, and no failure without a known cause. e2e failed 8 of 11 attempts (10 of 10), all on the 4 commits that lack a fix the fifth has. No test flaked on the 5 green commits; 4 did on the two older controls, which lack the race fixes. The type check fails on the two newest commits every time (CLK-429, in review, not on dev).
+
+**Limits:**
+
+- Even rev 2's reading is thin: on the median commit (batch 12) the margin is 5.7 s of local time.
+- The 375 px fix rests on 3 attempts on 1 commit (failure rate 0-71%), and 10 clean integration attempts still allow 31%.
+- Pictures (the visual tests) are not covered.
+- Local e2e ran browser revision 1243, the runner 1255.
+- One run at a time, all in one morning.
+
+**What would settle it** (a proposal to the owner, not started): a third short trial after the release, on three newer commits that all contain CLK-118, CLK-395 and CLK-429, twice each, plus one control that breaks an integration test, twice: 8 runs, about an hour, free. Lint and quality would still have no control and so would not count; on FIX, unit, e2e and integration alone make 32.7%. Merging and local CI do not change, and any phase on real PRs still needs the owner's answer on outside contributors (section 7).
 
 **First trial: NO-GO**, 7 commits, 14 attempts. typecheck, lint, quality, unit and build agreed with the local record wherever one exists; integration failed 6 of 10 attempts and e2e 10 of 10 on the 5 green commits; local slot time would have fallen about 5%, not 30%.
 
@@ -221,10 +232,10 @@ FIX is the head of batch 15 (same tree as dev `8a14c39db20bfca56f421e40bc5662c2c
 | target | commit | base of the local run | local record | fixes it lacks |
 |---|---|---|---|---|
 | FIX | `2e5661d626a224b8c77dd896bebdf706918be9b0` | `3d1d12ca349c2d60b4a381d0ba5b745787c6cedb` | green, 845 s | none |
-| batch 13 | `ef4a49aa3fa24adf32b96deb80ce0ebfb830cd0d` | `a67c05faf81762717d70b9764b73050646e7944e` | green, 762 s | CLK-395 |
+| batch 13 | `ef4a49aa3fa24adf32b96deb80ce0ebfb830cd0d` | `a67c05faf81762717d70b9764b73050646e7944e` | green, 763 s | CLK-395 |
 | batch 12 | `9bd33e6d5c6926d64c9a4785dd74f75bce791bc9` | `c77335112e9ce3796183dda505a2e8077c26ca75` | green, 773 s | CLK-395 |
 | batch 11 | `a3946860758d6a3428ba3f2d0517f0873e7088e5` | `51d3fecd9937a18a60313d546246d707e5f56bc5` | green, 853 s | CLK-395, CLK-118 |
-| batch 10 | `c27b7d63e4bc8646f48889a8817bb6f60f18f478` | `9a38c37cc25c66f72b4c9449856dcaeffa2da3c5` | green, 345 s, deploy tests skipped | CLK-395, CLK-118 |
+| batch 10 | `c27b7d63e4bc8646f48889a8817bb6f60f18f478` | `9a38c37cc25c66f72b4c9449856dcaeffa2da3c5` | green, 346 s, deploy tests skipped | CLK-395, CLK-118 |
 | control | `2685cf9867edd1e1dd62a69e4f05cbd09df6d172` | `c1d5f9578c48af2ec56505a8f4228153053dbe7b` | red in unit | most of them |
 | control | `dcf7b8c1ec2a06c3af638e6950baebb1a5d122c9` | `405113049344355f0df00043fee74114dabf30ca` | red in e2e | most of them |
 
@@ -244,7 +255,7 @@ Failures are attempts whose stage step failed, on the 5 green commits of each tr
 
 - On FIX, the only commit with every fix: e2e 0 of 3 (0-71%), integration 0 of 2 (0-84%).
 - The first trial's integration and these are both partial: the deploy, seed and loopback files stay local.
-- Across all attempts of a stage that never failed on a green commit, controls included, 0 failures in 14 would be 0-23%; the table uses green commits only, so both trials are counted alike.
+- lint, quality and build never failed in any of this trial's 15 attempts, controls included, which is 0-22%; the table uses green commits only, so both trials are counted alike.
 
 **Flakes.** A flake is a test that both passed and failed on the same code. e2e and integration are compared test by test between runs of one commit, the other stages by result and counts. Playwright retries are 0.
 
@@ -254,7 +265,7 @@ Failures are attempts whose stage step failed, on the 5 green commits of each tr
 | green commits, e2e attempts with a flaky test | 0 of 11 (0-28%) | 5 of 10 (19-81%) |
 | green commits, distinct flaky tests | none | 7 |
 
-The three layout failures on older commits failed every time, so they are not flakes. On the two controls, which lack the race fixes, 4 tests flaked: `login-ceiling.test.ts` test 7 and `calendar.spec.ts:119` on `2685cf9`, and `login-ceiling.test.ts` test 3 and `calendar.spec.ts:321` ("the editor changes the times", a 30 s click timeout) on `dcf7b8c`. FIX has the fixes for all four (CLK-239 and CLK-353 for `login-ceiling`, CLK-329's wait for the calendar to open for the two calendar tests) and passed them in every run. That is worth noting: the runner does hit these races, so the clean green commits are evidence for the fixes.
+The three layout failures on older commits failed every time, so they are not flakes. On the two controls, which lack the race fixes, 4 tests flaked: `login-ceiling.test.ts` test 7 and `calendar.spec.ts:119` on `2685cf9`, and `login-ceiling.test.ts` test 3 and `calendar.spec.ts:321` ("the editor changes the times", a 30 s click timeout) on `dcf7b8c`. FIX has the fixes for all four (CLK-239 for `login-ceiling`; CLK-324's wait for the element to show, and CLK-329's wait for the calendar to open, for `calendar.spec.ts:119`; CLK-329 for `:321`, a cause inferred from the timeout) and passed them in every run. That is worth noting: the runner does hit these races, so the clean green commits are evidence for the fixes.
 
 ### 11.3 Runs
 
@@ -285,7 +296,7 @@ A cloud cell is `stage command / whole job` in seconds; a local cell is the stag
 | | 6 | 7/26 | 13/31 | 9/33 | 29/54 | 17/43 | **FAIL 1** 79/120 | **FAIL 4** 220/296 | 318 | 8 |
 | | 15 | 9/34 | 12/32 | 8/32 | 39/62 | 16/40 | 63/92 | **FAIL 5** 239/312 | 327 | 2 |
 
-- Totals: p50 361 s, range 223-555 s. Local records of the 5 green commits: 345 s with the deploy tests skipped, 762-853 s with them. These are not like for like: the local run also does migrations, audit, visual and the deploy files.
+- Totals: p50 361 s over all 15 runs and 371 s over those of the green commits, range 223-555 s. Local records of the 5 green commits: 346 s with the deploy tests skipped, 763-853 s with them. These are not like for like: the local run also does migrations, audit, visual and the deploy files.
 - Queue: p90 3 s, max 8 s over 120 jobs (stage jobs from the end of `target`, the `target` job from run creation).
 - e2e is slower on the runner than on the Mac: on FIX 382-460 s against 229 s. It is the longest job of every run.
 - Counts: on the 5 green commits the unit and e2e totals equal the local log, and integration ran the same tests, file by file and name by name, as the local log minus `seed.test.ts` and `db-url-loopback.test.ts` (899, 876, 839, 771 and 733 on FIX and batch 13 to 10).
@@ -295,7 +306,7 @@ A cloud cell is `stage command / whole job` in seconds; a local cell is the stag
 
 | what | where | what the log shows | cause and ticket |
 |---|---|---|---|
-| typecheck | FIX (3 of 3), batch 13 (2 of 2) | 18 `error TS2307: Cannot find module '@/app/(marketing)/shots/….webp'` in `src/config/landing.ts` | `next-env.d.ts` is git-ignored and written by Next.js, so a fresh checkout has no types for the image imports that came with CLK-100 in batch 13. A local slot keeps the file from an earlier run. CLK-429, open. The step was not changed. Not a flake and not the runner's fault |
+| typecheck | FIX (3 of 3), batch 13 (2 of 2) | 18 `error TS2307: Cannot find module '@/app/(marketing)/shots/….webp'` in `src/config/landing.ts` | `next-env.d.ts` is git-ignored and written by Next.js, so a fresh checkout has no types for the image imports that came with CLK-100 in batch 13. A local slot keeps the file from an earlier run. CLK-429, in review, not on dev. The step was not changed. Not a flake and not the runner's fault |
 | `reports-weekly.spec.ts:167`, 375 px | batch 10 to 13, 8 of 8 | viewport ratio expected 1, received 0.9980010986328125, the value of the first trial | fixed by CLK-395's new grid: passes on FIX 3 of 3. So CLK-395 did fix it on Linux |
 | `tracker-mobile-row.spec.ts:83`, 320 px | batch 10 and 11, 4 of 4 | scrollWidth expected <= 320, received 330 | CLK-118 removed two top-bar buttons; passes on batch 12, 13 and FIX |
 | `timer-everywhere.spec.ts:321`, "in the switcher" (new in this trial) | batch 10 and 11, 4 of 4 | workspace name width expected > 40, received 39.5625, at 768 px | same crowded top bar: passes on batch 12, 13 and FIX, which have CLK-118. That CLK-118 is the fix is read from those passes and its diff, not from a run of CLK-118 alone |
@@ -303,7 +314,7 @@ A cloud cell is `stage command / whole job` in seconds; a local cell is the stag
 
 The three layout failures pass on the Mac and repeat to the same value on the runner. The fallback font is the likely reason, as in the first trial; these runs did not test it.
 
-On the controls, stages after the one that failed locally have no local record, so nothing there is a disagreement. What failed there: `login-ceiling.test.ts` (test 7 on `2685cf9`, test 3 on `dcf7b8c`; CLK-239 and CLK-353), `calendar.spec.ts:119` on `2685cf9` (null box; FIX waits for the calendar to open first, CLK-329), `reports-states.spec.ts:177` on `2685cf9` (CLK-239), the 320 px tracker row on both (CLK-118), and `calendar.spec.ts:321` once on `dcf7b8c` (30 s click timeout; FIX waits first, CLK-329).
+On the controls, stages after the one that failed locally have no local record, so nothing there is a disagreement. What failed there: `login-ceiling.test.ts` (test 7 on `2685cf9`, test 3 on `dcf7b8c`; CLK-239), `calendar.spec.ts:119` on `2685cf9` (null box; CLK-324 waits for the element to show, and CLK-329 for the calendar to open), `reports-states.spec.ts:177` on `2685cf9` (CLK-239), the 320 px tracker row on both (CLK-118), and `calendar.spec.ts:321` once on `dcf7b8c` (30 s click timeout; FIX waits first, CLK-329).
 
 ### 11.5 Go or no-go per stage
 
@@ -311,17 +322,17 @@ A stage is GO when (a) every attempt on the green commits agrees with the local 
 
 | stage | a | b | c | d | result |
 |---|---|---|---|---|---|
-| typecheck | yes, by CLK-429 (not built) | yes | n/a | no control | agrees, no control, with an open ticket |
-| lint, quality, build | yes | yes | n/a, same output | no control | agrees, no control |
+| typecheck | yes, by CLK-429 (in review, not on dev) | yes | n/a | no control | agrees, no control: fails (d) |
+| lint, quality, build | yes | yes | n/a, same output | no control | agrees, no control: fails (d) |
 | unit | yes | yes | yes | yes, `2685cf9` | GO |
-| integration (partial) | yes | yes | yes | no control covers it | agrees, no control |
-| e2e | yes, by CLK-395 and CLK-118 | yes | yes | yes, `dcf7b8c` | GO |
+| integration (partial) | yes | yes | yes | no control covers it | agrees, no control: fails (d) |
+| e2e | **no**, CLK-118 edited a test it fixed | yes | yes | yes, `dcf7b8c` | **NO-GO** |
 
-**The type check, openly.** It fails on FIX (all 3 runs) and batch 13 (both), so from batch 13 on every cloud run is red there today. It passes rule (a) as written: the log shows the cause and CLK-429 is the ticket that fixes it without editing a test. But unlike CLK-395 and CLK-118, CLK-429 is not built and no runner has seen its fix. The overall result does not depend on this: the slot-time bar is met with and without the type check.
+**The type check, openly.** It fails on FIX (all 3 runs) and batch 13 (both), so from batch 13 on every cloud run is red there today. It meets rule (a) as written: the log shows the cause, and CLK-429 is a ticket that fixes it without editing a test. But CLK-429 is in review, not on dev, and no runner has seen its fix. The verdict does not depend on this.
 
-**e2e and CLK-118.** CLK-118 is a product change that removed two dead top-bar buttons. It also changed one locator in the test that fails on batch 10 and 11 (`Help` to `Theme`, because `Help` no longer exists). The assertion that fails there, the workspace name's width, is unchanged.
+**e2e and rule (a).** CLK-118 is a product change that removed two dead top-bar buttons. It also changed one locator in the test that fails on batch 10 and 11 (`Help` to `Theme`, because `Help` no longer exists). The assertion that fails there, the workspace name's width, is unchanged, so the edit is harmless, but the rule has no exception for it. CLK-395 also edited the 375 px test it fixed: it only added assertions (the days shown and the scroll hints), and the failing one is unchanged.
 
-**Overall: GO.** Total p50 6.0 min (bar 10), queue p90 3 s (bar 60), local slot time down by 30% or more at the median (below).
+**Overall: NO-GO.** Met: total p50 6.0 min (bar 10) and queue p90 3 s (bar 60). Failed: (a) for e2e, and (d) for integration, lint, quality, typecheck and build, which leaves local slot time under 30% (11.6). Each of the two fails on its own; with both applied only unit counts, 4.3% (5.0% with typecheck).
 
 ### 11.6 Local slot time that would move
 
@@ -329,15 +340,17 @@ Share of each local run's wall time, from its record. Integration moves all but 
 
 | stages moved | FIX | batch 13 | batch 12 | batch 11 | batch 10 | median |
 |---|---|---|---|---|---|---|
-| lint, quality, unit, integration, e2e (type check stays) | 34.5% | 30.1% | 30.7% | 30.1% | 52.6% | **30.7%** |
-| the same plus typecheck | 34.8% | 31.4% | 31.1% | 31.8% | 53.3% | **31.8%** |
+| rev 2: lint, quality, unit, integration, e2e (type check stays) | 34.5% | 30.1% | 30.7% | 30.1% | 52.6% | 30.7% |
+| rev 2: the same plus typecheck | 34.8% | 31.4% | 31.1% | 31.8% | 53.3% | 31.8% |
+| **with a control: unit, e2e** | 30.8% | 25.7% | 25.8% | 25.3% | 48.1% | **25.8%** |
+| **with a control, plus typecheck** | 31.1% | 27.1% | 26.2% | 27.0% | 48.8% | **27.1%** |
 | typecheck, lint, quality, unit, e2e (no integration) | 32.9% | 29.3% | 29.0% | 30.0% | 52.4% | 29.98% |
 | lint, quality, unit, e2e | 32.6% | 28.0% | 28.7% | 28.3% | 51.6% | 28.7% |
 | lint, quality, unit, integration (no e2e) | 7.5% | 8.0% | 9.2% | 9.8% | 11.3% | 9.2% |
 
 With each commit's own measured `seed.test.ts` time (24-35 s) instead of 28 s, the first two rows have medians of 30.8% and 31.4%. These are upper estimates: they assume the local run gets no new setup cost and that nothing else waits on a moved stage. build stays local for the visual stage.
 
-So GO needs both e2e and integration: without integration the median is just under the bar even with the type check, and without e2e it is far under.
+By the letter of (d) only the stages with a control count: 25.8% (27.1% with typecheck), under the bar. Under rev 2's reading (the first two rows) the bar is met, but barely: on the median commit (batch 12) the margin is 5.7 s, so it goes under 30% if what stays of the local integration stage takes more than 33.7 s. The tests of `seed.test.ts` alone took 27.4 s there; database setup and import were not measured. Without integration or without e2e that reading fails too.
 
 ### 11.7 Changes to the workflow
 
