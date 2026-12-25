@@ -135,6 +135,14 @@ describe("--last-failed", () => {
     expectRefused(testE2e("--last-failed"), /changed during that run|uncommitted changes/);
   });
 
+  it("leaves the record alone when a rerun writes no list, such as one the load gate stops", () => {
+    testE2e();
+    // The commit moved between the question and the run (the build takes that long).
+    commit("two");
+    expect(runKeepingList(root, ["--last-failed"], () => 75)).toBe(75);
+    expectRefused(testE2e("--last-failed"), /of commit [0-9a-f]{8}, not [0-9a-f]{8}/);
+  });
+
   it("refuses a list whose spec files were renamed and committed", () => {
     testE2e();
     renameSync(join(root, "a.spec.ts"), join(root, "c.spec.ts"));

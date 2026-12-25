@@ -80,7 +80,8 @@ export function runKeepingList(root: string, args: string[], playwright: (env: R
   if (!args.includes(FLAG)) rmSync(listFile(root), { force: true });
   const status = playwright({ PLAYWRIGHT_LAST_RUN_OUTPUT_FILE: listFile(root) });
   const list = readList(root);
-  if (list) {
+  // A list that still has its record is the one from before: this run wrote none.
+  if (list && !list.madeFrom) {
     const after = checkout(root);
     const madeFrom: MadeFrom = { commit: before.commit === after.commit ? before.commit : null, clean: before.clean && after.clean, args: selection(args) };
     writeFileSync(listFile(root), `${JSON.stringify({ ...list, madeFrom }, null, 2)}\n`);
