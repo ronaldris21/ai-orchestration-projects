@@ -15,9 +15,10 @@ n=$(git rev-list --count "origin/$base..origin/main" -- ai-setup)
 branch="t/sync-tooling-$(date -u +%Y%m%d%H%M)"
 S=$("$here/ai-slot" "$branch" sync-tooling "$base")
 trap 'git -C "${S:?}" merge --abort 2>/dev/null || true; "$here/ai-slot" --return "${S:?}" >/dev/null || true' EXIT
+main=$(git rev-parse origin/main)   # one commit for both commands: main may have moved by the time they are run
 by_hand="Nothing was pushed. Do it by hand: get a slot with a new branch from origin/$base, and in it
-  git merge --no-commit --no-ff origin/main
-  git restore --source=$(git rev-parse origin/main) --staged --worktree -- :/ai-setup
+  git merge --no-commit --no-ff $main
+  git restore --source=$main --staged --worktree -- :/ai-setup
   git commit -m 'chore: sync team tooling from main'
   git push origin HEAD
 Resolve conflicts elsewhere by hand before the commit, then open a PR into $base. This drops what only $base has in ai-setup/: if that is still wanted, PR it into main first."

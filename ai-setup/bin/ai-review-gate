@@ -72,12 +72,12 @@ require_main_tooling() {
   files=$(git diff-tree -r --no-renames --name-only "$held" "$tree" -- ':(top)ai-setup' 2>/dev/null | head -10 | tr '\n' ' ')
   deny "merging $short would leave $base with an ai-setup/ that is not main's (${held:0:12}). Different (at most 10 shown): ${files:-a conflict in there}
 If this PR changes those files on purpose: open that change as a PR into main, $base gets it by sync. The commands below take it out of this PR.
-If not (a sync, a release), the merge lost something, and no PR into main is needed. Run this in a slot with the PR's branch; for a PR from main, dev or testing itself, on a new branch made from it, with a new PR. It drops what only $base has in ai-setup/: if that is still wanted, PR it into main first.
+If not (a sync, a release), the merge lost something, and no PR into main is needed. Run this in a slot with the PR's branch; for a PR from main, dev or testing itself, on a new branch made from it, with a new PR. It drops what only $base has in ai-setup/: if that is still wanted, PR it into main first. On a ticket or batch branch, put the ticket ID in the subject of the commit below (chore(<ID>): ...), which ai-batch-check reads.
   git merge --no-commit --no-ff $into
   git restore --source=$held --staged --worktree -- :/ai-setup
   git commit -m 'chore: ai-setup as on main'
   git push origin HEAD
-Resolve conflicts elsewhere by hand before the commit. On a ticket or batch branch, put the ticket ID in that commit's subject (chore(<ID>): ...), which ai-batch-check reads. Then run-all.sh and CI on the new head, then $2."
+Resolve conflicts elsewhere by hand before the commit. Then run-all.sh and CI on the new head, then $2."
 }
 # require_tooling_record <head sha> <next command>: nothing to require unless the head changes ai-setup/.
 require_tooling_record() {
