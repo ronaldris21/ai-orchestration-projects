@@ -326,14 +326,18 @@ for (const [presses, pressed] of [[1, true], [2, false]] as const) {
   });
 }
 
-test("Billable pressed on a running timer before the page is ready is saved (CLK-375)", async ({ page, db, workspace }) => {
+test("Billable pressed on a running timer before the page is ready shows pressed while the write is out, and is saved (CLK-375)", async ({ page, db, workspace }) => {
   await startOld(page, db, workspace);
   const release = await holdScripts(page);
   await page.reload({ waitUntil: "commit" });
   await expect(stopButton(page)).toBeDisabled();
+  let write: Route | undefined;
+  await page.route("**/tracker", (route) => (!write && (route.request().postData() ?? "").includes('"billable"') ? void (write = route) : route.fallback()));
   await billableButton(page).click();
   release();
 
+  await expect.poll(() => write !== undefined).toBe(true);
   await expect(billableButton(page)).toHaveAttribute("aria-pressed", "true");
+  await write!.continue();
   await expect.poll(() => billableOf(db, workspace)).toEqual([true]);
 });
