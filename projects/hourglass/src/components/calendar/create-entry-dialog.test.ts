@@ -40,6 +40,11 @@ function tryToLeave() {
   fireEvent.click(button("Close"));
   fireEvent.click(button("Cancel"));
 }
+/** Cancel on a typed draft asks first (CLK-428): take "Discard". */
+function cancelAndDiscard() {
+  fireEvent.click(button("Cancel"));
+  fireEvent.click(button("Discard"));
+}
 
 it("stays open while it saves, and a refusal shows with what was typed", async () => {
   fireEvent.click(button("Save"));
@@ -50,7 +55,7 @@ it("stays open while it saves, and a refusal shows with what was typed", async (
   answer({ ok: false, error: "You can't track time on that project." });
   expect(await screen.findByText("You can't track time on that project.")).toBeTruthy();
   expect(screen.getByLabelText<HTMLInputElement>("Description").value).toBe("Typed with care");
-  fireEvent.click(button("Cancel"));
+  cancelAndDiscard();
   expect(onClose).toHaveBeenCalledOnce();
 });
 
@@ -82,7 +87,10 @@ it("can be closed after ten seconds without an answer, and says that the entry m
   await act(() => vi.advanceTimersByTimeAsync(100));
   expect(screen.getByRole("status").textContent).toBe(NO_ANSWER);
   expect(screen.getByLabelText<HTMLInputElement>("Description").value).toBe("Typed with care");
-  tryToLeave();
+  for (const leave of [() => fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }), () => fireEvent.click(button("Close")), () => fireEvent.click(button("Cancel"))]) {
+    leave();
+    fireEvent.click(button("Discard"));
+  }
   expect(onClose).toHaveBeenCalledTimes(3);
   expect(createManualEntry).toHaveBeenCalledOnce();
 });
@@ -102,7 +110,7 @@ it.each<[string, Created, string | null]>([
 ])("%s that comes after closing leaves the next dialog alone", async (_, result, notice) => {
   await waitUnanswered(10_000);
   const first = answer;
-  fireEvent.click(button("Cancel"));
+  cancelAndDiscard();
   show(null);
   show(later);
   onClose.mockClear();
@@ -152,4 +160,73 @@ it("counts the hours that really pass on the day the clocks change", () => {
   expect(duration()).toBe("1:00:00");
   fireEvent.change(screen.getByLabelText("End"), { target: { value: "04:30" } });
   expect(duration()).toBe("2:00:00");
+});
+
+describe("closing with something typed or changed", () => {
+  const ways: [string, () => void][] = [
+    ["Escape", () => fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })],
+    ["the X", () => fireEvent.click(button("Close"))],
+    ["Cancel", () => fireEvent.click(button("Cancel"))],
+  ];
+  const question = () => screen.queryByRole("group", { name: "Discard what you typed?" });
+  const description = () => screen.getByLabelText<HTMLInputElement>("Description");
+
+  it.each(ways)("asks on %s, keeps the text on Keep editing and closes on Discard", (_, leave) => {
+    leave();
+    expect(question()).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(button("Keep editing"));
+    expect(question()).toBeNull();
+    expect(description().value).toBe("Typed with care");
+    leave();
+    fireEvent.click(button("Discard"));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it.each(ways)("closes at once on %s when nothing was touched", (_, leave) => {
+    fireEvent.change(description(), { target: { value: "" } });
+    leave();
+    expect(question()).toBeNull();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it.each(["Date", "Start", "End", "Duration"])("asks when only %s was changed", (label) => {
+    fireEvent.change(description(), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText(label), { target: { value: label === "Date" ? "2026-03-10" : "3:00" } });
+    fireEvent.click(button("Cancel"));
+    expect(question()).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("asks when only the billable mark was changed", () => {
+    fireEvent.change(description(), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /billable/i }));
+    fireEvent.click(button("Cancel"));
+    expect(question()).toBeTruthy();
+  });
+
+  it("returns to the draft, with the focus in the field last used, on Escape at the question", () => {
+    const end = screen.getByLabelText<HTMLInputElement>("End");
+    act(() => end.focus());
+    fireEvent.keyDown(end, { key: "Escape" });
+    expect(question()).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(question()).toBeNull();
+    expect(description().value).toBe("Typed with care");
+    expect(document.activeElement).toBe(end);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("leaves the overlap question in place behind it", async () => {
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(createManualEntry).toHaveBeenCalledOnce());
+    const overlap = { count: 1, entries: [{ description: "Planned already", startedAt: new Date("2026-03-09T09:00:00Z"), endedAt: new Date("2026-03-09T10:00:00Z") }] };
+    await act(async () => answer({ ok: false, concerns: { future: false, overlap } }));
+    fireEvent.click(button("Close"));
+    expect(question()).toBeTruthy();
+    expect(screen.queryByText("Planned already")).toBeNull();
+    fireEvent.click(button("Keep editing"));
+    expect(screen.getByText("Planned already")).toBeTruthy();
+    expect(document.activeElement).toBe(button("Back to the times"));
+  });
 });
