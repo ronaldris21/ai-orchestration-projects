@@ -20,6 +20,8 @@ type Props = {
   now: Date;
 };
 
+type Source = Omit<Props, "now"> & Pick<ReturnType<typeof useEntryActions>, "readAsked">;
+
 /**
  * What the list holds: everything from `from` on. `empty` is the range "Load more" was last asked for when that came back
  * empty. A newer server page means a write, which may have filled it, so it is forgotten then.
@@ -59,8 +61,9 @@ function listOnScreen(page: Page, read: Read | undefined, timeZone: string): Lis
  * The list, and how it moves: "Load more" adds two weeks to it, and it is read again as one range, from its oldest
  * loaded day on, when the tab gets focus, or when the server's page comes again and does not reach that far back. So a
  * write, here or in another tab, shows wherever its date falls. An answer for another workspace than the page's is dropped.
+ * A read that goes on screen takes over from this tab's earlier edits (`readAsked`).
  */
-function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, onPage: () => void) {
+function useEntryList({ firstPage, loadOlder, loadSince, readAsked }: Source, onPage: () => void) {
   const fmt = useFormat();
   const { timeZone } = fmt;
   const [read, setRead] = useState<Read>();
@@ -77,18 +80,20 @@ function useEntryList({ firstPage, loadOlder, loadSince }: Omit<Props, "now">, o
   const readAgain = useCallback(() => {
     const ask = async (): Promise<boolean> => {
       const { page: under, list: asked } = latest.current;
+      const onScreen = readAsked();
       const result = await loadSince(asked.from).catch(() => undefined); // offline: the next focus or write reads it
       if (!result?.ok || result.value.workspaceId !== under.workspaceId) return false;
-      // "Load more" landed while this was on its way: the answer is short of what is shown, so ask again.
-      if (latest.current.list.from < asked.from) return ask();
+      // "Load more" or a write's newer page landed while this was on its way: the answer would not be shown, so ask again.
+      if (latest.current.list.from < asked.from || latest.current.page !== under) return ask();
       const { entries: shown, empty } = latest.current.list;
       const entries = keepUnchanged(shown, result.value.entries);
       const stillEmpty = empty && !entries.some((e) => e.startedAt < startOfLocalDay(empty.before, timeZone));
       setRead({ list: { ...result.value, entries, empty: stillEmpty ? empty : undefined }, under });
+      onScreen(result.value.entries, startOfLocalDay(result.value.from, timeZone));
       return true;
     };
     return ask();
-  }, [loadSince, timeZone]);
+  }, [loadSince, readAsked, timeZone]);
 
   const settle = useCallback(
     (done: boolean) => {
@@ -136,8 +141,8 @@ export function EntryListView({ firstPage, loadOlder, loadSince, now }: Props) {
   const releaseStopped = useCallback(() => {
     if (!runningRef.current) release();
   }, [release]);
-  const { list, loading, loadMore } = useEntryList({ firstPage, loadOlder, loadSince }, releaseStopped);
-  const { edits, actions, toasts, dismiss } = useEntryActions();
+  const { edits, actions, toasts, dismiss, readAsked } = useEntryActions();
+  const { list, loading, loadMore } = useEntryList({ firstPage, loadOlder, loadSince, readAsked }, releaseStopped);
   const weeks = useMemo(
     () => groupEntriesByWeekAndDay(applyEdits(list.entries, edits), { timeZone, weekStartsOn, now }),
     [list.entries, edits, timeZone, weekStartsOn, now],

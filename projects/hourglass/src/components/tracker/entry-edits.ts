@@ -1,8 +1,8 @@
 import type { EntryView } from "./entry-row";
 
 /**
- * What the user has done to the list in this tab, shown before the server confirms it and kept after, until and past the
- * list's next read: field changes, entries taken out, and entries added.
+ * What the user has done to the list in this tab, shown before the server confirms it and kept until a list that reads
+ * itself again (the tracker's) has it: field changes, entries taken out, and entries added.
  */
 export type Edits = {
   patched: Readonly<Record<string, Partial<EntryView>>>;
@@ -18,7 +18,37 @@ export type EditAction =
   | { type: "patch"; id: string; patch: Partial<EntryView>; entry?: EntryView }
   | { type: "remove"; id: string }
   | { type: "restore"; id: string }
-  | { type: "add"; entry: EntryView; after: string };
+  | { type: "add"; entry: EntryView; after: string }
+  | { type: "revert"; id: string; view: Partial<EntryView> }
+  | ListRead;
+
+/** A read of the list from `since` on is on screen; `asked` is the edits as they were when it was asked for. */
+type ListRead = { type: "read"; asked: Edits; entries: readonly EntryView[]; since: Date };
+
+/**
+ * What was saved when the read was asked for is in it, so those edits are forgotten (CLK-413), and a row it no longer
+ * holds is gone. Kept: a row changed again since, and one moved to before `since`, which the read does not reach.
+ */
+function forget(state: Edits, { asked, entries, since }: ListRead): Edits {
+  if (Object.keys(asked.patched).length === 0 && asked.added.length === 0) return state;
+  const listed = new Set(entries.map((e) => e.id));
+  const movedOut = (id: string, startedAt: Date | undefined) => !listed.has(id) && startedAt !== undefined && startedAt < since;
+  const patched = { ...state.patched };
+  const seen = { ...state.seen };
+  for (const id in asked.patched) {
+    if (patched[id] !== asked.patched[id] || movedOut(id, patched[id]?.startedAt ?? seen[id]?.startedAt)) continue;
+    delete patched[id];
+    delete seen[id];
+  }
+  const added = state.added.filter((a) => !asked.added.includes(a) || movedOut(a.entry.id, a.entry.startedAt));
+  return { ...state, patched, seen, added };
+}
+
+/** A refused save takes back its own values, leaving the list's to show. A value written again since stays. */
+function revert(state: Edits, id: string, view: Partial<EntryView>): Edits {
+  const left = Object.entries(state.patched[id] ?? {}).filter(([key, value]) => value !== view[key as keyof EntryView]);
+  return { ...state, patched: { ...state.patched, [id]: Object.fromEntries(left) } };
+}
 
 export function editsReducer(state: Edits, action: EditAction): Edits {
   switch (action.type) {
@@ -34,6 +64,10 @@ export function editsReducer(state: Edits, action: EditAction): Edits {
       return { ...state, removed: state.removed.filter((id) => id !== action.id) };
     case "add":
       return { ...state, added: [...state.added, { entry: action.entry, after: action.after }] };
+    case "revert":
+      return revert(state, action.id, action.view);
+    case "read":
+      return forget(state, action);
   }
 }
 
