@@ -1,7 +1,8 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { formatInTimeZone } from "date-fns-tz";
 import type postgres from "postgres";
-import { expect, test, type Workspace } from "./fixtures/account";
+import { expect, test } from "./fixtures/account";
+import { addEntry as add, changeElsewhere, theRow } from "./fixtures/stale";
 
 // CLK-398 and CLK-372: what the tracker holds from earlier (an open editor, a question) against an entry that changed since.
 const timeZone = "America/New_York";
@@ -9,29 +10,7 @@ test.use({ timezoneId: timeZone });
 
 const ago = (minutes: number) => new Date(Math.floor(Date.now() / 60_000 - minutes) * 60_000);
 
-/** A finished entry; `end` null is a running timer. */
-async function add(db: postgres.Sql, workspace: Workspace, description: string, start: Date, end: Date | null) {
-  const seconds = end && (end.getTime() - start.getTime()) / 1000;
-  const [row] = await db<{ id: string }[]>`insert into time_entries (workspace_id, user_id, description, billable, started_at, ended_at, duration_seconds)
-    values (${workspace.id}, ${workspace.userId}, ${description}, false, ${start}, ${end}, ${seconds}) returning id`;
-  return row!.id;
-}
-
 const stored = async (db: postgres.Sql, id: string) => (await db<{ description: string; ended_at: Date; duration_seconds: number }[]>`select description, ended_at, duration_seconds from time_entries where id = ${id}`)[0]!;
-
-const theRow = (page: Page) => page.getByTestId("entry-row");
-const billable = (page: Page) => theRow(page).getByRole("button", { name: "Billable" });
-
-/**
- * Another tab changes the entry, and this one reads its list again, as it does on focus. The change also turns billable
- * over, so the `$` shows that the read has landed while an editor is still open.
- */
-async function changeElsewhere(page: Page, db: postgres.Sql, id: string, changes: { description?: string; ended_at?: Date; duration_seconds?: number }) {
-  const was = await billable(page).getAttribute("aria-pressed");
-  await db`update time_entries set ${db({ ...changes, billable: was !== "true" })} where id = ${id}`;
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(billable(page)).toHaveAttribute("aria-pressed", String(was !== "true"));
-}
 
 const leave = {
   Enter: (page: Page) => page.keyboard.press("Enter"),

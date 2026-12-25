@@ -17,7 +17,7 @@ As of 2026-12-06, `dev` has every feature below. `pnpm hg` is on `dev` too (CLK-
 | Feature file | Ticket and branch | On a build when |
 |---|---|---|
 | `auth.md` | CLK-3, on `dev` | `/login` and `/signup` render forms |
-| `team-roles.md` | CLK-3, on `dev` | `/team` shows a Members table |
+| `team-roles.md` | CLK-3, on `dev` | `/team` shows a `Members` heading and an `Invite` button |
 | `catalog.md` | CLK-5 and CLK-11, on `dev` | `/clients` has "Add new client" and `/projects` has "Create project" |
 | `tags.md` | CLK-12, on `dev` | `/tags` has "Add new tag" |
 | `timer.md` | CLK-4, CLK-7 and CLK-8, on `dev` | `/tracker` has a Timer region with a Start button |
