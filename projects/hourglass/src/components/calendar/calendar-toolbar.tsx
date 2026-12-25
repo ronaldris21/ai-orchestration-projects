@@ -58,21 +58,24 @@ function Arrows({ view, date, slot }: Pick<Props, "view" | "date" | "slot">) {
   );
 }
 
-/** One row: the Week/Day switch, settings, the date field, previous and next, then the total of what is on screen. */
+/**
+ * One row: the Week/Day switch, settings, the date field, previous and next, then the total of what is on screen. A phone
+ * has two: the total in two short lines beside the switch, and the date field with its arrows on a line of their own.
+ */
 export function CalendarToolbar({ view, date, today, weekStartsOn, slot, onSlot, total }: Props) {
   const fmt = useFormat();
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 md:gap-x-3" data-testid="calendar-toolbar">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 lg:gap-x-3" data-testid="calendar-toolbar">
       <h1 className="sr-only text-lg font-semibold tracking-tight lg:not-sr-only lg:mr-1">Calendar</h1>
       <ViewSwitch view={view} date={date} slot={slot} />
       <SettingsMenu slot={slot} onSlot={onSlot} />
-      <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-none md:gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:order-last max-sm:basis-full md:flex-none lg:gap-3">
         <DatePicker view={view} date={date} today={today} weekStartsOn={weekStartsOn} slot={slot} />
         <Arrows view={view} date={date} slot={slot} />
       </div>
-      <p className="flex basis-full items-baseline justify-end gap-2 text-sm text-muted-foreground md:ml-auto md:basis-auto">
+      <p className="flex basis-full items-baseline justify-end gap-2 text-sm text-muted-foreground max-sm:ml-auto max-sm:basis-auto max-sm:flex-col max-sm:items-end max-sm:gap-0 max-sm:leading-4 md:ml-auto md:basis-auto">
         {`${VIEW_LABEL[view]} total`}
-        <span data-testid="calendar-range-total" className="text-base font-semibold text-foreground tabular-nums">
+        <span data-testid="calendar-range-total" className="text-base font-semibold text-foreground tabular-nums max-sm:leading-5">
           {fmt.duration(total)}
         </span>
       </p>

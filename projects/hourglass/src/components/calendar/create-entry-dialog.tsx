@@ -9,6 +9,7 @@ import { EntryConfirm } from "@/components/tracker/entry-confirm";
 import { usePickState } from "@/components/tracker/use-pick-state";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DiscardQuestion, useDraftGuard, useTypedDraft, type DraftGuard } from "@/components/ui/discard-question";
 import { FormError, Input, Label } from "@/components/ui/input";
 import {
   editManualField,
@@ -37,7 +38,7 @@ type Props = {
 /** `slow` once the server has taken SLOW_SAVE_MS without an answer. */
 type Saving = "waiting" | "slow" | null;
 
-type FormProps = Omit<Props, "draft" | "onClose"> & { draft: Draft; saving: Saving; onSaving: (saving: Saving) => void; onClose: () => void };
+type FormProps = Omit<Props, "draft" | "onClose"> & { draft: Draft; guard: DraftGuard; saving: Saving; onSaving: (saving: Saving) => void; onClose: () => void };
 
 /** How long a save holds the dialog: a server that never answers must not keep it for good. */
 const SLOW_SAVE_MS = 10_000;
@@ -83,9 +84,20 @@ function lateRefusal(description: string, r: Exclude<Created, { ok: true }>): st
   return "concerns" in r ? `${name} wasn't saved: it overlaps another entry or starts in the future.` : `${name}: ${r.error}`;
 }
 
-type FooterProps = { pending: Pending | null; saving: Saving; onBack: () => void; onConfirm: () => void; onCancel: () => void };
+type FooterProps = {
+  pending: Pending | null;
+  saving: Saving;
+  asking: boolean;
+  onBack: () => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+  onKeep: () => void;
+  onDiscard: () => void;
+};
 
-function Footer({ pending, saving, onBack, onConfirm, onCancel }: FooterProps) {
+/** The form's buttons, or the question that stands in their place. A save under way can't be discarded from here. */
+function Footer({ pending, saving, asking, onBack, onConfirm, onCancel, onKeep, onDiscard }: FooterProps) {
+  if (asking && saving !== "waiting") return <DiscardQuestion onKeep={onKeep} onDiscard={onDiscard} />;
   if (pending?.kind === "concerns") return <EntryConfirm plain concerns={pending.concerns} disabled={saving !== null} confirmLabel="Save anyway" onFix={onBack} onConfirm={onConfirm} />;
   if (pending?.kind === "overnight") {
     return (
@@ -116,9 +128,10 @@ function Footer({ pending, saving, onBack, onConfirm, onCancel }: FooterProps) {
   );
 }
 
-function useDraftForm({ draft, timeZone, saving, onSaving, onClose, onRefused }: FormProps) {
+function useDraftForm({ draft, timeZone, guard, saving, onSaving, onClose, onRefused }: FormProps) {
   const router = useRouter();
-  const [fields, setFields] = useState(() => draftFields(draft, timeZone));
+  const [initial] = useState(() => draftFields(draft, timeZone));
+  const [fields, setFields] = useState(initial);
   const [date, setDate] = useState(draft.date);
   const [description, setDescription] = useState("");
   const [edited, setEdited] = useState<ManualField>("start");
@@ -131,16 +144,19 @@ function useDraftForm({ draft, timeZone, saving, onSaving, onClose, onRefused }:
     return () => void (onScreen.current = false);
   }, []);
   const future = isInFuture(fields, date, timeZone);
+  const { project, tags, billable } = picks.picked;
+  const timesChanged = fields.start !== initial.start || fields.end !== initial.end || fields.duration !== initial.duration;
+  useTypedDraft(guard, description !== "" || date !== draft.date || timesChanged || project !== null || tags.length > 0 || billable);
 
   const submit = async (answered: Pending["kind"] | null) => {
     if (saving) return;
+    guard.keep();
     const plan = planManualSubmit({ fields, edited, date, timeZone, overnightConfirmed: answered !== null });
     if (plan.kind === "error") return setError(plan.error);
     setError(null);
     if (plan.kind === "confirm-overnight") return setPending({ kind: "overnight" });
     onSaving("waiting");
     const slow = setTimeout(() => onSaving("slow"), SLOW_SAVE_MS);
-    const { billable, project, tags } = picks.picked;
     const r = await saveEntry({ description: description.trim(), billable, project, tags, startAt: plan.startAt, endAt: plan.endAt, confirmed: answered === "concerns" }, future);
     clearTimeout(slow);
     onSaving(null);
@@ -179,11 +195,29 @@ function useDraftForm({ draft, timeZone, saving, onSaving, onClose, onRefused }:
   };
 }
 
+/** When the discard question goes, the focus goes back to the field last used, unless the form already has it. */
+function useBackToDraft(asking: boolean) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    if (wasAsking.current && !asking && !formRef.current?.contains(document.activeElement)) (fieldRef.current ?? formRef.current?.querySelector("input"))?.focus();
+    wasAsking.current = asking;
+  }, [asking]);
+  const onFocus = (e: React.FocusEvent) => {
+    // A picker's search box sits in a portal, and React hands its focus to the form too.
+    if (e.target instanceof HTMLInputElement && e.currentTarget.contains(e.target)) fieldRef.current = e.target;
+  };
+  return { ref: formRef, onFocus };
+}
+
 function DraftForm(props: FormProps) {
   const form = useDraftForm(props);
+  const back = useBackToDraft(props.guard.asking);
   const offset = endDayOffset(form.fields);
   return (
     <form
+      {...back}
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
@@ -213,7 +247,16 @@ function DraftForm(props: FormProps) {
       <p role="status" className="text-sm text-muted-foreground empty:sr-only">
         {props.saving === "slow" && "No answer yet. If you close this, the entry may still be saved."}
       </p>
-      <Footer pending={form.pending} saving={props.saving} onBack={form.back} onConfirm={() => void form.submit(form.pending?.kind ?? null)} onCancel={props.onClose} />
+      <Footer
+        pending={form.pending}
+        saving={props.saving}
+        asking={props.guard.asking}
+        onBack={form.back}
+        onConfirm={() => void form.submit(form.pending?.kind ?? null)}
+        onCancel={props.guard.leave}
+        onKeep={props.guard.keep}
+        onDiscard={props.onClose}
+      />
     </form>
   );
 }
@@ -221,18 +264,20 @@ function DraftForm(props: FormProps) {
 /**
  * A click on empty time (or a day's +) opens this: the fields of a manual entry, prefilled with that moment. Like the
  * confirm dialog it stays open while it saves, so that a refusal has a place to show and nothing typed is lost; but only
- * for SLOW_SAVE_MS.
+ * for SLOW_SAVE_MS. Closing it over something typed or changed asks first.
  */
 export function CreateEntryDialog({ draft, onClose, ...props }: Props) {
   // Which draft is being saved: a late answer to a closed one must not unlock the next.
   const [save, setSave] = useState<{ draft: Draft; saving: Saving } | null>(null);
   const saving = save && save.draft === draft ? save.saving : null;
   const setSaving = (of: Draft) => (next: Saving) => setSave((now) => (next === "waiting" || now?.draft === of ? { draft: of, saving: next } : now));
+  const close = () => draft && onClose(draft);
+  const guard = useDraftGuard(draft !== null, close);
   return (
-    <Dialog open={draft !== null} onOpenChange={(open) => !open && draft && saving !== "waiting" && onClose(draft)}>
+    <Dialog open={draft !== null} onOpenChange={(open, details) => saving !== "waiting" && guard.onOpenChange(open, details)}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" aria-busy={saving !== null || undefined}>
         <DialogTitle>Add entry</DialogTitle>
-        {draft && <DraftForm draft={draft} saving={saving} onSaving={setSaving(draft)} onClose={() => onClose(draft)} {...props} />}
+        {draft && <DraftForm draft={draft} guard={guard} saving={saving} onSaving={setSaving(draft)} onClose={close} {...props} />}
       </DialogContent>
     </Dialog>
   );

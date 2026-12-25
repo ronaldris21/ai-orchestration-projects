@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PROJECT_ROOT } from "./env";
-import { CI_STAGES, stagesFor } from "./ci-stages";
+import { CI_STAGES, clearGeneratedTypes, stagesFor } from "./ci-stages";
 import { DEPLOY_STAGE } from "./deploy-test-paths";
 import { BASELINE_PLATFORM, visualPlatformProblem } from "./visual";
 
@@ -40,6 +41,25 @@ describe("stagesFor (CLK-246)", () => {
   it("drops only the deploy stage on a skip", () => {
     expect(stagesFor("skipped")).toEqual(CI_STAGES.filter((s) => s !== DEPLOY_STAGE));
     expect(stagesFor("skipped")).toHaveLength(CI_STAGES.length - 1);
+  });
+});
+
+describe("clearGeneratedTypes (CLK-429)", () => {
+  // tsconfig.json includes the sources by glob and the generated files by name.
+  const tsconfig = JSON.parse(readFileSync(join(PROJECT_ROOT, "tsconfig.json"), "utf8")) as { include: string[] };
+  const generated = tsconfig.include.filter((p) => !p.startsWith("**/")).map((p) => p.replace("**/*.ts", "types.d.ts"));
+
+  it("removes every generated type file tsconfig.json includes, and leaves a build that may be serving", () => {
+    expect(generated).toContain("next-env.d.ts");
+    const root = mkdtempSync(join(tmpdir(), "generated-types-"));
+    const files = [...generated, ".next/standalone/server.js"];
+    for (const file of files) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), "");
+    }
+    clearGeneratedTypes(root);
+    expect(files.filter((file) => existsSync(join(root, file)))).toEqual([".next/standalone/server.js"]);
+    rmSync(root, { recursive: true, force: true });
   });
 });
 

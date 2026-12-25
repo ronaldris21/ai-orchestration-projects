@@ -385,7 +385,7 @@ test("the date field opens two months and presets; a day picks its whole week, a
 
   await dateField(page).click();
   await dialog.getByRole("button", { name: "Last week" }).click();
-  await expect(dateField(page)).toHaveText("Last week");
+  await expect(dateField(page)).toHaveText(new RegExp(`^Last week ${monthDay(addDays(startOfWeekDate(localDate(new Date(), timeZone), 1), -7))}(, \\d{4})? – `));
   await expect(page.getByTestId("calendar-day-column")).toHaveCount(7);
 });
 
@@ -503,9 +503,117 @@ test("the new entry's dialog stays open while it saves: a refusal shows there, w
   release();
   await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(dialog.getByLabel("Description")).toHaveValue("Typed with care");
+  // The draft is still unsaved, so leaving asks first.
   await page.keyboard.press("Escape");
+  await dialog.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(dialog).toBeHidden();
 });
+
+const WAYS_OUT: [string, (page: Page, dialog: Locator) => Promise<void>][] = [
+  ["Escape", (page) => page.keyboard.press("Escape")],
+  ["the X", (_, dialog) => dialog.getByRole("button", { name: "Close" }).click()],
+  ["Cancel", (_, dialog) => dialog.getByRole("button", { name: "Cancel" }).click()],
+  ["a click outside", (page) => page.mouse.click(5, 5)],
+];
+
+for (const [way, leave] of WAYS_OUT) {
+  test(`closing Add entry by ${way} asks before it drops typed text, and not for an untouched form`, async ({ page }) => {
+    await page.goto(WEEK);
+    await calendarOpened(page);
+    const add = page.getByRole("button", { name: "Add entry on Monday, March 9" });
+    const dialog = page.getByRole("dialog", { name: "Add entry" });
+    const question = dialog.getByRole("group", { name: "Discard what you typed?" });
+
+    await add.click();
+    await expect(dialog.getByLabel("Description")).toBeFocused();
+    await leave(page, dialog);
+    await expect(dialog).toBeHidden();
+
+    await add.click();
+    await dialog.getByLabel("Description").fill("Half a thought");
+    await leave(page, dialog);
+    await expect(question.getByRole("button", { name: "Keep editing" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(question).toHaveCount(0);
+    await expect(dialog.getByLabel("Description")).toHaveValue("Half a thought");
+    await expect(dialog.getByLabel("Description")).toBeFocused();
+
+    await leave(page, dialog);
+    await question.getByRole("button", { name: "Keep editing" }).click();
+    await expect(dialog.getByLabel("Description")).toBeFocused();
+
+    await leave(page, dialog);
+    await question.getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await add.click();
+    await expect(dialog.getByLabel("Description")).toHaveValue("");
+  });
+}
+
+/** "Dec 7" for a civil date. */
+const monthDay = (date: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
+
+/** The toolbar's parts: none past the screen, over another or cut. */
+async function expectToolbarWhole(page: Page, width: number) {
+  const toolbar = page.getByTestId("calendar-toolbar");
+  const parts = [
+    toolbar.getByRole("group", { name: "View" }),
+    toolbar.getByRole("button", { name: "Calendar settings" }),
+    dateField(page),
+    toolbar.getByRole("link", { name: "Previous week" }),
+    toolbar.getByRole("link", { name: "Next week" }),
+    page.getByTestId("calendar-range-total"),
+  ];
+  const boxes = await Promise.all(parts.map((part) => box(part)));
+  boxes.forEach((a, i) => {
+    expect(a.x, `part ${i} at ${width}`).toBeGreaterThanOrEqual(0);
+    expect(a.x + a.width, `part ${i} at ${width}`).toBeLessThanOrEqual(width);
+    boxes.slice(i + 1).forEach((b, j) => {
+      // The two arrows share a border.
+      const apart = a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1 || a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1;
+      expect(apart, `parts ${i} and ${i + 1 + j} overlap at ${width}`).toBe(true);
+    });
+  });
+  // Every word of the date field is drawn whole, inside the field.
+  const cut = await dateField(page).evaluate((button) => {
+    const edge = button.getBoundingClientRect();
+    return [button, ...button.querySelectorAll("span")].some((el) => {
+      const r = el.getBoundingClientRect();
+      // Text for screen readers only is one pixel wide.
+      return r.width > 1 && (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 ? true : r.right > edge.right + 1 || r.bottom > edge.bottom + 1 || r.top < edge.top - 1);
+    });
+  });
+  expect(cut, `the date field is cut at ${width}`).toBe(false);
+  // From a tablet up, the switch and the date field share a row.
+  if (width >= 768) expect(Math.abs(boxes[0]!.y - boxes[2]!.y), `the date field drops to a second row at ${width}`).toBeLessThan(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+}
+
+for (const width of [1440, 768, 375, 320]) {
+  test(`the date field names the days of every week and the toolbar stays whole at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    const thisMonday = startOfWeekDate(localDate(new Date(), timeZone), 1);
+    for (const [url, name, first] of [
+      ["/calendar", "This week", thisMonday],
+      [`/calendar?view=week&date=${addDays(thisMonday, -7)}`, "Last week", addDays(thisMonday, -7)],
+    ] as const) {
+      await page.goto(url);
+      await calendarOpened(page);
+      await expect(page.getByTestId("calendar-range")).toHaveText(new RegExp(`^${name} ${monthDay(first)}(, \\d{4})? – `));
+      await expectToolbarWhole(page, width);
+    }
+    for (const [date, range] of [
+      ["2025-03-12", "Mar 10 – 16, 2025"],
+      ["2026-12-30", "Dec 28, 2026 – Jan 3, 2027"],
+    ] as const) {
+      await page.goto(`/calendar?view=week&date=${date}`);
+      await calendarOpened(page);
+      // A week that is "This week" or "Last week" on the day of the run has that name in front.
+      await expect(page.getByTestId("calendar-range")).toContainText(range);
+      await expectToolbarWhole(page, width);
+    }
+  });
+}
 
 test("back-to-back short entries become one stack that opens each of them; no lane is invented", async ({ page, db, workspace }) => {
   await seed(db, workspace, [
