@@ -1,8 +1,11 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { clockLabel } from "@/lib/calendar/zoom";
+import type { Formatter } from "@/lib/format";
+import { useFormat } from "@/lib/format/provider";
+import { civilLabel } from "@/lib/time/months";
 import { cn } from "@/lib/utils";
-import { LONG_DAY, noon } from "./day-header";
+import { LONG_DAY } from "./day-header";
 import type { DaySpan } from "./use-grid-viewport";
 
 /** One day column's entries past the edges of the grid, nearest first. Empty for a column that is not fully on screen. */
@@ -14,9 +17,9 @@ type Edge = "earlier" | "later";
 const NARROW_CUE_PX = 128;
 
 /** "Next 1 PM" or "Earlier 12 AM" for one entry, "3 more · 9:10 AM" for several. */
-function cueText(hidden: readonly DaySpan[], edge: Edge): string {
+function cueText(hidden: readonly DaySpan[], edge: Edge, fmt: Formatter): string {
   const count = hidden.reduce((n, s) => n + s.count, 0);
-  const time = clockLabel(Math.floor(hidden[0]!.minute));
+  const time = clockLabel(Math.floor(hidden[0]!.minute), fmt);
   if (count > 1) return `${count} more · ${time}`;
   return `${edge === "earlier" ? "Earlier" : "Next"} ${time}`;
 }
@@ -24,11 +27,12 @@ function cueText(hidden: readonly DaySpan[], edge: Edge): string {
 type CueProps = { date: string; hidden: readonly DaySpan[]; edge: Edge; columnWidth: number; onReveal: (span: DaySpan) => void };
 
 function Cue({ date, hidden, edge, columnWidth, onReveal }: CueProps) {
+  const fmt = useFormat();
   const nearest = hidden[0];
   if (!nearest) return null;
   const narrow = columnWidth < NARROW_CUE_PX;
-  const text = cueText(hidden, edge);
-  const label = `${text}, ${edge} on ${LONG_DAY.format(noon(date))}`;
+  const text = cueText(hidden, edge, fmt);
+  const label = `${text}, ${edge} on ${civilLabel(date, LONG_DAY)}`;
   const Arrow = edge === "earlier" ? ArrowUp : ArrowDown;
   return (
     <Button type="button" variant="ghost" size="xs" aria-label={label} title={label} onClick={() => onReveal(nearest)} className={cn("w-full rounded-none px-0 font-semibold text-primary tabular-nums", narrow && "tracking-tighter")}>

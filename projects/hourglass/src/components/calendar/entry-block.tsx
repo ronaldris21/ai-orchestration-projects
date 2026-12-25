@@ -58,17 +58,11 @@ const titleOf = (text: string) => text || <span className="italic">(no descripti
 const TitleOnly = ({ text }: { text: string }) => <span className="shrink-0 truncate font-semibold">{titleOf(text)}</span>;
 
 /** One line, cut with an ellipsis, or wrapped between words over `wrapLines` and cut after the last. */
-function Description({ text, wrapLines, running }: { text: string; wrapLines: number; running: boolean }) {
-  const label = (
-    <>
-      {running && <RunningDot />}
-      {titleOf(text)}
-    </>
-  );
-  if (wrapLines === 1) return <span className="shrink-0 truncate font-semibold">{label}</span>;
+function Description({ text, wrapLines }: { text: string; wrapLines: number }) {
+  if (wrapLines === 1) return <TitleOnly text={text} />;
   return (
     <span className="shrink-0 font-semibold" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: wrapLines, overflow: "hidden" }}>
-      {label}
+      {titleOf(text)}
     </span>
   );
 }
@@ -79,7 +73,7 @@ type TextProps = { block: DayBlock<CalendarEntry>; duration: string; height: num
 function NarrowText({ block, duration, height, wraps }: TextProps & { wraps: boolean }) {
   return (
     <>
-      <Description text={block.entry.description} wrapLines={wraps ? titleLines(height, 1) : 1} running={false} />{" "}
+      <Description text={block.entry.description} wrapLines={wraps ? titleLines(height, 1) : 1} />{" "}
       <span className={cn("shrink-0 tracking-tighter tabular-nums", linesFor(height) === 1 && "sr-only")}>{duration}</span>
     </>
   );
@@ -112,7 +106,7 @@ function FullText({ block, duration, height }: TextProps) {
   const wrapLines = lines === 3 ? titleLines(height, project ? 2 : 1) : 1;
   return (
     <>
-      <Description text={block.entry.description} wrapLines={wrapLines} running={false} />{" "}
+      <Description text={block.entry.description} wrapLines={wrapLines} />{" "}
       {lines === 3 && project && <span className="shrink-0 truncate">{project}</span>}{" "}
       <span className={cn("shrink-0 truncate tabular-nums", lines === 1 && "sr-only")}>
         {lines === 2 && project ? `${project} · ` : ""}

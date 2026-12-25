@@ -8,6 +8,7 @@ import { arrange, MIN_BLOCK_PX, minuteOfDay, type DayBlock, type Placed } from "
 import type { CalendarView } from "@/lib/calendar/nav";
 import { openMinute } from "@/lib/calendar/viewport";
 import { clockLabel, lineStep, pxPerMinute, stepSlot, type Slot } from "@/lib/calendar/zoom";
+import { useFormat } from "@/lib/format/provider";
 import { localDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { Draft } from "./create-entry-dialog";
@@ -78,17 +79,19 @@ function LeadRow({ dates, today }: { dates: string[]; today: string }) {
 
 function HourGutter({ slot }: { slot: Slot }) {
   const ppm = pxPerMinute(slot);
-  const last = 1440 / slot;
+  const fmt = useFormat();
+  // At 5 minutes there are 289 of them, and the grid renders while it scrolls.
+  const labels = useMemo(() => Array.from({ length: 1440 / slot + 1 }, (_, i) => ({ minute: i * slot, text: clockLabel(i * slot, fmt) })), [slot, fmt]);
   return (
     <div className="sticky left-0 z-10 col-start-1 row-start-3 border-r bg-card" style={{ height: 1440 * ppm }} aria-hidden>
-      {Array.from({ length: last + 1 }, (_, i) => i * slot).map((minute) => (
+      {labels.map(({ minute, text }) => (
         <span
           key={minute}
           data-testid="calendar-hour-label"
           className={cn("absolute right-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums", minute === 1440 ? "-translate-y-full" : minute === 0 ? "translate-y-0" : "-translate-y-1/2")}
           style={{ top: minute * ppm }}
         >
-          {clockLabel(minute)}
+          {text}
         </span>
       ))}
     </div>

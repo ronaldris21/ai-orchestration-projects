@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { MIN_BLOCK_PX, type Placed } from "@/lib/calendar/layout";
 import { clockLabel, pxPerMinute, type Slot } from "@/lib/calendar/zoom";
+import { useFormat } from "@/lib/format/provider";
 import { entryDurationSeconds } from "@/lib/time";
+import { civilLabel } from "@/lib/time/months";
 import { cn } from "@/lib/utils";
 import type { Draft } from "./create-entry-dialog";
-import { LONG_DAY, noon } from "./day-header";
+import { LONG_DAY } from "./day-header";
 import { EntryBlock } from "./entry-block";
 import { EntryStack } from "./entry-stack";
 import type { CalendarEntry } from "./types";
@@ -48,6 +50,7 @@ function NowLine({ top }: { top: number }) {
 
 /** One day: its blocks and stacks, the now line, and empty time that a click turns into a new entry. */
 export function DayColumn({ index, date, items, slot, now, nowMinute, columnWidth, onOpen, onCreate }: Props) {
+  const fmt = useFormat();
   const ppm = pxPerMinute(slot);
   const { hover, setHover, minuteAt } = useSlotPointer(slot);
   return (
@@ -55,7 +58,7 @@ export function DayColumn({ index, date, items, slot, now, nowMinute, columnWidt
       data-testid="calendar-day-column"
       data-date={date}
       role="group"
-      aria-label={LONG_DAY.format(noon(date))}
+      aria-label={civilLabel(date, LONG_DAY)}
       className={cn("invisible relative isolate row-start-3 min-w-0 cursor-pointer border-r last:border-r-0 group-data-ready/grid:visible", nowMinute !== null && "bg-accent/30")}
       style={{ gridColumn: index + 2, height: 1440 * ppm }}
       onClick={(e) => {
@@ -67,7 +70,7 @@ export function DayColumn({ index, date, items, slot, now, nowMinute, columnWidt
     >
       {hover !== null && (
         <div aria-hidden className="pointer-events-none absolute inset-x-1 flex items-center rounded-md border border-dashed border-primary px-1 text-xs text-primary tabular-nums" style={{ top: hover * ppm, height: MIN_BLOCK_PX }}>
-          + {clockLabel(hover)}
+          + {clockLabel(hover, fmt)}
         </div>
       )}
       {items.map((item) =>
@@ -76,7 +79,7 @@ export function DayColumn({ index, date, items, slot, now, nowMinute, columnWidt
             key={`${item.block.entry.id}:${date}`}
             item={item}
             ppm={ppm}
-            seconds={item.block.entry.durationSeconds ?? entryDurationSeconds(item.block.entry, now)}
+            seconds={entryDurationSeconds(item.block.entry, now)}
             columnWidth={columnWidth}
             onOpen={onOpen}
           />

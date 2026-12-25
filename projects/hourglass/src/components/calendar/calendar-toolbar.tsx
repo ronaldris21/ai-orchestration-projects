@@ -71,7 +71,7 @@ export function CalendarToolbar({ view, date, today, weekStartsOn, slot, onSlot,
         <Arrows view={view} date={date} slot={slot} />
       </div>
       <p className="flex basis-full items-baseline justify-end gap-2 text-sm text-muted-foreground md:ml-auto md:basis-auto">
-        {UNIT[view] === "week" ? "Week total" : "Day total"}
+        {VIEW_LABEL[view]} total
         <span data-testid="calendar-range-total" className="text-base font-semibold text-foreground tabular-nums">
           {fmt.duration(total)}
         </span>

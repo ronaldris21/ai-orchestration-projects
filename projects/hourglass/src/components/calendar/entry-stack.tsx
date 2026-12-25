@@ -17,7 +17,7 @@ const ROW = "flex min-h-11 w-full shrink-0 items-center gap-2 rounded-md px-2 py
 function StackRow({ block, now, onPick }: { block: DayBlock<CalendarEntry>; now: Date; onPick: (entry: CalendarEntry) => void }) {
   const { entry, running } = block;
   const fmt = useFormat();
-  const seconds = entry.durationSeconds ?? entryDurationSeconds(entry, now);
+  const seconds = entryDurationSeconds(entry, now);
   const end = entry.endedAt ?? new Date(entry.startedAt.getTime() + seconds * 1000);
   return (
     <button type="button" className={ROW} onClick={() => onPick(entry)}>
@@ -41,7 +41,7 @@ export const chipText = (count: number) => ({ text: count > 99 ? "99+" : `+${cou
 function stackText({ reason, blocks }: Props["item"], now: Date, fmt: Formatter): { short: string; full: string } {
   const count = blocks.length;
   if (reason === "lanes") return { short: chipText(count).text, full: `+${count} more ${count === 1 ? "entry" : "entries"}` };
-  const seconds = blocks.reduce((n, b) => n + (b.entry.durationSeconds ?? entryDurationSeconds(b.entry, now)), 0);
+  const seconds = blocks.reduce((n, b) => n + entryDurationSeconds(b.entry, now), 0);
   const full = `${count} short entries · ${fmt.duration(seconds)}`;
   return { short: full, full };
 }

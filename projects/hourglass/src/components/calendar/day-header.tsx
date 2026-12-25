@@ -4,16 +4,16 @@ import { Button } from "@/components/ui/button";
 import { calendarHref } from "@/lib/calendar/nav";
 import type { Slot } from "@/lib/calendar/zoom";
 import { useFormat } from "@/lib/format/provider";
+import { civilLabel } from "@/lib/time/months";
 import { cn } from "@/lib/utils";
 
-const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
-export const LONG_DAY = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-export const noon = (date: string) => new Date(`${date}T12:00:00Z`);
+/** "Tuesday, March 10", as a pattern for civilLabel. */
+export const LONG_DAY = "EEEE, MMMM d";
 
 type Props = { index: number; date: string; slot: Slot; linked: boolean; today: boolean; total: number; onAdd: () => void };
 
 function DayName({ date, slot, linked, today }: Pick<Props, "date" | "slot" | "linked" | "today">) {
-  const weekday = WEEKDAY.format(noon(date));
+  const weekday = civilLabel(date, "EEE");
   const day = Number(date.slice(8));
   const name = (
     <>
@@ -27,7 +27,7 @@ function DayName({ date, slot, linked, today }: Pick<Props, "date" | "slot" | "l
     <Link
       href={calendarHref("day", date, slot)}
       // The name starts with the text on screen ("Tue 10"), so asking for it by sight works too.
-      aria-label={`${weekday} ${day}, show ${LONG_DAY.format(noon(date))}`}
+      aria-label={`${weekday} ${day}, show ${civilLabel(date, LONG_DAY)}`}
       className={cn(row, "-ml-1 rounded-sm px-1 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring")}
     >
       {name}
@@ -56,7 +56,7 @@ export function DayHeader({ index, date, slot, linked, today, total, onAdd }: Pr
           {fmt.duration(total)}
         </span>
       </p>
-      <Button type="button" variant="outline" size="icon" aria-label={`Add entry on ${LONG_DAY.format(noon(date))}`} title="Add entry" onClick={onAdd} className="col-start-2 row-span-2 row-start-1 @max-[44rem]:row-span-1">
+      <Button type="button" variant="outline" size="icon" aria-label={`Add entry on ${civilLabel(date, LONG_DAY)}`} title="Add entry" onClick={onAdd} className="col-start-2 row-span-2 row-start-1 @max-[44rem]:row-span-1">
         <Plus />
       </Button>
     </div>

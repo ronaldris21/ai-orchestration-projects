@@ -4,33 +4,29 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { BarPickers } from "@/components/tracker/bar-pickers";
 import { BillableToggle } from "@/components/tracker/billable-toggle";
-import { createManualEntry, type Created } from "@/components/tracker/create-manual-entry";
+import { createManualEntry, type Created, type NewManualEntry } from "@/components/tracker/create-manual-entry";
 import { EntryConfirm } from "@/components/tracker/entry-confirm";
 import { usePickState } from "@/components/tracker/use-pick-state";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, Input, Label } from "@/components/ui/input";
-import { useFormat } from "@/lib/format/provider";
 import {
   editManualField,
   endDayOffset,
   formatClock,
   manualEntryRange,
   planManualSubmit,
-  spansOverlap,
   startsInFuture,
   type Concerns,
   type ManualField,
   type ManualFields,
 } from "@/lib/time";
-import type { CalendarEntry } from "./types";
 
 /** A new entry about to be typed: its day, and the minute clicked (null when it came from the day's + button). */
 export type Draft = { date: string; minute: number | null };
 
 type Props = {
   draft: Draft | null;
-  entries: CalendarEntry[];
   timeZone: string;
   /** Names the draft it is done with, so that a late answer can't close another one. */
   onClose: (draft: Draft) => void;
@@ -49,24 +45,24 @@ const SLOW_SAVE_MS = 10_000;
 const DEFAULT_START = 9 * 60;
 const DEFAULT_MINUTES = 60;
 
-function draftFields({ minute }: Draft, duration: (seconds: number) => string): ManualFields {
+function draftFields({ minute, date }: Draft, timeZone: string): ManualFields {
   const start = minute ?? DEFAULT_START;
-  const end = Math.min(start + DEFAULT_MINUTES, 1439);
-  return { start: formatClock(start), end: formatClock(end), duration: duration((end - start) * 60) };
+  const end = formatClock(Math.min(start + DEFAULT_MINUTES, 1439));
+  return editManualField({ start: formatClock(start), end, duration: "" }, "end", end, { date, timeZone });
+}
+
+function isInFuture(fields: ManualFields, date: string, timeZone: string): boolean {
+  const range = manualEntryRange(fields, date, timeZone);
+  return range.ok && startsInFuture(range.startAt, new Date());
 }
 
 /**
- * Whether Save may answer the server's question in advance. Only for a future start the form has already said so about,
- * and only when the entry overlaps none on screen: an overlap is always asked.
+ * Saves the entry. The server asks about a future start and about an overlap; when the form has already said that the
+ * start is in the future and there is no overlap, that question is answered here.
  */
-function preconfirmed(fields: ManualFields, date: string, timeZone: string, entries: CalendarEntry[]): { future: boolean; confirmed: boolean } {
-  const range = manualEntryRange(fields, date, timeZone);
-  if (!range.ok) return { future: false, confirmed: false };
-  const now = new Date();
-  const future = startsInFuture(range.startAt, now);
-  const span = { startedAt: range.startAt, endedAt: range.endAt };
-  const overlaps = entries.some((e) => spansOverlap(span, { startedAt: e.startedAt, endedAt: e.endedAt ?? now }));
-  return { future, confirmed: future && !overlaps };
+async function saveEntry(entry: NewManualEntry, saidFuture: boolean): Promise<Created> {
+  const r = await createManualEntry(entry);
+  return "concerns" in r && saidFuture && !r.concerns.overlap ? createManualEntry({ ...entry, confirmed: true }) : r;
 }
 
 /** What Save is waiting on: the overnight question or the overlap question. */
@@ -120,10 +116,9 @@ function Footer({ pending, saving, onBack, onConfirm, onCancel }: FooterProps) {
   );
 }
 
-function useDraftForm({ draft, entries, timeZone, saving, onSaving, onClose, onRefused }: FormProps) {
+function useDraftForm({ draft, timeZone, saving, onSaving, onClose, onRefused }: FormProps) {
   const router = useRouter();
-  const { durationExact } = useFormat();
-  const [fields, setFields] = useState(() => draftFields(draft, durationExact));
+  const [fields, setFields] = useState(() => draftFields(draft, timeZone));
   const [date, setDate] = useState(draft.date);
   const [description, setDescription] = useState("");
   const [edited, setEdited] = useState<ManualField>("start");
@@ -135,7 +130,7 @@ function useDraftForm({ draft, entries, timeZone, saving, onSaving, onClose, onR
     onScreen.current = true;
     return () => void (onScreen.current = false);
   }, []);
-  const check = preconfirmed(fields, date, timeZone, entries);
+  const future = isInFuture(fields, date, timeZone);
 
   const submit = async (answered: Pending["kind"] | null) => {
     if (saving) return;
@@ -146,7 +141,7 @@ function useDraftForm({ draft, entries, timeZone, saving, onSaving, onClose, onR
     onSaving("waiting");
     const slow = setTimeout(() => onSaving("slow"), SLOW_SAVE_MS);
     const { billable, project, tags } = picks.picked;
-    const r = await createManualEntry({ description: description.trim(), billable, project, tags, startAt: plan.startAt, endAt: plan.endAt, confirmed: answered === "concerns" || check.confirmed });
+    const r = await saveEntry({ description: description.trim(), billable, project, tags, startAt: plan.startAt, endAt: plan.endAt, confirmed: answered === "concerns" }, future);
     clearTimeout(slow);
     onSaving(null);
     if (!r.ok && !onScreen.current) return onRefused(lateRefusal(description.trim(), r));
@@ -167,18 +162,19 @@ function useDraftForm({ draft, entries, timeZone, saving, onSaving, onClose, onR
     pending,
     error,
     picks,
-    future: check.future,
+    future,
     submit,
     back: () => setPending(null),
     setDescription,
     setDate: (value: string) => {
       changed();
       setDate(value);
+      setFields((prev) => editManualField(prev, edited, prev[edited], { date: value, timeZone }));
     },
     edit: (field: ManualField) => (value: string) => {
       changed();
       setEdited(field);
-      setFields((prev) => editManualField(prev, field, value));
+      setFields((prev) => editManualField(prev, field, value, { date, timeZone }));
     },
   };
 }

@@ -77,7 +77,6 @@ export function CalendarView({ entries, view, date, dates, now: serverNow, timeZ
       />
       <CreateEntryDialog
         draft={draft}
-        entries={shown}
         timeZone={timeZone}
         onClose={(closed) => setDraft((d) => (d === closed ? null : d))}
         onRefused={(text) => notify({ kind: "error", text })}
