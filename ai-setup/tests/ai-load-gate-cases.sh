@@ -4,7 +4,7 @@
 # `--proof <project-dir>` is the pre-merge proof: it installs the preload into an isolated state dir with a threshold
 # that always refuses, runs the project's `pnpm pipeline ci` under it, and exits with its status, or 1 when one of
 # that CI's own runs was denied. It prints a second preload, with its own event log, for probes from another shell.
-# The cases run a copy of bin/ and lib/ whose `ps` hides real pipelines, so a CI on this machine changes nothing.
+# The cases run a copy of bin/ and lib/ whose `ps` hides other pipelines, so a CI on this machine changes nothing.
 # Deploy, rollback and CD are never run, not even against the fixture: scripts/standin.mjs is started as
 # `standin.mjs as <args>` and the fake `ps` shows its row as `scripts/pipeline.ts <args>`.
 # `--under-a-pipeline` is how the suite starts itself a second time, from below a command line that holds the pipeline
@@ -42,11 +42,28 @@ node "$here/ai-load-gate-unit.cjs" "$root" || fail=1
 
 grep -q '^const PS = "/bin/ps";' "$root/lib/load-gate/core.cjs"; row $? "the process table is read with an absolute ps, so PATH can't swap it"
 mkdir -p "$tmp/setup" && cp -R "$root/bin" "$root/lib" "$tmp/setup/"
+# A row of the suite's own ancestry is never dropped: the gate reads a gap as "unknown" and then allows everything. A
+# pipeline script it names is renamed instead, so that no caller counts as a pipeline of these cases.
+cat > "$tmp/ps.awk" <<'EOF'
+{ row[NR] = $0; id[NR] = $1; up[$1] = $2 }
+END {
+  for (p = suite; p > 1 && !(p in own); p = up[p]) own[p] = 1
+  for (i = 1; i <= NR; i++) {
+    $0 = row[i]
+    if (id[i] in own) { gsub(/scripts\/pipeline\./, "scripts/callers-pipeline."); print; continue }
+    if (gap && (/scripts\/standin\.mjs as/ && !/ hold / || /scripts\/pipeline\.mjs ci$/)) continue
+    if (/scripts\/pipeline\.ts/) continue
+    if (/scripts\/pipeline\.mjs (ci|deploy|cd|preview) (hold|queued)/ && !index($0, mine)) continue
+    if (index($0, mine)) sub(/scripts\/standin\.mjs as /, "scripts/pipeline.ts ")
+    print
+  }
+}
+EOF
 cat > "$tmp/fake-ps" <<EOF
 #!/bin/sh
 [ -e "$tmp/ps-broken" ] && exit 1
 gap=0; [ -e "$tmp/ps-gap" ] && gap=1
-/bin/ps "\$@" | /usr/bin/awk -v mine="$tmp" -v gap="\$gap" 'gap && (/scripts\\/standin\\.mjs as/ && !/ hold / || /scripts\\/pipeline\\.mjs ci\$/) { next } /scripts\\/pipeline\\.ts/ { next } /scripts\\/pipeline\\.mjs (ci|deploy|cd|preview) (hold|queued)/ && !index(\$0, mine) { next } index(\$0, mine) { sub(/scripts\\/standin\\.mjs as /, "scripts/pipeline.ts ") } { print }'
+/bin/ps "\$@" | /usr/bin/awk -v mine="$tmp" -v gap="\$gap" -v suite=$$ -f "$tmp/ps.awk"
 EOF
 chmod +x "$tmp/fake-ps"
 root=$tmp/setup bin=$tmp/setup/bin/ai-load-gate
@@ -125,13 +142,14 @@ quiet() { # quiet <label> <cmd> <expected stdout>: nothing added to stdout or st
 
 setcfg "$proj" "$deny"
 if [ "${1:-}" = "--under-a-pipeline" ]; then
-  above | grep -q 'scripts/pipeline\.ts ci$'; row $? "started below a command line that holds the pipeline script's path"
+  above | grep -q 'scripts/pipeline\.ts rollback$'; row $? "started below a command line that holds the pipeline script's path"
   refused "pnpm test, below that command line" "pnpm test"
   exit $fail
 fi
 # The caller is a node process, as a real pipeline is: with its row dropped the ancestry has a gap, and with its row
-# read as it stands the run is exempt. Either way nothing would be refused.
-under=$(node -e 'process.exit(require("node:child_process").spawnSync("bash", [process.argv[1], "--under-a-pipeline"], { stdio: "inherit" }).status ?? 1)' "$here/ai-load-gate-cases.sh" scripts/pipeline.ts ci 2>&1); code=$?
+# read as it stands the run is exempt. Either way nothing would be refused. The command line says `rollback`, not `ci`:
+# nothing is run by that name, and nobody on the machine takes it for a CI to wait for.
+under=$(node -e 'process.exit(require("node:child_process").spawnSync("bash", [process.argv[1], "--under-a-pipeline"], { stdio: "inherit" }).status ?? 1)' "$here/ai-load-gate-cases.sh" scripts/pipeline.ts rollback 2>&1); code=$?
 [ "$code" = 0 ] && has "$under" "ok    started below" && has "$under" "ok    refused (75): pnpm test, below that command line"
 row $? "the cases pass when a caller's command line holds the pipeline script's path" "code=$code $(grep '^FAIL' <<<"$under" | tr '\n' ' ')"
 while IFS='|' read -r label cmd; do refused "$label" "$cmd"; done <<'EOF'
