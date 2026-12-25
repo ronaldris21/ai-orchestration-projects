@@ -10,7 +10,8 @@ set -euo pipefail
 base=${1:-dev}
 here="$(cd "$(dirname "$0")" && pwd)"
 git fetch -q origin
-n=$(git rev-list --count "origin/$base..origin/main" -- ai-setup)
+# :/ is the repository root: a bare path is read from the current folder, and a project folder has no ai-setup/.
+n=$(git rev-list --count "origin/$base..origin/main" -- :/ai-setup)
 [ "$n" -gt 0 ] || { echo "in sync: origin/$base has every ai-setup commit from main"; exit 0; }
 branch="t/sync-tooling-$(date -u +%Y%m%d%H%M)"
 S=$("$here/ai-slot" "$branch" sync-tooling "$base")

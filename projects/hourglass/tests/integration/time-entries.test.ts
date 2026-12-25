@@ -236,6 +236,37 @@ describe("manual entries, update, delete, restore", () => {
     expect(await runningCount(u)).toBe(0);
   });
 
+  it("refuses one new side that would make a shorter entry a day or longer, and writes nothing (CLK-418)", async () => {
+    const u = await makeUser("stretch");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    // The sender still holds 12-04: the entry was moved to 12-01 since.
+    const e = unwrap(await te.createEntry({ startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T10:30:00Z" }));
+    const refused = { ok: false, code: "conflict", error: "This entry changed somewhere else. Reload and try again." };
+    expect(await te.updateEntry(e.id, { endAt: "2026-12-04T11:00:00Z" })).toEqual(refused);
+    expect(await te.updateEntry(e.id, { startAt: "2026-11-28T09:00:00Z", description: "not saved either" })).toEqual(refused);
+    expect(await te.updateEntry(e.id, { endAt: "2026-12-02T09:00:00Z" })).toEqual(refused); // exactly 24 h
+    const [row] = await db.select().from(timeEntries).where(eq(timeEntries.id, e.id));
+    expect(row).toEqual(e);
+
+    expect(unwrap(await te.updateEntry(e.id, { endAt: "2026-12-02T08:59:59Z" })).durationSeconds).toBe(86_399);
+  });
+
+  it("still saves a day or longer sent as both sides, on an entry that already is one, or on a running timer (CLK-418)", async () => {
+    const u = await makeUser("long");
+    const ws = await createWorkspace(db, u, "W");
+    await actAs(u, ws);
+    const e = unwrap(await te.createEntry({ startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T10:00:00Z" }));
+    expect(unwrap(await te.updateEntry(e.id, { startAt: e.startedAt, endAt: "2026-12-02T11:00:00Z" })).durationSeconds).toBe(26 * 3600);
+    expect(unwrap(await te.updateEntry(e.id, { endAt: "2026-12-02T12:00:00Z" })).durationSeconds).toBe(27 * 3600);
+    expect(unwrap(await te.updateEntry(e.id, { startAt: "2026-12-01T08:00:00Z" })).durationSeconds).toBe(28 * 3600);
+
+    const running = unwrap(await te.startTimer({})).entry;
+    const earlier = new Date(running.startedAt.getTime() - 30 * 3600_000);
+    expect(unwrap(await te.updateEntry(running.id, { startAt: earlier })).startedAt).toEqual(earlier);
+    expect(unwrap(await te.updateEntry(running.id, { endAt: running.startedAt })).durationSeconds).toBe(30 * 3600);
+  });
+
   it("deleteEntry hands back an undo token that restoreEntry redeems once", async () => {
     const u = await makeUser("undo");
     const ws = await createWorkspace(db, u, "W");

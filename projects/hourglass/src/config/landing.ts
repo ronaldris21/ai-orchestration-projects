@@ -31,7 +31,7 @@ const TIMESHEET: Shot = {
   dark: { wide: timesheetDark, tablet: timesheetTabletDark, phone: timesheetPhoneDark },
 };
 const REPORTS: Shot = {
-  alt: "The summary report for one week: the hours and share of each project, two of them opened to show the people who worked on them.",
+  alt: "The summary report for one week: total and billable hours, a chart of the time per day, and the hours and share of each project, two of them opened to show the people who worked on them.",
   light: { wide: reportsLight, tablet: reportsTabletLight, phone: reportsPhoneLight },
   dark: { wide: reportsDark, tablet: reportsTabletDark, phone: reportsPhoneDark },
 };
