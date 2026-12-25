@@ -1,11 +1,13 @@
 "use client";
 
+import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Plus } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { createClientInlineAction, createProjectAction, updateProjectAction } from "@/app/(app)/projects/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
+import { attempt } from "@/lib/action-failure";
 import { ColorSwatches } from "./color-swatches";
 import { emptyProjectForm, validateProjectForm, type ProjectFormValues } from "./project-form";
 
@@ -17,80 +19,138 @@ const ERROR_ID = "project-form-error";
 
 type Props = {
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
+  returnFocus: () => HTMLElement | null;
+  /** Told what was done, for the message on the page. */
+  onSaved: (message: string) => void;
   clients: ClientOption[];
   /** Present when editing; absent when creating. */
   project?: EditableProject;
 };
 
+/** Escape, a click outside and the X ask before typed text is thrown away. Cancel says so itself. */
+function useDraftGuard(open: boolean, onClose: () => void) {
+  const dirtyRef = useRef(false);
+  const [asking, setAsking] = useState(false);
+  // A new opening never starts with the question still up.
+  if (!open && asking) setAsking(false);
+
+  function onOpenChange(next: boolean, details: DialogPrimitive.Root.ChangeEventDetails) {
+    if (next) return;
+    if (!dirtyRef.current) return onClose();
+    details.cancel();
+    setAsking((up) => !up);
+  }
+
+  return { dirtyRef, asking, keep: () => setAsking(false), onOpenChange };
+}
+
 /** Create / edit project dialog: name, client (with inline "+ Create client"), 12-color palette, billable by default. */
-export function ProjectDialog({ open, onOpenChange, clients, project }: Props) {
+export function ProjectDialog({ open, onClose, returnFocus, onSaved, clients, project }: Props) {
+  const guard = useDraftGuard(open, onClose);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
+    <Dialog open={open} onOpenChange={guard.onOpenChange}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto" finalFocus={returnFocus}>
         {/* Remount the form for each opening so it starts from the project's current values. */}
-        {open && <ProjectForm key={project?.id ?? "new"} clients={clients} project={project} onDone={() => onOpenChange(false)} />}
+        {open && <ProjectForm key={project?.id ?? "new"} clients={clients} project={project} guard={guard} onDone={onClose} onSaved={onSaved} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ProjectForm({ clients: initialClients, project, onDone }: { clients: ClientOption[]; project?: EditableProject; onDone: () => void }) {
-  const [clients, setClients] = useState(initialClients);
-  const [values, setValues] = useState<ProjectFormValues>(() =>
-    project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm(),
-  );
-  const [creatingClient, setCreatingClient] = useState(false);
-  const [newClient, setNewClient] = useState("");
-  const [error, setError] = useState<{ field?: string; message: string } | null>(null);
+type FormProps = { clients: ClientOption[]; project?: EditableProject; guard: ReturnType<typeof useDraftGuard>; onDone: () => void; onSaved: (message: string) => void };
+
+/** An action's answer as the dialog reads it: the server's own, or `attempt`'s refusal when the action threw. */
+type Answer<T> = { ok: true; value: T } | { ok: false; message: string };
+const refusal = (message: string) => ({ ok: false as const, message });
+
+const startValues = (project?: EditableProject): ProjectFormValues =>
+  project ? { name: project.name, clientId: project.clientId ?? "", color: project.color, billableByDefault: project.billableByDefault } : emptyProjectForm();
+
+type Problem = { field?: string; message: string } | null;
+
+/** The inline "+ Create client": its name, and adding it to the offered list. */
+function useNewClient(initial: ClientOption[], { onAdded, onProblem }: { onAdded: (id: string) => void; onProblem: (problem: Problem) => void }) {
+  const [clients, setClients] = useState(initial);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
   const [pending, startTransition] = useTransition();
 
-  // An edited project's client may be archived (not in the offered list); keep it selectable so saving doesn't drop it.
-  const options = project?.clientId && !clients.some((c) => c.id === project.clientId) ? [...clients, { id: project.clientId, name: "(archived client)" }] : clients;
+  function add() {
+    startTransition(async () => {
+      const typed = name.trim();
+      const r = await attempt<Answer<{ id: string; name: string }>>(() => createClientInlineAction(name), { tried: `add ${typed}`, done: `${typed} was added` }, refusal);
+      if (!r.ok) return onProblem({ field: "client", message: r.message });
+      setClients((cs) => [...cs, r.value].sort((a, b) => a.name.localeCompare(b.name)));
+      onAdded(r.value.id);
+      setOpen(false);
+      setName("");
+    });
+  }
+
+  return {
+    clients,
+    open,
+    setOpen,
+    name,
+    pending,
+    add,
+    change(value: string) {
+      setName(value);
+      onProblem(null);
+    },
+  };
+}
+
+/** The form's values and its saving. A refusal or a failed request leaves everything typed in place. */
+function useProjectForm({ clients: initialClients, project, guard, onDone, onSaved }: FormProps) {
+  const [values, setValues] = useState(() => startValues(project));
+  const [error, setError] = useState<Problem>(null);
+  const [saving, startTransition] = useTransition();
 
   function set<K extends keyof ProjectFormValues>(key: K, value: ProjectFormValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));
     setError(null);
   }
 
-  function pickClient(value: string) {
-    if (value === NEW_CLIENT) return setCreatingClient(true);
-    setCreatingClient(false);
-    set("clientId", value);
-  }
+  const newClient = useNewClient(initialClients, { onAdded: (id) => set("clientId", id), onProblem: setError });
+  const { clients } = newClient;
+  // An edited project's client may be archived (not in the offered list); keep it selectable so saving doesn't drop it.
+  const options = project?.clientId && !clients.some((c) => c.id === project.clientId) ? [...clients, { id: project.clientId, name: "(archived client)" }] : clients;
 
-  function changeNewClient(value: string) {
-    setNewClient(value);
-    setError(null);
-  }
-
-  function addClient() {
-    startTransition(async () => {
-      const r = await createClientInlineAction(newClient);
-      if (!r.ok) {
-        setError({ field: "client", message: r.message });
-        return;
-      }
-      setClients((cs) => [...cs, r.value].sort((a, b) => a.name.localeCompare(b.name)));
-      set("clientId", r.value.id);
-      setCreatingClient(false);
-      setNewClient("");
-    });
-  }
+  const typed = values.name !== (project?.name ?? "") || newClient.name.trim() !== "";
+  const { dirtyRef } = guard;
+  useEffect(() => {
+    dirtyRef.current = typed;
+    return () => void (dirtyRef.current = false);
+  }, [dirtyRef, typed]);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const check = validateProjectForm(values, options.map((c) => c.id));
-    if (!check.ok) {
-      setError({ field: check.field, message: check.message });
-      return;
-    }
+    if (!check.ok) return setError({ field: check.field, message: check.message });
+    const { name } = check.value;
+    const words = project ? { tried: `save ${name}`, done: `${name} was saved` } : { tried: `create ${name}`, done: `${name} was created` };
     startTransition(async () => {
-      const r = project ? await updateProjectAction(project.id, check.value) : await createProjectAction(check.value);
-      if (r.ok) onDone();
-      else setError({ message: r.message });
+      const r = await attempt<Answer<{ id: string }>>(() => (project ? updateProjectAction(project.id, check.value) : createProjectAction(check.value)), words, refusal);
+      if (!r.ok) return setError({ message: r.message });
+      onDone();
+      onSaved(`${project ? "Saved" : "Created"} ${check.value.name}.`);
     });
   }
+
+  function pickClient(value: string) {
+    newClient.setOpen(value === NEW_CLIENT);
+    if (value !== NEW_CLIENT) set("clientId", value);
+  }
+
+  return { values, set, error, options, newClient, pickClient, submit, pending: saving || newClient.pending };
+}
+
+function ProjectForm(props: FormProps) {
+  const { project, guard, onDone } = props;
+  const { values, set, error, options, newClient, pickClient, submit, pending } = useProjectForm(props);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   return (
     <form onSubmit={submit} aria-busy={pending || undefined} className="@container flex flex-col gap-4" noValidate>
@@ -98,17 +158,12 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="project-name">Project name</Label>
-        <Input id="project-name" autoFocus placeholder="Enter project name" value={values.name} onChange={(e) => set("name", e.target.value)} {...problemOf(error, "name")} />
+        <Input ref={nameRef} id="project-name" autoFocus placeholder="Enter project name" value={values.name} onChange={(e) => set("name", e.target.value)} {...problemOf(error, "name")} />
       </div>
 
-      <ClientField
-        value={creatingClient ? NEW_CLIENT : values.clientId}
-        options={options}
-        onPick={pickClient}
-        {...problemOf(error, "client")}
-      />
+      <ClientField value={newClient.open ? NEW_CLIENT : values.clientId} options={options} onPick={pickClient} {...problemOf(error, "client")} />
 
-      {creatingClient && <NewClientPanel name={newClient} onChange={changeNewClient} onAdd={addClient} busy={pending} />}
+      {newClient.open && <NewClientPanel name={newClient.name} onChange={newClient.change} onAdd={newClient.add} busy={pending} />}
 
       <ColorSwatches value={values.color} onChange={(c) => set("color", c)} {...problemOf(error, "color")} />
 
@@ -116,22 +171,46 @@ function ProjectForm({ clients: initialClients, project, onDone }: { clients: Cl
 
       <FormError message={error?.message} testId="project-form-error" id={ERROR_ID} />
 
-      <div className="flex justify-end gap-2 border-t pt-4">
-        <Button type="button" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-        <Button type="submit" pending={pending}>
-          {project ? "Save" : "Create"}
-        </Button>
-      </div>
+      {guard.asking ? (
+        <DiscardQuestion
+          onKeep={() => {
+            guard.keep();
+            nameRef.current?.focus();
+          }}
+          onDiscard={onDone}
+        />
+      ) : (
+        <div className="flex justify-end gap-2 border-t pt-4">
+          <Button type="button" variant="ghost" onClick={onDone}>
+            Cancel
+          </Button>
+          <Button type="submit" pending={pending}>
+            {project ? "Save" : "Create"}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }
 
-type FormProblem = { field?: string; message: string } | null;
+function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+  return (
+    <div role="group" aria-labelledby="project-discard" className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+      <p id="project-discard" role="alert" className="mr-auto font-medium">
+        Discard what you typed?
+      </p>
+      <Button type="button" variant="outline" autoFocus onClick={onKeep}>
+        Keep editing
+      </Button>
+      <Button type="button" variant="destructive-solid" onClick={onDiscard}>
+        Discard
+      </Button>
+    </div>
+  );
+}
 
 /** The aria attributes that tie a field to the form's error message when that error is about the field. */
-function problemOf(error: FormProblem, field: string) {
+function problemOf(error: Problem, field: string) {
   const about = error?.field === field;
   return { "aria-invalid": about || undefined, "aria-describedby": about ? ERROR_ID : undefined };
 }
@@ -183,7 +262,7 @@ function BillableField({ checked, onChange }: { checked: boolean; onChange: (on:
   return (
     <div className="flex flex-col gap-1">
       <label className="flex h-9 items-center gap-2 text-sm">
-        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-describedby="project-billable-help" className="size-4 accent-primary" />
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-describedby="project-billable-help" className="size-6 accent-primary" />
         Billable by default
       </label>
       <p id="project-billable-help" className="text-xs text-muted-foreground">
