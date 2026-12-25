@@ -21,7 +21,14 @@ function movedTimes({ startAt, endAt }: Range, entry: EntrySpan): MovedTimes | n
   return moved.startAt || moved.endAt ? moved : null;
 }
 
-const sameRange = (a: Range, b: Range) => a.startAt.getTime() === b.startAt.getTime() && a.endAt.getTime() === b.endAt.getTime();
+/** The overlap question and the range it is about. */
+type Asked = { range: Range; concerns: Concerns };
+
+/** The question while Save would still write the range it was asked about. A newer time that changes that range drops it. */
+function standing(asked: Asked | null, preview: TimeEdit): Asked | null {
+  const same = asked && preview.ok && asked.range.startAt.getTime() === preview.startAt.getTime() && asked.range.endAt.getTime() === preview.endAt.getTime();
+  return same ? asked : null;
+}
 
 type Props = {
   entry: EntrySpan;
@@ -66,14 +73,13 @@ function RangeForm({ entry, timeZone, onSave, onCancel }: Pick<Props, "entry" | 
   // `entry` moves on under the open editor, and Save writes only what was typed over it (CLK-418).
   const { shown, values, type, leave } = useEditedFields<RangeFields>(rangeFields(entry, timeZone));
   const [error, setError] = useState<string | null>(null);
-  const [asked, setAsked] = useState<{ range: Range; concerns: Concerns } | null>(null);
+  const [asked, setAsked] = useState<Asked | null>(null);
   const [saving, setSaving] = useState(false);
   const endRef = useRef<HTMLInputElement>(null);
   const days = editedEndOffset(values, entry, timeZone);
   const { wallClock } = useFormat();
   const preview = editEntryRange(values, entry, timeZone, wallClock);
-  // The question is about the range it was asked for. A newer time that changes that range drops it: Save asks again.
-  const question = asked && preview.ok && sameRange(asked.range, preview) ? asked : null;
+  const question = standing(asked, preview);
   const skipped = !preview.ok && preview.field ? preview.error : null;
   const bind = (key: keyof RangeFields) => ({
     value: shown[key],
