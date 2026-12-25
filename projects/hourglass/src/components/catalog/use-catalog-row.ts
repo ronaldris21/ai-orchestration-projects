@@ -1,28 +1,24 @@
 "use client";
 
-import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { actionFailure, failureText } from "@/lib/action-failure";
 
 type Result = { ok: true } | { ok: false; message: string };
 
-/** The action's own answer, or a refusal when the request itself failed, so the row keeps what was typed. */
-async function answer(action: () => Promise<Result>): Promise<Result> {
-  try {
-    return await action();
-  } catch (e) {
-    unstable_rethrow(e);
-    return { ok: false, message: "That did not work. Check your connection and try again." };
-  }
-}
+/** What a row action does, for the sentence about one that got no answer (see `failureText`). */
+export type ActionWords = { tried: string; done: string };
 
-/** A row action in flight: the pending flag and the one error line a refused action leaves under the row's name. */
+/**
+ * A row action in flight: the pending flag and the one error line a refused or failed action leaves under the row's
+ * name. A request that throws is answered here, so it never reaches the error screen and the row keeps what was typed.
+ */
 export function useRowAction() {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function run(action: () => Promise<Result>, onOk?: () => void) {
+  function run(words: ActionWords, action: () => Promise<Result>, onOk?: () => void) {
     startTransition(async () => {
-      const r = await answer(action);
+      const r = await action().catch(async (e: unknown): Promise<Result> => ({ ok: false, message: failureText(await actionFailure(e), words) }));
       if (r.ok) {
         setError(null);
         onOk?.();
@@ -72,7 +68,7 @@ export function useCatalogRow(name: string, rename: (draft: string) => Promise<R
     },
     save() {
       if (draft.trim() === name) return close();
-      run(() => rename(draft), close);
+      run({ tried: `rename ${name}`, done: `${name} was renamed` }, () => rename(draft), close);
     },
     cancel() {
       setDraft(name);
