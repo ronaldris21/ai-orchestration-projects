@@ -130,8 +130,12 @@ async function seedCalendarWeek(db: Sql, workspace: Workspace) {
   ])}`;
 }
 
-/** CLK-16: the chart labels its days, so the report is shot over one fixed past week (Mon 2026-03-09), never "today". */
-const REPORT_WEEK = "/reports/summary?from=2026-03-09&to=2026-03-15";
+/**
+ * CLK-16: the chart labels its days, so the report is shot over one fixed week, never "today". It is in a past year:
+ * the date control leaves the year off the current one, so a week of this year would be worded differently next year.
+ */
+const SUMMARY_MONDAY = "2025-03-10";
+const REPORT_WEEK = `/reports/summary?from=${SUMMARY_MONDAY}&to=2025-03-16`;
 /** A past year: the rows then always write their year, so the shot does not change on New Year's Day. */
 const DETAILED_MONDAY = "2025-03-10";
 const DETAILED_WEEK = `/reports/detailed?from=${DETAILED_MONDAY}&to=2025-03-16`;
@@ -652,7 +656,7 @@ for (const theme of THEMES) {
     test(`reports summary (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
-      await seedReportEntries(db, workspace);
+      await seedReportEntries(db, workspace, SUMMARY_MONDAY);
       await page.goto(REPORT_WEEK);
       await snap(page, "reports-summary", theme);
     });
@@ -660,7 +664,7 @@ for (const theme of THEMES) {
     test(`reports summary at 375 (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
-      await seedReportEntries(db, workspace);
+      await seedReportEntries(db, workspace, SUMMARY_MONDAY);
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto(REPORT_WEEK);
       await snap(page, "reports-summary-375", theme);
@@ -669,7 +673,7 @@ for (const theme of THEMES) {
     test(`reports summary by client and user, expanded (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
-      await seedReportEntries(db, workspace);
+      await seedReportEntries(db, workspace, SUMMARY_MONDAY);
       await page.goto(REPORT_WEEK);
       await page.getByLabel("Group by").selectOption("client");
       await page.getByLabel("Then by").selectOption("user");
@@ -681,7 +685,7 @@ for (const theme of THEMES) {
     test(`reports summary, filtered with the client menu open (${theme})`, async ({ page, db, workspace }) => {
       await seedCatalog(db, workspace);
       await seedTeam(db, workspace);
-      await seedReportEntries(db, workspace);
+      await seedReportEntries(db, workspace, SUMMARY_MONDAY);
       await page.goto(REPORT_WEEK);
       await page.getByLabel("Billable", { exact: true }).selectOption("yes");
       await expect(page).toHaveURL(/billable=yes/);
@@ -693,8 +697,9 @@ for (const theme of THEMES) {
     });
 
     test(`reports summary, empty (${theme})`, async ({ page }) => {
-      await page.goto("/reports/summary");
-      await snap(page, "reports-summary-empty", theme, [page.getByLabel("From"), page.getByLabel("To")]);
+      // A week with no time, by its dates: "This week" would be worded anew every week.
+      await page.goto("/reports/summary?from=2025-03-03&to=2025-03-09");
+      await snap(page, "reports-summary-empty", theme);
     });
 
     test(`reports detailed (${theme})`, async ({ page, db, workspace }) => {
