@@ -168,6 +168,9 @@ test.describe("at 375, by touch", () => {
     await page.touchscreen.tap(june.x + june.width / 2, june.y + june.height / 2);
     const reading = page.getByTestId("chart-tooltip");
     await expect(reading).toContainText("June 2025");
+    // The reading sits at the top of the plot: the bars it reads must stay in sight under it.
+    const [plot, box] = await Promise.all([page.getByRole("group", { name: "Time per month" }), reading].map(shownBox));
+    expect(box!.y + box!.height - plot!.y, `the reading covers most of the ${plot!.height}px plot`).toBeLessThan(plot!.height / 2);
     await page.getByRole("button", { name: "Next", exact: true }).tap();
     await expect(reading).toContainText("July 2025");
     await page.getByRole("button", { name: "Previous", exact: true }).tap();

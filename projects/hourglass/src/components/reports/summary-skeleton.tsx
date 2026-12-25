@@ -57,7 +57,7 @@ export function SummarySkeleton() {
   return (
     <SkeletonRegion label="Loading report" className="flex flex-col gap-3">
       <ToolbarRowSkeleton testId="summary-filters" />
-      <div className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs max-sm:px-2">
+      <div className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs max-sm:h-96 max-sm:px-2">
         <TotalsSkeleton />
         <Skeleton className="min-h-0 w-full flex-1" />
       </div>

@@ -83,7 +83,7 @@ export function SummaryBarChart({ unit, buckets, totals }: ChartProps) {
   const { card, active, setActive } = useReading();
 
   return (
-    <div ref={card} data-testid="summary-chart" data-unit={unit} className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs max-sm:px-2">
+    <div ref={card} data-testid="summary-chart" data-unit={unit} className="flex h-64 flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs max-sm:h-96 max-sm:px-2">
       {totals}
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1">
         <h2 className="text-sm font-medium">{title}</h2>
