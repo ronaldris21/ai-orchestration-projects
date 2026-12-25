@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# ai-selftest: every check has a case that makes it fail or leaves it unchecked. It checks a small fixture plugin with
+# its own copy of run-all.sh and a fake suite, never the real plugin, and `claude` is a stub. $1 is the script under test.
+set -uo pipefail
+src=$(cd "$(dirname "$0")/.." && pwd)
+s=${1:-$src/bin/ai-selftest}
+tmp=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "${tmp:?}"' EXIT
+unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE AI_SETUP_PROJECT BASH_ENV ENV
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null XDG_CONFIG_HOME="$tmp/xdg"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+fail=0
+ok() { if [ "$1" = 1 ]; then printf 'ok    %s\n' "$2"; else printf 'FAIL  %s: rc=%s %s\n' "$2" "$rc" "$(tr '\n' ' ' <<<"$out" | cut -c1-900)"; fail=1; fi; }
+
+# A stub for claude: what it answers is in the file `mode` next to it.
+mkdir "$tmp/stub"
+cat > "$tmp/stub/claude" <<'EOF'
+#!/bin/sh
+d=${0%/*}; mode=$(cat "$d/mode" 2>/dev/null)
+echo "$* config=${CLAUDE_CONFIG_DIR:-unset} home=$HOME quiet=${CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:-unset}" >> "$d/log"
+case "$*" in *--help) [ "$mode" = old ] || echo '  --strict    Treat warnings as errors'; exit 0 ;; esac
+case "$mode" in
+  invalid) echo 'x bogus: Unknown field'; echo 'Validation failed (--strict treats warnings as errors)'; exit 1 ;;
+  crash) echo 'TypeError: cannot read the config'; exit 1 ;;
+  *) echo 'Validation passed' ;;
+esac
+EOF
+chmod +x "$tmp/stub/claude"
+# A PATH that holds only what is linked here, to take one tool away.
+mkdir "$tmp/farm"
+for t in bash sh env git jq node find grep sed awk tar mktemp cat rm cp mkdir dirname basename head tail wc sort tr sleep date chmod mv ls cut; do
+  p=$(command -v "$t") && ln -s "$p" "$tmp/farm/$t"
+done
+
+# The fixture: a repository with a plugin in plug/, one project, a marketplace, and origin/main at its only commit.
+f=$tmp/fixture; p=$f/plug
+mkdir -p "$f/projects/demo" "$f/.claude-plugin" "$p/.claude-plugin" "$p/bin" "$p/lib" "$p/hooks" "$p/templates" "$p/agents" "$p/skills/a" "$p/tests" "$p/research"
+printf '{"name":"m","plugins":[]}\n' > "$f/.claude-plugin/marketplace.json"
+printf 'readme\n' > "$f/projects/demo/README.md"
+printf '{"name":"plug","version":"1.0.0"}\n' > "$p/.claude-plugin/plugin.json"
+printf '#!/usr/bin/env bash\necho hello\n' > "$p/bin/tool"
+printf '#!/usr/bin/env node\nconsole.log(1);\n' > "$p/bin/nodetool"
+printf '"use strict";\nmodule.exports = 1;\n' > "$p/lib/core.cjs"
+printf '{"hooks":{}}\n' > "$p/hooks/hooks.json"
+printf '{"a":1}\n' > "$p/templates/config.json"
+printf 'an agent of a demonstration\n' > "$p/agents/a.md"
+printf 'a skill\n' > "$p/skills/a/SKILL.md"
+# Research material is not part of the plugin's code.
+printf 'if then fi (\n' > "$p/research/broken.sh"
+cp "$src/bin/_ai-lib.sh" "$p/bin/"; cp "$src/tests/run-all.sh" "$p/tests/"
+printf '#!/usr/bin/env bash\necho "ok    one"\n' > "$p/tests/one-cases.sh"
+chmod +x "$p/bin/tool" "$p/bin/nodetool" "$p/tests/run-all.sh"
+git init -q -b main "$f"; git -C "$f" add -A; git -C "$f" commit -qm base; git -C "$f" update-ref refs/remotes/origin/main HEAD
+
+n=0 rc=0 out=""
+# fresh: a new copy of the fixture in $r (repository) and $q (plugin), and the stub answering as usual.
+fresh() { n=$((n + 1)); r=$tmp/r$n; q=$r/plug; cp -R "$f" "$r"; echo pass > "$tmp/stub/mode"; : > "$tmp/stub/log"; }
+# run [args...] <plugin folder>; `quick` leaves the suites out.
+run() { out=$(PATH="${path:-$tmp/stub:$PATH}" "$s" "$@" 2>&1); rc=$?; }
+quick() { run --no-suites "${1:-$q}"; }
+line() { grep -E "^$1  $2" <<<"$out" >/dev/null; }
+advice() { grep -A1 -E "^$1  $2" <<<"$out" | grep -q '^      do: .'; }
+# bad <check> <label>: that check is a problem with advice, and the run exits 1.
+bad() { ok "$([ $rc = 1 ] && line FAIL "$1" && ! line PASS "$1" && advice FAIL "$1" && echo 1)" "$2"; }
+# unchecked <check> <label> [exit]: that check is not checked with advice, never PASS.
+unchecked() { ok "$([ $rc = "${3:-2}" ] && line SKIP "$1: not checked" && ! line PASS "$1" && advice SKIP "$1" && echo 1)" "$2"; }
+
+# --- a sound plugin
+fresh; run "$q"
+ok "$([ $rc = 0 ] && [ "$(grep -c '^PASS' <<<"$out")" = 8 ] && ! grep -qE '^(FAIL|SKIP)' <<<"$out" && echo 1)" "a sound plugin: 8 PASS lines and exit 0"
+ok "$([ "$(grep -c 'validate --strict' "$tmp/stub/log")" = 2 ] && grep -q "validate --strict $r config=" "$tmp/stub/log" && echo 1)" "claude validates the plugin and the marketplace"
+ok "$(! grep -v "config=$tmp.*ai-selftest" "$tmp/stub/log" | grep -q . && ! grep -q "home=$HOME " "$tmp/stub/log" && ! grep -q 'quiet=unset' "$tmp/stub/log" && echo 1)" "claude gets a throwaway config folder and no non-essential traffic"
+fresh; mkdir "$r/t"; before=$(cd "$r" && find . -type f -not -path './.git/*' -exec cksum {} + | LC_ALL=C sort)
+out=$(TMPDIR="$r/t" PATH="$tmp/stub:$PATH" "$s" "$q" 2>&1); rc=$?
+ok "$([ $rc = 0 ] && [ "$(cd "$r" && find . -type f -not -path './.git/*' -exec cksum {} + | LC_ALL=C sort)" = "$before" ] && [ -z "$(ls -A "$r/t")" ] && [ ! -e "$r/human-required" ] && [ -z "$(git -C "$r" status --porcelain)" ] && echo 1)" "nothing is written into the checkout, and the temp folder is removed"
+# A copy that opens one of these fails: they cannot be read.
+fresh; for e in "$q/.env" "$q/bin/.env.local" "$q/templates/.env.json"; do echo 'MARKER=never-read' > "$e"; chmod 000 "$e"; done; run "$q"
+ok "$([ $rc = 0 ] && ! grep -qiE 'never-read|denied|\.env' <<<"$out" && echo 1)" "env files are neither opened nor mentioned"
+
+# --- script syntax
+fresh; printf '#!/usr/bin/env bash\nif true; then\n' > "$q/bin/tool"; run "$q"
+bad 'shell syntax' "a shell script that bash cannot parse"
+ok "$(line PASS 'node syntax' && line PASS 'JSON files' && line PASS 'case suites' && [[ "$out" == *bin/tool* ]] && echo 1)" "the other checks still run, and the file is named"
+fresh; printf 'if true; then\n' > "$q/tests/two-cases.sh"; quick
+bad 'shell syntax' "a case script that bash cannot parse"
+fresh; printf 'const = ;\n' > "$q/lib/core.cjs"; quick
+bad 'node syntax' "a node module that node cannot parse"
+fresh; printf '#!/usr/bin/env node\n}{\n' > "$q/bin/nodetool"; quick
+bad 'node syntax' "a node script without an extension"
+
+# --- JSON
+for x in "templates/config.json {bad" "hooks/hooks.json " "templates/config.json 1,2"; do
+  fresh; printf '%s' "${x#* }" > "$q/${x%% *}"; quick
+  bad 'JSON files' "${x%% *} holding '${x#* }'"
+done
+fresh; echo '{' > "$r/.claude-plugin/marketplace.json"; quick
+bad 'JSON files' "a marketplace file that does not parse"
+
+# --- claude plugin validate
+fresh; echo invalid > "$tmp/stub/mode"; quick
+bad 'claude plugin validate' "validation fails"
+ok "$([[ "$out" == *"Unknown field"* ]] && echo 1)" "and what claude said is shown"
+fresh; echo crash > "$tmp/stub/mode"; quick
+unchecked 'claude plugin validate' "claude fails without a verdict"
+fresh; echo old > "$tmp/stub/mode"; quick
+unchecked 'claude plugin validate' "a claude without validate --strict"
+fresh; path=$tmp/farm quick; unset path
+unchecked 'claude plugin validate' "no claude CLI"
+
+# --- the version
+fresh; echo more >> "$q/agents/a.md"; quick
+bad 'version' "an uncommitted change with the version of origin/main"
+git -C "$r" commit -qam c; quick
+bad 'version' "a committed change with the version of origin/main"
+fresh; echo new > "$q/agents/new.md"; quick
+bad 'version' "an untracked file"
+fresh; echo more >> "$q/agents/a.md"; echo '{"name":"plug","version":"1.0.1"}' > "$q/.claude-plugin/plugin.json"; quick
+ok "$(line PASS 'version' && echo 1)" "a change with a raised version passes"
+fresh; echo x >> "$r/projects/demo/README.md"; quick
+ok "$(line PASS 'version' && echo 1)" "a change outside the plugin needs no version"
+fresh; git -C "$r" update-ref -d refs/remotes/origin/main; quick
+unchecked 'version' "no origin/main"
+fresh; rm -rf "$r/.git"; quick
+unchecked 'version' "a copy that git does not track, such as an installed one"
+ok "$(line SKIP 'project names: not checked' && line PASS 'local paths' && echo 1)" "an installed copy has no project names to compare"
+
+# --- local paths and project names
+# (built from parts, so that this file holds no such path itself)
+home="/ho""me/someone" users="/Us""ers/someone"
+fresh; echo "see $users/notes" >> "$q/agents/a.md"; quick
+bad 'local paths' "a home folder path in agents/"
+ok "$([[ "$out" == *"agents/a.md:2:"* ]] && echo 1)" "and it is named with its line"
+fresh; printf '{"a":"%s"}\n' "$home" > "$q/templates/config.json"; quick
+bad 'local paths' "a home folder path in templates/"
+for d in bin hooks skills; do
+  fresh; echo "# $home" >> "$q/$d/x.txt"; quick
+  bad 'local paths' "a home folder path in $d/"
+done
+fresh; echo 'work on Demo first' >> "$q/skills/a/SKILL.md"; quick
+bad 'project names' "a project's name, in any case"
+allow() { printf '%b\n' "$@" > "$q/lib/selftest-allow.tsv"; }
+fresh; echo "see $users/notes" >> "$q/agents/a.md"; echo 'such as projects/demo' >> "$q/bin/tool"
+allow '# file\ttext\treason' "agents/a.md\t$users/notes\tan example in prose" 'bin/tool\tsuch as\tan example'; quick
+ok "$(line PASS 'local paths' && line PASS 'project names' && echo 1)" "an allowlist entry with a reason excuses its line"
+echo 'demo again' >> "$q/bin/tool"; quick
+bad 'project names' "but no other line of the file"
+fresh; echo "see $users/notes" >> "$q/agents/a.md"; allow "agents/a.md\t$users"; quick
+bad 'local paths' "an allowlist entry without a reason excuses nothing"
+fresh; allow 'agents/a.md\tx'; quick
+bad 'local paths' "an allowlist entry without a reason is itself a problem"
+fresh; rm -rf "$r/projects"; quick
+unchecked 'project names' "a repository without projects/"
+
+# --- the case suites
+fresh; printf 'echo "ok    two"\necho "FAIL  two is broken"\nexit 1\n' > "$q/tests/two-cases.sh"; run "$q"
+bad 'case suites' "a failing suite"
+ok "$([[ "$out" == *"two is broken"* ]] && echo 1)" "and its FAIL line is shown"
+fresh; printf 'echo "ok    two"\nkill -TERM $$\n' > "$q/tests/two-cases.sh"; run "$q"
+unchecked 'case suites' "a suite stopped from outside has no result"
+fresh; printf 'echo "ok    two"\nkill -TERM $$\n' > "$q/tests/two-cases.sh"; echo 'echo "FAIL  three"' > "$q/tests/three-cases.sh"; run "$q"
+bad 'case suites' "a stopped suite does not hide a failed one"
+fresh; echo 'exit 9' > "$q/tests/run-all.sh"; run "$q"
+unchecked 'case suites' "a runner that cannot start"
+fresh; rm "$q/tests/run-all.sh"; run "$q"
+unchecked 'case suites' "a folder without run-all.sh"
+fresh; quick
+unchecked 'case suites' "--no-suites"
+fresh; path=$tmp/farm; rm "$tmp/farm/jq"; run "$q"
+unchecked 'JSON files' "no jq: JSON files are not checked"
+ok "$(line SKIP 'case suites: not checked' && line SKIP 'version: not checked' && echo 1)" "no jq: nor the suites and the version"
+ln -s "$(command -v jq)" "$tmp/farm/jq"; rm "$tmp/farm/node"; run "$q"
+unchecked 'node syntax' "no node: node syntax is not checked"
+ok "$(line SKIP 'case suites: not checked' && echo 1)" "no node: nor the suites"
+unset path
+
+# --- wrong use
+run --nope "$q"; ok "$([ $rc = 64 ] && echo 1)" "an unknown option: exit 64"
+run "$tmp/farm"; ok "$([ $rc = 64 ] && ! grep -q '^PASS' <<<"$out" && echo 1)" "a folder that is no plugin: exit 64"
+exit $fail
