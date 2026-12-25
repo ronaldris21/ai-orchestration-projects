@@ -60,6 +60,19 @@ describe("the rate form", () => {
     expect(value("Starts")).toBe("beginning");
   });
 
+  it("shows the button busy, and the value in place, until the save is answered", async () => {
+    let answer!: (value: { ok: true }) => void;
+    vi.mocked(setDefaultRateAction).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(rateForm());
+    type("Default hourly rate (USD)", "55");
+    await press("Save rate");
+    expect(screen.getByRole("button", { name: "Save rate" }).getAttribute("aria-busy")).toBe("true");
+    expect(value("Default hourly rate (USD)")).toBe("55");
+    await act(async () => answer({ ok: true }));
+    expect(screen.getByRole("button", { name: "Save rate" }).hasAttribute("aria-busy")).toBe(false);
+    expect(screen.getByRole("status").textContent).toBe("Rates updated.");
+  });
+
   it("says in the dialog why a rate was not removed", async () => {
     render(rateForm());
     await press("Remove 40.00 USD per hour, from Jan 1, 2026");
