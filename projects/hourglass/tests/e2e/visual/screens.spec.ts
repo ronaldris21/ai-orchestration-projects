@@ -969,6 +969,18 @@ for (const theme of THEMES) {
         await snap(page, "signup", theme);
       });
 
+      // CLK-451.
+      for (const name of ["privacy", "terms"]) {
+        for (const width of [1440, 375]) {
+          test(`${name} page at ${width} (${theme})`, async ({ page }) => {
+            await page.setViewportSize({ width, height: 800 });
+            await page.goto(`/${name}`);
+            await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+            await snap(page, width === 1440 ? name : `${name}-${width}`, theme);
+          });
+        }
+      }
+
       // CLK-100. The pictures load when they come near the screen, so each one is shown before the full-page shot.
       for (const width of [1440, 768, 375]) {
         test(`landing page at ${width} (${theme})`, async ({ page }) => {
