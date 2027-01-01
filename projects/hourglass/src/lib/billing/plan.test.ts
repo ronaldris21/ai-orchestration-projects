@@ -117,6 +117,7 @@ describe("what the notice says", () => {
     ["when a canceled plan ended, before its period did", sub({ status: "canceled", endedAt: daysFromNow(-2), periodEnd: daysFromNow(18) }), { kind: "lapsed", until: daysFromNow(-2) }],
     ["the same day once the period is over too", sub({ status: "canceled", endedAt: daysFromNow(-22), periodEnd: daysFromNow(-2) }), { kind: "lapsed", until: daysFromNow(-22) }],
     ["the period's end when the provider names no day", sub({ status: "canceled", periodEnd: daysFromNow(-2) }), { kind: "lapsed", until: daysFromNow(-2) }],
+    ["no day when the provider names one still to come", sub({ status: "canceled", endedAt: daysFromNow(1), periodEnd: daysFromNow(-2) }), { kind: "lapsed", until: null }],
     ["no day when that is still to come", sub({ status: "canceled", periodEnd: daysFromNow(9) }), { kind: "lapsed", until: null }],
   ])("%s", (_, one, notice) => {
     expect(stateOf([one]).notice).toEqual(notice);

@@ -25,6 +25,7 @@
     "scripts/lib/migration-sql.ts",
     "scripts/lib/db.ts",
     "scripts/lib/app-role.ts",
+    "scripts/email-check.ts",
     "src/db/target-guard.ts",
     "scripts/lib/db-targets.ts",
     "src/config/ports.ts",

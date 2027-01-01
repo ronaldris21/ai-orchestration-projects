@@ -58,6 +58,7 @@ describe("startThrowawayApp", () => {
     expect(old).toContain("-e APP_ENV=rehearsal");
     expect(old).toContain("-e NODE_ENV=production");
     expect(old).not.toContain("HOURGLASS_CSP");
+    expect(old).not.toMatch(/BILLING_|STRIPE_/);
     expect(old).not.toContain("--memory");
   });
 
