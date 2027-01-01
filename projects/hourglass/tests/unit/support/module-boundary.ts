@@ -17,10 +17,15 @@ export function splitCode(folders: readonly string[]): { own: string[]; outside:
   return { own: folders.flatMap(under).filter((f) => !isTest(f)), outside: ["src", "scripts", "tests"].flatMap(under).filter((f) => !inside(f)) };
 }
 
+const COMMENT = String.raw`/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n`;
+const GAP = String.raw`(?:\s|${COMMENT})*`;
+const NAMED = new RegExp(String.raw`\b(?:from|import|require)${GAP}\(?${GAP}(["'\x60])([^"'\x60\n]*)\1`, "g");
+const COMPUTED = new RegExp(String.raw`\b(?:import|require)${GAP}\(${GAP}(?!["'\x60\s]|/[*/])`, "g");
+
 /** What follows `from`, `import`, `import(`, `require(`. A call whose argument is not a plain string gives `<computed>`. */
 export function importsOf(code: string): string[] {
-  const named = [...code.matchAll(/\b(?:from|import|require)\s*\(?\s*(["'`])([^"'`\n]*)\1/g)].map((m) => m[2] ?? "");
-  const computed = [...code.matchAll(/\b(?:import|require)\s*\(\s*(?!["'`\s])/g)].map(() => "<computed>");
+  const named = [...code.matchAll(NAMED)].map((m) => m[2] ?? "");
+  const computed = [...code.matchAll(COMPUTED)].map(() => "<computed>");
   return [...named, ...computed];
 }
 
@@ -33,4 +38,4 @@ export function importTarget(spec: string, file: string): string {
 /** The imports of `file` that reach past the index of `folder` ("src/server/x/"). */
 export const deepImports = (code: string, file: string, folder: string): string[] => importsOf(code).filter((spec) => importTarget(spec, file).startsWith(folder));
 
-export const READS_ENV = /\bprocess\s*\??\.\s*env\b|\bprocess\s*(\?\.)?\s*\[|=\s*process\b/;
+export const READS_ENV = /\bprocess\s*[!?]?\s*\.\s*env\b|\bprocess\s*!?\s*(\?\.)?\s*\[|=\s*(globalThis\s*[!?]?\s*\.\s*)?process\b/;
