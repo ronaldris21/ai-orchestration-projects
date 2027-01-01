@@ -1,5 +1,5 @@
 {
-  "id": "23f76643-019c-4364-ace9-6e3ad8cefdd2",
+  "id": "c9753e1d-39ac-471c-9bb2-c78cac960e13",
   "prevId": "49fd9806-e0ce-4641-8463-d9070a2b4436",
   "version": "7",
   "dialect": "postgresql",
@@ -283,6 +283,13 @@
         },
         "email_verified": {
           "name": "email_verified",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "must_confirm_email": {
+          "name": "must_confirm_email",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -1998,175 +2005,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.email_outbox": {
-      "name": "email_outbox",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recipient_key": {
-          "name": "recipient_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sealed": {
-          "name": "sealed",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "settled_at": {
-          "name": "settled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "provider_id": {
-          "name": "provider_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failure": {
-          "name": "failure",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "email_outbox_due_idx": {
-          "name": "email_outbox_due_idx",
-          "columns": [
-            {
-              "expression": "next_attempt_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"email_outbox\".\"state\" = 'pending'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "email_outbox_recipient_idx": {
-          "name": "email_outbox_recipient_idx",
-          "columns": [
-            {
-              "expression": "recipient_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "email_outbox_kind_idx": {
-          "name": "email_outbox_kind_idx",
-          "columns": [
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "email_outbox_kind": {
-          "name": "email_outbox_kind",
-          "value": "\"email_outbox\".\"kind\" ~ '^[a-z][a-z0-9-]{0,39}$'"
-        },
-        "email_outbox_recipient_key": {
-          "name": "email_outbox_recipient_key",
-          "value": "char_length(\"email_outbox\".\"recipient_key\") = 43"
-        },
-        "email_outbox_state": {
-          "name": "email_outbox_state",
-          "value": "\"email_outbox\".\"state\" in ('pending', 'sent', 'failed')"
-        },
-        "email_outbox_failure": {
-          "name": "email_outbox_failure",
-          "value": "char_length(\"email_outbox\".\"failure\") <= 40"
-        },
-        "email_outbox_settled": {
-          "name": "email_outbox_settled",
-          "value": "((\"email_outbox\".\"state\" = 'pending') = (\"email_outbox\".\"sealed\" is not null)) and ((\"email_outbox\".\"state\" = 'pending') = (\"email_outbox\".\"settled_at\" is null))"
-        }
-      },
       "isRLSEnabled": false
     }
   },
