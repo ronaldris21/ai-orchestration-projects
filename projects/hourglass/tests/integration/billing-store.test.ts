@@ -168,7 +168,7 @@ it("reads back what was saved, for the plan", async () => {
   const ws = await makeWorkspace();
   const sub = answer({ status: "trialing", trialEnd: new Date("2031-05-15T00:00:00Z"), cancelAt: new Date("2031-05-15T00:00:00Z") });
   await save(sub, ws);
-  const { priceId: _price, reference: _reference, ...kept } = sub;
+  const kept = Object.fromEntries(Object.entries(sub).filter(([name]) => name !== "priceId" && name !== "reference"));
   expect(await subscriptionsOf(db, ws)).toEqual([{ ...kept, provider: "test", priceKey: "team_monthly", pastDueSince: null }]);
 });
 

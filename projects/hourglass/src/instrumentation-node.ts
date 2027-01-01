@@ -25,6 +25,11 @@ export async function startPurger() {
   startTombstonePurger({ runOnce: () => purgeExpiredTombstones(), write, app: app() });
 }
 
+/** Throws on a billing setting that is missing, wrong or not allowed here (CLK-456). */
+export async function checkBilling() {
+  (await import("@/server/plan")).billingSettings();
+}
+
 export function exitBoot(): never {
   process.exit(1);
 }
