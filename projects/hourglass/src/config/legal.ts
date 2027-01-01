@@ -5,13 +5,14 @@ import type { LegalRow, LegalSection, SiteLink } from "@/components/marketing/ty
 // A change to what the app keeps, shows or deletes changes this file in the same pull request.
 
 /** What only the owner can decide. Null shows "Not set yet": never fill one in with a guess. */
-export const LEGAL: { draft: boolean; updated: string; operator: string | null; contact: string | null; country: string | null; hosting: string | null } = {
+export const LEGAL: { draft: boolean; updated: string; operator: string | null; contact: string | null; country: string | null; hosting: string | null; law: string | null } = {
   draft: true,
   updated: "December 31, 2026",
   operator: null,
   contact: null,
   country: null,
   hosting: null,
+  law: null,
 };
 type Legal = typeof LEGAL;
 
@@ -61,10 +62,10 @@ const KEPT: LegalRow[] = [
   },
   {
     // src/db/schema/time-entries.ts, clients-projects.ts, tags.ts, billable-rates.ts, currency-changes.ts.
-    // Tags and projects with time are only archived: src/server/tags.ts, src/server/projects.ts.
-    what: "What you record: time entries and their descriptions, projects, clients, tags, billing rates and currency",
+    // Only archived: src/server/tags.ts, src/server/clients.ts, src/server/projects.ts. History: src/server/rates.ts.
+    what: "What you record: workspace names, time entries and their descriptions, projects, clients, tags, billing rates and currency",
     why: "This is the service",
-    kept: "Until it is deleted. Tags, and projects with time on them, can be archived but not deleted. A replaced rate stays as history. A workspace can't be deleted in the app yet.",
+    kept: "Until someone deletes it. Tags, clients with projects, and projects with time on them can be archived but not deleted. A rate that is replaced or removed, and each change of currency, stays as history. A workspace can't be deleted in the app yet.",
   },
   {
     // UNDO_TOAST_MS: src/components/tracker/entry-toasts.tsx; UNDO_WINDOW_SECONDS: src/server/time-entries.ts;
@@ -98,10 +99,10 @@ const KEPT: LegalRow[] = [
     kept: "At most 50 MB. Older lines are dropped.",
   },
   {
-    // The database services set no log limit: infra/docker-compose.yml; docs/operations.md, "Logs".
+    // Kept as long as the database's container: infra/docker-compose.yml; docs/operations.md, "Logs".
     what: "The database's own log",
     why: "To find faults. It can quote a value the database refused, such as a name that is already in use.",
-    kept: "No size limit is set on it yet, so old lines can stay a long time",
+    kept: "There is no fixed number of days, so old lines can stay for a long time.",
   },
   {
     // docs/operations.md, deploy step 3; backupsToPrune: scripts/lib/deploy/history.ts.
@@ -172,12 +173,12 @@ export function termsSections(legal: Legal): LegalSection[] {
     {
       title: "Who runs it and which law applies",
       // LEGAL, above.
-      paragraphs: [...operator(legal), `Law and courts for a dispute: ${NOT_SET}`],
+      paragraphs: [...operator(legal), `Law and courts for a dispute: ${set(legal.law)}`],
     },
     {
       title: "Price",
       // docs/vision.md: one plan, free.
-      paragraphs: ["The service is free today and needs no card. If that changes, the change is announced in the app before it applies."],
+      paragraphs: ["The service is free today and needs no card. That may change."],
     },
     {
       title: "Your data",
