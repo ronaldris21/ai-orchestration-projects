@@ -23,6 +23,7 @@ const NO_WORKSPACE: Record<string, string> = {
   "src/app/(auth)/actions.ts:logOut": "ending the session must work from any tab",
   "src/app/(app)/profile/export/route.ts:HEAD": "only refuses",
   "src/app/(app)/reports/export/route.ts:HEAD": "only refuses",
+  "src/app/api/billing/webhook/[provider]/route.ts:POST": "called by the payment provider, which has no session; whose subscription it is comes from our own table",
   "src/app/api/csp-report/route.ts:POST": "browsers report by themselves; it stores nothing",
   "src/app/api/health/route.ts:GET": "no session and no workspace",
   "src/app/api/mailbox/route.ts:GET": "the test mailbox: messages belong to an address, and it is a 404 in production",
