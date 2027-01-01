@@ -54,6 +54,26 @@ Rule: an invite is valid only while its sender may still give its role (`mayInvi
 | keep | A used, spent, expired or revoked invite is brought back, or someone else keeps one | Keep takes pending invites only, reads the caller's role under a lock and changes the sender alone | "keep invite" |
 | accept, removal, keep | Crossing changes deadlock | Membership rows first, then invite rows in `id` order | "a removal's locks"; "locks the address's invites in id order" |
 
+## Email (CLK-452)
+
+Rule: a message holds an address and often a link that opens an account, so nobody reads either from a log, an error, the database or a backup. `src/server/email/` builds, seals and sends; the rest of the app imports only its index. Nothing uses it yet: the settings, the senders and the mailbox come in the next parts.
+
+| area | threat | control | test (`src/server/email/`, `tests/integration/`) |
+|---|---|---|---|
+| content | HTML or a header is injected through a name or another text from a person | One function builds both parts and escapes all of it. A subject with a line break or a control character is refused, and a paragraph stays one line | `message.test.ts` "escapes every field", "refuses the subject" |
+| link | A forged `Host` header or a wrong setting sends the person to another site | The link must start with the app's configured origin, compared after parsing. The error doesn't repeat it | `message.test.ts` "refuses the link" |
+| waiting message | Someone reads the database or a backup | AES-256-GCM with a key derived from the app's secret. The address is stored only as an HMAC. The content is deleted once the message is sent or given up, and a CHECK refuses a settled row that still has it | `seal.test.ts` "shows nothing of the message"; `email-outbox.test.ts` "no column of a waiting row" |
+| waiting message | A sealed message is copied onto another row | The row id is part of the encryption | `seal.test.ts` "can't be opened on another row" |
+| settings | The test mailbox, which anyone can read, is on in production | It is refused unless the caller allows it for this environment | `settings.test.ts` "gives the mailbox only where" |
+| settings | The deploy rehearsal, which runs on a copy of real data, sends that mail again | Every transport is refused there | `settings.test.ts` "refuses every transport in the deploy rehearsal" |
+| settings | An incomplete setup looks healthy and loses mail, or an error shows a key | The app refuses the settings and names them, never a value. The address must be https | `settings.test.ts` |
+| sending | The provider is slow or down, and a request or a transaction waits for it | The message is a row of the caller's transaction. A worker sends it with no transaction open, 10 s at most, and tries again until it expires | `email-worker.test.ts` "a sender that never answers" |
+| sending | The process dies after sending, or two processes run during a swap, and a message goes out twice | A claim skips rows another worker holds and leases its own for 60 s. Every attempt uses the row id as the idempotency key, and a late answer can't change a newer attempt | `email-worker.test.ts` "two workers and a crash" |
+| sending | A provider's answer repeats the address, and it reaches the log or a column | Only a code and an id of our own shape are kept | `email-worker.test.ts` "no log line, status or column" |
+| limits | The app is used to flood someone's inbox, or one kind of message uses up the provider's quota | Per address 5 an hour and 10 a day, counted under a lock in Postgres, and a cap per kind. The numbers are the caller's | `email-outbox.test.ts` "limits" |
+
+Accepted: requests in flight can pass the cap per kind by a few, because that count takes no lock.
+
 ## Workspace settings (CLK-352)
 
 Rule: a change to rates, the currency or the workspace name is judged by the role the caller holds when it is saved, read by `changeSettings` in `src/server/current-role.ts`. Refused, it writes nothing and answers with the sentence a member gets.
@@ -93,17 +113,3 @@ Rule: the browser remembers, per person, the workspace they last chose (cookie `
 | area | threat | control | test (`tests/integration/last-workspace.test.ts`) |
 |---|---|---|---|
 | login | An edited cookie, another person's entry on a shared computer, or a workspace the person has left, opens a workspace that is not theirs | Looked up by the id that just signed in, and set in one statement that requires that person's membership; every request checks it again (`resolveMembership`) | "a workspace the person is not in is never opened" |
-
-## Email (CLK-452)
-
-Rule: a message holds an address and often a link that opens an account, so nobody reads either from a log, an error, the database or a backup. `src/server/email/` builds, seals and sends; the rest of the app imports only its index. No message is stored or sent yet: the table and the worker come in the next part.
-
-| area | threat | control | test (`src/server/email/`) |
-|---|---|---|---|
-| content | HTML or a header is injected through a name or another text from a person | One function builds both parts and escapes all of it. A subject with a line break or a control character is refused, and a paragraph stays one line | `message.test.ts` "escapes every field", "refuses the subject" |
-| link | A forged `Host` header or a wrong setting sends the person to another site | The link must start with the app's configured origin, compared after parsing. The error doesn't repeat it | `message.test.ts` "refuses the link" |
-| waiting message | Someone reads the database or a backup | AES-256-GCM with a key derived from the app's secret. The address is stored only as an HMAC | `seal.test.ts` "shows nothing of the message" |
-| waiting message | A sealed message is copied onto another row | The row id is part of the encryption | `seal.test.ts` "can't be opened on another row" |
-| settings | The test mailbox, which anyone can read, is on in production | It is refused unless the caller allows it for this environment | `settings.test.ts` "gives the mailbox only where" |
-| settings | The deploy rehearsal, which runs on a copy of real data, sends that mail again | Every transport is refused there | `settings.test.ts` "refuses every transport in the deploy rehearsal" |
-| settings | An incomplete setup looks healthy and loses mail, or an error shows a key | The app refuses the settings and names them, never a value. The address must be https | `settings.test.ts` |
