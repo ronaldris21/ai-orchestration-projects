@@ -58,7 +58,7 @@ The order is portable: checks, build, test on testing, backup, rehearsal, migrat
 | AWS ECS Fargate (incl. [Express Mode](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-overview.html)) | Yes | Yes | **Mexico (Central)** | Account [credits](https://aws.amazon.com/free/) only | about $39 |
 | AWS Lightsail | Yes | Yes | US | Credits can be [used](https://aws.amazon.com/free/compute/lightsail/) | [$7 or $10](https://aws.amazon.com/lightsail/pricing/) (1 GB) |
 | Netlify | Yes | **No**: 20 MB stream, no timers | US | [Free, commercial use allowed](https://www.netlify.com/platform/) | [$9 to $20](https://www.netlify.com/pricing/) |
-| Heroku | Yes, [with a card](https://www.heroku.com/blog/an-update-on-heroku/) | Yes | US | [No free level](https://www.heroku.com/pricing/) | $25 to $50 |
+| Heroku | Yes, [with a card](https://www.heroku.com/blog/an-update-on-heroku/); now in ["sustaining engineering"](https://heroku.com/blog/march-2026-update/), so expect little new | Yes | US | [No free level](https://www.heroku.com/pricing/) | $25 to $50 |
 | Railway | Yes | Yes | US | [Trial and Free](https://docs.railway.com/reference/pricing/free-trial), $5 of usage; commercial rule not confirmed | $20 (includes usage) |
 | Render | Yes | Yes | US | [Free](https://render.com/docs/free): sleeps, database expires in 30 days, not for production | $7 or $25 |
 | Fly.io | Yes | Yes | US | [$5 of usage a month](https://docs.fly.io/about/pricing) with a card | $6.70 (1 GB) |
