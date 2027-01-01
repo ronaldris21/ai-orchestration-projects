@@ -28,9 +28,9 @@ Kind: **in** = always part of a new product. **switch** = comes along, turned on
 
 ## What ties the base to time tracking
 
-The first version of this page named five knots. Measured import by import there are more, all small: **38 imports from 21 base files**, and two columns.
+The first version of this page named five knots. Measured import by import there are more, all small: **39 imports from 22 base files**, and two columns.
 
-- **General things that live in a product file:** the transaction type, name search, date helpers, toasts, the row-action hook.
+- **General things that live in a product file:** the transaction type, name search, date helpers, CSV writing, toasts, the row-action hook.
 - **Choices a product makes, written into base code:** the home page after login, the menu, the duration preference, the header's timer, the settings cards, the jobs.
 - **Two product columns on base tables:** `user.duration_format`, `workspaces.currency`.
 
@@ -63,7 +63,7 @@ Today: owner, admin and member, always read from the database, and read again in
 | 4 | CLK-471 part 3: places and jobs | dev | CLK-444, CLK-452 part 3 | CLK-472 part 2 |
 | 4 | CLK-474 part 1 (after CLK-85), then part 2 | dev | step 3 | CLK-471 part 3 |
 | 5 | CLK-473 parts 2 and 3 | dev | step 4 | CLK-474 |
-| 6 | CLK-475 parts 1, 2, 3 | dev | step 5 | product work |
+| 6 | CLK-475 parts 1, 2, 3 | dev | step 5; part 2 also needs CLK-472 part 2 | product work |
 | 7 | CLK-476 part 2, then a real small product | main | step 6 | n/a |
 
 No part has a migration. Each is at most about 400 changed lines. Email, sign-in, privacy and billing go on meanwhile: each gets its module file in the PR that builds it, or in CLK-473 part 2.

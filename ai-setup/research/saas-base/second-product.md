@@ -32,12 +32,12 @@ Only development and a throwaway test database run, and both stop at the end: Do
 
 ### When it counts as proved
 
-1. **Before it has a feature**, straight from the maker: it installs, builds and its own check command is green. Its word list is clean: no "Hourglass", "time tracker", "timesheet" or `CLK-` in any file.
+1. **Before it has a feature**, straight from the maker: it installs, builds and its own check command is green. Its word list is clean: no "Hourglass", "time tracker" or "timesheet" in any file.
 2. In a browser: sign up, make a workspace, invite a second person, the email is in the local mailbox, the second person joins with the role that was given.
 3. A viewer who calls the keeper's action directly is refused by the server.
 4. The planted breaks of section 3 each turn its own checks red.
 5. The feature is built by one builder from one ticket, and reviewed and merged by the normal gates. We write down the minutes and every place where the builder had to open a base file. **That list is the real result**: each entry is a knot the base still has.
-6. The same once more with no answers given at all: the defaults make a project that is green.
+6. The same once more with only the one sentence that says what the product does: the defaults make a project that is green.
 
 ## 2. How the base stays in step with Hourglass
 
