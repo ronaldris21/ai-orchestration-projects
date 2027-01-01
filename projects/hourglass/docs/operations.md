@@ -162,6 +162,25 @@ owner**; CLK-104 switches. `scripts/lib/app-role.ts` holds the map (`APP_GRANTS`
 - **Removing it** (only while nothing connects as it): in every database that has grants, `DROP OWNED BY hourglass_app`,
   then once per server `DROP ROLE hourglass_app`. On production only as a pipeline step in a ticket of its own.
 
+## Ports and the testing server's address (CLK-474)
+**Ports** are written once, in `src/config/ports.ts`, as constants. The database guards judge by them, so no variable moves
+them. The compose files and the code under `scripts/lib/deploy/`, `scripts/lib/cd/` and `scripts/hg/` keep their own numbers;
+`tests/unit/ports.test.ts` compares the compose files with `PORTS`, and `tests/unit/ports-pin.test.ts` writes this product's
+numbers out.
+
+**Throwaway databases** are made, dropped and swept through the testing server's own database, as its owner. The address is
+`TEST_ADMIN_DATABASE_URL` when the shell sets it, else `DATABASE_URL` in `.env.testing` (`testingAdminUrl` in
+`scripts/lib/db.ts`).
+- Either address is judged before the first connection: this machine, the testing port, the testing database by name, no
+  `PG*` variable, no query string, no second host. A refusal starts with `refusing TEST_ADMIN_DATABASE_URL:` or
+  `refusing the address in .env.testing:` and never shows the address. A refused variable does not fall back to the file.
+- The variable is for a checkout without a `.env.testing`. None of our scripts sets it. Commands that the deploy, `cd` and the
+  nightly run start don't inherit it, and the release gate's tests refuse to run with it. Its password is masked in everything
+  the scripts print.
+- **It does not cover CI slots, port claims and the other locks yet**: `scripts/lib/lock.ts` still reads `.env.testing`. So
+  `pnpm pipeline ci`, `pnpm pipeline preview`, `pnpm test:e2e` and `pnpm test:visual` need that file even when the variable is
+  set. CLK-474 part 2 changes that.
+
 ## Rollback: `pnpm run pipeline rollback --env production`
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
 skipping commits rolled back away from; after a failed deploy, the image it replaced), checks health and smoke.

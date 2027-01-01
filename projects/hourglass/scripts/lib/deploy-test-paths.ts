@@ -45,6 +45,7 @@ export const DEPLOY_PATHS: readonly string[] = [
   "tests/integration/global-setup.ts", // the database the chain runs against
   "tests/unit/helpers/", // deploy-phases imports the Docker policy
   "src/db/", // target guard, schema and client
+  "src/config/ports.ts", // the ports the target guard judges by
   "src/app/api/health/", // every deploy step waits on it
   "src/server/health.ts", // behind the health route
   "src/instrumentation", // runs at container start

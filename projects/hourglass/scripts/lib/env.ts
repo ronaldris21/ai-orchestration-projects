@@ -67,7 +67,20 @@ export function registerSecret(value: string): void {
 }
 
 let cachedSecrets: string[] | undefined;
-const knownSecrets = (): string[] => [...envSecrets(), ...registered];
+const knownSecrets = (): string[] => [...envSecrets(), ...adminUrlSecrets(), ...registered];
+
+/** TEST_ADMIN_DATABASE_URL (db.ts) and its password, as written and as the client decodes it. Read each time: nothing caches it. */
+function adminUrlSecrets(): string[] {
+  const url = process.env.TEST_ADMIN_DATABASE_URL;
+  if (!url) return [];
+  const password = /:\/\/[^:/?#]*:([^/?#]*)@/.exec(url)?.[1] ?? "";
+  try {
+    return [url, password, decodeURIComponent(password)];
+  } catch {
+    return [url, password]; // not valid percent-encoding, so there is no decoded form
+  }
+}
+
 function envSecrets(): string[] {
   if (cachedSecrets) return cachedSecrets;
   const keys = ["POSTGRES_PASSWORD", "BETTER_AUTH_SECRET", "DATABASE_URL"];

@@ -13,6 +13,7 @@ vi.mock("./env", async (original) => ({
     return { DATABASE_URL: settings.file };
   },
 }));
+vi.mock("./proc", async (original) => ({ ...(await original<typeof import("./proc")>()), readIdent: () => "unknown" })); // no `ps` per case
 const { createThrowawayDb, sweepOrphanDbs, testingAdminUrl } = await import("./db");
 
 const VARIABLE = "TEST_ADMIN_DATABASE_URL";
@@ -86,9 +87,10 @@ describe("testingAdminUrl", () => {
 
   it("never puts the address or its password in the reason", () => {
     for (const { url, env = {} } of REFUSED) {
+      vi.unstubAllEnvs();
       vi.stubEnv(VARIABLE, url.replace("u:p", "u:hunter2pass"));
       for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
-      expect(() => testingAdminUrl()).toThrow(expect.objectContaining({ message: expect.not.stringMatching(/hunter2pass|postgres:\/\//) }));
+      expect(() => testingAdminUrl()).toThrow(expect.objectContaining({ message: expect.not.stringMatching(/hunter2pass|@localhost/) }));
     }
   });
 });

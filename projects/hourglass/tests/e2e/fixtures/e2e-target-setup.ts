@@ -4,6 +4,7 @@
 import postgres from "postgres";
 import { CI_DB, CI_DB_NAME } from "../../../scripts/lib/db-targets";
 import { forbiddenEnvNames } from "../../../scripts/lib/release-env";
+import { PORTS } from "../../../src/config/ports";
 import { dbTargetProblem } from "../../../src/db/target-guard";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -24,7 +25,8 @@ export function e2eTargetProblem(env: Env): string | null {
   if (base.protocol !== "http:") return "E2E_BASE_URL must be http";
   if (!LOOPBACK.has(base.hostname)) return "E2E_BASE_URL must be on this machine (a loopback host)";
   const port = Number(base.port);
-  if (!(port >= 3300 && port <= 3399)) return "E2E_BASE_URL must be on a 3300-3399 port: app-test (3100) and app-prod (3200) are never a target";
+  const { app, previews } = PORTS;
+  if (!(port >= previews.from && port <= previews.to)) return `E2E_BASE_URL must be on a ${previews.from}-${previews.to} port: app-test (${app.testing}) and app-prod (${app.production}) are never a target`;
   if (env.E2E_TARGET === "release") {
     const leaked = forbiddenEnvNames(env);
     if (leaked.length > 0) return `the release gate's environment must not carry ${leaked.join(", ")}`;
