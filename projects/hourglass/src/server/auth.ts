@@ -10,7 +10,7 @@ import { appBaseUrl, sessionCookiePrefix, trustedOrigins } from "@/lib/app-origi
 import * as schema from "@/db/schema";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { passwordChange } from "./auth-password";
-import { mayOpenSession } from "./email-proof";
+import { mayOpenSession, refuseDeletedPerson } from "./email-proof";
 import { refuseReservedEmail } from "./reserved-email";
 
 type UrlEnv = Readonly<Record<string, string | undefined>>;
@@ -53,7 +53,7 @@ function createAuth() {
     // account that still has to confirm its address gets no session, whichever better-auth call asked for one.
     databaseHooks: {
       user: { create: { before: async (u) => (refuseReservedEmail(u.email) ? false : undefined) } },
-      session: { create: { before: async (s) => ((await mayOpenSession(s.userId)) ? undefined : false) } },
+      session: { create: { before: async (s) => ((await mayOpenSession(s.userId)) ? undefined : false), after: refuseDeletedPerson } },
     },
     session: {
       expiresIn: 60 * 60 * 24 * 30,

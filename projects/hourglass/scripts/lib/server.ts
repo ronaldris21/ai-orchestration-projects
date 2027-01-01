@@ -23,6 +23,8 @@ type StandaloneOpts = {
   rateLimitProfile?: "e2e";
   quiet?: boolean;
   ports?: number[];
+  /** Another server already sends this database's email. Each has its own secret, so this one could not open a message it took. */
+  sharedDatabase?: true;
   /** `*.localhost` name the app is configured under (its `url`, which a browser can open). Node can't resolve such a name, so `probeUrl` stays on 127.0.0.1. */
   host?: string;
   /** A test seam (a stand-in for the Next server). Nothing in production passes it. */
@@ -34,6 +36,7 @@ function standaloneEnv(opts: StandaloneOpts, port: number, url: string): NodeJS.
   return {
     PATH: process.env.PATH ?? "",
     ...E2E_SERVER_SETTINGS,
+    ...(opts.sharedDatabase ? { EMAIL_TRANSPORT: "" } : {}),
     APP_ENV: opts.appEnv,
     PORT: String(port),
     HOSTNAME: "127.0.0.1",

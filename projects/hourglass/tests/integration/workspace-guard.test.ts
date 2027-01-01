@@ -1,7 +1,7 @@
 // CLK-379: getContext() refuses a request whose page shows another workspace than the session's, before anything is
 // written. It runs for real here, with only the session and Next's request stubbed. "In a render" is what a real build
 // has to prove (tests/e2e/two-workspaces.spec.ts): here Next's own store says the phase and React's cache() is faked.
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
@@ -45,6 +45,7 @@ vi.mock("next/navigation", () => ({
 const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external");
 const { getContext, WorkspaceRefused } = await import("@/server/context");
 const { addTagAction } = await import("@/app/(app)/tags/actions");
+const { removeDefaultRateAction, setCurrencyAction, setDefaultRateAction } = await import("@/app/(app)/settings/actions");
 const { POST: stop } = await import("@/app/(app)/tracker/stop/route");
 const { GET: exportMine } = await import("@/app/(app)/profile/export/route");
 const { reportRequestError } = await import("@/instrumentation-node");
@@ -118,6 +119,62 @@ describe("an action", () => {
     await db.delete(schema.workspaceMembers).where(and(eq(schema.workspaceMembers.userId, request.userId), eq(schema.workspaceMembers.workspaceId, w1)));
     await expect(addTagAction("Urgent")).rejects.toEqual(refused(WORKSPACE_CHANGED));
     expect(await tagsOf()).toEqual([]);
+  });
+});
+
+// CLK-380: getContext()'s check is the only one these three have, so each is proved against the real one.
+describe("a rate or currency change", () => {
+  let rateId: number;
+
+  beforeEach(async () => {
+    const rate = { currency: "USD", rateMinor: 4000, effectiveFrom: new Date("2026-01-01T00:00:00Z") };
+    const [mine] = await db.insert(schema.billableRates).values([{ ...rate, workspaceId: w1 }, { ...rate, workspaceId: w2 }]).returning();
+    rateId = mine!.id;
+  });
+
+  /** Everything the three write, in both workspaces. */
+  const money = async () => ({
+    rates: await db.select().from(schema.billableRates).where(inArray(schema.billableRates.workspaceId, [w1, w2])).orderBy(schema.billableRates.id),
+    changes: await db.select().from(schema.workspaceCurrencyChanges).where(inArray(schema.workspaceCurrencyChanges.workspaceId, [w1, w2])),
+    currencies: await db.select({ id: schema.workspaces.id, currency: schema.workspaces.currency }).from(schema.workspaces).where(inArray(schema.workspaces.id, [w1, w2])).orderBy(schema.workspaces.id),
+  });
+  const rateForm = (more: Record<string, string> = {}) => {
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ rate: "50", currency: "USD", starts: "date", date: "2026-07-01", ...more })) form.set(name, value);
+    return form;
+  };
+  const toEuro = { from: "USD", to: "EUR", confirmed: true };
+
+  describe.each([
+    ["a rate save", () => setDefaultRateAction(rateForm())],
+    ["a rate removal", () => removeDefaultRateAction(rateId)],
+    ["a currency change", () => setCurrencyAction(toEuro)],
+  ] as const)("%s", (_what, change) => {
+    it.each([
+      ["another workspace", (): string | null => w2, WORKSPACE_CHANGED],
+      ["no workspace", (): string | null => null, WORKSPACE_MISSING],
+    ] as const)("is refused from a page that names %s, and saves nothing in either workspace", async (_shown, shown, digest) => {
+      const before = await money();
+      from(shown());
+      await expect(change()).rejects.toEqual(refused(digest));
+      expect(await money()).toEqual(before);
+    });
+  });
+
+  it("goes into the session's workspace when the page shows it, whatever else the call says", async () => {
+    const before = await money();
+    await expect(setDefaultRateAction(rateForm({ workspaceId: w2 }))).resolves.toEqual({ ok: true });
+    await expect(removeDefaultRateAction(rateId)).resolves.toEqual({ ok: true });
+    // A page from before this ticket sends one key more to the currency change: it is answered, not followed.
+    await expect(setCurrencyAction({ ...toEuro, workspaceId: w1 })).resolves.toMatchObject({ code: "invalid" });
+    await expect(setCurrencyAction(toEuro)).resolves.toEqual({ ok: true });
+
+    const after = await money();
+    const of = (workspaceId: string, rows: typeof after.rates) => rows.filter((row) => row.workspaceId === workspaceId);
+    expect(of(w1, after.rates).map((row) => [row.rateMinor, row.replacedAt !== null])).toEqual([[4000, true], [5000, false]]);
+    expect(of(w2, after.rates)).toEqual(of(w2, before.rates));
+    expect(after.changes).toEqual([expect.objectContaining({ workspaceId: w1, toCurrency: "EUR" })]);
+    expect(after.currencies).toEqual(expect.arrayContaining([{ id: w1, currency: "EUR" }, { id: w2, currency: "USD" }]));
   });
 });
 

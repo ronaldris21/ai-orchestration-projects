@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  accountDeletedLine,
   consoleLine,
   createReportedSet,
   cspViolationKey,
   cspViolationLine,
   type CspViolation,
+  emailLine,
+  emailStatusLine,
+  emailTickLine,
   type Ids,
   installConsoleWrapper,
   loggerFailureLine,
@@ -478,6 +482,58 @@ describe("workspacePurgeLine", () => {
   it("is warn for a lock timeout (55P03), and has no workspace when none was picked yet", () => {
     const lockTimeout = Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" });
     expect(JSON.parse(workspacePurgeLine({ purge: null, err: lockTimeout, ms: 500, now: NOW, app: APP }))).toMatchObject({ level: "warn", workspaceId: null, deleted: null, done: null });
+  });
+});
+
+describe("emailLine", () => {
+  const event = { evt: "email_sent", id: "3f0c5f0e-5f0e-4f0e-8f0e-3f0c5f0e5f0e", kind: "reset-password", attempts: 1, code: null, ms: 41.6, now: NOW, app: APP } as const;
+
+  it("is the row's id, the kind, the counts and a code", () => {
+    expect(JSON.parse(emailLine(event))).toEqual({ level: "info", evt: "email_sent", time: NOW.toISOString(), id: event.id, kind: "reset-password", attempts: 1, code: null, ms: 42, app: APP });
+  });
+
+  it.each([
+    ["email_sent", "info"],
+    ["email_retry", "warn"],
+    ["email_limited", "warn"],
+    ["email_failed", "error"],
+  ] as const)("%s is %s", (evt, level) => {
+    expect(JSON.parse(emailLine({ ...event, evt })).level).toBe(level);
+  });
+
+  it("drops an address, a link or a sentence in any field, and fields it does not know", () => {
+    for (const text of ["x@canary.test", "https://app.example.com/CANARY", "CANARY said no"]) {
+      const line = emailLine({ ...event, id: text, kind: text, code: text, ...{ to: text, subject: text } });
+      expect(line).not.toMatch(/canary/i);
+      expect(JSON.parse(line)).toMatchObject({ id: null, kind: null, code: null });
+    }
+  });
+});
+
+describe("emailStatusLine", () => {
+  const status = { transport: "http", failedLastDay: 0, waitingSeconds: 0, now: NOW, app: APP } as const;
+
+  it("is the transport and two counts, and warn once something is wrong", () => {
+    expect(JSON.parse(emailStatusLine(status))).toEqual({ level: "info", evt: "email_status", time: NOW.toISOString(), transport: "http", failedLastDay: 0, waitingSeconds: 0, app: APP });
+    expect(JSON.parse(emailStatusLine({ ...status, failedLastDay: 1 })).level).toBe("warn");
+    expect(JSON.parse(emailStatusLine({ ...status, waitingSeconds: 121 })).level).toBe("warn");
+  });
+});
+
+describe("emailTickLine", () => {
+  it("is a sanitized error, and warn for a lock timeout", () => {
+    const err = new DrizzleQueryError("update email_outbox -- CANARY-desc", ["CANARY-desc", "x@canary.test"], pgError());
+    const line = emailTickLine({ err, now: NOW, app: APP });
+    expect(line).not.toMatch(/canary/i);
+    expect(JSON.parse(line)).toMatchObject({ level: "error", evt: "email_tick", time: NOW.toISOString(), error: { name: "DrizzleQueryError", pgCode: "23505" }, app: APP });
+    expect(JSON.parse(emailTickLine({ err: Object.assign(new Error("x"), { code: "55P03" }), now: NOW, app: APP })).level).toBe("warn");
+  });
+});
+
+describe("accountDeletedLine", () => {
+  it("is the person's id and the time, and nothing else about them", () => {
+    const person = { userId: "u1", name: "CANARY", email: "canary@example.test" };
+    expect(JSON.parse(accountDeletedLine({ ...person, now: NOW, app: APP }))).toEqual({ level: "info", evt: "account_deleted", time: NOW.toISOString(), userId: "u1", app: APP });
   });
 });
 

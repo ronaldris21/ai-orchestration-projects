@@ -121,6 +121,14 @@ export const cases: Case[] = [
   dialog("a box that scrolls sideways", '<div style="width:100px;overflow-y:auto"><button style="margin-left:80px">End</button></div>', ['case: "End" sticks out of [role=dialog]']),
   dialog("a box marked data-scroll-x passes", '<div data-scroll-x style="width:100px;overflow-x:auto"><button style="margin-left:80px">End</button></div>', []),
   nothing("no open dialog", "<p>closed</p>", "case: nothing to check, no open dialog or popover matches [role=dialog]"),
+  {
+    name: "a dialog whose fade starts late is waited for",
+    html: page(`<style>[data-before]{opacity:0}</style><div role="dialog" data-before style="width:300px;transition:opacity 200ms"><button>Done</button></div>
+      <script>setTimeout(()=>document.querySelector("[role=dialog]").removeAttribute("data-before"),300)</script>`),
+    run: (p) => checkContained(p, "case", "[role=dialog]"),
+    expected: [],
+  },
+  nothing("a dialog that stays invisible", '<div role="dialog" style="opacity:0"><button>Done</button></div>', "case: nothing to check, [role=dialog] holds no visible control"),
   nothing("a dialog with no control", '<div role="dialog">Empty</div>', "case: nothing to check, [role=dialog] holds no visible control"),
   { name: "no items inserted", html: page(row("a", "Alpha")), run: (p) => thrown(checkItems(p, "case", { itemAttr: "data-row", items: [] })), expected: ["case: nothing to check, the scene lists no items"] },
   items("the ID attribute is gone", row("a", "Alpha") + row("b", "Bravo"), [alpha, bravo], ["case: Alpha: not drawn and in no group", "case: Bravo: not drawn and in no group"], { itemAttr: "data-gone" }),

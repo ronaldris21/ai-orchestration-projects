@@ -247,12 +247,11 @@ describe("team, workspace, profile and auth actions", () => {
   });
 
   it("rates", async () => {
-    const rate = { workspaceId: current.ctx!.workspace.id, rate: "50", currency: "USD", starts: "date", date: "2026-12-01" };
+    const rate = { rate: "50", currency: "USD", starts: "date", date: "2026-12-01" };
     await expectNoServerError((g) => settings.setDefaultRateAction(g));
     // An empty rate means "no rate".
     await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, rate: g })), { except: ["empty"] });
     await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, currency: g })), { answers: ["invalid", "conflict"] });
-    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, workspaceId: g })), { answers: ["invalid", "conflict"] });
     await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, starts: g, date: "" })));
     await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, date: g })));
     // 42 is a well-formed id that names no rate here.
@@ -261,7 +260,7 @@ describe("team, workspace, profile and auth actions", () => {
   });
 
   it("currency", async () => {
-    const change = { workspaceId: current.ctx!.workspace.id, from: "USD", to: "EUR", confirmed: true };
+    const change = { from: "USD", to: "EUR", confirmed: true };
     await expectNoServerError((g) => settings.setCurrencyAction(g));
     await expectNoServerError((g) => settings.setCurrencyAction({ ...change, to: g }), { answers: ["invalid"] });
     await expectNoServerError((g) => settings.setCurrencyAction({ ...change, from: g }), { answers: ["invalid", "conflict"] });

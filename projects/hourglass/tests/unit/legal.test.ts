@@ -12,6 +12,7 @@ import { INVITE_TTL_MS } from "@/server/members";
 import { UNDO_WINDOW_SECONDS } from "@/server/time-entries";
 import { WORKSPACE_GRACE_DAYS } from "@/server/workspace-deletion";
 import { backupsToPrune } from "../../scripts/lib/deploy/history";
+import { MAIN_COMPOSE, loadInfra, servicesOf } from "./helpers/compose-yaml";
 
 const UNBACKED = /certif|compli(ant|ance|es|ed)|guarant|encrypt|bank[\s-]?grade|100\s?(%|percent)/i;
 const at = (file: string) => fileURLToPath(new URL(`../../${file}`, import.meta.url));
@@ -96,8 +97,11 @@ describe("the numbers in the text are the numbers in the code", () => {
     const compose = read("infra/docker-compose.yml");
     expect(compose).toContain('options: { max-size: "10m", max-file: "5" }');
     expect(text).toContain("50 MB");
-    // Once the database log rotates, this sentence changes.
-    expect(compose.slice(compose.indexOf("x-db: &db"), compose.indexOf("x-app: &app"))).not.toContain("logging");
+    // The sentence about the database's log is about production's. db-prod has no limit until CLK-101's cutover creates
+    // its new container; CLK-101 changes this check and the sentence together, after its Phase 3.
+    const dbProd = servicesOf(loadInfra(MAIN_COMPOSE).js)["db-prod"];
+    expect(dbProd).toBeDefined();
+    expect(dbProd).not.toHaveProperty("logging");
     expect(text).toContain("so old lines can stay for a long time");
   });
 });

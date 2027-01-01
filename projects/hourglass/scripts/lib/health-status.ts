@@ -14,12 +14,41 @@ export function purgeLabel(lastDrainedAt: string | null | undefined, now: Date):
 /** The same for deleted workspaces that should be gone (CLK-445). Nothing when there are none or the image does not say. */
 export const overdueLabel = (overdue: number | null | undefined): string => (overdue ? ` workspace-purge=OVERDUE ${overdue}` : "");
 
-/** One line about the app on a port of this machine, from its /api/health. Any failure to answer is "down". */
-export async function appHealth(port: number, host = "127.0.0.1"): Promise<string> {
+export type EmailCounts = { transport: string; failedLastDay: number; waitingSeconds: number };
+
+/** The newest `email_status` line in a container's log. The app writes one at least every hour. Null when there is none. */
+export function lastEmailCounts(log: string): EmailCounts | null {
+  for (const line of log.split("\n").reverse()) {
+    if (!line.includes('"evt":"email_status"')) continue;
+    try {
+      const { transport, failedLastDay, waitingSeconds } = JSON.parse(line) as Record<string, unknown>;
+      if (typeof transport === "string" && typeof failedLastDay === "number" && typeof waitingSeconds === "number") return { transport, failedLastDay, waitingSeconds };
+    } catch {
+      // not a whole line: look at the one before
+    }
+  }
+  return null;
+}
+
+/**
+ * The `pnpm pipeline status` fragment for email. `/api/health` is public and says only `ok` or `late`; the counts come
+ * from the container's log. `?` is an image that predates the field.
+ */
+export function emailLabel(health: unknown, counts: EmailCounts | null): string {
+  if (health !== "ok" && health !== "late") return "email=?";
+  const parts = [`email=${health}`];
+  if (counts) parts.push(counts.transport);
+  if (counts && counts.failedLastDay > 0) parts.push(`failed=${counts.failedLastDay}`);
+  if (counts && counts.waitingSeconds > 0) parts.push(`waiting=${counts.waitingSeconds}s`);
+  return parts.join(" ");
+}
+
+/** One line about the app on a port of this machine, from its /api/health and, for email, its log. Any failure to answer is "down". */
+export async function appHealth(port: number, host = "127.0.0.1", emailCounts: EmailCounts | null = null): Promise<string> {
   try {
     const res = await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
-    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null }; workspacePurge?: { overdue?: number | null } };
-    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())}${overdueLabel(body.workspacePurge?.overdue)}`;
+    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null }; workspacePurge?: { overdue?: number | null }; email?: unknown };
+    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())}${overdueLabel(body.workspacePurge?.overdue)} ${emailLabel(body.email, emailCounts)}`;
   } catch {
     return "down";
   }

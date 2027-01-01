@@ -1,36 +1,19 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { deepImports, importsOf, isTest, read, READS_ENV, splitCode } from "../../../tests/unit/support/module-boundary";
 
 // The next product takes this folder as it is (README.md), so it may know nothing about this one, and the rest of the
 // app may reach it only through its index.
-const root = process.cwd();
 const FOLDER = "src/server/email/";
-const isCode = (f: string) => /\.[mc]?[jt]sx?$/.test(f);
-const isTest = (f: string) => /\.(test|spec)\.[jt]sx?$/.test(f);
-const under = (dir: string) => (existsSync(join(root, dir)) ? readdirSync(join(root, dir), { recursive: true, encoding: "utf8" }).filter(isCode).map((f) => join(dir, f)) : []);
-const read = (f: string) => readFileSync(join(root, f), "utf8");
+const { own, outside } = splitCode([FOLDER]);
 
-const own = under(FOLDER).filter((f) => !isTest(f));
-const outside = ["src", "scripts", "tests"].flatMap(under).filter((f) => !f.startsWith(FOLDER));
-
-/** What follows `from`, `import`, `import(`, `require(`. A call whose argument is not a plain string gives `<computed>`. */
-function importsOf(code: string): string[] {
-  const named = [...code.matchAll(/\b(?:from|import|require)\s*\(?\s*(["'`])([^"'`\n]*)\1/g)].map((m) => m[2] ?? "");
-  const computed = [...code.matchAll(/\b(?:import|require)\s*\(\s*(?!["'`\s])/g)].map(() => "<computed>");
-  return [...named, ...computed];
-}
-const ALLOWED = /^(server-only|node:(?!process$)[\w/]+|drizzle-orm(\/[\w-]+)*|zod|@\/db\/schema\/email-outbox|\.\/[\w-]+)$/;
+const ALLOWED = /^(server-only|node:(?!(process|module)$)[\w/]+|drizzle-orm(\/[\w-]+)*|zod|@\/db\/schema\/email-outbox|\.\/[\w-]+)$/;
 const foreignImports = (code: string) => importsOf(code).filter((i) => !ALLOWED.test(i));
 const PRODUCT_WORD = /hourglass|clockify|timer|tracker|billable|workspace|invite|password/i;
-const READS_ENV = /\bprocess\s*\??\.\s*env\b|\bprocess\s*(\?\.)?\s*\[|=\s*process\b/;
-const DEEP_IMPORT = /\bserver\/email\/|^(\.\/|(\.\.\/)+)email\/|^@\/server\/email\./;
-const deepImports = (code: string) => importsOf(code).filter((i) => DEEP_IMPORT.test(i));
 const TABLE = /\bemailOutbox\b|\bemail_outbox\b/;
 
 describe("the email folder knows nothing about the product", () => {
   it("finds the files it guards", () => {
-    expect(own).toEqual(expect.arrayContaining(["message", "settings", "seal", "sender", "outbox", "worker", "index"].map((f) => `${FOLDER}${f}.ts`)));
+    expect(own).toEqual(expect.arrayContaining(["message", "settings", "seal", "sender", "outbox", "worker", "mailbox", "http-sender", "index"].map((f) => `${FOLDER}${f}.ts`)));
     expect(outside.length).toBeGreaterThan(200);
   });
 
@@ -44,7 +27,7 @@ describe("the email folder knows nothing about the product", () => {
 
 describe("the rest of the app", () => {
   it("imports only the index", () => {
-    expect(outside.filter((f) => deepImports(read(f)).length > 0)).toEqual([]);
+    expect(outside.filter((f) => deepImports(read(f), f, FOLDER).length > 0)).toEqual([]);
   });
 
   it("never names the table", () => {
@@ -64,6 +47,11 @@ describe("the scans see what they should", () => {
     'export * from "@/config/navigation";',
     'import "better-auth";',
     'import { env } from "node:process";',
+    'import { createRequire } from "node:module";',
+    'import { a } from /* why */ "@/server/auth";',
+    'import { a } from // why\n  "@/server/auth";',
+    'const a = await import(/* why */ "@/server/auth");',
+    "const a = await import(/* why */ name);",
     'const a = await import("@/server/auth");',
     "const a = await import(`@/server/${name}`);",
     "const a = await import(name);",
@@ -89,22 +77,27 @@ describe("the scans see what they should", () => {
     expect(code).toMatch(PRODUCT_WORD);
   });
 
-  it.each(["process.env.A", "process?.env", 'process["env"]', "const { env } = process;", "globalThis.process.env"])("a read of the environment: %s", (code) => {
+  it.each(["process.env.A", "process?.env", 'process["env"]', "const { env } = process;", "globalThis.process.env", "process!.env", "const { env } = globalThis.process;", 'process!["env"]'])("a read of the environment: %s", (code) => {
     expect(code).toMatch(READS_ENV);
   });
 
   it.each([
-    'import { a } from "@/server/email/seal";',
-    'import { a } from "./email/seal";',
-    'import { a } from "../../src/server/email/seal";',
-    'export * from "@/server/email/outbox";',
-    'const a = await import("../server/email/outbox");',
-  ])("an import past the index: %s", (code) => {
-    expect(deepImports(code)).toHaveLength(1);
+    ["src/app/page.tsx", 'import { a } from "@/server/email/seal";'],
+    ["src/app/page.tsx", 'import { a } from "@/server//email/seal";'],
+    ["src/server/mailer.ts", 'import { a } from "./email/seal";'],
+    ["tests/unit/a.test.ts", 'import { a } from "../../src/server/email/seal";'],
+    ["src/app/page.tsx", 'export * from "@/server/email/outbox";'],
+    ["src/lib/a.ts", 'const a = await import("../server/email/outbox");'],
+  ])("an import past the index, in %s: %s", (file, code) => {
+    expect(deepImports(code, file, FOLDER)).toHaveLength(1);
   });
 
-  it.each(['import { a } from "@/server/email";', 'import { a } from "./email";', 'import { a } from "@/db/schema/email-outbox";'])("an import of the index: %s", (code) => {
-    expect(deepImports(code)).toEqual([]);
+  it.each([
+    ["src/app/page.tsx", 'import { a } from "@/server/email";'],
+    ["src/server/mailer.ts", 'import { a } from "./email";'],
+    ["src/db/schema/index.ts", 'export * from "@/db/schema/email-outbox";'],
+  ])("no import past the index, in %s: %s", (file, code) => {
+    expect(deepImports(code, file, FOLDER)).toEqual([]);
   });
 
   it.each(["db.select().from(emailOutbox)", "sql`delete from email_outbox`"])("the table: %s", (code) => {

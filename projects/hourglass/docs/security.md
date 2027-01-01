@@ -73,7 +73,7 @@ Rule: an invite is valid only while its sender may still give its role (`mayInvi
 
 ## Email (CLK-452)
 
-Rule: a message holds an address and often a link that opens an account, so nobody reads either from a log, an error, the database or a backup. `src/server/email/` builds, seals and sends; the rest of the app imports only its index. Nothing uses it yet: the settings, the senders and the mailbox come in the next parts.
+Rule: a message holds an address and often a link that opens an account, so nobody reads either from a log, an error, the database or a backup. `src/server/email/` builds, seals and sends; the rest of the app imports only its index. `src/server/mailer.ts` is the only file that reads its settings. Production has no transport until the owner sets one, and no feature sends a message yet.
 
 | area | threat | control | test (`src/server/email/`, `tests/integration/`) |
 |---|---|---|---|
@@ -81,15 +81,21 @@ Rule: a message holds an address and often a link that opens an account, so nobo
 | link | A forged `Host` header or a wrong setting sends the person to another site | The link must start with the app's configured origin, compared after parsing. The error doesn't repeat it | `message.test.ts` "refuses the link" |
 | waiting message | Someone reads the database or a backup | AES-256-GCM with a key derived from the app's secret. The address is stored only as an HMAC. The content is deleted once the message is sent or given up, and a CHECK refuses a settled row that still has it | `seal.test.ts` "shows nothing of the message"; `email-outbox.test.ts` "no column of a waiting row" |
 | waiting message | A sealed message is copied onto another row | The row id is part of the encryption | `seal.test.ts` "can't be opened on another row" |
-| settings | The test mailbox, which anyone can read, is on in production | It is refused unless the caller allows it for this environment | `settings.test.ts` "gives the mailbox only where" |
+| mailbox | The test mailbox, which anyone can read, is on in production | An allow-list of environments; production, an unset and an unknown one are refused, and the server doesn't start. Compose sets it for app-dev and app-test only | `src/server/mailer.test.ts` "where the mailbox is allowed"; `src/instrumentation.test.ts`; `tests/unit/compose-email.test.ts` |
+| mailbox | The page that reads it answers where there is none | A 404 unless the transport is the mailbox | `src/app/api/mailbox/route.test.ts` "is not there without the mailbox" |
 | settings | The deploy rehearsal, which runs on a copy of real data, sends that mail again | Every transport is refused there | `settings.test.ts` "refuses every transport in the deploy rehearsal" |
-| settings | An incomplete setup looks healthy and loses mail, or an error shows a key | The app refuses the settings and names them, never a value. The address must be https | `settings.test.ts` |
+| settings | An incomplete setup looks healthy and loses mail, or an error shows a key | The app refuses the settings and names them, never a value. The address must be https | `settings.test.ts`; `src/instrumentation.test.ts` |
+| provider key | It goes to another server, or over an open connection | One configured `https` address. A redirect is an error, not followed, so the key and the message go nowhere else | `http-sender.test.ts`; `settings.test.ts` "refuses a wrong" |
+| provider key | It reaches the log | No error or line shows a setting's value, and the log removes the values of settings whose name says key | `mailer.test.ts` "shows no value"; `src/lib/error-log.test.ts` "secretValues" |
+| health | The public health answer tells a stranger which provider is used, or how much mail waits or fails | It says `ok` or `late` and nothing else. The rest is in the log | `mailer.test.ts` "mailHealth"; `tests/e2e/health.spec.ts` |
+| sender | Invisible characters turn the sender's name around | They are refused in `EMAIL_FROM` | `settings.test.ts` "refuses a wrong" |
 | sending | The provider is slow or down, and a request or a transaction waits for it | The message is a row of the caller's transaction. A worker sends it with no transaction open, 10 s at most, and tries again until it expires | `email-worker.test.ts` "a sender that never answers" |
-| sending | The process dies after sending, or two processes run during a swap, and a message goes out twice | A claim skips rows another worker holds and leases its own for 60 s. Every attempt uses the row id as the idempotency key, and a late answer can't change a newer attempt | `email-worker.test.ts` "two workers and a crash" |
-| sending | A provider's answer repeats the address, and it reaches the log or a column | Only a code and an id of our own shape are kept | `email-worker.test.ts` "no log line, status or column" |
+| sending | The process dies after sending, or two processes run during a swap, and a message goes out twice | A claim skips rows another worker holds and leases its own for 60 s. Every attempt uses the row id as the idempotency key, and a late answer can't change a newer attempt. A send may take at most half the lease | `email-worker.test.ts` "two workers and a crash", "the lease" |
+| sending | A message expires while it is being sent, and another process marks it failed | It is left alone until the lease ends | `email-worker.test.ts` "a message that expires" |
+| sending | A provider's answer repeats the address, and it reaches the log or a column | Only a code and an id of our own shape are kept, and a log line takes nothing else | `email-worker.test.ts` "no log line, status or column"; `src/lib/error-log.test.ts` "emailLine"; `tests/integration/mailer.test.ts` |
 | limits | The app is used to flood someone's inbox, or one kind of message uses up the provider's quota | Per address 5 an hour and 10 a day, counted under a lock in Postgres, and a cap per kind. The numbers are the caller's | `email-outbox.test.ts` "limits" |
 
-Accepted: requests in flight can pass the cap per kind by a few, because that count takes no lock.
+Accepted: requests in flight can pass the cap per kind by a few, because that count takes no lock. Delivery is at least once: after a lost answer the message is sent again under the same key, and the provider drops the second. Anybody who reaches app-test or app-dev can read its mailbox; both hold demo data and listen on loopback only.
 
 ## Workspace settings (CLK-352)
 
@@ -144,7 +150,7 @@ Rule: an event counts only when Stripe signed its exact bytes with our secret in
 
 ## Deleting a workspace (CLK-444)
 
-Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Only the owner sets the date, in Settings, and it is 14 days ahead (`src/server/workspace-deletion.ts`, CLK-445); `src/server/workspace-contents.ts` ends the running timers.
+Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Two things set the date: the owner in Settings, 14 days ahead (`src/server/workspace-deletion.ts`, CLK-445), and the deletion of its owner's account, a minute ahead (below). In Settings, `src/server/workspace-contents.ts` ends the running timers.
 
 | area | threat | control | test (`tests/integration/workspace-purge.test.ts` unless named) |
 |---|---|---|---|
@@ -154,6 +160,7 @@ Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at on
 | delete | One wrong click takes a team's records | The name has to be typed, the server compares it too, and nothing is removed for 14 days. The members get no email yet | the same file, "a wrong name" |
 | delete | It is sent twice | The second finds no live workspace, and the date stays | the same file, "asks twice" |
 | delete | Somebody learns how much a workspace holds | The counts are read through the caller's own membership as owner | the same file, "is told to nobody else" |
+| delete | It crosses the deletion of the owner's or a member's account | Both lock the workspace's row first, then memberships, then timers. Whichever comes first counts, and a workspace that is already deleted keeps its date, also when its owner's account goes: then nobody can restore it | `tests/integration/workspace-account-deletion.test.ts` |
 | restore | Someone restores a workspace that isn't theirs, or learns its name | Only its owner, by the person of the session: the list is read through their membership, and a restore reads the role from the locked membership row. Every refusal is the same sentence (`restoreWorkspace`, CLK-446) | `tests/integration/workspace-restore.test.ts` "a refusal says the same to everyone"; "the role that counts" |
 | restore | A workspace that has lost rows comes back | A restore needs the date ahead, the purge needs it passed, and both hold the workspace's row lock. The restore reads the clock in a statement after the lock, because Postgres does not check a condition again after a wait for a lock alone | the same file, "while the purge runs" |
 | restore | The owner deletes the account after the workspace | The date stands and nobody can restore it: only the owner could delete it, so nobody is given their rights. Both lock the workspace, then the membership, so one of them wins; after a restore the account deletion is refused, because the person owns a shared workspace | the same file, "an owner who then deletes their account" |
@@ -169,6 +176,26 @@ Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at on
 | log | A customer's text reaches the log | The line has the workspace's id, counts, the time and a sanitized error | `src/lib/error-log.test.ts` "workspacePurgeLine", "the other lines about a deleted workspace" |
 
 Accepted: after a rollback to a version that does not know the column, a hidden workspace whose removal has not started is visible again until the next deploy, and nothing is purged meanwhile. An email about a workspace that was queued before its deletion is still sent, with its name and perhaps a link that no longer works; nothing in the app queues one today (`docs/operations.md`, "Workspace purge").
+
+## Deleting an account (CLK-447)
+
+Rule: the person goes and the team's hours stay. One transaction (`src/server/account-deletion.ts`) deletes what opens the account (every sign-in method, session and pending link), every membership and every invite to the address, and empties the `user` row: "Deleted person" and four characters of its random id, a made-up address, default settings, `deleted_at`. Entries, rates and "created by" keep pointing to that id. A workspace the person owns alone is deleted a minute later; one with other people in it refuses the deletion. No page calls it yet (CLK-448).
+
+| area | threat | control | test (`tests/integration/account-deletion.test.ts`, races in `account-deletion-races.test.ts`) |
+|---|---|---|---|
+| caller | A session left open is used to delete the account | The password is checked again, in the login limiter's budget | "a wrong password, counted with the logins" |
+| caller | A request deletes somebody else | Whose account it is comes from the session; there is no parameter for it | "touches nobody else's row": every table before and after |
+| session | A login that had the password accepted just before gets in | Its session waits for the `user` row. Then the credential is gone, so the login is refused; a session made without a password is deleted by the hook in `src/server/auth.ts` | "a login at the same moment" (three) |
+| person | A request in flight brings the name back, starts a timer, adds an entry for the person, creates or joins a workspace | `holdAccount` in each of those transactions, and `deleted_at` in the profile's `WHERE` | "a request of the same person behind the deletion" |
+| workspace | Somebody joins while the workspace is judged "owned alone" | People are counted once the sender's membership is locked, which every accept needs | "who accepts an invite to the person's own workspace is counted" |
+| team | Hours or amounts change | Entries and rates are not touched, but for a running timer, which is stopped | "stay, with the same totals and amounts" |
+| person | The name or the address is still somewhere | The row is emptied, invites to the address are deleted, and the export leaves the address out | "leaves no name, address, picture or time zone in any column" |
+| person | A new table or column keeps something about the person | The test fills every column of `user` and knows every column that points to it | "every column that points to a person is known" |
+| address | Whoever signs up with the freed address gets what the old account had | A new id. Only pending invites are found by address, and they are deleted | "signs up again as somebody new" |
+| all | It stops halfway | One transaction. A lost connection or an error in the last statement leaves every row as it was | "an error at the last step"; "whose connection is lost in the middle" |
+| locks | It crosses a role change, a removal or another deletion | One lock order (`docs/schema-contract.md`, "Money"), 5 s per lock; a deadlock all the same is answered "busy" | "somebody else's change at the same moment"; "answers busy" |
+
+Accepted: what people wrote in descriptions stays, because it is the team's record. Three requests in flight are still saved, with the random id alone: an invite the person sends (it can't be used without its sender), the undo record of an entry they delete (gone within minutes), and who added an entry for somebody else. The limiter's row for the address (a digest) stays up to 24 hours and the email module's (a keyed digest) 30 days. Backups keep the person until newer ones replace them, and a restore brings them back until the steps in `docs/operations.md`, "Restore", are done. A subscription of a workspace that goes is not cancelled by this: that has to be built before billing is switched on.
 
 ## Stop (CLK-354)
 
