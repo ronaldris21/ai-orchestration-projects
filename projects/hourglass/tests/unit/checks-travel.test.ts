@@ -59,6 +59,7 @@ function closure(seeds: readonly string[], source = read): Map<string, string> {
 
 const machineryIn = (files: Map<string, string>) => [...files].filter(([file]) => MACHINERY.test(file)).map(([file, from]) => `${from} -> ${file}`);
 
+/** Ports that stand for one thing only. 3000 is also what the server listens on inside a container, and a usual timeout. */
 const isPort = (n: number) =>
   [...Object.values(PORTS.db), PORTS.app.testing, PORTS.app.production].includes(n as never) || (n >= PORTS.previews.from && n <= PORTS.previews.to);
 
