@@ -29,7 +29,7 @@ const listedFields = z.object({ account: z.string().min(1).max(64), goes: z.arra
 export async function deleteAccountAction(_prev: DeleteState, form: FormData): Promise<DeleteState> {
   const s = await getSession();
   if (!s) redirect(LOGIN);
-  const listed = listedFields.safeParse({ account: form.get("account"), goes: form.getAll("goes") });
+  const listed = listedFields.safeParse(form instanceof FormData ? { account: form.get("account"), goes: form.getAll("goes") } : null);
   const res = listed.success
     ? await deleteMyAccount(s, field(form, "password"), listed.data, { headers: await headers(), ip: await clientIp() })
     : ({ ok: false, code: "page-outdated" } as const);

@@ -75,6 +75,10 @@ describe("deleteAccountAction", () => {
     expect(server.deleteMyAccount).not.toHaveBeenCalled();
   });
 
+  it("takes what is no form at all for an old page", async () => {
+    expect((await deleteAccountAction(undefined, "x" as unknown as FormData))?.error).toBe(OUTDATED);
+  });
+
   it("clears the cookie, then shows the last page", async () => {
     expect(await press({ ok: true }, "the password")).toBeNull();
     expect(seen.steps).toEqual(["cookie cleared", "go to /account/deleted"]);
