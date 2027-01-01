@@ -5,7 +5,6 @@ import type { Message, News, Reading, WatchConfig, WatchState, Words } from "./t
 const CORE_WORDS: Words = {
   no_reading: () => "the check gave no answer",
   bad_mask: () => "not checked, and nothing says why",
-  gone: () => "an answer that was there before is missing",
   state_unreadable: () => "the saved state of the watch cannot be read",
   state_unsaved: () => "the state of the watch cannot be saved",
 };

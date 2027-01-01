@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isSeverity } from "./judge";
 import type { TopicState, WatchState } from "./types";
 
 const STATE = "watch.json";
@@ -14,7 +15,6 @@ export const emptyState = (): WatchState => ({ v: 1, lastPassAt: null, seen: [],
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isTime = (v: unknown) => typeof v === "string" && !Number.isNaN(Date.parse(v));
 const isTimeOrNull = (v: unknown) => v === null || isTime(v);
-const isSeverity = (v: unknown) => v === "look" || v === "bad";
 
 function isTopic(v: unknown): v is TopicState {
   if (!isRecord(v)) return false;

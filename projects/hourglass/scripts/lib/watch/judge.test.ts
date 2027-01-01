@@ -220,14 +220,20 @@ describe("judge: the all-clear", () => {
 });
 
 describe("judge: not there yet, checks that stopped, and what is not handed over", () => {
-  it("is no fault for what was never shown, and one for what was", () => {
+  it("is no fault when something is not there yet", () => {
     const w = watch();
     w.every(0, 60, () => [absent()]);
-    expect(w.told).toEqual([]);
     w.pass(60, ok());
-    w.pass(65, absent());
-    expect(w.pass(70, absent())).toEqual([`opened ${TOPIC}`]);
-    expect(w.topic()).toMatchObject({ facts: [{ code: "gone" }] });
+    w.every(65, 125, () => [absent()]);
+    expect(w.told).toEqual([]);
+  });
+
+  it("is no all-clear for a fault that was read", () => {
+    const w = watch();
+    w.pass(0, fault(TOPIC, { atOnce: true }));
+    w.every(5, 180, () => [absent()]);
+    expect(w.kinds()).toEqual(["opened"]);
+    expect(w.topic()).toMatchObject({ open: true, facts: [{ code: "down" }] });
   });
 
   it("closes what only a broken check had opened, once it says not there yet", () => {

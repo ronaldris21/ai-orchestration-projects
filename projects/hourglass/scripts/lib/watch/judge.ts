@@ -12,13 +12,13 @@ const LONG_QUIET_MS = 2 * HOUR;
 const REOPEN_MS = 6 * HOUR;
 
 /** Faults the core makes up when a check gave no usable answer. */
-const UNREAD = ["no_reading", "bad_mask", "gone"] as const;
+const UNREAD = ["no_reading", "bad_mask"] as const;
 type Unread = (typeof UNREAD)[number];
 type FaultReading = Extract<Reading, { verdict: "fault" }>;
 
 const unread = (topic: string, code: Unread): FaultReading => ({ topic, verdict: "fault", severity: "look", facts: [{ code }], atOnce: false });
 const isUnread = (facts: readonly Fact[]) => facts.length > 0 && facts.every((f) => (UNREAD as readonly string[]).includes(f.code));
-const isSeverity = (v: unknown): v is Severity => v === "look" || v === "bad";
+export const isSeverity = (v: unknown): v is Severity => v === "look" || v === "bad";
 const rank = (s: Severity | null) => (s === "bad" ? 2 : s === "look" ? 1 : 0);
 
 function cleanFact(raw: unknown): Fact {
@@ -124,12 +124,13 @@ function onQuiet(t: TopicState, canClose: boolean, now: Date): TopicState {
   return { ...t, open: false, quietSince: null, firstSeenAt: null, closedAt: now.toISOString(), tell: t.toldAt === null ? null : "clear" };
 }
 
-function step(before: TopicState | undefined, reading: Reading, seen: ReadonlySet<string>, now: Date): TopicState | undefined {
+function step(before: TopicState | undefined, reading: Reading, now: Date): TopicState | undefined {
   const t = before && notAhead(before, now);
   if (reading.verdict === "masked") return t;
   if (reading.verdict === "fault") return onFault(t ?? fresh(), reading, now);
-  if (reading.verdict === "not-there-yet" && seen.has(reading.topic)) return onFault(t ?? fresh(), unread(reading.topic, "gone"), now);
-  return t && onQuiet(t, reading.verdict === "ok" ? reading.canClose : true, now);
+  if (reading.verdict === "ok") return t && onQuiet(t, reading.canClose, now);
+  // "Not there yet" is no fault, and no all-clear for a fault that was read. It does end one that only a broken check opened.
+  return t && (t.open && !isUnread(t.facts) ? t : onQuiet(t, true, now));
 }
 
 /** A closed topic is remembered while it can still count as "came back soon". */
@@ -148,14 +149,12 @@ function newsOf(topics: Record<string, TopicState>, now: Date): News[] {
 
 /** Moves each topic on. A topic that no probe declares any more is forgotten. */
 export function judge(state: WatchState, readings: readonly Reading[], now: Date): { state: WatchState; news: News[] } {
-  const seen = new Set(state.seen);
   const topics: Record<string, TopicState> = {};
   for (const reading of readings) {
-    const next = step(state.topics[reading.topic], reading, seen, now);
-    if (reading.verdict === "ok" || (reading.verdict === "fault" && !isUnread(reading.facts))) seen.add(reading.topic);
+    const next = step(state.topics[reading.topic], reading, now);
     if (next && worthKeeping(next, now)) topics[reading.topic] = next;
   }
-  return { state: { ...state, seen: [...seen].sort(), topics }, news: newsOf(topics, now) };
+  return { state: { ...state, topics }, news: newsOf(topics, now) };
 }
 
 /** The news was handed over. */

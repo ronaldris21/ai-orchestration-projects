@@ -16,8 +16,10 @@ export type ReadContext = {
   now: Date;
   /** Aborted when the pass is over. */
   signal: AbortSignal;
-  /** Topics that have had a clear answer before: for them, "not there yet" is a fault. */
+  /** Keys given to `saw` in earlier passes. A probe answers "not there yet" only for what it never saw. */
   seen: ReadonlySet<string>;
+  /** Call when something that may not exist everywhere was there (a field, a folder). Kept only when the probe answers. */
+  saw(key: string): void;
   /** Where to start reading events: 60 minutes back, or the last good read when that is longer ago, at most 24 hours. */
   windowStart(source: string): Date;
   /** Call after `source` was read in full, up to `now`. Kept only when the probe also answers. */
@@ -55,6 +57,7 @@ export type TopicState = {
 export type WatchState = {
   v: 1;
   lastPassAt: string | null;
+  /** What probes have seen, by their own keys. */
   seen: string[];
   /** Source → the last good read. */
   readAt: Record<string, string>;

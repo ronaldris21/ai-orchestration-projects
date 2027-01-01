@@ -9,7 +9,6 @@ import type { Message, Probe, ReadContext, Reading, WatchConfig } from "./types"
 const MIN = 60_000;
 const at = (minute: number) => new Date(Date.UTC(2027, 0, 1) + minute * MIN);
 const TOPIC = "production/app";
-const BOTH = ["machine/watch", TOPIC];
 
 let dir: string;
 let sent: Message[];
@@ -190,14 +189,19 @@ describe("runPass", () => {
     expect(starts).toEqual([60, 60, 195, 295, 24 * 60]);
   });
 
-  it("tells a probe which topics have answered before", async () => {
+  it("remembers what a probe saw, once the probe has answered", async () => {
     const seen: string[][] = [];
+    let answer = false;
     const reads = probe(async (ctx) => {
       seen.push([...ctx.seen]);
+      ctx.saw("production/health.email");
+      if (!answer) throw new Error("no");
       return [{ topic: TOPIC, verdict: "ok", canClose: true }];
     });
     await pass(config([reads]), 0);
+    answer = true;
     await pass(config([reads]), 5);
-    expect(seen).toEqual([[], BOTH]);
+    await pass(config([reads]), 10);
+    expect(seen).toEqual([[], [], ["production/health.email"]]);
   });
 });

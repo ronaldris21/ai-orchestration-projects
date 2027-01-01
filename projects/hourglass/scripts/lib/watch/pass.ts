@@ -35,6 +35,7 @@ function windowStart(readAt: string | undefined, now: Date): Date {
 
 async function readAll(probes: Probe[], state: WatchState, now: Date) {
   const readAt = { ...state.readAt };
+  const saw = new Set(state.seen);
   const abort = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   const over = new Promise<never>((_, reject) => {
@@ -47,22 +48,25 @@ async function readAll(probes: Probe[], state: WatchState, now: Date) {
   const results = await Promise.allSettled(
     probes.map(async (probe) => {
       const done: string[] = [];
+      const found: string[] = [];
       const readings = await Promise.race([
         probe.read({
           now,
           signal: abort.signal,
           seen,
           windowStart: (source) => windowStart(state.readAt[source], now),
+          saw: (key) => void found.push(key),
           readDone: (source) => void done.push(source),
         }),
         over,
       ]);
       for (const source of done) readAt[source] = now.toISOString();
+      for (const key of found) saw.add(key);
       return readings;
     }),
   );
   clearTimeout(timer);
-  return { results, readAt };
+  return { results, readAt, seen: [...saw].sort() };
 }
 
 function save(dir: string, state: WatchState): boolean {
@@ -102,10 +106,10 @@ async function pass(config: WatchConfig, opts: Options, now: Date): Promise<Exit
   const stored = readState(config.stateDir);
   const before = stored === null || stored === "unreadable" ? emptyState() : stored;
   const probes = [...config.probes, ownProbe(stored === "unreadable")];
-  const { results, readAt } = await readAll(probes, before, now);
+  const { results, readAt, seen } = await readAll(probes, before, now);
   const readings = mergeReadings(probes, results);
   const judged = judge(before, readings, now);
-  let state: WatchState = { ...judged.state, lastPassAt: now.toISOString(), readAt };
+  let state: WatchState = { ...judged.state, lastPassAt: now.toISOString(), readAt, seen };
 
   if (opts.dryRun) {
     for (const reading of readings) opts.log(readingLine(reading, config.words));
