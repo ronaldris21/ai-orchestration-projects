@@ -17,6 +17,7 @@ db-url-parser-differential	db-url-redirect-by-client	projects/hourglass/src/db/t
 detached-branch-recorded-as-	-	none
 doc-drift-from-dependency	-	none
 double-submit-toggle	-	none
+env-file-committed	-	$AI_SETUP_ROOT/bin/ai-first-commit (test: ai-setup/tests/ai-first-commit-cases.sh)
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
 gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base, ai-risk, ai-batch-check (tests: ai-setup/tests/ai-batch-check-cases.sh, ai-hook-mix-cases.sh, ai-guard-cases.sh, ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh, ai-risk-cases.sh)
 gate-outlasts-hook-timeout	slow-gate-allows	$AI_SETUP_ROOT/bin/ai-guard (one time limit for all merges of a command, under the hook timeout in hooks/hooks.json; test: ai-setup/tests/ai-guard-cases.sh)
@@ -47,6 +48,7 @@ script-inline-injection	un-nonced-script,csp-collector-bypassed,unsafe-inline-ad
 secret-in-output	-	bin/ai-guard (transcript leaks); per-tool scrub tests for artifacts
 server-error-leaks-data	log-leak,error-message-in-log	projects/hourglass/tests/e2e/error-logging.spec.ts (e2e log guard), projects/hourglass/eslint.config.mjs (no-console)
 settle-wait-from-own-config	deploy-settle-from-run-options	tests/unit/no-real-deploy-lock.test.ts (N2: only DEPLOY_SETTLE_MS; N3: acquireLock(DEPLOY_LOCK) with no options), scripts/lib/deploy/guard.test.ts (G4/G5)
+setup-sweeps-existing-work	-	$AI_SETUP_ROOT/bin/ai-first-commit (test: ai-setup/tests/ai-first-commit-cases.sh)
 shared-default-session	-	none
 shell-knows-product	shell-imports-product,logo-in-shell	projects/hourglass/src/components/shell/boundary.test.ts
 skipped-self-review	no-review-and-simplify,self-review-skipped	$AI_SETUP_ROOT/bin/ai-review-gate (called by bin/ai-guard on gh pr ready; test: ai-setup/tests/ai-review-gate-cases.sh)

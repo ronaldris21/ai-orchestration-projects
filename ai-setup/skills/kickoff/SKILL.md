@@ -4,7 +4,7 @@ description: "Set up a new project folder for an ai-setup team: config, tracker,
 disable-model-invocation: true
 ---
 
-Run from the repo root with the project folder as the argument (`projects/<name>`). The repo root holds the shared setup; each product lives in its own folder under `projects/`. A new, empty git repository is enough to start. Replace `<name>` and `<slug>` in the commands and run the blocks in order. The plugin's folder is already written into them, so no variable needs to be set.
+Run from the repo root with the project folder as the argument (`projects/<name>`). The repo root holds the shared setup; each product lives in its own folder under `projects/`. A new, empty git repository is enough to start. Replace `<name>` and `<slug>` in the commands and run the blocks in order. The plugin's folder is already written into them, so no variable needs to be set. If you opened this file by its path and the commands still start with a variable, write the plugin's folder there yourself: the one that holds `bin/` and `skills/`.
 
 1. **Preflight**. Docker must be running. GitHub is optional: without a remote, the team works on local branches.
 
@@ -46,27 +46,22 @@ Run from the repo root with the project folder as the argument (`projects/<name>
    else echo "treehouse is not installed, so no treehouse.toml was made"; fi
    ```
 
-8. **First commit and branches**. Tickets branch from `dev`, releases go `dev` → `testing` → `main`. The second block commits what is staged plus what steps 2, 6 and 7 wrote, so first list what is there and stage what steps 4 and 5 wrote (never an env file):
+8. **First commit and branches**. Tickets branch from `dev`, releases go `dev` → `testing` → `main`. First look at what is there; no env file may show up in this list:
 
    ```bash
    git status --short --untracked-files=all
    ```
 
    ```bash
-   if git rev-parse -q --verify refs/heads/dev >/dev/null || git rev-parse -q --verify refs/remotes/origin/dev >/dev/null; then
-     echo "dev exists, so nothing is committed here: take these files through a ticket branch and its PR into dev"
-   else
-     git rev-parse -q --verify HEAD >/dev/null || git symbolic-ref HEAD refs/heads/main
-     for f in projects/<name> .claude/rules .claude/settings.json human-required .ai-slot-include treehouse.toml; do
-       [ ! -e "$f" ] || git add -- "$f"
-     done
-     git diff --cached --quiet || git commit -m "chore: set up ai-setup for <name>"
-     for b in main testing dev; do git show-ref -q --verify "refs/heads/$b" || git branch "$b"; done # dev last: it marks the step done
-   fi
-   if git remote get-url origin >/dev/null 2>&1 && ! git rev-parse -q --verify refs/remotes/origin/dev >/dev/null; then
-     git push -u origin main dev testing
-   fi
+   "${CLAUDE_PLUGIN_ROOT}/bin/ai-first-commit" projects/<name>
    ```
+
+   In a new repository (nobody else's commit, here or on a remote) it commits everything under `projects/<name>` and what steps 2, 6 and 7 wrote at the root, makes `main`, `dev` and `testing` at that commit, and pushes the three when there is an `origin`. What steps 4 and 5 wrote elsewhere stays out and goes through a ticket branch. Its exit code says what comes next:
+
+   - **0**: done. It can run again and then changes nothing.
+   - **3**: the repository already holds work, a README made by GitHub included. Nothing was changed. Follow the steps it prints: a setup branch, a pull request, and after the merge the owner makes `dev` and `testing` from the default branch. Step 9 can start meanwhile; builders wait for `dev`.
+   - **4**: nothing was changed. Fix what it names (an env file, something else staged, a remote that did not answer), then run it again.
+   - **1**: a git command failed and nothing was pushed. Fix what git says, then run it again.
 
 9. **Backlog**: the orchestrator writes the M0 platform tickets itself (scaffold, deploy pipeline, auth), since nothing exists yet for the PM to judge. In parallel, the PM runs `/ai-setup:clone-map` (for a clone) or turns owner requests into M1+ tickets. After kickoff, only the PM creates tickets. Every ticket ID, the orchestrator's M0 tickets included, comes from the first command below: it prints the ID and reserves `<ID>-<slug>.md`, and you write the ticket over that file (`${CLAUDE_PLUGIN_ROOT}/rules/TICKETS.md`). Every log line starts with the UTC time the second one prints.
 

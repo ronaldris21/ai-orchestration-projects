@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# ai-first-commit projects/<name>
+# Kickoff's last setup step: one commit on main of what kickoff wrote, the branches dev and testing at it, and a push of
+# the three to origin, all or none. It acts only in a new repository, and no option or variable skips that check:
+#   - there is no commit and no ref here, or the only commit is this script's own (so a stopped run can be finished) and
+#     every branch and tag is at it;
+#   - every remote, at each of its addresses, answers and lists no branch, or only main, dev and testing at that commit.
+# What it commits: everything git does not ignore under projects/<name> and human-required/, and .ai-slot-include,
+# treehouse.toml, .claude/settings.json and .claude/rules/<name>-*.md. It names whatever else is left uncommitted.
+# It never commits an env file (.env*, *.env, at any depth; .env.example and .env.sample are allowed) and never opens one.
+# Exit: 0 done, or it was done before.
+#       1 a git command failed, or a git hook changed the commit: nothing was pushed. Run it again once that is fixed.
+#       2 wrong use, or kickoff's bootstrap has not run for that folder. Nothing changed.
+#       3 the repository already holds work. Nothing changed; it prints the way by a setup branch and a pull request.
+#       4 something to fix first, which it names: a remote that did not answer, another staged file, an env file, a
+#         git-ignored setup file, a repository inside the project. Nothing changed. Fix it and run it again.
+set -euo pipefail
+say() { printf 'ai-first-commit: %s\n' "$*" >&2; }
+die() { local code=$1; shift; say "$@"; exit "$code"; }
+if [ $# -ne 1 ] || [ -z "$1" ] || [[ $1 == -* ]]; then die 2 "usage: ai-first-commit projects/<name>"; fi
+. "$(cd "$(dirname "$0")" && pwd)/_ai-lib.sh"
+# A git hook or a caller may name another repository or index.
+unset $(git rev-parse --local-env-vars)
+proj=$(cd "$1" 2>/dev/null && pwd -P) || die 2 "there is no folder $1"
+root=$(git -C "$proj" rev-parse --show-toplevel) || die 2 "$1 is not in a git repository"
+rel=$(git -C "$proj" rev-parse --show-prefix); rel=${rel%/}; name=${rel##*/}
+[ -n "$rel" ] || die 2 "$1 is a repository root: name the project's folder, projects/<name>"
+[ -f "$proj/.ai-setup/config.json" ] || die 2 "$rel has no .ai-setup/config.json: run ai-bootstrap first"
+cd "$root"
+subject="chore: set up ai-setup for $name"
+tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
+
+in_scope() {
+  case "$1" in
+    "$rel"/*|human-required/*|.ai-slot-include|treehouse.toml|.claude/settings.json|".claude/rules/$name-"*.md) return 0 ;;
+  esac
+  return 1
+}
+# is_env <path>: a file or a folder in the path has an env file's name, in upper or lower case.
+is_env() {
+  local rest=$1/ part found=1
+  shopt -s nocasematch
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}; rest=${rest#*/}
+    case "$part" in .env.example|.env.sample) ;; .env*|*.env) found=0 ;; esac
+  done
+  shopt -u nocasematch
+  return $found
+}
+# sort_names <file of NUL-separated names>: fills secrets, nested (a folder with its own .git) and others.
+sort_names() {
+  local p; secrets=() nested=() others=()
+  while IFS= read -r -d '' p; do
+    if is_env "$p"; then secrets+=("$p")
+    elif ! in_scope "$p"; then others+=("$p")
+    elif [[ $p == */ ]]; then nested+=("$p"); fi
+  done < "$1"
+}
+names() { printf '  %q\n' "$@" >&2; }
+
+# What kickoff adds, as far as it is there.
+paths=("$rel")
+for f in .claude/rules/"$name"-*.md .claude/settings.json .ai-slot-include treehouse.toml human-required; do
+  [ ! -e "$f" ] || paths+=("$f")
+done
+
+head=$(git rev-parse -q --verify 'HEAD^{commit}') || head=""
+
+# not_new <reason>: nothing has been changed up to here.
+not_new() {
+  {
+    echo "ai-first-commit: this repository already holds work ($1), so nothing was changed, committed or pushed."
+    echo "Take the setup in by a branch and a pull request:"
+    echo "  1. Make a branch from the up-to-date default branch, or from dev where the team has one (git fetch first):"
+    printf '       git switch -c %q <that branch>\n' "setup/$name"
+    if [ -n "$head" ] && ours; then
+      echo "  2. Take over the setup commit that is already here:"
+      echo "       git cherry-pick $head"
+    else
+      echo "  2. Commit only what kickoff wrote, and no env file:"
+      printf '       git add --'; printf ' %q' "${paths[@]}"; echo
+      printf '       git commit -m "%s" --' "$subject"; printf ' %q' "${paths[@]}"; echo
+    fi
+    echo "  3. Push that branch and open a pull request into the branch it came from, for review."
+    echo "  4. After the merge, the repository's owner makes dev and testing from the default branch, where they are missing."
+  } >&2
+  exit 3
+}
+# ours: HEAD is this script's own single commit. Sets why when it is not, and secrets when an env file was added to it.
+ours() {
+  local shallow count title
+  secrets=()
+  shallow=$(git rev-parse --is-shallow-repository) && count=$(git rev-list --count HEAD) &&
+    title=$(git -c log.showSignature=false log -1 --format=%s HEAD) && git ls-tree -r -z --name-only HEAD > "$tmp/tree" ||
+    { why="its history cannot be read"; return 1; }
+  [ "$shallow" = false ] || { why="a shallow clone, which does not show its history"; return 1; }
+  [ "$count" = 1 ] && [ "$title" = "$subject" ] || { why="HEAD has commits that this script did not make"; return 1; }
+  sort_names "$tmp/tree"
+  [ ${#others[@]} -eq 0 ] || { why="its first commit holds more than the setup"; return 1; }
+}
+# heads_of <remote> <remote or address>: stops unless it answers and lists no work.
+heads_of() {
+  local sha ref
+  GIT_TERMINAL_PROMPT=0 ai_deadline 30 bash -c 'git ls-remote --heads -- "$1" 2>/dev/null' _ "$2" > "$tmp/heads" ||
+    die 4 "the remote $1 did not answer, so nobody can tell whether it holds work. Nothing was changed. See why with: git ls-remote $1. Then run this again"
+  while IFS=$'\t' read -r sha ref; do
+    case "$ref" in refs/heads/main|refs/heads/dev|refs/heads/testing) [ "$sha" != "$head" ] || continue ;; esac
+    not_new "the remote $1 has the branch ${ref#refs/heads/}"
+  done < "$tmp/heads"
+}
+
+# ---- Is it new? Nothing here changes anything.
+[ -z "$head" ] || ours || not_new "$why"
+if [ -n "$head" ] && [ ${#secrets[@]} -gt 0 ]; then
+  say "the setup commit holds an env file, so nothing was pushed. Take it out (git rm --cached, then git commit --amend) and run this again:"
+  names "${secrets[@]}"; exit 4
+fi
+git for-each-ref --format='%(objectname) %(refname)' > "$tmp/refs" || die 1 "git cannot list the branches"
+while read -r sha ref; do
+  [ "$ref" = refs/stash ] || [ "$sha" = "$head" ] || not_new "$ref is there"
+done < "$tmp/refs"
+git remote > "$tmp/remotes" || die 1 "git cannot list the remotes"
+while IFS= read -r remote; do
+  heads_of "$remote" "$remote"
+  first=$(git remote get-url "$remote") && { git remote get-url --all "$remote" && git remote get-url --push --all "$remote"; } > "$tmp/urls" ||
+    die 4 "git cannot read the addresses of the remote $remote. Nothing was changed"
+  while IFS= read -r url; do [ "$url" = "$first" ] || heads_of "$remote" "$url"; done < "$tmp/urls"
+done < "$tmp/remotes"
+
+# ---- The commit
+if [ -z "$head" ]; then
+  # By name only: git add would copy an env file's content into the repository.
+  git ls-files -z --cached > "$tmp/names" && git --literal-pathspecs ls-files -z --others --exclude-standard -- "${paths[@]}" >> "$tmp/names" ||
+    die 1 "git cannot list the files to commit. Nothing was changed"
+  sort_names "$tmp/names"
+  if [ ${#secrets[@]} -gt 0 ]; then
+    say "an env file would be committed. Nothing was changed. Take it out of the index (git rm --cached -- <file>) and have .gitignore name it, then run this again:"
+    names "${secrets[@]}"; exit 4
+  elif [ ${#others[@]} -gt 0 ]; then
+    say "files that kickoff did not write are staged. Nothing was changed. Unstage them (git rm --cached -- <file>), then run this again:"
+    names "${others[@]}"; exit 4
+  elif [ ${#nested[@]} -gt 0 ]; then
+    say "a folder is a git repository of its own, so its files would be missing from the commit. Nothing was changed. Remove its .git, then run this again:"
+    names "${nested[@]}"; exit 4
+  fi
+  written=()
+  for f in "$rel"/{CLAUDE.md,.gitignore,.ai-setup/config.json,.ai-setup/classes.tsv} human-required/open/.gitkeep "${paths[@]}"; do
+    [ ! -f "$f" ] || written+=("$f")
+  done
+  rc=0; git check-ignore -v -- "${written[@]}" > "$tmp/ignored" || rc=$?
+  if [ $rc = 0 ]; then
+    say "git ignores files that the team needs in the repository. Nothing was changed. Take the pattern out of the ignore file, or stage them yourself with git add -f, then run this again (ignore file:line:pattern, file):"
+    sed 's/^/  /' "$tmp/ignored" >&2; exit 4
+  fi
+  [ $rc = 1 ] || die 1 "git cannot tell which files are ignored. Nothing was changed"
+
+  git symbolic-ref HEAD refs/heads/main
+  # Exactly the names checked above. -f: what is ignored in that list was staged by somebody on purpose.
+  git --literal-pathspecs add -f --pathspec-from-file="$tmp/names" --pathspec-file-nul && git commit -q -m "$subject" ||
+    die 1 "the commit failed (git's message is above). No branch was made and nothing was pushed. Run this again once it is fixed"
+  head=$(git rev-parse HEAD)
+  ours && [ ${#secrets[@]} -eq 0 ] ||
+    die 1 "the commit holds files this script did not choose: a git hook added them. Nothing was pushed. Look at it with: git show --stat"
+  echo "Committed the setup: $head"
+else
+  echo "The setup was committed before: $head"
+fi
+
+# ---- The branches and the push
+for b in main testing dev; do
+  git show-ref -q --verify "refs/heads/$b" || git branch --no-track "$b" "$head" || die 1 "the branch $b could not be made. Nothing was pushed"
+done
+echo "main, dev and testing are at it."
+if grep -qx origin "$tmp/remotes"; then
+  git push --atomic --no-follow-tags -u origin refs/heads/main:refs/heads/main refs/heads/dev:refs/heads/dev refs/heads/testing:refs/heads/testing ||
+    die 1 "the push failed (git's message is above), and none of the three branches was pushed. Run this again once it is fixed"
+  echo "They are on origin."
+else
+  echo "They are not pushed: there is no remote called origin."
+fi
+left=$(git status --short)
+[ -z "$left" ] || printf 'Not in that commit. What belongs in the repository goes through a ticket branch:\n%s\n' "$left"

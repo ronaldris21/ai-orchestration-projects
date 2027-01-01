@@ -115,7 +115,9 @@ team; git clone -q "$o" "$r.x"; rm -rf "$r"; git init -q "$r"; git -C "$r" remot
 refuses 3 "no commit here, but origin has one that was not fetched" "origin" "main"
 git -C "$r" fetch -q
 refuses 3 "no commit here, and origin's was fetched" "already holds work"
-new; git -C "$r" remote add backup "$tmp/o$((n - 1)).git"
+team; rm -rf "$r"; git init -q "$r"; setup; run; git -C "$r" remote add origin "$o"
+refuses 3 "the setup commit is here, and the origin added later holds work" "already holds work" "git cherry-pick $(git -C "$r" rev-parse main)"
+team; new; git -C "$r" remote add backup "$tmp/o$((n - 1)).git"
 refuses 3 "the second remote holds work" "backup"
 new; git -C "$r" config remote.origin.pushurl "$tmp/o$((n - 2)).git"
 refuses 3 "origin's push address holds work" "origin"
@@ -176,6 +178,8 @@ new; echo '.claude/' > "$r/.gitignore"
 refuses 4 "a git-ignored .claude/" ".gitignore:1:.claude/" ".claude/rules/demo-tests.md"
 git -C "$r" add -f .claude/rules .claude/settings.json; run; rc=$?
 check "and once those files are staged by force they are committed" eval '[ $rc = 0 ] && holds .claude/rules/demo-tests.md'
+new; echo x > "$r/projects/demo/gone.txt"; git -C "$r" add projects/demo/gone.txt; rm "$r/projects/demo/gone.txt"; run; rc=$?
+check "a staged file that was deleted since is not in the commit" eval '[ $rc = 0 ] && lacks projects/demo/gone.txt && [ -z "$(git -C "$r" status --porcelain)" ]'
 new; git init -q "$r/projects/demo/web"; echo x > "$r/projects/demo/web/a"
 refuses 4 "a git repository inside the project" "projects/demo/web"
 

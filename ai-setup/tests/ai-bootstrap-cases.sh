@@ -146,17 +146,20 @@ k=$tmp/kick-remote; git init -q "$k"; git init -q --bare "$tmp/remote.git"; git 
 if kickoff "$k" && for x in main dev testing; do git -C "$tmp/remote.git" rev-parse -q --verify "$x" >/dev/null || exit 1; done; then
   ok "with a remote, the three branches are pushed"; else bad "remote: $(cat "$tmp/kickoff.out")"; fi
 
-# Where a team already works (there is a dev), kickoff commits and pushes nothing: the files go through a PR into dev.
+# Where a team already works the commit step stops with the code the skill explains, and nothing is committed or pushed
+# (every such state: ai-first-commit-cases.sh).
 k=$tmp/kick-team; git init -q "$k"; git -C "$k" symbolic-ref HEAD refs/heads/main; git -C "$k" commit -q --allow-empty -m one
 git init -q --bare "$tmp/team.git"; git -C "$k" remote add origin "$tmp/team.git"; git -C "$k" push -q origin main main:dev
-one=$(git -C "$k" rev-parse main)
-for where in "only on origin" "here and on origin"; do
-  [ "$where" = "only on origin" ] || git -C "$k" branch dev
-  if kickoff "$k" && [ "$(git -C "$k" rev-parse main)" = "$one" ] && [ "$(git -C "$tmp/team.git" rev-parse main)" = "$one" ] &&
-     [ "$(git -C "$tmp/team.git" rev-parse dev)" = "$one" ] && grep -q 'PR into dev' "$tmp/kickoff.out"; then
-    ok "dev $where: nothing committed or pushed, and the step says what to do instead"
-  else bad "dev $where: main $(git -C "$k" log --oneline -1 main): $(tail -5 "$tmp/kickoff.out")"; fi
+here=$(git -C "$k" for-each-ref) there=$(git -C "$tmp/team.git" for-each-ref)
+if ! kickoff "$k" && grep -q 'bin/ai-first-commit' "$tmp/kickoff.out" && grep -q 'already holds work' "$tmp/kickoff.out" &&
+   [ "$(git -C "$k" for-each-ref)" = "$here" ] && [ "$(git -C "$tmp/team.git" for-each-ref)" = "$there" ]; then
+  ok "where a team already works: nothing committed or pushed, and the step says what to do instead"
+else bad "a team's repository: $(git -C "$k" log --oneline -1 main): $(tail -5 "$tmp/kickoff.out")"; fi
+missing=""
+for code in $(sed -n 's/^# *\(Exit: \)\{0,1\}\([0-9]\) .*/\2/p' "$root/bin/ai-first-commit"); do
+  [ "$code" = 2 ] || grep -q "^ *- \*\*$code\*\*: " "$skill" || missing="$missing $code"
 done
+[ -z "$missing" ] && ok "the skill says what follows each exit code of ai-first-commit" || bad "the skill does not explain exit$missing"
 
 # Without treehouse the step says why there is no treehouse.toml, and the rest still runs.
 rm "$HOME/.local/bin/treehouse"
