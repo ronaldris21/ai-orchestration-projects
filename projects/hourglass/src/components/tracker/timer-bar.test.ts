@@ -313,6 +313,34 @@ it("a refused read, by the clock or on focus, changes nothing and says nothing",
   expect(router.refresh).not.toHaveBeenCalled();
 });
 
+describe("the bar's read on a clock (CLK-75)", () => {
+  const inView = (state: DocumentVisibilityState) => vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+  beforeEach(() => void vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer())));
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("comes twice a minute while the page is in view", async () => {
+    render(bar(snapshot(timer())));
+    await pass(60_000);
+    expect(getTimerAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not come while the page is hidden, and the page reads at once when it is in view again", async () => {
+    const visibility = inView("hidden");
+    render(bar(snapshot(timer())));
+    await pass(60_000);
+    expect(getTimerAction).not.toHaveBeenCalled();
+    visibility.mockReturnValue("visible");
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(getTimerAction).toHaveBeenCalledOnce();
+  });
+
+  it("is not waited for on focus", async () => {
+    render(bar(snapshot(timer())));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(getTimerAction).toHaveBeenCalledOnce();
+  });
+});
+
 describe("tags changed while Start is on its way (CLK-433)", () => {
   it("are sent as what was added and removed, so that a tag added elsewhere meanwhile stays", async () => {
     let answer!: (r: Awaited<ReturnType<typeof startTimerAction>>) => void;
