@@ -4,16 +4,17 @@
 # the three to origin, all or none. It acts only in a new repository, and no option or variable skips that check:
 #   - there is no commit and no ref here, or the only commit is this script's own (so a stopped run can be finished) and
 #     every branch and tag is at it;
-#   - every remote, at each of its addresses, answers and lists no branch, or only main, dev and testing at that commit.
+#   - every remote, at each of its addresses, answers and lists no ref, or only main, dev and testing at that commit.
 # What it commits: everything git does not ignore under projects/<name> and human-required/, and .ai-slot-include,
-# treehouse.toml, .claude/settings.json and .claude/rules/<name>-*.md. It names whatever else is left uncommitted.
-# It never commits an env file (.env*, *.env, at any depth; .env.example and .env.sample are allowed) and never opens one.
+# treehouse.toml, .claude/settings.json and .claude/rules/<name>-*.md. Before the push it lists what is in the commit
+# beside kickoff's own files, and at the end what is left uncommitted.
+# It never commits a file whose name says that it may hold a secret (is_secret below), and never opens one.
 # Exit: 0 done, or it was done before.
 #       1 a git command failed, or a git hook changed the commit: nothing was pushed. Run it again once that is fixed.
 #       2 wrong use, or kickoff's bootstrap has not run for that folder. Nothing changed.
 #       3 the repository already holds work. Nothing changed; it prints the way by a setup branch and a pull request.
-#       4 something to fix first, which it names: a remote that did not answer, another staged file, an env file, a
-#         git-ignored setup file, a repository inside the project. Nothing changed. Fix it and run it again.
+#       4 something to fix first, which it names: a remote that did not answer, another staged file, an env or key file,
+#         a git-ignored setup file, a repository inside the project. Nothing changed. Fix it and run it again.
 set -euo pipefail
 say() { printf 'ai-first-commit: %s\n' "$*" >&2; }
 die() { local code=$1; shift; say "$@"; exit "$code"; }
@@ -36,13 +37,17 @@ in_scope() {
   esac
   return 1
 }
-# is_env <path>: a file or a folder in the path has an env file's name, in upper or lower case.
-is_env() {
+# is_secret <path>: a file or a folder in the path has a name that env, key or credential files have, in any letter case.
+# The one list of what is never committed, for the commit and for the printed steps.
+is_secret() {
   local rest=$1/ part found=1
   shopt -s nocasematch
   while [ -n "$rest" ]; do
     part=${rest%%/*}; rest=${rest#*/}
-    case "$part" in .env.example|.env.sample) ;; .env*|*.env) found=0 ;; esac
+    case "$part" in
+      .env.example|.env.sample|*.env.example|*.env.sample) ;;
+      .env*|*.env|*.env.*|id_rsa|id_dsa|id_ecdsa|id_ed25519|*.pem|*.key|*.p12|*.pfx|credentials.json|.npmrc|.netrc) found=0 ;;
+    esac
   done
   shopt -u nocasematch
   return $found
@@ -51,23 +56,38 @@ is_env() {
 sort_names() {
   local p; secrets=() nested=() others=()
   while IFS= read -r -d '' p; do
-    if is_env "$p"; then secrets+=("$p")
+    if is_secret "$p"; then secrets+=("$p")
     elif ! in_scope "$p"; then others+=("$p")
     elif [[ $p == */ ]]; then nested+=("$p"); fi
   done < "$1"
 }
 names() { printf '  %q\n' "$@" >&2; }
 
-# What kickoff adds, as far as it is there.
-paths=("$rel")
-for f in .claude/rules/"$name"-*.md .claude/settings.json .ai-slot-include treehouse.toml human-required; do
-  [ ! -e "$f" ] || paths+=("$f")
+# kick: the files kickoff's commands write, by name. paths: what the commit takes.
+kick=()
+for f in "$rel"/{CLAUDE.md,.gitignore,.ai-setup/config.json,.ai-setup/classes.tsv,.ai-setup/personas/.gitkeep} \
+         human-required/{open,done}/.gitkeep .ai-slot-include treehouse.toml .claude/settings.json .claude/rules/"$name"-*.md; do
+  [ ! -f "$f" ] || kick+=("$f")
 done
+paths=("$rel" "${kick[@]}"); [ ! -d human-required ] || paths+=(human-required)
+# sort_kick <file of NUL-separated names>: as sort_names, and fills mine (kickoff's own files) and extra (the rest).
+sort_kick() {
+  local p k; mine=() extra=()
+  sort_names "$1"
+  while IFS= read -r -d '' p; do
+    for k in "${kick[@]}"; do [ "$p" != "$k" ] || { mine+=("$p"); continue 2; }; done
+    ! in_scope "$p" || is_secret "$p" || extra+=("$p")
+  done < "$1"
+}
 
 head=$(git rev-parse -q --verify 'HEAD^{commit}') || head=""
 
-# not_new <reason>: nothing has been changed up to here.
+# not_new <reason>: nothing has been changed up to here. The steps add files by name, never a folder: what lies in it, or
+# arrives before they are run, may be an env or key file.
 not_new() {
+  { if [ -n "$head" ]; then git diff -z --name-only --no-renames --diff-filter=d HEAD; else git ls-files -z --cached; fi &&
+      git --literal-pathspecs ls-files -z --others --exclude-standard -- "${paths[@]}"; } > "$tmp/found" ||
+    die 1 "this repository already holds work ($1), and git cannot list the files in it. Nothing was changed"
   {
     echo "ai-first-commit: this repository already holds work ($1), so nothing was changed, committed or pushed."
     echo "Take the setup in by a branch and a pull request:"
@@ -76,17 +96,31 @@ not_new() {
     if [ -n "$head" ] && ours; then
       echo "  2. Take over the setup commit that is already here:"
       echo "       git cherry-pick $head"
+      sort_kick "$tmp/found"
     else
-      echo "  2. Commit only what kickoff wrote, and no env file:"
-      printf '       git add --'; printf ' %q' "${paths[@]}"; echo
-      printf '       git commit -m "%s" --' "$subject"; printf ' %q' "${paths[@]}"; echo
+      sort_kick "$tmp/found"
+      if [ ${#mine[@]} -gt 0 ]; then
+        echo "  2. Commit the files kickoff wrote:"
+        printf '       git add --'; printf ' %q' "${mine[@]}"; echo
+        printf '       git commit -m "%s" --' "$subject"; printf ' %q' "${mine[@]}"; echo
+      else
+        echo "  2. The files kickoff wrote are committed already, or git ignores them."
+      fi
+    fi
+    if [ ${#extra[@]} -gt 0 ]; then
+      echo "     These are not in it. Look at each, and add by name what belongs to the setup:"
+      names "${extra[@]}"
+    fi
+    if [ ${#secrets[@]} -gt 0 ]; then
+      echo "     NEVER commit these, whose names say that they may hold secrets. Have .gitignore name them:"
+      names "${secrets[@]}"
     fi
     echo "  3. Push that branch and open a pull request into the branch it came from, for review. Without a remote, have the branch reviewed and merged."
     echo "  4. After the merge, the repository's owner makes dev and testing from the default branch, where they are missing."
   } >&2
   exit 3
 }
-# ours: HEAD is this script's own single commit. Sets why when it is not, and secrets when an env file was added to it.
+# ours: HEAD is this script's own single commit. Sets why when it is not, and secrets when an env or key file was added to it.
 ours() {
   local shallow count title
   secrets=()
@@ -94,25 +128,26 @@ ours() {
     title=$(git -c log.showSignature=false log -1 --format=%s HEAD) && git ls-tree -r -z --name-only HEAD > "$tmp/tree" ||
     { why="its history cannot be read"; return 1; }
   [ "$shallow" = false ] || { why="a shallow clone, which does not show its history"; return 1; }
-  [ "$count" = 1 ] && [ "$title" = "$subject" ] || { why="HEAD has commits that this script did not make"; return 1; }
+  [ "$count" = 1 ] || { why="HEAD has commits that this script did not make"; return 1; }
+  [ "$title" = "$subject" ] || { why="its one commit has another subject than '$subject'"; return 1; }
   sort_names "$tmp/tree"
   [ ${#others[@]} -eq 0 ] || { why="its first commit holds more than the setup"; return 1; }
 }
 # heads_of <remote> <remote or address>: stops unless it answers and lists no work.
 heads_of() {
   local sha ref
-  GIT_TERMINAL_PROMPT=0 ai_deadline 30 bash -c 'git ls-remote --heads -- "$1" 2>/dev/null' _ "$2" > "$tmp/heads" ||
+  GIT_TERMINAL_PROMPT=0 ai_deadline 30 bash -c 'git ls-remote -- "$1" 2>/dev/null' _ "$2" > "$tmp/heads" ||
     die 4 "the remote $1 did not answer, so nobody can tell whether it holds work. Nothing was changed. See why with: git ls-remote $1. Then run this again"
   while IFS=$'\t' read -r sha ref; do
-    case "$ref" in refs/heads/main|refs/heads/dev|refs/heads/testing) [ "$sha" != "$head" ] || continue ;; esac
-    not_new "the remote $1 has the branch ${ref#refs/heads/}"
-  done < "$tmp/heads"
+    case "$ref" in HEAD|refs/heads/main|refs/heads/dev|refs/heads/testing) [ "$sha" != "$head" ] || continue ;; esac
+    not_new "the remote $1 has $ref"
+  done < <(LC_ALL=C sort -rk2 "$tmp/heads") # HEAD last, so that the message names a branch or a tag
 }
 
 # ---- Is it new? Nothing here changes anything.
 [ -z "$head" ] || ours || not_new "$why"
 if [ -n "$head" ] && [ ${#secrets[@]} -gt 0 ]; then
-  say "the setup commit holds an env file, so nothing was pushed. Take it out (git rm --cached, then git commit --amend) and run this again:"
+  say "the setup commit holds files whose names say that they may hold secrets, so nothing was pushed. Take them out (git rm --cached, then git commit --amend) and run this again:"
   names "${secrets[@]}"; exit 4
 fi
 git for-each-ref --format='%(objectname) %(refname)' > "$tmp/refs" || die 1 "git cannot list the branches"
@@ -133,8 +168,11 @@ if [ -z "$head" ]; then
   git ls-files -z --cached > "$tmp/names" && git --literal-pathspecs ls-files -z --others --exclude-standard -- "${paths[@]}" >> "$tmp/names" ||
     die 1 "git cannot list the files to commit. Nothing was changed"
   sort_names "$tmp/names"
+  # The index lists a repository inside the project as a link, without the slash.
+  git ls-files -s > "$tmp/index" || die 1 "git cannot read the index. Nothing was changed"
+  while IFS=$'\t' read -r mode p; do [[ $mode != 160000* ]] || nested+=("$p"); done < "$tmp/index"
   if [ ${#secrets[@]} -gt 0 ]; then
-    say "an env file would be committed. Nothing was changed. Take it out of the index (git rm --cached -- <file>) and have .gitignore name it, then run this again:"
+    say "an env file, key file or other file whose name says that it may hold a secret would be committed. Nothing was changed. Have .gitignore name it (and git rm --cached -- <file> if it is staged), then run this again. One that holds no secret, as an .npmrc often does, goes in later by a pull request:"
     names "${secrets[@]}"; exit 4
   elif [ ${#others[@]} -gt 0 ]; then
     say "files that kickoff did not write are staged. Nothing was changed. Unstage them (git rm --cached -- <file>), then run this again:"
@@ -143,14 +181,14 @@ if [ -z "$head" ]; then
     say "a folder is a git repository of its own, so its files would be missing from the commit. Nothing was changed. Remove its .git, then run this again:"
     names "${nested[@]}"; exit 4
   fi
-  written=()
-  for f in "$rel"/{CLAUDE.md,.gitignore,.ai-setup/config.json,.ai-setup/classes.tsv} human-required/open/.gitkeep "${paths[@]}"; do
-    [ ! -f "$f" ] || written+=("$f")
-  done
-  rc=0; git check-ignore -v -- "${written[@]}" > "$tmp/ignored" || rc=$?
+  # Without -v, which also reports a file that a negated pattern lets through.
+  rc=0; printf '%s\0' "${kick[@]}" | git check-ignore -z --stdin > "$tmp/ignored" || rc=$?
   if [ $rc = 0 ]; then
     say "git ignores files that the team needs in the repository. Nothing was changed. Take the pattern out of the ignore file, or stage them yourself with git add -f, then run this again (ignore file:line:pattern, file):"
-    sed 's/^/  /' "$tmp/ignored" >&2; exit 4
+    git check-ignore -v -z --stdin < "$tmp/ignored" | while IFS= read -r -d '' f && IFS= read -r -d '' l && IFS= read -r -d '' pattern && IFS= read -r -d '' p; do
+      printf '  %s:%s:%s  %q\n' "$f" "$l" "$pattern" "$p" >&2
+    done
+    exit 4
   fi
   [ $rc = 1 ] || die 1 "git cannot tell which files are ignored. Nothing was changed"
 
@@ -159,11 +197,17 @@ if [ -z "$head" ]; then
   git --literal-pathspecs add -f --pathspec-from-file="$tmp/names" --pathspec-file-nul && git commit -q -m "$subject" ||
     die 1 "the commit failed (git's message is above). No branch was made and nothing was pushed. Run this again once it is fixed"
   head=$(git rev-parse HEAD)
+  why="it holds a file that may be a secret"
   ours && [ ${#secrets[@]} -eq 0 ] ||
-    die 1 "the commit holds files this script did not choose: a git hook added them. Nothing was pushed. Look at it with: git show --stat"
+    die 1 "a git hook changed the commit: $why. Nothing was pushed. Look at it with: git show --stat. As it is, the next run takes this for a repository that already holds work"
   echo "Committed the setup: $head"
 else
   echo "The setup was committed before: $head"
+fi
+
+sort_kick "$tmp/tree"
+if [ ${#extra[@]} -gt 0 ]; then
+  echo "In it, beside the files kickoff's commands wrote:"; printf '  %q\n' "${extra[@]}"
 fi
 
 # ---- The branches and the push

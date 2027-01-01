@@ -46,7 +46,7 @@ Run from the repo root with the project folder as the argument (`projects/<name>
    else echo "treehouse is not installed, so no treehouse.toml was made"; fi
    ```
 
-8. **First commit and branches**. Tickets branch from `dev`, releases go `dev` → `testing` → `main`. First look at what is there; no env file may show up in this list:
+8. **First commit and branches**. Tickets branch from `dev`, releases go `dev` → `testing` → `main`. First look at what is there; no env file, key or credentials may show up in this list:
 
    ```bash
    git status --short --untracked-files=all
@@ -56,11 +56,11 @@ Run from the repo root with the project folder as the argument (`projects/<name>
    "${CLAUDE_PLUGIN_ROOT}/bin/ai-first-commit" projects/<name>
    ```
 
-   In a new repository (nobody else's commit, here or on a remote) it commits everything under `projects/<name>` and what steps 2, 6 and 7 wrote at the root, makes `main`, `dev` and `testing` at that commit, and pushes the three when there is an `origin`. What steps 4 and 5 wrote elsewhere stays out and goes through a ticket branch. Its exit code says what comes next:
+   In a new repository (nobody else's commit, here or on a remote) it commits everything under `projects/<name>` and what steps 2, 6 and 7 wrote at the root, makes `main`, `dev` and `testing` at that commit, and pushes the three when there is an `origin`. Before the push it lists what it took beside the files of those steps. What steps 4 and 5 wrote elsewhere stays out and goes through a ticket branch. Its exit code says what comes next:
 
    - **0**: done. It can run again and then changes nothing.
-   - **3**: the repository already holds work, a README made by GitHub included. Nothing was changed. Follow the steps it prints: a setup branch, a pull request, and after the merge the owner makes `dev` and `testing` from the default branch. Step 9 can start meanwhile; builders wait for `dev`.
-   - **4**: nothing was changed. Fix what it names (an env file, something else staged, a remote that did not answer), then run it again.
+   - **3**: the repository already holds work, a README made by GitHub included. Nothing was changed. Follow the steps it prints: a setup branch, a pull request with the files it names one by one, and after the merge the owner makes `dev` and `testing` from the default branch. Step 9 can start meanwhile; builders wait for `dev`.
+   - **4**: nothing was changed. Fix what it names (an env or key file, something else staged, a remote that did not answer), then run it again.
    - **1**: a git command failed and nothing was pushed. Fix what git says, then run it again.
 
 9. **Backlog**: the orchestrator writes the M0 platform tickets itself (scaffold, deploy pipeline, auth), since nothing exists yet for the PM to judge. In parallel, the PM runs `/ai-setup:clone-map` (for a clone) or turns owner requests into M1+ tickets. After kickoff, only the PM creates tickets. Every ticket ID, the orchestrator's M0 tickets included, comes from the first command below: it prints the ID and reserves `<ID>-<slug>.md`, and you write the ticket over that file (`${CLAUDE_PLUGIN_ROOT}/rules/TICKETS.md`). Every log line starts with the UTC time the second one prints.
